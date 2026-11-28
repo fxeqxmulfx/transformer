@@ -9,9 +9,10 @@ public import Transformer.Rotate90.Learning
 public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
+public import Transformer.Rotate90.SiLU.FirstHit
 
 /-!
-# Powered-division expressivity and a training obstruction for Rotate90 SwiGLU
+# Expressivity and learning for Rotate90 on modular division
 
 Source: `grokking_abmod/docs/rotate90-swiglu-model.md` and the actual
 `scripts/grok-simple.py` forward pass, inspected 2026-10-31.
@@ -34,6 +35,11 @@ It uses a faithful multiplicative character plus a zero coordinate. Matching
 the branch and input norms makes cancellation exact despite Peri-RMSNorm.
 These are expressivity results in real arithmetic, independent of the
 flat-spectrum interpolation surrogate and of optimizer convergence.
+
+For the dense SiLU variant, `SiLU.reaches99` states the open first-attainment
+problem for ordinary AdamW on division modulo 97. Each UInt32 seed determines
+one complete run. At some update from 1 to 10,000, it must correctly classify
+at least 4,610 of the 4,656 held-out equations.
 
 `Training.gradient_sharedLoss_aliased` supplies an actual full-table training
 invariant at arbitrary finite width/depth. Under its subgroup/coprimality

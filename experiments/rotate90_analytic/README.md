@@ -152,6 +152,35 @@ To regenerate the portable artifacts from the retained runs, run this from
 uv run --locked python ../experiments/rotate90_analytic/analyze.py
 ```
 
+## First attainment by dense SiLU
+
+For every unsigned 32-bit seed, does one W128 Fast dense SiLU run with ordinary
+bias-corrected AdamW attain at least 99% on its own held-out half by update
+10,000? This asks for one positive update, which may differ by seed.
+Each seed fixes the initialization, split and minibatch order together.
+The network must correctly predict at least 4,610 of 4,656 quotients. Top-1
+prediction chooses the first maximum in token order 0 through 96.
+
+The Lean conjecture specifies the minibatch gradient, both Adam moments and
+the whole run from its seed in real arithmetic. Its sampler uses the same
+SplitMix64 streams, rejection rule and continuing permutations as the lab.
+The conjecture is open. The archived runs use FP32. [Lean statement](../../src/Transformer/Rotate90/SiLU/FirstHit.lean)
+
+A proof must connect the gradients on the shuffled training half to the
+ordering of the 97 logits on the unseen half. It suffices to find, for each
+seed, one update at which the target wins those comparisons on 4,610 rows.
+Any subsequent predictions are unrestricted.
+
+| Seed | Correct at initialization | First observed update at 99% or above | Correct at that update | First observed update with 4,656 correct |
+| ---: | ---: | ---: | ---: | ---: |
+| 11 | 47 | 280 | 4,618 | 340 |
+| 17 | 39 | 260 | 4,622 | 310 |
+| 23 | 66 | 270 | 4,624 | 340 |
+
+All counts refer to the held-out half. The experiment scores the model at
+initialization and every ten updates. The table gives the first recorded hit
+for each threshold. [Recorded curves](curves.csv)
+
 ## Constructive product witness
 
 The separate [expressivity script](expressivity.py) constructs a checkpoint
