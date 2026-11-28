@@ -648,6 +648,66 @@ target/release/rotate90-silu check
 cargo test --release --locked sweep::tests::gpu_restart_and_best_weights -- --ignored
 ```
 
+### GPU profile of mask 64
+
+On a GeForce RTX 3050 Laptop GPU (16 SMs), scoring all 4,656 held-out
+equations after each update accounted for **75% of elapsed time** on the
+seed-11 mask-64 control. Five pairs of unprofiled 400-update runs used
+identical minibatches. The median time per update was 0.803 ms with scoring
+after every update and 0.205 ms with scoring only at update 400 after
+initialization. The median paired difference was 0.599 ms per additional
+evaluation, including its CSV write. All ten final checkpoints were
+byte-identical and scored 3,863/4,656. The standalone control uses the same
+kernels as the grid case and writes its checkpoint at the end. These timings
+exclude queue reports and peak-weight snapshots.
+
+Nsight Systems 2026.5.2 recorded the following per-update means over updates
+21–120 with the standard scoring schedule. GPU times sum the durations of the
+kernels in each phase. The wall times above come from separate, untraced runs.
+
+| Phase | Kernel launches | GPU kernel time | Host → device copies | Device → host copies |
+| --- | ---: | ---: | ---: | ---: |
+| Train on 512 equations, including AdamW | 21 | 239 µs | 2 | 0 |
+| Score the 4,656 held-out equations | 80 | 304 µs | 20 | 20 |
+
+FP32 matrix multiplication (`sgemm`) consumed 63.2% of GPU kernel time,
+followed by the embedding gradient (8.2%), cross-entropy (7.9%) and
+transposes (6.5%). RMSNorm used 3.7% and AdamW used 0.6%. Nsight Compute
+2026.4.0 showed that a 128×128 output tile gives just four 256-thread blocks
+for each full-batch forward multiplication and one block for each weight
+gradient. The two single-block kernels achieved 4.7% of peak SM throughput.
+
+The first optimization to benchmark is a scoring path that keeps the held-out
+rows on the GPU, reuses the transposed embedding table across batches and
+returns aggregated hits and loss. This preserves the per-update observation
+of the first perfect score. A smaller output tile for W32 is a separate
+candidate for both forward and backward multiplication.
+
+Run these commands from the experiment directory after a release build with
+the CUDA Toolkit on `PATH`.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/nsight-w32.XXXXXXXX)
+bin=target/release/rotate90-silu
+arm=abmod32-raw-norm-sum
+nsys profile --trace=cuda --sample=none --cpuctxsw=none --stats=false -o "$out/mask64" \
+    "$bin" "$arm" 11 121 1 "$out/mask64.csv" 0.1 0.0001 0
+nsys export --type=sqlite -o "$out/mask64.sqlite" "$out/mask64.nsys-rep"
+sqlite3 -bail -header -column "$out/mask64.sqlite" < profile_mask64.sql
+ncu --clock-control none --cache-control none --kernel-name 'regex:^(sgemm|embed_bwd)$' \
+    --launch-count 7 --section LaunchStats --section Occupancy --section SpeedOfLight \
+    -o "$out/kernel-counters" "$bin" "$arm" 11 3 1 "$out/counters.csv" 0.1 0.0001 0
+for pair in 1 2 3 4 5; do
+    if [ "$((pair % 2))" -eq 1 ]; then intervals='1 400'; else intervals='400 1'; fi
+    for interval in $intervals; do
+        "$bin" "$arm" 11 400 "$interval" "$out/timing-$pair-$interval.csv" 0.1 0.0001 0
+        tail -n 1 "$out/timing-$pair-$interval.csv"
+    done
+    cmp "$out/timing-$pair-1.f32" "$out/timing-$pair-400.f32"
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and
