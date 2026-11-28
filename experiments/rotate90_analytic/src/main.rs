@@ -28,6 +28,8 @@ pub enum Arm {
     FfnNorm32,
     /// The published grokking_abmod W32 Fast model, with ReLU and a final RMSNorm.
     Abmod32,
+    /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
+    Abmod32FfnNorm,
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
     Input {
         rows: bool,
@@ -37,7 +39,10 @@ pub enum Arm {
 
 impl Arm {
     fn width(self) -> usize {
-        if matches!(self, Self::Plain32 | Self::FfnNorm32 | Self::Abmod32) {
+        if matches!(
+            self,
+            Self::Plain32 | Self::FfnNorm32 | Self::Abmod32 | Self::Abmod32FfnNorm
+        ) {
             32
         } else {
             data::W
@@ -47,8 +52,12 @@ impl Arm {
     fn normalizes_readout(self) -> bool {
         !matches!(
             self,
-            Self::Original | Self::Plain32 | Self::FfnNorm32 | Self::Abmod32
+            Self::Original | Self::Plain32 | Self::FfnNorm32 | Self::Abmod32 | Self::Abmod32FfnNorm
         )
+    }
+
+    fn is_abmod32(self) -> bool {
+        matches!(self, Self::Abmod32 | Self::Abmod32FfnNorm)
     }
 
     fn has_final_norm(self) -> bool {
@@ -94,7 +103,7 @@ impl AdamW {
     fn from_args(args: &[String], arm: Arm) -> Result<Self> {
         let [learning_rate, weight_decay] = args else {
             return if args.is_empty() {
-                Ok(if arm == Arm::Abmod32 {
+                Ok(if arm.is_abmod32() {
                     Self::ABMOD32_FAST
                 } else {
                     Self::ORIGINAL
@@ -185,7 +194,7 @@ fn run(
             if correct == HALF || step == cap {
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
-                if correct == HALF && arm == Arm::Abmod32 {
+                if arm == Arm::Abmod32FfnNorm || (correct == HALF && arm == Arm::Abmod32) {
                     // Match the source checkpoint layout: raw little-endian E followed by A.
                     let checkpoint = path.with_extension("f32");
                     let weights: Vec<u8> = gpu
@@ -207,11 +216,38 @@ fn run(
     Ok(())
 }
 
+/// Print all W32 weights in source order with decimals that round-trip to FP32.
+fn dump_w32(path: &Path) -> Result<()> {
+    const ROW_BYTES: usize = 32 * size_of::<f32>();
+    let bytes = std::fs::read(path)?;
+    if bytes.len() != (data::P + 32) * ROW_BYTES {
+        return Err("expected a W32 checkpoint with 4128 little-endian FP32 weights".into());
+    }
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    let (rows, _) = bytes.as_chunks::<ROW_BYTES>();
+    for (row, bytes) in rows.iter().enumerate() {
+        let (name, index) = if row < data::P {
+            ("E", row)
+        } else {
+            ("A", row - data::P)
+        };
+        write!(out, "{name}[{index:02}]")?;
+        let (values, _) = bytes.as_chunks::<{ size_of::<f32>() }>();
+        for &value in values {
+            write!(out, " {}", f32::from_le_bytes(value))?;
+        }
+        writeln!(out)?;
+    }
+    out.flush()?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
         [cmd] if cmd == "check" => check::check(),
         [cmd, seed] if cmd == "initial-readout" => check::initial_readout(seed.parse()?),
+        [cmd, checkpoint] if cmd == "dump-w32" => dump_w32(Path::new(checkpoint)),
         [arm, seed, cap, eval_every, output, optimizer @ ..] => {
             let arm = match arm.as_str() {
                 "original" => Arm::Original,
@@ -220,11 +256,12 @@ fn main() -> Result<()> {
                 "plain32" => Arm::Plain32,
                 "ffn-norm32" => Arm::FfnNorm32,
                 "abmod32" => Arm::Abmod32,
+                "abmod32-ffn-norm" => Arm::Abmod32FfnNorm,
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
@@ -234,7 +271,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | initial-readout SEED | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY]"
+            "usage: rotate90-silu check | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY]"
                 .into(),
         ),
     }

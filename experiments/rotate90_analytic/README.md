@@ -439,6 +439,36 @@ for seed in 11 17 23; do
 done
 ```
 
+### Normalizing the W32 Fast FFN output
+
+W32 Fast already normalizes the FFN input and the residual sum. This run
+adds a parameter-free RMSNorm immediately after ReLU, before residual addition.
+With `r = E[a] + J(E[b])`, its hidden state is
+`h = N(r + N(ReLU(N(r) A)))` and its logits are `h Eᵀ`.
+The three RMSNorms use epsilon 1e-5. Seed 11 fixes the same initialization,
+split and batch order as the W32 Fast control above. Ordinary AdamW trains
+the 4,128 weights of E and A with learning rate 0.1 and weight decay 0.0001.
+
+Scoring all 4,656 held-out rows after each update gave a maximum of 4,408
+(94.67%) at update 9,599. At update 10,000 the scores were 4,290 held-out
+(92.14%) and 4,474 training (96.09%). The run stayed below 99% throughout.
+The W32 Fast control on the same seed reached 99% at update 389 and 100% at
+update 580.
+
+At update 10,000, coordinate `E[x, 3]` (zero-based) separates all 96
+nonzero residues by quadratic character. For the 48 squares its range is
+−0.8441 to −0.3306. For the 48 nonsquares it is +0.4956 to +0.9559.
+The checkpoint contains 97 rows of E followed by 32 rows of A. The text
+dump preserves every FP32 bit when parsed back.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-abmod32-ffn.XXXXXXXX)
+base="$out/abmod32-ffn-norm-11"
+target/release/rotate90-silu abmod32-ffn-norm 11 10000 1 "$base.csv"
+target/release/rotate90-silu dump-w32 "$base.f32" > "$base.weights.txt"
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

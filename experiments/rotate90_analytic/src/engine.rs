@@ -196,7 +196,7 @@ impl Engine {
         let launch = grid(count);
         let (dst, pre, grad) = (dst.ptr(), self.pre.ptr(), grad.ptr());
         unsafe {
-            if self.arm == Arm::Abmod32 {
+            if self.arm.is_abmod32() {
                 self.dense
                     .relu::<BACK>(launch, dst, pre, grad, count as u32)?;
             } else {
@@ -257,7 +257,11 @@ impl Engine {
         )?;
         self.activation::<false>(&self.act, &self.pre, n * width)?;
         match self.arm {
-            Arm::Peri | Arm::PeriGain | Arm::FfnNorm32 | Arm::Input { .. } => {
+            Arm::Peri
+            | Arm::PeriGain
+            | Arm::FfnNorm32
+            | Arm::Abmod32FfnNorm
+            | Arm::Input { .. } => {
                 self.rms(&self.write, self.act.ptr(), n)?;
                 let skip = if self.arm.normalizes_sum() {
                     &self.input
@@ -339,7 +343,11 @@ impl Engine {
             &self.dhidden
         };
         let dact = match self.arm {
-            Arm::Peri | Arm::PeriGain | Arm::FfnNorm32 | Arm::Input { .. } => {
+            Arm::Peri
+            | Arm::PeriGain
+            | Arm::FfnNorm32
+            | Arm::Abmod32FfnNorm
+            | Arm::Input { .. } => {
                 let dwrite = if self.arm == Arm::PeriGain {
                     // The upstream cross-entropy gradient already includes 1 / batch size.
                     unsafe {

@@ -18,7 +18,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
         .map(|row| {
             if matches!(
                 arm,
-                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32
+                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32 | Arm::Abmod32FfnNorm
             ) {
                 row.to_vec()
             } else {
@@ -34,6 +34,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 | Arm::Plain32
                 | Arm::FfnNorm32
                 | Arm::Abmod32
+                | Arm::Abmod32FfnNorm
                 | Arm::Input { rows: false, .. } => {
                     &p[id as usize * width..(id as usize + 1) * width]
                 }
@@ -52,6 +53,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             | Arm::Plain32
             | Arm::FfnNorm32
             | Arm::Abmod32
+            | Arm::Abmod32FfnNorm
             | Arm::Input { sum: false, .. } => raw,
             _ => norm(&raw),
         };
@@ -64,7 +66,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 let pre = (0..width)
                     .map(|i| input[i] * p[e + i * width + j])
                     .sum::<f64>();
-                if arm == Arm::Abmod32 {
+                if matches!(arm, Arm::Abmod32 | Arm::Abmod32FfnNorm) {
                     pre.max(0.0)
                 } else {
                     pre / (1.0 + (-pre).exp())
@@ -72,7 +74,9 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Peri | Arm::FfnNorm32 | Arm::Input { .. } => (norm(&act), 1.0),
+            Arm::Peri | Arm::FfnNorm32 | Arm::Abmod32FfnNorm | Arm::Input { .. } => {
+                (norm(&act), 1.0)
+            }
             Arm::PeriGain => (norm(&act), p[PARAMETERS]),
             Arm::Original | Arm::Plain32 | Arm::Abmod32 => (act, 1.0),
         };
@@ -147,6 +151,7 @@ pub fn check() -> Result<()> {
         Arm::Plain32,
         Arm::FfnNorm32,
         Arm::Abmod32,
+        Arm::Abmod32FfnNorm,
     ]
     .into_iter()
     .chain(
@@ -160,7 +165,10 @@ pub fn check() -> Result<()> {
             .into_iter()
             .map(f64::from)
             .collect();
-        let narrow = matches!(arm, Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32);
+        let narrow = matches!(
+            arm,
+            Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32 | Arm::Abmod32FfnNorm
+        );
         if narrow && (gpu.params.len() != 4128 || p.len() != 4128) {
             return Err("expected exactly 4128 width-32 weights".into());
         }
