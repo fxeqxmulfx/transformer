@@ -68,8 +68,19 @@ On `suite-boolean-and-shift`, seed 0, the new placement scored 0/7 on
 The runner checked every four updates. An independent replay at 384
 reproduced the primary loss (3.654172) and scored 27/64 on `test`.
 With the earlier placement, the same seed first reached 7/7 at update
-224 and also scored 27/64 on `test` at that checkpoint. The remaining
-sections report experiments with the earlier architectures.
+224 and also scored 27/64 on `test` at that checkpoint. On a GeForce RTX
+3050 Laptop GPU, measured training and scheduled scoring to the first 7/7
+took 3.78 s for the earlier placement and 6.34 s for mask 72. These times
+sum the runner's segments and exclude model setup and checkpoint I/O.
+
+The median time per full-batch update was 16.12 ms for the earlier placement
+and 15.88 ms for mask 72 (1.5% less). Build commits `17e0ca393e60` and
+`3a849684` in release mode. For each executable, warm up with
+`argand bench suite-boolean-and-shift 16`. Then run six pairs of
+`argand bench suite-boolean-and-shift 100`, alternating the order in each
+pair, and take the median `wall_ms` for each placement. Each update uses
+all 128 training examples. The remaining sections report experiments with
+the earlier architectures.
 
 ```sh
 out=runs/argand-rms72-boolean-shift
