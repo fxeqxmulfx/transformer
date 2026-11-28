@@ -616,6 +616,30 @@ initialization and after every update. Each run stops at its first perfect
 held-out score or at the update limit. Mask 64, which normalizes only the
 residual sum, reached 100% at update 1,584 in the preceding comparison.
 
+The original W32 Fast preset applies decay 0.0001 to both E and A. The sweep
+fixes the decay on E at zero because that setting reached 100% in the earlier
+raw-row comparison. Holding it fixed isolates the normalization placements.
+For a direct check at the sweep's 3,000-update limit, we also ran mask 64
+twice on seed 11 with only the decay on E changed.
+
+| Decay on E | First update ≥99% | First update at 4,656/4,656 |
+| ---: | ---: | ---: |
+| 0 | 733 | 1,584 |
+| 0.0001 | 767 | 1,630 |
+
+Both runs classified all 4,656 training equations correctly at their first
+perfect held-out score. Zero decay reached that score 46 updates earlier
+on this mask and seed. Run the pair from the experiment directory.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/w32-mask64-decay.XXXXXXXX)
+for decay in 0 0.0001; do
+    target/release/rotate90-silu abmod32-raw-norm-sum 11 3000 1 \
+        "$out/decay-mask64-$decay.csv" 0.1 0.0001 "$decay"
+done
+```
+
 | Output | Contents |
 | --- | --- |
 | `report.md` | Current mask and step, 99% and 100% counts, and the ten leading completed cases. Refreshed every 100 updates and at case boundaries. |
