@@ -51,11 +51,15 @@ impl Engine {
     pub fn new(arm: Arm, seed: u32) -> Result<Self> {
         let cuda = Cuda::new()?;
         let channels = || cuda.alloc(BATCH * W);
+        let mut initial = data::initial(seed);
+        if arm == Arm::PeriGain {
+            initial.push(1.0);
+        }
         let mut result = Self {
-            params: cuda.upload(&data::initial(seed))?,
-            gradients: cuda.alloc(PARAMETERS)?,
-            moments: cuda.alloc(PARAMETERS)?,
-            variances: cuda.alloc(PARAMETERS)?,
+            params: cuda.upload(&initial)?,
+            gradients: cuda.alloc(initial.len())?,
+            moments: cuda.alloc(initial.len())?,
+            variances: cuda.alloc(initial.len())?,
             arm,
             ops: ops::kernels::Kernels::load(&cuda)?,
             dense: dense::kernels::Kernels::load(&cuda)?,
@@ -93,7 +97,7 @@ impl Engine {
     fn table(&self) -> Address {
         match self.arm {
             Arm::Original => self.params.ptr(),
-            Arm::Peri => self.embedding.ptr(),
+            Arm::Peri | Arm::PeriGain => self.embedding.ptr(),
         }
     }
 
@@ -161,7 +165,7 @@ impl Engine {
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
         self.labels.part_mut(..n).unwrap().write(&labels)?;
-        if self.arm == Arm::Peri {
+        if self.arm != Arm::Original {
             self.rms(&self.embedding, self.params.ptr(), P)?;
         }
         // All ids are residues of the division table. The activation buffers hold BATCH full rows.
@@ -193,9 +197,22 @@ impl Engine {
             )?;
         }
         match self.arm {
-            Arm::Peri => {
+            Arm::Peri | Arm::PeriGain => {
                 self.rms(&self.write, self.act.ptr(), n)?;
-                self.add(&self.residual, &self.input, &self.write, n * W)?;
+                if self.arm == Arm::PeriGain {
+                    unsafe {
+                        self.dense.gain_residual(
+                            grid(n * W),
+                            self.residual.ptr(),
+                            self.input.ptr(),
+                            self.write.ptr(),
+                            self.params.at(PARAMETERS).unwrap(),
+                            (n * W) as u32,
+                        )?;
+                    }
+                } else {
+                    self.add(&self.residual, &self.input, &self.write, n * W)?;
+                }
             }
             Arm::Original => self.add(&self.residual, &self.raw, &self.act, n * W)?,
         }
@@ -224,7 +241,7 @@ impl Engine {
 
     pub fn backward(&self, n: usize) -> Result<()> {
         let du = match self.arm {
-            Arm::Peri => self.embedding_grad.ptr(),
+            Arm::Peri | Arm::PeriGain => self.embedding_grad.ptr(),
             Arm::Original => self.gradients.ptr(),
         };
         self.mm(
@@ -245,8 +262,31 @@ impl Engine {
         )?;
         self.rms_back(self.dresidual.ptr(), self.residual.ptr(), &self.dhidden, n)?;
         let dact = match self.arm {
-            Arm::Peri => {
-                self.rms_back(self.dact.ptr(), self.act.ptr(), &self.dresidual, n)?;
+            Arm::Peri | Arm::PeriGain => {
+                let dwrite = if self.arm == Arm::PeriGain {
+                    // The upstream cross-entropy gradient already includes 1 / batch size.
+                    unsafe {
+                        self.dense.gain_backward(
+                            warps(n),
+                            self.draw.ptr(),
+                            self.scratch.ptr(),
+                            self.dresidual.ptr(),
+                            self.write.ptr(),
+                            self.params.at(PARAMETERS).unwrap(),
+                            n as u32,
+                        )?;
+                        self.dense.gain_sum(
+                            Grid::new(1, 32),
+                            self.gradients.at(PARAMETERS).unwrap(),
+                            self.scratch.ptr(),
+                            n as u32,
+                        )?;
+                    }
+                    &self.draw
+                } else {
+                    &self.dresidual
+                };
+                self.rms_back(self.dact.ptr(), self.act.ptr(), dwrite, n)?;
                 &self.dact
             }
             Arm::Original => &self.dresidual,
@@ -277,7 +317,7 @@ impl Engine {
             W,
         )?;
         match self.arm {
-            Arm::Peri => {
+            Arm::Peri | Arm::PeriGain => {
                 self.add(&self.dinput, &self.dinput, &self.dresidual, n * W)?;
                 self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
             }
@@ -292,7 +332,7 @@ impl Engine {
             self.rotate
                 .embed_bwd(grid(E), du, self.draw.ptr(), self.tokens.ptr(), n as u32)?;
         }
-        if self.arm == Arm::Peri {
+        if self.arm != Arm::Original {
             self.rms_back(
                 self.gradients.ptr(),
                 self.params.ptr(),
@@ -309,12 +349,12 @@ impl Engine {
         let b2root = (1.0 - 0.98f64.powi(step as i32)).sqrt();
         unsafe {
             self.ops.adamw(
-                grid(PARAMETERS),
+                grid(self.params.len()),
                 self.params.ptr(),
                 self.moments.ptr(),
                 self.variances.ptr(),
                 self.gradients.ptr(),
-                PARAMETERS as u32,
+                self.params.len() as u32,
                 rate as f32,
                 1.0,
                 b1 as f32,
@@ -326,6 +366,10 @@ impl Engine {
 
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {
         Ok(self.logits.part(..rows * P).unwrap().read()?)
+    }
+
+    pub fn branch_gain(&self) -> Result<f32> {
+        Ok(self.params.part(PARAMETERS..=PARAMETERS).unwrap().read()?[0])
     }
 
     pub fn score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {

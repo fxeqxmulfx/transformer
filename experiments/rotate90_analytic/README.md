@@ -194,7 +194,7 @@ the first observed perfect score or at 10,000 updates.
 The original forward reproduced the three archived first perfect observations.
 The normalized-row Peri-RMSNorm model learned many held-out divisions, with
 at least 206 errors at every recorded checkpoint across the three seeds.
-The accuracy between consecutive observations is unknown. At update 300,
+The residual-gain experiment below measures the intervening updates. At update 300,
 median elapsed time including evaluation was 0.126 s for the original and
 0.131 s for Peri-RMSNorm in this six-run screen.
 
@@ -207,7 +207,7 @@ inner product is approximately 128 times their cosine similarity.
 Dividing the same Peri-RMSNorm logits by √128 took mean held-out
 cross-entropy from 62.41–62.77 to 6.01–6.03. A positive scalar preserves
 every prediction at fixed weights. These forward-only measurements isolate
-the effect on initial loss. Whether a fixed or learnable scale improves
+the effect on initial loss. Whether a fixed or learnable logit scale improves
 first attainment during training remains open.
 
 From this directory, build with Rust 1.100 or later and a local checkout of
@@ -231,6 +231,50 @@ for trial in peri:11 original:11 original:17 peri:17 peri:23 original:23; do
     arm=${trial%:*}
     seed=${trial#*:}
     target/release/rotate90-silu "$arm" "$seed" 10000 10 "$out/$arm-$seed.csv"
+done
+```
+
+### A learnable scalar on the normalized FFN output
+
+Does learning the amplitude of the FFN branch help the Peri-RMSNorm model
+reach a perfect held-out step? In `peri` the residual is `x + N(SiLU(x A))`.
+In `peri-gain` it is `x + γ N(SiLU(x A))`. The extra parameter is a single
+unconstrained FP32 scalar initialized to 1. All 28,801 parameters receive
+the same ordinary AdamW update, including weight decay 1. The output table,
+logit scale, batch order, initialization of E and A, and other hyperparameters
+match within each seed. Both models scored all 4,656 held-out equations
+after every update through 10,000 on the same Kernite 0.8.0 GPU backend.
+
+| Seed | Fixed γ best correct (step) | Learned γ best correct (step) | Learned γ correct at 10,000 | Minimum γ (step) | Final γ |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 11 | 4,410 (7,439) | 232 (8,420) | 189 | 0.5311 (265) | 0.8936 |
+| 17 | 4,292 (7,759) | 102 (132) | 75 | 0.1250 (1,086) | 0.8429 |
+| 23 | 4,467 (4,449) | 1,647 (5,659) | 1,341 | 0.5073 (287) | 0.9676 |
+
+The best held-out accuracy fell on each seed, from 94.72%, 92.18% and
+95.94% to 4.98%, 2.19% and 35.37%. All six trajectories stayed below 99%
+at every one of the 10,000 updates. Training-half accuracy at the final
+step also fell. The fixed runs solved 4,468, 4,425 and 4,490 training
+equations, and the learned-gain runs solved 285, 123 and 2,155. These
+observations apply to a scalar trained with the specified weight decay.
+
+The arms had bit-identical held-out logits at initialization on each seed.
+Every fixed run reproduced all 1,001 shared held-out scores and recorded
+losses from the ten-update evaluation schedule. The `check` command also
+tests the first AdamW gain update and compares its gradient at γ = 0.625
+with independent FP64 central differences on both a full batch and the
+48-row epoch tail. The largest absolute discrepancy was 1.3e-6.
+
+Using the release binary built above, run from this directory. Each CSV
+contains the held-out count and loss at every update. The `peri-gain`
+curves also include the learned scalar in the `branch_gain` column.
+
+```sh
+out=$(mktemp -d runs/kernite080-residual-gain.XXXXXXXX)
+for trial in peri-gain:11 peri:11 peri:17 peri-gain:17 peri-gain:23 peri:23; do
+    arm=${trial%:*}
+    seed=${trial#*:}
+    target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
 done
 ```
 

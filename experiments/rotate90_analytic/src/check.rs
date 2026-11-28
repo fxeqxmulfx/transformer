@@ -1,7 +1,7 @@
 //! Numerical checks and forward-only measurements of the tied classifier.
 use crate::{
     Arm, Result,
-    data::{BATCH, E, P, Row, Split, W, initial},
+    data::{BATCH, E, P, PARAMETERS, Row, Sampler, Split, W, initial},
     engine::Engine,
 };
 
@@ -16,7 +16,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
         .0
         .iter()
         .map(|row| {
-            if arm == Arm::Peri {
+            if arm != Arm::Original {
                 norm(row)
             } else {
                 row.to_vec()
@@ -38,16 +38,16 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 pre / (1.0 + (-pre).exp())
             })
             .collect();
-        let (skip, write) = if arm == Arm::Peri {
-            (&input, norm(&act))
-        } else {
-            (&raw, act)
+        let (skip, write, gain) = match arm {
+            Arm::Peri => (&input, norm(&act), 1.0),
+            Arm::PeriGain => (&input, norm(&act), p[PARAMETERS]),
+            Arm::Original => (&raw, act, 1.0),
         };
         let h = norm(
             &skip
                 .iter()
                 .zip(write)
-                .map(|(a, b)| a + b)
+                .map(|(a, b)| a + gain * b)
                 .collect::<Vec<_>>(),
         );
         let logits: Vec<_> = embedding
@@ -61,12 +61,57 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     total / rows.len() as f64
 }
 
+fn central_difference(arm: Arm, p: &mut [f64], rows: &[Row], index: usize) -> f64 {
+    let original = p[index];
+    p[index] = original + 1e-5;
+    let plus = loss(arm, p, rows);
+    p[index] = original - 1e-5;
+    let minus = loss(arm, p, rows);
+    p[index] = original;
+    (plus - minus) / 2e-5
+}
+
+fn check_gain_batches() -> Result<()> {
+    let arm = Arm::PeriGain;
+    let split = Split::new(11);
+    let mut sampler = Sampler::new(11);
+    let mut p: Vec<_> = initial(11).into_iter().map(f64::from).collect();
+    p.push(0.625);
+    let mut gpu = Engine::new(arm, 11)?;
+    gpu.params.part_mut(PARAMETERS..).unwrap().write(&[0.625])?;
+    for step in 1..=split.train.len().div_ceil(BATCH) {
+        let indices = sampler.next();
+        if step != 1 && indices.len() == BATCH {
+            continue;
+        }
+        let rows: Vec<_> = indices.iter().map(|&index| split.train[index]).collect();
+        gpu.forward(&rows)?;
+        gpu.backward(rows.len())?;
+        let grad = gpu.gradients.part(PARAMETERS..).unwrap().read()?[0];
+        let reference = central_difference(arm, &mut p, &rows, PARAMETERS);
+        let error = (f64::from(grad) - reference).abs();
+        if !error.is_finite() || error > 3e-5 * (1.0 + reference.abs()) {
+            return Err(format!("{}-row gain gradient: {grad} vs {reference}", rows.len()).into());
+        }
+        println!(
+            "{}-row gain gradient {grad:.6}, FP64 difference {error:.3e}",
+            rows.len()
+        );
+    }
+    Ok(())
+}
+
 pub fn check() -> Result<()> {
     // a=b exercises both lookups into one E row. Rows 0 and 7 also occur as targets.
     let rows = [[0, 1, 0], [7, 7, 1], [14, 2, 7], [3, 5, 20], [96, 1, 96]];
-    for arm in [Arm::Original, Arm::Peri] {
+    for arm in [Arm::Original, Arm::Peri, Arm::PeriGain] {
         let mut gpu = Engine::new(arm, 11)?;
         let mut p: Vec<_> = initial(11).into_iter().map(f64::from).collect();
+        if arm == Arm::PeriGain {
+            // Non-unit gain exercises the scaled branch gradient as well as dgamma.
+            p.push(0.625);
+            gpu.params.part_mut(PARAMETERS..).unwrap().write(&[0.625])?;
+        }
         let (_, actual) = gpu.score(&rows)?;
         let expected = loss(arm, &p, &rows);
         if (expected - actual).abs() > 2e-5 * (1.0 + expected.abs()) {
@@ -75,7 +120,7 @@ pub fn check() -> Result<()> {
         gpu.backward(rows.len())?;
         let grad = gpu.gradients.read()?;
         let mut max_error = 0.0f64;
-        for j in [
+        let mut coordinates = vec![
             0,
             W + 1,
             2 * W,
@@ -86,14 +131,12 @@ pub fn check() -> Result<()> {
             E,
             E + 718,
             E + W * W - 1,
-        ] {
-            let original = p[j];
-            p[j] = original + 1e-5;
-            let plus = loss(arm, &p, &rows);
-            p[j] = original - 1e-5;
-            let minus = loss(arm, &p, &rows);
-            p[j] = original;
-            let reference = (plus - minus) / 2e-5;
+        ];
+        if arm == Arm::PeriGain {
+            coordinates.push(PARAMETERS);
+        }
+        for j in coordinates {
+            let reference = central_difference(arm, &mut p, &rows, j);
             let error = (reference - f64::from(grad[j])).abs();
             max_error = max_error.max(error);
             if !error.is_finite() || error > 3e-5 * (1.0 + reference.abs()) {
@@ -103,8 +146,44 @@ pub fn check() -> Result<()> {
         println!(
             "{arm:?} GPU forward and tied gradients pass; mean loss {actual:.6}, max coordinate error {max_error:.3e}"
         );
+        if arm == Arm::PeriGain {
+            let g = f64::from(grad[PARAMETERS]);
+            let expected = p[PARAMETERS] * (1.0 - 0.001) - 0.001 * g / (g.abs() + 1e-8);
+            gpu.update(1)?;
+            let actual = f64::from(gpu.branch_gain()?);
+            if (expected - actual).abs() > 1e-7 {
+                return Err(format!("step-1 AdamW gain: {actual} vs {expected}").into());
+            }
+        }
     }
-    Ok(())
+    for seed in [11, 17, 23] {
+        let rows = Split::new(seed).heldout;
+        let mut logits = Vec::with_capacity(rows.len() * P);
+        {
+            let mut fixed = Engine::new(Arm::Peri, seed)?;
+            for batch in rows.chunks(BATCH) {
+                fixed.forward(batch)?;
+                logits.extend(fixed.read_logits(batch.len())?);
+            }
+        }
+        let mut learned = Engine::new(Arm::PeriGain, seed)?;
+        for (batch, expected) in rows.chunks(BATCH).zip(logits.chunks(BATCH * P)) {
+            learned.forward(batch)?;
+            let actual = learned.read_logits(batch.len())?;
+            if !actual
+                .iter()
+                .zip(expected)
+                .all(|(x, y)| x.to_bits() == y.to_bits())
+            {
+                return Err(format!("seed {seed}: initial gain changed held-out logits").into());
+            }
+        }
+        println!(
+            "Seed {seed}: all {} held-out logits match at unit gain",
+            logits.len()
+        );
+    }
+    check_gain_batches()
 }
 
 pub fn initial_readout(seed: u32) -> Result<()> {

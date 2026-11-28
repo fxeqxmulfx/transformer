@@ -1,4 +1,4 @@
-//! Kernite kernels for the two operations specific to the dense SiLU equations.
+//! Kernite kernels for the dense SiLU equations and the scalar residual gain.
 #[kernite_macros::kernels]
 pub mod kernels {
     fn read(v: f32, base: u64, i: u32) {
@@ -23,6 +23,87 @@ pub mod kernels {
         for j in 0..5 {
             shfl.sync.bfly.b32(peer, x, 1 << j, 31, 0xffffffff);
             add.rn.f32(x, x, peer);
+        }
+    }
+
+    pub unsafe extern "ptx-kernel" fn gain_residual(
+        dst: *mut f32,
+        skip: *const f32,
+        branch: *const f32,
+        gain: *const f32,
+        count: u32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (x, y, gamma): (f32, f32, f32);
+        read(x, skip, i);
+        read(y, branch, i);
+        ld.global.f32(gamma, [gain]);
+        fma.rn.f32(x, gamma, y, x);
+        write(dst, i, x);
+    }
+
+    /// One warp per row computes dbranch = gamma * dresidual and its contribution to dgamma.
+    pub unsafe extern "ptx-kernel" fn gain_backward(
+        dbranch: *mut f32,
+        partials: *mut f32,
+        dresidual: *const f32,
+        branch: *const f32,
+        gain: *const f32,
+        rows: u32,
+    ) {
+        let (i, row, lane, at): (u32, u32, u32, u32);
+        index(i);
+        shr.u32(row, i, 5);
+        and.b32(lane, i, 31);
+        let pred_: pred;
+        setp.ge.u32(pred_, row, rows);
+        if pred_ {
+            ret();
+        }
+        let (gamma, dy, y, sum, dx): (f32, f32, f32, f32, f32);
+        ld.global.f32(gamma, [gain]);
+        mov.f32(sum, 0.0);
+        mad.lo.u32(at, row, 128, lane);
+        for j in 0..4 {
+            read(dy, dresidual, at);
+            read(y, branch, at);
+            fma.rn.f32(sum, y, dy, sum);
+            mul.rn.f32(dx, gamma, dy);
+            write(dbranch, at, dx);
+            add.u32(at, at, 32);
+        }
+        warp_sum(sum);
+        setp.eq.u32(pred_, lane, 0);
+        if pred_ {
+            write(partials, row, sum);
+        }
+    }
+
+    /// A single warp sums the row contributions for a minibatch of up to 512 equations.
+    pub unsafe extern "ptx-kernel" fn gain_sum(dst: *mut f32, partials: *const f32, rows: u32) {
+        let (lane, at): (u32, u32);
+        mov.u32(lane, tid.x);
+        let (sum, value): (f32, f32);
+        let active: pred;
+        mov.f32(sum, 0.0);
+        for j in 0..16 {
+            add.u32(at, lane, 32 * j);
+            setp.lt.u32(active, at, rows);
+            if active {
+                read(value, partials, at);
+                add.rn.f32(sum, sum, value);
+            }
+        }
+        warp_sum(sum);
+        setp.eq.u32(active, lane, 0);
+        if active {
+            st.global.f32([dst], sum);
         }
     }
 

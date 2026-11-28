@@ -20,6 +20,7 @@ mod engine;
 pub enum Arm {
     Original,
     Peri,
+    PeriGain,
 }
 
 fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()> {
@@ -33,11 +34,16 @@ fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()
     gpu.cuda.sync()?;
     let file = OpenOptions::new().create_new(true).write(true).open(path)?;
     let mut log = BufWriter::new(file);
+    let (extra_column, initial_gain) = if arm == Arm::PeriGain {
+        (",branch_gain", ",1")
+    } else {
+        ("", "")
+    };
     writeln!(
         log,
-        "step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds"
+        "step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds{extra_column}"
     )?;
-    writeln!(log, "0,{initial},{HALF},{loss:.9},0")?;
+    writeln!(log, "0,{initial},{HALF},{loss:.9},0{initial_gain}")?;
     log.flush()?;
     println!(
         "{arm:?} seed {seed} on {}: step 0 {initial}/{HALF}, loss {loss:.5}",
@@ -54,7 +60,11 @@ fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()
         if step.is_multiple_of(eval_every) || step == cap {
             let (correct, loss) = gpu.score(&split.heldout)?;
             let secs = start.elapsed().as_secs_f64();
-            writeln!(log, "{step},{correct},{HALF},{loss:.9},{secs:.6}")?;
+            write!(log, "{step},{correct},{HALF},{loss:.9},{secs:.6}")?;
+            if arm == Arm::PeriGain {
+                write!(log, ",{:.9}", gpu.branch_gain()?)?;
+            }
+            writeln!(log)?;
             log.flush()?;
             if correct > best.1 {
                 best = (step, correct);
@@ -86,7 +96,8 @@ fn main() -> Result<()> {
             let arm = match arm.as_str() {
                 "original" => Arm::Original,
                 "peri" => Arm::Peri,
-                _ => return Err("arm must be original or peri".into()),
+                "peri-gain" => Arm::PeriGain,
+                _ => return Err("arm must be original, peri or peri-gain".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
@@ -95,6 +106,6 @@ fn main() -> Result<()> {
             }
             run(arm, seed.parse()?, cap, eval_every, Path::new(output))
         }
-        _ => Err("usage: rotate90-silu check | initial-readout SEED | (original|peri) SEED CAP EVAL_EVERY NEW_CSV".into()),
+        _ => Err("usage: rotate90-silu check | initial-readout SEED | (original|peri|peri-gain) SEED CAP EVAL_EVERY NEW_CSV".into()),
     }
 }
