@@ -1,5 +1,5 @@
-use crate::data::{self, BATCH, E, P, PARAMETERS, Row, W};
-use crate::{Arm, Result, dense, gemm, ops, rotate};
+use crate::data::{self, BATCH, P, PARAMETERS, Row};
+use crate::{AdamW, Arm, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
 type F = Buffer<f32>;
@@ -21,7 +21,7 @@ pub struct Engine {
     arm: Arm,
     ops: ops::kernels::Kernels,
     dense: dense::kernels::Kernels,
-    rotate: rotate::kernels::Kernels,
+    lookup: lookup::kernels::Kernels,
     gemm: gemm::kernels::Kernels,
     tokens: Buffer<u32>,
     labels: Buffer<u32>,
@@ -51,8 +51,9 @@ pub struct Engine {
 impl Engine {
     pub fn new(arm: Arm, seed: u32) -> Result<Self> {
         let cuda = Cuda::new()?;
-        let channels = || cuda.alloc(BATCH * W);
-        let mut initial = data::initial(seed);
+        let width = arm.width();
+        let channels = || cuda.alloc(BATCH * width);
+        let mut initial = data::initial(seed, width);
         if arm == Arm::PeriGain {
             initial.push(1.0);
         }
@@ -64,12 +65,12 @@ impl Engine {
             arm,
             ops: ops::kernels::Kernels::load(&cuda)?,
             dense: dense::kernels::Kernels::load(&cuda)?,
-            rotate: rotate::kernels::Kernels::load(&cuda)?,
+            lookup: lookup::kernels::Kernels::load(&cuda)?,
             gemm: gemm::kernels::Kernels::load(&cuda)?,
             tokens: cuda.alloc(2 * BATCH)?,
             labels: cuda.alloc(BATCH)?,
-            embedding: cuda.alloc(E)?,
-            embedding_grad: cuda.alloc(E)?,
+            embedding: cuda.alloc(P * width)?,
+            embedding_grad: cuda.alloc(P * width)?,
             raw: channels()?,
             input: channels()?,
             module_input: channels()?,
@@ -84,7 +85,7 @@ impl Engine {
             dpre: channels()?,
             dinput: channels()?,
             draw: channels()?,
-            scratch: channels()?,
+            scratch: cuda.alloc(BATCH * width.max(P))?,
             logits: cuda.alloc(BATCH * P)?,
             dlogits: cuda.alloc(BATCH * P)?,
             losses: cuda.alloc(BATCH)?,
@@ -97,17 +98,28 @@ impl Engine {
     }
 
     fn readout_table(&self) -> Address {
-        match self.arm {
-            Arm::Original => self.params.ptr(),
-            _ => self.embedding.ptr(),
+        if self.arm.normalizes_readout() {
+            self.embedding.ptr()
+        } else {
+            self.params.ptr()
         }
     }
 
     fn ffn_input(&self) -> &F {
-        if self.arm.has_second_input_norm() {
+        if self.arm == Arm::Plain32 {
+            &self.raw
+        } else if self.arm.has_second_input_norm() {
             &self.module_input
         } else {
             &self.input
+        }
+    }
+
+    fn classifier_input(&self) -> &F {
+        if self.arm.has_final_norm() {
+            &self.hidden
+        } else {
+            &self.residual
         }
     }
 
@@ -153,20 +165,31 @@ impl Engine {
         Ok(self.scratch.ptr())
     }
 
-    fn rms(&self, dst: &F, x: Address, rows: usize) -> Result<()> {
+    fn norm_kernel<const BACK: bool>(
+        &self,
+        dst: Address,
+        x: Address,
+        grad: Address,
+        rows: usize,
+    ) -> Result<()> {
         unsafe {
-            self.dense
-                .norm::<false>(warps(rows), dst.ptr(), x, x, rows as u32)?;
+            if self.arm.width() == 32 {
+                self.dense
+                    .norm::<32, BACK>(warps(rows), dst, x, grad, rows as u32)?;
+            } else {
+                self.dense
+                    .norm::<128, BACK>(warps(rows), dst, x, grad, rows as u32)?;
+            }
         }
         Ok(())
     }
 
+    fn rms(&self, dst: &F, x: Address, rows: usize) -> Result<()> {
+        self.norm_kernel::<false>(dst.ptr(), x, x, rows)
+    }
+
     fn rms_back(&self, dst: Address, x: Address, g: &F, rows: usize) -> Result<()> {
-        unsafe {
-            self.dense
-                .norm::<true>(warps(rows), dst, x, g.ptr(), rows as u32)?;
-        }
-        Ok(())
+        self.norm_kernel::<true>(dst, x, g.ptr(), rows)
     }
 
     fn add(&self, dst: &F, x: &F, y: &F, n: usize) -> Result<()> {
@@ -179,18 +202,19 @@ impl Engine {
 
     pub fn forward(&mut self, rows: &[Row]) -> Result<()> {
         let n = rows.len();
+        let width = self.arm.width();
         assert!((1..=BATCH).contains(&n));
         let tokens: Vec<_> = rows.iter().flat_map(|r| [r[0], r[1]]).collect();
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
         self.labels.part_mut(..n).unwrap().write(&labels)?;
-        if self.arm != Arm::Original {
+        if self.arm.normalizes_readout() {
             self.rms(&self.embedding, self.params.ptr(), P)?;
         }
         // All ids are residues of the division table. The activation buffers hold BATCH full rows.
         unsafe {
-            self.rotate.embed(
-                grid(n * W),
+            self.lookup.embed(
+                grid(n * width),
                 self.raw.ptr(),
                 if self.arm.normalizes_operands() {
                     self.embedding.ptr()
@@ -198,32 +222,35 @@ impl Engine {
                     self.params.ptr()
                 },
                 self.tokens.ptr(),
-                (n * W) as u32,
+                (n * width) as u32,
+                width.ilog2(),
             )?;
         }
-        self.rms(&self.input, self.raw.ptr(), n)?;
+        if self.arm != Arm::Plain32 {
+            self.rms(&self.input, self.raw.ptr(), n)?;
+        }
         if self.arm.has_second_input_norm() {
             self.rms(&self.module_input, self.input.ptr(), n)?;
         }
         self.mm(
             self.pre.ptr(),
             self.ffn_input().ptr(),
-            self.params.at(E).unwrap(),
+            self.params.at(P * width).unwrap(),
             n,
-            W,
-            W,
+            width,
+            width,
         )?;
         unsafe {
             self.dense.silu::<false>(
-                grid(n * W),
+                grid(n * width),
                 self.act.ptr(),
                 self.pre.ptr(),
                 self.pre.ptr(),
-                (n * W) as u32,
+                (n * width) as u32,
             )?;
         }
         match self.arm {
-            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => {
+            Arm::Peri | Arm::PeriGain | Arm::FfnNorm32 | Arm::Input { .. } => {
                 self.rms(&self.write, self.act.ptr(), n)?;
                 let skip = if self.arm.normalizes_sum() {
                     &self.input
@@ -233,28 +260,32 @@ impl Engine {
                 if self.arm == Arm::PeriGain {
                     unsafe {
                         self.dense.gain_residual(
-                            grid(n * W),
+                            grid(n * width),
                             self.residual.ptr(),
                             skip.ptr(),
                             self.write.ptr(),
                             self.params.at(PARAMETERS).unwrap(),
-                            (n * W) as u32,
+                            (n * width) as u32,
                         )?;
                     }
                 } else {
-                    self.add(&self.residual, skip, &self.write, n * W)?;
+                    self.add(&self.residual, skip, &self.write, n * width)?;
                 }
             }
-            Arm::Original => self.add(&self.residual, &self.raw, &self.act, n * W)?,
+            Arm::Original | Arm::Plain32 => {
+                self.add(&self.residual, &self.raw, &self.act, n * width)?
+            }
         }
-        self.rms(&self.hidden, self.residual.ptr(), n)?;
+        if self.arm.has_final_norm() {
+            self.rms(&self.hidden, self.residual.ptr(), n)?;
+        }
         self.mm(
             self.logits.ptr(),
-            self.hidden.ptr(),
-            self.transpose(self.readout_table(), P, W)?,
+            self.classifier_input().ptr(),
+            self.transpose(self.readout_table(), P, width)?,
             n,
             P,
-            W,
+            width,
         )?;
         unsafe {
             self.ops.loss(
@@ -271,29 +302,37 @@ impl Engine {
     }
 
     pub fn backward(&self, n: usize) -> Result<()> {
-        let du = match self.arm {
-            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => self.embedding_grad.ptr(),
-            Arm::Original => self.gradients.ptr(),
+        let width = self.arm.width();
+        let e = P * width;
+        let du = if self.arm.normalizes_readout() {
+            self.embedding_grad.ptr()
+        } else {
+            self.gradients.ptr()
         };
         self.mm(
             self.dhidden.ptr(),
             self.dlogits.ptr(),
             self.readout_table(),
             n,
-            W,
+            width,
             P,
         )?;
         self.mm(
             du,
             self.transpose(self.dlogits.ptr(), n, P)?,
-            self.hidden.ptr(),
+            self.classifier_input().ptr(),
             P,
-            W,
+            width,
             n,
         )?;
-        self.rms_back(self.dresidual.ptr(), self.residual.ptr(), &self.dhidden, n)?;
+        let dresidual = if self.arm.has_final_norm() {
+            self.rms_back(self.dresidual.ptr(), self.residual.ptr(), &self.dhidden, n)?;
+            &self.dresidual
+        } else {
+            &self.dhidden
+        };
         let dact = match self.arm {
-            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => {
+            Arm::Peri | Arm::PeriGain | Arm::FfnNorm32 | Arm::Input { .. } => {
                 let dwrite = if self.arm == Arm::PeriGain {
                     // The upstream cross-entropy gradient already includes 1 / batch size.
                     unsafe {
@@ -301,7 +340,7 @@ impl Engine {
                             warps(n),
                             self.draw.ptr(),
                             self.scratch.ptr(),
-                            self.dresidual.ptr(),
+                            dresidual.ptr(),
                             self.write.ptr(),
                             self.params.at(PARAMETERS).unwrap(),
                             n as u32,
@@ -315,37 +354,37 @@ impl Engine {
                     }
                     &self.draw
                 } else {
-                    &self.dresidual
+                    dresidual
                 };
                 self.rms_back(self.dact.ptr(), self.act.ptr(), dwrite, n)?;
                 &self.dact
             }
-            Arm::Original => &self.dresidual,
+            Arm::Original | Arm::Plain32 => dresidual,
         };
         unsafe {
             self.dense.silu::<true>(
-                grid(n * W),
+                grid(n * width),
                 self.dpre.ptr(),
                 self.pre.ptr(),
                 dact.ptr(),
-                (n * W) as u32,
+                (n * width) as u32,
             )?;
         }
         self.mm(
-            self.gradients.at(E).unwrap(),
-            self.transpose(self.ffn_input().ptr(), n, W)?,
+            self.gradients.at(e).unwrap(),
+            self.transpose(self.ffn_input().ptr(), n, width)?,
             self.dpre.ptr(),
-            W,
-            W,
+            width,
+            width,
             n,
         )?;
         self.mm(
             self.dinput.ptr(),
             self.dpre.ptr(),
-            self.transpose(self.params.at(E).unwrap(), W, W)?,
+            self.transpose(self.params.at(e).unwrap(), width, width)?,
             n,
-            W,
-            W,
+            width,
+            width,
         )?;
         if self.arm.normalizes_sum() {
             let dstate_from_ffn = if self.arm.has_second_input_norm() {
@@ -354,26 +393,30 @@ impl Engine {
             } else {
                 &self.dinput
             };
-            self.add(&self.dinput, dstate_from_ffn, &self.dresidual, n * W)?;
+            self.add(&self.dinput, dstate_from_ffn, dresidual, n * width)?;
             self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
+        } else if self.arm == Arm::Plain32 {
+            self.add(&self.draw, &self.dinput, dresidual, n * width)?;
         } else {
             self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
-            self.add(&self.draw, &self.draw, &self.dresidual, n * W)?;
+            self.add(&self.draw, &self.draw, dresidual, n * width)?;
         }
         // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
-        let lookup_grad = if self.arm != Arm::Original && !self.arm.normalizes_operands() {
+        let lookup_grad = if self.arm.normalizes_readout() && !self.arm.normalizes_operands() {
             self.embedding_norm_backward()?;
             self.gradients.ptr()
         } else {
             du
         };
         unsafe {
-            self.rotate.embed_bwd(
-                grid(E),
+            self.lookup.embed_bwd(
+                grid(e),
                 lookup_grad,
                 self.draw.ptr(),
                 self.tokens.ptr(),
                 n as u32,
+                width.ilog2(),
+                e as u32,
             )?;
         }
         if self.arm.normalizes_operands() {
@@ -382,8 +425,8 @@ impl Engine {
         Ok(())
     }
 
-    pub fn update(&self, step: u32) -> Result<()> {
-        let rate = 0.01 * (f64::from(step) / 10.0).min(1.0);
+    pub fn update(&self, step: u32, optimizer: AdamW) -> Result<()> {
+        let rate = optimizer.learning_rate * (f64::from(step) / 10.0).min(1.0);
         let b1 = 1.0 - 0.9f64.powi(step as i32);
         let b2root = (1.0 - 0.98f64.powi(step as i32)).sqrt();
         unsafe {
@@ -395,7 +438,7 @@ impl Engine {
                 self.gradients.ptr(),
                 self.params.len() as u32,
                 rate as f32,
-                1.0,
+                optimizer.weight_decay,
                 b1 as f32,
                 b2root as f32,
             )?;

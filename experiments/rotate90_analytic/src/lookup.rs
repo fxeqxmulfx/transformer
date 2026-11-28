@@ -1,0 +1,130 @@
+//! Rotate90 lookup and its adjoint, adapted from fxeqxmulfx/grokking a9a22318,
+//! rotate90_complex/src/infrastructure/rotate.rs. Width is a power of two (32 or 128).
+#[kernite_macros::kernels]
+pub mod kernels {
+    fn load(x: f32, base: u64, i: u32) {
+        let p: u64;
+        mad.wide.u32(p, i, 4, base);
+        ld.global.f32(x, [p]);
+    }
+    fn store(base: u64, i: u32, x: f32) {
+        let p: u64;
+        mad.wide.u32(p, i, 4, base);
+        st.global.f32([p], x);
+    }
+    fn load_u(x: u32, base: u64, i: u32) {
+        let p: u64;
+        mad.wide.u32(p, i, 4, base);
+        ld.global.u32(x, [p]);
+    }
+    fn index(i: u32) {
+        let (b, t, n): (u32, u32, u32);
+        mov.u32(b, ctaid.x);
+        mov.u32(t, tid.x);
+        mov.u32(n, ntid.x);
+        mad.lo.u32(i, b, n, t);
+    }
+    pub unsafe extern "ptx-kernel" fn embed(
+        y: *mut f32,
+        p: *const f32,
+        tokens: *const u32,
+        count: u32,
+        log_width: u32,
+    ) {
+        let (i, row, col, a, b, at, mate, odd): (u32, u32, u32, u32, u32, u32, u32, u32);
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (width, mask): (u32, u32);
+        shl.b32(width, 1, log_width);
+        sub.u32(mask, width, 1);
+        shr.u32(row, i, log_width);
+        and.b32(col, i, mask);
+        mul.lo.u32(at, row, 2);
+        load_u(a, tokens, at);
+        add.u32(at, at, 1);
+        load_u(b, tokens, at);
+        mad.lo.u32(at, a, width, col);
+        let (u, v): (f32, f32);
+        load(u, p, at);
+        xor.b32(mate, col, 1);
+        mad.lo.u32(at, b, width, mate);
+        load(v, p, at);
+        and.b32(odd, col, 1);
+        setp.eq.u32(past, odd, 0);
+        if past {
+            neg.f32(v, v);
+        }
+        add.rn.f32(u, u, v);
+        store(y, i, u);
+    }
+    /// Add both operand paths to the readout gradient, including when a=b.
+    pub unsafe extern "ptx-kernel" fn embed_bwd(
+        g: *mut f32,
+        dx: *const f32,
+        tokens: *const u32,
+        batch: u32,
+        log_width: u32,
+        entries: u32,
+    ) {
+        let (i, word, col, row, a, b, at, mate, odd): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        index(i);
+        let yes: pred;
+        setp.ge.u32(yes, i, entries);
+        if yes {
+            ret();
+        }
+        let (width, mask): (u32, u32);
+        shl.b32(width, 1, log_width);
+        sub.u32(mask, width, 1);
+        shr.u32(word, i, log_width);
+        and.b32(col, i, mask);
+        xor.b32(mate, col, 1);
+        and.b32(odd, col, 1);
+        let (total, value): (f32, f32);
+        load(total, g, i);
+        mov.u32(row, 0);
+        label(iteration);
+        mul.lo.u32(at, row, 2);
+        load_u(a, tokens, at);
+        add.u32(at, at, 1);
+        load_u(b, tokens, at);
+        setp.eq.u32(yes, a, word);
+        if yes {
+            mad.lo.u32(at, row, width, col);
+            load(value, dx, at);
+            add.rn.f32(total, total, value);
+        }
+        setp.ne.u32(yes, b, word);
+        if yes {
+            bra(skip_b);
+        }
+        mad.lo.u32(at, row, width, mate);
+        load(value, dx, at);
+        setp.ne.u32(yes, odd, 0);
+        if yes {
+            neg.f32(value, value);
+        }
+        add.rn.f32(total, total, value);
+        label(skip_b);
+        add.u32(row, row, 1);
+        setp.lt.u32(yes, row, batch);
+        if yes {
+            bra(iteration);
+        }
+        store(g, i, total);
+    }
+}

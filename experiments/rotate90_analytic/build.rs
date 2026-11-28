@@ -18,7 +18,6 @@ fn main() {
         ("random", "domain/data"),
         ("gemm", "infrastructure/gemm"),
         ("ops", "infrastructure/ops"),
-        ("rotate", "infrastructure/rotate"),
     ] {
         let object = format!("{REV}:experiments/rotate90_complex/src/{source}.rs");
         let result = Command::new("git")

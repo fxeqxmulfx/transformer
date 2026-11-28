@@ -1,24 +1,25 @@
 //! Numerical checks and forward-only measurements of the tied classifier.
 use crate::{
-    Arm, Result,
+    AdamW, Arm, Result,
     data::{BATCH, E, P, PARAMETERS, Row, Sampler, Split, W, initial},
     engine::Engine,
 };
 
 fn norm(v: &[f64]) -> Vec<f64> {
-    let den = (1e-5 + v.iter().map(|x| x * x).sum::<f64>() / W as f64).sqrt();
+    let den = (1e-5 + v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
     v.iter().map(|x| x / den).collect()
 }
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
-    let raw_rows = p[..E].as_chunks::<W>().0;
-    let readout: Vec<Vec<f64>> = raw_rows
-        .iter()
+    let width = arm.width();
+    let e = P * width;
+    let readout: Vec<Vec<f64>> = p[..e]
+        .chunks_exact(width)
         .map(|row| {
-            if arm != Arm::Original {
-                norm(row)
-            } else {
+            if matches!(arm, Arm::Original | Arm::Plain32 | Arm::FfnNorm32) {
                 row.to_vec()
+            } else {
+                norm(row)
             }
         })
         .collect();
@@ -26,43 +27,50 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     for &[a, b, target] in rows {
         let lookup = |id: u32| -> &[f64] {
             match arm {
-                Arm::Original | Arm::Input { rows: false, .. } => &raw_rows[id as usize],
+                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Input { rows: false, .. } => {
+                    &p[id as usize * width..(id as usize + 1) * width]
+                }
                 _ => &readout[id as usize],
             }
         };
         let (a, b) = (lookup(a), lookup(b));
-        let raw: Vec<_> = (0..W)
+        let raw: Vec<_> = (0..width)
             .map(|j| {
                 let mate = b[j ^ 1];
                 a[j] + if j % 2 == 0 { -mate } else { mate }
             })
             .collect();
         let skip = match arm {
-            Arm::Original | Arm::Input { sum: false, .. } => raw,
+            Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Input { sum: false, .. } => raw,
             _ => norm(&raw),
         };
         let input = match arm {
-            Arm::Peri | Arm::PeriGain => skip.clone(),
+            Arm::Plain32 | Arm::Peri | Arm::PeriGain => skip.clone(),
             _ => norm(&skip),
         };
-        let act: Vec<_> = (0..W)
+        let act: Vec<_> = (0..width)
             .map(|j| {
-                let pre = (0..W).map(|i| input[i] * p[E + i * W + j]).sum::<f64>();
+                let pre = (0..width)
+                    .map(|i| input[i] * p[e + i * width + j])
+                    .sum::<f64>();
                 pre / (1.0 + (-pre).exp())
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Peri | Arm::Input { .. } => (norm(&act), 1.0),
+            Arm::Peri | Arm::FfnNorm32 | Arm::Input { .. } => (norm(&act), 1.0),
             Arm::PeriGain => (norm(&act), p[PARAMETERS]),
-            Arm::Original => (act, 1.0),
+            Arm::Original | Arm::Plain32 => (act, 1.0),
         };
-        let h = norm(
-            &skip
-                .iter()
-                .zip(write)
-                .map(|(a, b)| a + gain * b)
-                .collect::<Vec<_>>(),
-        );
+        let residual: Vec<_> = skip
+            .into_iter()
+            .zip(write)
+            .map(|(a, b)| a + gain * b)
+            .collect();
+        let h = if matches!(arm, Arm::Plain32 | Arm::FfnNorm32) {
+            residual
+        } else {
+            norm(&residual)
+        };
         let logits: Vec<_> = readout
             .iter()
             .map(|v| h.iter().zip(v).map(|(a, b)| a * b).sum::<f64>())
@@ -88,7 +96,7 @@ fn check_gain_batches() -> Result<()> {
     let arm = Arm::PeriGain;
     let split = Split::new(11);
     let mut sampler = Sampler::new(11);
-    let mut p: Vec<_> = initial(11).into_iter().map(f64::from).collect();
+    let mut p: Vec<_> = initial(11, W).into_iter().map(f64::from).collect();
     p.push(0.625);
     let mut gpu = Engine::new(arm, 11)?;
     gpu.params.part_mut(PARAMETERS..).unwrap().write(&[0.625])?;
@@ -117,14 +125,29 @@ fn check_gain_batches() -> Result<()> {
 pub fn check() -> Result<()> {
     // a=b exercises both lookups into one E row. Rows 0 and 7 also occur as targets.
     let rows = [[0, 1, 0], [7, 7, 1], [14, 2, 7], [3, 5, 20], [96, 1, 96]];
-    let arms = [Arm::Original, Arm::Peri, Arm::PeriGain].into_iter().chain(
+    let arms = [
+        Arm::Original,
+        Arm::Peri,
+        Arm::PeriGain,
+        Arm::Plain32,
+        Arm::FfnNorm32,
+    ]
+    .into_iter()
+    .chain(
         [true, false]
             .into_iter()
             .flat_map(|rows| [true, false].map(|sum| Arm::Input { rows, sum })),
     );
     for arm in arms {
         let mut gpu = Engine::new(arm, 11)?;
-        let mut p: Vec<_> = initial(11).into_iter().map(f64::from).collect();
+        let mut p: Vec<_> = initial(11, arm.width())
+            .into_iter()
+            .map(f64::from)
+            .collect();
+        let narrow = matches!(arm, Arm::Plain32 | Arm::FfnNorm32);
+        if narrow && (gpu.params.len() != 4128 || p.len() != 4128) {
+            return Err("expected exactly 4128 width-32 weights".into());
+        }
         if matches!(arm, Arm::Input { .. }) && gpu.params.len() != PARAMETERS {
             return Err("input normalization changed the parameter count".into());
         }
@@ -141,22 +164,26 @@ pub fn check() -> Result<()> {
         gpu.backward(rows.len())?;
         let grad = gpu.gradients.read()?;
         let mut max_error = 0.0f64;
-        let mut coordinates = vec![
-            0,
-            W + 1,
-            2 * W,
-            7 * W + 3,
-            20 * W + 4,
-            35 * W + 10,
-            (P - 1) * W + 41,
-            E,
-            E + 718,
-            E + W * W - 1,
-        ];
+        let mut coordinates: Vec<usize> = if narrow {
+            (0..p.len()).collect()
+        } else {
+            vec![
+                0,
+                W + 1,
+                2 * W,
+                7 * W + 3,
+                20 * W + 4,
+                35 * W + 10,
+                (P - 1) * W + 41,
+                E,
+                E + 718,
+                E + W * W - 1,
+            ]
+        };
         if arm == Arm::PeriGain {
             coordinates.push(PARAMETERS);
         }
-        for j in coordinates {
+        for &j in &coordinates {
             let reference = central_difference(arm, &mut p, &rows, j);
             let error = (reference - f64::from(grad[j])).abs();
             max_error = max_error.max(error);
@@ -165,16 +192,40 @@ pub fn check() -> Result<()> {
             }
         }
         println!(
-            "{arm:?} GPU forward and tied gradients pass; mean loss {actual:.6}, max coordinate error {max_error:.3e}"
+            "{arm:?} GPU forward and {} tied gradient coordinates pass; mean loss {actual:.6}, max coordinate error {max_error:.3e}",
+            coordinates.len()
         );
         if arm == Arm::PeriGain {
             let g = f64::from(grad[PARAMETERS]);
             let expected = p[PARAMETERS] * (1.0 - 0.001) - 0.001 * g / (g.abs() + 1e-8);
-            gpu.update(1)?;
+            gpu.update(1, AdamW::ORIGINAL)?;
             let actual = f64::from(gpu.branch_gain()?);
             if (expected - actual).abs() > 1e-7 {
                 return Err(format!("step-1 AdamW gain: {actual} vs {expected}").into());
             }
+        } else if narrow {
+            let optimizer = AdamW {
+                learning_rate: 0.1,
+                weight_decay: 0.0001,
+            };
+            gpu.update(1, optimizer)?;
+            let updated = gpu.params.read()?;
+            let mut max_error = 0.0_f64;
+            for ((before, &g), &after) in p.iter().zip(&grad).zip(&updated) {
+                let g = f64::from(g);
+                // Step 1 has rate 0.01 after warmup; bias correction cancels both moment factors.
+                let expected = before * (1.0 - 0.01 * 0.0001) - 0.01 * g / (g.abs() + 1e-8);
+                let error = (expected - f64::from(after)).abs();
+                if !error.is_finite() || error > 2e-7 {
+                    return Err(
+                        format!("width-32 AdamW first update: {after} vs {expected}").into(),
+                    );
+                }
+                max_error = max_error.max(error);
+            }
+            println!(
+                "{arm:?} AdamW first update matches FP64 for every weight, max error {max_error:.3e}"
+            );
         }
     }
     for seed in [11, 17, 23] {

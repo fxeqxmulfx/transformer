@@ -107,9 +107,9 @@ pub mod kernels {
         }
     }
 
-    /// One warp per width-128 row. Backward computes inv * (g - y * mean(y*g)).
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn norm<const BACK: bool>(
+    /// One warp per row. Backward computes inv * (g - y * mean(y*g)).
+    #[instances((32, false), (32, true), (128, false), (128, true))]
+    pub unsafe extern "ptx-kernel" fn norm<const WIDTH: usize, const BACK: bool>(
         dst: *mut f32,
         src: *const f32,
         grad: *const f32,
@@ -124,12 +124,12 @@ pub mod kernels {
         if past {
             ret();
         }
-        let (x, g): ([f32; 4], [f32; 4]);
+        let (x, g): ([f32; WIDTH / 32], [f32; WIDTH / 32]);
         let (ss, inv, dot, value): (f32, f32, f32, f32);
         mov.f32(ss, 0.0);
         mov.f32(dot, 0.0);
-        mad.lo.u32(at, row, 128, lane);
-        for j in 0..4 {
+        mad.lo.u32(at, row, WIDTH, lane);
+        for j in 0..WIDTH / 32 {
             read(x[j], src, at);
             fma.rn.f32(ss, x[j], x[j], ss);
             if BACK {
@@ -138,10 +138,10 @@ pub mod kernels {
             add.u32(at, at, 32);
         }
         warp_sum(ss);
-        fma.rn.f32(ss, ss, 0.0078125, 0.00001);
+        fma.rn.f32(ss, ss, 1.0 / (WIDTH as f32), 0.00001);
         sqrt.rn.f32(inv, ss);
         div.rn.f32(inv, 1.0, inv);
-        for j in 0..4 {
+        for j in 0..WIDTH / 32 {
             mul.rn.f32(x[j], x[j], inv);
             if BACK {
                 fma.rn.f32(dot, x[j], g[j], dot);
@@ -149,10 +149,10 @@ pub mod kernels {
         }
         if BACK {
             warp_sum(dot);
-            mul.rn.f32(dot, dot, 0.0078125);
+            mul.rn.f32(dot, dot, 1.0 / (WIDTH as f32));
         }
-        mad.lo.u32(at, row, 128, lane);
-        for j in 0..4 {
+        mad.lo.u32(at, row, WIDTH, lane);
+        for j in 0..WIDTH / 32 {
             if BACK {
                 mul.rn.f32(value, x[j], dot);
                 sub.rn.f32(value, g[j], value);

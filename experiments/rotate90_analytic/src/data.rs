@@ -8,10 +8,10 @@ pub const E: usize = P * W;
 pub const PARAMETERS: usize = E + W * W;
 pub type Row = [u32; 3];
 
-pub fn initial(seed: u32) -> Vec<f32> {
+pub fn initial(seed: u32, width: usize) -> Vec<f32> {
     let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
-    let mut weights = rng.normals(E, (1.0 / W as f64).sqrt());
-    weights.extend(rng.normals(W * W, (2.0 / W as f64).sqrt()));
+    let mut weights = rng.normals(P * width, (1.0 / width as f64).sqrt());
+    weights.extend(rng.normals(width * width, (2.0 / width as f64).sqrt()));
     weights
 }
 
@@ -79,7 +79,7 @@ mod tests {
                 .map(|v| format!("{v:02x}"))
                 .collect::<String>()
         };
-        let weights = initial(11);
+        let weights = initial(11, W);
         assert_eq!(
             digest(weights.iter().flat_map(|x| x.to_le_bytes()).collect()),
             "b90448461caff3b6e04bd9ead0a3f7e7f055e8c1cd71ce19f1069186c74ae04b"

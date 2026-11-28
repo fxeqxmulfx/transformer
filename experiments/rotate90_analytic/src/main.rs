@@ -15,12 +15,17 @@ mod check;
 mod data;
 mod dense;
 mod engine;
+mod lookup;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arm {
     Original,
     Peri,
     PeriGain,
+    /// Width-32 dense SiLU with a raw residual and tied, unnormalized readout.
+    Plain32,
+    /// Width-32 dense SiLU with RMSNorm immediately before and after the FFN only.
+    FfnNorm32,
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
     Input {
         rows: bool,
@@ -29,6 +34,22 @@ pub enum Arm {
 }
 
 impl Arm {
+    fn width(self) -> usize {
+        if matches!(self, Self::Plain32 | Self::FfnNorm32) {
+            32
+        } else {
+            data::W
+        }
+    }
+
+    fn normalizes_readout(self) -> bool {
+        !matches!(self, Self::Original | Self::Plain32 | Self::FfnNorm32)
+    }
+
+    fn has_final_norm(self) -> bool {
+        !matches!(self, Self::Plain32 | Self::FfnNorm32)
+    }
+
     fn normalizes_operands(self) -> bool {
         matches!(
             self,
@@ -48,7 +69,50 @@ impl Arm {
     }
 }
 
-fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()> {
+#[derive(Clone, Copy, Debug)]
+struct AdamW {
+    learning_rate: f64,
+    weight_decay: f32,
+}
+
+impl AdamW {
+    const ORIGINAL: Self = Self {
+        learning_rate: 0.01,
+        weight_decay: 1.0,
+    };
+
+    fn from_args(args: &[String]) -> Result<Self> {
+        let [learning_rate, weight_decay] = args else {
+            return if args.is_empty() {
+                Ok(Self::ORIGINAL)
+            } else {
+                Err("pass both LR and WEIGHT_DECAY".into())
+            };
+        };
+        let learning_rate: f64 = learning_rate.parse()?;
+        let weight_decay: f32 = weight_decay.parse()?;
+        if !((learning_rate as f32).is_finite()
+            && learning_rate >= 0.0
+            && weight_decay.is_finite()
+            && weight_decay >= 0.0)
+        {
+            return Err("LR and WEIGHT_DECAY must be finite and nonnegative".into());
+        }
+        Ok(Self {
+            learning_rate,
+            weight_decay,
+        })
+    }
+}
+
+fn run(
+    arm: Arm,
+    seed: u32,
+    cap: u32,
+    eval_every: u32,
+    path: &Path,
+    optimizer: AdamW,
+) -> Result<()> {
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let mut gpu = Engine::new(arm, seed)?;
@@ -71,8 +135,10 @@ fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()
     writeln!(log, "0,{initial},{HALF},{loss:.9},0{initial_gain}")?;
     log.flush()?;
     println!(
-        "{arm:?} seed {seed} on {}: step 0 {initial}/{HALF}, loss {loss:.5}",
-        gpu.cuda.name()
+        "{arm:?} seed {seed} on {}, lr {}, weight decay {}: step 0 {initial}/{HALF}, loss {loss:.5}",
+        gpu.cuda.name(),
+        optimizer.learning_rate,
+        optimizer.weight_decay
     );
     let start = Instant::now();
     let mut first99 = None;
@@ -81,7 +147,7 @@ fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()
         let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
         gpu.forward(&batch)?;
         gpu.backward(batch.len())?;
-        gpu.update(step)?;
+        gpu.update(step, optimizer)?;
         if step.is_multiple_of(eval_every) || step == cap {
             let (correct, loss) = gpu.score(&split.heldout)?;
             let secs = start.elapsed().as_secs_f64();
@@ -117,26 +183,28 @@ fn main() -> Result<()> {
     match args.as_slice() {
         [cmd] if cmd == "check" => check::check(),
         [cmd, seed] if cmd == "initial-readout" => check::initial_readout(seed.parse()?),
-        [arm, seed, cap, eval_every, output] => {
+        [arm, seed, cap, eval_every, output, optimizer @ ..] => {
             let arm = match arm.as_str() {
                 "original" => Arm::Original,
                 "peri" => Arm::Peri,
                 "peri-gain" => Arm::PeriGain,
+                "plain32" => Arm::Plain32,
+                "ffn-norm32" => Arm::FfnNorm32,
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
             if !(1..=10000).contains(&cap) || !(1..=cap).contains(&eval_every) {
                 return Err("require 1 <= evaluation interval <= cap <= 10000".into());
             }
-            run(arm, seed.parse()?, cap, eval_every, Path::new(output))
+            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | initial-readout SEED | ARM SEED CAP EVAL_EVERY NEW_CSV"
+            "usage: rotate90-silu check | initial-readout SEED | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY]"
                 .into(),
         ),
     }

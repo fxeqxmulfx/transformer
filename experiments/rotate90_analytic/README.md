@@ -212,9 +212,10 @@ first attainment during training remains open.
 
 From this directory, build with Rust 1.100 or later and a local checkout of
 `fxeqxmulfx/grokking` containing commit `a9a2231893f3dc64683bf6e2d8574960b4739d60`.
-The build reads the FP32 matrix product, embedding, classification, AdamW and
-RNG code from that commit. The remaining kernels implement SiLU and RMSNorm
-with epsilon 1e-5. The fixture test checks archived hashes of the seed-11
+The build reads the FP32 matrix product, classification, AdamW and RNG code
+from that commit. The local Rotate90 lookup and its adjoint adapt the same
+implementation to widths 32 and 128. The remaining kernels implement SiLU and
+RMSNorm with epsilon 1e-5. The fixture test checks archived hashes of the seed-11
 weights, both split halves and the first 21 minibatches. The GPU check compares
 both forwards and selected tied-embedding and A gradients with an independent
 scalar FP64 loss and central differences.
@@ -329,6 +330,57 @@ out=$(mktemp -d runs/kernite080-input-norm.XXXXXXXX)
 for arm in input-none input-both input-rows input-sum; do
     for seed in 11 17 23; do
         target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
+    done
+done
+```
+
+### Width 32 with raw embeddings and readout
+
+Can a width-32 Rotate90 model with 4,128 learned weights reach a perfect
+held-out step? E has shape 97 × 32 and A has shape 32 × 32. Both arms use
+raw operand rows, the direct residual `r = E[a] + J(E[b])`, and the logits
+`z[q] = dot(h, E[q])`. Their only architectural difference is the FFN branch.
+
+```text
+plain32       h = r + SiLU(r A)
+ffn-norm32    h = r + N(SiLU(N(r) A))
+```
+
+`N` is RMSNorm across the 32 channels with epsilon 1e-5 and fixed unit
+gain. The matrix initialization uses variances 1/32 for E and 2/32 for A.
+Each seed determines the same weights, split and batch order in both arms.
+The batch size is 512 with a 48-row epoch tail. Ordinary AdamW uses betas
+(0.9, 0.98), epsilon 1e-8, and ten updates of linear warmup followed by a
+constant learning rate. Each step is scored on all 4,656 held-out rows.
+
+Each entry gives the best held-out count and the first update that attained it.
+
+| Branch | Learning rate | Weight decay | Seed 11 best (step) | Seed 17 best (step) | Seed 23 best (step) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `plain32` | 0.01 | 1 | 85 (193) | 84 (34) | 87 (11) |
+| `plain32` | 0.1 | 0.0001 | 4,573 (9,039) | 4,607 (9,113) | 4,575 (9,944) |
+| `ffn-norm32` | 0.1 | 0.0001 | 2,614 (6,929) | 3,686 (9,799) | 2,059 (7,279) |
+
+At learning rate 0.1 and weight decay 0.0001, adding RMSNorm immediately
+before and after the FFN lowered the held-out peak on all three seeds, from
+98.22%, 98.95% and 98.26% to 56.14%, 79.17% and 44.22%. The best run was
+three correct answers short of 99%. All nine runs finished 10,000 updates
+below the 99% threshold at every step. The two optimizer settings differ
+in both learning rate and decay.
+
+The GPU validation compares every one of the 4,128 gradient coordinates
+against central differences of a separate FP64 loss on five equations.
+The maximum absolute gradient error was 4.6e-8 for `plain32` and 2.5e-7
+for `ffn-norm32`. At learning rate 0.1 and weight decay 0.0001 the first
+AdamW update agreed with a separate FP64 calculation for every weight.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-width32.XXXXXXXX)
+for seed in 11 17 23; do
+    target/release/rotate90-silu plain32 "$seed" 10000 1 "$out/control-$seed.csv" 0.01 1
+    for arm in plain32 ffn-norm32; do
+        target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" 0.1 0.0001
     done
 done
 ```
