@@ -16,7 +16,10 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     let readout: Vec<Vec<f64>> = p[..e]
         .chunks_exact(width)
         .map(|row| {
-            if matches!(arm, Arm::Original | Arm::Plain32 | Arm::FfnNorm32) {
+            if matches!(
+                arm,
+                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32
+            ) {
                 row.to_vec()
             } else {
                 norm(row)
@@ -27,7 +30,11 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     for &[a, b, target] in rows {
         let lookup = |id: u32| -> &[f64] {
             match arm {
-                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Input { rows: false, .. } => {
+                Arm::Original
+                | Arm::Plain32
+                | Arm::FfnNorm32
+                | Arm::Abmod32
+                | Arm::Input { rows: false, .. } => {
                     &p[id as usize * width..(id as usize + 1) * width]
                 }
                 _ => &readout[id as usize],
@@ -41,7 +48,11 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let skip = match arm {
-            Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Input { sum: false, .. } => raw,
+            Arm::Original
+            | Arm::Plain32
+            | Arm::FfnNorm32
+            | Arm::Abmod32
+            | Arm::Input { sum: false, .. } => raw,
             _ => norm(&raw),
         };
         let input = match arm {
@@ -53,13 +64,17 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 let pre = (0..width)
                     .map(|i| input[i] * p[e + i * width + j])
                     .sum::<f64>();
-                pre / (1.0 + (-pre).exp())
+                if arm == Arm::Abmod32 {
+                    pre.max(0.0)
+                } else {
+                    pre / (1.0 + (-pre).exp())
+                }
             })
             .collect();
         let (write, gain) = match arm {
             Arm::Peri | Arm::FfnNorm32 | Arm::Input { .. } => (norm(&act), 1.0),
             Arm::PeriGain => (norm(&act), p[PARAMETERS]),
-            Arm::Original | Arm::Plain32 => (act, 1.0),
+            Arm::Original | Arm::Plain32 | Arm::Abmod32 => (act, 1.0),
         };
         let residual: Vec<_> = skip
             .into_iter()
@@ -131,6 +146,7 @@ pub fn check() -> Result<()> {
         Arm::PeriGain,
         Arm::Plain32,
         Arm::FfnNorm32,
+        Arm::Abmod32,
     ]
     .into_iter()
     .chain(
@@ -144,7 +160,7 @@ pub fn check() -> Result<()> {
             .into_iter()
             .map(f64::from)
             .collect();
-        let narrow = matches!(arm, Arm::Plain32 | Arm::FfnNorm32);
+        let narrow = matches!(arm, Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32);
         if narrow && (gpu.params.len() != 4128 || p.len() != 4128) {
             return Err("expected exactly 4128 width-32 weights".into());
         }

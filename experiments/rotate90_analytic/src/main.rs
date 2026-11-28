@@ -26,6 +26,8 @@ pub enum Arm {
     Plain32,
     /// Width-32 dense SiLU with RMSNorm immediately before and after the FFN only.
     FfnNorm32,
+    /// The published grokking_abmod W32 Fast model, with ReLU and a final RMSNorm.
+    Abmod32,
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
     Input {
         rows: bool,
@@ -35,7 +37,7 @@ pub enum Arm {
 
 impl Arm {
     fn width(self) -> usize {
-        if matches!(self, Self::Plain32 | Self::FfnNorm32) {
+        if matches!(self, Self::Plain32 | Self::FfnNorm32 | Self::Abmod32) {
             32
         } else {
             data::W
@@ -43,7 +45,10 @@ impl Arm {
     }
 
     fn normalizes_readout(self) -> bool {
-        !matches!(self, Self::Original | Self::Plain32 | Self::FfnNorm32)
+        !matches!(
+            self,
+            Self::Original | Self::Plain32 | Self::FfnNorm32 | Self::Abmod32
+        )
     }
 
     fn has_final_norm(self) -> bool {
@@ -81,10 +86,19 @@ impl AdamW {
         weight_decay: 1.0,
     };
 
-    fn from_args(args: &[String]) -> Result<Self> {
+    const ABMOD32_FAST: Self = Self {
+        learning_rate: 0.1,
+        weight_decay: 0.0001,
+    };
+
+    fn from_args(args: &[String], arm: Arm) -> Result<Self> {
         let [learning_rate, weight_decay] = args else {
             return if args.is_empty() {
-                Ok(Self::ORIGINAL)
+                Ok(if arm == Arm::Abmod32 {
+                    Self::ABMOD32_FAST
+                } else {
+                    Self::ORIGINAL
+                })
             } else {
                 Err("pass both LR and WEIGHT_DECAY".into())
             };
@@ -171,6 +185,21 @@ fn run(
             if correct == HALF || step == cap {
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
+                if correct == HALF && arm == Arm::Abmod32 {
+                    // Match the source checkpoint layout: raw little-endian E followed by A.
+                    let checkpoint = path.with_extension("f32");
+                    let weights: Vec<u8> = gpu
+                        .params
+                        .read()?
+                        .into_iter()
+                        .flat_map(f32::to_le_bytes)
+                        .collect();
+                    OpenOptions::new()
+                        .create_new(true)
+                        .write(true)
+                        .open(checkpoint)?
+                        .write_all(&weights)?;
+                }
                 return Ok(());
             }
         }
@@ -190,18 +219,19 @@ fn main() -> Result<()> {
                 "peri-gain" => Arm::PeriGain,
                 "plain32" => Arm::Plain32,
                 "ffn-norm32" => Arm::FfnNorm32,
+                "abmod32" => Arm::Abmod32,
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
             if !(1..=10000).contains(&cap) || !(1..=cap).contains(&eval_every) {
                 return Err("require 1 <= evaluation interval <= cap <= 10000".into());
             }
-            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer)?)
+            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
             "usage: rotate90-silu check | initial-readout SEED | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY]"

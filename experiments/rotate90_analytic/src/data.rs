@@ -79,11 +79,22 @@ mod tests {
                 .map(|v| format!("{v:02x}"))
                 .collect::<String>()
         };
-        let weights = initial(11, W);
-        assert_eq!(
-            digest(weights.iter().flat_map(|x| x.to_le_bytes()).collect()),
-            "b90448461caff3b6e04bd9ead0a3f7e7f055e8c1cd71ce19f1069186c74ae04b"
-        );
+        for (width, expected) in [
+            (
+                W,
+                "b90448461caff3b6e04bd9ead0a3f7e7f055e8c1cd71ce19f1069186c74ae04b",
+            ),
+            (
+                32,
+                "e81b4ca9d1d0625cbdcde867a6e22bb3ec84140651dcbe1b355ee1c32c36fe39",
+            ),
+        ] {
+            let weights = initial(11, width);
+            assert_eq!(
+                digest(weights.iter().flat_map(|x| x.to_le_bytes()).collect()),
+                expected
+            );
+        }
         let split = Split::new(11);
         for (rows, expected) in [
             (

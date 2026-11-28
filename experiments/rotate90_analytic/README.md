@@ -385,6 +385,60 @@ for seed in 11 17 23; do
 done
 ```
 
+### Published grokking_abmod W32 Fast
+
+Does the published W32 Fast model reach 100% on the held-out half? The
+source model has one dense ReLU branch. The same raw E supplies both operand
+lookups and all 97 output classes. The skip carries the raw sum.
+[Source architecture](https://github.com/fxeqxmulfx/grokking_abmod/blob/f24b8a399d213baa5159f188303f5f04727a2124/web/own-channel/README.md#architecture-and-initialization)
+
+```text
+r = E[a] + J(E[b])
+h = N(r + ReLU(N(r) A))
+logits = h Eᵀ
+```
+
+E is 97 × 32 and A is 32 × 32, giving 4,128 parameters. Both RMSNorms
+use epsilon 1e-5 and fixed unit gain. Both matrices have zero-mean normal
+initialization, with variance 1/32 for E and 2/32 for A. The seed determines
+the weights, 50/50 split and minibatch order. Each epoch visits 4,656
+training rows with nine batches of 512 and one of 48. The loss is mean
+answer-token cross entropy. AdamW uses a learning rate of 0.1, weight decay
+of 0.0001 on both matrices, betas (0.9, 0.98) and epsilon 1e-8. The rate
+rises linearly for ten updates and then stays at 0.1.
+[Source optimizer preset](https://github.com/fxeqxmulfx/grokking_abmod/blob/f24b8a399d213baa5159f188303f5f04727a2124/web/own-channel/src/optimizer-profiles.ts#L18-L22)
+
+Kernite 0.8.0 scored all 4,656 held-out rows at initialization and after
+every AdamW update, stopping at the first perfect held-out step.
+
+| Seed | First update ≥99% | Held-out correct then | First update at 100% | Training correct at that update |
+| ---: | ---: | ---: | ---: | ---: |
+| 11 | 389 | 4,610 | 580 | 4,656 |
+| 17 | 430 | 4,614 | 779 | 4,655 |
+| 23 | 269 | 4,617 | 481 | 4,656 |
+
+Sampling these curves at epoch boundaries gives the first ≥99% at epochs
+39, 43 and 27, matching the source Rust/CUDA runs. Loading the three
+first-hit checkpoints into the source W32 SIMD WebAssembly evaluator
+reproduced the table's training and held-out scores. The minimum held-out
+gap between the correct logit and its strongest competitor was 0.20675,
+0.16579 and 0.07524 respectively. These measurements cover three FP32
+trajectories. [Source first-hit table](https://github.com/fxeqxmulfx/grokking_abmod/blob/f24b8a399d213baa5159f188303f5f04727a2124/web/own-channel/README.md#optimizer-presets)
+
+The GPU check compared all 4,128 gradients to central differences of a
+scalar FP64 loss. The maximum absolute difference was 2.05e-7 or less.
+The seed-11 initialization matches the source checkpoint SHA-256.
+The following command uses the Fast defaults and saves the first perfect
+weights beside each CSV as little-endian FP32, first E then A, both row-major.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-abmod32.XXXXXXXX)
+for seed in 11 17 23; do
+    target/release/rotate90-silu abmod32 "$seed" 10000 1 "$out/abmod32-$seed.csv"
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

@@ -192,6 +192,21 @@ impl Engine {
         self.norm_kernel::<true>(dst, x, g.ptr(), rows)
     }
 
+    fn activation<const BACK: bool>(&self, dst: &F, grad: &F, count: usize) -> Result<()> {
+        let launch = grid(count);
+        let (dst, pre, grad) = (dst.ptr(), self.pre.ptr(), grad.ptr());
+        unsafe {
+            if self.arm == Arm::Abmod32 {
+                self.dense
+                    .relu::<BACK>(launch, dst, pre, grad, count as u32)?;
+            } else {
+                self.dense
+                    .silu::<BACK>(launch, dst, pre, grad, count as u32)?;
+            }
+        }
+        Ok(())
+    }
+
     fn add(&self, dst: &F, x: &F, y: &F, n: usize) -> Result<()> {
         unsafe {
             self.ops
@@ -240,15 +255,7 @@ impl Engine {
             width,
             width,
         )?;
-        unsafe {
-            self.dense.silu::<false>(
-                grid(n * width),
-                self.act.ptr(),
-                self.pre.ptr(),
-                self.pre.ptr(),
-                (n * width) as u32,
-            )?;
-        }
+        self.activation::<false>(&self.act, &self.pre, n * width)?;
         match self.arm {
             Arm::Peri | Arm::PeriGain | Arm::FfnNorm32 | Arm::Input { .. } => {
                 self.rms(&self.write, self.act.ptr(), n)?;
@@ -272,7 +279,7 @@ impl Engine {
                     self.add(&self.residual, skip, &self.write, n * width)?;
                 }
             }
-            Arm::Original | Arm::Plain32 => {
+            Arm::Original | Arm::Plain32 | Arm::Abmod32 => {
                 self.add(&self.residual, &self.raw, &self.act, n * width)?
             }
         }
@@ -359,17 +366,9 @@ impl Engine {
                 self.rms_back(self.dact.ptr(), self.act.ptr(), dwrite, n)?;
                 &self.dact
             }
-            Arm::Original | Arm::Plain32 => dresidual,
+            Arm::Original | Arm::Plain32 | Arm::Abmod32 => dresidual,
         };
-        unsafe {
-            self.dense.silu::<true>(
-                grid(n * width),
-                self.dpre.ptr(),
-                self.pre.ptr(),
-                dact.ptr(),
-                (n * width) as u32,
-            )?;
-        }
+        self.activation::<true>(&self.dpre, dact, n * width)?;
         self.mm(
             self.gradients.at(e).unwrap(),
             self.transpose(self.ffn_input().ptr(), n, width)?,

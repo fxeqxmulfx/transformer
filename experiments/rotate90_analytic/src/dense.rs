@@ -1,4 +1,4 @@
-//! Kernite kernels for the dense SiLU equations and the scalar residual gain.
+//! Kernite kernels for the dense Rotate90 models and the scalar residual gain.
 #[kernite_macros::kernels]
 pub mod kernels {
     fn read(v: f32, base: u64, i: u32) {
@@ -163,6 +163,34 @@ pub mod kernels {
             write(dst, at, value);
             add.u32(at, at, 32);
         }
+    }
+
+    /// grokking_abmod's dense ReLU uses the zero subgradient at the origin.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn relu<const BACK: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        grad: *const f32,
+        count: u32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (x, y, g): (f32, f32, f32);
+        read(x, src, i);
+        if BACK {
+            let active: pred;
+            setp.gt.f32(active, x, 0.0);
+            read(g, grad, i);
+            selp.f32(y, g, 0.0, active);
+        } else {
+            max.f32(y, x, 0.0);
+        }
+        write(dst, i, y);
     }
 
     #[instances(false, true)]
