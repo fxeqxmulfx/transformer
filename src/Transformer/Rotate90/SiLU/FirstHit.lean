@@ -8,7 +8,7 @@ public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Analysis.Calculus.Gradient.Basic
 
 /-!
-# First attainment of 100% by Rotate90 Dense with SiLU and AdamW
+# First attainment of 100% by Rotate90 Dense with Peri-RMSNorm, SiLU and AdamW
 
 The W128 Fast SiLU run in `experiments/rotate90_analytic/experiment.py` uses
 the split, initialization and sampler of `third_party/rotate90/reference.py`
@@ -16,8 +16,8 @@ the split, initialization and sampler of `third_party/rotate90/reference.py`
 The split shuffles the numerator-major table once. Each epoch shuffles the
 preceding training order in place. The final 48 rows form their own batch.
 
-The archived CUDA runs use FP32. This model evaluates Box–Muller, the network,
-its minibatch gradients and the AdamW update over the reals.
+The forward normalizes the operand and answer embeddings, rotated sum, SiLU branch output
+and final state. Box–Muller, the network, its minibatch gradients and AdamW use real arithmetic.
 -/
 
 @[expose] public section
@@ -162,7 +162,7 @@ The experiment uses the batch gradient without clipping. -/
 noncomputable def step (completed : ℕ) (s : RunState) : Option RunState := do
   let sampler ← samplerAtUpdate completed s.sampler
   let rows := batchRows s.table sampler completed
-  let g := gradient (siluLoss (1 / 100000) rows quotient) (weights s)
+  let g := gradient (siluPeriLoss (1 / 100000) rows quotient) (weights s)
   let rate := rotate90Rate (1 / 100) completed
   let optimizer (i : Coordinate) := Grokking.AdamW.scalarNativeStep
     (9 / 10) (98 / 100) (1 / 100000000) 1 rate (s.optimizer i) (g i)
@@ -176,7 +176,7 @@ noncomputable def run (seed : UInt32) : ℕ → Option RunState
 /-- Top-1 correctness on a held-out row, with ties resolved in token order 0 through 96. -/
 def heldoutRowCorrect (s : RunState) (i : Fin 4656) : Prop :=
   let row := heldoutRow s.table i
-  Grokking.Protocol.predict (siluLogit (1 / 100000) (weights s) row.1 row.2) = quotient row
+  Grokking.Protocol.predict (siluPeriLogit (1 / 100000) (weights s) row.1 row.2) = quotient row
 
 /-- Exact top-1 count on the disjoint second half of this run's split. -/
 noncomputable def heldoutCorrect (s : RunState) : ℕ := by
@@ -189,9 +189,9 @@ theorem heldoutCorrect_eq_full_iff (s : RunState) :
   classical
   simpa [heldoutCorrect] using Finset.card_filter_eq_iff (s := .univ) (p := heldoutRowCorrect s)
 
-/-- **Open.** For each UInt32 seed, ordinary AdamW on Rotate90 Dense SiLU predicts all 4,656
-held-out quotients modulo 97 correctly at a single update from 1 through 10,000. See
-`experiments/rotate90_analytic/README.md`, “First attainment by dense SiLU”. -/
+/-- **Open.** For each UInt32 seed, Rotate90 Dense SiLU with Peri-RMSNorm and ordinary AdamW
+classifies all 4,656 held-out divisions modulo 97 correctly at one update from 1 through 10,000. See
+`experiments/rotate90_analytic/README.md`, “First attainment with Peri-RMSNorm”. -/
 theorem reaches100 (seed : UInt32) :
     ∃ t : ℕ, 1 ≤ t ∧ t ≤ 10000 ∧
       ∃ s : RunState, run seed t = some s ∧ heldoutCorrect s = 4656 := by

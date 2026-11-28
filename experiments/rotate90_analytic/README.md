@@ -152,27 +152,36 @@ To regenerate the portable artifacts from the retained runs, run this from
 uv run --locked python ../experiments/rotate90_analytic/analyze.py
 ```
 
-## First attainment by dense SiLU
+## First attainment with Peri-RMSNorm
 
-For every unsigned 32-bit seed, does one W128 Fast dense SiLU run with ordinary
-bias-corrected AdamW attain 100% on its own held-out half by update
-10,000? This asks for one positive update, which may differ by seed.
-Each seed fixes the initialization, split and minibatch order together.
-The network must correctly predict all 4,656 quotients at that update. The
-dense branch applies RMSNorm to the sum of the two operand vectors (the second
-rotated) and adds its SiLU output directly to that sum. A final RMSNorm scales
-the resulting state before the dot products with the raw embedding rows.
-Top-1 prediction chooses the first maximum in token order 0 through 96.
+For each unsigned 32-bit seed, does the dense SiLU model below reach 100% on
+its own held-out half after 1 to 10,000 updates of ordinary bias-corrected AdamW?
+It uses the W128 Fast parameter shapes, initialization and training protocol. Let `N` be
+parameter-free RMSNorm across 128 channels with epsilon 1e-5, and `J` the
+quarter turn on each pair of adjacent channels.
 
-The Lean conjecture specifies the minibatch gradient, both Adam moments and
-the whole run from its seed in real arithmetic. Its sampler uses the same
-SplitMix64 streams, rejection rule and continuing permutations as the lab.
-The conjecture is open. The archived runs use FP32. [Lean statement](../../src/Transformer/Rotate90/SiLU/FirstHit.lean)
+```text
+U[q] = N(E[q])                       for each class q
+x    = N(U[a] + J(U[b]))
+h    = N(x + N(SiLU(x A)))
+z[q] = dot(h, U[q])
+```
 
-A proof must connect the gradients on the shuffled training half to the
-ordering of the 97 logits on the unseen half. It suffices to find, for each
-seed, one update at which the target wins those comparisons on every held-out row.
-Any subsequent predictions are unrestricted.
+E and A are the trainable matrices. Gradients flow through the same normalized
+row table U on input lookup and on output scoring. Top-1 chooses the first
+maximum in token order 0 through 96. [Lean forward](../../src/Transformer/Landscape/Neural/SiLU.lean)
+
+Each seed determines the split, initial parameters and every minibatch. A
+proof must connect the training gradients to the ordering of the 97 class logits
+on the held-out rows in real arithmetic. All 4,656 quotients must be correct at a single
+update, which may differ by seed. Later predictions are unrestricted.
+The conjecture is open. [Lean statement](../../src/Transformer/Rotate90/SiLU/FirstHit.lean)
+
+### Observations for the original dense SiLU model
+
+The archived FP32 runs used `v = E[a] + J(E[b])` and
+`z = N(v + SiLU(N(v) A)) Eᵀ`. The table records first hits for that forward.
+An observed first hit for the Peri-RMSNorm forward above is still unreported.
 
 | Seed | Correct at initialization | First observed update at 100% | First observed update at 99% or above | Correct at the first 99% crossing |
 | ---: | ---: | ---: | ---: | ---: |

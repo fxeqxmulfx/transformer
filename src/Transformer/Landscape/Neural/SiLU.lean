@@ -10,11 +10,10 @@ Source: `grokking_abmod/web/own-channel/README.md`, Architecture and
 initialization, revision f49969393a7482490d45483d8a4fd3046b1adede; the exact
 formula is recorded in `landscape_grokking_plan.md`, Model and protocol.
 
-The sole architectural change is ReLU -> SiLU. All E and A entries are free
-Euclidean coordinates. Input lookup and readout share the very same E.
-The loss retains both normalizations, the skip and every competing class.
-The labels and split are arbitrary fixed data, so the result applies to
-the browser's division table without dropping its zero residue.
+The measured dense baseline replaces ReLU with SiLU. The 100% first-attainment
+problem normalizes each embedding row for both lookup and readout, the rotated
+sum, the branch output before residual addition, and the final state. Both
+models train every entry of E and A and retain every competing class in the loss.
 -/
 
 @[expose] public section
@@ -152,5 +151,41 @@ example : 0 ≤ siluLoss (K := Fin 1) (1 / 100000)
 -- A zero shared embedding produces zero logits; there is no hidden bias.
 example : siluLogit (1 / 100000) (0 : SiluWeights (Fin 3) (Fin 1)) 0 1 2 = 0 := by
   simp [siluLogit, tiedReadout, siluEmbedding]
+
+/-- The dense SiLU block uses the same normalized embedding rows for both operands and the
+answer classes. RMSNorm also scales the rotated sum, the FFN output, and the residual sum.
+See `experiments/rotate90_analytic/README.md`, “First attainment with Peri-RMSNorm”. -/
+noncomputable def siluPeriLogit (eps : ℝ) (weights : SiluWeights V K) (a b q : V) : ℝ :=
+  let embedding := fun v => rmsNorm eps (siluEmbedding weights v)
+  let x := rmsNorm eps (tiedInput embedding a b)
+  let ffn := fun i => silu (dense (siluMatrix weights) x i)
+  let h := fun i => x i + rmsNorm eps ffn i
+  tiedReadout embedding (rmsNorm eps h) q
+
+/-- Minibatch mean cross-entropy of the Peri-RMSNorm forward used in the training recurrence. -/
+noncomputable def siluPeriLoss (eps : ℝ) (rows : Finset (V × V)) (target : V × V → V)
+    (weights : SiluWeights V K) : ℝ :=
+  meanCrossEntropy rows (fun r => siluPeriLogit eps weights r.1 r.2) target
+
+/-- The batch objective differentiated by AdamW is analytic for positive RMSNorm epsilon.
+See `experiments/rotate90_analytic/README.md`, “First attainment with Peri-RMSNorm”. -/
+theorem analyticAt_siluPeriLoss {eps : ℝ} (heps : 0 < eps) (rows : Finset (V × V))
+    (target : V × V → V) (x : SiluWeights V K) : AnalyticAt ℝ (siluPeriLoss eps rows target) x := by
+  apply analyticAt_meanCrossEntropy rows _ target
+  intro r _ q
+  have hE (v : V) (i : Channels K) :
+      AnalyticAt ℝ (fun w : SiluWeights V K => siluEmbedding w v i) x := by
+    simpa only [siluEmbedding] using analyticAt_parameter (I := SiluIndex V K) (.inl (v, i)) x
+  have hA (i j : Channels K) : AnalyticAt ℝ (fun w : SiluWeights V K => siluMatrix w i j) x := by
+    simpa only [siluMatrix] using analyticAt_parameter (I := SiluIndex V K) (.inr (i, j)) x
+  have hEmb := fun v => analyticAt_rmsNorm heps (hE v)
+  have hi := analyticAt_rmsNorm heps (analyticAt_tiedInput hEmb r.1 r.2)
+  have hf := fun i => analyticAt_silu_comp (analyticAt_dense hA hi i)
+  have hh := fun i => (hi i).fun_add (analyticAt_rmsNorm heps hf i)
+  exact analyticAt_tiedReadout hEmb (analyticAt_rmsNorm heps hh) q
+
+example : (0 : ℝ) < 1 / 100000 ∧ AnalyticAt ℝ (siluPeriLoss (K := Fin 1) (1 / 100000)
+    (Finset.univ : Finset (Fin 3 × Fin 3)) Prod.fst) 0 := by
+  exact ⟨by norm_num, analyticAt_siluPeriLoss (by norm_num) _ _ _⟩
 
 end Transformer.Landscape.Neural
