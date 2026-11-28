@@ -1,6 +1,6 @@
 //! Numerical checks and forward-only measurements of the tied classifier.
 use crate::{
-    AdamW, Arm, Result,
+    AdamW, Arm, ResidualNorm, Result,
     data::{BATCH, E, P, PARAMETERS, Row, Sampler, Split, W, initial},
     engine::Engine,
 };
@@ -59,11 +59,16 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             | Arm::FfnNorm32
             | Arm::Abmod32
             | Arm::Abmod32FfnNorm
+            | Arm::Abmod32RawInput(_)
             | Arm::Input { sum: false, .. } => raw,
             _ => norm(&raw),
         };
         let input = match arm {
-            Arm::Plain32 | Arm::Peri | Arm::PeriGain | Arm::Abmod32SumNorm { .. } => skip.clone(),
+            Arm::Plain32
+            | Arm::Peri
+            | Arm::PeriGain
+            | Arm::Abmod32SumNorm { .. }
+            | Arm::Abmod32RawInput(_) => skip.clone(),
             _ => norm(&skip),
         };
         let act: Vec<_> = (0..width)
@@ -73,7 +78,10 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                     .sum::<f64>();
                 if matches!(
                     arm,
-                    Arm::Abmod32 | Arm::Abmod32FfnNorm | Arm::Abmod32SumNorm { .. }
+                    Arm::Abmod32
+                        | Arm::Abmod32FfnNorm
+                        | Arm::Abmod32SumNorm { .. }
+                        | Arm::Abmod32RawInput(_)
                 ) {
                     pre.max(0.0)
                 } else {
@@ -86,16 +94,23 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             | Arm::FfnNorm32
             | Arm::Abmod32FfnNorm
             | Arm::Abmod32SumNorm { .. }
+            | Arm::Abmod32RawInput(ResidualNorm::BranchAndSum | ResidualNorm::Branch)
             | Arm::Input { .. } => (norm(&act), 1.0),
             Arm::PeriGain => (norm(&act), p[PARAMETERS]),
-            Arm::Original | Arm::Plain32 | Arm::Abmod32 => (act, 1.0),
+            Arm::Original
+            | Arm::Plain32
+            | Arm::Abmod32
+            | Arm::Abmod32RawInput(ResidualNorm::Sum) => (act, 1.0),
         };
         let residual: Vec<_> = skip
             .into_iter()
             .zip(write)
             .map(|(a, b)| a + gain * b)
             .collect();
-        let h = if matches!(arm, Arm::Plain32 | Arm::FfnNorm32) {
+        let h = if matches!(
+            arm,
+            Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32RawInput(ResidualNorm::Branch)
+        ) {
             residual
         } else {
             norm(&residual)
@@ -178,6 +193,9 @@ pub fn check() -> Result<()> {
             norm_operands: false,
             norm_readout: false,
         },
+        Arm::Abmod32RawInput(ResidualNorm::Sum),
+        Arm::Abmod32RawInput(ResidualNorm::BranchAndSum),
+        Arm::Abmod32RawInput(ResidualNorm::Branch),
     ]
     .into_iter()
     .chain(
@@ -267,7 +285,7 @@ pub fn check() -> Result<()> {
                 Arm::Abmod32SumNorm {
                     norm_operands: false,
                     ..
-                }
+                } | Arm::Abmod32RawInput(_)
             ) {
                 AdamW {
                     embedding_decay: 0.0,

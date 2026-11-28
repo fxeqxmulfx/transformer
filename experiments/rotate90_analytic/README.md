@@ -549,6 +549,32 @@ for checkpoint in "$out/abmod32-sum-raw-rows-0.f32" "$out/raw-decay-at-9009.f32"
 done
 ```
 
+### Three residual normalization formulas with raw FFN input
+
+With raw tied embeddings, set `r = E[a] + J(E[b])`, `f = ReLU(r A)`
+and `logits = h Eᵀ`. Only the formula for `h` varies. All three seed-11
+runs used the same W32 initialization, half-table split, minibatches and
+AdamW settings with learning rate 0.1, zero decay on E and 0.0001 decay on A.
+Every update was scored on the full held-out half.
+
+| Hidden state | First update ≥99% | Best held-out correct out of 4,656 | First update at best |
+| --- | ---: | ---: | ---: |
+| `N(r + f)` | 733 | 4,656 (100%) | 1,584 |
+| `N(r + N(f))` | — | 4,178 (89.73%) | 9,249 |
+| `r + N(f)` | — | 2,396 (51.46%) | 6,540 |
+
+The first model solved both halves at update 1,584. The other two ran to
+10,000 updates. To reproduce this comparison after the release build, run
+the following commands in the experiment directory.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-abmod32-h.XXXXXXXX)
+for placement in sum branch-and-sum branch; do
+    target/release/rotate90-silu "abmod32-raw-norm-$placement" 11 10000 1 "$out/$placement.csv" 0.1 0.0001 0
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

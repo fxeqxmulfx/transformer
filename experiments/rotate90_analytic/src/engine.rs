@@ -106,7 +106,7 @@ impl Engine {
     }
 
     fn ffn_input(&self) -> &F {
-        if self.arm == Arm::Plain32 {
+        if self.arm.uses_raw_ffn_input() {
             &self.raw
         } else if self.arm.has_second_input_norm() {
             &self.module_input
@@ -241,7 +241,7 @@ impl Engine {
                 width.ilog2(),
             )?;
         }
-        if self.arm != Arm::Plain32 {
+        if !self.arm.uses_raw_ffn_input() {
             self.rms(&self.input, self.raw.ptr(), n)?;
         }
         if self.arm.has_second_input_norm() {
@@ -256,37 +256,30 @@ impl Engine {
             width,
         )?;
         self.activation::<false>(&self.act, &self.pre, n * width)?;
-        match self.arm {
-            Arm::Peri
-            | Arm::PeriGain
-            | Arm::FfnNorm32
-            | Arm::Abmod32FfnNorm
-            | Arm::Abmod32SumNorm { .. }
-            | Arm::Input { .. } => {
-                self.rms(&self.write, self.act.ptr(), n)?;
-                let skip = if self.arm.normalizes_sum() {
-                    &self.input
-                } else {
-                    &self.raw
-                };
-                if self.arm == Arm::PeriGain {
-                    unsafe {
-                        self.dense.gain_residual(
-                            grid(n * width),
-                            self.residual.ptr(),
-                            skip.ptr(),
-                            self.write.ptr(),
-                            self.params.at(PARAMETERS).unwrap(),
-                            (n * width) as u32,
-                        )?;
-                    }
-                } else {
-                    self.add(&self.residual, skip, &self.write, n * width)?;
-                }
+        let branch = if self.arm.normalizes_ffn_output() {
+            self.rms(&self.write, self.act.ptr(), n)?;
+            &self.write
+        } else {
+            &self.act
+        };
+        let skip = if self.arm.normalizes_sum() {
+            &self.input
+        } else {
+            &self.raw
+        };
+        if self.arm == Arm::PeriGain {
+            unsafe {
+                self.dense.gain_residual(
+                    grid(n * width),
+                    self.residual.ptr(),
+                    skip.ptr(),
+                    branch.ptr(),
+                    self.params.at(PARAMETERS).unwrap(),
+                    (n * width) as u32,
+                )?;
             }
-            Arm::Original | Arm::Plain32 | Arm::Abmod32 => {
-                self.add(&self.residual, &self.raw, &self.act, n * width)?
-            }
+        } else {
+            self.add(&self.residual, skip, branch, n * width)?;
         }
         if self.arm.has_final_norm() {
             self.rms(&self.hidden, self.residual.ptr(), n)?;
@@ -345,40 +338,34 @@ impl Engine {
         } else {
             &self.dhidden
         };
-        let dact = match self.arm {
-            Arm::Peri
-            | Arm::PeriGain
-            | Arm::FfnNorm32
-            | Arm::Abmod32FfnNorm
-            | Arm::Abmod32SumNorm { .. }
-            | Arm::Input { .. } => {
-                let dwrite = if self.arm == Arm::PeriGain {
-                    // The upstream cross-entropy gradient already includes 1 / batch size.
-                    unsafe {
-                        self.dense.gain_backward(
-                            warps(n),
-                            self.draw.ptr(),
-                            self.scratch.ptr(),
-                            dresidual.ptr(),
-                            self.write.ptr(),
-                            self.params.at(PARAMETERS).unwrap(),
-                            n as u32,
-                        )?;
-                        self.dense.gain_sum(
-                            Grid::new(1, 32),
-                            self.gradients.at(PARAMETERS).unwrap(),
-                            self.scratch.ptr(),
-                            n as u32,
-                        )?;
-                    }
-                    &self.draw
-                } else {
-                    dresidual
-                };
-                self.rms_back(self.dact.ptr(), self.act.ptr(), dwrite, n)?;
-                &self.dact
+        let dwrite = if self.arm == Arm::PeriGain {
+            // The upstream cross-entropy gradient already includes 1 / batch size.
+            unsafe {
+                self.dense.gain_backward(
+                    warps(n),
+                    self.draw.ptr(),
+                    self.scratch.ptr(),
+                    dresidual.ptr(),
+                    self.write.ptr(),
+                    self.params.at(PARAMETERS).unwrap(),
+                    n as u32,
+                )?;
+                self.dense.gain_sum(
+                    Grid::new(1, 32),
+                    self.gradients.at(PARAMETERS).unwrap(),
+                    self.scratch.ptr(),
+                    n as u32,
+                )?;
             }
-            Arm::Original | Arm::Plain32 | Arm::Abmod32 => dresidual,
+            &self.draw
+        } else {
+            dresidual
+        };
+        let dact = if self.arm.normalizes_ffn_output() {
+            self.rms_back(self.dact.ptr(), self.act.ptr(), dwrite, n)?;
+            &self.dact
+        } else {
+            dwrite
         };
         self.activation::<true>(&self.dpre, dact, n * width)?;
         self.mm(
@@ -406,7 +393,7 @@ impl Engine {
             };
             self.add(&self.dinput, dstate_from_ffn, dresidual, n * width)?;
             self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
-        } else if self.arm == Arm::Plain32 {
+        } else if self.arm.uses_raw_ffn_input() {
             self.add(&self.draw, &self.dinput, dresidual, n * width)?;
         } else {
             self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;

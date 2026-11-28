@@ -17,6 +17,14 @@ mod dense;
 mod engine;
 mod lookup;
 
+/// Where RMSNorm acts in h = r + ReLU(r A) when the input and class rows are raw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResidualNorm {
+    Sum,
+    BranchAndSum,
+    Branch,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arm {
     Original,
@@ -35,6 +43,8 @@ pub enum Arm {
         norm_operands: bool,
         norm_readout: bool,
     },
+    /// W32 with raw inputs to ReLU's dense layer and a raw tied classifier.
+    Abmod32RawInput(ResidualNorm),
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
     Input {
         rows: bool,
@@ -67,12 +77,35 @@ impl Arm {
     fn is_abmod32(self) -> bool {
         matches!(
             self,
-            Self::Abmod32 | Self::Abmod32FfnNorm | Self::Abmod32SumNorm { .. }
+            Self::Abmod32
+                | Self::Abmod32FfnNorm
+                | Self::Abmod32SumNorm { .. }
+                | Self::Abmod32RawInput(_)
         )
     }
 
     fn has_final_norm(self) -> bool {
-        !matches!(self, Self::Plain32 | Self::FfnNorm32)
+        !matches!(
+            self,
+            Self::Plain32 | Self::FfnNorm32 | Self::Abmod32RawInput(ResidualNorm::Branch)
+        )
+    }
+
+    fn uses_raw_ffn_input(self) -> bool {
+        matches!(self, Self::Plain32 | Self::Abmod32RawInput(_))
+    }
+
+    fn normalizes_ffn_output(self) -> bool {
+        matches!(
+            self,
+            Self::Peri
+                | Self::PeriGain
+                | Self::FfnNorm32
+                | Self::Abmod32FfnNorm
+                | Self::Abmod32SumNorm { .. }
+                | Self::Input { .. }
+                | Self::Abmod32RawInput(ResidualNorm::BranchAndSum | ResidualNorm::Branch)
+        )
     }
 
     fn normalizes_operands(self) -> bool {
@@ -292,11 +325,14 @@ fn main() -> Result<()> {
                 "abmod32-sum-norm" => Arm::Abmod32SumNorm { norm_operands: true, norm_readout: true },
                 "abmod32-sum-raw-readout" => Arm::Abmod32SumNorm { norm_operands: true, norm_readout: false },
                 "abmod32-sum-raw-rows" => Arm::Abmod32SumNorm { norm_operands: false, norm_readout: false },
+                "abmod32-raw-norm-sum" => Arm::Abmod32RawInput(ResidualNorm::Sum),
+                "abmod32-raw-norm-branch-and-sum" => Arm::Abmod32RawInput(ResidualNorm::BranchAndSum),
+                "abmod32-raw-norm-branch" => Arm::Abmod32RawInput(ResidualNorm::Branch),
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, abmod32-sum-norm, abmod32-sum-raw-readout, abmod32-sum-raw-rows, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, abmod32-sum-norm, abmod32-sum-raw-readout, abmod32-sum-raw-rows, abmod32-raw-norm-sum, abmod32-raw-norm-branch-and-sum, abmod32-raw-norm-branch, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
