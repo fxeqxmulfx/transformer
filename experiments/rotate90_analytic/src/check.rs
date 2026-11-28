@@ -13,35 +13,28 @@ fn norm(v: &[f64]) -> Vec<f64> {
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     let width = arm.width();
     let e = P * width;
-    let readout: Vec<Vec<f64>> = p[..e]
-        .chunks_exact(width)
-        .map(|row| {
-            if matches!(
-                arm,
-                Arm::Original | Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32 | Arm::Abmod32FfnNorm
-            ) {
-                row.to_vec()
-            } else {
-                norm(row)
-            }
-        })
-        .collect();
+    let normalized: Vec<_> = p[..e].chunks_exact(width).map(norm).collect();
+    let table_row = |id: usize, unit_rms: bool| -> &[f64] {
+        if unit_rms {
+            &normalized[id]
+        } else {
+            &p[id * width..(id + 1) * width]
+        }
+    };
+    let norm_operands = matches!(
+        arm,
+        Arm::Peri | Arm::PeriGain | Arm::Input { rows: true, .. } | Arm::Abmod32SumNorm { .. }
+    );
+    let norm_classes = matches!(
+        arm,
+        Arm::Peri | Arm::PeriGain | Arm::Input { .. } | Arm::Abmod32SumNorm { norm_readout: true }
+    );
     let mut total = 0.0;
     for &[a, b, target] in rows {
-        let lookup = |id: u32| -> &[f64] {
-            match arm {
-                Arm::Original
-                | Arm::Plain32
-                | Arm::FfnNorm32
-                | Arm::Abmod32
-                | Arm::Abmod32FfnNorm
-                | Arm::Input { rows: false, .. } => {
-                    &p[id as usize * width..(id as usize + 1) * width]
-                }
-                _ => &readout[id as usize],
-            }
-        };
-        let (a, b) = (lookup(a), lookup(b));
+        let (a, b) = (
+            table_row(a as usize, norm_operands),
+            table_row(b as usize, norm_operands),
+        );
         let raw: Vec<_> = (0..width)
             .map(|j| {
                 let mate = b[j ^ 1];
@@ -58,7 +51,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             _ => norm(&raw),
         };
         let input = match arm {
-            Arm::Plain32 | Arm::Peri | Arm::PeriGain => skip.clone(),
+            Arm::Plain32 | Arm::Peri | Arm::PeriGain | Arm::Abmod32SumNorm { .. } => skip.clone(),
             _ => norm(&skip),
         };
         let act: Vec<_> = (0..width)
@@ -66,7 +59,10 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 let pre = (0..width)
                     .map(|i| input[i] * p[e + i * width + j])
                     .sum::<f64>();
-                if matches!(arm, Arm::Abmod32 | Arm::Abmod32FfnNorm) {
+                if matches!(
+                    arm,
+                    Arm::Abmod32 | Arm::Abmod32FfnNorm | Arm::Abmod32SumNorm { .. }
+                ) {
                     pre.max(0.0)
                 } else {
                     pre / (1.0 + (-pre).exp())
@@ -74,9 +70,11 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Peri | Arm::FfnNorm32 | Arm::Abmod32FfnNorm | Arm::Input { .. } => {
-                (norm(&act), 1.0)
-            }
+            Arm::Peri
+            | Arm::FfnNorm32
+            | Arm::Abmod32FfnNorm
+            | Arm::Abmod32SumNorm { .. }
+            | Arm::Input { .. } => (norm(&act), 1.0),
             Arm::PeriGain => (norm(&act), p[PARAMETERS]),
             Arm::Original | Arm::Plain32 | Arm::Abmod32 => (act, 1.0),
         };
@@ -90,9 +88,13 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
         } else {
             norm(&residual)
         };
-        let logits: Vec<_> = readout
-            .iter()
-            .map(|v| h.iter().zip(v).map(|(a, b)| a * b).sum::<f64>())
+        let logits: Vec<_> = (0..P)
+            .map(|q| {
+                h.iter()
+                    .zip(table_row(q, norm_classes))
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+            })
             .collect();
         let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         total += max - logits[target as usize]
@@ -152,6 +154,10 @@ pub fn check() -> Result<()> {
         Arm::FfnNorm32,
         Arm::Abmod32,
         Arm::Abmod32FfnNorm,
+        Arm::Abmod32SumNorm {
+            norm_readout: false,
+        },
+        Arm::Abmod32SumNorm { norm_readout: true },
     ]
     .into_iter()
     .chain(
@@ -165,10 +171,7 @@ pub fn check() -> Result<()> {
             .into_iter()
             .map(f64::from)
             .collect();
-        let narrow = matches!(
-            arm,
-            Arm::Plain32 | Arm::FfnNorm32 | Arm::Abmod32 | Arm::Abmod32FfnNorm
-        );
+        let narrow = arm.is_abmod32() || matches!(arm, Arm::Plain32 | Arm::FfnNorm32);
         if narrow && (gpu.params.len() != 4128 || p.len() != 4128) {
             return Err("expected exactly 4128 width-32 weights".into());
         }
@@ -179,6 +182,16 @@ pub fn check() -> Result<()> {
             // Non-unit gain exercises the scaled branch gradient as well as dgamma.
             p.push(0.625);
             gpu.params.part_mut(PARAMETERS..).unwrap().write(&[0.625])?;
+        }
+        if matches!(
+            arm,
+            Arm::Abmod32SumNorm {
+                norm_readout: false
+            }
+        ) {
+            // The next batch must discard this lookup gradient while retaining its own raw readout gradient.
+            gpu.forward(&rows[..2])?;
+            gpu.backward(2)?;
         }
         let (_, actual) = gpu.score(&rows)?;
         let expected = loss(arm, &p, &rows);

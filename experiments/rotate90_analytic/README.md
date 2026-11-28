@@ -469,6 +469,46 @@ target/release/rotate90-silu abmod32-ffn-norm 11 10000 1 "$base.csv"
 target/release/rotate90-silu dump-w32 "$base.f32" > "$base.weights.txt"
 ```
 
+### Pre-normalizing both W32 sums
+
+Does class-row normalization help when both arguments of each vector sum
+receive RMSNorm? W32 Fast uses the same 4,128 raw weights, ReLU, and
+parameter-free row-wise RMSNorm `N` with epsilon 1e-5. The normalized
+operand sum `s` supplies both the skip and the input to the FFN.
+
+```text
+U[i] = N(E[i])
+s    = N(U[a] + J(U[b]))
+h    = N(s + N(ReLU(s A)))
+z[q] = dot(h, E[q])   or   dot(h, U[q])
+```
+
+Seed 11 fixes the same initialization, 50/50 split and minibatch order in
+both Kernite 0.8.0 runs. AdamW uses the W32 Fast learning rate of 0.1 and
+weight decay of 0.0001. Every update was scored on all 4,656 held-out rows.
+
+| Class vector | First update ≥99% | Best held-out correct | First update at best | Held-out correct at 10,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Raw `E[q]` | 1,523 | 4,650 (99.87%) | 7,449 | 4,641 |
+| Normalized `U[q]` | 5,616 | 4,650 (99.87%) | 9,176 | 4,643 |
+
+Both runs had 4,611 correct at their first crossing of 99% and learned the
+entire training half by update 10,000. The raw readout reached 99% 4,093
+updates earlier. Both runs still made six held-out errors at their best.
+On a five-equation batch, the maximum absolute error in the 4,128 GPU
+gradients against FP64 central differences was below 1.41e-7 with raw class
+rows and below 2.43e-6 with normalized class rows.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-abmod32-sum.XXXXXXXX)
+for arm in abmod32-sum-raw-readout abmod32-sum-norm; do
+    base="$out/$arm-11"
+    target/release/rotate90-silu "$arm" 11 10000 1 "$base.csv"
+    target/release/rotate90-silu dump-w32 "$base.f32" > "$base.weights.txt"
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

@@ -223,7 +223,7 @@ impl Engine {
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
         self.labels.part_mut(..n).unwrap().write(&labels)?;
-        if self.arm.normalizes_readout() {
+        if self.arm.normalizes_readout() || self.arm.normalizes_operands() {
             self.rms(&self.embedding, self.params.ptr(), P)?;
         }
         // All ids are residues of the division table. The activation buffers hold BATCH full rows.
@@ -261,6 +261,7 @@ impl Engine {
             | Arm::PeriGain
             | Arm::FfnNorm32
             | Arm::Abmod32FfnNorm
+            | Arm::Abmod32SumNorm { .. }
             | Arm::Input { .. } => {
                 self.rms(&self.write, self.act.ptr(), n)?;
                 let skip = if self.arm.normalizes_sum() {
@@ -312,10 +313,12 @@ impl Engine {
         Ok(())
     }
 
-    pub fn backward(&self, n: usize) -> Result<()> {
+    pub fn backward(&mut self, n: usize) -> Result<()> {
         let width = self.arm.width();
         let e = P * width;
-        let du = if self.arm.normalizes_readout() {
+        let norm_readout = self.arm.normalizes_readout();
+        let norm_operands = self.arm.normalizes_operands();
+        let readout_grad = if norm_readout {
             self.embedding_grad.ptr()
         } else {
             self.gradients.ptr()
@@ -329,7 +332,7 @@ impl Engine {
             P,
         )?;
         self.mm(
-            du,
+            readout_grad,
             self.transpose(self.dlogits.ptr(), n, P)?,
             self.classifier_input().ptr(),
             P,
@@ -347,6 +350,7 @@ impl Engine {
             | Arm::PeriGain
             | Arm::FfnNorm32
             | Arm::Abmod32FfnNorm
+            | Arm::Abmod32SumNorm { .. }
             | Arm::Input { .. } => {
                 let dwrite = if self.arm == Arm::PeriGain {
                     // The upstream cross-entropy gradient already includes 1 / batch size.
@@ -409,11 +413,17 @@ impl Engine {
             self.add(&self.draw, &self.draw, dresidual, n * width)?;
         }
         // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
-        let lookup_grad = if self.arm.normalizes_readout() && !self.arm.normalizes_operands() {
+        if norm_readout && !norm_operands {
             self.embedding_norm_backward()?;
-            self.gradients.ptr()
+        }
+        let lookup_grad = if norm_operands {
+            if !norm_readout {
+                // The raw classifier already wrote dE. Start the lookup contribution to dU afresh.
+                self.embedding_grad.zero()?;
+            }
+            self.embedding_grad.ptr()
         } else {
-            du
+            self.gradients.ptr()
         };
         unsafe {
             self.lookup.embed_bwd(
@@ -426,8 +436,16 @@ impl Engine {
                 e as u32,
             )?;
         }
-        if self.arm.normalizes_operands() {
+        if norm_operands && norm_readout {
             self.embedding_norm_backward()?;
+        } else if norm_operands {
+            self.rms_back(
+                self.scratch.ptr(),
+                self.params.ptr(),
+                &self.embedding_grad,
+                P,
+            )?;
+            self.add(&self.gradients, &self.gradients, &self.scratch, e)?;
         }
         Ok(())
     }

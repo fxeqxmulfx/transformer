@@ -38,3 +38,8 @@ change was to add a parameter-free RMSNorm after ReLU, just before the
 residual addition. With the same initial weights and minibatches, the best
 score in 10,000 updates was 4,408 of 4,656 (94.67%), at update 9,599.
 [Matched Rotate90 runs](experiments/rotate90_analytic/README.md#normalizing-the-w32-fast-ffn-output)
+
+Applying RMSNorm to both arguments of each vector sum took the same seed to
+4,650 of 4,656 (99.87%). With raw class rows the model first crossed 99% at
+update 1,523. Normalized class rows reached the same peak and first crossed
+99% at update 5,616. [Class-row comparison](experiments/rotate90_analytic/README.md#pre-normalizing-both-w32-sums)

@@ -30,6 +30,10 @@ pub enum Arm {
     Abmod32,
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
+    /// W32 Fast with RMSNorm on both inputs to each addition and optional class-row RMSNorm.
+    Abmod32SumNorm {
+        norm_readout: bool,
+    },
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
     Input {
         rows: bool,
@@ -39,10 +43,7 @@ pub enum Arm {
 
 impl Arm {
     fn width(self) -> usize {
-        if matches!(
-            self,
-            Self::Plain32 | Self::FfnNorm32 | Self::Abmod32 | Self::Abmod32FfnNorm
-        ) {
+        if self.is_abmod32() || matches!(self, Self::Plain32 | Self::FfnNorm32) {
             32
         } else {
             data::W
@@ -50,14 +51,20 @@ impl Arm {
     }
 
     fn normalizes_readout(self) -> bool {
-        !matches!(
+        matches!(
             self,
-            Self::Original | Self::Plain32 | Self::FfnNorm32 | Self::Abmod32 | Self::Abmod32FfnNorm
+            Self::Peri
+                | Self::PeriGain
+                | Self::Input { .. }
+                | Self::Abmod32SumNorm { norm_readout: true }
         )
     }
 
     fn is_abmod32(self) -> bool {
-        matches!(self, Self::Abmod32 | Self::Abmod32FfnNorm)
+        matches!(
+            self,
+            Self::Abmod32 | Self::Abmod32FfnNorm | Self::Abmod32SumNorm { .. }
+        )
     }
 
     fn has_final_norm(self) -> bool {
@@ -67,14 +74,20 @@ impl Arm {
     fn normalizes_operands(self) -> bool {
         matches!(
             self,
-            Self::Peri | Self::PeriGain | Self::Input { rows: true, .. }
+            Self::Peri
+                | Self::PeriGain
+                | Self::Abmod32SumNorm { .. }
+                | Self::Input { rows: true, .. }
         )
     }
 
     fn normalizes_sum(self) -> bool {
         matches!(
             self,
-            Self::Peri | Self::PeriGain | Self::Input { sum: true, .. }
+            Self::Peri
+                | Self::PeriGain
+                | Self::Abmod32SumNorm { .. }
+                | Self::Input { sum: true, .. }
         )
     }
 
@@ -194,7 +207,7 @@ fn run(
             if correct == HALF || step == cap {
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
-                if arm == Arm::Abmod32FfnNorm || (correct == HALF && arm == Arm::Abmod32) {
+                if arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
                     // Match the source checkpoint layout: raw little-endian E followed by A.
                     let checkpoint = path.with_extension("f32");
                     let weights: Vec<u8> = gpu
@@ -257,11 +270,13 @@ fn main() -> Result<()> {
                 "ffn-norm32" => Arm::FfnNorm32,
                 "abmod32" => Arm::Abmod32,
                 "abmod32-ffn-norm" => Arm::Abmod32FfnNorm,
+                "abmod32-sum-norm" => Arm::Abmod32SumNorm { norm_readout: true },
+                "abmod32-sum-raw-readout" => Arm::Abmod32SumNorm { norm_readout: false },
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, abmod32-sum-norm, abmod32-sum-raw-readout, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
