@@ -21,6 +21,31 @@ pub enum Arm {
     Original,
     Peri,
     PeriGain,
+    /// Equation (3) with optional norms on the operand rows and on their rotated sum.
+    Input {
+        rows: bool,
+        sum: bool,
+    },
+}
+
+impl Arm {
+    fn normalizes_operands(self) -> bool {
+        matches!(
+            self,
+            Self::Peri | Self::PeriGain | Self::Input { rows: true, .. }
+        )
+    }
+
+    fn normalizes_sum(self) -> bool {
+        matches!(
+            self,
+            Self::Peri | Self::PeriGain | Self::Input { sum: true, .. }
+        )
+    }
+
+    fn has_second_input_norm(self) -> bool {
+        matches!(self, Self::Input { sum: true, .. })
+    }
 }
 
 fn run(arm: Arm, seed: u32, cap: u32, eval_every: u32, path: &Path) -> Result<()> {
@@ -97,7 +122,11 @@ fn main() -> Result<()> {
                 "original" => Arm::Original,
                 "peri" => Arm::Peri,
                 "peri-gain" => Arm::PeriGain,
-                _ => return Err("arm must be original, peri or peri-gain".into()),
+                "input-both" => Arm::Input { rows: true, sum: true },
+                "input-rows" => Arm::Input { rows: true, sum: false },
+                "input-sum" => Arm::Input { rows: false, sum: true },
+                "input-none" => Arm::Input { rows: false, sum: false },
+                _ => return Err("unknown arm; use original, peri, peri-gain, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
@@ -106,6 +135,9 @@ fn main() -> Result<()> {
             }
             run(arm, seed.parse()?, cap, eval_every, Path::new(output))
         }
-        _ => Err("usage: rotate90-silu check | initial-readout SEED | (original|peri|peri-gain) SEED CAP EVAL_EVERY NEW_CSV".into()),
+        _ => Err(
+            "usage: rotate90-silu check | initial-readout SEED | ARM SEED CAP EVAL_EVERY NEW_CSV"
+                .into(),
+        ),
     }
 }

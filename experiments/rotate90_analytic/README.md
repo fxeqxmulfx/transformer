@@ -278,6 +278,61 @@ for trial in peri-gain:11 peri:11 peri:17 peri-gain:17 peri-gain:23 peri:23; do
 done
 ```
 
+### Switching off input normalization with a fixed final RMSNorm
+
+Does removing the normalization of the input embeddings or their rotated sum
+help the model reach 100%? Let `N` be parameter-free RMSNorm with epsilon
+1e-5. The lookup table `T` and the initial residual state `x` vary across
+the four models. All four use the same Peri-LN sublayer and readout.
+
+```text
+r    = T[a] + J(T[b])
+h    = N(x + N(SiLU(N(x) A)))
+z[q] = dot(h, N(E[q]))
+```
+
+The FFN input and output each have their own normalization, as in Kim et al.,
+§3.3, Eq. (3). When `x = N(r)`, the FFN receives `N(N(r))` and the direct
+residual receives `N(r)`. The earlier `peri` run fed `N(r)` into both paths.
+Every model trains only E and A (28,800 weights), with exactly the same
+initialization, split, minibatches and W128 Fast AdamW settings within each
+seed. The output rows always use the shared E after row normalization.
+[Peri-LN, Eq. (3)](https://arxiv.org/pdf/2502.02732v3#page=4)
+
+Each table entry is the best held-out count out of 4,656 with the first
+update that attained it. The row table and the initial state are the two
+controlled changes.
+
+| Run | Operand table T | Initial state x | Seed 11 best (step) | Seed 17 best (step) | Seed 23 best (step) |
+| --- | --- | --- | ---: | ---: | ---: |
+| `input-both` | N(E) | N(r) | 4,321 (4,749) | 4,372 (9,250) | 4,445 (8,489) |
+| `input-rows` | N(E) | r | 103 (30) | 101 (8,411) | 97 (8,861) |
+| `input-sum` | E | N(r) | 4,490 (2,787) | 4,438 (4,729) | 4,399 (4,186) |
+| `input-none` | E | r | 4,570 (7,918) | 4,593 (6,539) | 4,607 (2,749) |
+
+Raw operand rows and a raw residual state together gave the highest
+accuracy on each seed (98.15%, 98.65%, 98.95%). With raw operand rows,
+removing the normalization of the sum improved every peak. With normalized
+operand rows, the same change dropped every peak below 2.22%. The effect
+of normalizing the sum therefore depended on how the operands were scaled.
+All 12 FP32 trajectories stayed below 99% over 10,000 updates each. The
+closest point was three correct answers short of the 4,610 required for 99%.
+
+The release binary scores all 4,656 held-out equations after each update
+and stops at the first perfect step or at 10,000. Its `check` command also
+compares each forward and tied gradients with an independent FP64 reference.
+From this directory run the following commands after building the binary.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-input-norm.XXXXXXXX)
+for arm in input-none input-both input-rows input-sum; do
+    for seed in 11 17 23; do
+        target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
+    done
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

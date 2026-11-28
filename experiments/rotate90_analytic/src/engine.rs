@@ -29,6 +29,7 @@ pub struct Engine {
     embedding_grad: F,
     raw: F,
     input: F,
+    module_input: F,
     pre: F,
     act: F,
     write: F,
@@ -71,6 +72,7 @@ impl Engine {
             embedding_grad: cuda.alloc(E)?,
             raw: channels()?,
             input: channels()?,
+            module_input: channels()?,
             pre: channels()?,
             act: channels()?,
             write: channels()?,
@@ -94,11 +96,28 @@ impl Engine {
         Ok(result)
     }
 
-    fn table(&self) -> Address {
+    fn readout_table(&self) -> Address {
         match self.arm {
             Arm::Original => self.params.ptr(),
-            Arm::Peri | Arm::PeriGain => self.embedding.ptr(),
+            _ => self.embedding.ptr(),
         }
+    }
+
+    fn ffn_input(&self) -> &F {
+        if self.arm.has_second_input_norm() {
+            &self.module_input
+        } else {
+            &self.input
+        }
+    }
+
+    fn embedding_norm_backward(&self) -> Result<()> {
+        self.rms_back(
+            self.gradients.ptr(),
+            self.params.ptr(),
+            &self.embedding_grad,
+            P,
+        )
     }
 
     // All matrices passed here are contiguous row-major allocations of the stated shapes.
@@ -173,15 +192,22 @@ impl Engine {
             self.rotate.embed(
                 grid(n * W),
                 self.raw.ptr(),
-                self.table(),
+                if self.arm.normalizes_operands() {
+                    self.embedding.ptr()
+                } else {
+                    self.params.ptr()
+                },
                 self.tokens.ptr(),
                 (n * W) as u32,
             )?;
         }
         self.rms(&self.input, self.raw.ptr(), n)?;
+        if self.arm.has_second_input_norm() {
+            self.rms(&self.module_input, self.input.ptr(), n)?;
+        }
         self.mm(
             self.pre.ptr(),
-            self.input.ptr(),
+            self.ffn_input().ptr(),
             self.params.at(E).unwrap(),
             n,
             W,
@@ -197,21 +223,26 @@ impl Engine {
             )?;
         }
         match self.arm {
-            Arm::Peri | Arm::PeriGain => {
+            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => {
                 self.rms(&self.write, self.act.ptr(), n)?;
+                let skip = if self.arm.normalizes_sum() {
+                    &self.input
+                } else {
+                    &self.raw
+                };
                 if self.arm == Arm::PeriGain {
                     unsafe {
                         self.dense.gain_residual(
                             grid(n * W),
                             self.residual.ptr(),
-                            self.input.ptr(),
+                            skip.ptr(),
                             self.write.ptr(),
                             self.params.at(PARAMETERS).unwrap(),
                             (n * W) as u32,
                         )?;
                     }
                 } else {
-                    self.add(&self.residual, &self.input, &self.write, n * W)?;
+                    self.add(&self.residual, skip, &self.write, n * W)?;
                 }
             }
             Arm::Original => self.add(&self.residual, &self.raw, &self.act, n * W)?,
@@ -220,7 +251,7 @@ impl Engine {
         self.mm(
             self.logits.ptr(),
             self.hidden.ptr(),
-            self.transpose(self.table(), P, W)?,
+            self.transpose(self.readout_table(), P, W)?,
             n,
             P,
             W,
@@ -241,13 +272,13 @@ impl Engine {
 
     pub fn backward(&self, n: usize) -> Result<()> {
         let du = match self.arm {
-            Arm::Peri | Arm::PeriGain => self.embedding_grad.ptr(),
+            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => self.embedding_grad.ptr(),
             Arm::Original => self.gradients.ptr(),
         };
         self.mm(
             self.dhidden.ptr(),
             self.dlogits.ptr(),
-            self.table(),
+            self.readout_table(),
             n,
             W,
             P,
@@ -262,7 +293,7 @@ impl Engine {
         )?;
         self.rms_back(self.dresidual.ptr(), self.residual.ptr(), &self.dhidden, n)?;
         let dact = match self.arm {
-            Arm::Peri | Arm::PeriGain => {
+            Arm::Peri | Arm::PeriGain | Arm::Input { .. } => {
                 let dwrite = if self.arm == Arm::PeriGain {
                     // The upstream cross-entropy gradient already includes 1 / batch size.
                     unsafe {
@@ -302,7 +333,7 @@ impl Engine {
         }
         self.mm(
             self.gradients.at(E).unwrap(),
-            self.transpose(self.input.ptr(), n, W)?,
+            self.transpose(self.ffn_input().ptr(), n, W)?,
             self.dpre.ptr(),
             W,
             W,
@@ -316,29 +347,37 @@ impl Engine {
             W,
             W,
         )?;
-        match self.arm {
-            Arm::Peri | Arm::PeriGain => {
-                self.add(&self.dinput, &self.dinput, &self.dresidual, n * W)?;
-                self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
-            }
-            Arm::Original => {
-                self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
-                self.add(&self.draw, &self.draw, &self.dresidual, n * W)?;
-            }
+        if self.arm.normalizes_sum() {
+            let dstate_from_ffn = if self.arm.has_second_input_norm() {
+                self.rms_back(self.dact.ptr(), self.input.ptr(), &self.dinput, n)?;
+                &self.dact
+            } else {
+                &self.dinput
+            };
+            self.add(&self.dinput, dstate_from_ffn, &self.dresidual, n * W)?;
+            self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
+        } else {
+            self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
+            self.add(&self.draw, &self.draw, &self.dresidual, n * W)?;
         }
-        // du already holds the readout contribution. Add both operand paths before
-        // taking the derivative of the shared normalized embedding row once.
+        // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
+        let lookup_grad = if self.arm != Arm::Original && !self.arm.normalizes_operands() {
+            self.embedding_norm_backward()?;
+            self.gradients.ptr()
+        } else {
+            du
+        };
         unsafe {
-            self.rotate
-                .embed_bwd(grid(E), du, self.draw.ptr(), self.tokens.ptr(), n as u32)?;
-        }
-        if self.arm != Arm::Original {
-            self.rms_back(
-                self.gradients.ptr(),
-                self.params.ptr(),
-                &self.embedding_grad,
-                P,
+            self.rotate.embed_bwd(
+                grid(E),
+                lookup_grad,
+                self.draw.ptr(),
+                self.tokens.ptr(),
+                n as u32,
             )?;
+        }
+        if self.arm.normalizes_operands() {
+            self.embedding_norm_backward()?;
         }
         Ok(())
     }

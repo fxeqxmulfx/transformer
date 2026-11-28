@@ -11,9 +11,8 @@ fn norm(v: &[f64]) -> Vec<f64> {
 }
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
-    let embedding: Vec<Vec<f64>> = p[..E]
-        .as_chunks::<W>()
-        .0
+    let raw_rows = p[..E].as_chunks::<W>().0;
+    let readout: Vec<Vec<f64>> = raw_rows
         .iter()
         .map(|row| {
             if arm != Arm::Original {
@@ -25,23 +24,37 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
         .collect();
     let mut total = 0.0;
     for &[a, b, target] in rows {
+        let lookup = |id: u32| -> &[f64] {
+            match arm {
+                Arm::Original | Arm::Input { rows: false, .. } => &raw_rows[id as usize],
+                _ => &readout[id as usize],
+            }
+        };
+        let (a, b) = (lookup(a), lookup(b));
         let raw: Vec<_> = (0..W)
             .map(|j| {
-                let mate = embedding[b as usize][j ^ 1];
-                embedding[a as usize][j] + if j % 2 == 0 { -mate } else { mate }
+                let mate = b[j ^ 1];
+                a[j] + if j % 2 == 0 { -mate } else { mate }
             })
             .collect();
-        let input = norm(&raw);
+        let skip = match arm {
+            Arm::Original | Arm::Input { sum: false, .. } => raw,
+            _ => norm(&raw),
+        };
+        let input = match arm {
+            Arm::Peri | Arm::PeriGain => skip.clone(),
+            _ => norm(&skip),
+        };
         let act: Vec<_> = (0..W)
             .map(|j| {
                 let pre = (0..W).map(|i| input[i] * p[E + i * W + j]).sum::<f64>();
                 pre / (1.0 + (-pre).exp())
             })
             .collect();
-        let (skip, write, gain) = match arm {
-            Arm::Peri => (&input, norm(&act), 1.0),
-            Arm::PeriGain => (&input, norm(&act), p[PARAMETERS]),
-            Arm::Original => (&raw, act, 1.0),
+        let (write, gain) = match arm {
+            Arm::Peri | Arm::Input { .. } => (norm(&act), 1.0),
+            Arm::PeriGain => (norm(&act), p[PARAMETERS]),
+            Arm::Original => (act, 1.0),
         };
         let h = norm(
             &skip
@@ -50,7 +63,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
                 .map(|(a, b)| a + gain * b)
                 .collect::<Vec<_>>(),
         );
-        let logits: Vec<_> = embedding
+        let logits: Vec<_> = readout
             .iter()
             .map(|v| h.iter().zip(v).map(|(a, b)| a * b).sum::<f64>())
             .collect();
@@ -104,9 +117,17 @@ fn check_gain_batches() -> Result<()> {
 pub fn check() -> Result<()> {
     // a=b exercises both lookups into one E row. Rows 0 and 7 also occur as targets.
     let rows = [[0, 1, 0], [7, 7, 1], [14, 2, 7], [3, 5, 20], [96, 1, 96]];
-    for arm in [Arm::Original, Arm::Peri, Arm::PeriGain] {
+    let arms = [Arm::Original, Arm::Peri, Arm::PeriGain].into_iter().chain(
+        [true, false]
+            .into_iter()
+            .flat_map(|rows| [true, false].map(|sum| Arm::Input { rows, sum })),
+    );
+    for arm in arms {
         let mut gpu = Engine::new(arm, 11)?;
         let mut p: Vec<_> = initial(11).into_iter().map(f64::from).collect();
+        if matches!(arm, Arm::Input { .. }) && gpu.params.len() != PARAMETERS {
+            return Err("input normalization changed the parameter count".into());
+        }
         if arm == Arm::PeriGain {
             // Non-unit gain exercises the scaled branch gradient as well as dgamma.
             p.push(0.625);
