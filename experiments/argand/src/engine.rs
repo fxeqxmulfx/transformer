@@ -30,9 +30,8 @@ use weights::Parameters;
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
-/// The checkpoint identity of the model.
-pub const MODEL: &str =
-    "argand-skip-write-gate-single-stream-tied-vocab-fp32-s-init-one-sgd-momentum-full-batch";
+/// The forward graph used by every training and checkpoint reader in this build.
+pub const MODEL: &str = "argand-skip-write-rms72-tied-score-init-one";
 
 /// The coefficient λ of the penalty `(λ/2)‖x‖²` in the full-gradient objective.
 pub const PENALTY: f32 = 1e-4;
@@ -254,17 +253,16 @@ impl Engine {
                 -10_000_f32.ln() / head_width as f32,
             )?;
         }
-        let mut x = tape.rms(&ctx, input, width)?;
+        let mut x = input;
         let scale = (2.0 * (self.shape.layers * self.repeat) as f32)
             .sqrt()
             .recip();
         for _ in 0..self.repeat {
             for layer in &p.layers {
                 let attention = Sublayer::read(tape, &ctx, p, layer, 0, x, width)?;
-                let n = attention.input;
-                let q = layer.q.project(tape, &ctx, p, n, rows)?;
-                let k = layer.k.project(tape, &ctx, p, n, rows)?;
-                let v = layer.v.project(tape, &ctx, p, n, rows)?;
+                let q = layer.q.project(tape, &ctx, p, x, rows)?;
+                let k = layer.k.project(tape, &ctx, p, x, rows)?;
+                let v = layer.v.project(tape, &ctx, p, x, rows)?;
                 let q = tape.rms(&ctx, q, head_width)?;
                 let k = tape.rms(&ctx, k, head_width)?;
                 let q = tape.rotate(&ctx, q)?;
@@ -283,20 +281,17 @@ impl Engine {
                 let a = tape.mm(&ctx, score.matrix(batch * heads, length, length), v)?;
                 let a = tape.heads(&ctx, a, true)?;
                 let a = layer.o.project(tape, &ctx, p, a, rows)?;
-                let a = tape.rms(&ctx, a, width)?;
                 x = attention.write(tape, &ctx, a, scale)?;
 
                 let ffn = Sublayer::read(tape, &ctx, p, layer, 1, x, width)?;
-                let n = ffn.input;
-                let g = layer.gate.project(tape, &ctx, p, n, rows)?;
-                let u = layer.up.project(tape, &ctx, p, n, rows)?;
+                let g = layer.gate.project(tape, &ctx, p, x, rows)?;
+                let u = layer.up.project(tape, &ctx, p, x, rows)?;
                 let f = tape.product(&ctx, g, u)?;
                 let f = layer.down.project(tape, &ctx, p, f, rows)?;
-                let f = tape.rms(&ctx, f, width)?;
                 x = ffn.write(tape, &ctx, f, scale)?;
             }
         }
-        tape.rms(&ctx, x, width)
+        Ok(x)
     }
 
     fn readout(&mut self, hidden: Pair, batch: usize, length: usize) -> Result<Pair> {

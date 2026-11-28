@@ -49,8 +49,7 @@ pub(super) struct Layer {
     pub up: Projection,
     pub down: Projection,
     pub score: usize,
-    /// The complex vectors that project the normalized attention and FFN
-    /// inputs to their scalar write gates.
+    /// The complex vectors that project each normalized skip to its scalar write gate.
     pub write_gates: [usize; 2],
     /// The same for the skip gates.
     pub skip_gates: [usize; 2],

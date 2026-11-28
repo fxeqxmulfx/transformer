@@ -167,7 +167,7 @@ fn checkpoint_with_batch(dir: &Path, first: bool, eval_batch: usize) -> Result<(
         || id["heads"] != spec.heads
         || id["layers"] != spec.layers
         || id["vocab"] != spec.vocab
-        || id["model"] != "argand-skip-write-tied-score-init-one"
+        || id["model"] != crate::engine::MODEL
         || id["repeat"] != 1
     {
         return Err(

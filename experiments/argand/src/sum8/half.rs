@@ -35,6 +35,7 @@ pub(crate) fn score_control(dir: &Path) -> Result<Value> {
     {
         let cell = dir.join(format!("draw-{draw}"));
         let rec: Value = serde_json::from_slice(&fs::read(cell.join("result.json"))?)?;
+        crate::suite::check_model(&rec)?;
         if rec["protocol"] != Method::AdamW.protocol_id()
             || rec["seeds"] != *seeds
             || rec["updates"] != updates

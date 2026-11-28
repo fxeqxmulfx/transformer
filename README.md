@@ -1,9 +1,12 @@
 Even for division modulo 97, it remains open whether a single uninterrupted
-run of the full Argand model trained with bias-corrected AdamW from its stock
-random initialization learns all hidden answers permanently with probability
+run of the full Argand model formalized in Lean, trained with bias-corrected
+AdamW from its stock random initialization, learns all hidden answers permanently with probability
 greater than 3/4. Permanent recovery means that from some training step onward,
 the correct token has a strictly higher logit than every other token on every
 held-out input.
+
+The native decoder now uses the RMS placement of Rotate90 mask 72 on its
+skip connections and residual sums. [Native Argand architecture](experiments/argand/ARGAND.md)
 
 For division modulo 97 in real arithmetic, **3 of 5 equally weighted milestones
 are complete (60%)**. Lean proves that the observed equations identify the target

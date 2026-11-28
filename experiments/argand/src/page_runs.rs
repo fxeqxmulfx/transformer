@@ -337,7 +337,7 @@ impl Job {
             .write(true)
             .open(dir.join("cell.lock"))?;
         lock.lock()?;
-        let mut identity = json!({"case":self.row["name"],"tier":self.row["tier"],"model":"argand-skip-write-tied-score-init-one",
+        let mut identity = json!({"case":self.row["name"],"tier":self.row["tier"],"model":crate::engine::MODEL,
             "seed":seed,"order_seed":seed.wrapping_add(10000),"split_sha256":self.row["split_sha256"],
             "suite_sha256":suite::suite_hash(),"kernite":KERNITE_VERSION,"repeat":1,"budget":self.until,
             "fixed_horizon":matches!(stop, Stop::Horizon | Stop::Persistence),"width":self.shape.width,"heads":self.shape.heads,"layers":self.shape.layers,
@@ -447,6 +447,7 @@ impl Job {
             self.verify(dir, &record, &mut engine, "weights.f32", "replay.json")?;
             return Ok(record);
         }
+        suite::start_run(dir, &identity)?;
         if self.ordered_gradients {
             engine.order_shared_gradients()?;
         }

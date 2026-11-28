@@ -7,6 +7,7 @@ fn weights_at(cell: &Path, step: usize) -> Result<(Vec<f32>, Value)> {
     let record = cell.join("result.json");
     let digest = if record.try_exists()? {
         let record: Value = serde_json::from_slice(&fs::read(record)?)?;
+        crate::suite::check_model(&record)?;
         let point = if record["optimizer"]["step"] == step {
             file = "weights.f32".into();
             &record

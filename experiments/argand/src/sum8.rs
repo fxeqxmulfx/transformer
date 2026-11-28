@@ -213,7 +213,7 @@ pub(crate) fn observed_phase_labels() -> ([f64; 16], [f64; 15]) {
 }
 
 fn protocol(updates: usize, seeds: [[u32; 2]; RUNS], method: Method) -> Value {
-    let mut plan = json!({"protocol":method.protocol_id(), "kernite":KERNITE_VERSION, "updates":updates, "seeds":seeds,
+    let mut plan = json!({"protocol":method.protocol_id(), "model":crate::engine::MODEL, "kernite":KERNITE_VERSION, "updates":updates, "seeds":seeds,
         "seed_order":["native_initialization","page_sampling"], "width":64,"heads":4,"ffn_width":256,
         "layers":6,"repeat":1,"vocab":2,"sigma":0.02,"open_words":31,"hidden_words":225,
         "mask":"big-endian nibbles; col == row or col == row + 1, without wrap",
@@ -407,7 +407,7 @@ fn train(
         point["observed"] = observed.score(&mut model)?;
         point["hidden"] = hidden.score(&mut model)?;
     }
-    let record = json!({"protocol":method.protocol_id(),"seeds":pair,"updates":updates,"gpu":model.cuda.name(),
+    let record = json!({"protocol":method.protocol_id(),"model":crate::engine::MODEL,"seeds":pair,"updates":updates,"gpu":model.cuda.name(),
         "parameters":parameters,"seconds":seconds,"stop":reason,"initial":initial,"milestones":milestones,
         "optimizer":optimizer.metrics(),"observed":terminal_train,"hidden":terminal_hidden,"weights_sha256":digest});
     publish(dir, "result.json", &serde_json::to_vec_pretty(&record)?)
@@ -422,6 +422,7 @@ fn replay(
     method: Method,
 ) -> Result<Value> {
     let record: Value = serde_json::from_slice(&fs::read(dir.join("result.json"))?)?;
+    crate::suite::check_model(&record)?;
     if record["protocol"] != method.protocol_id()
         || record["seeds"] != *pair
         || record["updates"] != updates
@@ -533,10 +534,11 @@ mod tests {
     {
         let page: Value = serde_json::from_str(include_str!("../sum8-page-protocol.json"))?;
         let pairs = serde_json::from_value(page["seeds"].clone())?;
-        assert_eq!(
-            protocol(UPDATES, pairs, Method::Page(PageRule::Single)),
-            page
-        );
+        let mut plan = protocol(UPDATES, pairs, Method::Page(PageRule::Single));
+        crate::suite::check_model(&plan)?;
+        assert!(crate::suite::check_model(&page).is_err());
+        plan.as_object_mut().unwrap().remove("model");
+        assert_eq!(plan, page);
         let adamw = protocol(UPDATES, pairs, Method::AdamW);
         assert_eq!(adamw["seeds"], page["seeds"]);
         assert_eq!(adamw["adamw"]["weight_decay"], 0.1);

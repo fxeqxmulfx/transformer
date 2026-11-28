@@ -539,7 +539,7 @@ impl Cell {
     }
 
     fn identity(&self) -> Value {
-        json!({"model":MODEL,"repeat":self.repeat,"seed":self.seed,"case":self.row["name"],
+        json!({"model":format!("{MODEL}-sgd-momentum-full-batch"),"repeat":self.repeat,"seed":self.seed,"case":self.row["name"],
             "tier":self.row["tier"],"suite_sha256":suite_hash(),"kernite":KERNITE_VERSION,
             "penalty":PENALTY.to_string()})
     }
@@ -597,6 +597,9 @@ fn run(name: &str, seed: u32, repeat: usize, out: &Path, cutoff: Option<usize>) 
         .open(cell.directory.join("cell.lock"))?;
     lock.lock()?;
     let previous = cell.checkpoint()?;
+    if previous.is_none() {
+        suite::start_run(&cell.directory, &cell.identity())?;
+    }
     let mut engine = cell.engine()?;
     let mut start = 0;
     if let Some((record, state)) = previous {

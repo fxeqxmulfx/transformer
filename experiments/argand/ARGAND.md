@@ -1,5 +1,9 @@
 # Argand
 
+The native decoder uses the two residual RMS placements of Rotate90 mask 72
+around each attention and FFN sublayer. Both sites use Argand's complex RMS.
+[Rotate90 placement sweep](../rotate90_analytic/README.md#exhaustive-rmsnorm-sweep)
+
 ## Hyperparameters
 
 | Hyperparameter | Value | Meaning |
@@ -29,9 +33,9 @@ of each part.
 | SGD velocity $v_0$ | $0$ for every real coordinate. |
 | WSD learning rate at the first update | $0$. |
 
-Both gates start at $1+0i$, giving ordinary residual addition at
-initialization. Each stress run uses one of the seeds `0`, `1` or `2` to
-initialize `E` and the attention and FFN matrices.
+Both gates start at $1+0i$. At initialization the sublayer computes
+`N(N(x) + scale * F(x))`, where `N` is complex RMS. Each stress run uses one
+of the seeds `0`, `1` or `2` to initialize `E` and the attention and FFN matrices.
 [Kernite parameter initialization](src/engine/weights.rs)
 
 ### Objective, optimizer and WSD
@@ -97,42 +101,43 @@ vocabulary token. The table has shape `vocab_size × c`. Each row contains
 For a sequence of `T` tokens, select the corresponding rows from `E` to obtain
 `emb = E[tokens]` of shape `T × c`.
 
-The length of a complex vector is its number of complex elements.
-`complex_rmsnorm` divides each element by the vector's Euclidean norm plus
-`eps`, then multiplies it by the square root of the vector's length.
-
-Apply `complex_rmsnorm` to each row of `emb`. The resulting `norm_emb` has
-shape `T × c`. Row `n` is the normalized embedding of the token at position
-`n`.
-
-Use `norm_emb` as the initial residual state `x` of shape `T × c`.
+Use the selected rows directly as the initial residual state `x = emb`.
+For each token vector $v$ with $c$ complex channels, the skip and residual
+sum use $N(v)=\sqrt{c}\,v/(\lVert v\rVert_2+10^{-6})$, where
+$\lVert v\rVert_2^2=\sum_{j=1}^c (\operatorname{Re}(v_j)^2+\operatorname{Im}(v_j)^2)$.
 
 ## Skip and write gates
 
 Each attention and FFN sublayer learns two complex vectors `w_skip` and
-`w_write`, each of length `c`. Both gates use the same normalized input
-`x_in`. For each token, multiply the matching complex entries of its
+`w_write`, each of length `c`. Both gates use the same normalized skip
+vector `n`. For each token, multiply the matching complex entries of its
 row and a gate vector, sum the products, and add $1+0i$. This gives one
 complex number per token for each gate.
 
 ~~~text
 skip_write_sublayer(x, w_skip, w_write, F, scale, ...):
-    x_in = complex_rmsnorm(x)          # T × c
-    g_skip = 1 + x_in @ w_skip         # T
-    g_write = 1 + x_in @ w_write       # T
-    y = complex_rmsnorm(F(x_in, ...))  # T × c
-    return g_skip[:, None] * x + scale * (g_write[:, None] * y)
+    n = complex_rmsnorm(x)             # T × c
+    g_skip = 1 + n @ w_skip            # T
+    g_write = 1 + n @ w_write          # T
+    y = F(x, ...)                      # T × c
+    return complex_rmsnorm(g_skip[:, None] * n + scale * (g_write[:, None] * y))
 ~~~
 
-The skip gate multiplies the incoming residual `x`. The write gate
-multiplies the normalized block output `y` before scaling the residual
+The skip gate multiplies `n`. The write gate
+multiplies the block output `y` before scaling the residual
 write. Each gate applies its token's complex number to every entry of
 that token vector. The sublayer returns a complex matrix of shape `T × c`.
 The two sublayers add $4c$ complex parameters per layer.
 
+The earlier decoder at commit `17e0ca393e60` used
+`g_skip * x + scale * g_write * N(F(N(x)))`. It applied RMS to token
+embeddings and once more before vocabulary readout. The existing Lean
+recovery results use this earlier forward pass.
+[Lean model](../../src/Transformer/Grokking/FiniteRecovery/Argand.lean)
+
 ## complex_attention
 
-The input `x_in` is the normalized attention input of shape `T × c`.
+The input `x_in` is the incoming residual state `x` of shape `T × c`.
 
 **Step 1.** `W_Q`, `W_K`, and `W_V` are learned complex matrices of shape
 `c × c`.
@@ -210,7 +215,7 @@ Si‴ = softmax(mask(real(Si″)), axis=-1) + i * softmax(mask(imag(Si″)), axi
 
 ## complex_ffn
 
-The input `x_in` is the normalized FFN input of shape `T × c`. The
+The input `x_in` is the state returned by the attention sublayer, of shape `T × c`. The
 intermediate vectors have length `m = ffn_expansion * c`.
 With the example width, this gives `m=256`.
 
@@ -225,8 +230,8 @@ of shape `c × m` to obtain `G` and `U`, both of shape `T × m`.
 
 ## Forward pass and loss
 
-Apply `complex_rmsnorm` to the final residual state `x`. The output
-projection uses the learned rows of the same table `E`. Each column of `logits` corresponds to one
+Project the state returned by the last FFN sublayer directly onto the
+learned rows of the same table `E`. Each column of `logits` corresponds to one
 vocabulary token.
 
 ~~~text
@@ -238,9 +243,7 @@ cross_entropy(logits, tokens):
         losses.append(-log_probs[n, target])
     return mean(losses)
 
-emb = E[tokens]                         # T × c
-norm_emb = complex_rmsnorm(emb)         # T × c
-x = norm_emb                           # T × c
+x = E[tokens]                           # T × c
 
 sin_cos = lerope()
 L = layers * repeat
@@ -254,8 +257,6 @@ for i in range(repeat):
         x = skip_write_sublayer(
             x, w_skip_ffn[j], w_write_ffn[j], complex_ffn_j, scale
         )
-
-x = complex_rmsnorm(x)
 
 logits_re = real(x) @ real(E).T          # T × vocab_size
 logits_im = imag(x) @ imag(E).T          # T × vocab_size

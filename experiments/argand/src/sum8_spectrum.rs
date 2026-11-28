@@ -85,6 +85,7 @@ fn analyze(x: &[f64], diagonal: &[f64; 16], edge: &[f64; 15]) -> Value {
 pub fn run(dir: &Path) -> Result<()> {
     let (diagonal, edge) = crate::sum8::observed_phase_labels();
     let cohort: Value = serde_json::from_slice(&fs::read(dir.join("summary.json"))?)?;
+    crate::suite::check_model(&cohort["protocol"])?;
     if cohort["replayed"] != true || cohort["protocol"]["open_words"] != 31 {
         return Err("expected a replayed staircase cohort".into());
     }
@@ -95,6 +96,7 @@ pub fn run(dir: &Path) -> Result<()> {
         .iter()
         .enumerate()
     {
+        crate::suite::check_model(r)?;
         let mut engine = crate::sum8::new_engine(0)?;
         load_weights(
             &dir.join(format!("draw-{i}")),

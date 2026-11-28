@@ -31,6 +31,7 @@ impl Counts {
 
 pub(crate) fn run(dir: &Path) -> Result<Value> {
     let r: Value = serde_json::from_slice(&fs::read(dir.join("result.json"))?)?;
+    suite::check_model(&r["identity"])?;
     let name = r["identity"]["case"].as_str().ok_or("missing case")?;
     if !matches!(name, "suite-boolean-and-shift" | "suite-boolean-and-random") {
         return Err("expected a native Boolean AND checkpoint".into());

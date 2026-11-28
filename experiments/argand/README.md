@@ -4,9 +4,17 @@ Can a complex decoder with one residual stream and a tied vocabulary
 readout learn the frozen GPT stress tiers from random embeddings? The
 runs vary its residual, the starting value $s_0$ of its score
 multiplier, its optimizer and its batch.
-[Architecture](ARGAND.md) · [Lean forward pass](../../src/Transformer/Grokking/FiniteRecovery/Argand.lean)
+[Native architecture](ARGAND.md) · [Lean forward pass for the earlier placement](../../src/Transformer/Grokking/FiniteRecovery/Argand.lean)
 
 ## Training and replay
+
+The native attention and FFN sublayers now use the RMS placement of Rotate90
+mask 72. With `n = complex_rmsnorm(x)`, each computes
+`complex_rmsnorm(g_skip * n + scale * g_write * F(x))`. Both gates read
+`n`. The first attention reads the raw token embeddings, and the tied
+classifier reads the last FFN's output directly. The attention heads use
+Argand's original complex RMS on Q and K.
+[Placement sweep](../rotate90_analytic/README.md#exhaustive-rmsnorm-sweep)
 
 Argand has trainable skip and write gates around every sublayer and
 starts its score multiplier at $s_0 = 1 + 0i$. The default `run` command
@@ -21,7 +29,7 @@ The build checks the checkout's commit. [Pinned checkout](../phasor_value_transp
 ```sh
 cargo +stable build --locked --release
 target/release/argand check
-out=runs/argand-short
+out=runs/argand-rms72-short
 mkdir -p "$out"
 ./run_argand.sh short 1 "$out" 1000 | tee "$out/short-1000.jsonl"
 ```
@@ -47,9 +55,29 @@ a fraction of the measured time.
 Each update visits the training split in order, in microbatches of the
 case's batch size. Scoring uses the same batch size and scores each
 example independently. One checkpoint replayed with batches of 16, 32
-and 128 gave identical scores and losses on all 13 splits. Checkpoints
-from commit e38c01a3 resume here. So do those from commit 7399c3bb with
-`ARGAND_SCORE_INIT=1 ARGAND_BATCH=full ARGAND_PENALTY=1e-4`.
+and 128 gave identical scores and losses on all 13 splits with the earlier
+placement. Use a fresh directory for mask 72. To replay or resume the
+earlier checkpoints, use their archived binary or build commit `17e0ca393e60`.
+That revision also supports the full-batch checkpoints from `e38c01a3` and
+`7399c3bb` with score initialization one and penalty 1e-4.
+
+### Mask 72 on the Boolean AND shift
+
+On `suite-boolean-and-shift`, seed 0, the new placement scored 0/7 on
+`validation/novel` at update 224 and first scored 7/7 at update 384.
+The runner checked every four updates. An independent replay at 384
+reproduced the primary loss (3.654172) and scored 27/64 on `test`.
+With the earlier placement, the same seed first reached 7/7 at update
+224 and also scored 27/64 on `test` at that checkpoint. The remaining
+sections report experiments with the earlier architectures.
+
+```sh
+out=runs/argand-rms72-boolean-shift
+for cap in 4 224 1000; do
+    target/release/argand run suite-boolean-and-shift 0 1 "$out" "$cap"
+done
+target/release/argand replay suite-boolean-and-shift 0 1 "$out"
+```
 
 ## Adaptive PAGE from native initialization
 
@@ -1561,7 +1589,7 @@ and update counts are in the linked sections.
 | [mHC score start](#argand-score-initialization-at-1) | Edge-phase mHC | $1$ | AdamW, minibatch | 25 short × 3 seeds, 1,000 updates | 32/75 |
 | [AMSGradW screens](#argand-with-amsgradw) | Edge-phase mHC | $1$ | AMSGradW: $\beta_2=0.95$; $\beta_2=0.98$; $a=0.9$, minibatch | 25 short × 3 seeds, 1,000 updates | 25/75, 26/75, 24/75 |
 | [Full-batch momentum](#argand-full-batch-momentum) | Skip and write gates | $1+i$ | Clipped momentum, full batch, $\lambda=10^{-4}$ | `suite-boolean-and-shift`, seed 0, 200 updates | 3.43 s, against 0.97 s with minibatches |
-| [This model](#this-model) | Skip and write gates | $1$ | Clipped momentum, full batch, $\lambda=10^{-4}$ | `suite-boolean-and-shift`, seed 0 | 99% at update 224 |
+| [Earlier single-stream model](#earlier-single-stream-model) | Skip and write gates | $1$ | Clipped momentum, full batch, $\lambda=10^{-4}$ | `suite-boolean-and-shift`, seed 0 | 99% at update 224 |
 
 ## Findings
 
@@ -1572,9 +1600,9 @@ it on blind absolute difference: 66.5% against 70.2% held-out at update
 988. They reached 50% in less elapsed time than mHC on all three seeds. The
 three AMSGradW screens passed fewer short runs than AdamW.
 
-### This model
+### Earlier single-stream model
 
-On `suite-boolean-and-shift` seed 0, this model reached 7/7 on the
+On `suite-boolean-and-shift` seed 0, the earlier placement reached 7/7 on the
 primary held-out split at update 224. Training and scheduled scoring
 took 3.9 s. An independent replay reproduced the score and loss, and
 scored 27/64 on the `test` split. The model has not yet been screened

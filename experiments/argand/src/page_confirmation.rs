@@ -48,7 +48,7 @@ pub fn run(name: &str, dir: &Path, cap: usize, rule: Rule, plan_only: bool) -> R
     lock.lock()?;
     let audit_and = matches!(name, "suite-boolean-and-shift" | "suite-boolean-and-random");
     let plan = |pairs: [[u32; 2]; N]| {
-        let mut plan = json!({"case":name,"n":N,"updates":job.until,"seeds":pairs,
+        let mut plan = json!({"case":name,"model":crate::engine::MODEL,"n":N,"updates":job.until,"seeds":pairs,
         "correction":rule.label(),
         "success":"strict correctness of every supervised prefix and exact primary suite score at the fixed horizon",
         "exhaustive_boolean_and_lengths":if audit_and {Some([8,16])} else {None},

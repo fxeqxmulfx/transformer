@@ -7,6 +7,14 @@ use crate::{
 use serde_json::Value;
 use std::{fs, io::Write, path::Path};
 
+/// Weight shapes are shared by the two RMS placements. Their logits differ.
+pub(crate) fn check_model(metadata: &Value) -> Result<()> {
+    if metadata["model"] != crate::engine::MODEL {
+        return Err("checkpoint uses a different Argand model; use its original build".into());
+    }
+    Ok(())
+}
+
 /// The decoder dimensions of one case.
 #[derive(Clone)]
 pub struct Shape {
@@ -80,6 +88,27 @@ pub fn publish(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     fs::rename(pending, dir.join(name))?;
     fs::File::open(dir)?.sync_all()?;
     Ok(())
+}
+
+/// Bind an unfinished run to its forward graph before writing its first observation.
+/// The caller holds the cell lock and has already checked for a terminal record.
+pub(crate) fn start_run(dir: &Path, identity: &Value) -> Result<()> {
+    let path = dir.join("identity.json");
+    if path.try_exists()? {
+        let saved: Value = serde_json::from_slice(&fs::read(path)?)?;
+        if saved != *identity {
+            return Err("unfinished run belongs to another experiment".into());
+        }
+        return Ok(());
+    }
+    let log = dir.join("observations.jsonl");
+    if (log.try_exists()? && fs::metadata(log)?.len() != 0)
+        || dir.join("first-strict.f32").try_exists()?
+        || dir.join("weights.f32").try_exists()?
+    {
+        return Err("unfinished run predates the RMS placement change; use its original build or a fresh directory".into());
+    }
+    publish(dir, "identity.json", &serde_json::to_vec_pretty(identity)?)
 }
 
 pub(crate) fn save_weights(

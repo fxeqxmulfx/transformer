@@ -85,6 +85,7 @@ fn audit_gaps(gaps: &[f64], diagonal: &[f64; 16], edge: &[f64; 15]) -> Result<Va
 
 pub(crate) fn audit(cell: &Path) -> Result<Value> {
     let record: Value = serde_json::from_slice(&fs::read(cell.join("result.json"))?)?;
+    crate::suite::check_model(&record)?;
     if record["hidden"]["total"] != 225 || record["observed"]["total"] != 31 {
         return Err("expected an eight-bit sum checkpoint".into());
     }

@@ -21,6 +21,7 @@ pub(crate) fn checkpoint_proposals(
 ) -> Result<Value> {
     let bytes = fs::read(cell.join("result.json"))?;
     let record: Value = serde_json::from_slice(&bytes)?;
+    crate::suite::check_model(&record)?;
     let native_seed = u32::try_from(record["seeds"][0].as_u64().ok_or("missing model seed")?)?;
     let end = usize::try_from(
         record["optimizer"]["step"]
@@ -32,7 +33,7 @@ pub(crate) fn checkpoint_proposals(
             "expected an ordinary AdamW sum trajectory and a proposal within its cap".into(),
         );
     }
-    let identity = json!({"protocol":"argand-sum8-checkpoint-proposals-v1","source_sha256":hash(&bytes),
+    let identity = json!({"protocol":"argand-sum8-checkpoint-proposals-v1","model":crate::engine::MODEL,"source_sha256":hash(&bytes),
         "native_seed":native_seed,"proposal_seed":seed,"first_eligible_update":first,"stddev":FIRST_NOISE_STDDEV,
         "selection":"strict hidden margins reconstructed from the 31 observed staircase signs"});
     fs::create_dir_all(out)?;
