@@ -16,6 +16,8 @@ mod data;
 mod dense;
 mod engine;
 mod lookup;
+mod sweep;
+use sweep::Placement;
 
 /// Where RMSNorm acts in h = r + ReLU(r A) when the input and class rows are raw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +29,7 @@ pub enum ResidualNorm {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arm {
+    Grid(Placement),
     Original,
     Peri,
     PeriGain,
@@ -53,6 +56,9 @@ pub enum Arm {
 }
 
 impl Arm {
+    fn grid_site(self, site: u16) -> bool {
+        matches!(self, Self::Grid(mask) if mask.has(site))
+    }
     fn width(self) -> usize {
         if self.is_abmod32() || matches!(self, Self::Plain32 | Self::FfnNorm32) {
             32
@@ -62,16 +68,17 @@ impl Arm {
     }
 
     fn normalizes_readout(self) -> bool {
-        matches!(
-            self,
-            Self::Peri
-                | Self::PeriGain
-                | Self::Input { .. }
-                | Self::Abmod32SumNorm {
-                    norm_readout: true,
-                    ..
-                }
-        )
+        self.grid_site(Placement::CLASS)
+            || matches!(
+                self,
+                Self::Peri
+                    | Self::PeriGain
+                    | Self::Input { .. }
+                    | Self::Abmod32SumNorm {
+                        norm_readout: true,
+                        ..
+                    }
+            )
     }
 
     fn is_abmod32(self) -> bool {
@@ -81,10 +88,14 @@ impl Arm {
                 | Self::Abmod32FfnNorm
                 | Self::Abmod32SumNorm { .. }
                 | Self::Abmod32RawInput(_)
+                | Self::Grid(_)
         )
     }
 
     fn has_final_norm(self) -> bool {
+        if let Self::Grid(mask) = self {
+            return mask.has(Placement::HIDDEN);
+        }
         !matches!(
             self,
             Self::Plain32 | Self::FfnNorm32 | Self::Abmod32RawInput(ResidualNorm::Branch)
@@ -92,24 +103,34 @@ impl Arm {
     }
 
     fn uses_raw_ffn_input(self) -> bool {
+        if let Self::Grid(mask) = self {
+            return !mask.has(Placement::FFN_INPUT);
+        }
         matches!(self, Self::Plain32 | Self::Abmod32RawInput(_))
     }
 
     fn normalizes_ffn_output(self) -> bool {
-        matches!(
-            self,
-            Self::Peri
-                | Self::PeriGain
-                | Self::FfnNorm32
-                | Self::Abmod32FfnNorm
-                | Self::Abmod32SumNorm { .. }
-                | Self::Input { .. }
-                | Self::Abmod32RawInput(ResidualNorm::BranchAndSum | ResidualNorm::Branch)
-        )
+        self.grid_site(Placement::BRANCH)
+            || matches!(
+                self,
+                Self::Peri
+                    | Self::PeriGain
+                    | Self::FfnNorm32
+                    | Self::Abmod32FfnNorm
+                    | Self::Abmod32SumNorm { .. }
+                    | Self::Input { .. }
+                    | Self::Abmod32RawInput(ResidualNorm::BranchAndSum | ResidualNorm::Branch)
+            )
     }
 
-    fn normalizes_operands(self) -> bool {
-        matches!(
+    fn operand_norms(self) -> (bool, bool) {
+        if let Self::Grid(mask) = self {
+            return (
+                mask.has(Placement::NUMERATOR),
+                mask.has(Placement::DENOMINATOR),
+            );
+        }
+        let both = matches!(
             self,
             Self::Peri
                 | Self::PeriGain
@@ -118,17 +139,19 @@ impl Arm {
                     ..
                 }
                 | Self::Input { rows: true, .. }
-        )
+        );
+        (both, both)
     }
 
     fn normalizes_sum(self) -> bool {
-        matches!(
-            self,
-            Self::Peri
-                | Self::PeriGain
-                | Self::Abmod32SumNorm { .. }
-                | Self::Input { sum: true, .. }
-        )
+        self.grid_site(Placement::SKIP)
+            || matches!(
+                self,
+                Self::Peri
+                    | Self::PeriGain
+                    | Self::Abmod32SumNorm { .. }
+                    | Self::Input { sum: true, .. }
+            )
     }
 
     fn has_second_input_norm(self) -> bool {
@@ -199,7 +222,8 @@ fn run(
     eval_every: u32,
     path: &Path,
     optimizer: AdamW,
-) -> Result<()> {
+    mut report: impl FnMut(sweep::Stats) -> Result<()>,
+) -> Result<sweep::Stats> {
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let mut gpu = Engine::new(arm, seed)?;
@@ -208,7 +232,15 @@ fn run(
     gpu.backward(512)?;
     let (initial, loss) = gpu.score(&split.heldout)?;
     gpu.cuda.sync()?;
-    let file = OpenOptions::new().create_new(true).write(true).open(path)?;
+    let is_grid = matches!(arm, Arm::Grid(_));
+    let mut options = OpenOptions::new();
+    options.write(true);
+    if is_grid {
+        options.create(true).truncate(true);
+    } else {
+        options.create_new(true);
+    }
+    let file = options.open(path)?;
     let mut log = BufWriter::new(file);
     let (extra_column, initial_gain) = if arm == Arm::PeriGain {
         (",branch_gain", ",1")
@@ -229,9 +261,16 @@ fn run(
         optimizer.weight_decay
     );
     let start = Instant::now();
-    let mut first99 = None;
-    let mut best = (0, initial);
-    for step in 1..=cap {
+    let mut stats = sweep::Stats::default();
+    stats.observe(0, initial);
+    let mut best_weights = if is_grid {
+        Some(gpu.params.read()?)
+    } else {
+        None
+    };
+    report(stats)?;
+    let last_step = if is_grid && initial == HALF { 0 } else { cap };
+    for step in 1..=last_step {
         let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
         gpu.forward(&batch)?;
         gpu.backward(batch.len())?;
@@ -245,21 +284,23 @@ fn run(
             }
             writeln!(log)?;
             log.flush()?;
-            if correct > best.1 {
-                best = (step, correct);
+            if stats.observe(step, correct) && is_grid {
+                best_weights = Some(gpu.params.read()?);
             }
-            if 100 * correct >= 99 * HALF && first99.is_none() {
-                first99 = Some(step);
+            if step % 100 == 0 || step == cap || correct == HALF {
+                report(stats)?;
             }
             if correct == HALF || step % 500 == 0 || step == cap {
                 println!(
-                    "{arm:?} seed {seed} step {step}: {correct}/{HALF}, loss {loss:.5}, first99 {first99:?}, best {best:?}, {secs:.3}s"
+                    "{arm:?} seed {seed} step {step}: {correct}/{HALF}, loss {loss:.5}, first99 {:?}, best {:?}, {secs:.3}s",
+                    stats.first99,
+                    (stats.best_step, stats.best_correct)
                 );
             }
             if correct == HALF || step == cap {
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
-                if arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
+                if !is_grid && arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
                     // Match the source checkpoint layout: raw little-endian E followed by A.
                     let checkpoint = path.with_extension("f32");
                     let weights: Vec<u8> = gpu
@@ -274,11 +315,15 @@ fn run(
                         .open(checkpoint)?
                         .write_all(&weights)?;
                 }
-                return Ok(());
+                break;
             }
         }
     }
-    Ok(())
+    if let Some(weights) = best_weights {
+        let bytes: Vec<_> = weights.into_iter().flat_map(f32::to_le_bytes).collect();
+        std::fs::write(path.with_file_name("best.f32"), bytes)?;
+    }
+    Ok(stats)
 }
 
 /// Print all W32 weights in source order with decimals that round-trip to FP32.
@@ -310,6 +355,7 @@ fn dump_w32(path: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd] if cmd == "check" => check::check(),
         [cmd, seed] if cmd == "initial-readout" => check::initial_readout(seed.parse()?),
         [cmd, checkpoint] if cmd == "dump-w32" => dump_w32(Path::new(checkpoint)),
@@ -339,10 +385,10 @@ fn main() -> Result<()> {
             if !(1..=10000).contains(&cap) || !(1..=cap).contains(&eval_every) {
                 return Err("require 1 <= evaluation interval <= cap <= 10000".into());
             }
-            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
+            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?, |_| Ok(())).map(|_| ())
         }
         _ => Err(
-            "usage: rotate90-silu check | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | sweep SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

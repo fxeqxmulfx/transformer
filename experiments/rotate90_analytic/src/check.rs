@@ -1,6 +1,6 @@
 //! Numerical checks and forward-only measurements of the tied classifier.
 use crate::{
-    AdamW, Arm, ResidualNorm, Result,
+    AdamW, Arm, Placement, ResidualNorm, Result,
     data::{BATCH, E, P, PARAMETERS, Row, Sampler, Split, W, initial},
     engine::Engine,
 };
@@ -11,6 +11,17 @@ fn norm(v: &[f64]) -> Vec<f64> {
 }
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
+    if let Arm::Grid(mask) = arm {
+        return rows
+            .iter()
+            .map(|row| {
+                let z = grid_scores(mask, p, row);
+                let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                max - z[row[2] as usize] + z.iter().map(|v| (v - max).exp()).sum::<f64>().ln()
+            })
+            .sum::<f64>()
+            / rows.len() as f64;
+    }
     let width = arm.width();
     let e = P * width;
     let normalized: Vec<_> = p[..e].chunks_exact(width).map(norm).collect();
@@ -90,6 +101,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
+            Arm::Grid(_) => unreachable!("grid formulas use the independent scalar reference"),
             Arm::Peri
             | Arm::FfnNorm32
             | Arm::Abmod32FfnNorm
@@ -128,6 +140,41 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             + logits.iter().map(|x| (x - max).exp()).sum::<f64>().ln();
     }
     total / rows.len() as f64
+}
+
+/// Direct scalar FP64 implementation of the nine switches, independent of GPU buffer routing.
+fn grid_scores(mask: Placement, p: &[f64], row: &Row) -> Vec<f64> {
+    const WIDTH: usize = 32;
+    let apply = |site, v: &[f64]| if mask.has(site) { norm(v) } else { v.to_vec() };
+    let table = |q: usize| &p[q * WIDTH..(q + 1) * WIDTH];
+    let a = apply(Placement::NUMERATOR, table(row[0] as usize));
+    let b = apply(Placement::DENOMINATOR, table(row[1] as usize));
+    let r: Vec<_> = (0..WIDTH)
+        .map(|i| a[i] + if i % 2 == 0 { -b[i ^ 1] } else { b[i ^ 1] })
+        .collect();
+    let input = apply(Placement::FFN_INPUT, &r);
+    let pre: Vec<_> = (0..WIDTH)
+        .map(|j| (0..WIDTH).map(|i| input[i] * p[(P + i) * WIDTH + j]).sum())
+        .collect();
+    let f: Vec<_> = apply(Placement::PRE_RELU, &pre)
+        .into_iter()
+        .map(|v| v.max(0.0))
+        .collect();
+    let residual: Vec<_> = apply(Placement::SKIP, &r)
+        .into_iter()
+        .zip(apply(Placement::BRANCH, &f))
+        .map(|(a, b)| a + b)
+        .collect();
+    let h = apply(Placement::HIDDEN, &residual);
+    let z: Vec<_> = (0..P)
+        .map(|q| {
+            h.iter()
+                .zip(apply(Placement::CLASS, table(q)))
+                .map(|(a, b)| a * b)
+                .sum()
+        })
+        .collect();
+    apply(Placement::LOGITS, &z)
 }
 
 fn central_difference(arm: Arm, p: &mut [f64], rows: &[Row], index: usize) -> f64 {
@@ -202,7 +249,8 @@ pub fn check() -> Result<()> {
         [true, false]
             .into_iter()
             .flat_map(|rows| [true, false].map(|sum| Arm::Input { rows, sum })),
-    );
+    )
+    .chain((0..Placement::COUNT).map(|id| Arm::Grid(Placement(id))));
     for arm in arms {
         let mut gpu = Engine::new(arm, 11)?;
         let mut p: Vec<_> = initial(11, arm.width())
@@ -233,6 +281,16 @@ pub fn check() -> Result<()> {
             gpu.backward(2)?;
         }
         let (_, actual) = gpu.score(&rows)?;
+        if let Arm::Grid(mask) = arm {
+            let z = gpu.read_logits(rows.len())?;
+            for (row, scores) in rows.iter().zip(z.as_chunks::<P>().0) {
+                for (got, reference) in scores.iter().zip(grid_scores(mask, &p, row)) {
+                    if (f64::from(*got) - reference).abs() > 2e-5 * (1.0 + reference.abs()) {
+                        return Err(format!("mask {} logit {got} vs {reference}", mask.0).into());
+                    }
+                }
+            }
+        }
         let expected = loss(arm, &p, &rows);
         if (expected - actual).abs() > 2e-5 * (1.0 + expected.abs()) {
             return Err(format!("{arm:?} forward: {actual} vs {expected}").into());
@@ -240,7 +298,20 @@ pub fn check() -> Result<()> {
         gpu.backward(rows.len())?;
         let grad = gpu.gradients.read()?;
         let mut max_error = 0.0f64;
-        let mut coordinates: Vec<usize> = if narrow {
+        let mut coordinates: Vec<usize> = if matches!(arm, Arm::Grid(Placement(id)) if !matches!(id, 281 | 454 | 511))
+        {
+            vec![
+                0,
+                33,
+                2 * 32 + 4,
+                7 * 32 + 3,
+                20 * 32 + 4,
+                96 * 32 + 31,
+                P * 32,
+                P * 32 + 369,
+                p.len() - 1,
+            ]
+        } else if narrow {
             (0..p.len()).collect()
         } else {
             vec![
@@ -286,6 +357,7 @@ pub fn check() -> Result<()> {
                     norm_operands: false,
                     ..
                 } | Arm::Abmod32RawInput(_)
+                    | Arm::Grid(_)
             ) {
                 AdamW {
                     embedding_decay: 0.0,

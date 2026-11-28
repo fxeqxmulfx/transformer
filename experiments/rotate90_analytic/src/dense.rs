@@ -108,7 +108,7 @@ pub mod kernels {
     }
 
     /// One warp per row. Backward computes inv * (g - y * mean(y*g)).
-    #[instances((32, false), (32, true), (128, false), (128, true))]
+    #[instances((32, false), (32, true), (97, false), (97, true), (128, false), (128, true))]
     pub unsafe extern "ptx-kernel" fn norm<const WIDTH: usize, const BACK: bool>(
         dst: *mut f32,
         src: *const f32,
@@ -124,24 +124,34 @@ pub mod kernels {
         if past {
             ret();
         }
-        let (x, g): ([f32; WIDTH / 32], [f32; WIDTH / 32]);
+        let (x, g): ([f32; (WIDTH + 31) / 32], [f32; (WIDTH + 31) / 32]);
+        let col: u32;
+        let active: pred;
         let (ss, inv, dot, value): (f32, f32, f32, f32);
         mov.f32(ss, 0.0);
         mov.f32(dot, 0.0);
         mad.lo.u32(at, row, WIDTH, lane);
-        for j in 0..WIDTH / 32 {
-            read(x[j], src, at);
-            fma.rn.f32(ss, x[j], x[j], ss);
+        for j in 0..(WIDTH + 31) / 32 {
+            add.u32(col, lane, 32 * j);
+            setp.lt.u32(active, col, WIDTH);
+            mov.f32(x[j], 0.0);
             if BACK {
-                read(g[j], grad, at);
+                mov.f32(g[j], 0.0);
             }
+            if active {
+                read(x[j], src, at);
+                if BACK {
+                    read(g[j], grad, at);
+                }
+            }
+            fma.rn.f32(ss, x[j], x[j], ss);
             add.u32(at, at, 32);
         }
         warp_sum(ss);
         fma.rn.f32(ss, ss, 1.0 / (WIDTH as f32), 0.00001);
         sqrt.rn.f32(inv, ss);
         div.rn.f32(inv, 1.0, inv);
-        for j in 0..WIDTH / 32 {
+        for j in 0..(WIDTH + 31) / 32 {
             mul.rn.f32(x[j], x[j], inv);
             if BACK {
                 fma.rn.f32(dot, x[j], g[j], dot);
@@ -152,7 +162,7 @@ pub mod kernels {
             mul.rn.f32(dot, dot, 1.0 / (WIDTH as f32));
         }
         mad.lo.u32(at, row, WIDTH, lane);
-        for j in 0..WIDTH / 32 {
+        for j in 0..(WIDTH + 31) / 32 {
             if BACK {
                 mul.rn.f32(value, x[j], dot);
                 sub.rn.f32(value, g[j], value);
@@ -160,7 +170,11 @@ pub mod kernels {
             } else {
                 mov.f32(value, x[j]);
             }
-            write(dst, at, value);
+            add.u32(col, lane, 32 * j);
+            setp.lt.u32(active, col, WIDTH);
+            if active {
+                write(dst, at, value);
+            }
             add.u32(at, at, 32);
         }
     }

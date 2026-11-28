@@ -50,3 +50,8 @@ addition, and zero weight decay on E, the model solved all 9,312 equations at
 update 9,009. With decay 0.0001 on E it missed one held-out equation at its
 best. Both runs used decay 0.0001 on the feed-forward weights.
 [Embedding decay comparison](experiments/rotate90_analytic/README.md#operand-normalization-and-embedding-weight-decay)
+
+With RMSNorm only on the final residual sum, W32 reached 100% on both halves
+at update 1,584. A restartable sweep tests all 512 placements across nine
+sites with the same seed and a 3,000-update limit.
+[Sweep commands and live reports](experiments/rotate90_analytic/README.md#exhaustive-rmsnorm-sweep)

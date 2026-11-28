@@ -575,6 +575,73 @@ for placement in sum branch-and-sum branch; do
 done
 ```
 
+### Exhaustive RMSNorm sweep
+
+Run all **512** W32 ReLU configurations on seed 11 with a limit of **3,000
+AdamW updates per configuration**. From the repository root, start or resume
+with the first command. The other two commands read the live report from
+another terminal.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh
+./experiments/rotate90_analytic/sweep.sh status
+./experiments/rotate90_analytic/sweep.sh watch
+```
+
+The script builds the Rust release binary with Kernite 0.8.0 and runs it on
+CUDA. The build uses the local `grokking` checkout described above.
+Set `SWEEP_DIR` for a different output directory. The default is
+`experiments/rotate90_analytic/runs/w32-rms-seed11-cap3000`.
+
+Each mask from 0 through 511 switches nine vector normalizations independently.
+In the equations, `N_i` is parameter-free RMSNorm with epsilon 1e-5 when
+bit `i` is set and the identity otherwise. Bits 2 and 3 act on separate
+uses of the same raw sum `r`. The repeated use of E ties the raw weights.
+
+```text
+r      = N_0(E[a]) + J(N_1(E[b]))
+t      = N_2(r) A
+f      = ReLU(N_4(t))
+h      = N_6(N_3(r) + N_5(f))
+z[q]   = dot(h, N_7(E[q]))
+scores = N_8(z)
+```
+
+The last normalization runs over the 97 logits of one equation before
+cross-entropy. The other eight operate over 32 channels. The split, initial
+weights and minibatches are identical across masks. AdamW uses learning rate
+0.1, a ten-update linear warmup, betas (0.9, 0.98), epsilon 1e-8, zero decay
+on E and decay 0.0001 on A. All 4,656 held-out equations are scored at
+initialization and after every update. Each run stops at its first perfect
+held-out score or at the update limit. Mask 64, which normalizes only the
+residual sum, reached 100% at update 1,584 in the preceding comparison.
+
+| Output | Contents |
+| --- | --- |
+| `report.md` | Current mask and step, 99% and 100% counts, and the ten leading completed cases. Refreshed every 100 updates and at case boundaries. |
+| `summary.csv` | One row per completed case, with the nine switches, stopping score, earliest best step and first 99% and 100% steps. |
+| `active/curve.csv` | The current case's accuracy counts, loss and elapsed time, flushed after every measured update. |
+| `case-000/` through `case-511/` | Final curve, result and one `best.f32` containing E followed by A in row-major little-endian FP32. Ties retain the earliest step. |
+
+Ctrl+C interrupts the sweep. The same launch command keeps completed cases
+and restarts the interrupted case at update zero. A writer lock protects the
+queue. Updated reports and completed case directories are published by
+rename so readers can inspect them while training continues.
+
+The 512 weight files total 8.06 MiB. At 3,000 updates per case the curves
+and results together with the weights are estimated at 60–70 MiB from the
+seed-11 CSVs. A clean release build used another 49 MiB on the test machine.
+
+The GPU diagnostic compares the forward pass and sampled gradient coordinates
+against a scalar FP64 reference for every mask. Masks 281, 454 and 511
+check all 4,128 gradient coordinates. The restart test also replays saved
+peak weights and compares three mask curves to the original residual formulas.
+
+```sh
+target/release/rotate90-silu check
+cargo test --release --locked sweep::tests::gpu_restart_and_best_weights -- --ignored
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and

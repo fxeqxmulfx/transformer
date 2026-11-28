@@ -26,7 +26,8 @@ pub mod kernels {
     }
     pub unsafe extern "ptx-kernel" fn embed(
         y: *mut f32,
-        p: *const f32,
+        numerator: *const f32,
+        denominator: *const f32,
         tokens: *const u32,
         count: u32,
         log_width: u32,
@@ -49,10 +50,10 @@ pub mod kernels {
         load_u(b, tokens, at);
         mad.lo.u32(at, a, width, col);
         let (u, v): (f32, f32);
-        load(u, p, at);
+        load(u, numerator, at);
         xor.b32(mate, col, 1);
         mad.lo.u32(at, b, width, mate);
-        load(v, p, at);
+        load(v, denominator, at);
         and.b32(odd, col, 1);
         setp.eq.u32(past, odd, 0);
         if past {
@@ -61,7 +62,7 @@ pub mod kernels {
         add.rn.f32(u, u, v);
         store(y, i, u);
     }
-    /// Add both operand paths to the readout gradient, including when a=b.
+    /// Add the selected operand paths into their shared table, including when a=b.
     pub unsafe extern "ptx-kernel" fn embed_bwd(
         g: *mut f32,
         dx: *const f32,
@@ -69,6 +70,8 @@ pub mod kernels {
         batch: u32,
         log_width: u32,
         entries: u32,
+        include_a: u32,
+        include_b: u32,
     ) {
         let (i, word, col, row, a, b, at, mate, odd): (
             u32,
@@ -95,6 +98,9 @@ pub mod kernels {
         xor.b32(mate, col, 1);
         and.b32(odd, col, 1);
         let (total, value): (f32, f32);
+        let (use_a, omit_b): (pred, pred);
+        setp.ne.u32(use_a, include_a, 0);
+        setp.eq.u32(omit_b, include_b, 0);
         load(total, g, i);
         mov.u32(row, 0);
         label(iteration);
@@ -103,12 +109,14 @@ pub mod kernels {
         add.u32(at, at, 1);
         load_u(b, tokens, at);
         setp.eq.u32(yes, a, word);
+        and.pred(yes, yes, use_a);
         if yes {
             mad.lo.u32(at, row, width, col);
             load(value, dx, at);
             add.rn.f32(total, total, value);
         }
         setp.ne.u32(yes, b, word);
+        or.pred(yes, yes, omit_b);
         if yes {
             bra(skip_b);
         }

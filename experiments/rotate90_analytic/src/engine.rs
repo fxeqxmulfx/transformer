@@ -1,5 +1,5 @@
 use crate::data::{self, BATCH, P, PARAMETERS, Row};
-use crate::{AdamW, Arm, Result, dense, gemm, lookup, ops};
+use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
 type F = Buffer<f32>;
@@ -31,6 +31,7 @@ pub struct Engine {
     input: F,
     module_input: F,
     pre: F,
+    normalized_pre: F,
     act: F,
     write: F,
     residual: F,
@@ -43,6 +44,8 @@ pub struct Engine {
     draw: F,
     scratch: F,
     logits: F,
+    normalized_logits: F,
+    raw_logit_grad: F,
     dlogits: F,
     losses: F,
     hits: Buffer<u32>,
@@ -75,6 +78,7 @@ impl Engine {
             input: channels()?,
             module_input: channels()?,
             pre: channels()?,
+            normalized_pre: channels()?,
             act: channels()?,
             write: channels()?,
             residual: channels()?,
@@ -87,6 +91,8 @@ impl Engine {
             draw: channels()?,
             scratch: cuda.alloc(BATCH * width.max(P))?,
             logits: cuda.alloc(BATCH * P)?,
+            normalized_logits: cuda.alloc(BATCH * P)?,
+            raw_logit_grad: cuda.alloc(BATCH * P)?,
             dlogits: cuda.alloc(BATCH * P)?,
             losses: cuda.alloc(BATCH)?,
             hits: cuda.alloc(BATCH)?,
@@ -98,7 +104,11 @@ impl Engine {
     }
 
     fn readout_table(&self) -> Address {
-        if self.arm.normalizes_readout() {
+        self.table(self.arm.normalizes_readout())
+    }
+
+    fn table(&self, normalized: bool) -> Address {
+        if normalized {
             self.embedding.ptr()
         } else {
             self.params.ptr()
@@ -194,7 +204,12 @@ impl Engine {
 
     fn activation<const BACK: bool>(&self, dst: &F, grad: &F, count: usize) -> Result<()> {
         let launch = grid(count);
-        let (dst, pre, grad) = (dst.ptr(), self.pre.ptr(), grad.ptr());
+        let pre = if self.arm.grid_site(Placement::PRE_RELU) {
+            &self.normalized_pre
+        } else {
+            &self.pre
+        };
+        let (dst, pre, grad) = (dst.ptr(), pre.ptr(), grad.ptr());
         unsafe {
             if self.arm.is_abmod32() {
                 self.dense
@@ -223,7 +238,8 @@ impl Engine {
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
         self.labels.part_mut(..n).unwrap().write(&labels)?;
-        if self.arm.normalizes_readout() || self.arm.normalizes_operands() {
+        let (norm_a, norm_b) = self.arm.operand_norms();
+        if self.arm.normalizes_readout() || norm_a || norm_b {
             self.rms(&self.embedding, self.params.ptr(), P)?;
         }
         // All ids are residues of the division table. The activation buffers hold BATCH full rows.
@@ -231,17 +247,14 @@ impl Engine {
             self.lookup.embed(
                 grid(n * width),
                 self.raw.ptr(),
-                if self.arm.normalizes_operands() {
-                    self.embedding.ptr()
-                } else {
-                    self.params.ptr()
-                },
+                self.table(norm_a),
+                self.table(norm_b),
                 self.tokens.ptr(),
                 (n * width) as u32,
                 width.ilog2(),
             )?;
         }
-        if !self.arm.uses_raw_ffn_input() {
+        if self.arm.normalizes_sum() || !self.arm.uses_raw_ffn_input() {
             self.rms(&self.input, self.raw.ptr(), n)?;
         }
         if self.arm.has_second_input_norm() {
@@ -255,6 +268,9 @@ impl Engine {
             width,
             width,
         )?;
+        if self.arm.grid_site(Placement::PRE_RELU) {
+            self.rms(&self.normalized_pre, self.pre.ptr(), n)?;
+        }
         self.activation::<false>(&self.act, &self.pre, n * width)?;
         let branch = if self.arm.normalizes_ffn_output() {
             self.rms(&self.write, self.act.ptr(), n)?;
@@ -292,13 +308,23 @@ impl Engine {
             P,
             width,
         )?;
+        let scores = self.class_scores();
         unsafe {
+            if self.arm.grid_site(Placement::LOGITS) {
+                self.dense.norm::<97, false>(
+                    warps(n),
+                    scores.ptr(),
+                    self.logits.ptr(),
+                    self.logits.ptr(),
+                    n as u32,
+                )?;
+            }
             self.ops.loss(
                 warps(n),
                 self.dlogits.ptr(),
                 self.losses.ptr(),
                 self.hits.ptr(),
-                self.logits.ptr(),
+                scores.ptr(),
                 self.labels.ptr(),
                 n as u32,
             )?;
@@ -310,15 +336,29 @@ impl Engine {
         let width = self.arm.width();
         let e = P * width;
         let norm_readout = self.arm.normalizes_readout();
-        let norm_operands = self.arm.normalizes_operands();
+        let (norm_a, norm_b) = self.arm.operand_norms();
         let readout_grad = if norm_readout {
             self.embedding_grad.ptr()
         } else {
             self.gradients.ptr()
         };
+        let dlogits = if self.arm.grid_site(Placement::LOGITS) {
+            unsafe {
+                self.dense.norm::<97, true>(
+                    warps(n),
+                    self.raw_logit_grad.ptr(),
+                    self.logits.ptr(),
+                    self.dlogits.ptr(),
+                    n as u32,
+                )?;
+            }
+            &self.raw_logit_grad
+        } else {
+            &self.dlogits
+        };
         self.mm(
             self.dhidden.ptr(),
-            self.dlogits.ptr(),
+            dlogits.ptr(),
             self.readout_table(),
             n,
             width,
@@ -326,7 +366,7 @@ impl Engine {
         )?;
         self.mm(
             readout_grad,
-            self.transpose(self.dlogits.ptr(), n, P)?,
+            self.transpose(dlogits.ptr(), n, P)?,
             self.classifier_input().ptr(),
             P,
             width,
@@ -368,6 +408,10 @@ impl Engine {
             dwrite
         };
         self.activation::<true>(&self.dpre, dact, n * width)?;
+        if self.arm.grid_site(Placement::PRE_RELU) {
+            // Each warp reads its entire row before writing the same row.
+            self.rms_back(self.dpre.ptr(), self.pre.ptr(), &self.dpre, n)?;
+        }
         self.mm(
             self.gradients.at(e).unwrap(),
             self.transpose(self.ffn_input().ptr(), n, width)?,
@@ -384,7 +428,10 @@ impl Engine {
             width,
             width,
         )?;
-        if self.arm.normalizes_sum() {
+        if self.arm.normalizes_sum() && self.arm.uses_raw_ffn_input() {
+            self.rms_back(self.draw.ptr(), self.raw.ptr(), dresidual, n)?;
+            self.add(&self.draw, &self.draw, &self.dinput, n * width)?;
+        } else if self.arm.normalizes_sum() {
             let dstate_from_ffn = if self.arm.has_second_input_norm() {
                 self.rms_back(self.dact.ptr(), self.input.ptr(), &self.dinput, n)?;
                 &self.dact
@@ -400,32 +447,15 @@ impl Engine {
             self.add(&self.draw, &self.draw, dresidual, n * width)?;
         }
         // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
-        if norm_readout && !norm_operands {
-            self.embedding_norm_backward()?;
-        }
-        let lookup_grad = if norm_operands {
+        if norm_a || norm_b {
             if !norm_readout {
-                // The raw classifier already wrote dE. Start the lookup contribution to dU afresh.
                 self.embedding_grad.zero()?;
             }
-            self.embedding_grad.ptr()
-        } else {
-            self.gradients.ptr()
-        };
-        unsafe {
-            self.lookup.embed_bwd(
-                grid(e),
-                lookup_grad,
-                self.draw.ptr(),
-                self.tokens.ptr(),
-                n as u32,
-                width.ilog2(),
-                e as u32,
-            )?;
+            self.add_lookup_grad(self.embedding_grad.ptr(), norm_a, norm_b, n)?;
         }
-        if norm_operands && norm_readout {
+        if norm_readout {
             self.embedding_norm_backward()?;
-        } else if norm_operands {
+        } else if norm_a || norm_b {
             self.rms_back(
                 self.scratch.ptr(),
                 self.params.ptr(),
@@ -433,6 +463,34 @@ impl Engine {
                 P,
             )?;
             self.add(&self.gradients, &self.gradients, &self.scratch, e)?;
+        }
+        if !norm_a || !norm_b {
+            self.add_lookup_grad(self.gradients.ptr(), !norm_a, !norm_b, n)?;
+        }
+        Ok(())
+    }
+
+    fn add_lookup_grad(
+        &self,
+        dst: Address,
+        numerator: bool,
+        denominator: bool,
+        n: usize,
+    ) -> Result<()> {
+        let width = self.arm.width();
+        let entries = P * width;
+        unsafe {
+            self.lookup.embed_bwd(
+                grid(entries),
+                dst,
+                self.draw.ptr(),
+                self.tokens.ptr(),
+                n as u32,
+                width.ilog2(),
+                entries as u32,
+                numerator.into(),
+                denominator.into(),
+            )?;
         }
         Ok(())
     }
@@ -467,8 +525,16 @@ impl Engine {
         update_group(entries, count - entries, optimizer.weight_decay)
     }
 
+    fn class_scores(&self) -> &F {
+        if self.arm.grid_site(Placement::LOGITS) {
+            &self.normalized_logits
+        } else {
+            &self.logits
+        }
+    }
+
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {
-        Ok(self.logits.part(..rows * P).unwrap().read()?)
+        Ok(self.class_scores().part(..rows * P).unwrap().read()?)
     }
 
     pub fn branch_gain(&self) -> Result<f32> {
