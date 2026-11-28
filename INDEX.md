@@ -68365,10 +68365,11 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`initial`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L148) | def |  |
 | [`weights`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L154) | def |  |
 | [`step`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L162) | def |  |
-| [`run`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L173) | def |  |
-| [`heldoutCorrect`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L179) | def |  |
-| [`cutoff_iff`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L187) | theorem | proved |
-| [`reaches99`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | sorry |
+| [`run`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L172) | def |  |
+| [`heldoutRowCorrect`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L177) | def |  |
+| [`heldoutCorrect`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L182) | def |  |
+| [`heldoutCorrect_eq_full_iff`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L187) | theorem | proved |
+| [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | sorry |
 
 ### `Transformer.Rotate90.Training`
 
@@ -73277,7 +73278,7 @@ Everything the build cannot vouch for, in one place.
 | [`clusters_or_stalls_from_gaussian`](src/Transformer/Normalization/Clustering.lean#L98) | theorem | `Transformer.Normalization.Clustering` |
 | [`ext_circle_isFinitelyAtomic`](src/Transformer/Perceptron/GeneralAtomicity.lean#L57) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
 | [`ext_any_d_measure_support_eq_zero`](src/Transformer/Perceptron/GeneralAtomicity.lean#L152) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
-| [`reaches99`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.SiLU.FirstHit` |
+| [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.SiLU.FirstHit` |
 
 ### Vacuous statements (conclude `True`) — 0
 

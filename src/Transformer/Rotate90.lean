@@ -36,10 +36,10 @@ the branch and input norms makes cancellation exact despite Peri-RMSNorm.
 These are expressivity results in real arithmetic, independent of the
 flat-spectrum interpolation surrogate and of optimizer convergence.
 
-For the dense SiLU variant, `SiLU.reaches99` states the open first-attainment
+For the dense SiLU variant, `SiLU.reaches100` states the open first-attainment
 problem for ordinary AdamW on division modulo 97. Each UInt32 seed determines
 one complete run. At some update from 1 to 10,000, it must correctly classify
-at least 4,610 of the 4,656 held-out equations.
+all 4,656 held-out equations.
 
 `Training.gradient_sharedLoss_aliased` supplies an actual full-table training
 invariant at arbitrary finite width/depth. Under its subgroup/coprimality

@@ -155,11 +155,14 @@ uv run --locked python ../experiments/rotate90_analytic/analyze.py
 ## First attainment by dense SiLU
 
 For every unsigned 32-bit seed, does one W128 Fast dense SiLU run with ordinary
-bias-corrected AdamW attain at least 99% on its own held-out half by update
+bias-corrected AdamW attain 100% on its own held-out half by update
 10,000? This asks for one positive update, which may differ by seed.
 Each seed fixes the initialization, split and minibatch order together.
-The network must correctly predict at least 4,610 of 4,656 quotients. Top-1
-prediction chooses the first maximum in token order 0 through 96.
+The network must correctly predict all 4,656 quotients at that update. The
+dense branch applies RMSNorm to the sum of the two operand vectors (the second
+rotated) and adds its SiLU output directly to that sum. A final RMSNorm scales
+the resulting state before the dot products with the raw embedding rows.
+Top-1 prediction chooses the first maximum in token order 0 through 96.
 
 The Lean conjecture specifies the minibatch gradient, both Adam moments and
 the whole run from its seed in real arithmetic. Its sampler uses the same
@@ -168,14 +171,14 @@ The conjecture is open. The archived runs use FP32. [Lean statement](../../src/T
 
 A proof must connect the gradients on the shuffled training half to the
 ordering of the 97 logits on the unseen half. It suffices to find, for each
-seed, one update at which the target wins those comparisons on 4,610 rows.
+seed, one update at which the target wins those comparisons on every held-out row.
 Any subsequent predictions are unrestricted.
 
-| Seed | Correct at initialization | First observed update at 99% or above | Correct at that update | First observed update with 4,656 correct |
+| Seed | Correct at initialization | First observed update at 100% | First observed update at 99% or above | Correct at the first 99% crossing |
 | ---: | ---: | ---: | ---: | ---: |
-| 11 | 47 | 280 | 4,618 | 340 |
-| 17 | 39 | 260 | 4,622 | 310 |
-| 23 | 66 | 270 | 4,624 | 340 |
+| 11 | 47 | 340 | 280 | 4,618 |
+| 17 | 39 | 310 | 260 | 4,622 |
+| 23 | 66 | 340 | 270 | 4,624 |
 
 All counts refer to the held-out half. The experiment scores the model at
 initialization and every ten updates. The table gives the first recorded hit

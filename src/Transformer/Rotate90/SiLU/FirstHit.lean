@@ -8,7 +8,7 @@ public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Analysis.Calculus.Gradient.Basic
 
 /-!
-# First attainment of 99% by Rotate90 Dense with SiLU and AdamW
+# First attainment of 100% by Rotate90 Dense with SiLU and AdamW
 
 The W128 Fast SiLU run in `experiments/rotate90_analytic/experiment.py` uses
 the split, initialization and sampler of `third_party/rotate90/reference.py`
@@ -168,33 +168,33 @@ noncomputable def step (completed : ℕ) (s : RunState) : Option RunState := do
     (9 / 10) (98 / 100) (1 / 100000000) 1 rate (s.optimizer i) (g i)
   return { s with sampler, optimizer }
 
-/-- The state after the indicated number of completed updates. A failed
-shuffle cannot serve as a witness to reaching the accuracy threshold. -/
+/-- The initialized run after this many updates, provided all required shuffles completed. -/
 noncomputable def run (seed : UInt32) : ℕ → Option RunState
   | 0 => initial seed
   | completed + 1 => (run seed completed).bind (step completed)
 
-/-- Exact held-out top-1 count on the disjoint second half of this run's split.
-Class order is the numeric token order 0 through 96, as in the archived argmax. -/
+/-- Top-1 correctness on a held-out row, with ties resolved in token order 0 through 96. -/
+def heldoutRowCorrect (s : RunState) (i : Fin 4656) : Prop :=
+  let row := heldoutRow s.table i
+  Grokking.Protocol.predict (siluLogit (1 / 100000) (weights s) row.1 row.2) = quotient row
+
+/-- Exact top-1 count on the disjoint second half of this run's split. -/
 noncomputable def heldoutCorrect (s : RunState) : ℕ := by
   classical
-  exact (Finset.univ.filter fun i : Fin 4656 =>
-    let row := heldoutRow s.table i
-    Grokking.Protocol.predict (siluLogit (1 / 100000) (weights s) row.1 row.2) =
-      quotient row).card
+  exact (Finset.univ.filter (heldoutRowCorrect s)).card
 
-/-- The exact integer cutoff for 99% on the 4,656 held-out equations. -/
-theorem cutoff_iff (correct : ℕ) : 4610 ≤ correct ↔ 99 * 4656 ≤ 100 * correct := by
-  omega
+/-- The perfect score in the experiment means every held-out row is correct at this state. -/
+theorem heldoutCorrect_eq_full_iff (s : RunState) :
+    heldoutCorrect s = 4656 ↔ ∀ i, heldoutRowCorrect s i := by
+  classical
+  simpa [heldoutCorrect] using Finset.card_filter_eq_iff (s := .univ) (p := heldoutRowCorrect s)
 
-/-- **Open, requested 2026-11-29.** For every allowed 32-bit seed, the
-source-matched real-arithmetic Rotate90 Dense SiLU run trained by ordinary AdamW
-on half the division table modulo 97 reaches at least 99% held-out accuracy
-in a positive number of updates at most 10,000. See
+/-- **Open.** For each UInt32 seed, ordinary AdamW on Rotate90 Dense SiLU predicts all 4,656
+held-out quotients modulo 97 correctly at a single update from 1 through 10,000. See
 `experiments/rotate90_analytic/README.md`, “First attainment by dense SiLU”. -/
-theorem reaches99 (seed : UInt32) :
+theorem reaches100 (seed : UInt32) :
     ∃ t : ℕ, 1 ≤ t ∧ t ≤ 10000 ∧
-      ∃ s : RunState, run seed t = some s ∧ 4610 ≤ heldoutCorrect s := by
+      ∃ s : RunState, run seed t = some s ∧ heldoutCorrect s = 4656 := by
   sorry
 
 end Transformer.Rotate90.SiLU
