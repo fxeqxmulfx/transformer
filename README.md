@@ -16,3 +16,25 @@ training law.
 For multivariable tasks, it remains open which dependencies among individual
 input coordinates Argand learns to recover from the observed input–output pairs
 under its stock AdamW training protocol.
+
+## Wow
+
+**The published Exclusive Self Attention (XSA) algorithm can retain the value
+it is meant to erase.** When attention returns the current token's own nonzero
+value $v$, the orthogonal projection should give zero. If the norm of $v$ is
+half the normalization threshold, Algorithm 1 returns $3v/4$ even in exact
+arithmetic. Above the threshold, floating-point cancellation also matters.
+Replaying four modular-arithmetic checkpoints with identical weights in FP32
+and FP64 changed 7 of 16 predictions on repeated-token inputs.
+[Lean counterexample](src/Transformer/GPTMini/Sparsemax/Clipping.lean#L28) ·
+[Checkpoint replay](experiments/modular_composition/README.md#residual-and-numerical-follow-up) ·
+[Replay measurements](experiments/modular_composition/precision_diagnostics.json)
+
+**Peri-Norm missed 99% where the Rotate90 control reached 100%.** With seed
+11, width-32 Rotate90 trained on half the division table modulo 97. The
+control used RMSNorm on the feed-forward input and the final residual sum. It
+answered all 4,656 held-out equations correctly at AdamW update 580. The only
+change was to add a parameter-free RMSNorm after ReLU, just before the
+residual addition. With the same initial weights and minibatches, the best
+score in 10,000 updates was 4,408 of 4,656 (94.67%), at update 9,599.
+[Matched Rotate90 runs](experiments/rotate90_analytic/README.md#normalizing-the-w32-fast-ffn-output)
