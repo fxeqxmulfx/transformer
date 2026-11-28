@@ -628,6 +628,12 @@ and restarts the interrupted case at update zero. A writer lock protects the
 queue. Updated reports and completed case directories are published by
 rename so readers can inspect them while training continues.
 
+To discard all completed cases and the interrupted case, stop the writer and run
+`./experiments/rotate90_analytic/sweep.sh reset` from the repository root.
+This removes their curves and best weights, resets the reports to 0/512 and
+leaves the queue idle. The next launch starts at mask 0. Reset honors
+`SWEEP_DIR`, verifies the sweep protocol and takes the same writer lock as training.
+
 The 512 weight files total 8.06 MiB. At 3,000 updates per case the curves
 and results together with the weights are estimated at 60–70 MiB from the
 seed-11 CSVs. A clean release build used another 49 MiB on the test machine.

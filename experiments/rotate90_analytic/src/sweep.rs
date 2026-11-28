@@ -3,9 +3,11 @@ use crate::{AdamW, Arm, Result, run};
 use std::{fs, io::Write, path::Path};
 
 mod report;
+mod reset;
 #[cfg(test)]
 mod tests;
 pub(crate) use report::Stats;
+pub use reset::reset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement(pub(crate) u16);
@@ -61,11 +63,7 @@ pub fn run_all(seed: u32, cap: u32, directory: &Path) -> Result<()> {
     run_queue(seed, cap, directory, 0..Placement::COUNT)
 }
 
-fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>) -> Result<()> {
-    if !(1..=3_000).contains(&cap) {
-        return Err("sweep cap must be in 1..=3000".into());
-    }
-    fs::create_dir_all(directory)?;
+fn writer_lock(directory: &Path) -> Result<fs::File> {
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -74,9 +72,22 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
         .open(directory.join("writer.lock"))?;
     lock.try_lock()
         .map_err(|e| format!("cannot acquire sweep writer lock: {e}"))?;
-    let protocol = format!(
+    Ok(lock)
+}
+
+fn protocol(seed: u32, cap: u32) -> String {
+    format!(
         "rotate90-w32-rms-v1\nseed={seed}\ncap={cap}\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n"
-    );
+    )
+}
+
+fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>) -> Result<()> {
+    if !(1..=3_000).contains(&cap) {
+        return Err("sweep cap must be in 1..=3000".into());
+    }
+    fs::create_dir_all(directory)?;
+    let _lock = writer_lock(directory)?;
+    let protocol = protocol(seed, cap);
     let manifest = directory.join("protocol.txt");
     if manifest.exists() {
         if fs::read_to_string(&manifest)? != protocol {
@@ -84,6 +95,9 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
         }
     } else {
         atomic_write(&manifest, protocol.as_bytes())?;
+    }
+    if directory.join(reset::PENDING).try_exists()? {
+        reset::clear(directory, seed, cap)?;
     }
     let mut completed = Vec::new();
     for id in queue.clone() {

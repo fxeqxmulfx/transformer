@@ -1,6 +1,59 @@
 use super::*;
 use crate::{ResidualNorm, data::Split, engine::Engine};
 
+fn test_directory() -> Result<std::path::PathBuf> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok(std::env::temp_dir().join(format!("rotate90-grid-test-{}-{nonce}", std::process::id())))
+}
+
+#[test]
+fn reset_clears_the_selected_idle_queue_and_recovers_from_interruption() -> Result<()> {
+    let dir = test_directory()?;
+    reset(11, 3000, &dir)?;
+    assert!(!dir.exists());
+    fs::create_dir(&dir)?;
+    fs::write(dir.join("notes"), "keep")?;
+    assert!(reset(11, 3000, &dir).is_err());
+    assert!(!dir.join("writer.lock").exists());
+
+    run_queue(11, 3000, &dir, 0..0)?;
+    let finished = dir.join("case-000");
+    let active = dir.join("active");
+    fs::create_dir(&finished)?;
+    fs::write(finished.join("best.f32"), b"weights")?;
+    fs::create_dir(&active)?;
+    fs::write(active.join("curve.csv"), "partial")?;
+    fs::write(dir.join("report.md"), "old report")?;
+    assert!(reset(17, 3000, &dir).is_err());
+    let lock = writer_lock(&dir)?;
+    assert!(reset(11, 3000, &dir).is_err());
+    drop(lock);
+    fs::write(active.join("notes"), "keep")?;
+    assert!(reset(11, 3000, &dir).is_err());
+    fs::remove_file(active.join("notes"))?;
+    assert_eq!(fs::read(finished.join("best.f32"))?, b"weights");
+    assert_eq!(fs::read_to_string(dir.join("report.md"))?, "old report");
+
+    reset(11, 3000, &dir)?;
+    reset(11, 3000, &dir)?;
+    assert!(!finished.exists() && !active.exists());
+    assert_eq!(fs::read_to_string(dir.join("notes"))?, "keep");
+    assert_eq!(
+        fs::read_to_string(dir.join("summary.csv"))?.lines().count(),
+        1
+    );
+    assert!(fs::read_to_string(dir.join("report.md"))?.contains("Completed 0/512"));
+
+    fs::create_dir(&finished)?;
+    fs::write(dir.join(reset::PENDING), "")?;
+    run_queue(11, 3000, &dir, 0..0)?;
+    assert!(!finished.exists() && !dir.join(reset::PENDING).exists());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 #[test]
 fn ties_keep_the_first_best_step() {
     let mut stats = Stats::default();
@@ -17,11 +70,7 @@ fn ties_keep_the_first_best_step() {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_restart_and_best_weights() -> Result<()> {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let dir =
-        std::env::temp_dir().join(format!("rotate90-grid-test-{}-{nonce}", std::process::id()));
+    let dir = test_directory()?;
     const CAP: u32 = 40;
     run_queue(11, CAP, &dir, 64..65)?;
     let first_curve = fs::read(dir.join("case-064/curve.csv"))?;

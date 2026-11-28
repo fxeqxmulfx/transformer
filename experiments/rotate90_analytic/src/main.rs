@@ -356,6 +356,7 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
         [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
+        [cmd, seed, cap, directory] if cmd == "sweep-reset" => sweep::reset(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd] if cmd == "check" => check::check(),
         [cmd, seed] if cmd == "initial-readout" => check::initial_readout(seed.parse()?),
         [cmd, checkpoint] if cmd == "dump-w32" => dump_w32(Path::new(checkpoint)),
@@ -388,7 +389,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?, |_| Ok(())).map(|_| ())
         }
         _ => Err(
-            "usage: rotate90-silu check | sweep SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | sweep SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }
