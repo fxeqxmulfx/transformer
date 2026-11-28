@@ -1,4 +1,4 @@
-use super::{protocol, report, writer_lock};
+use super::{atomic_write, protocol, report, writer_lock};
 use crate::Result;
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -14,9 +14,6 @@ pub fn reset(seed: u32, cap: u32, directory: &Path) -> Result<()> {
         return Err(format!("missing sweep protocol in {}", directory.display()).into());
     }
     let _lock = writer_lock(directory)?;
-    if fs::read_to_string(manifest)? != protocol(seed, cap) {
-        return Err("output directory has a different sweep protocol".into());
-    }
     clear(directory, seed, cap)?;
     println!(
         "Reset {}. The next run starts at mask 0.",
@@ -27,6 +24,15 @@ pub fn reset(seed: u32, cap: u32, directory: &Path) -> Result<()> {
 
 // The caller holds the writer lock. Verify ownership before deleting any results.
 pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
+    let manifest = directory.join("protocol.txt");
+    let stored = fs::read_to_string(&manifest)?;
+    let current = protocol(seed, cap);
+    let legacy = format!(
+        "rotate90-w32-rms-v1\nseed={seed}\ncap={cap}\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n"
+    );
+    if stored != current && stored != legacy {
+        return Err("output directory has a different sweep protocol".into());
+    }
     let mut cases = Vec::new();
     let names = (0..super::Placement::COUNT)
         .map(|id| format!("case-{id:03}"))
@@ -63,6 +69,9 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
     }
     for case in cases {
         fs::remove_dir_all(case)?;
+    }
+    if stored != current {
+        atomic_write(&manifest, current.as_bytes())?;
     }
     report::summary(directory, &[])?;
     report::progress(directory, seed, cap, &[], None)?;

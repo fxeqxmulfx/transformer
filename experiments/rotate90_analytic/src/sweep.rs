@@ -9,6 +9,8 @@ mod tests;
 pub(crate) use report::Stats;
 pub use reset::reset;
 
+const OPTIMIZER: AdamW = AdamW::ABMOD32_FAST;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement(pub(crate) u16);
 
@@ -77,7 +79,8 @@ fn writer_lock(directory: &Path) -> Result<fs::File> {
 
 fn protocol(seed: u32, cap: u32) -> String {
     format!(
-        "rotate90-w32-rms-v1\nseed={seed}\ncap={cap}\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n"
+        "rotate90-w32-rms-v2\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\n",
+        OPTIMIZER.learning_rate, OPTIMIZER.embedding_decay, OPTIMIZER.weight_decay
     )
 }
 
@@ -87,17 +90,18 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
     }
     fs::create_dir_all(directory)?;
     let _lock = writer_lock(directory)?;
-    let protocol = protocol(seed, cap);
     let manifest = directory.join("protocol.txt");
-    if manifest.exists() {
-        if fs::read_to_string(&manifest)? != protocol {
-            return Err("output directory has a different sweep protocol".into());
-        }
-    } else {
-        atomic_write(&manifest, protocol.as_bytes())?;
-    }
     if directory.join(reset::PENDING).try_exists()? {
         reset::clear(directory, seed, cap)?;
+    } else if manifest.try_exists()? {
+        if fs::read_to_string(&manifest)? != protocol(seed, cap) {
+            return Err(format!(
+                "{} has a different sweep protocol. Choose a fresh output directory to keep its results.",
+                directory.display()
+            ).into());
+        }
+    } else {
+        atomic_write(&manifest, protocol(seed, cap).as_bytes())?;
     }
     let mut completed = Vec::new();
     for id in queue.clone() {
@@ -128,17 +132,13 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
         }
         atomic_write(&active.join("mask.txt"), format!("{id}\n").as_bytes())?;
         let csv = active.join("curve.csv");
-        let optimizer = AdamW {
-            embedding_decay: 0.0,
-            ..AdamW::ABMOD32_FAST
-        };
         let stats = run(
             Arm::Grid(placement),
             seed,
             cap,
             1,
             &csv,
-            optimizer,
+            OPTIMIZER,
             |stats| report::progress(directory, seed, cap, &completed, Some((placement, stats))),
         )?;
         let mut marker = fs::File::create(active.join("result.csv"))?;

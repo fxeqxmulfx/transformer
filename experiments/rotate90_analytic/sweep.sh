@@ -2,7 +2,7 @@
 set -euo pipefail
 
 experiment=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-out=${SWEEP_DIR:-"$experiment/runs/w32-rms-seed11-cap3000"}
+out=${SWEEP_DIR:-"$experiment/runs/w32-rms-seed11-cap3000-wd0.0001"}
 
 case "${1:-run}" in
     run|reset)

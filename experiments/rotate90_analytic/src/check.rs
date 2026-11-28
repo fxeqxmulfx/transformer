@@ -357,7 +357,6 @@ pub fn check() -> Result<()> {
                     norm_operands: false,
                     ..
                 } | Arm::Abmod32RawInput(_)
-                    | Arm::Grid(_)
             ) {
                 AdamW {
                     embedding_decay: 0.0,

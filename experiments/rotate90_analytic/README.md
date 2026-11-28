@@ -591,7 +591,11 @@ another terminal.
 The script builds the Rust release binary with Kernite 0.8.0 and runs it on
 CUDA. The build uses the local `grokking` checkout described above.
 Set `SWEEP_DIR` for a different output directory. The default is
-`experiments/rotate90_analytic/runs/w32-rms-seed11-cap3000`.
+`experiments/rotate90_analytic/runs/w32-rms-seed11-cap3000-wd0.0001`.
+The earlier queue with zero embedding decay used `runs/w32-rms-seed11-cap3000`
+in this experiment directory. To read its report, set `SWEEP_DIR` to that
+directory when invoking `sweep.sh status`.
+The runner checks the saved protocol before resuming a queue.
 
 Each mask from 0 through 511 switches nine vector normalizations independently.
 In the equations, `N_i` is parameter-free RMSNorm with epsilon 1e-5 when
@@ -609,18 +613,14 @@ scores = N_8(z)
 
 The last normalization runs over the 97 logits of one equation before
 cross-entropy. The other eight operate over 32 channels. The split, initial
-weights and minibatches are identical across masks. AdamW uses learning rate
-0.1, a ten-update linear warmup, betas (0.9, 0.98), epsilon 1e-8, zero decay
-on E and decay 0.0001 on A. All 4,656 held-out equations are scored at
+weights and minibatches are identical across masks. AdamW uses the original
+W32 Fast preset with learning rate 0.1, a ten-update linear warmup,
+betas (0.9, 0.98), epsilon 1e-8 and weight decay 0.0001 on both the tied
+embedding E and the FFN matrix A. All 4,656 held-out equations are scored at
 initialization and after every update. Each run stops at its first perfect
-held-out score or at the update limit. Mask 64, which normalizes only the
-residual sum, reached 100% at update 1,584 in the preceding comparison.
-
-The original W32 Fast preset applies decay 0.0001 to both E and A. The sweep
-fixes the decay on E at zero because that setting reached 100% in the earlier
-raw-row comparison. Holding it fixed isolates the normalization placements.
-For a direct check at the sweep's 3,000-update limit, we also ran mask 64
-twice on seed 11 with only the decay on E changed.
+held-out score or at the update limit. Mask 64 normalizes only the residual
+sum. At the sweep's 3,000-update limit, two runs on seed 11 compared the
+current preset with the earlier zero-embedding-decay setting.
 
 | Decay on E | First update ≥99% | First update at 4,656/4,656 |
 | ---: | ---: | ---: |
@@ -657,6 +657,8 @@ To discard all completed cases and the interrupted case, stop the writer and run
 This removes their curves and best weights, resets the reports to 0/512 and
 leaves the queue idle. The next launch starts at mask 0. Reset honors
 `SWEEP_DIR`, verifies the sweep protocol and takes the same writer lock as training.
+An explicit reset targeting the earlier queue also prepares that directory
+for uniform decay after deleting its old results.
 
 The 512 weight files total 8.06 MiB. At 3,000 updates per case the curves
 and results together with the weights are estimated at 60–70 MiB from the
@@ -664,25 +666,27 @@ seed-11 CSVs. A clean release build used another 49 MiB on the test machine.
 
 The GPU diagnostic compares the forward pass and sampled gradient coordinates
 against a scalar FP64 reference for every mask. Masks 281, 454 and 511
-check all 4,128 gradient coordinates. The restart test also replays saved
-peak weights and compares three mask curves to the original residual formulas.
+check all 4,128 gradient coordinates. The GPU tests compare mask 3's saved
+weights against an explicit AdamW run with a single weight decay, replay
+peak weights and compare three mask curves to the original residual formulas.
 
 ```sh
 target/release/rotate90-silu check
-cargo test --release --locked sweep::tests::gpu_restart_and_best_weights -- --ignored
+cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 ```
 
-### GPU profile of mask 64
+### GPU profile of mask 64 with zero embedding decay
 
 On a GeForce RTX 3050 Laptop GPU (16 SMs), scoring all 4,656 held-out
 equations after each update accounted for **75% of elapsed time** on the
-seed-11 mask-64 control. Five pairs of unprofiled 400-update runs used
-identical minibatches. The median time per update was 0.803 ms with scoring
-after every update and 0.205 ms with scoring only at update 400 after
-initialization. The median paired difference was 0.599 ms per additional
-evaluation, including its CSV write. All ten final checkpoints were
-byte-identical and scored 3,863/4,656. The standalone control uses the same
-kernels as the grid case and writes its checkpoint at the end. These timings
+seed-11 mask-64 control with `wd(E)=0` and `wd(A)=0.0001`. Five pairs of
+unprofiled 400-update runs used identical minibatches. The median time per
+update was 0.803 ms with scoring after every update and 0.205 ms with scoring
+only at update 400 after initialization. The median paired difference was
+0.599 ms per additional evaluation, including its CSV write. All ten final checkpoints were
+byte-identical and scored 3,863/4,656. The profiled optimizer launched
+separate updates for E and A. The current sweep updates both in one kernel.
+The standalone control writes its checkpoint at the end. These timings
 exclude queue reports and peak-weight snapshots.
 
 Nsight Systems 2026.5.2 recorded the following per-update means over updates

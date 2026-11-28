@@ -55,6 +55,36 @@ fn reset_clears_the_selected_idle_queue_and_recovers_from_interruption() -> Resu
 }
 
 #[test]
+fn legacy_decay_results_require_an_explicit_reset() -> Result<()> {
+    let legacy =
+        "rotate90-w32-rms-v1\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n";
+    let current =
+        "rotate90-w32-rms-v2\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0.0001\nwd_a=0.0001\n";
+    for interrupted in [false, true] {
+        let dir = test_directory()?;
+        let case = dir.join("case-003");
+        fs::create_dir_all(&case)?;
+        fs::write(case.join("best.f32"), b"legacy")?;
+        let manifest = dir.join("protocol.txt");
+        fs::write(&manifest, legacy)?;
+        assert!(run_queue(11, 3000, &dir, 0..0).is_err());
+        assert_eq!(fs::read_to_string(&manifest)?, legacy);
+        assert_eq!(fs::read(case.join("best.f32"))?, b"legacy");
+        if interrupted {
+            fs::write(dir.join(reset::PENDING), "")?;
+        } else {
+            reset(11, 3000, &dir)?;
+        }
+        run_queue(11, 3000, &dir, 0..0)?;
+        assert_eq!(fs::read_to_string(manifest)?, current);
+        assert!(!case.exists());
+        assert!(fs::read_to_string(dir.join("report.md"))?.contains("wd(E)=0.0001, wd(A)=0.0001"));
+        fs::remove_dir_all(dir)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn ties_keep_the_first_best_step() {
     let mut stats = Stats::default();
     stats.observe(0, 40);
@@ -65,6 +95,23 @@ fn ties_keep_the_first_best_step() {
         (stats.best_step, stats.first99, stats.first100),
         (1, Some(1), None)
     );
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_mask3_peak_weights_match_a_single_weight_decay() -> Result<()> {
+    let dir = test_directory()?;
+    let arm = Arm::Grid(Placement(3));
+    run_queue(11, 40, &dir, 3..4)?;
+    let explicit = AdamW::from_args(&["0.1".into(), "0.0001".into()], arm)?;
+    let reference = run(arm, 11, 40, 1, &dir.join("control.csv"), explicit, |_| {
+        Ok(())
+    })?;
+    assert!(reference.best_step > 0);
+    assert_eq!(report::read_result(&dir.join("case-003"), 40)?, reference);
+    assert!(fs::read(dir.join("case-003/best.f32"))? == fs::read(dir.join("best.f32"))?);
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[test]
@@ -110,17 +157,13 @@ fn gpu_restart_and_best_weights() -> Result<()> {
         let stats = report::read_result(&case, CAP)?;
         assert!(stats.best_step < stats.step && stats.best_correct > stats.correct);
         let legacy = dir.join(format!("control-{id}.csv"));
-        let optimizer = AdamW {
-            embedding_decay: 0.0,
-            ..AdamW::ABMOD32_FAST
-        };
         crate::run(
             Arm::Abmod32RawInput(formula),
             11,
             CAP,
             1,
             &legacy,
-            optimizer,
+            AdamW::ABMOD32_FAST,
             |_| Ok(()),
         )?;
         let scores = |p: &Path| -> Result<Vec<String>> {

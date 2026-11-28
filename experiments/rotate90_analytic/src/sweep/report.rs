@@ -1,4 +1,4 @@
-use super::{Placement, atomic_write};
+use super::{OPTIMIZER, Placement, atomic_write};
 use crate::{Result, data::HALF};
 use std::{fmt::Write, fs, path::Path};
 
@@ -117,7 +117,10 @@ pub(super) fn progress(
         .filter(|(_, s)| s.first99.is_some())
         .count();
     let mut text = format!(
-        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\n\nCompleted {}/512. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
+        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\nAdamW lr={}, wd(E)={}, wd(A)={}.\n\nCompleted {}/512. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
+        OPTIMIZER.learning_rate,
+        OPTIMIZER.embedding_decay,
+        OPTIMIZER.weight_decay,
         completed.len()
     );
     if let Some((mask, s)) = active {
