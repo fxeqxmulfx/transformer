@@ -23,11 +23,23 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     };
     let norm_operands = matches!(
         arm,
-        Arm::Peri | Arm::PeriGain | Arm::Input { rows: true, .. } | Arm::Abmod32SumNorm { .. }
+        Arm::Peri
+            | Arm::PeriGain
+            | Arm::Input { rows: true, .. }
+            | Arm::Abmod32SumNorm {
+                norm_operands: true,
+                ..
+            }
     );
     let norm_classes = matches!(
         arm,
-        Arm::Peri | Arm::PeriGain | Arm::Input { .. } | Arm::Abmod32SumNorm { norm_readout: true }
+        Arm::Peri
+            | Arm::PeriGain
+            | Arm::Input { .. }
+            | Arm::Abmod32SumNorm {
+                norm_readout: true,
+                ..
+            }
     );
     let mut total = 0.0;
     for &[a, b, target] in rows {
@@ -155,9 +167,17 @@ pub fn check() -> Result<()> {
         Arm::Abmod32,
         Arm::Abmod32FfnNorm,
         Arm::Abmod32SumNorm {
+            norm_operands: true,
             norm_readout: false,
         },
-        Arm::Abmod32SumNorm { norm_readout: true },
+        Arm::Abmod32SumNorm {
+            norm_operands: true,
+            norm_readout: true,
+        },
+        Arm::Abmod32SumNorm {
+            norm_operands: false,
+            norm_readout: false,
+        },
     ]
     .into_iter()
     .chain(
@@ -186,6 +206,7 @@ pub fn check() -> Result<()> {
         if matches!(
             arm,
             Arm::Abmod32SumNorm {
+                norm_operands: true,
                 norm_readout: false
             }
         ) {
@@ -241,17 +262,33 @@ pub fn check() -> Result<()> {
                 return Err(format!("step-1 AdamW gain: {actual} vs {expected}").into());
             }
         } else if narrow {
-            let optimizer = AdamW {
-                learning_rate: 0.1,
-                weight_decay: 0.0001,
+            let optimizer = if matches!(
+                arm,
+                Arm::Abmod32SumNorm {
+                    norm_operands: false,
+                    ..
+                }
+            ) {
+                AdamW {
+                    embedding_decay: 0.0,
+                    ..AdamW::ABMOD32_FAST
+                }
+            } else {
+                AdamW::ABMOD32_FAST
             };
             gpu.update(1, optimizer)?;
             let updated = gpu.params.read()?;
             let mut max_error = 0.0_f64;
-            for ((before, &g), &after) in p.iter().zip(&grad).zip(&updated) {
+            for (i, ((before, &g), &after)) in p.iter().zip(&grad).zip(&updated).enumerate() {
                 let g = f64::from(g);
                 // Step 1 has rate 0.01 after warmup; bias correction cancels both moment factors.
-                let expected = before * (1.0 - 0.01 * 0.0001) - 0.01 * g / (g.abs() + 1e-8);
+                let decay = if i < P * arm.width() {
+                    optimizer.embedding_decay
+                } else {
+                    optimizer.weight_decay
+                };
+                let expected =
+                    before * (1.0 - 0.01 * f64::from(decay)) - 0.01 * g / (g.abs() + 1e-8);
                 let error = (expected - f64::from(after)).abs();
                 if !error.is_finite() || error > 2e-7 {
                     return Err(

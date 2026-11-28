@@ -454,21 +454,30 @@ impl Engine {
         let rate = optimizer.learning_rate * (f64::from(step) / 10.0).min(1.0);
         let b1 = 1.0 - 0.9f64.powi(step as i32);
         let b2root = (1.0 - 0.98f64.powi(step as i32)).sqrt();
-        unsafe {
-            self.ops.adamw(
-                grid(self.params.len()),
-                self.params.ptr(),
-                self.moments.ptr(),
-                self.variances.ptr(),
-                self.gradients.ptr(),
-                self.params.len() as u32,
-                rate as f32,
-                optimizer.weight_decay,
-                b1 as f32,
-                b2root as f32,
-            )?;
+        let update_group = |start: usize, count: usize, decay: f32| -> Result<()> {
+            unsafe {
+                self.ops.adamw(
+                    grid(count),
+                    self.params.at(start).unwrap(),
+                    self.moments.at(start).unwrap(),
+                    self.variances.at(start).unwrap(),
+                    self.gradients.at(start).unwrap(),
+                    count as u32,
+                    rate as f32,
+                    decay,
+                    b1 as f32,
+                    b2root as f32,
+                )?;
+            }
+            Ok(())
+        };
+        let count = self.params.len();
+        if optimizer.embedding_decay == optimizer.weight_decay {
+            return update_group(0, count, optimizer.weight_decay);
         }
-        Ok(())
+        let entries = P * self.arm.width();
+        update_group(0, entries, optimizer.embedding_decay)?;
+        update_group(entries, count - entries, optimizer.weight_decay)
     }
 
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {

@@ -30,8 +30,9 @@ pub enum Arm {
     Abmod32,
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
-    /// W32 Fast with RMSNorm on both inputs to each addition and optional class-row RMSNorm.
+    /// W32 Fast with normalized residual-sum inputs and optional operand and class-row RMSNorm.
     Abmod32SumNorm {
+        norm_operands: bool,
         norm_readout: bool,
     },
     /// Equation (3) with optional norms on the operand rows and on their rotated sum.
@@ -56,7 +57,10 @@ impl Arm {
             Self::Peri
                 | Self::PeriGain
                 | Self::Input { .. }
-                | Self::Abmod32SumNorm { norm_readout: true }
+                | Self::Abmod32SumNorm {
+                    norm_readout: true,
+                    ..
+                }
         )
     }
 
@@ -76,7 +80,10 @@ impl Arm {
             self,
             Self::Peri
                 | Self::PeriGain
-                | Self::Abmod32SumNorm { .. }
+                | Self::Abmod32SumNorm {
+                    norm_operands: true,
+                    ..
+                }
                 | Self::Input { rows: true, .. }
         )
     }
@@ -100,21 +107,24 @@ impl Arm {
 struct AdamW {
     learning_rate: f64,
     weight_decay: f32,
+    embedding_decay: f32,
 }
 
 impl AdamW {
     const ORIGINAL: Self = Self {
         learning_rate: 0.01,
         weight_decay: 1.0,
+        embedding_decay: 1.0,
     };
 
     const ABMOD32_FAST: Self = Self {
         learning_rate: 0.1,
         weight_decay: 0.0001,
+        embedding_decay: 0.0001,
     };
 
     fn from_args(args: &[String], arm: Arm) -> Result<Self> {
-        let [learning_rate, weight_decay] = args else {
+        let [learning_rate, weight_decay, embedding_override @ ..] = args else {
             return if args.is_empty() {
                 Ok(if arm.is_abmod32() {
                     Self::ABMOD32_FAST
@@ -127,16 +137,24 @@ impl AdamW {
         };
         let learning_rate: f64 = learning_rate.parse()?;
         let weight_decay: f32 = weight_decay.parse()?;
+        let embedding_decay: f32 = match embedding_override {
+            [] => weight_decay,
+            [value] => value.parse()?,
+            _ => return Err("expected LR WEIGHT_DECAY [EMBEDDING_DECAY]".into()),
+        };
         if !((learning_rate as f32).is_finite()
             && learning_rate >= 0.0
             && weight_decay.is_finite()
-            && weight_decay >= 0.0)
+            && weight_decay >= 0.0
+            && embedding_decay.is_finite()
+            && embedding_decay >= 0.0)
         {
-            return Err("LR and WEIGHT_DECAY must be finite and nonnegative".into());
+            return Err("LR and all decay values must be finite and nonnegative".into());
         }
         Ok(Self {
             learning_rate,
             weight_decay,
+            embedding_decay,
         })
     }
 }
@@ -171,9 +189,10 @@ fn run(
     writeln!(log, "0,{initial},{HALF},{loss:.9},0{initial_gain}")?;
     log.flush()?;
     println!(
-        "{arm:?} seed {seed} on {}, lr {}, weight decay {}: step 0 {initial}/{HALF}, loss {loss:.5}",
+        "{arm:?} seed {seed} on {}, lr {}, embedding decay {}, other weight decay {}: step 0 {initial}/{HALF}, loss {loss:.5}",
         gpu.cuda.name(),
         optimizer.learning_rate,
+        optimizer.embedding_decay,
         optimizer.weight_decay
     );
     let start = Instant::now();
@@ -270,13 +289,14 @@ fn main() -> Result<()> {
                 "ffn-norm32" => Arm::FfnNorm32,
                 "abmod32" => Arm::Abmod32,
                 "abmod32-ffn-norm" => Arm::Abmod32FfnNorm,
-                "abmod32-sum-norm" => Arm::Abmod32SumNorm { norm_readout: true },
-                "abmod32-sum-raw-readout" => Arm::Abmod32SumNorm { norm_readout: false },
+                "abmod32-sum-norm" => Arm::Abmod32SumNorm { norm_operands: true, norm_readout: true },
+                "abmod32-sum-raw-readout" => Arm::Abmod32SumNorm { norm_operands: true, norm_readout: false },
+                "abmod32-sum-raw-rows" => Arm::Abmod32SumNorm { norm_operands: false, norm_readout: false },
                 "input-both" => Arm::Input { rows: true, sum: true },
                 "input-rows" => Arm::Input { rows: true, sum: false },
                 "input-sum" => Arm::Input { rows: false, sum: true },
                 "input-none" => Arm::Input { rows: false, sum: false },
-                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, abmod32-sum-norm, abmod32-sum-raw-readout, input-both, input-rows, input-sum or input-none".into()),
+                _ => return Err("unknown arm; use original, peri, peri-gain, plain32, ffn-norm32, abmod32, abmod32-ffn-norm, abmod32-sum-norm, abmod32-sum-raw-readout, abmod32-sum-raw-rows, input-both, input-rows, input-sum or input-none".into()),
             };
             let cap: u32 = cap.parse()?;
             let eval_every: u32 = eval_every.parse()?;
@@ -286,7 +306,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY]"
+            "usage: rotate90-silu check | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

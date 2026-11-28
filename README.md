@@ -30,7 +30,8 @@ and FP64 changed 7 of 16 predictions on repeated-token inputs.
 [Checkpoint replay](experiments/modular_composition/README.md#residual-and-numerical-follow-up) ·
 [Replay measurements](experiments/modular_composition/precision_diagnostics.json)
 
-**Peri-Norm missed 99% where the Rotate90 control reached 100%.** With seed
+**Rotate90 with the same Peri-Norm feed-forward block peaked at 94.67% in
+one run and reached 100% in another.** With seed
 11, width-32 Rotate90 trained on half the division table modulo 97. The
 control used RMSNorm on the feed-forward input and the final residual sum. It
 answered all 4,656 held-out equations correctly at AdamW update 580. The only
@@ -43,3 +44,9 @@ Applying RMSNorm to both arguments of each vector sum took the same seed to
 4,650 of 4,656 (99.87%). With raw class rows the model first crossed 99% at
 update 1,523. Normalized class rows reached the same peak and first crossed
 99% at update 5,616. [Class-row comparison](experiments/rotate90_analytic/README.md#pre-normalizing-both-w32-sums)
+
+With raw operand and class rows, RMSNorm on both inputs to the residual
+addition, and zero weight decay on E, the model solved all 9,312 equations at
+update 9,009. With decay 0.0001 on E it missed one held-out equation at its
+best. Both runs used decay 0.0001 on the feed-forward weights.
+[Embedding decay comparison](experiments/rotate90_analytic/README.md#operand-normalization-and-embedding-weight-decay)

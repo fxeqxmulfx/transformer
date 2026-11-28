@@ -509,6 +509,46 @@ for arm in abmod32-sum-raw-readout abmod32-sum-norm; do
 done
 ```
 
+### Operand normalization and embedding weight decay
+
+Do raw operand rows help once the classifier uses raw `E[q]`? Does AdamW
+need to shrink E for the model to reach 100%? The operand table `T` is
+either raw E or row-wise RMSNorm(E). In both cases
+`s = N(T[a] + J(T[b]))`, `h = N(s + N(ReLU(s A)))`, and the logits are
+`h Eᵀ`. Seed 11, the split, batches and learning rate of 0.1 are shared.
+Matrix A has weight decay 0.0001 throughout. Only the decay on E varies.
+The normalized-operand run with decay on E also appears in the preceding table.
+
+| Operand rows | Decay on E | First update ≥99% | Best held-out correct out of 4,656 | First update at best |
+| --- | ---: | ---: | ---: | ---: |
+| Raw | 0 | 1,425 | 4,656 (100%) | 9,009 |
+| Raw | 0.0001 | 1,338 | 4,655 (99.98%) | 8,677 |
+| Normalized | 0 | 1,861 | 4,638 (99.61%) | 5,546 |
+| Normalized | 0.0001 | 1,523 | 4,650 (99.87%) | 7,449 |
+
+Raw operands gave an earlier 99% crossing and a higher peak at each decay
+setting. Decay on E brought the first 99% crossing forward in both pairs.
+With raw rows and zero decay on E, all 9,312 training and held-out equations
+were correct at the same update. The other three runs scored every update
+through 10,000. At update 9,009 the root mean square of the 97 raw embedding
+row lengths was 47.923 with zero decay and 47.482 with decay 0.0001 in the
+raw-operand runs. The fixed-step replay matched the original held-out
+counts and losses through that update.
+
+```sh
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-abmod32-embedding-decay.XXXXXXXX)
+for arm in abmod32-sum-raw-rows abmod32-sum-raw-readout; do
+    for decay in 0 0.0001; do
+        target/release/rotate90-silu "$arm" 11 10000 1 "$out/$arm-$decay.csv" 0.1 0.0001 "$decay"
+    done
+done
+target/release/rotate90-silu abmod32-sum-raw-rows 11 9009 1 "$out/raw-decay-at-9009.csv" 0.1 0.0001 0.0001
+for checkpoint in "$out/abmod32-sum-raw-rows-0.f32" "$out/raw-decay-at-9009.f32"; do
+    target/release/rotate90-silu dump-w32 "$checkpoint" | awk '/^E\[/ { ++n; for (i=2; i<=NF; i++) s+=$i*$i } END { print sqrt(s/n) }'
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and
