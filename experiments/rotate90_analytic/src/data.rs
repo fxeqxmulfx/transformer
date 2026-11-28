@@ -1,0 +1,120 @@
+use crate::random::Random;
+
+pub const P: usize = 97;
+pub const W: usize = 128;
+pub const HALF: usize = 4656;
+pub const BATCH: usize = 512;
+pub const E: usize = P * W;
+pub const PARAMETERS: usize = E + W * W;
+pub type Row = [u32; 3];
+
+pub fn initial(seed: u32) -> Vec<f32> {
+    let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
+    let mut weights = rng.normals(E, (1.0 / W as f64).sqrt());
+    weights.extend(rng.normals(W * W, (2.0 / W as f64).sqrt()));
+    weights
+}
+
+pub struct Split {
+    pub train: Vec<Row>,
+    pub heldout: Vec<Row>,
+}
+
+impl Split {
+    pub fn new(seed: u32) -> Self {
+        let prime = P as u32;
+        let inverses: Vec<_> = (1..prime)
+            .map(|b| (1..prime).find(|i| (b * i) % prime == 1).unwrap())
+            .collect();
+        let mut rows = Vec::with_capacity(2 * HALF);
+        for a in 0..prime {
+            for (i, inv) in inverses.iter().enumerate() {
+                rows.push([a, i as u32 + 1, a * inv % prime]);
+            }
+        }
+        Random(u64::from(seed) ^ 0x73706c6974730002).shuffle(&mut rows);
+        let heldout = rows.split_off(HALF);
+        Self {
+            train: rows,
+            heldout,
+        }
+    }
+}
+
+pub struct Sampler {
+    rng: Random,
+    order: Vec<usize>,
+    next: usize,
+}
+
+impl Sampler {
+    pub fn new(seed: u32) -> Self {
+        Self {
+            rng: Random(u64::from(seed) ^ 0x6261746368657303),
+            order: (0..HALF).collect(),
+            next: HALF,
+        }
+    }
+    pub fn next(&mut self) -> &[usize] {
+        if self.next == HALF {
+            self.rng.shuffle(&mut self.order);
+            self.next = 0;
+        }
+        let start = self.next;
+        self.next = (start + BATCH).min(HALF);
+        &self.order[start..self.next]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn archived_seed11_weights_splits_and_first_21_batches() {
+        let digest = |bytes: Vec<u8>| {
+            Sha256::digest(bytes)
+                .iter()
+                .map(|v| format!("{v:02x}"))
+                .collect::<String>()
+        };
+        let weights = initial(11);
+        assert_eq!(
+            digest(weights.iter().flat_map(|x| x.to_le_bytes()).collect()),
+            "b90448461caff3b6e04bd9ead0a3f7e7f055e8c1cd71ce19f1069186c74ae04b"
+        );
+        let split = Split::new(11);
+        for (rows, expected) in [
+            (
+                &split.train,
+                "af1518d3d6d9f078a11a6cfcdd0ed6318c2386ea41a9b6d9826d4064e1c1b01e",
+            ),
+            (
+                &split.heldout,
+                "fabbebaf7ab9a960308e775938abe42b8f5ced24da85f69f9890c078467c94ec",
+            ),
+        ] {
+            assert_eq!(
+                digest(
+                    rows.iter()
+                        .flatten()
+                        .flat_map(|&v| i64::from(v).to_le_bytes())
+                        .collect()
+                ),
+                expected
+            );
+        }
+        let mut sampler = Sampler::new(11);
+        let mut bytes = Vec::new();
+        for step in 0..21 {
+            let ix = sampler.next();
+            assert_eq!(ix.len(), if step % 10 == 9 { 48 } else { 512 });
+            bytes.extend(ix.iter().flat_map(|&v| (v as i64).to_le_bytes()));
+        }
+        assert_eq!(
+            digest(bytes),
+            "245d3c3e5b08ad5aa96fe0307175fba4fd3af991d9ee99d925f1d2b0564f50b7"
+        );
+    }
+}

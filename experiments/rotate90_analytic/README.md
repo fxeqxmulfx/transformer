@@ -177,11 +177,67 @@ on the held-out rows in real arithmetic. All 4,656 quotients must be correct at 
 update, which may differ by seed. Later predictions are unrestricted.
 The conjecture is open. [Lean statement](../../src/Transformer/Rotate90/SiLU/FirstHit.lean)
 
+### Paired Kernite 0.8.0 GPU runs
+
+The original dense SiLU and the Peri-RMSNorm model were trained in FP32 on a
+GeForce RTX 3050 Laptop GPU. Both used the same E and A at initialization, the same split and
+minibatches for a given seed, and the ordinary W128 Fast AdamW settings.
+Each run scored all 4,656 held-out equations every ten updates and stopped at
+the first observed perfect score or at 10,000 updates.
+
+| Seed | Original first perfect update | Peri-RMSNorm best correct | Best update | Best accuracy | Peri-RMSNorm correct at 10,000 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 11 | 340 | 4,382 | 7,440 | 94.12% | 4,077 |
+| 17 | 310 | 4,286 | 5,510 | 92.05% | 4,065 |
+| 23 | 340 | 4,450 | 4,450 | 95.58% | 4,265 |
+
+The original forward reproduced the three archived first perfect observations.
+The normalized-row Peri-RMSNorm model learned many held-out divisions, with
+at least 206 errors at every recorded checkpoint across the three seeds.
+The accuracy between consecutive observations is unknown. At update 300,
+median elapsed time including evaluation was 0.126 s for the original and
+0.131 s for Peri-RMSNorm in this six-run screen.
+
+At initialization the Peri-RMSNorm model predicted the numerator `a` on
+all 4,656 held-out equations for each seed. This gives 88, 87 and 85 correct
+answers respectively, precisely the cases with `a = 0` or `b = 1`.
+The original model predicted the numerator on 458, 513 and 413 rows.
+Both `h` and `U[q]` have length close to √128 at initialization, so their
+inner product is approximately 128 times their cosine similarity.
+Dividing the same Peri-RMSNorm logits by √128 took mean held-out
+cross-entropy from 62.41–62.77 to 6.01–6.03. A positive scalar preserves
+every prediction at fixed weights. These forward-only measurements isolate
+the effect on initial loss. Whether a fixed or learnable scale improves
+first attainment during training remains open.
+
+From this directory, build with Rust 1.100 or later and a local checkout of
+`fxeqxmulfx/grokking` containing commit `a9a2231893f3dc64683bf6e2d8574960b4739d60`.
+The build reads the FP32 matrix product, embedding, classification, AdamW and
+RNG code from that commit. The remaining kernels implement SiLU and RMSNorm
+with epsilon 1e-5. The fixture test checks archived hashes of the seed-11
+weights, both split halves and the first 21 minibatches. The GPU check compares
+both forwards and selected tied-embedding and A gradients with an independent
+scalar FP64 loss and central differences.
+
+```sh
+export GROKKING_SOURCE=/path/to/grokking
+cargo test --release --locked
+cargo build --release --locked
+target/release/rotate90-silu check
+for seed in 11 17 23; do target/release/rotate90-silu initial-readout "$seed"; done
+mkdir -p runs
+out=$(mktemp -d runs/kernite080-paired.XXXXXXXX)
+for trial in peri:11 original:11 original:17 peri:17 peri:23 original:23; do
+    arm=${trial%:*}
+    seed=${trial#*:}
+    target/release/rotate90-silu "$arm" "$seed" 10000 10 "$out/$arm-$seed.csv"
+done
+```
+
 ### Observations for the original dense SiLU model
 
 The archived FP32 runs used `v = E[a] + J(E[b])` and
 `z = N(v + SiLU(N(v) A)) Eᵀ`. The table records first hits for that forward.
-An observed first hit for the Peri-RMSNorm forward above is still unreported.
 
 | Seed | Correct at initialization | First observed update at 100% | First observed update at 99% or above | Correct at the first 99% crossing |
 | ---: | ---: | ---: | ---: | ---: |

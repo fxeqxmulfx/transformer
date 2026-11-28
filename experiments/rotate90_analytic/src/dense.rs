@@ -1,0 +1,116 @@
+//! Kernite kernels for the two operations specific to the dense SiLU equations.
+#[kernite_macros::kernels]
+pub mod kernels {
+    fn read(v: f32, base: u64, i: u32) {
+        let address: u64;
+        mad.wide.u32(address, i, 4, base);
+        ld.global.f32(v, [address]);
+    }
+    fn write(base: u64, i: u32, v: f32) {
+        let address: u64;
+        mad.wide.u32(address, i, 4, base);
+        st.global.f32([address], v);
+    }
+    fn index(i: u32) {
+        let (block, lane, threads): (u32, u32, u32);
+        mov.u32(block, ctaid.x);
+        mov.u32(lane, tid.x);
+        mov.u32(threads, ntid.x);
+        mad.lo.u32(i, block, threads, lane);
+    }
+    fn warp_sum(x: f32) {
+        let peer: f32;
+        for j in 0..5 {
+            shfl.sync.bfly.b32(peer, x, 1 << j, 31, 0xffffffff);
+            add.rn.f32(x, x, peer);
+        }
+    }
+
+    /// One warp per width-128 row. Backward computes inv * (g - y * mean(y*g)).
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn norm<const BACK: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        grad: *const f32,
+        rows: u32,
+    ) {
+        let (i, row, lane, at): (u32, u32, u32, u32);
+        index(i);
+        shr.u32(row, i, 5);
+        and.b32(lane, i, 31);
+        let past: pred;
+        setp.ge.u32(past, row, rows);
+        if past {
+            ret();
+        }
+        let (x, g): ([f32; 4], [f32; 4]);
+        let (ss, inv, dot, value): (f32, f32, f32, f32);
+        mov.f32(ss, 0.0);
+        mov.f32(dot, 0.0);
+        mad.lo.u32(at, row, 128, lane);
+        for j in 0..4 {
+            read(x[j], src, at);
+            fma.rn.f32(ss, x[j], x[j], ss);
+            if BACK {
+                read(g[j], grad, at);
+            }
+            add.u32(at, at, 32);
+        }
+        warp_sum(ss);
+        fma.rn.f32(ss, ss, 0.0078125, 0.00001);
+        sqrt.rn.f32(inv, ss);
+        div.rn.f32(inv, 1.0, inv);
+        for j in 0..4 {
+            mul.rn.f32(x[j], x[j], inv);
+            if BACK {
+                fma.rn.f32(dot, x[j], g[j], dot);
+            }
+        }
+        if BACK {
+            warp_sum(dot);
+            mul.rn.f32(dot, dot, 0.0078125);
+        }
+        mad.lo.u32(at, row, 128, lane);
+        for j in 0..4 {
+            if BACK {
+                mul.rn.f32(value, x[j], dot);
+                sub.rn.f32(value, g[j], value);
+                mul.rn.f32(value, value, inv);
+            } else {
+                mov.f32(value, x[j]);
+            }
+            write(dst, at, value);
+            add.u32(at, at, 32);
+        }
+    }
+
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn silu<const BACK: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        grad: *const f32,
+        count: u32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (x, s, y, g): (f32, f32, f32, f32);
+        read(x, src, i);
+        mul.rn.f32(s, x, -1.4426950408889634);
+        ex2.approx.f32(s, s);
+        add.rn.f32(s, s, 1.0);
+        div.rn.f32(s, 1.0, s);
+        mul.rn.f32(y, x, s);
+        if BACK {
+            sub.rn.f32(x, 1.0, s);
+            fma.rn.f32(y, y, x, s);
+            read(g, grad, i);
+            mul.rn.f32(y, y, g);
+        }
+        write(dst, i, y);
+    }
+}
