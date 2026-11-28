@@ -5,6 +5,7 @@ use std::{
     env,
     fs::OpenOptions,
     io::{BufWriter, Write},
+    num::NonZeroU16,
     path::Path,
     time::Instant,
 };
@@ -39,6 +40,8 @@ pub enum Arm {
     FfnNorm32,
     /// The published grokking_abmod W32 Fast model, with ReLU and a final RMSNorm.
     Abmod32,
+    /// Independent pre-norm W32 blocks with a fixed 1/√(2L) write scale.
+    Abmod32Stack(NonZeroU16),
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
     /// W32 Fast with normalized residual-sum inputs and optional operand and class-row RMSNorm.
@@ -56,6 +59,21 @@ pub enum Arm {
 }
 
 impl Arm {
+    fn depth(self) -> usize {
+        match self {
+            Self::Abmod32Stack(depth) => usize::from(depth.get()),
+            _ => 1,
+        }
+    }
+
+    fn is_stack(self) -> bool {
+        matches!(self, Self::Abmod32Stack(..))
+    }
+
+    fn stack_scale(self) -> f32 {
+        (2.0 * self.depth() as f32).sqrt().recip()
+    }
+
     fn grid_site(self, site: u16) -> bool {
         matches!(self, Self::Grid(mask) if mask.has(site))
     }
@@ -85,6 +103,7 @@ impl Arm {
         matches!(
             self,
             Self::Abmod32
+                | Self::Abmod32Stack(..)
                 | Self::Abmod32FfnNorm
                 | Self::Abmod32SumNorm { .. }
                 | Self::Abmod32RawInput(_)
@@ -227,6 +246,13 @@ fn run(
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let mut gpu = Engine::new(arm, seed)?;
+    if let Arm::Abmod32Stack(depth) = arm {
+        println!(
+            "W32 plain residual: {depth} layers, fixed write scale {:.9}, {} parameters",
+            arm.stack_scale(),
+            gpu.params.len()
+        );
+    }
     // Warm all forward/backward kernels before timing, without an optimizer update.
     gpu.forward(&split.train[..512])?;
     gpu.backward(512)?;
@@ -290,7 +316,11 @@ fn run(
             if step % 100 == 0 || step == cap || correct == HALF {
                 report(stats)?;
             }
-            if correct == HALF || step % 500 == 0 || step == cap {
+            if correct == HALF
+                || step % 500 == 0
+                || step == cap
+                || (arm.is_stack() && stats.first99 == Some(step))
+            {
                 println!(
                     "{arm:?} seed {seed} step {step}: {correct}/{HALF}, loss {loss:.5}, first99 {:?}, best {:?}, {secs:.3}s",
                     stats.first99,
@@ -301,7 +331,7 @@ fn run(
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
                 if !is_grid && arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
-                    // Match the source checkpoint layout: raw little-endian E followed by A.
+                    // Row-major little-endian FP32: E followed by each layer matrix in order.
                     let checkpoint = path.with_extension("f32");
                     let weights: Vec<u8> = gpu
                         .params
@@ -322,6 +352,14 @@ fn run(
     if let Some(weights) = best_weights {
         let bytes: Vec<_> = weights.into_iter().flat_map(f32::to_le_bytes).collect();
         std::fs::write(path.with_file_name("best.f32"), bytes)?;
+    }
+    if arm.is_stack() {
+        for batch in [1, data::BATCH] {
+            let ms = gpu.prediction_ms(&split.heldout[..batch], 200)?;
+            println!(
+                "Forward including min-argmax, {batch} device-resident examples: {ms:.6} ms/batch (200 repetitions)"
+            );
+        }
     }
     Ok(stats)
 }
@@ -355,6 +393,14 @@ fn dump_w32(path: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
+        [cmd, depth, seed, cap, output] if cmd == "stack" => {
+            let arm = Arm::Abmod32Stack(depth.parse()?);
+            let cap: u32 = cap.parse()?;
+            if cap == 0 || cap > i32::MAX as u32 {
+                return Err("expected a positive update budget within the AdamW exponent range".into());
+            }
+            run(arm, seed.parse()?, cap, 1, Path::new(output), AdamW::ABMOD32_FAST, |_| Ok(())).map(|_| ())
+        }
         [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd, seed, cap, directory] if cmd == "sweep-reset" => sweep::reset(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd] if cmd == "check" => check::check(),
@@ -389,7 +435,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?, |_| Ok(())).map(|_| ())
         }
         _ => Err(
-            "usage: rotate90-silu check | sweep SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

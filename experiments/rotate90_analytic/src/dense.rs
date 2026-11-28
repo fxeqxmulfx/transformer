@@ -179,6 +179,37 @@ pub mod kernels {
         }
     }
 
+    /// Forward forms x + scale * ReLU(pre). Backward returns its preactivation gradient.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn scaled_residual<const BACK: bool>(
+        dst: *mut f32,
+        skip_or_upstream: *const f32,
+        pre: *const f32,
+        scale: f32,
+        count: u32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (x, z): (f32, f32);
+        read(x, skip_or_upstream, i);
+        read(z, pre, i);
+        if BACK {
+            let active: pred;
+            setp.gt.f32(active, z, 0.0);
+            mul.rn.f32(x, x, scale);
+            selp.f32(x, x, 0.0, active);
+        } else {
+            max.f32(z, z, 0.0);
+            fma.rn.f32(x, scale, z, x);
+        }
+        write(dst, i, x);
+    }
+
     /// grokking_abmod's dense ReLU uses the zero subgradient at the origin.
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn relu<const BACK: bool>(

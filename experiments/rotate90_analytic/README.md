@@ -583,7 +583,7 @@ with the first command. The other two commands read the live report from
 another terminal.
 
 ```sh
-./experiments/rotate90_analytic/sweep.sh
+./experiments/rotate90_analytic/sweep.sh run
 ./experiments/rotate90_analytic/sweep.sh status
 ./experiments/rotate90_analytic/sweep.sh watch
 ```
@@ -674,6 +674,52 @@ peak weights and compare three mask curves to the original residual formulas.
 target/release/rotate90-silu check
 cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 ```
+
+### Sixteen W32 layers with a scaled residual
+
+The default run measures how long a 16-layer W32 ReLU model takes to learn
+division modulo 97. It runs seeds 11, 17 and 23 sequentially. Each seed
+gets its own train/held-out split, initialization and minibatch order. A run
+stops at its first perfect held-out score or at 20,000 AdamW updates.
+
+```text
+x = E[a] + J(E[b])
+for j = 1, …, L:
+    r = RMSNorm(x)
+    x = x + (1 / sqrt(2L)) * ReLU(r A[j])
+h = RMSNorm(x)
+logits = h Eᵀ
+prediction = least class index attaining max(logits)
+```
+
+RMSNorm divides a row by `sqrt(mean(x²) + 1e-5)`. Each layer has its own
+32 × 32 matrix. The tied embedding and 16 matrices have 19,488 trainable
+parameters. The fixed write scale is `1/√32 ≈ 0.176777` in every layer.
+The W32 Fast optimizer uses learning rate 0.1 with ten warmup updates and
+weight decay 0.0001 on every parameter.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh
+# Equivalent explicit configuration
+./experiments/rotate90_analytic/sweep.sh depth 16 20000
+```
+
+The script prints the fresh output directory under `experiments/rotate90_analytic/runs/`
+(or `SWEEP_DIR`). Its `summary.csv` records the first steps and elapsed seconds
+at 99% and 100% for each completed seed. An empty threshold field means that
+the run finished below that threshold at every evaluation. The `seed-11/`,
+`seed-17/` and `seed-23/` subdirectories hold `curve.csv`, `run.log` and the
+final `curve.f32` weights (little-endian FP32, E followed by all A matrices).
+Each training time includes evaluation on all 4,656 held-out equations after
+every update. Timing starts after kernel warmup and the initial score.
+Each log also gives the mean GPU forward time over 200 repetitions for
+batches of 1 and 512, from device-resident token IDs through least-index argmax.
+
+In a preliminary seed-11 run capped at 10,000 updates, the plain model first
+reached 99% at update 4,900 (16.61 s) and 100% at update 8,872 (30.14 s)
+on a GeForce RTX 3050 Laptop GPU. At that checkpoint it also classified all
+4,656 training equations correctly. Its forward pass took 0.129 ms for one
+equation and 0.177 ms for a batch of 512.
 
 ### GPU profile of mask 64 with zero embedding decay
 

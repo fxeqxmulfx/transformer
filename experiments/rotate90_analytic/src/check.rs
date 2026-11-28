@@ -5,6 +5,8 @@ use crate::{
     engine::Engine,
 };
 
+mod stack;
+
 fn norm(v: &[f64]) -> Vec<f64> {
     let den = (1e-5 + v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
     v.iter().map(|x| x / den).collect()
@@ -101,7 +103,9 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Grid(_) => unreachable!("grid formulas use the independent scalar reference"),
+            Arm::Grid(_) | Arm::Abmod32Stack(..) => {
+                unreachable!("checked by a separate scalar reference")
+            }
             Arm::Peri
             | Arm::FfnNorm32
             | Arm::Abmod32FfnNorm
@@ -191,7 +195,7 @@ fn check_gain_batches() -> Result<()> {
     let arm = Arm::PeriGain;
     let split = Split::new(11);
     let mut sampler = Sampler::new(11);
-    let mut p: Vec<_> = initial(11, W).into_iter().map(f64::from).collect();
+    let mut p: Vec<_> = initial(11, W, 1).into_iter().map(f64::from).collect();
     p.push(0.625);
     let mut gpu = Engine::new(arm, 11)?;
     gpu.params.part_mut(PARAMETERS..).unwrap().write(&[0.625])?;
@@ -218,6 +222,7 @@ fn check_gain_batches() -> Result<()> {
 }
 
 pub fn check() -> Result<()> {
+    stack::check()?;
     // a=b exercises both lookups into one E row. Rows 0 and 7 also occur as targets.
     let rows = [[0, 1, 0], [7, 7, 1], [14, 2, 7], [3, 5, 20], [96, 1, 96]];
     let arms = [
@@ -253,7 +258,7 @@ pub fn check() -> Result<()> {
     .chain((0..Placement::COUNT).map(|id| Arm::Grid(Placement(id))));
     for arm in arms {
         let mut gpu = Engine::new(arm, 11)?;
-        let mut p: Vec<_> = initial(11, arm.width())
+        let mut p: Vec<_> = initial(11, arm.width(), 1)
             .into_iter()
             .map(f64::from)
             .collect();

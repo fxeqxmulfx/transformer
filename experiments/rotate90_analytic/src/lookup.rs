@@ -62,6 +62,52 @@ pub mod kernels {
         add.rn.f32(u, u, v);
         store(y, i, u);
     }
+    /// One warp per row returns the least class index attaining the largest logit.
+    pub unsafe extern "ptx-kernel" fn predict(classes: *mut u32, logits: *const f32, rows: u32) {
+        let (i, row, lane, base, at, cls, best, peer): (u32, u32, u32, u32, u32, u32, u32, u32);
+        index(i);
+        shr.u32(row, i, 5);
+        and.b32(lane, i, 31);
+        let (valid, take, equal, smaller): (pred, pred, pred, pred);
+        setp.ge.u32(valid, row, rows);
+        if valid {
+            ret();
+        }
+        mul.lo.u32(base, row, 97);
+        add.u32(at, base, lane);
+        let (value, maximum): (f32, f32);
+        load(maximum, logits, at);
+        mov.u32(best, lane);
+        for j in 1..4 {
+            add.u32(cls, lane, 32 * j);
+            setp.lt.u32(valid, cls, 97);
+            if valid {
+                add.u32(at, base, cls);
+                load(value, logits, at);
+                setp.gt.f32(take, value, maximum);
+                selp.u32(best, cls, best, take);
+                max.f32(maximum, maximum, value);
+            }
+        }
+        for j in 0..5 {
+            shfl.sync.bfly.b32(value, maximum, 1 << j, 31, 0xffffffff);
+            shfl.sync.bfly.b32(peer, best, 1 << j, 31, 0xffffffff);
+            setp.gt.f32(take, value, maximum);
+            setp.eq.f32(equal, value, maximum);
+            setp.lt.u32(smaller, peer, best);
+            and.pred(equal, equal, smaller);
+            or.pred(take, take, equal);
+            selp.u32(best, peer, best, take);
+            max.f32(maximum, maximum, value);
+        }
+        setp.eq.u32(valid, lane, 0);
+        if valid {
+            let addr: u64;
+            mad.wide.u32(addr, row, 4, classes);
+            st.global.u32([addr], best);
+        }
+    }
+
     /// Add the selected operand paths into their shared table, including when a=b.
     pub unsafe extern "ptx-kernel" fn embed_bwd(
         g: *mut f32,

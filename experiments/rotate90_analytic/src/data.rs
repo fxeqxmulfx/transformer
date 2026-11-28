@@ -8,10 +8,12 @@ pub const E: usize = P * W;
 pub const PARAMETERS: usize = E + W * W;
 pub type Row = [u32; 3];
 
-pub fn initial(seed: u32, width: usize) -> Vec<f32> {
+pub fn initial(seed: u32, width: usize, depth: usize) -> Vec<f32> {
     let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
     let mut weights = rng.normals(P * width, (1.0 / width as f64).sqrt());
-    weights.extend(rng.normals(width * width, (2.0 / width as f64).sqrt()));
+    for _ in 0..depth {
+        weights.extend(rng.normals(width * width, (2.0 / width as f64).sqrt()));
+    }
     weights
 }
 
@@ -72,6 +74,19 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     #[test]
+    fn deep_stack_reuses_the_first_matrix_and_draws_each_later_matrix_separately() {
+        for seed in [11, 17, 23] {
+            let weights = initial(seed, 32, 16);
+            assert_eq!(weights.len(), 19_488);
+            assert!(weights.starts_with(&initial(seed, 32, 1)));
+            let matrices: Vec<_> = weights[P * 32..].chunks_exact(32 * 32).collect();
+            for (i, matrix) in matrices.iter().enumerate() {
+                assert!(!matrices[..i].contains(matrix));
+            }
+        }
+    }
+
+    #[test]
     fn archived_seed11_weights_splits_and_first_21_batches() {
         let digest = |bytes: Vec<u8>| {
             Sha256::digest(bytes)
@@ -89,7 +104,7 @@ mod tests {
                 "e81b4ca9d1d0625cbdcde867a6e22bb3ec84140651dcbe1b355ee1c32c36fe39",
             ),
         ] {
-            let weights = initial(11, width);
+            let weights = initial(11, width, 1);
             assert_eq!(
                 digest(weights.iter().flat_map(|x| x.to_le_bytes()).collect()),
                 expected

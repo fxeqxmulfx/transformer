@@ -2,6 +2,10 @@ use crate::data::{self, BATCH, P, PARAMETERS, Row};
 use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
+mod prediction;
+mod stack;
+use stack::Stack;
+
 type F = Buffer<f32>;
 type Address = Ptr<f32>;
 
@@ -35,6 +39,7 @@ pub struct Engine {
     act: F,
     write: F,
     residual: F,
+    stack: Option<Stack>,
     hidden: F,
     dhidden: F,
     dresidual: F,
@@ -56,7 +61,7 @@ impl Engine {
         let cuda = Cuda::new()?;
         let width = arm.width();
         let channels = || cuda.alloc(BATCH * width);
-        let mut initial = data::initial(seed, width);
+        let mut initial = data::initial(seed, width, arm.depth());
         if arm == Arm::PeriGain {
             initial.push(1.0);
         }
@@ -82,6 +87,7 @@ impl Engine {
             act: channels()?,
             write: channels()?,
             residual: channels()?,
+            stack: Stack::new(&cuda, arm)?,
             hidden: channels()?,
             dhidden: channels()?,
             dresidual: channels()?,
@@ -230,30 +236,8 @@ impl Engine {
         Ok(())
     }
 
-    pub fn forward(&mut self, rows: &[Row]) -> Result<()> {
-        let n = rows.len();
+    fn forward_block(&self, n: usize) -> Result<()> {
         let width = self.arm.width();
-        assert!((1..=BATCH).contains(&n));
-        let tokens: Vec<_> = rows.iter().flat_map(|r| [r[0], r[1]]).collect();
-        let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
-        self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
-        self.labels.part_mut(..n).unwrap().write(&labels)?;
-        let (norm_a, norm_b) = self.arm.operand_norms();
-        if self.arm.normalizes_readout() || norm_a || norm_b {
-            self.rms(&self.embedding, self.params.ptr(), P)?;
-        }
-        // All ids are residues of the division table. The activation buffers hold BATCH full rows.
-        unsafe {
-            self.lookup.embed(
-                grid(n * width),
-                self.raw.ptr(),
-                self.table(norm_a),
-                self.table(norm_b),
-                self.tokens.ptr(),
-                (n * width) as u32,
-                width.ilog2(),
-            )?;
-        }
         if self.arm.normalizes_sum() || !self.arm.uses_raw_ffn_input() {
             self.rms(&self.input, self.raw.ptr(), n)?;
         }
@@ -297,8 +281,43 @@ impl Engine {
         } else {
             self.add(&self.residual, skip, branch, n * width)?;
         }
+        Ok(())
+    }
+
+    fn upload_tokens(&mut self, rows: &[Row]) -> Result<()> {
+        let n = rows.len();
+        assert!((1..=BATCH).contains(&n));
+        let tokens: Vec<_> = rows.iter().flat_map(|r| [r[0], r[1]]).collect();
+        self.tokens.part_mut(..2 * n).unwrap().write(&tokens)?;
+        Ok(())
+    }
+
+    fn forward_scores(&self, n: usize) -> Result<()> {
+        let width = self.arm.width();
+        let (norm_a, norm_b) = self.arm.operand_norms();
+        if self.arm.normalizes_readout() || norm_a || norm_b {
+            self.rms(&self.embedding, self.params.ptr(), P)?;
+        }
+        // All ids are residues of the division table. The activation buffers hold BATCH full rows.
+        unsafe {
+            self.lookup.embed(
+                grid(n * width),
+                self.raw.ptr(),
+                self.table(norm_a),
+                self.table(norm_b),
+                self.tokens.ptr(),
+                (n * width) as u32,
+                width.ilog2(),
+            )?;
+        }
+        let last = if let Some(stack) = &self.stack {
+            stack.forward(self, n)?
+        } else {
+            self.forward_block(n)?;
+            &self.residual
+        };
         if self.arm.has_final_norm() {
-            self.rms(&self.hidden, self.residual.ptr(), n)?;
+            self.rms(&self.hidden, last.ptr(), n)?;
         }
         self.mm(
             self.logits.ptr(),
@@ -308,23 +327,33 @@ impl Engine {
             P,
             width,
         )?;
-        let scores = self.class_scores();
-        unsafe {
-            if self.arm.grid_site(Placement::LOGITS) {
+        if self.arm.grid_site(Placement::LOGITS) {
+            unsafe {
                 self.dense.norm::<97, false>(
                     warps(n),
-                    scores.ptr(),
+                    self.normalized_logits.ptr(),
                     self.logits.ptr(),
                     self.logits.ptr(),
                     n as u32,
                 )?;
             }
+        }
+        Ok(())
+    }
+
+    pub fn forward(&mut self, rows: &[Row]) -> Result<()> {
+        let n = rows.len();
+        self.upload_tokens(rows)?;
+        let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
+        self.labels.part_mut(..n).unwrap().write(&labels)?;
+        self.forward_scores(n)?;
+        unsafe {
             self.ops.loss(
                 warps(n),
                 self.dlogits.ptr(),
                 self.losses.ptr(),
                 self.hits.ptr(),
-                scores.ptr(),
+                self.class_scores().ptr(),
                 self.labels.ptr(),
                 n as u32,
             )?;
@@ -373,11 +402,44 @@ impl Engine {
             n,
         )?;
         let dresidual = if self.arm.has_final_norm() {
-            self.rms_back(self.dresidual.ptr(), self.residual.ptr(), &self.dhidden, n)?;
+            let last = self.stack.as_ref().map_or(&self.residual, Stack::output);
+            self.rms_back(self.dresidual.ptr(), last.ptr(), &self.dhidden, n)?;
             &self.dresidual
         } else {
             &self.dhidden
         };
+        if let Some(stack) = &self.stack {
+            stack.backward(self, dresidual, n)?;
+        } else {
+            self.backward_block(dresidual, n)?;
+        }
+        // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
+        if norm_a || norm_b {
+            if !norm_readout {
+                self.embedding_grad.zero()?;
+            }
+            self.add_lookup_grad(self.embedding_grad.ptr(), norm_a, norm_b, n)?;
+        }
+        if norm_readout {
+            self.embedding_norm_backward()?;
+        } else if norm_a || norm_b {
+            self.rms_back(
+                self.scratch.ptr(),
+                self.params.ptr(),
+                &self.embedding_grad,
+                P,
+            )?;
+            self.add(&self.gradients, &self.gradients, &self.scratch, e)?;
+        }
+        if !norm_a || !norm_b {
+            self.add_lookup_grad(self.gradients.ptr(), !norm_a, !norm_b, n)?;
+        }
+        Ok(())
+    }
+
+    fn backward_block(&self, dresidual: &F, n: usize) -> Result<()> {
+        let width = self.arm.width();
+        let e = P * width;
         let dwrite = if self.arm == Arm::PeriGain {
             // The upstream cross-entropy gradient already includes 1 / batch size.
             unsafe {
@@ -445,27 +507,6 @@ impl Engine {
         } else {
             self.rms_back(self.draw.ptr(), self.raw.ptr(), &self.dinput, n)?;
             self.add(&self.draw, &self.draw, dresidual, n * width)?;
-        }
-        // Raw lookups contribute directly to E. Normalized lookups contribute to U = N(E).
-        if norm_a || norm_b {
-            if !norm_readout {
-                self.embedding_grad.zero()?;
-            }
-            self.add_lookup_grad(self.embedding_grad.ptr(), norm_a, norm_b, n)?;
-        }
-        if norm_readout {
-            self.embedding_norm_backward()?;
-        } else if norm_a || norm_b {
-            self.rms_back(
-                self.scratch.ptr(),
-                self.params.ptr(),
-                &self.embedding_grad,
-                P,
-            )?;
-            self.add(&self.gradients, &self.gradients, &self.scratch, e)?;
-        }
-        if !norm_a || !norm_b {
-            self.add_lookup_grad(self.gradients.ptr(), !norm_a, !norm_b, n)?;
         }
         Ok(())
     }
