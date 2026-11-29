@@ -9,6 +9,8 @@ Usage from the repository root:
 The input contains one to four little-endian IEEE binary64 words
 per coordinate, in the order written by the numerical capri-mini runner.
 Multiple words denote their exact dyadic sum.
+An optional radius exponent extends the box around each coordinate by
+that negative power of two.
 -/
 
 open Transformer.Rotate90.CapriMini
@@ -32,7 +34,7 @@ private def ratio (word : UInt64) : Option (Int × Int) := do
     if 0 ≤ exponent then some (n * 2 ^ exponent.toNat, 1)
     else some (n, 2 ^ (-exponent).toNat)
 
-private def loadBox (path : System.FilePath) :
+private def loadBox (path : System.FilePath) (radius : Int) :
     IO (Paired.Coordinate 6 8 → DyadicBounds) := do
   let bytes ← IO.FS.readBinFile path
   let terms := bytes.size / (2316 * 8)
@@ -45,27 +47,35 @@ private def loadBox (path : System.FilePath) :
       match ratio (wordAt bytes (terms * i + j)) with
       | none => throw (IO.userError s!"nonfinite word {j} of weight {i}")
       | some (n, d) => bound := bound.add (DyadicBounds.rational n d)
-    bounds := bounds.push bound
+    bounds := bounds.push ⟨bound.lo - radius, bound.hi + radius⟩
   return fun i => bounds[Paired.coordinateOffset i]!
 
 def main (args : List String) : IO Unit := do
   let (path, start, stop, numerator, denominator) ← match args with
     | [path] => pure (path, 0, 9312, 1, 1)
-    | [path, start, stop] | [path, start, stop, _, _] =>
+    | [path, start, stop] | [path, start, stop, _, _] | [path, start, stop, _, _, _] =>
       match start.toNat?, stop.toNat?, (args[3]?.getD "1").toNat?,
           (args[4]?.getD "1").toNat? with
       | some a, some b, some n, some d => pure (path, a, b, n, d)
       | _, _, _, _ => throw (IO.userError "expected natural numbers for the row bounds and gap")
-    | _ => throw (IO.userError "expected CHECKPOINT [START STOP [GAP_NUM GAP_DEN]]")
+    | _ => throw (IO.userError "expected CHECKPOINT [START STOP [GAP_NUM GAP_DEN [RADIUS_BITS]]]")
   unless start < stop && stop ≤ 9312 do
     throw (IO.userError "expected a nonempty half-open row range contained in 0 through 9,312")
   unless 0 < numerator && 0 < denominator do
     throw (IO.userError "expected a positive rational gap")
-  let W ← loadBox path
+  let radius : Int ← match args[5]? with
+    | none => pure 0
+    | some text =>
+      match text.toNat? with
+      | some n => if n ≤ 40 then pure (2 ^ (40 - n)) else
+          throw (IO.userError "expected a radius exponent from 0 through 40")
+      | none => throw (IO.userError "expected a radius exponent from 0 through 40")
+  let W ← loadBox path radius
   let gain := DyadicBounds.rational 1 4
   let gap := (DyadicBounds.rational numerator denominator).hi
   let rows := ((List.finRange 9312).drop start).take (stop - start)
   for slot in rows do
     unless checkRow W gain gap slot do
       throw (IO.userError s!"row {slot.val} failed the logit-gap enclosure")
-  IO.println s!"Rows [{start}, {stop}) pass a logit-gap bound of {numerator}/{denominator}."
+  let box := (args[5]?.map fun exponent => s!" with coordinate radius 2^(-{exponent})").getD ""
+  IO.println s!"Rows [{start}, {stop}) pass a logit-gap bound of {numerator}/{denominator}{box}."

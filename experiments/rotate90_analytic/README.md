@@ -1255,8 +1255,12 @@ all 9,312 rows pass a lower logit-gap bound of one. Pass two
 additional arguments, `START STOP`, to check a half-open range of
 numerator-major table slots. After the range, an optional
 `GAP_NUM GAP_DEN` selects a positive rational lower bound.
+Append `RADIUS_BITS` after the gap to expand each coordinate by
+2 to the negative `RADIUS_BITS` power on both sides.
 The checker accepts one to four interleaved binary64 words per
-coordinate and encloses their exact dyadic sum.
+coordinate and encloses their exact dyadic sum. It can evaluate logit
+gaps directly using a single hidden coordinate in both terms. It
+tries the layer-by-layer enclosure before composing signed differences.
 The [soundness
 theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniCertificate.lean)
 shows that a passing box solves the real task for every weight vector

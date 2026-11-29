@@ -25,19 +25,54 @@ variable {cfg : RunConfig} {bits : ℕ}
 abbrev Box (cfg : RunConfig) (bits : ℕ := 40) :=
   Paired.Coordinate cfg.pairs cfg.depth → DyadicBounds bits
 
+def checkReadout {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
+    (gap : ℤ) (slot : Fin 9312) (H : Paired.BoundVector pairs bits) : Bool :=
+  let z := Paired.readoutBounds W H
+  let q := target slot
+  let lower := (z q).lo
+  (List.finRange 97).all fun k => k == q ||
+    decide ((z k).hi + gap ≤ lower ∨ gap ≤ (Paired.readoutGapBounds W H q k).lo)
+
+/-- Try the one-box forward pass and refine across layers if the margin
+certificate needs it. Both passes share the hidden vector across logits. -/
 def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
     (gain : DyadicBounds bits) (gap : ℤ) (slot : Fin 9312) : Bool :=
   let row := SiLU.operands slot
-  match Paired.logitBounds W gain row.1 row.2 with
-  | none => false
-  | some z =>
-    let q := target slot
-    let lower := (z q).lo
-    (List.finRange 97).all fun k => k == q || decide ((z k).hi + gap ≤ lower)
+  let check := checkReadout W gap slot
+  (Paired.hiddenBounds W gain row.1 row.2 false).any check ||
+    (Paired.hiddenBounds W gain row.1 row.2 true).any check
 
 def checkAll {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
     (gain : DyadicBounds bits) (gap : ℤ) : Bool :=
   (List.finRange 9312).all (checkRow W gain gap)
+
+private theorem checkReadout_sound {W : Box cfg bits} {w : Weights cfg} {H : Paired.BoundVector cfg.pairs bits}
+    {gap : ℤ} {slot : Fin 9312} (hW : ∀ i, (W i).Holds (w i)) (hgap : 0 < gap)
+    (hH : H.Encloses (Paired.hidden w (SiLU.operands slot).1 (SiLU.operands slot).2))
+    (h : checkReadout W gap slot H = true) :
+    Protocol.predict (rowLogits w slot) = target slot := by
+  let row := SiLU.operands slot
+  let z := Paired.readoutBounds W H
+  simp only [checkReadout, List.all_eq_true, List.mem_finRange, true_implies, Bool.or_eq_true,
+    beq_iff_eq, decide_eq_true_eq] at h
+  have hb := Paired.readoutBounds_sound hW hH
+  have hlt (k : Fin 97) (hk : k ≠ target slot) :
+      rowLogits w slot k < rowLogits w slot (target slot) := by
+    have hs := DyadicBounds.scaleAt_pos bits
+    have hgap' : (0 : ℝ) < (gap : ℝ) := by exact_mod_cast hgap
+    change Paired.logit w row.1 row.2 k < Paired.logit w row.1 row.2 (target slot)
+    rcases (h k).resolve_left hk with hDirect | hShared
+    · have hGap : ((z k).hi : ℝ) + gap ≤ ((z (target slot)).lo : ℝ) := by exact_mod_cast hDirect
+      apply lt_of_mul_lt_mul_left _ hs.le
+      exact (hb k).2.trans_lt ((show ((z k).hi : ℝ) < (z (target slot)).lo by
+        linarith).trans_le (hb (target slot)).1)
+    · have hGap : (gap : ℝ) ≤ ((Paired.readoutGapBounds W H (target slot) k).lo : ℝ) := by
+        exact_mod_cast hShared
+      have hMargin := Paired.readoutGapBounds_sound hW hH (target slot) k
+      exact sub_pos.1 (pos_of_mul_pos_right (hgap'.trans_le (hGap.trans hMargin.1)) hs.le)
+  apply Protocol.predict_eq_iff.2
+  exact ⟨fun k => if hk : k = target slot then by simp [hk] else (hlt k hk).le,
+    fun k hk => hlt k (ne_of_lt hk)⟩
 
 private theorem checkRow_sound {W : Box cfg bits} {w : Weights cfg} {gain : DyadicBounds bits}
     {gap : ℤ} {slot : Fin 9312} (hW : ∀ i, (W i).Holds (w i))
@@ -45,30 +80,18 @@ private theorem checkRow_sound {W : Box cfg bits} {w : Weights cfg} {gain : Dyad
     (h : checkRow W gain gap slot = true) :
     Protocol.predict (rowLogits w slot) = target slot := by
   let row := SiLU.operands slot
-  unfold checkRow at h
-  cases hz : Paired.logitBounds W gain row.1 row.2 with
-  | none => simp [row, hz] at h
-  | some z =>
-    change (match Paired.logitBounds W gain row.1 row.2 with
-      | none => false
-      | some z => (List.finRange 97).all fun k =>
-          k == target slot || decide ((z k).hi + gap ≤ (z (target slot)).lo)) = true at h
-    simp only [hz, List.all_eq_true, List.mem_finRange, true_implies, Bool.or_eq_true,
-      beq_iff_eq, decide_eq_true_eq] at h
-    have hb := Paired.logitBounds_sound row.1 row.2 hW hg hz
-    have hlt (k : Fin 97) (hk : k ≠ target slot) :
-        rowLogits w slot k < rowLogits w slot (target slot) := by
-      have hs := DyadicBounds.scaleAt_pos bits
-      have hh : ((z k).hi : ℝ) + gap ≤ ((z (target slot)).lo : ℝ) := by
-        exact_mod_cast (h k).resolve_left hk
-      have hgap' : (0 : ℝ) < (gap : ℝ) := by exact_mod_cast hgap
-      change Paired.logit w row.1 row.2 k < Paired.logit w row.1 row.2 (target slot)
-      apply lt_of_mul_lt_mul_left _ hs.le
-      exact (hb k).2.trans_lt ((show ((z k).hi : ℝ) < (z (target slot)).lo by
-        linarith).trans_le (hb (target slot)).1)
-    apply Protocol.predict_eq_iff.2
-    exact ⟨fun k => if hk : k = target slot then by simp [hk] else (hlt k hk).le,
-      fun k hk => hlt k (ne_of_lt hk)⟩
+  have go (refine : Bool)
+      (hPass : (Paired.hiddenBounds W gain row.1 row.2 refine).any (checkReadout W gap slot) = true) :
+      Protocol.predict (rowLogits w slot) = target slot := by
+    cases hH : Paired.hiddenBounds W gain row.1 row.2 refine with
+    | none => simp [hH] at hPass
+    | some H =>
+      have hh := Paired.hiddenBounds_sound row.1 row.2 hW hg hH
+      exact checkReadout_sound hW hgap hh (by simpa only [hH, Option.any_some] using hPass)
+  simp only [checkRow, Bool.or_eq_true] at h
+  rcases h with hDirect | hRefined
+  · exact go false hDirect
+  · exact go true hRefined
 
 /-- A successful full-table certificate solves modular division for every
 real weight vector in the enclosure, including its center. -/
