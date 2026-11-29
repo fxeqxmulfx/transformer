@@ -801,6 +801,54 @@ for lr in 0.03 0.06 0.1 0.16; do
 done
 ```
 
+Each cell is the first update with a perfect held-out score on seed 11.
+A dagger marks runs that reached 100% and finished below it. An em dash
+marks a run that never reached 100%.
+
+| Peak LR | WD 0 | WD 0.0001 | WD 0.003 | WD 0.03 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.03 | 661† | 768 | 678† | 2,735 |
+| 0.06 | 1,449 | 2,100† | 2,691 | 2,772 |
+| 0.1 | 2,803 | 2,639 | 2,108† | 2,617 |
+| 0.16 | — | 2,652 | 2,748† | 2,713 |
+
+The earliest 99% came at update 307 with (0.1, 0.003). At peak LR 0.03,
+using WD 0.0001 gave the earliest first 100% among the runs that ended
+at 100%. It stayed at 100% from update 2,553. The run without decay
+first reached 100% 107 updates earlier and ended with three errors.
+
+At WD 0.0001 on seed 11, peak LR 0.015 first reached 100% at update
+1,549 and ended with three errors. Peak LR 0.02 first reached 100% at
+update 727 and stayed at 100% from update 2,722. Compare the latter and
+three configurations from the grid against the WSD reference on seeds
+17 and 23.
+
+```sh
+for lr in 0.015 0.02; do
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 11 3000 "$lr" 0.0001
+done
+for seed in 17 23; do
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 "$seed" 3000 0.02 0.0001
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 "$seed" 3000 0.03 0
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 "$seed" 3000 0.03 0.0001
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 "$seed" 3000 0.06 0
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 "$seed" 3000
+done
+```
+
+| Peak LR | WD | First 100%, seed 11 | Seed 17 | Seed 23 | Ended at 100% |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.02 | 0.0001 | 727 | 2,533 | 1,056 | 3/3 |
+| 0.03 | 0 | 661† | 1,268† | — | 0/3 |
+| 0.03 | 0.0001 | 768 | 2,543† | 1,006† | 1/3 |
+| 0.06 | 0 | 1,449 | 852† | 2,704 | 2/3 |
+| 0.1 | 0.0001 | 2,639 | — | 2,770 | 2/3 |
+
+Peak LR 0.02 and WD 0.0001 was the only configuration in the three-seed
+comparison to finish at 100% on all three seeds. It first reached
+99% at updates 529, 982 and 767 and stayed at 100% from updates
+2,722, 2,826 and 2,663, respectively.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
