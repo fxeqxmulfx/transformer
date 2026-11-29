@@ -9,10 +9,27 @@ pub const PARAMETERS: usize = E + W * W;
 pub type Row = [u32; 3];
 
 pub fn initial(seed: u32, width: usize, depth: usize) -> Vec<f32> {
+    initial_with_ffn(
+        seed,
+        width,
+        depth,
+        width * width,
+        (2.0 / width as f64).sqrt(),
+    )
+}
+
+/// Share the embedding initialization and draw each layer's independent FFN weights.
+pub(crate) fn initial_with_ffn(
+    seed: u32,
+    width: usize,
+    depth: usize,
+    ffn_parameters: usize,
+    ffn_stddev: f64,
+) -> Vec<f32> {
     let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
     let mut weights = rng.normals(P * width, (1.0 / width as f64).sqrt());
     for _ in 0..depth {
-        weights.extend(rng.normals(width * width, (2.0 / width as f64).sqrt()));
+        weights.extend(rng.normals(ffn_parameters, ffn_stddev));
     }
     weights
 }

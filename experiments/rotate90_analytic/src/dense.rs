@@ -108,7 +108,7 @@ pub mod kernels {
     }
 
     /// One warp per row. Backward computes inv * (g - y * mean(y*g)).
-    #[instances((32, false), (32, true), (97, false), (97, true), (128, false), (128, true))]
+    #[instances((22, false), (22, true), (32, false), (32, true), (97, false), (97, true), (128, false), (128, true))]
     pub unsafe extern "ptx-kernel" fn norm<const WIDTH: usize, const BACK: bool>(
         dst: *mut f32,
         src: *const f32,

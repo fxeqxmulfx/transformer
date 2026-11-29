@@ -6,6 +6,7 @@ use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 mod prediction;
 #[cfg(test)]
 pub(crate) mod probe;
+mod product;
 mod stack;
 use stack::Stack;
 
@@ -66,7 +67,11 @@ impl Engine {
         let cuda = Cuda::new()?;
         let width = arm.width();
         let channels = || cuda.alloc(BATCH * width);
-        let mut initial = data::initial(seed, width, arm.depth());
+        let mut initial = if matches!(arm, Arm::ArgandStack(_)) {
+            product::initial(seed, arm.depth())
+        } else {
+            data::initial(seed, width, arm.depth())
+        };
         if arm == Arm::PeriGain {
             initial.push(1.0);
         }
@@ -607,7 +612,7 @@ impl Engine {
         Ok(self.params.part(PARAMETERS..=PARAMETERS).unwrap().read()?[0])
     }
 
-    /// Right answers and mean loss. A residual stack scores all rows in one launch.
+    /// Right answers and mean loss, with a fused scorer for the fixed pre-norm stack.
     pub fn score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
         if let Some(scorer) = &mut self.scorer {
             return scorer.score(&self.cuda, &self.params, rows);

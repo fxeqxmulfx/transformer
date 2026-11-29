@@ -1,3 +1,4 @@
+use super::product::ProductStack;
 use super::{Arm, Cuda, Engine, F, P, Placement, Result, grid};
 use crate::data::BATCH;
 
@@ -17,18 +18,57 @@ struct Branch {
     normalized: F,
 }
 
-pub(super) struct Stack {
+pub(super) enum Stack {
+    Relu(ReluStack),
+    Product(ProductStack),
+}
+
+impl Stack {
+    pub(super) fn new(cuda: &Cuda, arm: Arm) -> Result<Option<Self>> {
+        if !arm.is_stack() {
+            Ok(None)
+        } else if matches!(arm, Arm::ArgandStack(_)) {
+            Ok(Some(Self::Product(ProductStack::new(
+                cuda,
+                arm.depth(),
+                arm.stack_scale(),
+            )?)))
+        } else {
+            Ok(Some(Self::Relu(ReluStack::new(cuda, arm)?)))
+        }
+    }
+
+    pub(super) fn output(&self) -> &F {
+        match self {
+            Self::Relu(stack) => stack.output(),
+            Self::Product(stack) => stack.output(),
+        }
+    }
+
+    pub(super) fn forward(&self, gpu: &Engine, rows: usize) -> Result<&F> {
+        match self {
+            Self::Relu(stack) => stack.forward(gpu, rows),
+            Self::Product(stack) => stack.forward(gpu, rows),
+        }
+    }
+
+    pub(super) fn backward(&self, gpu: &Engine, grad: &F, rows: usize) -> Result<()> {
+        match self {
+            Self::Relu(stack) => stack.backward(gpu, grad, rows),
+            Self::Product(stack) => stack.backward(gpu, grad, rows),
+        }
+    }
+}
+
+pub(super) struct ReluStack {
     layers: Vec<Block>,
     scale: f32,
     normalize_input: bool,
     normalize_skip: bool,
 }
 
-impl Stack {
-    pub(super) fn new(cuda: &Cuda, arm: Arm) -> Result<Option<Self>> {
-        if !arm.is_stack() {
-            return Ok(None);
-        }
+impl ReluStack {
+    fn new(cuda: &Cuda, arm: Arm) -> Result<Self> {
         let normalize_input = !arm.uses_raw_ffn_input();
         let normalize_skip = arm.normalizes_sum();
         let channels = || cuda.alloc(BATCH * WIDTH);
@@ -55,12 +95,12 @@ impl Stack {
                 output: channels()?,
             });
         }
-        Ok(Some(Self {
+        Ok(Self {
             layers,
             scale: arm.stack_scale(),
             normalize_input,
             normalize_skip,
-        }))
+        })
     }
 
     pub(super) fn output(&self) -> &F {

@@ -731,6 +731,53 @@ directory contains the protocol, report, summary and the case's curve
 and best weights when it has a finite evaluation. Rerunning the same
 command retains its completed case.
 
+### Rotate90 W32 with Argand FFN
+
+This variant ports the three complex projections and plain elementwise
+product from [Argand's FFN](../argand/ARGAND.md#complex_ffn). Group each
+adjacent pair in the width-32 state into one complex number. The FFN uses
+11 complex hidden channels, for 1,056 independent real weights per block
+against 1,024 for the ReLU FFN. The compact checkpoint stores the real and
+imaginary weight parts together, in gate, up and down order per block.
+
+```text
+x = E[a] + J(E[b])
+for j = 1, …, L:
+    n = RMSNorm(x)
+    g = RMSNorm(n Wg[j])
+    u = RMSNorm(n Wu[j])
+    x = n + ((g ⊙ u) Wf[j]) / sqrt(2*L)
+z[q] = dot(x, E[q])
+```
+
+Here `⊙` multiplies complex numbers. The FFN input and skip use the same
+normalized state. Mask 28's pre-ReLU site becomes RMSNorm on both factors
+before their product. Each RMSNorm averages over real coordinates and
+uses epsilon `1e-5`. The tied table keeps the Rotate90 initialization
+and readout scale. The new matrices use the Argand initialization with
+standard deviation `0.02` per real coordinate. The proof of the ReLU
+write budget uses the contraction of ReLU. The product and output
+projection can amplify the write.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh rotate90-argand 16 11 1000
+```
+
+The arguments are layers, seed and maximum updates, with defaults 16,
+11 and 20,000. This variant uses the single-model FP32 CUDA engine and
+the W32 Fast AdamW settings. It scores the full held-out half at
+initialization, every ten updates and at the cap. Each run writes
+`curve.csv` and the terminal weights `curve.f32` in its output
+directory. Use a fresh `SWEEP_DIR` for each repeat.
+
+The two-layer CUDA check matched the scalar FP64 logits and directional
+derivatives for the tied embeddings and all six projection matrices. The
+seed-11 smoke run at depth 16 ended at 45/4,656 held-out answers and
+33/4,656 training answers after 1,000 updates with W32 Fast AdamW. The
+depth-256 smoke run completed 20 updates with finite loss and ended at
+55/4,656 held-out answers. These short runs verify execution and checkpoint
+layout. The depth-16 run remained near chance on both halves.
+
 ### RMSNorm sweep at a selected depth
 
 With no arguments, `sweep.sh` starts or resumes the **512-mask sweep at depth
