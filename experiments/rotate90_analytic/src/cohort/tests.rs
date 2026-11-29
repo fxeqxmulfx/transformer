@@ -3,7 +3,7 @@ mod finish;
 mod train;
 
 use super::*;
-use crate::data::{Sampler, Split};
+use crate::data::{Row, Sampler, Split};
 use crate::{AdamW, Arm, engine::Engine};
 
 /// Weights of one mask after `steps` updates by the single-model engine, and its score.

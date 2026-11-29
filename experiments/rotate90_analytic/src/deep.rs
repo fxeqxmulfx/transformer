@@ -1,6 +1,7 @@
 //! One W32 residual stack of any depth, with a few launches per update. `program` has the
 //! kernels, which keep the bits of the single-model engine in `engine`.
 use crate::Result;
+use crate::batch::pack;
 use crate::data::{BATCH, Row};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
@@ -8,13 +9,6 @@ mod program;
 #[cfg(test)]
 mod tests;
 use program::kernels as gpu;
-
-/// Equations as `a | b << 8 | target << 16`, padded to whole warps of 32.
-fn pack(rows: &[Row]) -> Vec<u32> {
-    let mut packed: Vec<_> = rows.iter().map(|&[a, b, q]| a | b << 8 | q << 16).collect();
-    packed.resize(rows.len().next_multiple_of(32), 0);
-    packed
-}
 
 /// The mean of row losses, added as `Engine::score` adds them.
 fn mean(losses: &[f32]) -> f64 {

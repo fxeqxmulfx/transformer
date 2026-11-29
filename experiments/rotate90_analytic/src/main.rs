@@ -12,6 +12,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
+mod batch;
 mod check;
 mod cohort;
 mod data;
