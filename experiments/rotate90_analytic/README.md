@@ -1351,7 +1351,10 @@ units in 231 seconds.
 The shared branch also centers the raw dense vector and the offset in
 its RMS radicand. The real offset is ε times the input norm radicand.
 Keeping its perturbation in the denominator correction lets the
-checker tighten the raw branch activation before applying ReLU.
+checker tighten the raw branch activation before applying ReLU. At
+96 fractional bits, `96 --replay 2` took 241 seconds and reached an
+update-2 maximum weight width of 887,787,594,846 units of 2⁻⁹⁶,
+1.54 times tighter than the preceding checker.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
