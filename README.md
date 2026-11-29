@@ -33,6 +33,9 @@ and FP64 changed 7 of 16 predictions on repeated-token inputs.
 [Checkpoint replay](experiments/modular_composition/README.md#residual-and-numerical-follow-up) ·
 [Replay measurements](experiments/modular_composition/precision_diagnostics.json)
 
+capri-mini is the real width-32 Rotate90 model with mask 92.
+[Model and launch commands](experiments/rotate90_analytic/README.md#capri-mini)
+
 **Rotate90 with the same Peri-Norm feed-forward block peaked at 94.67% in
 one run and reached 100% in another.** With seed
 11, width-32 Rotate90 trained on half the division table modulo 97. The

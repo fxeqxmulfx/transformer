@@ -414,7 +414,12 @@ fn main() -> Result<()> {
         [cmd, depth, seed, cap, directory] if cmd == "sweep-depth" => {
             sweep::run_depth(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
         }
-        [cmd, depth, seed, cap, directory, mask @ ..] if cmd == "rotate90" => {
+        [cmd, depth, seed, cap, directory, mask @ ..]
+            if cmd == "capri-mini" || cmd == "rotate90" =>
+        {
+            if cmd == "capri-mini" && !mask.is_empty() {
+                return Err("capri-mini uses mask 92. Pass depth, seed, cap and directory.".into());
+            }
             let depth: NonZeroU16 = depth.parse()?;
             let mask = rotate90_mask(mask, Placement::ROTATE90_W32_HIDDEN_NORM)?;
             sweep::run_depth_masks(
@@ -475,7 +480,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

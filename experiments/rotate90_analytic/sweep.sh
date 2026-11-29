@@ -17,17 +17,19 @@ show_report() {
 }
 
 case "${1:-depth}" in
-    rotate90|rotate90-argand)
+    capri-mini|rotate90|rotate90-argand)
         command=$1
         layers=${2:-16}
         seed=${3:-11}
         cap=${4:-20000}
-        default_mask=28
-        if [[ $command == rotate90 ]]; then
-            default_mask=92
-        fi
+        model=$command
+        default_mask=92
+        case "$command" in
+            capri-mini) model=rotate90 ;;
+            rotate90-argand) default_mask=28 ;;
+        esac
         mask=${5-$default_mask}
-        if (( $# > 5 )) ||
+        if (( $# > 5 )) || [[ $command == capri-mini && $# -gt 4 ]] ||
             [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
             echo "See $0 --help for $command arguments." >&2
             exit 2
@@ -40,11 +42,15 @@ case "${1:-depth}" in
         if [[ $mask == 92 ]]; then
             mask_suffix=-mask92
         fi
-        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
+        model_out=${SWEEP_DIR:-"$experiment/runs/${model}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
         build
-        if [[ $command == rotate90 ]]; then
-            echo "Rotate90 W32, mask $mask: $model_out"
-            exec "$experiment/target/release/rotate90-silu" rotate90 "$layers" "$seed" "$cap" "$model_out" "$mask"
+        if [[ $model == rotate90 ]]; then
+            echo "$command W32, mask $mask: $model_out"
+            model_args=("$command" "$layers" "$seed" "$cap" "$model_out")
+            if [[ $command == rotate90 ]]; then
+                model_args+=("$mask")
+            fi
+            exec "$experiment/target/release/rotate90-silu" "${model_args[@]}"
         fi
         mkdir -p -- "$model_out"
         echo "Rotate90 W32 with Argand FFN, mask $mask: $model_out"
@@ -106,8 +112,9 @@ case "${1:-depth}" in
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
-        echo "rotate90 starts or resumes the real W32 ReLU model (defaults: 16 layers, seed 11, 20000 updates, mask 92)."
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
+        echo "capri-mini starts or resumes the real W32 ReLU model with mask 92 (defaults: 16 layers, seed 11, 20000 updates)."
+        echo "rotate90 runs the real W32 model with optional mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
         echo "depth-status and depth-watch read the report for that depth and budget."

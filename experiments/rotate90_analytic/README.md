@@ -693,12 +693,12 @@ cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 cargo test --release --locked cohort::tests -- --ignored --nocapture --test-threads=1
 ```
 
-### Rotate90 W32
+### capri-mini
 
-The real Rotate90 W32 variant defaults to mask 92 and uses the shared multiplier
-`1/sqrt(2*L)` for a stack of `L` ReLU blocks. The input is the raw tied
-embedding sum with a quarter-turn on the second operand. Each block has
-its own width-32 matrix.
+capri-mini is the real Rotate90 W32 model with mask 92 and a shared
+multiplier `1/sqrt(2*L)` across `L` ReLU blocks. The input is the raw
+tied embedding sum with a quarter-turn on the second operand. Each block
+has its own width-32 matrix.
 
 ```text
 x = E[a] + J(E[b])
@@ -706,12 +706,12 @@ for j = 1, …, L:
     n = RMSNorm(x)
     f = ReLU(RMSNorm(n A[j]))
     x = n + f / sqrt(2*L)
-h = RMSNorm(x) if mask == 92 else x
+h = RMSNorm(x)
 z[q] = dot(h, E[q])
 ```
 
-Both masks normalize the FFN input, the skip and the pre-ReLU activations.
-Mask 92 also normalizes the final hidden state before the tied readout.
+Mask 92 normalizes the FFN input, the skip, the pre-ReLU activations and
+the final hidden state before the tied readout.
 All RMSNorms use epsilon `1e-5`. The common multiplier is the largest
 one that guarantees a one-half budget on the sum of squared local writes
 in the ReLU blocks for all weights and inputs.
@@ -720,24 +720,25 @@ in the ReLU blocks for all weights and inputs.
 From the repository root:
 
 ```sh
-./experiments/rotate90_analytic/sweep.sh rotate90
-./experiments/rotate90_analytic/sweep.sh rotate90 256 11 20000
+./experiments/rotate90_analytic/sweep.sh capri-mini
+./experiments/rotate90_analytic/sweep.sh capri-mini 256 11 20000
 ```
 
-The arguments are layers, seed, maximum updates and mask, with defaults
-16, 11, 20,000 and 92. Append `28` after the budget to select mask 28.
-The command uses the depth sweep's BF16 forward products,
+The arguments are layers, seed and maximum updates, with defaults 16,
+11 and 20,000. The command uses the depth sweep's BF16 forward products,
 FP32 backward pass and W32 Fast AdamW. It scores all 4,656 held-out rows
 every update and stops at the first perfect score, the cap or a nonfinite
-loss. Mask 92 writes to
+loss. The default output directory is
 `runs/rotate90-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`
-under this experiment. Mask 28 uses the same name without the mask suffix.
+under this experiment. The earlier `rotate90` command uses the same
+directory and accepts an optional mask after the budget. Its mask-28
+runs use the name without the mask suffix.
 Set `SWEEP_DIR` to override the output path. Each directory contains the
 protocol, report, summary and the case's curve and best weights when it
 has a finite evaluation. Rerunning the same command retains its completed case.
 
-The default mask reproduced the seed-11 first perfect scores at updates 768
-and 394 for depths 16 and 256, respectively.
+With seed 11, the first perfect held-out scores came at updates 768 and
+394 for depths 16 and 256, respectively.
 
 ### Rotate90 W32 with Argand FFN
 
