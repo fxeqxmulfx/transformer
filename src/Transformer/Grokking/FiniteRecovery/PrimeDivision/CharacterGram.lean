@@ -90,6 +90,19 @@ theorem mem_spectrum_primeDivisionCharacterGram97_iff (b : Units97) (x : ℝ) (z
   simp only [Polynomial.IsRoot, Polynomial.eval_prod, Polynomial.eval_sub, Polynomial.eval_X,
     Polynomial.eval_C, Finset.prod_eq_zero_iff, Finset.mem_univ, true_and, sub_eq_zero]
 
+/-- The full multiplicative character bank interpolates any complex label on the units. -/
+theorem exists_unitCharacterCoefficients97 (label : Units97 → ℂ) :
+    ∃ w : Characters97 → ℂ, ∀ q : Units97, (∑ χ : Characters97, χ q * w χ) = label q := by
+  let w := (96 : ℂ)⁻¹ • (characterTable97ᴴ *ᵥ label)
+  have hw : characterTable97 *ᵥ w = label := by
+    dsimp [w]
+    rw [Matrix.mulVec_smul, Matrix.mulVec_mulVec, characterTable97_mul_conjTranspose]
+    funext q
+    rw [Pi.smul_apply, Matrix.mulVec_diagonal, smul_eq_mul, ← mul_assoc,
+      inv_mul_cancel₀ (by norm_num : (96 : ℂ) ≠ 0), one_mul]
+  refine ⟨w, fun q => ?_⟩
+  simpa only [Matrix.mulVec, dotProduct, characterTable97] using congrFun hw q
+
 /-- GRH places the eigenvalues of the prime-sample character Gram matrix in a real band
 centered at one, with half-width `O(log² x / √x)` uniformly in the denominator. -/
 theorem eventually_primeDivisionCharacterGram97_spectrum_le_of_grh (grh : DirichletLZerosOnLine) :
