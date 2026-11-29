@@ -122,6 +122,60 @@ theorem expBounds_sound {X Y : DyadicBounds bits} {x : ℝ} {terms halvings : �
       field_simp] at hout
   · simp [small, hb] at h
 
+def adaptiveHalvings (x : DyadicBounds bits) (minimum : ℕ) : ℕ :=
+  let magnitude := max x.lo.natAbs x.hi.natAbs
+  if magnitude ≤ 2 ^ (bits + minimum) then minimum else magnitude.log2 + 1 - bits
+
+private theorem adaptiveHalvings_large_enough (x : DyadicBounds bits) (minimum : ℕ) :
+    max x.lo.natAbs x.hi.natAbs ≤ 2 ^ (bits + adaptiveHalvings x minimum) := by
+  let r := max x.lo.natAbs x.hi.natAbs
+  change r ≤ 2 ^ (bits + if r ≤ 2 ^ (bits + minimum) then minimum else r.log2 + 1 - bits)
+  split
+  · assumption
+  · rename_i h
+    have hr : r ≠ 0 := by intro he; simp [he] at h
+    have hPow : r < 2 ^ (r.log2 + 1) := (Nat.log2_lt hr).mp (Nat.lt_succ_self _)
+    exact hPow.le.trans (Nat.pow_le_pow_right (by decide) (by omega))
+
+/-- Use the requested range reduction whenever it already bounds both endpoints. -/
+def expAdaptiveBounds (x : DyadicBounds bits) (terms halvings : ℕ) : Option (DyadicBounds bits) :=
+  expBounds x terms (adaptiveHalvings x halvings)
+
+theorem expAdaptiveBounds_sound {X Y : DyadicBounds bits} {x : ℝ} {terms halvings : ℕ}
+    (hx : X.Holds x) (h : expAdaptiveBounds X terms halvings = some Y) : Y.Holds (Real.exp x) :=
+  expBounds_sound hx h
+
+theorem expAdaptiveBounds_isSome (X : DyadicBounds bits) (terms halvings : ℕ) (hTerm : 0 < terms) :
+    (expAdaptiveBounds X terms halvings).isSome = true := by
+  let n := adaptiveHalvings X halvings
+  let d : ℕ := 2 ^ n
+  have hd : (0 : ℤ) < d := by dsimp only [d]; positivity
+  have hLimit (z : ℤ) (hz : z.natAbs ≤ max X.lo.natAbs X.hi.natAbs) :
+      (z.natAbs : ℤ) ≤ scaleAt bits * d := by
+    have h := hz.trans (adaptiveHalvings_large_enough X halvings)
+    rw [pow_add] at h
+    have hCast := Int.ofNat_le.mpr h
+    simpa [scaleAt, d, n] using hCast
+  have hlo : -(scaleAt bits) ≤ X.lo / (d : ℤ) := by
+    apply (Int.le_ediv_iff_mul_le hd).2
+    rw [neg_mul]
+    have h := hLimit X.lo (le_max_left _ _)
+    have hn : -X.lo ≤ (X.lo.natAbs : ℤ) := by simpa only [Int.natAbs_neg] using (Int.le_natAbs (a := -X.lo))
+    linarith only [h, hn]
+  have hhi : ceilDiv X.hi (d : ℤ) ≤ scaleAt bits := by
+    unfold ceilDiv
+    rw [neg_le]
+    apply (Int.le_ediv_iff_mul_le hd).2
+    rw [neg_mul]
+    linarith only [hLimit X.hi (le_max_right _ _), Int.le_natAbs (a := X.hi)]
+  change ((if 0 < terms ∧ -(scaleAt bits) ≤ X.lo / (d : ℤ) ∧
+    ceilDiv X.hi (d : ℤ) ≤ scaleAt bits then some _ else none).isSome = true)
+  rw [ite_eq_left ⟨hTerm, hlo, hhi⟩]
+  rfl
+
+example : (expAdaptiveBounds (exact (-350) 96) 30 5).isSome = true := by
+  exact expAdaptiveBounds_isSome _ _ _ (by decide)
+
 example : (expBounds (exact (-8) 128) 48 4).isSome = true := by decide
 
 end Transformer.Rotate90.CapriMini.DyadicBounds

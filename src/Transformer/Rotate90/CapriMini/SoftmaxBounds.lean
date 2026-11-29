@@ -22,7 +22,8 @@ variable {bits : ℕ}
 /-- Enclose `x / (x + y)` for a positive exponential `x`
 and the nonnegative sum `y` of the competing exponentials. -/
 def probabilityBounds (exponent competitors : DyadicBounds bits) : DyadicBounds bits :=
-  if 0 < exponent.lo ∧ 0 ≤ competitors.lo then
+  if 0 ≤ exponent.lo ∧ 0 ≤ competitors.lo ∧
+      0 < exponent.lo + competitors.hi ∧ 0 < exponent.hi + competitors.lo then
     ⟨(DyadicBounds.rational exponent.lo (exponent.lo + competitors.hi) bits).lo,
       (DyadicBounds.rational exponent.hi (exponent.hi + competitors.lo) bits).hi⟩
   else ⟨0, DyadicBounds.scaleAt bits⟩
@@ -35,14 +36,12 @@ theorem probabilityBounds_sound {exponent competitors : DyadicBounds bits} {x y 
   have hs := DyadicBounds.scaleAt_pos bits
   have hp : 0 < x + y := add_pos_of_pos_of_nonneg hx0 hy0
   unfold probabilityBounds
-  by_cases h : 0 < exponent.lo ∧ 0 ≤ competitors.lo
+  by_cases h : 0 ≤ exponent.lo ∧ 0 ≤ competitors.lo ∧
+      0 < exponent.lo + competitors.hi ∧ 0 < exponent.hi + competitors.lo
   · rw [ite_eq_left h]
-    have he : (0 : ℝ) < (exponent.lo : ℝ) := by exact_mod_cast h.1
-    have hc : (0 : ℝ) ≤ (competitors.lo : ℝ) := by exact_mod_cast h.2
-    have hev : (0 : ℝ) < (exponent.hi : ℝ) := (he.trans_le hx.1).trans_le hx.2
-    have hcv : (0 : ℝ) ≤ (competitors.hi : ℝ) := (hc.trans hy.1).trans hy.2
-    have hl : (0 : ℝ) < (exponent.lo : ℝ) + competitors.hi := add_pos_of_pos_of_nonneg he hcv
-    have hu : (0 : ℝ) < (exponent.hi : ℝ) + competitors.lo := add_pos_of_pos_of_nonneg hev hc
+    have hc : (0 : ℝ) ≤ (competitors.lo : ℝ) := by exact_mod_cast h.2.1
+    have hl : (0 : ℝ) < (exponent.lo : ℝ) + competitors.hi := by exact_mod_cast h.2.2.1
+    have hu : (0 : ℝ) < (exponent.hi : ℝ) + competitors.lo := by exact_mod_cast h.2.2.2
     have lower : (exponent.lo : ℝ) / ((exponent.lo : ℝ) + competitors.hi) ≤ x / (x + y) := by
       rw [div_le_div_iff₀ hl hp]
       have h₁ := mul_le_mul_of_nonneg_right hx.1 hy0
@@ -105,10 +104,10 @@ theorem probabilitiesFromExp_sound {n : ℕ} {e : Vector (DyadicBounds bits) n}
   have h := probabilityBounds_sound (he i) hRest (Real.exp_pos _) hp
   rwa [add_comm (Real.exp (z i)), hsum] at h
 
-/-- Materialize the exponential enclosures, failing if a range check fails. -/
+/-- Materialize the exponential enclosures with enough range reduction for each logit. -/
 def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
     Option (Vector (DyadicBounds bits) n) :=
-  let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
+  let bounds := Vector.ofFn fun i => (X.get i).expAdaptiveBounds terms halvings
   if (List.finRange n).all fun i => (bounds.get i).isSome then
     some (bounds.map fun v => v.getD (.exact 0 bits))
   else none
@@ -117,7 +116,7 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
     (h : exponentialRowBounds X terms halvings = some E) :
     ∀ i, (E.get i).Holds (Real.exp (z i)) := by
-  let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
+  let bounds := Vector.ofFn fun i => (X.get i).expAdaptiveBounds terms halvings
   change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
     some (bounds.map fun v => v.getD (.exact 0 bits)) else none) = some E at h
   by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
@@ -126,10 +125,10 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     rw [← hP]
     intro i
     have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
-    cases he : (X.get i).expBounds terms halvings with
+    cases he : (X.get i).expAdaptiveBounds terms halvings with
     | none => simp [bounds, he] at hi
     | some e =>
-      simpa [bounds, he] using DyadicBounds.expBounds_sound (hx i) he
+      simpa [bounds, he] using DyadicBounds.expAdaptiveBounds_sound (hx i) he
   · rw [ite_eq_right hAll] at h
     cases h
 
@@ -163,5 +162,11 @@ theorem softmaxBounds_shift_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
 
 example : (softmaxBounds (Vector.ofFn fun _ : Fin 2 => DyadicBounds.exact 0 128) 32 0).isSome =
     true := by decide
+
+set_option maxRecDepth 4096 in
+example :
+    let logits := Vector.ofFn fun i : Fin 2 => DyadicBounds.exact (if i = 0 then 0 else -350) 96
+    ((softmaxBounds logits 30 5).map fun row => decide ((row.get 1).hi ≤ 2)).getD false = true := by
+  decide +kernel
 
 end Transformer.Rotate90.CapriMini

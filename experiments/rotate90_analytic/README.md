@@ -1294,6 +1294,13 @@ for the Box–Muller radius and half-angle formulas for the 24-bit
 dyadic angle. The softmax enclosure evaluates exp with a checked tail
 bound and retains the dependence between the numerator and its term
 in the denominator. A common logit shift preserves these probabilities.
+The exponential checker increases the number of halvings until both
+endpoints fit the Taylor interval. A zero lower exponential bound still
+gives a tight probability upper bound when the competitor sum has a
+positive lower bound. Lean verifies that logits 0 and −350 at 96 bits
+give the second class a probability upper bound of at most two grid units.
+[Softmax bounds](../../src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)
+
 The [root-variance recurrence](../../src/Transformer/Rotate90/CapriMini/VarianceBounds.lean)
 agrees with the square root of the actual AdamW second buffer.
 
@@ -1422,6 +1429,7 @@ reference, earlier blocks continue with their direct cotangent bounds.
 At `c60cb102`, the six-worker 96-bit replay enclosed update 1 with a
 maximum weight width of 129,842,435 units of 2⁻⁹⁶ in 520 seconds.
 At update 2 the maximum width was 610,181,501 units in 974 seconds.
+It reached update 3 at 3,716,042,037 units in 1,430 seconds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
