@@ -172,19 +172,20 @@ private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy :
       · exact (mul_le_mul_of_nonneg_left hy.2 ha).trans (le_max_right _ _)
       · exact (mul_le_mul_of_nonpos_left hy.1 (le_of_not_ge ha)).trans (le_max_left _ _)
 
+theorem productEndpoints_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
+    (lowerProduct a b : ℝ) ≤ (S : ℝ) * x * ((S : ℝ) * y) ∧
+      (S : ℝ) * x * ((S : ℝ) * y) ≤ (upperProduct a b : ℝ) := by
+  simpa only [lowerProduct, upperProduct, Int.cast_min, Int.cast_max, Int.cast_mul] using mul_between hx hy
+
 def mul (a b : DyadicBounds bits) : DyadicBounds bits :=
   ⟨lowerProduct a b / S, ceilDiv (upperProduct a b) S⟩
 
 theorem mul_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
     (mul a b).Holds (x * y) := by
   have hscale : 0 < S := scaleAt_pos_int bits
-  have h := mul_between hx hy
+  have ⟨hlo, hhi⟩ := productEndpoints_sound hx hy
   have e : ((S : ℝ) * x * ((S : ℝ) * y)) / (S : ℝ) = (S : ℝ) * (x * y) := by
     field_simp [(scaleAt_pos bits).ne']
-  have hlo : (lowerProduct a b : ℝ) ≤ (S : ℝ) * x * ((S : ℝ) * y) := by
-    simpa only [lowerProduct, Int.cast_min, Int.cast_mul] using h.1
-  have hhi : (S : ℝ) * x * ((S : ℝ) * y) ≤ (upperProduct a b : ℝ) := by
-    simpa only [upperProduct, Int.cast_max, Int.cast_mul] using h.2
   unfold Holds mul
   rw [← e]
   exact ⟨(div_bounds _ _ hscale).1.trans (div_le_div_of_nonneg_right hlo (scaleAt_pos bits).le),
