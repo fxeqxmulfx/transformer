@@ -1349,6 +1349,10 @@ The [replay theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniRepl
 relates any successful prefix to the corresponding exact-real state.
 It uses the actual epoch reshuffles and partial batches and retains
 both uncorrected moments with rational bias-denominator bounds.
+The same module proves `replayGradientStep_sound`, which verifies the
+AdamW update from a separately checked enclosure of the scheduled batch
+gradient. The gradient and optimizer checks can therefore use
+separate kernel reductions.
 The rate is min(120, update)/1000 through update 4,800. The cooldown
 bounds the cosine using neighboring dyadic angles and outward rounding.
 

@@ -81,6 +81,49 @@ def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.
   (packCoordinates fun i => replayScalarStateBounds coeffs
     (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
 
+/-- Check the optimizer separately once the gradient of the exact scheduled
+batch has an enclosure. The proof of that enclosure can be split into smaller checks. -/
+theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
+    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)} {G : WeightBox 6 8 bits}
+    (hR : R.Encloses (stateAt seed11Wsd completed))
+    (hBatch : scheduledBatch fullTraining completed R.table R.sampler = some (sampler, batch))
+    (hG : G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights))
+    (h : replayGradientStep completed R sampler G = some T) : T.Encloses (stateAt seed11Wsd (completed + 1)) := by
+  let s := stateAt seed11Wsd completed
+  let next := fun i => replayScalarStateBounds (wsdCoefficients bits completed)
+    (R.optimizer.get (coordinateIndex i)) (G i)
+  unfold replayGradientStep at h
+  change (packCoordinates next).map _ = some T at h
+  cases hp : packCoordinates next with
+  | none => simp [hp] at h
+  | some v =>
+    rw [hp, Option.map_some, Option.some.injEq] at h
+    subst T
+    have hb : nextBatch completed s = some (sampler, batch) := by
+      change scheduledBatch fullTraining completed s.table s.sampler = _
+      rw [← hR.1, ← hR.2.1]
+      exact hBatch
+    have hExact : step completed s = some (stepFromBatch completed s (sampler, batch)) :=
+      congrArg (Option.map (stepFromBatch completed s)) hb
+    have hNext := step_eq_stateAt seed11Wsd completed
+    change step completed s = _ at hNext
+    rw [hExact] at hNext
+    rw [← Option.some.inj hNext]
+    refine ⟨hR.1, rfl, fun i => ?_⟩
+    have hm := stateAt_moments seed11Wsd i completed
+    have hv : 0 ≤ (s.optimizer i).variance := by
+      rw [hm.2.1]
+      exact second_moment_nonneg (95/100) _ completed (by norm_num) (by norm_num)
+    have hC : (wsdCoefficients bits completed).Encloses
+        (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
+        (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
+        (s.optimizer i).clock := by
+      rw [hm.2.2]
+      exact wsdCoefficients_sound bits completed
+    have hStep := replayScalarStateBounds_sound hC (hR.2.2 i) (hG i)
+      (by norm_num) (by norm_num) hv (packCoordinates_get hp i)
+    cases i <;> exact hStep
+
 /-- One complete prefix update on the exact sampler and optimizer clock.
 Each failed interval range test propagates to the whole update. -/
 def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
@@ -92,8 +135,6 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (h : replayAdvance terms halvings completed R = some T) :
     T.Encloses (stateAt seed11Wsd (completed + 1)) := by
-  let s := stateAt seed11Wsd completed
-  have hNext := step_eq_stateAt seed11Wsd completed
   unfold replayAdvance at h
   cases hb : scheduledBatch fullTraining completed R.table R.sampler with
   | none => simp only [hb, Option.bind_none] at h; cases h
@@ -105,47 +146,15 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     | none => simp [hg] at h
     | some G =>
       rw [hg, Option.bind_some] at h
-      unfold replayGradientStep at h
-      let next := fun i => replayScalarStateBounds (wsdCoefficients bits completed)
-        (R.optimizer.get (coordinateIndex i)) (G i)
-      change (packCoordinates next).map _ = some T at h
-      cases hp : packCoordinates next with
-      | none => simp [hp] at h
-      | some v =>
-        rw [hp, Option.map_some, Option.some.injEq] at h
-        subst T
-        have hb' : nextBatch completed s = some (nextSampler, batch) := by
-          change scheduledBatch fullTraining completed s.table s.sampler = _
-          rw [← hR.1, ← hR.2.1]
-          exact hb
-        have hExact : step completed s = some (stepFromBatch completed s (nextSampler, batch)) :=
-          congrArg (Option.map (stepFromBatch completed s)) hb'
-        change step completed s = _ at hNext
-        rw [hExact] at hNext
-        rw [← Option.some.inj hNext]
-        refine ⟨hR.1, rfl, fun i => ?_⟩
-        have hWeight : R.weights.Encloses s.weights := fun i => (hR.2.2 i).1
-        have hGain : (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
-          have he : residualGain 8 = 1 / 4 := by
-            unfold residualGain
-            norm_num [show Real.sqrt (16 : ℝ) = 4 by
-              rw [show (16 : ℝ) = 4^2 by norm_num, Real.sqrt_sq_eq_abs, abs_of_nonneg (by norm_num)]]
-          rw [he]
-          simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
-        have hG := batchGradientBounds_sound hWeight hGain hg i
-        have hm := stateAt_moments seed11Wsd i completed
-        have hv : 0 ≤ (s.optimizer i).variance := by
-          rw [hm.2.1]
-          exact second_moment_nonneg (95/100) _ completed (by norm_num) (by norm_num)
-        have hC : (wsdCoefficients bits completed).Encloses
-            (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
-            (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
-            (s.optimizer i).clock := by
-          rw [hm.2.2]
-          exact wsdCoefficients_sound bits completed
-        have hStep := replayScalarStateBounds_sound hC (hR.2.2 i) hG
-          (by norm_num) (by norm_num) hv (packCoordinates_get hp i)
-        cases i <;> exact hStep
+      have hWeight : R.weights.Encloses (stateAt seed11Wsd completed).weights := fun i => (hR.2.2 i).1
+      have hGain : (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
+        have he : residualGain 8 = 1 / 4 := by
+          unfold residualGain
+          norm_num [show Real.sqrt (16 : ℝ) = 4 by
+            rw [show (16 : ℝ) = 4^2 by norm_num, Real.sqrt_sq_eq_abs, abs_of_nonneg (by norm_num)]]
+        rw [he]
+        simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
+      exact replayGradientStep_sound hR hb (batchGradientBounds_sound hWeight hGain hg) h
 
 /-- A successful finite prefix has the matching exact-real state at
 its final update, including both unreduced AdamW buffers. -/
