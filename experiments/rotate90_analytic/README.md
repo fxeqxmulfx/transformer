@@ -1287,10 +1287,14 @@ The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCentered
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current
 gradient perturbation and intersects the resulting parameter bounds
-with the direct interval. On a 192-bit grid the maximum weight
-widths at updates 1–3 are 4.50·10⁻⁴⁶, 1.83·10⁻⁴⁰ and 1.02·10⁻³⁴.
-The direct scalar update in `e84035d6` gave 3.26·10⁻⁴³, 1.82·10⁻³⁷
-and 4.48·10⁻³¹ on the same grid.
+with the direct interval. With this change alone, the maximum width
+at update 4 on a 192-bit grid was 9.43·10⁻³⁰. The direct scalar update
+in `e84035d6` gave 4.65·10⁻²⁵ on the same grid.
+
+The [block adjoint enclosure](../../src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean)
+combines the skip and FFN coefficients and applies both RMSNorm
+projections before multiplying by the upstream cotangent. It
+intersects the resulting input bounds with the direct adjoint bounds.
 
 The command accepts up to 6,000 updates. At that endpoint it checks
 for a positive logit gap on each of the 9,312 equations. The

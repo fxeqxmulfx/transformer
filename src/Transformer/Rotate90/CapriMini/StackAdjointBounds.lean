@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.BlockAdjointBounds
+public import Transformer.Rotate90.CapriMini.BlockAdjointCoefficientBounds
 public import Transformer.Rotate90.CapriMini.StackAdjoint
 
 /-!
@@ -33,7 +33,7 @@ def stackAdjointBounds (gain : DyadicBounds bits) (A : I → BoundMatrix pairs b
   | t :: ts, X =>
     (blockFrame (A t) X).bind fun F =>
       (stackAdjointBounds gain A finish ts (blockFrameOutput gain F)).map fun later =>
-        let here := blockFrameAdjoint gain (A t) F later.input
+        let here := refinedBlockFrameAdjoint gain (A t) F later.input
         ⟨here.input, (fun s i j =>
           (later.matrices s i j).add (if s = t then
             (here.normalized.get i).mul (here.preactivation.get j) else .exact 0 bits)), later.last⟩
@@ -70,7 +70,7 @@ theorem stackAdjointBounds_sound {gain : DyadicBounds bits} {α : ℝ}
         subst R
         have hF' := blockFrame_sound (hA t) hX hF
         have hLater := ih (blockFrameOutput_sound hα hF') hR
-        have hHere := blockFrameAdjoint_sound hα (hA t) hF' hLater.1
+        have hHere := refinedBlockFrameAdjoint_sound hα (hA t) hF' hLater.1
         refine ⟨hHere.1, fun s i j => ?_, hLater.2.2⟩
         apply DyadicBounds.add_sound (hLater.2.1 s i j)
         by_cases he : s = t
