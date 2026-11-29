@@ -9,6 +9,7 @@ use std::{env, fs, path::Path};
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod engine;
 mod niah;
+mod training;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -44,7 +45,6 @@ fn load_case(case: &str, override_layers: Option<usize>) -> Result<(Task, Shape)
         vocab: task.vocab,
         width,
         heads: config("heads")?,
-        hidden: 4 * width,
         layers: override_layers.unwrap_or(config("layers")?),
         max_batch: config("batch")?,
         max_length,
@@ -90,9 +90,13 @@ fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -
             end - offset,
             packed.length,
             step,
+            steps,
         )?;
         if step == 1 || step.is_multiple_of(100) || step == steps {
-            eprintln!("{}", json!({"step": step, "train_batch_loss": loss}));
+            eprintln!(
+                "{}",
+                json!({"step": step, "train_batch_loss": loss, "lr": training::rate(step, steps)})
+            );
         }
         offset = end;
     }
@@ -106,6 +110,7 @@ fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -
         "model": shape.model(), "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
         "case": case, "seed": seed, "steps": steps, "layers": shape.layers, "gpu": engine.gpu(),
         "executed_layers": shape.depth(),
+        "optimizer": "adamw-wsd", "peak_lr": training::PEAK_RATE,
         "weights_sha256": hash(&weights), "primary": task.selection, "splits": splits,
     });
     fs::write(out.join("weights.f32"), weights)?;
@@ -126,12 +131,11 @@ fn replay(out: &Path) -> Result<()> {
         .and_then(|x| usize::try_from(x).ok())
         .ok_or("invalid layer count")?;
     let (task, shape) = load_case(case, Some(layers))?;
-    if record["model"] == engine::GATED_LOOP_MODEL {
-        return Err("replay this gated Capri checkpoint with build be286aa2".into());
+    let model = record["model"].as_str().ok_or("missing Capri model")?;
+    if let Some(build) = shape.checkpoint_build(model) {
+        return Err(format!("replay this Capri checkpoint with build {build}").into());
     }
-    if record["model"] != shape.model()
-        || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes())
-    {
+    if model != shape.model() || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes()) {
         return Err("checkpoint belongs to another model or suite".into());
     }
     let bytes = fs::read(out.join("weights.f32"))?;

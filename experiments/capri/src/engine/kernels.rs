@@ -1,4 +1,4 @@
-//! Dynamic-width RMS and residual operations for Capri's real stream.
+//! Dynamic-width RMS, residual and AdamW operations for Capri's real stream.
 //! The positive-epsilon RMS adjoint follows the Rotate90 mask kernels.
 #[kernite_macros::kernels]
 pub mod device {
@@ -20,6 +20,50 @@ pub mod device {
         mov.u32(lane, tid.x);
         mov.u32(size, ntid.x);
         mad.lo.u32(i, block, size, lane);
+    }
+
+    // The pinned real decoder's AdamW update with capri-mini WSD's beta2.
+    pub unsafe extern "ptx-kernel" fn adamw(
+        weights: *mut f32,
+        first: *mut f32,
+        second: *mut f32,
+        gradient: *const f32,
+        count: u32,
+        rate: f32,
+        decay: f32,
+        correction1: f32,
+        correction2: f32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (p, m, v, g, scratch, scale): (f32, f32, f32, f32, f32, f32);
+        load(p, weights, i);
+        load(m, first, i);
+        load(v, second, i);
+        load(g, gradient, i);
+        sub.rn.f32(scratch, g, m);
+        fma.rn.f32(m, 0.1, scratch, m);
+        mul.rn.f32(scratch, g, g);
+        mul.rn.f32(v, v, 0.95);
+        fma.rn.f32(v, 0.05, scratch, v);
+        store(first, i, m);
+        store(second, i, v);
+        sqrt.rn.f32(scratch, v);
+        div.rn.f32(scratch, scratch, correction2);
+        add.rn.f32(scratch, scratch, 1e-8);
+        div.rn.f32(scale, rate, correction1);
+        mul.rn.f32(m, m, scale);
+        div.rn.f32(m, m, scratch);
+        mul.rn.f32(scale, rate, decay);
+        sub.rn.f32(scale, 1.0, scale);
+        mul.rn.f32(p, p, scale);
+        sub.rn.f32(p, p, m);
+        store(weights, i, p);
     }
 
     fn warp_sum(value: f32) {

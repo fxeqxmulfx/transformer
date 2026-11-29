@@ -115,14 +115,10 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     *value += scale * branch;
                 }
                 rms(row, 1e-5);
-                let mut pre = linear(row, &weights[p.up..], c.hidden);
+                let mut pre = linear(row, &weights[p.ffn..], width);
                 rms(&mut pre, 1e-5);
-                for v in &mut pre {
-                    *v = v.max(0.0);
-                }
-                let ffn = linear(&pre, &weights[p.down..], width);
-                for (value, branch) in row.iter_mut().zip(ffn) {
-                    *value += scale * branch;
+                for (value, branch) in row.iter_mut().zip(pre) {
+                    *value += scale * branch.max(0.0);
                 }
             }
             saved.push(x);
@@ -146,7 +142,6 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
     let config = Shape {
         width: 32,
         heads: 2,
-        hidden: 19,
         layers: 2,
         vocab: 7,
         max_batch: 2,
@@ -240,7 +235,6 @@ fn remaining_head_widths_match_the_scalar_forward() -> Result<()> {
         let config = Shape {
             width,
             heads: 1,
-            hidden: 19,
             layers: 1,
             vocab: 7,
             max_batch: 1,
@@ -266,7 +260,6 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
     let shape = Shape {
         width: 32,
         heads: 2,
-        hidden: 19,
         layers: 4,
         vocab: 7,
         max_batch: 2,
@@ -363,7 +356,6 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
         vocab: 7,
         width: 32,
         heads: 1,
-        hidden: 32,
         layers: 2,
         max_batch: 1,
         max_length: 32,
@@ -386,7 +378,7 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
             assert!((f64::from(got) - expected).abs() < 4e-6);
         }
         before.push(logits);
-        engine.update(&tokens, labels, 1, tokens.len(), 1)?;
+        engine.update(&tokens, labels, 1, tokens.len(), 1, 1)?;
         let changed = engine.log_frequencies()?.iter().any(|&value| value != 0.0);
         assert_eq!(changed, position == Position::LeRope);
         let mut weights = engine.weights()?;
@@ -396,5 +388,75 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
     assert_eq!(before[0], before[2]);
     assert_ne!(before[0], before[1]);
     assert_eq!(after[0], after[2]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
+    let shape = Shape {
+        width: 32,
+        heads: 1,
+        layers: 1,
+        vocab: 7,
+        max_batch: 1,
+        max_length: 2,
+    };
+    let mut engine = Engine::new(shape, 43)?;
+    let initial = engine.weights()?;
+    let block = engine.blocks[0];
+    let mut rng = Random::new(43);
+    let he = (2.0 / shape.width as f64).sqrt();
+    for (offset, &value) in initial.iter().enumerate() {
+        let expected = if offset < engine.parameters.alpha
+            || (block.ffn..block.score_scales).contains(&offset)
+        {
+            rng.gauss(0.0, he) as f32
+        } else if offset >= block.score_scales {
+            1.0
+        } else if offset < block.qkv {
+            0.0
+        } else {
+            rng.gauss(0.0, 0.02) as f32
+        };
+        assert_eq!(value, expected);
+    }
+    assert_eq!(
+        initial.len(),
+        shape.vocab * shape.width + shape.width / 2 + 5 * shape.width.pow(2) + shape.heads
+    );
+
+    let gradient: Vec<_> = (0..initial.len())
+        .map(|i| ((i % 11) as f32 - 5.0) * 0.02)
+        .collect();
+    let mut params: Vec<_> = initial.iter().map(|&x| f64::from(x)).collect();
+    let mut first = vec![0.0; params.len()];
+    let mut second = vec![0.0; params.len()];
+    for step in 1..=2_i32 {
+        let current: Vec<_> = gradient
+            .iter()
+            .map(|&x| if step == 1 { x } else { -2.0 * x })
+            .collect();
+        let rate = training::rate(step as u32, 100);
+        engine.parameters.gradient.write(&current)?;
+        engine.adamw(step as u32, rate as f32)?;
+        for (i, &g) in current.iter().enumerate() {
+            let g = f64::from(g);
+            first[i] = 0.9 * first[i] + 0.1 * g;
+            second[i] = 0.95 * second[i] + 0.05 * g * g;
+            let m_hat = first[i] / (1.0 - 0.9_f64.powi(step));
+            let v_hat = second[i] / (1.0 - 0.95_f64.powi(step));
+            params[i] = params[i] * (1.0 - rate * 1e-4) - rate * m_hat / (v_hat.sqrt() + 1e-8);
+        }
+    }
+    for (actual, expected, tolerance) in [
+        (engine.weights()?, params, 2e-7),
+        (engine.parameters.first.read()?, first, 1e-8),
+        (engine.parameters.second.read()?, second, 1e-8),
+    ] {
+        for (actual, expected) in actual.into_iter().zip(expected) {
+            assert!((f64::from(actual) - expected).abs() < tolerance);
+        }
+    }
     Ok(())
 }
