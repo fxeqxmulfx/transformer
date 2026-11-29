@@ -1161,6 +1161,9 @@ pub mod kernels {
         sub.rn.f32(shrink, 1.0, shrink);
     }
 
+    /// Lookups that a step of `lookups` takes.
+    const LOOKUP_STEP: usize = 8;
+
     /// Add to `acc`, four channels of one word, what the word's lookups contribute, in row order.
     /// `offsets` bounds the word's `entries`, each of which is a row and whether the word is its
     /// denominator. `draw` is the gradient of the raw rows at the four channels.
@@ -1176,25 +1179,58 @@ pub mod kernels {
             bra(done);
         }
         label(next);
-        let (entry, row): (u32, u32);
-        let second: pred;
-        let dx: [f32; 4];
-        mad.wide.u32(p, at, 4, entries);
-        ld.global.u32(entry, [p]);
-        shr.u32(row, entry, 1);
-        and.b32(entry, entry, 1);
-        setp.ne.u32(second, entry, 0);
-        mad.wide.u32(p, row, 4 * W, draw);
-        ld.global.v4.f32((dx[0], dx[1], dx[2], dx[3]), [p]);
-        for k in 0..2 {
-            let (even, odd): (f32, f32);
-            neg.f32(odd, dx[2 * k]);
-            selp.f32(even, dx[2 * k + 1], dx[2 * k], second);
-            selp.f32(odd, odd, dx[2 * k + 1], second);
-            add.rn.f32(acc[2 * k], acc[2 * k], even);
-            add.rn.f32(acc[2 * k + 1], acc[2 * k + 1], odd);
+        note("a step's entries, then the rows of all of them, then their sums in order");
+        let entry: [u32; LOOKUP_STEP];
+        let dx: [f32; 4 * LOOKUP_STEP];
+        for e in 0..LOOKUP_STEP {
+            let slot: u32;
+            let q: u64;
+            let taken: pred;
+            mov.u32(entry[e], 0);
+            for j in 0..4 {
+                mov.f32(dx[4 * e + j], 0.0);
+            }
+            add.u32(slot, at, e);
+            setp.lt.u32(taken, slot, end);
+            mad.wide.u32(q, slot, 4, entries);
+            if taken {
+                ld.global.u32(entry[e], [q]);
+            }
         }
-        add.u32(at, at, 1);
+        for e in 0..LOOKUP_STEP {
+            let (slot, row): (u32, u32);
+            let q: u64;
+            let taken: pred;
+            add.u32(slot, at, e);
+            setp.lt.u32(taken, slot, end);
+            shr.u32(row, entry[e], 1);
+            mad.wide.u32(q, row, 4 * W, draw);
+            if taken {
+                ld.global.v4.f32(
+                    (dx[4 * e], dx[4 * e + 1], dx[4 * e + 2], dx[4 * e + 3]),
+                    [q],
+                );
+            }
+        }
+        for e in 0..LOOKUP_STEP {
+            let (slot, bit): (u32, u32);
+            let (taken, second): (pred, pred);
+            add.u32(slot, at, e);
+            setp.lt.u32(taken, slot, end);
+            and.b32(bit, entry[e], 1);
+            setp.ne.u32(second, bit, 0);
+            for k in 0..2 {
+                let (even, odd): (f32, f32);
+                neg.f32(odd, dx[4 * e + 2 * k]);
+                selp.f32(even, dx[4 * e + 2 * k + 1], dx[4 * e + 2 * k], second);
+                selp.f32(odd, odd, dx[4 * e + 2 * k + 1], second);
+                if taken {
+                    add.rn.f32(acc[2 * k], acc[2 * k], even);
+                    add.rn.f32(acc[2 * k + 1], acc[2 * k + 1], odd);
+                }
+            }
+        }
+        add.u32(at, at, LOOKUP_STEP);
         setp.lt.u32(more, at, end);
         if more {
             bra(next);
@@ -1202,44 +1238,41 @@ pub mod kernels {
         label(done);
     }
 
-    /// Words of one block of `update_embedding`. Its threads are a word and four channels.
-    const EMBEDDING_WORDS: usize = 8;
-    pub const EMBEDDING_THREADS: usize = 8 * EMBEDDING_WORDS;
-    pub const EMBEDDING_BLOCKS: usize = P.div_ceil(EMBEDDING_WORDS);
+    /// Words of one block of `update` that moves E, each of eight groups of four channels.
+    const EMBEDDING_WORDS: usize = 16;
+    /// Threads of a block of `update`.
+    pub const UPDATE_THREADS: usize = 8 * EMBEDDING_WORDS;
+    /// Blocks of `update` that move E. Each block after them moves a matrix.
+    pub const EMBEDDING_BLOCKS: usize = 1 + (P - 1) / EMBEDDING_WORDS;
     /// Rows of the batch that a step of a summing loop takes.
-    const ROW_STEP: usize = 8;
+    pub const ROW_STEP: usize = 16;
 
-    /// Sum the batch's gradient of E, which `train` left the factors of, then move every word
-    /// by one AdamW update and write its column of the class table. A thread has four channels of
-    /// one word, and needs nothing of any other thread. `PROBE` also writes the gradient.
-    #[reqntid(EMBEDDING_THREADS)]
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn update_embedding<const PROBE: bool>(
-        params: *mut f32,
-        classes: *mut f32,
-        moments: *mut f32,
-        variances: *mut f32,
-        gradients: *mut f32,
-        hidden: *const f32,
-        dlogits: *const f32,
-        draw: *const f32,
-        offsets: *const u32,
-        entries: *const u32,
-        done: *const u32,
+    /// Sum the batch's gradient of four channels of one word of E, which `train` left the factors
+    /// of, then move them by one AdamW update and write the word's column of the class table. A
+    /// thread needs nothing of any other thread. `PROBE` also writes the gradient.
+    fn update_word<const PROBE: bool>(
+        block: u32,
+        thread: u32,
+        params: u64,
+        classes: u64,
+        moments: u64,
+        variances: u64,
+        gradients: u64,
+        hidden: u64,
+        dlogits: u64,
+        draw: u64,
+        offsets: u64,
+        entries: u64,
         count: u32,
-        rate: f32,
-        decay: f32,
-        bc1: f32,
-        bc2root: f32,
+        speed: f32,
+        shrink: f32,
+        root: f32,
     ) {
-        unless_done(done);
-        let (thread, word, quad, row): (u32, u32, u32, u32);
+        let (word, quad, row): (u32, u32, u32);
         let (left, right, draw_at): (u64, u64, u64);
         let (more, idle): (pred, pred);
-        mov.u32(thread, tid.x);
-        mov.u32(word, ctaid.x);
         shr.u32(quad, thread, 3);
-        mad.lo.u32(word, word, EMBEDDING_WORDS, quad);
+        mad.lo.u32(word, block, EMBEDDING_WORDS, quad);
         and.b32(quad, thread, 7);
         setp.ge.u32(idle, word, P);
         if idle {
@@ -1297,10 +1330,8 @@ pub mod kernels {
         if PROBE {
             st.global.v4.f32([gp], (acc[0], acc[1], acc[2], acc[3]));
         }
-        let (speed, shrink): (f32, f32);
-        adamw_constants(speed, shrink, rate, decay, bc1);
         for j in 0..4 {
-            adamw(value[j], m[j], v[j], acc[j], speed, shrink, bc2root);
+            adamw(value[j], m[j], v[j], acc[j], speed, shrink, root);
         }
         st.global
             .v4
@@ -1314,35 +1345,28 @@ pub mod kernels {
         }
     }
 
-    pub const MATRIX_THREADS: usize = 128;
-
-    /// Sum the batch's gradient of a matrix, which `train` left the factors of, then move its
-    /// 1,024 weights by one AdamW update. One block per matrix. A thread has the sums of four
-    /// rows by two columns. `transposed` gets a copy of the matrix after the update, its columns
-    /// in consecutive rows. `PROBE` also writes the gradient.
-    #[reqntid(MATRIX_THREADS)]
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn update_matrices<const PROBE: bool>(
-        params: *mut f32,
-        transposed: *mut f32,
-        moments: *mut f32,
-        variances: *mut f32,
-        gradients: *mut f32,
-        normals: *const f32,
-        dpres: *const f32,
-        done: *const u32,
+    /// Sum the batch's gradient of one matrix, which `train` left the factors of, then move its
+    /// 1,024 weights by one AdamW update. A thread has the sums of four rows by two columns.
+    /// `transposed` gets a copy of the matrix after the update, its columns in consecutive rows.
+    /// `PROBE` also writes the gradient.
+    fn update_matrix<const PROBE: bool>(
+        ell: u32,
+        thread: u32,
+        params: u64,
+        transposed: u64,
+        moments: u64,
+        variances: u64,
+        gradients: u64,
+        normals: u64,
+        dpres: u64,
         count: u32,
-        rate: f32,
-        decay: f32,
-        bc1: f32,
-        bc2root: f32,
+        speed: f32,
+        shrink: f32,
+        root: f32,
     ) {
-        unless_done(done);
-        let (thread, ell, a, b, row, index): (u32, u32, u32, u32, u32, u32);
-        let (left, right, p): (u64, u64, u64);
+        let (a, b, row, index): (u32, u32, u32, u32);
+        let (left, right): (u64, u64);
         let more: pred;
-        mov.u32(thread, tid.x);
-        mov.u32(ell, ctaid.x);
         shr.u32(a, thread, 4);
         and.b32(b, thread, 15);
         mad.wide.u32(left, ell, 4 * W * TRAIN_ROWS, normals);
@@ -1357,19 +1381,17 @@ pub mod kernels {
         }
         mov.u32(row, 0);
         label(rows);
-        let (x, y): ([f32; 16], [f32; 8]);
-        for u in 0..4 {
-            let (lp, rp): (u64, u64);
-            let here: u32;
-            add.u32(here, row, u);
-            mad.wide.u32(lp, here, 4 * W, left);
-            mad.wide.u32(rp, here, 4 * W, right);
+        let (x, y): ([f32; 4 * ROW_STEP], [f32; 2 * ROW_STEP]);
+        for u in 0..ROW_STEP {
+            ld.global.v4.f32(
+                (x[4 * u], x[4 * u + 1], x[4 * u + 2], x[4 * u + 3]),
+                [left + 4 * W * u],
+            );
             ld.global
-                .v4
-                .f32((x[4 * u], x[4 * u + 1], x[4 * u + 2], x[4 * u + 3]), [lp]);
-            ld.global.v2.f32((y[2 * u], y[2 * u + 1]), [rp]);
+                .v2
+                .f32((y[2 * u], y[2 * u + 1]), [right + 4 * W * u]);
         }
-        for u in 0..4 {
+        for u in 0..ROW_STEP {
             for k in 0..4 {
                 for j in 0..2 {
                     fma.rn
@@ -1377,7 +1399,9 @@ pub mod kernels {
                 }
             }
         }
-        add.u32(row, row, 4);
+        add.u64(left, left, 4 * W * ROW_STEP);
+        add.u64(right, right, 4 * W * ROW_STEP);
+        add.u32(row, row, ROW_STEP);
         setp.lt.u32(more, row, count);
         if more {
             bra.uni(rows);
@@ -1407,10 +1431,8 @@ pub mod kernels {
                     .f32([gp + 4 * W * k], (acc[2 * k], acc[2 * k + 1]));
             }
         }
-        let (speed, shrink): (f32, f32);
-        adamw_constants(speed, shrink, rate, decay, bc1);
         for j in 0..8 {
-            adamw(value[j], m[j], v[j], acc[j], speed, shrink, bc2root);
+            adamw(value[j], m[j], v[j], acc[j], speed, shrink, root);
         }
         for k in 0..4 {
             st.global
@@ -1434,6 +1456,57 @@ pub mod kernels {
                 .f32([q], (value[j], value[2 + j], value[4 + j], value[6 + j]));
         }
     }
+
+    /// Move every weight by one AdamW update, from the batch's factors that `train` left. A block
+    /// moves the words of E or one matrix, and all of it reads the flag that stops updates. `PROBE`
+    /// also writes the gradient.
+    #[reqntid(UPDATE_THREADS)]
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn update<const PROBE: bool>(
+        params: *mut f32,
+        transposed: *mut f32,
+        classes: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        gradients: *mut f32,
+        normals: *const f32,
+        dpres: *const f32,
+        hidden: *const f32,
+        dlogits: *const f32,
+        draw: *const f32,
+        offsets: *const u32,
+        entries: *const u32,
+        done: *const u32,
+        count: u32,
+        rate: f32,
+        decay: f32,
+        bc1: f32,
+        bc2root: f32,
+    ) {
+        unless_done(done);
+        let (block, thread, ell): (u32, u32, u32);
+        let words: pred;
+        let (speed, shrink): (f32, f32);
+        mov.u32(thread, tid.x);
+        mov.u32(block, ctaid.x);
+        adamw_constants(speed, shrink, rate, decay, bc1);
+        setp.lt.u32(words, block, EMBEDDING_BLOCKS);
+        if !words {
+            bra.uni(matrices);
+        }
+        update_word::<PROBE>(
+            block, thread, params, classes, moments, variances, gradients, hidden, dlogits, draw,
+            offsets, entries, count, speed, shrink, bc2root,
+        );
+        ret();
+        label(matrices);
+        sub.u32(ell, block, EMBEDDING_BLOCKS);
+        update_matrix::<PROBE>(
+            ell, thread, params, transposed, moments, variances, gradients, normals, dpres, count,
+            speed, shrink, bc2root,
+        );
+    }
+
     /// Losses that one thread adds up in row order.
     const LOSS_BATCH: usize = 512;
     pub const FINISH_THREADS: usize = 16;

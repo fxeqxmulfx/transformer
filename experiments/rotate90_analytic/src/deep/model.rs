@@ -131,35 +131,27 @@ impl Stack {
 
     /// Sum the batch that `train` left, and move every weight by the update of `scalars`.
     pub(super) fn update<const PROBE: bool>(&self, batch: Batch, scalars: &Scalars) -> Result<()> {
+        // The sums take the rows sixteen at a time.
+        assert!(batch.count.is_multiple_of(gpu::ROW_STEP as u32));
         unsafe {
-            self.kernels.update_embedding::<PROBE>(
-                Grid::new(gpu::EMBEDDING_BLOCKS as u32, gpu::EMBEDDING_THREADS as u32),
-                self.params.ptr(),
-                self.classes.ptr(),
-                self.moments.ptr(),
-                self.variances.ptr(),
-                self.gradients.ptr(),
-                self.rows.hidden.ptr(),
-                self.rows.dlogits.ptr(),
-                self.rows.draw.ptr(),
-                batch.offsets,
-                batch.entries,
-                self.done.ptr(),
-                batch.count,
-                scalars.rate,
-                scalars.decay,
-                scalars.bc1,
-                scalars.bc2root,
-            )?;
-            self.kernels.update_matrices::<PROBE>(
-                Grid::new(self.depth as u32, gpu::MATRIX_THREADS as u32),
+            self.kernels.update::<PROBE>(
+                Grid::new(
+                    (gpu::EMBEDDING_BLOCKS + self.depth) as u32,
+                    gpu::UPDATE_THREADS as u32,
+                ),
                 self.params.ptr(),
                 self.transposed.ptr(),
+                self.classes.ptr(),
                 self.moments.ptr(),
                 self.variances.ptr(),
                 self.gradients.ptr(),
                 self.rows.normals.ptr(),
                 self.rows.dpres.ptr(),
+                self.rows.hidden.ptr(),
+                self.rows.dlogits.ptr(),
+                self.rows.draw.ptr(),
+                batch.offsets,
+                batch.entries,
                 self.done.ptr(),
                 batch.count,
                 scalars.rate,
