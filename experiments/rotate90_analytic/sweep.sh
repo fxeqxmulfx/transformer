@@ -22,19 +22,29 @@ case "${1:-depth}" in
         layers=${2:-16}
         seed=${3:-11}
         cap=${4:-20000}
-        if (( $# > 4 )) || [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
-            echo "Usage: $0 $command [LAYERS [SEED [MAX_UPDATES]]]" >&2
+        mask=${5-28}
+        if (( $# > 5 )) || [[ $command == rotate90 && $# -gt 4 ]] ||
+            [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
+            echo "See $0 --help for $command arguments." >&2
             exit 2
         fi
-        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap"}
+        if [[ $mask != 28 && $mask != 92 ]]; then
+            echo "Expected Rotate90 Argand mask 28 or 92." >&2
+            exit 2
+        fi
+        mask_suffix=
+        if [[ $mask == 92 ]]; then
+            mask_suffix=-mask92
+        fi
+        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
         build
         if [[ $command == rotate90 ]]; then
             echo "Rotate90 W32: $model_out"
             exec "$experiment/target/release/rotate90-silu" rotate90 "$layers" "$seed" "$cap" "$model_out"
         fi
         mkdir -p -- "$model_out"
-        echo "Rotate90 W32 with Argand FFN: $model_out"
-        exec "$experiment/target/release/rotate90-silu" rotate90-argand "$layers" "$seed" "$cap" "$model_out/curve.csv"
+        echo "Rotate90 W32 with Argand FFN, mask $mask: $model_out"
+        exec "$experiment/target/release/rotate90-silu" rotate90-argand "$layers" "$seed" "$cap" "$model_out/curve.csv" "$mask"
         ;;
     depth|depth-status|depth-watch|timing)
         command=${1:-depth}
@@ -92,9 +102,9 @@ case "${1:-depth}" in
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES]]]]"
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|rotate90 [LAYERS [SEED [MAX_UPDATES]]]|rotate90-argand [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
         echo "rotate90 starts or resumes the fixed W32 mask-28 model (defaults: 16 layers, seed 11, 20000 updates)."
-        echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults."
+        echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
         echo "depth-status and depth-watch read the report for that depth and budget."
         echo "timing measures the fixed pre-norm stack in a fresh directory for seeds 11, 17 and 23."

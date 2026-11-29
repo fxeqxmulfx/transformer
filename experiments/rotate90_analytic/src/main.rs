@@ -48,8 +48,11 @@ pub enum Arm {
     Abmod32Stack(NonZeroU16),
     /// The nine RMSNorm switches with the block sites shared across the stack.
     GridStack(NonZeroU16, Placement),
-    /// The W32 mask-28 stack with a complex-product Argand FFN.
-    ArgandStack(NonZeroU16),
+    /// The Argand FFN with mask 28 or, with the final hidden norm, mask 92.
+    ArgandStack {
+        depth: NonZeroU16,
+        normalize_hidden: bool,
+    },
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
     /// W32 Fast with normalized residual-sum inputs and optional operand and class-row RMSNorm.
@@ -69,9 +72,9 @@ pub enum Arm {
 impl Arm {
     fn depth(self) -> usize {
         match self {
-            Self::Abmod32Stack(depth) | Self::GridStack(depth, _) | Self::ArgandStack(depth) => {
-                usize::from(depth.get())
-            }
+            Self::Abmod32Stack(depth)
+            | Self::GridStack(depth, _)
+            | Self::ArgandStack { depth, .. } => usize::from(depth.get()),
             _ => 1,
         }
     }
@@ -79,7 +82,7 @@ impl Arm {
     fn is_stack(self) -> bool {
         matches!(
             self,
-            Self::Abmod32Stack(..) | Self::GridStack(..) | Self::ArgandStack(..)
+            Self::Abmod32Stack(..) | Self::GridStack(..) | Self::ArgandStack { .. }
         )
     }
 
@@ -90,7 +93,13 @@ impl Arm {
     fn grid_mask(self) -> Option<Placement> {
         match self {
             Self::Grid(mask) | Self::GridStack(_, mask) => Some(mask),
-            Self::ArgandStack(_) => Some(Placement::ROTATE90_W32),
+            Self::ArgandStack {
+                normalize_hidden, ..
+            } => Some(if normalize_hidden {
+                Placement::ROTATE90_W32_HIDDEN_NORM
+            } else {
+                Placement::ROTATE90_W32
+            }),
             _ => None,
         }
     }
@@ -130,7 +139,7 @@ impl Arm {
                 | Self::Abmod32RawInput(_)
                 | Self::Grid(_)
                 | Self::GridStack(..)
-                | Self::ArgandStack(..)
+                | Self::ArgandStack { .. }
         )
     }
 
@@ -375,10 +384,18 @@ fn dump_w32(path: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, depth, seed, cap, output] if cmd == "stack" || cmd == "rotate90-argand" => {
+        [cmd, depth, seed, cap, output, mask @ ..]
+            if cmd == "rotate90-argand" || (cmd == "stack" && mask.is_empty()) =>
+        {
             let depth = depth.parse()?;
             let (arm, score_every) = if cmd == "rotate90-argand" {
-                (Arm::ArgandStack(depth), 10)
+                let normalize_hidden = match mask {
+                    [] => false,
+                    [value] if value == "28" => false,
+                    [value] if value == "92" => true,
+                    _ => return Err("expected Rotate90 Argand mask 28 or 92".into()),
+                };
+                (Arm::ArgandStack { depth, normalize_hidden }, 10)
             } else {
                 (Arm::Abmod32Stack(depth), 1)
             };
@@ -452,7 +469,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY | {stack|rotate90-argand} DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

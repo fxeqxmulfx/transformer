@@ -9,9 +9,9 @@ mod reset;
 #[cfg(test)]
 mod tests;
 mod wave;
-pub use depth::{run_depth, run_depth_masks};
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
+pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
 
@@ -34,6 +34,7 @@ impl Placement {
 
     /// The fixed Rotate90 W32 model uses RMSNorm only at these three block sites.
     pub const ROTATE90_W32: Self = Self(Self::FFN_INPUT | Self::SKIP | Self::PRE_RELU);
+    pub const ROTATE90_W32_HIDDEN_NORM: Self = Self(Self::ROTATE90_W32.0 | Self::HIDDEN);
 
     pub fn has(self, site: u16) -> bool {
         self.0 & site != 0

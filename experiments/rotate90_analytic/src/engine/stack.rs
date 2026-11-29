@@ -27,7 +27,7 @@ impl Stack {
     pub(super) fn new(cuda: &Cuda, arm: Arm) -> Result<Option<Self>> {
         if !arm.is_stack() {
             Ok(None)
-        } else if matches!(arm, Arm::ArgandStack(_)) {
+        } else if matches!(arm, Arm::ArgandStack { .. }) {
             Ok(Some(Self::Product(ProductStack::new(
                 cuda,
                 arm.depth(),

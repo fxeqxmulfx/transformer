@@ -67,7 +67,7 @@ impl Engine {
         let cuda = Cuda::new()?;
         let width = arm.width();
         let channels = || cuda.alloc(BATCH * width);
-        let mut initial = if matches!(arm, Arm::ArgandStack(_)) {
+        let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
             product::initial(seed, arm.depth())
         } else {
             data::initial(seed, width, arm.depth())
@@ -358,7 +358,7 @@ impl Engine {
             P,
             width,
         )?;
-        if matches!(self.arm, Arm::ArgandStack(_)) {
+        if matches!(self.arm, Arm::ArgandStack { .. }) {
             self.half_readout(&self.logits, &self.logits, n)?;
         } else if self.arm.grid_site(Placement::LOGITS) {
             unsafe {
@@ -404,7 +404,7 @@ impl Engine {
         } else {
             self.gradients.ptr()
         };
-        let dlogits = if matches!(self.arm, Arm::ArgandStack(_)) {
+        let dlogits = if matches!(self.arm, Arm::ArgandStack { .. }) {
             self.half_readout(&self.raw_logit_grad, &self.dlogits, n)?;
             &self.raw_logit_grad
         } else if self.arm.grid_site(Placement::LOGITS) {

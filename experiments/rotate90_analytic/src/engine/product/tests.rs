@@ -22,7 +22,7 @@ fn project(input: &[f64], weights: &[f64], outputs: usize) -> Vec<f64> {
 }
 
 /// Independent scalar complex arithmetic with all operands and logits in FP64.
-fn logits(weights: &[f64], depth: usize, [a, b, _]: Row) -> Vec<f64> {
+fn logits(weights: &[f64], depth: usize, normalize_hidden: bool, [a, b, _]: Row) -> Vec<f64> {
     let words = &weights[..P * WIDTH];
     let a = &words[a as usize * WIDTH..][..WIDTH];
     let b = &words[b as usize * WIDTH..][..WIDTH];
@@ -43,6 +43,9 @@ fn logits(weights: &[f64], depth: usize, [a, b, _]: Row) -> Vec<f64> {
         let write = project(&product, &block[2 * p..], WIDTH);
         x = n.iter().zip(&write).map(|(v, f)| v + scale * f).collect();
     }
+    if normalize_hidden {
+        x = norm(&x);
+    }
     words
         .chunks_exact(WIDTH)
         .map(|word| {
@@ -53,10 +56,10 @@ fn logits(weights: &[f64], depth: usize, [a, b, _]: Row) -> Vec<f64> {
         .collect()
 }
 
-fn loss(weights: &[f64], depth: usize, rows: &[Row]) -> f64 {
+fn loss(weights: &[f64], depth: usize, normalize_hidden: bool, rows: &[Row]) -> f64 {
     rows.iter()
         .map(|row| {
-            let z = logits(weights, depth, *row);
+            let z = logits(weights, depth, normalize_hidden, *row);
             let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let sum: f64 = z.iter().map(|x| (x - max).exp()).sum();
             max - z[row[2] as usize] + sum.ln()
@@ -76,22 +79,35 @@ fn argand_ffn_keeps_the_rotate90_embedding_and_packed_parameter_budget() {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_argand_stack_matches_fp64_and_tied_gradients() -> Result<()> {
-    const DEPTH: usize = 2;
-    let mut engine = Engine::new(Arm::ArgandStack(2u16.try_into()?), 11)?;
+    for normalize_hidden in [false, true] {
+        check_argand_stack(normalize_hidden)?;
+    }
+    Ok(())
+}
+
+fn check_argand_stack(normalize_hidden: bool) -> Result<()> {
+    let arm = Arm::ArgandStack {
+        depth: 2u16.try_into()?,
+        normalize_hidden,
+    };
+    let depth = arm.depth();
+    let mut engine = Engine::new(arm, 11)?;
     let mut rows = vec![[7, 7, 1], [0, 9, 0]];
     rows.extend_from_slice(&Split::new(11).train[..5]);
     let weights: Vec<f64> = engine.params.read()?.into_iter().map(f64::from).collect();
     engine.forward(&rows)?;
-    let expected = rows.iter().flat_map(|&row| logits(&weights, DEPTH, row));
+    let expected = rows
+        .iter()
+        .flat_map(|&row| logits(&weights, depth, normalize_hidden, row));
     for (actual, target) in engine.read_logits(rows.len())?.into_iter().zip(expected) {
         assert!(
             (f64::from(actual) - target).abs() < 2e-5,
-            "{actual} versus {target}"
+            "{arm:?}: {actual} versus {target}"
         );
     }
     engine.backward(rows.len())?;
     let gpu_gradient = engine.gradients.read()?;
-    let projection_endpoints = (1..=DEPTH * 3).map(|i| P * WIDTH + i * PARAMETERS_PER_PROJECTION);
+    let projection_endpoints = (1..=depth * 3).map(|i| P * WIDTH + i * PARAMETERS_PER_PROJECTION);
     let bounds: Vec<_> = [0, P * WIDTH]
         .into_iter()
         .chain(projection_endpoints)
@@ -109,10 +125,12 @@ fn gpu_argand_stack_matches_fp64_and_tied_gradients() -> Result<()> {
             minus[parameter] -= epsilon * direction;
             analytic += f64::from(gpu_gradient[parameter]) * direction;
         }
-        let numerical = (loss(&plus, DEPTH, &rows) - loss(&minus, DEPTH, &rows)) / (2.0 * epsilon);
+        let numerical = (loss(&plus, depth, normalize_hidden, &rows)
+            - loss(&minus, depth, normalize_hidden, &rows))
+            / (2.0 * epsilon);
         assert!(
             (analytic - numerical).abs() < 8e-5 * numerical.abs().max(1.0),
-            "parameters {}..{}: GPU {analytic}, finite difference {numerical}",
+            "{arm:?} parameters {}..{}: GPU {analytic}, finite difference {numerical}",
             group[0],
             group[1],
         );

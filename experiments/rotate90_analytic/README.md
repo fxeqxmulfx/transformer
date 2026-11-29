@@ -747,14 +747,16 @@ for j = 1, …, L:
     g = RMSNorm(n Wg[j])
     u = RMSNorm(n Wu[j])
     x = n + ((g ⊙ u) Wf[j]) / sqrt(2*L)
-logits_re[q] = dot(Re(x), Re(E[q]))
-logits_im[q] = dot(Im(x), Im(E[q]))
+h = RMSNorm(x) if mask == 92 else x
+logits_re[q] = dot(Re(h), Re(E[q]))
+logits_im[q] = dot(Im(h), Im(E[q]))
 z[q] = (logits_re[q] + logits_im[q]) / 2
 ```
 
 Here `⊙` multiplies complex numbers. The FFN input and skip use the same
 normalized state. Mask 28's pre-ReLU site becomes RMSNorm on both factors
-before their product. Each RMSNorm averages over real coordinates and
+before their product. Mask 92 adds one RMSNorm on the last hidden state
+before the readout. Each RMSNorm averages over real coordinates and
 uses epsilon `1e-5`. The tied table keeps the Rotate90 initialization.
 The readout takes the mean of the real and imaginary dot products,
 as in [Argand's pseudocode](../argand/ARGAND.md#forward-pass-and-loss).
@@ -766,17 +768,18 @@ contraction of ReLU. The product and output projection can amplify the write.
 ./experiments/rotate90_analytic/sweep.sh rotate90-argand 16 11 1000
 ```
 
-The arguments are layers, seed and maximum updates, with defaults 16,
-11 and 20,000. This variant uses the single-model FP32 CUDA engine and
-the W32 Fast AdamW settings. It scores the full held-out half at
-initialization, every ten updates and at the cap. Each run writes
-`curve.csv` and the terminal weights `curve.f32` in its output
-directory. Use a fresh `SWEEP_DIR` for each repeat.
+The arguments are layers, seed, maximum updates and mask, with defaults
+16, 11, 20,000 and 28. Append `92` after the budget to select the final
+hidden norm. This variant uses the single-model FP32 CUDA engine and the
+W32 Fast AdamW settings. It scores the full held-out half at
+initialization, every ten updates and at the cap. It writes `curve.csv`
+and saves terminal weights in `curve.f32` at the cap or a perfect score.
+Use a fresh `SWEEP_DIR` for each repeat.
 
-The two-layer CUDA check matched the scalar FP64 logits and directional
-derivatives for the tied embeddings and all six projection matrices. The
-seed-11 smoke run at depth 16 ended at 51/4,656 held-out answers and
-56/4,656 training answers after 1,000 updates with W32 Fast AdamW. The
+The two-layer CUDA check for both masks matched the scalar FP64 logits
+and directional derivatives for the tied embeddings and all six projection
+matrices. The mask-28 seed-11 smoke run at depth 16 ended at 51/4,656 held-out
+answers and 56/4,656 training answers after 1,000 updates with W32 Fast AdamW. The
 depth-256 smoke run completed 20 updates with finite loss and ended at
 54/4,656 held-out answers. These short runs verify execution and checkpoint
 layout. The depth-16 run remained near chance on both halves.
@@ -794,6 +797,19 @@ runs with that cap, the Argand FFN gave 52/4,656 with loss 4.6449 at
 update 150, then stopped on a nonfinite evaluation at update 160.
 The runs used the shared mask-28 scale and W32 Fast AdamW. ReLU used
 BF16 forward products and the Argand FFN used FP32.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh rotate90-argand 16 11 1000 92
+./experiments/rotate90_analytic/sweep.sh rotate90-argand 256 11 442 92
+```
+
+With mask 92, the depth-16 run ended at 52/4,656 held-out and
+41/4,656 training answers at update 1,000. Held-out loss was 5.0235.
+At depth 256 the last finite evaluation was 55/4,656 with loss 4.9558
+at update 130. The evaluation at update 140 returned a nonfinite loss.
+Adding the final hidden norm left depth-16 accuracy near chance and
+moved the first nonfinite evaluation from update 160 to 140 at depth
+256 in these seed-11 runs.
 
 ### RMSNorm sweep at a selected depth
 
