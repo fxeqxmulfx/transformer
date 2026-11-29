@@ -1342,6 +1342,11 @@ channel perturbation shares one coefficient with its contribution to
 the normalization denominator. At 96 fractional bits, `96 --replay 2`
 took 232 seconds and reduced the update-2 maximum weight width from
 5,766,100,986,917 to 1,378,204,223,163 units of 2⁻⁹⁶.
+The [target-centered readout](../../src/Transformer/Rotate90/CapriMini/ReadoutCenteredBounds.lean)
+uses the softmax normalization to express the input cotangent as a
+weighted sum of embedding differences. Intersecting the two readout
+enclosures further reduced the same update-2 width to 1,369,856,941,762
+units in 231 seconds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed

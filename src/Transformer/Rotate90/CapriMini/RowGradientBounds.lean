@@ -1,7 +1,7 @@
 module
 
-public import Transformer.Rotate90.CapriMini.AdjointGradient
 public import Transformer.Rotate90.CapriMini.CertifiedSoftmax
+public import Transformer.Rotate90.CapriMini.ReadoutCenteredBounds
 public import Transformer.Rotate90.CapriMini.StackAdjointBounds
 
 /-!
@@ -65,10 +65,10 @@ theorem readoutAdjointBounds_sound {W : WeightBox pairs depth bits} {w : Weights
   rw [readoutAdjointBounds, BoundVector.get_ofFn]
   exact DyadicBounds.sum_sound fun q => DyadicBounds.mul_sound (hW (.inl (q, i))) (hD q)
 
-def rowAdjointBounds (W : WeightBox pairs depth bits) (gain : DyadicBounds bits)
-    (a b : Token) (D : Vector (DyadicBounds bits) 97) :
+/-- Propagate a supplied readout cotangent through the stack and tied input embeddings. -/
+def rowAdjointBoundsFromReadout (W : WeightBox pairs depth bits) (gain : DyadicBounds bits)
+    (a b : Token) (D : Vector (DyadicBounds bits) 97) (U : BoundVector pairs bits) :
     Option (WeightBox pairs depth bits) :=
-  let U := readoutAdjointBounds W D
   let finish := fun F : NormFrame pairs bits => normFrameAdjoint F U
   (stackAdjointBounds gain (fun t i j => W (.inr (t, i, j)))
     finish (List.ofFn id) (inputBounds W a b)).map fun r =>
@@ -77,12 +77,13 @@ def rowAdjointBounds (W : WeightBox pairs depth bits) (gain : DyadicBounds bits)
         ((r.last.value.get i).mul (D.get q)).add (inputAdjointBounds a b q r.input i)
       | .inr (t, i, j) => r.matrices t i j
 
-theorem rowAdjointBounds_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
-    {gain : DyadicBounds bits} {D : Vector (DyadicBounds bits) 97} {d : Token → ℝ} (a b : Token)
+private theorem rowAdjointBoundsFromReadout_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
+    {gain : DyadicBounds bits} {D : Vector (DyadicBounds bits) 97} {d : Token → ℝ} {U : BoundVector pairs bits}
+    (a b : Token)
     (hW : W.Encloses w) (hg : gain.Holds (residualGain depth)) (hD : ∀ q, (D.get q).Holds (d q))
-    {B : WeightBox pairs depth bits} (h : rowAdjointBounds W gain a b D = some B) :
+    (hU : U.Encloses (readoutAdjoint (embedding w) d))
+    {B : WeightBox pairs depth bits} (h : rowAdjointBoundsFromReadout W gain a b D U = some B) :
     B.Encloses (rowAdjoint w a b d) := by
-  let U := readoutAdjointBounds W D
   let finish := fun F : NormFrame pairs bits => normFrameAdjoint F U
   let A : Fin depth → BoundMatrix pairs bits := fun t i j => W (.inr (t, i, j))
   let finishReal := fun x => rmsTangent x (readoutAdjoint (embedding w) d)
@@ -96,7 +97,7 @@ theorem rowAdjointBounds_sound {W : WeightBox pairs depth bits} {w : Weights pai
     subst B
     have hf (F : NormFrame pairs bits) (x : Channel pairs → ℝ) (hF : F.Encloses x) :
         (finish F).Encloses (finishReal x) :=
-      normFrameAdjoint_sound hF (readoutAdjointBounds_sound hW hD)
+      normFrameAdjoint_sound hF hU
     have hR := stackAdjointBounds_sound hg (M := blockMatrix w)
       (fun t i j => hW (.inr (t, i, j))) hf layers (inputBounds_sound a b hW) hr
     have hLast (i : Channel pairs) : (R.last.value.get i).Holds (hidden w a b i) := by
@@ -106,6 +107,17 @@ theorem rowAdjointBounds_sound {W : WeightBox pairs depth bits} {w : Weights pai
     · exact DyadicBounds.add_sound (DyadicBounds.mul_sound (hLast i) (hD q))
         (inputAdjointBounds_sound a b q hR.1 i)
     · exact hR.2.1 t i j
+
+def rowAdjointBounds (W : WeightBox pairs depth bits) (gain : DyadicBounds bits)
+    (a b : Token) (D : Vector (DyadicBounds bits) 97) : Option (WeightBox pairs depth bits) :=
+  rowAdjointBoundsFromReadout W gain a b D (readoutAdjointBounds W D)
+
+theorem rowAdjointBounds_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
+    {gain : DyadicBounds bits} {D : Vector (DyadicBounds bits) 97} {d : Token → ℝ} (a b : Token)
+    (hW : W.Encloses w) (hg : gain.Holds (residualGain depth)) (hD : ∀ q, (D.get q).Holds (d q))
+    {B : WeightBox pairs depth bits} (h : rowAdjointBounds W gain a b D = some B) :
+    B.Encloses (rowAdjoint w a b d) :=
+  rowAdjointBoundsFromReadout_sound a b hW hg hD (readoutAdjointBounds_sound hW hD) h
 
 def lossCotangentBounds (P : Vector (DyadicBounds bits) 97) (target : Token) :
     Vector (DyadicBounds bits) 97 :=
@@ -124,7 +136,10 @@ def rowGradientBounds (W : WeightBox pairs depth bits) (gain : DyadicBounds bits
     (terms halvings : ℕ) (slot : Fin 9312) : Option (WeightBox pairs depth bits) :=
   let row := SiLU.operands slot
   (rowProbabilityBounds W gain row.1 row.2 terms halvings).bind fun P =>
-    rowAdjointBounds W gain row.1 row.2 (lossCotangentBounds P (SiLU.quotient row))
+    let target := SiLU.quotient row
+    let D := lossCotangentBounds P target
+    let U := (readoutAdjointBounds W D).intersect (centeredReadoutAdjointBounds W P target)
+    rowAdjointBoundsFromReadout W gain row.1 row.2 D U
 
 theorem rowGradientBounds_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
     {gain : DyadicBounds bits} {terms halvings : ℕ} {slot : Fin 9312} {B : WeightBox pairs depth bits}
@@ -137,7 +152,11 @@ theorem rowGradientBounds_sound {W : WeightBox pairs depth bits} {w : Weights pa
   | none => simp [row, hp] at h
   | some P =>
     simp only [← show row = SiLU.operands slot from rfl, hp, Option.bind_some] at h
-    exact rowAdjointBounds_sound row.1 row.2 hW hg (lossCotangentBounds_sound
-      (rowProbabilityBounds_sound row.1 row.2 hW hg hp) (SiLU.quotient row)) h
+    let target := SiLU.quotient row
+    have hP := rowProbabilityBounds_sound row.1 row.2 hW hg hp
+    have hD := lossCotangentBounds_sound hP target
+    have hU := BoundVector.intersect_sound (readoutAdjointBounds_sound hW hD)
+      (centeredReadoutAdjointBounds_sound hW hP target (rowProbabilities_sum w row.1 row.2))
+    exact rowAdjointBoundsFromReadout_sound row.1 row.2 hW hg hD hU h
 
 end Transformer.Rotate90.CapriMini.Paired
