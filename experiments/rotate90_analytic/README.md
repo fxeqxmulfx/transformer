@@ -1294,7 +1294,8 @@ in `e84035d6` gave 4.65·10⁻²⁵ on the same grid.
 The [block adjoint enclosure](../../src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean)
 combines the skip and FFN coefficients and applies both RMSNorm
 projections before multiplying by the upstream cotangent. It
-intersects the resulting input bounds with the direct adjoint bounds.
+stores the skip and FFN coefficients once per block and intersects
+the resulting input bounds with the direct adjoint bounds.
 
 The command accepts up to 6,000 updates. At that endpoint it checks
 for a positive logit gap on each of the 9,312 equations. The

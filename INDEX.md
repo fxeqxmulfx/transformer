@@ -68760,7 +68760,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`blockFrameAdjoint`](src/Transformer/Rotate90/CapriMini/BlockAdjointBounds.lean#L84) | def |  |
 | [`blockFrameAdjoint_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointBounds.lean#L93) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMini.BlockAdjointCoefficientBounds](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean)** — 215 lines
+**[Transformer.Rotate90.CapriMini.BlockAdjointCoefficientBounds](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean)** — 226 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -68769,12 +68769,14 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`skipBranchCoeff`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L82) | def |  |
 | [`skipBranchCoeff_apply`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L87) | theorem | proved |
 | [`blockAdjoint_input_coeff`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L111) | theorem | proved |
-| [`skipBranchCoeffBounds`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L134) | def |  |
-| [`skipBranchCoeffBounds_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L142) | theorem | proved |
-| [`blockInputCoeffBounds`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L163) | def |  |
-| [`blockInputCoeffBounds_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L172) | theorem | proved |
-| [`refinedBlockFrameAdjoint`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L195) | def |  |
-| [`refinedBlockFrameAdjoint_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L204) | theorem | proved |
+| [`BlockCoefficientColumns`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L134) | abbrev |  |
+| [`BlockCoefficientColumns.get`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L137) | def |  |
+| [`skipBranchCoeffBounds`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L142) | def |  |
+| [`skipBranchCoeffBounds_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L152) | theorem | proved |
+| [`blockInputCoeffBounds`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L174) | def |  |
+| [`blockInputCoeffBounds_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L183) | theorem | proved |
+| [`refinedBlockFrameAdjoint`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L206) | def |  |
+| [`refinedBlockFrameAdjoint_sound`](src/Transformer/Rotate90/CapriMini/BlockAdjointCoefficientBounds.lean#L215) | theorem | proved |
 
 **[Transformer.Rotate90.CapriMini.Bounds](src/Transformer/Rotate90/CapriMini/Bounds.lean)** — 253 lines
 

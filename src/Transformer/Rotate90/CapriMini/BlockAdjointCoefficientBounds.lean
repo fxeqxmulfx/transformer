@@ -130,20 +130,30 @@ theorem blockAdjoint_input_coeff {pairs : ℕ+} (gain : ℝ)
 
 variable {pairs : ℕ+} {bits : ℕ}
 
+/-- Store each column so the two projections reuse the same coefficients. -/
+abbrev BlockCoefficientColumns (pairs : ℕ+) (bits : ℕ) :=
+  Vector (Vector (BoundVector pairs bits) 2) pairs
+
+def BlockCoefficientColumns.get (B : BlockCoefficientColumns pairs bits) (i j : Channel pairs) :
+    DyadicBounds bits :=
+  ((Vector.get B j.1).get j.2).get i
+
 /-- Assemble the signed skip and FFN coefficients before applying a cotangent. -/
 def skipBranchCoeffBounds (gain : DyadicBounds bits) (A : BoundMatrix pairs bits)
-    (F : NormFrame pairs bits) : BoundMatrix pairs bits :=
+    (F : NormFrame pairs bits) : BlockCoefficientColumns pairs bits :=
   let count := Fintype.card (Channel pairs)
   let proj := BoundVector.ofFn fun i => (DyadicBounds.sum fun j => (A i j).mul (F.value.get j)).divNat count
   let factor := BoundVector.ofFn fun j => (reluAdjointBounds (F.value.get j) gain).mul F.inverse
-  fun i j => (DyadicBounds.exact (if j = i then 1 else 0) bits).add
-    ((factor.get j).mul ((A i j).add ((proj.get i).mul (F.value.get j)).neg))
+  Vector.ofFn fun p => Vector.ofFn fun c =>
+    let j : Channel pairs := (p, c)
+    BoundVector.ofFn fun i => (DyadicBounds.exact (if j = i then 1 else 0) bits).add
+      ((factor.get j).mul ((A i j).add ((proj.get i).mul (F.value.get j)).neg))
 
 theorem skipBranchCoeffBounds_sound {gain : DyadicBounds bits} {A : BoundMatrix pairs bits}
     {F : NormFrame pairs bits} {g : ℝ} {M : Channel pairs → Channel pairs → ℝ}
     {pre : Channel pairs → ℝ} (hG : gain.Holds g) (hA : A.Encloses M) (hF : F.Encloses pre)
     (i j : Channel pairs) :
-    (skipBranchCoeffBounds gain A F i j).Holds
+    ((skipBranchCoeffBounds gain A F).get i j).Holds
       (skipBranchCoeff g M (rmsNorm epsilon pre) (Real.sqrt (epsilon + meanSquare pre))⁻¹ i j) := by
   have hCount : 0 < Fintype.card (Channel pairs) := by positivity
   have hProj := DyadicBounds.divNat_sound
@@ -154,7 +164,8 @@ theorem skipBranchCoeffBounds_sound {gain : DyadicBounds bits} {A : BoundMatrix 
     split
     · simpa only [ite_true, *, Int.cast_one] using DyadicBounds.exact_sound 1 bits
     · simpa only [ite_false, *, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
-  simp only [skipBranchCoeffBounds, BoundVector.get_ofFn, skipBranchCoeff, sub_eq_add_neg]
+  simp only [skipBranchCoeffBounds, BlockCoefficientColumns.get, Vector.get_ofFn,
+    BoundVector.get_ofFn, skipBranchCoeff, sub_eq_add_neg, Prod.mk.eta]
   exact DyadicBounds.add_sound hIdentity (DyadicBounds.mul_sound hFactor
     (DyadicBounds.add_sound (hA i j) (DyadicBounds.neg_sound (DyadicBounds.mul_sound hProj (hF.1 j)))))
 
@@ -165,9 +176,9 @@ def blockInputCoeffBounds (gain : DyadicBounds bits) (A : BoundMatrix pairs bits
   let B := skipBranchCoeffBounds gain A F.preNorm
   let count := Fintype.card (Channel pairs)
   let projected := BoundVector.ofFn fun j =>
-    (DyadicBounds.sum fun k => (F.inputNorm.value.get k).mul (B k j)).divNat count
+    (DyadicBounds.sum fun k => (F.inputNorm.value.get k).mul (B.get k j)).divNat count
   BoundVector.ofFn fun i => F.inputNorm.inverse.mul (DyadicBounds.sum fun j =>
-    ((B i j).add ((F.inputNorm.value.get i).mul (projected.get j)).neg).mul (U.get j))
+    ((B.get i j).add ((F.inputNorm.value.get i).mul (projected.get j)).neg).mul (U.get j))
 
 theorem blockInputCoeffBounds_sound {gain : DyadicBounds bits} {A : BoundMatrix pairs bits}
     {F : BlockFrame pairs bits} {U : BoundVector pairs bits}
@@ -179,7 +190,7 @@ theorem blockInputCoeffBounds_sound {gain : DyadicBounds bits} {A : BoundMatrix 
   let y := rmsNorm epsilon pre
   let B := skipBranchCoeff g M y (Real.sqrt (epsilon + meanSquare pre))⁻¹
   have hCount : 0 < Fintype.card (Channel pairs) := by positivity
-  have hB (k j : Channel pairs) : (skipBranchCoeffBounds gain A F.preNorm k j).Holds (B k j) :=
+  have hB (k j : Channel pairs) : ((skipBranchCoeffBounds gain A F.preNorm).get k j).Holds (B k j) :=
     skipBranchCoeffBounds_sound hG hA hF.2 k j
   rw [blockInputCoeffBounds, BoundVector.get_ofFn, blockAdjoint_input_coeff]
   apply DyadicBounds.mul_sound hF.1.2
