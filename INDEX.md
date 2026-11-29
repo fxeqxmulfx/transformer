@@ -21686,7 +21686,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.Grokking.EffectiveTheory](src/Transformer/Grokking/EffectiveTheory.lean)** — 15 lines, aggregator
 
-**[Transformer.Grokking.FiniteRecovery](src/Transformer/Grokking/FiniteRecovery.lean)** — 176 lines, aggregator
+**[Transformer.Grokking.FiniteRecovery](src/Transformer/Grokking/FiniteRecovery.lean)** — 177 lines, aggregator
 
 **[Transformer.Grokking.FlatSpectrum](src/Transformer/Grokking/FlatSpectrum.lean)** — 489 lines, aggregator
 
@@ -34587,14 +34587,14 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`primeBatchLogDrift97_uniform_pos`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/LogDriftCertificate.lean#L158) | theorem | proved |
 | [`primeBatchLogDrift97_uniform_neg`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/LogDriftCertificate.lean#L174) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseAverage](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseAverage.lean)** — 113 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseAverage](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseAverage.lean)** — 133 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`sum_pow_natDist_le`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseAverage.lean#L21) | theorem | proved |
 | [`integral_sq_average_noisyQuotientError97_le`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseAverage.lean#L61) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseBatch](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseBatch.lean)** — 139 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseBatch](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseBatch.lean)** — 151 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -34616,7 +34616,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`indepFun_noisyQuotientError97_past_pair`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseFreshness.lean#L30) | theorem | proved |
 | [`indepFun_noisyQuotientError97_step`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseFreshness.lean#L69) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseRecurrence](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseRecurrence.lean)** — 112 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseRecurrence](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseRecurrence.lean)** — 125 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -34626,7 +34626,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`integral_sq_noisyQuotientError97_eq`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseRecurrence.lean#L76) | theorem | proved |
 | [`tendsto_integral_sq_noisyQuotientError97`](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseRecurrence.lean#L97) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseSGD](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseSGD.lean)** — 174 lines
+**[Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseSGD](src/Transformer/Grokking/FiniteRecovery/PrimeDivision/NoiseSGD.lean)** — 187 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
