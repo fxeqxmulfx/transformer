@@ -266,3 +266,67 @@ second pass. A uniform guess among the values in the haystack would yield
 341 expected correct answers across the balanced grid. The multiple-query
 models changed only 75 and 134 predictions when the queried key changed.
 They both showed weak key-dependent retrieval at this update budget.
+
+### Inkling relative bias versus LeRoPE
+
+Inkling 2 Mini projects each query token's hidden state into 16 relative
+channels per head. A learned per-channel scale and an L2 norm cap of 8
+prepare the relative query. It selects a learned distance profile by
+taking its dot product with the bank's column for lag `t - j`. The
+result is added to the attention score before softmax. [Reference implementation](https://github.com/huggingface/transformers/blob/046bdb8cc2cee29d233964bb77fe6fd37cfe4aa3/src/transformers/models/inkling2_loop/modeling_inkling2_loop.py#L215)
+
+```text
+relative = split_heads(x[t] @ W_relative[layer]) * scale_relative[layer]
+relative = relative * min(1, 8 / (L2(relative) + 1e-6))
+bias[t, h, j] = dot(relative[h], bank[layer][:, t - j])
+score[t, h, j] = SSMax(q[t, h], k[j, h]) + bias[t, h, j]
+```
+
+Capri uses the bias with unrotated normalized Q/K and full causal SSMax.
+Each layer has its own projection, scales and bank. A bank is shared
+across the layer's heads and holds `min(max_context, 1024)` lags. More
+distant visible keys receive zero bias. The tested context is 128
+tokens, where Inkling's long-context log scale is one. The projection
+and bank start with a standard deviation of 0.02, and scales start at one.
+
+`niah-position` trains LeRoPE and the Inkling bias from identical shared
+weights, training prompts and optimizer schedules. It uses up to eight
+training queries per haystack, evaluates the single-query NIAH grid,
+and replaces the queried key to measure correct answers for both keys
+on the same haystack. The LeRoPE offsets are shared across heads and
+layers and use their separate clipping group and zero decay. The bias
+parameters use Capri's ordinary AdamW group.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/inkling-position.XXXXXXXX)
+target/release/capri niah-position 42 3000 128 "$out/seed42"
+target/release/capri niah-position 43 3000 128 "$out/seed43"
+target/release/capri niah-position 43 6000 128 "$out/seed43-long"
+target/release/capri niah-position 43 12000 128 "$out/seed43-12000"
+```
+
+The RTX 3050 Laptop GPU runs use width 64, two heads, three stored layers
+and five executed layers. The LeRoPE model has 71,702 trainable scalars.
+The relative bias model has 84,070. Each budget starts from the same
+seeded initialization and uses its own WSD schedule. All counts below
+are out of 1,760 haystacks.
+
+| Seed | Updates | LeRoPE exact | Inkling bias exact | LeRoPE both keys | Inkling bias both keys |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 42 | 3,000 | 300 | 348 | 6 | 11 |
+| 43 | 3,000 | 84 | 61 | 0 | 0 |
+| 43 | 6,000 | 340 | 329 | 9 | 13 |
+| 43 | 12,000 | 337 | 317 | 15 | 13 |
+
+A uniform choice among present values gets 341 exact answers in
+expectation on this grid. The paired key substitution measures whether
+the model can retrieve two different values from the same haystack.
+On seed 43, increasing the budget from 3,000 to 6,000 helps both arms.
+From 6,000 to 12,000, mean held-out answer NLL falls from 3.224 to 2.392
+for LeRoPE and from 2.418 to 2.319 for the relative bias. Exact counts
+stay near the random-present-value reference. At 12,000 updates all
+paired successes are from the two- and four-key groups. The 3,000-step
+exact ranking flips between seeds. At the longer budgets only seed 43
+was tested.

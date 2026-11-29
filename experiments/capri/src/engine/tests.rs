@@ -68,6 +68,29 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     }
                 }
             }
+            let extent = relative::extent(c);
+            let biases = p.relative.map(|r| {
+                x.iter()
+                    .map(|row| {
+                        let columns = c.heads * relative::CHANNELS;
+                        let mut projected = linear(row, &weights[r.projection..], columns);
+                        for (value, &scale) in projected.iter_mut().zip(&weights[r.scales..]) {
+                            *value *= f64::from(scale);
+                        }
+                        projected
+                            .as_chunks::<{ relative::CHANNELS }>()
+                            .0
+                            .iter()
+                            .flat_map(|head| {
+                                let clip = (8.0 / (dot(head, head).sqrt() + 1e-6)).min(1.0);
+                                let mut scores = linear(head, &weights[r.bank..], extent);
+                                scores.iter_mut().for_each(|x| *x *= clip);
+                                scores
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>()
+            });
             let mut qkv: Vec<_> = x
                 .iter()
                 .map(|row| linear(row, &weights[p.qkv..], 3 * width))
@@ -76,13 +99,14 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                 for q_or_k in row[..2 * width].chunks_exact_mut(d) {
                     rms(q_or_k, f64::from(f32::EPSILON));
                     for b in 0..bands {
-                        let frequency =
-                            if engine.position == Position::PartialRope && b >= 3 * bands / 4 {
-                                0.0
-                            } else {
-                                10_000_f64.powf(-2.0 * b as f64 / d as f64)
-                                    * f64::from(weights[alpha + b]).exp()
-                            };
+                        let frequency = if biases.is_some()
+                            || (engine.position == Position::PartialRope && b >= 3 * bands / 4)
+                        {
+                            0.0
+                        } else {
+                            10_000_f64.powf(-2.0 * b as f64 / d as f64)
+                                * f64::from(weights[alpha + b]).exp()
+                        };
                         let (sin, cos) = (t as f64 * frequency).sin_cos();
                         let (a, z) = (q_or_k[b], q_or_k[b + bands]);
                         q_or_k[b] = a * cos - z * sin;
@@ -99,7 +123,16 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     let gain = s * ((t + 1) as f64).ln() / (d as f64).sqrt();
                     let scores: Vec<_> = qkv[..=t]
                         .iter()
-                        .map(|row| gain * dot(q, &row[width + at..width + at + d]))
+                        .enumerate()
+                        .map(|(key, row)| {
+                            let mut score = gain * dot(q, &row[width + at..width + at + d]);
+                            if let Some(biases) = &biases
+                                && t - key < extent
+                            {
+                                score += biases[t][h * extent + t - key];
+                            }
+                            score
+                        })
                         .collect();
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
@@ -458,5 +491,84 @@ fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
             assert!((f64::from(actual) - expected).abs() < tolerance);
         }
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Result<()> {
+    let shape = Shape {
+        vocab: 13,
+        width: 32,
+        heads: 2,
+        layers: 3,
+        max_batch: 2,
+        max_length: 12,
+    };
+    let baseline = Engine::with_position(shape, 29, Position::LeRope)?.weights()?;
+    let mut engine = Engine::with_position(shape, 29, Position::InklingBias)?;
+    let mut weights = engine.weights()?;
+    assert_eq!(&weights[..baseline.len()], baseline);
+    let c = engine.blocks[1].relative.unwrap();
+    let columns = shape.heads * relative::CHANNELS;
+    for w in &mut weights[c.projection..c.scales] {
+        *w *= 100.0;
+    }
+    engine.restore(&weights)?;
+    let tokens: Vec<_> = (0..24).map(|i| (i * 3 / 2) % 13).collect();
+    let labels: Vec<_> = (0..24).map(|i| (i * 5 + 2) % 13).collect();
+    let batch = engine.forward_batch(&tokens, &labels, 2, 12)?;
+    let actual = engine.logits.read()?;
+    let reference_logits = reference(&engine, &weights, &tokens, 12);
+    for (&a, b) in actual.iter().zip(reference_logits) {
+        assert!((f64::from(a) - b).abs() < 2e-5, "{a} != {b}");
+    }
+    engine.backward(batch)?;
+    let gradient = engine.parameters.gradient.read()?;
+    let mut rng = Random::new(91);
+    for (name, range, delta) in [
+        ("input embedding", 0..engine.parameters.alpha, 2e-5),
+        ("relative projection", c.projection..c.scales, 2e-4),
+        ("relative scales", c.scales..c.scales + columns, 2e-4),
+        (
+            "distance bank",
+            c.bank..c.bank + relative::CHANNELS * relative::extent(shape),
+            2e-4,
+        ),
+    ] {
+        let mut direction = vec![0.0; weights.len()];
+        for d in &mut direction[range] {
+            *d = rng.gauss(0.0, 1.0) as f32;
+        }
+        let observed: f64 = gradient
+            .iter()
+            .zip(&direction)
+            .map(|(&g, &d)| f64::from(g) * f64::from(d))
+            .sum();
+        let loss = |sign: f32| {
+            let weights: Vec<_> = weights
+                .iter()
+                .zip(&direction)
+                .map(|(&w, &d)| w + sign * delta * d)
+                .collect();
+            mean_ce(
+                &reference(&engine, &weights, &tokens, 12),
+                &labels,
+                shape.vocab,
+            )
+        };
+        let expected = (loss(1.0) - loss(-1.0)) / f64::from(2.0 * delta);
+        assert!(expected.abs() > 1e-5, "{name}: {expected}");
+        assert!(
+            (observed - expected).abs() < 1e-7 + 0.001 * expected.abs(),
+            "{name}: {observed} != {expected}"
+        );
+    }
+    let mut modified = tokens.clone();
+    modified[11] = (modified[11] + 1) % shape.vocab as u32;
+    engine.forward(&modified, &labels, 2, 12)?;
+    let new = engine.logits.read()?;
+    assert_eq!(actual[..11 * shape.vocab], new[..11 * shape.vocab]);
+    assert_eq!(actual[12 * shape.vocab..], new[12 * shape.vocab..]);
     Ok(())
 }

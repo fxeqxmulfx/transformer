@@ -1,8 +1,10 @@
 //! The pinned real causal attention, Q/K normalization and learned RoPE.
-use crate::{attention as qk, ordinary_attention, ordinary_forward, rotary};
+use crate::{
+    attention as qk, ordinary_attention, ordinary_forward, ordinary_relative_forward, rotary,
+};
 use kernite_cuda::{Cuda, Grid};
 
-use super::{Batch, F, P, Position, Result, Shape, grid, ssmax};
+use super::{Batch, F, P, Position, Result, Shape, grid, relative, ssmax};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -34,6 +36,7 @@ impl Trace {
 pub(super) struct Attention {
     qk: qk::kernels::Kernels,
     forward: ordinary_forward::kernels::Kernels,
+    relative_forward: Option<ordinary_relative_forward::kernels::Kernels>,
     backward: ordinary_attention::kernels::Kernels,
     rotary: rotary::kernels::Kernels,
     scaling: ssmax::device::Kernels,
@@ -59,6 +62,9 @@ impl Attention {
         Ok(Self {
             qk: qk::kernels::Kernels::load(cuda)?,
             forward: ordinary_forward::kernels::Kernels::load(cuda)?,
+            relative_forward: (position == Position::InklingBias)
+                .then(|| ordinary_relative_forward::kernels::Kernels::load(cuda))
+                .transpose()?,
             backward: ordinary_attention::kernels::Kernels::load(cuda)?,
             rotary: rotary::kernels::Kernels::load(cuda)?,
             scaling: ssmax::device::Kernels::load(cuda)?,
@@ -79,6 +85,9 @@ impl Attention {
     }
 
     pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+        if self.position == Position::InklingBias {
+            return Ok(());
+        }
         let bands = self.head_width / 2;
         let count = length * bands;
         if self.table_length != length {
@@ -111,7 +120,13 @@ impl Attention {
         Ok(())
     }
 
-    pub fn forward(&self, trace: &Trace, batch: Batch, scales: P) -> Result<()> {
+    pub fn forward(
+        &self,
+        trace: &Trace,
+        batch: Batch,
+        scales: P,
+        bias: Option<relative::Scores>,
+    ) -> Result<()> {
         let heads = self.heads;
         let width = self.head_width;
         let total_heads = batch.rows * heads;
@@ -123,27 +138,35 @@ impl Attention {
         let run = launch(total_heads);
         let h = heads as u32;
         let length = batch.length as u32;
+        let relative = self.relative_forward.as_ref().zip(bias);
+        let normalized = if relative.is_some() {
+            trace.rotated.ptr()
+        } else {
+            trace.attention_input.ptr()
+        };
         // SAFETY: every trace uses the packed Q,K,V layout of the pinned kernels.
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
                     self.qk.norm::<$d>(
                         launch(3 * total_heads),
-                        trace.attention_input.ptr(),
+                        normalized,
                         trace.qkv.ptr(),
                         h,
                         (3 * total_heads) as u32,
                     )?;
-                    self.qk.rotate::<false>(
-                        grid(count),
-                        trace.rotated.ptr(),
-                        trace.attention_input.ptr(),
-                        self.rope.ptr(),
-                        $d,
-                        h,
-                        length,
-                        count as u32,
-                    )?;
+                    if relative.is_none() {
+                        self.qk.rotate::<false>(
+                            grid(count),
+                            trace.rotated.ptr(),
+                            normalized,
+                            self.rope.ptr(),
+                            $d,
+                            h,
+                            length,
+                            count as u32,
+                        )?;
+                    }
                     self.scaling.forward(
                         grid(count),
                         trace.attention_input.ptr(),
@@ -154,15 +177,29 @@ impl Attention {
                         root_d,
                         count as u32,
                     )?;
-                    self.forward.forward::<$d>(
-                        run,
-                        trace.output.ptr(),
-                        trace.probabilities.ptr(),
-                        trace.attention_input.ptr(),
-                        h,
-                        length,
-                        total_heads as u32,
-                    )?;
+                    if let Some((kernel, bias)) = relative {
+                        kernel.forward::<$d>(
+                            run,
+                            trace.output.ptr(),
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                            bias.values,
+                            bias.extent,
+                        )?;
+                    } else {
+                        self.forward.forward::<$d>(
+                            run,
+                            trace.output.ptr(),
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                        )?;
+                    }
                 }
             };
         }
@@ -173,6 +210,10 @@ impl Attention {
             _ => unreachable!("validated head width"),
         }
         Ok(())
+    }
+
+    pub fn content_score_gradient(&self) -> P {
+        self.score_grad.ptr()
     }
 
     pub fn backward(
@@ -250,23 +291,23 @@ impl Attention {
                             u32::from(reset),
                         )?;
                     }
-                    self.qk.rotate::<true>(
-                        grid(count),
-                        self.normalized_grad.ptr(),
-                        self.rotated_grad.ptr(),
-                        self.rope.ptr(),
-                        $d,
-                        h,
-                        length,
-                        count as u32,
-                    )?;
-                    self.qk.norm_backward::<$d>(
-                        norm,
-                        dx,
-                        trace.qkv.ptr(),
-                        self.normalized_grad.ptr(),
-                        h,
-                    )?;
+                    let normalized = if self.relative_forward.is_some() {
+                        self.rotated_grad.ptr()
+                    } else {
+                        self.qk.rotate::<true>(
+                            grid(count),
+                            self.normalized_grad.ptr(),
+                            self.rotated_grad.ptr(),
+                            self.rope.ptr(),
+                            $d,
+                            h,
+                            length,
+                            count as u32,
+                        )?;
+                        self.normalized_grad.ptr()
+                    };
+                    self.qk
+                        .norm_backward::<$d>(norm, dx, trace.qkv.ptr(), normalized, h)?;
                 }
             };
         }

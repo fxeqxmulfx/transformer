@@ -1,6 +1,7 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
 mod kernels;
+mod relative;
 mod schedule;
 mod ssmax;
 
@@ -25,6 +26,7 @@ pub enum Position {
     Rope,
     PartialRope,
     LeRope,
+    InklingBias,
 }
 
 impl Position {
@@ -123,6 +125,7 @@ struct BlockWeights {
     output: usize,
     ffn: usize,
     score_scales: usize,
+    relative: Option<relative::Weights>,
 }
 
 // One block's internal activations. The reverse pass recreates them from the
@@ -157,7 +160,12 @@ struct Parameters {
 }
 
 impl Parameters {
-    fn new(cuda: &Cuda, shape: Shape, seed: u32) -> Result<(Self, Vec<BlockWeights>)> {
+    fn new(
+        cuda: &Cuda,
+        shape: Shape,
+        seed: u32,
+        position: Position,
+    ) -> Result<(Self, Vec<BlockWeights>)> {
         let w = shape.width;
         let e = shape
             .vocab
@@ -172,12 +180,25 @@ impl Parameters {
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(init))
             .ok_or("weight dimensions overflow")?;
-        let count = shape
+        let shared_count = shape
             .heads
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(scale_start))
             .filter(|&n| n <= u32::MAX as usize)
             .ok_or("parameter dimensions exceed the kernel address range")?;
+        let relative_columns = shape.heads * relative::CHANNELS;
+        let bank = relative::CHANNELS * relative::extent(shape);
+        let count = if position == Position::InklingBias {
+            relative_columns
+                .checked_mul(w + 1)
+                .and_then(|size| size.checked_add(bank))
+                .and_then(|size| size.checked_mul(shape.layers))
+                .and_then(|size| size.checked_add(shared_count))
+                .filter(|&size| size <= u32::MAX as usize)
+                .ok_or("relative bias parameters exceed the kernel address range")?
+        } else {
+            shared_count
+        };
         let mut layout = Vec::with_capacity(shape.layers);
         let mut rng = Random::new(seed);
         // capri-mini uses He normal with the model width for its tied table
@@ -193,11 +214,27 @@ impl Parameters {
                 output: start + 3 * square,
                 ffn: start + 4 * square,
                 score_scales: scale_start + l * shape.heads,
+                relative: None,
             });
             values.extend((0..4 * square).map(|_| rng.gauss(0.0, 0.02) as f32));
             values.extend((0..square).map(|_| rng.gauss(0.0, he) as f32));
         }
-        values.resize(count, 1.0);
+        values.resize(shared_count, 1.0);
+        if position == Position::InklingBias {
+            for block in &mut layout {
+                let projection = values.len();
+                values.extend((0..w * relative_columns).map(|_| rng.gauss(0.0, 0.02) as f32));
+                let scales = values.len();
+                values.resize(scales + relative_columns, 1.0);
+                let bank_start = values.len();
+                values.extend((0..bank).map(|_| rng.gauss(0.0, 0.02) as f32));
+                block.relative = Some(relative::Weights {
+                    projection,
+                    scales,
+                    bank: bank_start,
+                });
+            }
+        }
         let p = cuda.upload(&values)?;
         values.fill(0.0);
         let first = cuda.upload(&values)?;
@@ -234,17 +271,22 @@ struct Work {
 }
 
 impl Work {
-    fn new(cuda: &Cuda, shape: Shape) -> Result<Self> {
+    fn new(cuda: &Cuda, shape: Shape, position: Position) -> Result<Self> {
         let rows = shape.rows();
         let width = shape.width;
         let plane = rows * width;
+        let weight_scratch = if position == Position::InklingBias {
+            (3 * width * width).max(relative::CHANNELS * relative::extent(shape))
+        } else {
+            3 * width * width
+        };
         let transpose = (rows * shape.vocab)
             .max(plane)
             .max(shape.vocab * width)
-            .max(3 * width * width);
+            .max(weight_scratch);
         Ok(Self {
             transpose: cuda.alloc(transpose)?,
-            weight_grad: cuda.alloc(3 * width * width)?,
+            weight_grad: cuda.alloc(weight_scratch)?,
             branch: cuda.alloc(plane)?,
             upstream: cuda.alloc(plane)?,
             midpoint: cuda.alloc(plane)?,
@@ -263,6 +305,7 @@ pub struct Engine {
     parameters: Parameters,
     position: Position,
     attention: Attention,
+    relative: Option<relative::Relative>,
     activations: Activations,
     blocks: Vec<BlockWeights>,
     execution: Execution,
@@ -292,7 +335,7 @@ impl Engine {
         let rows = shape.rows();
         let logits = rows * shape.vocab;
         let execution = Execution::new(&cuda, shape.layers, rows * shape.width)?;
-        let (parameters, blocks) = Parameters::new(&cuda, shape, seed)?;
+        let (parameters, blocks) = Parameters::new(&cuda, shape, seed, position)?;
         Ok(Self {
             config: shape,
             logits: cuda.alloc(logits)?,
@@ -300,13 +343,16 @@ impl Engine {
             parameters,
             position,
             attention: Attention::new(&cuda, &shape, position)?,
+            relative: (position == Position::InklingBias)
+                .then(|| relative::Relative::new(&cuda, shape))
+                .transpose()?,
             activations: Activations::new(&cuda, shape)?,
             blocks,
             execution,
             replay_input: (shape.layers >= 3)
                 .then(|| cuda.alloc(rows * shape.width))
                 .transpose()?,
-            work: Work::new(&cuda, shape)?,
+            work: Work::new(&cuda, shape, position)?,
             ops: base_ops::kernels::Kernels::load(&cuda)?,
             gemm: gemm::kernels::Kernels::load(&cuda)?,
             norm: kernels::device::Kernels::load(&cuda)?,
@@ -494,8 +540,18 @@ impl Engine {
             self.parameters.value(p.qkv),
             (rows, w, 3 * w),
         )?;
-        self.attention
-            .forward(&a.attention, batch, self.parameters.value(p.score_scales))?;
+        let bias = self
+            .relative
+            .as_ref()
+            .zip(p.relative)
+            .map(|(relative, weights)| relative.forward(self, x, weights, batch))
+            .transpose()?;
+        self.attention.forward(
+            &a.attention,
+            batch,
+            self.parameters.value(p.score_scales),
+            bias,
+        )?;
         self.mm(
             branch,
             a.attention.output.ptr(),
@@ -763,6 +819,17 @@ impl Engine {
                 (weights.qkv, step.accumulate),
                 (rows, w, 3 * w),
             )?;
+            if let Some((relative, weights)) = self.relative.as_ref().zip(weights.relative) {
+                let dx = relative.backward(
+                    self,
+                    x,
+                    weights,
+                    shape,
+                    self.attention.content_score_gradient(),
+                    step.accumulate,
+                )?;
+                self.add_gradient(upstream, dx, rows * w)?;
+            }
             self.add_gradient(upstream, midpoint, rows * w)?;
             if let Some(input) = step.input {
                 self.add_gradient(self.execution.gradient(input), upstream, rows * w)?;

@@ -347,6 +347,47 @@ pub fn run_query_ablation(seed: u32, steps: u32, length: usize, out: &Path) -> R
     )
 }
 
+pub fn run_position_comparison(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
+    validate(steps, length, MULTI_QUERY_SLOTS)?;
+    let shape = shape(length);
+    fs::create_dir(out)?;
+    let mut variants = Vec::new();
+    for (position, name) in [
+        (Position::LeRope, "lerope"),
+        (Position::InklingBias, "inkling-relative-bias"),
+    ] {
+        let mut engine = Engine::with_position(shape, seed, position)?;
+        let supervised = train(&mut engine, ("position", name), seed, steps, MULTIPLE)?;
+        let groups = evaluate(&mut engine, seed, true)?;
+        let correct: u64 = groups
+            .iter()
+            .map(|row| row["correct"].as_u64().unwrap())
+            .sum();
+        let both: u64 = groups
+            .iter()
+            .map(|row| row["query_swap"]["both_correct"].as_u64().unwrap())
+            .sum();
+        let count = KEYS.len() * DEPTHS * PER_CELL;
+        println!("{name}  exact {correct}/{count}  both keys {both}/{count}");
+        variants.push(json!({
+            "position": name, "gpu": engine.gpu(), "parameters": engine.weights()?.len() -
+                if position == Position::InklingBias { shape.width / shape.heads / 2 } else { 0 },
+            "supervised_targets": supervised, "examples": count, "correct": correct,
+            "both_correct": both, "groups": groups,
+        }));
+    }
+    save_report(
+        out,
+        &json!({
+            "benchmark": "niah-inkling-vs-lerope-v1", "ffn": FFN, "middle_replay": MIDDLE_REPLAY,
+            "optimizer": "adamw-wsd", "peak_lr": crate::training::PEAK_RATE,
+            "seed": seed, "steps": steps, "context": length, "batch": BATCH, "width": shape.width,
+            "heads": shape.heads, "layers": shape.layers, "executed_layers": shape.depth(),
+            "training_query_slots": MULTI_QUERY_SLOTS, "variants": variants,
+        }),
+    )
+}
+
 pub fn query_swap(out: &Path) -> Result<()> {
     let record: Value = serde_json::from_slice(&fs::read(out.join("result.json"))?)?;
     if record["benchmark"] != "niah-query-ablation-v1" || record["position"] != "rope" {
