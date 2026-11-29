@@ -35,7 +35,7 @@ theorem refineTerminalAdjoint_sound {W : Coordinate pairs depth → DyadicBounds
     let z₀ := tiedReadout (embedding (midpointWeights W)) (rmsNorm epsilon c)
     V.Encloses (rmsTangent x (readoutAdjoint (embedding w) (lossCotangent (softmaxValue z) target))) ∧
       V₀.Encloses (rmsTangent c (readoutAdjoint (embedding (midpointWeights W)) (lossCotangent (softmaxValue z₀) target))) := by
-  obtain ⟨hX, ts, hc, hTerms, hDiff⟩ := hD
+  have hc := hD.2.choose_spec.1
   cases hF₀ : refinedNormFrame D.center with
   | none => simp [refineTerminalAdjoint, hF₀] at h
   | some F₀ =>
@@ -66,7 +66,7 @@ theorem refineTerminalAdjoint_sound {W : Coordinate pairs depth → DyadicBounds
         have hP₀ (q : Token) : ((probabilitiesFromExp E₀).get q).Holds (softmaxValue z₀ q) := by
           rw [← softmaxValue_shift z₀ s]
           exact probabilitiesFromExp_sound hE₀ q
-        exact terminalAdjointSecantBounds_sound hW hX hc hTerms hDiff hF hFrame₀ hP₀
+        exact terminalAdjointSecantBounds_sound hW hD hF hFrame₀ hP₀
           (tokenSoftmax_sum z₀) hOmega hp h
 
 end Transformer.Rotate90.CapriMini.Paired

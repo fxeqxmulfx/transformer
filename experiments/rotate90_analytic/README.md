@@ -1421,6 +1421,7 @@ The checker intersects these estimates with the direct intervals. When a forward
 reference, earlier blocks continue with their direct cotangent bounds.
 At `c60cb102`, the six-worker 96-bit replay enclosed update 1 with a
 maximum weight width of 129,842,435 units of 2⁻⁹⁶ in 520 seconds.
+At update 2 the maximum width was 610,181,501 units in 974 seconds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
