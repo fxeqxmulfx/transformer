@@ -68850,13 +68850,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`scalarStateStepBounds`](src/Transformer/Rotate90/CapriMini/AdamWStateBounds.lean#L69) | def |  |
 | [`scalarStateStepBounds_sound`](src/Transformer/Rotate90/CapriMini/AdamWStateBounds.lean#L82) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMini.AdjointDifferenceTerms](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean)** — 57 lines
+**[Transformer.Rotate90.CapriMini.AdjointDifferenceTerms](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean)** — 61 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`combinedDifferenceBounds`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L17) | def |  |
-| [`combinedDifferenceTerm_sound`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L24) | theorem | proved |
-| [`combinedDifferenceBounds_sound`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L37) | theorem | proved |
+| [`combinedDifferenceBounds`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L18) | def |  |
+| [`combinedDifferenceTerm_sound`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L26) | theorem | proved |
+| [`combinedDifferenceBounds_sound`](src/Transformer/Rotate90/CapriMini/AdjointDifferenceTerms.lean#L39) | theorem | proved |
 
 **[Transformer.Rotate90.CapriMini.AdjointGradient](src/Transformer/Rotate90/CapriMini/AdjointGradient.lean)** — 99 lines
 

@@ -66,7 +66,7 @@ def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
   let viaForward := combinedDifferenceBounds E.preState E.norm nScaled R₀.preactivation D.terms
   let weights : BoundMatrix pairs bits := fun i j =>
     (((F₀.inputNorm.value.get i).mul (R₀.preactivation.get j)).add
-      ((nScaled.get i).mul ((preUp.get j).add (preOffset.get j)))).add (viaForward i j)
+      ((nScaled.get i).mul ((preUp.get j).add (preOffset.get j)))).add (viaForward.get i j)
   (input, weights)
 
 theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs bits}

@@ -1411,7 +1411,9 @@ pass. When the actual and reference ReLU masks agree, it combines the
 two RMSNorm projections before applying the incoming cotangent, the
 forward activation perturbations, and the matrix offsets. Each matrix
 gradient entry also combines the two effects of each forward source
-before multiplying by that source. The checker intersects these
+before multiplying by that source. The two transported matrices for each
+source are computed once per block and reused across the matrix gradient.
+The checker intersects these
 estimates with the direct intervals. When a forward step resets its
 reference, earlier blocks continue with their direct cotangent bounds.
 
