@@ -1348,7 +1348,9 @@ It carries their shared inverse RMS factor separately and applies the
 product to the terminal cotangent once. Dot products round after
 accumulating all products on the squared dyadic grid.
 The block-by-block checker in `73fd79da` completed `96 --replay 4`
-with a maximum weight width of 2.64·10⁻⁵ at update 4.
+with a maximum weight width of 2.64·10⁻⁵ at update 4 in 287 seconds.
+With the same arguments, the composed checker finished with a width
+of 1.61·10⁻⁸ in 454 seconds of replay on CPU.
 
 The command accepts up to 6,000 updates. At that endpoint it checks
 for a positive logit gap on each of the 9,312 equations. The
