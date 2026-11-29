@@ -767,6 +767,19 @@ training continues through the budget unless a nonfinite loss occurs.
 The default output path under this experiment is
 `runs/capri-wsd-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`.
 
+At depth 256 and seed 11, both runs used mask 92, the same initialization
+and a cap of 3,000 updates.
+
+| AdamW profile | First ≥99% | First 100% | Final update | Final correct |
+| --- | ---: | ---: | ---: | ---: |
+| Fast | 406 | 917 | 917 | 4,656/4,656 |
+| WSD | 348 | 2,639 | 3,000 | 4,656/4,656 |
+
+WSD reached 99% in fewer updates and first reached 100% during cosine
+decay. It scored 100% at every evaluation from update 2,653 to 3,000,
+ending with a held-out cross-entropy of 0.000034737. The comparison changes
+the learning-rate schedule and `beta2` together.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
