@@ -2,7 +2,7 @@
 use crate::{attention as qk, ordinary_attention, ordinary_forward, rotary};
 use kernite_cuda::{Cuda, Grid};
 
-use super::{Batch, F, P, Result, Shape, grid, ssmax};
+use super::{Batch, F, P, Position, Result, Shape, grid, ssmax};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -49,10 +49,11 @@ pub(super) struct Attention {
     table_length: usize,
     heads: usize,
     head_width: usize,
+    position: Position,
 }
 
 impl Attention {
-    pub fn new(cuda: &Cuda, shape: &Shape) -> Result<Self> {
+    pub fn new(cuda: &Cuda, shape: &Shape, position: Position) -> Result<Self> {
         let plane = shape.rows() * shape.width;
         let bands = shape.max_length * (shape.head_width() / 2);
         Ok(Self {
@@ -73,6 +74,7 @@ impl Attention {
             table_length: 0,
             heads: shape.heads,
             head_width: shape.head_width(),
+            position,
         })
     }
 
@@ -80,7 +82,15 @@ impl Attention {
         let bands = self.head_width / 2;
         let count = length * bands;
         if self.table_length != length {
-            let (base, rope) = rotary::base_tables(length, self.head_width, false);
+            let (mut base, mut rope) = rotary::base_tables(length, self.head_width, false);
+            if self.position == Position::PartialRope {
+                for pos in 0..length {
+                    let slow = (pos * bands + 3 * bands / 4)..(pos + 1) * bands;
+                    base[slow.clone()].fill(0.0);
+                    rope[slow.clone()].fill(1.0);
+                    rope[count + slow.start..count + slow.end].fill(0.0);
+                }
+            }
             self.base.part_mut(..count).unwrap().write(&base)?;
             self.base_rope.part_mut(..2 * count).unwrap().write(&rope)?;
             self.table_length = length;
@@ -171,7 +181,7 @@ impl Attention {
         batch: Batch,
         dy: P,
         dx: P,
-        (alpha_grad, reset): (P, bool),
+        frequency_gradient: Option<(P, bool)>,
         scales: HeadScales,
     ) -> Result<()> {
         let heads = self.heads;
@@ -226,18 +236,20 @@ impl Attention {
                         root_d,
                         (batch.rows * width) as u32,
                     )?;
-                    self.rotary.frequency_backward(
-                        Grid::new($d / 2, 32),
-                        alpha_grad,
-                        trace.rotated.ptr(),
-                        self.rotated_grad.ptr(),
-                        self.angles.ptr(),
-                        $d / 2,
-                        h,
-                        length,
-                        batch.rows as u32,
-                        u32::from(reset),
-                    )?;
+                    if let Some((alpha_grad, reset)) = frequency_gradient {
+                        self.rotary.frequency_backward(
+                            Grid::new($d / 2, 32),
+                            alpha_grad,
+                            trace.rotated.ptr(),
+                            self.rotated_grad.ptr(),
+                            self.angles.ptr(),
+                            $d / 2,
+                            h,
+                            length,
+                            batch.rows as u32,
+                            u32::from(reset),
+                        )?;
+                    }
                     self.qk.rotate::<true>(
                         grid(count),
                         self.normalized_grad.ptr(),

@@ -19,6 +19,20 @@ pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
 const DECAY: f32 = 1e-4;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Position {
+    Capri,
+    Rope,
+    PartialRope,
+    LeRope,
+}
+
+impl Position {
+    fn learns_frequencies(self) -> bool {
+        matches!(self, Self::Capri | Self::LeRope)
+    }
+}
+
 pub(super) fn grid(count: usize) -> Grid {
     Grid::new(count.div_ceil(256) as u32, 256)
 }
@@ -274,6 +288,7 @@ pub struct Engine {
     pub predictions: Buffer<u32>,
     cuda: Cuda,
     parameters: Parameters,
+    position: Position,
     attention: Attention,
     activations: Activations,
     blocks: Vec<BlockWeights>,
@@ -295,6 +310,10 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(shape: Shape, seed: u32) -> Result<Self> {
+        Self::with_position(shape, seed, Position::Capri)
+    }
+
+    pub fn with_position(shape: Shape, seed: u32, position: Position) -> Result<Self> {
         shape.validate()?;
         let cuda = Cuda::new()?;
         let rows = shape.rows();
@@ -306,7 +325,8 @@ impl Engine {
             logits: cuda.alloc(logits)?,
             predictions: cuda.alloc(rows)?,
             parameters,
-            attention: Attention::new(&cuda, &shape)?,
+            position,
+            attention: Attention::new(&cuda, &shape, position)?,
             activations: Activations::new(&cuda, shape)?,
             blocks,
             execution,
@@ -341,9 +361,27 @@ impl Engine {
         Ok(self.parameters.values.read()?)
     }
 
+    fn frequency_offsets(&self) -> std::ops::Range<usize> {
+        let first = self.parameters.alpha;
+        first..first + self.config.head_width() / 2
+    }
+
+    pub fn log_frequencies(&self) -> Result<Vec<f32>> {
+        Ok(self
+            .parameters
+            .values
+            .part(self.frequency_offsets())
+            .unwrap()
+            .read()?)
+    }
+
     pub fn restore(&mut self, weights: &[f32]) -> Result<()> {
         if weights.len() != self.parameters.values.len()
             || weights.iter().any(|value| !value.is_finite())
+            || (!self.position.learns_frequencies()
+                && weights[self.frequency_offsets()]
+                    .iter()
+                    .any(|&value| value != 0.0))
         {
             return Err("invalid Capri weights".into());
         }
@@ -741,7 +779,9 @@ impl Engine {
                 shape,
                 matrix_input,
                 work.qkv.ptr(),
-                (p.grad(p.alpha), level == last),
+                self.position
+                    .learns_frequencies()
+                    .then(|| (p.grad(p.alpha), level == last)),
                 HeadScales {
                     values: p.value(weights.score_scales),
                     gradients: self.parameter_gradient(weights.score_scales, step.accumulate),
@@ -802,24 +842,60 @@ impl Engine {
             return Err(format!("nonfinite training loss at update {step}").into());
         }
         self.backward(shape)?;
+        self.adamw(step)?;
+        Ok(loss)
+    }
+
+    fn adamw(&mut self, step: u32) -> Result<()> {
+        let alpha = self.frequency_offsets();
+        if self.position == Position::LeRope {
+            // LeRoPE §3.1 uses a separate clipping group without weight decay.
+            let mut buffer = self.parameters.gradient.part_mut(alpha.clone()).unwrap();
+            let mut gradient = buffer.read()?;
+            let norm = gradient
+                .iter()
+                .map(|&g| f64::from(g).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            if !norm.is_finite() {
+                return Err(format!("nonfinite frequency gradient at update {step}").into());
+            }
+            if norm > 1.0 {
+                gradient.iter_mut().for_each(|g| *g /= norm as f32);
+                buffer.write(&gradient)?;
+            }
+        }
         let p = &self.parameters;
         let count = p.values.len();
-        // SAFETY: the gradient and both moments have one entry per parameter.
-        unsafe {
-            self.ops.adamw(
-                grid(count),
-                p.values.ptr(),
-                p.first.ptr(),
-                p.second.ptr(),
-                p.gradient.ptr(),
-                count as u32,
-                1e-3,
-                DECAY,
-                (1.0 - 0.9_f64.powf(f64::from(step))) as f32,
-                (1.0 - 0.98_f64.powf(f64::from(step))).sqrt() as f32,
-            )?;
+        let correction1 = (1.0 - 0.9_f64.powf(f64::from(step))) as f32;
+        let correction2 = (1.0 - 0.98_f64.powf(f64::from(step))).sqrt() as f32;
+        let update = |range: std::ops::Range<usize>, decay| -> Result<()> {
+            // SAFETY: the parameter, gradient and moment slices have equal length.
+            unsafe {
+                self.ops.adamw(
+                    grid(range.len()),
+                    p.value(range.start),
+                    p.first.at(range.start).unwrap(),
+                    p.second.at(range.start).unwrap(),
+                    p.grad(range.start),
+                    range.len() as u32,
+                    1e-3,
+                    decay,
+                    correction1,
+                    correction2,
+                )?;
+            }
+            Ok(())
+        };
+        if self.position == Position::Capri {
+            return update(0..count, DECAY);
         }
-        Ok(loss)
+        update(0..alpha.start, DECAY)?;
+        update(alpha.end..count, DECAY)?;
+        if self.position == Position::LeRope {
+            update(alpha, 0.0)?;
+        }
+        Ok(())
     }
 
     fn mean_loss(&self, labels: &[u32]) -> Result<f64> {

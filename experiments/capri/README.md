@@ -148,3 +148,62 @@ for depth in 64 256; do
     target/release/capri replay "$out/depth-$depth"
 done
 ```
+
+## LeRoPE multi-key retrieval
+
+Karypis et al., *LeRoPE: Learnable RoPE Frequencies Improve Language
+Modeling* (arXiv:2607.10134v1), report validation perplexity for 52M to 2.52B
+decoders pretrained on English C4 with 2,048-token contexts (§§4.1, 5.1).
+Their Figure 2 then tests the 2.52B models on multi-key
+Needle-in-a-Haystack (§5.2), with 2, 4, 8, 16 or 32 keys and the target
+pair placed at eleven relative depths from 0% to 100%. It averages exact
+retrieval accuracy across depths for each key count.
+
+Capri ports that grid to a controlled token-level experiment. One of the
+distinct key–value pairs supplies the answer, the other pairs are
+distractors, and the query at the end names the key to look up. Each
+prompt draws from disjoint banks of 64 keys, 64 values and 31 filler
+tokens. Depth is the target pair's relative index among the available
+two-token slots before the query. Training samples the key count uniformly
+from the five settings and the target position uniformly from all slots.
+The model receives supervision on the answer token only. Evaluation uses
+the same context length, a separate RNG stream and 32 examples per cell
+in the paper's depth grid. It scores the full-vocabulary argmax.
+Each variant sees the same training and evaluation examples and starts with
+the same shared model weights.
+
+| Position encoding | Rotary frequencies |
+| --- | --- |
+| RoPE | Fixed, base 10,000 |
+| p-RoPE | Same frequencies for the fastest 75% of bands, zero for the slowest 25% |
+| LeRoPE | All bands learn one shared log-offset per band from zero, with a separate unit gradient norm cap and no weight decay on the offsets (§3.1) |
+
+This port uses three Capri layers, five block applications, width 64, two
+heads, batch size 8 and the Capri optimizer for the other weights. It
+uses synthetic filler and task-specific training instead of the paper's
+natural text and C4 pretraining. The command supports even context
+lengths from 66 to 2,048. The JSON report includes counts and mean
+answer NLL at each depth, depth-averaged accuracy by key count and the
+final log-frequency offsets.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/lerope-niah.XXXXXXXX)
+target/release/capri lerope-test 42 3000 128 "$out/seed42"
+target/release/capri lerope-test 43 3000 128 "$out/seed43"
+jq '.variants[] | {position, keys: [.evaluations[] | {keys, correct, examples}]}' "$out/seed42/result.json"
+```
+
+In the 128-token pilot on an RTX 3050 Laptop GPU, each variant trained
+for 3,000 updates and answered 1,760 held-out queries per seed.
+
+| Seed | RoPE | p-RoPE | LeRoPE |
+| ---: | ---: | ---: | ---: |
+| 42 | 38/1,760 (2.16%) | 54/1,760 (3.07%) | 55/1,760 (3.13%) |
+| 43 | 50/1,760 (2.84%) | 61/1,760 (3.47%) | 63/1,760 (3.58%) |
+
+Uniform guessing among the 64 value tokens gives 1.56% expected
+accuracy. LeRoPE leads p-RoPE by one and two answers across the two
+seeds. The low retrieval accuracy in all three variants limits
+what this pilot can say about the effect of learned frequencies.

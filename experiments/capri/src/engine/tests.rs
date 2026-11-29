@@ -85,8 +85,13 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                 for q_or_k in row[..2 * width].chunks_exact_mut(d) {
                     rms(q_or_k, f64::from(f32::EPSILON));
                     for b in 0..bands {
-                        let frequency = 10_000_f64.powf(-2.0 * b as f64 / d as f64)
-                            * f64::from(weights[alpha + b]).exp();
+                        let frequency =
+                            if engine.position == Position::PartialRope && b >= 3 * bands / 4 {
+                                0.0
+                            } else {
+                                10_000_f64.powf(-2.0 * b as f64 / d as f64)
+                                    * f64::from(weights[alpha + b]).exp()
+                            };
                         let (sin, cos) = (t as f64 * frequency).sin_cos();
                         let (a, z) = (q_or_k[b], q_or_k[b + bands]);
                         q_or_k[b] = a * cos - z * sin;
@@ -363,5 +368,48 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         assert!(exact.abs() > 1e-5);
         assert!((exact - finite).abs() < 4e-5 + 0.015 * finite.abs());
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        hidden: 32,
+        layers: 2,
+        max_batch: 1,
+        max_length: 32,
+    };
+    let tokens: Vec<_> = (0..shape.max_length as u32).map(|i| i % 7).collect();
+    let labels = &tokens;
+    let rows = tokens.len() * shape.vocab;
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for position in [Position::Rope, Position::PartialRope, Position::LeRope] {
+        let mut engine = Engine::with_position(shape, 23, position)?;
+        let initial = engine.weights()?;
+        engine.forward(&tokens, labels, 1, tokens.len())?;
+        let logits = engine.logits.part(..rows).unwrap().read()?;
+        for (&got, expected) in
+            logits
+                .iter()
+                .zip(reference(&engine, &initial, &tokens, tokens.len()))
+        {
+            assert!((f64::from(got) - expected).abs() < 4e-6);
+        }
+        before.push(logits);
+        engine.update(&tokens, labels, 1, tokens.len(), 1)?;
+        let changed = engine.log_frequencies()?.iter().any(|&value| value != 0.0);
+        assert_eq!(changed, position == Position::LeRope);
+        let mut weights = engine.weights()?;
+        weights[engine.frequency_offsets()].fill(0.0);
+        after.push(weights);
+    }
+    assert_eq!(before[0], before[2]);
+    assert_ne!(before[0], before[1]);
+    assert_eq!(after[0], after[2]);
     Ok(())
 }

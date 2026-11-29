@@ -1,4 +1,4 @@
-//! Train and replay Capri on the frozen GPT stress suite.
+//! Train and evaluate Capri on native stress and retrieval tasks.
 use arithmetic::{hash, reference as arithmetic_data};
 use data::Task;
 use engine::{Engine, Shape};
@@ -8,6 +8,7 @@ use std::{env, fs, path::Path};
 
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod engine;
+mod niah;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -168,6 +169,9 @@ fn main() -> Result<()> {
             )
         }
         [command, dir] if command == "replay" => replay(Path::new(dir)),
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR".into()),
+        [command, seed, steps, context, out] if command == "lerope-test" => {
+            niah::run(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
+        }
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR".into()),
     }
 }
