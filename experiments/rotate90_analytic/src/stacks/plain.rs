@@ -33,6 +33,11 @@ fn rounded(x: f64) -> f64 {
     f64::from(bf16::from_f32(x as f32).to_f32())
 }
 
+/// Exact FP64 factors are available for a central-difference check of the adjoints.
+fn factor<const BF16: bool>(x: f64) -> f64 {
+    if BF16 { rounded(x) } else { x }
+}
+
 /// `x` after its RMSNorm if it is `on`, and the reciprocal RMS.
 fn norm(x: &[f64], on: bool) -> (Vec<f64>, f64) {
     if !on {
@@ -122,7 +127,7 @@ impl<'a> Plain<'a> {
             .collect()
     }
 
-    fn forward(&self, row: Row) -> Pass {
+    fn forward<const BF16: bool>(&self, row: Row, scale: f64) -> Pass {
         let [a, b, _] = row.map(|v| v as usize);
         let numerator = norm(&self.word(a), self.on(Placement::NUMERATOR)).0;
         let denominator = norm(&self.word(b), self.on(Placement::DENOMINATOR)).0;
@@ -136,7 +141,7 @@ impl<'a> Plain<'a> {
             let pre: Vec<f64> = (0..W)
                 .map(|j| {
                     (0..W)
-                        .map(|k| rounded(n[k]) * rounded(self.matrix(layer, k, j)))
+                        .map(|k| factor::<BF16>(n[k]) * factor::<BF16>(self.matrix(layer, k, j)))
                         .sum()
                 })
                 .collect();
@@ -147,7 +152,7 @@ impl<'a> Plain<'a> {
             let next = skipped
                 .iter()
                 .zip(&act)
-                .map(|(s, v)| s + self.scale() * v)
+                .map(|(s, v)| s + scale * v)
                 .collect();
             layers.push(Layer {
                 x: std::mem::replace(&mut x, next),
@@ -168,7 +173,7 @@ impl<'a> Plain<'a> {
             .map(|key| {
                 h.iter()
                     .zip(key)
-                    .map(|(h, k)| rounded(*h) * rounded(*k))
+                    .map(|(h, k)| factor::<BF16>(*h) * factor::<BF16>(*k))
                     .sum()
             })
             .collect();
@@ -185,7 +190,11 @@ impl<'a> Plain<'a> {
 
     /// Loss, whether the equation is right, and the gap between its two highest scores.
     pub fn score(&self, row: Row) -> (f64, bool, f64) {
-        let z = self.forward(row).z;
+        self.score_at::<true>(row, self.scale())
+    }
+
+    pub fn score_at<const BF16: bool>(&self, row: Row, scale: f64) -> (f64, bool, f64) {
+        let z = self.forward::<BF16>(row, scale).z;
         let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
         let first = z.iter().position(|v| *v == max).unwrap();
@@ -202,16 +211,28 @@ impl<'a> Plain<'a> {
     /// the matrices by layer, the rows of E that the keys are, and at the sum of the operands of
     /// each row.
     pub fn gradient(&self, rows: &[Row], batch: usize) -> Gradient {
-        let (depth, scale) = (self.depth, self.scale());
+        self.gradient_at::<true>(rows, batch, self.scale())
+    }
+
+    pub fn gradient_at<const BF16: bool>(
+        &self,
+        rows: &[Row],
+        batch: usize,
+        scale: f64,
+    ) -> Gradient {
+        let depth = self.depth;
         let mut gradient = Gradient {
             matrices: vec![0.0; depth * W * W],
             keys: vec![0.0; P * W],
             draws: Vec::with_capacity(rows.len() * W),
+            scale: vec![0.0; depth],
+            loss: 0.0,
         };
         for &row in rows {
-            let pass = self.forward(row);
+            let pass = self.forward::<BF16>(row, scale);
             let max = pass.z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let total: f64 = pass.z.iter().map(|v| (v - max).exp()).sum();
+            gradient.loss += (max - pass.z[row[2] as usize] + total.ln()) / batch as f64;
             let mut dz: Vec<f64> = pass.z.iter().map(|v| (v - max).exp() / total).collect();
             dz[row[2] as usize] -= 1.0;
             dz.iter_mut().for_each(|v| *v /= batch as f64);
@@ -226,6 +247,7 @@ impl<'a> Plain<'a> {
             let mut g = adjoint(&dh, &pass.h, pass.inv_h, self.on(Placement::HIDDEN));
             for layer in (0..depth).rev() {
                 let kept = &pass.layers[layer];
+                gradient.scale[layer] += g.iter().zip(&kept.act).map(|(g, b)| g * b).sum::<f64>();
                 let mut d: Vec<f64> = g.iter().map(|v| v * scale).collect();
                 d = adjoint(&d, &kept.act, kept.inv_act, self.on(Placement::BRANCH));
                 for (d, pre) in d.iter_mut().zip(&kept.pre) {
@@ -332,6 +354,9 @@ pub(super) struct Gradient {
     pub matrices: Vec<f64>,
     pub keys: Vec<f64>,
     pub draws: Vec<f64>,
+    /// Per-layer contributions to the derivative with respect to the shared FFN scale.
+    pub scale: Vec<f64>,
+    pub loss: f64,
 }
 
 /// The AdamW update of one weight, from its value, the moments and the gradient. `step` is the

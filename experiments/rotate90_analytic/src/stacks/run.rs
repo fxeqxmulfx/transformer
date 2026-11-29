@@ -27,6 +27,17 @@ pub(crate) trait Cases {
     fn finished(&mut self, mask: Placement, best: Option<Vec<f32>>) -> Result<()>;
     /// The masks have trained a chunk of updates, which `observe` has been told all of.
     fn chunk(&mut self) -> Result<()>;
+    /// Inspect the current weights at a chunk boundary or the final finite update.
+    #[cfg(test)]
+    fn checkpoint(
+        &mut self,
+        _mask: Placement,
+        _step: u32,
+        _finished: bool,
+        _weights: impl FnOnce() -> Result<Vec<f32>>,
+    ) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// A mask in a slot.
@@ -215,7 +226,19 @@ pub(super) fn run_from(
                 }
                 cases.observe(mask, step, correct, loss, seconds)?;
                 busy.scored = true;
-                if correct == HALF || step == cap {
+                let finished = correct == HALF || step == cap;
+                #[cfg(test)]
+                if finished || step == base + columns {
+                    cases.checkpoint(mask, step, finished, || {
+                        let first = slot * stacks.length();
+                        Ok(stacks
+                            .params
+                            .part(first..first + stacks.length())
+                            .unwrap()
+                            .read()?)
+                    })?;
+                }
+                if finished {
                     stopped = true;
                     break;
                 }

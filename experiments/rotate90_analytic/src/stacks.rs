@@ -15,6 +15,8 @@ mod plain;
 mod program;
 mod run;
 #[cfg(test)]
+mod scale_gradient;
+#[cfg(test)]
 mod tests;
 use program::kernels as gpu;
 pub(crate) use run::{Cases, Shape, run};

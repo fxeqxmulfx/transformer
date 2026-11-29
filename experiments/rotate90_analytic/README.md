@@ -917,6 +917,64 @@ for trial in 16:16 16:64 16:256 64:32 64:64 64:128 64:256 \
 done
 ```
 
+### Scale gradient during training
+
+Does adding final RMSNorm change the gradient of the loss with respect to
+the common FFN scale, at the same weights? In the four seed-11 controls
+at depths 16 and 256 and scales 0.17678 and 0.04419, the GPU trains both
+masks with the original fixed multiplier and stop rule. Save the shared
+initialization, each run's final finite weights, and the live weights at
+updates 100, 300, 700, 3,000, 6,000, 10,000 and 15,000 where reached.
+At each checkpoint score both masks on the same weights. The probes use
+the first 128 rows of each shuffled split, fixed through the run.
+
+At layer `l` the contribution to `d(loss)/d(alpha)` is the dot product of
+the backpropagated gradient at the block output and its unscaled FFN
+output. The total sums these over all layers. The FP64 reference rounds
+the forward products' factors to BF16 and uses the trainer's unrounded
+straight-through adjoints. A central-difference check validates both
+readouts with unrounded FP64 forwards. The CSV also reports the log-scale
+derivative, equal to the scale times its derivative, for comparison
+between scales. Positive values favor a smaller multiplier to first
+order at those weights and on that panel.
+
+The eight replays reproduce the full accuracy and loss curves and
+best-weight checkpoints of the fixed-scale controls. Across 50
+checkpoints and two panels per checkpoint, switching final RMSNorm
+at fixed weights reverses the sign in 8 of 100 comparisons. Seven of
+the reversals occur in the stalled depth-256 runs with scale 0.17678.
+
+The table gives the held-out panel derivative. Each pair of numbers
+uses the same weights and changes only the final readout norm.
+
+| Depth | Scale | Weights from mask | Update | Evaluate 28 | Evaluate 92 |
+| ---: | ---: | :--- | ---: | ---: | ---: |
+| 16 | 0.17678 | Shared initialization | 0 | −0.391 | −0.946 |
+| 16 | 0.17678 | 28 | 700 | −8.825 | −8.591 |
+| 16 | 0.17678 | 92 | 700 | −2.316 | −2.491 |
+| 256 | 0.04419 | 28 | 300 | +20.402 | +20.339 |
+| 256 | 0.04419 | 92 | 300 | −23.917 | −23.895 |
+| 256 | 0.17678 | Shared initialization | 0 | +0.668 | +0.194 |
+
+At the standard 256-layer scale, the train panel at step 300 also gives
+opposite signs on the two trained trajectories, with either readout
+on each checkpoint. At the larger 256-layer scale, the two initial
+gradients favor lowering the multiplier on both panels, and the
+largest absolute gradient at the 20,000-update endpoints is
+1.59e-6 across the two panels and readouts. Those runs peak at
+60 correct out of 4,656. These observations concern local loss
+sensitivity at fixed weights. Selecting a fixed coefficient by its
+initial gradient would require evidence about how the rest of the
+optimizer trajectory responds.
+
+```sh
+cd experiments/rotate90_analytic
+mkdir -p runs
+export ROTATE90_SCALE_PROBE_DIR="$(mktemp -d "$PWD/runs/residual-scale-gradient.XXXXXXXX")"
+cargo test --release --locked common_scale_adjoint_matches_central_differences
+cargo test --release --locked gpu_measure_common_scale_gradient -- --ignored --nocapture --test-threads=1
+```
+
 ### Timing the fixed W32 stack
 
 The timing run measures how long a 16-layer W32 ReLU model takes to learn
