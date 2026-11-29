@@ -116,6 +116,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
         let (write, gain) = match arm {
             Arm::Grid(_)
             | Arm::GridStack(..)
+            | Arm::Capri64Stack(..)
             | Arm::Abmod32Stack(..)
             | Arm::ArgandStack { .. }
             | Arm::GatedStack(..) => {

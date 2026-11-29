@@ -770,6 +770,24 @@ At depth 16 and a constant rate of 0.1, held-out accuracy went from
 cap. The peak was 1,198/4,656 (25.73%) at update 19,977. Held-out mean
 cross-entropy fell from 5.5805 to 2.0169.
 
+Double both dimensions to W64 and 32 layers, keeping the mask, seed,
+batch order, rate, and cap. The widened stack has 137,280 weights,
+with Gaussian variance `2/64` at initialization. The layer-by-layer
+GPU engine rounds the forward product operands to BF16 and multiplies
+them with FP32 SGEMM. Backward products use the unrounded FP32 operands.
+The full held-out split is scored at initialization, every 100 updates,
+and at the cap.
+
+```sh
+cargo run --release --locked -- capri-sgd 32 11 20000 \
+    runs/capri-sgd-w64-depth32-seed11-cap20000-mask92-lr0.1 0.1 64
+```
+
+W64 reached 1,926/4,656 (41.37%) at the cap, up 15.79 percentage
+points from W32. It scored 96/4,656 at update 12,000 and 1,348/4,656
+at update 15,000. Its best measured accuracy was 1,995/4,656 (42.85%)
+at update 19,800. The final held-out mean cross-entropy was 1.6594.
+
 ### capri-mini AdamW WSD
 
 The experiment asks how capri-mini trains with AdamW using a linear warmup, a

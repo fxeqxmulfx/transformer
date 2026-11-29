@@ -2,8 +2,6 @@ use super::product::ProductStack;
 use super::{Arm, Cuda, Engine, F, P, Placement, Result, grid};
 use crate::data::BATCH;
 
-const WIDTH: usize = 32;
-
 struct Block {
     matrix: usize,
     normalized: Option<F>,
@@ -77,13 +75,14 @@ pub(super) struct ReluStack {
 
 impl ReluStack {
     fn new(cuda: &Cuda, arm: Arm) -> Result<Self> {
+        let width = arm.width();
         let normalize_input = !arm.uses_raw_ffn_input();
         let normalize_skip = arm.normalizes_sum();
-        let channels = || cuda.alloc(BATCH * WIDTH);
+        let channels = || cuda.alloc(BATCH * width);
         let mut layers = Vec::with_capacity(arm.depth());
         for i in 0..arm.depth() {
             layers.push(Block {
-                matrix: (P + i * WIDTH) * WIDTH,
+                matrix: (P + i * width) * width,
                 normalized: (normalize_input || normalize_skip)
                     .then(channels)
                     .transpose()?,
@@ -116,20 +115,21 @@ impl ReluStack {
     }
 
     pub(super) fn forward(&self, gpu: &Engine, rows: usize) -> Result<&F> {
-        let count = rows * WIDTH;
+        let width = gpu.arm.width();
+        let count = rows * width;
         let mut state = &gpu.raw;
         for block in &self.layers {
             if let Some(normalized) = &block.normalized {
                 gpu.rms(normalized, state.ptr(), rows)?;
             }
             let (ffn_input, skip) = self.inputs(block, state);
-            gpu.mm(
+            gpu.forward_mm(
                 block.pre.ptr(),
                 ffn_input.ptr(),
                 gpu.params.at(block.matrix).unwrap(),
                 rows,
-                WIDTH,
-                WIDTH,
+                width,
+                width,
             )?;
             let pre = block.normalized_pre.as_ref().unwrap_or(&block.pre);
             if block.normalized_pre.is_some() {
@@ -139,7 +139,7 @@ impl ReluStack {
                 gpu.activate::<false>(&branch.activated, pre, pre, count)?;
                 gpu.rms(&branch.normalized, branch.activated.ptr(), rows)?;
             }
-            // All three activation buffers have one complete W32 vector per row.
+            // All three activation buffers have one complete vector per row.
             unsafe {
                 if let Some(branch) = &block.branch {
                     gpu.dense.scaled_residual::<false, false>(
@@ -183,7 +183,8 @@ impl ReluStack {
     }
 
     pub(super) fn backward(&self, gpu: &Engine, final_grad: &F, rows: usize) -> Result<()> {
-        let count = rows * WIDTH;
+        let width = gpu.arm.width();
+        let count = rows * width;
         let mut upstream = final_grad;
         for (i, block) in self.layers.iter().enumerate().rev() {
             let input = if i == 0 {
@@ -223,19 +224,19 @@ impl ReluStack {
             }
             gpu.mm(
                 gpu.gradients.at(block.matrix).unwrap(),
-                gpu.transpose(ffn_input.ptr(), rows, WIDTH)?,
+                gpu.transpose(ffn_input.ptr(), rows, width)?,
                 gpu.dpre.ptr(),
-                WIDTH,
-                WIDTH,
+                width,
+                width,
                 rows,
             )?;
             gpu.mm(
                 gpu.dinput.ptr(),
                 gpu.dpre.ptr(),
-                gpu.transpose(gpu.params.at(block.matrix).unwrap(), WIDTH, WIDTH)?,
+                gpu.transpose(gpu.params.at(block.matrix).unwrap(), width, width)?,
                 rows,
-                WIDTH,
-                WIDTH,
+                width,
+                width,
             )?;
             // When both paths normalize, sum their gradients before the shared RMS adjoint.
             match (self.normalize_input, self.normalize_skip) {

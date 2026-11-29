@@ -123,6 +123,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             directory,
             seed,
             cap,
+            score_every: 1,
             depth: None,
             width: Width::FULL,
             total: Placement::COUNT,
@@ -160,6 +161,7 @@ fn load_queue(
                     depth,
                     output.width,
                     stop_at_perfect,
+                    output.score_every,
                 )?,
                 None => report::read_result(&path, output.cap)?,
             };

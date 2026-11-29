@@ -1,5 +1,5 @@
 //! Rotate90 lookup and its adjoint, adapted from fxeqxmulfx/grokking a9a22318,
-//! rotate90_complex/src/infrastructure/rotate.rs. Width is a power of two (32 or 128).
+//! rotate90_complex/src/infrastructure/rotate.rs. Width is a power of two.
 #[kernite_macros::kernels]
 pub mod kernels {
     fn load(x: f32, base: u64, i: u32) {

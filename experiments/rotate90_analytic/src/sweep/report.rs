@@ -57,7 +57,7 @@ impl Stats {
 }
 
 pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
-    read_curve(path, cap, 4 * 4128, None, true)
+    read_curve(path, cap, 4 * 4128, None, true, 1)
 }
 
 pub(super) fn read_stack_result(
@@ -66,6 +66,7 @@ pub(super) fn read_stack_result(
     depth: NonZeroU16,
     width: Width,
     stop_at_perfect: bool,
+    score_every: u32,
 ) -> Result<Stats> {
     let failure = path.join("nonfinite.txt");
     let nonfinite_at = if failure.try_exists()? {
@@ -80,6 +81,7 @@ pub(super) fn read_stack_result(
         weight_bytes as u64,
         nonfinite_at,
         stop_at_perfect,
+        score_every,
     )
 }
 
@@ -89,6 +91,7 @@ fn read_curve(
     weight_bytes: u64,
     nonfinite_at: Option<u32>,
     stop_at_perfect: bool,
+    score_every: u32,
 ) -> Result<Stats> {
     let curve = fs::read_to_string(path.join("curve.csv"))?;
     let mut stats = Stats {
@@ -99,15 +102,15 @@ fn read_curve(
     if lines.next() != Some(CURVE_HEADER) {
         return Err(format!("invalid curve header in {}", path.display()).into());
     }
-    let mut length = 0;
-    for (index, line) in lines.enumerate() {
+    let mut next_step = Some(0);
+    for line in lines {
         let mut fields = line.split(',');
         let step: u32 = fields.next().ok_or("missing step")?.parse()?;
         let correct: usize = fields.next().ok_or("missing correct count")?.parse()?;
         let total: usize = fields.next().ok_or("missing total")?.parse()?;
         let loss: f64 = fields.next().ok_or("missing loss")?.parse()?;
         let seconds: f64 = fields.next().ok_or("missing elapsed time")?.parse()?;
-        if step as usize != index
+        if next_step != Some(step)
             || correct > HALF
             || total != HALF
             || !loss.is_finite()
@@ -120,15 +123,16 @@ fn read_curve(
             return Err(format!("invalid curve in {}", path.display()).into());
         }
         stats.observe(step, correct);
-        length += 1;
+        next_step = (step < cap).then(|| step.saturating_add(score_every).min(cap));
     }
     let perfect_stop = stop_at_perfect && stats.first100.is_some();
+    let scored = next_step != Some(0);
     let valid_stop = match nonfinite_at {
-        Some(step) => step as usize == length && step <= cap && !perfect_stop,
-        None => length > 0 && (stats.step == cap || perfect_stop),
+        Some(step) => next_step == Some(step) && !perfect_stop,
+        None => scored && (stats.step == cap || perfect_stop),
     };
     let weights = path.join("best.f32");
-    let valid_weights = if length > 0 {
+    let valid_weights = if scored {
         fs::metadata(&weights)?.len() == weight_bytes
     } else {
         !weights.try_exists()?
@@ -177,6 +181,7 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         directory,
         seed,
         cap,
+        score_every,
         depth,
         width,
         total,
@@ -195,6 +200,12 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\n{optimizer}\n\nCompleted {}/{total}. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
         completed.len()
     );
+    if *score_every != 1 {
+        writeln!(
+            text,
+            "\nHeld-out scoring every {score_every} updates and at the cap."
+        )?;
+    }
     if let Some(depth) = depth {
         if *width != Width::FULL {
             writeln!(

@@ -2,10 +2,11 @@
 //! the GPU (see `stacks`), and each is written as a case of the queue when it stops.
 use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave, writer_lock};
 use crate::{
-    AdamW, Result,
+    AdamW, Arm, Result,
     activations::Activation,
     adamw_plan::AdamWPlan,
-    data::{BATCH, HALF, P},
+    data::{BATCH, HALF, P, Sampler, Split},
+    engine::Engine,
     initialization::Initialization,
     stacks::{self, Cases, TrainingOptions, Update, Width},
 };
@@ -16,6 +17,7 @@ use std::{
     io::ErrorKind,
     num::NonZeroU16,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 /// Masks that may train together, if the GPU has the memory.
@@ -204,6 +206,7 @@ pub(crate) fn run_sgd(
     cap: u32,
     directory: &Path,
     learning_rate: f64,
+    width: usize,
 ) -> Result<()> {
     let rate = learning_rate as f32;
     if !rate.is_finite() || rate <= 0.0 {
@@ -211,6 +214,41 @@ pub(crate) fn run_sgd(
     }
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
+    if width == Width::W64.get() {
+        const SCORE_EVERY: u32 = 100;
+        if cap == 0 {
+            return Err("expected a positive update budget".into());
+        }
+        let protocol = format!(
+            "rotate90-capri-sgd-dense-v1\ndepth={depth}\nwidth={width}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\nlr={learning_rate}\nwd_e=0\nwd_a=0\nforward=bf16-operands-fp32-gemm\nbackward=fp32\nscale_depth={depth}\ninitialization={}\noptimizer=sgd\nschedule=none\nmodulus={P}\nbatch_size={BATCH}\nstop=perfect-or-budget\nmasks=[{mask}]\n",
+            initialization.0
+        );
+        return run_selected(
+            wave::Output {
+                directory,
+                seed,
+                cap,
+                score_every: SCORE_EVERY,
+                depth: Some(depth),
+                width: Width::W64,
+                total: 1,
+                optimizer: sgd_description(learning_rate),
+                completed: Vec::new(),
+            },
+            true,
+            &protocol,
+            [mask],
+            |pending, recorder| {
+                if let Some(&mask) = pending.first() {
+                    train_wide(depth, seed, cap, rate, SCORE_EVERY, mask, recorder)?;
+                }
+                Ok(())
+            },
+        );
+    }
+    if width != Width::FULL.get() {
+        return Err("capri-sgd supports widths 32 and 64".into());
+    }
     run(
         depth,
         seed,
@@ -235,6 +273,64 @@ pub(crate) fn run_sgd(
             masks: &[mask],
         }),
     )
+}
+
+fn sgd_description(learning_rate: f64) -> String {
+    format!("Minibatch SGD (up to {BATCH} rows), constant lr={learning_rate}.")
+}
+
+fn train_wide(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    rate: f32,
+    score_every: u32,
+    mask: Placement,
+    cases: &mut impl Cases,
+) -> Result<()> {
+    let arm = Arm::Capri64Stack(depth);
+    let mut gpu = Engine::new(arm, seed)?;
+    println!(
+        "capri-mini W{}, depth {depth}, {} weights on {}, minibatch SGD lr {rate}",
+        arm.width(),
+        gpu.params.len(),
+        gpu.cuda.name()
+    );
+    let split = Split::new(seed);
+    let mut sampler = Sampler::new(seed);
+    let mut stats = Stats::default();
+    let mut best = None;
+    let start = Instant::now();
+    for step in 0..=cap {
+        if step != 0 {
+            let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+            gpu.forward(&batch)?;
+            gpu.backward(batch.len())?;
+            gpu.update_sgd(rate)?;
+        }
+        if !step.is_multiple_of(score_every) && step != cap {
+            continue;
+        }
+        let (correct, loss) = gpu.batch_score(&split.heldout)?;
+        if !loss.is_finite() {
+            cases.nonfinite(mask, step)?;
+            break;
+        }
+        if stats.observe(step, correct) {
+            best = Some(gpu.params.read()?);
+        }
+        let seconds = if step == 0 {
+            0.0
+        } else {
+            start.elapsed().as_secs_f64()
+        };
+        cases.observe(mask, step, correct, loss, seconds)?;
+        if correct == HALF || step == cap {
+            break;
+        }
+        cases.chunk()?;
+    }
+    cases.finished(mask, best)
 }
 
 /// A calibration coefficient is measured directly and need not correspond to an integer depth.
@@ -290,9 +386,6 @@ fn run(
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
-    fs::create_dir_all(directory)?;
-    let _lock = writer_lock(directory)?;
-    let manifest = directory.join("protocol.txt");
     let mut protocol = protocol(depth, seed, cap, optimizer);
     let (shape, total) = if let Some(Selection {
         shape,
@@ -308,6 +401,49 @@ fn run(
             Placement::COUNT,
         )
     };
+    run_selected(
+        wave::Output {
+            directory,
+            seed,
+            cap,
+            score_every: 1,
+            depth: Some(depth),
+            width: shape.width,
+            total,
+            optimizer: match shape.update {
+                Update::AdamW(_) => report::adamw_description(optimizer),
+                Update::Sgd => sgd_description(optimizer.learning_rate),
+            },
+            completed: Vec::new(),
+        },
+        shape.update.stop_at_perfect(),
+        &protocol,
+        queue,
+        |pending, recorder| {
+            stacks::run(
+                shape,
+                seed,
+                cap,
+                optimizer,
+                pending.into(),
+                TOGETHER,
+                recorder,
+            )
+        },
+    )
+}
+
+fn run_selected(
+    output: wave::Output<'_>,
+    stop_at_perfect: bool,
+    protocol: &str,
+    queue: impl IntoIterator<Item = u16>,
+    train: impl FnOnce(Vec<Placement>, &mut Recorder<'_, '_>) -> Result<()>,
+) -> Result<()> {
+    let directory = output.directory;
+    fs::create_dir_all(directory)?;
+    let _lock = writer_lock(directory)?;
+    let manifest = directory.join("protocol.txt");
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != protocol {
             return Err(format!("{} has a different sweep protocol. Choose a fresh output directory to keep its results.", directory.display()).into());
@@ -315,40 +451,13 @@ fn run(
     } else {
         atomic_write(&manifest, protocol.as_bytes())?;
     }
-    let (pending, mut output) = load_queue(
-        queue,
-        shape.update.stop_at_perfect(),
-        wave::Output {
-            directory,
-            seed,
-            cap,
-            depth: Some(depth),
-            width: shape.width,
-            total,
-            optimizer: match shape.update {
-                Update::AdamW(_) => report::adamw_description(optimizer),
-                Update::Sgd => format!(
-                    "Minibatch SGD (up to {BATCH} rows), constant lr={}.",
-                    optimizer.learning_rate
-                ),
-            },
-            completed: Vec::new(),
-        },
-    )?;
+    let (pending, mut output) = load_queue(queue, stop_at_perfect, output)?;
     let mut recorder = Recorder {
         active: directory.join("active"),
         output: &mut output,
         cases: BTreeMap::new(),
     };
-    stacks::run(
-        shape,
-        seed,
-        cap,
-        optimizer,
-        pending.into(),
-        TOGETHER,
-        &mut recorder,
-    )?;
+    train(pending, &mut recorder)?;
     recorder.output.report(None)
 }
 

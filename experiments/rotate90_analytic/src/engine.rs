@@ -1,5 +1,6 @@
 use crate::data::{self, BATCH, P, PARAMETERS, Row};
 use crate::deep::Scorer;
+use crate::initialization::Initialization;
 use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
@@ -54,6 +55,7 @@ pub struct Engine {
     dinput: F,
     draw: F,
     scratch: F,
+    rounded_operands: Option<[F; 2]>,
     logits: F,
     normalized_logits: F,
     raw_logit_grad: F,
@@ -71,6 +73,8 @@ impl Engine {
             product::initial(seed, arm.depth())
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
+        } else if matches!(arm, Arm::Capri64Stack(..)) {
+            Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?
         } else {
             data::initial(seed, width, arm.depth())
         };
@@ -111,6 +115,11 @@ impl Engine {
             dinput: channels()?,
             draw: channels()?,
             scratch: cuda.alloc(BATCH * width.max(P))?,
+            rounded_operands: if matches!(arm, Arm::Capri64Stack(..)) {
+                Some([channels()?, cuda.alloc(width * width.max(P))?])
+            } else {
+                None
+            },
             logits: cuda.alloc(BATCH * P)?,
             normalized_logits: cuda.alloc(BATCH * P)?,
             raw_logit_grad: cuda.alloc(BATCH * P)?,
@@ -186,6 +195,29 @@ impl Engine {
         Ok(())
     }
 
+    fn forward_mm(
+        &self,
+        out: Address,
+        a: Address,
+        b: Address,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<()> {
+        let Some([left, right]) = &self.rounded_operands else {
+            return self.mm(out, a, b, m, n, k);
+        };
+        let pairs = [(left, a, m * k), (right, b, k * n)];
+        for (dst, src, count) in pairs {
+            assert!(count <= dst.len());
+            unsafe {
+                self.dense
+                    .round_bf16(grid(count), dst.ptr(), src, count as u32)?;
+            }
+        }
+        self.mm(out, left.ptr(), right.ptr(), m, n, k)
+    }
+
     fn transpose(&self, src: Address, rows: usize, cols: usize) -> Result<Address> {
         assert!(rows * cols <= self.scratch.len());
         unsafe {
@@ -208,13 +240,14 @@ impl Engine {
         rows: usize,
     ) -> Result<()> {
         unsafe {
-            if self.arm.width() == 32 {
-                self.dense
-                    .norm::<32, BACK>(warps(rows), dst, x, grad, rows as u32)?;
-            } else {
-                self.dense
-                    .norm::<128, BACK>(warps(rows), dst, x, grad, rows as u32)?;
-            }
+            let launch = warps(rows);
+            let rows = rows as u32;
+            match self.arm.width() {
+                32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows)?,
+                64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows)?,
+                128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows)?,
+                _ => unreachable!("unsupported engine width"),
+            };
         }
         Ok(())
     }
@@ -352,7 +385,7 @@ impl Engine {
         if self.arm.has_final_norm() {
             self.rms(&self.hidden, last.ptr(), n)?;
         }
-        self.mm(
+        self.forward_mm(
             self.logits.ptr(),
             self.classifier_input().ptr(),
             self.transpose(self.readout_table(), P, width)?,
@@ -602,6 +635,20 @@ impl Engine {
         let entries = P * self.arm.width();
         update_group(0, entries, optimizer.embedding_decay)?;
         update_group(entries, count - entries, optimizer.weight_decay)
+    }
+
+    pub(crate) fn update_sgd(&self, rate: f32) -> Result<()> {
+        let count = self.params.len();
+        unsafe {
+            self.dense.sgd(
+                grid(count),
+                self.params.ptr(),
+                self.gradients.ptr(),
+                count as u32,
+                rate,
+            )?;
+        }
+        Ok(())
     }
 
     fn class_scores(&self) -> &F {

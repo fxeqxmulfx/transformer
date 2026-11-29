@@ -7,6 +7,8 @@ pub(crate) struct Width(usize);
 
 impl Width {
     pub const FULL: Self = Self(W);
+    /// The width used by the layer-by-layer engine, outside the W32 tiles.
+    pub const W64: Self = Self(64);
 
     pub fn new(width: usize) -> Result<Self> {
         if (2..=W).contains(&width) && width.is_multiple_of(2) {

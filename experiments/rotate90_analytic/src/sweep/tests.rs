@@ -119,10 +119,10 @@ fn full_budget_curve_can_continue_after_the_first_perfect_score() -> Result<()> 
         format!("{}\n2,{HALF},1,{HALF},1,1\n", report::STATS_HEADER),
     )?;
 
-    let complete = report::read_stack_result(&dir, 2, layers, width, false);
-    let early_stop = report::read_stack_result(&dir, 2, layers, width, true);
-    let unfinished = report::read_stack_result(&dir, 3, layers, width, false);
-    let wrong_width = report::read_stack_result(&dir, 2, layers, Width::FULL, false);
+    let complete = report::read_stack_result(&dir, 2, layers, width, false, 1);
+    let early_stop = report::read_stack_result(&dir, 2, layers, width, true, 1);
+    let unfinished = report::read_stack_result(&dir, 3, layers, width, false, 1);
+    let wrong_width = report::read_stack_result(&dir, 2, layers, Width::FULL, false, 1);
     fs::remove_dir_all(dir)?;
     let stats = complete?;
     assert_eq!((stats.step, stats.first100), (2, Some(1)));
@@ -354,7 +354,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
 
     let case = dir.join("case-068");
     let saved_curve = fs::read(case.join("curve.csv"))?;
-    let stats = report::read_stack_result(&case, CAP, layers, Width::FULL, true)?;
+    let stats = report::read_stack_result(&case, CAP, layers, Width::FULL, true, 1)?;
     assert_eq!(stats.step, CAP);
     // The forward pass of the sweep is in BF16, which is not quite what the FP32 engine scores.
     let fp32 = fp32_score(layers, 68, &case.join("best.f32"))?;
@@ -386,7 +386,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
     let layers: NonZeroU16 = 64u16.try_into()?;
     depth::run_queue(layers, 11, 1, &deeper, 511..512)?;
     assert_eq!(
-        report::read_stack_result(&deeper.join("case-511"), 1, layers, Width::FULL, true)?.step,
+        report::read_stack_result(&deeper.join("case-511"), 1, layers, Width::FULL, true, 1)?.step,
         1
     );
     fs::remove_dir_all(dir)?;
@@ -428,7 +428,7 @@ fn gpu_depth_queue_stops_masks_that_are_right_everywhere() -> Result<()> {
     let mut early = 0;
     for mask in 6..14 {
         let case = dir.join(format!("case-{mask:03}"));
-        let stats = report::read_stack_result(&case, CAP, layers, Width::FULL, true)?;
+        let stats = report::read_stack_result(&case, CAP, layers, Width::FULL, true, 1)?;
         let lines = fs::read_to_string(case.join("curve.csv"))?.lines().count();
         match stats.first100 {
             Some(step) => {

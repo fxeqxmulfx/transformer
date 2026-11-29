@@ -26,6 +26,44 @@ pub mod kernels {
         }
     }
 
+    /// Round a forward operand to BF16 and store its exact value as FP32 for SGEMM.
+    pub unsafe extern "ptx-kernel" fn round_bf16(dst: *mut f32, src: *const f32, count: u32) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let value: f32;
+        let rounded: bf16;
+        read(value, src, i);
+        cvt.rn.bf16.f32(rounded, value);
+        cvt.f32.bf16(value, rounded);
+        write(dst, i, value);
+    }
+
+    pub unsafe extern "ptx-kernel" fn sgd(
+        params: *mut f32,
+        grad: *const f32,
+        count: u32,
+        rate: f32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (param, gradient): (f32, f32);
+        read(param, params, i);
+        read(gradient, grad, i);
+        neg.f32(gradient, gradient);
+        fma.rn.f32(param, rate, gradient, param);
+        write(params, i, param);
+    }
+
     /// Argand's `real_readout` on the real sum already computed by the interleaved dot product.
     pub unsafe extern "ptx-kernel" fn half_readout(dst: *mut f32, src: *const f32, count: u32) {
         let i: u32;
@@ -123,7 +161,7 @@ pub mod kernels {
     }
 
     /// One warp per row. Backward computes inv * (g - y * mean(y*g)).
-    #[instances((11, false), (11, true), (22, false), (22, true), (32, false), (32, true), (97, false), (97, true), (128, false), (128, true))]
+    #[instances((11, false), (11, true), (22, false), (22, true), (32, false), (32, true), (64, false), (64, true), (97, false), (97, true), (128, false), (128, true))]
     pub unsafe extern "ptx-kernel" fn norm<const WIDTH: usize, const BACK: bool>(
         dst: *mut f32,
         src: *const f32,

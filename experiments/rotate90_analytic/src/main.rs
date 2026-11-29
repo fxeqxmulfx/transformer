@@ -51,6 +51,8 @@ pub enum Arm {
     Abmod32Stack(NonZeroU16),
     /// The nine RMSNorm switches with the block sites shared across the stack.
     GridStack(NonZeroU16, Placement),
+    /// The capri-mini architecture at width 64, using the layer-by-layer engine.
+    Capri64Stack(NonZeroU16),
     /// The Argand FFN with mask 28 or, with the final hidden norm, mask 92.
     ArgandStack {
         depth: NonZeroU16,
@@ -79,6 +81,7 @@ impl Arm {
         match self {
             Self::Abmod32Stack(depth)
             | Self::GridStack(depth, _)
+            | Self::Capri64Stack(depth)
             | Self::ArgandStack { depth, .. }
             | Self::GatedStack(depth, _) => usize::from(depth.get()),
             _ => 1,
@@ -90,6 +93,7 @@ impl Arm {
             self,
             Self::Abmod32Stack(..)
                 | Self::GridStack(..)
+                | Self::Capri64Stack(..)
                 | Self::ArgandStack { .. }
                 | Self::GatedStack(..)
         )
@@ -102,7 +106,9 @@ impl Arm {
     fn grid_mask(self) -> Option<Placement> {
         match self {
             Self::Grid(mask) | Self::GridStack(_, mask) => Some(mask),
-            Self::GatedStack(..) => Some(Placement::ROTATE90_W32_HIDDEN_NORM),
+            Self::Capri64Stack(..) | Self::GatedStack(..) => {
+                Some(Placement::ROTATE90_W32_HIDDEN_NORM)
+            }
             Self::ArgandStack {
                 normalize_hidden, ..
             } => Some(if normalize_hidden {
@@ -118,7 +124,9 @@ impl Arm {
         self.grid_mask().is_some_and(|mask| mask.has(site))
     }
     fn width(self) -> usize {
-        if self.is_abmod32() || matches!(self, Self::Plain32 | Self::FfnNorm32) {
+        if matches!(self, Self::Capri64Stack(..)) {
+            stacks::Width::W64.get()
+        } else if self.is_abmod32() || matches!(self, Self::Plain32 | Self::FfnNorm32) {
             32
         } else {
             data::W
@@ -149,6 +157,7 @@ impl Arm {
                 | Self::Abmod32RawInput(_)
                 | Self::Grid(_)
                 | Self::GridStack(..)
+                | Self::Capri64Stack(..)
                 | Self::ArgandStack { .. }
                 | Self::GatedStack(..)
         )
@@ -482,13 +491,19 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        [cmd, depth, seed, cap, directory, rate] if cmd == "capri-sgd" => {
+        [cmd, depth, seed, cap, directory, rate, width @ ..] if cmd == "capri-sgd" => {
+            let width = match width {
+                [] => stacks::Width::FULL.get(),
+                [width] => width.parse()?,
+                _ => return Err("expected at most one capri-sgd width".into()),
+            };
             sweep::run_sgd(
                 depth.parse()?,
                 seed.parse()?,
                 cap.parse()?,
                 Path::new(directory),
                 rate.parse()?,
+                width,
             )
         }
         [cmd, depth, seed, cap, directory, optimizer @ ..] if cmd == "capri-wsd" => {
@@ -613,7 +628,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | capri-sgd DEPTH SEED CAP DIRECTORY LR | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

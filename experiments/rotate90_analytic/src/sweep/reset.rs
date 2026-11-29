@@ -77,6 +77,7 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
         directory,
         seed,
         cap,
+        score_every: 1,
         depth: None,
         width: Width::FULL,
         total: Placement::COUNT,

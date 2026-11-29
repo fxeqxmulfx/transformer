@@ -240,6 +240,47 @@ fn gpu_sgd_takes_constant_steps_on_full_and_partial_batches() -> Result<()> {
 
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
+fn gpu_w64_sgd_matches_the_fp64_stack() -> Result<()> {
+    use crate::{Arm, engine::Engine};
+    use std::num::NonZeroU16;
+
+    let depth = NonZeroU16::new(2).unwrap();
+    let arm = Arm::Capri64Stack(depth);
+    let width = arm.width();
+    let mut gpu = Engine::new(arm, 11)?;
+    let initial = Initialization::EMBEDDING_HE.weights(11, width, depth.get().into())?;
+    assert_eq!(gpu.params.read()?, initial);
+    let plain = Plain::at_width(
+        Placement::ROTATE90_W32_HIDDEN_NORM,
+        &initial,
+        depth.get().into(),
+        width,
+    );
+    let batch = rows(48, 9);
+    let (correct, loss) = gpu.score_in_batches(&batch)?;
+    let reference: Vec<_> = batch.iter().map(|&row| plain.score(row)).collect();
+    let expected_loss = reference.iter().map(|row| row.0).sum::<f64>() / batch.len() as f64;
+    assert_eq!(correct, reference.iter().filter(|row| row.1).count());
+    assert!(
+        (loss - expected_loss).abs() < 1e-3,
+        "{loss} vs {expected_loss}"
+    );
+    gpu.backward(batch.len())?;
+    let gradient = gpu.gradients.read()?;
+    let reference = plain.gradient(&batch, batch.len());
+    let want = [plain.e_gradient(&batch, &reference), reference.matrices].concat();
+    let error = relative(&gradient, &want);
+    assert!(error < 5e-3, "relative gradient error {error}");
+    let rate = 0.1f32;
+    gpu.update_sgd(rate)?;
+    for (i, next) in gpu.params.read()?.into_iter().enumerate() {
+        assert_eq!(next, (-rate).mul_add(gradient[i], initial[i]), "weight {i}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
 fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
     const DEPTH: usize = 2;
     const COUNT: usize = 512;

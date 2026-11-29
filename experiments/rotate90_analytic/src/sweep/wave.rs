@@ -1,9 +1,9 @@
 //! A wave of masks that train in lock step, and the cases that it finishes.
 use super::{OPTIMIZER, Placement, atomic_write, report, report::Stats};
+use crate::Result;
 use crate::cohort::{CHUNK, Trainer};
 use crate::data::HALF;
 use crate::stacks::Width;
-use crate::Result;
 use std::{fmt::Write, fs, path::Path};
 
 /// Masks that train together.
@@ -68,6 +68,7 @@ pub(super) struct Output<'a> {
     pub directory: &'a Path,
     pub seed: u32,
     pub cap: u32,
+    pub score_every: u32,
     pub depth: Option<std::num::NonZeroU16>,
     pub width: Width,
     pub total: u16,
