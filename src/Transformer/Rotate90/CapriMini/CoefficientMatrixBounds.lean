@@ -16,6 +16,17 @@ namespace Transformer.Rotate90.CapriMini.Paired
 
 variable {pairs : ℕ+} {bits : ℕ}
 
+def midpointMatrixBounds (A : BoundMatrix pairs bits) : BoundMatrix pairs bits :=
+  fun i j => .point (((A i j).lo + (A i j).hi) / 2) bits
+
+noncomputable def midpointMatrix (A : BoundMatrix pairs bits) :
+    Matrix (Channel pairs) (Channel pairs) ℝ :=
+  fun i j => ((((A i j).lo + (A i j).hi) / 2 : ℤ) : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
+
+theorem midpointMatrixBounds_sound (A : BoundMatrix pairs bits) :
+    (midpointMatrixBounds A).Encloses (midpointMatrix A) := fun i j =>
+  DyadicBounds.point_sound (((A i j).lo + (A i j).hi) / 2)
+
 /-- Store each column so the two projections reuse the same coefficients. -/
 abbrev BlockCoefficientColumns (pairs : ℕ+) (bits : ℕ) :=
   Vector (Vector (BoundVector pairs bits) 2) pairs

@@ -1417,9 +1417,10 @@ forward activation perturbations, and the matrix offsets. Each matrix
 gradient entry also combines the two effects of each forward source
 before multiplying by that source. The two transported matrices for each
 source are computed once per block and reused across the matrix gradient.
-The checker intersects these
-estimates with the direct intervals. When a forward step resets its
+The checker intersects these estimates with the direct intervals. When a forward step resets its
 reference, earlier blocks continue with their direct cotangent bounds.
+At `c60cb102`, the six-worker 96-bit replay enclosed update 1 with a
+maximum weight width of 129,842,435 units of 2⁻⁹⁶ in 520 seconds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed

@@ -65,20 +65,9 @@ theorem BoundForwardDifference.start_sound {X : BoundVector pairs bits} {x : Cha
     (hX : X.Encloses x) : (start X).Encloses x :=
   (start_paired_sound hX).forget
 
-def midpointMatrixBounds (A : BoundMatrix pairs bits) : BoundMatrix pairs bits :=
-  fun i j => .point (((A i j).lo + (A i j).hi) / 2) bits
-
-noncomputable def midpointMatrix (A : BoundMatrix pairs bits) :
-    Matrix (Channel pairs) (Channel pairs) ℝ :=
-  fun i j => ((((A i j).lo + (A i j).hi) / 2 : ℤ) : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
-
-theorem midpointMatrixBounds_sound (A : BoundMatrix pairs bits) :
-    (midpointMatrixBounds A).Encloses (midpointMatrix A) := fun i j =>
-  DyadicBounds.point_sound (((A i j).lo + (A i j).hi) / 2)
-
-def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
+def BoundForwardDifference.advanceWithTransport (D : BoundForwardDifference pairs bits)
     (gain : DyadicBounds bits) (A : BoundMatrix pairs bits) (F : BlockFrame pairs bits) :
-    Option (BoundForwardDifference pairs bits) := do
+    Option (BoundForwardDifference pairs bits × BlockTransportBounds pairs bits) := do
   let A₀ := midpointMatrixBounds A
   let F₀ ← blockFrame A₀ D.center
   let E ← blockSecantBounds gain A A₀ D.input D.center F F₀
@@ -86,32 +75,43 @@ def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
   let delta := differenceSumBounds terms
   let center := blockFrameOutput gain F₀
   let corrected := BoundVector.ofFn fun i => (center.get i).add (delta.get i)
-  return ⟨(blockFrameOutput gain F).intersect corrected, center, terms⟩
+  return (⟨(blockFrameOutput gain F).intersect corrected, center, terms⟩, E)
 
-theorem BoundForwardDifference.advance_paired_sound {D N : BoundForwardDifference pairs bits}
+def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
+    (gain : DyadicBounds bits) (A : BoundMatrix pairs bits) (F : BlockFrame pairs bits) :
+    Option (BoundForwardDifference pairs bits) :=
+  (D.advanceWithTransport gain A F).map Prod.fst
+
+theorem BoundForwardDifference.advanceWithTransport_sound {D N : BoundForwardDifference pairs bits}
     {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
-    {F : BlockFrame pairs bits} {x c : Channel pairs → ℝ}
+    {F : BlockFrame pairs bits} {x c : Channel pairs → ℝ} {R : BlockTransportBounds pairs bits}
     (hD : D.EnclosesAt x c) (hg : gain.Holds g) (hA : A.Encloses M) (hF : F.Encloses M x)
-    (h : D.advance gain A F = some N) :
-    N.EnclosesAt (Scale.block epsilon g M x) (Scale.block epsilon g (midpointMatrix A) c) := by
+    (h : D.advanceWithTransport gain A F = some (N, R)) :
+    let y := Scale.block epsilon g M x
+    let y₀ := Scale.block epsilon g (midpointMatrix A) c
+    N.EnclosesAt y y₀ ∧ R.EnclosesDifference (x - c) (y - y₀) := by
   let A₀ := midpointMatrixBounds A
   let M₀ := midpointMatrix A
   have hA₀ : A₀.Encloses M₀ := midpointMatrixBounds_sound A
   obtain ⟨hX, ts, hc, ht, heq⟩ := hD
-  unfold advance at h
-  change (blockFrame A₀ D.center).bind _ = some N at h
+  unfold advanceWithTransport at h
+  change (blockFrame A₀ D.center).bind _ = some (N, R) at h
   cases hF₀ : blockFrame A₀ D.center with
   | none => simp [hF₀] at h
   | some F₀ =>
     rw [hF₀] at h
-    change (blockSecantBounds gain A A₀ D.input D.center F F₀).bind _ = some N at h
+    change (blockSecantBounds gain A A₀ D.input D.center F F₀).bind _ = some (N, R) at h
     cases hE : blockSecantBounds gain A A₀ D.input D.center F F₀ with
     | none => simp [hE] at h
     | some E =>
       simp [hE] at h
-      subst N
+      obtain ⟨rfl, rfl⟩ := h
       have hRef := blockFrame_sound hA₀ hc hF₀
-      obtain ⟨T, B, f, hT, hB, hf, hDelta⟩ := blockSecantBounds_sound hg hA hA₀ hX hc hF hRef hE
+      have hTransport : E.EnclosesDifference (x - c)
+          (Scale.block epsilon g M x - Scale.block epsilon g M₀ c) :=
+        blockSecantBounds_sound hg hA hA₀ hX hc hF hRef hE
+      refine ⟨?_, hTransport⟩
+      obtain ⟨T, B, f, hT, hB, hf, hDelta⟩ := hTransport
       let shifted : List (DifferenceTerm pairs) := (B, f) :: ts.map fun t => (T * t.1, t.2)
       let terms : List (BoundDifferenceTerm pairs bits) :=
         (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mul t.1, t.2)
@@ -130,6 +130,20 @@ theorem BoundForwardDifference.advance_paired_sound {D N : BoundForwardDifferenc
       rw [Pi.sub_apply, sub_eq_iff_eq_add] at hi
       rw [hi, add_comm]
       exact DyadicBounds.add_sound (hCenter i) (hDiff i)
+
+theorem BoundForwardDifference.advance_paired_sound {D N : BoundForwardDifference pairs bits}
+    {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
+    {F : BlockFrame pairs bits} {x c : Channel pairs → ℝ}
+    (hD : D.EnclosesAt x c) (hg : gain.Holds g) (hA : A.Encloses M) (hF : F.Encloses M x)
+    (h : D.advance gain A F = some N) :
+    N.EnclosesAt (Scale.block epsilon g M x) (Scale.block epsilon g (midpointMatrix A) c) := by
+  cases hStep : D.advanceWithTransport gain A F with
+  | none => simp [advance, hStep] at h
+  | some result =>
+    obtain ⟨S, E⟩ := result
+    simp only [advance, hStep, Option.map_some, Option.some.injEq] at h
+    subst N
+    exact (advanceWithTransport_sound hD hg hA hF hStep).1
 
 theorem BoundForwardDifference.advance_sound {D N : BoundForwardDifference pairs bits}
     {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
@@ -160,26 +174,29 @@ example :
     let X : BoundVector 1 40 := BoundVector.ofFn fun _ => .exact 1 40
     let A : BoundMatrix 1 40 := fun _ _ => .exact 1 40
     let gain := DyadicBounds.exact 1 40
-    ∃ F S, blockFrame A X = some F ∧ (BoundForwardDifference.start X).advance gain A F = some S ∧
-      S.EnclosesAt (Scale.block epsilon 1 (fun _ _ => 1) (fun _ => 1))
-        (Scale.block epsilon 1 (midpointMatrix A) (midpointActivation X)) := by
+    let y := Scale.block epsilon 1 (fun (_ _ : Channel 1) => 1) (fun _ => 1)
+    let c := midpointActivation X
+    let y₀ := Scale.block epsilon 1 (midpointMatrix A) c
+    ∃ F S R, blockFrame A X = some F ∧ (BoundForwardDifference.start X).advanceWithTransport gain A F = some (S, R) ∧
+      S.EnclosesAt y y₀ ∧ R.EnclosesDifference ((fun _ => 1) - c) (y - y₀) := by
   let X : BoundVector 1 40 := BoundVector.ofFn fun _ => .exact 1 40
   let A : BoundMatrix 1 40 := fun _ _ => .exact 1 40
   let gain := DyadicBounds.exact 1 40
-  let run := (blockFrame A X).bind fun F => ((BoundForwardDifference.start X).advance gain A F).map (F, ·)
+  let run := (blockFrame A X).bind fun F => (BoundForwardDifference.start X).advanceWithTransport gain A F
   have hSome : run.isSome = true := by decide +kernel
   cases hF : blockFrame A X with
   | none => simp [run, hF] at hSome
   | some F =>
-    cases hS : (BoundForwardDifference.start X).advance gain A F with
+    cases hS : (BoundForwardDifference.start X).advanceWithTransport gain A F with
     | none => simp [run, hF, hS] at hSome
-    | some S =>
+    | some result =>
+      obtain ⟨S, R⟩ := result
       have hOne : (DyadicBounds.exact 1 40).Holds (1 : ℝ) := by
         simpa only [Int.cast_one] using DyadicBounds.exact_sound 1 40
       have hX : X.Encloses (fun _ => 1) := fun i => by simpa only [X, BoundVector.get_ofFn] using hOne
       have hA : A.Encloses (fun _ _ => 1) := fun _ _ => hOne
-      exact ⟨F, S, hF, hS,
-        BoundForwardDifference.advance_paired_sound (BoundForwardDifference.start_paired_sound hX)
+      exact ⟨F, S, R, hF, hS,
+        BoundForwardDifference.advanceWithTransport_sound (BoundForwardDifference.start_paired_sound hX)
           hOne hA (blockFrame_sound hA hX hF) hS⟩
 
 end Transformer.Rotate90.CapriMini.Paired

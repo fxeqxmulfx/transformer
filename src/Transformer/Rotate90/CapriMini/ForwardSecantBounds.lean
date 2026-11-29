@@ -130,6 +130,12 @@ structure BlockTransportBounds (pairs : ℕ+) (bits : ℕ) where
   forcingMap : BlockCoefficientColumns pairs bits
   forcing : BoundVector pairs bits
 
+/-- A common signed map of the input change, with a separate weight contribution. -/
+def BlockTransportBounds.EnclosesDifference (E : BlockTransportBounds pairs bits)
+    (dx dy : Channel pairs → ℝ) : Prop :=
+  ∃ (T B : Matrix (Channel pairs) (Channel pairs) ℝ) (f : Channel pairs → ℝ),
+    E.transport.Encloses T ∧ E.forcingMap.Encloses B ∧ E.forcing.Encloses f ∧ dy = T.mulVec dx + B.mulVec f
+
 def blockSecantBounds (gain : DyadicBounds bits) (A A₀ : BoundMatrix pairs bits)
     (X X₀ : BoundVector pairs bits) (F F₀ : BlockFrame pairs bits) : Option (BlockTransportBounds pairs bits) := do
   let R ← rmsSecantBounds X X₀ F.inputNorm F₀.inputNorm
