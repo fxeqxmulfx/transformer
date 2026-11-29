@@ -1030,6 +1030,92 @@ for seed in 11 17 23 29 37 41 43 47 53; do
 done
 ```
 
+#### W12 × 8 terminal stability
+
+The 2,316-parameter model uses the existing He initialization, mask 92
+and BF16 forward products. Evaluate all 4,656 held-out rows after
+every update. Record how many consecutive perfect evaluations end
+the curve as well as the first perfect update.
+
+On split 11, repeat WSD for 3,000 updates at peak LR 0.06 and 0.09,
+decay 0.0001 in both groups, beta1 0.9, beta2 0.95 and epsilon 1e-8.
+Continue to step 9,000 at 1%, 3%, 5%, 10% or 20% of the peak rate.
+The first 3,000 accuracy and loss records are identical to the
+original curves. The additional updates lower the loss and leave
+errors at the endpoint at all tested rates.
+
+Plain WSD at rates 0.06, 0.09 and 0.12 over 6,000 and 12,000 updates
+gives a perfect endpoint on split 11 at LR 0.12 and 6,000 updates.
+The same settings finish at 100% on split 17. On split 29, also
+test zero decay with beta2 0.99, rates 0.09, 0.12, 0.15 and 0.18,
+epsilon 1e-8 or 1e-4, and 12,000 updates. Extending the LR 0.18,
+epsilon 1e-8 run to 24,000 gives the first perfect endpoint on
+this split.
+
+| Split seed | Peak LR | Beta2 | Decay in both groups | Updates | First 100% | Consecutive 100% at end |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 11 | 0.12 | 0.95 | 0.0001 | 6,000 | 2,669 | 354 |
+| 17 | 0.12 | 0.95 | 0.0001 | 6,000 | 1,926 | 301 |
+| 29 | 0.18 | 0.99 | 0 | 24,000 | 18,456 | 488 |
+
+After the short WSD profile, train for another 3,000 updates at
+LR 0.0006. All three runs below preserve 100% throughout the
+extension.
+
+| Split seed | Training seed | First 100% | Consecutive 100% at step 9,000 |
+| ---: | ---: | ---: | ---: |
+| 11 | 11 | 2,669 | 3,354 |
+| 17 | 17 | 1,926 | 3,301 |
+| 61 | 103 | 3,898 | 3,557 |
+
+```sh
+out=experiments/rotate90_analytic/runs/capri-w12x8-stability/s11-n9000/wsd-polish-6000-0.005-lr0.12-b20.95-eps1e-8-wd0.0001-wde0.0001
+./experiments/rotate90_analytic/sweep.sh capri-adamw 12 8 11 9000 "$out" \
+    wsd-polish:6000:0.005 0.9 0.95 1e-8 0.12 0.0001
+```
+
+On split 17, continuation at LR 0.0018 ends with ten consecutive
+perfect evaluations. On split 29, extending the long profile by
+3,000 updates at LR 0.0009 or 0.0027 also gives a perfect endpoint,
+with 21 and 87 consecutive perfect evaluations, respectively.
+
+The short WSD profile is the 6,000-update, LR 0.12, decay 0.0001
+row in the table. The long profile is the 24,000-update, LR 0.18,
+zero-decay row. Both use beta1 0.9 and epsilon 1e-8. Run these on
+split seeds 11, 17, 23, 29, 37, 41, 43, 47 and 53. Sharing training
+seed 11 across the short runs gives a perfect endpoint on split 11.
+
+The bounded retry check accepts a run only if all of its final 100
+held-out evaluations are perfect. Preserve the split and try the
+short profile with its linked seed, then with training seeds 11,
+101 and 103. If needed, try the long profile with its linked seed
+and then with training seed 101. Run the same order on the nine
+previous splits and three fresh splits (59, 61 and 67).
+It succeeds on splits 11 and 17 with the linked short profile,
+29 with the linked long profile and 61 with the short profile
+and training seed 103. Retry acceptance uses the held-out scores.
+
+On split 53, the short profile with training seed 11 hits 100%
+at update 3,766. A constant continuation at LR 0.006 or 0.018
+to update 18,000 ends with one error. Extending the LR 0.018
+continuation to update 36,000 reaches a perfect endpoint with
+185 consecutive perfect evaluations. The full run takes 6.200 s
+on the GPU clock, with held-out evaluation included.
+
+On splits 37, 47 and 53, compare six more 12,000-update profiles.
+The first five use epsilon 1e-4 and embedding decay zero. Use
+cosine with (LR, beta2, FFN decay) of (0.12, 0.99, 0.001) and
+(0.18, 0.95, 0.003). Use WSD with (0.12, 0.95, 0.003),
+(0.18, 0.99, 0.003) and (0.18, 0.99, 0.01). Also try flat-cosine
+at LR 0.24, beta2 0.98, epsilon 1e-3 and zero decay. This last
+profile reaches 100% on split 53 and ends with three mistakes.
+The short profile on split 53 with training seed 11 and FFN decay
+0.0003 also finishes below 100% with 12,000 updates.
+
+Across the full search, stable endpoints are available on five
+of the twelve tested splits. The fixed retry order gives stable
+endpoints on four, including one of its three fresh splits.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
