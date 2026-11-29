@@ -207,6 +207,36 @@ impl<'a> Plain<'a> {
         )
     }
 
+    /// Unscaled FFN output propagated through the realized skip gains and final RMSNorm.
+    fn propagated_response(&self, pass: &Pass) -> [f64; W] {
+        let mut response = [0.0; W];
+        for layer in &pass.layers {
+            let skip = if self.on(Placement::SKIP) {
+                layer.inv_x
+            } else {
+                1.0
+            };
+            for (total, branch) in response.iter_mut().zip(&layer.act) {
+                *total = skip * *total + branch;
+            }
+        }
+        response.map(|v| v * pass.inv_h)
+    }
+
+    /// Average the response mean square over the calibration rows and channels.
+    pub fn response_energy(&self, rows: &[Row], scale: f64) -> f64 {
+        rows.iter()
+            .map(|&row| {
+                let pass = self.forward::<true>(row, scale);
+                self.propagated_response(&pass)
+                    .iter()
+                    .map(|v| v * v)
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / (rows.len() * W) as f64
+    }
+
     /// The gradient of the mean cross-entropy over `batch` equations, of which `rows` are some:
     /// the matrices by layer, the rows of E that the keys are, and at the sum of the operands of
     /// each row.
@@ -346,6 +376,29 @@ impl<'a> Plain<'a> {
             }
         }
         result
+    }
+}
+
+#[test]
+fn propagated_response_recovers_the_residual_readout() {
+    use crate::data::{Split, initial};
+    let layers = 8;
+    let weights = initial(11, W, layers);
+    let split = Split::new(11);
+    for mask in [Placement(28), Placement(92)] {
+        let plain = Plain::new(mask, &weights, layers);
+        for &row in &split.train[..8] {
+            for scale in [0.044, 0.25, 0.91] {
+                let pass = plain.forward::<true>(row, scale);
+                let response = plain.propagated_response(&pass);
+                let skip =
+                    pass.layers.iter().map(|layer| layer.inv_x).product::<f64>() * pass.inv_h;
+                for (channel, contribution) in response.into_iter().enumerate() {
+                    let reconstructed = skip * pass.layers[0].x[channel] + scale * contribution;
+                    assert!((pass.h[channel] - reconstructed).abs() < 1e-12);
+                }
+            }
+        }
     }
 }
 

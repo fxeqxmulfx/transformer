@@ -128,13 +128,14 @@ fn common_scale_adjoint_matches_central_differences() {
 
 fn measure(
     root: &Path,
-    shape: Shape,
+    depth: usize,
+    scale_depth: usize,
     panels: [(&str, &[Row]); 2],
     summary: &mut impl Write,
     layers: &mut impl Write,
 ) -> Result<()> {
-    let Shape { depth, scale_depth } = shape;
-    let alpha = f64::from((2.0 * scale_depth as f32).sqrt().recip());
+    let shape = Shape::at_scale_depth(depth, scale_depth);
+    let alpha = f64::from(shape.scale);
     let directory = root.join(format!("depth-{depth}-scale-{scale_depth}"));
     fs::create_dir(&directory)?;
     let mut capture = Capture::new(&directory, depth)?;
@@ -218,13 +219,7 @@ fn gpu_measure_common_scale_gradient() -> Result<()> {
     writeln!(summary, "{columns},loss,d_loss_d_alpha,d_loss_d_log_alpha")?;
     writeln!(layers, "{columns},layer,d_loss_d_alpha")?;
     for (depth, scale_depth) in [(16, 16), (16, 256), (256, 256), (256, 16)] {
-        measure(
-            &root,
-            Shape { depth, scale_depth },
-            panels,
-            &mut summary,
-            &mut layers,
-        )?;
+        measure(&root, depth, scale_depth, panels, &mut summary, &mut layers)?;
     }
     Ok(())
 }

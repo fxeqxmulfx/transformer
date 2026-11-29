@@ -65,18 +65,22 @@ fn slots_that_fit(wanted: usize, depth: usize) -> usize {
     wanted.min(BUDGET / (4 * floats + 12 * logged)).max(1)
 }
 
-/// The layer count and the depth used in the FFN multiplier 1/sqrt(2 * scale_depth).
+/// The layer count and the common FFN multiplier.
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
     pub depth: usize,
-    pub scale_depth: usize,
+    pub scale: f32,
 }
 
 impl Shape {
     pub(crate) fn at_depth(depth: usize) -> Self {
+        Self::at_scale_depth(depth, depth)
+    }
+
+    pub(crate) fn at_scale_depth(depth: usize, scale_depth: usize) -> Self {
         Self {
             depth,
-            scale_depth: depth,
+            scale: (2.0 * scale_depth as f32).sqrt().recip(),
         }
     }
 }
@@ -120,9 +124,8 @@ pub(super) fn run_from(
     let batches: Vec<Vec<Row>> = (0..cap)
         .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
         .collect();
-    let Shape { depth, scale_depth } = shape;
+    let Shape { depth, scale } = shape;
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
-    let scale = (2.0 * scale_depth as f32).sqrt().recip();
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
     let schedule = Schedule::new(&stacks.cuda, &batches, &split.heldout, optimizer)?;
     drop(batches);

@@ -10,6 +10,8 @@ mod reset;
 mod tests;
 mod wave;
 pub use depth::{run_depth, run_depth_masks};
+#[cfg(test)]
+pub(crate) use depth::run_depth_mask_at_scale;
 pub(crate) use report::Stats;
 pub use reset::reset;
 

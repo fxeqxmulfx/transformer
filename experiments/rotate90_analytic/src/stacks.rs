@@ -11,6 +11,8 @@ use crate::{AdamW, Placement, Result};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
 #[cfg(test)]
+mod energy_calibration;
+#[cfg(test)]
 mod plain;
 mod program;
 mod run;

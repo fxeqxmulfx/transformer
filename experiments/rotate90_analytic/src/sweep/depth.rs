@@ -18,6 +18,12 @@ use std::{
 /// Masks that may train together, if the GPU has the memory.
 const TOGETHER: usize = 128;
 
+struct Selection<'a> {
+    shape: stacks::Shape,
+    scale_record: String,
+    masks: &'a [u16],
+}
+
 pub fn run_depth(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Result<()> {
     run_queue(depth, seed, cap, directory, 0..Placement::COUNT)
 }
@@ -44,7 +50,44 @@ pub fn run_depth_masks(
         cap,
         directory,
         masks.iter().copied(),
-        Some((scale_depth, &masks)),
+        Some(Selection {
+            shape: stacks::Shape::at_scale_depth(
+                usize::from(depth.get()),
+                usize::from(scale_depth.get()),
+            ),
+            scale_record: format!("scale_depth={scale_depth}"),
+            masks: &masks,
+        }),
+    )
+}
+
+/// A calibration coefficient is measured directly and need not correspond to an integer depth.
+#[cfg(test)]
+pub(crate) fn run_depth_mask_at_scale(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    mask: Placement,
+    scale: f32,
+) -> Result<()> {
+    if !scale.is_finite() || scale <= 0.0 || mask.0 >= Placement::COUNT {
+        return Err("expected a finite positive multiplier and a mask ID in 0..512".into());
+    }
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        std::iter::once(mask.0),
+        Some(Selection {
+            shape: stacks::Shape {
+                depth: usize::from(depth.get()),
+                scale,
+            },
+            scale_record: format!("alpha={scale}"),
+            masks: &[mask.0],
+        }),
     )
 }
 
@@ -64,7 +107,7 @@ fn run(
     cap: u32,
     directory: &Path,
     queue: impl IntoIterator<Item = u16>,
-    selection: Option<(NonZeroU16, &[u16])>,
+    selection: Option<Selection<'_>>,
 ) -> Result<()> {
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
@@ -73,13 +116,19 @@ fn run(
     let _lock = writer_lock(directory)?;
     let manifest = directory.join("protocol.txt");
     let mut protocol = protocol(depth, seed, cap);
-    let mut shape = stacks::Shape::at_depth(usize::from(depth.get()));
-    let total = if let Some((scale_depth, masks)) = selection {
-        shape.scale_depth = usize::from(scale_depth.get());
-        writeln!(protocol, "scale_depth={scale_depth}\nmasks={masks:?}")?;
-        masks.len() as u16
+    let (shape, total) = if let Some(Selection {
+        shape,
+        scale_record,
+        masks,
+    }) = selection
+    {
+        writeln!(protocol, "{scale_record}\nmasks={masks:?}")?;
+        (shape, masks.len() as u16)
     } else {
-        Placement::COUNT
+        (
+            stacks::Shape::at_depth(usize::from(depth.get())),
+            Placement::COUNT,
+        )
     };
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != protocol {

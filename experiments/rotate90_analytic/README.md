@@ -917,6 +917,61 @@ for trial in 16:16 16:64 16:256 64:32 64:64 64:128 64:256 \
 done
 ```
 
+### Residual energy calibration at shallow depths
+
+Does the depth-256 calibration transfer to two, four and eight blocks at
+width 32? Use seeds 11, 17 and 23 and both masks 28 and 92. For each seed
+and mask, measure the unscaled output response at initialization with
+the standard scale at depth 256. At the target depth measure it once with
+the target's standard scale. Both measurements use the same first 128
+training rows and the FP64 reference with BF16 forward factors. Include
+the final RMSNorm gain in mask 92's response.
+
+Use `sqrt(E_256/(512*E_L))` as the fixed calibrated gain and compare it
+with `1/sqrt(2*L)` from the same initialization. Round gains to FP32
+for the GPU. Measure the response again with the calibrated gain before
+the first update to see how the skip gains and branch outputs change the
+realized budget. Each training trajectory stops at its first perfect
+held-out score or 20,000 updates, using the same optimizer and minibatches
+within each seed.
+
+Calibration raised the multiplier in all 18 pairs. The resulting
+initial budgets moved closer to their depth-256 targets in every pair.
+They reached 61.7–91.4% of their targets across all depths, compared
+with 26.3–58.8% at the standard scale. Changing the multiplier reduced
+the energy of the unscaled response relative to its pilot value in
+every case. The frozen-response formula predicts exact matching on the
+pilot, and measuring the response again exposes the change in the
+actual trajectory at initialization.
+
+The table gives updates to 100% for seeds 11 / 17 / 23. Parentheses give
+peak held-out correct counts from runs that used all 20,000 updates.
+
+| Depth | Mask | Standard | Calibrated |
+| ---: | ---: | --- | --- |
+| 2 | 28 | 4,389 / 7,063 / 7,126 | (4,654) / 1,272 / 2,588 |
+| 2 | 92 | (4,654) / 2,190 / 8,295 | 1,124 / 2,600 / 904 |
+| 4 | 28 | 801 / 3,691 / 2,567 | 1,408 / 4,880 / 1,009 |
+| 4 | 92 | 2,094 / 5,921 / 2,357 | 2,341 / 3,665 / (4,634) |
+| 8 | 28 | 1,264 / 2,373 / 466 | 4,896 / 2,679 / 1,014 |
+| 8 | 92 | 4,232 / 2,405 / 2,026 | 2,563 / 1,395 / (4,575) |
+
+The standard gain reaches 100% in 17 of 18 runs, and the calibrated gain
+in 15. The calibrated gain reaches 100% first in eight pairs, and the
+standard gain in ten. Closer matching of the initial response energy
+accompanies both speedups and slowdowns. The unconditional local-write
+bound uses only depth since RMS averages over width. The output energy
+is a property of the actual propagated branches, and all of these
+training comparisons use width 32.
+
+```sh
+cd experiments/rotate90_analytic
+mkdir -p runs
+export ROTATE90_ENERGY_CALIBRATION_DIR="$(mktemp -d "$PWD/runs/shallow-energy-calibration.XXXXXXXX")"
+cargo test --release --locked propagated_response_recovers_the_residual_readout
+cargo test --release --locked gpu_calibrate_shallow_residual_energy -- --ignored --nocapture --test-threads=1
+```
+
 ### Scale gradient during training
 
 Does adding final RMSNorm change the gradient of the loss with respect to
