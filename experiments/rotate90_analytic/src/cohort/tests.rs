@@ -1,3 +1,6 @@
+//! The cohort against the single-model engine and against plain Rust FP64.
+mod train;
+
 use super::*;
 use crate::data::{Sampler, Split};
 use crate::{AdamW, Arm, engine::Engine};

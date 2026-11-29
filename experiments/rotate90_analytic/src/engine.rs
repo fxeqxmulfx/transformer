@@ -3,6 +3,8 @@ use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
 mod prediction;
+#[cfg(test)]
+pub(crate) mod probe;
 mod stack;
 use stack::Stack;
 

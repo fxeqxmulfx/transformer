@@ -3,6 +3,8 @@ use crate::data::{HALF, P, Row};
 use crate::{Placement, Result};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
+#[cfg(test)]
+mod plain;
 mod program;
 #[cfg(test)]
 mod tests;
@@ -18,6 +20,19 @@ fn pack(rows: &[Row]) -> Vec<u32> {
     packed
 }
 
+/// The rows of the current batch, for every slot.
+struct Rows {
+    /// What the hidden matrix multiplies, and what the readout multiplies.
+    inputs: Buffer<f32>,
+    hidden: Buffer<f32>,
+    /// Gradients of the scores, of the preactivation and of the sum of the operands.
+    dlogits: Buffer<f32>,
+    dpre: Buffer<f32>,
+    draw: Buffer<f32>,
+    /// The preactivation itself, which the backward pass reads again.
+    spill: Buffer<f32>,
+}
+
 pub struct Cohort {
     pub cuda: Cuda,
     kernels: gpu::Kernels,
@@ -25,6 +40,7 @@ pub struct Cohort {
     masks: Buffer<u32>,
     params: Buffer<f32>,
     unit: Buffer<f32>,
+    rows: Rows,
     losses: Buffer<f32>,
     hits: Buffer<u32>,
 }
@@ -34,12 +50,21 @@ impl Cohort {
         let cuda = Cuda::new()?;
         let slots = masks.len();
         let masks: Vec<_> = masks.iter().map(|mask| u32::from(mask.0)).collect();
+        let channels = || cuda.alloc(slots * gpu::TRAIN_ROWS * gpu::W);
         Ok(Self {
             kernels: gpu::Kernels::load(&cuda)?,
             slots,
             masks: cuda.upload(&masks)?,
             params: cuda.alloc(slots * gpu::PARAMETERS)?,
             unit: cuda.alloc(slots * P * gpu::W)?,
+            rows: Rows {
+                inputs: channels()?,
+                hidden: channels()?,
+                dlogits: cuda.alloc(slots * gpu::TRAIN_ROWS * gpu::CLASS_ROW)?,
+                dpre: channels()?,
+                draw: channels()?,
+                spill: channels()?,
+            },
             losses: cuda.alloc(slots * PADDED)?,
             hits: cuda.alloc(slots)?,
             cuda,
@@ -52,6 +77,29 @@ impl Cohort {
                 Grid::new(self.slots as u32, P as u32),
                 self.unit.ptr(),
                 self.params.ptr(),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Forward and backward over the rows of a batch, without the sums over rows.
+    fn train(&self, tokens: &Buffer<u32>, count: usize) -> Result<()> {
+        let grid = Grid::new(self.slots as u32, gpu::TRAIN_THREADS as u32)
+            .with_shared(gpu::TRAIN_SHARED as u32);
+        unsafe {
+            self.kernels.train(
+                grid,
+                self.rows.inputs.ptr(),
+                self.rows.hidden.ptr(),
+                self.rows.dlogits.ptr(),
+                self.rows.dpre.ptr(),
+                self.rows.draw.ptr(),
+                self.rows.spill.ptr(),
+                self.params.ptr(),
+                self.unit.ptr(),
+                self.masks.ptr(),
+                tokens.ptr(),
+                count as u32,
             )?;
         }
         Ok(())
