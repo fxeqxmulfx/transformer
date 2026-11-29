@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMini.BlockAdjointCoefficientBounds
-public import Transformer.Rotate90.CapriMini.ForwardDifferenceBounds
+public import Transformer.Rotate90.CapriMini.BlockCotangentBounds
 public import Transformer.Rotate90.CapriMini.StackAdjoint
 
 /-!
@@ -27,21 +27,26 @@ structure BoundStackAdjoint (pairs : ℕ+) (bits : ℕ) (I : Type*) where
   output : BoundVector pairs bits
   coefficients : BlockCoefficientColumns pairs bits
   inverse : DyadicBounds bits
+  reference : Option (BoundVector pairs bits)
 
 def BoundStackAdjoint.Encloses (R : BoundStackAdjoint pairs bits I)
     (r : StackAdjoint (Channel pairs) I) (x : Channel pairs → ℝ) : Prop :=
   R.input.Encloses r.input ∧ (∀ t, (R.matrices t).Encloses (r.matrices t)) ∧ R.last.Encloses x
 
 def stackAdjointBoundsWithOutput {P : Type*} (gain : DyadicBounds bits) (A : I → BoundMatrix pairs bits)
-    (finish : BoundForwardDifference pairs bits → NormFrame pairs bits → Option (BoundVector pairs bits × P)) :
+    (finish : BoundForwardDifference pairs bits → NormFrame pairs bits →
+      Option (BoundVector pairs bits × Option (BoundVector pairs bits) × P)) :
     List I → BoundForwardDifference pairs bits → Option (BoundStackAdjoint pairs bits I × P)
   | [], D => (refinedNormFrame D.input).bind fun F =>
-    (finish D F).map fun (U, output) =>
-      (⟨U, fun _ _ _ => .exact 0 bits, F, U, .identity pairs bits, .exact 1 bits⟩, output)
+    (finish D F).map fun (U, reference, output) =>
+      (⟨U, fun _ _ _ => .exact 0 bits, F, U, .identity pairs bits, .exact 1 bits, reference⟩, output)
   | t :: ts, D =>
     (blockFrame (A t) D.input).bind fun F =>
-      (stackAdjointBoundsWithOutput gain A finish ts (D.advanceOrReset gain (A t) F)).map fun (later, output) =>
-        let here := blockFrameAdjoint gain (A t) F later.input
+      let shift := D.advance gain (A t) F
+      let next := shift.getD (BoundForwardDifference.start (blockFrameOutput gain F))
+      (stackAdjointBoundsWithOutput gain A finish ts next).map fun (later, output) =>
+        let reference := if shift.isSome then later.reference else none
+        let here := blockCotangentBounds gain (A t) D F later.input reference
         let projection := blockInputProjectionBounds gain (A t) F
         let localInput := projection.scaledApply F.inputNorm.inverse later.input
         let coefficients := if ts.isEmpty then projection else projection.mul later.coefficients
@@ -49,32 +54,33 @@ def stackAdjointBoundsWithOutput {P : Type*} (gain : DyadicBounds bits) (A : I �
         let composedInput := coefficients.scaledApply factor later.output
         (⟨(here.input.intersect localInput).intersect composedInput, (fun s i j =>
           (later.matrices s i j).add (if s = t then
-            (here.normalized.get i).mul (here.preactivation.get j) else .exact 0 bits)),
-          later.last, later.output, coefficients, factor⟩, output)
+            here.weights i j else .exact 0 bits)), later.last, later.output, coefficients, factor, here.reference⟩, output)
 
 def stackAdjointBounds (gain : DyadicBounds bits) (A : I → BoundMatrix pairs bits)
     (finish : NormFrame pairs bits → BoundVector pairs bits) (layers : List I) (X : BoundVector pairs bits) :
     Option (BoundStackAdjoint pairs bits I) :=
-  (stackAdjointBoundsWithOutput gain A (fun _ F => some (finish F, ())) layers
+  (stackAdjointBoundsWithOutput gain A (fun _ F => some (finish F, none, ())) layers
     (BoundForwardDifference.start X)).map Prod.fst
 
 private theorem stackAdjointBounds_transfer_sound {P : Type*} {gain : DyadicBounds bits} {α : ℝ}
     {A : I → BoundMatrix pairs bits} {M : I → Channel pairs → Channel pairs → ℝ}
-    {finish : BoundForwardDifference pairs bits → NormFrame pairs bits → Option (BoundVector pairs bits × P)}
-    {f : (Channel pairs → ℝ) → Channel pairs → ℝ}
+    {finish : BoundForwardDifference pairs bits → NormFrame pairs bits →
+      Option (BoundVector pairs bits × Option (BoundVector pairs bits) × P)}
+    {f f₀ : (Channel pairs → ℝ) → Channel pairs → ℝ}
     {valid : (Channel pairs → ℝ) → P → Prop}
     (hα : gain.Holds α) (hA : ∀ t, (A t).Encloses (M t))
-    (hf : ∀ D F x {U p}, D.Encloses x → F.Encloses x → finish D F = some (U, p) →
-      U.Encloses (f x) ∧ valid x p)
+    (hf : ∀ D F x c {U V p}, D.EnclosesAt x c → F.Encloses x → finish D F = some (U, V, p) →
+      U.Encloses (f x) ∧ (∀ U₀, V = some U₀ → U₀.Encloses (f₀ c)) ∧ valid x p)
     (layers : List I)
-    {D : BoundForwardDifference pairs bits} {x : Channel pairs → ℝ}
+    {D : BoundForwardDifference pairs bits} {x c : Channel pairs → ℝ}
     {R : BoundStackAdjoint pairs bits I} {p : P}
-    (hD : D.Encloses x) (h : stackAdjointBoundsWithOutput gain A finish layers D = some (R, p)) :
+    (hD : D.EnclosesAt x c) (h : stackAdjointBoundsWithOutput gain A finish layers D = some (R, p)) :
     let final := Scale.stack epsilon α (layers.map M) x
     let transfer := stackInputTransfer α M layers x
     R.Encloses (stackAdjoint α M f layers x) final ∧ R.output.Encloses (f final) ∧
-      R.coefficients.Encloses transfer.2 ∧ R.inverse.Holds transfer.1 ∧ valid final p := by
-  induction layers generalizing D x R p with
+      R.coefficients.Encloses transfer.2 ∧ R.inverse.Holds transfer.1 ∧ valid final p ∧
+      ∀ U₀, R.reference = some U₀ → U₀.Encloses (stackAdjoint α (fun t => midpointMatrix (A t)) f₀ layers c).input := by
+  induction layers generalizing D x c R p with
   | nil =>
     cases hn : refinedNormFrame D.input with
     | none => simp [stackAdjointBoundsWithOutput, hn] at h
@@ -82,34 +88,57 @@ private theorem stackAdjointBounds_transfer_sound {P : Type*} {gain : DyadicBoun
       cases hOut : finish D F with
       | none => simp [stackAdjointBoundsWithOutput, hn, hOut] at h
       | some Fin =>
-        rcases Fin with ⟨U, p₀⟩
+        rcases Fin with ⟨U, V, p₀⟩
         simp only [stackAdjointBoundsWithOutput, hn, Option.bind_some, hOut, Option.map_some,
           Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         have hz := refinedNormFrame_sound hD.1 hn
-        obtain ⟨hu, hv⟩ := hf D F x hD hz hOut
+        obtain ⟨hu, href, hv⟩ := hf D F x c hD hz hOut
         exact ⟨⟨hu, fun _ _ _ => by
           simpa only [stackAdjoint, Int.cast_zero] using DyadicBounds.exact_sound 0 bits, hz⟩,
           hu, BlockCoefficientColumns.identity_sound pairs bits, by
-            simpa only [stackInputTransfer, Int.cast_one] using DyadicBounds.exact_sound 1 bits, hv⟩
+            simpa only [stackInputTransfer, Int.cast_one] using DyadicBounds.exact_sound 1 bits, hv, href⟩
   | cons t ts ih =>
     cases hF : blockFrame (A t) D.input with
     | none => simp [stackAdjointBoundsWithOutput, hF] at h
     | some F =>
-      cases hR : stackAdjointBoundsWithOutput gain A finish ts (D.advanceOrReset gain (A t) F) with
-      | none => simp [stackAdjointBoundsWithOutput, hF, hR] at h
+      let shift := D.advance gain (A t) F
+      let N := shift.getD (BoundForwardDifference.start (blockFrameOutput gain F))
+      cases hR : stackAdjointBoundsWithOutput gain A finish ts N with
+      | none =>
+        dsimp only [N, shift] at hR
+        simp [stackAdjointBoundsWithOutput, hF, hR] at h
       | some result =>
         rcases result with ⟨later, p₀⟩
+        have hTail := hR
+        dsimp only [N, shift] at hR
         simp only [stackAdjointBoundsWithOutput, hF, Option.bind_some, hR, Option.map_some,
           Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         have hF' := blockFrame_sound (hA t) hD.1 hF
-        obtain ⟨hLater, hOutput, hCoefficients, hInverse, hv⟩ :=
-          ih (BoundForwardDifference.advanceOrReset_sound hD hα (hA t) hF') hR
-        have hHere := blockFrameAdjoint_sound hα (hA t) hF' hLater.1
+        let next := Scale.block epsilon α (M t) x
+        let nextC := Scale.block epsilon α (midpointMatrix (A t)) c
+        let resetC := midpointActivation (blockFrameOutput gain F)
+        let reference := if shift.isSome then nextC else resetC
+        have hN : N.EnclosesAt next reference := by
+          cases hs : shift with
+          | none => simpa only [N, reference, hs, Option.getD_none, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+              using BoundForwardDifference.start_paired_sound (blockFrameOutput_sound hα hF')
+          | some S => simpa only [N, reference, hs, Option.getD_some, Option.isSome_some, ↓reduceIte]
+              using BoundForwardDifference.advance_paired_sound hD hα (hA t) hF' hs
+        obtain ⟨hLater, hOutput, hCoefficients, hInverse, hv, hReference⟩ := ih hN hTail
+        have hRef (V : BoundVector pairs bits) :
+            (if shift.isSome then later.reference else none) = some V →
+              V.Encloses (stackAdjoint α (fun s => midpointMatrix (A s)) f₀ ts nextC).input := by
+          cases hs : shift with
+          | none => simp
+          | some S =>
+            intro hV
+            have hV' : later.reference = some V := by simpa only [hs, Option.isSome_some, ↓reduceIte] using hV
+            simpa only [reference, hs, Option.isSome_some, ↓reduceIte] using hReference V hV'
+        have hHere := blockCotangentBounds_sound hα (hA t) hD hF' hLater.1 hRef
         have hProjection := blockInputProjectionBounds_sound hα (hA t) hF'
         let P := blockInputProjectionBounds gain (A t) F
-        let next := Scale.block epsilon α (M t) x
         let T := stackInputTransfer α M ts next
         have hProduct : (if ts.isEmpty then P else P.mul later.coefficients).Encloses
             (blockInputProjection α (M t) x * T.2) := by
@@ -129,20 +158,21 @@ private theorem stackAdjointBounds_transfer_sound {P : Type*} {gain : DyadicBoun
           rw [stackAdjoint_input_mulVec]
           exact hWhole i
         have hInput := BoundVector.intersect_sound hTight hComposed
-        refine ⟨⟨hInput, fun s i j => ?_, hLater.2.2⟩, hOutput, hProduct, hFactor, hv⟩
+        refine ⟨⟨hInput, fun s i j => ?_, hLater.2.2⟩, hOutput, hProduct, hFactor, hv, hHere.2.2⟩
         apply DyadicBounds.add_sound (hLater.2.1 s i j)
         by_cases he : s = t
-        · simpa only [he, ite_true] using DyadicBounds.mul_sound (hHere.2.1 i) (hHere.2.2 j)
+        · simpa only [he, ite_true] using hHere.2.1 i j
         · simpa only [he, ite_false, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
 
 theorem stackAdjointBoundsWithOutput_sound {P : Type*} {gain : DyadicBounds bits} {α : ℝ}
     {A : I → BoundMatrix pairs bits} {M : I → Channel pairs → Channel pairs → ℝ}
-    {finish : BoundForwardDifference pairs bits → NormFrame pairs bits → Option (BoundVector pairs bits × P)}
-    {f : (Channel pairs → ℝ) → Channel pairs → ℝ}
+    {finish : BoundForwardDifference pairs bits → NormFrame pairs bits →
+      Option (BoundVector pairs bits × Option (BoundVector pairs bits) × P)}
+    {f f₀ : (Channel pairs → ℝ) → Channel pairs → ℝ}
     {valid : (Channel pairs → ℝ) → P → Prop}
     (hα : gain.Holds α) (hA : ∀ t, (A t).Encloses (M t))
-    (hf : ∀ D F x {U p}, D.Encloses x → F.Encloses x → finish D F = some (U, p) →
-      U.Encloses (f x) ∧ valid x p)
+    (hf : ∀ D F x c {U V p}, D.EnclosesAt x c → F.Encloses x → finish D F = some (U, V, p) →
+      U.Encloses (f x) ∧ (∀ U₀, V = some U₀ → U₀.Encloses (f₀ c)) ∧ valid x p)
     (layers : List I)
     {X : BoundVector pairs bits} {x : Channel pairs → ℝ}
     {R : BoundStackAdjoint pairs bits I} {p : P}
@@ -150,8 +180,8 @@ theorem stackAdjointBoundsWithOutput_sound {P : Type*} {gain : DyadicBounds bits
     (h : stackAdjointBoundsWithOutput gain A finish layers (BoundForwardDifference.start X) = some (R, p)) :
     let final := Scale.stack epsilon α (layers.map M) x
     R.Encloses (stackAdjoint α M f layers x) final ∧ valid final p :=
-  let hR := stackAdjointBounds_transfer_sound hα hA hf layers (BoundForwardDifference.start_sound hX) h
-  ⟨hR.1, hR.2.2.2.2⟩
+  let hR := stackAdjointBounds_transfer_sound hα hA hf layers (BoundForwardDifference.start_paired_sound hX) h
+  ⟨hR.1, hR.2.2.2.2.1⟩
 
 theorem stackAdjointBounds_sound {gain : DyadicBounds bits} {α : ℝ}
     {A : I → BoundMatrix pairs bits} {M : I → Channel pairs → Channel pairs → ℝ}
@@ -163,7 +193,7 @@ theorem stackAdjointBounds_sound {gain : DyadicBounds bits} {α : ℝ}
     {R : BoundStackAdjoint pairs bits I}
     (hX : X.Encloses x) (h : stackAdjointBounds gain A finish layers X = some R) :
     R.Encloses (stackAdjoint α M f layers x) (Scale.stack epsilon α (layers.map M) x) := by
-  let done := stackAdjointBoundsWithOutput gain A (fun _ F => some (finish F, ())) layers
+  let done := stackAdjointBoundsWithOutput gain A (fun _ F => some (finish F, none, ())) layers
     (BoundForwardDifference.start X)
   change done.map Prod.fst = some R at h
   cases hd : done with
@@ -172,11 +202,13 @@ theorem stackAdjointBounds_sound {gain : DyadicBounds bits} {α : ℝ}
     rcases output with ⟨S, p⟩
     simp only [hd, Option.map_some, Option.some.injEq] at h
     subst R
-    refine (stackAdjointBoundsWithOutput_sound (valid := fun _ _ => True) hα hA ?_ layers hX hd).1
-    intro D F x U p hD hF hp
-    have hU := congrArg Prod.fst (Option.some.inj hp)
-    change finish F = U at hU
-    rw [← hU]
-    exact ⟨hf F x hF, trivial⟩
+    refine (stackAdjointBoundsWithOutput_sound (f₀ := f) (valid := fun _ _ => True) hα hA ?_ layers hX hd).1
+    intro D F x c U V p hD hF hp
+    change some (finish F, none, ()) = some (U, V, p) at hp
+    obtain ⟨hU, hV⟩ := Prod.mk.inj (Option.some.inj hp)
+    have hV' : none = V := congrArg Prod.fst hV
+    subst U
+    subst V
+    exact ⟨hf F x hF, by simp, trivial⟩
 
 end Transformer.Rotate90.CapriMini.Paired

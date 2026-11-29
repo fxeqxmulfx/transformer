@@ -39,7 +39,8 @@ theorem projectedTableEffectBounds_sound {P : BlockCoefficientColumns pairs bits
 
 def terminalAdjointSecantBounds (W : Coordinate pairs depth → DyadicBounds bits)
     (D : BoundForwardDifference pairs bits) (F F₀ : NormFrame pairs bits)
-    (P₀ K : Vector (DyadicBounds bits) 97) (target : Token) : Option (BoundVector pairs bits) :=
+    (P₀ K : Vector (DyadicBounds bits) 97) (target : Token) :
+    Option (BoundVector pairs bits × BoundVector pairs bits) :=
   (rmsRootSlopeBounds D.input D.center F F₀).map fun G =>
     let S := rmsSecantMatrixBounds G F F₀
     let U₀ := centeredReadoutAdjointBounds (midpointWeightBox W) P₀ target
@@ -55,12 +56,12 @@ def terminalAdjointSecantBounds (W : Coordinate pairs depth → DyadicBounds bit
     let residual := lossCotangentBounds P₀ target
     let table := Vector.ofFn fun q =>
       projectedTableEffectBounds P (B.get q) F₀.value (offsets.get q) (residual.get q)
-    BoundVector.ofFn fun i => (V₀.get i).add
-      (F.inverse.mul ((activation.get i).add (DyadicBounds.sum fun q : Token => (table.get q).get i)))
+    (BoundVector.ofFn fun i => (V₀.get i).add
+      (F.inverse.mul ((activation.get i).add (DyadicBounds.sum fun q : Token => (table.get q).get i))), V₀)
 
 theorem terminalAdjointSecantBounds_sound {W : Coordinate pairs depth → DyadicBounds bits}
     {w : Weights pairs depth} {D : BoundForwardDifference pairs bits} {F F₀ : NormFrame pairs bits}
-    {P₀ K : Vector (DyadicBounds bits) 97} {target : Token} {V : BoundVector pairs bits}
+    {P₀ K : Vector (DyadicBounds bits) 97} {target : Token} {V V₀ : BoundVector pairs bits}
     {x c : Channel pairs → ℝ} {ts : List (DifferenceTerm pairs)} {p p₀ omega : Token → ℝ}
     (hW : ∀ k, (W k).Holds (w k)) (hX : D.input.Encloses x) (hc : D.center.Encloses c)
     (hTerms : List.Forall₂ BoundDifferenceTerm.Encloses D.terms ts) (hDifference : x - c = differenceSum ts)
@@ -69,13 +70,14 @@ theorem terminalAdjointSecantBounds_sound {W : Coordinate pairs depth → Dyadic
     (hp : let z := tiedReadout (embedding w) (rmsNorm epsilon x)
           let z₀ := tiedReadout (embedding (midpointWeights W)) (rmsNorm epsilon c)
           ∀ q, p q - p₀ q = omega q * (z q - z₀ q) - p₀ q * ∑ j, omega j * (z j - z₀ j))
-    (h : terminalAdjointSecantBounds W D F F₀ P₀ K target = some V) :
-    V.Encloses (rmsTangent x (readoutAdjoint (embedding w) (lossCotangent p target))) := by
+    (h : terminalAdjointSecantBounds W D F F₀ P₀ K target = some (V, V₀)) :
+    V.Encloses (rmsTangent x (readoutAdjoint (embedding w) (lossCotangent p target))) ∧
+      V₀.Encloses (rmsTangent c (readoutAdjoint (embedding (midpointWeights W)) (lossCotangent p₀ target))) := by
   cases hG : rmsRootSlopeBounds D.input D.center F F₀ with
   | none => simp [terminalAdjointSecantBounds, hG] at h
   | some G =>
-    simp only [terminalAdjointSecantBounds, hG, Option.map_some, Option.some.injEq] at h
-    subst V
+    simp only [terminalAdjointSecantBounds, hG, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
     let E := embedding w
     let E₀ := embedding (midpointWeights W)
     let d₀ := lossCotangent p₀ target
@@ -119,7 +121,7 @@ theorem terminalAdjointSecantBounds_sound {W : Coordinate pairs depth → Dyadic
           ((rmsAdjointProjection x).mulVec (f q)) :=
       projectedTableEffectBounds_sound hProj (hB q) hF₀.1 (hOffsets q)
         (lossCotangentBounds_sound hP₀ target q)
-    intro i
+    refine ⟨fun i => ?_, hBase⟩
     have hSum : (DyadicBounds.sum fun q : Token => (table.get q).get i).Holds
         (∑ q, (rmsAdjointProjection x).mulVec (f q) i) := by
       apply DyadicBounds.sum_sound

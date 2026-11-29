@@ -65,10 +65,21 @@ theorem BoundForwardDifference.start_sound {X : BoundVector pairs bits} {x : Cha
     (hX : X.Encloses x) : (start X).Encloses x :=
   (start_paired_sound hX).forget
 
+def midpointMatrixBounds (A : BoundMatrix pairs bits) : BoundMatrix pairs bits :=
+  fun i j => .point (((A i j).lo + (A i j).hi) / 2) bits
+
+noncomputable def midpointMatrix (A : BoundMatrix pairs bits) :
+    Matrix (Channel pairs) (Channel pairs) ℝ :=
+  fun i j => ((((A i j).lo + (A i j).hi) / 2 : ℤ) : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
+
+theorem midpointMatrixBounds_sound (A : BoundMatrix pairs bits) :
+    (midpointMatrixBounds A).Encloses (midpointMatrix A) := fun i j =>
+  DyadicBounds.point_sound (((A i j).lo + (A i j).hi) / 2)
+
 def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
     (gain : DyadicBounds bits) (A : BoundMatrix pairs bits) (F : BlockFrame pairs bits) :
     Option (BoundForwardDifference pairs bits) := do
-  let A₀ : BoundMatrix pairs bits := fun i j => .point (((A i j).lo + (A i j).hi) / 2) bits
+  let A₀ := midpointMatrixBounds A
   let F₀ ← blockFrame A₀ D.center
   let E ← blockSecantBounds gain A A₀ D.input D.center F F₀
   let terms := (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mul t.1, t.2)
@@ -77,19 +88,15 @@ def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
   let corrected := BoundVector.ofFn fun i => (center.get i).add (delta.get i)
   return ⟨(blockFrameOutput gain F).intersect corrected, center, terms⟩
 
-noncomputable def midpointMatrix (A : BoundMatrix pairs bits) :
-    Matrix (Channel pairs) (Channel pairs) ℝ :=
-  fun i j => ((((A i j).lo + (A i j).hi) / 2 : ℤ) : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
-
 theorem BoundForwardDifference.advance_paired_sound {D N : BoundForwardDifference pairs bits}
     {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
     {F : BlockFrame pairs bits} {x c : Channel pairs → ℝ}
     (hD : D.EnclosesAt x c) (hg : gain.Holds g) (hA : A.Encloses M) (hF : F.Encloses M x)
     (h : D.advance gain A F = some N) :
     N.EnclosesAt (Scale.block epsilon g M x) (Scale.block epsilon g (midpointMatrix A) c) := by
-  let A₀ : BoundMatrix pairs bits := fun i j => .point (((A i j).lo + (A i j).hi) / 2) bits
+  let A₀ := midpointMatrixBounds A
   let M₀ := midpointMatrix A
-  have hA₀ : A₀.Encloses M₀ := fun i j => DyadicBounds.point_sound _
+  have hA₀ : A₀.Encloses M₀ := midpointMatrixBounds_sound A
   obtain ⟨hX, ts, hc, ht, heq⟩ := hD
   unfold advance at h
   change (blockFrame A₀ D.center).bind _ = some N at h

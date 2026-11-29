@@ -1392,7 +1392,19 @@ A shared exponential slope contributes to both the numerator and the
 denominator change in softmax. The checker combines the signed readout
 and final RMSNorm matrices before applying each forward perturbation.
 It also combines the two direct terms of each tied embedding offset
-before applying that offset.
+before applying that offset. At `cfba6f0e`, `96 --replay 2` enclosed
+update 2 with a maximum weight width of 2,544,243,642 units of 2⁻⁹⁶
+in 1,484 seconds.
+
+The [residual cotangent enclosure](../../src/Transformer/Rotate90/CapriMini/BlockCotangentBounds.lean)
+uses the same reference activation and reference matrix as the forward
+pass. When the actual and reference ReLU masks agree, it combines the
+two RMSNorm projections before applying the incoming cotangent, the
+forward activation perturbations, and the matrix offsets. Each matrix
+gradient entry also combines the two effects of each forward source
+before multiplying by that source. The checker intersects these
+estimates with the direct intervals. When a forward step resets its
+reference, earlier blocks continue with their direct cotangent bounds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed

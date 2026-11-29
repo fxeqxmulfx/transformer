@@ -38,17 +38,21 @@ def BoundVector.Encloses (X : BoundVector pairs bits) (x : Channel pairs → ℝ
 def BoundMatrix.Encloses (A : BoundMatrix pairs bits) (M : Channel pairs → Channel pairs → ℝ) :
     Prop := ∀ i j, (A i j).Holds (M i j)
 
+def dyadicIntersection (A B : DyadicBounds bits) : DyadicBounds bits :=
+  ⟨max A.lo B.lo, min A.hi B.hi⟩
+
+theorem dyadicIntersection_sound {A B : DyadicBounds bits} {x : ℝ}
+    (hA : A.Holds x) (hB : B.Holds x) : (dyadicIntersection A B).Holds x := by
+  simp only [dyadicIntersection, DyadicBounds.Holds, Int.cast_max, Int.cast_min]
+  exact ⟨max_le hA.1 hB.1, le_min hA.2 hB.2⟩
+
 /-- Intersect enclosures of the same cotangent, coordinate by coordinate. -/
 def BoundVector.intersect (A B : BoundVector pairs bits) : BoundVector pairs bits :=
-  BoundVector.ofFn fun i =>
-    let a := A.get i
-    let b := B.get i
-    ⟨max a.lo b.lo, min a.hi b.hi⟩
+  BoundVector.ofFn fun i => dyadicIntersection (A.get i) (B.get i)
 
 theorem BoundVector.intersect_sound {A B : BoundVector pairs bits} {x : Channel pairs → ℝ}
     (hA : A.Encloses x) (hB : B.Encloses x) : (A.intersect B).Encloses x := fun i => by
-  simp only [intersect, get_ofFn, DyadicBounds.Holds, Int.cast_max, Int.cast_min]
-  exact ⟨max_le (hA i).1 (hB i).1, le_min (hA i).2 (hB i).2⟩
+  simpa only [intersect, get_ofFn] using dyadicIntersection_sound (hA i) (hB i)
 
 def meanSquareBounds (x : BoundVector pairs bits) : DyadicBounds bits :=
   (DyadicBounds.sum fun i => ((x.get i).mul (x.get i)).relu).mul
