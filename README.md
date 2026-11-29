@@ -33,7 +33,8 @@ and FP64 changed 7 of 16 predictions on repeated-token inputs.
 [Checkpoint replay](experiments/modular_composition/README.md#residual-and-numerical-follow-up) ·
 [Replay measurements](experiments/modular_composition/precision_diagnostics.json)
 
-capri-mini is the real width-32 Rotate90 model with mask 92.
+capri-mini is the real width-32 Rotate90 model with mask 92 and Gaussian
+initialization with variance `2/32` for the embedding and FFN.
 [Model and launch commands](experiments/rotate90_analytic/README.md#capri-mini)
 
 **Rotate90 with the same Peri-Norm feed-forward block peaked at 94.67% in

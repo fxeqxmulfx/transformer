@@ -22,12 +22,10 @@ case "${1:-depth}" in
         layers=${2:-16}
         seed=${3:-11}
         cap=${4:-20000}
-        model=$command
         default_mask=92
-        case "$command" in
-            capri-mini) model=rotate90 ;;
-            rotate90-argand) default_mask=28 ;;
-        esac
+        if [[ $command == rotate90-argand ]]; then
+            default_mask=28
+        fi
         mask=${5-$default_mask}
         if (( $# > 5 )) || [[ $command == capri-mini && $# -gt 4 ]] ||
             [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
@@ -42,9 +40,9 @@ case "${1:-depth}" in
         if [[ $mask == 92 ]]; then
             mask_suffix=-mask92
         fi
-        model_out=${SWEEP_DIR:-"$experiment/runs/${model}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
+        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
         build
-        if [[ $model == rotate90 ]]; then
+        if [[ $command != rotate90-argand ]]; then
             echo "$command W32, mask $mask: $model_out"
             model_args=("$command" "$layers" "$seed" "$cap" "$model_out")
             if [[ $command == rotate90 ]]; then
@@ -206,8 +204,8 @@ case "${1:-depth}" in
         ;;
     -h|--help)
         echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
-        echo "capri-mini starts or resumes the real W32 ReLU model with mask 92 (defaults: 16 layers, seed 11, 20000 updates)."
-        echo "rotate90 runs the real W32 model with optional mask 28 or 92 (default 92)."
+        echo "capri-mini starts or resumes W32 ReLU with mask 92 and Gaussian variance 2/32 for E and FFN (defaults: 16 layers, seed 11, 20000 updates)."
+        echo "rotate90 runs the historical W32 benchmark with embedding variance 1/32 and mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]] compares the capri-mini activations at depth 256."
         echo "capri-inits [MAX_UPDATES [INITIALIZATION ...]] compares initializations on seeds 11, 17 and 23. CAPRI_INIT_DEPTH defaults to 256."

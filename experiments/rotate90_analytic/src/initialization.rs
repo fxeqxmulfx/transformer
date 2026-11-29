@@ -24,6 +24,7 @@ pub(crate) struct Initialization(pub &'static str, Change);
 
 impl Initialization {
     pub const BASELINE: Self = Self("he-normal", Change::Baseline);
+    pub const EMBEDDING_HE: Self = Self("embedding-he", Change::EmbeddingScale(SQRT_2));
     pub const DEFAULTS: [Self; 20] = [
         Self::BASELINE,
         Self("xavier-normal", Change::FfnScale(FRAC_1_SQRT_2)),
@@ -47,7 +48,7 @@ impl Initialization {
         Self("embedding-row-rms", Change::EmbeddingRowRms),
     ];
     const FOLLOW_UP: [Self; 3] = [
-        Self("embedding-he", Change::EmbeddingScale(SQRT_2)),
+        Self::EMBEDDING_HE,
         Self("embedding-sign", Change::EmbeddingSign),
         Self("swapped-variances", Change::SwapVariances),
     ];

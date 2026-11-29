@@ -76,5 +76,6 @@ budget from depth 256 to any finite stack with positive response energy.
 It also gives the sharp uniform local-write budget for mask 28.
 
 `CapriMini` specifies the W32 ReLU stack with mask 92, tied readout,
-depth-scaled writes and He normal FFN initialization.
+depth-scaled writes and initial Gaussian variance `2/32` for both the
+tied embedding and the He normal FFN.
 -/

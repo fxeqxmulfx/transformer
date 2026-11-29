@@ -479,10 +479,19 @@ fn main() -> Result<()> {
         [cmd, depth, seed, cap, directory, mask @ ..]
             if cmd == "capri-mini" || cmd == "rotate90" =>
         {
-            if cmd == "capri-mini" && !mask.is_empty() {
-                return Err("capri-mini uses mask 92. Pass depth, seed, cap and directory.".into());
-            }
             let depth: NonZeroU16 = depth.parse()?;
+            if cmd == "capri-mini" {
+                if !mask.is_empty() {
+                    return Err("capri-mini uses mask 92. Pass depth, seed, cap and directory.".into());
+                }
+                return sweep::run_initialization(
+                    initialization::Initialization::EMBEDDING_HE,
+                    depth,
+                    seed.parse()?,
+                    cap.parse()?,
+                    Path::new(directory),
+                );
+            }
             let mask = rotate90_mask(mask, Placement::ROTATE90_W32_HIDDEN_NORM)?;
             sweep::run_depth_masks(
                 depth,

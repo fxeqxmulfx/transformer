@@ -67728,7 +67728,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 ### `Transformer.Rotate90`
 
-**[Transformer.Rotate90](src/Transformer/Rotate90.lean)** — 80 lines, aggregator
+**[Transformer.Rotate90](src/Transformer/Rotate90.lean)** — 81 lines, aggregator
 
 **[Transformer.Rotate90.Basic](src/Transformer/Rotate90/Basic.lean)** — 197 lines
 
@@ -67821,7 +67821,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 ### `Transformer.Rotate90.CapriMini`
 
-**[Transformer.Rotate90.CapriMini.Defs](src/Transformer/Rotate90/CapriMini/Defs.lean)** — 105 lines
+**[Transformer.Rotate90.CapriMini.Defs](src/Transformer/Rotate90/CapriMini/Defs.lean)** — 102 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -67835,12 +67835,12 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`residualGain`](src/Transformer/Rotate90/CapriMini/Defs.lean#L53) | def |  |
 | [`hidden`](src/Transformer/Rotate90/CapriMini/Defs.lean#L58) | def |  |
 | [`logit`](src/Transformer/Rotate90/CapriMini/Defs.lean#L64) | def |  |
-| [`initialVariance`](src/Transformer/Rotate90/CapriMini/Defs.lean#L70) | def |  |
-| [`initializationLaw`](src/Transformer/Rotate90/CapriMini/Defs.lean#L75) | def |  |
-| [`initializationLaw_map_eval`](src/Transformer/Rotate90/CapriMini/Defs.lean#L79) | theorem | proved |
-| [`channelOffset`](src/Transformer/Rotate90/CapriMini/Defs.lean#L85) | def |  |
-| [`coordinateOffset`](src/Transformer/Rotate90/CapriMini/Defs.lean#L89) | def |  |
-| [`initialWeights`](src/Transformer/Rotate90/CapriMini/Defs.lean#L95) | def |  |
+| [`initialVariance`](src/Transformer/Rotate90/CapriMini/Defs.lean#L69) | def |  |
+| [`initializationLaw`](src/Transformer/Rotate90/CapriMini/Defs.lean#L72) | def |  |
+| [`initializationLaw_map_eval`](src/Transformer/Rotate90/CapriMini/Defs.lean#L76) | theorem | proved |
+| [`channelOffset`](src/Transformer/Rotate90/CapriMini/Defs.lean#L82) | def |  |
+| [`coordinateOffset`](src/Transformer/Rotate90/CapriMini/Defs.lean#L86) | def |  |
+| [`initialWeights`](src/Transformer/Rotate90/CapriMini/Defs.lean#L92) | def |  |
 
 ### `Transformer.Rotate90.ComplexProduct`
 

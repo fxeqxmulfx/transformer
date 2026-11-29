@@ -64,20 +64,17 @@ noncomputable def hidden {depth : ℕ+} (w : Weights depth) (a b : Token) : Chan
 noncomputable def logit {depth : ℕ+} (w : Weights depth) (a b q : Token) : ℝ :=
   tiedReadout (embedding w) (hidden w a b) q
 
-/-- Variance `1/32` for embedding coordinates and He normal variance
-`2/32` for every FFN coefficient, with standard deviation `1/4`
-since each layer has fan-in 32. -/
-noncomputable def initialVariance {depth : ℕ+} : Coordinate depth → ℝ≥0
-  | .inl _ => 1 / 32
-  | .inr _ => 2 / 32
+/-- Shared Gaussian variance `2/32` for embeddings and FFN coefficients.
+This is He normal for the FFN fan-in 32, with standard deviation `1/4`. -/
+noncomputable def initialVariance : ℝ≥0 := 2 / 32
 
 /-- The Gaussian design law chooses each scalar independently with mean zero. -/
 noncomputable def initializationLaw (depth : ℕ+) : Measure (Weights depth) :=
-  Measure.pi fun i => gaussianReal 0 (initialVariance i)
+  Measure.pi fun _ : Coordinate depth => gaussianReal 0 initialVariance
 
 /-- Each coordinate of the Gaussian initialization has its specified marginal. -/
 theorem initializationLaw_map_eval (depth : ℕ+) (i : Coordinate depth) :
-    (initializationLaw depth).map (Function.eval i) = gaussianReal 0 (initialVariance i) := by
+    (initializationLaw depth).map (Function.eval i) = gaussianReal 0 initialVariance := by
   rw [initializationLaw, Measure.pi_map_eval]
   simp
 
@@ -93,7 +90,7 @@ def coordinateOffset {depth : ℕ+} : Coordinate depth → ℕ
 
 /-- Real-arithmetic seeded weights using the lab's Box–Muller stream. -/
 noncomputable def initialWeights (depth : ℕ+) (seed : UInt32) : Weights depth :=
-  fun i => SiLU.normalEntry (SiLU.weightSeed seed) (coordinateOffset i) (initialVariance i)
+  fun i => SiLU.normalEntry (SiLU.weightSeed seed) (coordinateOffset i) initialVariance
 
 example : coordinateOffset (.inl (96, (15, 1)) : Coordinate 256) = 3103 := by decide
 

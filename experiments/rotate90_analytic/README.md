@@ -700,8 +700,9 @@ multiplier `1/sqrt(2*L)` across `L` ReLU blocks. The input is the raw
 tied embedding sum with a quarter-turn on the second operand. Each block
 has its own width-32 matrix.
 
-The embedding coefficients are initialized with Gaussian variance `1/32`.
-The FFN uses He normal with variance `2/32`.
+The embeddings and FFN matrices start from centered Gaussian weights with
+variance `2/32` and standard deviation `1/4`. This is the `embedding-he`
+configuration from the initialization sweep.
 
 ```text
 x = E[a] + J(E[b])
@@ -733,22 +734,24 @@ The arguments are layers, seed and maximum updates, with defaults 16,
 FP32 backward pass and W32 Fast AdamW. It scores all 4,656 held-out rows
 every update and stops at the first perfect score, the cap or a nonfinite
 loss. The default output directory is
-`runs/rotate90-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`
-under this experiment. The earlier `rotate90` command uses the same
-directory and accepts an optional mask after the budget. Its mask-28
-runs use the name without the mask suffix.
+`runs/capri-mini-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`
+under this experiment. The `rotate90` benchmark command uses Gaussian
+embedding variance `1/32`, accepts an optional mask after the budget
+and records its results under `runs/rotate90-w32-*`.
 Set `SWEEP_DIR` to override the output path. Each directory contains the
 protocol, report, summary and the case's curve and best weights when it
 has a finite evaluation. Rerunning the same command retains its completed case.
 
-With seed 11, the first perfect held-out scores came at updates 768 and
-394 for depths 16 and 256, respectively.
+With seed 11, the first perfect held-out scores came at updates 2,019,
+917 and 2,174 for depths 16, 256 and 512, respectively. The depth-256
+and depth-512 scores, losses and best weights reproduced the corresponding
+`embedding-he` runs exactly.
 
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
-the tied embeddings and W32 Fast AdamW. The reference uses seed 11 and
-a cap of 1,000 updates on the fixed mod-97 split. Identity is a linear
+the original tied embedding variance `1/32` and W32 Fast AdamW. The reference
+uses seed 11 and a cap of 1,000 updates on the fixed mod-97 split. Identity is a linear
 control. Leaky ReLU has slope 0.01 on the negative side, and GELU uses
 the tanh approximation.
 
