@@ -866,6 +866,71 @@ channels and weights stay zero, and RMSNorm divides by the active width.
 Saved `best.f32` weights are compact, with the `97 × d` table followed by
 the `L` row-major `d × d` matrices.
 
+The compression search used seed 11, 3,000 updates and the same WSD and
+held-out split as the optimizer sweep. The following rows are Cartesian
+products of their width, depth, peak rate and decay values.
+
+| Width | Depth | Peak LR | WD |
+| --- | --- | --- | --- |
+| 32 | 2, 4, 8, 16, 32, 64, 128 | 0.02, 0.04, 0.08 | 0.0001 |
+| 8, 16, 24 | 4, 8, 16, 32, 64 | 0.03, 0.06, 0.1 | 0.0001 |
+| 12, 14, 18, 20, 22 | 8 | 0.04, 0.06, 0.09 | 0.0001 |
+| 12 | 12, 24, 48 | 0.04, 0.06, 0.09 | 0.0001 |
+| 16 | 6, 10 | 0.04, 0.06, 0.08 | 0.0001 |
+| 16 | 8 | 0.045, 0.05, 0.06, 0.075 | 0, 0.0001, 0.003, 0.03 |
+| 24 | 8 | 0.03 | 0, 0.003, 0.03 |
+| 32 | 4 | 0.08 | 0, 0.003, 0.03 |
+| 32 | 2, 3 | 0.04, 0.05, 0.06 | 0.0001, 0.003, 0.03 |
+| 10 | 8, 12, 16, 24 | 0.06, 0.09, 0.12 | 0.0001 |
+| 12 | 8 | 0.05, 0.06, 0.075, 0.09 | 0, 0.001, 0.003, 0.01 |
+| 12 | 12 | 0.09 | 0, 0.003, 0.03 |
+
+Timing uses the per-update CUDA event clock in `curve.csv`, including
+held-out evaluation and excluding build and initialization. Each run
+trains one model at a time on an RTX 3050 Laptop GPU.
+
+The union contains 165 configurations. Of these, 31 had at most 36,000
+parameters and finished at 100% on seed 11. Repeat those on seeds 17 and
+23 with the same settings. The four configurations that finished at
+100% on all three seeds then run on fresh seeds 29, 37 and 41.
+The reference is W32, depth 256, peak LR 0.02 and WD 0.0001,
+timed again with the same executable.
+
+| Width × depth | Parameters | Peak LR | WD | Final 100%, seeds 11/17/23 | Final 100%, seeds 29/37/41 | Median seconds to first 100%, seeds 11/17/23 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 × 8 | 3,600 | 0.075 | 0 | 3/3 | 0/3 | 0.456 |
+| 32 × 2 | 5,152 | 0.05 | 0.003 | 3/3 | 0/3 | 0.186 |
+| 32 × 8 | 11,296 | 0.08 | 0.0001 | 3/3 | 1/3 | 0.508 |
+| 32 × 32 | 35,872 | 0.04 | 0.0001 | 3/3 | 2/3 | 0.481 |
+| 32 × 256 | 265,248 | 0.02 | 0.0001 | 3/3 | 1/3 | 3.023 |
+
+The 3,600- and 5,152-parameter configurations each reached 100% on the
+first three seeds and stayed below 100% on the three fresh seeds.
+W32 at depth 32 finished at 100% on five of six seeds. The reference
+reached 100% at least once on all six and finished there on four.
+
+To tune against the failure on seed 41, screen W32 at depths 16, 24,
+32 and 48 with peak rates 0.03, 0.035, 0.04 and 0.05 and decay 0.0001
+and 0.001. Also screen W28 at depths 24 and 32 with peak rates 0.04
+and 0.06 and decay 0.0001. Of the 36 configurations, 26 finished
+at 100%. Repeat those in seed order 17, 23, 29, 37 and 11, stopping
+the confirmation at the first run that ends below 100%.
+
+Nine configurations finished at 100% on all six seeds. Six of them
+were W32 at depth 24. Within this round, the smallest shape that finished
+at 100% on all six seeds and the fastest configuration by median time
+to first 100% were both W32 at depth 24 with peak LR 0.05 and WD 0.001.
+Its 27,680 parameters are 9.58 times fewer than the reference's. Across
+the same six seeds, the median time to first 100% was 0.255 s versus
+3.696 s, and the median time for the full budget was 1.103 s versus
+8.556 s. All six seeds participated in this round of tuning.
+
+```sh
+for seed in 11 17 23 29 37 41; do
+    ./experiments/rotate90_analytic/sweep.sh capri-wsd 24 "$seed" 3000 0.05 0.001
+done
+```
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
