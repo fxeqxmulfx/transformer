@@ -1,11 +1,18 @@
 use super::{Placement, atomic_write, wave::Output};
-use crate::{Result, data::HALF, stacks::Width};
+use crate::{AdamW, Result, data::HALF, stacks::Width};
 use std::{fmt::Write, fs, num::NonZeroU16, path::Path};
 
 pub(super) const STATS_HEADER: &str =
     "stop_step,stop_correct,best_step,best_correct,first99,first100";
 pub(super) const CURVE_HEADER: &str =
     "step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds";
+
+pub(super) fn adamw_description(optimizer: AdamW) -> String {
+    format!(
+        "AdamW lr={}, wd(E)={}, wd(A)={}.",
+        optimizer.learning_rate, optimizer.embedding_decay, optimizer.weight_decay
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stats {
@@ -185,10 +192,7 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         .filter(|(_, s)| s.first99.is_some())
         .count();
     let mut text = format!(
-        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\nAdamW lr={}, wd(E)={}, wd(A)={}.\n\nCompleted {}/{total}. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
-        optimizer.learning_rate,
-        optimizer.embedding_decay,
-        optimizer.weight_decay,
+        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\n{optimizer}\n\nCompleted {}/{total}. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
         completed.len()
     );
     if let Some(depth) = depth {

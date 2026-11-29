@@ -80,7 +80,7 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
         depth: None,
         width: Width::FULL,
         total: Placement::COUNT,
-        optimizer: OPTIMIZER,
+        optimizer: super::report::adamw_description(OPTIMIZER),
         completed: Vec::new(),
     }
     .report(None)?;

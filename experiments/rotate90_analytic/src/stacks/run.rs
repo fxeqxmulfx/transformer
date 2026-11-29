@@ -1,7 +1,7 @@
 //! The schedule of slots. A mask trains in one slot from its first update to its last, and when it
 //! stops, the next mask of the queue takes the slot: no slot is without work while the queue has
 //! masks.
-use super::{CHUNK, Pending, Schedule, Stacks, Width, gpu};
+use super::{CHUNK, Pending, Schedule, Stacks, Update, Width, gpu};
 use crate::activations::Activation;
 use crate::adamw_plan::AdamWPlan;
 use crate::data::{HALF, P, Row, Sampler, Split};
@@ -76,7 +76,7 @@ pub(crate) struct Shape {
     pub scale: f32,
     pub activation: Activation,
     pub initialization: Initialization,
-    pub adamw: AdamWPlan,
+    pub update: Update,
     pub training: TrainingOptions,
 }
 
@@ -98,7 +98,7 @@ impl Shape {
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
-            adamw: AdamWPlan::FAST,
+            update: Update::AdamW(AdamWPlan::FAST),
             training: TrainingOptions::default(),
         }
     }
@@ -164,7 +164,7 @@ pub(super) fn run_from(
         &batches,
         &split.heldout,
         optimizer,
-        shape.adamw,
+        shape.update,
     )?;
     drop(batches);
     println!(
@@ -268,7 +268,7 @@ pub(super) fn run_from(
                 }
                 cases.observe(mask, step, correct, loss, seconds)?;
                 busy.scored = true;
-                let finished = (shape.adamw.stop_at_perfect() && correct == HALF) || step == cap;
+                let finished = (shape.update.stop_at_perfect() && correct == HALF) || step == cap;
                 #[cfg(test)]
                 if finished || step == base + columns {
                     cases.checkpoint(mask, step, finished, || {

@@ -1983,12 +1983,12 @@ pub mod kernels {
         sub.rn.f32(p, p, g);
     }
 
-    /// The words of E: one AdamW update of each row, whose gradient comes from its lookups by the
+    /// The words of E: one update of each row, whose gradient comes from its lookups by the
     /// operands (numerator and denominator) and from the keys. The sites that the mask normalizes
     /// take their gradient through the norm of the row. One block per slot, one thread per word.
     #[reqntid(97)]
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn update_words<const PROBE: bool>(
+    #[instances((false, false), (true, false), (false, true), (true, true))]
+    pub unsafe extern "ptx-kernel" fn update_words<const PROBE: bool, const SGD: bool>(
         params: *mut f32,
         moments: *mut f32,
         variances: *mut f32,
@@ -2033,21 +2033,27 @@ pub mod kernels {
         ld.global.u32(count, [p]);
         setp.gt.u32(two, count, 256);
         let (rate, decay, bc1, root, speed, shrink): (f32, f32, f32, f32, f32, f32);
-        mad.wide.u32(p, bi, 16, scalars);
-        ld.global.v4.f32((rate, decay, bc1, root), [p]);
-        div.rn.f32(speed, rate, bc1);
-        mul.rn.f32(shrink, rate, embedding_decay);
-        sub.rn.f32(shrink, 1.0, shrink);
+        if SGD {
+            ld.global.f32(rate, [scalars]);
+        } else {
+            mad.wide.u32(p, bi, 16, scalars);
+            ld.global.v4.f32((rate, decay, bc1, root), [p]);
+            div.rn.f32(speed, rate, bc1);
+            mul.rn.f32(shrink, rate, embedding_decay);
+            sub.rn.f32(shrink, 1.0, shrink);
+        }
 
         note("the state of the word");
         let (value, m, v): ([f32; 32], [f32; 32], [f32; 32]);
         let (pp, mp, vp): (u64, u64, u64);
         mad.wide.u32(pp, slot, params_bytes, params);
         mad.wide.u32(pp, word, 4 * W, pp);
-        mad.wide.u32(mp, slot, params_bytes, moments);
-        mad.wide.u32(mp, word, 4 * W, mp);
-        mad.wide.u32(vp, slot, params_bytes, variances);
-        mad.wide.u32(vp, word, 4 * W, vp);
+        if !SGD {
+            mad.wide.u32(mp, slot, params_bytes, moments);
+            mad.wide.u32(mp, word, 4 * W, mp);
+            mad.wide.u32(vp, slot, params_bytes, variances);
+            mad.wide.u32(vp, word, 4 * W, vp);
+        }
         for k in 0..8 {
             ld.global.v4.f32(
                 (
@@ -2058,14 +2064,16 @@ pub mod kernels {
                 ),
                 [pp + 16 * k],
             );
-            ld.global.v4.f32(
-                (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
-                [mp + 16 * k],
-            );
-            ld.global.v4.f32(
-                (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
-                [vp + 16 * k],
-            );
+            if !SGD {
+                ld.global.v4.f32(
+                    (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
+                    [mp + 16 * k],
+                );
+                ld.global.v4.f32(
+                    (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
+                    [vp + 16 * k],
+                );
+            }
         }
 
         note("the gradient of the word as a class, from the halves of the batch");
@@ -2205,11 +2213,19 @@ pub mod kernels {
                 );
             }
         }
-        for j in 0..32 {
-            adamw(
-                value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
-                epsilon,
-            );
+        if SGD {
+            let negative_rate: f32;
+            neg.f32(negative_rate, rate);
+            for j in 0..32 {
+                fma.rn.f32(value[j], negative_rate, g[j], value[j]);
+            }
+        } else {
+            for j in 0..32 {
+                adamw(
+                    value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+                    epsilon,
+                );
+            }
         }
         for k in 0..8 {
             st.global.v4.f32(
@@ -2221,22 +2237,24 @@ pub mod kernels {
                     value[4 * k + 3],
                 ),
             );
-            st.global.v4.f32(
-                [mp + 16 * k],
-                (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
-            );
-            st.global.v4.f32(
-                [vp + 16 * k],
-                (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
-            );
+            if !SGD {
+                st.global.v4.f32(
+                    [mp + 16 * k],
+                    (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
+                );
+                st.global.v4.f32(
+                    [vp + 16 * k],
+                    (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
+                );
+            }
         }
     }
 
-    /// The matrices of the layers: one AdamW update of each weight. One block per layer of each
+    /// The matrices of the layers: one update of each weight. One block per layer of each
     /// slot, whose 128 threads take eight weights each.
     #[reqntid(128)]
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn update_matrices<const PROBE: bool>(
+    #[instances((false, false), (true, false), (false, true), (true, true))]
+    pub unsafe extern "ptx-kernel" fn update_matrices<const PROBE: bool, const SGD: bool>(
         params: *mut f32,
         moments: *mut f32,
         variances: *mut f32,
@@ -2288,11 +2306,15 @@ pub mod kernels {
         ld.global.u32(count, [p]);
         setp.gt.u32(two, count, 256);
         let (rate, decay, bc1, root, speed, shrink): (f32, f32, f32, f32, f32, f32);
-        mad.wide.u32(p, bi, 16, scalars);
-        ld.global.v4.f32((rate, decay, bc1, root), [p]);
-        div.rn.f32(speed, rate, bc1);
-        mul.rn.f32(shrink, rate, decay);
-        sub.rn.f32(shrink, 1.0, shrink);
+        if SGD {
+            ld.global.f32(rate, [scalars]);
+        } else {
+            mad.wide.u32(p, bi, 16, scalars);
+            ld.global.v4.f32((rate, decay, bc1, root), [p]);
+            div.rn.f32(speed, rate, bc1);
+            mul.rn.f32(shrink, rate, decay);
+            sub.rn.f32(shrink, 1.0, shrink);
+        }
 
         mul.lo.u32(index, layer, W * W);
         add.u32(index, index, E);
@@ -2301,10 +2323,12 @@ pub mod kernels {
         mul.wide.u32(off, index, 4);
         mad.wide.u32(pp, slot, params_bytes, params);
         add.u64(pp, pp, off);
-        mad.wide.u32(mp, slot, params_bytes, moments);
-        add.u64(mp, mp, off);
-        mad.wide.u32(vp, slot, params_bytes, variances);
-        add.u64(vp, vp, off);
+        if !SGD {
+            mad.wide.u32(mp, slot, params_bytes, moments);
+            add.u64(mp, mp, off);
+            mad.wide.u32(vp, slot, params_bytes, variances);
+            add.u64(vp, vp, off);
+        }
         note("the halves of the batch have their gradients in the two blocks of the slot");
         let (first_half, half_bytes): (u32, u64);
         mul.lo.u32(first_half, slot, 2);
@@ -2326,14 +2350,16 @@ pub mod kernels {
                 ),
                 [pp + 16 * k],
             );
-            ld.global.v4.f32(
-                (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
-                [mp + 16 * k],
-            );
-            ld.global.v4.f32(
-                (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
-                [vp + 16 * k],
-            );
+            if !SGD {
+                ld.global.v4.f32(
+                    (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
+                    [mp + 16 * k],
+                );
+                ld.global.v4.f32(
+                    (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
+                    [vp + 16 * k],
+                );
+            }
             ld.global.v4.f32(
                 (g[4 * k], g[4 * k + 1], g[4 * k + 2], g[4 * k + 3]),
                 [g0 + 16 * k],
@@ -2357,11 +2383,19 @@ pub mod kernels {
                 );
             }
         }
-        for j in 0..8 {
-            adamw(
-                value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
-                epsilon,
-            );
+        if SGD {
+            let negative_rate: f32;
+            neg.f32(negative_rate, rate);
+            for j in 0..8 {
+                fma.rn.f32(value[j], negative_rate, g[j], value[j]);
+            }
+        } else {
+            for j in 0..8 {
+                adamw(
+                    value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+                    epsilon,
+                );
+            }
         }
         for k in 0..2 {
             st.global.v4.f32(
@@ -2373,14 +2407,16 @@ pub mod kernels {
                     value[4 * k + 3],
                 ),
             );
-            st.global.v4.f32(
-                [mp + 16 * k],
-                (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
-            );
-            st.global.v4.f32(
-                [vp + 16 * k],
-                (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
-            );
+            if !SGD {
+                st.global.v4.f32(
+                    [mp + 16 * k],
+                    (m[4 * k], m[4 * k + 1], m[4 * k + 2], m[4 * k + 3]),
+                );
+                st.global.v4.f32(
+                    [vp + 16 * k],
+                    (v[4 * k], v[4 * k + 1], v[4 * k + 2], v[4 * k + 3]),
+                );
+            }
         }
     }
 

@@ -747,6 +747,29 @@ With seed 11, the first perfect held-out scores came at updates 2,019,
 and depth-512 scores, losses and best weights reproduced the corresponding
 `embedding-he` runs exactly.
 
+### capri-mini minibatch SGD
+
+This run measures held-out recovery of modular division with a constant
+learning rate and plain minibatch SGD. Each update subtracts the rate times
+the mean cross-entropy gradient for the batch from the tied embeddings
+and each FFN matrix. The seed-11 split uses 4,656 training equations
+and 4,656 held-out equations with nonzero denominators modulo 97.
+Each shuffled training epoch has nine batches of 512 and one of 48.
+The run scores the full held-out split after each update and stops at the
+first perfect score, at a nonfinite loss, or at the update cap.
+
+Run from the experiment directory.
+
+```sh
+cargo run --release --locked -- capri-sgd 16 11 20000 \
+    runs/capri-sgd-w32-depth16-seed11-cap20000-mask92-lr0.1 0.1
+```
+
+At depth 16 and a constant rate of 0.1, held-out accuracy went from
+77/4,656 at initialization to 1,191/4,656 (25.58%) at the 20,000-update
+cap. The peak was 1,198/4,656 (25.73%) at update 19,977. Held-out mean
+cross-entropy fell from 5.5805 to 2.0169.
+
 ### capri-mini AdamW WSD
 
 The experiment asks how capri-mini trains with AdamW using a linear warmup, a

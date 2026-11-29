@@ -5,9 +5,9 @@ use crate::{
     AdamW, Result,
     activations::Activation,
     adamw_plan::AdamWPlan,
-    data::HALF,
+    data::{BATCH, HALF, P},
     initialization::Initialization,
-    stacks::{self, Cases, TrainingOptions, Width},
+    stacks::{self, Cases, TrainingOptions, Update, Width},
 };
 use std::{
     collections::BTreeMap,
@@ -187,12 +187,51 @@ pub(crate) fn run_adamw(
         Some(Selection {
             shape: stacks::Shape {
                 initialization,
-                adamw,
+                update: Update::AdamW(adamw),
                 width,
                 training,
                 ..stacks::Shape::at_depth(usize::from(depth.get()))
             },
             scale_record,
+            masks: &[mask],
+        }),
+    )
+}
+
+pub(crate) fn run_sgd(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    learning_rate: f64,
+) -> Result<()> {
+    let rate = learning_rate as f32;
+    if !rate.is_finite() || rate <= 0.0 {
+        return Err("SGD requires a finite positive FP32 learning rate".into());
+    }
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
+    let initialization = Initialization::EMBEDDING_HE;
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        AdamW {
+            learning_rate,
+            embedding_decay: 0.0,
+            weight_decay: 0.0,
+        },
+        [mask],
+        Some(Selection {
+            shape: stacks::Shape {
+                initialization,
+                update: Update::Sgd,
+                ..stacks::Shape::at_depth(usize::from(depth.get()))
+            },
+            scale_record: format!(
+                "scale_depth={depth}\ninitialization={}\noptimizer=sgd\nschedule=none\nmodulus={P}\nbatch_size={BATCH}\nstop=perfect-or-budget",
+                initialization.0
+            ),
             masks: &[mask],
         }),
     )
@@ -278,7 +317,7 @@ fn run(
     }
     let (pending, mut output) = load_queue(
         queue,
-        shape.adamw.stop_at_perfect(),
+        shape.update.stop_at_perfect(),
         wave::Output {
             directory,
             seed,
@@ -286,7 +325,13 @@ fn run(
             depth: Some(depth),
             width: shape.width,
             total,
-            optimizer,
+            optimizer: match shape.update {
+                Update::AdamW(_) => report::adamw_description(optimizer),
+                Update::Sgd => format!(
+                    "Minibatch SGD (up to {BATCH} rows), constant lr={}.",
+                    optimizer.learning_rate
+                ),
+            },
             completed: Vec::new(),
         },
     )?;

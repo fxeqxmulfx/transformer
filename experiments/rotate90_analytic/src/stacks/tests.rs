@@ -50,7 +50,7 @@ fn schedule_of(cuda: &Cuda, count: usize) -> Result<(Schedule, Vec<Row>)> {
         &[batch.clone()],
         &heldout,
         AdamW::ABMOD32_FAST,
-        AdamWPlan::FAST,
+        Update::AdamW(AdamWPlan::FAST),
     )?;
     Ok((schedule, batch))
 }
@@ -210,6 +210,36 @@ fn gpu_updates_match_the_fp64_stack() -> Result<()> {
 
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
+fn gpu_sgd_takes_constant_steps_on_full_and_partial_batches() -> Result<()> {
+    let (stacks, mut weights) = stacks_of(&[Placement::ROTATE90_W32_HIDDEN_NORM.0], 2)?;
+    let rate = 0.1f32;
+    let schedule = Schedule::new(
+        &stacks.cuda,
+        &[rows(512, 7), rows(48, 8)],
+        &rows(HALF, 9),
+        AdamW {
+            learning_rate: f64::from(rate),
+            embedding_decay: 0.0,
+            weight_decay: 0.0,
+        },
+        Update::Sgd,
+    )?;
+    for column in 0..2 {
+        stacks.train(&schedule, column)?;
+        stacks.update::<true>(&schedule, column)?;
+        let gradient = stacks.gradients.read()?;
+        let next = stacks.params.read()?;
+        for (i, (&param, &grad)) in weights[0].iter().zip(&gradient).enumerate() {
+            assert_eq!(next[i], (-rate).mul_add(grad, param), "weight {i}");
+        }
+        weights[0] = next;
+        stacks.refresh()?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
 fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
     const DEPTH: usize = 2;
     const COUNT: usize = 512;
@@ -232,7 +262,13 @@ fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
             weight_decay: 0.001,
         };
         let plan = AdamWPlan::trial("constant", 0.85, 0.99, 1e-4)?;
-        let schedule = Schedule::new(&stacks.cuda, &[batch.clone()], &heldout, optimizer, plan)?;
+        let schedule = Schedule::new(
+            &stacks.cuda,
+            &[batch.clone()],
+            &heldout,
+            optimizer,
+            Update::AdamW(plan),
+        )?;
         let plain = Plain::at_width(mask, &compact, DEPTH, d);
         stacks.score(&schedule, 0, true)?;
         stacks.finish(0, &schedule, true)?;

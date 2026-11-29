@@ -3,7 +3,7 @@ use super::{OPTIMIZER, Placement, atomic_write, report, report::Stats};
 use crate::cohort::{CHUNK, Trainer};
 use crate::data::HALF;
 use crate::stacks::Width;
-use crate::{AdamW, Result};
+use crate::Result;
 use std::{fmt::Write, fs, path::Path};
 
 /// Masks that train together.
@@ -71,7 +71,7 @@ pub(super) struct Output<'a> {
     pub depth: Option<std::num::NonZeroU16>,
     pub width: Width,
     pub total: u16,
-    pub optimizer: AdamW,
+    pub optimizer: String,
     pub completed: Vec<(Placement, Stats)>,
 }
 

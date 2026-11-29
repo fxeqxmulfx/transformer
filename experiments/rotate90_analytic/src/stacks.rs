@@ -44,13 +44,28 @@ fn padded(rows: &[Row]) -> Vec<u32> {
     packed
 }
 
-/// The batches of a seed, the constants of AdamW at every update, and the held-out equations, on
-/// the GPU. A slot reads those of its own update.
+#[derive(Clone, Copy)]
+pub(crate) enum Update {
+    AdamW(AdamWPlan),
+    Sgd,
+}
+
+impl Update {
+    pub(crate) fn stop_at_perfect(self) -> bool {
+        match self {
+            Self::AdamW(plan) => plan.stop_at_perfect(),
+            Self::Sgd => true,
+        }
+    }
+}
+
+/// The batches, update coefficients, and held-out equations on the GPU.
 pub(crate) struct Schedule {
     cap: u32,
-    plan: AdamWPlan,
-    /// The first-moment update fraction, second-moment decay and its update fraction.
+    update: Update,
+    /// AdamW's first-moment update fraction, second-moment decay and its update fraction.
     moments: [f32; 3],
+    epsilon: f32,
     embedding_decay: f32,
     batches: Batches,
     /// What each kernel reads by the index of the update.
@@ -65,24 +80,32 @@ impl Schedule {
         batches: &[Vec<Row>],
         heldout: &[Row],
         optimizer: AdamW,
-        plan: AdamWPlan,
+        update: Update,
     ) -> Result<Self> {
         let packed = Batches::new(cuda, batches)?;
-        let mut scalars = Vec::with_capacity(4 * batches.len());
         let cap = batches.len() as u32;
-        for step in 1..=cap {
-            let s = Scalars::with_plan(step, cap, optimizer, plan);
-            scalars.extend([s.rate, s.decay, s.bc1, s.bc2root]);
-        }
+        let (scalars, moments, epsilon) = match update {
+            Update::AdamW(plan) => {
+                let mut scalars = Vec::with_capacity(4 * batches.len());
+                for step in 1..=cap {
+                    let s = Scalars::with_plan(step, cap, optimizer, plan);
+                    scalars.extend([s.rate, s.decay, s.bc1, s.bc2root]);
+                }
+                let moments = [
+                    (1.0 - plan.beta1) as f32,
+                    plan.beta2 as f32,
+                    (1.0 - plan.beta2) as f32,
+                ];
+                (scalars, moments, plan.epsilon)
+            }
+            Update::Sgd => (vec![optimizer.learning_rate as f32], [0.0; 3], 0.0),
+        };
         let counts: Vec<u32> = batches.iter().map(|rows| rows.len() as u32).collect();
         Ok(Self {
             cap,
-            plan,
-            moments: [
-                (1.0 - plan.beta1) as f32,
-                plan.beta2 as f32,
-                (1.0 - plan.beta2) as f32,
-            ],
+            update,
+            moments,
+            epsilon,
             embedding_decay: optimizer.embedding_decay,
             counts: cuda.upload(&counts)?,
             scalars: cuda.upload(&scalars)?,
@@ -301,13 +324,24 @@ impl Stacks {
         Ok(())
     }
 
-    /// One AdamW update of every weight, from the gradients that `train` left.
+    /// Update every weight from the gradients that `train` left.
     fn update<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
+        match schedule.update {
+            Update::AdamW(_) => self.apply_update::<PROBE, false>(schedule, column),
+            Update::Sgd => self.apply_update::<PROBE, true>(schedule, column),
+        }
+    }
+
+    fn apply_update<const PROBE: bool, const SGD: bool>(
+        &self,
+        schedule: &Schedule,
+        column: u32,
+    ) -> Result<()> {
         let layers = (self.slots * self.depth) as u32;
         let first = schedule.batches.at(0);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
-            self.kernels.update_words::<PROBE>(
+            self.kernels.update_words::<PROBE, SGD>(
                 Grid::new(self.slots as u32, P as u32),
                 self.params.ptr(),
                 self.moments.ptr(),
@@ -327,11 +361,11 @@ impl Stacks {
                 first_mix,
                 beta2,
                 second_mix,
-                schedule.plan.epsilon,
+                schedule.epsilon,
                 schedule.embedding_decay,
                 self.channel_mean,
             )?;
-            self.kernels.update_matrices::<PROBE>(
+            self.kernels.update_matrices::<PROBE, SGD>(
                 Grid::new(layers, 128),
                 self.params.ptr(),
                 self.moments.ptr(),
@@ -349,7 +383,7 @@ impl Stacks {
                 first_mix,
                 beta2,
                 second_mix,
-                schedule.plan.epsilon,
+                schedule.epsilon,
             )?;
         }
         Ok(())
@@ -406,7 +440,7 @@ impl Stacks {
                 CHUNK + 1,
                 column,
                 schedule.cap,
-                u32::from(schedule.plan.stop_at_perfect()),
+                u32::from(schedule.update.stop_at_perfect()),
                 u32::from(init),
                 PARTIALS,
                 HALF as u32,
