@@ -1,11 +1,13 @@
 //! Exhaustive W32 normalization placements and the restartable experiment queue.
-use crate::{AdamW, Arm, Result, run};
-use std::{fs, io::Write, path::Path};
+use crate::cohort::Trainer;
+use crate::{AdamW, Result};
+use std::{fs, path::Path};
 
 mod report;
 mod reset;
 #[cfg(test)]
 mod tests;
+mod wave;
 pub(crate) use report::Stats;
 pub use reset::reset;
 
@@ -113,42 +115,23 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             completed.push((Placement(id), report::read_result(&path, cap)?));
         }
     }
-    report::summary(directory, &completed)?;
-    report::progress(directory, seed, cap, &completed, None)?;
-    for id in queue {
-        let placement = Placement(id);
-        let finished = directory.join(format!("case-{id:03}"));
-        if finished.exists() {
-            continue;
-        }
-        let active = directory.join("active");
-        fs::create_dir_all(&active)?;
-        // Only the queue writer owns these files. An interrupted case starts again at step zero.
-        for name in ["best.f32", "result.csv"] {
-            let stale = active.join(name);
-            if stale.exists() {
-                fs::remove_file(stale)?;
-            }
-        }
-        atomic_write(&active.join("mask.txt"), format!("{id}\n").as_bytes())?;
-        let csv = active.join("curve.csv");
-        let stats = run(
-            Arm::Grid(placement),
-            seed,
-            cap,
-            1,
-            &csv,
-            OPTIMIZER,
-            |stats| report::progress(directory, seed, cap, &completed, Some((placement, stats))),
-        )?;
-        let mut marker = fs::File::create(active.join("result.csv"))?;
-        writeln!(marker, "{}\n{}", report::STATS_HEADER, stats.record())?;
-        drop(marker);
-        fs::rename(&active, &finished)?;
-        completed.push((placement, stats));
-        completed.sort_unstable_by_key(|(p, _)| p.0);
-        report::summary(directory, &completed)?;
-        report::progress(directory, seed, cap, &completed, None)?;
+    let pending: Vec<_> = queue
+        .filter(|id| !directory.join(format!("case-{id:03}")).exists())
+        .map(Placement)
+        .collect();
+    let mut output = wave::Output {
+        directory,
+        seed,
+        cap,
+        completed,
+    };
+    output.report(None)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut trainer = Trainer::new(seed, cap, wave::SIZE.min(pending.len()), OPTIMIZER)?;
+    for masks in pending.chunks(wave::SIZE) {
+        wave::train(&mut trainer, masks, &mut output)?;
     }
     Ok(())
 }

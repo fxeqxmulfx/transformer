@@ -642,17 +642,30 @@ done
 
 | Output | Contents |
 | --- | --- |
-| `report.md` | Current mask and step, 99% and 100% counts, and the ten leading completed cases. Refreshed every 100 updates and at case boundaries. |
+| `report.md` | The masks in training, their update and their highest peak, 99% and 100% counts, and the ten leading completed cases. Refreshed every 100 updates. |
 | `summary.csv` | One row per completed case, with the nine switches, stopping score, earliest best step and first 99% and 100% steps. |
-| `active/curve.csv` | The current case's accuracy counts, loss and elapsed time, flushed after every measured update. |
+| `active/` | The case that is being written. Its rename to a case directory completes it. |
 | `case-000/` through `case-511/` | Final curve, result and one `best.f32` containing E followed by A in row-major little-endian FP32. Ties retain the earliest step. |
 
-Ctrl+C interrupts the sweep. The same launch command keeps completed cases
-and restarts the interrupted case at update zero. A writer lock protects the
-queue. Updated reports and completed case directories are published by
-rename so readers can inspect them while training continues.
+Masks train 128 at a time. All 512 share the seed, so every mask of such a wave
+takes the same update on the same minibatch, and one kernel launch advances
+them all. A mask that stops leaves its wave, which goes on without it, and
+its case is then written from what the host has kept. The results are those of
+masks trained one at a time. The GPU tests compare the curve, the statistics
+and the saved weights bit for bit.
 
-To discard all completed cases and the interrupted case, stop the writer and run
+Ctrl+C interrupts the sweep. The same launch command keeps completed cases
+and starts the masks of the interrupted wave that had not stopped again at
+update zero. A writer lock protects the queue. Updated reports and completed
+case directories are published by rename so readers can inspect them while
+training continues.
+
+The column `elapsed_seconds` counts from the first update of the wave to the end
+of the row's update on the GPU clock, scoring included. The masks of a wave
+share it. It is the time of the wave and says nothing about one mask. A
+curve of an earlier run measures its mask alone.
+
+To discard all completed cases and a partly written case, stop the writer and run
 `./experiments/rotate90_analytic/sweep.sh reset` from the repository root.
 This removes their curves and best weights, resets the reports to 0/512 and
 leaves the queue idle. The next launch starts at mask 0. Reset honors
@@ -665,14 +678,19 @@ and results together with the weights are estimated at 60–70 MiB from the
 seed-11 CSVs. A clean release build used another 49 MiB on the test machine.
 
 The GPU diagnostic compares the forward pass and sampled gradient coordinates
-against a scalar FP64 reference for every mask. Masks 281, 454 and 511
-check all 4,128 gradient coordinates. The GPU tests compare mask 3's saved
-weights against an explicit AdamW run with a single weight decay, replay
-peak weights and compare three mask curves to the original residual formulas.
+of the single-model engine against a scalar FP64 reference for every mask. Masks
+281, 454 and 511 check all 4,128 gradient coordinates. The GPU tests of the queue
+train masks through it and compare them with the single-model engine: 39 masks
+over 40 updates, a mask that stops by itself at update 1,009 inside a wave, mask 3
+against an explicit AdamW run with a single weight decay, and three mask curves
+against the original residual formulas. The tests of the cohort compare scores,
+gradients, AdamW updates and loss sums with the single-model engine bit for bit and
+with plain Rust FP64 within rounding.
 
 ```sh
 target/release/rotate90-silu check
 cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
+cargo test --release --locked cohort::tests -- --ignored --nocapture --test-threads=1
 ```
 
 ### Sixteen W32 layers with a scaled residual

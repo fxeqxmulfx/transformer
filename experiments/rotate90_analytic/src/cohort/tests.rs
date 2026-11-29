@@ -1,4 +1,5 @@
 //! The cohort against the single-model engine and against plain Rust FP64.
+mod finish;
 mod train;
 
 use super::*;
@@ -21,14 +22,7 @@ fn reference(mask: u16, steps: u32, rows: &[Row]) -> Result<(Vec<f32>, usize, f6
     Ok((engine.params.read()?, correct, loss))
 }
 
-/// The mean of the row losses, added as `Engine::score` adds them.
-fn mean(losses: &[f32]) -> f64 {
-    let mut total = 0.0;
-    for batch in losses.chunks(crate::data::BATCH) {
-        total += batch.iter().map(|&v| f64::from(v)).sum::<f64>();
-    }
-    total / losses.len() as f64
-}
+use run::mean;
 
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
@@ -53,7 +47,7 @@ fn gpu_scores_match_the_single_model_engine() -> Result<()> {
         cohort.hits.zero()?;
         let tokens = cohort.cuda.upload(&pack(rows))?;
         cohort.unit()?;
-        cohort.score(&tokens, rows.len())?;
+        cohort.score(&cohort.live, &tokens, rows.len())?;
         let hits = cohort.hits.read()?;
         let losses = cohort.losses.read()?;
         for (slot, &mask) in masks.iter().enumerate() {
@@ -81,12 +75,12 @@ fn gpu_score_time() -> Result<()> {
         cohort.params.write(&params)?;
         let tokens = cohort.cuda.upload(&pack(&split.heldout))?;
         cohort.unit()?;
-        cohort.score(&tokens, HALF)?;
+        cohort.score(&cohort.live, &tokens, HALF)?;
         let start = cohort.cuda.timed_event()?;
         let stop = cohort.cuda.timed_event()?;
         start.record()?;
         for _ in 0..20 {
-            cohort.score(&tokens, HALF)?;
+            cohort.score(&cohort.live, &tokens, HALF)?;
         }
         stop.record()?;
         stop.sync()?;
@@ -138,7 +132,7 @@ fn gpu_scores_match_plain_rust_f64() -> Result<()> {
         cohort.hits.zero()?;
         let tokens = cohort.cuda.upload(&pack(rows))?;
         cohort.unit()?;
-        cohort.score(&tokens, rows.len())?;
+        cohort.score(&cohort.live, &tokens, rows.len())?;
         let hits = cohort.hits.read()?;
         let losses = cohort.losses.read()?;
         for (slot, &mask) in masks.iter().enumerate() {

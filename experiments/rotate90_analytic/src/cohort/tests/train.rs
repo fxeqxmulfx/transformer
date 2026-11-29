@@ -46,10 +46,11 @@ fn gpu_train_rows_match_the_single_model_engine() -> Result<()> {
         let placements: Vec<_> = masks.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params)?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         let n = batch.len();
         cohort.unit()?;
-        cohort.train(&launch)?;
+        cohort.train(launch)?;
         let inputs = cohort.rows.inputs.read()?;
         let hidden = cohort.rows.hidden.read()?;
         let dlogits = cohort.rows.dlogits.read()?;
@@ -107,14 +108,15 @@ fn gpu_train_time() -> Result<()> {
         let initial = crate::data::initial(11, 32, 1);
         let params: Vec<f32> = (0..slots).flat_map(|_| initial.iter().copied()).collect();
         cohort.params.write(&params)?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         cohort.unit()?;
-        cohort.train(&launch)?;
+        cohort.train(launch)?;
         let start = cohort.cuda.timed_event()?;
         let stop = cohort.cuda.timed_event()?;
         start.record()?;
         for _ in 0..20 {
-            cohort.train(&launch)?;
+            cohort.train(launch)?;
         }
         stop.record()?;
         stop.sync()?;
@@ -213,10 +215,11 @@ fn gpu_train_rows_match_plain_rust_f64() -> Result<()> {
         let placements: Vec<_> = masks.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params.concat())?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         let n = batch.len();
         cohort.unit()?;
-        cohort.train(&launch)?;
+        cohort.train(launch)?;
         let inputs = cohort.rows.inputs.read()?;
         let hidden = cohort.rows.hidden.read()?;
         let dlogits = cohort.rows.dlogits.read()?;
@@ -276,10 +279,11 @@ fn gpu_gradients_match_the_single_model_engine() -> Result<()> {
         let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params)?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         cohort.unit()?;
-        cohort.train(&launch)?;
-        cohort.update::<true>(&launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
+        cohort.train(launch)?;
+        cohort.update::<true>(launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
         let gradients = cohort.gradients.read()?;
         for (slot, &mask) in MASKS.iter().enumerate() {
             let want = engines[slot].gradients.read()?;
@@ -334,9 +338,10 @@ fn gpu_updates_match_the_single_model_engine() -> Result<()> {
     let mut sampler = Sampler::new(11);
     for step in 1..=steps {
         let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
-        let launch = Batch::new(&cohort.cuda, &batch)?;
-        cohort.train(&launch)?;
-        cohort.update::<false>(&launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
+        cohort.train(launch)?;
+        cohort.update::<false>(launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
         let params = cohort.params.read()?;
         for (slot, &mask) in MASKS.iter().enumerate() {
             let got = &params[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
@@ -367,10 +372,11 @@ fn gpu_gradients_match_plain_rust_f64() -> Result<()> {
         let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params.concat())?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         cohort.unit()?;
-        cohort.train(&launch)?;
-        cohort.update::<true>(&launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
+        cohort.train(launch)?;
+        cohort.update::<true>(launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
         let gradients = cohort.gradients.read()?;
         let mut worst = 0.0_f64;
         for (slot, &mask) in MASKS.iter().enumerate() {
@@ -406,9 +412,10 @@ fn gpu_updates_match_plain_rust_f64() -> Result<()> {
     let mut sampler = Sampler::new(11);
     for step in 1..=steps {
         let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
-        let launch = Batch::new(&cohort.cuda, &batch)?;
-        cohort.train(&launch)?;
-        cohort.update::<false>(&launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
+        cohort.train(launch)?;
+        cohort.update::<false>(launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
         let params = cohort.params.read()?;
         let mut worst = (0.0_f64, 0.0_f64, 0);
         let mut mean = 0.0;
@@ -455,16 +462,17 @@ fn gpu_update_time() -> Result<()> {
         cohort.params.write(&params)?;
         cohort.moments.zero()?;
         cohort.variances.zero()?;
-        let launch = Batch::new(&cohort.cuda, &batch)?;
+        let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+        let launch = batches.at(0);
         cohort.unit()?;
-        cohort.train(&launch)?;
-        cohort.update::<false>(&launch, &scalars)?;
+        cohort.train(launch)?;
+        cohort.update::<false>(launch, &scalars)?;
         let times = [(); 2].map(|()| cohort.cuda.timed_event());
         let [start, stop] = times;
         let (start, stop) = (start?, stop?);
         start.record()?;
         for _ in 0..20 {
-            cohort.update::<false>(&launch, &scalars)?;
+            cohort.update::<false>(launch, &scalars)?;
         }
         stop.record()?;
         stop.sync()?;
@@ -475,8 +483,8 @@ fn gpu_update_time() -> Result<()> {
         );
         start.record()?;
         for _ in 0..20 {
-            cohort.train(&launch)?;
-            cohort.update::<false>(&launch, &scalars)?;
+            cohort.train(launch)?;
+            cohort.update::<false>(launch, &scalars)?;
         }
         stop.record()?;
         stop.sync()?;

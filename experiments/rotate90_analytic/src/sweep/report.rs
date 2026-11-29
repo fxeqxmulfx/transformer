@@ -106,7 +106,7 @@ pub(super) fn progress(
     seed: u32,
     cap: u32,
     completed: &[(Placement, Stats)],
-    active: Option<(Placement, Stats)>,
+    running: Option<&[(Placement, Stats)]>,
 ) -> Result<()> {
     let perfect = completed
         .iter()
@@ -123,14 +123,20 @@ pub(super) fn progress(
         OPTIMIZER.weight_decay,
         completed.len()
     );
-    if let Some((mask, s)) = active {
+    if let Some(running) = running.filter(|running| !running.is_empty()) {
+        let first = running.iter().map(|(mask, _)| mask.0).min().unwrap();
+        let last = running.iter().map(|(mask, _)| mask.0).max().unwrap();
+        let step = running[0].1.step;
+        let &(mask, s) = running
+            .iter()
+            .max_by_key(|(mask, s)| (s.best_correct, std::cmp::Reverse((s.best_step, mask.0))))
+            .unwrap();
         writeln!(
             text,
-            "\nCurrent mask {} ({}) at update {}. Current score {}/{HALF}, peak {}/{HALF} at update {}.",
+            "\nTraining {} masks together ({first} to {last}), now at update {step}. Highest peak of these: mask {} ({}) with {}/{HALF} at update {}.",
+            running.len(),
             mask.0,
             mask.names(),
-            s.step,
-            s.correct,
             s.best_correct,
             s.best_step
         )?;

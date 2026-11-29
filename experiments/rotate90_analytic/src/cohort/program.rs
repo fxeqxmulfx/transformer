@@ -21,6 +21,8 @@ pub mod kernels {
     const HIDDEN: u32 = 1 << 6;
     const CLASS: u32 = 1 << 7;
     const LOGITS: u32 = 1 << 8;
+    /// Set in the masks the kernels read once a slot has finished.
+    pub const DONE: u32 = 1 << 31;
 
     /// Warps of a scoring block.
     pub const SCORE_WARPS: usize = 12;
@@ -33,6 +35,17 @@ pub mod kernels {
     /// Bytes of a warp's exchange buffer.
     pub const EXCHANGE: usize = 8 * GROUP * 4;
     const ALL: u32 = 0xffffffff;
+
+    /// Leave the kernel if the slot has finished.
+    fn running(mask: u32) {
+        let u: u32;
+        let done: pred;
+        and.b32(u, mask, DONE);
+        setp.ne.u32(done, u, 0);
+        if done {
+            ret();
+        }
+    }
 
     /// Sum 32 values as the butterfly of a warp does: adjacent pairs, then pairs of pairs.
     fn tree32(sum: f32, x: [f32; 32]) {
@@ -459,6 +472,7 @@ pub mod kernels {
         let p: u64;
         mad.wide.u32(p, slot, 4, masks);
         ld.global.u32(mask, [p]);
+        running(mask);
         let (e, a, u, numerator, denominator, readout, out): (u64, u64, u64, u64, u64, u64, u64);
         mad.wide.u32(e, slot, 4 * PARAMETERS, params);
         add.u64(a, e, 4 * P * W);
@@ -765,6 +779,7 @@ pub mod kernels {
         let p: u64;
         mad.wide.u32(p, slot, 4, masks);
         ld.global.u32(mask, [p]);
+        running(mask);
         let (e, a, u, numerator, denominator, readout): (u64, u64, u64, u64, u64, u64);
         mad.wide.u32(e, slot, 4 * PARAMETERS, params);
         add.u64(a, e, 4 * P * W);
@@ -1308,6 +1323,7 @@ pub mod kernels {
         mov.u32(thread, tid.x);
         mad.wide.u32(p, slot, 4, masks);
         ld.global.u32(mask, [p]);
+        running(mask);
 
         note("tiles of the two sums, a row of the batch at a time");
         let (idle, more): (pred, pred);
@@ -1518,6 +1534,134 @@ pub mod kernels {
                 [pp + 16 * q],
                 (value[c], value[c + 1], value[c + 2], value[c + 3]),
             );
+        }
+    }
+
+    /// Losses that one thread adds up in row order.
+    const LOSS_BATCH: usize = 512;
+    pub const FINISH_THREADS: usize = 160;
+
+    /// Close an update of a slot. The log gets the sum of the losses that `score` left, batch
+    /// by batch in row order, and how many equations were right. The weights are kept if no
+    /// earlier update had as many. A slot is done when all are right or a loss is not finite.
+    #[reqntid(FINISH_THREADS)]
+    pub unsafe extern "ptx-kernel" fn finish(
+        totals: *mut f64,
+        counts: *mut u32,
+        best: *mut f32,
+        peaks: *mut u32,
+        masks: *mut u32,
+        hits: *mut u32,
+        losses: *const f32,
+        params: *const f32,
+        count: u32,
+        stride: u32,
+        column: u32,
+        columns: u32,
+    ) {
+        let partials: shared<[f64; 16], 16>;
+        let (slot, thread, mask, correct, peak): (u32, u32, u32, u32, u32);
+        let p: u64;
+        mov.u32(slot, ctaid.x);
+        mov.u32(thread, tid.x);
+        mad.wide.u32(p, slot, 4, masks);
+        ld.global.u32(mask, [p]);
+        running(mask);
+        mad.wide.u32(p, slot, 4, hits);
+        ld.global.u32(correct, [p]);
+        note("one more than the most equations any earlier update had right, or zero");
+        mad.wide.u32(p, slot, 4, peaks);
+        ld.global.u32(peak, [p]);
+
+        let (row, end, at, index): (u32, u32, u32, u32);
+        let (idle, more): (pred, pred);
+        let (sum, x): (f64, f64);
+        mov.f64(sum, 0f64);
+        mov.u32(at, partials);
+        mad.lo.u32(at, thread, 8, at);
+        mul.lo.u32(row, thread, LOSS_BATCH);
+        setp.ge.u32(idle, row, count);
+        if idle {
+            bra(summed);
+        }
+        add.u32(end, row, LOSS_BATCH);
+        min.u32(end, end, count);
+        mad.lo.u32(index, slot, stride, row);
+        mad.wide.u32(p, index, 4, losses);
+        label(next);
+        let y: [f32; 4];
+        ld.global.v4.f32((y[0], y[1], y[2], y[3]), [p]);
+        for j in 0..4 {
+            cvt.f64.f32(x, y[j]);
+            add.rn.f64(sum, sum, x);
+        }
+        add.u64(p, p, 16);
+        add.u32(row, row, 4);
+        setp.lt.u32(more, row, end);
+        if more {
+            bra(next);
+        }
+        st.shared.f64([at], sum);
+        label(summed);
+        bar.sync(0);
+
+        let (first, worse, infinite, all): (pred, pred, pred, pred);
+        setp.ne.u32(first, thread, 0);
+        if first {
+            bra(keep);
+        }
+        mov.u32(at, partials);
+        mov.f64(sum, 0f64);
+        mov.u32(row, 0);
+        label(batches);
+        ld.shared.f64(x, [at]);
+        add.rn.f64(sum, sum, x);
+        add.u32(at, at, 8);
+        add.u32(row, row, LOSS_BATCH);
+        setp.lt.u32(more, row, count);
+        if more {
+            bra(batches);
+        }
+        mad.lo.u32(index, slot, columns, column);
+        mad.wide.u32(p, index, 8, totals);
+        st.global.f64([p], sum);
+        mad.wide.u32(p, index, 4, counts);
+        st.global.u32([p], correct);
+        mad.wide.u32(p, slot, 4, hits);
+        st.global.u32([p], 0);
+        testp.finite.f64(infinite, sum);
+        setp.eq.u32(all, correct, count);
+        mad.wide.u32(p, slot, 4, masks);
+        or.b32(mask, mask, DONE);
+        if all {
+            st.global.u32([p], mask);
+        }
+        if !infinite {
+            st.global.u32([p], mask);
+        }
+        label(keep);
+        setp.lt.u32(worse, correct, peak);
+        if worse {
+            ret();
+        }
+        setp.eq.u32(first, thread, 0);
+        if first {
+            add.u32(peak, correct, 1);
+            mad.wide.u32(p, slot, 4, peaks);
+            st.global.u32([p], peak);
+        }
+        setp.ge.u32(idle, thread, PARAMETERS / W);
+        if idle {
+            ret();
+        }
+        let (from, to): (u64, u64);
+        mad.lo.u32(index, slot, PARAMETERS / W, thread);
+        mad.wide.u32(from, index, 4 * W, params);
+        mad.wide.u32(to, index, 4 * W, best);
+        for q in 0..8 {
+            let v: [f32; 4];
+            ld.global.v4.f32((v[0], v[1], v[2], v[3]), [from + 16 * q]);
+            st.global.v4.f32([to + 16 * q], (v[0], v[1], v[2], v[3]));
         }
     }
 }

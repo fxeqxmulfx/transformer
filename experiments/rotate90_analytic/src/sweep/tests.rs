@@ -1,5 +1,6 @@
 use super::*;
-use crate::{ResidualNorm, data::Split, engine::Engine};
+use crate::data::{HALF, Sampler, Split};
+use crate::{AdamW, Arm, ResidualNorm, engine::Engine};
 
 fn test_directory() -> Result<std::path::PathBuf> {
     let nonce = std::time::SystemTime::now()
@@ -97,19 +98,131 @@ fn ties_keep_the_first_best_step() {
     );
 }
 
+/// What one mask gives when the single-model engine trains it alone.
+struct Single {
+    /// The curve without its times.
+    rows: Vec<String>,
+    stats: Stats,
+    best: Vec<f32>,
+}
+
+/// Train a mask alone, as each case of the queue was trained before waves.
+fn single(mask: u16, cap: u32, optimizer: AdamW) -> Result<Single> {
+    let split = Split::new(11);
+    let mut sampler = Sampler::new(11);
+    let mut gpu = Engine::new(Arm::Grid(Placement(mask)), 11)?;
+    let mut result = Single {
+        rows: Vec::new(),
+        stats: Stats::default(),
+        best: Vec::new(),
+    };
+    for step in 0..=cap {
+        if step > 0 {
+            let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+            gpu.forward(&batch)?;
+            gpu.backward(batch.len())?;
+            gpu.update(step, optimizer)?;
+        }
+        let (correct, loss) = gpu.score(&split.heldout)?;
+        result
+            .rows
+            .push(format!("{step},{correct},{HALF},{loss:.9}"));
+        if result.stats.observe(step, correct) {
+            result.best = gpu.params.read()?;
+        }
+        if correct == HALF {
+            break;
+        }
+    }
+    Ok(result)
+}
+
+/// The curve of a case without its times.
+fn curve(path: &Path) -> Result<Vec<String>> {
+    Ok(fs::read_to_string(path)?
+        .lines()
+        .skip(1)
+        .map(|row| row.rsplit_once(',').unwrap().0.to_owned())
+        .collect())
+}
+
+/// Compare the files of a case with the single-model engine, bit for bit.
+fn assert_case(directory: &Path, mask: u16, cap: u32, reference: &Single) -> Result<()> {
+    let case = directory.join(format!("case-{mask:03}"));
+    assert_eq!(
+        report::read_result(&case, cap)?,
+        reference.stats,
+        "mask {mask}"
+    );
+    assert!(
+        curve(&case.join("curve.csv"))? == reference.rows,
+        "mask {mask}"
+    );
+    let bytes: Vec<_> = reference
+        .best
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    assert!(fs::read(case.join("best.f32"))? == bytes, "mask {mask}");
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_mask3_peak_weights_match_a_single_weight_decay() -> Result<()> {
     let dir = test_directory()?;
-    let arm = Arm::Grid(Placement(3));
     run_queue(11, 40, &dir, 3..4)?;
+    let arm = Arm::Grid(Placement(3));
     let explicit = AdamW::from_args(&["0.1".into(), "0.0001".into()], arm)?;
-    let reference = run(arm, 11, 40, 1, &dir.join("control.csv"), explicit, |_| {
-        Ok(())
-    })?;
-    assert!(reference.best_step > 0);
-    assert_eq!(report::read_result(&dir.join("case-003"), 40)?, reference);
-    assert!(fs::read(dir.join("case-003/best.f32"))? == fs::read(dir.join("best.f32"))?);
+    let reference = single(3, 40, explicit)?;
+    assert!(reference.stats.best_step > 0);
+    assert_case(&dir, 3, 40, &reference)?;
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// Waves across every switch, in a directory that several queues add to.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_waves_match_the_single_model_engine() -> Result<()> {
+    const CAP: u32 = 40;
+    let dir = test_directory()?;
+    let queues = [
+        0..6,
+        12..13,
+        27..33,
+        48..49,
+        64..66,
+        120..134,
+        256..260,
+        448..449,
+        508..512,
+    ];
+    for queue in &queues {
+        run_queue(11, CAP, &dir, queue.clone())?;
+    }
+    let mut count = 0;
+    for mask in queues.into_iter().flatten() {
+        assert_case(&dir, mask, CAP, &single(mask, CAP, OPTIMIZER)?)?;
+        count += 1;
+    }
+    println!("{count} cases agree with the single-model engine");
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// Mask 31 answers all equations at update 1009, so its wave goes on with the two others.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_masks_that_stop_early_leave_the_rest_of_their_wave_alone() -> Result<()> {
+    const CAP: u32 = 1050;
+    let dir = test_directory()?;
+    run_queue(11, CAP, &dir, 30..33)?;
+    for mask in 30..33 {
+        let reference = single(mask, CAP, OPTIMIZER)?;
+        assert_eq!(reference.stats.first100.is_some(), mask == 31);
+        assert_case(&dir, mask, CAP, &reference)?;
+    }
     fs::remove_dir_all(dir)?;
     Ok(())
 }
@@ -164,16 +277,8 @@ fn gpu_restart_and_best_weights() -> Result<()> {
             1,
             &legacy,
             AdamW::ABMOD32_FAST,
-            |_| Ok(()),
         )?;
-        let scores = |p: &Path| -> Result<Vec<String>> {
-            Ok(fs::read_to_string(p)?
-                .lines()
-                .skip(1)
-                .map(|row| row.rsplit_once(',').unwrap().0.to_owned())
-                .collect())
-        };
-        assert_eq!(scores(&case.join("curve.csv"))?, scores(&legacy)?);
+        assert_eq!(curve(&case.join("curve.csv"))?, curve(&legacy)?);
         let weights = fs::read(case.join("best.f32"))?;
         let weights: Vec<_> = weights
             .as_chunks::<4>()

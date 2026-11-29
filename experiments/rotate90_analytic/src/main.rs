@@ -13,7 +13,6 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod check;
-#[cfg(test)]
 mod cohort;
 mod data;
 mod dense;
@@ -243,8 +242,7 @@ fn run(
     eval_every: u32,
     path: &Path,
     optimizer: AdamW,
-    mut report: impl FnMut(sweep::Stats) -> Result<()>,
-) -> Result<sweep::Stats> {
+) -> Result<()> {
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let mut gpu = Engine::new(arm, seed)?;
@@ -260,15 +258,7 @@ fn run(
     gpu.backward(512)?;
     let (initial, loss) = gpu.score(&split.heldout)?;
     gpu.cuda.sync()?;
-    let is_grid = matches!(arm, Arm::Grid(_));
-    let mut options = OpenOptions::new();
-    options.write(true);
-    if is_grid {
-        options.create(true).truncate(true);
-    } else {
-        options.create_new(true);
-    }
-    let file = options.open(path)?;
+    let file = OpenOptions::new().write(true).create_new(true).open(path)?;
     let mut log = BufWriter::new(file);
     let (extra_column, initial_gain) = if arm == Arm::PeriGain {
         (",branch_gain", ",1")
@@ -291,14 +281,7 @@ fn run(
     let start = Instant::now();
     let mut stats = sweep::Stats::default();
     stats.observe(0, initial);
-    let mut best_weights = if is_grid {
-        Some(gpu.params.read()?)
-    } else {
-        None
-    };
-    report(stats)?;
-    let last_step = if is_grid && initial == HALF { 0 } else { cap };
-    for step in 1..=last_step {
+    for step in 1..=cap {
         let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
         gpu.forward(&batch)?;
         gpu.backward(batch.len())?;
@@ -312,12 +295,7 @@ fn run(
             }
             writeln!(log)?;
             log.flush()?;
-            if stats.observe(step, correct) && is_grid {
-                best_weights = Some(gpu.params.read()?);
-            }
-            if step % 100 == 0 || step == cap || correct == HALF {
-                report(stats)?;
-            }
+            stats.observe(step, correct);
             if correct == HALF
                 || step % 500 == 0
                 || step == cap
@@ -332,7 +310,7 @@ fn run(
             if correct == HALF || step == cap {
                 let (train, train_loss) = gpu.score(&split.train)?;
                 println!("Training half at step {step}: {train}/{HALF}, loss {train_loss:.7}");
-                if !is_grid && arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
+                if arm.is_abmod32() && (arm != Arm::Abmod32 || correct == HALF) {
                     // Row-major little-endian FP32: E followed by each layer matrix in order.
                     let checkpoint = path.with_extension("f32");
                     let weights: Vec<u8> = gpu
@@ -351,10 +329,6 @@ fn run(
             }
         }
     }
-    if let Some(weights) = best_weights {
-        let bytes: Vec<_> = weights.into_iter().flat_map(f32::to_le_bytes).collect();
-        std::fs::write(path.with_file_name("best.f32"), bytes)?;
-    }
     if arm.is_stack() {
         for batch in [1, data::BATCH] {
             let ms = gpu.prediction_ms(&split.heldout[..batch], 200)?;
@@ -363,7 +337,7 @@ fn run(
             );
         }
     }
-    Ok(stats)
+    Ok(())
 }
 
 /// Print all W32 weights in source order with decimals that round-trip to FP32.
@@ -401,7 +375,7 @@ fn main() -> Result<()> {
             if cap == 0 || cap > i32::MAX as u32 {
                 return Err("expected a positive update budget within the AdamW exponent range".into());
             }
-            run(arm, seed.parse()?, cap, 1, Path::new(output), AdamW::ABMOD32_FAST, |_| Ok(())).map(|_| ())
+            run(arm, seed.parse()?, cap, 1, Path::new(output), AdamW::ABMOD32_FAST)
         }
         [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd, seed, cap, directory] if cmd == "sweep-reset" => sweep::reset(seed.parse()?, cap.parse()?, Path::new(directory)),
@@ -434,7 +408,7 @@ fn main() -> Result<()> {
             if !(1..=10000).contains(&cap) || !(1..=cap).contains(&eval_every) {
                 return Err("require 1 <= evaluation interval <= cap <= 10000".into());
             }
-            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?, |_| Ok(())).map(|_| ())
+            run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
             "usage: rotate90-silu check | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
