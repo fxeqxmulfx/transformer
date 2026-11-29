@@ -77,7 +77,7 @@ theorem not_isDensityOf_one (β t : ℝ) :
     Measure.le_map_apply hψ.continuous.measurable.aemeasurable _
   rw [Set.preimage_range, measure_univ, hq.map_eq,
     withDensity_absolutelyContinuous _ _ h0] at h1
-  exact one_ne_zero (le_zero_iff.1 h1)
+  exact one_ne_zero (nonpos_iff_eq_zero.1 h1)
 
 end Modes
 end Transformer

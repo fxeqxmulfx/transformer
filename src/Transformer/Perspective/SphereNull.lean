@@ -95,7 +95,7 @@ theorem volume_sphereCone (hd : 1 ≤ d) (A : Set (SphereTuple d n)) :
     exact MeasurableSet.iInter fun i => measurable_pi_apply i hS
   have hι : MeasurableEmbedding
       fun (y : Idx n → ({0}ᶜ : Set (EucSpace d))) i => (y i : EucSpace d) :=
-    (MeasurableEmbedding.subtype_coe hC).comp
+    (MeasurableEmbedding.subtypeVal hC).comp
       MeasurableEquiv.subtypePiEquivPi.symm.measurableEmbedding
   have : SigmaFinite ((volume : Measure (EucSpace d)).comap
       ((↑) : ({0}ᶜ : Set (EucSpace d)) → EucSpace d)) :=
@@ -104,13 +104,13 @@ theorem volume_sphereCone (hd : 1 ≤ d) (A : Set (SphereTuple d n)) :
   have : SigmaFinite (((volume : Measure (EucSpace d)).comap
       ((↑) : ({0}ᶜ : Set (EucSpace d)) → EucSpace d)).map
         ((↑) : ({0}ᶜ : Set (EucSpace d)) → EucSpace d)) := by
-    rw [map_comap_subtype_coe hS]
+    rw [map_comap_subtypeVal hS]
     infer_instance
   have hmap : (Measure.pi fun _ : Idx n => (volume : Measure (EucSpace d)).comap (↑)).map
       (fun (y : Idx n → ({0}ᶜ : Set (EucSpace d))) i => (y i : EucSpace d)) =
       volume.restrict (univ.pi fun _ => ({0}ᶜ : Set (EucSpace d))) := by
-    rw [Measure.pi_map_pi fun _ => measurable_subtype_coe.aemeasurable]
-    simp_rw [map_comap_subtype_coe hS]
+    rw [Measure.pi_map_pi fun _ => measurable_subtypeVal.aemeasurable]
+    simp_rw [map_comap_subtypeVal hS]
     rw [volume_pi, Measure.restrict_pi_pi]
   have hcone : sphereCone hd A = (fun (y : Idx n → ({0}ᶜ : Set (EucSpace d))) i =>
       (y i : EucSpace d)) '' (tuplePolar d n ⁻¹' (A ×ˢ univ)) := by

@@ -1,0 +1,38 @@
+platformIndependent = true
+# Share built proofs across Transformer worktrees on the same toolchain.
+enableArtifactCache = true
+restoreAllArtifacts = true
+
+name = "GRH"
+srcDir = "src"
+defaultTargets = ["Lib", "New", "Main"]
+moreLeanArgs = ["--tstack=400000"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+maxSynthPendingDepth = 3
+pp.unicode.fun = true
+maxHeartbeats = 4000000
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"
+
+[[require]]
+name = "TauCeti"
+git = "https://github.com/TauCetiProject/TauCeti"
+rev = "2a9233e5be32675476ae438bef6f6dd4ba93eb64"
+
+[[lean_lib]]
+name = "Lib"
+globs = ["Lib.+"]
+
+[[lean_lib]]
+name = "New"
+globs = ["New.+"]
+
+[[lean_lib]]
+name = "Main"
+roots = ["Statements", "Main"]

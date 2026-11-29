@@ -93,7 +93,7 @@ theorem sum_exp_lattice_le (β : ℝ) (hβ : 0 < β)
   have hterm : ∀ j ∈ E, Real.exp (β * (score (embInt (K i₀)) (embInt (K j))
       - score (embInt (K i₀)) (embInt (K i₀)))) = r ^ (sqNorm (v j)) := by
     intro j _
-    rw [score_gap_int, hr, ← Real.exp_nat_mul]
+    rw [score_gap_int, hr, ← Real.exp_natCast_mul]
     congr 1
     ring
   rw [Finset.sum_congr rfl hterm]

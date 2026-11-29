@@ -65,7 +65,7 @@ lemma choose_sub_le_exp {N c : ℕ} (hN : 0 < N) (hc : c ≤ N) (m : ℕ) :
     calc (1 - (c : ℝ) / N) ^ m ≤ Real.exp (-((c : ℝ) / N)) ^ m :=
           pow_le_pow_left₀ hx (Real.one_sub_le_exp_neg _) m
       _ = Real.exp (-(m * ((c : ℝ) / N))) := by
-        rw [← Real.exp_nat_mul]
+        rw [← Real.exp_natCast_mul]
         ring_nf
   have hle : ((N - c).choose m : ℝ) ≤ (1 - (c : ℝ) / N) ^ m * N.choose m := by
     refine le_of_mul_le_mul_right ?_ (pow_pos hN' m)

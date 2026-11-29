@@ -102,7 +102,7 @@ theorem continuous_of_isPolyOfDegreeLE {d k : ℕ} {f : SSphere d → ℝ}
   have hp : Continuous (fun y : SSphere d =>
       MvPolynomial.eval (fun i => (y : EucSpace d) i) P) :=
     (MvPolynomial.continuous_eval P).comp (continuous_pi fun i =>
-      (PiLp.continuous_apply 2 (fun _ : Idx d => ℝ) i).comp continuous_subtype_val)
+      (PiLp.continuous_apply 2 (fun _ : Idx d => ℝ) i).comp continuous_subtypeVal)
   rwa [← show f = (fun y : SSphere d => MvPolynomial.eval (fun i => (y : EucSpace d) i) P)
     from funext hval] at hp
 

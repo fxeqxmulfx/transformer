@@ -89,7 +89,7 @@ theorem firstVariation_le_of_mem_support {β : ℝ} (hβ : β ≠ 0) {φ σ : �
   set c := ∫ x, firstVariation β φ ω a μ (x : EucSpace d) ∂(μ : Measure (SSphere d))
   have hle := integral_firstVariation_le β (continuous_of_hasDerivAt hφ) ω a hμ
   have hF : Continuous fun x : SSphere d => firstVariation β φ ω a μ (x : EucSpace d) :=
-    (continuous_firstVariation hβ φ σ hφ ω a μ).comp continuous_subtype_val
+    (continuous_firstVariation hβ φ σ hφ ω a μ).comp continuous_subtypeVal
   have hFc : Continuous fun x : SSphere d => firstVariation β φ ω a μ (x : EucSpace d) - c :=
     hF.sub continuous_const
   have hint : ∫ x, (firstVariation β φ ω a μ (x : EucSpace d) - c)

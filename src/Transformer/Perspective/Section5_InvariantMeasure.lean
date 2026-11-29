@@ -83,7 +83,7 @@ theorem no_smooth_invariant_measure (β : ℝ) (hd : 3 ≤ d) (hn : 2 ≤ n) :
   set F : SphereTuple d n → ℝ :=
     fun X => ‖(X i₀ : EucSpace d) - (X j₀ : EucSpace d)‖ with hFdef
   have hFcont : Continuous F :=
-    ((continuous_apply i₀).subtype_val.sub (continuous_apply j₀).subtype_val).norm
+    ((continuous_apply i₀).subtypeVal.sub (continuous_apply j₀).subtypeVal).norm
   have hFmeas : Measurable F := hFcont.measurable
   have hFnonneg : ∀ X : SphereTuple d n, 0 ≤ F X := fun _ => norm_nonneg _
   have hFle : ∀ X : SphereTuple d n, ‖F X‖ ≤ 2 := by

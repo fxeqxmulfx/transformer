@@ -58,7 +58,7 @@ theorem half_pow_le_exp_neg_two_thirds (k : ℕ) :
       (inv_le_inv₀ (by norm_num : (0 : ℝ) < 2) (Real.exp_pos _)).mpr he
   calc
     _ ≤ Real.exp (-(2 / 3 : ℝ)) ^ k := pow_le_pow_left₀ (by norm_num) hb k
-    _ = _ := by rw [← Real.exp_nat_mul]; congr 1; ring
+    _ = _ := by rw [← Real.exp_natCast_mul]; congr 1; ring
 
 /-- A finite net budget is absorbed while passing from exponent `1/60`
 to the source exponent `1/64`. Source: arXiv:2312.10794v5, Appendix D,

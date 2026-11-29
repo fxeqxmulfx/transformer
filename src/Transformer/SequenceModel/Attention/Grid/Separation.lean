@@ -110,7 +110,7 @@ theorem dense_nonzero (f : ℝ → ℝ) (hf : AnalyticOnNhd ℝ f Set.univ)
     (hn : ∃ t, f t ≠ 0) : Dense {t | f t ≠ 0} := by
   have hi : interior {t | f t = 0} = ∅ := by
     by_contra h
-    obtain ⟨t, ht⟩ := Set.nonempty_iff_ne_empty.mpr h
+    obtain ⟨t, ht⟩ := Set.ne_empty_iff_nonempty.mp h
     have he : f =ᶠ[𝓝 t] (fun _ => 0) := mem_interior_iff_mem_nhds.mp ht
     have hz : Set.EqOn f (fun _ => 0) Set.univ :=
       hf.eqOn_of_preconnected_of_eventuallyEq (fun _ _ => analyticAt_const)

@@ -131,7 +131,7 @@ theorem gain_cycle_input_separation :
   have hquartic :=
     mul_le_mul_of_nonneg_right hp (le_of_lt (Real.exp_pos 3))
   have h12 : Real.exp 12 = Real.exp 3 ^ 4 := by
-    have ht := Real.exp_nat_mul (3 : ℝ) 4
+    have ht := Real.exp_natCast_mul 4 (3 : ℝ)
     norm_num at ht
     exact ht
   have hgap : 3 * gainCycleInputMagnitude 2 < gainCycleInputMagnitude 1 := by

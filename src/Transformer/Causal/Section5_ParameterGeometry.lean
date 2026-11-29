@@ -126,7 +126,7 @@ theorem frozen_sample_parameters : (0 : ℝ) < 3 ∧ (0 : ℝ) < 11 ∧ (0 : ℝ
   have hex : (156 : ℝ) < Real.exp (3 * (142 / 25 - 1 - 2 * (9 / 100)) ^ 2 / 8) := by
     have h1 := Real.quadratic_le_exp_of_nonneg (show (0 : ℝ) ≤ 81 / 32 by norm_num)
     have h3 : Real.exp (3 * (142 / 25 - 1 - 2 * (9 / 100)) ^ 2 / 8) = Real.exp (81 / 32) ^ 3 := by
-      rw [← Real.exp_nat_mul]
+      rw [← Real.exp_natCast_mul]
       norm_num
     rw [h3]
     calc (156 : ℝ) < (1 + 81 / 32 + (81 / 32) ^ 2 / 2) ^ 3 := by norm_num

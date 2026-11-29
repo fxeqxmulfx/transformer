@@ -90,7 +90,7 @@ theorem exists_characteristic_scaledSum_sub_gaussian_cubic_bound
       _ = _ := by rw [hcoef, one_mul]
   have hdecay (j : ℕ) (hj : j ≤ 2) : r ^ (n - j) ≤ E := by
     dsimp [r, E]
-    rw [← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul]
     apply Real.exp_le_exp.mpr
     have hn4 : (4 : ℝ) ≤ n := by exact_mod_cast hn
     have hj2 : (j : ℝ) ≤ 2 := by exact_mod_cast hj

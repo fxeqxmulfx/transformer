@@ -82,7 +82,7 @@ theorem exists_density_mean_pos (σ : Measure (SSphere d)) [IsProbabilityMeasure
   classical
   have hnorm : ∀ x : SSphere d, ‖(x : EucSpace d)‖ = 1 :=
     fun x => mem_sphere_zero_iff_norm.mp x.2
-  have hcont : Continuous (fun x : SSphere d => (x : EucSpace d)) := continuous_subtype_val
+  have hcont : Continuous (fun x : SSphere d => (x : EucSpace d)) := continuous_subtypeVal
   have hint : Integrable (fun x : SSphere d => (x : EucSpace d)) σ :=
     Integrable.mono' (integrable_const (1 : ℝ)) hcont.aestronglyMeasurable
       (ae_of_all _ fun x => (hnorm x).le)

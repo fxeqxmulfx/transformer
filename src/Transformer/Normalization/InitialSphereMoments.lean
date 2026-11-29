@@ -65,7 +65,7 @@ theorem integral_sphere_eq_zero (σ : Measure (SSphere d)) [IsFiniteMeasure σ]
     (∫ x : SSphere d, (x : EucSpace d) ∂σ) = 0 := by
   have hmap := integral_map (μ := σ)
     (Perspective.measurable_sphereMap d (LinearIsometryEquiv.neg ℝ)).aemeasurable
-    continuous_subtype_val.aestronglyMeasurable
+    continuous_subtypeVal.aestronglyMeasurable
   rw [hσ (LinearIsometryEquiv.neg ℝ)] at hmap
   change (∫ x : SSphere d, (x : EucSpace d) ∂σ) = ∫ x : SSphere d, -(x : EucSpace d) ∂σ
     at hmap

@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Basic
+public import Transformer.GRH
 public import Transformer.Basis
 public import Transformer.Wasserstein
 public import Transformer.SmoothApprox

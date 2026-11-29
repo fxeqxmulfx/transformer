@@ -64,7 +64,7 @@ theorem continuous_energy (β : ℝ) {φ : ℝ → ℝ} (hφ : Continuous φ) (�
   (Perspective.continuous_interactionEnergy β).add (continuous_const.mul
     (ProbabilityMeasure.continuous_integral_continuousMap
       (⟨fun x : SSphere d => potential φ ω a (x : EucSpace d),
-        (continuous_potential hφ ω a).comp continuous_subtype_val⟩ : C(SSphere d, ℝ))))
+        (continuous_potential hφ ω a).comp continuous_subtypeVal⟩ : C(SSphere d, ℝ))))
 
 /-- The hypothesis of `continuous_energy` is satisfiable: `φ = 0`. -/
 example : Continuous (fun _ : ℝ => (0 : ℝ)) := continuous_const
@@ -114,7 +114,7 @@ theorem existsUnique_min_energy (hd : 1 ≤ d) (β : ℝ) (hβ : 0 < β) (φ σ 
           = (μ₀ : Measure (SSphere d))) := by
   have hV : Continuous fun x : SSphere d => (2 : ℝ)⁻¹ * potential φ ω a (x : EucSpace d) :=
     continuous_const.mul ((continuous_potential (continuous_of_hasDerivAt hφ) ω a).comp
-      continuous_subtype_val)
+      continuous_subtypeVal)
   simp_rw [energy_eq_interactionEnergy_add]
   exact ⟨Perspective.existsUnique_isMin_interactionEnergy_add β hβ hd hV,
     fun μ₀ h₀ U hU => Perspective.map_sphereMap_eq_of_isMin β hβ hV h₀ U fun x =>

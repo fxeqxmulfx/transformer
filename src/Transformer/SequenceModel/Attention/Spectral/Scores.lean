@@ -48,7 +48,9 @@ theorem exists_score_model (cfg : Config) (h1 : cfg.n_heads = 1) (hw : 9 < cfg.d
         (normScale_lower cfg.d_model_pos heps (target x) (normalizedScores_norm cfg h1 e S x))
         (amplitude_pos cfg (by omega) heps).le) (tableMass_pos S).le
   · intro x v
-    rw [sourceLogit, score, decode_encode, hh, he]
+    rw [sourceLogit, score, decode_encode]
+    dsimp only
+    rw [hh, he]
     rw [rms_of_normSq cfg.d_model eps (target x) (‖target x‖ ^ 2) rfl]
     change ⟪normScale cfg.d_model eps (‖target x‖ ^ 2) •
       ((tableMass S)⁻¹ • scoreVector cfg h1 e (S x)),

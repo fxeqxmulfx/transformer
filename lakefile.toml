@@ -1,4 +1,6 @@
 name = "transformer"
+# Keep this toolchain's dependencies separate from the Lean 4.36 worktrees.
+packagesDir = ".lake/packages-4.37"
 defaultTargets = ["Transformer"]
 # Lake's artifact cache, shared by the agents' worktrees (AGENTS.md, Board): a
 # module built in one is linked into the others' .lake/build, not rebuilt.  Every
@@ -8,8 +10,12 @@ restoreAllArtifacts = true
 
 [[require]]
 name = "mathlib"
-git = "https://github.com/leanprover-community/mathlib4.git"
-rev = "v4.36.0"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"
+
+[[require]]
+name = "GRH"
+path = "third_party/riemann-hypothesis"
 
 [[lean_lib]]
 name = "Transformer"

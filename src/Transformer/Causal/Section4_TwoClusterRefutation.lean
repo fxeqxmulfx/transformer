@@ -62,7 +62,7 @@ product sphere. Source: arXiv:2411.04990v2, §4, the state space of `thm1.5`. -/
 theorem isOpen_anisotropicInitialRegion : IsOpen {X : SphereTuple 2 2 | anisotropicInitialRegion X} := by
   have hc (k i : Fin 2) : Continuous (fun X : SphereTuple 2 2 => (X k : EucSpace 2) i) :=
     (EuclideanSpace.proj i : EucSpace 2 →L[ℝ] ℝ).continuous.comp
-      (continuous_subtype_val.comp (continuous_apply k))
+      (continuous_subtypeVal.comp (continuous_apply k))
   have h := (isOpen_lt (hc 0 1).abs (continuous_const : Continuous (fun _ : SphereTuple 2 2 => (1 / 100 : ℝ)))).inter
     ((isOpen_lt (continuous_const : Continuous (fun _ : SphereTuple 2 2 => (99 / 100 : ℝ))) (hc 0 0)).inter
       (((isOpen_lt (continuous_const : Continuous (fun _ : SphereTuple 2 2 => (1 / 4 : ℝ))) (hc 1 1)).inter

@@ -43,9 +43,9 @@ theorem isUniformAmbient_map_spherical {d : ℕ} (ν : Measure (SSphere d))
     (hν : Metastability.IsUniformOn d ν) :
     IsUniformAmbient d (ν.map (Subtype.val : SSphere d → EucSpace d)) := by
   have : IsProbabilityMeasure ν := hν.1
-  refine ⟨(Measure.isProbabilityMeasure_map_iff continuous_subtype_val.measurable.aemeasurable).mpr
+  refine ⟨(Measure.isProbabilityMeasure_map_iff continuous_subtypeVal.measurable.aemeasurable).mpr
     inferInstance, ?_, ?_⟩
-  · rw [Measure.map_apply continuous_subtype_val.measurable]
+  · rw [Measure.map_apply continuous_subtypeVal.measurable]
     · have he : (Subtype.val : SSphere d → EucSpace d) ⁻¹'
           {y : EucSpace d | ‖y‖ = 1}ᶜ = ∅ := by
         ext x
@@ -53,10 +53,10 @@ theorem isUniformAmbient_map_spherical {d : ℕ} (ν : Measure (SSphere d))
       rw [he, measure_empty]
     · exact (isClosed_eq continuous_norm continuous_const).measurableSet.compl
   · intro U
-    rw [Measure.map_map U.continuous.measurable continuous_subtype_val.measurable]
+    rw [Measure.map_map U.continuous.measurable continuous_subtypeVal.measurable]
     have he : (U : EucSpace d → EucSpace d) ∘ Subtype.val =
         (Subtype.val : SSphere d → EucSpace d) ∘ Perspective.sphereMap d U := rfl
-    rw [he, ← Measure.map_map continuous_subtype_val.measurable
+    rw [he, ← Measure.map_map continuous_subtypeVal.measurable
       (Perspective.measurable_sphereMap d U), hν.2 U]
 
 /-- Isotropy bounds the actual weighted vector integral by the original
@@ -70,7 +70,7 @@ theorem norm_integral_spherical_smul_sq_le {d : ℕ} (hd : 0 < d)
   have : IsProbabilityMeasure ν := hν.1
   let m : EucSpace d := ∫ y : SSphere d, f y • (y : EucSpace d) ∂ν
   have hint : Integrable (fun y : SSphere d => f y • (y : EucSpace d)) ν :=
-    Perspective.integrable_of_continuous_compact (hf.smul continuous_subtype_val) ν
+    Perspective.integrable_of_continuous_compact (hf.smul continuous_subtypeVal) ν
   have hcross : (∫ y : SSphere d, f y * inner ℝ m (y : EucSpace d) ∂ν) = ‖m‖ ^ 2 := by
     calc
       _ = ∫ y : SSphere d, inner ℝ m (f y • (y : EucSpace d)) ∂ν := by
@@ -105,7 +105,7 @@ theorem one_le_spherical_exp_integral {d : ℕ}
     1 ≤ ∫ y : SSphere d, Real.exp (inner ℝ q (y : EucSpace d)) ∂ν := by
   have : IsProbabilityMeasure ν := hν.1
   have hc : (∫ y : SSphere d, inner ℝ q (y : EucSpace d) ∂ν) = 0 := by
-    rw [integral_inner (Perspective.integrable_of_continuous_compact continuous_subtype_val ν),
+    rw [integral_inner (Perspective.integrable_of_continuous_compact continuous_subtypeVal ν),
       Normalization.integral_sphere_eq_zero ν hν.2, inner_zero_right]
   have h := integral_mono
     (Perspective.integrable_of_continuous_compact (by fun_prop : Continuous
@@ -142,7 +142,7 @@ theorem norm_softBary_uniform_spherical_sq_le {d : ℕ} (hd : 0 < d)
         apply integral_mono hf2 (integrable_const _)
         intro y
         dsimp only [f]
-        rw [← Real.exp_nat_mul]
+        rw [← Real.exp_natCast_mul]
         apply Real.exp_le_exp.mpr
         have hi := real_inner_le_norm q (y : EucSpace d)
         rw [mem_sphere_zero_iff_norm.mp y.2, mul_one] at hi
@@ -151,10 +151,10 @@ theorem norm_softBary_uniform_spherical_sq_le {d : ℕ} (hd : 0 < d)
       _ = _ := by simp
   have hvalue : softBary β A (ν.map (Subtype.val : SSphere d → EucSpace d)) x = Z⁻¹ • m := by
     rw [softBary]
-    rw [integral_map continuous_subtype_val.measurable.aemeasurable
+    rw [integral_map continuous_subtypeVal.measurable.aemeasurable
         (by dsimp only [softWeight]; fun_prop : Continuous
           (fun y : EucSpace d => softWeight β A x y)).aestronglyMeasurable,
-      integral_map continuous_subtype_val.measurable.aemeasurable
+      integral_map continuous_subtypeVal.measurable.aemeasurable
         (by dsimp only [softWeight]; fun_prop : Continuous
           (fun y : EucSpace d => softWeight β A x y • y)).aestronglyMeasurable]
     simp only [Z, m, f, q, softWeight, real_inner_smul_left]

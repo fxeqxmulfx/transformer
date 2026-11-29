@@ -35,8 +35,8 @@ theorem continuous_spherePairMixedCurvature_field {d : ℕ} (β : ℝ)
       (p.1 : EucSpace d) (ξ p.1) (p.2 : EucSpace d) (ξ p.2)) := by
   have hfst : Continuous (Prod.fst : SSphere d × SSphere d → SSphere d) := continuous_fst
   have hsnd : Continuous (Prod.snd : SSphere d × SSphere d → SSphere d) := continuous_snd
-  have hX := continuous_subtype_val.comp hfst
-  have hY := continuous_subtype_val.comp hsnd
+  have hX := continuous_subtypeVal.comp hfst
+  have hY := continuous_subtypeVal.comp hsnd
   have hV := hcξ.comp hfst
   have hW := hcξ.comp hsnd
   have h₁ : Continuous (fun p : SSphere d × SSphere d =>
@@ -159,7 +159,7 @@ example : ∃ μ : Perspective.ProbSphere 2, ∃ C : ℝ, (0 : ℝ) < 1 ∧
     (fun _ _ => analyticAt_const) 0 0 μ
     (isStationary_zero_weights_of_uniform 1 one_ne_zero 0 0 μ hν) _ hν hpos
   exact ⟨μ, C, one_pos, continuous_const, hC,
-    continuous_circleTangent.comp continuous_subtype_val,
+    continuous_circleTangent.comp continuous_subtypeVal,
     (fun x => inner_circleTangent (x : EucSpace 2)), isGradientField_zero⟩
 
 end Transformer.Perceptron

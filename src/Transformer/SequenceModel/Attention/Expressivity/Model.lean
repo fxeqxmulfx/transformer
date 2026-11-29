@@ -96,7 +96,9 @@ theorem task_score (cfg : Config) (h1 : cfg.n_heads = 1) (hw : 3 < cfg.d_model)
   have hn : cfg.n_layers - 1 + 1 = cfg.n_layers := by have := cfg.n_layers_pos; omega
   have hh := task_hidden cfg h1 hw heps hx e layout f angle a b (cfg.n_layers - 1)
   rw [hn] at hh
-  rw [score, decode_encode, hh, rms_merge_unit]
+  rw [score, decode_encode]
+  dsimp only
+  rw [hh, rms_merge_unit]
   change ⟪normScale cfg.d_model eps 1 • merge cfg h1 (unit (e (.inl (f a b)))),
     amplitude cfg eps • merge cfg h1 (unit (e (.inl q)))⟫ = _
   rw [real_inner_smul_left, real_inner_smul_right, LinearIsometry.inner_map_map, inner_unit]

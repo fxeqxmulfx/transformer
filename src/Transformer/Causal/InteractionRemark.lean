@@ -114,7 +114,7 @@ example :
   have h1 : (3.6 : ℝ) ≤ Real.exp 2.6 := by
     nlinarith [Real.add_one_le_exp (2.6 : ℝ)]
   have h2 : Real.exp 10.4 = Real.exp 2.6 ^ 4 := by
-    rw [show (10.4 : ℝ) = (4 : ℕ) * 2.6 by norm_num, Real.exp_nat_mul]
+    rw [show (10.4 : ℝ) = (4 : ℕ) * 2.6 by norm_num, Real.exp_natCast_mul]
   have h3 : (167 : ℝ) ≤ Real.exp 10.4 := by
     rw [h2]
     have := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 3.6) h1 4

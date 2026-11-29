@@ -28,11 +28,11 @@ Source: arXiv:2602.02016v2, §2, the sum in the EMA recurrence, and §5,
 “Block Size”, whose instantaneous bound need not survive that sum. -/
 theorem matrix_rank_add_le (A B : Matrix (Fin m) (Fin n) ℝ) :
     (A + B).rank ≤ A.rank + B.rank := by
-  rw [Matrix.rank, Matrix.mulVecLin_add]
+  rw [← Matrix.finrank_range_mulVecLin (A + B), Matrix.mulVecLin_add]
   have hdim := Submodule.finrank_sup_add_finrank_inf_eq
     (LinearMap.range A.mulVecLin) (LinearMap.range B.mulVecLin)
   exact (Submodule.finrank_mono (LinearMap.range_add_le A.mulVecLin B.mulVecLin)).trans
-    (by simpa only [Matrix.rank] using Nat.le.intro hdim)
+    (by simpa only [Matrix.finrank_range_mulVecLin] using Nat.le.intro hdim)
 
 /-- Scalar weighting cannot increase a Gram or history rank.
 Source: arXiv:2602.02016v2, §2, the coefficients `β` and `1-β` in Algorithm 1. -/

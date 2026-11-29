@@ -67,12 +67,12 @@ theorem exists_quadratic_density_of_affine_add_squares_transform {d : ℕ} {ι :
   let g := fun y => Q y + L y
   have hg : IsPolyOfDegreeLE 2 g := isPolyOfDegreeLE_affine_add_weighted_squares S A (c₁⁻¹ • v) r a
   have hQ : Continuous Q := continuous_of_isPolyOfDegreeLE (isPolyOfDegreeLE_const_add_weighted_squares S A r a)
-  have hL : Continuous L := continuous_const.inner continuous_subtype_val
+  have hL : Continuous L := continuous_const.inner continuous_subtypeVal
   have hT (x : SSphere d) : attentionTransform β μ x =
       ∫ y, exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) * g y ∂ν := by
     have hK : Continuous (fun y : SSphere d =>
         exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
-      Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtype_val))
+      Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtypeVal))
     change attentionTransform β μ x =
       ∫ y, exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) * (Q y + L y) ∂ν
     simp_rw [mul_add]

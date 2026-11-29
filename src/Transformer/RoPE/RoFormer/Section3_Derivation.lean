@@ -97,7 +97,7 @@ theorem eq_rotate_of_relative {fq fk : ℂ → ℕ → ℂ} {g : ℂ → ℂ →
     rw [rotate]
     congr 1
     conv_lhs => rw [hc]
-    rw [← Complex.exp_nat_mul]
+    rw [← Complex.exp_natCast_mul]
     congr 1
     push_cast
     ring

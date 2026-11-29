@@ -145,7 +145,7 @@ example : ∃ (g g' : Icc (0 : ℝ) 1 → ℝ → ℝ),
   let g (i : Icc (0 : ℝ) 1) (r : ℝ) := (i : ℝ) * exp (-r)
   let g' (i : Icc (0 : ℝ) 1) (r : ℝ) := -(i : ℝ) * exp (-r)
   refine ⟨g, g', ?_, ?_, ?_, ?_, zero_le_one⟩
-  · exact (continuous_subtype_val.comp continuous_fst).mul (continuous_snd.neg.rexp)
+  · exact (continuous_subtypeVal.comp continuous_fst).mul (continuous_snd.neg.rexp)
   · intro i r
     convert ((hasDerivAt_id r).neg.exp).const_mul (i : ℝ) using 1 <;> simp [g, g']
   · intro r i k

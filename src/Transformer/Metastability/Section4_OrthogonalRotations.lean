@@ -137,7 +137,7 @@ theorem integral_inner_pow_planeRotation_eq {d : ℕ} (ν : Measure (SSphere d))
     (∫ x : SSphere d, inner (𝕜 := ℝ) u (planeRotation u v t (x : EucSpace d)) ^ n ∂ν) =
       ∫ x : SSphere d, inner (𝕜 := ℝ) u (x : EucSpace d) ^ n ∂ν := by
   let f : SSphere d → ℝ := fun x => inner (𝕜 := ℝ) u (x : EucSpace d) ^ n
-  have hf : Continuous f := (continuous_const.inner continuous_subtype_val).pow n
+  have hf : Continuous f := (continuous_const.inner continuous_subtypeVal).pow n
   have h := integral_map (μ := ν) (Perspective.measurable_sphereMap d (planeRotation u v t)).aemeasurable
     hf.aestronglyMeasurable
   rw [hν.2 (planeRotation u v t)] at h

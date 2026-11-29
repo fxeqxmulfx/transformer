@@ -111,7 +111,7 @@ Source: arXiv:2412.09080v3, §3 `thm:br`, the integrable-power condition. -/
 theorem norm_charFun_stdGauss2_pow (ξ : ℝ × ℝ) (ν : ℕ) :
     ‖∫ x, Complex.exp (((ξ.1 * x.1 + ξ.2 * x.2 : ℝ) : ℂ) * Complex.I) ∂stdGauss2‖ ^ ν =
       Real.exp (-((ν : ℝ) / 2) * ξ.1 ^ 2) * Real.exp (-((ν : ℝ) / 2) * ξ.2 ^ 2) := by
-  rw [norm_charFun_stdGauss2, mul_pow, ← Real.exp_nat_mul, ← Real.exp_nat_mul]
+  rw [norm_charFun_stdGauss2, mul_pow, ← Real.exp_natCast_mul, ← Real.exp_natCast_mul]
   congr 1 <;> congr 1 <;> ring
 
 /-- The actual Gaussian characteristic norm power is integrable for every

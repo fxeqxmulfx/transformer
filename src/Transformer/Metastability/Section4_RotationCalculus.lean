@@ -85,7 +85,7 @@ theorem continuous_rotationCoordinate_joint {d : ℕ} (u v : EucSpace d) :
     Continuous (fun p : ℝ × SSphere d => rotationCoordinate u v p.1 (p.2 : EucSpace d)) := by
   have ht : Continuous (fun p : ℝ × SSphere d => 2 * p.1) := continuous_fst.const_mul 2
   have hz : Continuous (fun p : ℝ × SSphere d => (p.2 : EucSpace d)) :=
-    continuous_subtype_val.comp continuous_snd
+    continuous_subtypeVal.comp continuous_snd
   exact ((Real.continuous_cos.comp ht).mul (continuous_const.inner hz)).sub
     ((Real.continuous_sin.comp ht).mul (continuous_const.inner hz))
 
@@ -95,7 +95,7 @@ theorem continuous_rotationCoordinateVelocity_joint {d : ℕ} (u v : EucSpace d)
     Continuous (fun p : ℝ × SSphere d => rotationCoordinateVelocity u v p.1 (p.2 : EucSpace d)) := by
   have ht : Continuous (fun p : ℝ × SSphere d => 2 * p.1) := continuous_fst.const_mul 2
   have hz : Continuous (fun p : ℝ × SSphere d => (p.2 : EucSpace d)) :=
-    continuous_subtype_val.comp continuous_snd
+    continuous_subtypeVal.comp continuous_snd
   exact (((Real.continuous_sin.comp ht).const_mul (-2)).mul (continuous_const.inner hz)).sub
     (((Real.continuous_cos.comp ht).const_mul 2).mul (continuous_const.inner hz))
 
@@ -104,9 +104,9 @@ Source: arXiv:2410.06833v1, §4, finite uniform moment integrability. -/
 theorem continuous_rotationCoordinate {d : ℕ} (u v : EucSpace d) (t : ℝ) :
     Continuous (fun x : SSphere d => rotationCoordinate u v t (x : EucSpace d)) := by
   have hu : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) u (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   have hv : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) v (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   exact (hu.const_mul (Real.cos (2 * t))).sub (hv.const_mul (Real.sin (2 * t)))
 
 /-- Each original fixed-time velocity integrand is continuous.
@@ -114,9 +114,9 @@ Source: arXiv:2410.06833v1, §4, first-derivative moment domination. -/
 theorem continuous_rotationCoordinateVelocity {d : ℕ} (u v : EucSpace d) (t : ℝ) :
     Continuous (fun x : SSphere d => rotationCoordinateVelocity u v t (x : EucSpace d)) := by
   have hu : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) u (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   have hv : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) v (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   exact (hu.const_mul (-2 * Real.sin (2 * t))).sub (hv.const_mul (2 * Real.cos (2 * t)))
 
 /-- The original unit coordinate remains bounded by one at every time.

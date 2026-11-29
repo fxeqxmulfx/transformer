@@ -97,7 +97,7 @@ lemma sum_chi (S : Finset (Fin n)) :
   rw [hprod, Finset.prod_congr rfl fun i _ => hfac i]
   by_cases h : S = ∅
   · simp [h]
-  · obtain ⟨i, hi⟩ := Finset.nonempty_iff_ne_empty.2 h
+  · obtain ⟨i, hi⟩ := Finset.ne_empty_iff_nonempty.1 h
     rw [ite_eq_right h, Finset.prod_eq_zero (Finset.mem_univ i) (by simp [hi])]
 
 /-- And the dual orthogonality, summing over the characters instead: the

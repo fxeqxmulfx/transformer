@@ -131,7 +131,7 @@ theorem continuous_fullVF_fixed_params_test_flux (A : Params d) (θ : TimeParams
     exact (hf.continuous_fderiv_apply (by norm_num)).comp
       (continuous_id.prodMk (continuous_fullVF (fun _ => A) (μ t) 0))
   · exact (hf.continuous_fderiv_apply (by norm_num)).comp
-      ((continuous_subtype_val.comp continuous_snd).prodMk
+      ((continuous_subtypeVal.comp continuous_snd).prodMk
         (continuous_fullVF_fixed_params_joint A θ μ hμ))
 
 /-- The original integrated equation differentiates every test for
@@ -169,6 +169,6 @@ example : ∃ (A : Params 2) (θ : TimeParams 2) (μ : ℝ → Perspective.ProbS
     rfl, hμ, rfl, mem_sphere_zero_iff_norm.mp p.2, contDiff_const.inner ℝ contDiff_id,
     fun t => continuous_const.mul (continuous_const.inner continuous_id), ?_⟩
   exact (continuous_sin.comp continuous_fst).mul
-    (continuous_const.inner (continuous_subtype_val.comp continuous_snd))
+    (continuous_const.inner (continuous_subtypeVal.comp continuous_snd))
 
 end Transformer.Interpolation

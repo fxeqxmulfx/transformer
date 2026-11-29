@@ -158,7 +158,7 @@ example : ∃ μ : Perspective.ProbSphere 2, ∃ C : ℝ,
     (fun _ _ => analyticAt_const) 0 0 μ
     (isStationary_zero_weights_of_uniform 1 one_ne_zero 0 0 μ hν) _ hν hpos
   refine ⟨μ, C, (fun _ _ => rfl), continuous_const, ?_,
-    continuous_circleTangent.comp continuous_subtype_val,
+    continuous_circleTangent.comp continuous_subtypeVal,
     (fun x => inner_circleTangent (x : EucSpace 2)), isGradientField_zero⟩
   intro x
   have hm := firstVariationMap_smul_id (d := 2) 1 one_ne_zero 0 0 0 μ (x : EucSpace 2)

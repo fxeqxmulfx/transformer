@@ -75,7 +75,7 @@ theorem exists_gamma_exp_le {α : ℝ} (hα : 0 ≤ α) (n m : ℕ) {γ₀ T ℓ
   obtain ⟨γ, hγ0, hγ, h⟩ := exists_gamma_le (a := n * α) (b := m) (by positivity)
     (by positivity) hγ₀ hT hℓ
   refine ⟨γ, hγ0, hγ, ?_⟩
-  rw [← Real.exp_nat_mul, ← Real.exp_nat_mul, ← Real.exp_add, ← Real.exp_add, Real.exp_le_exp]
+  rw [← Real.exp_natCast_mul, ← Real.exp_natCast_mul, ← Real.exp_add, ← Real.exp_add, Real.exp_le_exp]
   have h1 : (n * α + m) * √(T * ℓ) ≤ √(C * T * ℓ) :=
     calc (n * α + m) * √(T * ℓ) = √((n * α + m) ^ 2 * (T * ℓ)) := by
           rw [Real.sqrt_mul (x := (n * α + m) ^ 2) (by positivity), Real.sqrt_sq (by positivity)]

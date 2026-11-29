@@ -96,7 +96,7 @@ classes**: the rank–nullity theorem. -/
 theorem rank_add_finrank_pinnedCodes (cell : S → n × n) (labels : S → C) (c₀ : C) :
     (constraintMatrix p cell labels c₀).rank +
       Module.finrank (ZMod p) (pinnedCodes p cell labels c₀) = Fintype.card C := by
-  rw [pinnedCodes_eq_ker, Matrix.rank,
+  rw [pinnedCodes_eq_ker, ← Matrix.finrank_range_mulVecLin,
     LinearMap.finrank_range_add_finrank_ker (constraintMatrix p cell labels c₀).mulVecLin,
     Module.finrank_fintype_fun_eq_card]
 

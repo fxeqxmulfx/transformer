@@ -64,15 +64,16 @@ experiments in `experiments/`. `./run.py` runs every task.
   `git checkout` in it. Keep active experiment sources local: Python tests import
   them. Do not replace `experiments/` with a link to another checkout.
   `agent-kanban` and `dt` find their files from there.
-- A worktree's ignored files die with it: link its `papers`, `.lake/packages` and
-  the `runs` of every experiment it trains to the root's. Its first `lake build`
+- A worktree's ignored files die with it: link its `papers`, the `packagesDir`
+  in its `lake-manifest.json`, and the `runs` of every experiment it trains to the
+  corresponding directories in the root. Its first `lake build`
   links into `.lake/build`, read-only, every module that Lake's artifact cache
   (`lakefile.toml`) holds: all of `main`, in seconds. `lake` runs with
   `LAKE_ARTIFACT_CACHE=false` (`~/.profile`, `run.py`), which keeps Mathlib out of
   the cache. `lake update`, `lake clean`, `lake exe cache` and a build with a
   `lake-manifest.json` other than the root's change the shared packages: never in a
   worktree. A Mathlib bump is made in the root while none exists, after
-  `lake cache clean` and `chmod -R u+w .lake/packages`.
+  `lake cache clean` and `chmod -R u+w` on the active `packagesDir`.
 - The cache keeps every module version ever built, a removed worktree's too. When
   the disk runs short and no `lake` runs: `lake cache clean`, then `lake build` in
   the root to refill it.

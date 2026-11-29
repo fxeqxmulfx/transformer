@@ -80,8 +80,8 @@ theorem attentionChartKernel_lower (B : ParamMatrix d) (ν : Perspective.ProbSph
 Auxiliary for arXiv:2411.04551v3, §2, `prop: targets.atoms`. -/
 theorem continuous_attentionChartKernel (B : ParamMatrix d) (ν : Perspective.ProbSphere d)
     (w : EucSpace d) (x : SSphere d) : Continuous (attentionChartKernel B ν w x) := by
-  exact (((continuous_const.inner continuous_subtype_val).rexp.div_const _).mul
-    ((continuous_subtype_val.inner continuous_const).div_const _))
+  exact (((continuous_const.inner continuous_subtypeVal).rexp.div_const _).mul
+    ((continuous_subtypeVal.inner continuous_const).div_const _))
 
 /-- Compactness makes the actual chart kernel integrable.
 Auxiliary for arXiv:2411.04551v3, §2, `prop: targets.atoms`. -/
@@ -96,7 +96,7 @@ theorem integrable_hemiChart_of_ae_height (ν : Perspective.ProbSphere d) (w : E
     (hν : ∀ᵐ y : SSphere d ∂(ν : Measure (SSphere d)), r ≤ inner ℝ (y : EucSpace d) w) :
     Integrable (fun y : SSphere d => Perspective.hemiChart w (y : EucSpace d)) (ν : Measure (SSphere d)) := by
   have hm : Measurable (fun y : SSphere d => Perspective.hemiChart w (y : EucSpace d)) :=
-    ((continuous_subtype_val.inner (𝕜 := ℝ) continuous_const).measurable.inv).smul continuous_subtype_val.measurable
+    ((continuous_subtypeVal.inner (𝕜 := ℝ) continuous_const).measurable.inv).smul continuous_subtypeVal.measurable
   apply (integrable_const r⁻¹).mono' hm.aestronglyMeasurable
   filter_upwards [hν] with y hy
   rw [(Perspective.hemiChart_normalize (mem_sphere_zero_iff_norm.mp y.2) (hr.trans_le hy)).1]

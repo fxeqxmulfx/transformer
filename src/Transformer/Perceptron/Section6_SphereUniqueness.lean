@@ -115,7 +115,7 @@ theorem eq_zero_on_sphere_of_positive_zero_measure {d : ℕ} (hd : 2 ≤ d)
   intro y
   obtain ⟨u, v, hne, hendpoint⟩ := exists_reflectionPath_between_sphere_points hd x₀ y
   have hc : Continuous (fun x : SSphere d => f (x : EucSpace d)) :=
-    hf.continuous.comp continuous_subtype_val
+    hf.continuous.comp continuous_subtypeVal
   have hzero (x : SSphere d) : Perspective.sphereMap d (reflectionPath u v 0) x = x :=
     Subtype.ext (reflectionPath_zero_apply u v (x : EucSpace d))
   have hana (x : SSphere d) : AnalyticOnNhd ℝ

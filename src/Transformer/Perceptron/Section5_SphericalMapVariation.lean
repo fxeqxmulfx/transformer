@@ -136,8 +136,8 @@ Source: arXiv:2601.21366v2, §3.1, `rem: ext` (ii), and §5.3. -/
 theorem continuous_expInnerMap_prod {d : ℕ} (B : EucSpace d →ₗ[ℝ] EucSpace d) :
     Continuous (fun p : SSphere d × SSphere d =>
       Real.exp (inner (𝕜 := ℝ) (p.1 : EucSpace d) (B (p.2 : EucSpace d)))) :=
-  Real.continuous_exp.comp ((continuous_subtype_val.comp continuous_fst).inner
-    (B.toContinuousLinearMap.continuous.comp (continuous_subtype_val.comp continuous_snd)))
+  Real.continuous_exp.comp ((continuous_subtypeVal.comp continuous_fst).inner
+    (B.toContinuousLinearMap.continuous.comp (continuous_subtypeVal.comp continuous_snd)))
 
 /-- The actual mixed curvature is continuous for the original continuous field.
 Source: arXiv:2601.21366v2, §5.3 and §3.1, `rem: ext` (ii). -/
@@ -147,8 +147,8 @@ theorem continuous_sphereMapPairMixedCurvature_field {d : ℕ} (B : EucSpace d �
       (p.1 : EucSpace d) (ξ p.1) (p.2 : EucSpace d) (ξ p.2)) := by
   have hfst : Continuous (Prod.fst : SSphere d × SSphere d → SSphere d) := continuous_fst
   have hsnd : Continuous (Prod.snd : SSphere d × SSphere d → SSphere d) := continuous_snd
-  have hX := continuous_subtype_val.comp hfst
-  have hY := continuous_subtype_val.comp hsnd
+  have hX := continuous_subtypeVal.comp hfst
+  have hY := continuous_subtypeVal.comp hsnd
   have hV := hcξ.comp hfst
   have hW := hcξ.comp hsnd
   have hYB := B.toContinuousLinearMap.continuous.comp hY
@@ -163,7 +163,7 @@ example : Continuous (fun x : SSphere 2 => circleTangent (x : EucSpace 2)) ∧
     (∀ x : SSphere 2, inner (𝕜 := ℝ) (x : EucSpace 2)
       (circleTangent (x : EucSpace 2)) = 0) ∧
     (∀ x : SSphere 2, ‖circleTangent (x : EucSpace 2)‖ ≤ 1) :=
-  ⟨continuous_circleTangent.comp continuous_subtype_val,
+  ⟨continuous_circleTangent.comp continuous_subtypeVal,
     fun x => inner_circleTangent (x : EucSpace 2),
     fun x => by rw [norm_circleTangent, norm_eq_of_mem_sphere x]⟩
 

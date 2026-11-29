@@ -60,7 +60,7 @@ Appendix, the whole-sphere case of `lem: two.balls`. -/
 theorem exists_target_null_antipode (hd : 2 ≤ d) (ν : Perspective.ProbSphere d)
     (U : Set (SSphere d)) (hU : IsOpen U) (hne : U.Nonempty) :
     ∃ p ∈ U, (ν : Measure (SSphere d)) {antipode d p} = 0 := by
-  have hc : Continuous (antipode d) := Continuous.subtype_mk continuous_subtype_val.neg _
+  have hc : Continuous (antipode d) := Continuous.subtype_mk continuous_subtypeVal.neg _
   have hnon : (antipode d ⁻¹' U).Nonempty := by
     obtain ⟨x, hx⟩ := hne
     exact ⟨antipode d x, by simpa only [mem_preimage, antipode_antipode] using hx⟩

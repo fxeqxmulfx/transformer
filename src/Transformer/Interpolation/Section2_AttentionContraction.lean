@@ -58,9 +58,9 @@ theorem inner_hemiChart_attentionFlow_sub_le (B : ParamMatrix d) (μ : ℝ → P
     rw [real_inner_comm]
     exact le_height_attention_support B μ hμ w r hr h0 s hs y hy
   have hp : Continuous (fun q : S × ℝ => (q.2, (q.1 : SSphere d))) :=
-    continuous_snd.prodMk (continuous_subtype_val.comp continuous_fst)
+    continuous_snd.prodMk (continuous_subtypeVal.comp continuous_fst)
   have hX : Continuous (fun q : S × ℝ => (attentionFlow B μ hμ q.1 q.2 : EucSpace d)) :=
-    continuous_subtype_val.comp ((continuous_attentionFlow B μ hμ).comp hp)
+    continuous_subtypeVal.comp ((continuous_attentionFlow B μ hμ).comp hp)
   have hc : ContinuousOn (fun q : S × ℝ => g q.1 q.2) (univ ×ˢ Ici 0) := by
     have hi : ContinuousOn (fun q : S × ℝ =>
         (inner ℝ (attentionFlow B μ hμ q.1 q.2 : EucSpace d) (w : EucSpace d))⁻¹) (univ ×ˢ Ici 0) :=

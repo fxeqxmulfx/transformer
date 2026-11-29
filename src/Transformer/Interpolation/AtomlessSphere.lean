@@ -43,7 +43,7 @@ theorem exists_diffuse_probSphere (d : ℕ) (hd : 2 ≤ d) {S : Set (SSphere d)}
       rw [uniformLaw_apply]
       exact Causal.uniformSphere_singleton d hd y
     have hle : ((uniformLaw d).restrict S) {y} ≤ uniformLaw d {y} := Measure.restrict_le_self _
-    have hle0 : ((uniformLaw d).restrict S) {y} = 0 := le_zero_iff.mp (h0 ▸ hle)
+    have hle0 : ((uniformLaw d).restrict S) {y} = 0 := nonpos_iff_eq_zero.mp (h0 ▸ hle)
     show ((uniformLaw d S)⁻¹ • (uniformLaw d).restrict S) {y} = 0
     rw [smul_apply, smul_eq_mul, hle0, mul_zero]
   · refine Measure.support_subset_of_isClosed hS ?_
@@ -101,12 +101,12 @@ theorem exists_two_diffuse_separated (d : ℕ) (hd : 2 ≤ d) :
     intro i
     fin_cases i <;> simp [hw, hu1]
   have hclosed : ∀ i, IsClosed {y : SSphere d | (3 / 4 : ℝ) ≤ inner (𝕜 := ℝ) (y : EucSpace d) (w i)} :=
-    fun i => isClosed_le continuous_const (continuous_subtype_val.inner continuous_const)
+    fun i => isClosed_le continuous_const (continuous_subtypeVal.inner continuous_const)
   have hposmass : ∀ i, 0 < uniformLaw d {y : SSphere d | (3 / 4 : ℝ) ≤
       inner (𝕜 := ℝ) (y : EucSpace d) (w i)} := by
     intro i
     have hopen : IsOpen {y : SSphere d | (3 / 4 : ℝ) < inner (𝕜 := ℝ) (y : EucSpace d) (w i)} :=
-      isOpen_lt continuous_const (continuous_subtype_val.inner continuous_const)
+      isOpen_lt continuous_const (continuous_subtypeVal.inner continuous_const)
     have hmem : (⟨w i, mem_sphere_zero_iff_norm.mpr (hw1 i)⟩ : SSphere d) ∈
         {y : SSphere d | (3 / 4 : ℝ) < inner (𝕜 := ℝ) (y : EucSpace d) (w i)} := by
       show (3 / 4 : ℝ) < inner (𝕜 := ℝ) (w i) (w i)

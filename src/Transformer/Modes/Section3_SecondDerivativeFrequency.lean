@@ -85,7 +85,7 @@ theorem exists_iteratedFDeriv_two_characteristic_scaledSum_sub_gaussian_bound
       _ = _ := by rw [hcoef, one_mul]
   have hdecay (j : ℕ) (hj : j ≤ 3) : r ^ (n - j) ≤ E := by
     dsimp [r, E]
-    rw [← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul]
     apply Real.exp_le_exp.mpr
     have hn6 : (6 : ℝ) ≤ n := by exact_mod_cast hn
     have hj3 : (j : ℝ) ≤ 3 := by exact_mod_cast hj

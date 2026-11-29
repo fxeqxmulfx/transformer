@@ -35,7 +35,7 @@ theorem continuous_integral_expInner_smul (β : ℝ) (ν : ProbSphere d) :
     (f := fun x y : SSphere d =>
       exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) • (y : EucSpace d))
     ((continuous_const.mul continuous_inner_sphere).rexp.smul
-      (continuous_subtype_val.comp continuous_snd)) isCompact_univ
+      (continuous_subtypeVal.comp continuous_snd)) isCompact_univ
   simpa only [Measure.restrict_univ] using this
 
 /-- `x ↦ Proj_x f(x)` is continuous on the sphere when `f` is. -/

@@ -143,7 +143,7 @@ theorem cauchyPB_meanAxis_inverse_map (w : SSphere d) (κ : ℝ) (μ : ℝ → P
         (sphereProjectionFlow w (-meanAxisWeakClock w κ μ t) x : EucSpace d)
           ∂(μ t : Measure (SSphere d)) :=
       integral_map hc.measurable.aemeasurable
-        ((Perspective.continuous_mono I).comp continuous_subtype_val).measurable.aestronglyMeasurable
+        ((Perspective.continuous_mono I).comp continuous_subtypeVal).measurable.aestronglyMeasurable
     _ = _ := by
       have hx (x : SSphere d) : projectionExtension (w : EucSpace d)
           (-meanAxisWeakClock w κ μ t) (x : EucSpace d) =

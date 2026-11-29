@@ -33,7 +33,7 @@ theorem measurable_anglesToSphere {n : ℕ} : Measurable (anglesToSphere (n := n
 
 theorem measurable_sphereAngles {n : ℕ} : Measurable (sphereAngles (n := n)) :=
   Measurable.of_eval fun i => measurable_arg.comp
-    (complexEuc.symm.continuous.measurable.comp (continuous_subtype_val.measurable.comp
+    (complexEuc.symm.continuous.measurable.comp (continuous_subtypeVal.measurable.comp
       (measurable_pi_apply i)))
 
 /-- **Null sets in angles are null for the uniform law.**  If the set of angles

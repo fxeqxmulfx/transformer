@@ -145,7 +145,7 @@ example : ∃ (f f' : Icc (0 : ℝ) 1 → ℝ → ℝ) (R : ℝ → ℝ),
     (∀ r i, f i r = R r → f' i r ≤ 0) ∧ (0 : ℝ) ≤ 1 := by
   let f (i : Icc (0 : ℝ) 1) (r : ℝ) := (i : ℝ) - r
   refine ⟨f, (fun _ _ => -1), (fun r => 1 - r), ?_, ?_, ?_, ?_, ?_, zero_le_one⟩
-  · exact (continuous_subtype_val.comp continuous_fst).sub continuous_snd
+  · exact (continuous_subtypeVal.comp continuous_fst).sub continuous_snd
   · intro i r
     convert (hasDerivAt_id r).const_sub (i : ℝ) using 1
     funext x
@@ -167,7 +167,7 @@ example : ∃ (f f' : Icc (0 : ℝ) 1 → ℝ → ℝ) (R : ℝ → ℝ),
     (∀ r i, f i r = R r → 0 ≤ f' i r) ∧ (0 : ℝ) ≤ 1 := by
   let f (i : Icc (0 : ℝ) 1) (r : ℝ) := (i : ℝ) + r
   refine ⟨f, (fun _ _ => 1), id, ?_, ?_, ?_, ?_, ?_, zero_le_one⟩
-  · exact (continuous_subtype_val.comp continuous_fst).add continuous_snd
+  · exact (continuous_subtypeVal.comp continuous_fst).add continuous_snd
   · intro i r
     convert (hasDerivAt_id r).const_add (i : ℝ) using 1
     funext x

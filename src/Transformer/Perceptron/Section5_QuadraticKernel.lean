@@ -44,9 +44,9 @@ theorem continuous_secondMomentIntegrand {d : ℕ} (β : ℝ) (x b c : EucSpace 
     Continuous (fun y : SSphere d => exp (β * inner (𝕜 := ℝ) x (y : EucSpace d)) *
       inner (𝕜 := ℝ) b (y : EucSpace d) * inner (𝕜 := ℝ) c (y : EucSpace d)) :=
   ((Real.continuous_exp.comp (continuous_const.mul
-    (continuous_const.inner continuous_subtype_val))).mul
-      (continuous_const.inner continuous_subtype_val)).mul
-        (continuous_const.inner continuous_subtype_val)
+    (continuous_const.inner continuous_subtypeVal))).mul
+      (continuous_const.inner continuous_subtypeVal)).mul
+        (continuous_const.inner continuous_subtypeVal)
 
 /-- Exchanging the actual two test vectors preserves the original
 quadratic integral. Source: arXiv:2601.21366v2, §5.1, `eq:FH-basic`.

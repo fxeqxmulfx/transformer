@@ -126,12 +126,12 @@ theorem isPolyOfDegreeLE_integral_exp_mul_finset_powers {d k : ℕ} {ι : Type*}
       fun x : SSphere d => ∑ i ∈ S, w i * powerMomentKernel β ν (x : EucSpace d) (b i) (n i) := by
     funext x
     have hK : Continuous (fun y : SSphere d => exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
-      Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtype_val))
+      Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtypeVal))
     have hint (i : ι) : Integrable (fun y : SSphere d =>
         exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) *
           (w i * inner (𝕜 := ℝ) (b i) (y : EucSpace d) ^ n i)) ν :=
       Perspective.integrable_of_continuous_compact
-        (hK.mul (continuous_const.mul ((continuous_const.inner continuous_subtype_val).pow (n i)))) ν
+        (hK.mul (continuous_const.mul ((continuous_const.inner continuous_subtypeVal).pow (n i)))) ν
     simp_rw [Finset.mul_sum]
     rw [integral_finsetSum S (fun i _ => hint i)]
     apply Finset.sum_congr rfl

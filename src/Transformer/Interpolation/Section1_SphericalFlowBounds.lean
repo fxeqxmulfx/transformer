@@ -100,7 +100,7 @@ theorem exists_lipschitzWith_sphericalFlow_time (F : EucSpace d → EucSpace d) 
     (hΦ : ∀ x t, HasDerivAt (fun s => (Φ x s : EucSpace d)) (F (Φ x t)) t) :
     ∃ C : ℝ≥0, ∀ x, LipschitzWith C (Φ x) := by
   obtain ⟨B, hB⟩ := (isCompact_univ : IsCompact (univ : Set (SSphere d))).exists_bound_of_continuousOn
-    (hF.comp continuous_subtype_val).continuousOn
+    (hF.comp continuous_subtypeVal).continuousOn
   let C := Real.toNNReal |B|
   have hcB (x : SSphere d) : ‖F x‖ ≤ C := by
     rw [Real.coe_toNNReal _ (abs_nonneg _)]

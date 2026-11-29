@@ -75,7 +75,7 @@ theorem abs_inner_sphere_le_one (x y : SSphere d) :
 theorem continuous_inner_sphere :
     Continuous fun p : SSphere d × SSphere d =>
       inner (𝕜 := ℝ) (p.1 : EucSpace d) (p.2 : EucSpace d) :=
-  (continuous_subtype_val.comp continuous_fst).inner (continuous_subtype_val.comp continuous_snd)
+  (continuous_subtypeVal.comp continuous_fst).inner (continuous_subtypeVal.comp continuous_snd)
 
 /-- The energy as a series: `𝖤_β[ν] = Σ_k (2β)⁻¹ β^k/k! Σ_I (∫ m_I dν)²`. -/
 theorem hasSum_interactionEnergy (β : ℝ) (ν : ProbSphere d) :

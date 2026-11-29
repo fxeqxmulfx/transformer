@@ -117,7 +117,7 @@ example := half_le_prod_Ico_main (fun _ => 1 / 1000) (fun _ => by norm_num) (fun
 /-- RR2: a power of a decay factor is at most the exponential of minus the sum. -/
 theorem one_sub_pow_le_exp {x : ℝ} (hx : x ≤ 1) (n : ℕ) :
     (1 - x) ^ n ≤ Real.exp (-(n * x)) := by
-  rw [← mul_neg, Real.exp_nat_mul]
+  rw [← mul_neg, Real.exp_natCast_mul]
   exact pow_le_pow_left₀ (sub_nonneg.mpr hx) (Real.one_sub_le_exp_neg x) n
 
 example : (1 - 1 / 2 : ℝ) ^ 4 ≤ Real.exp (-((4 : ℕ) * (1 / 2))) :=

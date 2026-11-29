@@ -44,7 +44,7 @@ def greatSphere (u : EucSpace d) : Set (SSphere d) :=
   {x | inner (𝕜 := ℝ) (x : EucSpace d) u = 0}
 
 theorem measurableSet_greatSphere (u : EucSpace d) : MeasurableSet (greatSphere d u) :=
-  (isClosed_eq (continuous_subtype_val.inner continuous_const) continuous_const).measurableSet
+  (isClosed_eq (continuous_subtypeVal.inner continuous_const) continuous_const).measurableSet
 
 /-- Rescaling `u` does not move its great sphere. -/
 theorem greatSphere_smul (u : EucSpace d) {c : ℝ} (hc : c ≠ 0) :

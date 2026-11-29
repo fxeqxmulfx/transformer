@@ -94,7 +94,7 @@ theorem thirdCumulant_amp_le {α γ T L₁ ω κ K K' q₁ q₂ v : ℝ} (hα1 :
       _ ≤ K ^ 2 * K' := mul_le_mul (pow_le_pow_left₀ hκ0 hκK 2) hκK' hκ0 (by positivity)
   have he₂ : Real.exp (2 * L₁ * T) ≤ E ^ 2 :=
     calc Real.exp (2 * L₁ * T) = Real.exp (L₁ * T) ^ 2 := by
-          rw [← Real.exp_nat_mul]
+          rw [← Real.exp_natCast_mul]
           congr 1
           push_cast
           ring

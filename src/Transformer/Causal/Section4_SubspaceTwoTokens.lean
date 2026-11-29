@@ -47,10 +47,10 @@ theorem ae_leading_transverse_witness (L : Submodule ℝ (EucSpace d))
       leadingTransverse L (z.1 : EucSpace d) (z.2 : EucSpace d) = 0}
   have hx : Continuous (fun z : SSphere d × SSphere d =>
       L.starProjection (z.1 : EucSpace d)) :=
-    L.starProjection.continuous.comp (continuous_subtype_val.comp continuous_fst)
+    L.starProjection.continuous.comp (continuous_subtypeVal.comp continuous_fst)
   have hy : Continuous (fun z : SSphere d × SSphere d =>
       L.starProjection (z.2 : EucSpace d)) :=
-    L.starProjection.continuous.comp (continuous_subtype_val.comp continuous_snd)
+    L.starProjection.continuous.comp (continuous_subtypeVal.comp continuous_snd)
   have hT : Continuous (fun z : SSphere d × SSphere d =>
       leadingTransverse L (z.1 : EucSpace d) (z.2 : EucSpace d)) :=
     ((hx.inner (𝕜 := ℝ) hx).smul hy).sub ((hx.inner (𝕜 := ℝ) hy).smul hx)

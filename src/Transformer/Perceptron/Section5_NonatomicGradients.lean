@@ -142,7 +142,7 @@ example : ∃ μ : Perspective.ProbSphere 2, (2 : ℕ) ≤ 2 ∧ (0 : ℝ) < 1 �
   let : NullSingletonClass (MeanField.uniformLaw 2) :=
     nullSingletonClass_of_isUniformOn le_rfl _ hν
   refine ⟨μ, le_rfl, one_pos, hν, ?_, ?_, by simp [μ],
-    continuous_circleTangent.comp continuous_subtype_val, ?_⟩
+    continuous_circleTangent.comp continuous_subtypeVal, ?_⟩
   · rw [support_eq_univ_of_uniform μ hν]
     simp
   · rw [support_eq_univ_of_uniform μ hν]

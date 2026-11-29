@@ -152,7 +152,9 @@ theorem IsProductLayer.ne_bilinearKernel {p k m : ℕ} [NeZero p] {F : (ζ → �
   have hle := hs.finrank_col_sup_row_le
   have hge : (bilinearKernel p g h M).rank ≤
       finrank ℂ ↥(LinearMap.range (bilinearKernel p g h M).mulVecLin ⊔
-        LinearMap.range (bilinearKernel p g h M)ᵀ.mulVecLin) := Submodule.finrank_mono le_sup_left
+        LinearMap.range (bilinearKernel p g h M)ᵀ.mulVecLin) :=
+    (finrank_range_mulVecLin (bilinearKernel p g h M)).symm.trans_le
+      (Submodule.finrank_mono le_sup_left)
   rw [rank_bilinearKernel g h hM, Fintype.card_fin] at hge
   rw [Fintype.card_prod, Fintype.card_fin] at hle
   exact absurd (hge.trans hle) (not_le.2 hD)

@@ -36,7 +36,7 @@ variable {d : ℕ}
 theorem charFun_map_coe (σ : Measure (SSphere d)) (ξ : EucSpace d) :
     charFun (σ.map ((↑) : SSphere d → EucSpace d)) ξ
       = ∫ x : SSphere d, exp (inner ℝ (x : EucSpace d) ξ * I) ∂σ := by
-  rw [charFun_apply, integral_map continuous_subtype_val.aemeasurable
+  rw [charFun_apply, integral_map continuous_subtypeVal.aemeasurable
     (Continuous.aestronglyMeasurable (by fun_prop))]
 
 /-- **The characteristic function of a rotation-invariant measure on the sphere

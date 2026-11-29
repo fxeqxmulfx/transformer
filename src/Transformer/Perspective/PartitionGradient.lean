@@ -81,7 +81,7 @@ theorem integrable_expInner_ambient (β : ℝ) (μ : ProbSphere d) (x : EucSpace
         Real.exp (β * inner (𝕜 := ℝ) x (y : EucSpace d)))
       (μ : Measure (SSphere d)) := by
   refine (integrable_const (Real.exp (|β| * (‖x‖ + 1)))).mono'
-    ((continuous_const.mul (continuous_const.inner continuous_subtype_val)).rexp).aestronglyMeasurable
+    ((continuous_const.mul (continuous_const.inner continuous_subtypeVal)).rexp).aestronglyMeasurable
     (Filter.Eventually.of_forall fun y => ?_)
   rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
   exact Real.exp_le_exp.mpr (abs_inner_le_of_dist_le d β x x y (by simp))
@@ -93,8 +93,8 @@ theorem integrable_expInner_smul (β : ℝ) (μ : ProbSphere d) (x : EucSpace d)
       (μ : Measure (SSphere d)) := by
   refine (integrable_const (Real.exp (|β| * (‖x‖ + 1)))).mono'
     (((continuous_const.mul
-        (continuous_const.inner continuous_subtype_val)).rexp.smul
-      continuous_subtype_val).aestronglyMeasurable)
+        (continuous_const.inner continuous_subtypeVal)).rexp.smul
+      continuous_subtypeVal).aestronglyMeasurable)
     (Filter.Eventually.of_forall fun y => ?_)
   have hy : ‖(y : EucSpace d)‖ = 1 := mem_sphere_zero_iff_norm.mp y.2
   rw [norm_smul, hy, mul_one, Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
@@ -116,11 +116,11 @@ theorem hasGradientAt_partitionMu (β : ℝ) (μ : ProbSphere d) (x : EucSpace d
       ((β * Real.exp (β * inner (𝕜 := ℝ) z (y : EucSpace d))) • (y : EucSpace d)) with hF'
   have hcont : ∀ z : EucSpace d, Continuous fun y : SSphere d =>
       Real.exp (β * inner (𝕜 := ℝ) z (y : EucSpace d)) :=
-    fun z => (continuous_const.mul (continuous_const.inner continuous_subtype_val)).rexp
+    fun z => (continuous_const.mul (continuous_const.inner continuous_subtypeVal)).rexp
   have hF'cont : ∀ z : EucSpace d, Continuous (F' z) := by
     intro z
     exact (innerSL ℝ).continuous.comp
-      (((continuous_const.mul (hcont z)).smul continuous_subtype_val))
+      (((continuous_const.mul (hcont z)).smul continuous_subtypeVal))
   have hbd : ∀ z ∈ Metric.ball x 1, ∀ y : SSphere d,
       ‖F' z y‖ ≤ |β| * Real.exp (|β| * (‖x‖ + 1)) := by
     intro z hz y

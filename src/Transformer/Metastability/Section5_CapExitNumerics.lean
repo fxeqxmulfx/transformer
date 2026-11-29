@@ -47,7 +47,7 @@ theorem capExitCounter_deficit_bounds (t : ℝ) (ht : t ∈ Set.Icc (0 : ℝ) 1)
   have he : Real.exp (2 * t) ≤ 9 := by
     have hmono := Real.exp_le_exp.mpr (show 2 * t ≤ 2 by linarith [ht.2])
     have hsq : Real.exp 2 = Real.exp 1 ^ 2 := by
-      simp [← Real.exp_nat_mul]
+      simp [← Real.exp_natCast_mul]
     rw [hsq] at hmono
     nlinarith [Real.exp_pos 1, Real.exp_one_lt_three]
   have hD : diracDen t (1 - 1 / 10000) ≤ 200 := by
@@ -68,7 +68,7 @@ theorem capExitCounter_exp_hundred : (4000000 : ℝ) < Real.exp 100 := by
     exact h
   have hp := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 11) hten 10
   have hexp : Real.exp 100 = Real.exp 10 ^ 10 := by
-    have h := Real.exp_nat_mul 10 10
+    have h := Real.exp_natCast_mul 10 10
     norm_num at h
     exact h
   rw [← hexp] at hp
@@ -87,7 +87,7 @@ theorem capExitCounter_neg_exp :
     norm_num at h ⊢
     exact h
   have he2 : Real.exp (-200) = Real.exp (-100) ^ 2 := by
-    have h := Real.exp_nat_mul (-100) 2
+    have h := Real.exp_natCast_mul 2 (-100)
     norm_num at h
     exact h
   have hmono : Real.exp (-801) ≤ Real.exp (-200) := Real.exp_le_exp.mpr (by norm_num)

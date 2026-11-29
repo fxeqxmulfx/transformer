@@ -66,10 +66,10 @@ theorem integral_exp_inner_mul_const_add_squares {d : ℕ} {ι : Type*}
         ∑ i ∈ S, q i * secondMomentKernel β ν (x : EucSpace d) (a i) (a i) := by
   let K := fun y : SSphere d => exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))
   have hK : Continuous K := Real.continuous_exp.comp
-    (continuous_const.mul (continuous_const.inner continuous_subtype_val))
+    (continuous_const.mul (continuous_const.inner continuous_subtypeVal))
   have hterm (i : ι) : Continuous (fun y : SSphere d =>
       K y * (q i * inner (𝕜 := ℝ) (a i) (y : EucSpace d) ^ 2)) :=
-    hK.mul (continuous_const.mul ((continuous_const.inner continuous_subtype_val).pow 2))
+    hK.mul (continuous_const.mul ((continuous_const.inner continuous_subtypeVal).pow 2))
   simp_rw [mul_add, Finset.mul_sum]
   change (∫ y, K y * A + ∑ i ∈ S, K y * (q i * inner (𝕜 := ℝ) (a i) (y : EucSpace d) ^ 2) ∂ν) = _
   rw [integral_add (f := fun y => K y * A)

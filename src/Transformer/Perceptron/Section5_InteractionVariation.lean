@@ -50,7 +50,7 @@ noncomputable def rotatedPairCurvature (β : ℝ) (s : SSphere 2 → ℝ) (t : �
 Source: arXiv:2601.21366v2, §5.2, `eq:Hess-bilinear.std`. -/
 theorem continuous_rotatedPairKernel (β : ℝ) (s : SSphere 2 → ℝ)
     (hs : Continuous s) (t : ℝ) : Continuous (rotatedPairKernel β s t) := by
-  have hR := (continuous_circleRotation s hs t).subtype_val
+  have hR := (continuous_circleRotation s hs t).subtypeVal
   exact Real.continuous_exp.comp
     (((hR.comp continuous_fst).inner (hR.comp continuous_snd)).const_mul β)
 

@@ -105,7 +105,7 @@ theorem hasDerivAt_meanAxis_cauchyPB_moment (w : SSphere d) (κ : ℝ) (μ : ℝ
     ring
   have hi : Integrable (fun x : SSphere d => (inner ℝ (w : EucSpace d) (x : EucSpace d)) ^ 2)
       (μ t : Measure (SSphere d)) :=
-    integrable_spherical_continuous (μ t) _ ((continuous_const.inner continuous_subtype_val).pow 2)
+    integrable_spherical_continuous (μ t) _ ((continuous_const.inner continuous_subtypeVal).pow 2)
   rw [integral_congr_ae (ae_of_all _ hp), integral_const_mul]
   have hs := integral_sub (integrable_const (1 : ℝ) : Integrable (fun _ : SSphere d => (1 : ℝ))
     (μ t : Measure (SSphere d))) hi

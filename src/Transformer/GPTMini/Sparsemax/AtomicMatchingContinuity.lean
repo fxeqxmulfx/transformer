@@ -54,7 +54,7 @@ theorem sparseWeights_graph_closed {T : ℕ} (row : Fin T) :
   apply isClosed_iInter
   intro b
   have hv : Continuous (fun p : (Fin T → ℝ) × S => p.2.val) :=
-    continuous_subtype_val.comp continuous_snd
+    continuous_subtypeVal.comp continuous_snd
   have hl : Continuous (fun p : (Fin T → ℝ) × S =>
       routingObjective (fun j => -p.1 j / 2) p.2.val) := by
     unfold routingObjective
@@ -80,7 +80,7 @@ theorem sparseWeights_continuous {T : ℕ} (row : Fin T) :
   let S := simplexOn {j : Fin T | j ≤ row}
   let : CompactSpace S := isCompact_iff_compactSpace.mp (simplexOn_compact _)
   have hc := continuous_of_isClosed_graph (sparseWeights_graph_closed row)
-  exact continuous_subtype_val.comp hc
+  exact continuous_subtypeVal.comp hc
 
 /-- Every Q/K score coordinate is continuous in the two independent learned embeddings.
 Source: attention-only dot products in arXiv:2211.11052v1, §3.1. -/

@@ -121,7 +121,7 @@ set_option exponentiation.threshold 1000 in
 /-- `e^{510/97} < 194`. -/
 lemma exp_510_div_97_lt : Real.exp (510 / 97) < 194 := by
   have h : Real.exp (510 / 97) ^ 97 = Real.exp 1 ^ 510 := by
-    rw [← Real.exp_nat_mul, ← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul, ← Real.exp_natCast_mul]
     norm_num
   refine lt_of_pow_lt_pow_left₀ 97 (by norm_num) ?_
   rw [h]
@@ -133,7 +133,7 @@ set_option exponentiation.threshold 1000 in
 /-- `194 < e^{511/97}`. -/
 lemma lt_exp_511_div_97 : 194 < Real.exp (511 / 97) := by
   have h : Real.exp (511 / 97) ^ 97 = Real.exp 1 ^ 511 := by
-    rw [← Real.exp_nat_mul, ← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul, ← Real.exp_natCast_mul]
     norm_num
   refine lt_of_pow_lt_pow_left₀ 97 (Real.exp_pos _).le ?_
   rw [h]

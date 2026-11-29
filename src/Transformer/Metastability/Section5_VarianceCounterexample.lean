@@ -48,7 +48,7 @@ theorem log_20000_lt_fifteen : Real.log 20000 < (15 : ℝ) := by
   have hp : (2 : ℝ) ^ 15 < Real.exp 1 ^ 15 :=
     pow_lt_pow_left₀ Real.exp_one_gt_two (by norm_num) (by norm_num)
   have he : Real.exp (15 : ℝ) = Real.exp 1 ^ 15 := by
-    simp [← Real.exp_nat_mul]
+    simp [← Real.exp_natCast_mul]
   rw [he]
   exact lt_trans (by norm_num : (20000 : ℝ) < 2 ^ 15) hp
 

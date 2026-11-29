@@ -101,7 +101,7 @@ theorem attentionTransformMap_antipode (B : EucSpace d →ₗ[ℝ] EucSpace d)
   have hcont : Continuous fun y : SSphere d =>
       Real.exp (inner (𝕜 := ℝ) (x : EucSpace d) (B (y : EucSpace d))) :=
     Real.continuous_exp.comp (continuous_const.inner
-      (B.continuous_of_finiteDimensional.comp continuous_subtype_val))
+      (B.continuous_of_finiteDimensional.comp continuous_subtypeVal))
   rw [attentionTransformMap, coe_antipode,
     integral_map (measurable_antipodeMap d).aemeasurable hcont.aestronglyMeasurable]
   simp [attentionTransformMap, map_neg, inner_neg_left, inner_neg_right]

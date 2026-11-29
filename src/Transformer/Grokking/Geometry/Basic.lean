@@ -58,7 +58,7 @@ theorem card_mul_meanOver (s : Finset I) (f : I → ℝ) :
   by_cases hs : s = ∅
   · subst s
     simp [meanOver]
-  · have hpos : 0 < s.card := Finset.card_pos.mpr (Finset.nonempty_iff_ne_empty.mpr hs)
+  · have hpos : 0 < s.card := Finset.card_pos.mpr (Finset.ne_empty_iff_nonempty.mp hs)
     have hcard : (s.card : ℝ) ≠ 0 := by exact_mod_cast (by omega : s.card ≠ 0)
     unfold meanOver
     field_simp
@@ -181,6 +181,6 @@ theorem meanOver_idempotent (s : Finset I) (f : I → ℝ) :
   by_cases hs : s = ∅
   · subst s
     simp [meanOver]
-  · exact meanOver_const s _ (Finset.nonempty_iff_ne_empty.mpr hs)
+  · exact meanOver_const s _ (Finset.ne_empty_iff_nonempty.mp hs)
 
 end Transformer.Grokking.Geometry

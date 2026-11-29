@@ -71,7 +71,7 @@ theorem native_margin_exceeds_vocabulary (hcard : Fintype.card C ≤ 1024) :
     (Fintype.card C : ℝ) ≤ 1024 := by exact_mod_cast hcard
     _ < (2 : ℝ)^24 := by norm_num
     _ ≤ (Real.exp 1)^24 := pow_le_pow_left₀ (by norm_num) h 24
-    _ = Real.exp 24 := by rw [← Real.exp_nat_mul]; norm_num
+    _ = Real.exp 24 := by rw [← Real.exp_natCast_mul]; norm_num
 
 variable {X Z : Type*} [DecidableEq X] [Fintype Z] [Nonempty Z] [DecidableEq Z]
 

@@ -68,7 +68,7 @@ on `ℝ^d`. -/
 theorem continuous_partitionMu_sphere (β : ℝ) (μ : Perspective.ProbSphere d) :
     Continuous fun x : SSphere d => Perspective.partitionMu d β μ (x : EucSpace d) :=
   (continuous_iff_continuousAt.mpr fun x =>
-    (Perspective.hasGradientAt_partitionMu d β μ x).continuousAt).comp continuous_subtype_val
+    (Perspective.hasGradientAt_partitionMu d β μ x).continuousAt).comp continuous_subtypeVal
 
 /-- **The interaction energy of `(1 - ε) μ + ε δ_z`**:
 
@@ -133,7 +133,7 @@ theorem energy_mixDirac (β : ℝ) {φ : ℝ → ℝ} (hφ : Continuous φ) (ω 
         2 * Perspective.partitionMu d β μ (z : EucSpace d) + Real.exp β)) := by
   have hZ := continuous_partitionMu_sphere β μ
   have hv : Continuous fun x : SSphere d => potential φ ω a (x : EucSpace d) :=
-    (continuous_potential hφ ω a).comp continuous_subtype_val
+    (continuous_potential hφ ω a).comp continuous_subtypeVal
   have hE : Perspective.interactionEnergy d β μ = (2 * β)⁻¹ *
       ∫ x, Perspective.partitionMu d β μ (x : EucSpace d) ∂(μ : Measure (SSphere d)) := rfl
   have hF : ∫ x, firstVariation β φ ω a μ (x : EucSpace d) ∂(μ : Measure (SSphere d)) =

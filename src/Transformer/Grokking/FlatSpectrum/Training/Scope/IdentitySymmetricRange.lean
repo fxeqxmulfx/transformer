@@ -83,7 +83,8 @@ theorem range_mul_conjTranspose_of_tendsto_decayRun_identity_self (hη : 0 < η)
     refine ⟨(1 - lam)⁻¹ • U₀ *ᵥ y, ?_⟩
     rw [Matrix.mulVecLin_apply, Matrix.mulVecLin_apply, Matrix.mulVec_smul,
       Matrix.mulVec_mulVec, h, Matrix.smul_mulVec, smul_smul, inv_mul_cancel₀ hδ, one_smul]
-  exact (Submodule.eq_of_le_of_finrank_le hle hrank).symm
+  refine (Submodule.eq_of_le_of_finrank_le hle ?_).symm
+  simpa only [Matrix.finrank_range_mulVecLin] using hrank
 
 /-- **Among the starts with equal factors the exceptional ones are those without full row
 rank** (`review/flat_spectrum.md`, item WD16, statement 7): for the identity, `0 < λ < 1` and

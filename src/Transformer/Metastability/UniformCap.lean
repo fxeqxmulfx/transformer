@@ -32,7 +32,7 @@ def openCap (x : SSphere d) (η : ℝ) : Set (SSphere d) :=
   { y | 1 - η < inner (𝕜 := ℝ) (y : EucSpace d) (x : EucSpace d) }
 
 theorem isOpen_openCap (x : SSphere d) (η : ℝ) : IsOpen (openCap x η) :=
-  isOpen_lt continuous_const (continuous_subtype_val.inner continuous_const)
+  isOpen_lt continuous_const (continuous_subtypeVal.inner continuous_const)
 
 /-- `‖y - x‖² = 2 - 2⟨y, x⟩` for unit vectors. -/
 theorem norm_sub_sq_sphere (x y : SSphere d) :

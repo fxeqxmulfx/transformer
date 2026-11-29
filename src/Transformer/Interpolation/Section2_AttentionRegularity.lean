@@ -108,7 +108,7 @@ theorem continuous_fullVF_attention_joint_sphere (B : ParamMatrix d)
   simp_rw [fullVF_eq_proj_attentionAverage, proj]
   have hm := continuous_attentionAverage_joint_sphere B μ hμ
   have hx : Continuous (fun q : ℝ × SSphere d => (q.2 : EucSpace d)) :=
-    continuous_subtype_val.comp continuous_snd
+    continuous_subtypeVal.comp continuous_snd
   exact hm.sub ((hx.inner (𝕜 := ℝ) hm).smul hx)
 
 /-- A jointly continuous moving test pairs continuously with the actual
@@ -144,7 +144,7 @@ theorem continuous_attention_test_flux (B : ParamMatrix d)
     exact (hf.continuous_fderiv_apply (by norm_num)).comp
       (continuous_id.prodMk (continuous_fullVF_attention B (μ s) s))
   · exact (hf.continuous_fderiv_apply (by norm_num)).comp
-      ((continuous_subtype_val.comp continuous_snd).prodMk
+      ((continuous_subtypeVal.comp continuous_snd).prodMk
         (continuous_fullVF_attention_joint_sphere B μ hμ))
 
 /-- The original integrated attention equation gives its pointwise weak
@@ -183,6 +183,6 @@ example : ∃ (B : ParamMatrix 2) (μ : ℝ → Perspective.ProbSphere 2)
     rw [← hθ]
     exact hw
   · exact (continuous_sin.comp continuous_fst).mul
-      (continuous_const.inner (continuous_subtype_val.comp continuous_snd))
+      (continuous_const.inner (continuous_subtypeVal.comp continuous_snd))
 
 end Transformer.Interpolation

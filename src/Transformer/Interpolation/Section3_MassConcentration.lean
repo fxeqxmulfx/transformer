@@ -134,7 +134,7 @@ example : ∃ (ν : Perspective.ProbSphere 2) (Φ : ℝ → SSphere 2 → SSpher
   let S := {x : SSphere 2 | 0 < inner ℝ (x : EucSpace 2) (ω : EucSpace 2)}
   let Φ (t : ℝ) (x : SSphere 2) :=
     ridgeFlow (ω : EucSpace 2) (-(ω : EucSpace 2)) 0 x t
-  have ho : IsOpen S := isOpen_lt continuous_const (continuous_subtype_val.inner continuous_const)
+  have ho : IsOpen S := isOpen_lt continuous_const (continuous_subtypeVal.inner continuous_const)
   refine ⟨halfDirac 2 ω (antipode 2 ω), Φ, S, S, ω, 1 / 2,
     fun t => measurable_ridgeFlow_initial _ _ _ t, ho.measurableSet, ho,
     Subset.rfl, ?_, ?_, ?_, by norm_num, by norm_num⟩

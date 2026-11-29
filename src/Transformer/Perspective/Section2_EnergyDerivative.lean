@@ -115,7 +115,7 @@ theorem hasDerivAt_interactionEnergy (β : ℝ) (hβ : β ≠ 0) (μ : ℝ → P
   have hK := continuous_inner_sphere (d := d)
   have hw : Continuous fun p : SSphere d × SSphere d =>
       inner (𝕜 := ℝ) (p.2 : EucSpace d) (v t p.1) :=
-    (continuous_subtype_val.comp continuous_snd).inner ((hv t).comp continuous_fst)
+    (continuous_subtypeVal.comp continuous_snd).inner ((hv t).comp continuous_fst)
   have hS := hasSum_integral_of_abs_le ((ρ t).prod (ρ t))
     (F := fun k p => β ^ k / k ! * (k * inner (𝕜 := ℝ) (p.1 : EucSpace d) (p.2 : EucSpace d)
       ^ (k - 1) * inner (𝕜 := ℝ) (p.2 : EucSpace d) (v t p.1)))
@@ -137,7 +137,7 @@ theorem hasDerivAt_interactionEnergy (β : ℝ) (hβ : β ≠ 0) (μ : ℝ → P
   have hint : ∀ x : SSphere d, Integrable (fun y : SSphere d =>
       exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) • (y : EucSpace d)) (ρ t) :=
     fun x => integrable_of_continuous_compact
-      ((continuous_expInner_right d β x).smul continuous_subtype_val) _
+      ((continuous_expInner_right d β x).smul continuous_subtypeVal) _
   have hG : ∫ p, β * exp (β * inner (𝕜 := ℝ) (p.1 : EucSpace d) (p.2 : EucSpace d)) *
       inner (𝕜 := ℝ) (p.2 : EucSpace d) (v t p.1) ∂(ρ t).prod (ρ t) =
       β * ∫ x, inner (𝕜 := ℝ) (∫ y, exp (β * inner (𝕜 := ℝ) (x : EucSpace d)

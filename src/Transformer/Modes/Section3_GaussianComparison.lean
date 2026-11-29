@@ -138,7 +138,7 @@ theorem exists_characteristic_scaledSum_sub_gaussian_bound
       _ = _ := by rw [hcoef, one_mul]
   have hpow : (((Real.exp (-q / 2) : ℝ) : ℂ)) ^ n =
       ((Real.exp (-Q / 2) : ℝ) : ℂ) := by
-    rw [← Complex.ofReal_pow, ← Real.exp_nat_mul]
+    rw [← Complex.ofReal_pow, ← Real.exp_natCast_mul]
     congr 1
     apply congrArg Real.exp
     linarith [hnq]
@@ -151,7 +151,7 @@ theorem exists_characteristic_scaledSum_sub_gaussian_bound
   have hR : ‖characteristic2 μ η - ((Real.exp (-q / 2) : ℝ) : ℂ)‖ ≤ C * ‖η‖ ^ 3 :=
     norm_characteristic2_sub_gaussian μ hμ hmom η hq1
   have hdecay : Real.exp (-q / 4) ^ (n - 1) ≤ Real.exp (-Q / 8) := by
-    rw [← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul]
     apply Real.exp_le_exp.mpr
     have hn2 : (2 : ℝ) ≤ n := by exact_mod_cast hn
     have hq0 : 0 ≤ q := by dsimp [q]; positivity

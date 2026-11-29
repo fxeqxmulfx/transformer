@@ -47,8 +47,8 @@ the inner product of two continuously varying unit vectors. -/
 theorem continuous_geoDist :
     Continuous fun p : SSphere d × SSphere d => geoDist d p.1 p.2 :=
   Real.continuous_arccos.comp
-    ((continuous_subtype_val.comp continuous_fst).inner
-      (continuous_subtype_val.comp continuous_snd))
+    ((continuous_subtypeVal.comp continuous_fst).inner
+      (continuous_subtypeVal.comp continuous_snd))
 
 /-- The **probability that the `k`-th point of an i.i.d. sequence is a strong
 R'enyi center** at separation `δ`: it is farther than `δ` from every one of its

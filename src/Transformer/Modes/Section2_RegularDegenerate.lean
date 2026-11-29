@@ -51,7 +51,7 @@ theorem exp_three_halves_bounds : (4 : ℝ) < Real.exp (3 / 2) ∧ Real.exp (3 /
   have hu := Real.exp_one_lt_three
   have he := Real.exp_pos (3 / 2 : ℝ)
   have hsq : Real.exp (3 / 2 : ℝ) ^ 2 = Real.exp 1 ^ 3 := by
-    rw [sq, ← Real.exp_add, ← Real.exp_nat_mul]
+    rw [sq, ← Real.exp_add, ← Real.exp_natCast_mul]
     norm_num
   constructor <;> nlinarith [sq_nonneg (Real.exp 1 - 2), sq_nonneg (Real.exp 1 - 3)]
 

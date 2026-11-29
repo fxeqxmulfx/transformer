@@ -97,7 +97,7 @@ theorem initial_tail_exp_le {n : ℕ} (hn : 0 < n) :
     nlinarith
   apply (Real.exp_le_exp.mpr hexp).trans_eq
   rw [Real.exp_neg, show (2 : ℝ) = (2 : ℕ) by norm_num,
-    Real.exp_nat_mul, Real.exp_log hN]
+    Real.exp_natCast_mul, Real.exp_log hN]
 
 /-- One remaining token realizes the positive-count hypothesis. -/
 example : 0 < (1 : ℕ) := by decide

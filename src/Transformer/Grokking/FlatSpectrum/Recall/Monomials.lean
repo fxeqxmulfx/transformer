@@ -109,7 +109,7 @@ lemma succ_pow_le_three_mul_pow (n : ℕ) : (n + 1) ^ n ≤ 3 * n ^ n := by
     rwa [show (1 : ℝ) / n + 1 = (n + 1) / n by rw [add_div, div_self hn'.ne', add_comm]] at h
   have h2 : (((n : ℝ) + 1) / n) ^ n ≤ Real.exp 1 :=
     (pow_le_pow_left₀ (by positivity) h1 n).trans_eq
-      (by rw [← Real.exp_nat_mul, mul_one_div_cancel hn'.ne'])
+      (by rw [← Real.exp_natCast_mul, mul_one_div_cancel hn'.ne'])
   rw [div_pow, div_le_iff₀ (by positivity)] at h2
   exact_mod_cast h2.trans (mul_le_mul_of_nonneg_right Real.exp_one_lt_three.le (by positivity))
 

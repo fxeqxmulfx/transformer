@@ -127,7 +127,7 @@ theorem integral_attention_test_le_finiteTransport_initial {ι : Type*} [Fintype
   have hc := (contDiff_finiteTransportTest (2 * exp (2 * ‖B‖) * ‖B‖ + 2) L ε β T hε Y
     (fun i => contDiff_attentionFlow B μ hμ (z i)) f).continuous
   have hi := integral_mono_ae (integrable_spherical_continuous (μ T) f hf.continuous)
-    (integrable_spherical_continuous (μ T) _ (hc.comp (continuous_const.prodMk continuous_subtype_val)))
+    (integrable_spherical_continuous (μ T) _ (hc.comp (continuous_const.prodMk continuous_subtypeVal)))
     (ae_of_all _ fun x => le_finiteTransportTest_terminal (2 * exp (2 * ‖B‖) * ‖B‖ + 2) L ε β T hβ Y f hf x)
   exact hi.trans (integral_attention_finiteTransportTest_le B μ hμ L ε β T L.coe_nonneg hε hβ Y
     (fun i => hasDerivAt_attentionFlow B μ hμ (z i)) f 0 T hT)

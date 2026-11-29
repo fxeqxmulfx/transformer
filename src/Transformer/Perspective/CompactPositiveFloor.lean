@@ -133,7 +133,7 @@ example : ∃ (f f' : Icc (0 : ℝ) 1 → ℝ → ℝ) (R : ℝ → ℝ),
   let f (i : Icc (0 : ℝ) 1) (r : ℝ) := (i : ℝ) + 1 + r
   refine ⟨f, (fun _ _ => 1), (fun r => 1 + r), ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     zero_lt_one, by norm_num, zero_le_one⟩
-  · exact ((continuous_subtype_val.comp continuous_fst).add continuous_const).add continuous_snd
+  · exact ((continuous_subtypeVal.comp continuous_fst).add continuous_const).add continuous_snd
   · intro i r
     convert (hasDerivAt_id r).const_add ((i : ℝ) + 1) using 1
     funext x

@@ -170,7 +170,7 @@ example : (matcher (0 : Fin 1) : RTfr _ 5 1 5 1).score 0
 theorem two_pow_lt_exp (s : ℕ) : (2 : ℝ) ^ s < Real.exp (s + 1) := by
   calc (2 : ℝ) ^ s < 2 ^ (s + 1) := pow_lt_pow_right₀ (by norm_num) (by omega)
     _ ≤ Real.exp 1 ^ (s + 1) := pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_two.le _
-    _ = Real.exp (s + 1) := by rw [← Real.exp_nat_mul]; push_cast; ring_nf
+    _ = Real.exp (s + 1) := by rw [← Real.exp_natCast_mul]; push_cast; ring_nf
 
 /-- **The rounded weight is `[z = 0]`**: `round(exp(-(s + 1) z²))` is `1` at
 `z = 0`, and `0` elsewhere, where `e^{-(s+1)} 2^s < 1`. -/

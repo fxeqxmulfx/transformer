@@ -103,7 +103,7 @@ theorem continuous_cauchyPB_spacetime_test (θ : TimeParams d)
     (F : ℝ × EucSpace d → ℝ) (hF : ContDiff ℝ 2 F) :
     Continuous (fun s => ∫ x, F (s, (x : EucSpace d)) ∂(μ s : Measure (SSphere d))) := by
   have hcoe : Continuous (fun q : ℝ × SSphere d => (q.1, (q.2 : EucSpace d))) :=
-    continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd)
+    continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd)
   apply continuous_iff_continuousAt.mpr
   intro t
   exact continuousAt_spherical_compact_test μ
@@ -127,7 +127,7 @@ theorem hasDerivAt_cauchyPB_spacetime_test (θ : TimeParams d)
       (a + ∫ x, timeTestDerivative F (t, (x : EucSpace d))
         ∂(μ t : Measure (SSphere d))) t := by
   have hcoe : Continuous (fun q : ℝ × SSphere d => (q.1, (q.2 : EucSpace d))) :=
-    continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd)
+    continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd)
   exact hasDerivAt_spherical_compact_test μ
     (fun s x => F (s, (x : EucSpace d)))
     (fun s x => timeTestDerivative F (s, (x : EucSpace d)))

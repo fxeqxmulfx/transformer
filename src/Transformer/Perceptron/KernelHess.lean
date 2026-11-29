@@ -130,10 +130,10 @@ theorem kernelK2_le_of_four_le (β : ℝ) (hβ : 4 ≤ β) (θ : ℝ) :
   have hx1 : x ≤ Real.exp (x - 3 / 2) * Real.exp (1 / 2) := by
     rw [← Real.exp_add]; linarith [Real.add_one_le_exp (x - 3 / 2 + 1 / 2)]
   have he : Real.exp (1 / 2) ^ 2 < 2.7225 := by
-    rw [← Real.exp_nat_mul]; norm_num; linarith [Real.exp_one_lt_d9]
+    rw [← Real.exp_natCast_mul]; norm_num; linarith [Real.exp_one_lt_d9]
   have hh1 : Real.exp (1 / 2) < 1.65 := by nlinarith
   have hye : 1 ≤ Real.exp (x - 3 / 2) * (Real.exp (1 / 2) ^ 2 * Real.exp (1 / 2)) := by
-    rw [← Real.exp_nat_mul, ← Real.exp_add, ← Real.exp_add]
+    rw [← Real.exp_natCast_mul, ← Real.exp_add, ← Real.exp_add]
     exact Real.one_le_exp (by linarith)
   have hy4 : 1 ≤ Real.exp (x - 3 / 2) * 4.5 := by
     have : Real.exp (1 / 2) ^ 2 * Real.exp (1 / 2) ≤ 4.5 := by nlinarith

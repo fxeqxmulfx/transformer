@@ -45,8 +45,8 @@ theorem continuous_powerMomentIntegrand {d : ℕ} (β : ℝ) (x b : EucSpace d) 
     Continuous (fun y : SSphere d => exp (β * inner (𝕜 := ℝ) x (y : EucSpace d)) *
       inner (𝕜 := ℝ) b (y : EucSpace d) ^ n) :=
   (Real.continuous_exp.comp (continuous_const.mul
-    (continuous_const.inner continuous_subtype_val))).mul
-      ((continuous_const.inner continuous_subtype_val).pow n)
+    (continuous_const.inner continuous_subtypeVal))).mul
+      ((continuous_const.inner continuous_subtypeVal).pow n)
 
 /-- Scaling the original test vector scales its original homogeneous
 moment by the same actual scalar power. Source: arXiv:2601.21366v2,

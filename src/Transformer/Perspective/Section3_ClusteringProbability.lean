@@ -67,7 +67,7 @@ theorem isOpen_Sset0 (hn : 0 < n) (m : ℕ) : IsOpen (Sset0 d n m) := by
   have hflow := continuous_saFlow (d := d) 0 le_rfl hn (m : ℝ) (Nat.cast_nonneg m)
   have htoken (i : Idx n) :
       Continuous (fun X₀ : SphereTuple d n => (saFlow 0 X₀ m i : EucSpace d)) :=
-    continuous_subtype_val.comp ((continuous_apply i).comp hflow)
+    continuous_subtypeVal.comp ((continuous_apply i).comp hflow)
   have hset : Sset0 d n m = {X₀ | ∀ i j : Idx n, (3 / 4 : ℝ) <
       inner (𝕜 := ℝ) (saFlow 0 X₀ m i : EucSpace d) (saFlow 0 X₀ m j : EucSpace d)} := by
     ext X₀

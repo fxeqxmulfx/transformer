@@ -140,7 +140,7 @@ theorem energyMap_sphereTransport_eq {d : ℕ} (B : EucSpace d →ₗ[ℝ] EucSp
   rw [Measure.map_prod_map _ _ hT hT,
     integral_map (hT.prodMap hT).aemeasurable hK.aestronglyMeasurable,
     integral_map (f := fun x : SSphere d => potential φ ω a (x : EucSpace d)) hT.aemeasurable
-      ((continuous_potential hφ ω a).comp continuous_subtype_val).aestronglyMeasurable]
+      ((continuous_potential hφ ω a).comp continuous_subtypeVal).aestronglyMeasurable]
   rfl
 
 /-- The original nonzero circle tangent and continuous primitive realize
@@ -150,7 +150,7 @@ example : Continuous (fun s : ℝ => s) ∧
     Continuous (fun x : SSphere 2 => circleTangent (x : EucSpace 2)) ∧
     (∀ x : SSphere 2, inner (𝕜 := ℝ) (x : EucSpace 2)
       (circleTangent (x : EucSpace 2)) = 0) :=
-  ⟨continuous_id, continuous_circleTangent.comp continuous_subtype_val,
+  ⟨continuous_id, continuous_circleTangent.comp continuous_subtypeVal,
     fun x => inner_circleTangent (x : EucSpace 2)⟩
 
 end Transformer.Perceptron

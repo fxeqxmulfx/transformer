@@ -48,9 +48,9 @@ theorem continuous_radialPerpMomentIntegrand {d : ℕ} (β : ℝ) (x u : EucSpac
     Continuous (fun y : SSphere d => exp (β * inner (𝕜 := ℝ) x (y : EucSpace d)) *
       inner (𝕜 := ℝ) x (y : EucSpace d) ^ p * inner (𝕜 := ℝ) u (y : EucSpace d) ^ q) :=
   ((Real.continuous_exp.comp (continuous_const.mul
-    (continuous_const.inner continuous_subtype_val))).mul
-      ((continuous_const.inner continuous_subtype_val).pow p)).mul
-        ((continuous_const.inner continuous_subtype_val).pow q)
+    (continuous_const.inner continuous_subtypeVal))).mul
+      ((continuous_const.inner continuous_subtypeVal).pow p)).mul
+        ((continuous_const.inner continuous_subtypeVal).pow q)
 
 /-- Scaling the actual perpendicular vector gives its actual power
 factor in the original kernel moment. Source: arXiv:2601.21366v2,

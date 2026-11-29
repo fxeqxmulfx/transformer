@@ -56,9 +56,9 @@ theorem le_height_attentionFlow_of_support (B : ParamMatrix d) (μ : ℝ → Per
     (fullVF d (fun _ => ⟨ContinuousLinearMap.id ℝ (EucSpace d), B, 0, 0, 0⟩)
       (μ s) s (attentionFlow B μ hμ i s))
   have hp : Continuous (fun q : S × ℝ => (q.2, (q.1 : SSphere d))) :=
-    continuous_snd.prodMk (continuous_subtype_val.comp continuous_fst)
+    continuous_snd.prodMk (continuous_subtypeVal.comp continuous_fst)
   have hX : Continuous (fun q : S × ℝ => (attentionFlow B μ hμ q.1 q.2 : EucSpace d)) :=
-    continuous_subtype_val.comp ((continuous_attentionFlow B μ hμ).comp hp)
+    continuous_subtypeVal.comp ((continuous_attentionFlow B μ hμ).comp hp)
   have hc : Continuous (fun q : S × ℝ => f q.1 q.2) := continuous_const.inner hX
   have hd (i : S) (s : ℝ) : HasDerivAt (f i) (f' i s) s := by
     simpa only [inner_zero_left, add_zero] using
@@ -90,7 +90,7 @@ theorem exists_pos_le_support_height (ν : Perspective.ProbSphere d) (w : EucSpa
     (hpos : ∀ x ∈ (ν : Measure (SSphere d)).support, 0 < inner ℝ w (x : EucSpace d)) :
     ∃ r : ℝ, 0 < r ∧ ∀ x ∈ (ν : Measure (SSphere d)).support, r ≤ inner ℝ w (x : EucSpace d) := by
   have hc : Continuous (fun x : SSphere d => inner ℝ w (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   obtain ⟨x, hx, hmin⟩ := (Measure.isClosed_support (μ := (ν : Measure (SSphere d)))).isCompact.exists_isMinOn
     (Measure.nonempty_support (IsProbabilityMeasure.ne_zero (ν : Measure (SSphere d)))) hc.continuousOn
   exact ⟨inner ℝ w (x : EucSpace d), hpos x hx, fun y hy => hmin hy⟩

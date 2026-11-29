@@ -88,7 +88,7 @@ theorem exists_height_floor_of_compact (w : SSphere d) (K : Set (SSphere d))
   · exact ⟨0, by norm_num, fun x hx => (hne ⟨x, hx⟩).elim⟩
   have hc : Continuous (fun x : SSphere d =>
       inner (𝕜 := ℝ) (w : EucSpace d) (x : EucSpace d)) :=
-    continuous_const.inner continuous_subtype_val
+    continuous_const.inner continuous_subtypeVal
   obtain ⟨x, hx, hmin⟩ := hK.exists_isMinOn hne hc.continuousOn
   have hw : ‖(w : EucSpace d)‖ = 1 := mem_sphere_zero_iff_norm.mp w.2
   have hxn : ‖(x : EucSpace d)‖ = 1 := mem_sphere_zero_iff_norm.mp x.2

@@ -63,7 +63,7 @@ theorem integrable_potential {φ : ℝ → ℝ} (hφc : Continuous φ) (ω : Idx
     (a : Idx d → EucSpace d) (μ : Perspective.ProbSphere d) :
     Integrable (fun y : SSphere d => potential φ ω a (y : EucSpace d))
       (μ : Measure (SSphere d)) :=
-  ((continuous_potential hφc ω a).comp continuous_subtype_val).integrable_of_hasCompactSupport
+  ((continuous_potential hφc ω a).comp continuous_subtypeVal).integrable_of_hasCompactSupport
     (HasCompactSupport.of_compactSpace _)
 
 /-- The coupled energy of a Dirac mass:
@@ -141,7 +141,7 @@ theorem exists_isMaxOn_potential_of_isMaxEnergy (β : ℝ) (hβ : 0 < β) (φ σ
   -- The potential attains its maximum on the compact sphere.
   obtain ⟨xs, -, hxs⟩ :=
     isCompact_univ.exists_isMaxOn ⟨z, Set.mem_univ z⟩
-      (((continuous_potential hφc ω a).comp continuous_subtype_val).continuousOn)
+      (((continuous_potential hφc ω a).comp continuous_subtypeVal).continuousOn)
   have hxs' : ∀ y : SSphere d,
       potential φ ω a (y : EucSpace d) ≤ potential φ ω a (xs : EucSpace d) :=
     fun y => hxs (Set.mem_univ y)

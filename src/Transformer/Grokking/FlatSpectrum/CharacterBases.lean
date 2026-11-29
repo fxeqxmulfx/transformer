@@ -36,7 +36,7 @@ example := @taskKernel_mul_mulChar 5 ⟨Nat.prime_five⟩ 1
 theorem rank_taskKernel_mul_mulChar (χ : MulChar (ZMod p) ℂ) :
     (taskKernel (· * ·) χ).rank = 1 := by
   refine le_antisymm (taskKernel_mul_mulChar χ ▸ rank_vecMulVec_le _ _) ?_
-  rw [Nat.one_le_iff_ne_zero, Ne, rank_eq_finrank_span_cols, Submodule.finrank_eq_zero,
+  rw [Nat.one_le_iff_ne_zero, Ne, ← finrank_span_range_col, Submodule.finrank_eq_zero,
     Submodule.span_eq_bot]
   intro h
   have := congrFun (h _ ⟨1, rfl⟩) 1
@@ -84,7 +84,7 @@ example := @taskKernel_cube_add 5 ⟨Nat.prime_five⟩ 1
 theorem rank_taskKernel_cube_add (r : ZMod p) :
     (taskKernel (fun a v => a ^ 3 + v) fun c => ZMod.stdAddChar (r * c)).rank = 1 := by
   refine le_antisymm (taskKernel_cube_add r ▸ rank_vecMulVec_le _ _) ?_
-  rw [Nat.one_le_iff_ne_zero, Ne, rank_eq_finrank_span_cols, Submodule.finrank_eq_zero,
+  rw [Nat.one_le_iff_ne_zero, Ne, ← finrank_span_range_col, Submodule.finrank_eq_zero,
     Submodule.span_eq_bot]
   intro h
   have := congrFun (h _ ⟨0, rfl⟩) 0

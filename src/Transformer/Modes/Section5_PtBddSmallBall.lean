@@ -177,7 +177,7 @@ example : ∀ s : ℝ, 0 ≤ s →
     rw [Real.sqrt_le_iff]
     refine ⟨by positivity, ?_⟩
     have h2 : Real.exp (s ^ 2) = Real.exp (s ^ 2 / 2) ^ 2 := by
-      rw [← Real.exp_nat_mul]; ring_nf
+      rw [← Real.exp_natCast_mul]; ring_nf
     have h3 : 1 + s ≤ 4 * Real.exp (s ^ 2) := by
       rcases le_total s 1 with h | h
       · nlinarith [Real.add_one_le_exp (s ^ 2), sq_nonneg s]

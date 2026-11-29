@@ -48,7 +48,7 @@ theorem ridgeProjectionClock_zero (a : SSphere d) (u : EucSpace d) (b : ℝ) (x 
 Source auxiliary: arXiv:2411.04551v3, §1, the ReLU gate in `eq: vf`. -/
 theorem continuous_ridgeFlow_activation (a : SSphere d) (u : EucSpace d) (b : ℝ) (x : SSphere d) :
     Continuous (fun s => max (b - inner ℝ (ridgeFlow (a : EucSpace d) u b x s : EucSpace d) u) 0) :=
-  (continuous_const.sub (((continuous_subtype_val.comp
+  (continuous_const.sub (((continuous_subtypeVal.comp
     (continuous_ridgeFlow_time (a : EucSpace d) u b x)).inner continuous_const))).max continuous_const
 
 /-- The actual activation differentiates the accumulated clock.

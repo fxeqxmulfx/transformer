@@ -37,7 +37,7 @@ theorem dense_compl_proper_subspace (P : Submodule ℝ (EucSpace d)) (hP : P ≠
     Dense (P : Set (EucSpace d))ᶜ := by
   apply interior_eq_empty_iff_dense_compl.mp
   by_contra hne
-  exact hP (P.eq_top_of_nonempty_interior' (nonempty_iff_ne_empty.mpr hne))
+  exact hP (P.eq_top_of_nonempty_interior' (ne_empty_iff_nonempty.mp hne))
 
 /-- Every finite family of proper original subspaces can be avoided
 by a unit point strictly inside the original positive quadrant.

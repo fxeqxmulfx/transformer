@@ -126,9 +126,8 @@ theorem exists_sqrt {P : E →L[ℝ] E} (hPs : (P : E →ₗ[ℝ] E).IsSymmetric
   have h2 : D (fun i => (√(lam i))⁻¹) ∘L D (fun i => √(lam i)) = ContinuousLinearMap.id ℝ E := by
     rw [hDD, ← hD1]
     exact congrArg D (funext fun i => by rw [Pi.mul_apply, mul_comm]; exact hinv i)
-  refine ⟨ContinuousLinearEquiv.equivOfInverse (D fun i => √(lam i)) (D fun i => (√(lam i))⁻¹)
-    (fun v => by simpa using DFunLike.congr_fun h2 v)
-    (fun v => by simpa using DFunLike.congr_fun h1 v), hDs _, ?_⟩
+  refine ⟨ContinuousLinearEquiv.ofContinuousLinearMap
+    (D fun i => √(lam i)) (D fun i => (√(lam i))⁻¹) h1 h2, hDs _, ?_⟩
   change D (fun i => √(lam i)) ∘L D (fun i => √(lam i)) = P
   rw [hDD]
   exact hext _ _ fun i => by rw [hDb, hPb, Pi.mul_apply, Real.mul_self_sqrt (hlam i).le]

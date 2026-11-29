@@ -70,7 +70,7 @@ lemma rank_le_of_forall_mulVec_eq_zero {p q : Type*} [Fintype p] [Fintype q]
   have h1 := LinearMap.finrank_range_add_finrank_ker A.mulVecLin
   have h2 := LinearMap.finrank_range_add_finrank_ker B.mulVecLin
   have h3 := Submodule.finrank_mono hker
-  rw [Matrix.rank, Matrix.rank]
+  rw [← Matrix.finrank_range_mulVecLin A, ← Matrix.finrank_range_mulVecLin B]
   omega
 
 /-- **The rank of the stack does not grow along the run** (`review/flat_spectrum.md`, item

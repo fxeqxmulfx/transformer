@@ -54,7 +54,7 @@ example : ∃ M : Matroid (Fin 1), M.E = Set.univ ∧ ∀ X, M.IsCircuit X ↔ X
     (fun _ _ hX hY _ => hY.trans hX.symm) fun I J _ hJ hlt => by
       have hJe : J = ∅ := by
         by_contra hne
-        exact hJ J le_rfl (Set.nonempty_iff_ne_empty.2 hne).eq_univ
+        exact hJ J le_rfl (Set.ne_empty_iff_nonempty.1 hne).eq_univ
       simp [hJe] at hlt
 
 namespace BiasedGraph

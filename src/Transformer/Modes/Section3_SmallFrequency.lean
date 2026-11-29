@@ -115,7 +115,7 @@ theorem norm_characteristic_scaledSum_gaussian_bound
         ((Real.sqrt n)⁻¹ • ξ).2 ^ 2) / 4) ^ n :=
       pow_le_pow_left₀ (norm_nonneg _) (hb _ hscaled) n
     _ = _ := by
-      rw [← Real.exp_nat_mul]
+      rw [← Real.exp_natCast_mul]
       apply congrArg Real.exp
       simp only [Prod.smul_fst, Prod.smul_snd, smul_eq_mul]
       have hnS : (n : ℝ) * (Real.sqrt n)⁻¹ ^ 2 = 1 := by

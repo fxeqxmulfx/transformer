@@ -124,10 +124,10 @@ theorem integral_uniform_power_eq_mixed {d : ℕ}
   let : IsProbabilityMeasure ν := hν.1
   have hf : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) u (x : EucSpace d) ^ (n - 2) *
       inner (𝕜 := ℝ) v (x : EucSpace d) ^ 2) :=
-    ((continuous_const.inner continuous_subtype_val).pow (n - 2)).mul
-      ((continuous_const.inner continuous_subtype_val).pow 2)
+    ((continuous_const.inner continuous_subtypeVal).pow (n - 2)).mul
+      ((continuous_const.inner continuous_subtypeVal).pow 2)
   have hg : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) u (x : EucSpace d) ^ n) :=
-    (continuous_const.inner continuous_subtype_val).pow n
+    (continuous_const.inner continuous_subtypeVal).pow n
   have h0 := integral_rotatedPowerCurvature_eq_zero ν hν hu hv huv n hn 0
   simp_rw [rotatedPowerCurvature_zero] at h0
   have hfun : (fun x : SSphere d => ((n - 1 : ℕ) : ℝ) * inner (𝕜 := ℝ) u (x : EucSpace d) ^ (n - 2) *

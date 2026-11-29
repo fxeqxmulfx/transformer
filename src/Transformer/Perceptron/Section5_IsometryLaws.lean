@@ -40,7 +40,7 @@ theorem attentionTransformMap_push_isometry_query {d : ℕ}
   have hf : Continuous (fun y : SSphere d => exp (inner (𝕜 := ℝ)
       (U (x : EucSpace d)) (C (y : EucSpace d)))) :=
     Real.continuous_exp.comp (continuous_const.inner
-      (C.continuous_of_finiteDimensional.comp continuous_subtype_val))
+      (C.continuous_of_finiteDimensional.comp continuous_subtypeVal))
   change (∫ y, exp (inner (𝕜 := ℝ) (U (x : EucSpace d)) (C (y : EucSpace d)))
       ∂(μ : Measure (SSphere d)).map (Perspective.sphereMap d U)) = _
   rw [integral_map (Perspective.measurable_sphereMap d U).aemeasurable hf.aestronglyMeasurable]

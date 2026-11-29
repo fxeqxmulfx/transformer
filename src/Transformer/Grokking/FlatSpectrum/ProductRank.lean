@@ -31,7 +31,7 @@ open Finset Matrix
 theorem rank_hadamard_le {K m n : Type*} [Field K] [Fintype m] [Fintype n]
     (A B : Matrix m n K) : (A ⊙ B).rank ≤ A.rank * B.rank := by
   classical
-  rw [rank_eq_finrank_span_cols, rank_eq_finrank_span_cols A, rank_eq_finrank_span_cols B]
+  rw [← finrank_span_range_col, ← finrank_span_range_col A, ← finrank_span_range_col B]
   set S := Submodule.span K (Set.range A.col)
   set T := Submodule.span K (Set.range B.col)
   let bS := Module.finBasis K S

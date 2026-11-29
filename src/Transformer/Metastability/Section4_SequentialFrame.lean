@@ -92,7 +92,7 @@ theorem measurable_sequentialFrame (d m : ℕ) : Measurable (sequentialFrame d m
   | succ m ih =>
     have hframe := ih.comp (measurable_sphere_init d m)
     have hpoint : Measurable (fun X : Fin (m + 1) → SSphere d => (X (Fin.last m) : EucSpace d)) :=
-      continuous_subtype_val.measurable.comp (measurable_pi_apply (Fin.last m))
+      continuous_subtypeVal.measurable.comp (measurable_pi_apply (Fin.last m))
     have hnew := (measurable_normalizedFrameResidual (d := d) (m := m)).comp (hframe.prodMk hpoint)
     apply measurable_pi_iff.mpr
     intro i
@@ -107,7 +107,7 @@ projection estimate in `prop: concentration unif`. -/
 theorem measurable_sequentialProjection (d m : ℕ) : Measurable (sequentialProjection d m) := by
   have hframe := (measurable_sequentialFrame d m).comp (measurable_sphere_init d m)
   have hpoint : Measurable (fun X : Fin (m + 1) → SSphere d => (X (Fin.last m) : EucSpace d)) :=
-    continuous_subtype_val.measurable.comp (measurable_pi_apply (Fin.last m))
+    continuous_subtypeVal.measurable.comp (measurable_pi_apply (Fin.last m))
   unfold sequentialProjection frameProjection frameSynthesis frameCoordinates
   fun_prop
 

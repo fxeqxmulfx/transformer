@@ -120,7 +120,7 @@ theorem continuous_diracFlow (d : ℕ) (w : SSphere d) (t : ℝ) :
     Continuous (diracFlow d w t) := by
   have hc : Continuous (fun z : SSphere d =>
       inner (𝕜 := ℝ) (z : EucSpace d) (w : EucSpace d)) :=
-    continuous_subtype_val.inner continuous_const
+    continuous_subtypeVal.inner continuous_const
   have hd (z : SSphere d) : diracDen t
       (inner (𝕜 := ℝ) (z : EucSpace d) (w : EucSpace d)) ≠ 0 :=
     ne_of_gt (diracDen_pos t _ (real_inner_mem_Icc_of_norm_eq_one
@@ -138,7 +138,7 @@ theorem continuous_diracFlow (d : ℕ) (w : SSphere d) (t : ℝ) :
     exact continuous_const.div (by fun_prop) hd
   apply Continuous.subtype_mk
   exact (hC.smul continuous_const).add
-    (hS.smul (continuous_subtype_val.sub (hc.smul continuous_const)))
+    (hS.smul (continuous_subtypeVal.sub (hc.smul continuous_const)))
 
 /-- All characteristic-flow conditions of `eq: flow.map` hold for the explicit Dirac flow.
 

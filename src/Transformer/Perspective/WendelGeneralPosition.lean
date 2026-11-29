@@ -85,7 +85,7 @@ theorem ae_linearIndependent_on_finset (σ : Measure (SSphere d))
   have hmeas : MeasurableSet
       {Y : I → SSphere d | LinearIndependent ℝ fun i : I => (Y i : EucSpace d)} :=
     (isOpen_setOfPred_linearIndependent.preimage
-      (continuous_pi fun i => continuous_subtype_val.comp (continuous_apply i))).measurableSet
+      (continuous_pi fun i => continuous_subtypeVal.comp (continuous_apply i))).measurableSet
   have hae := ae_linearIndependent_pi_fintype d σ hσ I (by simpa using hI)
   rw [← hmap] at hae
   exact (ae_map_iff hres.aemeasurable hmeas).mp hae

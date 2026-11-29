@@ -53,7 +53,7 @@ theorem powerKernel_eq_outer (χ : MulChar (ZMod p) ℂ) (k : ℕ) :
 item 6. The lower bound uses its nonzero entry at the pair of group identities. -/
 theorem rank_powerKernel (χ : MulChar (ZMod p) ℂ) (k : ℕ) : (powerKernel χ k).rank = 1 := by
   refine le_antisymm (powerKernel_eq_outer χ k ▸ rank_vecMulVec_le _ _) ?_
-  rw [Nat.one_le_iff_ne_zero, Ne, rank_eq_finrank_span_cols, Submodule.finrank_eq_zero,
+  rw [Nat.one_le_iff_ne_zero, Ne, ← finrank_span_range_col, Submodule.finrank_eq_zero,
     Submodule.span_eq_bot]
   intro h
   have := congrFun (h _ ⟨1, rfl⟩) 1

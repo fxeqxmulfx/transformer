@@ -36,7 +36,7 @@ theorem measurableSet_projectedLinearIndependent (L : Submodule ℝ (EucSpace d)
       LinearIndependent ℝ (fun i => L.starProjection (X i : EucSpace d))} :=
   (isOpen_setOfPred_linearIndependent.preimage (continuous_pi fun i =>
     L.starProjection.continuous.comp
-      (continuous_subtype_val.comp (continuous_apply i)))).measurableSet
+      (continuous_subtypeVal.comp (continuous_apply i)))).measurableSet
 
 /-- Up to the actual leading dimension, the original i.i.d. invariant
 initialization has independent leading projections almost surely.

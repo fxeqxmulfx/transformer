@@ -62,7 +62,7 @@ theorem abs_mono_le_one {k : ℕ} (I : Fin k → Fin d) (x : SSphere d) :
 theorem integrable_mono {k : ℕ} (I : Fin k → Fin d) (ν : Measure (SSphere d))
     [IsFiniteMeasure ν] : Integrable (fun x : SSphere d => mono I (x : EucSpace d)) ν :=
   (integrable_const (1 : ℝ)).mono'
-    ((continuous_mono I).comp continuous_subtype_val).aestronglyMeasurable
+    ((continuous_mono I).comp continuous_subtypeVal).aestronglyMeasurable
     (Filter.Eventually.of_forall fun x => by rw [Real.norm_eq_abs]; exact abs_mono_le_one I x)
 
 /-- `∫∫ ⟨x, y⟩^k dν dν = Σ_I (∫ m_I dν)²`. -/
@@ -122,11 +122,11 @@ theorem sum_integral_mono_mul_integral_gradient (k : ℕ) (ν : Measure (SSphere
   simp_rw [inner_gradient_eq_fderiv, ← sum_mono_mul_fderiv_mono]
   have hc : ∀ I : Fin k → Fin d,
       Continuous fun x : SSphere d => fderiv ℝ (mono I) (x : EucSpace d) (w x) := fun I =>
-    (((contDiff_mono I 1).continuous_fderiv one_ne_zero).comp continuous_subtype_val).clm_apply hw
+    (((contDiff_mono I 1).continuous_fderiv one_ne_zero).comp continuous_subtypeVal).clm_apply hw
   rw [integral_finsetSum _ fun I _ => ?_]
   swap
   · exact integrable_of_continuous_compact
-      (((continuous_mono I).comp (continuous_subtype_val.comp continuous_snd)).mul
+      (((continuous_mono I).comp (continuous_subtypeVal.comp continuous_snd)).mul
         ((hc I).comp continuous_fst)) _
   refine Finset.sum_congr rfl fun I _ => ?_
   simp_rw [mul_comm (mono I _)]

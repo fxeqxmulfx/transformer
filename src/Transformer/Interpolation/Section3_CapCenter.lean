@@ -112,7 +112,7 @@ theorem exists_time_ridge_cap_center_enters (z x₀ w : SSphere d) (c h : ℝ) (
     ∃ t : ℝ, 0 < t ∧ h < inner ℝ
       (ridgeFlow (z : EucSpace d) (-(z : EucSpace d)) (-c) x₀ t : EucSpace d) (w : EucSpace d) := by
   have hcφ : Continuous (fun x : SSphere d => inner ℝ (x : EucSpace d) (w : EucSpace d)) :=
-    continuous_subtype_val.inner continuous_const
+    continuous_subtypeVal.inner continuous_const
   have hl := (hcφ.tendsto z).comp
     (tendsto_ridge_cap_center z x₀ c hc hactive)
   obtain ⟨t, ht, hgt⟩ := ((hl.eventually (lt_mem_nhds hz)).and (eventually_gt_atTop (0 : ℝ))).exists

@@ -62,7 +62,7 @@ theorem fourierNu_nat_mul_eq_pow_of_norm_eq_one (β t : ℝ) (ξ : ℝ × ℝ)
     have hphase (x : ℝ) :
         Complex.exp (-(Complex.I * ((((n : ℝ) • ξ).1 * bigG β t x +
           ((n : ℝ) • ξ).2 * bigG' β t x : ℝ) : ℂ))) = f x ^ n := by
-      rw [← Complex.exp_nat_mul]
+      rw [← Complex.exp_natCast_mul]
       apply congrArg Complex.exp
       simp only [Prod.smul_fst, Prod.smul_snd, smul_eq_mul, Complex.ofReal_add,
         Complex.ofReal_mul, Complex.ofReal_natCast]

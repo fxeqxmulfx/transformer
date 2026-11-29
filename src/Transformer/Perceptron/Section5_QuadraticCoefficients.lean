@@ -88,16 +88,16 @@ theorem exists_nonzero_uniform_quadratic_kernel_coefficients {d : ℕ} (hd : 2 �
   let x₀ : SSphere d := Classical.choice (nonempty_of_isProbabilityMeasure ν)
   obtain ⟨u₀, hperp⟩ := exists_unit_perp_sphere hd x₀
   have hfx : Continuous (fun y : SSphere d => inner (𝕜 := ℝ) (x₀ : EucSpace d) (y : EucSpace d) ^ 2) :=
-    (continuous_const.inner continuous_subtype_val).pow 2
+    (continuous_const.inner continuous_subtypeVal).pow 2
   have hfu : Continuous (fun y : SSphere d => inner (𝕜 := ℝ) (u₀ : EucSpace d) (y : EucSpace d) ^ 2) :=
-    (continuous_const.inner continuous_subtype_val).pow 2
+    (continuous_const.inner continuous_subtypeVal).pow 2
   have hz := eq_zero_of_integral_exp_inner_mul_eq_zero_uniform β hβ ν hν
     (fun y => inner (𝕜 := ℝ) (x₀ : EucSpace d) (y : EucSpace d) ^ 2 -
       inner (𝕜 := ℝ) (u₀ : EucSpace d) (y : EucSpace d) ^ 2) (hfx.sub hfu) fun x => by
       have hK : Continuous (fun y : SSphere d =>
           exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
         Real.continuous_exp.comp (continuous_const.mul
-          (continuous_const.inner continuous_subtype_val))
+          (continuous_const.inner continuous_subtypeVal))
       simp_rw [mul_sub]
       rw [integral_sub
         (f := fun y : SSphere d => exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) *

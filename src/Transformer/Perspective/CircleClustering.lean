@@ -106,7 +106,7 @@ theorem exists_tendsto_of_angles {S : (ℝ → SphereTuple 2 n) → Prop}
     rw [show θ' i = θ' i₀ + k * (2 * π) by linarith]
     exact circlePoint_periodic.int_mul k _
   rw [← hpt]
-  exact tendsto_sub_nhds_zero_iff.2 ((continuous_subtype_val.tendsto _).comp
+  exact tendsto_sub_nhds_zero_iff.2 ((continuous_subtypeVal.tendsto _).comp
     ((continuous_circlePoint.tendsto _).comp (((continuous_apply i).tendsto _).comp hlim)))
 
 /-- **For `β > 0`, almost every initial tuple on the circle clusters**, for

@@ -33,7 +33,7 @@ theorem defect_eq_norm_sq {ι : Type*} (S : Finset ι) (w : ι → ℝ) (e : ι 
       ‖1 - ∑ x ∈ S, (w x : ℂ) * Complex.exp (φ * Complex.I) ^ e x‖ ^ 2 := by
   have hz (n : ℕ) :
       Complex.exp (φ * Complex.I) ^ n = Complex.exp (((n * φ : ℝ) : ℂ) * Complex.I) := by
-    rw [← Complex.exp_nat_mul]
+    rw [← Complex.exp_natCast_mul]
     congr 1
     push_cast
     ring

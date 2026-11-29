@@ -63,10 +63,10 @@ Source: arXiv:2410.06833v1, §4, `sec: energy.levels` (auxiliary construction). 
 theorem measurableSet_sphereCone {s : Set (SSphere d)} (hs : MeasurableSet s) :
     MeasurableSet (sphereCone s) := by
   rw [sphereCone_radial_image]
-  apply (MeasurableEmbedding.subtype_coe
+  apply (MeasurableEmbedding.subtypeVal
     (measurableSet_singleton (0 : EucSpace d)).compl).measurableSet_image.mpr
   apply (homeomorphUnitSphereProd (EucSpace d)).symm.measurableEmbedding.measurableSet_image.mpr
-  exact hs.prod (measurableSet_lt measurable_subtype_coe measurable_const)
+  exact hs.prod (measurableSet_lt measurable_subtypeVal measurable_const)
 
 /-- An ambient linear isometry commutes with forming spherical cones.
 Source: arXiv:2410.06833v1, §4, `sec: energy.levels` (auxiliary construction). -/

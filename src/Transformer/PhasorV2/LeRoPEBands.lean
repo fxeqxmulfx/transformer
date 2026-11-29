@@ -77,7 +77,7 @@ theorem turn_pi_apply (θ : Fin p → ℝ) {m : Fin p} (hm : θ m = Real.pi) (t 
   simp only [turn, hm]
   rw [show (((t : ℝ) * Real.pi : ℝ) : ℂ) * Complex.I = (t : ℂ) * (Real.pi * Complex.I) by
       push_cast; ring,
-    Complex.exp_nat_mul, Complex.exp_pi_mul_I]
+    Complex.exp_natCast_mul, Complex.exp_pi_mul_I]
 
 /-- One band at `π`, at the position `3`. -/
 example (q : Fin 1 → ℂ) := turn_pi_apply (fun _ => Real.pi) (m := 0) rfl 3 q

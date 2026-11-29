@@ -47,7 +47,7 @@ theorem W2_le_radius_of_support (ν : Perspective.ProbSphere d) (p : SSphere d)
   refine ⟨hr, ?_⟩
   have hi : Integrable (fun x : SSphere d => ‖(x : EucSpace d) - (p : EucSpace d)‖ ^ 2)
       (ν : Measure (SSphere d)) :=
-    ((continuous_subtype_val.sub continuous_const).norm.pow 2).integrable_of_hasCompactSupport
+    ((continuous_subtypeVal.sub continuous_const).norm.pow 2).integrable_of_hasCompactSupport
       (HasCompactSupport.of_compactSpace _)
   have hb : ∀ᵐ x : SSphere d ∂(ν : Measure (SSphere d)),
       ‖(x : EucSpace d) - (p : EucSpace d)‖ ^ 2 ≤ r ^ 2 := by

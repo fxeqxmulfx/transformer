@@ -79,7 +79,7 @@ theorem surjective_of_bounded_displacement {E : Type*} [NormedAddCommGroup E] [N
       _ ≤ c⁻¹ * (‖y‖ + R) := mul_le_mul_of_nonneg_left
         ((norm_sub_le _ _).trans (add_le_add le_rfl (hb x))) (inv_nonneg.mpr hc.le)
       _ = _ := by ring
-  let p : C(B,B) := ⟨fun x => ⟨P x,hB x⟩,(hP.comp continuous_subtype_val).subtype_mk _⟩
+  let p : C(B,B) := ⟨fun x => ⟨P x,hB x⟩,(hP.comp continuous_subtypeVal).subtype_mk _⟩
   obtain ⟨x,hx⟩ := brouwer_fixed_point B (convex_closedBall _ _) (isCompact_closedBall _ _)
     ⟨0,mem_closedBall_self (div_nonneg (add_nonneg (norm_nonneg _) hR) hc.le)⟩ p
   have he : P x = x := congrArg Subtype.val hx

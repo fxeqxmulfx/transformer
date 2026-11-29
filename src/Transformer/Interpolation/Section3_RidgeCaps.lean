@@ -124,7 +124,7 @@ theorem ridgeLaw_active_mass (p u : EucSpace d) (b : ℝ) (ν : Perspective.Prob
     (ridgeLaw p u b ν t : Measure (SSphere d)) {x : SSphere d | 0 < b - inner ℝ (x : EucSpace d) u} =
       (ν : Measure (SSphere d)) {x : SSphere d | 0 < b - inner ℝ (x : EucSpace d) u} := by
   have hs : MeasurableSet {x : SSphere d | 0 < b - inner ℝ (x : EucSpace d) u} :=
-    (isOpen_lt continuous_const (continuous_const.sub (continuous_subtype_val.inner continuous_const))).measurableSet
+    (isOpen_lt continuous_const (continuous_const.sub (continuous_subtypeVal.inner continuous_const))).measurableSet
   rw [coe_ridgeLaw, Measure.map_apply (measurable_ridgeFlow_initial p u b t) hs]
   congr 1
   ext x

@@ -45,7 +45,7 @@ theorem characteristic2_nat_mul_eq_pow_of_norm_eq_one
     have hphase (z : ℝ × ℝ) :
         Complex.exp (((((n : ℝ) • ξ).1 * z.1 + ((n : ℝ) • ξ).2 * z.2 : ℝ) : ℂ) *
           Complex.I) = f z ^ n := by
-      rw [← Complex.exp_nat_mul]
+      rw [← Complex.exp_natCast_mul]
       apply congrArg Complex.exp
       simp only [Prod.smul_fst, Prod.smul_snd, smul_eq_mul, Complex.ofReal_add,
         Complex.ofReal_mul, Complex.ofReal_natCast]

@@ -78,7 +78,7 @@ theorem exists_uniform_cauchyPB_test_radius {d : ℕ} (θ : TimeParams d)
   obtain ⟨φ, hφ, happ, -⟩ := hf.exists_contDiff_approx 1
     (continuous_const : Continuous (fun _ : EucSpace d => ε / 4)) (fun _ => by positivity)
   obtain ⟨C₀, hC₀⟩ := (isCompact_univ : IsCompact (univ : Set (SSphere d))).exists_bound_of_continuousOn
-    (((hφ.continuous_fderiv (by norm_num)).comp continuous_subtype_val).continuousOn)
+    (((hφ.continuous_fderiv (by norm_num)).comp continuous_subtypeVal).continuousOn)
   let C := |C₀|
   have hC : 0 ≤ C := abs_nonneg _
   have hD (x : SSphere d) : ‖fderiv ℝ φ (x : EucSpace d)‖ ≤ C :=
@@ -87,9 +87,9 @@ theorem exists_uniform_cauchyPB_test_radius {d : ℕ} (θ : TimeParams d)
       ‖(∫ x : SSphere d, f x ∂(ν : Measure (SSphere d))) -
         ∫ x : SSphere d, φ x ∂(ν : Measure (SSphere d))‖ ≤ ε / 4 := by
     have hif : Integrable (fun x : SSphere d => f (x : EucSpace d)) (ν : Measure (SSphere d)) :=
-      integrable_spherical_continuous ν _ (hf.comp continuous_subtype_val)
+      integrable_spherical_continuous ν _ (hf.comp continuous_subtypeVal)
     have hiφ : Integrable (fun x : SSphere d => φ (x : EucSpace d)) (ν : Measure (SSphere d)) :=
-      integrable_spherical_continuous ν _ (hφ.continuous.comp continuous_subtype_val)
+      integrable_spherical_continuous ν _ (hφ.continuous.comp continuous_subtypeVal)
     rw [← integral_sub hif hiφ]
     have hb : ∀ᵐ x : SSphere d ∂(ν : Measure (SSphere d)), ‖f x - φ x‖ ≤ ε / 4 :=
       ae_of_all _ fun x => by

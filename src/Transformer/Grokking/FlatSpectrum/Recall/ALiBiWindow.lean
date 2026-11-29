@@ -43,7 +43,7 @@ lemma sum_exp_neg_mul_le {m : ℝ} (hm : 0 < m) (n : ℕ) :
   rw [pow_zero, ← Finset.range_eq_Ico] at h
   rw [Fin.sum_univ_eq_sum_range (fun r : ℕ => Real.exp (-(m * r))) n]
   refine le_trans (le_of_eq (sum_congr rfl fun r _ => ?_)) h
-  rw [← Real.exp_nat_mul]
+  rw [← Real.exp_natCast_mul]
   congr 1
   ring
 

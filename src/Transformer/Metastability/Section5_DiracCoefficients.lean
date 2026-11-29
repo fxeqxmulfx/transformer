@@ -92,7 +92,7 @@ theorem dirac_coefficients_unit (t c : ℝ) (hc : c ∈ Set.Icc (-1 : ℝ) 1) :
   field_simp
   unfold diracDen
   have he : Real.exp (2 * t) = Real.exp t ^ 2 := by
-    simpa using Real.exp_nat_mul t 2
+    simpa using Real.exp_natCast_mul 2 t
   rw [he]
   ring
 

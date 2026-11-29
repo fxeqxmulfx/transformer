@@ -38,7 +38,7 @@ Source: arXiv:2601.21366v2, §5.1, `lem: quadpol` (i), polynomial tests. -/
 noncomputable def spherePolynomialEval (d : ℕ) :
     MvPolynomial (Idx d) ℝ →ₐ[ℝ] C(SSphere d, ℝ) :=
   MvPolynomial.aeval fun i => ⟨fun x : SSphere d => (x : EucSpace d) i,
-    (PiLp.continuous_apply 2 (fun _ : Idx d => ℝ) i).comp continuous_subtype_val⟩
+    (PiLp.continuous_apply 2 (fun _ : Idx d => ℝ) i).comp continuous_subtypeVal⟩
 
 /-- The original continuous evaluation is exactly the original coordinate
 evaluation at every actual sphere point. Source: arXiv:2601.21366v2,
@@ -106,7 +106,7 @@ theorem const_mem_spherePolynomialSpace (d k : ℕ) (c : ℝ) :
 original test vector. Source: arXiv:2601.21366v2, §5.1, `eq:FH-basic`.
 It uses the actual original inner product at each original sphere point. -/
 noncomputable def sphereLinearFunction {d : ℕ} (b : EucSpace d) : C(SSphere d, ℝ) :=
-  ⟨fun x => inner (𝕜 := ℝ) b (x : EucSpace d), continuous_const.inner continuous_subtype_val⟩
+  ⟨fun x => inner (𝕜 := ℝ) b (x : EucSpace d), continuous_const.inner continuous_subtypeVal⟩
 
 /-- Actual powers of original linear coordinate functions belong to the
 original space at their actual degree bound. Source: arXiv:2601.21366v2,

@@ -119,7 +119,7 @@ example : Continuous (fun _ : SSphere 1 => (0 : ℝ)) := continuous_const
     ∫ x, mono I (x : EucSpace d) ∂(midProb μ₀ μ₁ : Measure (SSphere d)) =
       (∫ x, mono I (x : EucSpace d) ∂(μ₀ : Measure (SSphere d)) +
         ∫ x, mono I (x : EucSpace d) ∂(μ₁ : Measure (SSphere d))) / 2 :=
-  integral_midProb μ₀ μ₁ ((continuous_mono I).comp continuous_subtype_val)
+  integral_midProb μ₀ μ₁ ((continuous_mono I).comp continuous_subtypeVal)
 
 /-- **`𝖤_β` is strictly convex along midpoints:**
 `(𝖤_β[μ₀] + 𝖤_β[μ₁])/2 - 𝖤_β[(μ₀+μ₁)/2] = Σ_k (8β)⁻¹ β^k/k! Σ_I (m_I(μ₀) - m_I(μ₁))²`,

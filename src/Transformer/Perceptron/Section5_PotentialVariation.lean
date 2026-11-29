@@ -50,7 +50,7 @@ theorem continuous_rotatedPotential (φ : ℝ → ℝ) (hφ : Continuous φ)
     (ω : Idx 2 → ℝ) (a : Idx 2 → EucSpace 2)
     (s : SSphere 2 → ℝ) (hs : Continuous s) (t : ℝ) :
     Continuous (rotatedPotential φ ω a s t) :=
-  (continuous_potential hφ ω a).comp (continuous_circleRotation s hs t).subtype_val
+  (continuous_potential hφ ω a).comp (continuous_circleRotation s hs t).subtypeVal
 
 /-- Continuity of its first-derivative integrand. Source:
 arXiv:2601.21366v2, §5.2, the first potential differentiation. -/

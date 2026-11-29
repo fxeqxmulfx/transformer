@@ -27,8 +27,8 @@ doubled-component exponentials. Source: arXiv:2604.01978v1,
 §6.3, the two-part MGF combination for `lem:Hanson_wright`. -/
 theorem exp_sum_le_exp_double_average (x y : ℝ) :
     Real.exp (x + y) ≤ (Real.exp (2 * x) + Real.exp (2 * y)) / 2 := by
-  have hx : Real.exp (2 * x) = Real.exp x ^ 2 := by simpa only [Nat.cast_ofNat] using Real.exp_nat_mul x 2
-  have hy : Real.exp (2 * y) = Real.exp y ^ 2 := by simpa only [Nat.cast_ofNat] using Real.exp_nat_mul y 2
+  have hx : Real.exp (2 * x) = Real.exp x ^ 2 := by simpa only [Nat.cast_ofNat] using Real.exp_natCast_mul 2 x
+  have hy : Real.exp (2 * y) = Real.exp y ^ 2 := by simpa only [Nat.cast_ofNat] using Real.exp_natCast_mul 2 y
   rw [Real.exp_add, hx, hy]
   apply (le_div_iff₀ (by norm_num : (0 : ℝ) < 2)).mpr
   nlinarith [sq_nonneg (Real.exp x - Real.exp y)]
@@ -86,7 +86,7 @@ theorem subgaussian_centered_quadratic_exp_integral_le {Ω : Type*} [MeasurableS
     apply Real.exp_le_exp.mpr
     have he4 : 1 ≤ (Real.exp 1) ^ 4 := by
       have h := Real.one_le_exp (by norm_num : (0 : ℝ) ≤ 4)
-      simpa only [show (4 : ℝ) = (4 : ℕ) * (1 : ℝ) by norm_num, Real.exp_nat_mul] using h
+      simpa only [show (4 : ℝ) = (4 : ℕ) * (1 : ℝ) by norm_num, Real.exp_natCast_mul] using h
     have hp : 0 ≤ t ^ 2 * (c : ℝ) ^ 2 * (∑ i : Fin n, ∑ j : Fin n, B i j ^ 2) := by positivity
     have hh := mul_le_mul_of_nonneg_right (show 256 ≤ 8192 * (Real.exp 1) ^ 4 by nlinarith [he4]) hp
     dsimp only [V]

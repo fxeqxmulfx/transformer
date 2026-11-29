@@ -41,7 +41,7 @@ theorem continuous_attentionTransformMapExt (B : EucSpace d →ₗ[ℝ] EucSpace
   have := continuous_parametric_integral_of_continuous (μ := μ)
     (f := fun (x : EucSpace d) (y : SSphere d) => exp (inner (𝕜 := ℝ) x (B (y : EucSpace d))))
     (Real.continuous_exp.comp (continuous_fst.inner
-      (B.continuous_of_finiteDimensional.comp (continuous_subtype_val.comp continuous_snd))))
+      (B.continuous_of_finiteDimensional.comp (continuous_subtypeVal.comp continuous_snd))))
     isCompact_univ
   rw [Measure.restrict_univ] at this
   exact this

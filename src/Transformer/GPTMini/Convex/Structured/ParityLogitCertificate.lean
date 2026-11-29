@@ -130,7 +130,7 @@ theorem parityLogitGap_eleven_budget : (0 : ℝ) ≤ 6 * Real.exp (-11) ∧
   have h1 : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
   have hpow := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 2) h1 11
   have he : (2048 : ℝ) ≤ Real.exp 11 := by
-    rw [← Real.exp_nat_mul] at hpow
+    rw [← Real.exp_natCast_mul] at hpow
     norm_num only [Nat.cast_ofNat, mul_one, pow_succ, pow_zero] at hpow
     exact hpow
   have hb := div_le_div_of_nonneg_left (by norm_num : (0 : ℝ) ≤ 142)

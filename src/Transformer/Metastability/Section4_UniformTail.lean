@@ -40,7 +40,7 @@ theorem uniform_directional_tail_le_moment {d : ℕ}
       uniformEvenMoment ν u k / r ^ (2 * k) := by
   let : IsProbabilityMeasure ν := hν.1
   have hc : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) u (x : EucSpace d) ^ (2 * k)) :=
-    (continuous_const.inner continuous_subtype_val).pow (2 * k)
+    (continuous_const.inner continuous_subtypeVal).pow (2 * k)
   have hM := mul_meas_ge_le_integral_of_nonneg
     (ae_of_all ν fun x => (even_two_mul k).pow_nonneg (inner (𝕜 := ℝ) u (x : EucSpace d)))
     (hc.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)) (r ^ (2 * k))
@@ -109,7 +109,7 @@ theorem quarter_pow_le_exp_neg (k : ℕ) : (1 / 4 : ℝ) ^ k ≤ Real.exp (-(k :
     exact (inv_le_inv₀ (by norm_num) (Real.exp_pos 1)).mpr he
   calc
     _ ≤ Real.exp (-1) ^ k := pow_le_pow_left₀ (by norm_num) hbase k
-    _ = _ := by rw [← Real.exp_nat_mul]; congr 1; ring
+    _ = _ := by rw [← Real.exp_natCast_mul]; congr 1; ring
 
 /-- The actual directional tail decays exponentially in the original
 half-degree. Source: arXiv:2410.06833v1, §4,

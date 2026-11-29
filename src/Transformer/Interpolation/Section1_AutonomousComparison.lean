@@ -79,17 +79,17 @@ theorem hasDerivAt_cauchyPB_autonomous_spacetime_test (θ : TimeParams d)
       ((hA.differentiable (by norm_num) _).hasFDerivAt.comp (x : EucSpace d) hp).fderiv]
     rfl
   have h := hasDerivAt_spherical_compact_test μ (fun s x => A s x) (fun s x => G s x)
-    (hA.continuous.comp (continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd)))
-    (hGc.comp (continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd))) hD t _ hfixed
+    (hA.continuous.comp (continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd)))
+    (hGc.comp (continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd))) hD t _ hfixed
     (continuous_cauchyPB_autonomous_test θ F hF hfield μ hμ (G t)
       (hGc.comp (continuous_const.prodMk continuous_id))).continuousAt
   have hc₀ : Continuous (fun x : SSphere d =>
       fderiv ℝ (Function.uncurry A) (t, (x : EucSpace d)) (0, F x)) :=
     (hA.continuous_fderiv_apply (by norm_num)).comp
-      ((continuous_const.prodMk continuous_subtype_val).prodMk
-        (continuous_const.prodMk (hF.comp continuous_subtype_val)))
+      ((continuous_const.prodMk continuous_subtypeVal).prodMk
+        (continuous_const.prodMk (hF.comp continuous_subtypeVal)))
   have hc₁ : Continuous (fun x : SSphere d => G t x) :=
-    hGc.comp (continuous_const.prodMk continuous_subtype_val)
+    hGc.comp (continuous_const.prodMk continuous_subtypeVal)
   convert h using 1
   simp_rw [inner_gradient_left, hx]
   rw [← integral_add (integrable_spherical_continuous (μ t) _ hc₀)

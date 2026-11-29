@@ -141,7 +141,7 @@ theorem norm_barycenter_sub_le_support_radius (ν : Perspective.ProbSphere d)
     (hν : (ν : Measure (SSphere d)).support ⊆ Metric.closedBall p r) :
     ‖barycenter d ν - (p : EucSpace d)‖ ≤ r := by
   have hi : Integrable (fun x : SSphere d => (x : EucSpace d)) (ν : Measure (SSphere d)) :=
-    continuous_subtype_val.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
+    continuous_subtypeVal.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
   have he : (∫ x : SSphere d, ((x : EucSpace d) - (p : EucSpace d))
       ∂(ν : Measure (SSphere d))) = barycenter d ν - (p : EucSpace d) := by
     rw [integral_sub hi (integrable_const _), integral_const, probReal_univ, one_smul]

@@ -38,7 +38,7 @@ theorem attentionWeightMap_neg_of_antipodal {d : ℕ} (B : EucSpace d →ₗ[ℝ
     (x : EucSpace d) : attentionWeightMap B μ (-x) = attentionWeightMap B μ x := by
   let f : SSphere d → ℝ := fun y => Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d)))
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hf : Continuous f := Real.continuous_exp.comp (continuous_const.inner hB)
   calc
     _ = ∫ y, f (antipodeMap d y) ∂(μ : Measure (SSphere d)) := by
@@ -59,7 +59,7 @@ theorem ambientAttentionGradMap_neg_of_antipodal {d : ℕ} (B : EucSpace d →�
   let f : SSphere d → EucSpace d := fun y =>
     Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d))) • B (y : EucSpace d)
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hf : Continuous f := (Real.continuous_exp.comp (continuous_const.inner hB)).smul hB
   calc
     _ = -(∫ y, f (antipodeMap d y) ∂(μ : Measure (SSphere d))) := by

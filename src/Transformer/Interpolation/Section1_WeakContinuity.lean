@@ -37,7 +37,7 @@ theorem integrable_spherical_coe (μ : Perspective.ProbSphere d) :
   let : MeasurableSpace (EucSpace d) := borel _
   let : BorelSpace (EucSpace d) := ⟨rfl⟩
   let f : BoundedContinuousFunction (SSphere d) (EucSpace d) :=
-    BoundedContinuousFunction.mkOfCompact ⟨Subtype.val, continuous_subtype_val⟩
+    BoundedContinuousFunction.mkOfCompact ⟨Subtype.val, continuous_subtypeVal⟩
   exact f.integrable (μ : Measure (SSphere d))
 
 /-- Every continuous scalar test on the compact sphere is integrable for

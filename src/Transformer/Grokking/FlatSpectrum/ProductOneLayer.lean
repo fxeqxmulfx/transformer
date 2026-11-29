@@ -57,7 +57,7 @@ theorem rank_productLayer_le {A B ι : Type*} [Fintype A] [Fintype B] {m : ℕ}
     exact Submodule.add_mem _ (Submodule.add_mem _ (hmem _) (Submodule.smul_mem _ _ (hmem _)))
       (Submodule.sum_mem _ fun j _ => Submodule.add_mem _ (Submodule.smul_mem _ _ (hmem _))
         (Submodule.smul_mem _ _ (hmem _)))
-  rw [rank_eq_finrank_span_cols]
+  rw [← finrank_span_range_col]
   calc Module.finrank ℂ (Submodule.span ℂ (Set.range (Matrix.of fun u v => ℓ (F (e u + f v))).col))
       ≤ Module.finrank ℂ (Submodule.span ℂ (Set.range fam)) :=
         Submodule.finrank_mono (Submodule.span_le.2 (Set.range_subset_iff.2 hcol))

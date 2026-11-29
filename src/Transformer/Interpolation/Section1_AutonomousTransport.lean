@@ -54,7 +54,7 @@ theorem integral_lipschitz_test_eq_transport (θ : TimeParams d)
 Auxiliary for arXiv:2411.04551v3, §1, the weak transport identity. -/
 theorem exists_lipschitz_spherical_ridge (u : EucSpace d) (b : ℝ) :
     ∃ L : ℝ≥0, LipschitzWith L (fun x : SSphere d => max (b - inner ℝ (x : EucSpace d) u) 0) := by
-  have hu := (innerSL ℝ u).lipschitzWith.comp (LipschitzWith.subtype_val (Sphere d))
+  have hu := (innerSL ℝ u).lipschitzWith.comp (LipschitzWith.subtypeVal (Sphere d))
   have hh := ((LipschitzWith.const b).sub hu).max_const 0
   refine ⟨‖innerSL ℝ u‖₊, ?_⟩
   simpa only [mul_one, zero_add, Function.comp_def, coe_innerSL_apply, real_inner_comm] using hh

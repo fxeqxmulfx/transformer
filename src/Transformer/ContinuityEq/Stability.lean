@@ -178,7 +178,7 @@ theorem W2_map_flow_le (hw : IsFlowField w Lw Mw) (hu : IsFlowField u Lu Mu)
     calc W ^ 2 ≤ P t := hWP t
       _ ≤ P 0 * Real.exp (2 * (K + C) * t) := hG
       _ = (∫ p, dist p.1 p.2 ^ 2 ∂γ) * e ^ 2 := by
-        rw [h0, ← Real.exp_nat_mul]; push_cast; ring_nf
+        rw [h0, ← Real.exp_natCast_mul]; push_cast; ring_nf
   obtain ⟨c0, hc0⟩ := transportCosts_nonempty μ₀ ν₀
   have he : 0 < e := Real.exp_pos _
   have hsq : W ^ 2 / e ^ 2 ≤ sInf (transportCosts μ₀ ν₀) :=

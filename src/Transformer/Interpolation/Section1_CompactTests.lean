@@ -116,9 +116,9 @@ example :
       ∀ t : ℝ, ∀ x : Set.Icc (0 : ℝ) 1,
         HasDerivAt (fun s => sin s * (x : ℝ)) (cos t * (x : ℝ)) t := by
   refine ⟨(continuous_sin.comp continuous_fst).mul
-    (continuous_subtype_val.comp continuous_snd),
+    (continuous_subtypeVal.comp continuous_snd),
     (continuous_cos.comp continuous_fst).mul
-      (continuous_subtype_val.comp continuous_snd), ?_⟩
+      (continuous_subtypeVal.comp continuous_snd), ?_⟩
   exact fun t x => (hasDerivAt_sin t).mul_const (x : ℝ)
 
 variable {d : ℕ}

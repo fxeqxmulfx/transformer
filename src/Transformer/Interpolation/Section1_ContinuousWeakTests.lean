@@ -37,9 +37,9 @@ theorem norm_spherical_test_integral_sub_le (ν : Perspective.ProbSphere d)
     ‖(∫ x : SSphere d, f x ∂(ν : Measure (SSphere d))) -
       ∫ x : SSphere d, g x ∂(ν : Measure (SSphere d))‖ ≤ ε := by
   have hif : Integrable (fun x : SSphere d => f x) (ν : Measure (SSphere d)) :=
-    integrable_spherical_continuous ν _ (hf.comp continuous_subtype_val)
+    integrable_spherical_continuous ν _ (hf.comp continuous_subtypeVal)
   have hig : Integrable (fun x : SSphere d => g x) (ν : Measure (SSphere d)) :=
-    integrable_spherical_continuous ν _ (hg.comp continuous_subtype_val)
+    integrable_spherical_continuous ν _ (hg.comp continuous_subtypeVal)
   rw [← integral_sub hif hig]
   simpa only [probReal_univ, mul_one] using
     norm_integral_le_of_norm_le_const (μ := (ν : Measure (SSphere d))) (ae_of_all _ hfg)
@@ -97,7 +97,7 @@ theorem continuous_cauchyPB_moving_test (θ : TimeParams d)
     Continuous (fun t => ∫ x : SSphere d, F (t, (x : EucSpace d))
       ∂(μ t : Measure (SSphere d))) := by
   have hc : Continuous (fun q : ℝ × SSphere d => F (q.1, (q.2 : EucSpace d))) :=
-    hF.comp (continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd))
+    hF.comp (continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd))
   apply continuous_iff_continuousAt.mpr
   intro t
   exact continuousAt_bounded_weak_pairing (fun s => sphericalIntegralCLM (μ s))
@@ -120,7 +120,7 @@ theorem continuous_cauchyPB_vector_test {m : ℕ} (θ : TimeParams d)
         inner ℝ (EuclideanSpace.single i 1) (f x) ∂(μ t : Measure (SSphere d))) := by
       funext t
       have hi : Integrable (fun x : SSphere d => f x) (μ t : Measure (SSphere d)) :=
-        (hf.comp continuous_subtype_val).integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
+        (hf.comp continuous_subtypeVal).integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
       rw [integral_inner hi]
       simp only [EuclideanSpace.inner_single_left, map_one, one_mul]
       rfl

@@ -87,7 +87,7 @@ theorem csaNorm_add_tendsto_of_antipode (x : ℝ → SSphere d) (a : SSphere d)
     Tendsto (fun t => ‖(x t : EucSpace d) + (a : EucSpace d)‖) atTop (𝓝 0) := by
   have hc : Tendsto (fun t => (x t : EucSpace d)) atTop (𝓝 (-(a : EucSpace d))) := by
     simpa only [Function.comp_def, Perspective.antipode] using
-      (continuous_subtype_val.tendsto (Perspective.antipode d a)).comp h
+      (continuous_subtypeVal.tendsto (Perspective.antipode d a)).comp h
   simpa only [neg_add_cancel, norm_zero] using (hc.add_const (a : EucSpace d)).norm
 
 /-- Two actual original trajectories with the same converging original prefix cannot both approach its antipode unless equal.

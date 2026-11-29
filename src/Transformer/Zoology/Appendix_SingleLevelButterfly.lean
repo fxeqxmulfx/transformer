@@ -50,7 +50,8 @@ theorem singleLevelButterfly_apply (k t : ℕ) (ht : t < k)
       · subst t
         fin_cases half <;>
           simp [singleLevelButterfly, ButterflyTree.apply, ButterflyFactor.apply,
-            identityButterflyTree_apply, butterflyToggleIndex, add_comm]
+            identityButterflyTree_apply, butterflyToggleIndex]
+        exact add_comm _ _
       · have hsmall : t < k := by omega
         fin_cases half <;>
           simp [singleLevelButterfly, htop, ButterflyTree.apply,

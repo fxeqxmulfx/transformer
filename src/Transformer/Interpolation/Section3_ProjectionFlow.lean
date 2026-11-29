@@ -135,14 +135,14 @@ theorem continuous_sphereProjectionFlow (w : SSphere d) :
     unfold projectionDenom
     exact (continuous_cosh.comp continuous_fst).add
       ((continuous_sinh.comp continuous_fst).mul
-        (continuous_const.inner (continuous_subtype_val.comp continuous_snd)))
+        (continuous_const.inner (continuous_subtypeVal.comp continuous_snd)))
   have hN : Continuous (fun q : ℝ × SSphere d =>
       projectionNumerator (w : EucSpace d) q.1 (q.2 : EucSpace d)) := by
     unfold projectionNumerator
-    exact (continuous_subtype_val.comp continuous_snd).add
+    exact (continuous_subtypeVal.comp continuous_snd).add
       (((continuous_sinh.comp continuous_fst).add
         (((continuous_cosh.comp continuous_fst).sub continuous_const).mul
-          (continuous_const.inner (continuous_subtype_val.comp continuous_snd)))).smul
+          (continuous_const.inner (continuous_subtypeVal.comp continuous_snd)))).smul
             continuous_const)
   exact (Continuous.smul (hD.inv₀ (fun q =>
     (projectionDenom_pos _ _ (mem_sphere_zero_iff_norm.mp w.2)

@@ -55,7 +55,7 @@ example : ‖(EuclideanSpace.single (0 : Fin 1) (1 : ℝ))‖ = 1 := by
 /-- `sphereMap d U` is the restriction of a continuous map to a subtype. -/
 theorem continuous_sphereMap (U : EucSpace d ≃ₗᵢ[ℝ] EucSpace d) :
     Continuous (sphereMap d U) :=
-  Continuous.subtype_mk (U.continuous.comp continuous_subtype_val) _
+  Continuous.subtype_mk (U.continuous.comp continuous_subtypeVal) _
 
 /-- `sphereMap d U` is measurable. -/
 theorem measurable_sphereMap (U : EucSpace d ≃ₗᵢ[ℝ] EucSpace d) :

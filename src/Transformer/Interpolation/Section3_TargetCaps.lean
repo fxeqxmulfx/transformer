@@ -119,7 +119,7 @@ theorem exists_positive_height_floor (p : SSphere d) (K : Set (SSphere d))
     (hpos : ∀ x ∈ K, 0 < inner ℝ (x : EucSpace d) (p : EucSpace d)) :
     ∃ a : ℝ, 0 < a ∧ ∀ x ∈ K, a ≤ inner ℝ (x : EucSpace d) (p : EucSpace d) := by
   have hc : Continuous (fun x : SSphere d => inner ℝ (x : EucSpace d) (p : EucSpace d)) :=
-    continuous_subtype_val.inner continuous_const
+    continuous_subtypeVal.inner continuous_const
   obtain ⟨x, hx, hm⟩ := hK.exists_isMinOn hne hc.continuousOn
   exact ⟨inner ℝ (x : EucSpace d) (p : EucSpace d), hpos x hx, fun y hy => hm hy⟩
 

@@ -60,7 +60,7 @@ theorem potential_integral_of_constant_firstVariation {d : ℕ}
       (HasCompactSupport.of_compactSpace _)
   have hP : Integrable (fun x => potential φ ω a (sphereTransport ξ hξ t x : EucSpace d))
       (μ : Measure (SSphere d)) :=
-    ((continuous_potential hφ ω a).comp (continuous_sphereTransport ξ hξ hcξ t).subtype_val)
+    ((continuous_potential hφ ω a).comp (continuous_sphereTransport ξ hξ hcξ t).subtypeVal)
       |>.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
   have hpoint (x : SSphere d) : β⁻¹ * (∫ y, transportedPairKernel β ξ 0 t (x, y)
       ∂(μ : Measure (SSphere d))) +
@@ -159,7 +159,7 @@ example : ∃ μ : Perspective.ProbSphere 2, ∃ C : ℝ, (1 : ℝ) ≠ 0 ∧
     (fun _ _ => analyticAt_const) 0 0 μ
     (isStationary_zero_weights_of_uniform 1 one_ne_zero 0 0 μ hν) _ hν hpos
   exact ⟨μ, C, one_ne_zero, continuous_const, hC,
-    continuous_circleTangent.comp continuous_subtype_val,
+    continuous_circleTangent.comp continuous_subtypeVal,
     fun x => inner_circleTangent (x : EucSpace 2)⟩
 
 end Transformer.Perceptron

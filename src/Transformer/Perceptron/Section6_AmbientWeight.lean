@@ -70,7 +70,7 @@ not just its diagonal evaluation, is continuous. -/
 theorem continuous_attentionKernelSeries {d : ℕ} (B : EucSpace d →ₗ[ℝ] EucSpace d)
     (x : EucSpace d) (n : ℕ) : Continuous (fun y : SSphere d => attentionKernelSeries B x y n) := by
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hL : Continuous (fun y : SSphere d => innerSL ℝ (B (y : EucSpace d))) :=
     (innerSL ℝ).continuous.comp hB
   have hcomp : Continuous (fun y : SSphere d =>
@@ -90,7 +90,7 @@ theorem exists_summable_attentionKernelSeries_bound {d : ℕ} (B : EucSpace d �
     (x : EucSpace d) : ∃ b : ℕ → ℝ,
       (∀ n y, ‖attentionKernelSeries B x y n‖ ≤ b n) ∧ Summable b := by
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hval : Continuous (fun y : SSphere d => Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d)))) :=
     Real.continuous_exp.comp (continuous_const.inner hB)
   obtain ⟨C, hC, hc⟩ := exists_pos_bound_continuous_compact _ hval
@@ -153,7 +153,7 @@ This uses the entire actual probability measure, before any support conclusion. 
 theorem attentionWeightMap_pos {d : ℕ} (B : EucSpace d →ₗ[ℝ] EucSpace d)
     (μ : Perspective.ProbSphere d) (x : EucSpace d) : 0 < attentionWeightMap B μ x := by
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hval : Continuous (fun y : SSphere d => Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d)))) :=
     Real.continuous_exp.comp (continuous_const.inner hB)
   apply (integral_pos_iff_support_of_nonneg (fun y => (Real.exp_pos _).le)

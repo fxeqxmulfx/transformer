@@ -46,7 +46,7 @@ theorem energy_circleRotation_eq (β : ℝ) (φ : ℝ → ℝ) (hφ : Continuous
     integral_map (hT.prodMap hT).aemeasurable
       (Perspective.continuous_expInner_prod β).aestronglyMeasurable,
     integral_map (f := fun x : SSphere 2 => potential φ ω a (x : EucSpace 2)) hT.aemeasurable
-      ((continuous_potential hφ ω a).comp continuous_subtype_val).aestronglyMeasurable]
+      ((continuous_potential hφ ω a).comp continuous_subtypeVal).aestronglyMeasurable]
   simp only [rotatedPairKernel, rotatedPotential, one_div]
   rfl
 

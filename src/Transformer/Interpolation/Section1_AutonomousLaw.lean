@@ -56,7 +56,7 @@ theorem integral_sphericalFlowLaw (Φ : SSphere d → ℝ → SSphere d)
       ∫ x : SSphere d, f (Φ x t) ∂(ν : Measure (SSphere d)) := by
   rw [coe_sphericalFlowLaw]
   exact integral_map ((hΦc.comp (continuous_const.prodMk continuous_id)).measurable.aemeasurable)
-    ((hf.comp continuous_subtype_val).measurable.aestronglyMeasurable)
+    ((hf.comp continuous_subtypeVal).measurable.aestronglyMeasurable)
 
 /-- The actual ambient derivative pairing of the original weak test.
 Source: arXiv:2411.04551v3, §1, `eq: cauchy.pb`. -/
@@ -80,7 +80,7 @@ theorem hasDerivAt_sphericalFlowLaw_test (F : EucSpace d → EucSpace d) (hF : C
       (∫ x : SSphere d, sphericalTestFlux φ F x ∂(sphericalFlowLaw Φ ν t : Measure (SSphere d))) t := by
   let A (s : ℝ) (x : SSphere d) := φ (Φ x s)
   let G (s : ℝ) (x : SSphere d) := sphericalTestFlux φ F (Φ x s)
-  have hc : Continuous (fun q : ℝ × SSphere d => (Φ q.2 q.1 : EucSpace d)) := continuous_subtype_val.comp hΦc
+  have hc : Continuous (fun q : ℝ × SSphere d => (Φ q.2 q.1 : EucSpace d)) := continuous_subtypeVal.comp hΦc
   have hA : Continuous (Function.uncurry A) := hφ.continuous.comp hc
   have hflux := continuous_sphericalTestFlux φ hφ F hF
   have hG : Continuous (Function.uncurry G) := hflux.comp hc
@@ -106,7 +106,7 @@ theorem continuous_sphericalFlowLaw_flux (F : EucSpace d → EucSpace d) (hF : C
     funext fun s => integral_sphericalFlowLaw Φ hΦc ν (sphericalTestFlux φ F) hf s
   rw [he]
   exact continuous_spherical_integral_of_joint_continuous ν _
-    (hf.comp (continuous_subtype_val.comp hΦc))
+    (hf.comp (continuous_subtypeVal.comp hΦc))
 
 /-- The actual characteristic pushforward solves the original integrated
 weak equation for every real time. Source: arXiv:2411.04551v3,

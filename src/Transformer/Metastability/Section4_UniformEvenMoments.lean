@@ -51,7 +51,7 @@ theorem uniformEvenMoment_isometry {d : ℕ} (ν : Measure (SSphere d)) (hν : I
     (U : EucSpace d ≃ₗᵢ[ℝ] EucSpace d) (u : EucSpace d) (k : ℕ) :
     uniformEvenMoment ν (U u) k = uniformEvenMoment ν u k := by
   have hf : Continuous (fun x : SSphere d => inner (𝕜 := ℝ) (U u) (x : EucSpace d) ^ (2 * k)) :=
-    (continuous_const.inner continuous_subtype_val).pow (2 * k)
+    (continuous_const.inner continuous_subtypeVal).pow (2 * k)
   have h := integral_map (μ := ν) (Perspective.measurable_sphereMap d U).aemeasurable
     hf.aestronglyMeasurable
   rw [hν.2 U] at h

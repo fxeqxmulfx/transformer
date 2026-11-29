@@ -56,8 +56,8 @@ theorem integrable_attentionChartKernel_gap (B : ParamMatrix d) (ν : Perspectiv
       (exp (inner ℝ (B (x : EucSpace d)) (y : EucSpace d)) / Perspective.partitionMu d 1 ν (B x)) *
         inner ℝ (y : EucSpace d) v) (ν : Measure (SSphere d)) :=
     integrable_spherical_continuous ν _
-      (((continuous_const.inner continuous_subtype_val).rexp.div_const _).mul
-        (continuous_subtype_val.inner continuous_const))
+      (((continuous_const.inner continuous_subtypeVal).rexp.div_const _).mul
+        (continuous_subtypeVal.inner continuous_const))
   exact (((hi u).const_mul (inner ℝ (x : EucSpace d) w)⁻¹).sub
     ((hi w).const_mul (inner ℝ (x : EucSpace d) u / inner ℝ (x : EucSpace d) w ^ 2))).congr
     (attentionChartKernel_gap_eq_ae B ν w u x hx hν).symm
@@ -77,8 +77,8 @@ theorem integral_attentionChartKernel_gap (B : ParamMatrix d) (ν : Perspective.
       (exp (inner ℝ (B (x : EucSpace d)) (y : EucSpace d)) / Perspective.partitionMu d 1 ν (B x)) *
         inner ℝ (y : EucSpace d) v) (ν : Measure (SSphere d)) :=
     integrable_spherical_continuous ν _
-      (((continuous_const.inner continuous_subtype_val).rexp.div_const _).mul
-        (continuous_subtype_val.inner continuous_const))
+      (((continuous_const.inner continuous_subtypeVal).rexp.div_const _).mul
+        (continuous_subtypeVal.inner continuous_const))
   rw [integral_congr_ae (attentionChartKernel_gap_eq_ae B ν w u x hx hν),
     integral_sub ((hi u).const_mul _) ((hi w).const_mul _), integral_const_mul, integral_const_mul,
     ← inner_attentionAverage_eq_integral, ← inner_attentionAverage_eq_integral]

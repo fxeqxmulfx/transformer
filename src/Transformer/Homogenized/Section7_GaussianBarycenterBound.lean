@@ -65,7 +65,7 @@ theorem norm_softBary_map_spherical_uniform_le_one {d : ℕ} (ν : Measure (SSph
   · apply (integrable_map_measure
       (by dsimp only [softWeight]; fun_prop : Continuous
         (fun y : EucSpace d => softWeight β A x y)).aestronglyMeasurable
-      continuous_subtype_val.measurable.aemeasurable).mpr
+      continuous_subtypeVal.measurable.aemeasurable).mpr
     exact Perspective.integrable_of_continuous_compact
       (by dsimp only [softWeight]; fun_prop) ν
 

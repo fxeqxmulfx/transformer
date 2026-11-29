@@ -136,7 +136,7 @@ theorem gaussianSample_box_mass_lower {β : ℝ} (hβ : 2 < β) (n : ℕ) (t : �
           Real.exp (-((β + 2) / 4) * z ^ 2))) := by
   have hpow := pow_le_pow_left₀ (by positivity)
     (gaussian_Icc_lower hzt) n
-  rw [mul_pow, ← Real.exp_nat_mul] at hpow
+  rw [mul_pow, ← Real.exp_natCast_mul] at hpow
   have htail := measureReal_mono (μ := gaussianSample n) (remote_samples_subset_box hβ n t hz)
     (measure_ne_top _ _)
   rw [gaussianSample_interval_mass] at htail

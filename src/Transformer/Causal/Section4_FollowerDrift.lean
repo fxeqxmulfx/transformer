@@ -141,7 +141,7 @@ theorem tendsto_csaPrefixError (X : ℝ → SphereTuple d (n + 1)) (a : SSphere 
       atTop (nhds 0) := by
   have hj (j : Idx n) : Tendsto
       (fun t => ‖(X t j.castSucc : EucSpace d) - (a : EucSpace d)‖) atTop (nhds 0) := by
-    have hcoe := (continuous_subtype_val.tendsto a).comp (hp j)
+    have hcoe := (continuous_subtypeVal.tendsto a).comp (hp j)
     simpa only [Function.comp_def, sub_self, norm_zero] using (hcoe.sub_const (a : EucSpace d)).norm
   simpa only [Finset.sum_const_zero] using tendsto_finsetSum Finset.univ (fun j hjmem => hj j)
 

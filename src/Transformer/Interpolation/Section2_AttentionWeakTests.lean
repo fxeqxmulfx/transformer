@@ -72,17 +72,17 @@ theorem hasDerivAt_attention_spacetime_test (B : ParamMatrix d) (μ : ℝ → Pe
       ((hA.differentiable (by norm_num) _).hasFDerivAt.comp (x : EucSpace d) hp).fderiv]
     rfl
   have h := hasDerivAt_spherical_compact_test μ (fun s x => A s x) (fun s x => G s x)
-    (hA.continuous.comp (continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd)))
-    (hGc.comp (continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd))) hD t _ hfixed
+    (hA.continuous.comp (continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd)))
+    (hGc.comp (continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd))) hD t _ hfixed
     (continuous_attention_cauchyPB_test B μ hμ (G t)
       (hGc.comp (continuous_const.prodMk continuous_id))).continuousAt
   have hc₀ : Continuous (fun x : SSphere d =>
       fderiv ℝ (Function.uncurry A) (t, (x : EucSpace d)) (0, F x)) :=
     (hA.continuous_fderiv_apply (by norm_num)).comp
-      ((continuous_const.prodMk continuous_subtype_val).prodMk
-        (continuous_const.prodMk ((continuous_fullVF_attention B (μ t) t).comp continuous_subtype_val)))
+      ((continuous_const.prodMk continuous_subtypeVal).prodMk
+        (continuous_const.prodMk ((continuous_fullVF_attention B (μ t) t).comp continuous_subtypeVal)))
   have hc₁ : Continuous (fun x : SSphere d => G t x) :=
-    hGc.comp (continuous_const.prodMk continuous_subtype_val)
+    hGc.comp (continuous_const.prodMk continuous_subtypeVal)
   convert h using 1
   change (∫ x : SSphere d, fderiv ℝ (Function.uncurry A) (t, (x : EucSpace d)) (1, F x)
       ∂(μ t : Measure (SSphere d))) =

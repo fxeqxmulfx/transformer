@@ -55,7 +55,7 @@ example : writeGate 0 = 1 := by simpa using writeGate_eq_one_add_tanh 0
 /-- On the logits `−s ln 2` the write gate is `2/(1 + 2^s)`. -/
 theorem writeGate_neg_mul_log_two (s : ℕ) :
     writeGate (-((s : ℝ) * Real.log 2)) = 2 / (1 + 2 ^ s) := by
-  rw [writeGate, gate, neg_neg, Real.exp_nat_mul, Real.exp_log two_pos]
+  rw [writeGate, gate, neg_neg, Real.exp_natCast_mul, Real.exp_log two_pos]
   ring
 
 /-- **Three values of the gate and a quadratic give the parity**:

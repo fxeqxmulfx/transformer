@@ -62,7 +62,7 @@ theorem sum_exp_sq_gap_le {n : ℕ} (β : ℝ) (hβ : 0 < β)
     intro j _
     have hgap : sScore (K i₀) (K j) - sScore (K i₀) (K i₀)
         = -(((K j : ℝ) - (K i₀ : ℝ)) ^ 2) := by simp only [sScore]; ring
-    rw [hgap, ← hdcast j, hr, ← Real.exp_nat_mul]
+    rw [hgap, ← hdcast j, hr, ← Real.exp_natCast_mul]
     congr 1
     push_cast
     ring

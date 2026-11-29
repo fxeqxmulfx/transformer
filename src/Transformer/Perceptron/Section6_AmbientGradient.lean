@@ -48,7 +48,7 @@ theorem integrable_ambientAttentionKernel {d : ℕ} (B : EucSpace d →ₗ[ℝ] 
     Integrable (fun y : SSphere d => Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d))) •
       B (y : EucSpace d)) (μ : Measure (SSphere d)) := by
   have hB : Continuous (fun y : SSphere d => B (y : EucSpace d)) :=
-    B.continuous_of_finiteDimensional.comp continuous_subtype_val
+    B.continuous_of_finiteDimensional.comp continuous_subtypeVal
   have hf : Continuous (fun y : SSphere d => Real.exp (inner (𝕜 := ℝ) x (B (y : EucSpace d))) •
       B (y : EucSpace d)) := (Real.continuous_exp.comp (continuous_const.inner hB)).smul hB
   exact hf.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)

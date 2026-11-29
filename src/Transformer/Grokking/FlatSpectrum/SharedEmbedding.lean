@@ -102,7 +102,7 @@ theorem IsSharedTable.finrank_col_sup_row_le {E : Matrix α ι K} {X : Matrix α
         finrank K (Submodule.span K (T : Set (α → K))) :=
         Submodule.finrank_add_le_finrank_add_finrank _ _
     _ ≤ Fintype.card ι + 3 :=
-        add_le_add E.rank_le_card_width
+        add_le_add ((finrank_range_mulVecLin E).trans_le E.rank_le_card_width)
           ((finrank_span_finset_le_card T).trans Finset.card_le_three)
 
 example : finrank ℚ ↥(LinearMap.range (0 : Matrix (Fin 2) (Fin 2) ℚ).mulVecLin ⊔
@@ -132,7 +132,8 @@ theorem not_isSharedTable_cubicKernel [NeZero p] {ι : Type*} [Fintype ι]
   have hp : (p : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne p)
   have hr := (isFlat_cubicKernel p).rank_eq hp
   calc p = (cubicKernel p).rank := by simpa [ZMod.card] using hr.symm
-    _ ≤ _ := Submodule.finrank_mono le_sup_left
+    _ ≤ _ := (finrank_range_mulVecLin (cubicKernel p)).symm.trans_le
+      (Submodule.finrank_mono le_sup_left)
 
 example (E : Matrix (ZMod 5) (Fin 1) ℂ) : ¬IsSharedTable E (cubicKernel 5) :=
   not_isSharedTable_cubicKernel E (by simp)
@@ -141,7 +142,8 @@ example (E : Matrix (ZMod 5) (Fin 1) ℂ) : ¬IsSharedTable E (cubicKernel 5) :=
   refine not_isSharedTable_of_lt ?_
   have hr := (isFlat_cubicKernel 5).rank_eq (by norm_num)
   have hle : (cubicKernel 5).rank ≤ finrank ℂ ↥(LinearMap.range (cubicKernel 5).mulVecLin ⊔
-      LinearMap.range (cubicKernel 5)ᵀ.mulVecLin) := Submodule.finrank_mono le_sup_left
+      LinearMap.range (cubicKernel 5)ᵀ.mulVecLin) :=
+    (finrank_range_mulVecLin (cubicKernel 5)).symm.trans_le (Submodule.finrank_mono le_sup_left)
   have h5 : (cubicKernel 5).rank = 5 := by simpa [ZMod.card] using hr
   simp only [Fintype.card_fin]
   omega

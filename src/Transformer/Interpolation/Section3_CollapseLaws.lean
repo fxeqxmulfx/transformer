@@ -83,8 +83,8 @@ theorem tendsto_integral_spherical_distance_sq (ν : Perspective.ProbSphere d)
     exact spherical_squared_distance_le_four (Φ t x) (Ψ x)
   exact tendsto_integral_filter_of_dominated_convergence (μ := (ν : Measure (SSphere d)))
     (fun _ => (4 : ℝ))
-    (Eventually.of_forall fun t => (((continuous_subtype_val.measurable.comp (hΦ t)).sub
-      (continuous_subtype_val.measurable.comp hΨ)).norm.pow_const 2).aestronglyMeasurable)
+    (Eventually.of_forall fun t => (((continuous_subtypeVal.measurable.comp (hΦ t)).sub
+      (continuous_subtypeVal.measurable.comp hΨ)).norm.pow_const 2).aestronglyMeasurable)
     (Eventually.of_forall fun t => Eventually.of_forall (hbound t)) (integrable_const 4)
     (hlim.mono fun x hx => by
       simpa only [Subtype.dist_eq, dist_eq_norm] using
@@ -149,7 +149,7 @@ example : ∃ (ν : Perspective.ProbSphere 2) (Φ : ℝ → SSphere 2 → SSpher
   let S := {x : SSphere 2 | 0 < inner ℝ (x : EucSpace 2) (ω : EucSpace 2)}
   let Φ (t : ℝ) (x : SSphere 2) := ridgeFlow (ω : EucSpace 2) (-(ω : EucSpace 2)) 0 x t
   refine ⟨halfDirac 2 ω (antipode 2 ω), Φ, S, ω, ?_, ?_, ?_, ?_⟩
-  · exact (isOpen_lt continuous_const (continuous_subtype_val.inner continuous_const)).measurableSet
+  · exact (isOpen_lt continuous_const (continuous_subtypeVal.inner continuous_const)).measurableSet
   · exact fun t => measurable_ridgeFlow_initial _ _ _ t
   · apply Eventually.of_forall
     intro x hx

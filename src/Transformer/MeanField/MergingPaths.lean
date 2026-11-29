@@ -111,7 +111,7 @@ theorem two_sinh_mul_cosh_le (s : ℝ) (hs : s ≤ 1 / 4) :
   have ha := exp_pos s
   have hab : exp s * exp (-s) = 1 := by rw [← exp_add, add_neg_cancel, exp_zero]
   have h4 : exp s ^ 4 ≤ 3 := by
-    rw [← exp_nat_mul]
+    rw [← exp_natCast_mul]
     calc exp ((4 : ℕ) * s) ≤ exp 1 := exp_le_exp.2 (by push_cast; linarith)
       _ ≤ 3 := exp_one_lt_three.le
   have hb : exp (-s) = (exp s)⁻¹ := exp_neg s

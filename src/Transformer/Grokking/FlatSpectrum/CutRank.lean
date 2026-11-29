@@ -84,7 +84,7 @@ theorem rank_bilinearKernel_eq_card (g : (ι → ZMod p) → ZMod p) (h : (κ �
       exact Submodule.smul_mem _ _ (Submodule.subset_span ⟨_, rfl⟩)
     · rintro _ ⟨w, rfl⟩
       exact ⟨σ w, rfl⟩
-  rw [rank_eq_finrank_span_row, hspan, finrank_span_eq_card hli, Nat.card_eq_fintype_card]
+  rw [← finrank_span_range_row, hspan, finrank_span_eq_card hli, Nat.card_eq_fintype_card]
 
 /-- The coupling `0` has one value: the kernel has rank one. -/
 example := rank_bilinearKernel_eq_card (p := 3) (ι := Fin 2) (κ := Fin 2) (fun _ => 0)
@@ -99,8 +99,8 @@ theorem rank_bilinearKernel_eq_pow [Fact p.Prime] (g : (ι → ZMod p) → ZMod 
   have hS : Set.range M.vecMul = (LinearMap.range Mᵀ.mulVecLin : Set (κ → ZMod p)) := by
     rw [LinearMap.coe_range]
     exact congrArg Set.range (funext fun u => (mulVec_transpose M u).symm)
-  rw [rank_bilinearKernel_eq_card, hS, ← rank_transpose M, Matrix.rank, SetLike.coe_sort_coe,
-    Nat.card_eq_fintype_card, Module.card_eq_pow_finrank (K := ZMod p), ZMod.card]
+  rw [rank_bilinearKernel_eq_card, hS, SetLike.coe_sort_coe, Nat.card_eq_fintype_card,
+    Module.card_eq_pow_finrank (K := ZMod p), ZMod.card, finrank_range_mulVecLin, rank_transpose]
 
 /-- Two pairs coupled by `x₁ y₁` alone: the rank is `3` to the rank of that coupling. -/
 example := rank_bilinearKernel_eq_pow (p := 3) (ι := Fin 2) (κ := Fin 2) (fun _ => 0)

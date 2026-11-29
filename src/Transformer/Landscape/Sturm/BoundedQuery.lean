@@ -73,7 +73,7 @@ theorem signedRemainderChain_query_Ioc {p q : Polynomial ℝ} (hp : p ≠ 0)
           (Multiset.mem_toFinset.mp hxr))
       rw [hv, hroots]
       simp
-    · have hFne : F.Nonempty := Finset.nonempty_iff_ne_empty.mpr hemp
+    · have hFne : F.Nonempty := Finset.ne_empty_iff_nonempty.mp hemp
       let z := F.max' hFne
       have hzmem : z ∈ F := F.max'_mem hFne
       obtain ⟨hzS, haz, hzb⟩ : z ∈ chainZeros chain ∧ a < z ∧ z ≤ b :=

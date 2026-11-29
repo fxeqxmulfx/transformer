@@ -52,7 +52,7 @@ theorem trajectory_eq_of_labels (forward : Weights I → X → V → ℝ) (sampl
   | succ n ih =>
     have hn := ih (fun t ht => h t (by omega))
     rw [trajectory, trajectory, hn]
-    rw [oracle_eq_of_labels forward samples f g (offset + n) (h n (by omega))]
+    simp only [oracle_eq_of_labels forward samples f g (offset + n) (h n (by omega))]
 
 variable [DecidableEq X]
 

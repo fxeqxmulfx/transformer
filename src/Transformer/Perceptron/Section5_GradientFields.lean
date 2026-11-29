@@ -72,8 +72,8 @@ Source: arXiv:2601.21366v2, §5.2, the smooth directions in
 the proof of `thm: circle.gelu`. -/
 theorem continuous_circleGradientSpeed (f : EucSpace 2 → ℝ)
     (hf : ContDiff ℝ (⊤ : ℕ∞) f) : Continuous (circleGradientSpeed f) :=
-  (continuous_circleTangent.comp continuous_subtype_val).inner
-    ((continuous_gradient_of_contDiff f hf).comp continuous_subtype_val)
+  (continuous_circleTangent.comp continuous_subtypeVal).inner
+    ((continuous_gradient_of_contDiff f hf).comp continuous_subtypeVal)
 
 /-- These speeds give actual smooth gradient directions of the source.
 Source: arXiv:2601.21366v2, §2.2, `eq:otto.tangent`. -/

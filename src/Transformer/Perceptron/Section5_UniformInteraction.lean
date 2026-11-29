@@ -45,7 +45,7 @@ theorem attentionWeightMap_isometry_of_uniform {d : ℕ} (β : ℝ)
       attentionWeightMap (β • LinearMap.id) μ x := by
   let f : SSphere d → ℝ := fun y => Real.exp (inner (𝕜 := ℝ) (U x) (β • (y : EucSpace d)))
   have hf : Continuous f := Real.continuous_exp.comp
-    (continuous_const.inner (continuous_subtype_val.const_smul β))
+    (continuous_const.inner (continuous_subtypeVal.const_smul β))
   calc
     _ = ∫ y, f y ∂(μ : Measure (SSphere d)).map (Perspective.sphereMap d U) := by
       rw [hμ.2 U]
@@ -71,8 +71,8 @@ theorem ambientAttentionGradMap_isometry_of_uniform {d : ℕ} (β : ℝ)
   let f : SSphere d → EucSpace d := fun y =>
     Real.exp (inner (𝕜 := ℝ) (U x) (β • (y : EucSpace d))) • (β • (y : EucSpace d))
   have hf : Continuous f := (Real.continuous_exp.comp
-    (continuous_const.inner (continuous_subtype_val.const_smul β))).smul
-      (continuous_subtype_val.const_smul β)
+    (continuous_const.inner (continuous_subtypeVal.const_smul β))).smul
+      (continuous_subtypeVal.const_smul β)
   calc
     _ = ∫ y, f y ∂(μ : Measure (SSphere d)).map (Perspective.sphereMap d U) := by
       rw [hμ.2 U]

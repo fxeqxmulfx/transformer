@@ -76,7 +76,7 @@ theorem integral_exp_inner_mul_eq_positive_parts {d : ℕ} (β : ℝ)
   let K := fun y : SSphere d =>
     exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))
   have hK : Continuous K := Real.continuous_exp.comp
-    (continuous_const.mul (continuous_const.inner continuous_subtype_val))
+    (continuous_const.mul (continuous_const.inner continuous_subtypeVal))
   rw [integral_withDensity_ofReal_eq_posPart ν g hg,
     integral_withDensity_ofReal_eq_posPart ν (fun y => -g y) hg.neg]
   change (∫ y, K y * g y ∂ν) =
@@ -159,7 +159,7 @@ theorem eq_of_integral_exp_inner_mul_eq_uniform {d : ℕ} (β : ℝ) (hβ : 0 < 
       have hK : Continuous (fun y : SSphere d =>
           exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
         Real.continuous_exp.comp (continuous_const.mul
-          (continuous_const.inner continuous_subtype_val))
+          (continuous_const.inner continuous_subtypeVal))
       simp_rw [mul_sub]
       rw [integral_sub
         (f := fun y : SSphere d => exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) * f y)

@@ -100,7 +100,7 @@ theorem exists_uniform_linear_kernel_coefficient {d : ℕ} (β : ℝ) (hβ : 0 <
   let x₀ : SSphere d := Classical.choice (nonempty_of_isProbabilityMeasure ν)
   have hz := eq_zero_of_integral_exp_inner_mul_eq_zero_uniform β hβ ν hν
     (fun y => inner (𝕜 := ℝ) (x₀ : EucSpace d) (y : EucSpace d))
-    (continuous_const.inner continuous_subtype_val) fun x => by rw [heval, hc, zero_mul]
+    (continuous_const.inner continuous_subtypeVal) fun x => by rw [heval, hc, zero_mul]
   have h := congrFun hz x₀
   change inner (𝕜 := ℝ) (x₀ : EucSpace d) (x₀ : EucSpace d) = 0 at h
   rw [real_inner_self_eq_norm_sq, norm_eq_of_mem_sphere] at h
@@ -129,7 +129,7 @@ theorem exists_uniform_affine_kernel_coefficients {d : ℕ} (β : ℝ) (hβ : 0 
   have hK : Continuous (fun y : SSphere d =>
       exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
     Real.continuous_exp.comp (continuous_const.mul
-      (continuous_const.inner continuous_subtype_val))
+      (continuous_const.inner continuous_subtypeVal))
   simp_rw [mul_add]
   rw [integral_add
     (f := fun y : SSphere d => exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) * A)
@@ -137,7 +137,7 @@ theorem exists_uniform_affine_kernel_coefficients {d : ℕ} (β : ℝ) (hβ : 0 
       inner (𝕜 := ℝ) b (y : EucSpace d))
     (Perspective.integrable_of_continuous_compact (hK.mul continuous_const) ν)
     (Perspective.integrable_of_continuous_compact
-      (hK.mul (continuous_const.inner continuous_subtype_val)) ν), integral_mul_const, hlin]
+      (hK.mul (continuous_const.inner continuous_subtypeVal)) ν), integral_mul_const, hlin]
   change attentionTransform β μ x * A + _ = _
   rw [attentionTransform_eq_of_uniform β μ hν x x₀]
 
@@ -149,6 +149,6 @@ example : ∃ μ : Perspective.ProbSphere 2, (0 : ℝ) < 1 ∧
     Continuous (fun y : SSphere 2 => inner (𝕜 := ℝ) (basePoint 1 : EucSpace 2) (y : EucSpace 2)) := by
   have hν := Metastability.isUniformOn_uniformLaw (d := 2) (by norm_num)
   exact ⟨⟨MeanField.uniformLaw 2, hν.1⟩, one_pos, hν,
-    continuous_const.inner continuous_subtype_val⟩
+    continuous_const.inner continuous_subtypeVal⟩
 
 end Transformer.Perceptron

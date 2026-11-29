@@ -137,7 +137,7 @@ example : Continuous (fun x : SSphere 2 => circleTangent (x : EucSpace 2)) ∧
     Continuous (fun _ : SSphere 2 × SSphere 2 => (1 : ℝ)) ∧ (0 : ℝ) ≤ 1 ∧
     (∀ p : SSphere 2 × SSphere 2, |(1 : ℝ)| ≤
       1 * ‖circleTangent (p.1 : EucSpace 2)‖ * ‖circleTangent (p.2 : EucSpace 2)‖) := by
-  refine ⟨continuous_circleTangent.comp continuous_subtype_val, subset_univ _, by simp,
+  refine ⟨continuous_circleTangent.comp continuous_subtypeVal, subset_univ _, by simp,
     continuous_const, zero_le_one, fun p => ?_⟩
   rw [norm_circleTangent, norm_circleTangent, norm_eq_of_mem_sphere p.1,
     norm_eq_of_mem_sphere p.2]

@@ -76,8 +76,8 @@ theorem exists_separating_functional (A B : Set (SSphere d)) (hA : IsCompact A)
         mul_assoc, inv_mul_cancel₀ hs0.ne', mul_one]
     exact disjoint_left.mp hdisj hxA hxB
   have hcpt : IsCompact (convexHull ℝ (SA ∪ -SB)) :=
-    isCompact_convexHull_of_isCompact ((hA.image continuous_subtype_val).union
-      (hB.image continuous_subtype_val).neg)
+    isCompact_convexHull_of_isCompact ((hA.image continuous_subtypeVal).union
+      (hB.image continuous_subtypeVal).neg)
   obtain ⟨f, u, hfu, hu0⟩ :=
     geometric_hahn_banach_closed_point (convex_convexHull ℝ _) hcpt.isClosed hS
   rw [map_zero] at hu0
@@ -110,7 +110,7 @@ theorem exists_separated_regions {N : ℕ} (K : Fin N → Set (SSphere d))
     (hK j) (hKne i) (hKne j) (hdisj i j hij)
   choose f c hc hfi hfj using hsep
   have hcont (g : StrongDual ℝ (EucSpace d)) : Continuous fun x : SSphere d => g x :=
-    g.continuous.comp continuous_subtype_val
+    g.continuous.comp continuous_subtypeVal
   let U (i : Fin N) : Set (SSphere d) := ⋂ j, ⋂ h : i ≠ j,
     {x | c i j h / 2 < f i j h x} ∩ {x | f j i (Ne.symm h) x < -(c j i (Ne.symm h) / 2)}
   have hmem {i : Fin N} {x : SSphere d} : x ∈ U i ↔ ∀ j (h : i ≠ j),

@@ -84,7 +84,7 @@ theorem meanAxisClockSpeed_deriv_bounds (w : SSphere d) (ν : Perspective.ProbSp
     constructor <;> nlinarith [sq_nonneg (inner ℝ (w : EucSpace d) (y : EucSpace d))]
   have hi : Integrable (fun y : SSphere d => 1 - (inner ℝ (w : EucSpace d) (y : EucSpace d)) ^ 2)
       (projectionLaw w ν q : Measure (SSphere d)) :=
-    integrable_spherical_continuous _ _ (continuous_const.sub ((continuous_const.inner continuous_subtype_val).pow 2))
+    integrable_spherical_continuous _ _ (continuous_const.sub ((continuous_const.inner continuous_subtypeVal).pow 2))
   exact ⟨integral_nonneg fun y => (hpoint y).1, by
     have hh := integral_mono hi (integrable_const (1 : ℝ)) (fun y => (hpoint y).2)
     simpa only [integral_const, probReal_univ, one_smul] using hh⟩
@@ -120,7 +120,7 @@ theorem contDiff_meanAxisClockSpeed (w : SSphere d) (ν : Perspective.ProbSphere
     continuous_const.sub ((continuous_const.inner continuous_id).pow 2)
   simp_rw [integral_projectionLaw w ν _ hf]
   apply continuous_spherical_integral_of_joint_continuous ν
-  exact hf.comp (continuous_subtype_val.comp (continuous_sphereProjectionFlow w))
+  exact hf.comp (continuous_subtypeVal.comp (continuous_sphereProjectionFlow w))
 
 /-- Actual probability pushforwards inherit the group law of the
 projection flow. Source: arXiv:2411.04551v3, §3.2, flow reversal. -/

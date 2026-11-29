@@ -132,7 +132,7 @@ theorem division_checkpoint_margin_nineteen (χ : Character)
   have he : (27/10 : ℝ)^19 < Real.exp 19 := by
     have hp : (27/10 : ℝ) < Real.exp 1 := lt_trans (by norm_num) Real.exp_one_gt_d9
     simpa using (pow_lt_pow_left₀ hp (by norm_num) (by decide : 19 ≠ 0)).trans_eq
-      (Real.exp_nat_mul 1 19).symm
+      (Real.exp_natCast_mul 19 1).symm
   have hsmall : phaseTableSizeFactor 96 96 * (476 * Real.exp (-19)) < 3/1000 := by
     rw [Real.exp_neg, ← div_eq_mul_inv]
     calc

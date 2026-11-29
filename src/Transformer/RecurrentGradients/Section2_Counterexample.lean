@@ -51,11 +51,11 @@ theorem Wn_mul_self : Wn * Wn = 0 := by
 
 /-- `λ₁ = 0`: the spectral radius of the complexified `W_rec` is `0`. -/
 theorem spectralRadius_Wn : spectralRadius ℂ (Wn.map Complex.ofReal) = 0 := by
-  have h := spectrum.spectralRadius_pow_le (𝕜 := ℂ) (Wn.map Complex.ofReal) 2 two_ne_zero
+  have h := spectralRadius_pow_le (𝕜 := ℂ) (Wn.map Complex.ofReal) 2 two_ne_zero
   have e : Wn.map Complex.ofReal ^ 2 = 0 :=
     show Wn.map Complex.ofRealHom ^ 2 = 0 by
       rw [sq, ← Matrix.map_mul, Wn_mul_self, Matrix.map_zero _ (map_zero _)]
-  rw [e, spectrum.spectralRadius_zero] at h
+  rw [e, spectralRadius_zero] at h
   exact pow_eq_zero_iff two_ne_zero |>.1 (le_antisymm h zero_le)
 
 variable {κ : Type*} [Fintype κ]

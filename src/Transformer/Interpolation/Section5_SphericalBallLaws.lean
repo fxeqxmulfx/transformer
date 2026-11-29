@@ -102,7 +102,7 @@ theorem exists_small_cap_ball_diffuse (hd : 2 ≤ d) (p : SSphere d)
   refine ⟨⟨μ, hμ⟩, fun y r => ?_, ?_⟩
   · have hle : σ.restrict S (sphere y r) ≤ σ (sphere y r) := Measure.restrict_le_self _
     have hnull : σ.restrict S (sphere y r) = 0 :=
-      le_zero_iff.mp (hle.trans_eq (uniform_sphere_boundary_null hd σ hσ y r))
+      nonpos_iff_eq_zero.mp (hle.trans_eq (uniform_sphere_boundary_null hd σ hσ y r))
     change ((σ S)⁻¹ • σ.restrict S) (sphere y r) = 0
     rw [smul_apply, hnull, smul_zero]
   · change ((σ S)⁻¹ • σ.restrict S) Sᶜ = 0

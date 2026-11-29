@@ -28,7 +28,7 @@ theorem deterministicEuler_growth_bound (η K : NNReal) (n : ℕ) (T : ℝ)
       pow_le_pow_left₀ (by positivity)
         (by simpa only [NNReal.coe_add, NNReal.coe_one, NNReal.coe_mul, add_comm] using
           Real.add_one_le_exp ((η : ℝ) * K)) n
-    _ = Real.exp ((n : ℝ) * ((η : ℝ) * K)) := (Real.exp_nat_mul _ _).symm
+    _ = Real.exp ((n : ℝ) * ((η : ℝ) * K)) := (Real.exp_natCast_mul _ _).symm
     _ ≤ Real.exp (T * K) := Real.exp_le_exp.mpr (by
       simpa only [mul_assoc] using mul_le_mul_of_nonneg_right hn K.coe_nonneg)
 

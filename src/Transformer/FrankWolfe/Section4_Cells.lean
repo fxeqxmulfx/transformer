@@ -77,7 +77,7 @@ theorem interior_cell_inter (B : ParamMatrix d) (hB : IsPosDef B)
     (hvK : ∀ i, v i ∈ K) {i j : Idx κ} (hij : i ≠ j) :
     interior (cell B K v i ∩ cell B K v j) = ∅ := by
   by_contra hne
-  obtain ⟨x, hx⟩ := Set.nonempty_iff_ne_empty.mpr hne
+  obtain ⟨x, hx⟩ := Set.ne_empty_iff_nonempty.mp hne
   obtain ⟨ε, hε, hball⟩ := Metric.isOpen_iff.mp isOpen_interior x hx
   set w : EucSpace d := v i - v j with hw
   have hw0 : w ≠ 0 := sub_ne_zero_of_ne (fun h => hij (hv h))

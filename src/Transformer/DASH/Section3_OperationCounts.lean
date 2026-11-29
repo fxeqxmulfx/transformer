@@ -70,7 +70,7 @@ theorem countedCnTwo_correct
     (countedCnTwo state).run count = (cnStep 2 state, count + 3) := by
   change ((state.1 * cnCorrection 2 state.2,
       (cnCorrection 2 state.2 * cnCorrection 2 state.2) * state.2), count + 3) = _
-  rw [cnStep, pow_two]
+  simp only [cnStep, pow_two]
 
 /-- A fourth-root CN step returns the source's state using four products.
 Source: arXiv:2602.02016v2, §3.2, overhead per iteration. -/
@@ -82,7 +82,7 @@ theorem countedCnFour_correct
   change ((state.1 * cnCorrection 4 state.2,
       ((cnCorrection 4 state.2 * cnCorrection 4 state.2) *
         (cnCorrection 4 state.2 * cnCorrection 4 state.2)) * state.2), count + 4) = _
-  rw [cnStep, hpow]
+  simp only [cnStep, hpow]
 
 /-- The general NDB step evaluates exactly three products.
 Source: arXiv:2602.02016v2, §3.3, overhead per iteration. -/

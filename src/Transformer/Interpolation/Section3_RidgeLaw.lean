@@ -56,7 +56,7 @@ theorem integral_ridgeLaw (p u : EucSpace d) (b : ℝ) (ν : Perspective.ProbSph
       ∫ x : SSphere d, f (ridgeFlow p u b x t) ∂(ν : Measure (SSphere d)) := by
   rw [coe_ridgeLaw]
   exact integral_map (measurable_ridgeFlow_initial p u b t).aemeasurable
-    (hf.comp continuous_subtype_val).measurable.aestronglyMeasurable
+    (hf.comp continuous_subtypeVal).measurable.aestronglyMeasurable
 
 /-- The original gradient pairing, written using the ambient derivative.
 Source: arXiv:2411.04551v3, §1, `eq: cauchy.pb`. -/
@@ -83,7 +83,7 @@ theorem hasDerivAt_ridgeLaw_test (p u : EucSpace d) (b : ℝ) (ν : Perspective.
   let F (s : ℝ) (x : SSphere d) := φ (ridgeFlow p u b x s)
   let G (s : ℝ) (x : SSphere d) := ridgeTestFlux φ p u b (ridgeFlow p u b x s)
   have hc : Continuous (fun q : ℝ × SSphere d => (ridgeFlow p u b q.2 q.1 : EucSpace d)) :=
-    continuous_subtype_val.comp (continuous_ridgeFlow p u b)
+    continuous_subtypeVal.comp (continuous_ridgeFlow p u b)
   have hF : Continuous (Function.uncurry F) := hφ.continuous.comp hc
   have hflux := continuous_ridgeTestFlux φ hφ p u b
   have hG : Continuous (Function.uncurry G) := hflux.comp hc
@@ -112,7 +112,7 @@ theorem continuous_ridgeLaw_flux (p u : EucSpace d) (b : ℝ) (ν : Perspective.
     funext fun s => integral_ridgeLaw p u b ν _ hflux s
   rw [heq]
   exact continuous_spherical_integral_of_joint_continuous ν _
-    (hflux.comp (continuous_subtype_val.comp (continuous_ridgeFlow p u b)))
+    (hflux.comp (continuous_subtypeVal.comp (continuous_ridgeFlow p u b)))
 
 /-- The constructed law solves the original integrated weak equation
 for the actual single-neuron matrices and every real time.

@@ -37,7 +37,7 @@ measurable, condition. -/
 theorem measurableSet_linearIndependent (k : ℕ) :
     MeasurableSet {X : Fin k → SSphere d | LinearIndependent ℝ fun i => (X i : EucSpace d)} :=
   (isOpen_setOfPred_linearIndependent.preimage
-    (continuous_pi fun i => continuous_subtype_val.comp (continuous_apply i))).measurableSet
+    (continuous_pi fun i => continuous_subtypeVal.comp (continuous_apply i))).measurableSet
 
 /-- **`k ≤ d` i.i.d. points of a rotation-invariant law on `𝕊^{d-1}` are
 almost surely linearly independent.**

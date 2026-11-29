@@ -62,13 +62,13 @@ theorem exp_inner_le (β : ℝ) (hβ : 0 ≤ β) (x y : SSphere d) :
 theorem continuous_expInner_right (β : ℝ) (x : SSphere d) :
     Continuous fun y : SSphere d =>
       Real.exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) :=
-  (continuous_const.mul (continuous_const.inner continuous_subtype_val)).rexp
+  (continuous_const.mul (continuous_const.inner continuous_subtypeVal)).rexp
 
 /-- The kernel is continuous in its first argument. -/
 theorem continuous_expInner_left (β : ℝ) (y : SSphere d) :
     Continuous fun x : SSphere d =>
       Real.exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) :=
-  (continuous_const.mul (continuous_subtype_val.inner continuous_const)).rexp
+  (continuous_const.mul (continuous_subtypeVal.inner continuous_const)).rexp
 
 /-! ### The partition function as a function on the sphere -/
 

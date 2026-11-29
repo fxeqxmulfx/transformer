@@ -77,7 +77,9 @@ theorem exists_classifier (cfg : Config) (h1 : cfg.n_heads = 1) (hw : 9 < cfg.d_
       score cfg eps xeps (fun _ => angle) (Fin.last N) (encode cfg (sequenceModel cfg h1 eps e C))
         (withReadout zero x) v =
       (normScale cfg.d_model eps 1 * amplitude cfg eps) * (if v = f x then 1 else 0) := by
-    rw [score, decode_encode, hhidden, rms_merge_unit]
+    rw [score, decode_encode]
+    dsimp only
+    rw [hhidden, rms_merge_unit]
     change ⟪normScale cfg.d_model eps 1 • merge cfg h1 (unit (e (.inl (f x)))),
       amplitude cfg eps • merge cfg h1 (unit (e (.inl v)))⟫ = _
     rw [real_inner_smul_left, real_inner_smul_right, LinearIsometry.inner_map_map, inner_unit]

@@ -158,7 +158,7 @@ theorem f_β''_substitution {β : ℝ} (x : ℝ) (hβ : 1 ≤ β) :
   have ht1 : t ≤ 1 := inv_le_one_of_one_le₀ hβ
   have hz0 : 0 ≤ z := mul_nonneg hβ0.le (by linarith)
   have hE : Real.exp (-z) ^ 2 * Real.exp (2 * z) = 1 := by
-    rw [← Real.exp_nat_mul, ← Real.exp_add]; norm_num
+    rw [← Real.exp_natCast_mul, ← Real.exp_add]; norm_num
   clear_value t z c
   have htz : t * z = 1 - c := by rw [hz]; linear_combination (1 - c) * hβt
   have hf' : f_β'' β x =

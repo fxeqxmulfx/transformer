@@ -51,7 +51,7 @@ theorem continuous_spherePosition_field {d : ℕ} (ξ : SSphere d → EucSpace d
     (hc : Continuous ξ) (t : ℝ) :
     Continuous (fun x : SSphere d => spherePosition (x : EucSpace d) (ξ x) t) := by
   unfold spherePosition
-  exact ((Real.continuous_cos.comp (hc.norm.const_mul t)).smul continuous_subtype_val).add
+  exact ((Real.continuous_cos.comp (hc.norm.const_mul t)).smul continuous_subtypeVal).add
     ((continuous_const.mul (Real.continuous_sinc.comp (hc.norm.const_mul t))).smul hc)
 
 /-- The actual transported kernel is continuous in the original pair.
@@ -147,7 +147,7 @@ example : Continuous (fun x : SSphere 2 => circleTangent (x : EucSpace 2)) ∧
     (∀ x : SSphere 2, inner (𝕜 := ℝ) (x : EucSpace 2)
       (circleTangent (x : EucSpace 2)) = 0) ∧ (0 : ℝ) ≤ 1 ∧
     (∀ x : SSphere 2, ‖circleTangent (x : EucSpace 2)‖ ≤ 1) :=
-  ⟨continuous_circleTangent.comp continuous_subtype_val,
+  ⟨continuous_circleTangent.comp continuous_subtypeVal,
     fun x => inner_circleTangent (x : EucSpace 2), zero_le_one,
     fun x => by rw [norm_circleTangent, norm_eq_of_mem_sphere x]⟩
 

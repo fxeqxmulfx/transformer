@@ -124,7 +124,7 @@ theorem isOpen_positiveQuadrant : IsOpen (positiveQuadrant d) := by
   rw [heq]
   apply isOpen_iInter_of_finite
   intro i
-  exact isOpen_lt continuous_const ((EuclideanSpace.proj i).continuous.comp continuous_subtype_val)
+  exact isOpen_lt continuous_const ((EuclideanSpace.proj i).continuous.comp continuous_subtypeVal)
 
 /-- Each positive direction has a ball entirely in the positive quadrant.
 Source: arXiv:2411.04551v3, §3.1, `lem: first.quadrant`. -/

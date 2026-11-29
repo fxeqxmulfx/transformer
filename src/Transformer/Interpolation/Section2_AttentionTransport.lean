@@ -63,7 +63,7 @@ theorem integral_attention_lipschitz_test_le_transport_net {ι : Type*} [Fintype
     (fun i => contDiff_attentionFlow B μ hμ (z i)) f).continuous
   have hib := integrable_spherical_continuous (μ 0)
     (fun x : SSphere d => finiteTransportTest K L ε β T Y f (0, (x : EucSpace d)))
-    (hc.comp (continuous_const.prodMk continuous_subtype_val))
+    (hc.comp (continuous_const.prodMk continuous_subtypeVal))
   have hif := integrable_spherical_continuous (μ 0) (fun x => f (attentionFlow B μ hμ x T)) (hf.continuous.comp hΦT.continuous)
   have hb := integral_mono_ae hib (hif.add (integrable_const E)) (ae_of_all _ hpoint)
   simp only [Pi.add_apply] at hb

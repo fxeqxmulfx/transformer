@@ -91,7 +91,7 @@ theorem isNeuralFlow_twoRidgeFlow (i j : Fin d) (hij : i ≠ j)
   have hi : IntervalIntegrable
       (fun s => twoRidgeField p u b q v c (twoRidgeFlow p u b q v c x s)) volume 0 t :=
     ((continuous_twoRidgeField p u b q v c).comp
-      (continuous_twoRidgeFlow_time p u b q v c x).subtype_val).intervalIntegrable 0 t
+      (continuous_twoRidgeFlow_time p u b q v c x).subtypeVal).intervalIntegrable 0 t
   refine ⟨hi, ?_⟩
   have hFTC := intervalIntegral.integral_eq_sub_of_hasDerivAt
     (fun s _ => hasDerivAt_twoRidgeFlow p u b q v c x s) hi

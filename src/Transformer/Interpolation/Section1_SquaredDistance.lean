@@ -39,7 +39,7 @@ theorem integral_spherical_squared_distance (ρ : Perspective.ProbSphere d) (y :
       real_inner_comm (x : EucSpace d) (y : EucSpace d)]
     ring
   have hi := integrable_spherical_continuous ρ
-    (fun x : SSphere d => inner ℝ (y : EucSpace d) (x : EucSpace d)) (continuous_const.inner continuous_subtype_val)
+    (fun x : SSphere d => inner ℝ (y : EucSpace d) (x : EucSpace d)) (continuous_const.inner continuous_subtypeVal)
   rw [he, integral_sub (integrable_const 2) (hi.const_mul 2), integral_const_mul, integral_const,
     probReal_univ, one_smul]
 
@@ -72,10 +72,10 @@ theorem hasDerivAt_cauchyPB_squared_distance (θ : TimeParams d)
     ring
   have hi₁ : Integrable (fun x : SSphere d => inner ℝ (Y t : EucSpace d) (F x))
       (μ t : Measure (SSphere d)) := integrable_spherical_continuous (μ t) _
-        (continuous_const.inner (hF.comp continuous_subtype_val))
+        (continuous_const.inner (hF.comp continuous_subtypeVal))
   have hi₂ : Integrable (fun x : SSphere d => inner ℝ (F (Y t)) (x : EucSpace d))
       (μ t : Measure (SSphere d)) :=
-    integrable_spherical_continuous (μ t) _ (continuous_const.inner continuous_subtype_val)
+    integrable_spherical_continuous (μ t) _ (continuous_const.inner continuous_subtypeVal)
   have hflux : (∫ x : SSphere d, inner ℝ ((x : EucSpace d) - (Y t : EucSpace d))
       (F x - F (Y t)) ∂(μ t : Measure (SSphere d))) =
       -(∫ x : SSphere d, inner ℝ (Y t : EucSpace d) (F x) ∂(μ t : Measure (SSphere d))) -
@@ -100,7 +100,7 @@ theorem integral_inner_difference_le_squared_distance (ρ : Perspective.ProbSphe
       (K : ℝ) * ∫ x : SSphere d, ‖(x : EucSpace d) - (y : EucSpace d)‖ ^ 2 ∂(ρ : Measure (SSphere d)) := by
   have hi₁ : Integrable (fun x : SSphere d => inner ℝ ((x : EucSpace d) - (y : EucSpace d)) (F x - F y))
       (ρ : Measure (SSphere d)) := integrable_spherical_continuous ρ _
-        ((continuous_subtype_val.sub continuous_const).inner ((hF.comp continuous_subtype_val).sub continuous_const))
+        ((continuous_subtypeVal.sub continuous_const).inner ((hF.comp continuous_subtypeVal).sub continuous_const))
   have hi₂ := integrable_spherical_continuous ρ
     (fun x : SSphere d => ‖(x : EucSpace d) - (y : EucSpace d)‖ ^ 2) (by fun_prop)
   rw [← integral_const_mul]

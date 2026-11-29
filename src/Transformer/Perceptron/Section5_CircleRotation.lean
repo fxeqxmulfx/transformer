@@ -128,9 +128,9 @@ Source: arXiv:2601.21366v2, §2.2, the measurable Monge map. -/
 theorem continuous_circleRotation (s : SSphere 2 → ℝ) (hs : Continuous s) (t : ℝ) :
     Continuous (circleRotation s t) := by
   apply Continuous.subtype_mk
-  exact ((Real.continuous_cos.comp (hs.const_mul t)).smul continuous_subtype_val).add
+  exact ((Real.continuous_cos.comp (hs.const_mul t)).smul continuous_subtypeVal).add
     ((Real.continuous_sin.comp (hs.const_mul t)).smul
-      (continuous_circleTangent.comp continuous_subtype_val))
+      (continuous_circleTangent.comp continuous_subtypeVal))
 
 /-- The actual pushforward curve realizes the source's geodesic.
 Source: arXiv:2601.21366v2, §2.2, the curve used to define the

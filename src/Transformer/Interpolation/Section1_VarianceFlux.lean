@@ -46,7 +46,7 @@ theorem integral_pair_squared_distance (ν : Perspective.ProbSphere d) :
   simp_rw [he]
   have hi := integrable_spherical_continuous ν
     (fun x : SSphere d => inner ℝ (barycenter d ν) (x : EucSpace d))
-    (continuous_const.inner continuous_subtype_val)
+    (continuous_const.inner continuous_subtypeVal)
   rw [integral_sub (integrable_const 2) (hi.const_mul 2), integral_const_mul, integral_const,
     probReal_univ, one_smul, integral_inner (integrable_spherical_coe ν)]
   change 2 - 2 * inner ℝ (barycenter d ν) (barycenter d ν) = 2 * (1 - ‖barycenter d ν‖ ^ 2)
@@ -79,7 +79,7 @@ theorem integral_pair_relative_velocity (ν : Perspective.ProbSphere d)
     simp_rw [hp]
     have h₁ := integrable_spherical_continuous ν
       (fun y : SSphere d => inner ℝ (F x) (y : EucSpace d))
-      (continuous_const.inner continuous_subtype_val)
+      (continuous_const.inner continuous_subtypeVal)
     have h₂ := integrable_spherical_continuous ν
       (fun y : SSphere d => inner ℝ (x : EucSpace d) (F y)) (continuous_const.inner hF)
     have hneg : Integrable (fun y : SSphere d => -inner ℝ (F x) (y : EucSpace d))
@@ -93,7 +93,7 @@ theorem integral_pair_relative_velocity (ν : Perspective.ProbSphere d)
     (fun x : SSphere d => inner ℝ (barycenter d ν) (F x)) (continuous_const.inner hF)
   have h₂ := integrable_spherical_continuous ν
     (fun x : SSphere d => inner ℝ (∫ y, F y ∂(ν : Measure (SSphere d))) (x : EucSpace d))
-    (continuous_const.inner continuous_subtype_val)
+    (continuous_const.inner continuous_subtypeVal)
   have hneg : Integrable (fun x : SSphere d => -inner ℝ (barycenter d ν) (F x))
       (ν : Measure (SSphere d)) := h₁.neg
   rw [integral_sub hneg h₂, integral_neg, integral_inner hiF,
@@ -120,7 +120,7 @@ theorem neg_inner_mean_flux_le_variance (ν : Perspective.ProbSphere d)
       ((mul_le_mul_of_nonneg_left hh (norm_nonneg _)).trans_eq (by ring))
   have hi (x : SSphere d) := integral_mono
     (integrable_spherical_continuous ν _
-      ((continuous_const.sub continuous_subtype_val).inner (continuous_const.sub hF.continuous)))
+      ((continuous_const.sub continuous_subtypeVal).inner (continuous_const.sub hF.continuous)))
     (integrable_spherical_continuous ν _ (by fun_prop)) (hp x)
   have he : (fun x : SSphere d => ∫ y : SSphere d,
       (K : ℝ) * ‖(x : EucSpace d) - (y : EucSpace d)‖ ^ 2 ∂(ν : Measure (SSphere d))) =
@@ -140,8 +140,8 @@ theorem neg_inner_mean_flux_le_variance (ν : Perspective.ProbSphere d)
       (ν : Measure (SSphere d)) := by
     have hc : Continuous (fun q : SSphere d × SSphere d =>
         inner ℝ ((q.1 : EucSpace d) - (q.2 : EucSpace d)) (F q.1 - F q.2)) :=
-      ((continuous_subtype_val.comp continuous_fst).sub
-        (continuous_subtype_val.comp continuous_snd)).inner
+      ((continuous_subtypeVal.comp continuous_fst).sub
+        (continuous_subtypeVal.comp continuous_snd)).inner
           ((hF.continuous.comp continuous_fst).sub (hF.continuous.comp continuous_snd))
     have hprod : Integrable (fun q : SSphere d × SSphere d =>
         inner ℝ ((q.1 : EucSpace d) - (q.2 : EucSpace d)) (F q.1 - F q.2))

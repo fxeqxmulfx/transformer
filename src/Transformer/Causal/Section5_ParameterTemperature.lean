@@ -56,7 +56,7 @@ Source: arXiv:2411.04990v2, Appendix B, the exponential comparison for the origi
 theorem exp_neg_two_gt_two_fifteenths : (2 / 15 : ℝ) < Real.exp (-2) := by
   have h1 : Real.exp 1 < 273 / 100 := by linarith [Real.exp_one_lt_d9]
   have heq : Real.exp 2 = Real.exp 1 ^ 2 := by
-    simpa only [Nat.cast_ofNat, mul_one] using Real.exp_nat_mul 1 2
+    simpa only [Nat.cast_ofNat, mul_one] using Real.exp_natCast_mul 2 1
   have h2 : Real.exp 2 < 15 / 2 := by rw [heq]; nlinarith [Real.exp_pos 1]
   rw [Real.exp_neg, inv_eq_one_div, lt_div_iff₀ (Real.exp_pos 2)]
   linarith

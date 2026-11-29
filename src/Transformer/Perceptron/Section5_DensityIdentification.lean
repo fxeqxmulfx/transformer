@@ -57,7 +57,7 @@ theorem eq_withDensity_of_integral_exp_inner_eq_integral_mul {d : ℕ}
     have hK : Continuous (fun y : SSphere d =>
         exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
       Real.continuous_exp.comp (continuous_const.mul
-        (continuous_const.inner continuous_subtype_val))
+        (continuous_const.inner continuous_subtypeVal))
     rw [integral_add_measure (Perspective.integrable_of_continuous_compact hK μ)
       (Perspective.integrable_of_continuous_compact hK N), h x]
     have hp := integral_exp_inner_mul_eq_positive_parts β ν g hg x

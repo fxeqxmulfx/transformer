@@ -124,7 +124,7 @@ arXiv:2411.04551v3, §4, the local transfer's change of clock. -/
 theorem continuous_projection_gate (a p : SSphere d) (m : EucSpace d) (c : ℝ) :
     Continuous (fun s => max (-c - inner ℝ (sphereProjectionFlow a s p : EucSpace d) (-m)) 0) := by
   have hc : Continuous (fun s => (sphereProjectionFlow a s p : EucSpace d)) :=
-    continuous_subtype_val.comp ((continuous_sphereProjectionFlow a).comp
+    continuous_subtypeVal.comp ((continuous_sphereProjectionFlow a).comp
       (continuous_id.prodMk continuous_const))
   exact (continuous_const.sub (hc.inner continuous_const)).max continuous_const
 

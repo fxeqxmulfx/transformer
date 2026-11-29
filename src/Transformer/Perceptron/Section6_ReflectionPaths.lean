@@ -130,7 +130,7 @@ theorem continuous_reflectionPath_sphere {d : ℕ} (u v : EucSpace d)
   have hc : Continuous (fun p : ℝ × SSphere d =>
       reflectionPath u v p.1 (p.2 : EucSpace d)) := by
     have hs : Continuous (fun p : ℝ × SSphere d => (p.1, (p.2 : EucSpace d))) :=
-      continuous_fst.prodMk (continuous_subtype_val.comp continuous_snd)
+      continuous_fst.prodMk (continuous_subtypeVal.comp continuous_snd)
     simpa only [Function.comp_def] using
       (continuous_reflectionPath_apply u v hne).comp hs
   have hmem (p : ℝ × SSphere d) :

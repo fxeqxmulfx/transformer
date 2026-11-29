@@ -53,7 +53,7 @@ theorem exp_log_tail_eq {q : ℝ} (hq : 0 < q) (a : ℝ) (M : ℕ) :
       Real.exp (M : ℝ) * (q * Real.exp (-a)) ^ M := by
   have he : Real.exp (Real.log q - a) = q * Real.exp (-a) := by
     rw [sub_eq_add_neg, Real.exp_add, Real.exp_log hq]
-  rw [← he, ← Real.exp_nat_mul, ← Real.exp_add]
+  rw [← he, ← Real.exp_natCast_mul, ← Real.exp_add]
   congr 1
   ring
 

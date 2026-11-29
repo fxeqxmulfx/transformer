@@ -73,7 +73,7 @@ theorem norm_integral_tiltedSphere_le (hd : 0 < d) (μ : Measure (SSphere d))
     simp_rw [sub_smul, one_smul]
     change (∫ x : SSphere d, tiltedSphere z x - (x : EucSpace d) ∂μ) = m
     rw [integral_sub (Perspective.integrable_of_continuous_compact (continuous_tiltedSphere z) μ)
-      (Perspective.integrable_of_continuous_compact continuous_subtype_val μ),
+      (Perspective.integrable_of_continuous_compact continuous_subtypeVal μ),
       integral_sphere_eq_zero μ hμ, sub_zero]
   have hinner : inner (𝕜 := ℝ) v m = ∫ x : SSphere d,
       (Real.exp (inner (𝕜 := ℝ) z (x : EucSpace d)) - 1) *

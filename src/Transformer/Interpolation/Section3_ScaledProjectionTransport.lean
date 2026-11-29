@@ -67,7 +67,7 @@ theorem cauchyPB_scaled_projection_map (θ : TimeParams d)
     _ = ∫ x, Perspective.mono I (sphereProjectionFlow w (κ * (b - a)) x : EucSpace d)
         ∂(μ a : Measure (SSphere d)) := integral_congr_ae (ae_of_all _ hright)
     _ = _ := (integral_map hf.measurable.aemeasurable
-      ((Perspective.continuous_mono I).comp continuous_subtype_val).measurable.aestronglyMeasurable).symm
+      ((Perspective.continuous_mono I).comp continuous_subtypeVal).measurable.aestronglyMeasurable).symm
 
 /-- An initial phase retains its exact original initial law.
 Source: arXiv:2411.04551v3, §1 and §3.1, `lem: first.quadrant`. -/

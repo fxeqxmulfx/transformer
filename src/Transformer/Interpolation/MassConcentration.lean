@@ -89,7 +89,7 @@ theorem measurableSet_positiveQuadrant (d : ℕ) : MeasurableSet (positiveQuadra
   rw [this]
   exact MeasurableSet.iInter fun i => measurableSet_lt measurable_const
     ((continuous_apply i).comp ((EuclideanSpace.equiv _ ℝ).continuous.comp
-      continuous_subtype_val)).measurable
+      continuous_subtypeVal)).measurable
 
 /-- The point `-1` of `𝕊^0` is not in the positive quadrant. -/
 theorem antipode_notMem_positiveQuadrant :

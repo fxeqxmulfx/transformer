@@ -124,7 +124,7 @@ theorem integral_exp_inner_pos_of_finite_nonzero {d : ℕ} (β : ℝ)
     0 < ∫ y, exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d)) ∂μ := by
   have hf : Continuous (fun y : SSphere d =>
       exp (β * inner (𝕜 := ℝ) (x : EucSpace d) (y : EucSpace d))) :=
-    Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtype_val))
+    Real.continuous_exp.comp (continuous_const.mul (continuous_const.inner continuous_subtypeVal))
   apply (integral_pos_iff_support_of_nonneg (fun y => (exp_pos _).le)
     (Perspective.integrable_of_continuous_compact hf μ)).mpr
   have hs : Function.support (fun y : SSphere d =>

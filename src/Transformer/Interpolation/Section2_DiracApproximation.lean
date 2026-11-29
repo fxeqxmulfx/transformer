@@ -156,7 +156,7 @@ theorem exists_dirac_close_of_diam_tendsto
     hdiam.eventually (gt_mem_nhds hε)
   obtain ⟨T, hTdiam, hTpos⟩ := (hev.and (Filter.eventually_gt_atTop (0 : ℝ))).exists
   have hne : ((μ T : Measure (SSphere d)).support).Nonempty := by
-    rw [Set.nonempty_iff_ne_empty]
+    rw [← Set.ne_empty_iff_nonempty]
     intro hempty
     have h0 := MeasureTheory.Measure.measure_compl_support (μ := (μ T : Measure (SSphere d)))
     rw [hempty, Set.compl_empty, measure_univ] at h0

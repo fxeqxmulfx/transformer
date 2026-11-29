@@ -33,7 +33,7 @@ theorem exp_neg_one_lt_peak_height_bound_sq : Real.exp (-1) < (61 / 100 : ℝ) ^
   have hq := Real.quadratic_le_exp_of_nonneg (show (0 : ℝ) ≤ 1 / 4 by norm_num)
   norm_num at hq
   have hp : (41 / 32 : ℝ) ^ 4 ≤ Real.exp (1 / 4 : ℝ) ^ 4 := by gcongr
-  have he : Real.exp 1 = Real.exp (1 / 4 : ℝ) ^ 4 := by rw [← Real.exp_nat_mul]; norm_num
+  have he : Real.exp 1 = Real.exp (1 / 4 : ℝ) ^ 4 := by rw [← Real.exp_natCast_mul]; norm_num
   have hE : (10000 / 3721 : ℝ) < Real.exp 1 := by
     rw [he]
     exact lt_of_lt_of_le (by norm_num) hp
@@ -54,7 +54,7 @@ theorem h_pot_peak_sq_gaussian_bound (β : ℝ) (hβ : 0 < β) :
     rw [ht.2.2] at hunit
     linear_combination β * hunit - hroot
   have hid : β * h_pot β τ ^ 2 = c * Real.exp (2 * (β * (c - 1))) := by
-    rw [h_pot, mul_pow, ht.2.2, ← Real.exp_nat_mul]
+    rw [h_pot, mul_pow, ht.2.2, ← Real.exp_natCast_mul]
     norm_num only [Nat.cast_ofNat]
     calc
       _ = (β * Real.sin τ ^ 2) * Real.exp (2 * (β * (c - 1))) := by ring
@@ -77,7 +77,7 @@ theorem h_pot_peak_le_gaussian_scale (β : ℝ) (hβ : 0 < β) :
   have hs := Real.rpow_pos_of_pos hβ (-(1 / 2 : ℝ))
   have hs2 : β * (β ^ (-(1 / 2 : ℝ))) ^ 2 = 1 := by rw [interactionScale_sq β hβ, mul_inv_cancel₀ hβ.ne']
   have he : Real.exp (-(1 / 2 : ℝ)) ^ 2 = Real.exp (-1) := by
-    rw [← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul]
     congr 1
     norm_num
   have hR : β * (Real.exp (-(1 / 2 : ℝ)) * β ^ (-(1 / 2 : ℝ))) ^ 2 = Real.exp (-1) := by
@@ -94,7 +94,7 @@ theorem h_pot_peak_le_gaussian_scale (β : ℝ) (hβ : 0 < β) :
 Source: arXiv:2411.04990v2, Appendix B, rational rounding of the original Gaussian interaction coefficient. -/
 theorem exp_neg_half_lt_peak_height_bound : Real.exp (-(1 / 2 : ℝ)) < 61 / 100 := by
   have he : Real.exp (-(1 / 2 : ℝ)) ^ 2 = Real.exp (-1) := by
-    rw [← Real.exp_nat_mul]
+    rw [← Real.exp_natCast_mul]
     congr 1
     norm_num
   have h := exp_neg_one_lt_peak_height_bound_sq

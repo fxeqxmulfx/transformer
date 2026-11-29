@@ -44,7 +44,7 @@ lemma addKernel_eq_vecMulVec :
 /-- The `a + b` kernel has rank one, Proposition 2. -/
 theorem rank_addKernel : (addKernel p).rank = 1 := by
   refine le_antisymm (addKernel_eq_vecMulVec p ▸ rank_vecMulVec_le _ _) ?_
-  rw [Nat.one_le_iff_ne_zero, Ne, rank_eq_finrank_span_cols, Submodule.finrank_eq_zero,
+  rw [Nat.one_le_iff_ne_zero, Ne, ← finrank_span_range_col, Submodule.finrank_eq_zero,
     Submodule.span_eq_bot]
   intro h
   have := congrFun (h _ ⟨0, rfl⟩) 0

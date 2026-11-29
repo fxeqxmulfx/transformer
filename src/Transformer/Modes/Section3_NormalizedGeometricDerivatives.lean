@@ -48,7 +48,7 @@ theorem normalized_gaussian_frequency_power_le (n j : ℕ)
       _ = ((n : ℝ) * c ^ 2) * (ξ.1 ^ 2 + ξ.2 ^ 2) := by ring
       _ = _ := by rw [hcoef, one_mul]
   change (Real.exp (-q / 4)) ^ (n - j) ≤ _
-  rw [← Real.exp_nat_mul]
+  rw [← Real.exp_natCast_mul]
   apply Real.exp_le_exp.mpr
   rw [Nat.cast_sub (by omega)]
   have hjn : (2 : ℝ) * j ≤ n := by exact_mod_cast hj

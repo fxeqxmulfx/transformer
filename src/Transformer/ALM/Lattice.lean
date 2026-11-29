@@ -130,7 +130,7 @@ lemma sum_exp_gap_le {n : ℕ} (β : ℝ) (hβ : 0 < β)
       have := hgap j hjne
       nlinarith [le_of_lt hβ]
     calc Real.exp (β * (s j - s i₀)) ≤ Real.exp ((g j : ℝ) * (-β)) := Real.exp_le_exp.mpr h1
-      _ = r ^ (g j) := by rw [hr, ← Real.exp_nat_mul]
+      _ = r ^ (g j) := by rw [hr, ← Real.exp_natCast_mul]
   have hstep1 : ∑ j ∈ E, Real.exp (β * (s j - s i₀)) ≤ ∑ j ∈ E, r ^ (g j) :=
     Finset.sum_le_sum hterm
   -- Step 2: group the right-hand sum by the value of `g`.

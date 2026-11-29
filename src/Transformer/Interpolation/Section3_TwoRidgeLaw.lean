@@ -171,7 +171,7 @@ example : ∃ (p q u : EucSpace 2) (ρ : Perspective.ProbSphere 2)
   refine ⟨p, q, u, ρ, μ, μ, fun x => inner ℝ p x, S, by norm_num,
     hμ, hμ, twoRidgeLaw_zero _ _ _ _ _ _ _, rfl, continuous_const.inner continuous_id, ?_, ?_⟩
   · exact (isOpen_lt continuous_const (continuous_const.sub
-      (continuous_subtype_val.inner continuous_const))).measurableSet
+      (continuous_subtypeVal.inner continuous_const))).measurableSet
   · intro x hx
     exact ⟨not_lt.mp hx, not_lt.mp hx⟩
 

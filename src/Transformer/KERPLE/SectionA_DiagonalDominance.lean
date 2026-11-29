@@ -89,7 +89,7 @@ theorem exp_neg_mul_rpow_le_geom {r p : ℝ} (hr : 1 ≤ r) (hp : 2 ≤ p) {d : 
   have hpow : (d : ℝ) ^ (2 : ℝ) ≤ (d : ℝ) ^ p := Real.rpow_le_rpow_of_exponent_le hd' hp
   rw [Real.rpow_two] at hpow
   have h1 : (d : ℝ) ^ p ≤ r * (d : ℝ) ^ p := le_mul_of_one_le_left (by positivity) hr
-  rw [← Real.exp_nat_mul, ← Real.exp_add, Real.exp_le_exp]
+  rw [← Real.exp_natCast_mul, ← Real.exp_add, Real.exp_le_exp]
   nlinarith [sq_nonneg ((d : ℝ) - 1)]
 
 /-- The hypotheses of `exp_neg_mul_rpow_le_geom` hold at `d = 1` for the cube. -/

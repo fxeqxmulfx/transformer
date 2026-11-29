@@ -45,7 +45,8 @@ theorem rank_submatrix_bilinearKernel_zero {ι' κ' : Type*} [Fintype ι'] [Fint
     ext i j
     simp [hA, bilinearKernel, vecMulVec_apply, AddChar.map_add_eq_mul]
   refine le_antisymm (hvec ▸ rank_vecMulVec_le _ _) (Nat.one_le_iff_ne_zero.2 fun h0 => ?_)
-  have hr : LinearMap.range A.mulVecLin = ⊥ := Submodule.finrank_eq_zero.1 h0
+  have hr : LinearMap.range A.mulVecLin = ⊥ :=
+    Submodule.finrank_eq_zero.1 ((finrank_range_mulVecLin A).trans h0)
   have hz : A.mulVecLin = 0 := LinearMap.range_eq_bot.1 hr
   obtain ⟨i⟩ := ‹Nonempty ι'›
   obtain ⟨j⟩ := ‹Nonempty κ'›

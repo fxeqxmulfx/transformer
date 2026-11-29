@@ -47,7 +47,7 @@ Source: arXiv:2411.04551v3, §3.2, `eq: cauchy.pb.reloaded`. -/
 theorem meanAxisMoment_eq_integral (w : EucSpace d) (ν : Perspective.ProbSphere d) :
     meanAxisMoment w ν = ∫ y : SSphere d, inner ℝ w (y : EucSpace d) ∂(ν : Measure (SSphere d)) := by
   have hi : Integrable (fun y : SSphere d => (y : EucSpace d)) (ν : Measure (SSphere d)) :=
-    continuous_subtype_val.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
+    continuous_subtypeVal.integrable_of_hasCompactSupport (HasCompactSupport.of_compactSpace _)
   exact (integral_inner (𝕜 := ℝ) hi w).symm
 
 /-- A probability on the unit sphere bounds the actual mean component.

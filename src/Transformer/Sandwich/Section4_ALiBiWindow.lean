@@ -78,7 +78,7 @@ theorem sum_attnWeight_alibi_far_le (hk : 0 < k) {A : Head d k} {h C : ℝ} {x :
           have htm : t ≤ m := by rw [mem_Ico] at ht; omega
           have h1 := attnWeight_alibi_le (h := h) hC (Nat.sub_le m t)
           rw [Nat.sub_sub_self htm] at h1
-          rw [← Real.exp_nat_mul, ← Real.exp_add]
+          rw [← Real.exp_natCast_mul, ← Real.exp_add]
           convert h1 using 2
           ring
     _ = Real.exp (2 * C) * ∑ t ∈ Ico w (m + 1), Real.exp (-(slope h / Real.sqrt k)) ^ t :=

@@ -87,7 +87,7 @@ theorem csaFlow_twoToken_tendsto (β : ℝ) (Q K : ParamMatrix d) (X₀ : Sphere
 /-- The actual spherical antipode used in the original exceptional set is continuous.
 Source: arXiv:2411.04990v2, §4, the antipodal limiting configurations in `thm1`. -/
 theorem continuous_csaAntipode : Continuous (Perspective.antipode d) :=
-  continuous_induced_rng.mpr continuous_subtype_val.neg
+  continuous_induced_rng.mpr continuous_subtypeVal.neg
 
 /-- The original uniform tuple law assigns zero mass to an antipodal pair of distinct original coordinates.
 Source: arXiv:2411.04990v2, §4, the exceptional two-token set in `thm1`.

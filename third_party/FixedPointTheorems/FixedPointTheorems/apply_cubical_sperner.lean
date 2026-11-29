@@ -53,7 +53,7 @@ lemma reduced_label_props_1 (f : @unit_cube n → @unit_cube n) (x : @unit_cube 
     rw [he] at h4
     simp only [Finset.notMem_empty] at h4
   }
-  have hne : s.Nonempty := Finset.nonempty_iff_ne_empty.mpr he
+  have hne : s.Nonempty := Finset.ne_empty_iff_nonempty.mp he
   obtain ⟨m, hm⟩ := Finset.min_of_nonempty hne
   have h1 : @rl_point n f x = m.1 := by {
     show rlp = m.1
@@ -248,7 +248,7 @@ theorem fixed_point_unit_cube (f : C(@unit_cube n, @unit_cube n)) : ∃ x, f x =
   let y0 := x0s ∘ φ
   let g : Fin n → @unit_cube n → ℝ := fun k x ↦ x.1 k
   have hc2 k : Continuous (g k) := by {
-    exact (continuous_apply k).comp continuous_subtype_val
+    exact (continuous_apply k).comp continuous_subtypeVal
   }
   have h3 k : xxx.1 k ≤ (f xxx).1 k := by {
     show g k xxx ≤ g k (f xxx)

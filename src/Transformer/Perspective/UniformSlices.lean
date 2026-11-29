@@ -93,7 +93,7 @@ theorem measure_sum_eq_zero (hd : 2 ≤ d) (hn : 1 ≤ n) (P : Measure (SphereTu
     (hP : UniformTuple d n P) :
     P {X : SphereTuple d n | ∑ j : Idx n, (X j : EucSpace d) = 0} = 0 := by
   have hcont : Continuous fun X : SphereTuple d n => ∑ j : Idx n, (X j : EucSpace d) :=
-    continuous_finsetSum _ fun j _ => continuous_subtype_val.comp (continuous_apply j)
+    continuous_finsetSum _ fun j _ => continuous_subtypeVal.comp (continuous_apply j)
   refine measure_eq_zero_of_slices hd P hP
     (isClosed_eq hcont continuous_const).measurableSet ⟨0, hn⟩ fun X x hx y hy => ?_
   simp only [Set.mem_ofPred_eq, sum_update] at hx hy

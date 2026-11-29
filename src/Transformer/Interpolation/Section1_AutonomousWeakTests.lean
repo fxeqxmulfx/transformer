@@ -58,7 +58,7 @@ theorem continuous_cauchyPB_autonomous_test (θ : TimeParams d)
     (f : EucSpace d → ℝ) (hf : Continuous f) :
     Continuous (fun t => ∫ x : SSphere d, f x ∂(μ t : Measure (SSphere d))) := by
   obtain ⟨B, hB⟩ := (isCompact_univ : IsCompact (univ : Set (SSphere d))).exists_bound_of_continuousOn
-    (hF.comp continuous_subtype_val).continuousOn
+    (hF.comp continuous_subtypeVal).continuousOn
   exact continuous_cauchyPB_bounded_test θ |B| (abs_nonneg _) (fun ρ s x => by
     rw [hfield]
     exact (hB x (mem_univ x)).trans (le_abs_self _)) μ hμ f hf
@@ -109,9 +109,9 @@ theorem hasDerivAt_cauchyPB_moving_inner (θ : TimeParams d)
   have hYc : Continuous (fun s => (Y s : EucSpace d)) :=
     continuous_iff_continuousAt.mpr fun s => (hY s).continuousAt
   have hA : Continuous (Function.uncurry A) :=
-    (hYc.comp continuous_fst).inner (continuous_subtype_val.comp continuous_snd)
+    (hYc.comp continuous_fst).inner (continuous_subtypeVal.comp continuous_snd)
   have hG : Continuous (Function.uncurry G) :=
-    ((hF.comp hYc).comp continuous_fst).inner (continuous_subtype_val.comp continuous_snd)
+    ((hF.comp hYc).comp continuous_fst).inner (continuous_subtypeVal.comp continuous_snd)
   have hD (s : ℝ) (x : SSphere d) : HasDerivAt (fun r => A r x) (G s x) s := by
     simpa only [inner_zero_right, zero_add] using (hY s).inner ℝ (hasDerivAt_const s (x : EucSpace d))
   have hfixed := hasDerivAt_cauchyPB_autonomous_test θ F hF hfield μ hμ

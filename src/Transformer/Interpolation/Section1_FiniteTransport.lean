@@ -133,7 +133,7 @@ theorem integral_test_le_finiteTransport_initial (θ : TimeParams d)
   have hc := (contDiff_finiteTransportTest K L ε β T hε Y
     (fun i => contDiff_spherical_particle F hF _ (hY i)) f).continuous
   have hi := integral_mono_ae (integrable_spherical_continuous (μ T) f hf.continuous)
-    (integrable_spherical_continuous (μ T) _ (hc.comp (continuous_const.prodMk continuous_subtype_val)))
+    (integrable_spherical_continuous (μ T) _ (hc.comp (continuous_const.prodMk continuous_subtypeVal)))
     (ae_of_all _ fun x => le_finiteTransportTest_terminal K L ε β T hβ Y f hf x)
   exact hi.trans (integral_finiteTransportTest_le θ F hF hfield K hK L ε β T L.coe_nonneg hε hβ Y hY f μ hμ 0 T hT)
 

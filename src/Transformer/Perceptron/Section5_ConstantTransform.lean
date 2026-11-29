@@ -64,8 +64,8 @@ theorem integral_attentionTransform_eq_uniform_value {d : ℕ} (β : ℝ)
   have hf : Continuous (fun p : SSphere d × SSphere d =>
       Real.exp (β * inner (𝕜 := ℝ) (p.1 : EucSpace d) (p.2 : EucSpace d))) :=
     Real.continuous_exp.comp (continuous_const.mul
-      ((continuous_subtype_val.comp continuous_fst).inner
-        (continuous_subtype_val.comp continuous_snd)))
+      ((continuous_subtypeVal.comp continuous_fst).inner
+        (continuous_subtypeVal.comp continuous_snd)))
   calc
     _ = ∫ y, ∫ z, Real.exp (β * inner (𝕜 := ℝ) (z : EucSpace d) (y : EucSpace d)) ∂ν
         ∂(μ : Measure (SSphere d)) :=

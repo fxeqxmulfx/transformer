@@ -129,7 +129,7 @@ theorem isNeuralFlow_ridgeFlow (i : Fin d) (p u : EucSpace d) (b : ℝ) :
     fun_prop
   have hi : IntervalIntegrable (fun s => max (b - inner ℝ (ridgeFlow p u b x s : EucSpace d) u) 0 •
       proj d (ridgeFlow p u b x s) p) volume 0 t :=
-    (hF.comp (continuous_ridgeFlow_time p u b x).subtype_val).intervalIntegrable 0 t
+    (hF.comp (continuous_ridgeFlow_time p u b x).subtypeVal).intervalIntegrable 0 t
   refine ⟨hi, ?_⟩
   have hFTC := intervalIntegral.integral_eq_sub_of_hasDerivAt (fun s _ => hasDerivAt_ridgeFlow p u b x s) hi
   rw [ridgeFlow_zero] at hFTC

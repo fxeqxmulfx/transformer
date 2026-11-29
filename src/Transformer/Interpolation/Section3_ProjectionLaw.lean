@@ -53,7 +53,7 @@ theorem integral_projectionLaw (w : SSphere d) (ν : Perspective.ProbSphere d)
   exact integral_map
     (((continuous_sphereProjectionFlow w).comp
       (continuous_const.prodMk continuous_id)).measurable.aemeasurable)
-    (hφ.comp continuous_subtype_val).measurable.aestronglyMeasurable
+    (hφ.comp continuous_subtypeVal).measurable.aestronglyMeasurable
 
 /-- The original `C¹` test integrals have the actual projection flux as
 their derivative. Source: arXiv:2411.04551v3, §1, `eq: cauchy.pb`,
@@ -69,7 +69,7 @@ theorem hasDerivAt_projectionLaw_test (w : SSphere d) (ν : Perspective.ProbSphe
     projectionTestFlux φ (w : EucSpace d) (sphereProjectionFlow w s x : EucSpace d)
   have hc : Continuous (fun q : ℝ × SSphere d =>
       (sphereProjectionFlow w q.1 q.2 : EucSpace d)) :=
-    continuous_subtype_val.comp (continuous_sphereProjectionFlow w)
+    continuous_subtypeVal.comp (continuous_sphereProjectionFlow w)
   have hF : Continuous (Function.uncurry F) := hφ.continuous.comp hc
   have hflux := continuous_projectionTestFlux φ hφ (w : EucSpace d)
   have hG : Continuous (Function.uncurry G) := hflux.comp hc
@@ -99,7 +99,7 @@ theorem continuous_projectionLaw_flux (w : SSphere d) (ν : Perspective.ProbSphe
     funext fun s => integral_projectionLaw w ν _ hflux s
   rw [heq]
   apply continuous_spherical_integral_of_joint_continuous ν
-  exact hflux.comp (continuous_subtype_val.comp (continuous_sphereProjectionFlow w))
+  exact hflux.comp (continuous_subtypeVal.comp (continuous_sphereProjectionFlow w))
 
 /-- The constructed curve solves the original integrated weak equation
 for every original `C¹` test and every real time.

@@ -50,7 +50,7 @@ theorem continuous_sphereTransport {d : ℕ} (ξ : SSphere d → EucSpace d)
   apply Continuous.subtype_mk
   change Continuous (fun x : SSphere d => Real.cos (t * ‖ξ x‖) • (x : EucSpace d) +
     (t * Real.sinc (t * ‖ξ x‖)) • ξ x)
-  exact ((Real.continuous_cos.comp (hc.norm.const_mul t)).smul continuous_subtype_val).add
+  exact ((Real.continuous_cos.comp (hc.norm.const_mul t)).smul continuous_subtypeVal).add
     ((continuous_const.mul (Real.continuous_sinc.comp (hc.norm.const_mul t))).smul hc)
 
 /-- The original transport starts at the actual original point.
@@ -84,15 +84,15 @@ theorem continuous_of_isGradientField {d : ℕ} (ξ : SSphere d → EucSpace d)
     (hξ : IsGradientField ξ) : Continuous ξ := by
   obtain ⟨f, hf, heq⟩ := hξ
   have hfg : Continuous (fun x : SSphere d => gradient f (x : EucSpace d)) :=
-    (continuous_gradient_of_contDiff_any_d f hf).comp continuous_subtype_val
+    (continuous_gradient_of_contDiff_any_d f hf).comp continuous_subtypeVal
   have hin : Continuous (fun x : SSphere d =>
       inner (𝕜 := ℝ) (x : EucSpace d) (gradient f (x : EucSpace d))) :=
-    continuous_subtype_val.inner hfg
+    continuous_subtypeVal.inner hfg
   have h : ξ = fun x : SSphere d => proj d (x : EucSpace d) (gradient f (x : EucSpace d)) :=
     funext heq
   rw [h]
   unfold proj
-  exact hfg.sub (hin.smul continuous_subtype_val)
+  exact hfg.sub (hin.smul continuous_subtypeVal)
 
 /-- The actual source gradient direction gives its actual Monge
 pushforward geodesic. Source: arXiv:2601.21366v2, §2.2, `eq:strict2order`. -/
@@ -125,7 +125,7 @@ theorem continuous_sphereVelocity_field {d : ℕ} (ξ : SSphere d → EucSpace d
     Continuous (fun x : SSphere d => sphereVelocity (x : EucSpace d) (ξ x) t) := by
   unfold sphereVelocity
   exact (((hc.norm.mul (Real.continuous_sin.comp (hc.norm.const_mul t))).neg.smul
-    continuous_subtype_val).add
+    continuous_subtypeVal).add
       ((Real.continuous_cos.comp (hc.norm.const_mul t)).smul hc))
 
 /-- The actual spherical displacement is bounded by time times initial
@@ -147,10 +147,10 @@ example : Continuous (fun x : SSphere 2 => circleTangent (x : EucSpace 2)) ∧
       (fun t => (Perspective.diracProb 2 (basePoint 1)).map
         (sphereTransport (fun x => circleTangent (x : EucSpace 2))
           (fun x => inner_circleTangent (x : EucSpace 2)) t)) :=
-  ⟨continuous_circleTangent.comp continuous_subtype_val,
+  ⟨continuous_circleTangent.comp continuous_subtypeVal,
     fun x => inner_circleTangent (x : EucSpace 2),
     isGeodesicFrom_sphereTransport _ (fun x => inner_circleTangent (x : EucSpace 2))
-      (continuous_circleTangent.comp continuous_subtype_val) _⟩
+      (continuous_circleTangent.comp continuous_subtypeVal) _⟩
 
 /-- The gradient-field regularity inputs are realized by the genuine
 smooth constant potential and its zero gradient, in the nonempty sphere.
