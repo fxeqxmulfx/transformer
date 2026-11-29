@@ -68,19 +68,25 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new(seed: u32) -> Self {
+        Self::with_rows(seed, HALF)
+    }
+
+    pub(crate) fn with_rows(seed: u32, rows: usize) -> Self {
+        assert!((1..=HALF).contains(&rows));
         Self {
             rng: Random(u64::from(seed) ^ 0x6261746368657303),
-            order: (0..HALF).collect(),
-            next: HALF,
+            order: (0..rows).collect(),
+            next: rows,
         }
     }
     pub fn next(&mut self) -> &[usize] {
-        if self.next == HALF {
+        let rows = self.order.len();
+        if self.next == rows {
             self.rng.shuffle(&mut self.order);
             self.next = 0;
         }
         let start = self.next;
-        self.next = (start + BATCH).min(HALF);
+        self.next = (start + BATCH).min(rows);
         &self.order[start..self.next]
     }
 }
@@ -89,6 +95,24 @@ impl Sampler {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn small_epochs_stay_within_the_subset_and_keep_partial_batches() {
+        for rows in [128, 724] {
+            let mut sampler = Sampler::with_rows(11, rows);
+            for _ in 0..2 {
+                let mut used = Vec::new();
+                while used.len() < rows {
+                    let expected = (rows - used.len()).min(BATCH);
+                    let batch = sampler.next();
+                    assert_eq!(batch.len(), expected);
+                    used.extend_from_slice(batch);
+                }
+                used.sort_unstable();
+                assert!(used.into_iter().eq(0..rows));
+            }
+        }
+    }
 
     #[test]
     fn deep_stack_reuses_the_first_matrix_and_draws_each_later_matrix_separately() {

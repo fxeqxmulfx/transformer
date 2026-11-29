@@ -934,7 +934,7 @@ done
 #### AdamW schedules for compact models
 
 `capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON
-PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED]` uses the same mask-92 model as
+PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS]` uses the same mask-92 model as
 `capri-wsd`. `constant` starts at the requested rate.
 `warmup-constant`, `cosine` and `wsd` start with a 2% linear warmup.
 `cosine` decays to zero over the rest of the budget. `wsd` holds the
@@ -947,6 +947,9 @@ continues with a constant learning rate of peak rate times the ratio.
 It carries the weights and both AdamW moments into the low-rate phase.
 The optional training seed selects the initialization and minibatch
 shuffle. The positional seed continues to select the data split.
+`--train-rows` keeps a prefix of the shuffled training half and
+continues to evaluate the original held-out half. The training subset
+size is a multiple of four, as required by the training kernel.
 
 The first screen used W16 × 8, W12 × 8 and W12 × 12 on seed 29.
 Each shape ran 3,000 updates with zero decay and epsilon 1e-8.

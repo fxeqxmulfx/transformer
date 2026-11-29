@@ -7,7 +7,7 @@ use crate::{
     adamw_plan::AdamWPlan,
     data::HALF,
     initialization::Initialization,
-    stacks::{self, Cases, Width},
+    stacks::{self, Cases, TrainingOptions, Width},
 };
 use std::{
     collections::BTreeMap,
@@ -125,10 +125,16 @@ pub(crate) fn run_adamw(
     directory: &Path,
     optimizer: AdamW,
     adamw: AdamWPlan,
-    training_seed: Option<u32>,
+    training: TrainingOptions,
 ) -> Result<()> {
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
+    if training
+        .rows
+        .is_some_and(|rows| !(4..=HALF).contains(&rows) || !rows.is_multiple_of(4))
+    {
+        return Err(format!("training rows must be a multiple of four in 4..={HALF}").into());
+    }
     let polish = adamw.polish();
     if polish.is_some_and(|(prefix, _)| prefix >= cap) {
         return Err("the WSD prefix must end before the training budget".into());
@@ -158,8 +164,11 @@ pub(crate) fn run_adamw(
     if adamw.epsilon != AdamWPlan::WSD.epsilon {
         write!(scale_record, "\nepsilon={}", adamw.epsilon)?;
     }
-    if let Some(training_seed) = training_seed {
+    if let Some(training_seed) = training.seed {
         write!(scale_record, "\ntraining_seed={training_seed}")?;
+    }
+    if let Some(rows) = training.rows.filter(|&rows| rows != HALF) {
+        write!(scale_record, "\ntrain_rows={rows}")?;
     }
     if width != Width::FULL {
         write!(
@@ -180,7 +189,7 @@ pub(crate) fn run_adamw(
                 initialization,
                 adamw,
                 width,
-                training_seed,
+                training,
                 ..stacks::Shape::at_depth(usize::from(depth.get()))
             },
             scale_record,

@@ -24,7 +24,7 @@ mod scale_gradient;
 mod tests;
 mod width;
 pub(crate) use program::kernels as gpu;
-pub(crate) use run::{Cases, Shape, run};
+pub(crate) use run::{Cases, Shape, TrainingOptions, run};
 pub(crate) use width::Width;
 
 /// Columns of the log: updates of a chunk between which the host does not look at the GPU. A slot

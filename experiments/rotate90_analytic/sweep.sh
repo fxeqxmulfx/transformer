@@ -239,7 +239,7 @@ case "${1:-depth}" in
         echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
         echo "capri-mini starts or resumes W32 ReLU with mask 92 and Gaussian variance 2/32 for E and FFN (defaults: 16 layers, seed 11, 20000 updates)."
         echo "capri-wsd [LAYERS [SEED [MAX_UPDATES [PEAK_LR WEIGHT_DECAY [WIDTH]]]]] uses AdamW (beta1 0.9, beta2 0.95) and WSD (2% warmup, 20% cosine decay to zero). Defaults: 16 layers, seed 11, 3000 updates, peak LR 0.1, decay 0.0001, width 32."
-        echo "capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] tests a custom AdamW plan."
+        echo "capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] tests a custom AdamW plan."
         echo "rotate90 runs the historical W32 benchmark with embedding variance 1/32 and mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]] compares the capri-mini activations at depth 256."

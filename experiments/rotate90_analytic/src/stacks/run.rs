@@ -77,7 +77,13 @@ pub(crate) struct Shape {
     pub activation: Activation,
     pub initialization: Initialization,
     pub adamw: AdamWPlan,
-    pub training_seed: Option<u32>,
+    pub training: TrainingOptions,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct TrainingOptions {
+    pub seed: Option<u32>,
+    pub rows: Option<usize>,
 }
 
 impl Shape {
@@ -93,7 +99,7 @@ impl Shape {
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
             adamw: AdamWPlan::FAST,
-            training_seed: None,
+            training: TrainingOptions::default(),
         }
     }
 }
@@ -111,7 +117,7 @@ pub(crate) fn run(
     cases: &mut impl Cases,
 ) -> Result<()> {
     let weights = shape.initialization.weights(
-        shape.training_seed.unwrap_or(seed),
+        shape.training.seed.unwrap_or(seed),
         shape.width.get(),
         shape.depth,
     )?;
@@ -137,8 +143,9 @@ pub(super) fn run_from(
         return Ok(());
     }
     let cuda = Cuda::new()?;
-    let split = Split::new(seed);
-    let mut sampler = Sampler::new(shape.training_seed.unwrap_or(seed));
+    let mut split = Split::new(seed);
+    split.train.truncate(shape.training.rows.unwrap_or(HALF));
+    let mut sampler = Sampler::with_rows(shape.training.seed.unwrap_or(seed), split.train.len());
     let batches: Vec<Vec<Row>> = (0..cap)
         .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
         .collect();
