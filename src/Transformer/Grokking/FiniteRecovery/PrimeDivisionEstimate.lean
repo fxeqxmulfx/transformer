@@ -103,15 +103,17 @@ private theorem abs_primeCountAP_sub_logIntegral_le (r : ZMod 97) {C x : ℝ}
 /-- Lee, arXiv:2301.13457, Corollary 1.1. The residue-class von Mangoldt bound
 `ψ(x; 97, r) = x / 96 + O(√x log² x)` gives the stated error for the number of
 prime numerators. Removing prime powers and summing by parts are unconditional. -/
-theorem primeDivisionCount_sub_logIntegral_isBigO_of_psiAP (b q : ZMod 97)
-    (hb : b ≠ 0) (hq : q ≠ 0)
+theorem exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP
     (hψ : ∃ C > 0, ∀ r : ZMod 97, r ≠ 0 → ∀ x ≥ 2,
       |Chebyshev.psiAP 97 r x - x / 96| ≤ C * Real.sqrt x * Real.log x ^ 2) :
-    (fun x : ℝ => (primeDivisionCount b q x : ℝ) - logIntegral x / 96) =O[atTop]
-      (fun x => Real.sqrt x * Real.log x) := by
+    ∃ C > 0, ∀ b q : ZMod 97, b ≠ 0 → q ≠ 0 → ∀ x ≥ 2,
+      |(primeDivisionCount b q x : ℝ) - logIntegral x / 96| ≤
+        C * (Real.sqrt x * Real.log x) := by
   obtain ⟨C, hC, hψ⟩ := hψ
   let D := C + 2 * Real.log 4 / Real.log 2 ^ 2
   have hD : 0 ≤ D := by dsimp [D]; positivity
+  refine ⟨D + (2 * D + 2 / (96 * Real.log 2)) / Real.log 2,
+    by dsimp [D]; positivity, fun b q hb hq x hx => ?_⟩
   have hθ (x : ℝ) (hx : 2 ≤ x) :
       |Chebyshev.thetaAP 97 (b * q) x - x / 96| ≤ D * Real.sqrt x * Real.log x ^ 2 := by
     have hgap : Chebyshev.psiAP 97 (b * q) x - Chebyshev.thetaAP 97 (b * q) x ≤ ψ x - θ x := by
@@ -151,11 +153,21 @@ theorem primeDivisionCount_sub_logIntegral_isBigO_of_psiAP (b q : ZMod 97)
         dsimp [D]
         rw [add_mul, add_mul]
         exact add_le_add (hψ _ (mul_ne_zero hb hq) x hx) (hgap.trans hlarge)
-  refine isBigO_iff.mpr ⟨D + (2 * D + 2 / (96 * Real.log 2)) / Real.log 2,
-    (eventually_ge_atTop 2).mono fun x hx => ?_⟩
-  have hscale := mul_nonneg (Real.sqrt_nonneg x) (Real.log_nonneg (by linarith))
-  rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_of_nonneg hscale,
-    primeDivisionCount_eq_primeCountAP b q hb]
+  rw [primeDivisionCount_eq_primeCountAP b q hb]
   exact abs_primeCountAP_sub_logIntegral_le (b * q) hD hx hθ
+
+/-- The prime-count asymptotic with the von Mangoldt estimate as input.
+See Lee, arXiv:2301.13457, Corollary 1.1. -/
+theorem primeDivisionCount_sub_logIntegral_isBigO_of_psiAP (b q : ZMod 97)
+    (hb : b ≠ 0) (hq : q ≠ 0)
+    (hψ : ∃ C > 0, ∀ r : ZMod 97, r ≠ 0 → ∀ x ≥ 2,
+      |Chebyshev.psiAP 97 r x - x / 96| ≤ C * Real.sqrt x * Real.log x ^ 2) :
+    (fun x : ℝ => (primeDivisionCount b q x : ℝ) - logIntegral x / 96) =O[atTop]
+      (fun x => Real.sqrt x * Real.log x) := by
+  obtain ⟨C, _, hC⟩ := exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP hψ
+  refine isBigO_iff.mpr ⟨C, (eventually_ge_atTop 2).mono fun x hx => ?_⟩
+  have hscale := mul_nonneg (Real.sqrt_nonneg x) (Real.log_nonneg (by linarith))
+  rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_of_nonneg hscale]
+  exact hC b q hb hq x hx
 
 end Transformer.Grokking.FiniteRecovery

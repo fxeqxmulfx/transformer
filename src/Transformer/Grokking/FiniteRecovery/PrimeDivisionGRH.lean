@@ -145,6 +145,18 @@ theorem exists_norm_twistedVonMangoldtError97_le_of_grh (grh : DirichletLZerosOn
   have hsum : C χ ≤ ∑ η, C η := single_le_sum (fun η _ => (hC η).le) (mem_univ χ)
   gcongr
 
+/-- A single error constant works for all nonzero denominators, nonzero quotients,
+and real cutoffs at least two under GRH. See Lee, arXiv:2301.13457, Corollary 1.1. -/
+theorem exists_abs_primeDivisionCount_sub_logIntegral_le_of_grh (grh : DirichletLZerosOnLine) :
+    ∃ C > 0, ∀ b q : ZMod 97, b ≠ 0 → q ≠ 0 → ∀ x ≥ 2,
+      |(primeDivisionCount b q x : ℝ) - logIntegral x / 96| ≤
+        C * (Real.sqrt x * Real.log x) :=
+  exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP
+    (primeDivision_psiAP_bound_of_twistedVonMangoldt
+      (exists_norm_twistedVonMangoldtError97_le_of_grh grh))
+
+example := exists_abs_primeDivisionCount_sub_logIntegral_le_of_grh Transformer.GRH.LFunction_eq_zero_re
+
 /-- Under GRH, the prime numerators yielding `a / b = q` modulo `97` have
 count `Li(x) / 96 + O(√x log x)` for nonzero `b` and `q`.
 This is Lee, arXiv:2301.13457, Corollary 1.1 for the class `b * q`. -/

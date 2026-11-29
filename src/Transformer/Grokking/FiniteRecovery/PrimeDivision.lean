@@ -28,6 +28,10 @@ local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
 noncomputable def primeDivisionCount (b q : ZMod 97) (x : ℝ) : ℕ :=
   ((Nat.primesLE ⌊x⌋₊).filter fun (p : ℕ) => (p : ZMod 97) / b = q).card
 
+theorem primeDivisionCount_def (b q : ZMod 97) (x : ℝ) :
+    primeDivisionCount b q x =
+      ((Nat.primesLE ⌊x⌋₊).filter fun (p : ℕ) => (p : ZMod 97) / b = q).card := (rfl)
+
 /-- For a nonzero denominator, division selects the progression of residue `b * q`. -/
 theorem primeDivisionCount_eq_primeCountAP (b q : ZMod 97) (hb : b ≠ 0) (x : ℝ) :
     primeDivisionCount b q x = Chebyshev.primeCountAP 97 (b * q) x := by
