@@ -812,20 +812,29 @@ pub mod kernels {
         stash_row(stage_now, next, lane);
         bar.warp.sync(ALL);
         mov.u32(behind, depth);
+        sub.u64(normal_at, normal_at, 4 * W * TRAIN_ROWS);
+        sub.u64(mark_at, mark_at, 8 * TRAIN_ROWS);
+        sub.u64(dpre_at, dpre_at, 4 * W * TRAIN_ROWS);
+        let (inv_next, signs_next): (f32, u32);
+        ld.global.f32(inv_next, [mark_at]);
+        ld.global.u32(signs_next, [mark_at + 4]);
         label(layers_back);
+        note("The marks of the next layer, and the row of this one, arrive during the product.");
         setp.gt.u32(has_next, behind, 1);
         sub.u64(matrix_next, matrix, 4 * W * W);
         if has_next {
             fetch_row(next, matrix_next, lane);
         }
-        sub.u64(normal_at, normal_at, 4 * W * TRAIN_ROWS);
-        sub.u64(mark_at, mark_at, 8 * TRAIN_ROWS);
-        sub.u64(dpre_at, dpre_at, 4 * W * TRAIN_ROWS);
         let (dp, dinput): ([f32; 32], [f32; 32]);
         let (signs, bit): (u32, u32);
         let positive: pred;
-        ld.global.f32(inv, [mark_at]);
-        ld.global.u32(signs, [mark_at + 4]);
+        mov.f32(inv, inv_next);
+        mov.u32(signs, signs_next);
+        load_row(y, normal_at);
+        if has_next {
+            ld.global.f32(inv_next, [mark_at - 8 * TRAIN_ROWS]);
+            ld.global.u32(signs_next, [mark_at + 4 - 8 * TRAIN_ROWS]);
+        }
         for j in 0..32 {
             mul.rn.f32(dp[j], u[j], scale);
             and.b32(bit, signs, 1 << j);
@@ -838,8 +847,10 @@ pub mod kernels {
         layer_shared::<true>(tile, rows_at, stage_at);
         put_tile(tile_at, tile);
         take_row(dinput, row_at);
-        load_row(y, normal_at);
         norm_adjoint(dinput, y, inv);
+        sub.u64(normal_at, normal_at, 4 * W * TRAIN_ROWS);
+        sub.u64(mark_at, mark_at, 8 * TRAIN_ROWS);
+        sub.u64(dpre_at, dpre_at, 4 * W * TRAIN_ROWS);
         for j in 0..32 {
             add.rn.f32(u[j], u[j], dinput[j]);
         }
