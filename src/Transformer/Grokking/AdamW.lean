@@ -13,6 +13,7 @@ public import Transformer.Grokking.AdamW.MomentLimits
 public import Transformer.Grokking.AdamW.PartialReset
 public import Transformer.Grokking.AdamW.ScalarStability
 public import Transformer.Grokking.AdamW.ScalarLimits
+public import Transformer.Grokking.AdamW.ScheduledBalance
 public import Transformer.Grokking.AdamW.ScalarDenominator
 public import Transformer.Grokking.AdamW.ScalarInputDissipation
 public import Transformer.Grokking.AdamW.RetainedInputDissipation
