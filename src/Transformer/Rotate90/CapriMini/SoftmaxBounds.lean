@@ -105,30 +105,25 @@ theorem probabilitiesFromExp_sound {n : ℕ} {e : Vector (DyadicBounds bits) n}
   have h := probabilityBounds_sound (he i) hRest (Real.exp_pos _) hp
   rwa [add_comm (Real.exp (z i)), hsum] at h
 
-/-- The complete interval softmax on a finite row. Each exponential
-is evaluated once and an unsuccessful range check fails the row. -/
-def softmaxBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+/-- Materialize the exponential enclosures, failing if a range check fails. -/
+def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
     Option (Vector (DyadicBounds bits) n) :=
   let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
   if (List.finRange n).all fun i => (bounds.get i).isSome then
-    some (probabilitiesFromExp (bounds.map fun v => v.getD (.exact 0 bits)))
+    some (bounds.map fun v => v.getD (.exact 0 bits))
   else none
 
-/-- Successful evaluation bounds each probability in the exact
-full-vocabulary softmax. The working precision is set by the input type. -/
-theorem softmaxBounds_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
+theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n}
     {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
-    (h : softmaxBounds X terms halvings = some P) :
-    ∀ i, (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+    (h : exponentialRowBounds X terms halvings = some E) :
+    ∀ i, (E.get i).Holds (Real.exp (z i)) := by
   let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
   change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
-    some (probabilitiesFromExp (bounds.map fun v => v.getD (.exact 0 bits))) else none) =
-      some P at h
+    some (bounds.map fun v => v.getD (.exact 0 bits)) else none) = some E at h
   by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
   · rw [ite_eq_left hAll] at h
     have hP := Option.some.inj h
     rw [← hP]
-    apply probabilitiesFromExp_sound
     intro i
     have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
     cases he : (X.get i).expBounds terms halvings with
@@ -137,6 +132,23 @@ theorem softmaxBounds_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
       simpa [bounds, he] using DyadicBounds.expBounds_sound (hx i) he
   · rw [ite_eq_right hAll] at h
     cases h
+
+/-- The complete interval softmax on a finite row. -/
+def softmaxBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+    Option (Vector (DyadicBounds bits) n) :=
+  (exponentialRowBounds X terms halvings).map probabilitiesFromExp
+
+/-- Successful evaluation bounds each probability in the exact full-vocabulary softmax. -/
+theorem softmaxBounds_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
+    (h : softmaxBounds X terms halvings = some P) :
+    ∀ i, (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+  cases hE : exponentialRowBounds X terms halvings with
+  | none => simp [softmaxBounds, hE] at h
+  | some E =>
+    simp only [softmaxBounds, hE, Option.map_some, Option.some.injEq] at h
+    subst P
+    exact probabilitiesFromExp_sound (exponentialRowBounds_sound hx hE)
 
 /-- Shift the entire logit row before applying the exponential bounds. -/
 theorem softmaxBounds_shift_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}

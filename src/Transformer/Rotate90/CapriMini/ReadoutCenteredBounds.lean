@@ -58,6 +58,19 @@ theorem centeredReadoutAdjointBounds_sound {W : Coordinate pairs depth → Dyadi
   · rw [ite_eq_right h, sub_eq_add_neg]
     exact DyadicBounds.add_sound (hW (.inl (q, i))) (DyadicBounds.neg_sound (hW (.inl (target, i))))
 
+def lossCotangentBounds (P : Vector (DyadicBounds bits) 97) (target : Token) :
+    Vector (DyadicBounds bits) 97 :=
+  Vector.ofFn fun q => (P.get q).add (.exact (if q = target then -1 else 0) bits)
+
+theorem lossCotangentBounds_sound {P : Vector (DyadicBounds bits) 97} {p : Token → ℝ}
+    (hp : ∀ q, (P.get q).Holds (p q)) (target q : Token) :
+    ((lossCotangentBounds P target).get q).Holds (lossCotangent p target q) := by
+  rw [lossCotangentBounds, Vector.get_ofFn, lossCotangent, sub_eq_add_neg]
+  apply DyadicBounds.add_sound (hp q)
+  split
+  · simpa using DyadicBounds.exact_sound (-1) bits
+  · simpa using DyadicBounds.exact_sound 0 bits
+
 example (w : Weights 1 1) (a b target : Token) (i : Channel 1) :
     readoutAdjoint (embedding w) (lossCotangent (rowProbabilities w a b) target) i =
       ∑ q, (embedding w q i - embedding w target i) * rowProbabilities w a b q :=

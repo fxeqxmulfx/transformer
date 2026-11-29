@@ -48,7 +48,7 @@ theorem differenceSumBounds_sound {terms : List (BoundDifferenceTerm pairs bits)
       List.map_cons, List.sum_cons, Pi.add_apply]
     exact DyadicBounds.add_sound (BlockCoefficientColumns.applyBounds_sound h₁.1 h₁.2 i) (ih i)
 
-private theorem transportTerms_sound {T : BlockCoefficientColumns pairs bits}
+theorem transportTerms_sound {T : BlockCoefficientColumns pairs bits}
     {τ : Matrix (Channel pairs) (Channel pairs) ℝ} (hT : T.Encloses τ)
     {terms : List (BoundDifferenceTerm pairs bits)} {ts : List (DifferenceTerm pairs)}
     (h : List.Forall₂ BoundDifferenceTerm.Encloses terms ts) :
@@ -58,7 +58,7 @@ private theorem transportTerms_sound {T : BlockCoefficientColumns pairs bits}
   | nil => exact .nil
   | cons h₁ _ ih => exact .cons ⟨BlockCoefficientColumns.mul_sound hT h₁.1, h₁.2⟩ ih
 
-private theorem differenceSum_transport (τ : Matrix (Channel pairs) (Channel pairs) ℝ)
+theorem differenceSum_transport (τ : Matrix (Channel pairs) (Channel pairs) ℝ)
     (ts : List (DifferenceTerm pairs)) :
     differenceSum (ts.map fun t => (τ * t.1, t.2)) = τ.mulVec (differenceSum ts) := by
   induction ts with

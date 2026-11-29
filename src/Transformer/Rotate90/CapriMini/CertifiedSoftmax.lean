@@ -22,10 +22,18 @@ def logitShift {bits : ℕ} (row : Vector (DyadicBounds bits) 97) : ℤ :=
   row.toArray.foldl (fun m x => max m x.hi) (row.get 0).hi
 
 /-- Subtract the same grid point from every logit enclosure. -/
+def shiftedLogitsBy {bits : ℕ} (z : Token → DyadicBounds bits) (k : ℤ) :
+    Vector (DyadicBounds bits) 97 :=
+  Vector.ofFn fun i => (z i).add (DyadicBounds.point k bits).neg
+
+theorem shiftedLogitsBy_sound {bits : ℕ} {Z : Token → DyadicBounds bits}
+    {z : Token → ℝ} (hz : ∀ q, (Z q).Holds (z q)) (k : ℤ) (q : Token) :
+    ((shiftedLogitsBy Z k).get q).Holds (z q - (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)) := by
+  simpa only [shiftedLogitsBy, Vector.get_ofFn, sub_eq_add_neg] using
+    DyadicBounds.add_sound (hz q) (DyadicBounds.neg_sound (DyadicBounds.point_sound k))
+
 def shiftedLogits {bits : ℕ} (z : Token → DyadicBounds bits) : Vector (DyadicBounds bits) 97 :=
-  let row : Vector (DyadicBounds bits) 97 := Vector.ofFn z
-  let shift := DyadicBounds.point (logitShift row) bits
-  row.map fun x => x.add shift.neg
+  shiftedLogitsBy z (logitShift (Vector.ofFn z))
 
 def shiftedSoftmaxBounds {bits : ℕ} (z : Token → DyadicBounds bits) (terms halvings : ℕ) :
     Option (Vector (DyadicBounds bits) 97) :=
@@ -36,12 +44,7 @@ theorem shiftedSoftmaxBounds_sound {bits terms halvings : ℕ} {Z : Token → Dy
     (h : shiftedSoftmaxBounds Z terms halvings = some P) (i : Token) :
     (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
   let k := logitShift (Vector.ofFn Z)
-  have hShift := DyadicBounds.point_sound (bits := bits) k
-  have hZ (i : Token) : ((shiftedLogits Z).get i).Holds
-      (z i - (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)) := by
-    simpa only [shiftedLogits, Vector.get_map, Vector.get_ofFn, sub_eq_add_neg] using
-      DyadicBounds.add_sound (hz i) (DyadicBounds.neg_sound hShift)
-  exact softmaxBounds_shift_sound (z := z) hZ h i
+  exact softmaxBounds_shift_sound (z := z) (shiftedLogitsBy_sound hz k) h i
 
 /-- Enclose the logit row, subtract a common grid point, and compute
 the corresponding full-vocabulary probabilities. -/

@@ -1386,6 +1386,14 @@ With the paired dot product in `d53e60ff`, `96 --replay 2` reached the
 same update-1 width in 260 seconds. It reached an update-2 width of
 3,536,220,385 units of 2⁻⁹⁶ in 516 seconds.
 
+The [terminal cotangent enclosure](../../src/Transformer/Rotate90/CapriMini/TerminalGradientRefinement.lean)
+uses a common logit shift at the actual and reference activations.
+A shared exponential slope contributes to both the numerator and the
+denominator change in softmax. The checker combines the signed readout
+and final RMSNorm matrices before applying each forward perturbation.
+It also combines the two direct terms of each tied embedding offset
+before applying that offset.
+
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current

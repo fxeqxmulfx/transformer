@@ -44,46 +44,71 @@ theorem reluSecantBounds_sound {Y Y₀ : DyadicBounds bits} {y y₀ : ℝ}
       exact ⟨by simpa only [Int.cast_zero] using mul_nonneg hs.le hl,
         by simpa only [mul_one] using mul_le_mul_of_nonneg_left hu hs.le⟩
 
-def rmsSecantBounds (X X₀ : BoundVector pairs bits) (F F₀ : NormFrame pairs bits) :
-    Option (BlockCoefficientColumns pairs bits) :=
+def rmsRootSlopeBounds (X X₀ : BoundVector pairs bits) (F F₀ : NormFrame pairs bits) :
+    Option (BoundVector pairs bits) :=
   let roots := F.inverse.recip.add F₀.inverse.recip
   let denominator := (DyadicBounds.exact (Fintype.card (Channel pairs) : ℤ) bits).mul roots
   if 0 < F.inverse.lo ∧ 0 < F₀.inverse.lo ∧ 0 < denominator.lo then
     let reciprocal := denominator.recip
-    let factors := BoundVector.ofFn fun j => ((X.get j).add (X₀.get j)).mul reciprocal
-    some <| BlockCoefficientColumns.ofFn fun i j =>
-      ((DyadicBounds.exact (if i = j then 1 else 0) bits).add
-        ((F₀.value.get i).mul (factors.get j)).neg).mul F.inverse
+    some (BoundVector.ofFn fun j => ((X.get j).add (X₀.get j)).mul reciprocal)
   else none
 
-theorem rmsSecantBounds_sound {X X₀ : BoundVector pairs bits} {F F₀ : NormFrame pairs bits}
-    {S : BlockCoefficientColumns pairs bits} {x x₀ : Channel pairs → ℝ}
+theorem rmsRootSlopeBounds_sound {X X₀ : BoundVector pairs bits} {F F₀ : NormFrame pairs bits}
+    {G : BoundVector pairs bits} {x x₀ : Channel pairs → ℝ}
     (hX : X.Encloses x) (hX₀ : X₀.Encloses x₀) (hF : F.Encloses x) (hF₀ : F₀.Encloses x₀)
-    (h : rmsSecantBounds X X₀ F F₀ = some S) : S.Encloses (rmsSecant epsilon x x₀) := by
+    (h : rmsRootSlopeBounds X X₀ F F₀ = some G) : G.Encloses (rmsRootSlope epsilon x x₀) := by
   let roots := F.inverse.recip.add F₀.inverse.recip
   let n := DyadicBounds.exact (Fintype.card (Channel pairs) : ℤ) bits
   let denominator := n.mul roots
-  change (if 0 < F.inverse.lo ∧ 0 < F₀.inverse.lo ∧ 0 < denominator.lo then _ else none) = some S at h
+  change (if 0 < F.inverse.lo ∧ 0 < F₀.inverse.lo ∧ 0 < denominator.lo then _ else none) = some G at h
   by_cases hp : 0 < F.inverse.lo ∧ 0 < F₀.inverse.lo ∧ 0 < denominator.lo
   · rw [ite_eq_left hp, Option.some.injEq] at h
-    subst S
+    subst G
     have hr := DyadicBounds.recip_sound hF.2 hp.1
     have hr₀ := DyadicBounds.recip_sound hF₀.2 hp.2.1
     have hn : n.Holds (Fintype.card (Channel pairs) : ℝ) := by
       simpa only [Int.cast_natCast] using DyadicBounds.exact_sound (Fintype.card (Channel pairs) : ℤ) bits
     have hRecip := DyadicBounds.recip_sound (DyadicBounds.mul_sound hn (DyadicBounds.add_sound hr hr₀)) hp.2.2
-    intro i j
-    have hDiag : (DyadicBounds.exact (if i = j then 1 else 0) bits).Holds (if i = j then (1 : ℝ) else 0) := by
-      by_cases hij : i = j
-      · simpa only [hij, ite_true, Int.cast_one] using DyadicBounds.exact_sound 1 bits
-      · simpa only [hij, ite_false, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
-    have hFactors := DyadicBounds.mul_sound (DyadicBounds.add_sound (hX j) (hX₀ j)) hRecip
-    have hProduct := DyadicBounds.mul_sound (hF₀.1 i) hFactors
-    simpa only [rmsSecant, BlockCoefficientColumns.get_ofFn, BoundVector.get_ofFn, inv_inv,
-      div_eq_mul_inv, sub_eq_add_neg] using
-        DyadicBounds.mul_sound (DyadicBounds.add_sound hDiag (DyadicBounds.neg_sound hProduct)) hF.2
+    intro j
+    simpa only [rmsRootSlope, BoundVector.get_ofFn, inv_inv, div_eq_mul_inv] using
+      DyadicBounds.mul_sound (DyadicBounds.add_sound (hX j) (hX₀ j)) hRecip
   · rw [ite_eq_right hp] at h
     cases h
+
+def rmsSecantMatrixBounds (G : BoundVector pairs bits) (F F₀ : NormFrame pairs bits) :
+    BlockCoefficientColumns pairs bits :=
+  BlockCoefficientColumns.ofFn fun i j =>
+    ((DyadicBounds.exact (if i = j then 1 else 0) bits).add
+      ((F₀.value.get i).mul (G.get j)).neg).mul F.inverse
+
+theorem rmsSecantMatrixBounds_sound {G : BoundVector pairs bits} {F F₀ : NormFrame pairs bits}
+    {x x₀ : Channel pairs → ℝ} (hG : G.Encloses (rmsRootSlope epsilon x x₀))
+    (hF : F.Encloses x) (hF₀ : F₀.Encloses x₀) :
+    (rmsSecantMatrixBounds G F F₀).Encloses (rmsSecant epsilon x x₀) := by
+  intro i j
+  have hDiag : (DyadicBounds.exact (if i = j then 1 else 0) bits).Holds (if i = j then (1 : ℝ) else 0) := by
+    by_cases hij : i = j
+    · simpa only [hij, ite_true, Int.cast_one] using DyadicBounds.exact_sound 1 bits
+    · simpa only [hij, ite_false, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
+  simpa only [rmsSecantMatrixBounds, rmsSecant, BlockCoefficientColumns.get_ofFn,
+    div_eq_mul_inv, sub_eq_add_neg] using
+      DyadicBounds.mul_sound (DyadicBounds.add_sound hDiag
+        (DyadicBounds.neg_sound (DyadicBounds.mul_sound (hF₀.1 i) (hG j)))) hF.2
+
+def rmsSecantBounds (X X₀ : BoundVector pairs bits) (F F₀ : NormFrame pairs bits) :
+    Option (BlockCoefficientColumns pairs bits) :=
+  (rmsRootSlopeBounds X X₀ F F₀).map fun G => rmsSecantMatrixBounds G F F₀
+
+theorem rmsSecantBounds_sound {X X₀ : BoundVector pairs bits} {F F₀ : NormFrame pairs bits}
+    {S : BlockCoefficientColumns pairs bits} {x x₀ : Channel pairs → ℝ}
+    (hX : X.Encloses x) (hX₀ : X₀.Encloses x₀) (hF : F.Encloses x) (hF₀ : F₀.Encloses x₀)
+    (h : rmsSecantBounds X X₀ F F₀ = some S) : S.Encloses (rmsSecant epsilon x x₀) := by
+  cases hg : rmsRootSlopeBounds X X₀ F F₀ with
+  | none => simp [rmsSecantBounds, hg] at h
+  | some G =>
+    simp only [rmsSecantBounds, hg, Option.map_some, Option.some.injEq] at h
+    subst S
+    exact rmsSecantMatrixBounds_sound (rmsRootSlopeBounds_sound hX hX₀ hF hF₀ hg) hF hF₀
 
 def branchSecantBounds (gain : DyadicBounds bits) (F F₀ : NormFrame pairs bits)
     (S : BlockCoefficientColumns pairs bits) : BlockCoefficientColumns pairs bits :=

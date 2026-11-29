@@ -17,11 +17,13 @@ namespace Transformer.Rotate90.CapriMini
 open Landscape.Neural Matrix
 variable {C : Type*} [Fintype C] [DecidableEq C]
 
+noncomputable def rmsRootSlope (eps : ℝ) (x c : C → ℝ) (j : C) : ℝ :=
+  (x j + c j) / (Fintype.card C *
+    (Real.sqrt (eps + meanSquare x) + Real.sqrt (eps + meanSquare c)))
+
 noncomputable def rmsSecant (eps : ℝ) (x c : C → ℝ) : Matrix C C ℝ := fun i j =>
   let r := Real.sqrt (eps + meanSquare x)
-  let r₀ := Real.sqrt (eps + meanSquare c)
-  let gain := (x j + c j) / ((Fintype.card C : ℝ) * (r + r₀))
-  ((if i = j then 1 else 0) - rmsNorm eps c i * gain) / r
+  ((if i = j then 1 else 0) - rmsNorm eps c i * rmsRootSlope eps x c j) / r
 
 theorem rmsSecant_mulVec {eps : ℝ} (he : 0 < eps) (x c : C → ℝ) :
     rmsNorm eps x - rmsNorm eps c = (rmsSecant eps x c).mulVec (x - c) := by
