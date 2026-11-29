@@ -781,6 +781,20 @@ depth-256 smoke run completed 20 updates with finite loss and ended at
 54/4,656 held-out answers. These short runs verify execution and checkpoint
 layout. The depth-16 run remained near chance on both halves.
 
+With seed 11 and 1,000 updates at depth 16, the ReLU variant got
+1,219/4,656 held-out answers with loss 2.067. The Argand FFN got
+51/4,656 with loss 5.200.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh rotate90-argand 256 11 442
+```
+
+At depth 256, ReLU got all 4,656 held-out answers at update 442. In two
+runs with that cap, the Argand FFN gave 52/4,656 with loss 4.6449 at
+update 150, then stopped on a nonfinite evaluation at update 160.
+The runs used the shared mask-28 scale and W32 Fast AdamW. ReLU used
+BF16 forward products and the Argand FFN used FP32.
+
 ### RMSNorm sweep at a selected depth
 
 With no arguments, `sweep.sh` starts or resumes the **512-mask sweep at depth
