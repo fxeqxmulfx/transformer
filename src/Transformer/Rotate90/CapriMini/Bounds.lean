@@ -7,7 +7,7 @@ public import Mathlib.Tactic
 /-!
 # Dyadic bounds for the capri-mini certificate
 
-The integers in an enclosure represent multiples of 2⁻⁴⁰. Arithmetic
+The integers in an enclosure represent multiples of 2⁻ᵖ at precision p. Arithmetic
 rounds its lower and upper endpoints outwards. The square-root
 enclosure uses the integer square root, so the forward certificate
 does not depend on the machine's floating-point rounding.
@@ -19,23 +19,36 @@ namespace Transformer.Rotate90.CapriMini
 
 open scoped BigOperators
 
-structure DyadicBounds where
+structure DyadicBounds (bits : ℕ := 40) where
   lo : ℤ
   hi : ℤ
   deriving Inhabited
 
 namespace DyadicBounds
 
-def scale : ℤ := 2 ^ 40
 
-private theorem scale_pos : (0 : ℝ) < (scale : ℝ) := by norm_num [scale]
+def scaleAt (bits : ℕ) : ℤ := 2 ^ bits
 
-def Holds (b : DyadicBounds) (x : ℝ) : Prop :=
-  (b.lo : ℝ) ≤ (scale : ℝ) * x ∧ (scale : ℝ) * x ≤ (b.hi : ℝ)
+abbrev scale : ℤ := scaleAt 40
 
-def exact (x : ℤ) : DyadicBounds := ⟨x * scale, x * scale⟩
+theorem scaleAt_pos_int (bits : ℕ) : (0 : ℤ) < scaleAt bits := by
+  unfold scaleAt
+  positivity
 
-theorem exact_sound (x : ℤ) : (exact x).Holds (x : ℝ) := by
+theorem scaleAt_pos (bits : ℕ) : (0 : ℝ) < (scaleAt bits : ℝ) := by
+  exact_mod_cast scaleAt_pos_int bits
+
+variable {bits : ℕ}
+
+local notation "S" => scaleAt bits
+
+def Holds (b : DyadicBounds bits) (x : ℝ) : Prop :=
+  (b.lo : ℝ) ≤ (S : ℝ) * x ∧ (S : ℝ) * x ≤ (b.hi : ℝ)
+
+def exact (x : ℤ) (bits : ℕ := 40) : DyadicBounds bits :=
+  ⟨x * scaleAt bits, x * scaleAt bits⟩
+
+theorem exact_sound (x : ℤ) (bits : ℕ := 40) : (exact x bits).Holds (x : ℝ) := by
   simp [Holds, exact, mul_comm]
 
 def ceilDiv (n d : ℤ) : ℤ := -((-n) / d)
@@ -56,42 +69,80 @@ private theorem div_bounds (n d : ℤ) (hd : 0 < d) :
       omega
     exact_mod_cast h
 
-def rational (n d : ℤ) : DyadicBounds :=
-  ⟨n * scale / d, ceilDiv (n * scale) d⟩
+def rational (n d : ℤ) (bits : ℕ := 40) : DyadicBounds bits :=
+  ⟨n * scaleAt bits / d, ceilDiv (n * scaleAt bits) d⟩
 
-theorem rational_sound (n d : ℤ) (hd : 0 < d) :
-    (rational n d).Holds ((n : ℝ) / (d : ℝ)) := by
+theorem rational_sound (n d : ℤ) (hd : 0 < d) (bits : ℕ := 40) :
+    (rational n d bits).Holds ((n : ℝ) / (d : ℝ)) := by
   simpa only [Holds, rational, Int.cast_mul, mul_div_assoc, mul_comm (n : ℝ)] using
-    div_bounds (n * scale) d hd
+    div_bounds (n * scaleAt bits) d hd
 
-def add (a b : DyadicBounds) : DyadicBounds :=
+/-- Divide endpoints directly, rounding outwards on the same grid. -/
+def divNat (a : DyadicBounds bits) (n : ℕ) : DyadicBounds bits :=
+  ⟨a.lo / n, ceilDiv a.hi n⟩
+
+theorem divNat_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x)
+    {n : ℕ} (hn : 0 < n) : (a.divNat n).Holds (x / n) := by
+  have hn' : 0 < (n : ℤ) := by exact_mod_cast hn
+  have hr : 0 ≤ (n : ℝ) := by positivity
+  unfold divNat Holds
+  rw [← mul_div_assoc]
+  exact ⟨(div_bounds a.lo n hn').1.trans
+      (by simpa only [Int.cast_natCast] using div_le_div_of_nonneg_right hx.1 hr),
+    (by simpa only [Int.cast_natCast] using
+      (div_le_div_of_nonneg_right hx.2 hr).trans (div_bounds a.hi n hn').2)⟩
+
+def add (a b : DyadicBounds bits) : DyadicBounds bits :=
   ⟨a.lo + b.lo, a.hi + b.hi⟩
 
-theorem add_sound {a b : DyadicBounds} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
+theorem add_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
     (add a b).Holds (x + y) := by
   simpa [Holds, add, mul_add] using ⟨add_le_add hx.1 hy.1, add_le_add hx.2 hy.2⟩
 
-def neg (a : DyadicBounds) : DyadicBounds :=
+/-- Increase an enclosure by the upper endpoint of a symmetric error. -/
+def widen (a error : DyadicBounds bits) : DyadicBounds bits :=
+  ⟨a.lo - error.hi, a.hi + error.hi⟩
+
+theorem widen_sound {a e : DyadicBounds bits} {x y error : ℝ}
+    (hx : a.Holds x) (he : e.Holds error) (hy : |y - x| ≤ error) :
+    (a.widen e).Holds y := by
+  have hd := abs_le.1 hy
+  have hlo := mul_le_mul_of_nonneg_left hd.1 (scaleAt_pos bits).le
+  have hhi := mul_le_mul_of_nonneg_left hd.2 (scaleAt_pos bits).le
+  rw [mul_neg, mul_sub] at hlo
+  rw [mul_sub] at hhi
+  unfold widen Holds
+  push_cast
+  exact ⟨by linarith [hx.1, he.2, hlo], by linarith [hx.2, he.2, hhi]⟩
+
+def neg (a : DyadicBounds bits) : DyadicBounds bits :=
   ⟨-a.hi, -a.lo⟩
 
-theorem neg_sound {a : DyadicBounds} {x : ℝ} (hx : a.Holds x) : (neg a).Holds (-x) := by
+theorem neg_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) : (neg a).Holds (-x) := by
   unfold Holds neg
   push_cast
   rw [mul_neg]
   exact ⟨neg_le_neg hx.2, neg_le_neg hx.1⟩
 
-def sum {ι : Type*} [Fintype ι] (v : ι → DyadicBounds) : DyadicBounds :=
-  ⟨∑ i, (v i).lo, ∑ i, (v i).hi⟩
+def sumOn {ι : Type*} (s : Finset ι) (v : ι → DyadicBounds bits) : DyadicBounds bits :=
+  ⟨∑ i ∈ s, (v i).lo, ∑ i ∈ s, (v i).hi⟩
 
-theorem sum_sound {ι : Type*} [Fintype ι] {v : ι → DyadicBounds} {x : ι → ℝ}
+theorem sumOn_sound {ι : Type*} {s : Finset ι} {v : ι → DyadicBounds bits} {x : ι → ℝ}
+    (h : ∀ i ∈ s, (v i).Holds (x i)) : (sumOn s v).Holds (∑ i ∈ s, x i) := by
+  simp only [sumOn, Holds, Int.cast_sum, Finset.mul_sum]
+  exact ⟨Finset.sum_le_sum fun i hi => (h i hi).1, Finset.sum_le_sum fun i hi => (h i hi).2⟩
+
+def sum {ι : Type*} [Fintype ι] (v : ι → DyadicBounds bits) : DyadicBounds bits :=
+  sumOn Finset.univ v
+
+theorem sum_sound {ι : Type*} [Fintype ι] {v : ι → DyadicBounds bits} {x : ι → ℝ}
     (h : ∀ i, (v i).Holds (x i)) : (sum v).Holds (∑ i, x i) := by
-  simp only [sum, Holds, Int.cast_sum, Finset.mul_sum]
-  exact ⟨Finset.sum_le_sum fun i _ => (h i).1, Finset.sum_le_sum fun i _ => (h i).2⟩
+  exact sumOn_sound fun i _ => h i
 
-def lowerProduct (a b : DyadicBounds) : ℤ :=
+def lowerProduct (a b : DyadicBounds bits) : ℤ :=
   min (min (a.lo * b.lo) (a.lo * b.hi)) (min (a.hi * b.lo) (a.hi * b.hi))
 
-def upperProduct (a b : DyadicBounds) : ℤ :=
+def upperProduct (a b : DyadicBounds bits) : ℤ :=
   max (max (a.lo * b.lo) (a.lo * b.hi)) (max (a.hi * b.lo) (a.hi * b.hi))
 
 private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy : c ≤ y ∧ y ≤ d) :
@@ -121,82 +172,82 @@ private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy :
       · exact (mul_le_mul_of_nonneg_left hy.2 ha).trans (le_max_right _ _)
       · exact (mul_le_mul_of_nonpos_left hy.1 (le_of_not_ge ha)).trans (le_max_left _ _)
 
-def mul (a b : DyadicBounds) : DyadicBounds :=
-  ⟨lowerProduct a b / scale, ceilDiv (upperProduct a b) scale⟩
+def mul (a b : DyadicBounds bits) : DyadicBounds bits :=
+  ⟨lowerProduct a b / S, ceilDiv (upperProduct a b) S⟩
 
-theorem mul_sound {a b : DyadicBounds} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
+theorem mul_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
     (mul a b).Holds (x * y) := by
-  have hscale : 0 < scale := by decide
+  have hscale : 0 < S := scaleAt_pos_int bits
   have h := mul_between hx hy
-  have e : ((scale : ℝ) * x * ((scale : ℝ) * y)) / (scale : ℝ) = (scale : ℝ) * (x * y) := by
-    field_simp
-  have hlo : (lowerProduct a b : ℝ) ≤ (scale : ℝ) * x * ((scale : ℝ) * y) := by
+  have e : ((S : ℝ) * x * ((S : ℝ) * y)) / (S : ℝ) = (S : ℝ) * (x * y) := by
+    field_simp [(scaleAt_pos bits).ne']
+  have hlo : (lowerProduct a b : ℝ) ≤ (S : ℝ) * x * ((S : ℝ) * y) := by
     simpa only [lowerProduct, Int.cast_min, Int.cast_mul] using h.1
-  have hhi : (scale : ℝ) * x * ((scale : ℝ) * y) ≤ (upperProduct a b : ℝ) := by
+  have hhi : (S : ℝ) * x * ((S : ℝ) * y) ≤ (upperProduct a b : ℝ) := by
     simpa only [upperProduct, Int.cast_max, Int.cast_mul] using h.2
   unfold Holds mul
   rw [← e]
-  exact ⟨(div_bounds _ _ hscale).1.trans (div_le_div_of_nonneg_right hlo scale_pos.le),
-    (div_le_div_of_nonneg_right hhi scale_pos.le).trans (div_bounds _ _ hscale).2⟩
+  exact ⟨(div_bounds _ _ hscale).1.trans (div_le_div_of_nonneg_right hlo (scaleAt_pos bits).le),
+    (div_le_div_of_nonneg_right hhi (scaleAt_pos bits).le).trans (div_bounds _ _ hscale).2⟩
 
-def relu (a : DyadicBounds) : DyadicBounds := ⟨max 0 a.lo, max 0 a.hi⟩
+def relu (a : DyadicBounds bits) : DyadicBounds bits := ⟨max 0 a.lo, max 0 a.hi⟩
 
-theorem relu_sound {a : DyadicBounds} {x : ℝ} (hx : a.Holds x) :
+theorem relu_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) :
     a.relu.Holds (max 0 x) := by
-  have hmax : (scale : ℝ) * max 0 x = max 0 ((scale : ℝ) * x) := by
+  have hmax : (S : ℝ) * max 0 x = max 0 ((S : ℝ) * x) := by
     rcases le_total 0 x with h | h
-    · rw [max_eq_right h, max_eq_right (mul_nonneg scale_pos.le h)]
-    · rw [max_eq_left h, mul_zero, max_eq_left (mul_nonpos_of_nonneg_of_nonpos scale_pos.le h)]
+    · rw [max_eq_right h, max_eq_right (mul_nonneg (scaleAt_pos bits).le h)]
+    · rw [max_eq_left h, mul_zero, max_eq_left (mul_nonpos_of_nonneg_of_nonpos (scaleAt_pos bits).le h)]
   unfold Holds relu
   rw [Int.cast_max, Int.cast_max, Int.cast_zero, hmax]
   exact ⟨max_le_max le_rfl hx.1, max_le_max le_rfl hx.2⟩
 
-def sqrt (a : DyadicBounds) : DyadicBounds :=
-  ⟨(scale * a.lo).toNat.sqrt, (scale * a.hi).toNat.sqrt + 1⟩
+def sqrt (a : DyadicBounds bits) : DyadicBounds bits :=
+  ⟨(S * a.lo).toNat.sqrt, (S * a.hi).toNat.sqrt + 1⟩
 
-theorem sqrt_sound {a : DyadicBounds} {x : ℝ} (hx : a.Holds x) (hx0 : 0 ≤ x) :
+theorem sqrt_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) (hx0 : 0 ≤ x) :
     a.sqrt.Holds (Real.sqrt x) := by
-  have hscaled := mul_nonneg scale_pos.le (mul_nonneg scale_pos.le hx0)
-  have hlo : (((scale * a.lo).toNat : ℕ) : ℝ) ≤ (scale : ℝ) * ((scale : ℝ) * x) := by
-    by_cases h : 0 ≤ scale * a.lo
-    · rw [show (((scale * a.lo).toNat : ℕ) : ℝ) = ((scale * a.lo : ℤ) : ℝ) by
+  have hscaled := mul_nonneg (scaleAt_pos bits).le (mul_nonneg (scaleAt_pos bits).le hx0)
+  have hlo : (((S * a.lo).toNat : ℕ) : ℝ) ≤ (S : ℝ) * ((S : ℝ) * x) := by
+    by_cases h : 0 ≤ S * a.lo
+    · rw [show (((S * a.lo).toNat : ℕ) : ℝ) = ((S * a.lo : ℤ) : ℝ) by
           exact_mod_cast Int.toNat_of_nonneg h, Int.cast_mul]
-      exact mul_le_mul_of_nonneg_left hx.1 scale_pos.le
-    · have hz : (scale * a.lo).toNat = 0 := by omega
+      exact mul_le_mul_of_nonneg_left hx.1 (scaleAt_pos bits).le
+    · have hz : (S * a.lo).toNat = 0 := by omega
       simpa [hz] using hscaled
-  have hhi0 : 0 ≤ scale * a.hi := by
-    have ha : (0 : ℝ) ≤ (a.hi : ℝ) := (mul_nonneg scale_pos.le hx0).trans hx.2
-    exact mul_nonneg (by decide) (by exact_mod_cast ha)
-  have hhi : (scale : ℝ) * ((scale : ℝ) * x) ≤ (((scale * a.hi).toNat : ℕ) : ℝ) := by
-    rw [show (((scale * a.hi).toNat : ℕ) : ℝ) = ((scale * a.hi : ℤ) : ℝ) by
+  have hhi0 : 0 ≤ S * a.hi := by
+    have ha : (0 : ℝ) ≤ (a.hi : ℝ) := (mul_nonneg (scaleAt_pos bits).le hx0).trans hx.2
+    exact mul_nonneg (scaleAt_pos_int bits).le (by exact_mod_cast ha)
+  have hhi : (S : ℝ) * ((S : ℝ) * x) ≤ (((S * a.hi).toNat : ℕ) : ℝ) := by
+    rw [show (((S * a.hi).toNat : ℕ) : ℝ) = ((S * a.hi : ℤ) : ℝ) by
           exact_mod_cast Int.toNat_of_nonneg hhi0, Int.cast_mul]
-    exact mul_le_mul_of_nonneg_left hx.2 scale_pos.le
-  have hr : Real.sqrt ((scale : ℝ) * ((scale : ℝ) * x)) = (scale : ℝ) * Real.sqrt x := by
-    rw [← mul_assoc, Real.sqrt_mul (mul_nonneg scale_pos.le scale_pos.le),
-      ← pow_two, Real.sqrt_sq scale_pos.le]
+    exact mul_le_mul_of_nonneg_left hx.2 (scaleAt_pos bits).le
+  have hr : Real.sqrt ((S : ℝ) * ((S : ℝ) * x)) = (S : ℝ) * Real.sqrt x := by
+    rw [← mul_assoc, Real.sqrt_mul (mul_nonneg (scaleAt_pos bits).le (scaleAt_pos bits).le),
+      ← pow_two, Real.sqrt_sq (scaleAt_pos bits).le]
   constructor
   · simpa [sqrt, hr] using Real.nat_sqrt_le_real_sqrt.trans (Real.sqrt_le_sqrt hlo)
   · simpa [sqrt, hr] using (Real.sqrt_le_sqrt hhi).trans Real.real_sqrt_le_nat_sqrt_succ
 
-def recip (a : DyadicBounds) : DyadicBounds :=
-  ⟨scale * scale / a.hi, ceilDiv (scale * scale) a.lo⟩
+def recip (a : DyadicBounds bits) : DyadicBounds bits :=
+  ⟨S * S / a.hi, ceilDiv (S * S) a.lo⟩
 
-theorem recip_sound {a : DyadicBounds} {x : ℝ} (hx : a.Holds x) (hl : 0 < a.lo) :
+theorem recip_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) (hl : 0 < a.lo) :
     a.recip.Holds x⁻¹ := by
   have hlo : (0 : ℝ) < (a.lo : ℝ) := by exact_mod_cast hl
   have hhi : (0 : ℝ) < (a.hi : ℝ) := (hlo.trans_le hx.1).trans_le hx.2
   have hxp : (0 : ℝ) < x := by
     by_contra! h
-    exact (not_le_of_gt (hlo.trans_le hx.1)) (mul_nonpos_of_nonneg_of_nonpos scale_pos.le h)
-  have e : ((scale : ℝ) * (scale : ℝ)) / ((scale : ℝ) * x) = (scale : ℝ) * x⁻¹ := by
-    field_simp
-  have lower := div_le_div_of_nonneg_left (mul_nonneg scale_pos.le scale_pos.le)
-    (mul_pos scale_pos hxp) hx.2
-  have upper := div_le_div_of_nonneg_left (mul_nonneg scale_pos.le scale_pos.le) hlo hx.1
+    exact (not_le_of_gt (hlo.trans_le hx.1)) (mul_nonpos_of_nonneg_of_nonpos (scaleAt_pos bits).le h)
+  have e : ((S : ℝ) * (S : ℝ)) / ((S : ℝ) * x) = (S : ℝ) * x⁻¹ := by
+    field_simp [(scaleAt_pos bits).ne', hxp.ne']
+  have lower := div_le_div_of_nonneg_left (mul_nonneg (scaleAt_pos bits).le (scaleAt_pos bits).le)
+    (mul_pos (scaleAt_pos bits) hxp) hx.2
+  have upper := div_le_div_of_nonneg_left (mul_nonneg (scaleAt_pos bits).le (scaleAt_pos bits).le) hlo hx.1
   rw [e] at lower upper
   unfold Holds recip
-  exact ⟨(div_bounds (scale * scale) a.hi (by exact_mod_cast hhi)).1.trans (by simpa using lower),
-    upper.trans (by simpa using (div_bounds (scale * scale) a.lo hl).2)⟩
+  exact ⟨(div_bounds (S * S) a.hi (by exact_mod_cast hhi)).1.trans (by simpa using lower),
+    upper.trans (by simpa using (div_bounds (S * S) a.lo hl).2)⟩
 
 end DyadicBounds
 end Transformer.Rotate90.CapriMini

@@ -35,32 +35,29 @@ private theorem initial_direction_mono {eps : ℝ} (he : 0 < eps) :
         (div_nonneg (le_of_not_ge hy0) hy.le)
 
 /-- An integer-grid point, before scaling back to real units. -/
-def DyadicBounds.point (k : ℤ) : DyadicBounds := ⟨k, k⟩
+def DyadicBounds.point (k : ℤ) (bits : ℕ := 40) : DyadicBounds bits := ⟨k, k⟩
 
-private theorem grid_positive : (0 : ℝ) < (DyadicBounds.scale : ℝ) := by
-  norm_num [DyadicBounds.scale]
-
-theorem DyadicBounds.point_sound (k : ℤ) :
-    (point k).Holds ((k : ℝ) / (scale : ℝ)) := by
-  have e : (scale : ℝ) * ((k : ℝ) / (scale : ℝ)) = k := by
-    field_simp [grid_positive.ne']
+theorem DyadicBounds.point_sound {bits : ℕ} (k : ℤ) :
+    (point k bits).Holds ((k : ℝ) / (scaleAt bits : ℝ)) := by
+  have e : (scaleAt bits : ℝ) * ((k : ℝ) / (scaleAt bits : ℝ)) = k := by
+    field_simp [(DyadicBounds.scaleAt_pos bits).ne']
   simp [Holds, point, e]
 
 /-- Evaluate the normalized initial gradient at one exact grid point. -/
-def initialDirectionAt (eps : DyadicBounds) (k : ℤ) : Option DyadicBounds :=
-  let denom := (DyadicBounds.point |k|).add eps
-  if 0 < denom.lo then some ((DyadicBounds.point k).mul denom.recip) else none
+def initialDirectionAt {bits : ℕ} (eps : DyadicBounds bits) (k : ℤ) : Option (DyadicBounds bits) :=
+  let denom := (DyadicBounds.point |k| bits).add eps
+  if 0 < denom.lo then some ((DyadicBounds.point k bits).mul denom.recip) else none
 
-private theorem initialDirectionAt_sound {eps : DyadicBounds} {e : ℝ} {k : ℤ}
-    {result : DyadicBounds} (he : eps.Holds e) (h : initialDirectionAt eps k = some result) :
-    result.Holds (((k : ℝ) / (DyadicBounds.scale : ℝ)) /
-      (|(k : ℝ) / (DyadicBounds.scale : ℝ)| + e)) := by
-  let denom := (DyadicBounds.point |k|).add eps
-  have hden : denom.Holds (|(k : ℝ) / (DyadicBounds.scale : ℝ)| + e) := by
+private theorem initialDirectionAt_sound {bits : ℕ} {eps : DyadicBounds bits} {e : ℝ} {k : ℤ}
+    {result : DyadicBounds bits} (he : eps.Holds e) (h : initialDirectionAt eps k = some result) :
+    result.Holds (((k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)) /
+      (|(k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)| + e)) := by
+  let denom := (DyadicBounds.point |k| bits).add eps
+  have hden : denom.Holds (|(k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)| + e) := by
     apply DyadicBounds.add_sound _ he
-    simpa only [abs_div, abs_of_pos grid_positive, Int.cast_abs] using
+    simpa only [abs_div, abs_of_pos (DyadicBounds.scaleAt_pos bits), Int.cast_abs] using
       DyadicBounds.point_sound |k|
-  change (if 0 < denom.lo then some ((DyadicBounds.point k).mul denom.recip) else none) =
+  change (if 0 < denom.lo then some ((DyadicBounds.point k bits).mul denom.recip) else none) =
     some result at h
   by_cases hlo : 0 < denom.lo
   · simp only [ite_eq_left hlo, Option.some.injEq] at h
@@ -71,12 +68,12 @@ private theorem initialDirectionAt_sound {eps : DyadicBounds} {e : ℝ} {k : ℤ
 
 /-- Enclose the first direction by evaluating only the endpoints of the
 gradient enclosure, using the same gradient in both moments. -/
-def initialDirectionBounds (eps g : DyadicBounds) : Option DyadicBounds := do
+def initialDirectionBounds {bits : ℕ} (eps g : DyadicBounds bits) : Option (DyadicBounds bits) := do
   let l ← initialDirectionAt eps g.lo
   let u ← initialDirectionAt eps g.hi
   return ⟨l.lo, u.hi⟩
 
-theorem initialDirectionBounds_sound {eps g result : DyadicBounds} {e x : ℝ}
+theorem initialDirectionBounds_sound {bits : ℕ} {eps g result : DyadicBounds bits} {e x : ℝ}
     (he : eps.Holds e) (he0 : 0 < e) (hg : g.Holds x)
     (h : initialDirectionBounds eps g = some result) :
     result.Holds (x / (|x| + e)) := by
@@ -89,28 +86,28 @@ theorem initialDirectionBounds_sound {eps g result : DyadicBounds} {e x : ℝ}
     | some u =>
       simp [hl, hu] at h
       subst result
-      have lower : (g.lo : ℝ) / (DyadicBounds.scale : ℝ) ≤ x :=
-        (div_le_iff₀ grid_positive).mpr (by simpa [mul_comm] using hg.1)
-      have upper : x ≤ (g.hi : ℝ) / (DyadicBounds.scale : ℝ) :=
-        (le_div_iff₀ grid_positive).mpr (by simpa [mul_comm] using hg.2)
+      have lower : (g.lo : ℝ) / (DyadicBounds.scaleAt bits : ℝ) ≤ x :=
+        (div_le_iff₀ (DyadicBounds.scaleAt_pos bits)).mpr (by simpa [mul_comm] using hg.1)
+      have upper : x ≤ (g.hi : ℝ) / (DyadicBounds.scaleAt bits : ℝ) :=
+        (le_div_iff₀ (DyadicBounds.scaleAt_pos bits)).mpr (by simpa [mul_comm] using hg.2)
       have hp := initial_direction_mono he0
       exact ⟨(initialDirectionAt_sound he hl).1.trans
-          (mul_le_mul_of_nonneg_left (hp lower) grid_positive.le),
-        (mul_le_mul_of_nonneg_left (hp upper) grid_positive.le).trans
+          (mul_le_mul_of_nonneg_left (hp lower) (DyadicBounds.scaleAt_pos bits).le),
+        (mul_le_mul_of_nonneg_left (hp upper) (DyadicBounds.scaleAt_pos bits).le).trans
           (initialDirectionAt_sound he hu).2⟩
 
-example : (initialDirectionBounds (.exact 1) (.exact 3)).isSome = true := by decide
+example : (initialDirectionBounds (.exact 1 40) (.exact 3)).isSome = true := by decide
 
 /-- The actual initial parameter enclosure, with decoupled weight decay. -/
-def initialParameterBounds (eps decay rate p g : DyadicBounds) : Option DyadicBounds := do
+def initialParameterBounds {bits : ℕ} (eps decay rate p g : DyadicBounds bits) : Option (DyadicBounds bits) := do
   let d ← initialDirectionBounds eps g
-  let shrink := (DyadicBounds.exact 1).add (rate.mul decay).neg
+  let shrink := (DyadicBounds.exact 1 bits).add (rate.mul decay).neg
   return (shrink.mul p).add (rate.mul d).neg
 
 /-- A first update of the exact real capri-mini AdamW recurrence is
 inside the calculated parameter interval. -/
-theorem initialParameterBounds_sound {b1 b2 eps decay rate p g : ℝ}
-    {E D R P G result : DyadicBounds} (hb1 : b1 ≠ 1) (hb2 : b2 ≠ 1)
+theorem initialParameterBounds_sound {bits : ℕ} {b1 b2 eps decay rate p g : ℝ}
+    {E D R P G result : DyadicBounds bits} (hb1 : b1 ≠ 1) (hb2 : b2 ≠ 1)
     (he0 : 0 < eps) (he : E.Holds eps) (hd : D.Holds decay) (hr : R.Holds rate)
     (hp : P.Holds p) (hg : G.Holds g)
     (h : initialParameterBounds E D R P G = some result) :
@@ -122,15 +119,15 @@ theorem initialParameterBounds_sound {b1 b2 eps decay rate p g : ℝ}
     simp [hc] at h
     subst result
     rw [scalar_native_first_parameter, firstUpdate, firstDirection_eq _ _ _ _ hb1 hb2]
-    have hOne : (DyadicBounds.exact 1).Holds (1 : ℝ) := by
-      simpa using DyadicBounds.exact_sound 1
+    have hOne : (DyadicBounds.exact 1 bits).Holds (1 : ℝ) := by
+      simpa using DyadicBounds.exact_sound 1 bits
     rw [sub_eq_add_neg (1 : ℝ), sub_eq_add_neg]
     exact DyadicBounds.add_sound
       (DyadicBounds.mul_sound (DyadicBounds.add_sound hOne
         (DyadicBounds.neg_sound (DyadicBounds.mul_sound hr hd))) hp)
       (DyadicBounds.neg_sound (DyadicBounds.mul_sound hr (initialDirectionBounds_sound he he0 hg hc)))
 
-example : (initialParameterBounds (.exact 1) (.exact 0) (.exact 1) (.exact 2) (.exact 3)).isSome =
+example : (initialParameterBounds (.exact 1 40) (.exact 0) (.exact 1) (.exact 2) (.exact 3)).isSome =
     true := by decide
 
 /-- The direction with the bias corrections distributed through the two

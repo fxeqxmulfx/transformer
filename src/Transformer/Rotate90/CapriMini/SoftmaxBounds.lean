@@ -1,6 +1,7 @@
 module
 
-public import Transformer.Rotate90.CapriMini.Bounds
+public import Transformer.Rotate90.CapriMini.ExpBounds
+public import Batteries.Data.Vector.Lemmas
 
 /-!
 # Softmax bounds using the same numerator in the denominator
@@ -16,20 +17,22 @@ separately.
 
 namespace Transformer.Rotate90.CapriMini
 
+variable {bits : ℕ}
+
 /-- Enclose `x / (x + y)` for a positive exponential `x`
 and the nonnegative sum `y` of the competing exponentials. -/
-def probabilityBounds (exponent competitors : DyadicBounds) : DyadicBounds :=
+def probabilityBounds (exponent competitors : DyadicBounds bits) : DyadicBounds bits :=
   if 0 < exponent.lo ∧ 0 ≤ competitors.lo then
-    ⟨(DyadicBounds.rational exponent.lo (exponent.lo + competitors.hi)).lo,
-      (DyadicBounds.rational exponent.hi (exponent.hi + competitors.lo)).hi⟩
-  else ⟨0, DyadicBounds.scale⟩
+    ⟨(DyadicBounds.rational exponent.lo (exponent.lo + competitors.hi) bits).lo,
+      (DyadicBounds.rational exponent.hi (exponent.hi + competitors.lo) bits).hi⟩
+  else ⟨0, DyadicBounds.scaleAt bits⟩
 
 /-- The range guarantee for the coupled softmax fraction. A supplied
 exponential enclosure can be calculated by any sound method. -/
-theorem probabilityBounds_sound {exponent competitors : DyadicBounds} {x y : ℝ}
+theorem probabilityBounds_sound {exponent competitors : DyadicBounds bits} {x y : ℝ}
     (hx : exponent.Holds x) (hy : competitors.Holds y) (hx0 : 0 < x) (hy0 : 0 ≤ y) :
     (probabilityBounds exponent competitors).Holds (x / (x + y)) := by
-  have hs : (0 : ℝ) < (DyadicBounds.scale : ℝ) := by norm_num [DyadicBounds.scale]
+  have hs := DyadicBounds.scaleAt_pos bits
   have hp : 0 < x + y := add_pos_of_pos_of_nonneg hx0 hy0
   unfold probabilityBounds
   by_cases h : 0 < exponent.lo ∧ 0 ≤ competitors.lo
@@ -51,9 +54,9 @@ theorem probabilityBounds_sound {exponent competitors : DyadicBounds} {x y : ℝ
       have h₂ := mul_le_mul_of_nonneg_right hx.2 hy0
       exact (by nlinarith only [h₁, h₂])
     have lo := DyadicBounds.rational_sound exponent.lo (exponent.lo + competitors.hi)
-      (by exact_mod_cast hl)
+      (by exact_mod_cast hl) bits
     have hi := DyadicBounds.rational_sound exponent.hi (exponent.hi + competitors.lo)
-      (by exact_mod_cast hu)
+      (by exact_mod_cast hu) bits
     exact ⟨lo.1.trans (by
         push_cast
         exact mul_le_mul_of_nonneg_left lower hs.le),
@@ -71,5 +74,82 @@ example : (probabilityBounds (.exact 1) (.exact 3)).Holds (1 / 4 : ℝ) := by
     (by norm_num) (by norm_num)
   norm_num at h
   exact h
+
+/-- Compute all the probabilities from one materialized vector of
+exponential enclosures. Removing a term from each endpoint sum gives
+the two sums of competitors without a second rounding pass. -/
+def probabilitiesFromExp {n : ℕ} (e : Vector (DyadicBounds bits) n) :
+    Vector (DyadicBounds bits) n :=
+  let total := DyadicBounds.sum e.get
+  Vector.ofFn fun i =>
+    probabilityBounds (e.get i) ⟨total.lo - (e.get i).lo, total.hi - (e.get i).hi⟩
+
+theorem probabilitiesFromExp_sound {n : ℕ} {e : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} (he : ∀ j, (e.get j).Holds (Real.exp (z j))) (i : Fin n) :
+    ((probabilitiesFromExp e).get i).Holds
+      (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+  let rest := Finset.univ.erase i
+  have hsum := Finset.sum_erase_add Finset.univ (fun j => Real.exp (z j)) (Finset.mem_univ i)
+  have hp : 0 ≤ ∑ j ∈ rest, Real.exp (z j) :=
+    Finset.sum_nonneg fun j _ => (Real.exp_pos (z j)).le
+  have hRest := DyadicBounds.sumOn_sound (s := rest) fun j _ => he j
+  have hEnds : DyadicBounds.sumOn rest e.get =
+      ⟨(DyadicBounds.sum e.get).lo - (e.get i).lo,
+        (DyadicBounds.sum e.get).hi - (e.get i).hi⟩ := by
+    unfold DyadicBounds.sum DyadicBounds.sumOn rest
+    congr 1
+    · exact eq_sub_of_add_eq (Finset.sum_erase_add _ _ (Finset.mem_univ i))
+    · exact eq_sub_of_add_eq (Finset.sum_erase_add _ _ (Finset.mem_univ i))
+  rw [hEnds] at hRest
+  rw [probabilitiesFromExp, Vector.get_ofFn]
+  have h := probabilityBounds_sound (he i) hRest (Real.exp_pos _) hp
+  rwa [add_comm (Real.exp (z i)), hsum] at h
+
+/-- The complete interval softmax on a finite row. Each exponential
+is evaluated once and an unsuccessful range check fails the row. -/
+def softmaxBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+    Option (Vector (DyadicBounds bits) n) :=
+  let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
+  if (List.finRange n).all fun i => (bounds.get i).isSome then
+    some (probabilitiesFromExp (bounds.map fun v => v.getD (.exact 0 bits)))
+  else none
+
+/-- Successful evaluation bounds each probability in the exact
+full-vocabulary softmax. The working precision is set by the input type. -/
+theorem softmaxBounds_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
+    (h : softmaxBounds X terms halvings = some P) :
+    ∀ i, (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+  let bounds := Vector.ofFn fun i => (X.get i).expBounds terms halvings
+  change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
+    some (probabilitiesFromExp (bounds.map fun v => v.getD (.exact 0 bits))) else none) =
+      some P at h
+  by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
+  · rw [ite_eq_left hAll] at h
+    have hP := Option.some.inj h
+    rw [← hP]
+    apply probabilitiesFromExp_sound
+    intro i
+    have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
+    cases he : (X.get i).expBounds terms halvings with
+    | none => simp [bounds, he] at hi
+    | some e =>
+      simpa [bounds, he] using DyadicBounds.expBounds_sound (hx i) he
+  · rw [ite_eq_right hAll] at h
+    cases h
+
+/-- Shift the entire logit row before applying the exponential bounds. -/
+theorem softmaxBounds_shift_sound {n : ℕ} {X P : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} {shift : ℝ} {terms halvings : ℕ}
+    (hx : ∀ i, (X.get i).Holds (z i - shift))
+    (h : softmaxBounds X terms halvings = some P) (i : Fin n) :
+    (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+  have hp := softmaxBounds_sound hx h i
+  rwa [Real.exp_sub, show (∑ j, Real.exp (z j - shift)) =
+    (∑ j, Real.exp (z j)) / Real.exp shift by simp only [Real.exp_sub, Finset.sum_div],
+    div_div_div_cancel_right₀ (Real.exp_ne_zero shift)] at hp
+
+example : (softmaxBounds (Vector.ofFn fun _ : Fin 2 => DyadicBounds.exact 0 128) 32 0).isSome =
+    true := by decide
 
 end Transformer.Rotate90.CapriMini

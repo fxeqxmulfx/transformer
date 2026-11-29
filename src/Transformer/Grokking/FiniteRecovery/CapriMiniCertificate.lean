@@ -57,7 +57,7 @@ private theorem checkRow_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBou
     have hb := Paired.logitBounds_sound row.1 row.2 hW hg hz
     have hlt (k : Fin 97) (hk : k ≠ target slot) :
         rowLogits w slot k < rowLogits w slot (target slot) := by
-      have hs : (0 : ℝ) < (DyadicBounds.scale : ℝ) := by norm_num [DyadicBounds.scale]
+      have hs := DyadicBounds.scaleAt_pos 40
       have hh : ((z k).hi : ℝ) + gap ≤ ((z (target slot)).lo : ℝ) := by
         exact_mod_cast (h k).resolve_left hk
       have hgap' : (0 : ℝ) < (gap : ℝ) := by exact_mod_cast hgap

@@ -1204,6 +1204,27 @@ limits each corrected direction to magnitude 7/6. The
 and [softmax bounds](../../src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)
 retain common terms in the interval calculations.
 
+The [initial-state enclosure](../../src/Transformer/Rotate90/CapriMini/InitialStateBounds.lean)
+covers each coordinate of the exact seeded initialization at any
+precision with at least 24 fractional bits. It uses a checked logarithm
+for the Box–Muller radius and half-angle formulas for the 24-bit
+dyadic angle. The softmax enclosure evaluates exp with a checked tail
+bound and retains the dependence between the numerator and its term
+in the denominator. A common logit shift preserves these probabilities.
+The [root-variance recurrence](../../src/Transformer/Rotate90/CapriMini/VarianceBounds.lean)
+agrees with the square root of the actual AdamW second buffer.
+
+Run the initial weight calculation and a 97-class softmax example:
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build Transformer.Rotate90
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 768
+```
+
+The largest width among the 2,316 seed-11 initial weight intervals is
+4,332,611 grid units of 2⁻⁷⁶⁸. The largest probability interval in
+the softmax example is 44 grid units.
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

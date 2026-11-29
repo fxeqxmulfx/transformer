@@ -14,6 +14,10 @@ public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
 public import Transformer.Rotate90.CapriMini.AdamWBounds
+public import Transformer.Rotate90.CapriMini.ExpBounds
+public import Transformer.Rotate90.CapriMini.InitializationBounds
+public import Transformer.Rotate90.CapriMini.InitialStateBounds
+public import Transformer.Rotate90.CapriMini.VarianceBounds
 public import Transformer.Rotate90.CapriMini.RMSBounds
 public import Transformer.Rotate90.CapriMini.SoftmaxBounds
 
