@@ -20,38 +20,6 @@ open Landscape.Neural
 
 variable {pairs : ℕ+} {bits : ℕ}
 
-/-- Cached values used by a normalization and its backward pass. -/
-structure NormFrame (pairs : ℕ+) (bits : ℕ) where
-  value : BoundVector pairs bits
-  inverse : DyadicBounds bits
-
-def NormFrame.Encloses (F : NormFrame pairs bits) (x : Channel pairs → ℝ) : Prop :=
-  (∀ i, (F.value.get i).Holds (rmsNorm epsilon x i)) ∧
-    F.inverse.Holds (Real.sqrt (epsilon + meanSquare x))⁻¹
-
-def normFrame (X : BoundVector pairs bits) : Option (NormFrame pairs bits) :=
-  let r := (normRadicand X).sqrt
-  if 0 < r.lo then
-    let inverse := r.recip
-    some ⟨BoundVector.ofFn fun i => (X.get i).mul inverse, inverse⟩
-  else none
-
-theorem normFrame_sound {X : BoundVector pairs bits} {F : NormFrame pairs bits}
-    {x : Channel pairs → ℝ} (hx : ∀ i, (X.get i).Holds (x i)) (h : normFrame X = some F) :
-    F.Encloses x := by
-  unfold normFrame at h
-  by_cases hp : 0 < (normRadicand X).sqrt.lo
-  · simp only [ite_eq_left hp, Option.some.injEq] at h
-    subst F
-    have hr := rmsNorm_radicand_pos (show 0 < epsilon by norm_num [epsilon]) x
-    have hi := DyadicBounds.recip_sound
-      (DyadicBounds.sqrt_sound (normRadicand_sound hx) hr.le) hp
-    refine ⟨fun i => ?_, hi⟩
-    simp only [BoundVector.get_ofFn, rmsNorm, div_eq_mul_inv]
-    exact DyadicBounds.mul_sound (hx i) hi
-  · rw [ite_eq_right hp] at h
-    cases h
-
 /-- Evaluate the adjoint with the diagonal and remaining channels
 bounded independently. -/
 def normFrameAdjoint (F : NormFrame pairs bits) (G : BoundVector pairs bits) :

@@ -1329,6 +1329,12 @@ both uncorrected moments with rational bias-denominator bounds.
 The rate is min(120, update)/1000 through update 4,800. The cooldown
 bounds the cosine using neighboring dyadic angles and outward rounding.
 
+The [shared RMS enclosure](../../src/Transformer/Rotate90/CapriMini/SharedNormalizationBounds.lean)
+uses the raw dense product and the input mean square to bound the
+normalized FFN branch. It intersects the resulting activation and
+inverse RMS intervals with the direct bounds. The logit and gradient
+calculations use the same block-frame checker.
+
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current

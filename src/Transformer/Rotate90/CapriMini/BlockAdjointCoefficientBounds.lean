@@ -144,18 +144,6 @@ theorem blockInputCoeffBounds_sound {gain : DyadicBounds bits} {A : BoundMatrix 
   exact BlockCoefficientColumns.scaledApply_sound
     (blockInputProjectionBounds_sound hG hA hF) hF.1.2 hU i
 
-/-- Intersect enclosures of the same cotangent, coordinate by coordinate. -/
-def BoundVector.intersect (A B : BoundVector pairs bits) : BoundVector pairs bits :=
-  BoundVector.ofFn fun i =>
-    let a := A.get i
-    let b := B.get i
-    ⟨max a.lo b.lo, min a.hi b.hi⟩
-
-theorem BoundVector.intersect_sound {A B : BoundVector pairs bits} {x : Channel pairs → ℝ}
-    (hA : A.Encloses x) (hB : B.Encloses x) : (A.intersect B).Encloses x := fun i => by
-  simp only [intersect, get_ofFn, DyadicBounds.Holds, Int.cast_max, Int.cast_min]
-  exact ⟨max_le (hA i).1 (hB i).1, le_min (hA i).2 (hB i).2⟩
-
 /-- Intersect the two input estimates and retain the direct matrix cotangent. -/
 def refinedBlockFrameAdjoint (gain : DyadicBounds bits) (A : BoundMatrix pairs bits)
     (F : BlockFrame pairs bits) (U : BoundVector pairs bits) : BoundBlockAdjoint pairs bits :=
