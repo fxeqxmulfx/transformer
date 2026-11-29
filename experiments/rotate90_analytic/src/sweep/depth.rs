@@ -125,6 +125,7 @@ pub(crate) fn run_adamw(
     directory: &Path,
     optimizer: AdamW,
     adamw: AdamWPlan,
+    training_seed: Option<u32>,
 ) -> Result<()> {
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
@@ -157,6 +158,9 @@ pub(crate) fn run_adamw(
     if adamw.epsilon != AdamWPlan::WSD.epsilon {
         write!(scale_record, "\nepsilon={}", adamw.epsilon)?;
     }
+    if let Some(training_seed) = training_seed {
+        write!(scale_record, "\ntraining_seed={training_seed}")?;
+    }
     if width != Width::FULL {
         write!(
             scale_record,
@@ -176,6 +180,7 @@ pub(crate) fn run_adamw(
                 initialization,
                 adamw,
                 width,
+                training_seed,
                 ..stacks::Shape::at_depth(usize::from(depth.get()))
             },
             scale_record,

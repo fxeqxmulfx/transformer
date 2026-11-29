@@ -77,6 +77,7 @@ pub(crate) struct Shape {
     pub activation: Activation,
     pub initialization: Initialization,
     pub adamw: AdamWPlan,
+    pub training_seed: Option<u32>,
 }
 
 impl Shape {
@@ -92,13 +93,14 @@ impl Shape {
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
             adamw: AdamWPlan::FAST,
+            training_seed: None,
         }
     }
 }
 
 /// Train the masks of a queue, as many at a time as fit the GPU, and tell `cases` what each does.
-/// A mask begins at the weights of the seed and takes the batches of the seed in order, so that
-/// what it does not depend on which masks are in the other slots, or on when it starts.
+/// Initialization and batch order use the training seed, which defaults to the split seed.
+/// A mask's trajectory is independent of the other slots and its starting time.
 pub(crate) fn run(
     shape: Shape,
     seed: u32,
@@ -108,9 +110,11 @@ pub(crate) fn run(
     capacity: usize,
     cases: &mut impl Cases,
 ) -> Result<()> {
-    let weights = shape
-        .initialization
-        .weights(seed, shape.width.get(), shape.depth)?;
+    let weights = shape.initialization.weights(
+        shape.training_seed.unwrap_or(seed),
+        shape.width.get(),
+        shape.depth,
+    )?;
     let weights = shape.width.pad(weights, shape.depth);
     run_from(
         &weights, shape, seed, cap, optimizer, pending, capacity, cases,
@@ -134,7 +138,7 @@ pub(super) fn run_from(
     }
     let cuda = Cuda::new()?;
     let split = Split::new(seed);
-    let mut sampler = Sampler::new(seed);
+    let mut sampler = Sampler::new(shape.training_seed.unwrap_or(seed));
     let batches: Vec<Vec<Row>> = (0..cap)
         .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
         .collect();
