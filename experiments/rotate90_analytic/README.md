@@ -1229,6 +1229,22 @@ rows it is 72,876,486,945 grid units, less than 2⁻⁷³¹. The
 composes the initialization and forward checker and uses the actual
 first minibatch order from the seeded sampler.
 
+Evaluate the gradient and the weights after the first AdamW update:
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 192 --first-step
+```
+
+The largest of the 2,316 gradient widths is 12,034,638,917,202 grid
+units of 2⁻¹⁹². The largest updated weight width is 2,827,742,809,073
+grid units, less than 2⁻¹⁵⁰. The
+[first-step soundness theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniFirstStep.lean)
+identifies the computed intervals with the gradient and parameter
+values in the exact seed-11 trajectory. The tied-table adjoint adds
+the readout and both operand contributions, including when both
+operands use the same row.
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

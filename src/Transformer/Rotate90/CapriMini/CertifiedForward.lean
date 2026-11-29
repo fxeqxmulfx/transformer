@@ -49,7 +49,7 @@ def normRadicand (x : BoundVector pairs bits) : DyadicBounds bits :=
     (.mul (.sum fun i => ((x.get i).mul (x.get i)).relu)
       (.rational 1 (Fintype.card (Channel pairs) : ℤ) bits))
 
-private theorem normRadicand_sound {x : BoundVector pairs bits} {v : Channel pairs → ℝ}
+theorem normRadicand_sound {x : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hx : ∀ i, (x.get i).Holds (v i)) :
     (normRadicand x).Holds (epsilon + meanSquare v) := by
   have hcard : 0 < (Fintype.card (Channel pairs) : ℤ) := by positivity
@@ -152,6 +152,15 @@ def inputBounds (W : Coordinate pairs depth → DyadicBounds bits) (a b : Token)
   BoundVector.ofFn fun i => (embeddingBounds W a i).add
     (if i.2 = 0 then (embeddingBounds W b (i.1, 1)).neg else embeddingBounds W b (i.1, 0))
 
+theorem inputBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w : Weights pairs depth}
+    (a b : Token) (hW : ∀ i, (W i).Holds (w i)) (i : Channel pairs) :
+    ((inputBounds W a b).get i).Holds (tiedInput (embedding w) a b i) := by
+  simp only [inputBounds, BoundVector.get_ofFn, tiedInput, rotate90]
+  apply DyadicBounds.add_sound (hW (.inl (a, i)))
+  split
+  · exact DyadicBounds.neg_sound (hW (.inl (b, (i.1, 1))))
+  · exact hW (.inl (b, (i.1, 0)))
+
 /-- The shipped W12 × 8 gain is exactly 1/4. For any paired capri-mini
 shape, supply an enclosure of its real depth multiplier. -/
 def logitBounds (W : Coordinate pairs depth → DyadicBounds bits) (gain : DyadicBounds bits)
@@ -189,14 +198,7 @@ theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w 
         apply ofFn_forall₂
         intro j i k
         exact hW (.inr (j, i, k))
-      have hi : ∀ i, ((inputBounds W a b).get i).Holds (tiedInput (embedding w) a b i) := by
-        intro i
-        simp only [inputBounds, BoundVector.get_ofFn, tiedInput, rotate90]
-        apply DyadicBounds.add_sound (hW (.inl (a, i)))
-        split
-        · exact DyadicBounds.neg_sound (hW (.inl (b, (i.1, 1))))
-        · exact hW (.inl (b, (i.1, 0)))
-      have hn := normBounds_sound (stackBounds_sound hg hmat hi hs) hf
+      have hn := normBounds_sound (stackBounds_sound hg hmat (inputBounds_sound a b hW) hs) hf
       intro q
       exact DyadicBounds.sum_sound fun i => DyadicBounds.mul_sound (hn i) (hW (.inl (q, i)))
 

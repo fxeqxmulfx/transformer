@@ -87,6 +87,7 @@ public import Transformer.Grokking.FiniteRecovery.ArgandHiddenLearnability
 public import Transformer.Grokking.FiniteRecovery.ArgandSeedKernel
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
 public import Transformer.Grokking.FiniteRecovery.CapriMiniDirection
+public import Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
 
 /-! Finite recovery from observed labeled words. The full single-stream
 Argand forward pass and Flat Spectrum share the same targets and observation
