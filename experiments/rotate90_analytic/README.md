@@ -705,7 +705,9 @@ x = E[a] + J(E[b])
 for j = 1, …, L:
     f = ReLU(RMSNorm(RMSNorm(x) A[j]))
     x = RMSNorm(x) + f / sqrt(2*L)
-z[q] = dot(x, E[q])
+logits_re[q] = dot(Re(x), Re(E[q]))
+logits_im[q] = dot(Im(x), Im(E[q]))
+z[q] = (logits_re[q] + logits_im[q]) / 2
 ```
 
 The three RMSNorm sites are the FFN input, the skip and the pre-ReLU
@@ -753,9 +755,11 @@ z[q] = dot(x, E[q])
 Here `⊙` multiplies complex numbers. The FFN input and skip use the same
 normalized state. Mask 28's pre-ReLU site becomes RMSNorm on both factors
 before their product. Each RMSNorm averages over real coordinates and
-uses epsilon `1e-5`. The tied table keeps the Rotate90 initialization
-and readout scale. The new matrices use the Argand initialization with
-standard deviation `0.02` per real coordinate. The proof of the ReLU
+uses epsilon `1e-5`. The tied table keeps the Rotate90 initialization.
+The readout takes the mean of the real and imaginary dot products,
+as in [Argand's pseudocode](../argand/ARGAND.md#forward-pass-and-loss).
+The new matrices use the Argand initialization with standard deviation
+`0.02` per real coordinate. The proof of the ReLU
 write budget uses the contraction of ReLU. The product and output
 projection can amplify the write.
 
@@ -772,10 +776,10 @@ directory. Use a fresh `SWEEP_DIR` for each repeat.
 
 The two-layer CUDA check matched the scalar FP64 logits and directional
 derivatives for the tied embeddings and all six projection matrices. The
-seed-11 smoke run at depth 16 ended at 45/4,656 held-out answers and
-33/4,656 training answers after 1,000 updates with W32 Fast AdamW. The
+seed-11 smoke run at depth 16 ended at 51/4,656 held-out answers and
+56/4,656 training answers after 1,000 updates with W32 Fast AdamW. The
 depth-256 smoke run completed 20 updates with finite loss and ended at
-55/4,656 held-out answers. These short runs verify execution and checkpoint
+54/4,656 held-out answers. These short runs verify execution and checkpoint
 layout. The depth-16 run remained near chance on both halves.
 
 ### RMSNorm sweep at a selected depth

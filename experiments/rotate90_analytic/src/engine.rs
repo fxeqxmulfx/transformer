@@ -313,6 +313,16 @@ impl Engine {
         Ok(())
     }
 
+    fn half_readout(&self, dst: &F, src: &F, rows: usize) -> Result<()> {
+        let count = rows * P;
+        // Each thread reads and writes the same index, allowing in-place scaling.
+        unsafe {
+            self.dense
+                .half_readout(grid(count), dst.ptr(), src.ptr(), count as u32)?;
+        }
+        Ok(())
+    }
+
     fn forward_scores(&self, n: usize) -> Result<()> {
         let width = self.arm.width();
         let (norm_a, norm_b) = self.arm.operand_norms();
@@ -348,7 +358,9 @@ impl Engine {
             P,
             width,
         )?;
-        if self.arm.grid_site(Placement::LOGITS) {
+        if matches!(self.arm, Arm::ArgandStack(_)) {
+            self.half_readout(&self.logits, &self.logits, n)?;
+        } else if self.arm.grid_site(Placement::LOGITS) {
             unsafe {
                 self.dense.norm::<97, false>(
                     warps(n),
@@ -392,7 +404,10 @@ impl Engine {
         } else {
             self.gradients.ptr()
         };
-        let dlogits = if self.arm.grid_site(Placement::LOGITS) {
+        let dlogits = if matches!(self.arm, Arm::ArgandStack(_)) {
+            self.half_readout(&self.raw_logit_grad, &self.dlogits, n)?;
+            &self.raw_logit_grad
+        } else if self.arm.grid_site(Placement::LOGITS) {
             unsafe {
                 self.dense.norm::<97, true>(
                     warps(n),

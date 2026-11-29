@@ -26,6 +26,21 @@ pub mod kernels {
         }
     }
 
+    /// Argand's `real_readout` on the real sum already computed by the interleaved dot product.
+    pub unsafe extern "ptx-kernel" fn half_readout(dst: *mut f32, src: *const f32, count: u32) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let value: f32;
+        read(value, src, i);
+        mul.rn.f32(value, value, 0.5);
+        write(dst, i, value);
+    }
+
     pub unsafe extern "ptx-kernel" fn gain_residual(
         dst: *mut f32,
         skip: *const f32,

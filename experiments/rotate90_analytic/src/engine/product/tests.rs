@@ -45,7 +45,11 @@ fn logits(weights: &[f64], depth: usize, [a, b, _]: Row) -> Vec<f64> {
     }
     words
         .chunks_exact(WIDTH)
-        .map(|word| x.iter().zip(word).map(|(v, w)| v * w).sum())
+        .map(|word| {
+            let real: f64 = (0..WIDTH).step_by(2).map(|i| x[i] * word[i]).sum();
+            let imag: f64 = (1..WIDTH).step_by(2).map(|i| x[i] * word[i]).sum();
+            (real + imag) / 2.0
+        })
         .collect()
 }
 
