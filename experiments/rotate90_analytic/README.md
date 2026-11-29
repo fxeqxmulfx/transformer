@@ -1119,6 +1119,75 @@ Across the full search, stable endpoints are available on five
 of the twelve tested splits. The fixed retry order gives stable
 endpoints on four, including one of its three fresh splits.
 
+#### Training-set size at W12 × 8
+
+The division table contains 9,312 examples. Keep the 4,656 held-out
+rows from each original split and train on the first `N` rows
+of its shuffled training half. Smaller subsets are nested. Each
+epoch shuffles only those `N` examples and uses the last partial
+minibatch.
+
+Use the successful split and training seed pairs (11, 11), (17, 17)
+and (61, 103). Keep the 6,000-update WSD prefix at peak rate 0.12
+and add 3,000 updates at rate 0.0006. AdamW uses beta1 0.9,
+beta2 0.95, epsilon 1e-8, and decay 0.0001 for both groups.
+The full-size replay on split 11 reproduces the original curve
+and best weights.
+
+| Training examples | Final correct, split 11 | Split 17 | Split 61 |
+| ---: | ---: | ---: | ---: |
+| 580 | 44 | 72 | 58 |
+| 1,164 | 84 | 94 | 104 |
+| 1,744 | 108 | 91 | 102 |
+| 2,328 | 796 | 932 | 2,947 |
+| 2,912 | 4,652 | 1,083 | 136 |
+| 3,492 | 2,253 | 518 | 4,480 |
+| 4,096 | 2,815 | 1,215 | 1,203 |
+| 4,416 | 2,718 | 2,464 | 3,131 |
+| 4,656 | 4,656 | 4,656 | 4,656 |
+
+Final accuracy can rise or fall as the subset grows under a common
+training schedule. The strongest reduced run reaches 4,652 of
+4,656 on split 11 with 2,912 examples.
+
+```sh
+out=experiments/rotate90_analytic/runs/capri-data-budget/w12x8-s11-t11-n2912-cap9000/wsd-polish-6000-0.005-lr0.12-wd0.0001-b20.95-eps1e-8
+./experiments/rotate90_analytic/sweep.sh capri-adamw 12 8 11 9000 "$out" \
+    wsd-polish:6000:0.005 0.9 0.95 1e-8 0.12 0.0001 --train-rows 2912 --training-seed 11
+```
+
+Refine the promising subsets on split 11 with 2,912 examples and
+split 61 with 3,492. Keep the 6,000-update prefix and continue to
+18,000 at 2.5%, 7.5% or 15% of peak LR. Also try a 12,000-update
+WSD schedule with rates 0.09, 0.12 and 0.16. Keep the initial
+optimizer parameters for these runs. Test 2,560, 2,720, 2,848,
+3,008 and 3,072 examples with the original schedule on split 11.
+On all three splits, also test 4,480, 4,608, 4,640 and 4,652 examples.
+
+At 2,912 examples on split 11, test 24,000 updates with WSD and
+peak LR 0.12, and 12,000 WSD updates with training seeds 101, 103
+and 107 at the same peak. At 3,492 on split 61, try 24,000 WSD
+updates at peak LR 0.16. At 2,328 on split 11, compare 18,000 WSD
+updates with the short profile's AdamW settings, with peak LR
+0.08, decay 0.001, beta2 0.99 and epsilon 1e-4, and with training
+seed 103, peak LR 0.09, decay 0.0001, beta2 0.99 and epsilon 1e-4.
+The first configuration reaches 4,622 out of 4,656 at the endpoint
+and peaks at 4,644. Continuing it to step 36,000 at LR 0.006
+ends at 4,616.
+
+The smallest tested dataset to end above 99% is 2,328 examples,
+one quarter of the table, on split 11. The highest final accuracy
+below the full training size is 99.91% with 2,912 examples.
+Across 62 reduced-data runs, the smallest verified size for 100%
+remains 4,656. For the common schedule, even removing four
+examples changes the optimization trajectory.
+
+```sh
+out=experiments/rotate90_analytic/runs/capri-data-budget/w12x8-s11-t11-n2328-cap18000/wsd-lr0.12-wd0.0001-b20.95-eps1e-8
+./experiments/rotate90_analytic/sweep.sh capri-adamw 12 8 11 18000 "$out" \
+    wsd 0.9 0.95 1e-8 0.12 0.0001 --train-rows 2328 --training-seed 11
+```
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
