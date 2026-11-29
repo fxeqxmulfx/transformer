@@ -91,7 +91,7 @@ impl Shape {
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
-            adamw: AdamWPlan::Fast,
+            adamw: AdamWPlan::FAST,
         }
     }
 }

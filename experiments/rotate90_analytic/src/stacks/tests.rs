@@ -50,7 +50,7 @@ fn schedule_of(cuda: &Cuda, count: usize) -> Result<(Schedule, Vec<Row>)> {
         &[batch.clone()],
         &heldout,
         AdamW::ABMOD32_FAST,
-        AdamWPlan::Fast,
+        AdamWPlan::FAST,
     )?;
     Ok((schedule, batch))
 }
@@ -224,7 +224,15 @@ fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
         stacks.restart(0, &padded)?;
         stacks.begin(&[u32::from(mask.0)], &[0], &[1])?;
         stacks.refresh()?;
-        let (schedule, batch) = schedule_of(&stacks.cuda, COUNT)?;
+        let batch = rows(COUNT, 7);
+        let heldout = rows(HALF, 8);
+        let optimizer = AdamW {
+            learning_rate: 0.02,
+            embedding_decay: 0.03,
+            weight_decay: 0.001,
+        };
+        let plan = AdamWPlan::trial("constant", 0.85, 0.99, 1e-4)?;
+        let schedule = Schedule::new(&stacks.cuda, &[batch.clone()], &heldout, optimizer, plan)?;
         let plain = Plain::at_width(mask, &compact, DEPTH, d);
         stacks.score(&schedule, 0, true)?;
         stacks.finish(0, &schedule, true)?;
@@ -246,10 +254,18 @@ fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
         let want = [plain.e_gradient(&batch, &gradient), gradient.matrices].concat();
         let error = relative(&got, &want);
         assert!(error < 5e-3, "width {d}: relative gradient error {error}");
-        assert_eq!(
-            width.compact(stacks.params.read()?, DEPTH)?.len(),
-            width.parameters(DEPTH)
-        );
+        let updated = width.compact(stacks.params.read()?, DEPTH)?;
+        assert_eq!(updated.len(), width.parameters(DEPTH));
+        for (i, (&param, &grad)) in compact.iter().zip(&got).enumerate() {
+            let decay = if i < P * d {
+                optimizer.embedding_decay
+            } else {
+                optimizer.weight_decay
+            };
+            let rate = optimizer.learning_rate as f32;
+            let next = param * (1.0 - rate * decay) - rate * grad / (grad.abs() + plan.epsilon);
+            assert!((updated[i] - next).abs() < 3e-6, "width {d}, weight {i}");
+        }
     }
     Ok(())
 }

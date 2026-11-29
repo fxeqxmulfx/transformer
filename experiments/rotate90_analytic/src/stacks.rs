@@ -51,6 +51,7 @@ pub(crate) struct Schedule {
     plan: AdamWPlan,
     /// The first-moment update fraction, second-moment decay and its update fraction.
     moments: [f32; 3],
+    embedding_decay: f32,
     batches: Batches,
     /// What each kernel reads by the index of the update.
     counts: Buffer<u32>,
@@ -78,10 +79,11 @@ impl Schedule {
             cap,
             plan,
             moments: [
-                (1.0 - AdamWPlan::BETA1) as f32,
-                plan.beta2() as f32,
-                (1.0 - plan.beta2()) as f32,
+                (1.0 - plan.beta1) as f32,
+                plan.beta2 as f32,
+                (1.0 - plan.beta2) as f32,
             ],
+            embedding_decay: optimizer.embedding_decay,
             counts: cuda.upload(&counts)?,
             scalars: cuda.upload(&scalars)?,
             heldout: cuda.upload(&padded(heldout))?,
@@ -325,6 +327,8 @@ impl Stacks {
                 first_mix,
                 beta2,
                 second_mix,
+                schedule.plan.epsilon,
+                schedule.embedding_decay,
                 self.channel_mean,
             )?;
             self.kernels.update_matrices::<PROBE>(
@@ -345,6 +349,7 @@ impl Stacks {
                 first_mix,
                 beta2,
                 second_mix,
+                schedule.plan.epsilon,
             )?;
         }
         Ok(())

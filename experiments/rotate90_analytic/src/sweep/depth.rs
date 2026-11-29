@@ -117,25 +117,35 @@ pub(crate) fn run_initialization(
     )
 }
 
-pub(crate) fn run_wsd(
+pub(crate) fn run_adamw(
     depth: NonZeroU16,
     width: Width,
     seed: u32,
     cap: u32,
     directory: &Path,
     optimizer: AdamW,
+    adamw: AdamWPlan,
 ) -> Result<()> {
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
-    let adamw = AdamWPlan::Wsd;
+    let min_lr = if adamw.name() == "wsd" {
+        0.0
+    } else {
+        let peak = optimizer.learning_rate;
+        adamw.rate(peak, 1, cap).min(adamw.rate(peak, cap, cap))
+    };
     let mut scale_record = format!(
-        "scale_depth={depth}\ninitialization={}\nadamw=wsd\nbeta1={}\nbeta2={}\nwarmup={}\ncooldown_start={}\nmin_lr=0\nstop=budget",
+        "scale_depth={depth}\ninitialization={}\nadamw={}\nbeta1={}\nbeta2={}\nwarmup={}\ncooldown_start={}\nmin_lr={min_lr}\nstop=budget",
         initialization.0,
-        AdamWPlan::BETA1,
-        adamw.beta2(),
+        adamw.name(),
+        adamw.beta1,
+        adamw.beta2,
         adamw.warmup(cap),
         adamw.cooldown_start(cap),
     );
+    if adamw.epsilon != AdamWPlan::WSD.epsilon {
+        write!(scale_record, "\nepsilon={}", adamw.epsilon)?;
+    }
     if width != Width::FULL {
         write!(
             scale_record,

@@ -12,7 +12,7 @@ mod tests;
 mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
-pub(crate) use depth::{run_activation, run_initialization, run_wsd};
+pub(crate) use depth::{run_activation, run_adamw, run_initialization};
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;

@@ -1966,6 +1966,7 @@ pub mod kernels {
         first_mix: f32,
         beta2: f32,
         second_mix: f32,
+        epsilon: f32,
     ) {
         let z: f32;
         sub.rn.f32(z, g, m);
@@ -1975,7 +1976,7 @@ pub mod kernels {
         fma.rn.f32(v, second_mix, z, v);
         sqrt.rn.f32(z, v);
         div.rn.f32(z, z, root);
-        add.rn.f32(z, z, 1e-8);
+        add.rn.f32(z, z, epsilon);
         mul.rn.f32(g, m, speed);
         div.rn.f32(g, g, z);
         mul.rn.f32(p, p, shrink);
@@ -2006,6 +2007,8 @@ pub mod kernels {
         first_mix: f32,
         beta2: f32,
         second_mix: f32,
+        epsilon: f32,
+        embedding_decay: f32,
         channel_mean: f32,
     ) {
         let (slot, word, mask, bi, count): (u32, u32, u32, u32, u32);
@@ -2033,7 +2036,7 @@ pub mod kernels {
         mad.wide.u32(p, bi, 16, scalars);
         ld.global.v4.f32((rate, decay, bc1, root), [p]);
         div.rn.f32(speed, rate, bc1);
-        mul.rn.f32(shrink, rate, decay);
+        mul.rn.f32(shrink, rate, embedding_decay);
         sub.rn.f32(shrink, 1.0, shrink);
 
         note("the state of the word");
@@ -2205,6 +2208,7 @@ pub mod kernels {
         for j in 0..32 {
             adamw(
                 value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+                epsilon,
             );
         }
         for k in 0..8 {
@@ -2249,6 +2253,7 @@ pub mod kernels {
         first_mix: f32,
         beta2: f32,
         second_mix: f32,
+        epsilon: f32,
     ) {
         let (block, t, slot, layer, mask, bi, count, index): (
             u32,
@@ -2355,6 +2360,7 @@ pub mod kernels {
         for j in 0..8 {
             adamw(
                 value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+                epsilon,
             );
         }
         for k in 0..2 {

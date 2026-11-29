@@ -931,6 +931,16 @@ for seed in 11 17 23 29 37 41; do
 done
 ```
 
+#### AdamW schedules for compact models
+
+`capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON
+PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY]` uses the same mask-92 model as
+`capri-wsd`. `constant` starts at the requested rate.
+`warmup-constant`, `cosine` and `wsd` start with a 2% linear warmup.
+`cosine` decays to zero over the rest of the budget. `wsd` holds the
+rate through 80% of the budget and then decays to zero. The optional
+embedding decay replaces the shared decay for the tied embeddings.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,

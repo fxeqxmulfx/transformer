@@ -37,16 +37,16 @@ pub(crate) struct Scalars {
 
 impl Scalars {
     pub fn new(step: u32, optimizer: AdamW) -> Self {
-        Self::with_plan(step, step, optimizer, AdamWPlan::Fast)
+        assert!(optimizer.embedding_decay == optimizer.weight_decay);
+        Self::with_plan(step, step, optimizer, AdamWPlan::FAST)
     }
 
     pub fn with_plan(step: u32, budget: u32, optimizer: AdamW, plan: AdamWPlan) -> Self {
-        assert!(optimizer.embedding_decay == optimizer.weight_decay);
         Self {
             rate: plan.rate(optimizer.learning_rate, step, budget) as f32,
             decay: optimizer.weight_decay,
-            bc1: (1.0 - AdamWPlan::BETA1.powi(step as i32)) as f32,
-            bc2root: (1.0 - plan.beta2().powi(step as i32)).sqrt() as f32,
+            bc1: (1.0 - plan.beta1.powi(step as i32)) as f32,
+            bc2root: (1.0 - plan.beta2.powi(step as i32)).sqrt() as f32,
         }
     }
 }
