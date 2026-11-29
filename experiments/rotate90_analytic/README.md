@@ -938,7 +938,8 @@ PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY]` uses the same mask-92 model as
 `capri-wsd`. `constant` starts at the requested rate.
 `warmup-constant`, `cosine` and `wsd` start with a 2% linear warmup.
 `cosine` decays to zero over the rest of the budget. `wsd` holds the
-rate through 80% of the budget and then decays to zero. The optional
+rate through 80% of the budget and then decays to zero. `flat-cosine`
+uses that same decay after starting at the peak rate. The optional
 embedding decay replaces the shared decay for the tied embeddings.
 
 ### capri-mini activation sweep

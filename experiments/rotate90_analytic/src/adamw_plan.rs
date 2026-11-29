@@ -8,6 +8,7 @@ enum Schedule {
     Wsd,
     Constant,
     WarmupConstant,
+    FlatCosine,
     Cosine,
 }
 
@@ -38,8 +39,13 @@ impl AdamWPlan {
             "wsd" => Schedule::Wsd,
             "constant" => Schedule::Constant,
             "warmup-constant" => Schedule::WarmupConstant,
+            "flat-cosine" => Schedule::FlatCosine,
             "cosine" => Schedule::Cosine,
-            _ => return Err("schedule must be wsd, constant, warmup-constant or cosine".into()),
+            _ => {
+                return Err(
+                    "schedule must be wsd, constant, warmup-constant, flat-cosine or cosine".into(),
+                );
+            }
         };
         if !(0.0..1.0).contains(&beta1) || !(0.0..1.0).contains(&beta2) {
             return Err("AdamW betas must be finite and in [0, 1)".into());
@@ -61,6 +67,7 @@ impl AdamWPlan {
             Schedule::Wsd => "wsd",
             Schedule::Constant => "constant",
             Schedule::WarmupConstant => "warmup-constant",
+            Schedule::FlatCosine => "flat-cosine",
             Schedule::Cosine => "cosine",
         }
     }
@@ -68,7 +75,7 @@ impl AdamWPlan {
     pub fn warmup(self, budget: u32) -> u32 {
         match self.schedule {
             Schedule::Fast => 10,
-            Schedule::Constant => 0,
+            Schedule::Constant | Schedule::FlatCosine => 0,
             _ => (budget / 50).max(1),
         }
     }
@@ -76,7 +83,7 @@ impl AdamWPlan {
     /// The update at the plateau's last rate. Cosine decay starts on the next one.
     pub fn cooldown_start(self, budget: u32) -> u32 {
         match self.schedule {
-            Schedule::Wsd => budget - budget / 5,
+            Schedule::Wsd | Schedule::FlatCosine => budget - budget / 5,
             Schedule::Cosine => self.warmup(budget),
             _ => budget,
         }
@@ -138,6 +145,11 @@ mod tests {
         assert_eq!(first.bc1, 0.2);
         assert_eq!(first.bc2root, 0.1);
         assert_eq!(constant.epsilon, 1e-4);
+        let flat_cosine = AdamWPlan::trial("flat-cosine", 0.8, 0.99, 1e-4)?;
+        assert_eq!(flat_cosine.rate(0.1, 1, 3000), 0.1);
+        assert_eq!(flat_cosine.rate(0.1, 2400, 3000), 0.1);
+        assert!(flat_cosine.rate(0.1, 2401, 3000) < 0.1);
+        assert_eq!(flat_cosine.rate(0.1, 3000, 3000), 0.0);
         Ok(())
     }
 }
