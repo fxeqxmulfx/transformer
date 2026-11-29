@@ -2,6 +2,7 @@ module
 
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCooldown
+public import Transformer.Rotate90.CapriMini.AdamWCenteredBounds
 public import Transformer.Rotate90.CapriMini.BatchGradientBounds
 public import Transformer.Rotate90.CapriMini.CoordinateGrid
 
@@ -79,7 +80,7 @@ def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Opti
   (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
     (batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind fun G =>
       let coeffs := wsdCoefficients bits completed
-      (packCoordinates fun i => scalarStateStepBounds coeffs
+      (packCoordinates fun i => replayScalarStateBounds coeffs
         (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
 
 theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState bits}
@@ -99,7 +100,7 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     | none => simp [hg] at h
     | some G =>
       rw [hg, Option.bind_some] at h
-      let next := fun i => scalarStateStepBounds (wsdCoefficients bits completed)
+      let next := fun i => replayScalarStateBounds (wsdCoefficients bits completed)
         (R.optimizer.get (coordinateIndex i)) (G i)
       change (packCoordinates next).map _ = some T at h
       cases hp : packCoordinates next with
@@ -136,7 +137,7 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
             (s.optimizer i).clock := by
           rw [hm.2.2]
           exact wsdCoefficients_sound bits completed
-        have hStep := scalarStateStepBounds_sound hC (hR.2.2 i) hG
+        have hStep := replayScalarStateBounds_sound hC (hR.2.2 i) hG
           (by norm_num) (by norm_num) hv (packCoordinates_get hp i)
         cases i <;> exact hStep
 

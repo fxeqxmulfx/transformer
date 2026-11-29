@@ -1272,7 +1272,7 @@ Replay the first four updates while retaining the sampled minibatches
 and both AdamW buffers:
 
 ```sh
-LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build Transformer.Grokking.FiniteRecovery.CapriMiniReplay
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build Transformer.Grokking.FiniteRecovery.CapriMiniReplay Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniIntervals.lean 192 --replay 4
 ```
 
@@ -1283,12 +1283,14 @@ both uncorrected moments with rational bias-denominator bounds.
 The rate is min(120, update)/1000 through update 4,800. The cooldown
 bounds the cosine using neighboring dyadic angles and outward rounding.
 
-At 192 fractional bits, the maximum weight widths at updates 1–4 are
-approximately 3.26·10⁻⁴³, 1.82·10⁻³⁷, 4.48·10⁻³¹ and 4.65·10⁻²⁵.
-At 96 fractional bits, the width reaches 0.0342 at update 3 and the
-range checks stop the next update. The two runs use the same scalar
-recurrence. The separate first-step checker uses the tighter
-monotone first-direction enclosure.
+The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
+reuses the previous moments when evaluating the direction at a fixed
+gradient near the middle of the interval. It factors the current
+gradient perturbation and intersects the resulting parameter bounds
+with the direct interval. On a 192-bit grid the maximum weight
+widths at updates 1–3 are 4.50·10⁻⁴⁶, 1.83·10⁻⁴⁰ and 1.02·10⁻³⁴.
+The direct scalar update in `e84035d6` gave 3.26·10⁻⁴³, 1.82·10⁻³⁷
+and 4.48·10⁻³¹ on the same grid.
 
 The command accepts up to 6,000 updates. At that endpoint it checks
 for a positive logit gap on each of the 9,312 equations. The
