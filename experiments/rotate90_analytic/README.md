@@ -1261,6 +1261,16 @@ The checker accepts one to four interleaved binary64 words per
 coordinate and encloses their exact dyadic sum. It can evaluate logit
 gaps directly using a single hidden coordinate in both terms. It
 tries the layer-by-layer enclosure before composing signed differences.
+
+The saved seed-11 binary64 checkpoint at update 6,000 also passes
+a lower logit-gap bound of 1/2 on all 9,312 rows when each coordinate
+is widened by 2⁻¹⁶ in both directions:
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniCheckpoint.lean \
+  experiments/rotate90_analytic/runs/capri-mini-lean-w12x8-seed11-cap6000/terminal.f64 0 9312 1 2 16
+```
+
 The [soundness
 theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniCertificate.lean)
 shows that a passing box solves the real task for every weight vector
