@@ -44,7 +44,13 @@ fn relative(got: &[f32], want: &[f64]) -> f64 {
 fn schedule_of(cuda: &Cuda, count: usize) -> Result<(Schedule, Vec<Row>)> {
     let batch = rows(count, 7);
     let heldout = rows(HALF, 8);
-    let schedule = Schedule::new(cuda, &[batch.clone()], &heldout, AdamW::ABMOD32_FAST)?;
+    let schedule = Schedule::new(
+        cuda,
+        &[batch.clone()],
+        &heldout,
+        AdamW::ABMOD32_FAST,
+        AdamWPlan::Fast,
+    )?;
     Ok((schedule, batch))
 }
 

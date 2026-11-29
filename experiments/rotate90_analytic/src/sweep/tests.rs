@@ -98,6 +98,36 @@ fn ties_keep_the_first_best_step() {
     );
 }
 
+#[test]
+fn full_budget_curve_can_continue_after_the_first_perfect_score() -> Result<()> {
+    let dir = test_directory()?;
+    fs::create_dir(&dir)?;
+    let layers = NonZeroU16::new(16).unwrap();
+    let weight_bytes = (crate::data::P + usize::from(layers.get()) * 32) * 32 * size_of::<f32>();
+    fs::File::create(dir.join("best.f32"))?.set_len(weight_bytes as u64)?;
+    fs::write(
+        dir.join("curve.csv"),
+        format!(
+            "{}\n0,0,{HALF},1,0\n1,{HALF},{HALF},0.1,1\n2,{HALF},{HALF},0.09,2\n",
+            report::CURVE_HEADER
+        ),
+    )?;
+    fs::write(
+        dir.join("result.csv"),
+        format!("{}\n2,{HALF},1,{HALF},1,1\n", report::STATS_HEADER),
+    )?;
+
+    let complete = report::read_stack_result(&dir, 2, layers, false);
+    let early_stop = report::read_stack_result(&dir, 2, layers, true);
+    let unfinished = report::read_stack_result(&dir, 3, layers, false);
+    fs::remove_dir_all(dir)?;
+    let stats = complete?;
+    assert_eq!((stats.step, stats.first100), (2, Some(1)));
+    assert!(early_stop.is_err());
+    assert!(unfinished.is_err());
+    Ok(())
+}
+
 /// What one mask gives when the single-model engine trains it alone.
 struct Single {
     /// The curve without its times.
@@ -320,7 +350,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
 
     let case = dir.join("case-068");
     let saved_curve = fs::read(case.join("curve.csv"))?;
-    let stats = report::read_stack_result(&case, CAP, layers)?;
+    let stats = report::read_stack_result(&case, CAP, layers, true)?;
     assert_eq!(stats.step, CAP);
     // The forward pass of the sweep is in BF16, which is not quite what the FP32 engine scores.
     let fp32 = fp32_score(layers, 68, &case.join("best.f32"))?;
@@ -352,7 +382,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
     let layers: NonZeroU16 = 64u16.try_into()?;
     depth::run_queue(layers, 11, 1, &deeper, 511..512)?;
     assert_eq!(
-        report::read_stack_result(&deeper.join("case-511"), 1, layers)?.step,
+        report::read_stack_result(&deeper.join("case-511"), 1, layers, true)?.step,
         1
     );
     fs::remove_dir_all(dir)?;
@@ -394,7 +424,7 @@ fn gpu_depth_queue_stops_masks_that_are_right_everywhere() -> Result<()> {
     let mut early = 0;
     for mask in 6..14 {
         let case = dir.join(format!("case-{mask:03}"));
-        let stats = report::read_stack_result(&case, CAP, layers)?;
+        let stats = report::read_stack_result(&case, CAP, layers, true)?;
         let lines = fs::read_to_string(case.join("curve.csv"))?.lines().count();
         match stats.first100 {
             Some(step) => {

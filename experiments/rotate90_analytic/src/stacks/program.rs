@@ -1921,13 +1921,24 @@ pub mod kernels {
     /// One AdamW update of a value and its state: `p` is the weight, `m` and `v` its moments, and
     /// `g` its gradient, which is used up. `speed` is the learning rate over the bias correction of
     /// `m`, and `root` the square root of the one of `v`.
-    fn adamw(p: f32, m: f32, v: f32, g: f32, speed: f32, shrink: f32, root: f32) {
+    fn adamw(
+        p: f32,
+        m: f32,
+        v: f32,
+        g: f32,
+        speed: f32,
+        shrink: f32,
+        root: f32,
+        first_mix: f32,
+        beta2: f32,
+        second_mix: f32,
+    ) {
         let z: f32;
         sub.rn.f32(z, g, m);
-        fma.rn.f32(m, 0.1, z, m);
+        fma.rn.f32(m, first_mix, z, m);
         mul.rn.f32(z, g, g);
-        mul.rn.f32(v, v, 0.98);
-        fma.rn.f32(v, 0.02, z, v);
+        mul.rn.f32(v, v, beta2);
+        fma.rn.f32(v, second_mix, z, v);
         sqrt.rn.f32(z, v);
         div.rn.f32(z, z, root);
         add.rn.f32(z, z, 1e-8);
@@ -1958,6 +1969,9 @@ pub mod kernels {
         params_bytes: u32,
         column: u32,
         cap: u32,
+        first_mix: f32,
+        beta2: f32,
+        second_mix: f32,
     ) {
         let (slot, word, mask, bi, count): (u32, u32, u32, u32, u32);
         let (p, q): (u64, u64);
@@ -2154,7 +2168,9 @@ pub mod kernels {
             }
         }
         for j in 0..32 {
-            adamw(value[j], m[j], v[j], g[j], speed, shrink, root);
+            adamw(
+                value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+            );
         }
         for k in 0..8 {
             st.global.v4.f32(
@@ -2195,6 +2211,9 @@ pub mod kernels {
         depth: u32,
         column: u32,
         cap: u32,
+        first_mix: f32,
+        beta2: f32,
+        second_mix: f32,
     ) {
         let (block, t, slot, layer, mask, bi, count, index): (
             u32,
@@ -2299,7 +2318,9 @@ pub mod kernels {
             }
         }
         for j in 0..8 {
-            adamw(value[j], m[j], v[j], g[j], speed, shrink, root);
+            adamw(
+                value[j], m[j], v[j], g[j], speed, shrink, root, first_mix, beta2, second_mix,
+            );
         }
         for k in 0..2 {
             st.global.v4.f32(
@@ -2341,6 +2362,7 @@ pub mod kernels {
         columns: u32,
         column: u32,
         cap: u32,
+        stop_at_perfect: u32,
         init: u32,
         warps: u32,
         rows: u32,
@@ -2426,6 +2448,9 @@ pub mod kernels {
             st.global.u32([q], correct);
         }
         setp.eq.u32(all_right, correct, rows);
+        let first_perfect: pred;
+        setp.ne.u32(first_perfect, stop_at_perfect, 0);
+        and.pred(all_right, all_right, first_perfect);
         not.pred(finite, finite);
         or.pred(all_right, all_right, finite);
         if all_right {

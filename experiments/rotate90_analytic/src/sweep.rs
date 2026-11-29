@@ -11,7 +11,7 @@ mod tests;
 mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
-pub(crate) use depth::{run_activation, run_initialization};
+pub(crate) use depth::{run_activation, run_initialization, run_wsd};
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
@@ -115,7 +115,8 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
     } else {
         atomic_write(&manifest, protocol(seed, cap).as_bytes())?;
     }
-    let (pending, mut output) = load_queue(seed, cap, directory, queue, None, Placement::COUNT)?;
+    let (pending, mut output) =
+        load_queue(seed, cap, directory, queue, None, Placement::COUNT, true)?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -134,6 +135,7 @@ fn load_queue(
     queue: impl IntoIterator<Item = u16>,
     depth: Option<NonZeroU16>,
     total: u16,
+    stop_at_perfect: bool,
 ) -> Result<(Vec<Placement>, wave::Output<'_>)> {
     let mut completed = Vec::new();
     let mut pending = Vec::new();
@@ -144,7 +146,7 @@ fn load_queue(
                 return Err(format!("mask does not match {}", path.display()).into());
             }
             let stats = match depth {
-                Some(depth) => report::read_stack_result(&path, cap, depth)?,
+                Some(depth) => report::read_stack_result(&path, cap, depth, stop_at_perfect)?,
                 None => report::read_result(&path, cap)?,
             };
             completed.push((Placement(id), stats));

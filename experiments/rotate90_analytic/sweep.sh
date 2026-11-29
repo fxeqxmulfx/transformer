@@ -17,17 +17,21 @@ show_report() {
 }
 
 case "${1:-depth}" in
-    capri-mini|rotate90|rotate90-argand)
+    capri-mini|capri-wsd|rotate90|rotate90-argand)
         command=$1
         layers=${2:-16}
         seed=${3:-11}
-        cap=${4:-20000}
+        default_cap=20000
+        if [[ $command == capri-wsd ]]; then
+            default_cap=3000
+        fi
+        cap=${4:-$default_cap}
         default_mask=92
         if [[ $command == rotate90-argand ]]; then
             default_mask=28
         fi
         mask=${5-$default_mask}
-        if (( $# > 5 )) || [[ $command == capri-mini && $# -gt 4 ]] ||
+        if (( $# > 5 )) || [[ $command == capri-* && $# -gt 4 ]] ||
             [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
             echo "See $0 --help for $command arguments." >&2
             exit 2
@@ -203,8 +207,9 @@ case "${1:-depth}" in
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|{capri-mini|capri-wsd} [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
         echo "capri-mini starts or resumes W32 ReLU with mask 92 and Gaussian variance 2/32 for E and FFN (defaults: 16 layers, seed 11, 20000 updates)."
+        echo "capri-wsd uses capri-mini with AdamW (beta1 0.9, beta2 0.95), 2% linear warmup and 20% cosine decay to zero (defaults: 16 layers, seed 11, 3000 updates)."
         echo "rotate90 runs the historical W32 benchmark with embedding variance 1/32 and mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]] compares the capri-mini activations at depth 256."

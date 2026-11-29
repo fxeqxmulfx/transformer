@@ -3,6 +3,7 @@
 //! masks.
 use super::{CHUNK, Pending, Schedule, Stacks, gpu};
 use crate::activations::Activation;
+use crate::adamw_plan::AdamWPlan;
 use crate::data::{HALF, P, Row, Sampler, Split};
 use crate::initialization::Initialization;
 use crate::{AdamW, Placement, Result};
@@ -74,6 +75,7 @@ pub(crate) struct Shape {
     pub scale: f32,
     pub activation: Activation,
     pub initialization: Initialization,
+    pub adamw: AdamWPlan,
 }
 
 impl Shape {
@@ -87,6 +89,7 @@ impl Shape {
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
+            adamw: AdamWPlan::Fast,
         }
     }
 }
@@ -139,7 +142,13 @@ pub(super) fn run_from(
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
     stacks.activation = activation;
-    let schedule = Schedule::new(&stacks.cuda, &batches, &split.heldout, optimizer)?;
+    let schedule = Schedule::new(
+        &stacks.cuda,
+        &batches,
+        &split.heldout,
+        optimizer,
+        shape.adamw,
+    )?;
     drop(batches);
     println!(
         "Depth {depth}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
@@ -196,14 +205,14 @@ pub(super) fn run_from(
         if fresh.contains(&1) {
             stacks.refresh()?;
             stacks.score(&schedule, 0, true)?;
-            stacks.finish(0, cap, true)?;
+            stacks.finish(0, &schedule, true)?;
         }
         for column in 0..columns {
             stacks.train(&schedule, column)?;
             stacks.update::<false>(&schedule, column)?;
             stacks.refresh()?;
             stacks.score(&schedule, column, false)?;
-            stacks.finish(column, cap, false)?;
+            stacks.finish(column, &schedule, false)?;
             marks[column as usize + 1].record()?;
         }
         let log = stacks.read_log(slots)?;
@@ -241,7 +250,7 @@ pub(super) fn run_from(
                 }
                 cases.observe(mask, step, correct, loss, seconds)?;
                 busy.scored = true;
-                let finished = correct == HALF || step == cap;
+                let finished = (shape.adamw.stop_at_perfect() && correct == HALF) || step == cap;
                 #[cfg(test)]
                 if finished || step == base + columns {
                     cases.checkpoint(mask, step, finished, || {

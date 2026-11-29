@@ -4,6 +4,7 @@ use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave,
 use crate::{
     Result,
     activations::Activation,
+    adamw_plan::AdamWPlan,
     data::HALF,
     initialization::Initialization,
     stacks::{self, Cases},
@@ -113,6 +114,35 @@ pub(crate) fn run_initialization(
     )
 }
 
+pub(crate) fn run_wsd(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Result<()> {
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
+    let initialization = Initialization::EMBEDDING_HE;
+    let adamw = AdamWPlan::Wsd;
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        [mask],
+        Some(Selection {
+            shape: stacks::Shape {
+                initialization,
+                adamw,
+                ..stacks::Shape::at_depth(usize::from(depth.get()))
+            },
+            scale_record: format!(
+                "scale_depth={depth}\ninitialization={}\nadamw=wsd\nbeta1={}\nbeta2={}\nwarmup={}\ncooldown_start={}\nmin_lr=0\nstop=budget",
+                initialization.0,
+                AdamWPlan::BETA1,
+                adamw.beta2(),
+                adamw.warmup(cap),
+                adamw.cooldown_start(cap),
+            ),
+            masks: &[mask],
+        }),
+    )
+}
+
 /// A calibration coefficient is measured directly and need not correspond to an integer depth.
 #[cfg(test)]
 pub(crate) fn run_depth_mask_at_scale(
@@ -189,7 +219,15 @@ fn run(
     } else {
         atomic_write(&manifest, protocol.as_bytes())?;
     }
-    let (pending, mut output) = load_queue(seed, cap, directory, queue, Some(depth), total)?;
+    let (pending, mut output) = load_queue(
+        seed,
+        cap,
+        directory,
+        queue,
+        Some(depth),
+        total,
+        shape.adamw.stop_at_perfect(),
+    )?;
     let mut recorder = Recorder {
         active: directory.join("active"),
         output: &mut output,

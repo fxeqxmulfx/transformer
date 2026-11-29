@@ -6,6 +6,7 @@
 //! the norms, the residual sums and the loss are in FP32. The backward pass is all in FP32, and
 //! takes the factors of the products unrounded.
 use crate::activations::Activation;
+use crate::adamw_plan::AdamWPlan;
 use crate::batch::{Batches, Scalars, pack};
 use crate::data::{HALF, P, Row};
 use crate::{AdamW, Placement, Result};
@@ -45,6 +46,9 @@ fn padded(rows: &[Row]) -> Vec<u32> {
 /// the GPU. A slot reads those of its own update.
 pub(crate) struct Schedule {
     cap: u32,
+    plan: AdamWPlan,
+    /// The first-moment update fraction, second-moment decay and its update fraction.
+    moments: [f32; 3],
     batches: Batches,
     /// What each kernel reads by the index of the update.
     counts: Buffer<u32>,
@@ -58,16 +62,24 @@ impl Schedule {
         batches: &[Vec<Row>],
         heldout: &[Row],
         optimizer: AdamW,
+        plan: AdamWPlan,
     ) -> Result<Self> {
         let packed = Batches::new(cuda, batches)?;
         let mut scalars = Vec::with_capacity(4 * batches.len());
-        for step in 1..=batches.len() as u32 {
-            let s = Scalars::new(step, optimizer);
+        let cap = batches.len() as u32;
+        for step in 1..=cap {
+            let s = Scalars::with_plan(step, cap, optimizer, plan);
             scalars.extend([s.rate, s.decay, s.bc1, s.bc2root]);
         }
         let counts: Vec<u32> = batches.iter().map(|rows| rows.len() as u32).collect();
         Ok(Self {
-            cap: batches.len() as u32,
+            cap,
+            plan,
+            moments: [
+                (1.0 - AdamWPlan::BETA1) as f32,
+                plan.beta2() as f32,
+                (1.0 - plan.beta2()) as f32,
+            ],
             counts: cuda.upload(&counts)?,
             scalars: cuda.upload(&scalars)?,
             heldout: cuda.upload(&padded(heldout))?,
@@ -285,6 +297,7 @@ impl Stacks {
     fn update<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
         let layers = (self.slots * self.depth) as u32;
         let first = schedule.batches.at(0);
+        let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
             self.kernels.update_words::<PROBE>(
                 Grid::new(self.slots as u32, P as u32),
@@ -303,6 +316,9 @@ impl Stacks {
                 self.stride(),
                 column,
                 schedule.cap,
+                first_mix,
+                beta2,
+                second_mix,
             )?;
             self.kernels.update_matrices::<PROBE>(
                 Grid::new(layers, 128),
@@ -319,6 +335,9 @@ impl Stacks {
                 self.depth as u32,
                 column,
                 schedule.cap,
+                first_mix,
+                beta2,
+                second_mix,
             )?;
         }
         Ok(())
@@ -357,7 +376,7 @@ impl Stacks {
     }
 
     /// Close a column of the log.
-    fn finish(&self, column: u32, cap: u32, init: bool) -> Result<()> {
+    fn finish(&self, column: u32, schedule: &Schedule, init: bool) -> Result<()> {
         unsafe {
             self.kernels.finish(
                 Grid::new(self.slots as u32, 128),
@@ -373,7 +392,8 @@ impl Stacks {
                 self.fresh.ptr(),
                 CHUNK + 1,
                 column,
-                cap,
+                schedule.cap,
+                u32::from(schedule.plan.stop_at_perfect()),
                 u32::from(init),
                 PARTIALS,
                 HALF as u32,

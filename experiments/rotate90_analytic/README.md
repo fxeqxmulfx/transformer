@@ -747,6 +747,26 @@ With seed 11, the first perfect held-out scores came at updates 2,019,
 and depth-512 scores, losses and best weights reproduced the corresponding
 `embedding-he` runs exactly.
 
+### capri-mini AdamW WSD
+
+The experiment asks how capri-mini trains with AdamW using a linear warmup, a
+stable learning rate and a cosine decay to zero. AdamW uses `beta1 = 0.9`,
+`beta2 = 0.95`, epsilon `1e-8`, peak learning rate `0.1` and decoupled
+weight decay `0.0001` for both the embeddings and the FFN matrices.
+Warmup takes the first 2% of the update budget and cosine decay the last 20%.
+Phase lengths round down to whole updates, with at least one warmup update.
+With the default 3,000 updates, the rate reaches 0.1 at update 60, stays
+there through update 2,400, reaches 0.05 at update 2,700 and is zero at
+update 3,000. Evaluation records the first perfect held-out score and
+training continues through the budget unless a nonfinite loss occurs.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh capri-wsd 256 11 3000
+```
+
+The default output path under this experiment is
+`runs/capri-wsd-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,

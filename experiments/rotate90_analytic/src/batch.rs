@@ -1,5 +1,6 @@
 //! What the kernels that train many updates in a row read of the batches: equations packed into
 //! words, the rows that look up each word, and the constants of each AdamW update.
+use crate::adamw_plan::AdamWPlan;
 use crate::data::{BATCH, P, Row};
 use crate::{AdamW, Result};
 use kernite_cuda::{Buffer, Cuda, Ptr};
@@ -36,13 +37,16 @@ pub(crate) struct Scalars {
 
 impl Scalars {
     pub fn new(step: u32, optimizer: AdamW) -> Self {
+        Self::with_plan(step, step, optimizer, AdamWPlan::Fast)
+    }
+
+    pub fn with_plan(step: u32, budget: u32, optimizer: AdamW, plan: AdamWPlan) -> Self {
         assert!(optimizer.embedding_decay == optimizer.weight_decay);
-        let rate = optimizer.learning_rate * (f64::from(step) / 10.0).min(1.0);
         Self {
-            rate: rate as f32,
+            rate: plan.rate(optimizer.learning_rate, step, budget) as f32,
             decay: optimizer.weight_decay,
-            bc1: (1.0 - 0.9_f64.powi(step as i32)) as f32,
-            bc2root: (1.0 - 0.98_f64.powi(step as i32)).sqrt() as f32,
+            bc1: (1.0 - AdamWPlan::BETA1.powi(step as i32)) as f32,
+            bc2root: (1.0 - plan.beta2().powi(step as i32)).sqrt() as f32,
         }
     }
 }

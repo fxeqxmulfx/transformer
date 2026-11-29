@@ -53,10 +53,15 @@ impl Stats {
 }
 
 pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
-    read_curve(path, cap, 4 * 4128, None)
+    read_curve(path, cap, 4 * 4128, None, true)
 }
 
-pub(super) fn read_stack_result(path: &Path, cap: u32, depth: NonZeroU16) -> Result<Stats> {
+pub(super) fn read_stack_result(
+    path: &Path,
+    cap: u32,
+    depth: NonZeroU16,
+    stop_at_perfect: bool,
+) -> Result<Stats> {
     let failure = path.join("nonfinite.txt");
     let nonfinite_at = if failure.try_exists()? {
         Some(fs::read_to_string(failure)?.trim_end().parse()?)
@@ -64,7 +69,13 @@ pub(super) fn read_stack_result(path: &Path, cap: u32, depth: NonZeroU16) -> Res
         None
     };
     let weight_bytes = (P + usize::from(depth.get()) * 32) * 32 * size_of::<f32>();
-    read_curve(path, cap, weight_bytes as u64, nonfinite_at)
+    read_curve(
+        path,
+        cap,
+        weight_bytes as u64,
+        nonfinite_at,
+        stop_at_perfect,
+    )
 }
 
 fn read_curve(
@@ -72,6 +83,7 @@ fn read_curve(
     cap: u32,
     weight_bytes: u64,
     nonfinite_at: Option<u32>,
+    stop_at_perfect: bool,
 ) -> Result<Stats> {
     let curve = fs::read_to_string(path.join("curve.csv"))?;
     let mut stats = Stats {
@@ -97,7 +109,7 @@ fn read_curve(
             || !seconds.is_finite()
             || seconds < 0.0
             || fields.next().is_some()
-            || stats.first100.is_some()
+            || (stop_at_perfect && stats.first100.is_some())
             || step > cap
         {
             return Err(format!("invalid curve in {}", path.display()).into());
@@ -105,9 +117,10 @@ fn read_curve(
         stats.observe(step, correct);
         length += 1;
     }
+    let perfect_stop = stop_at_perfect && stats.first100.is_some();
     let valid_stop = match nonfinite_at {
-        Some(step) => step as usize == length && step <= cap && stats.first100.is_none(),
-        None => length > 0 && (stats.step == cap || stats.first100.is_some()),
+        Some(step) => step as usize == length && step <= cap && !perfect_stop,
+        None => length > 0 && (stats.step == cap || perfect_stop),
     };
     let weights = path.join("best.f32");
     let valid_weights = if length > 0 {

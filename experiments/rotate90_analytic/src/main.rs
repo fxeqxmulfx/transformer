@@ -13,6 +13,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod activations;
+mod adamw_plan;
 mod batch;
 mod check;
 mod cohort;
@@ -476,6 +477,9 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        [cmd, depth, seed, cap, directory] if cmd == "capri-wsd" => {
+            sweep::run_wsd(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
+        }
         [cmd, depth, seed, cap, directory, mask @ ..]
             if cmd == "capri-mini" || cmd == "rotate90" =>
         {
@@ -551,7 +555,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | {capri-mini|capri-wsd} DEPTH SEED CAP DIRECTORY | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }
