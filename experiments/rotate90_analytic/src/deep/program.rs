@@ -6,7 +6,12 @@
 //! tile per lane: lane `8 g + i` holds rows `8 g..8 g + 8` and the `i`-th group of columns.
 //! The two layouts exchange data through a buffer of 32 channels by 32 rows in shared memory.
 //! The matrices stay in global memory, so a stack may be deeper than shared memory holds. The
-//! training kernel reads them from shared memory, into which it copies one layer ahead.
+//! training kernel reads them from shared memory, into which it copies one layer ahead. Its
+//! readout reads E and the class table from there too.
+//!
+//! Instructions that a launch executes once cost a warp four to eight cycles each, because they
+//! are not in the instruction cache, where one in a loop costs about one. What runs once per
+//! launch is therefore kept in run-time loops.
 #[kernite_macros::kernels]
 pub mod kernels {
     pub const P: usize = 97;
@@ -172,6 +177,45 @@ pub mod kernels {
         bar.warp.sync(ALL);
     }
 
+    /// `scores` with the class table in shared memory, at `classes`.
+    fn scores_shared(z: [f32; 96], rows: u32, classes: u32) {
+        for j in 0..96 {
+            mov.f32(z[j], 0.0);
+        }
+        let (xs, ys, left): (u32, u32, u32);
+        let more: pred;
+        mov.u32(xs, rows);
+        mov.u32(ys, classes);
+        mov.u32(left, 8);
+        label(next);
+        for u in 0..4 {
+            let (x, y): ([f32; 8], [f32; 12]);
+            ld.shared.v4.f32((x[0], x[1], x[2], x[3]), [xs + 128 * u]);
+            ld.shared
+                .v4
+                .f32((x[4], x[5], x[6], x[7]), [xs + 128 * u + 16]);
+            for j in 0..3 {
+                ld.shared.v4.f32(
+                    (y[4 * j], y[4 * j + 1], y[4 * j + 2], y[4 * j + 3]),
+                    [ys + 4 * (CLASS_STRIDE * u + 32 * j)],
+                );
+            }
+            for r in 0..8 {
+                for c in 0..12 {
+                    fma.rn.f32(z[12 * r + c], x[r], y[c], z[12 * r + c]);
+                }
+            }
+        }
+        add.u32(xs, xs, 4 * GROUP);
+        add.u32(ys, ys, 16 * CLASS_STRIDE);
+        sub.u32(left, left, 1);
+        setp.ne.u32(more, left, 0);
+        if more {
+            bra.uni(next);
+        }
+        bar.warp.sync(ALL);
+    }
+
     /// `layer` with the matrix in shared memory, at `stage`, where the lane's columns begin.
     fn layer_shared<const FIRST: bool>(tile: [f32; 32], rows: u32, stage: u32) {
         if FIRST {
@@ -192,6 +236,85 @@ pub mod kernels {
                     fma.rn.f32(tile[8 * e + r], x[r], y[e], tile[8 * e + r]);
                 }
             }
+        }
+        bar.warp.sync(ALL);
+    }
+
+    /// Copy E below its last word into shared memory, three words for each lane.
+    fn stage_words(words: u32, params: u64, lane: u32) {
+        let (word, at): (u32, u32);
+        let p: u64;
+        let v: [f32; 96];
+        for w in 0..3 {
+            add.u32(word, lane, 32 * w);
+            mad.wide.u32(p, word, 4 * W, params);
+            for q in 0..8 {
+                let j = 32 * w + 4 * q;
+                ld.global
+                    .v4
+                    .f32((v[j], v[j + 1], v[j + 2], v[j + 3]), [p + 16 * q]);
+            }
+        }
+        for w in 0..3 {
+            add.u32(word, lane, 32 * w);
+            mad.lo.u32(at, word, 4 * W, words);
+            for q in 0..8 {
+                let j = 32 * w + 4 * q;
+                st.shared
+                    .v4
+                    .f32([at + 16 * q], (v[j], v[j + 1], v[j + 2], v[j + 3]));
+            }
+        }
+    }
+
+    /// Copy the class table into shared memory, the channel of the lane.
+    fn stage_classes(table: u32, classes: u64, lane: u32) {
+        let at: u32;
+        let p: u64;
+        let v: [f32; 100];
+        mad.wide.u32(p, lane, 4 * CLASS_STRIDE, classes);
+        mad.lo.u32(at, lane, 4 * CLASS_STRIDE, table);
+        for q in 0..25 {
+            let j = 4 * q;
+            ld.global
+                .v4
+                .f32((v[j], v[j + 1], v[j + 2], v[j + 3]), [p + 16 * q]);
+        }
+        for q in 0..25 {
+            let j = 4 * q;
+            st.shared
+                .v4
+                .f32([at + 16 * q], (v[j], v[j + 1], v[j + 2], v[j + 3]));
+        }
+    }
+
+    /// `layer_shared` with a run-time loop, which has an eighth of the code.
+    fn layer_loop(tile: [f32; 32], rows: u32, stage: u32) {
+        let (xs, ys, left): (u32, u32, u32);
+        let more: pred;
+        mov.u32(xs, rows);
+        mov.u32(ys, stage);
+        mov.u32(left, 8);
+        label(next);
+        for u in 0..4 {
+            let (x, y): ([f32; 8], [f32; 4]);
+            ld.shared.v4.f32((x[0], x[1], x[2], x[3]), [xs + 128 * u]);
+            ld.shared
+                .v4
+                .f32((x[4], x[5], x[6], x[7]), [xs + 128 * u + 16]);
+            ld.shared.v4.f32((y[0], y[1], y[2], y[3]), [ys + 128 * u]);
+            for e in 0..4 {
+                for r in 0..8 {
+                    fma.rn.f32(tile[8 * e + r], x[r], y[e], tile[8 * e + r]);
+                }
+            }
+        }
+        add.u32(xs, xs, 4 * GROUP);
+        add.u32(ys, ys, 512);
+        sub.u32(left, left, 1);
+        setp.ne.u32(more, left, 0);
+        if more {
+            bra.uni(next);
         }
         bar.warp.sync(ALL);
     }
@@ -528,28 +651,6 @@ pub mod kernels {
         div.rn.f32(out, q, n);
     }
 
-    /// One round of the chain over the classes of the readout: the gradient of the classes
-    /// `32 J .. 32 J + 32`, in the tile layout of `z`, through the exchange buffer. `table` is E
-    /// at the lane's columns.
-    fn readout_round<const J: usize, const FIRST: bool>(
-        dh: [f32; 32],
-        z: [f32; 96],
-        tile_at: u32,
-        rows_at: u32,
-        table: u64,
-    ) {
-        let t: [f32; 32];
-        let columns: u64;
-        for e in 0..4 {
-            for r in 0..8 {
-                mov.f32(t[8 * e + r], z[12 * r + 4 * J + e]);
-            }
-        }
-        put_tile(tile_at, t);
-        add.u64(columns, table, 128 * 32 * J);
-        layer::<FIRST, 128>(dh, rows_at, columns);
-    }
-
     /// One training batch, forward and backward. One warp per 32 rows of `tokens`, which are
     /// padded to whole warps. For each layer the rows `r` after its RMSNorm, a reciprocal RMS
     /// and the signs of the preactivations (bit `j` is `pre[j] > 0`), and the gradients of the
@@ -574,6 +675,8 @@ pub mod kernels {
     ) {
         let exchange: shared<[f32; EXCHANGE], 16>;
         let stage: shared<[f32; 2 * W * W], 16>;
+        let words: shared<[f32; 96 * W], 16>;
+        let table: shared<[f32; W * CLASS_STRIDE], 16>;
         let (lane, group, i, row, start): (u32, u32, u32, u32, u32);
         mov.u32(lane, tid.x);
         and.b32(group, lane, 24);
@@ -584,12 +687,11 @@ pub mod kernels {
 
         note("where the lane's row, tile and columns are");
         let (buffer, row_at, rows_at, tile_at): (u32, u32, u32, u32);
-        let (p, class_columns): (u64, u64);
+        let p: u64;
         mov.u32(buffer, exchange);
         mad.lo.u32(row_at, lane, 4, buffer);
         mad.lo.u32(rows_at, group, 4, buffer);
         mad.lo.u32(tile_at, i, 4 * GROUP, rows_at);
-        mad.wide.u32(class_columns, i, 16, classes);
         let (normal_at, mark_at, dpre_at): (u64, u64, u64);
         mad.wide.u32(normal_at, row, 4 * W, normals);
         mad.wide.u32(mark_at, row, 8, marks);
@@ -600,6 +702,15 @@ pub mod kernels {
         mad.wide.u32(p, row, 4, tokens);
         ld.global.u32(token, [p]);
         embed(x, params, token);
+
+        note("The readout reads E and the class table from shared memory too.");
+        let (words_at, table_at): (u32, u32);
+        mov.u32(words_at, words);
+        mov.u32(table_at, table);
+        stage_words(words_at, params, lane);
+        stage_classes(table_at, classes, lane);
+        mad.lo.u32(words_at, i, 16, words_at);
+        mad.lo.u32(table_at, i, 16, table_at);
 
         note("A matrix product reads the layer's matrix from shared memory. Meanwhile the next");
         note("layer's is read into registers, and then copied to the other half of the buffer.");
@@ -677,7 +788,7 @@ pub mod kernels {
         score_of(last, x, p);
         put_row(row_at, x);
         let z: [f32; 96];
-        scores(z, rows_at, class_columns);
+        scores_shared(z, rows_at, table_at);
         let (tails, m, total): ([f32; 8], [f32; 8], [f32; 8]);
         let peer: f32;
         let first: pred;
@@ -786,9 +897,32 @@ pub mod kernels {
         let readout: u64;
         mad.wide.u32(readout, i, 16, params);
         spread(dl_tails, dlast, group);
-        readout_round::<0, true>(dh, z, tile_at, rows_at, readout);
-        readout_round::<1, false>(dh, z, tile_at, rows_at, readout);
-        readout_round::<2, false>(dh, z, tile_at, rows_at, readout);
+        for j in 0..32 {
+            mov.f32(dh[j], 0.0);
+        }
+        let (columns, rounds_left): (u32, u32);
+        let t: [f32; 32];
+        mov.u32(columns, words_at);
+        mov.u32(rounds_left, 3);
+        label(rounds);
+        for e in 0..4 {
+            for r in 0..8 {
+                mov.f32(t[8 * e + r], z[12 * r + e]);
+            }
+        }
+        put_tile(tile_at, t);
+        layer_loop(dh, rows_at, columns);
+        for r in 0..8 {
+            for c in 0..8 {
+                mov.f32(z[12 * r + c], z[12 * r + c + 4]);
+            }
+        }
+        add.u32(columns, columns, 128 * 32);
+        sub.u32(rounds_left, rounds_left, 1);
+        setp.ne.u32(more, rounds_left, 0);
+        if more {
+            bra.uni(rounds);
+        }
         add.u64(p, readout, 96 * 4 * W);
         ld.global.v4.f32((e96[0], e96[1], e96[2], e96[3]), [p]);
         for e in 0..4 {
