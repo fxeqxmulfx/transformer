@@ -293,3 +293,52 @@ fn gpu_restart_and_best_weights() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_depth_queue_preserves_completed_cases_and_matches_fixed_stack() -> Result<()> {
+    let dir = test_directory()?;
+    let layers = 16u16.try_into()?;
+    const CAP: u32 = 12;
+    depth::run_queue(layers, 11, CAP, &dir, 68..69)?;
+
+    let case = dir.join("case-068");
+    let saved_curve = fs::read(case.join("curve.csv"))?;
+    let stats = report::read_stack_result(&case, CAP, layers)?;
+    let timing = dir.join("timing.csv");
+    crate::deep::run(Arm::Abmod32Stack(layers), 11, CAP, &timing, OPTIMIZER)?;
+    assert_eq!(curve(&case.join("curve.csv"))?, curve(&timing)?);
+
+    let weights = fs::read(case.join("best.f32"))?;
+    let weights: Vec<_> = weights
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect();
+    let mut engine = Engine::new(Arm::GridStack(layers, Placement(68)), 11)?;
+    engine.params.write(&weights)?;
+    assert_eq!(engine.score(&Split::new(11).heldout)?.0, stats.best_correct);
+
+    let active = dir.join("active");
+    fs::create_dir(&active)?;
+    fs::write(active.join("curve.csv"), "partial")?;
+    fs::write(active.join("nonfinite.txt"), "0\n")?;
+    assert!(depth::run_queue(17u16.try_into()?, 11, CAP, &dir, 68..70).is_err());
+    depth::run_queue(layers, 11, CAP, &dir, 68..70)?;
+    assert_eq!(fs::read(case.join("curve.csv"))?, saved_curve);
+    assert!(!dir.join("case-069/nonfinite.txt").exists());
+    assert!(!active.exists());
+    assert!(fs::read_to_string(dir.join("report.md"))?.contains("Completed 2/512"));
+
+    let deeper = dir.join("depth64");
+    let layers = 64u16.try_into()?;
+    depth::run_queue(layers, 11, 1, &deeper, 511..512)?;
+    assert_eq!(
+        report::read_stack_result(&deeper.join("case-511"), 1, layers)?.step,
+        1
+    );
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

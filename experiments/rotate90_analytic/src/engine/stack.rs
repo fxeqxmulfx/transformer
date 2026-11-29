@@ -1,18 +1,27 @@
-use super::{Arm, Cuda, Engine, F, P, Result, grid};
+use super::{Arm, Cuda, Engine, F, P, Placement, Result, grid};
 use crate::data::BATCH;
 
 const WIDTH: usize = 32;
 
 struct Block {
     matrix: usize,
-    normalized: F,
+    normalized: Option<F>,
     pre: F,
+    normalized_pre: Option<F>,
+    branch: Option<Branch>,
     output: F,
+}
+
+struct Branch {
+    activated: F,
+    normalized: F,
 }
 
 pub(super) struct Stack {
     layers: Vec<Block>,
     scale: f32,
+    normalize_input: bool,
+    normalize_skip: bool,
 }
 
 impl Stack {
@@ -20,18 +29,37 @@ impl Stack {
         if !arm.is_stack() {
             return Ok(None);
         }
+        let normalize_input = !arm.uses_raw_ffn_input();
+        let normalize_skip = arm.normalizes_sum();
+        let channels = || cuda.alloc(BATCH * WIDTH);
         let mut layers = Vec::with_capacity(arm.depth());
         for i in 0..arm.depth() {
             layers.push(Block {
                 matrix: (P + i * WIDTH) * WIDTH,
-                normalized: cuda.alloc(BATCH * WIDTH)?,
-                pre: cuda.alloc(BATCH * WIDTH)?,
-                output: cuda.alloc(BATCH * WIDTH)?,
+                normalized: (normalize_input || normalize_skip)
+                    .then(channels)
+                    .transpose()?,
+                pre: channels()?,
+                normalized_pre: arm
+                    .grid_site(Placement::PRE_RELU)
+                    .then(channels)
+                    .transpose()?,
+                branch: if arm.normalizes_ffn_output() {
+                    Some(Branch {
+                        activated: channels()?,
+                        normalized: channels()?,
+                    })
+                } else {
+                    None
+                },
+                output: channels()?,
             });
         }
         Ok(Some(Self {
             layers,
             scale: arm.stack_scale(),
+            normalize_input,
+            normalize_skip,
         }))
     }
 
@@ -43,29 +71,67 @@ impl Stack {
         let count = rows * WIDTH;
         let mut state = &gpu.raw;
         for block in &self.layers {
-            gpu.rms(&block.normalized, state.ptr(), rows)?;
+            if let Some(normalized) = &block.normalized {
+                gpu.rms(normalized, state.ptr(), rows)?;
+            }
+            let (ffn_input, skip) = self.inputs(block, state);
             gpu.mm(
                 block.pre.ptr(),
-                block.normalized.ptr(),
+                ffn_input.ptr(),
                 gpu.params.at(block.matrix).unwrap(),
                 rows,
                 WIDTH,
                 WIDTH,
             )?;
+            let pre = block.normalized_pre.as_ref().unwrap_or(&block.pre);
+            if block.normalized_pre.is_some() {
+                gpu.rms(pre, block.pre.ptr(), rows)?;
+            }
+            if let Some(branch) = &block.branch {
+                gpu.activate::<false>(&branch.activated, pre, pre, count)?;
+                gpu.rms(&branch.normalized, branch.activated.ptr(), rows)?;
+            }
             // All three activation buffers have one complete W32 vector per row.
             unsafe {
-                gpu.dense.scaled_residual::<false>(
-                    grid(count),
-                    block.output.ptr(),
-                    state.ptr(),
-                    block.pre.ptr(),
-                    self.scale,
-                    count as u32,
-                )?;
+                if let Some(branch) = &block.branch {
+                    gpu.dense.scaled_residual::<false, false>(
+                        grid(count),
+                        block.output.ptr(),
+                        skip.ptr(),
+                        branch.normalized.ptr(),
+                        self.scale,
+                        count as u32,
+                    )?;
+                } else {
+                    gpu.dense.scaled_residual::<false, true>(
+                        grid(count),
+                        block.output.ptr(),
+                        skip.ptr(),
+                        pre.ptr(),
+                        self.scale,
+                        count as u32,
+                    )?;
+                }
             }
             state = &block.output;
         }
         Ok(self.output())
+    }
+
+    fn inputs<'a>(&self, block: &'a Block, state: &'a F) -> (&'a F, &'a F) {
+        let normalized = block.normalized.as_ref().unwrap_or(state);
+        (
+            if self.normalize_input {
+                normalized
+            } else {
+                state
+            },
+            if self.normalize_skip {
+                normalized
+            } else {
+                state
+            },
+        )
     }
 
     pub(super) fn backward(&self, gpu: &Engine, final_grad: &F, rows: usize) -> Result<()> {
@@ -77,19 +143,39 @@ impl Stack {
             } else {
                 &self.layers[i - 1].output
             };
-            unsafe {
-                gpu.dense.scaled_residual::<true>(
-                    grid(count),
-                    gpu.dpre.ptr(),
-                    upstream.ptr(),
-                    block.pre.ptr(),
-                    self.scale,
-                    count as u32,
-                )?;
+            let (ffn_input, _) = self.inputs(block, input);
+            let pre = block.normalized_pre.as_ref().unwrap_or(&block.pre);
+            if let Some(branch) = &block.branch {
+                unsafe {
+                    gpu.dense.scaled_residual::<true, false>(
+                        grid(count),
+                        gpu.dact.ptr(),
+                        upstream.ptr(),
+                        branch.activated.ptr(),
+                        self.scale,
+                        count as u32,
+                    )?;
+                }
+                gpu.rms_back(gpu.dact.ptr(), branch.activated.ptr(), &gpu.dact, rows)?;
+                gpu.activate::<true>(&gpu.dpre, pre, &gpu.dact, count)?;
+            } else {
+                unsafe {
+                    gpu.dense.scaled_residual::<true, true>(
+                        grid(count),
+                        gpu.dpre.ptr(),
+                        upstream.ptr(),
+                        pre.ptr(),
+                        self.scale,
+                        count as u32,
+                    )?;
+                }
+            }
+            if block.normalized_pre.is_some() {
+                gpu.rms_back(gpu.dpre.ptr(), block.pre.ptr(), &gpu.dpre, rows)?;
             }
             gpu.mm(
                 gpu.gradients.at(block.matrix).unwrap(),
-                gpu.transpose(block.normalized.ptr(), rows, WIDTH)?,
+                gpu.transpose(ffn_input.ptr(), rows, WIDTH)?,
                 gpu.dpre.ptr(),
                 WIDTH,
                 WIDTH,
@@ -103,9 +189,22 @@ impl Stack {
                 WIDTH,
                 WIDTH,
             )?;
-            // The rowwise RMS adjoint reads its complete row before overwriting it.
-            gpu.rms_back(gpu.dinput.ptr(), input.ptr(), &gpu.dinput, rows)?;
-            gpu.add(&gpu.draw, upstream, &gpu.dinput, count)?;
+            // When both paths normalize, sum their gradients before the shared RMS adjoint.
+            match (self.normalize_input, self.normalize_skip) {
+                (true, true) => {
+                    gpu.add(&gpu.dinput, upstream, &gpu.dinput, count)?;
+                    gpu.rms_back(gpu.draw.ptr(), input.ptr(), &gpu.dinput, rows)?;
+                }
+                (true, false) => {
+                    gpu.rms_back(gpu.dinput.ptr(), input.ptr(), &gpu.dinput, rows)?;
+                    gpu.add(&gpu.draw, upstream, &gpu.dinput, count)?;
+                }
+                (false, true) => {
+                    gpu.rms_back(gpu.draw.ptr(), input.ptr(), upstream, rows)?;
+                    gpu.add(&gpu.draw, &gpu.draw, &gpu.dinput, count)?;
+                }
+                (false, false) => gpu.add(&gpu.draw, upstream, &gpu.dinput, count)?,
+            }
             upstream = &gpu.draw;
         }
         Ok(())

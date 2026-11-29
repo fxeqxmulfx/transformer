@@ -28,10 +28,9 @@ enum State {
 
 impl Case {
     fn new(mask: Placement) -> Self {
-        let header = "step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds\n";
         Self {
             mask,
-            curve: header.to_owned(),
+            curve: format!("{}\n", report::CURVE_HEADER),
             stats: Stats::default(),
             state: State::Running,
         }
@@ -68,18 +67,20 @@ pub(super) struct Output<'a> {
     pub directory: &'a Path,
     pub seed: u32,
     pub cap: u32,
+    pub depth: Option<std::num::NonZeroU16>,
     pub completed: Vec<(Placement, Stats)>,
 }
 
 impl Output<'_> {
     pub fn report(&self, running: Option<&[(Placement, Stats)]>) -> Result<()> {
-        report::summary(self.directory, &self.completed)?;
+        report::summary(self.directory, &self.completed, self.depth)?;
         report::progress(
             self.directory,
             self.seed,
             self.cap,
             &self.completed,
             running,
+            self.depth,
         )
     }
 
@@ -123,15 +124,20 @@ impl Output<'_> {
                 fs::remove_file(stale)?;
             }
         }
-        let id = case.mask.0;
-        atomic_write(&active.join("mask.txt"), format!("{id}\n").as_bytes())?;
         fs::write(active.join("curve.csv"), &case.curve)?;
         let bytes: Vec<_> = weights.iter().flat_map(|v| v.to_le_bytes()).collect();
         fs::write(active.join("best.f32"), bytes)?;
-        let result = format!("{}\n{}\n", report::STATS_HEADER, case.stats.record());
+        self.publish(&active, case.mask, case.stats)
+    }
+
+    /// Name an active case as finished once its curve and checkpoint are ready.
+    pub(super) fn publish(&mut self, active: &Path, mask: Placement, stats: Stats) -> Result<()> {
+        let id = mask.0;
+        atomic_write(&active.join("mask.txt"), format!("{id}\n").as_bytes())?;
+        let result = format!("{}\n{}\n", report::STATS_HEADER, stats.record());
         fs::write(active.join("result.csv"), result)?;
-        fs::rename(&active, self.directory.join(format!("case-{id:03}")))?;
-        self.completed.push((case.mask, case.stats));
+        fs::rename(active, self.directory.join(format!("case-{id:03}")))?;
+        self.completed.push((mask, stats));
         self.completed.sort_unstable_by_key(|(mask, _)| mask.0);
         Ok(())
     }

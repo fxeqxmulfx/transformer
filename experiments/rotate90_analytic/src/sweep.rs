@@ -1,13 +1,15 @@
 //! Exhaustive W32 normalization placements and the restartable experiment queue.
 use crate::cohort::Trainer;
 use crate::{AdamW, Result};
-use std::{fs, path::Path};
+use std::{fs, num::NonZeroU16, path::Path};
 
+mod depth;
 mod report;
 mod reset;
 #[cfg(test)]
 mod tests;
 mod wave;
+pub use depth::run_depth;
 pub(crate) use report::Stats;
 pub use reset::reset;
 
@@ -105,27 +107,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
     } else {
         atomic_write(&manifest, protocol(seed, cap).as_bytes())?;
     }
-    let mut completed = Vec::new();
-    for id in queue.clone() {
-        let path = directory.join(format!("case-{id:03}"));
-        if path.exists() {
-            if fs::read_to_string(path.join("mask.txt"))? != format!("{id}\n") {
-                return Err(format!("mask does not match {}", path.display()).into());
-            }
-            completed.push((Placement(id), report::read_result(&path, cap)?));
-        }
-    }
-    let pending: Vec<_> = queue
-        .filter(|id| !directory.join(format!("case-{id:03}")).exists())
-        .map(Placement)
-        .collect();
-    let mut output = wave::Output {
-        directory,
-        seed,
-        cap,
-        completed,
-    };
-    output.report(None)?;
+    let (pending, mut output) = load_queue(seed, cap, directory, queue, None)?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -134,4 +116,40 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
         wave::train(&mut trainer, masks, &mut output)?;
     }
     Ok(())
+}
+
+/// Read every committed case under the writer lock and reconstruct the report.
+fn load_queue(
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    queue: std::ops::Range<u16>,
+    depth: Option<NonZeroU16>,
+) -> Result<(Vec<Placement>, wave::Output<'_>)> {
+    let mut completed = Vec::new();
+    let mut pending = Vec::new();
+    for id in queue {
+        let path = directory.join(format!("case-{id:03}"));
+        if path.try_exists()? {
+            if fs::read_to_string(path.join("mask.txt"))? != format!("{id}\n") {
+                return Err(format!("mask does not match {}", path.display()).into());
+            }
+            let stats = match depth {
+                Some(depth) => report::read_stack_result(&path, cap, depth)?,
+                None => report::read_result(&path, cap)?,
+            };
+            completed.push((Placement(id), stats));
+        } else {
+            pending.push(Placement(id));
+        }
+    }
+    let output = wave::Output {
+        directory,
+        seed,
+        cap,
+        depth,
+        completed,
+    };
+    output.report(None)?;
+    Ok((pending, output))
 }

@@ -179,9 +179,10 @@ pub mod kernels {
         }
     }
 
-    /// Forward forms x + scale * ReLU(pre). Backward returns its preactivation gradient.
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn scaled_residual<const BACK: bool>(
+    /// Forward forms x + scale * branch, with an optional ReLU on branch. Backward differentiates
+    /// with respect to branch.
+    #[instances((false, false), (false, true), (true, false), (true, true))]
+    pub unsafe extern "ptx-kernel" fn scaled_residual<const BACK: bool, const RELU: bool>(
         dst: *mut f32,
         skip_or_upstream: *const f32,
         pre: *const f32,
@@ -199,12 +200,16 @@ pub mod kernels {
         read(x, skip_or_upstream, i);
         read(z, pre, i);
         if BACK {
-            let active: pred;
-            setp.gt.f32(active, z, 0.0);
             mul.rn.f32(x, x, scale);
-            selp.f32(x, x, 0.0, active);
+            if RELU {
+                let active: pred;
+                setp.gt.f32(active, z, 0.0);
+                selp.f32(x, x, 0.0, active);
+            }
         } else {
-            max.f32(z, z, 0.0);
+            if RELU {
+                max.f32(z, z, 0.0);
+            }
             fma.rn.f32(x, scale, z, x);
         }
         write(dst, i, x);

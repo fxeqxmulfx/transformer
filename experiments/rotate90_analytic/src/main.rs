@@ -45,6 +45,8 @@ pub enum Arm {
     Abmod32,
     /// Independent pre-norm W32 blocks with a fixed 1/√(2L) write scale.
     Abmod32Stack(NonZeroU16),
+    /// The nine RMSNorm switches with the block sites shared across the stack.
+    GridStack(NonZeroU16, Placement),
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
     /// W32 Fast with normalized residual-sum inputs and optional operand and class-row RMSNorm.
@@ -64,21 +66,28 @@ pub enum Arm {
 impl Arm {
     fn depth(self) -> usize {
         match self {
-            Self::Abmod32Stack(depth) => usize::from(depth.get()),
+            Self::Abmod32Stack(depth) | Self::GridStack(depth, _) => usize::from(depth.get()),
             _ => 1,
         }
     }
 
     fn is_stack(self) -> bool {
-        matches!(self, Self::Abmod32Stack(..))
+        matches!(self, Self::Abmod32Stack(..) | Self::GridStack(..))
     }
 
     fn stack_scale(self) -> f32 {
         (2.0 * self.depth() as f32).sqrt().recip()
     }
 
+    fn grid_mask(self) -> Option<Placement> {
+        match self {
+            Self::Grid(mask) | Self::GridStack(_, mask) => Some(mask),
+            _ => None,
+        }
+    }
+
     fn grid_site(self, site: u16) -> bool {
-        matches!(self, Self::Grid(mask) if mask.has(site))
+        self.grid_mask().is_some_and(|mask| mask.has(site))
     }
     fn width(self) -> usize {
         if self.is_abmod32() || matches!(self, Self::Plain32 | Self::FfnNorm32) {
@@ -111,11 +120,12 @@ impl Arm {
                 | Self::Abmod32SumNorm { .. }
                 | Self::Abmod32RawInput(_)
                 | Self::Grid(_)
+                | Self::GridStack(..)
         )
     }
 
     fn has_final_norm(self) -> bool {
-        if let Self::Grid(mask) = self {
+        if let Some(mask) = self.grid_mask() {
             return mask.has(Placement::HIDDEN);
         }
         !matches!(
@@ -125,7 +135,7 @@ impl Arm {
     }
 
     fn uses_raw_ffn_input(self) -> bool {
-        if let Self::Grid(mask) = self {
+        if let Some(mask) = self.grid_mask() {
             return !mask.has(Placement::FFN_INPUT);
         }
         matches!(self, Self::Plain32 | Self::Abmod32RawInput(_))
@@ -146,7 +156,7 @@ impl Arm {
     }
 
     fn operand_norms(self) -> (bool, bool) {
-        if let Self::Grid(mask) = self {
+        if let Some(mask) = self.grid_mask() {
             return (
                 mask.has(Placement::NUMERATOR),
                 mask.has(Placement::DENOMINATOR),
@@ -245,7 +255,7 @@ fn run(
     path: &Path,
     optimizer: AdamW,
 ) -> Result<()> {
-    if arm.is_stack() {
+    if matches!(arm, Arm::Abmod32Stack(_)) {
         return deep::run(arm, seed, cap, path, optimizer);
     }
     let split = Split::new(seed);
@@ -364,6 +374,9 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, 1, Path::new(output), AdamW::ABMOD32_FAST)
         }
         [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
+        [cmd, depth, seed, cap, directory] if cmd == "sweep-depth" => {
+            sweep::run_depth(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
+        }
         [cmd, seed, cap, directory] if cmd == "sweep-reset" => sweep::reset(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd] if cmd == "check" => check::check(),
         [cmd, seed] if cmd == "initial-readout" => check::initial_readout(seed.parse()?),
@@ -397,7 +410,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

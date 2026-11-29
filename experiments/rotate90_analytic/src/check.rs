@@ -13,11 +13,16 @@ fn norm(v: &[f64]) -> Vec<f64> {
 }
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
-    if let Arm::Grid(mask) = arm {
+    if let Some(mask) = arm.grid_mask() {
+        let scale = if arm.is_stack() {
+            (2.0 * arm.depth() as f64).sqrt().recip()
+        } else {
+            1.0
+        };
         return rows
             .iter()
             .map(|row| {
-                let z = grid_scores(mask, p, row);
+                let z = grid_scores_scaled(mask, scale, p, row);
                 let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 max - z[row[2] as usize] + z.iter().map(|v| (v - max).exp()).sum::<f64>().ln()
             })
@@ -103,7 +108,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Grid(_) | Arm::Abmod32Stack(..) => {
+            Arm::Grid(_) | Arm::GridStack(..) | Arm::Abmod32Stack(..) => {
                 unreachable!("checked by a separate scalar reference")
             }
             Arm::Peri
@@ -148,27 +153,33 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
 
 /// Direct scalar FP64 implementation of the nine switches, independent of GPU buffer routing.
 pub(crate) fn grid_scores(mask: Placement, p: &[f64], row: &Row) -> Vec<f64> {
+    grid_scores_scaled(mask, 1.0, p, row)
+}
+
+fn grid_scores_scaled(mask: Placement, scale: f64, p: &[f64], row: &Row) -> Vec<f64> {
     const WIDTH: usize = 32;
     let apply = |site, v: &[f64]| if mask.has(site) { norm(v) } else { v.to_vec() };
     let table = |q: usize| &p[q * WIDTH..(q + 1) * WIDTH];
     let a = apply(Placement::NUMERATOR, table(row[0] as usize));
     let b = apply(Placement::DENOMINATOR, table(row[1] as usize));
-    let r: Vec<_> = (0..WIDTH)
+    let mut residual: Vec<_> = (0..WIDTH)
         .map(|i| a[i] + if i % 2 == 0 { -b[i ^ 1] } else { b[i ^ 1] })
         .collect();
-    let input = apply(Placement::FFN_INPUT, &r);
-    let pre: Vec<_> = (0..WIDTH)
-        .map(|j| (0..WIDTH).map(|i| input[i] * p[(P + i) * WIDTH + j]).sum())
-        .collect();
-    let f: Vec<_> = apply(Placement::PRE_RELU, &pre)
-        .into_iter()
-        .map(|v| v.max(0.0))
-        .collect();
-    let residual: Vec<_> = apply(Placement::SKIP, &r)
-        .into_iter()
-        .zip(apply(Placement::BRANCH, &f))
-        .map(|(a, b)| a + b)
-        .collect();
+    for matrix in p[P * WIDTH..].chunks_exact(WIDTH * WIDTH) {
+        let input = apply(Placement::FFN_INPUT, &residual);
+        let pre: Vec<_> = (0..WIDTH)
+            .map(|j| (0..WIDTH).map(|i| input[i] * matrix[i * WIDTH + j]).sum())
+            .collect();
+        let f: Vec<_> = apply(Placement::PRE_RELU, &pre)
+            .into_iter()
+            .map(|v| v.max(0.0))
+            .collect();
+        residual = apply(Placement::SKIP, &residual)
+            .into_iter()
+            .zip(apply(Placement::BRANCH, &f))
+            .map(|(a, b)| a + scale * b)
+            .collect();
+    }
     let h = apply(Placement::HIDDEN, &residual);
     let z: Vec<_> = (0..P)
         .map(|q| {

@@ -1,9 +1,14 @@
 use super::{OPTIMIZER, Placement, atomic_write};
-use crate::{Result, data::HALF};
-use std::{fmt::Write, fs, path::Path};
+use crate::{
+    Result,
+    data::{HALF, P},
+};
+use std::{fmt::Write, fs, num::NonZeroU16, path::Path};
 
 pub(super) const STATS_HEADER: &str =
     "stop_step,stop_correct,best_step,best_correct,first99,first100";
+pub(super) const CURVE_HEADER: &str =
+    "step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stats {
@@ -13,6 +18,7 @@ pub(crate) struct Stats {
     pub best_correct: usize,
     pub first99: Option<u32>,
     pub first100: Option<u32>,
+    pub nonfinite_at: Option<u32>,
 }
 
 impl Stats {
@@ -47,10 +53,33 @@ impl Stats {
 }
 
 pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
+    read_curve(path, cap, 4 * 4128, None)
+}
+
+pub(super) fn read_stack_result(path: &Path, cap: u32, depth: NonZeroU16) -> Result<Stats> {
+    let failure = path.join("nonfinite.txt");
+    let nonfinite_at = if failure.try_exists()? {
+        Some(fs::read_to_string(failure)?.trim_end().parse()?)
+    } else {
+        None
+    };
+    let weight_bytes = (P + usize::from(depth.get()) * 32) * 32 * size_of::<f32>();
+    read_curve(path, cap, weight_bytes as u64, nonfinite_at)
+}
+
+fn read_curve(
+    path: &Path,
+    cap: u32,
+    weight_bytes: u64,
+    nonfinite_at: Option<u32>,
+) -> Result<Stats> {
     let curve = fs::read_to_string(path.join("curve.csv"))?;
-    let mut stats = Stats::default();
+    let mut stats = Stats {
+        nonfinite_at,
+        ..Stats::default()
+    };
     let mut lines = curve.lines();
-    if lines.next() != Some("step,heldout_correct,heldout_total,heldout_loss,elapsed_seconds") {
+    if lines.next() != Some(CURVE_HEADER) {
         return Err(format!("invalid curve header in {}", path.display()).into());
     }
     let mut length = 0;
@@ -76,9 +105,18 @@ pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
         stats.observe(step, correct);
         length += 1;
     }
-    if length == 0
-        || (stats.step != cap && stats.first100.is_none())
-        || fs::metadata(path.join("best.f32"))?.len() != 4 * 4128
+    let valid_stop = match nonfinite_at {
+        Some(step) => step as usize == length && step <= cap && stats.first100.is_none(),
+        None => length > 0 && (stats.step == cap || stats.first100.is_some()),
+    };
+    let weights = path.join("best.f32");
+    let valid_weights = if length > 0 {
+        fs::metadata(&weights)?.len() == weight_bytes
+    } else {
+        !weights.try_exists()?
+    };
+    if !valid_stop
+        || !valid_weights
         || fs::read_to_string(path.join("result.csv"))?
             != format!("{STATS_HEADER}\n{}\n", stats.record())
     {
@@ -87,16 +125,31 @@ pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
     Ok(stats)
 }
 
-pub(super) fn summary(directory: &Path, completed: &[(Placement, Stats)]) -> Result<()> {
+pub(super) fn summary(
+    directory: &Path,
+    completed: &[(Placement, Stats)],
+    depth: Option<NonZeroU16>,
+) -> Result<()> {
     let mut text = format!(
-        "mask,numerator,denominator,ffn_input,skip,pre_relu,branch,hidden,class,logits,{STATS_HEADER}\n"
+        "mask,numerator,denominator,ffn_input,skip,pre_relu,branch,hidden,class,logits,{STATS_HEADER}"
     );
+    if depth.is_some() {
+        text.push_str(",nonfinite_at");
+    }
+    text.push('\n');
     for &(mask, stats) in completed {
         write!(text, "{}", mask.0)?;
         for bit in 0..9 {
             write!(text, ",{}", u8::from(mask.has(1 << bit)))?;
         }
-        writeln!(text, ",{}", stats.record())?;
+        write!(text, ",{}", stats.record())?;
+        if depth.is_some() {
+            text.push(',');
+            if let Some(step) = stats.nonfinite_at {
+                write!(text, "{step}")?;
+            }
+        }
+        text.push('\n');
     }
     atomic_write(&directory.join("summary.csv"), text.as_bytes())
 }
@@ -107,6 +160,7 @@ pub(super) fn progress(
     cap: u32,
     completed: &[(Placement, Stats)],
     running: Option<&[(Placement, Stats)]>,
+    depth: Option<NonZeroU16>,
 ) -> Result<()> {
     let perfect = completed
         .iter()
@@ -123,6 +177,16 @@ pub(super) fn progress(
         OPTIMIZER.weight_decay,
         completed.len()
     );
+    if let Some(depth) = depth {
+        let nonfinite = completed
+            .iter()
+            .filter(|(_, s)| s.nonfinite_at.is_some())
+            .count();
+        writeln!(
+            text,
+            "\nDepth {depth}, one shared mask. Stopped at nonfinite loss in {nonfinite} cases."
+        )?;
+    }
     if let Some(running) = running.filter(|running| !running.is_empty()) {
         let first = running.iter().map(|(mask, _)| mask.0).min().unwrap();
         let last = running.iter().map(|(mask, _)| mask.0).max().unwrap();
@@ -131,17 +195,32 @@ pub(super) fn progress(
             .iter()
             .max_by_key(|(mask, s)| (s.best_correct, std::cmp::Reverse((s.best_step, mask.0))))
             .unwrap();
-        writeln!(
-            text,
-            "\nTraining {} masks together ({first} to {last}), now at update {step}. Highest peak of these: mask {} ({}) with {}/{HALF} at update {}.",
-            running.len(),
-            mask.0,
-            mask.names(),
-            s.best_correct,
-            s.best_step
-        )?;
+        if depth.is_some() {
+            writeln!(
+                text,
+                "\nTraining mask {} ({}), now at update {step}. Peak {}/{HALF} at update {}.",
+                mask.0,
+                mask.names(),
+                s.best_correct,
+                s.best_step
+            )?;
+        } else {
+            writeln!(
+                text,
+                "\nTraining {} masks together ({first} to {last}), now at update {step}. Highest peak of these: mask {} ({}) with {}/{HALF} at update {}.",
+                running.len(),
+                mask.0,
+                mask.names(),
+                s.best_correct,
+                s.best_step
+            )?;
+        }
     }
-    let mut ranked = completed.to_vec();
+    let mut ranked: Vec<_> = completed
+        .iter()
+        .copied()
+        .filter(|(_, s)| s.nonfinite_at != Some(0))
+        .collect();
     ranked.sort_unstable_by_key(|(m, s)| (std::cmp::Reverse(s.best_correct), s.best_step, m.0));
     if !ranked.is_empty() {
         text.push_str("\n| Mask | Normalized sites | Peak correct | Update at peak | First ≥99% | First 100% |\n| ---: | --- | ---: | ---: | ---: | ---: |\n");

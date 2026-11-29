@@ -103,3 +103,63 @@ pub(super) fn check() -> Result<()> {
 fn residual_stack_matches_scalar_oracle() -> Result<()> {
     check()
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn stack_mask_sites_match_scalar_oracle() -> Result<()> {
+    use super::{central_difference, grid_scores_scaled};
+    use crate::Placement;
+
+    let rows = [[0, 1, 0], [7, 7, 1], [14, 2, 7], [3, 5, 20], [96, 1, 96]];
+    let depth = 3u16.try_into()?;
+    let scale = 6.0_f64.sqrt().recip();
+    for id in [0, 1, 2, 4, 8, 16, 32, 64, 68, 128, 256, 12, 3, 508, 511] {
+        let mask = Placement(id);
+        let arm = Arm::GridStack(depth, mask);
+        let mut gpu = Engine::new(arm, 11)?;
+        let mut weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
+        gpu.forward(&rows)?;
+        let logits = gpu.read_logits(rows.len())?;
+        for (row, actual) in rows.iter().zip(logits.chunks_exact(P)) {
+            for (&got, want) in actual
+                .iter()
+                .zip(grid_scores_scaled(mask, scale, &weights, row))
+            {
+                let error = (f64::from(got) - want).abs();
+                assert!(
+                    error < 2e-5 * (1.0 + want.abs()),
+                    "mask {id} logit {got} vs {want}"
+                );
+            }
+        }
+        gpu.backward(rows.len())?;
+        let gradient = gpu.gradients.read()?;
+        let embedding_coordinates = [0, 33, 2 * WIDTH + 4, 7 * WIDTH + 3, 96 * WIDTH + 31];
+        let layer_coordinates = (P * WIDTH..weights.len())
+            .step_by(WIDTH * WIDTH)
+            .map(|base| {
+                (base..base + WIDTH * WIDTH)
+                    .max_by(|&a, &b| gradient[a].abs().total_cmp(&gradient[b].abs()))
+                    .unwrap()
+            });
+        for coordinate in embedding_coordinates.into_iter().chain(layer_coordinates) {
+            let want = central_difference(arm, &mut weights, &rows, coordinate);
+            let got = gradient[coordinate];
+            let error = (f64::from(got) - want).abs();
+            assert!(
+                error < 3e-5 * (1.0 + want.abs()),
+                "mask {id} gradient {coordinate}: {got} vs {want}"
+            );
+        }
+        if id == 68 {
+            let mut baseline = Engine::new(Arm::Abmod32Stack(depth), 11)?;
+            baseline.forward(&rows)?;
+            baseline.backward(rows.len())?;
+            assert_eq!(logits, baseline.read_logits(rows.len())?);
+            assert_eq!(gradient, baseline.gradients.read()?);
+            assert_eq!(gpu.score(&rows)?, baseline.score(&rows)?);
+        }
+    }
+    Ok(())
+}

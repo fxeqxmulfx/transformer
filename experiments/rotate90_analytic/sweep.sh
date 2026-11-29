@@ -8,14 +8,38 @@ build() {
     cargo build --release --locked --manifest-path "$experiment/Cargo.toml" --target-dir "$experiment/target"
 }
 
+show_report() {
+    if [[ -f "$1/report.md" ]]; then
+        cat -- "$1/report.md"
+    else
+        echo "Waiting for the first report in $1"
+    fi
+}
+
 case "${1:-depth}" in
-    depth)
+    depth|depth-status|depth-watch|timing)
+        command=${1:-depth}
         layers=${2:-16}
         cap=${3:-20000}
         if (( $# > 3 )) || [[ ! $layers =~ ^[1-9][0-9]*$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
-            echo "Usage: $0 depth [LAYERS [MAX_UPDATES]]" >&2
+            echo "Usage: $0 $command [LAYERS [MAX_UPDATES]]" >&2
             exit 2
         fi
+        stack_out=${SWEEP_DIR:-"$experiment/runs/w32-depth$layers-rms-seed11-cap$cap"}
+        case "$command" in
+            depth)
+                build
+                echo "Depth sweep: $stack_out"
+                exec "$experiment/target/release/rotate90-silu" sweep-depth "$layers" 11 "$cap" "$stack_out"
+                ;;
+            depth-status)
+                show_report "$stack_out"
+                exit
+                ;;
+            depth-watch)
+                exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" depth-status "$layers" "$cap"
+                ;;
+        esac
         build
         parent=${SWEEP_DIR:-"$experiment/runs"}
         mkdir -p -- "$parent"
@@ -42,22 +66,19 @@ case "${1:-depth}" in
         exec "$experiment/target/release/rotate90-silu" "$command" 11 3000 "$out"
         ;;
     status)
-        if [[ -f "$out/report.md" ]]; then
-            cat -- "$out/report.md"
-        else
-            echo "Waiting for the first report in $out"
-        fi
+        show_report "$out"
         ;;
     watch)
         export SWEEP_DIR="$out"
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|depth [LAYERS [MAX_UPDATES]]]"
-        echo "By default, depth times a plain W32 residual stack (16 layers, up to 20000 updates for each of seeds 11, 17 and 23)."
-        echo "run starts or resumes the 512-case sweep. status and watch read its live report."
-        echo "reset deletes completed and partial cases and clears the report when the writer is idle."
-        echo "depth creates a fresh directory under ${SWEEP_DIR:-"$experiment/runs"}. The mask sweep uses $out."
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]]"
+        echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
+        echo "depth-status and depth-watch read the report for that depth and budget."
+        echo "timing measures the fixed pre-norm stack in a fresh directory for seeds 11, 17 and 23."
+        echo "run starts or resumes the one-layer mask sweep. status and watch read its report."
+        echo "reset clears the one-layer sweep when its writer is idle."
         ;;
-    *) echo "Unknown command: $1. Use run, status, watch, reset, or depth." >&2; exit 2 ;;
+    *) echo "Unknown command: $1. See $0 --help." >&2; exit 2 ;;
 esac

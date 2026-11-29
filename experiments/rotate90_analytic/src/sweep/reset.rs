@@ -73,8 +73,8 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
     if stored != current {
         atomic_write(&manifest, current.as_bytes())?;
     }
-    report::summary(directory, &[])?;
-    report::progress(directory, seed, cap, &[], None)?;
+    report::summary(directory, &[], None)?;
+    report::progress(directory, seed, cap, &[], None, None)?;
     fs::remove_file(pending)?;
     Ok(())
 }

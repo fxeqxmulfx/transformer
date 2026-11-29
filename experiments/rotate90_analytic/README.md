@@ -577,7 +577,7 @@ done
 
 ### Exhaustive RMSNorm sweep
 
-Run all **512** W32 ReLU configurations on seed 11 with a limit of **3,000
+Run all **512** one-block W32 ReLU configurations on seed 11 with a limit of **3,000
 AdamW updates per configuration**. From the repository root, start or resume
 with the first command. The other two commands read the live report from
 another terminal.
@@ -693,9 +693,57 @@ cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 cargo test --release --locked cohort::tests -- --ignored --nocapture --test-threads=1
 ```
 
-### Sixteen W32 layers with a scaled residual
+### RMSNorm sweep at a selected depth
 
-The default run measures how long a 16-layer W32 ReLU model takes to learn
+With no arguments, `sweep.sh` starts or resumes the **512-mask sweep at depth
+16**, on seed 11 with up to 20,000 AdamW updates per mask. Pass the layer count
+and optionally the budget to select another depth.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh
+./experiments/rotate90_analytic/sweep.sh depth 64 3000
+./experiments/rotate90_analytic/sweep.sh depth-status 64 3000
+./experiments/rotate90_analytic/sweep.sh depth-watch 64 3000
+```
+
+Use the same depth and budget to reopen the report. The default output is
+`runs/w32-depth<LAYERS>-rms-seed11-cap<MAX_UPDATES>` in this experiment.
+`SWEEP_DIR` overrides the full output path. The runner checks the saved depth,
+seed, budget and optimizer before resuming. It keeps finished cases and
+restarts an interrupted mask from its initial weights.
+
+The stack shares one mask across all layers. Using the bit numbers and
+`N_i` definitions of the one-block sweep, its equations are
+
+```text
+x = N_0(E[a]) + J(N_1(E[b]))
+for j = 1, …, L:
+    f = ReLU(N_4(N_2(x) A[j]))
+    x = N_3(x) + (1 / sqrt(2L)) * N_5(f)
+h = N_6(x)
+z[q] = dot(h, N_7(E[q]))
+scores = N_8(z)
+```
+
+Bits 2 to 5 act in every block. Bit 6 acts once on the final hidden state.
+Mask 68 is the fixed pre-norm stack below. All masks at a depth share their
+initial weights, split, minibatch order and W32 Fast optimizer. The sweep
+uses the single-model CUDA engine with configurable normalization sites.
+It scores all 4,656 held-out equations at initialization and after every
+update, stopping at the first perfect score, the budget or a nonfinite
+loss. The report ranks masks by peak accuracy. Both the report and CSV
+record the first updates at 99% and 100%. The CSV identifies the first nonfinite
+update, if any. Each case retains its curve and the weights at its first
+best finite evaluation.
+
+`sweep.sh depth 16 1` completed all 512 masks on CUDA. Rerunning the
+same queue preserved every curve byte for byte. The CUDA tests also
+matched the fixed stack's accuracy and loss through 12 updates of mask
+68 at depth 16 and scored mask 511 at depth 64.
+
+### Timing the fixed W32 stack
+
+The timing run measures how long a 16-layer W32 ReLU model takes to learn
 division modulo 97. It runs seeds 11, 17 and 23 sequentially. Each seed
 gets its own train/held-out split, initialization and minibatch order. A run
 stops at its first perfect held-out score or at 20,000 AdamW updates.
@@ -717,9 +765,9 @@ The W32 Fast optimizer uses learning rate 0.1 with ten warmup updates and
 weight decay 0.0001 on every parameter.
 
 ```sh
-./experiments/rotate90_analytic/sweep.sh
+./experiments/rotate90_analytic/sweep.sh timing
 # Equivalent explicit configuration
-./experiments/rotate90_analytic/sweep.sh depth 16 20000
+./experiments/rotate90_analytic/sweep.sh timing 16 20000
 ```
 
 The script prints the fresh output directory under `experiments/rotate90_analytic/runs/`
@@ -742,7 +790,7 @@ equation and 0.177 ms for a batch of 512.
 
 #### The stack engine and other depths
 
-`sweep.sh depth 64`, `depth 128` and `depth 256` train deeper stacks with the same
+`sweep.sh timing 64`, `timing 128` and `timing 256` train deeper stacks with the same
 protocol and the same files. A run goes through the stack engine in `src/deep`, which
 takes four kernel launches per update: `train` (forward and backward of the 512 equations
 of the batch), `update` (AdamW on every weight), `score` (all 4,656 held-out equations) and

@@ -93,8 +93,7 @@ impl Engine {
             write: channels()?,
             residual: channels()?,
             stack: Stack::new(&cuda, arm)?,
-            scorer: arm
-                .is_stack()
+            scorer: matches!(arm, Arm::Abmod32Stack(_))
                 .then(|| Scorer::new(&cuda, arm.depth(), arm.stack_scale()))
                 .transpose()?,
             hidden: channels()?,
@@ -144,8 +143,12 @@ impl Engine {
         if self.arm.has_final_norm() {
             &self.hidden
         } else {
-            &self.residual
+            self.residual_output()
         }
+    }
+
+    fn residual_output(&self) -> &F {
+        self.stack.as_ref().map_or(&self.residual, Stack::output)
     }
 
     fn embedding_norm_backward(&self) -> Result<()> {
@@ -218,12 +221,16 @@ impl Engine {
     }
 
     fn activation<const BACK: bool>(&self, dst: &F, grad: &F, count: usize) -> Result<()> {
-        let launch = grid(count);
         let pre = if self.arm.grid_site(Placement::PRE_RELU) {
             &self.normalized_pre
         } else {
             &self.pre
         };
+        self.activate::<BACK>(dst, pre, grad, count)
+    }
+
+    fn activate<const BACK: bool>(&self, dst: &F, pre: &F, grad: &F, count: usize) -> Result<()> {
+        let launch = grid(count);
         let (dst, pre, grad) = (dst.ptr(), pre.ptr(), grad.ptr());
         unsafe {
             if self.arm.is_abmod32() {
@@ -411,7 +418,7 @@ impl Engine {
             n,
         )?;
         let dresidual = if self.arm.has_final_norm() {
-            let last = self.stack.as_ref().map_or(&self.residual, Stack::output);
+            let last = self.residual_output();
             self.rms_back(self.dresidual.ptr(), last.ptr(), &self.dhidden, n)?;
             &self.dresidual
         } else {
@@ -610,6 +617,15 @@ impl Engine {
 
     /// `score`, one batch of at most `BATCH` rows after another, with the layer kernels.
     pub fn score_in_batches(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
+        let (correct, loss) = self.batch_score(rows)?;
+        if !loss.is_finite() {
+            return Err("nonfinite evaluation loss".into());
+        }
+        Ok((correct, loss))
+    }
+
+    /// Right answers and possibly nonfinite mean loss, for recording diverged sweep cases.
+    pub(crate) fn batch_score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
         let mut correct = 0;
         let mut total_loss = 0.0;
         for batch in rows.chunks(BATCH) {
@@ -624,9 +640,6 @@ impl Engine {
                 .iter()
                 .map(|&v| f64::from(v))
                 .sum::<f64>();
-        }
-        if !total_loss.is_finite() {
-            return Err("nonfinite evaluation loss".into());
         }
         Ok((correct, total_loss / rows.len() as f64))
     }
