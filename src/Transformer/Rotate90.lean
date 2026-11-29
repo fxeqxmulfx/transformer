@@ -12,7 +12,7 @@ public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
-public import Transformer.Rotate90.CapriMini.Defs
+public import Transformer.Rotate90.CapriMini.Training
 
 /-!
 # Expressivity and learning for Rotate90 on modular division
@@ -75,7 +75,8 @@ rank-r spectral bridge preserves labels even when feature recovery is nonunique.
 budget from depth 256 to any finite stack with positive response energy.
 It also gives the sharp uniform local-write budget for mask 28.
 
-`CapriMini` specifies the W32 ReLU stack with mask 92, tied readout,
-depth-scaled writes and initial Gaussian variance `2/32` for both the
-tied embedding and the He normal FFN.
+`CapriMini` specifies the real ReLU stack at any positive paired width
+and depth, with mask 92, tied readout and depth-scaled writes. The tied
+embedding and FFN both start with He variance `2/width`. The seeded
+AdamW trajectories include W32 Fast, WSD and the W12 × 8 polish run.
 -/
