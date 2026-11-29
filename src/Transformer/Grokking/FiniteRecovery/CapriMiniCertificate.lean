@@ -20,12 +20,13 @@ namespace Transformer.Grokking.FiniteRecovery.CapriMini
 open Transformer.Rotate90
 open Transformer.Rotate90.CapriMini
 
-variable {cfg : RunConfig}
+variable {cfg : RunConfig} {bits : ℕ}
 
-abbrev Box (cfg : RunConfig) := Paired.Coordinate cfg.pairs cfg.depth → DyadicBounds
+abbrev Box (cfg : RunConfig) (bits : ℕ := 40) :=
+  Paired.Coordinate cfg.pairs cfg.depth → DyadicBounds bits
 
-def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds)
-    (gain : DyadicBounds) (gap : ℤ) (slot : Fin 9312) : Bool :=
+def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
+    (gain : DyadicBounds bits) (gap : ℤ) (slot : Fin 9312) : Bool :=
   let row := SiLU.operands slot
   match Paired.logitBounds W gain row.1 row.2 with
   | none => false
@@ -34,11 +35,11 @@ def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicB
     let lower := (z q).lo
     (List.finRange 97).all fun k => k == q || decide ((z k).hi + gap ≤ lower)
 
-def checkAll {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds)
-    (gain : DyadicBounds) (gap : ℤ) : Bool :=
+def checkAll {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
+    (gain : DyadicBounds bits) (gap : ℤ) : Bool :=
   (List.finRange 9312).all (checkRow W gain gap)
 
-private theorem checkRow_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBounds}
+private theorem checkRow_sound {W : Box cfg bits} {w : Weights cfg} {gain : DyadicBounds bits}
     {gap : ℤ} {slot : Fin 9312} (hW : ∀ i, (W i).Holds (w i))
     (hg : gain.Holds (residualGain cfg.depth)) (hgap : 0 < gap)
     (h : checkRow W gain gap slot = true) :
@@ -57,7 +58,7 @@ private theorem checkRow_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBou
     have hb := Paired.logitBounds_sound row.1 row.2 hW hg hz
     have hlt (k : Fin 97) (hk : k ≠ target slot) :
         rowLogits w slot k < rowLogits w slot (target slot) := by
-      have hs := DyadicBounds.scaleAt_pos 40
+      have hs := DyadicBounds.scaleAt_pos bits
       have hh : ((z k).hi : ℝ) + gap ≤ ((z (target slot)).lo : ℝ) := by
         exact_mod_cast (h k).resolve_left hk
       have hgap' : (0 : ℝ) < (gap : ℝ) := by exact_mod_cast hgap
@@ -71,7 +72,7 @@ private theorem checkRow_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBou
 
 /-- A successful full-table certificate solves modular division for every
 real weight vector in the enclosure, including its center. -/
-theorem checkAll_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBounds} {gap : ℤ}
+theorem checkAll_sound {W : Box cfg bits} {w : Weights cfg} {gain : DyadicBounds bits} {gap : ℤ}
     (hW : ∀ i, (W i).Holds (w i)) (hg : gain.Holds (residualGain cfg.depth))
     (hgap : 0 < gap) (h : checkAll W gain gap = true) : SolvesDivision w := by
   intro slot
@@ -80,8 +81,8 @@ theorem checkAll_sound {W : Box cfg} {w : Weights cfg} {gain : DyadicBounds} {ga
 
 /-- One terminal box and a proof that it contains the actual seed-11
 iterate suffice for the convergence goal in `CapriMiniConvergence`. -/
-theorem seed11_converges_of_box {W : Box seed11Wsd} {gap : ℤ}
-    (hgap : 0 < gap) (h : checkAll W (.rational 1 4) gap = true)
+theorem seed11_converges_of_box {W : Box seed11Wsd bits} {gap : ℤ}
+    (hgap : 0 < gap) (h : checkAll W (.rational 1 4 bits) gap = true)
     {s : RunState seed11Wsd} (hrun : run seed11Wsd 6000 = some s)
     (hW : ∀ i, (W i).Holds (s.weights i)) : ConvergesToDivision seed11Wsd := by
   apply seed11_converges_iff_endpoint_solves.2
@@ -90,6 +91,6 @@ theorem seed11_converges_of_box {W : Box seed11Wsd} {gap : ℤ}
     change 1 / Real.sqrt (2 * (8 : ℝ)) = _
     norm_num
   rw [hg]
-  simpa using DyadicBounds.rational_sound 1 4 (by decide)
+  simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
 
 end Transformer.Grokking.FiniteRecovery.CapriMini

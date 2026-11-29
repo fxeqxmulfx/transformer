@@ -106,7 +106,7 @@ private theorem step_total {cfg : RunConfig} (completed : ℕ) (s : RunState cfg
     ∃ first, step completed s = some first := by
   obtain ⟨next, hnext⟩ := shuffle_total (cfg.trainingSize.fits.trans (by decide)) s.sampler
   by_cases h : 0 < completed ∧ completed % batchesPerEpoch cfg.trainingSize = 0
-  all_goals simp [step, nextBatch, h, hnext]
+  all_goals simp [step, nextBatch, scheduledBatch, h, hnext]
 
 /-- The seeded split and all epoch shuffles terminate on every trajectory
 of the stated capri-mini modular division protocol. -/

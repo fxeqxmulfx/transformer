@@ -90,9 +90,7 @@ theorem firstStepBox_sound {bits terms halvings : ℕ}
       have hG := batchGradientBounds_sound hW hGain hg
       refine ⟨batch, rfl, hG, ?_⟩
       intro i b hi
-      simp only [hb, Option.pure_def] at ht
-      change (some (sampler, batch)).bind _ = some t at ht
-      rw [Option.bind_some, Option.some.injEq] at ht
+      simp only [hb, Option.map_some, Option.some.injEq] at ht
       subst t
       change b.Holds (scalarNativeStep seed11Wsd.adamw.beta1 seed11Wsd.adamw.beta2
         seed11Wsd.adamw.epsilon _ (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate

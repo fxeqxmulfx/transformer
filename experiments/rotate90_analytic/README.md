@@ -1245,6 +1245,34 @@ values in the exact seed-11 trajectory. The tied-table adjoint adds
 the readout and both operand contributions, including when both
 operands use the same row.
 
+Replay the first four updates while retaining the sampled minibatches
+and both AdamW buffers:
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build Transformer.Grokking.FiniteRecovery.CapriMiniReplay
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniIntervals.lean 192 --replay 4
+```
+
+The [replay theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)
+relates any successful prefix to the corresponding exact-real state.
+It uses the actual epoch reshuffles and partial batches and retains
+both uncorrected moments with rational bias-denominator bounds.
+The rate is min(120, update)/1000 through update 4,800. The cooldown
+bounds the cosine using neighboring dyadic angles and outward rounding.
+
+At 192 fractional bits, the maximum weight widths at updates 1–4 are
+approximately 3.26·10⁻⁴³, 1.82·10⁻³⁷, 4.48·10⁻³¹ and 4.65·10⁻²⁵.
+At 96 fractional bits, the width reaches 0.0342 at update 3 and the
+range checks stop the next update. The two runs use the same scalar
+recurrence. The separate first-step checker uses the tighter
+monotone first-direction enclosure.
+
+The command accepts up to 6,000 updates. At that endpoint it checks
+for a positive logit gap on each of the 9,312 equations. The
+[convergence theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)
+uses both the successful replay and the successful table check. The
+full run still requires narrower enclosures through the training steps.
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

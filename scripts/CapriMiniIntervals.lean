@@ -1,4 +1,5 @@
 import Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
+import Transformer.Grokking.FiniteRecovery.CapriMiniReplay
 
 /-!
 # Evaluate the proof-backed capri-mini initialization and softmax
@@ -6,6 +7,8 @@ import Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
 Run with LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean BITS.
 Pass --first-batch to also evaluate the first 512 training rows of seed 11.
 Pass --first-step to bound the gradient and all weights after one AdamW update.
+Pass --replay UPDATES to carry the sampler and both moments through WSD.
+At 6,000 updates, the script also checks the full division table.
 The reported widths are integers in units of 2 to the negative BITS.
 -/
 
@@ -79,12 +82,50 @@ private def firstStepWidths {bits : Nat} (weights : Array (DyadicBounds bits)) :
     maxParameter := max maxParameter (w.hi - w.lo).toNat
   return (maxGradient, maxParameter)
 
+private def replayTerms (bits : Nat) : Nat := Id.run do
+  let cutoff := 2 ^ (bits + 4)
+  let mut factorial := 1
+  for n in [1:bits + 2] do
+    factorial := factorial * n
+    if cutoff ≤ factorial then return n
+  return bits + 1
+
+open Transformer.Grokking.FiniteRecovery.CapriMini in
+private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (updates : Nat) : IO Unit := do
+  let W : Paired.WeightBox 6 8 bits := fun i => weights[Paired.coordinateOffset i]!
+  let some initial := replayStart W
+    | throw (IO.userError "seed-11 replay initialization failed")
+  let terms := replayTerms bits
+  let start ← IO.monoMsNow
+  let mut state := initial
+  for completed in [0:updates] do
+    let some next := replayAdvance terms 5 completed state
+      | throw (IO.userError s!"interval range check failed on update {completed + 1}")
+    state := next
+    let width := state.optimizer.toArray.foldl
+      (fun width entry => max width (entry.parameter.hi - entry.parameter.lo).toNat) 0
+    let elapsed := (← IO.monoMsNow) - start
+    IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms"
+    (← IO.getStdout).flush
+  if updates == 6000 then
+    let gain := DyadicBounds.rational 1 4 bits
+    for slot in List.finRange 9312 do
+      unless checkRow state.weights gain 1 slot do
+        throw (IO.userError s!"row {slot.val} failed the terminal logit-gap enclosure")
+    IO.println "All 9,312 terminal rows have a positive enclosed logit gap."
+
 def main (args : List String) : IO Unit := do
-  let (arg, mode) ← match args with
-    | [arg] => pure (arg, "")
-    | [arg, "--first-batch"] => pure (arg, "--first-batch")
-    | [arg, "--first-step"] => pure (arg, "--first-step")
-    | _ => throw (IO.userError "expected BITS [--first-batch | --first-step]")
+  let (arg, mode, updates) ← match args with
+    | [arg] => pure (arg, "", 0)
+    | [arg, "--first-batch"] => pure (arg, "--first-batch", 0)
+    | [arg, "--first-step"] => pure (arg, "--first-step", 0)
+    | [arg, "--replay", text] =>
+      match text.toNat? with
+      | some n =>
+        if 0 < n && n ≤ 6000 then pure (arg, "--replay", n)
+        else throw (IO.userError "expected an update count from 1 to 6000")
+      | none => throw (IO.userError "expected a natural number for UPDATES")
+    | _ => throw (IO.userError "expected BITS [--first-batch | --first-step | --replay UPDATES]")
   let some bits := arg.toNat? | throw (IO.userError "expected a natural number for BITS")
   unless 24 ≤ bits do
     throw (IO.userError "expected at least 24 fractional bits")
@@ -99,3 +140,5 @@ def main (args : List String) : IO Unit := do
     let (gradientWidth, weightWidth) ← firstStepWidths weights
     IO.println s!"2,316 first-batch gradients: maximum width {gradientWidth} × 2^(-{bits})"
     IO.println s!"2,316 weights after one AdamW update: maximum width {weightWidth} × 2^(-{bits})"
+  if mode == "--replay" then
+    runReplay weights updates

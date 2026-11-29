@@ -75,7 +75,7 @@ theorem firstBatch_eq {cfg : RunConfig} {s : RunState cfg} (hs : run cfg 0 = som
     | some sampler =>
       simp [ht, hi] at hs
       subst s
-      simp [firstBatch, nextBatch, ht, hi]
+      simp [firstBatch, nextBatch, scheduledBatch, ht, hi]
 
 /-- The shift and range checks applied to any row of the exact initial model. -/
 theorem initialProbabilityBounds_sound {cfg : RunConfig} {s : RunState cfg}

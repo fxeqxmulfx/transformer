@@ -44,7 +44,7 @@ private theorem step_weights_eq_of_rate_zero {cfg : RunConfig} {t : ℕ} {s s' :
   | none => simp [hbatch] at hs
   | some pair =>
       obtain ⟨sampler, batch⟩ := pair
-      simp [hbatch] at hs
+      simp [hbatch, stepFromBatch] at hs
       subst s'
       funext i
       simp [RunState.weights, h, Transformer.Grokking.AdamW.scalarNativeStep]

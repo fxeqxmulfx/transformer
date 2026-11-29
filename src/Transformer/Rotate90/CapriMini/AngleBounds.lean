@@ -82,7 +82,7 @@ def dyadicRotations (bits : ℕ) : ℕ → ℕ → Rotation bits × Rotation bit
     let half := halveRotation unit.1
     (half, if k % 2 = 0 then angle else addRotations angle half)
 
-private theorem dyadicRotations_sound (bits n k : ℕ) :
+theorem dyadicRotations_sound (bits n k : ℕ) :
     Encloses (dyadicRotations bits n k).1 (Real.pi / 2^n) ∧
       Encloses (dyadicRotations bits n k).2 ((k : ℝ) * (Real.pi / 2^n)) := by
   induction n generalizing k with

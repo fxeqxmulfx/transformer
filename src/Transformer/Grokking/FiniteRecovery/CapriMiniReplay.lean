@@ -1,0 +1,180 @@
+module
+
+public import Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
+public import Transformer.Grokking.FiniteRecovery.CapriMiniCooldown
+public import Transformer.Rotate90.CapriMini.BatchGradientBounds
+public import Transformer.Rotate90.CapriMini.CoordinateGrid
+
+/-!
+# Interval replay of seed-11 W12 × 8 capri-mini
+
+The replay preserves the sampler, the table permutation, both AdamW
+moments and the parameters. The rate enclosure covers the warmup,
+the constant segment, and the cosine cooldown of the WSD schedule.
+-/
+
+@[expose] public section
+
+namespace Transformer.Grokking.FiniteRecovery.CapriMini
+
+open Transformer.Rotate90
+open Transformer.Rotate90.CapriMini
+open Transformer.Rotate90.CapriMini.Paired
+open Transformer.Grokking.AdamW
+
+/-- Cache every coordinate once between updates. -/
+structure ReplayState (bits : ℕ) where
+  table : Vector (Fin 9312) 9312
+  sampler : SiLU.Shuffle fullTraining.rows
+  optimizer : Vector (ScalarStateBounds bits) 2316
+
+variable {bits : ℕ}
+
+def ReplayState.weights (R : ReplayState bits) : WeightBox 6 8 bits :=
+  fun i => (R.optimizer.get (coordinateIndex i)).parameter
+
+def ReplayState.Encloses (R : ReplayState bits) (s : RunState seed11Wsd) : Prop :=
+  R.table = s.table ∧ R.sampler = s.sampler ∧
+    ∀ i : Coordinate 6 8, (R.optimizer.get (coordinateIndex i)).Encloses (s.optimizer i)
+
+def replayStart (W : WeightBox 6 8 bits) : Option (ReplayState bits) :=
+  (SiLU.splitOrder 11).bind fun table =>
+    (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).map fun sampler =>
+      let zero := DyadicBounds.exact 0 bits
+      let optimizer := Vector.ofFn fun i => ⟨W (coordinateAt i), zero, zero⟩
+      ⟨table, sampler, optimizer⟩
+
+theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
+    (hW : W.Encloses (stateAt seed11Wsd 0).weights) (h : replayStart W = some R) :
+    R.Encloses (stateAt seed11Wsd 0) := by
+  have hs := run_eq_stateAt seed11Wsd 0
+  change initial seed11Wsd = _ at hs
+  unfold replayStart at h
+  cases hTable : SiLU.splitOrder 11 with
+  | none => rw [hTable, Option.bind_none] at h; cases h
+  | some table =>
+    rw [hTable, Option.bind_some] at h
+    cases hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
+    | none => rw [hSampler, Option.map_none] at h; cases h
+    | some sampler =>
+      rw [hSampler, Option.map_some, Option.some.injEq] at h
+      subst R
+      change ((SiLU.splitOrder 11).bind fun tb =>
+        (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun samp =>
+          some (⟨tb, samp, fun i => seededScalarState (Paired.initialWeights 6 8 11 i)⟩ : RunState seed11Wsd)) =
+        some (stateAt seed11Wsd 0) at hs
+      rw [hTable, Option.bind_some, hSampler, Option.bind_some] at hs
+      refine ⟨?_, ?_, fun i => ?_⟩
+      · rw [← Option.some.inj hs]
+      · rw [← Option.some.inj hs]
+      · have hp := hW i
+        rw [← Option.some.inj hs] at hp ⊢
+        simp only [Vector.get_ofFn, coordinateAt_index]
+        refine ⟨hp, ?_, ?_⟩ <;>
+          simpa only [seededScalarState, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
+
+/-- One complete prefix update on the exact sampler and optimizer clock.
+Each failed interval range test propagates to the whole update. -/
+def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
+  (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
+    (batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind fun G =>
+      let coeffs := wsdCoefficients bits completed
+      (packCoordinates fun i => scalarStateStepBounds coeffs
+        (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
+
+theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState bits}
+    (hR : R.Encloses (stateAt seed11Wsd completed))
+    (h : replayAdvance terms halvings completed R = some T) :
+    T.Encloses (stateAt seed11Wsd (completed + 1)) := by
+  let s := stateAt seed11Wsd completed
+  have hNext := step_eq_stateAt seed11Wsd completed
+  unfold replayAdvance at h
+  cases hb : scheduledBatch fullTraining completed R.table R.sampler with
+  | none => simp only [hb, Option.bind_none] at h; cases h
+  | some pair =>
+    obtain ⟨nextSampler, batch⟩ := pair
+    rw [hb, Option.bind_some] at h
+    dsimp only at h
+    cases hg : batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch with
+    | none => simp [hg] at h
+    | some G =>
+      rw [hg, Option.bind_some] at h
+      let next := fun i => scalarStateStepBounds (wsdCoefficients bits completed)
+        (R.optimizer.get (coordinateIndex i)) (G i)
+      change (packCoordinates next).map _ = some T at h
+      cases hp : packCoordinates next with
+      | none => simp [hp] at h
+      | some v =>
+        rw [hp, Option.map_some, Option.some.injEq] at h
+        subst T
+        have hb' : nextBatch completed s = some (nextSampler, batch) := by
+          change scheduledBatch fullTraining completed s.table s.sampler = _
+          rw [← hR.1, ← hR.2.1]
+          exact hb
+        have hExact : step completed s = some (stepFromBatch completed s (nextSampler, batch)) :=
+          congrArg (Option.map (stepFromBatch completed s)) hb'
+        change step completed s = _ at hNext
+        rw [hExact] at hNext
+        rw [← Option.some.inj hNext]
+        refine ⟨hR.1, rfl, fun i => ?_⟩
+        have hWeight : R.weights.Encloses s.weights := fun i => (hR.2.2 i).1
+        have hGain : (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
+          have he : residualGain 8 = 1 / 4 := by
+            unfold residualGain
+            norm_num [show Real.sqrt (16 : ℝ) = 4 by
+              rw [show (16 : ℝ) = 4^2 by norm_num, Real.sqrt_sq_eq_abs, abs_of_nonneg (by norm_num)]]
+          rw [he]
+          simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
+        have hG := batchGradientBounds_sound hWeight hGain hg i
+        have hm := stateAt_moments seed11Wsd i completed
+        have hv : 0 ≤ (s.optimizer i).variance := by
+          rw [hm.2.1]
+          exact second_moment_nonneg (95/100) _ completed (by norm_num) (by norm_num)
+        have hC : (wsdCoefficients bits completed).Encloses
+            (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
+            (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
+            (s.optimizer i).clock := by
+          rw [hm.2.2]
+          exact wsdCoefficients_sound bits completed
+        have hStep := scalarStateStepBounds_sound hC (hR.2.2 i) hG
+          (by norm_num) (by norm_num) hv (packCoordinates_get hp i)
+        cases i <;> exact hStep
+
+/-- A successful finite prefix has the matching exact-real state at
+its final update, including both unreduced AdamW buffers. -/
+def replayPrefix (W : WeightBox 6 8 bits) (terms halvings : ℕ) :
+    ℕ → Option (ReplayState bits)
+  | 0 => replayStart W
+  | n + 1 => (replayPrefix W terms halvings n).bind (replayAdvance terms halvings n)
+
+theorem replayPrefix_sound {W : WeightBox 6 8 bits} {terms halvings n : ℕ} {R : ReplayState bits}
+    (hW : W.Encloses (stateAt seed11Wsd 0).weights)
+    (h : replayPrefix W terms halvings n = some R) : R.Encloses (stateAt seed11Wsd n) := by
+  induction n generalizing R with
+  | zero => exact replayStart_sound hW h
+  | succ n ih =>
+    change (replayPrefix W terms halvings n).bind _ = some R at h
+    cases ht : replayPrefix W terms halvings n with
+    | none => simp [ht] at h
+    | some T =>
+      simp only [ht, Option.bind_some] at h
+      exact replayAdvance_sound (ih ht) h
+
+theorem seed11_prefix_weights {logTerms expTerms halvings n : ℕ} {R : ReplayState bits}
+    (hBits : 24 ≤ bits)
+    (h : replayPrefix (initialWeightBox bits logTerms 11) expTerms halvings n = some R) :
+    R.weights.Encloses (stateAt seed11Wsd n).weights := by
+  have h0 : WeightBox.Encloses (initialWeightBox (pairs := 6) (depth := 8) bits logTerms 11) (stateAt seed11Wsd 0).weights :=
+    initial_run_bounds (terms := logTerms) hBits (run_eq_stateAt seed11Wsd 0)
+  exact fun i => ((replayPrefix_sound h0 h).2.2 i).1
+
+/-- A replay that reaches update 6,000 with a passing full-table enclosure
+certifies convergence of the exact seeded run. The gap is in grid units. -/
+theorem seed11_converges_of_replay {logTerms expTerms halvings : ℕ} {R : ReplayState bits}
+    {gap : ℤ} (hBits : 24 ≤ bits) (hgap : 0 < gap)
+    (hReplay : replayPrefix (initialWeightBox bits logTerms 11) expTerms halvings 6000 = some R)
+    (hCheck : checkAll R.weights (.rational 1 4 bits) gap = true) : ConvergesToDivision seed11Wsd :=
+  seed11_converges_of_box hgap hCheck (run_eq_stateAt seed11Wsd 6000)
+    (seed11_prefix_weights hBits hReplay)
+
+end Transformer.Grokking.FiniteRecovery.CapriMini

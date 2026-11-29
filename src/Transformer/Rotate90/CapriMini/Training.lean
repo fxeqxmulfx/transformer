@@ -144,17 +144,21 @@ def batchSlots (size : TrainingSize) (table : Vector (Fin 9312) 9312)
 
 /-- Reorder only at epoch boundaries, then take the next batch. The final
 batch of an epoch contains any remaining rows of the training prefix. -/
-def nextBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
-    Option (SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) := do
-  let batchIndex := completed % batchesPerEpoch cfg.trainingSize
-  let sampler ← if 0 < completed ∧ batchIndex = 0 then SiLU.shuffle s.sampler else some s.sampler
-  return (sampler, batchSlots cfg.trainingSize s.table sampler batchIndex)
+def scheduledBatch (size : TrainingSize) (completed : ℕ) (table : Vector (Fin 9312) 9312)
+    (sampler : SiLU.Shuffle size.rows) : Option (SiLU.Shuffle size.rows × List (Fin 9312)) := do
+  let batchIndex := completed % batchesPerEpoch size
+  let next ← if 0 < completed ∧ batchIndex = 0 then SiLU.shuffle sampler else some sampler
+  return (next, batchSlots size table next batchIndex)
 
-/-- Evaluate the gradient at the old weights and update both groups with
-ordinary decoupled AdamW in real arithmetic. -/
-noncomputable def step {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
-    Option (RunState cfg) := do
-  let (sampler, batch) ← nextBatch completed s
+def nextBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
+    Option (SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) :=
+  scheduledBatch cfg.trainingSize completed s.table s.sampler
+
+/-- Update both groups from the gradient at the old weights and keep
+the sampler returned with this batch. -/
+noncomputable def stepFromBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg)
+    (out : SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
+  let (sampler, batch) := out
   let g := Paired.batchGradient batch s.weights
   let p := cfg.adamw
   let rate := cfg.schedule.rate p.peakRate cfg.budget (completed + 1)
@@ -163,7 +167,12 @@ noncomputable def step {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
       | .inl _ => p.embeddingDecay
       | .inr _ => p.ffnDecay
     Grokking.AdamW.scalarNativeStep p.beta1 p.beta2 p.epsilon decay rate (s.optimizer i) (g i)
-  return { s with sampler, optimizer }
+  { s with sampler, optimizer }
+
+/-- One exact-real optimizer step using the scheduled batch. -/
+noncomputable def step {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
+    Option (RunState cfg) :=
+  (nextBatch completed s).map (stepFromBatch completed s)
 
 /-- The full optimizer trajectory, indexed by completed updates.
 The experiment's finite evaluation and stopping rules are defined separately. -/

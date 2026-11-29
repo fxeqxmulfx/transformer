@@ -37,7 +37,7 @@ noncomputable def gradientAt (cfg : RunConfig) (i : Paired.Coordinate cfg.pairs 
   let rows := ((nextBatch t s).map Prod.snd).getD []
   Paired.batchGradient rows s.weights i
 
-private theorem next_state (cfg : RunConfig) (t : ℕ) :
+theorem step_eq_stateAt (cfg : RunConfig) (t : ℕ) :
     step t (stateAt cfg t) = some (stateAt cfg (t + 1)) := by
   have h := run_eq_stateAt cfg (t + 1)
   change (run cfg t).bind (step t) = _ at h
@@ -68,12 +68,12 @@ theorem stateAt_moments (cfg : RunConfig) (i : Paired.Coordinate cfg.pairs cfg.d
         simp [seededScalarState, firstMomentAt, secondMomentAt, momentAt]
   | succ t ih =>
     dsimp only at ih
-    have h := next_state cfg t
+    have h := step_eq_stateAt cfg t
     cases hb : nextBatch t (stateAt cfg t) with
     | none => simp [step, hb] at h
     | some pair =>
       obtain ⟨sampler, batch⟩ := pair
-      simp [step, hb] at h
+      simp [step, hb, stepFromBatch] at h
       change ((stateAt cfg (t + 1)).optimizer i).moment = _ ∧
         ((stateAt cfg (t + 1)).optimizer i).variance = _ ∧
         ((stateAt cfg (t + 1)).optimizer i).clock = _
