@@ -42,6 +42,7 @@ public import Transformer.Grokking.FiniteRecovery.PrimeDivision.CharacterGram
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.UniformBatch
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.UniformSGD
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDAlmostSure
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.HeavyBallThreshold
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDFiniteRecovery
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDRecoveryTail
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SingleHitTaylor

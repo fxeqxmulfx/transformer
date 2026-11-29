@@ -25,7 +25,8 @@ local instance instMeasurableSingletonClassUnits97NoiseSGD : MeasurableSingleton
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
-private theorem integral_primeDivisionBatchMultiplier97_eq {m : ℕ} (hm : 0 < m)
+/-- The mean error multiplier is one minus 96 times the common class probability. -/
+theorem integral_primeDivisionBatchMultiplier97_eq {m : ℕ} (hm : 0 < m)
     (draw : Fin m → Ω → Units97) (hdraw : ∀ i, Measurable (draw i))
     (q : Units97) (p : ℝ) (hLaw : ∀ i, μ.real {ω | draw i ω = q} = p) :
     (∫ ω, 1 - 96 * primeDivisionBatchFrequency97 (fun i => draw i ω) q ∂μ) = 1 - 96 * p := by
