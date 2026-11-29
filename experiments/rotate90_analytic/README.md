@@ -1314,6 +1314,9 @@ combines the skip and FFN coefficients and applies both RMSNorm
 projections before multiplying by the upstream cotangent. It
 stores the skip and FFN coefficients once per block and intersects
 the resulting input bounds with the direct adjoint bounds.
+With `96 --replay 4`, the checker completes all four updates and the
+maximum weight width at update 4 is 2.64·10⁻⁵. The checker at `e84035d6`
+fails its range check on update 4 at the same precision.
 
 The command accepts up to 6,000 updates. At that endpoint it checks
 for a positive logit gap on each of the 9,312 equations. The
