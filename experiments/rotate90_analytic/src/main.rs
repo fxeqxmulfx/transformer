@@ -20,6 +20,7 @@ mod data;
 mod deep;
 mod dense;
 mod engine;
+mod initialization;
 mod lookup;
 mod stacks;
 mod sweep;
@@ -452,6 +453,20 @@ fn main() -> Result<()> {
             }
             for (name, _) in activations::GATES {
                 println!("{name}");
+            }
+            Ok(())
+        }
+        [cmd, name, seed, cap, directory] if cmd == "capri-init" => {
+            sweep::run_initialization(
+                initialization::Initialization::parse(name)?,
+                seed.parse()?,
+                cap.parse()?,
+                Path::new(directory),
+            )
+        }
+        [cmd] if cmd == "capri-init-list" => {
+            for init in initialization::Initialization::ALL {
+                println!("{}", init.0);
             }
             Ok(())
         }

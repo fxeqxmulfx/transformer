@@ -5,6 +5,7 @@ use crate::{
     Result,
     activations::Activation,
     data::HALF,
+    initialization::Initialization,
     stacks::{self, Cases},
 };
 use std::{
@@ -87,6 +88,31 @@ pub(crate) fn run_activation(
     )
 }
 
+pub(crate) fn run_initialization(
+    initialization: Initialization,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+) -> Result<()> {
+    let depth = NonZeroU16::new(256).unwrap();
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        [mask],
+        Some(Selection {
+            shape: stacks::Shape {
+                initialization,
+                ..stacks::Shape::at_depth(usize::from(depth.get()))
+            },
+            scale_record: format!("scale_depth={depth}\ninitialization={}", initialization.0),
+            masks: &[mask],
+        }),
+    )
+}
+
 /// A calibration coefficient is measured directly and need not correspond to an integer depth.
 #[cfg(test)]
 pub(crate) fn run_depth_mask_at_scale(
@@ -108,9 +134,8 @@ pub(crate) fn run_depth_mask_at_scale(
         std::iter::once(mask.0),
         Some(Selection {
             shape: stacks::Shape {
-                depth: usize::from(depth.get()),
                 scale,
-                activation: Activation::RELU,
+                ..stacks::Shape::at_depth(usize::from(depth.get()))
             },
             scale_record: format!("alpha={scale}"),
             masks: &[mask.0],

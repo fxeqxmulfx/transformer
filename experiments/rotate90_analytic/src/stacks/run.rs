@@ -3,7 +3,8 @@
 //! masks.
 use super::{CHUNK, Pending, Schedule, Stacks, gpu};
 use crate::activations::Activation;
-use crate::data::{HALF, P, Row, Sampler, Split, initial};
+use crate::data::{HALF, P, Row, Sampler, Split};
+use crate::initialization::Initialization;
 use crate::{AdamW, Placement, Result};
 use kernite_cuda::{Cuda, Event, Timed};
 
@@ -72,6 +73,7 @@ pub(crate) struct Shape {
     pub depth: usize,
     pub scale: f32,
     pub activation: Activation,
+    pub initialization: Initialization,
 }
 
 impl Shape {
@@ -84,6 +86,7 @@ impl Shape {
             depth,
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
+            initialization: Initialization::BASELINE,
         }
     }
 }
@@ -100,7 +103,7 @@ pub(crate) fn run(
     capacity: usize,
     cases: &mut impl Cases,
 ) -> Result<()> {
-    let weights = initial(seed, gpu::W, shape.depth);
+    let weights = shape.initialization.weights(seed, gpu::W, shape.depth)?;
     run_from(
         &weights, shape, seed, cap, optimizer, pending, capacity, cases,
     )
@@ -131,6 +134,7 @@ pub(super) fn run_from(
         depth,
         scale,
         activation,
+        ..
     } = shape;
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;

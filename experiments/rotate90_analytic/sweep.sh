@@ -111,6 +111,43 @@ case "${1:-depth}" in
             ' "$case_dir/curve.csv" | tee -a "$trial/summary.csv"
         done
         ;;
+    capri-inits)
+        cap=${2:-2000}
+        if [[ ! $cap =~ ^[1-9][0-9]*$ ]]; then
+            echo "Usage: $0 capri-inits [MAX_UPDATES [INITIALIZATION ...]]" >&2
+            exit 2
+        fi
+        build
+        runner="$experiment/target/release/rotate90-silu"
+        if (( $# > 2 )); then
+            choices=("${@:3}")
+        else
+            listed=$("$runner" capri-init-list)
+            mapfile -t choices <<< "$listed"
+        fi
+        parent=${SWEEP_DIR:-"$experiment/runs"}
+        mkdir -p -- "$parent"
+        trial=$(mktemp -d -- "$parent/capri-inits-depth256-cap$cap.XXXXXXXX")
+        echo "Initialization sweep: $trial"
+        echo "initialization,seed,first100,first99,best_correct,best_step,last_step,nonfinite_at" > "$trial/summary.csv"
+        for name in "${choices[@]}"; do
+            if [[ ! $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+                echo "Invalid initialization name: $name" >&2
+                exit 2
+            fi
+            mkdir -- "$trial/$name"
+            for seed in 11 17 23; do
+                echo "Training $name, seed $seed"
+                site="$trial/$name/seed-$seed"
+                "$runner" capri-init "$name" "$seed" "$cap" "$site" | tee "$trial/$name/seed-$seed.log"
+                awk -F, -v name="$name" -v seed="$seed" '
+                    BEGIN { OFS = "," }
+                    NR == 2 && $1 == 92 { print name, seed, $16, $15, $14, $13, $11, $17; found = 1 }
+                    END { if (!found) exit 1 }
+                ' "$site/summary.csv" | tee -a "$trial/summary.csv"
+            done
+        done
+        ;;
     depth|depth-status|depth-watch|timing)
         command=${1:-depth}
         layers=${2:-16}
@@ -172,6 +209,7 @@ case "${1:-depth}" in
         echo "rotate90 runs the real W32 model with optional mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
         echo "capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]] compares the capri-mini activations at depth 256."
+        echo "capri-inits [MAX_UPDATES [INITIALIZATION ...]] compares capri-mini initializations at depth 256 on seeds 11, 17 and 23."
         echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
         echo "depth-status and depth-watch read the report for that depth and budget."
         echo "timing measures the fixed pre-norm stack in a fresh directory for seeds 11, 17 and 23."

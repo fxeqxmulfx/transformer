@@ -782,6 +782,57 @@ among them was GEGLU's 119 at update 40. SwiGLU peaked at 102 at update
 at 95 at update 10 and ended at 43 held-out and 53 training answers.
 Uniform guessing over 97 classes averages 48 correct out of 4,656.
 
+### capri-mini initialization sweep
+
+The sweep holds the ReLU model at depth 256 with mask 92, the same
+`1/sqrt(512)` multiplier, BF16 forward products, FP32 backward products
+and W32 Fast AdamW. Within each seed, all runs use the same split and
+minibatch order. Each evaluates all 4,656 held-out examples on every
+update. The baseline has Gaussian embeddings with standard deviation
+`1/sqrt(32)` and He normal FFN matrices with standard deviation
+`sqrt(2/32)`.
+
+| Variants | Initial weights |
+| --- | --- |
+| He normal, He uniform, He truncated | FFN standard deviation `sqrt(2/32)`. The truncated normal rejects samples outside two standard deviations and rescales to the target variance. |
+| Xavier normal, Xavier uniform | FFN standard deviation `1/sqrt(32)` for the square matrices. |
+| Orthogonal, Rademacher, identity, zero | Independent orthogonal blocks with gain `sqrt(2)`, signs of the original draws at the He magnitude, `sqrt(2)*I`, and all zeros, respectively. |
+| FFN scales | Multiply the original Gaussian FFN draws by `1/16`, `1/4`, `1/2`, `2` or `4`. |
+| Embedding scales and distributions | Multiply the original embedding draws by `1/4`, `1/2`, `2` or `4`, draw uniform with the original variance, or set each row's initial RMS to `1/sqrt(32)`. |
+
+Each intervention changes one tensor group. The other group is identical
+to its baseline draw. Uniform initializations use the interval
+`[-sqrt(3)*sigma, sqrt(3)*sigma]`. The zero FFN is a control because
+ReLU takes derivative zero at the origin.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh capri-inits 2000
+./experiments/rotate90_analytic/sweep.sh capri-inits 2000 he-normal xavier-normal orthogonal
+```
+
+The command runs seeds 11, 17 and 23 and prints the output directory.
+The generated `summary.csv` records first hits at 99% and 100%, peak
+accuracy and the last step per seed.
+
+Four initializations reached a perfect held-out score at all three seeds.
+Among them, He normal had the lowest worst-seed update count.
+
+| Initialization | Seed 11 | Seed 17 | Seed 23 | Worst seed |
+| --- | ---: | ---: | ---: | ---: |
+| He normal | 394 | 1,017 | 390 | 1,017 |
+| Xavier normal | 750 | 1,121 | 1,204 | 1,204 |
+| FFN scale 4 | 1,683 | 435 | 960 | 1,683 |
+| Uniform embeddings | 1,691 | 1,930 | 831 | 1,930 |
+
+The fastest individual runs were Xavier uniform at seed 11 (352),
+quarter-scale embeddings at seed 17 (386), and double-scale FFN at
+seed 23 (338). Each hit the budget on at least one other seed.
+
+At seed 11, the baseline and all five FFN rescalings started with 59
+correct answers and a spread in held-out loss of less than 0.00002.
+Pre-ReLU RMSNorm largely cancels the initial rescaling. The optimizer
+takes steps in the original weight coordinates.
+
 ### Rotate90 W32 with Argand FFN
 
 This variant ports the three complex projections and plain elementwise

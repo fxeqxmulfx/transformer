@@ -9,9 +9,9 @@ mod reset;
 #[cfg(test)]
 mod tests;
 mod wave;
-pub(crate) use depth::run_activation;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
+pub(crate) use depth::{run_activation, run_initialization};
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
