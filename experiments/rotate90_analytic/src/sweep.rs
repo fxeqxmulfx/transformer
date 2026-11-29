@@ -32,8 +32,9 @@ impl Placement {
     pub const LOGITS: u16 = 1 << 8;
     pub const COUNT: u16 = 1 << 9;
 
-    /// The fixed Rotate90 W32 model uses RMSNorm only at these three block sites.
+    /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
     pub const ROTATE90_W32: Self = Self(Self::FFN_INPUT | Self::SKIP | Self::PRE_RELU);
+    /// Mask 92 adds RMSNorm to the final hidden state before the tied readout.
     pub const ROTATE90_W32_HIDDEN_NORM: Self = Self(Self::ROTATE90_W32.0 | Self::HIDDEN);
 
     pub fn has(self, site: u16) -> bool {

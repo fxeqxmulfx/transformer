@@ -381,6 +381,15 @@ fn dump_w32(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn rotate90_mask(args: &[String], default: Placement) -> Result<Placement> {
+    match args {
+        [] => Ok(default),
+        [value] if value == "28" => Ok(Placement::ROTATE90_W32),
+        [value] if value == "92" => Ok(Placement::ROTATE90_W32_HIDDEN_NORM),
+        _ => Err("expected Rotate90 mask 28 or 92".into()),
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
@@ -389,12 +398,8 @@ fn main() -> Result<()> {
         {
             let depth = depth.parse()?;
             let (arm, score_every) = if cmd == "rotate90-argand" {
-                let normalize_hidden = match mask {
-                    [] => false,
-                    [value] if value == "28" => false,
-                    [value] if value == "92" => true,
-                    _ => return Err("expected Rotate90 Argand mask 28 or 92".into()),
-                };
+                let normalize_hidden =
+                    rotate90_mask(mask, Placement::ROTATE90_W32)?.has(Placement::HIDDEN);
                 (Arm::ArgandStack { depth, normalize_hidden }, 10)
             } else {
                 (Arm::Abmod32Stack(depth), 1)
@@ -409,15 +414,16 @@ fn main() -> Result<()> {
         [cmd, depth, seed, cap, directory] if cmd == "sweep-depth" => {
             sweep::run_depth(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
         }
-        [cmd, depth, seed, cap, directory] if cmd == "rotate90" => {
+        [cmd, depth, seed, cap, directory, mask @ ..] if cmd == "rotate90" => {
             let depth: NonZeroU16 = depth.parse()?;
+            let mask = rotate90_mask(mask, Placement::ROTATE90_W32_HIDDEN_NORM)?;
             sweep::run_depth_masks(
                 depth,
                 seed.parse()?,
                 cap.parse()?,
                 Path::new(directory),
                 depth,
-                vec![Placement::ROTATE90_W32.0],
+                vec![mask.0],
             )
         }
         [cmd, depth, seed, cap, directory, scale_depth, masks @ ..]
@@ -469,7 +475,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }
