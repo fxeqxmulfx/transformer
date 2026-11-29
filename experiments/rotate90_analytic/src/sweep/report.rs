@@ -161,6 +161,7 @@ pub(super) fn progress(
     completed: &[(Placement, Stats)],
     running: Option<&[(Placement, Stats)]>,
     depth: Option<NonZeroU16>,
+    total: u16,
 ) -> Result<()> {
     let perfect = completed
         .iter()
@@ -171,7 +172,7 @@ pub(super) fn progress(
         .filter(|(_, s)| s.first99.is_some())
         .count();
     let mut text = format!(
-        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\nAdamW lr={}, wd(E)={}, wd(A)={}.\n\nCompleted {}/512. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
+        "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\nAdamW lr={}, wd(E)={}, wd(A)={}.\n\nCompleted {}/{total}. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
         OPTIMIZER.learning_rate,
         OPTIMIZER.embedding_decay,
         OPTIMIZER.weight_decay,

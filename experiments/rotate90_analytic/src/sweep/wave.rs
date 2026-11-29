@@ -68,6 +68,7 @@ pub(super) struct Output<'a> {
     pub seed: u32,
     pub cap: u32,
     pub depth: Option<std::num::NonZeroU16>,
+    pub total: u16,
     pub completed: Vec<(Placement, Stats)>,
 }
 
@@ -81,6 +82,7 @@ impl Output<'_> {
             &self.completed,
             running,
             self.depth,
+            self.total,
         )
     }
 

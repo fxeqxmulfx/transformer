@@ -9,7 +9,7 @@ mod reset;
 #[cfg(test)]
 mod tests;
 mod wave;
-pub use depth::run_depth;
+pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
 
@@ -107,7 +107,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
     } else {
         atomic_write(&manifest, protocol(seed, cap).as_bytes())?;
     }
-    let (pending, mut output) = load_queue(seed, cap, directory, queue, None)?;
+    let (pending, mut output) = load_queue(seed, cap, directory, queue, None, Placement::COUNT)?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -123,8 +123,9 @@ fn load_queue(
     seed: u32,
     cap: u32,
     directory: &Path,
-    queue: std::ops::Range<u16>,
+    queue: impl IntoIterator<Item = u16>,
     depth: Option<NonZeroU16>,
+    total: u16,
 ) -> Result<(Vec<Placement>, wave::Output<'_>)> {
     let mut completed = Vec::new();
     let mut pending = Vec::new();
@@ -148,6 +149,7 @@ fn load_queue(
         seed,
         cap,
         depth,
+        total,
         completed,
     };
     output.report(None)?;

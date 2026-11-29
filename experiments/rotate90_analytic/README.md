@@ -828,6 +828,74 @@ per block. That layout was not tried. Capping the kernel at 128 registers with `
 `train` 1.9 times slower at depth 16, because it spills.
 
 
+### Residual multiplier at fixed stack depth
+
+How much of the change in mask 28 between 16 and 256 layers comes from
+the FFN multiplier? Mask 28 normalizes the input to the FFN, the skip path
+and the pre-ReLU activations. Mask 92 adds RMSNorm on the final hidden state.
+At each depth both masks use the same seed-11 initialization, split and
+minibatches as the full depth sweep. The CUDA engine uses the same BF16
+products in the forward pass and the same FP32 backward pass. Every update
+scores all 4,656 held-out rows, with a cap of 20,000 updates.
+
+The selected depth sweep takes a separate scale depth `S`. The actual
+stack still has `L` layers, and each branch is added with multiplier
+`1/sqrt(2*S)`. The default sweep has `S = L`. To compare power laws
+`alpha(L) = (1/sqrt(32)) * (16/L)^p`, use
+`S = 16 * (L/16)^(2*p)`. This holds the multiplier at depth 16 fixed
+across the exponents and gives exact integer scale depths for the trials
+below.
+
+The table gives updates to the first perfect score. For cases that reached
+the cap, it gives the peak correct count out of 4,656.
+
+| Layers | Scale depth | Multiplier | Mask 28 | Mask 92 |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 16 | 0.17678 | 18,004 | 768 |
+| 16 | 64 | 0.08839 | 4,715 | 1,509 |
+| 16 | 256 | 0.04419 | 8,077 | 7,099 |
+| 64 | 32 | 0.12500 | 2,933 | 801 |
+| 64 | 64 | 0.08839 | 385 | 607 |
+| 64 | 128 | 0.06250 | 1,035 | 1,228 |
+| 64 | 256 | 0.04419 | 2,682 | 3,672 correct |
+| 256 | 16 | 0.17678 | 60 correct | 60 correct |
+| 256 | 64 | 0.08839 | 4,655 correct | 1,127 |
+| 256 | 256 | 0.04419 | 442 | 394 |
+| 256 | 1024 | 0.02210 | 1,189 | 489 |
+| 256 | 4096 | 0.01105 | 3,470 | 12,204 |
+
+The default-scale controls at depths 16 and 256 reproduce every held-out
+accuracy and loss observation and each best-weight file from the full sweep.
+At depth 16, halving the default multiplier from 0.17678 to 0.08839 takes
+mask 28 from 18,004 updates to 4,715 and mask 92 from 768 to 1,509.
+Quartering the multiplier to 0.04419 narrows the gap further, while taking
+both masks more updates than at 0.08839. In the reverse direction, both
+masks at depth 256 peak at 60 correct at initialization with the 16-layer
+multiplier and reach all 4,656 with the default 256-layer multiplier.
+
+With the depth-16 multiplier as the anchor, exponent 1/2 was faster
+than 1/4, 3/4 or 1 for both masks at both 64 and 256 layers. The fastest
+tested scale for mask 92 is the default at each depth. For mask 28, the
+fastest tested values at 16, 64 and 256 layers fit the capped scale
+`1/sqrt(2*max(L,64))`. The cap is an empirical choice from three depths
+and one seed.
+
+To reproduce the comparisons:
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+mkdir -p runs
+out=$(mktemp -d runs/residual-scale-control.XXXXXXXX)
+for trial in 16:16 16:64 16:256 64:32 64:64 64:128 64:256 \
+             256:16 256:64 256:256 256:1024 256:4096; do
+    depth=${trial%:*}
+    scale_depth=${trial#*:}
+    target/release/rotate90-silu sweep-depth-masks "$depth" 11 20000 \
+        "$out/depth-$depth-scale-$scale_depth" "$scale_depth" 28 92
+done
+```
+
 ### Timing the fixed W32 stack
 
 The timing run measures how long a 16-layer W32 ReLU model takes to learn

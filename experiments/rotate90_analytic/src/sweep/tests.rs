@@ -359,6 +359,29 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
     Ok(())
 }
 
+/// A selected queue binds its checkpoints to the scale and mask set recorded in the protocol.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_depth_mask_selection_binds_scale_and_masks() -> Result<()> {
+    let dir = test_directory()?;
+    let depth = 2u16.try_into()?;
+    let scale_depth = 8u16.try_into()?;
+    run_depth_masks(depth, 11, 2, &dir, scale_depth, vec![92, 28])?;
+    let curve = fs::read(dir.join("case-028/curve.csv"))?;
+    assert!(fs::read_to_string(dir.join("report.md"))?.contains("Completed 2/2"));
+    assert!(
+        fs::read_to_string(dir.join("protocol.txt"))?
+            .contains("scale_depth=8\nmasks=[28, 92]\n")
+    );
+    assert!(run_depth_masks(depth, 11, 2, &dir, depth, vec![28, 92]).is_err());
+    assert!(run_depth_masks(depth, 11, 2, &dir, scale_depth, vec![28, 93]).is_err());
+    run_depth_masks(depth, 11, 2, &dir, scale_depth, vec![28, 92])?;
+    assert_eq!(fs::read(dir.join("case-028/curve.csv"))?, curve);
+    assert!(!dir.join("case-093").exists());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 /// A mask that answers every equation stops early, and its curve ends at that update.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]

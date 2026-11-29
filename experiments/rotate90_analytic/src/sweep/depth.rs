@@ -22,6 +22,32 @@ pub fn run_depth(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Re
     run_queue(depth, seed, cap, directory, 0..Placement::COUNT)
 }
 
+/// Train a fixed selection with a multiplier that can be varied independently of layer count.
+pub fn run_depth_masks(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    scale_depth: NonZeroU16,
+    mut masks: Vec<u16>,
+) -> Result<()> {
+    masks.sort_unstable();
+    if masks.is_empty()
+        || masks.last().is_some_and(|&mask| mask >= Placement::COUNT)
+        || masks.windows(2).any(|pair| pair[0] == pair[1])
+    {
+        return Err("expected distinct mask IDs in 0..512".into());
+    }
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        masks.iter().copied(),
+        Some((scale_depth, &masks)),
+    )
+}
+
 pub(super) fn run_queue(
     depth: NonZeroU16,
     seed: u32,
@@ -29,13 +55,32 @@ pub(super) fn run_queue(
     directory: &Path,
     queue: std::ops::Range<u16>,
 ) -> Result<()> {
+    run(depth, seed, cap, directory, queue, None)
+}
+
+fn run(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    queue: impl IntoIterator<Item = u16>,
+    selection: Option<(NonZeroU16, &[u16])>,
+) -> Result<()> {
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
     fs::create_dir_all(directory)?;
     let _lock = writer_lock(directory)?;
     let manifest = directory.join("protocol.txt");
-    let protocol = protocol(depth, seed, cap);
+    let mut protocol = protocol(depth, seed, cap);
+    let mut shape = stacks::Shape::at_depth(usize::from(depth.get()));
+    let total = if let Some((scale_depth, masks)) = selection {
+        shape.scale_depth = usize::from(scale_depth.get());
+        writeln!(protocol, "scale_depth={scale_depth}\nmasks={masks:?}")?;
+        masks.len() as u16
+    } else {
+        Placement::COUNT
+    };
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != protocol {
             return Err(format!("{} has a different sweep protocol. Choose a fresh output directory to keep its results.", directory.display()).into());
@@ -43,14 +88,14 @@ pub(super) fn run_queue(
     } else {
         atomic_write(&manifest, protocol.as_bytes())?;
     }
-    let (pending, mut output) = load_queue(seed, cap, directory, queue, Some(depth))?;
+    let (pending, mut output) = load_queue(seed, cap, directory, queue, Some(depth), total)?;
     let mut recorder = Recorder {
         active: directory.join("active"),
         output: &mut output,
         cases: BTreeMap::new(),
     };
     stacks::run(
-        usize::from(depth.get()),
+        shape,
         seed,
         cap,
         OPTIMIZER,

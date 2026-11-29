@@ -246,7 +246,7 @@ fn train_queue(masks: &[u16], cap: u32, capacity: usize) -> Result<Record> {
     let pending: Pending = masks.iter().map(|&mask| Placement(mask)).collect();
     let mut record = Record::default();
     run(
-        4,
+        Shape::at_depth(4),
         11,
         cap,
         AdamW::ABMOD32_FAST,
@@ -304,7 +304,7 @@ fn gpu_masks_stop_at_a_loss_that_is_not_finite() -> Result<()> {
     };
     let pending: Pending = [0, 1, 4, 511].iter().map(|&mask| Placement(mask)).collect();
     let mut record = Record::default();
-    run(2, 11, 20, optimizer, pending, 3, &mut record)?;
+    run(Shape::at_depth(2), 11, 20, optimizer, pending, 3, &mut record)?;
     assert_eq!(record.finished.len(), 4);
     for (mask, (best, nonfinite)) in &record.finished {
         let step = nonfinite.unwrap_or_else(|| panic!("mask {mask} did not stop"));
@@ -329,7 +329,7 @@ fn gpu_masks_stop_before_the_first_update() -> Result<()> {
     let mut record = Record::default();
     super::run::run_from(
         &weights,
-        depth,
+        Shape::at_depth(depth),
         11,
         20,
         AdamW::ABMOD32_FAST,
@@ -353,7 +353,15 @@ fn gpu_masks_stop_when_they_are_right_everywhere() -> Result<()> {
     const CAP: u32 = 400;
     let pending: Pending = [12, 13, 6].iter().map(|&mask| Placement(mask)).collect();
     let mut record = Record::default();
-    run(1, 11, CAP, AdamW::ABMOD32_FAST, pending, 2, &mut record)?;
+    run(
+        Shape::at_depth(1),
+        11,
+        CAP,
+        AdamW::ABMOD32_FAST,
+        pending,
+        2,
+        &mut record,
+    )?;
     for (mask, steps) in &record.steps {
         let (last, correct, _) = *steps.last().unwrap();
         let stopped = correct == HALF;

@@ -54,11 +54,27 @@ fn slots_that_fit(wanted: usize, depth: usize) -> usize {
     wanted.min(BUDGET / (4 * floats + 12 * logged)).max(1)
 }
 
+/// The layer count and the depth used in the FFN multiplier 1/sqrt(2 * scale_depth).
+#[derive(Clone, Copy)]
+pub(crate) struct Shape {
+    pub depth: usize,
+    pub scale_depth: usize,
+}
+
+impl Shape {
+    pub(crate) fn at_depth(depth: usize) -> Self {
+        Self {
+            depth,
+            scale_depth: depth,
+        }
+    }
+}
+
 /// Train the masks of a queue, as many at a time as fit the GPU, and tell `cases` what each does.
 /// A mask begins at the weights of the seed and takes the batches of the seed in order, so that
 /// what it does not depend on which masks are in the other slots, or on when it starts.
 pub(crate) fn run(
-    depth: usize,
+    shape: Shape,
     seed: u32,
     cap: u32,
     optimizer: AdamW,
@@ -66,9 +82,9 @@ pub(crate) fn run(
     capacity: usize,
     cases: &mut impl Cases,
 ) -> Result<()> {
-    let weights = initial(seed, gpu::W, depth);
+    let weights = initial(seed, gpu::W, shape.depth);
     run_from(
-        &weights, depth, seed, cap, optimizer, pending, capacity, cases,
+        &weights, shape, seed, cap, optimizer, pending, capacity, cases,
     )
 }
 
@@ -76,7 +92,7 @@ pub(crate) fn run(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_from(
     weights: &[f32],
-    depth: usize,
+    shape: Shape,
     seed: u32,
     cap: u32,
     optimizer: AdamW,
@@ -93,13 +109,14 @@ pub(super) fn run_from(
     let batches: Vec<Vec<Row>> = (0..cap)
         .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
         .collect();
+    let Shape { depth, scale_depth } = shape;
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
-    let scale = (2.0 * depth as f32).sqrt().recip();
+    let scale = (2.0 * scale_depth as f32).sqrt().recip();
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
     let schedule = Schedule::new(&stacks.cuda, &batches, &split.heldout, optimizer)?;
     drop(batches);
     println!(
-        "Depth {depth}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
+        "Depth {depth}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
         pending.len(),
         stacks.cuda.name(),
         stacks.length(),

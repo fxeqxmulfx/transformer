@@ -17,7 +17,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 use program::kernels as gpu;
-pub(crate) use run::{Cases, run};
+pub(crate) use run::{Cases, Shape, run};
 
 /// Columns of the log: updates of a chunk between which the host does not look at the GPU. A slot
 /// is refilled after a whole chunk.
