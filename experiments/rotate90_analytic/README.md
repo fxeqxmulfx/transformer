@@ -705,9 +705,7 @@ x = E[a] + J(E[b])
 for j = 1, …, L:
     f = ReLU(RMSNorm(RMSNorm(x) A[j]))
     x = RMSNorm(x) + f / sqrt(2*L)
-logits_re[q] = dot(Re(x), Re(E[q]))
-logits_im[q] = dot(Im(x), Im(E[q]))
-z[q] = (logits_re[q] + logits_im[q]) / 2
+z[q] = dot(x, E[q])
 ```
 
 The three RMSNorm sites are the FFN input, the skip and the pre-ReLU
@@ -749,7 +747,9 @@ for j = 1, …, L:
     g = RMSNorm(n Wg[j])
     u = RMSNorm(n Wu[j])
     x = n + ((g ⊙ u) Wf[j]) / sqrt(2*L)
-z[q] = dot(x, E[q])
+logits_re[q] = dot(Re(x), Re(E[q]))
+logits_im[q] = dot(Im(x), Im(E[q]))
+z[q] = (logits_re[q] + logits_im[q]) / 2
 ```
 
 Here `⊙` multiplies complex numbers. The FFN input and skip use the same
@@ -759,9 +759,8 @@ uses epsilon `1e-5`. The tied table keeps the Rotate90 initialization.
 The readout takes the mean of the real and imaginary dot products,
 as in [Argand's pseudocode](../argand/ARGAND.md#forward-pass-and-loss).
 The new matrices use the Argand initialization with standard deviation
-`0.02` per real coordinate. The proof of the ReLU
-write budget uses the contraction of ReLU. The product and output
-projection can amplify the write.
+`0.02` per real coordinate. The proof of the ReLU write budget uses the
+contraction of ReLU. The product and output projection can amplify the write.
 
 ```sh
 ./experiments/rotate90_analytic/sweep.sh rotate90-argand 16 11 1000
