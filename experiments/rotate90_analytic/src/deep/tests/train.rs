@@ -284,6 +284,14 @@ fn plain_stack_gradient_matches_central_differences() {
     }
 }
 
+/// Whether the preactivation of a channel is positive, by the sign words that `train` leaves
+/// for a layer.
+fn sign(words: &[u32], row: usize, channel: usize) -> bool {
+    let lane = 16 * (row >> 2 & 1) + channel / 2;
+    let entry = 4 * (channel % 2) + row % 4;
+    words[8 * (row / gpu::WIDE_ROWS) + entry] >> lane & 1 == 1
+}
+
 /// The largest error and the largest magnitude of some values.
 fn spans(got: &[f32], want: &[f64]) -> (f64, f64) {
     assert_eq!(got.len(), want.len());
@@ -325,9 +333,14 @@ fn gpu_stack_rows_match_plain_rust_f64() -> Result<()> {
                 let at = layer * gpu::TRAIN_ROWS + r;
                 check(0, &normals[32 * at..][..32], &want.normals[layer]);
                 check(1, &dpres[32 * at..][..32], &want.dpres[layer]);
-                check(2, &[f32::from_bits(marks[2 * at])], &[want.inverses[layer]]);
+                let mark = layer * 2 * gpu::TRAIN_ROWS;
+                check(
+                    2,
+                    &[f32::from_bits(marks[mark + r])],
+                    &[want.inverses[layer]],
+                );
                 for (j, &active) in want.active[layer].iter().enumerate() {
-                    if (marks[2 * at + 1] >> j & 1 == 1) != active {
+                    if sign(&marks[mark + gpu::TRAIN_ROWS..], r, j) != active {
                         signs += 1;
                     }
                 }

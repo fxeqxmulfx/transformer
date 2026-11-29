@@ -41,7 +41,8 @@ pub(crate) struct Stack {
 pub(super) struct Rows {
     /// The normalized input of each layer.
     pub(super) normals: Buffer<f32>,
-    /// Its reciprocal RMS and the signs of the preactivation, in pairs.
+    /// For each layer the reciprocal RMS of the rows, then the signs of their preactivations (see
+    /// `train`).
     pub(super) marks: Buffer<u32>,
     /// The gradient of each preactivation.
     pub(super) dpres: Buffer<f32>,
@@ -107,7 +108,7 @@ impl Stack {
 
     /// Forward and backward over the rows of a batch, without the sums over rows.
     pub(super) fn train(&self, batch: Batch) -> Result<()> {
-        let grid = Grid::new(batch.count.div_ceil(32), 32);
+        let grid = Grid::new(batch.count.div_ceil(32), gpu::TRAIN_THREADS as u32);
         unsafe {
             self.kernels.train(
                 grid,
