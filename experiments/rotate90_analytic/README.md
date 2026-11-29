@@ -942,6 +942,88 @@ rate through 80% of the budget and then decays to zero. `flat-cosine`
 uses that same decay after starting at the peak rate. The optional
 embedding decay replaces the shared decay for the tied embeddings.
 
+The first screen used W16 × 8, W12 × 8 and W12 × 12 on seed 29.
+Each shape ran 3,000 updates with zero decay and epsilon 1e-8.
+Cross `cosine`, `constant`, `warmup-constant` and `wsd` with rates
+0.025, 0.05, 0.075 and 0.12 and moment pairs (0.9, 0.95),
+(0.9, 0.99) and (0.95, 0.98).
+
+The W16 × 8 follow-up screened `constant` and `flat-cosine` on seeds
+29, 37 and 41 at rates 0.1, 0.12, 0.15 and 0.2 with moments
+(0.9, 0.99), epsilon 1e-8 and zero decay. At rate 0.12, vary the first
+moment to 0.8 or 0.95, or the second to 0.98 or 0.995. At the same
+rate with `flat-cosine`, also try epsilon 1e-4 or FFN decay 0.003
+or 0.01 with embedding decay zero.
+
+The W12 follow-up used depths 8, 12 and 16 on seed 29, with 6,000
+updates, moments (0.9, 0.99), schedules `wsd` and `flat-cosine`,
+and rates 0.09, 0.12 and 0.18. For each, use epsilon 1e-8 with
+decay zero or FFN-only decay 0.003, or epsilon 1e-4 with decay zero.
+At W12 × 12 with WSD and rate 0.12, also test epsilon 5e-5 and
+2e-4 with zero decay, and epsilon 1e-4 with decay 0.001 or 0.003
+applied either to both groups or to FFN only.
+
+For W16 × 8 on seed 37, extend the budget to 6,000 to test rates
+0.01, 0.02, 0.04 and 0.08 with `cosine`, `constant` and
+`flat-cosine`. Keep decay zero and use epsilon 1e-8, with moment
+pairs (0.9, 0.99), (0.65, 0.995) and (0.95, 0.999).
+Also test `flat-cosine` with epsilon 1e-3, moments (0.9, 0.99)
+and rates 0.08 and 0.12.
+
+At W16 × 8, constant rate 0.12, moments (0.9, 0.99), epsilon 1e-8
+and zero decay finished at 100% on two of six seeds. The first perfect
+updates were 1,908 on seed 23 and 1,104 on seed 29. On seed 37, the
+highest peak across the trials was 4,121 out of 4,656, with
+`flat-cosine`, rate 0.08, epsilon 1e-3 and 6,000 updates.
+
+At W12 × 12, WSD with rate 0.12, moments (0.9, 0.99), epsilon 1e-4,
+FFN decay 0.001 and embedding decay zero finished at 100% on seed
+29 in 6,000 updates. It first hit 100% at update 3,349 (0.807 s).
+The same settings finished below 100% on the other five seeds.
+
+For W12 × 16, the initial `flat-cosine` run with rate 0.18, moments
+(0.9, 0.99), epsilon 1e-4 and zero decay hit 100% on four of six
+seeds. Rerun its two misses (11 and 23) with rates 0.15, 0.16, 0.20
+and 0.22. At the original rate, vary epsilon to 5e-5 or 2e-4,
+the second moment to 0.98 or 0.995, or FFN decay to 0.001 or 0.003.
+Rates 0.15, 0.18 with second moment 0.98, and 0.18 with FFN decay
+0.001 hit 100% on both seeds and were repeated on 17, 29, 37 and 41.
+
+The following table compares the two rate-0.18 settings with moments
+(0.9, 0.99) and epsilon 1e-4. The learning rate peaks at the first
+update and decays to zero after update 4,800. Embedding decay is zero.
+Each cell shows the first 100% update. A dagger marks a final score
+below 100%.
+
+| Seed | FFN WD 0 | FFN WD 0.001 |
+| ---: | ---: | ---: |
+| 11 | — | 1,136 |
+| 17 | 1,488 | — |
+| 23 | — | 1,709 |
+| 29 | 4,232† | — |
+| 37 | 4,165† | 4,766 |
+| 41 | 1,818 | 1,709 |
+| 43 | 1,692 | — |
+| 47 | — | — |
+| 53 | — | — |
+
+The 3,468-parameter model hit 100% on six of six tuning seeds with
+at least one of the two decay settings. With that pair fixed, it hit
+100% on one of the three fresh seeds. Across the nine seeds, the
+best checkpoint from either setting is perfect on seven and one of
+the runs ends at 100% on six. A successful run's first perfect
+checkpoint takes 0.324–1.355 s with W12 × 16.
+
+```sh
+for seed in 11 17 23 29 37 41 43 47 53; do
+    for wd in 0 0.001; do
+        out="experiments/rotate90_analytic/runs/capri-compact-adamw/w12-d16-s$seed-n6000/flat-cosine-lr0.18-b10.9-b20.99-eps1e-4-wd$wd-wde0"
+        ./experiments/rotate90_analytic/sweep.sh capri-adamw 12 16 "$seed" 6000 "$out" \
+            flat-cosine 0.9 0.99 1e-4 0.18 "$wd" 0
+    done
+done
+```
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
