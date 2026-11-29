@@ -245,16 +245,12 @@ fn run(
     path: &Path,
     optimizer: AdamW,
 ) -> Result<()> {
+    if arm.is_stack() {
+        return deep::run(arm, seed, cap, path, optimizer);
+    }
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let mut gpu = Engine::new(arm, seed)?;
-    if let Arm::Abmod32Stack(depth) = arm {
-        println!(
-            "W32 plain residual: {depth} layers, fixed write scale {:.9}, {} parameters",
-            arm.stack_scale(),
-            gpu.params.len()
-        );
-    }
     // Warm all forward/backward kernels before timing, without an optimizer update.
     gpu.forward(&split.train[..512])?;
     gpu.backward(512)?;
@@ -298,11 +294,7 @@ fn run(
             writeln!(log)?;
             log.flush()?;
             stats.observe(step, correct);
-            if correct == HALF
-                || step % 500 == 0
-                || step == cap
-                || (arm.is_stack() && stats.first99 == Some(step))
-            {
+            if correct == HALF || step % 500 == 0 || step == cap {
                 println!(
                     "{arm:?} seed {seed} step {step}: {correct}/{HALF}, loss {loss:.5}, first99 {:?}, best {:?}, {secs:.3}s",
                     stats.first99,
@@ -329,14 +321,6 @@ fn run(
                 }
                 break;
             }
-        }
-    }
-    if arm.is_stack() {
-        for batch in [1, data::BATCH] {
-            let ms = gpu.prediction_ms(&split.heldout[..batch], 200)?;
-            println!(
-                "Forward including min-argmax, {batch} device-resident examples: {ms:.6} ms/batch (200 repetitions)"
-            );
         }
     }
     Ok(())

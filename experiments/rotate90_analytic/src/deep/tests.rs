@@ -1,4 +1,5 @@
 //! The stack kernels against the single-model engine, bit for bit.
+mod finish;
 mod train;
 
 use super::*;

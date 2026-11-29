@@ -771,6 +771,17 @@ pub mod kernels {
         store_row(p, u);
     }
 
+    /// Return if the run is done.
+    fn unless_done(done: u64) {
+        let flag: u32;
+        let over: pred;
+        ld.global.u32(flag, [done]);
+        setp.ne.u32(over, flag, 0);
+        if over {
+            ret();
+        }
+    }
+
     /// One AdamW step of a value, its moment and its variance. `g` is the gradient in, scratch
     /// afterwards. `speed` is the rate over the bias correction of the moment, `shrink` what is
     /// left of a value after weight decay, `root` the square root of the variance's correction.
@@ -857,6 +868,7 @@ pub mod kernels {
         draw: *const f32,
         offsets: *const u32,
         entries: *const u32,
+        done: *const u32,
         count: u32,
         rate: f32,
         decay: f32,
@@ -864,6 +876,7 @@ pub mod kernels {
         bc2root: f32,
     ) {
         let table: shared<[f32; SUM_WORDS * W], 16>;
+        unless_done(done);
         let (thread, oct, quad, row, at): (u32, u32, u32, u32, u32);
         let (left, right): (u64, u64);
         let more: pred;
@@ -975,12 +988,14 @@ pub mod kernels {
         gradients: *mut f32,
         normals: *const f32,
         dpres: *const f32,
+        done: *const u32,
         count: u32,
         rate: f32,
         decay: f32,
         bc1: f32,
         bc2root: f32,
     ) {
+        unless_done(done);
         let (thread, ell, a, b, row, index): (u32, u32, u32, u32, u32, u32);
         let (left, right, p): (u64, u64, u64);
         let more: pred;
@@ -1075,6 +1090,92 @@ pub mod kernels {
             st.global
                 .v4
                 .f32([q], (value[j], value[2 + j], value[4 + j], value[6 + j]));
+        }
+    }
+    /// Losses that one thread adds up in row order.
+    const LOSS_BATCH: usize = 512;
+    pub const FINISH_THREADS: usize = 16;
+
+    /// Close an update. A column of the log gets the sum of the losses that `score` left, batch
+    /// by batch in row order, and how many equations were right, and the counter is cleared. The
+    /// run is done, which stops every later update, when all equations are right or a loss is
+    /// not finite.
+    #[reqntid(FINISH_THREADS)]
+    pub unsafe extern "ptx-kernel" fn finish(
+        totals: *mut f64,
+        counts: *mut u32,
+        done: *mut u32,
+        hits: *mut u32,
+        losses: *const f32,
+        count: u32,
+        column: u32,
+    ) {
+        let partials: shared<[f64; FINISH_THREADS], 16>;
+        let (thread, correct): (u32, u32);
+        let p: u64;
+        mov.u32(thread, tid.x);
+
+        let (row, end, at): (u32, u32, u32);
+        let (idle, more): (pred, pred);
+        let (sum, x): (f64, f64);
+        mov.f64(sum, 0f64);
+        mov.u32(at, partials);
+        mad.lo.u32(at, thread, 8, at);
+        mul.lo.u32(row, thread, LOSS_BATCH);
+        setp.ge.u32(idle, row, count);
+        if idle {
+            bra(summed);
+        }
+        add.u32(end, row, LOSS_BATCH);
+        min.u32(end, end, count);
+        mad.wide.u32(p, row, 4, losses);
+        label(next);
+        let y: [f32; 4];
+        ld.global.v4.f32((y[0], y[1], y[2], y[3]), [p]);
+        for j in 0..4 {
+            cvt.f64.f32(x, y[j]);
+            add.rn.f64(sum, sum, x);
+        }
+        add.u64(p, p, 16);
+        add.u32(row, row, 4);
+        setp.lt.u32(more, row, end);
+        if more {
+            bra(next);
+        }
+        st.shared.f64([at], sum);
+        label(summed);
+        bar.sync(0);
+
+        let (other, infinite, all): (pred, pred, pred);
+        setp.ne.u32(other, thread, 0);
+        if other {
+            ret();
+        }
+        mov.u32(at, partials);
+        mov.f64(sum, 0f64);
+        mov.u32(row, 0);
+        label(batches);
+        ld.shared.f64(x, [at]);
+        add.rn.f64(sum, sum, x);
+        add.u32(at, at, 8);
+        add.u32(row, row, LOSS_BATCH);
+        setp.lt.u32(more, row, count);
+        if more {
+            bra(batches);
+        }
+        ld.global.u32(correct, [hits]);
+        mad.wide.u32(p, column, 8, totals);
+        st.global.f64([p], sum);
+        mad.wide.u32(p, column, 4, counts);
+        st.global.u32([p], correct);
+        st.global.u32([hits], 0);
+        testp.finite.f64(infinite, sum);
+        setp.eq.u32(all, correct, count);
+        if all {
+            st.global.u32([done], 1);
+        }
+        if !infinite {
+            st.global.u32([done], 1);
         }
     }
 }

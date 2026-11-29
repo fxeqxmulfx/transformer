@@ -27,7 +27,7 @@ fn stack(engine: &Engine, depth: u16) -> Result<Stack> {
 }
 
 /// The first place where two lists differ in bits, and how many do.
-fn differ(name: &str, got: &[f32], want: &[f32]) {
+pub(super) fn differ(name: &str, got: &[f32], want: &[f32]) {
     assert_eq!(got.len(), want.len());
     let wrong: Vec<_> = (0..got.len())
         .filter(|&i| got[i].to_bits() != want[i].to_bits())
