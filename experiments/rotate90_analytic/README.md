@@ -1165,11 +1165,31 @@ CPU including evaluations. Seed 17 reaches perfect held-out
 accuracy at a checked update and ends with two errors.
 
 The executable is a numerical companion to the [real-arithmetic
-trajectory](../../src/Transformer/Rotate90/CapriMini/Training.lean)
-and the [convergence problem](../../src/Transformer/Grokking/FiniteRecovery/CapriMini.lean).
-Its binary64 computations use the same equations as the real
-model. Certified bounds on rounding and on the real terminal
-state remain to be established.
+trajectory](../../src/Transformer/Rotate90/CapriMini/Training.lean).
+The [WSD limit theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniConvergence.lean)
+reduces convergence of the seed-11 run to full-table correctness at update
+6,000. It proves totality of the sampler and constancy of the weights
+after the budget.
+
+From the repository root, check the saved checkpoint with outward
+dyadic arithmetic:
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniCheckpoint.lean \
+  experiments/rotate90_analytic/runs/capri-mini-lean-w12x8-seed11-cap6000/terminal.f64
+```
+
+The checker decodes the binary64 weights as dyadic rationals and
+evaluates the forward pass with 40 fractional bits. On seed 11
+all 9,312 rows pass a lower logit-gap bound of one. Pass two
+additional arguments, `START STOP`, to check a half-open range of
+numerator-major table slots. The [soundness
+theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniCertificate.lean)
+shows that a passing box solves the real task for every weight vector
+inside it. An enclosure of the real AdamW iterate at update 6,000
+remains the missing premise for transferring this result to the seeded
+training trajectory.
 
 #### Training-set size at W12 × 8
 
