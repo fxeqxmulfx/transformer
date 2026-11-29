@@ -34,15 +34,6 @@ private theorem initial_direction_mono {eps : ℝ} (he : 0 < eps) :
     · exact (div_nonpos_of_nonpos_of_nonneg hx0 hx.le).trans
         (div_nonneg (le_of_not_ge hy0) hy.le)
 
-/-- An integer-grid point, before scaling back to real units. -/
-def DyadicBounds.point (k : ℤ) (bits : ℕ := 40) : DyadicBounds bits := ⟨k, k⟩
-
-theorem DyadicBounds.point_sound {bits : ℕ} (k : ℤ) :
-    (point k bits).Holds ((k : ℝ) / (scaleAt bits : ℝ)) := by
-  have e : (scaleAt bits : ℝ) * ((k : ℝ) / (scaleAt bits : ℝ)) = k := by
-    field_simp [(DyadicBounds.scaleAt_pos bits).ne']
-  simp [Holds, point, e]
-
 /-- Evaluate the normalized initial gradient at one exact grid point. -/
 def initialDirectionAt {bits : ℕ} (eps : DyadicBounds bits) (k : ℤ) : Option (DyadicBounds bits) :=
   let denom := (DyadicBounds.point |k| bits).add eps

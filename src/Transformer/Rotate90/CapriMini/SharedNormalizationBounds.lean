@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.NormalizationBounds
+public import Transformer.Rotate90.CapriMini.RMSCenteredBounds
 
 /-!
 # Preserve the shared input RMS in capri-mini's dense branch
@@ -122,8 +122,8 @@ def BlockFrame.Encloses (F : BlockFrame pairs bits) (A : Channel pairs → Chann
 
 def blockFrame (A : BoundMatrix pairs bits) (X : BoundVector pairs bits) :
     Option (BlockFrame pairs bits) :=
-  (normFrame X).bind fun n =>
-    (normFrame (denseBounds A n.value)).map fun pre =>
+  (refinedNormFrame X).bind fun n =>
+    (refinedNormFrame (denseBounds A n.value)).map fun pre =>
       let refined := (sharedBranchFrame A X).map (pre.intersect ·)
       ⟨n, refined.getD pre⟩
 
@@ -131,14 +131,14 @@ theorem blockFrame_sound {A : BoundMatrix pairs bits} {X : BoundVector pairs bit
     {F : BlockFrame pairs bits} {M : Channel pairs → Channel pairs → ℝ} {x : Channel pairs → ℝ}
     (hA : A.Encloses M) (hX : X.Encloses x) (h : blockFrame A X = some F) :
     F.Encloses M x := by
-  cases hn : normFrame X with
+  cases hn : refinedNormFrame X with
   | none => simp [blockFrame, hn] at h
   | some n =>
-    cases hp : normFrame (denseBounds A n.value) with
+    cases hp : refinedNormFrame (denseBounds A n.value) with
     | none => simp [blockFrame, hn, hp] at h
     | some pre =>
-      have hN := normFrame_sound hX hn
-      have hPre := normFrame_sound (denseBounds_sound hA hN.1) hp
+      have hN := refinedNormFrame_sound hX hn
+      have hPre := refinedNormFrame_sound (denseBounds_sound hA hN.1) hp
       cases hr : sharedBranchFrame A X with
       | none =>
         simp [blockFrame, hn, hp, hr] at h

@@ -1334,6 +1334,14 @@ uses the raw dense product and the input mean square to bound the
 normalized FFN branch. It intersects the resulting activation and
 inverse RMS intervals with the direct bounds. The logit and gradient
 calculations use the same block-frame checker.
+The shared-scale checker at `7361b567` ran `96 --replay 4` in 439 seconds
+on CPU with a maximum weight width of 1.01·10⁻¹⁰ at update 4.
+The [centered RMS enclosure](../../src/Transformer/Rotate90/CapriMini/RMSCenteredBounds.lean)
+also evaluates the normalized vector around its dyadic midpoint. Each
+channel perturbation shares one coefficient with its contribution to
+the normalization denominator. At 96 fractional bits, `96 --replay 2`
+took 232 seconds and reduced the update-2 maximum weight width from
+5,766,100,986,917 to 1,378,204,223,163 units of 2⁻⁹⁶.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed

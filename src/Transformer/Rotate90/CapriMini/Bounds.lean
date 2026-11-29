@@ -51,6 +51,15 @@ def exact (x : ℤ) (bits : ℕ := 40) : DyadicBounds bits :=
 theorem exact_sound (x : ℤ) (bits : ℕ := 40) : (exact x bits).Holds (x : ℝ) := by
   simp [Holds, exact, mul_comm]
 
+/-- An integer-grid point, before scaling back to real units. -/
+def point (k : ℤ) (bits : ℕ := 40) : DyadicBounds bits := ⟨k, k⟩
+
+theorem point_sound {bits : ℕ} (k : ℤ) :
+    (point k bits).Holds ((k : ℝ) / (scaleAt bits : ℝ)) := by
+  have e : (scaleAt bits : ℝ) * ((k : ℝ) / (scaleAt bits : ℝ)) = k := by
+    field_simp [(scaleAt_pos bits).ne']
+  simp [Holds, point, e]
+
 def ceilDiv (n d : ℤ) : ℤ := -((-n) / d)
 
 private theorem div_bounds (n d : ℤ) (hd : 0 < d) :

@@ -30,16 +30,16 @@ private theorem ofFn_forall₂ {A B : Type*} {R : A → B → Prop} {n : ℕ}
       exact .cons (h 0) (ih _ _ fun i => h i.succ)
 
 def normBounds (x : BoundVector pairs bits) : Option (BoundVector pairs bits) :=
-  (normFrame x).map NormFrame.value
+  (refinedNormFrame x).map NormFrame.value
 
 private theorem normBounds_sound {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hx : x.Encloses v) (h : normBounds x = some y) : y.Encloses (rmsNorm epsilon v) := by
-  cases hf : normFrame x with
+  cases hf : refinedNormFrame x with
   | none => simp [normBounds, hf] at h
   | some F =>
     simp only [normBounds, hf, Option.map_some, Option.some.injEq] at h
     subst y
-    exact (normFrame_sound hx hf).1
+    exact (refinedNormFrame_sound hx hf).1
 
 def blockBounds (gain : DyadicBounds bits) (A : BoundMatrix pairs bits)
     (x : BoundVector pairs bits) : Option (BoundVector pairs bits) :=

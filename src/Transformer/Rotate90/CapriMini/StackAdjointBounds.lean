@@ -63,7 +63,7 @@ def BoundStackAdjoint.Encloses (R : BoundStackAdjoint pairs bits I)
 def stackAdjointBounds (gain : DyadicBounds bits) (A : I → BoundMatrix pairs bits)
     (finish : NormFrame pairs bits → BoundVector pairs bits) :
     List I → BoundVector pairs bits → Option (BoundStackAdjoint pairs bits I)
-  | [], X => (normFrame X).map fun F =>
+  | [], X => (refinedNormFrame X).map fun F =>
     let U := finish F
     ⟨U, fun _ _ _ => .exact 0 bits, F, U, .identity pairs bits, .exact 1 bits⟩
   | t :: ts, X =>
@@ -95,12 +95,12 @@ private theorem stackAdjointBounds_transfer_sound {gain : DyadicBounds bits} {α
       R.coefficients.Encloses transfer.2 ∧ R.inverse.Holds transfer.1 := by
   induction layers generalizing X x R with
   | nil =>
-    cases hn : normFrame X with
+    cases hn : refinedNormFrame X with
     | none => simp [stackAdjointBounds, hn] at h
     | some F =>
       simp [stackAdjointBounds, hn] at h
       subst R
-      have hz := normFrame_sound hX hn
+      have hz := refinedNormFrame_sound hX hn
       have hu := hf F x hz
       exact ⟨⟨hu, fun _ _ _ => by
         simpa only [stackAdjoint, Int.cast_zero] using DyadicBounds.exact_sound 0 bits, hz⟩,
