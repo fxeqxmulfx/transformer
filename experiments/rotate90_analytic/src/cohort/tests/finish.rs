@@ -116,3 +116,38 @@ fn gpu_finish_matches_plain_rust_f64() -> Result<()> {
     assert_eq!(lengths, [4, 4, 2, 3, 0, 4]);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA CUDA; prints timings"]
+fn gpu_update_phases_time() -> Result<()> {
+    let masks: Vec<_> = (0..128).map(Placement).collect();
+    let mut trainer = Trainer::new(11, 40, masks.len(), crate::AdamW::ABMOD32_FAST)?;
+    trainer.begin(&masks)?;
+    trainer.advance(1, 40)?;
+    let cohort = &trainer.cohort;
+    let batch = trainer.batches.at(0);
+    let scalars = &trainer.scalars[20];
+    let time = |name: &str, launch: &dyn Fn() -> Result<()>| -> Result<()> {
+        let (start, stop) = (cohort.cuda.timed_event()?, cohort.cuda.timed_event()?);
+        launch()?;
+        start.record()?;
+        for _ in 0..20 {
+            launch()?;
+        }
+        stop.record()?;
+        stop.sync()?;
+        let us = 1e6 * stop.duration_since(&start)?.as_secs_f64() / 20.0;
+        println!(
+            "{name}: {us:.1} us, {:.3} us per model",
+            us / masks.len() as f64
+        );
+        Ok(())
+    };
+    time("train", &|| cohort.train(batch))?;
+    time("update", &|| cohort.update::<false>(batch, scalars))?;
+    time("score", &|| {
+        cohort.score(&cohort.live, &trainer.heldout, HALF)
+    })?;
+    time("finish", &|| cohort.finish(HALF, 0))?;
+    Ok(())
+}

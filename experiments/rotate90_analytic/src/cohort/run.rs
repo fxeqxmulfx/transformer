@@ -28,11 +28,11 @@ impl Scores {
 }
 
 pub struct Trainer {
-    cohort: Cohort,
-    batches: Batches,
-    scalars: Vec<Scalars>,
+    pub(super) cohort: Cohort,
+    pub(super) batches: Batches,
+    pub(super) scalars: Vec<Scalars>,
     initial: Vec<f32>,
-    heldout: Buffer<u32>,
+    pub(super) heldout: Buffer<u32>,
     training: Buffer<u32>,
     start: Event<Timed>,
     marks: Vec<Event<Timed>>,
