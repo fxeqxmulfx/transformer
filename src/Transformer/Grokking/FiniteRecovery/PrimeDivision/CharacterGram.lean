@@ -49,7 +49,8 @@ theorem characterFrequencyGram97_apply (w : Units97 → ℝ) (χ η : Characters
   simp only [Matrix.mul_diagonal,
     Matrix.conjTranspose_apply, characterTable97]
 
-private theorem characterTable97_mul_conjTranspose :
+/-- The character table has orthogonal rows of squared norm 96. -/
+theorem characterTable97_mul_conjTranspose :
     characterTable97 * characterTable97ᴴ = Matrix.diagonal (fun _ : Units97 => (96 : ℂ)) := by
   ext s t
   rw [Matrix.mul_apply, Matrix.diagonal_apply]

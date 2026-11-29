@@ -48,13 +48,15 @@ private theorem isProbabilityMeasure_uniformPrime97 {x : ℝ} (hx : 2 ≤ x) :
     Measure (Fin m → primeUnitNumerators97 x) :=
   Measure.pi fun _ => Measure.uniformOfFinset Finset.univ
 
-private theorem isProbabilityMeasure_primeDivisionBatchMeasure97 {m : ℕ} {x : ℝ} (hx : 2 ≤ x) :
+/-- Sampling with replacement from a nonempty prime set gives a probability measure. -/
+theorem isProbabilityMeasure_primeDivisionBatchMeasure97 {m : ℕ} {x : ℝ} (hx : 2 ≤ x) :
     IsProbabilityMeasure (primeDivisionBatchMeasure97 m x) := by
   let ν : Measure (primeUnitNumerators97 x) := Measure.uniformOfFinset Finset.univ
   have : IsProbabilityMeasure ν := isProbabilityMeasure_uniformPrime97 hx
   exact (inferInstance : IsProbabilityMeasure (Measure.pi fun _ : Fin m => ν))
 
-private theorem measureReal_primeDivisionBatchQuotient97 {m : ℕ} {x : ℝ} (hx : 2 ≤ x)
+/-- Each draw has exactly the empirical prime-quotient law. -/
+theorem measureReal_primeDivisionBatchQuotient97 {m : ℕ} {x : ℝ} (hx : 2 ≤ x)
     (b q : Units97) (i : Fin m) :
     (primeDivisionBatchMeasure97 m x).real {a | primeUnitQuotient97 b (a i) = q} =
       primeDivisionFrequency97 b q x := by
@@ -73,6 +75,20 @@ private theorem measureReal_primeDivisionBatchQuotient97 {m : ℕ} {x : ℝ} (hx
   congr 2
   exact (congrArg Finset.card (Finset.filter_congr_decidable _ _ _)).trans hcard
 
+/-- The quotient of an indexed draw is measurable on the finite product. -/
+theorem measurable_primeDivisionBatchQuotient97 {m : ℕ} {x : ℝ} (b : Units97) (i : Fin m) :
+    Measurable (fun a : Fin m → primeUnitNumerators97 x => primeUnitQuotient97 b (a i)) :=
+  (measurable_of_countable _).comp (measurable_pi_apply i)
+
+/-- Quotients of independently drawn prime numerators remain independent. -/
+theorem iIndepFun_primeDivisionBatchQuotient97 {m : ℕ} {x : ℝ} (hx : 2 ≤ x) (b : Units97) :
+    iIndepFun (fun i (a : Fin m → primeUnitNumerators97 x) => primeUnitQuotient97 b (a i))
+      (primeDivisionBatchMeasure97 m x) := by
+  let ν : Measure (primeUnitNumerators97 x) := Measure.uniformOfFinset Finset.univ
+  have : IsProbabilityMeasure ν := isProbabilityMeasure_uniformPrime97 hx
+  exact iIndepFun_pi (μ := fun _ : Fin m => ν) (fun _ =>
+    (measurable_of_countable (primeUnitQuotient97 b (x := x))).aemeasurable)
+
 /-- Uniform independent prime draws give the stated spectral interval with
 probability at least one minus the prescribed failure probability. -/
 theorem one_sub_le_uniformPrimeBatch97_spectrum (b : Units97) {x : ℝ} (hx : 2 ≤ x)
@@ -81,17 +97,11 @@ theorem one_sub_le_uniformPrimeBatch97_spectrum (b : Units97) {x : ℝ} (hx : 2 
     1 - η ≤ (primeDivisionBatchMeasure97 m x).real {a |
       ∀ z ∈ spectrum ℂ (primeDivisionBatchGram97 (fun i => primeUnitQuotient97 b (a i))),
         z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ} := by
-  let ν : Measure (primeUnitNumerators97 x) := Measure.uniformOfFinset Finset.univ
-  have : IsProbabilityMeasure ν := isProbabilityMeasure_uniformPrime97 hx
   have : IsProbabilityMeasure (primeDivisionBatchMeasure97 m x) :=
     isProbabilityMeasure_primeDivisionBatchMeasure97 hx
-  have hq : Measurable (primeUnitQuotient97 b (x := x)) := measurable_of_countable _
-  have hdraw : ∀ i : Fin m, Measurable (fun a : Fin m → primeUnitNumerators97 x =>
-      primeUnitQuotient97 b (a i)) := fun i => hq.comp (measurable_pi_apply i)
-  have hInd : iIndepFun (fun i (a : Fin m → primeUnitNumerators97 x) =>
-      primeUnitQuotient97 b (a i)) (primeDivisionBatchMeasure97 m x) :=
-    iIndepFun_pi (μ := fun _ : Fin m => ν) (fun _ => hq.aemeasurable)
-  exact one_sub_le_measureReal_primeDivisionBatchSpectrum b x hm _ hInd hdraw
+  exact one_sub_le_measureReal_primeDivisionBatchSpectrum b x hm _
+    (iIndepFun_primeDivisionBatchQuotient97 hx b)
+    (measurable_primeDivisionBatchQuotient97 b)
     (fun i q => measureReal_primeDivisionBatchQuotient97 hx b q i) hδ hη hsize
 
 /-- Under GRH, for every sufficiently large cutoff, the size threshold gives
