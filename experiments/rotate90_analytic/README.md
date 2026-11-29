@@ -788,6 +788,21 @@ points from W32. It scored 96/4,656 at update 12,000 and 1,348/4,656
 at update 15,000. Its best measured accuracy was 1,995/4,656 (42.85%)
 at update 19,800. The final held-out mean cross-entropy was 1.6594.
 
+Extend the W64 run at the same rate with a 100,000-update cap. Start
+from seed 11 to replay the original update sequence, since the
+20,000-update run saved weights from its best evaluation at step 19,800.
+
+```sh
+cargo run --release --locked -- capri-sgd 32 11 100000 \
+    runs/capri-sgd-w64-depth32-seed11-cap100000-mask92-lr0.1 0.1 64
+```
+
+All 201 held-out scores and losses through update 20,000 matched the
+shorter run exactly. Accuracy rose to 3,295/4,656 (70.77%) at update
+50,000 and 3,432/4,656 (73.71%) at update 75,000. The final update was
+also the best measured one, at 3,492/4,656 (75.00%), with held-out
+mean cross-entropy of 0.8467.
+
 ### capri-mini AdamW WSD
 
 The experiment asks how capri-mini trains with AdamW using a linear warmup, a
