@@ -6,14 +6,54 @@ use crate::data::{self, HALF, Row, Sampler, Split};
 use crate::engine::Engine;
 use crate::sweep::Stats;
 use crate::{AdamW, Arm, Result};
-use kernite_cuda::{Cuda, Event, Timed};
+use kernite_cuda::{Cuda, Event, Stream, Timed};
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+/// Depth up to which the training of a step runs beside the scoring of the step before it. Deeper
+/// stacks fill the GPU with either, so that running both only makes them wait for each other.
+const OVERLAP_DEPTH: usize = 64;
+
+/// What a run overlaps its kernels with: a stream of `train` and `update`, one of `score` and
+/// `finish`, and the events that order the streams.
+struct Overlap {
+    updating: Stream,
+    scoring: Stream,
+    /// The update of the last step was launched.
+    updated: Event,
+    /// The scoring of the last step was launched.
+    scored: Event,
+}
+
+impl Overlap {
+    fn new(cuda: &Cuda) -> Result<Self> {
+        Ok(Self {
+            updating: cuda.stream()?,
+            scoring: cuda.stream()?,
+            updated: cuda.event()?,
+            scored: cuda.event()?,
+        })
+    }
+}
+
 /// Train a stack for at most `cap` updates of a seed, until it scores every held-out equation.
 /// The curve goes to the new file `path`, and the weights beside it.
 pub(crate) fn run(arm: Arm, seed: u32, cap: u32, path: &Path, optimizer: AdamW) -> Result<()> {
+    let overlap = arm.depth() <= OVERLAP_DEPTH;
+    run_overlapped(arm, seed, cap, path, optimizer, overlap)
+}
+
+/// `run`, where `overlap` says whether the training of a step runs beside the scoring of the step
+/// before it. The results do not depend on it.
+pub(super) fn run_overlapped(
+    arm: Arm,
+    seed: u32,
+    cap: u32,
+    path: &Path,
+    optimizer: AdamW,
+    overlap: bool,
+) -> Result<()> {
     let split = Split::new(seed);
     let mut sampler = Sampler::new(seed);
     let initial = data::initial(seed, arm.width(), arm.depth());
@@ -47,6 +87,7 @@ pub(crate) fn run(arm: Arm, seed: u32, cap: u32, path: &Path, optimizer: AdamW) 
     let marks = (0..CHUNK)
         .map(|_| Ok(stack.cuda.timed_event()?))
         .collect::<Result<Vec<Event<Timed>>>>()?;
+    let overlap = overlap.then(|| Overlap::new(&stack.cuda)).transpose()?;
     let start = stack.cuda.timed_event()?;
     start.record()?;
     let mut next = 1;
@@ -58,11 +99,44 @@ pub(crate) fn run(arm: Arm, seed: u32, cap: u32, path: &Path, optimizer: AdamW) 
         let batches = Batches::new(&stack.cuda, &batches)?;
         for (column, step) in (next..=last).enumerate() {
             let batch = batches.at(column);
-            stack.train(batch)?;
-            stack.update::<false>(batch, &Scalars::new(step, optimizer))?;
-            stack.score(&heldout, HALF)?;
-            stack.finish(HALF, column as u32)?;
-            marks[column].record()?;
+            let overlap = overlap.as_ref();
+            let train_and_update = || -> Result<()> {
+                stack.train(batch)?;
+                if let Some(overlap) = overlap {
+                    overlap.scored.wait()?;
+                }
+                stack.update::<false>(batch, &Scalars::new(step, optimizer))?;
+                if let Some(overlap) = overlap {
+                    overlap.updated.record()?;
+                }
+                Ok(())
+            };
+            let score_and_finish = || -> Result<()> {
+                if let Some(overlap) = overlap {
+                    overlap.updated.wait()?;
+                }
+                stack.score(&heldout, HALF)?;
+                stack.finish(HALF, column as u32)?;
+                if let Some(overlap) = overlap {
+                    overlap.scored.record()?;
+                }
+                marks[column].record()?;
+                Ok(())
+            };
+            match overlap {
+                // SAFETY: the rows that `train` writes are only read by the `update` that follows
+                // it on the same stream. `update` waits for `scored`: nothing of the scoring
+                // before it is then running, which read what `update` writes, and `finish`, which
+                // sets `done`, has run. `score` and `finish` wait for `updated`.
+                Some(overlap) => unsafe {
+                    overlap.updating.run(train_and_update)?;
+                    overlap.scoring.run(score_and_finish)?;
+                },
+                None => {
+                    train_and_update()?;
+                    score_and_finish()?;
+                }
+            }
         }
         let updates = (last - next + 1) as usize;
         marks[updates - 1].sync()?;
