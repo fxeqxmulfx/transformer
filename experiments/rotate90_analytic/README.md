@@ -1356,6 +1356,13 @@ checker tighten the raw branch activation before applying ReLU. At
 update-2 maximum weight width of 887,787,594,846 units of 2⁻⁹⁶,
 1.54 times tighter than the preceding checker.
 
+The [forward difference enclosure](../../src/Transformer/Rotate90/CapriMini/ForwardDifferenceBounds.lean)
+propagates a reference activation through the center matrices. At each
+block the signed secant matrix transports the tied input perturbation
+and each preceding weight perturbation. The checker composes those
+matrices before applying them to the source intervals. The logit and
+adjoint calculations both use the resulting activation bounds.
+
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current

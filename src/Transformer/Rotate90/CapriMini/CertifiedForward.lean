@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.SharedNormalizationBounds
+public import Transformer.Rotate90.CapriMini.ForwardDifferenceBounds
 
 /-!
 # A checked real-arithmetic forward pass for capri-mini
@@ -45,40 +45,34 @@ def blockBounds (gain : DyadicBounds bits) (A : BoundMatrix pairs bits)
     (x : BoundVector pairs bits) : Option (BoundVector pairs bits) :=
   (blockFrame A x).map (blockFrameOutput gain)
 
-private theorem blockBounds_sound {gain : DyadicBounds bits} {α : ℝ}
-    {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
-    {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
-    (hα : gain.Holds α) (hA : A.Encloses M)
-    (hx : x.Encloses v) (h : blockBounds gain A x = some y) :
-    y.Encloses (Scale.block epsilon α M v) := by
-  cases hf : blockFrame A x with
-  | none => simp [blockBounds, hf] at h
-  | some F =>
-    simp only [blockBounds, hf, Option.map_some, Option.some.injEq] at h
-    subst y
-    exact blockFrameOutput_sound hα (blockFrame_sound hA hx hf)
+def stackBoundsFromDifference (gain : DyadicBounds bits) :
+    List (BoundMatrix pairs bits) → BoundForwardDifference pairs bits → Option (BoundVector pairs bits)
+  | [], D => some D.input
+  | A :: rest, D => (blockFrame A D.input).bind fun F =>
+    stackBoundsFromDifference gain rest (D.advanceOrReset gain A F)
 
-def stackBounds (gain : DyadicBounds bits) :
-    List (BoundMatrix pairs bits) → BoundVector pairs bits → Option (BoundVector pairs bits)
-  | [], v => some v
-  | A :: rest, v => (blockBounds gain A v).bind (stackBounds gain rest)
+def stackBounds (gain : DyadicBounds bits) (As : List (BoundMatrix pairs bits)) (X : BoundVector pairs bits) :
+    Option (BoundVector pairs bits) :=
+  stackBoundsFromDifference gain As (BoundForwardDifference.start X)
 
-private theorem stackBounds_sound {gain : DyadicBounds bits} {α : ℝ}
+private theorem stackBoundsFromDifference_sound {gain : DyadicBounds bits} {α : ℝ}
     {As : List (BoundMatrix pairs bits)} {Ms : List (Channel pairs → Channel pairs → ℝ)}
     (hα : gain.Holds α)
     (hA : List.Forall₂ (fun A M => ∀ i j, (A i j).Holds (M i j)) As Ms)
-    {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
-    (hx : ∀ i, (x.get i).Holds (v i)) (h : stackBounds gain As x = some y) :
+    {D : BoundForwardDifference pairs bits} {y : BoundVector pairs bits} {v : Channel pairs → ℝ}
+    (hD : D.Encloses v) (h : stackBoundsFromDifference gain As D = some y) :
     ∀ i, (y.get i).Holds (Scale.stack epsilon α Ms v i) := by
-  induction hA generalizing x y v with
+  induction hA generalizing D y v with
   | nil =>
       cases Option.some.inj h
-      exact hx
+      exact hD.1
   | @cons A M As Ms hA _ ih =>
-      cases hb : blockBounds gain A x with
-      | none => simp [stackBounds, hb] at h
-      | some z =>
-        exact ih (blockBounds_sound hα hA hx hb) (by simpa [stackBounds, hb] using h)
+      cases hF : blockFrame A D.input with
+      | none => simp [stackBoundsFromDifference, hF] at h
+      | some F =>
+        apply ih (D := D.advanceOrReset gain A F)
+          (BoundForwardDifference.advanceOrReset_sound hD hα hA (blockFrame_sound hA hD.1 hF))
+        simpa only [stackBoundsFromDifference, hF, Option.bind_some] using h
 
 def embeddingBounds (W : Coordinate pairs depth → DyadicBounds bits) (q : Token)
     (i : Channel pairs) : DyadicBounds bits := W (.inl (q, i))
@@ -134,7 +128,8 @@ theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w 
         apply ofFn_forall₂
         intro j i k
         exact hW (.inr (j, i, k))
-      have hn := normBounds_sound (stackBounds_sound hg hmat (inputBounds_sound a b hW) hs) hf
+      have hx := BoundForwardDifference.start_sound (inputBounds_sound a b hW)
+      have hn := normBounds_sound (stackBoundsFromDifference_sound hg hmat hx hs) hf
       intro q
       exact DyadicBounds.sum_sound fun i => DyadicBounds.mul_sound (hn i) (hW (.inl (q, i)))
 
