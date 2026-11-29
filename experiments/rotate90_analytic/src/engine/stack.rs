@@ -32,6 +32,14 @@ impl Stack {
                 cuda,
                 arm.depth(),
                 arm.stack_scale(),
+                None,
+            )?)))
+        } else if let Arm::GatedStack(_, activation) = arm {
+            Ok(Some(Self::Product(ProductStack::new(
+                cuda,
+                arm.depth(),
+                arm.stack_scale(),
+                Some(activation),
             )?)))
         } else {
             Ok(Some(Self::Relu(ReluStack::new(cuda, arm)?)))

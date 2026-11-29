@@ -740,6 +740,48 @@ has a finite evaluation. Rerunning the same command retains its completed case.
 With seed 11, the first perfect held-out scores came at updates 768 and
 394 for depths 16 and 256, respectively.
 
+### capri-mini activation sweep
+
+The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,
+the tied embeddings and W32 Fast AdamW. The reference uses seed 11 and
+a cap of 1,000 updates on the fixed mod-97 split. Identity is a linear
+control. Leaky ReLU has slope 0.01 on the negative side, and GELU uses
+the tanh approximation.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh capri-activations 11 1000
+./experiments/rotate90_analytic/sweep.sh capri-activations 11 1000 relu silu swiglu situ situ-glu
+```
+
+Pointwise functions replace ReLU on the normalized projection.
+They use the same 1,024 weights per block and share the initialization,
+BF16 forward products, FP32 backward products and evaluation after each
+update. The gated arms use three dense projections and 11 hidden channels
+for 1,056 weights per block. From the normalized residual state, they
+project to a gate and an up vector, apply RMSNorm to both vectors, multiply
+the activated gate by the up vector, and project the result back to W32.
+They use FP32 and evaluate the held-out half every ten updates and at the
+cap. All gate matrices use the capri-mini initialization standard deviation
+`sqrt(2/32)`. The first observed perfect gate score has ten-update resolution.
+
+The SiTU gate is `4*tanh(g/4)*sigmoid(g)`. SiTU-GLU also replaces the up
+vector `u` with `25*tanh(u/25)`. These soft caps are from [Kimi K3, §2.3.2](https://arxiv.org/html/2607.24653v2#S2.SS3.SSS2).
+The sweep prints the run directory, then records a `summary.csv` with
+the first 99% and perfect evaluations, peak held-out count and terminal status.
+
+ReLU and ReLU6 reached 4,656/4,656 at update 394 with identical scores
+and weights. Each W32 preactivation coordinate after RMSNorm has magnitude
+at most `sqrt(32) < 6`, leaving the ReLU6 ceiling inactive. SiLU reached
+the same score at update 603 and Leaky ReLU at 637. GELU peaked at
+4,655/4,656 at update 375. SiTU peaked at 1,677/4,656 at update 987,
+and Mish at 1,663/4,656 at update 999.
+
+All seven gated arms completed 1,000 updates. The highest held-out count
+among them was GEGLU's 119 at update 40. SwiGLU peaked at 102 at update
+220 and ended at 44 held-out and 52 training answers. SiTU-GLU peaked
+at 95 at update 10 and ended at 43 held-out and 53 training answers.
+Uniform guessing over 97 classes averages 48 correct out of 4,656.
+
 ### Rotate90 W32 with Argand FFN
 
 This variant ports the three complex projections and plain elementwise

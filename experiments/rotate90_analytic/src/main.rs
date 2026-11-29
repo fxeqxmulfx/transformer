@@ -12,6 +12,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
+mod activations;
 mod batch;
 mod check;
 mod cohort;
@@ -53,6 +54,8 @@ pub enum Arm {
         depth: NonZeroU16,
         normalize_hidden: bool,
     },
+    /// The capri-mini stack with a two-factor real GLU and a final projection.
+    GatedStack(NonZeroU16, activations::Activation),
     /// W32 Fast with an additional parameter-free RMSNorm on the ReLU output before the skip.
     Abmod32FfnNorm,
     /// W32 Fast with normalized residual-sum inputs and optional operand and class-row RMSNorm.
@@ -74,7 +77,8 @@ impl Arm {
         match self {
             Self::Abmod32Stack(depth)
             | Self::GridStack(depth, _)
-            | Self::ArgandStack { depth, .. } => usize::from(depth.get()),
+            | Self::ArgandStack { depth, .. }
+            | Self::GatedStack(depth, _) => usize::from(depth.get()),
             _ => 1,
         }
     }
@@ -82,7 +86,10 @@ impl Arm {
     fn is_stack(self) -> bool {
         matches!(
             self,
-            Self::Abmod32Stack(..) | Self::GridStack(..) | Self::ArgandStack { .. }
+            Self::Abmod32Stack(..)
+                | Self::GridStack(..)
+                | Self::ArgandStack { .. }
+                | Self::GatedStack(..)
         )
     }
 
@@ -93,6 +100,7 @@ impl Arm {
     fn grid_mask(self) -> Option<Placement> {
         match self {
             Self::Grid(mask) | Self::GridStack(_, mask) => Some(mask),
+            Self::GatedStack(..) => Some(Placement::ROTATE90_W32_HIDDEN_NORM),
             Self::ArgandStack {
                 normalize_hidden, ..
             } => Some(if normalize_hidden {
@@ -140,6 +148,7 @@ impl Arm {
                 | Self::Grid(_)
                 | Self::GridStack(..)
                 | Self::ArgandStack { .. }
+                | Self::GatedStack(..)
         )
     }
 
@@ -314,7 +323,11 @@ fn run(
         gpu.backward(batch.len())?;
         gpu.update(step, optimizer)?;
         if step.is_multiple_of(eval_every) || step == cap {
-            let (correct, loss) = gpu.score(&split.heldout)?;
+            let (correct, loss) = if matches!(arm, Arm::GatedStack(..)) {
+                gpu.batch_score(&split.heldout)?
+            } else {
+                gpu.score(&split.heldout)?
+            };
             let secs = start.elapsed().as_secs_f64();
             write!(log, "{step},{correct},{HALF},{loss:.9},{secs:.6}")?;
             if arm == Arm::PeriGain {
@@ -322,6 +335,10 @@ fn run(
             }
             writeln!(log)?;
             log.flush()?;
+            if !loss.is_finite() {
+                println!("{arm:?} seed {seed}: nonfinite held-out loss at step {step}");
+                break;
+            }
             stats.observe(step, correct);
             if correct == HALF || step % 500 == 0 || step == cap {
                 println!(
@@ -413,6 +430,30 @@ fn main() -> Result<()> {
         [cmd, seed, cap, directory] if cmd == "sweep" => sweep::run_all(seed.parse()?, cap.parse()?, Path::new(directory)),
         [cmd, depth, seed, cap, directory] if cmd == "sweep-depth" => {
             sweep::run_depth(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
+        }
+        [cmd, activation, seed, cap, directory] if cmd == "capri-activation" => {
+            let directory = Path::new(directory);
+            let seed = seed.parse()?;
+            let cap = cap.parse::<u32>()?;
+            if !(1..=i32::MAX as u32).contains(&cap) {
+                return Err("expected a positive update budget within the AdamW exponent range".into());
+            }
+            if let Some((_, gate)) = activations::GATES.iter().find(|(name, _)| name == activation) {
+                std::fs::create_dir_all(directory)?;
+                let arm = Arm::GatedStack(NonZeroU16::new(256).unwrap(), *gate);
+                run(arm, seed, cap, 10, &directory.join("curve.csv"), AdamW::ABMOD32_FAST)
+            } else {
+                sweep::run_activation(activations::Activation::parse(activation)?, seed, cap, directory)
+            }
+        }
+        [cmd] if cmd == "capri-activation-list" => {
+            for name in activations::Activation::NAMES {
+                println!("{name}");
+            }
+            for (name, _) in activations::GATES {
+                println!("{name}");
+            }
+            Ok(())
         }
         [cmd, depth, seed, cap, directory, mask @ ..]
             if cmd == "capri-mini" || cmd == "rotate90" =>

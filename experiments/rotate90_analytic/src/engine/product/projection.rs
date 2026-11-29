@@ -1,20 +1,26 @@
 use super::{Cuda, Engine, F, Result, gpu, grid};
 
-/// A packed complex matrix and the current real expansion used by GEMM.
+/// A dense projection with a real expansion for packed complex weights.
 pub(super) struct Projection {
     offset: usize,
     inputs: usize,
     outputs: usize,
-    matrix: F,
+    matrix: Option<F>,
 }
 
 impl Projection {
-    pub fn new(cuda: &Cuda, offset: usize, inputs: usize, outputs: usize) -> Result<Self> {
+    pub fn new(
+        cuda: &Cuda,
+        offset: usize,
+        inputs: usize,
+        outputs: usize,
+        complex: bool,
+    ) -> Result<Self> {
         Ok(Self {
             offset,
             inputs,
             outputs,
-            matrix: cuda.alloc(inputs * outputs)?,
+            matrix: complex.then(|| cuda.alloc(inputs * outputs)).transpose()?,
         })
     }
 
@@ -26,22 +32,24 @@ impl Projection {
         src: &F,
         dst: &F,
     ) -> Result<()> {
-        let (inputs, outputs) = (self.inputs / 2, self.outputs / 2);
-        // The compact weights contain two scalars per complex entry, and
-        // the expansion contains four. Each thread owns both expanded rows.
-        unsafe {
-            ops.projection::<false>(
-                grid(inputs * outputs),
-                self.matrix.ptr(),
-                gpu.params.at(self.offset).unwrap(),
-                inputs as u32,
-                outputs as u32,
-            )?;
+        let weights = gpu.params.at(self.offset).unwrap();
+        if let Some(matrix) = &self.matrix {
+            let (inputs, outputs) = (self.inputs / 2, self.outputs / 2);
+            // Each thread expands the two compact parameters into both real rows.
+            unsafe {
+                ops.projection::<false>(
+                    grid(inputs * outputs),
+                    matrix.ptr(),
+                    weights,
+                    inputs as u32,
+                    outputs as u32,
+                )?;
+            }
         }
         gpu.mm(
             dst.ptr(),
             src.ptr(),
-            self.matrix.ptr(),
+            self.matrix.as_ref().map_or(weights, F::ptr),
             rows,
             self.outputs,
             self.inputs,
@@ -56,29 +64,40 @@ impl Projection {
         rows: usize,
         (src, upstream, grad): (&F, &F, &F),
     ) -> Result<()> {
+        let weight_grad = gpu.gradients.at(self.offset).unwrap();
+        let expanded_grad = if self.matrix.is_some() {
+            matrix_grad.ptr()
+        } else {
+            weight_grad
+        };
         gpu.mm(
-            matrix_grad.ptr(),
+            expanded_grad,
             gpu.transpose(src.ptr(), rows, self.inputs)?,
             upstream.ptr(),
             self.inputs,
             self.outputs,
             rows,
         )?;
-        let (inputs, outputs) = (self.inputs / 2, self.outputs / 2);
-        // Each thread reduces exactly the four expanded entries of one parameter pair.
-        unsafe {
-            ops.projection::<true>(
-                grid(inputs * outputs),
-                gpu.gradients.at(self.offset).unwrap(),
-                matrix_grad.ptr(),
-                inputs as u32,
-                outputs as u32,
-            )?;
-        }
+        let weights = if let Some(matrix) = &self.matrix {
+            let (inputs, outputs) = (self.inputs / 2, self.outputs / 2);
+            // Each thread folds four gradient entries into one pair.
+            unsafe {
+                ops.projection::<true>(
+                    grid(inputs * outputs),
+                    weight_grad,
+                    expanded_grad,
+                    inputs as u32,
+                    outputs as u32,
+                )?;
+            }
+            matrix.ptr()
+        } else {
+            gpu.params.at(self.offset).unwrap()
+        };
         gpu.mm(
             grad.ptr(),
             upstream.ptr(),
-            gpu.transpose(self.matrix.ptr(), self.inputs, self.outputs)?,
+            gpu.transpose(weights, self.inputs, self.outputs)?,
             rows,
             self.inputs,
             self.outputs,

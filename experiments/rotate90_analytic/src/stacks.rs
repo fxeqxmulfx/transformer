@@ -5,6 +5,7 @@
 //! The forward pass of a product takes its factors in BF16 on the tensor cores and adds up in FP32;
 //! the norms, the residual sums and the loss are in FP32. The backward pass is all in FP32, and
 //! takes the factors of the products unrounded.
+use crate::activations::Activation;
 use crate::batch::{Batches, Scalars, pack};
 use crate::data::{HALF, P, Row};
 use crate::{AdamW, Placement, Result};
@@ -20,7 +21,7 @@ mod run;
 mod scale_gradient;
 #[cfg(test)]
 mod tests;
-use program::kernels as gpu;
+pub(crate) use program::kernels as gpu;
 pub(crate) use run::{Cases, Shape, run};
 
 /// Columns of the log: updates of a chunk between which the host does not look at the GPU. A slot
@@ -84,6 +85,7 @@ pub(crate) struct Stacks {
     /// Floats of the weights of a slot: E, then the matrices.
     length: usize,
     scale: f32,
+    activation: Activation,
     params: Buffer<f32>,
     moments: Buffer<f32>,
     variances: Buffer<f32>,
@@ -129,6 +131,7 @@ impl Stacks {
             depth,
             length,
             scale,
+            activation: Activation::RELU,
             params: cuda.alloc(slots * length)?,
             moments: cuda.alloc(slots * length)?,
             variances: cuda.alloc(slots * length)?,
@@ -272,6 +275,7 @@ impl Stacks {
                 column,
                 schedule.cap,
                 self.scale,
+                self.activation.0,
             )?;
         }
         Ok(())
@@ -346,6 +350,7 @@ impl Stacks {
                 schedule.cap,
                 u32::from(init),
                 self.scale,
+                self.activation.0,
             )?;
         }
         Ok(())

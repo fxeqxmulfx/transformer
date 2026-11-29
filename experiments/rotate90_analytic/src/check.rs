@@ -14,7 +14,9 @@ fn norm(v: &[f64]) -> Vec<f64> {
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     let mask = match arm {
-        Arm::ArgandStack { .. } => unreachable!("checked by the scalar complex reference"),
+        Arm::ArgandStack { .. } | Arm::GatedStack(..) => {
+            unreachable!("checked by the product reference")
+        }
         _ => arm.grid_mask(),
     };
     if let Some(mask) = mask {
@@ -112,7 +114,11 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             })
             .collect();
         let (write, gain) = match arm {
-            Arm::Grid(_) | Arm::GridStack(..) | Arm::Abmod32Stack(..) | Arm::ArgandStack { .. } => {
+            Arm::Grid(_)
+            | Arm::GridStack(..)
+            | Arm::Abmod32Stack(..)
+            | Arm::ArgandStack { .. }
+            | Arm::GatedStack(..) => {
                 unreachable!("checked by a separate scalar reference")
             }
             Arm::Peri

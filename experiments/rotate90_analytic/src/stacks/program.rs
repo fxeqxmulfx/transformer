@@ -28,6 +28,376 @@ pub mod kernels {
     pub const SCORE_ROWS: usize = 128;
     pub const SCORE_WARPS: usize = 4;
 
+    const RELU: u32 = 0;
+    const LEAKY_RELU: u32 = 1;
+    const RELU6: u32 = 2;
+    const RELU_SQUARED: u32 = 3;
+    const ELU: u32 = 4;
+    const SELU: u32 = 5;
+    const GELU: u32 = 6;
+    const SILU: u32 = 7;
+    const TANH: u32 = 8;
+    const SIGMOID: u32 = 9;
+    const SOFTPLUS: u32 = 10;
+    const SOFTSIGN: u32 = 11;
+    const HARD_TANH: u32 = 12;
+    const HARD_SIGMOID: u32 = 13;
+    const HARD_SWISH: u32 = 14;
+    const MISH: u32 = 15;
+    const SINE: u32 = 16;
+    const GAUSSIAN: u32 = 17;
+    const ABS: u32 = 18;
+    const SITU: u32 = 20;
+
+    fn exp_e(y: f32, x: f32) {
+        mul.rn.f32(y, x, 1.4426950408889634);
+        ex2.approx.f32(y, y);
+    }
+
+    fn sigmoid(y: f32, x: f32) {
+        let z: f32;
+        neg.f32(z, x);
+        exp_e(z, z);
+        add.rn.f32(z, z, 1.0);
+        rcp.approx.f32(y, z);
+    }
+
+    fn softplus(y: f32, x: f32) {
+        exp_e(y, x);
+        add.rn.f32(y, y, 1.0);
+        lg2.approx.f32(y, y);
+        mul.rn.f32(y, y, 0.6931471805599453);
+    }
+
+    /// The function value or its derivative at the normalized preactivation.
+    fn activation_value<const BACK: bool, const KIND: u32>(y: f32, x: f32) {
+        let (a, b, c): (f32, f32, f32);
+        let (pos, inside): (pred, pred);
+        if KIND == RELU {
+            if BACK {
+                setp.gt.f32(pos, x, 0.0);
+                selp.f32(y, 1.0, 0.0, pos);
+            } else {
+                max.f32(y, x, 0.0);
+            }
+        }
+        if KIND == LEAKY_RELU {
+            setp.gt.f32(pos, x, 0.0);
+            if BACK {
+                selp.f32(y, 1.0, 0.01, pos);
+            } else {
+                mul.rn.f32(a, x, 0.01);
+                selp.f32(y, x, a, pos);
+            }
+        }
+        if KIND == RELU6 {
+            if BACK {
+                setp.gt.f32(pos, x, 0.0);
+                setp.lt.f32(inside, x, 6.0);
+                and.pred(pos, pos, inside);
+                selp.f32(y, 1.0, 0.0, pos);
+            } else {
+                max.f32(y, x, 0.0);
+                min.f32(y, y, 6.0);
+            }
+        }
+        if KIND == RELU_SQUARED {
+            max.f32(a, x, 0.0);
+            if BACK {
+                add.rn.f32(y, a, a);
+            } else {
+                mul.rn.f32(y, a, a);
+            }
+        }
+        if KIND == ELU {
+            setp.gt.f32(pos, x, 0.0);
+            exp_e(a, x);
+            if BACK {
+                selp.f32(y, 1.0, a, pos);
+            } else {
+                sub.rn.f32(a, a, 1.0);
+                selp.f32(y, x, a, pos);
+            }
+        }
+        if KIND == SELU {
+            setp.gt.f32(pos, x, 0.0);
+            exp_e(a, x);
+            if BACK {
+                mul.rn.f32(a, a, 1.7580993408);
+                selp.f32(y, 1.0507009874, a, pos);
+            } else {
+                sub.rn.f32(a, a, 1.0);
+                mul.rn.f32(a, a, 1.7580993408);
+                mul.rn.f32(b, x, 1.0507009874);
+                selp.f32(y, b, a, pos);
+            }
+        }
+        if KIND == GELU {
+            // GELU with the tanh approximation.
+            mul.rn.f32(a, x, x);
+            fma.rn.f32(b, a, 0.044715, 1.0);
+            mul.rn.f32(b, b, x);
+            mul.rn.f32(b, b, 0.7978845608);
+            tanh.approx.f32(b, b);
+            fma.rn.f32(c, b, 0.5, 0.5);
+            if BACK {
+                fma.rn.f32(a, a, 0.134145, 1.0);
+                mul.rn.f32(a, a, 0.3989422804);
+                mul.rn.f32(b, b, b);
+                sub.rn.f32(b, 1.0, b);
+                mul.rn.f32(a, a, b);
+                fma.rn.f32(y, a, x, c);
+            } else {
+                mul.rn.f32(y, c, x);
+            }
+        }
+        if KIND == SILU {
+            sigmoid(a, x);
+            mul.rn.f32(y, x, a);
+            if BACK {
+                sub.rn.f32(b, 1.0, a);
+                fma.rn.f32(y, y, b, a);
+            }
+        }
+        if KIND == TANH {
+            tanh.approx.f32(y, x);
+            if BACK {
+                mul.rn.f32(y, y, y);
+                sub.rn.f32(y, 1.0, y);
+            }
+        }
+        if KIND == SIGMOID {
+            sigmoid(y, x);
+            if BACK {
+                sub.rn.f32(a, 1.0, y);
+                mul.rn.f32(y, y, a);
+            }
+        }
+        if KIND == SOFTPLUS {
+            if BACK {
+                sigmoid(y, x);
+            } else {
+                softplus(y, x);
+            }
+        }
+        if KIND == SOFTSIGN {
+            abs.f32(a, x);
+            add.rn.f32(a, a, 1.0);
+            rcp.approx.f32(a, a);
+            if BACK {
+                mul.rn.f32(y, a, a);
+            } else {
+                mul.rn.f32(y, a, x);
+            }
+        }
+        if KIND == HARD_TANH {
+            if BACK {
+                abs.f32(a, x);
+                setp.lt.f32(pos, a, 1.0);
+                selp.f32(y, 1.0, 0.0, pos);
+            } else {
+                max.f32(y, x, -1.0);
+                min.f32(y, y, 1.0);
+            }
+        }
+        if KIND == HARD_SIGMOID {
+            if BACK {
+                abs.f32(a, x);
+                setp.lt.f32(pos, a, 3.0);
+                selp.f32(y, 0.1666666667, 0.0, pos);
+            } else {
+                fma.rn.f32(y, x, 0.1666666667, 0.5);
+                max.f32(y, y, 0.0);
+                min.f32(y, y, 1.0);
+            }
+        }
+        if KIND == HARD_SWISH {
+            if BACK {
+                fma.rn.f32(y, x, 0.3333333333, 0.5);
+                setp.le.f32(pos, x, -3.0);
+                selp.f32(y, 0.0, y, pos);
+                setp.ge.f32(pos, x, 3.0);
+                selp.f32(y, 1.0, y, pos);
+            } else {
+                fma.rn.f32(a, x, 0.1666666667, 0.5);
+                max.f32(a, a, 0.0);
+                min.f32(a, a, 1.0);
+                mul.rn.f32(y, x, a);
+            }
+        }
+        if KIND == MISH {
+            softplus(a, x);
+            tanh.approx.f32(a, a);
+            if BACK {
+                sigmoid(b, x);
+                mul.rn.f32(c, a, a);
+                sub.rn.f32(c, 1.0, c);
+                mul.rn.f32(c, c, b);
+                fma.rn.f32(y, x, c, a);
+            } else {
+                mul.rn.f32(y, x, a);
+            }
+        }
+        if KIND == SINE {
+            if BACK {
+                cos.approx.f32(y, x);
+            } else {
+                sin.approx.f32(y, x);
+            }
+        }
+        if KIND == GAUSSIAN {
+            mul.rn.f32(a, x, x);
+            neg.f32(a, a);
+            exp_e(y, a);
+            if BACK {
+                mul.rn.f32(a, x, -2.0);
+                mul.rn.f32(y, y, a);
+            }
+        }
+        if KIND == ABS {
+            if BACK {
+                setp.gt.f32(pos, x, 0.0);
+                selp.f32(y, 1.0, 0.0, pos);
+                setp.lt.f32(pos, x, 0.0);
+                selp.f32(y, -1.0, y, pos);
+            } else {
+                abs.f32(y, x);
+            }
+        }
+        if KIND == SITU {
+            mul.rn.f32(a, x, 0.25);
+            tanh.approx.f32(a, a);
+            mul.rn.f32(c, a, 4.0);
+            sigmoid(b, x);
+            mul.rn.f32(y, c, b);
+            if BACK {
+                mul.rn.f32(a, a, a);
+                sub.rn.f32(a, 1.0, a);
+                mul.rn.f32(a, a, b);
+                sub.rn.f32(b, 1.0, b);
+                fma.rn.f32(y, y, b, a);
+            }
+        }
+        if KIND == 19 {
+            if BACK {
+                mov.f32(y, 1.0);
+            } else {
+                mov.f32(y, x);
+            }
+        }
+    }
+
+    fn scalar_case<const BACK: bool, const KIND: u32>(y: f32, x: f32, kind: u32) {
+        let other: pred;
+        setp.ne.u32(other, kind, KIND);
+        if other {
+            bra.uni(done);
+        }
+        activation_value::<BACK, KIND>(y, x);
+        label(done);
+    }
+
+    fn activation<const BACK: bool>(y: f32, x: f32, kind: u32) {
+        if BACK {
+            mov.f32(y, 1.0);
+        } else {
+            mov.f32(y, x);
+        }
+        for id in 0..21 {
+            scalar_case::<BACK, { id }>(y, x, kind);
+        }
+    }
+
+    /// Dispatch once per tile, keeping coordinate loops free of tests on the activation ID.
+    fn activation_case<const BACK: bool, const KIND: u32>(y: [f32; 32], x: [f32; 32], kind: u32) {
+        let other: pred;
+        setp.ne.u32(other, kind, KIND);
+        if other {
+            bra.uni(done);
+        }
+        for j in 0..32 {
+            let value: f32;
+            activation_value::<BACK, KIND>(value, x[j]);
+            if BACK {
+                mul.rn.f32(y[j], y[j], value);
+            } else {
+                mov.f32(y[j], value);
+            }
+        }
+        label(done);
+    }
+
+    fn activation_tile<const BACK: bool>(y: [f32; 32], x: [f32; 32], kind: u32) {
+        if !BACK {
+            for j in 0..32 {
+                mov.f32(y[j], x[j]);
+            }
+        }
+        for id in 0..21 {
+            activation_case::<BACK, { id }>(y, x, kind);
+        }
+    }
+
+    /// A normalized real GLU, or its adjoint. SiTU-GLU caps the up branch at 25.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn gate<const BACK: bool>(
+        dst: *mut f32,
+        dup: *mut f32,
+        gate: *const f32,
+        up: *const f32,
+        upstream: *const f32,
+        count: u32,
+        kind: u32,
+    ) {
+        let (block, thread, size, i): (u32, u32, u32, u32);
+        mov.u32(block, ctaid.x);
+        mov.u32(thread, tid.x);
+        mov.u32(size, ntid.x);
+        mad.lo.u32(i, block, size, thread);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (ptr, off): (u64, u64);
+        mul.wide.u32(off, i, 4);
+        let (g, u, value, du): (f32, f32, f32, f32);
+        add.u64(ptr, gate, off);
+        ld.global.f32(g, [ptr]);
+        add.u64(ptr, up, off);
+        ld.global.f32(u, [ptr]);
+        activation::<false>(value, g, kind);
+        let capped: pred;
+        setp.eq.u32(capped, kind, SITU);
+        mov.f32(du, 1.0);
+        if capped {
+            mul.rn.f32(u, u, 0.04);
+            tanh.approx.f32(u, u);
+            if BACK {
+                mul.rn.f32(du, u, u);
+                sub.rn.f32(du, 1.0, du);
+            }
+            mul.rn.f32(u, u, 25.0);
+        }
+        if BACK {
+            let (d, dg): (f32, f32);
+            add.u64(ptr, upstream, off);
+            ld.global.f32(d, [ptr]);
+            activation::<true>(dg, g, kind);
+            mul.rn.f32(dg, dg, u);
+            mul.rn.f32(dg, dg, d);
+            mul.rn.f32(du, du, value);
+            mul.rn.f32(du, du, d);
+            add.u64(ptr, dup, off);
+            st.global.f32([ptr], du);
+            mov.f32(value, dg);
+        } else {
+            mul.rn.f32(value, value, u);
+        }
+        add.u64(ptr, dst, off);
+        st.global.f32([ptr], value);
+    }
+
     /// The reciprocal of `sqrt(mean(x^2) + 1e-5)` of the lane's four rows, whose 32 channels are
     /// in the four lanes of its quad.
     fn quad_norm(inv: [f32; 4], x: [f32; 32]) {
@@ -345,6 +715,7 @@ pub mod kernels {
         cap: u32,
         init: u32,
         scale: f32,
+        kind: u32,
     ) {
         let partials: shared<[f64; 32], 16>;
         let (t, warp, lane, r0, c, block, slot, group, mask): (
@@ -464,9 +835,18 @@ pub mod kernels {
             }
         }
         label(no_pre);
+        let relu_on: pred;
+        setp.eq.u32(relu_on, kind, RELU);
+        if relu_on {
+            bra.uni(relu_forward);
+        }
+        activation_tile::<false>(pre, pre, kind);
+        bra.uni(activated);
+        label(relu_forward);
         for j in 0..32 {
             max.f32(pre[j], pre[j], 0.0);
         }
+        label(activated);
         for r in 0..4 {
             mov.f32(s2[r], scale);
         }
@@ -932,6 +1312,7 @@ pub mod kernels {
         column: u32,
         cap: u32,
         scale: f32,
+        kind: u32,
     ) {
         let exchange: shared<[f32; TRAIN_WARPS * 1024], 16>;
         let partial: shared<[f32], 16>;
@@ -1089,9 +1470,18 @@ pub mod kernels {
             }
         }
         label(no_pre);
+        let relu_on: pred;
+        setp.eq.u32(relu_on, kind, RELU);
+        if relu_on {
+            bra.uni(relu_forward);
+        }
+        activation_tile::<false>(pre, pre, kind);
+        bra.uni(activated);
+        label(relu_forward);
         for j in 0..32 {
             max.f32(pre[j], pre[j], 0.0);
         }
+        label(activated);
         for r in 0..4 {
             mov.f32(s2[r], scale);
         }
@@ -1376,9 +1766,16 @@ pub mod kernels {
         }
         label(no_pre_back);
         let (act, d): ([f32; 32], [f32; 32]);
+        if relu_on {
+            bra.uni(relu_recompute);
+        }
+        activation_tile::<false>(act, pre, kind);
+        bra.uni(recomputed);
+        label(relu_recompute);
         for j in 0..32 {
             max.f32(act[j], pre[j], 0.0);
         }
+        label(recomputed);
         for j in 0..32 {
             mul.rn.f32(d[j], g[j], scale);
         }
@@ -1393,11 +1790,18 @@ pub mod kernels {
         }
         adjoint(d, act, inv5);
         label(no_branch_back);
+        if relu_on {
+            bra.uni(relu_adjoint);
+        }
+        activation_tile::<true>(d, pre, kind);
+        bra.uni(activation_adjoint);
+        label(relu_adjoint);
         for j in 0..32 {
             let pos: pred;
             setp.gt.f32(pos, pre[j], 0.0);
             selp.f32(d[j], d[j], 0.0, pos);
         }
+        label(activation_adjoint);
         if !pre_on {
             bra.uni(no_pre_adjoint);
         }

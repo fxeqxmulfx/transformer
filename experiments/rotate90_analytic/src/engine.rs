@@ -69,6 +69,8 @@ impl Engine {
         let channels = || cuda.alloc(BATCH * width);
         let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
             product::initial(seed, arm.depth())
+        } else if matches!(arm, Arm::GatedStack(..)) {
+            product::initial_gate(seed, arm.depth())
         } else {
             data::initial(seed, width, arm.depth())
         };

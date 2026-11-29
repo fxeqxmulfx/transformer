@@ -1,9 +1,11 @@
-//! Argand's three complex projections and plain multiplicative FFN on the
-//! Rotate90 mask-28 residual path. RMSNorm acts separately on each factor
-//! just before multiplication.
+//! Two-factor FFNs on the Rotate90 residual path. Argand uses packed
+//! complex weights. The activation sweep uses real GLU projections with
+//! the same parameter budget. RMSNorm acts separately on each factor.
 
 use super::{Cuda, Engine, F, P, Result, grid, warps};
+use crate::activations::Activation;
 use crate::data::{BATCH, initial_with_ffn};
+use crate::stacks::gpu as activation_gpu;
 
 mod kernels;
 mod projection;
@@ -14,11 +16,22 @@ use projection::Projection;
 
 const WIDTH: usize = 32;
 const HIDDEN: usize = 22;
+const GATED_HIDDEN: usize = HIDDEN / 2;
 const PARAMETERS_PER_PROJECTION: usize = WIDTH * HIDDEN / 2;
 const PARAMETERS_PER_BLOCK: usize = 3 * PARAMETERS_PER_PROJECTION;
 
 pub(super) fn initial(seed: u32, depth: usize) -> Vec<f32> {
     initial_with_ffn(seed, WIDTH, depth, PARAMETERS_PER_BLOCK, 0.02)
+}
+
+pub(super) fn initial_gate(seed: u32, depth: usize) -> Vec<f32> {
+    initial_with_ffn(
+        seed,
+        WIDTH,
+        depth,
+        PARAMETERS_PER_BLOCK,
+        (2.0 / WIDTH as f64).sqrt(),
+    )
 }
 
 struct Block {
@@ -37,6 +50,7 @@ struct Block {
 pub(super) struct ProductStack {
     layers: Vec<Block>,
     kernels: gpu::Kernels,
+    gate: Option<(Activation, activation_gpu::Kernels)>,
     scale: f32,
     write: F,
     product_grad: F,
@@ -47,20 +61,34 @@ pub(super) struct ProductStack {
 }
 
 impl ProductStack {
-    pub(super) fn new(cuda: &Cuda, depth: usize, scale: f32) -> Result<Self> {
+    pub(super) fn new(
+        cuda: &Cuda,
+        depth: usize,
+        scale: f32,
+        activation: Option<Activation>,
+    ) -> Result<Self> {
+        let complex = activation.is_none();
+        let hidden_width = if complex { HIDDEN } else { GATED_HIDDEN };
         let channels = || cuda.alloc(BATCH * WIDTH);
-        let hidden = || cuda.alloc(BATCH * HIDDEN);
+        let hidden = || cuda.alloc(BATCH * hidden_width);
         let layers = (0..depth)
             .map(|layer| {
                 let offset = P * WIDTH + layer * PARAMETERS_PER_BLOCK;
                 Ok(Block {
-                    gate: Projection::new(cuda, offset, WIDTH, HIDDEN)?,
-                    up: Projection::new(cuda, offset + PARAMETERS_PER_PROJECTION, WIDTH, HIDDEN)?,
+                    gate: Projection::new(cuda, offset, WIDTH, hidden_width, complex)?,
+                    up: Projection::new(
+                        cuda,
+                        offset + PARAMETERS_PER_PROJECTION,
+                        WIDTH,
+                        hidden_width,
+                        complex,
+                    )?,
                     down: Projection::new(
                         cuda,
                         offset + 2 * PARAMETERS_PER_PROJECTION,
-                        HIDDEN,
+                        hidden_width,
                         WIDTH,
+                        complex,
                     )?,
                     normalized: channels()?,
                     raw_gate: hidden()?,
@@ -75,6 +103,10 @@ impl ProductStack {
         Ok(Self {
             layers,
             kernels: gpu::Kernels::load(cuda)?,
+            gate: match activation {
+                Some(kind) => Some((kind, activation_gpu::Kernels::load(cuda)?)),
+                None => None,
+            },
             scale,
             write: channels()?,
             product_grad: hidden()?,
@@ -90,21 +122,32 @@ impl ProductStack {
     }
 
     fn factor_norm<const BACK: bool>(
+        &self,
         gpu: &Engine,
         dst: &F,
         src: &F,
         grad: &F,
         rows: usize,
     ) -> Result<()> {
-        // All buffers span the same rows of the complex hidden width.
+        // Each warp normalizes one full projected row.
         unsafe {
-            gpu.dense.norm::<HIDDEN, BACK>(
-                warps(rows),
-                dst.ptr(),
-                src.ptr(),
-                grad.ptr(),
-                rows as u32,
-            )?;
+            if self.gate.is_some() {
+                gpu.dense.norm::<GATED_HIDDEN, BACK>(
+                    warps(rows),
+                    dst.ptr(),
+                    src.ptr(),
+                    grad.ptr(),
+                    rows as u32,
+                )?;
+            } else {
+                gpu.dense.norm::<HIDDEN, BACK>(
+                    warps(rows),
+                    dst.ptr(),
+                    src.ptr(),
+                    grad.ptr(),
+                    rows as u32,
+                )?;
+            }
         }
         Ok(())
     }
@@ -121,23 +164,36 @@ impl ProductStack {
             block
                 .up
                 .forward(gpu, &self.kernels, rows, &block.normalized, &block.raw_up)?;
-            Self::factor_norm::<false>(
+            self.factor_norm::<false>(
                 gpu,
                 &block.norm_gate,
                 &block.raw_gate,
                 &block.raw_gate,
                 rows,
             )?;
-            Self::factor_norm::<false>(gpu, &block.norm_up, &block.raw_up, &block.raw_up, rows)?;
-            // Each thread writes one product of the two normalized complex factors.
+            self.factor_norm::<false>(gpu, &block.norm_up, &block.raw_up, &block.raw_up, rows)?;
+            // Each thread writes one channel of the product.
             unsafe {
-                self.kernels.multiply(
-                    grid(pairs),
-                    block.product.ptr(),
-                    block.norm_gate.ptr(),
-                    block.norm_up.ptr(),
-                    pairs as u32,
-                )?;
+                if let Some((kind, device)) = &self.gate {
+                    device.gate::<false>(
+                        grid(pairs),
+                        block.product.ptr(),
+                        self.up_grad.ptr(),
+                        block.norm_gate.ptr(),
+                        block.norm_up.ptr(),
+                        self.product_grad.ptr(),
+                        pairs as u32,
+                        kind.0,
+                    )?;
+                } else {
+                    self.kernels.multiply(
+                        grid(pairs),
+                        block.product.ptr(),
+                        block.norm_gate.ptr(),
+                        block.norm_up.ptr(),
+                        pairs as u32,
+                    )?;
+                }
             }
             block
                 .down
@@ -186,26 +242,33 @@ impl ProductStack {
                 rows,
                 (&block.product, &gpu.dact, &self.product_grad),
             )?;
-            // These derivatives have one disjoint destination per complex factor.
+            // These derivatives have one disjoint destination per factor.
             unsafe {
-                self.kernels.multiply_backward(
-                    grid(pairs),
-                    self.gate_grad.ptr(),
-                    self.up_grad.ptr(),
-                    block.norm_gate.ptr(),
-                    block.norm_up.ptr(),
-                    self.product_grad.ptr(),
-                    pairs as u32,
-                )?;
+                if let Some((kind, device)) = &self.gate {
+                    device.gate::<true>(
+                        grid(pairs),
+                        self.gate_grad.ptr(),
+                        self.up_grad.ptr(),
+                        block.norm_gate.ptr(),
+                        block.norm_up.ptr(),
+                        self.product_grad.ptr(),
+                        pairs as u32,
+                        kind.0,
+                    )?;
+                } else {
+                    self.kernels.multiply_backward(
+                        grid(pairs),
+                        self.gate_grad.ptr(),
+                        self.up_grad.ptr(),
+                        block.norm_gate.ptr(),
+                        block.norm_up.ptr(),
+                        self.product_grad.ptr(),
+                        pairs as u32,
+                    )?;
+                }
             }
-            Self::factor_norm::<true>(
-                gpu,
-                &self.gate_grad,
-                &block.raw_gate,
-                &self.gate_grad,
-                rows,
-            )?;
-            Self::factor_norm::<true>(gpu, &self.up_grad, &block.raw_up, &self.up_grad, rows)?;
+            self.factor_norm::<true>(gpu, &self.gate_grad, &block.raw_gate, &self.gate_grad, rows)?;
+            self.factor_norm::<true>(gpu, &self.up_grad, &block.raw_up, &self.up_grad, rows)?;
             block.gate.backward(
                 gpu,
                 &self.kernels,

@@ -56,6 +56,61 @@ case "${1:-depth}" in
         echo "Rotate90 W32 with Argand FFN, mask $mask: $model_out"
         exec "$experiment/target/release/rotate90-silu" rotate90-argand "$layers" "$seed" "$cap" "$model_out/curve.csv" "$mask"
         ;;
+    capri-activations)
+        seed=${2:-11}
+        cap=${3:-1000}
+        if [[ ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
+            echo "Usage: $0 capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]]" >&2
+            exit 2
+        fi
+        build
+        runner="$experiment/target/release/rotate90-silu"
+        if (( $# > 3 )); then
+            choices=("${@:4}")
+        else
+            listed=$("$runner" capri-activation-list)
+            mapfile -t choices <<< "$listed"
+        fi
+        parent=${SWEEP_DIR:-"$experiment/runs"}
+        mkdir -p -- "$parent"
+        trial=$(mktemp -d -- "$parent/capri-activations-depth256-seed$seed-cap$cap.XXXXXXXX")
+        echo "Activation sweep: $trial"
+        echo "activation,parameters_per_block,score_every,first100,seconds100,first99,best_correct,best_step,last_step,status" > "$trial/summary.csv"
+        for name in "${choices[@]}"; do
+            if [[ ! $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+                echo "Invalid activation name: $name" >&2
+                exit 2
+            fi
+            echo "Training $name"
+            "$runner" capri-activation "$name" "$seed" "$cap" "$trial/$name" | tee "$trial/$name.log"
+            case_dir="$trial/$name/case-092"
+            width=1024
+            interval=1
+            if [[ ! -d $case_dir ]]; then
+                case_dir="$trial/$name"
+                width=1056
+                interval=10
+            fi
+            nonfinite=
+            if [[ -f $case_dir/nonfinite.txt ]]; then
+                read -r nonfinite < "$case_dir/nonfinite.txt"
+            fi
+            awk -F, -v name="$name" -v weights="$width" -v every="$interval" -v stop="$nonfinite" '
+                BEGIN { OFS = ","; status = "cap"; best = -1 }
+                NR > 1 {
+                    last = $1
+                    if (tolower($4) ~ /nan|inf/) { stop = $1; next }
+                    if ($2 > best) { best = $2; peak = $1 }
+                    if (first99 == "" && 100 * $2 >= 99 * $3) first99 = $1
+                    if (first100 == "" && $2 == $3) { first100 = $1; seconds = $5; status = "perfect" }
+                }
+                END {
+                    if (stop != "") { last = stop; status = "nonfinite" }
+                    print name, weights, every, first100, seconds, first99, best, peak, last, status
+                }
+            ' "$case_dir/curve.csv" | tee -a "$trial/summary.csv"
+        done
+        ;;
     depth|depth-status|depth-watch|timing)
         command=${1:-depth}
         layers=${2:-16}
@@ -116,6 +171,7 @@ case "${1:-depth}" in
         echo "capri-mini starts or resumes the real W32 ReLU model with mask 92 (defaults: 16 layers, seed 11, 20000 updates)."
         echo "rotate90 runs the real W32 model with optional mask 28 or 92 (default 92)."
         echo "rotate90-argand trains the complex-product FFN variant in a fresh directory with the same argument defaults and mask 28 or 92 (default 28)."
+        echo "capri-activations [SEED [MAX_UPDATES [ACTIVATION ...]]] compares the capri-mini activations at depth 256."
         echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
         echo "depth-status and depth-watch read the report for that depth and budget."
         echo "timing measures the fixed pre-norm stack in a fresh directory for seeds 11, 17 and 23."

@@ -3,6 +3,7 @@
 use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave, writer_lock};
 use crate::{
     Result,
+    activations::Activation,
     data::HALF,
     stacks::{self, Cases},
 };
@@ -61,6 +62,31 @@ pub fn run_depth_masks(
     )
 }
 
+pub(crate) fn run_activation(
+    activation: Activation,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+) -> Result<()> {
+    let depth = NonZeroU16::new(256).unwrap();
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
+    run(
+        depth,
+        seed,
+        cap,
+        directory,
+        [mask],
+        Some(Selection {
+            shape: stacks::Shape {
+                activation,
+                ..stacks::Shape::at_depth(usize::from(depth.get()))
+            },
+            scale_record: format!("scale_depth={depth}\nactivation={}", activation.name()),
+            masks: &[mask],
+        }),
+    )
+}
+
 /// A calibration coefficient is measured directly and need not correspond to an integer depth.
 #[cfg(test)]
 pub(crate) fn run_depth_mask_at_scale(
@@ -84,6 +110,7 @@ pub(crate) fn run_depth_mask_at_scale(
             shape: stacks::Shape {
                 depth: usize::from(depth.get()),
                 scale,
+                activation: Activation::RELU,
             },
             scale_record: format!("alpha={scale}"),
             masks: &[mask.0],

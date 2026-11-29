@@ -2,6 +2,7 @@
 //! stops, the next mask of the queue takes the slot: no slot is without work while the queue has
 //! masks.
 use super::{CHUNK, Pending, Schedule, Stacks, gpu};
+use crate::activations::Activation;
 use crate::data::{HALF, P, Row, Sampler, Split, initial};
 use crate::{AdamW, Placement, Result};
 use kernite_cuda::{Cuda, Event, Timed};
@@ -70,6 +71,7 @@ fn slots_that_fit(wanted: usize, depth: usize) -> usize {
 pub(crate) struct Shape {
     pub depth: usize,
     pub scale: f32,
+    pub activation: Activation,
 }
 
 impl Shape {
@@ -81,6 +83,7 @@ impl Shape {
         Self {
             depth,
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
+            activation: Activation::RELU,
         }
     }
 }
@@ -124,9 +127,14 @@ pub(super) fn run_from(
     let batches: Vec<Vec<Row>> = (0..cap)
         .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
         .collect();
-    let Shape { depth, scale } = shape;
+    let Shape {
+        depth,
+        scale,
+        activation,
+    } = shape;
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
+    stacks.activation = activation;
     let schedule = Schedule::new(&stacks.cuda, &batches, &split.heldout, optimizer)?;
     drop(batches);
     println!(

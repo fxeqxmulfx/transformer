@@ -1,5 +1,6 @@
 use super::{Engine, HIDDEN, P, PARAMETERS_PER_BLOCK, PARAMETERS_PER_PROJECTION, Result, WIDTH};
 use crate::Arm;
+use crate::activations::Activation;
 use crate::data::{Row, Split};
 
 fn norm(row: &[f64]) -> Vec<f64> {
@@ -21,14 +22,18 @@ fn project(input: &[f64], weights: &[f64], outputs: usize) -> Vec<f64> {
     out
 }
 
-/// Independent scalar complex arithmetic with all operands and logits in FP64.
-fn logits(weights: &[f64], depth: usize, normalize_hidden: bool, [a, b, _]: Row) -> Vec<f64> {
-    let words = &weights[..P * WIDTH];
+fn rotated_input(words: &[f64], [a, b, _]: Row) -> Vec<f64> {
     let a = &words[a as usize * WIDTH..][..WIDTH];
     let b = &words[b as usize * WIDTH..][..WIDTH];
-    let mut x: Vec<_> = (0..WIDTH)
+    (0..WIDTH)
         .map(|i| a[i] + if i % 2 == 0 { -b[i + 1] } else { b[i - 1] })
-        .collect();
+        .collect()
+}
+
+/// Independent scalar complex arithmetic with all operands and logits in FP64.
+fn logits(weights: &[f64], depth: usize, normalize_hidden: bool, row: Row) -> Vec<f64> {
+    let words = &weights[..P * WIDTH];
+    let mut x = rotated_input(words, row);
     let scale = (2.0 * depth as f64).sqrt().recip();
     for block in weights[P * WIDTH..].chunks_exact(PARAMETERS_PER_BLOCK) {
         let p = PARAMETERS_PER_PROJECTION;
@@ -56,10 +61,51 @@ fn logits(weights: &[f64], depth: usize, normalize_hidden: bool, [a, b, _]: Row)
         .collect()
 }
 
-fn loss(weights: &[f64], depth: usize, normalize_hidden: bool, rows: &[Row]) -> f64 {
+fn gate_logits(weights: &[f64], depth: usize, kind: Activation, row: Row) -> Vec<f64> {
+    let words = &weights[..P * WIDTH];
+    let mut x = rotated_input(words, row);
+    let scale = (2.0 * depth as f64).sqrt().recip();
+    let project = |v: &[f64], w: &[f64], outputs| {
+        (0..outputs)
+            .map(|j| {
+                v.iter()
+                    .enumerate()
+                    .map(|(i, x)| x * w[i * outputs + j])
+                    .sum()
+            })
+            .collect::<Vec<_>>()
+    };
+    for block in weights[P * WIDTH..].chunks_exact(PARAMETERS_PER_BLOCK) {
+        let p = PARAMETERS_PER_PROJECTION;
+        let n = norm(&x);
+        let g = norm(&project(&n, &block[..p], super::GATED_HIDDEN));
+        let u = norm(&project(&n, &block[p..2 * p], super::GATED_HIDDEN));
+        let product: Vec<_> = g
+            .into_iter()
+            .zip(u)
+            .map(|(g, u)| {
+                let sigmoid = 1.0 / (1.0 + (-g).exp());
+                if kind == Activation::SITU {
+                    4.0 * (g / 4.0).tanh() * sigmoid * 25.0 * (u / 25.0).tanh()
+                } else {
+                    g * sigmoid * u
+                }
+            })
+            .collect();
+        let write = project(&product, &block[2 * p..], WIDTH);
+        x = n.iter().zip(write).map(|(v, f)| v + scale * f).collect();
+    }
+    let h = norm(&x);
+    words
+        .chunks_exact(WIDTH)
+        .map(|word| h.iter().zip(word).map(|(x, e)| x * e).sum())
+        .collect()
+}
+
+fn loss(weights: &[f64], rows: &[Row], reference: &impl Fn(&[f64], Row) -> Vec<f64>) -> f64 {
     rows.iter()
         .map(|row| {
-            let z = logits(weights, depth, normalize_hidden, *row);
+            let z = reference(weights, *row);
             let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let sum: f64 = z.iter().map(|x| (x - max).exp()).sum();
             max - z[row[2] as usize] + sum.ln()
@@ -80,25 +126,37 @@ fn argand_ffn_keeps_the_rotate90_embedding_and_packed_parameter_budget() {
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_argand_stack_matches_fp64_and_tied_gradients() -> Result<()> {
     for normalize_hidden in [false, true] {
-        check_argand_stack(normalize_hidden)?;
+        let arm = Arm::ArgandStack {
+            depth: 2u16.try_into()?,
+            normalize_hidden,
+        };
+        check_stack(arm, |weights, row| {
+            logits(weights, arm.depth(), normalize_hidden, row)
+        })?;
     }
     Ok(())
 }
 
-fn check_argand_stack(normalize_hidden: bool) -> Result<()> {
-    let arm = Arm::ArgandStack {
-        depth: 2u16.try_into()?,
-        normalize_hidden,
-    };
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_gated_stack_matches_fp64_and_tied_gradients() -> Result<()> {
+    for kind in [Activation::SILU, Activation::SITU] {
+        let arm = Arm::GatedStack(2u16.try_into()?, kind);
+        check_stack(arm, |weights, row| {
+            gate_logits(weights, arm.depth(), kind, row)
+        })?;
+    }
+    Ok(())
+}
+
+fn check_stack(arm: Arm, reference: impl Fn(&[f64], Row) -> Vec<f64>) -> Result<()> {
     let depth = arm.depth();
     let mut engine = Engine::new(arm, 11)?;
     let mut rows = vec![[7, 7, 1], [0, 9, 0]];
     rows.extend_from_slice(&Split::new(11).train[..5]);
     let weights: Vec<f64> = engine.params.read()?.into_iter().map(f64::from).collect();
     engine.forward(&rows)?;
-    let expected = rows
-        .iter()
-        .flat_map(|&row| logits(&weights, depth, normalize_hidden, row));
+    let expected = rows.iter().flat_map(|&row| reference(&weights, row));
     for (actual, target) in engine.read_logits(rows.len())?.into_iter().zip(expected) {
         assert!(
             (f64::from(actual) - target).abs() < 2e-5,
@@ -125,9 +183,8 @@ fn check_argand_stack(normalize_hidden: bool) -> Result<()> {
             minus[parameter] -= epsilon * direction;
             analytic += f64::from(gpu_gradient[parameter]) * direction;
         }
-        let numerical = (loss(&plus, depth, normalize_hidden, &rows)
-            - loss(&minus, depth, normalize_hidden, &rows))
-            / (2.0 * epsilon);
+        let numerical =
+            (loss(&plus, &rows, &reference) - loss(&minus, &rows, &reference)) / (2.0 * epsilon);
         assert!(
             (analytic - numerical).abs() < 8e-5 * numerical.abs().max(1.0),
             "{arm:?} parameters {}..{}: GPU {analytic}, finite difference {numerical}",

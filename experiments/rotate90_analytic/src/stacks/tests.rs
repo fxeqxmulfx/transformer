@@ -79,6 +79,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
             1,
             1,
             stacks.scale,
+            stacks.activation.0,
         )?;
     }
     let (losses, hits) = (row_losses.read()?, row_hits.read()?);
