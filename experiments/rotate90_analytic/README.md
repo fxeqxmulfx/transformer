@@ -837,6 +837,56 @@ correct answers and a spread in held-out loss of less than 0.00002.
 Pre-ReLU RMSNorm largely cancels the initial rescaling. The optimizer
 takes steps in the original weight coordinates.
 
+#### Gaussian variances at depths 256 and 512
+
+The four Gaussian configurations cross the coordinate variances `1/32`
+and `2/32` for the tied embedding and FFN matrices. Each seed uses the
+same Gaussian draws, rescaled by `sqrt(2)` for the embedding increase
+and `1/sqrt(2)` for the FFN decrease. The baseline gives the embedding
+rows expected squared length one. Their scale enters the tied logits
+directly. The FFN instead has RMSNorm immediately before ReLU.
+
+| Configuration | Embedding variance | FFN variance |
+| --- | --- | --- |
+| `he-normal` | `1/32` | `2/32` |
+| `xavier-normal` | `1/32` | `1/32` |
+| `embedding-he` | `2/32` | `2/32` |
+| `swapped-variances` | `2/32` | `1/32` |
+
+At depth 512 the embedding controls also compare uniform draws,
+Gaussian rows rescaled to a common norm, and Rademacher signs
+`±1/sqrt(32)`. All three target coordinate variance `1/32` and
+use the baseline He normal FFN. Mask 92, ReLU, optimizer and
+the multiplier `1/sqrt(2*L)` are shared at each depth.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh capri-inits 3000 \
+    he-normal xavier-normal embedding-he swapped-variances
+CAPRI_INIT_DEPTH=512 ./experiments/rotate90_analytic/sweep.sh capri-inits 3000 \
+    he-normal xavier-normal embedding-he swapped-variances \
+    embedding-uniform embedding-row-rms embedding-sign
+```
+
+At depth 256 and seed 11, raising the embedding variance changed the
+initial held-out loss from about 5.007 to 5.432. At either embedding
+variance, changing the FFN variance moved that initial loss by less
+than 0.00006.
+
+At depth 256, raising the embedding variance with He normal FFN
+changed the worst first-perfect step from 1,017 to 917 and the median
+from 394 to 768. At depth 512, the same change raised the success count
+from one seed to three, with first perfect scores at 2,174, 880 and
+469. With the lower FFN variance, raising the embedding variance at
+depth 512 reduced the success count from two seeds to one.
+
+At depth 512, setting all Gaussian embedding rows to the same norm
+also succeeded on each seed, at updates 587, 718 and 2,690.
+Its median was lower than that of Gaussian variance `2/32` for both
+tensors (718 versus 880), and its worst-seed count was higher (2,690
+versus 2,174). Uniform embeddings reached 100% on seed 23 at update
+432, with a peak of 4,655 on seed 17. Rademacher embeddings reached
+100% on seed 23 at update 1,213, also peaking at 4,655 on seed 17.
+
 ### Rotate90 W32 with Argand FFN
 
 This variant ports the three complex projections and plain elementwise

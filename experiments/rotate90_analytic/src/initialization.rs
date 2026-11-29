@@ -15,6 +15,8 @@ enum Change {
     EmbeddingScale(f64),
     EmbeddingUniform,
     EmbeddingRowRms,
+    EmbeddingSign,
+    SwapVariances,
 }
 
 #[derive(Clone, Copy)]
@@ -22,7 +24,7 @@ pub(crate) struct Initialization(pub &'static str, Change);
 
 impl Initialization {
     pub const BASELINE: Self = Self("he-normal", Change::Baseline);
-    pub const ALL: [Self; 20] = [
+    pub const DEFAULTS: [Self; 20] = [
         Self::BASELINE,
         Self("xavier-normal", Change::FfnScale(FRAC_1_SQRT_2)),
         Self("he-uniform", Change::FfnUniform(1.0)),
@@ -44,10 +46,16 @@ impl Initialization {
         Self("embedding-uniform", Change::EmbeddingUniform),
         Self("embedding-row-rms", Change::EmbeddingRowRms),
     ];
+    const FOLLOW_UP: [Self; 3] = [
+        Self("embedding-he", Change::EmbeddingScale(SQRT_2)),
+        Self("embedding-sign", Change::EmbeddingSign),
+        Self("swapped-variances", Change::SwapVariances),
+    ];
 
     pub fn parse(name: &str) -> Result<Self> {
-        Self::ALL
+        Self::DEFAULTS
             .into_iter()
+            .chain(Self::FOLLOW_UP)
             .find(|init| init.0 == name)
             .ok_or_else(|| format!("unknown capri-mini initialization {name}").into())
     }
@@ -95,6 +103,15 @@ impl Initialization {
             Change::FfnZero => blocks.fill(0.0),
             Change::EmbeddingScale(scale) => rescale(embeddings, scale),
             Change::EmbeddingUniform => uniform(embeddings, embedding_std, &mut embedding_rng),
+            Change::EmbeddingSign => {
+                for weight in embeddings {
+                    *weight = (embedding_std as f32).copysign(*weight);
+                }
+            }
+            Change::SwapVariances => {
+                rescale(embeddings, SQRT_2);
+                rescale(blocks, FRAC_1_SQRT_2);
+            }
             Change::EmbeddingRowRms => {
                 for row in embeddings.chunks_exact_mut(width) {
                     let rms = (row.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>()
@@ -154,11 +171,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_baseline_and_untouched_parameters_match_the_original_draws() -> Result<()> {
+    fn each_variant_changes_the_intended_parameter_groups() -> Result<()> {
         let width = 32;
         for seed in [11, 17, 23] {
             let original = data::initial(seed, width, 2);
-            for init in Initialization::ALL {
+            for init in Initialization::DEFAULTS
+                .into_iter()
+                .chain(Initialization::FOLLOW_UP)
+            {
                 let weights = init.weights(seed, width, 2)?;
                 assert_eq!(weights.len(), original.len());
                 assert!(weights.iter().all(|x| x.is_finite()), "{}", init.0);
@@ -167,9 +187,14 @@ mod tests {
                     Change::Baseline => assert_eq!(weights, original),
                     Change::EmbeddingScale(_)
                     | Change::EmbeddingUniform
-                    | Change::EmbeddingRowRms => {
+                    | Change::EmbeddingRowRms
+                    | Change::EmbeddingSign => {
                         assert_eq!(weights[boundary..], original[boundary..], "{}", init.0);
                         assert_ne!(weights[..boundary], original[..boundary], "{}", init.0);
+                    }
+                    Change::SwapVariances => {
+                        assert_ne!(weights[..boundary], original[..boundary]);
+                        assert_ne!(weights[boundary..], original[boundary..]);
                     }
                     _ => {
                         assert_eq!(weights[..boundary], original[..boundary], "{}", init.0);

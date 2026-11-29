@@ -90,11 +90,11 @@ pub(crate) fn run_activation(
 
 pub(crate) fn run_initialization(
     initialization: Initialization,
+    depth: NonZeroU16,
     seed: u32,
     cap: u32,
     directory: &Path,
 ) -> Result<()> {
-    let depth = NonZeroU16::new(256).unwrap();
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     run(
         depth,

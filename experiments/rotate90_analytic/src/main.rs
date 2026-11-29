@@ -456,16 +456,22 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        [cmd, name, seed, cap, directory] if cmd == "capri-init" => {
+        [cmd, name, seed, cap, directory, depths @ ..] if cmd == "capri-init" => {
+            let depth = match depths {
+                [] => NonZeroU16::new(256).unwrap(),
+                [value] => value.parse()?,
+                _ => return Err("expected at most one capri-init depth".into()),
+            };
             sweep::run_initialization(
                 initialization::Initialization::parse(name)?,
+                depth,
                 seed.parse()?,
                 cap.parse()?,
                 Path::new(directory),
             )
         }
         [cmd] if cmd == "capri-init-list" => {
-            for init in initialization::Initialization::ALL {
+            for init in initialization::Initialization::DEFAULTS {
                 println!("{}", init.0);
             }
             Ok(())
