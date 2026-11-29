@@ -47,6 +47,7 @@ public import Transformer.Grokking.FiniteRecovery.PrimeDivision.BatchBernstein
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoisyReadout
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseSGD
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseFloorCorrection
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseAverageCorrection
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.ShortIntervals
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.ExplicitCutoff
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.PoweredCount
