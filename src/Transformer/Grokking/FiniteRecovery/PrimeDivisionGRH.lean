@@ -1,17 +1,18 @@
 module
 
 public import Transformer.Grokking.FiniteRecovery.PrimeDivisionEstimate
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.VonMangoldtOnCriticalLine
 public import Mathlib.NumberTheory.LSeries.PrimesInAP
 import Mathlib.NumberTheory.DirichletCharacter.Bounds
+import TauCeti.NumberTheory.DirichletCharacter.Quadratic
 import Transformer.GRH
 
 /-!
 # Dirichlet character bounds for prime division modulo 97
 
-Lee, Theorem 4.3 and §5.2. The bounds on the twisted
-von Mangoldt sums give a uniform bound across the reduced residue classes
-by character orthogonality. The quantitative twisted-sum bound is the
-analytic input to this deduction.
+Lee, Theorem 4.3 and §5.2. The first Riesz formula bounds the twisted von
+Mangoldt sums under GRH. Character orthogonality makes the bound uniform
+across the reduced residue classes.
 -/
 
 public section
@@ -91,13 +92,94 @@ theorem primeDivisionCount_sub_logIntegral_isBigO_of_twistedVonMangoldt (b q : Z
   primeDivisionCount_sub_logIntegral_isBigO_of_psiAP b q hb hq
     (primeDivision_psiAP_bound_of_twistedVonMangoldt bound)
 
--- The explicit-formula estimate is the remaining premise when using the vendored GRH theorem.
-example (explicitFormulaBound : DirichletLZerosOnLine →
+private theorem twistedVonMangoldtSum97_one (x : ℝ) :
+    twistedVonMangoldtSum97 1 x = (Chebyshev.psi x : ℂ) - (Chebyshev.psiAP 97 0 x : ℂ) := by
+  have hψ : Chebyshev.psi x = ∑ n ∈ Finset.Ioc 0 ⌊x⌋₊, vonMangoldt n := by
+    rw [Chebyshev.psi_eq_sum_Icc]
+    simpa using (Finset.sum_Ioc_add_eq_sum_Icc (f := fun n => vonMangoldt n)
+      (Nat.zero_le ⌊x⌋₊)).symm
+  rw [twistedVonMangoldtSum97, hψ, Chebyshev.psiAP_def, Finset.sum_filter,
+    Complex.ofReal_sum, Complex.ofReal_sum, ← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro n _
+  by_cases hn : (n : ZMod 97) = 0
+  · simp [hn, MulChar.map_zero]
+  · simp [hn, MulChar.one_apply (isUnit_iff_ne_zero.mpr hn)]
+
+private theorem exists_norm_twistedVonMangoldtError97_one_le (grh : DirichletLZerosOnLine) :
+    ∃ C > 0, ∀ x ≥ 2, ‖twistedVonMangoldtError97 1 x‖ ≤
+      C * Real.sqrt x * Real.log x ^ 2 := by
+  classical
+  obtain ⟨B, hB, hψ⟩ := exists_norm_psi_sub_le_of_grh grh
+  let A := 1 / Real.log 2 ^ 2 + 1 / Real.log 2
+  refine ⟨B + A, by dsimp [A]; positivity, fun x hx => ?_⟩
+  have hp : Nat.Prime 97 := Fact.out
+  have hz : ‖(Chebyshev.psiAP 97 0 x : ℂ)‖ ≤ Real.log x := by
+    rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (Chebyshev.psiAP_nonneg 97 0 x)]
+    exact Chebyshev.psiAP_zero_le_log hp (by linarith)
+  rw [twistedVonMangoldtError97, ite_eq_left rfl, twistedVonMangoldtSum97_one,
+    sub_right_comm]
+  refine (norm_sub_le _ _).trans ((add_le_add (hψ x hx) hz).trans ?_)
+  have h := (le_add_of_nonneg_left zero_le_one : Real.log x ≤ 1 + Real.log x).trans
+    (one_add_log_le_sqrt_mul_log_sq hx)
+  dsimp [A]
+  nlinarith only [h]
+
+/-- The fixed-level version of Lee, arXiv:2301.13457, Theorem 4.3.
+A single constant works for all the characters modulo `97`. -/
+theorem exists_norm_twistedVonMangoldtError97_le_of_grh (grh : DirichletLZerosOnLine) :
     ∃ C > 0, ∀ (χ : DirichletCharacter ℂ 97) (x : ℝ), 2 ≤ x →
-      ‖twistedVonMangoldtError97 χ x‖ ≤ C * Real.sqrt x * Real.log x ^ 2) :
+      ‖twistedVonMangoldtError97 χ x‖ ≤ C * Real.sqrt x * Real.log x ^ 2 := by
+  classical
+  have hex (χ : DirichletCharacter ℂ 97) :
+      ∃ C > 0, ∀ x ≥ 2, ‖twistedVonMangoldtError97 χ x‖ ≤
+        C * Real.sqrt x * Real.log x ^ 2 := by
+    by_cases he : χ = 1
+    · subst χ
+      exact exists_norm_twistedVonMangoldtError97_one_le grh
+    · have hp := DirichletCharacter.isPrimitive_of_ne_one_of_prime (show Nat.Prime 97 from Fact.out) he
+      simpa only [twistedVonMangoldtError97, ite_eq_right he, sub_zero, twistedVonMangoldtSum97] using
+        exists_norm_twist_vonMangoldt_le_of_grh grh χ hp he
+  choose C hC hbound using hex
+  refine ⟨∑ χ, C χ, Finset.sum_pos (fun χ _ => hC χ) Finset.univ_nonempty, fun χ x hx => (hbound χ x hx).trans ?_⟩
+  have hsum : C χ ≤ ∑ η, C η := single_le_sum (fun η _ => (hC η).le) (mem_univ χ)
+  gcongr
+
+/-- Under GRH, the prime numerators yielding `a / b = q` modulo `97` have
+count `Li(x) / 96 + O(√x log x)` for nonzero `b` and `q`.
+This is Lee, arXiv:2301.13457, Corollary 1.1 for the class `b * q`. -/
+theorem primeDivisionCount_sub_logIntegral_isBigO_of_grh (grh : DirichletLZerosOnLine)
+    (b q : ZMod 97) (hb : b ≠ 0) (hq : q ≠ 0) :
+    (fun x : ℝ => (primeDivisionCount b q x : ℝ) - logIntegral x / 96) =O[atTop]
+      (fun x => Real.sqrt x * Real.log x) :=
+  primeDivisionCount_sub_logIntegral_isBigO_of_twistedVonMangoldt b q hb hq
+    (exists_norm_twistedVonMangoldtError97_le_of_grh grh)
+
+/-- The prime-division estimate instantiated with the repository's GRH proof. -/
+theorem primeDivisionCount_sub_logIntegral_isBigO (b q : ZMod 97) (hb : b ≠ 0) (hq : q ≠ 0) :
+    (fun x : ℝ => (primeDivisionCount b q x : ℝ) - logIntegral x / 96) =O[atTop]
+      (fun x => Real.sqrt x * Real.log x) :=
+  primeDivisionCount_sub_logIntegral_isBigO_of_grh Transformer.GRH.LFunction_eq_zero_re b q hb hq
+
+example :
     (fun x : ℝ => (primeDivisionCount 3 2 x : ℝ) - logIntegral x / 96) =O[atTop]
       (fun x => Real.sqrt x * Real.log x) :=
-  primeDivisionCount_sub_logIntegral_isBigO_of_twistedVonMangoldt 3 2 (by decide) (by decide)
-    (explicitFormulaBound Transformer.GRH.LFunction_eq_zero_re)
+  primeDivisionCount_sub_logIntegral_isBigO 3 2 (by decide) (by decide)
+
+example := exists_norm_twistedVonMangoldtError97_le_of_grh Transformer.GRH.LFunction_eq_zero_re
+
+example := exists_norm_psi_sub_le_of_grh Transformer.GRH.LFunction_eq_zero_re
+
+private theorem quadraticCharacter97_ne_one :
+    (quadraticChar (ZMod 97)).ringHomComp (Int.castRingHom ℂ) ≠ 1 :=
+  DirichletCharacter.quadraticChar_ringHomComp_ne_one (by rw [ringChar.eq_zero]; decide) (by decide)
+
+example := exists_norm_twist_vonMangoldt_le_of_grh Transformer.GRH.LFunction_eq_zero_re _
+  (DirichletCharacter.isPrimitive_of_ne_one_of_prime Fact.out quadraticCharacter97_ne_one)
+  quadraticCharacter97_ne_one
+
+example := rieszSum_twist_vonMangoldt_eq_zeroSide _
+  (DirichletCharacter.isPrimitive_of_ne_one_of_prime Fact.out quadraticCharacter97_ne_one)
+  quadraticCharacter97_ne_one (y := 2) (by norm_num)
 
 end Transformer.Grokking.FiniteRecovery
