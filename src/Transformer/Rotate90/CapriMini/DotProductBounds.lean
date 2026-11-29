@@ -15,9 +15,16 @@ namespace Transformer.Rotate90.CapriMini.DyadicBounds
 
 variable {bits : ℕ} {C : Type*} [Fintype C]
 
+def unroundedProduct (a b : DyadicBounds bits) : ℤ × ℤ :=
+  let ll := a.lo * b.lo
+  let lh := a.lo * b.hi
+  let hl := a.hi * b.lo
+  let hh := a.hi * b.hi
+  (min (min ll lh) (min hl hh), max (max ll lh) (max hl hh))
+
 def dotBounds (A B : C → DyadicBounds bits) : DyadicBounds bits :=
-  (⟨∑ i, lowerProduct (A i) (B i), ∑ i, upperProduct (A i) (B i)⟩ : DyadicBounds bits).divNat
-    (2 ^ bits)
+  let productRange := ∑ i, unroundedProduct (A i) (B i)
+  (⟨productRange.1, productRange.2⟩ : DyadicBounds bits).divNat (2 ^ bits)
 
 theorem dotBounds_sound {A B : C → DyadicBounds bits} {a b : C → ℝ}
     (hA : ∀ i, (A i).Holds (a i)) (hB : ∀ i, (B i).Holds (b i)) :
@@ -33,6 +40,8 @@ theorem dotBounds_sound {A B : C → DyadicBounds bits} {a b : C → ℝ}
     simpa only [← Finset.mul_sum, sum, sumOn] using sum_sound hTerm
   have h := divNat_sound hRaw (show 0 < (2 : ℕ) ^ bits by positivity)
   rw [hScale, mul_div_cancel_left₀ _ (scaleAt_pos bits).ne'] at h
+  unfold dotBounds
+  simp only [Prod.fst_sum, Prod.snd_sum]
   exact h
 
 example : (dotBounds (fun _ : Fin 2 => exact (-1) 8) (fun _ => exact 1 8)).Holds

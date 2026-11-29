@@ -69074,12 +69074,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`coordinateOffset`](src/Transformer/Rotate90/CapriMini/Defs.lean#L129) | abbrev |  |
 | [`initialWeights`](src/Transformer/Rotate90/CapriMini/Defs.lean#L130) | abbrev |  |
 
-**[Transformer.Rotate90.CapriMini.DotProductBounds](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean)** — 43 lines
+**[Transformer.Rotate90.CapriMini.DotProductBounds](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean)** — 52 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`dotBounds`](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean#L18) | def |  |
-| [`dotBounds_sound`](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean#L22) | theorem | proved |
+| [`unroundedProduct`](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean#L18) | def |  |
+| [`dotBounds`](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean#L25) | def |  |
+| [`dotBounds_sound`](src/Transformer/Rotate90/CapriMini/DotProductBounds.lean#L29) | theorem | proved |
 
 **[Transformer.Rotate90.CapriMini.ExpBounds](src/Transformer/Rotate90/CapriMini/ExpBounds.lean)** — 127 lines
 

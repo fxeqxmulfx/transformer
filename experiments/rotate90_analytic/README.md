@@ -1361,7 +1361,9 @@ propagates a reference activation through the center matrices. At each
 block the signed secant matrix transports the tied input perturbation
 and each preceding weight perturbation. The checker composes those
 matrices before applying them to the source intervals. The logit and
-adjoint calculations both use the resulting activation bounds.
+adjoint calculations both use the resulting activation bounds. At
+`9a839ef4`, `96 --replay 1` took 615 seconds and enclosed the first
+update with a maximum weight width of 178,830,651 units of 2⁻⁹⁶.
 Each training row uses one forward traversal. The final RMS frame
 supplies the softmax, its readout cotangent, and the tied embedding
 write during the reverse pass.
@@ -1383,7 +1385,8 @@ The [stack adjoint enclosure](../../src/Transformer/Rotate90/CapriMini/StackAdjo
 also multiplies the signed matrices from each block to the readout.
 It carries their shared inverse RMS factor separately and applies the
 product to the terminal cotangent once. Dot products round after
-accumulating all products on the squared dyadic grid.
+accumulating all products on the squared dyadic grid. One sum accumulates
+both endpoints and reuses the four products that determine each range.
 The block-by-block checker in `73fd79da` completed `96 --replay 4`
 with a maximum weight width of 2.64·10⁻⁵ at update 4 in 287 seconds.
 With the same arguments, the composed checker finished with a width
