@@ -1366,7 +1366,8 @@ adjoint calculations both use the resulting activation bounds. At
 update with a maximum weight width of 178,830,651 units of 2⁻⁹⁶.
 Each training row uses one forward traversal. The final RMS frame
 supplies the softmax, its readout cotangent, and the tied embedding
-write during the reverse pass.
+write during the reverse pass. At `37c2e6e5`, the same run took 378
+seconds and produced the same update-1 maximum width.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
