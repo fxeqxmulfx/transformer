@@ -1362,6 +1362,9 @@ block the signed secant matrix transports the tied input perturbation
 and each preceding weight perturbation. The checker composes those
 matrices before applying them to the source intervals. The logit and
 adjoint calculations both use the resulting activation bounds.
+Each training row uses one forward traversal. The final RMS frame
+supplies the softmax, its readout cotangent, and the tied embedding
+write during the reverse pass.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed

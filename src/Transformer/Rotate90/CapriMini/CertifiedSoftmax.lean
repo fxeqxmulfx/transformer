@@ -27,12 +27,28 @@ def shiftedLogits {bits : ℕ} (z : Token → DyadicBounds bits) : Vector (Dyadi
   let shift := DyadicBounds.point (logitShift row) bits
   row.map fun x => x.add shift.neg
 
+def shiftedSoftmaxBounds {bits : ℕ} (z : Token → DyadicBounds bits) (terms halvings : ℕ) :
+    Option (Vector (DyadicBounds bits) 97) :=
+  softmaxBounds (shiftedLogits z) terms halvings
+
+theorem shiftedSoftmaxBounds_sound {bits terms halvings : ℕ} {Z : Token → DyadicBounds bits}
+    {z : Token → ℝ} {P : Vector (DyadicBounds bits) 97} (hz : ∀ i, (Z i).Holds (z i))
+    (h : shiftedSoftmaxBounds Z terms halvings = some P) (i : Token) :
+    (P.get i).Holds (Real.exp (z i) / ∑ j, Real.exp (z j)) := by
+  let k := logitShift (Vector.ofFn Z)
+  have hShift := DyadicBounds.point_sound (bits := bits) k
+  have hZ (i : Token) : ((shiftedLogits Z).get i).Holds
+      (z i - (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)) := by
+    simpa only [shiftedLogits, Vector.get_map, Vector.get_ofFn, sub_eq_add_neg] using
+      DyadicBounds.add_sound (hz i) (DyadicBounds.neg_sound hShift)
+  exact softmaxBounds_shift_sound (z := z) hZ h i
+
 /-- Enclose the logit row, subtract a common grid point, and compute
 the corresponding full-vocabulary probabilities. -/
 def rowProbabilityBounds {pairs depth : ℕ+} {bits : ℕ}
     (W : Paired.Coordinate pairs depth → DyadicBounds bits) (gain : DyadicBounds bits)
     (a b : Token) (terms halvings : ℕ) : Option (Vector (DyadicBounds bits) 97) :=
-  (Paired.logitBounds W gain a b).bind fun z => softmaxBounds (shiftedLogits z) terms halvings
+  (Paired.logitBounds W gain a b).bind fun z => shiftedSoftmaxBounds z terms halvings
 
 theorem rowProbabilityBounds_sound {pairs depth : ℕ+} {bits terms halvings : ℕ}
     {W : Paired.Coordinate pairs depth → DyadicBounds bits} {w : Paired.Weights pairs depth}
@@ -45,15 +61,8 @@ theorem rowProbabilityBounds_sound {pairs depth : ℕ+} {bits terms halvings : �
   cases hz : Paired.logitBounds W gain a b with
   | none => simp [hz] at h
   | some z =>
-    let k := logitShift (Vector.ofFn z)
-    have hShift := DyadicBounds.point_sound (bits := bits) k
-    have hLogits := Paired.logitBounds_sound a b hW hg hz
-    have hZ (i : Token) : ((shiftedLogits z).get i).Holds
-        (Paired.logit w a b i - (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)) := by
-      simpa only [shiftedLogits, Vector.get_map, Vector.get_ofFn, sub_eq_add_neg] using
-        DyadicBounds.add_sound (hLogits i) (DyadicBounds.neg_sound hShift)
     rw [hz, Option.bind_some] at h
-    exact softmaxBounds_shift_sound (z := Paired.logit w a b) hZ h i
+    exact shiftedSoftmaxBounds_sound (Paired.logitBounds_sound a b hW hg hz) h i
 
 /-- The actual initial batch slots, using the same SplitMix64 calls
 and slot translation as the real recurrence. -/

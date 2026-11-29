@@ -91,13 +91,22 @@ theorem inputBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w 
   · exact DyadicBounds.neg_sound (hW (.inl (b, (i.1, 1))))
   · exact hW (.inl (b, (i.1, 0)))
 
+def readoutBounds (W : Coordinate pairs depth → DyadicBounds bits) (H : BoundVector pairs bits)
+    (q : Token) : DyadicBounds bits :=
+  .sum fun i => (H.get i).mul (embeddingBounds W q i)
+
+theorem readoutBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w : Weights pairs depth}
+    {H : BoundVector pairs bits} {h : Channel pairs → ℝ} (hW : ∀ i, (W i).Holds (w i))
+    (hH : H.Encloses h) (q : Token) : (readoutBounds W H q).Holds (tiedReadout (embedding w) h q) :=
+  DyadicBounds.sum_sound fun i => DyadicBounds.mul_sound (hH i) (hW (.inl (q, i)))
+
 /-- The shipped W12 × 8 gain is exactly 1/4. For any paired capri-mini
 shape, supply an enclosure of its real depth multiplier. -/
 def logitBounds (W : Coordinate pairs depth → DyadicBounds bits) (gain : DyadicBounds bits)
     (a b : Token) : Option (Token → DyadicBounds bits) := do
   let x ← stackBounds gain (List.ofFn fun j i k => W (.inr (j, i, k))) (inputBounds W a b)
   let h ← normBounds x
-  return fun q => .sum fun i => (h.get i).mul (embeddingBounds W q i)
+  return readoutBounds W h
 
 /-- Success of the dyadic forward pass proves a bound on each actual
 logit in the real mask-92 model. -/
@@ -113,14 +122,12 @@ theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w 
   | some x =>
     change (stackBounds gain matrices (inputBounds W a b)).bind _ = some z at h
     rw [hs] at h
-    change (normBounds x).bind (fun f => some (fun q =>
-      DyadicBounds.sum fun i => (f.get i).mul (embeddingBounds W q i))) = some z at h
+    change (normBounds x).bind (fun f => some (readoutBounds W f)) = some z at h
     cases hf : normBounds x with
     | none => simp [hf] at h
     | some f =>
       rw [hf] at h
-      change some (fun q => DyadicBounds.sum fun i => (f.get i).mul (embeddingBounds W q i)) =
-        some z at h
+      change some (readoutBounds W f) = some z at h
       injection h with heq
       subst z
       have hmat : List.Forall₂ (fun (M : BoundMatrix pairs bits) A => ∀ i j, (M i j).Holds (A i j))
@@ -130,7 +137,6 @@ theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w 
         exact hW (.inr (j, i, k))
       have hx := BoundForwardDifference.start_sound (inputBounds_sound a b hW)
       have hn := normBounds_sound (stackBoundsFromDifference_sound hg hmat hx hs) hf
-      intro q
-      exact DyadicBounds.sum_sound fun i => DyadicBounds.mul_sound (hn i) (hW (.inl (q, i)))
+      exact readoutBounds_sound hW hn
 
 end Transformer.Rotate90.CapriMini.Paired

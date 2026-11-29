@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.BlockAdjoint
+public import Transformer.Rotate90.CapriMini.BlockAdjointCoefficients
 
 /-!
 # Compose the capri-mini block adjoints
@@ -13,6 +13,8 @@ stack. The pairing identity is valid for any input and matrix tangents.
 @[expose] public section
 
 namespace Transformer.Rotate90.CapriMini.Paired
+
+open Landscape.Neural
 
 variable {pairs : ℕ+} {I : Type*} [DecidableEq I]
 
@@ -39,6 +41,49 @@ noncomputable def stackAdjoint (gain : ℝ) (A : I → Channel pairs → Channel
     let here := blockAdjoint gain (A layer) x later.input
     ⟨here.input, fun t i j =>
       later.matrices t i j + if t = layer then here.normalized i * here.preactivation j else 0⟩
+
+/-- A reverse pass only evaluates its terminal cotangent at the last
+forward activation. -/
+theorem stackAdjoint_finish_congr (gain : ℝ) (A : I → Channel pairs → Channel pairs → ℝ)
+    (f g : (Channel pairs → ℝ) → Channel pairs → ℝ) (layers : List I) (x : Channel pairs → ℝ)
+    (h : f (Scale.stack epsilon gain (layers.map A) x) = g (Scale.stack epsilon gain (layers.map A) x)) :
+    stackAdjoint gain A f layers x = stackAdjoint gain A g layers x := by
+  induction layers generalizing x with
+  | nil =>
+    change f x = g x at h
+    simp only [stackAdjoint, h]
+  | cons t ts ih =>
+    have rest := ih (Scale.block epsilon gain (A t) x) h
+    simp only [stackAdjoint, rest]
+
+/-- Keep the common RMS factor outside the matrix product. -/
+noncomputable def stackInputTransfer (gain : ℝ) (A : I → Channel pairs → Channel pairs → ℝ) :
+    List I → (Channel pairs → ℝ) → ℝ × Matrix (Channel pairs) (Channel pairs) ℝ
+  | [], _ => (1, 1)
+  | t :: ts, x =>
+    let later := stackInputTransfer gain A ts (Scale.block epsilon gain (A t) x)
+    ((Real.sqrt (epsilon + meanSquare x))⁻¹ * later.1, blockInputProjection gain (A t) x * later.2)
+
+theorem stackAdjoint_input_mulVec (gain : ℝ) (A : I → Channel pairs → Channel pairs → ℝ)
+    (finish : (Channel pairs → ℝ) → Channel pairs → ℝ) (layers : List I)
+    (x : Channel pairs → ℝ) (i : Channel pairs) :
+    let transfer := stackInputTransfer gain A layers x
+    let out := finish (Scale.stack epsilon gain (layers.map A) x)
+    (stackAdjoint gain A finish layers x).input i = transfer.1 * (transfer.2.mulVec out) i := by
+  induction layers generalizing x i with
+  | nil => simp [stackAdjoint, stackInputTransfer, Scale.stack]
+  | cons t ts ih =>
+    let next := Scale.block epsilon gain (A t) x
+    let transfer := stackInputTransfer gain A ts next
+    let out := finish (Scale.stack epsilon gain (ts.map A) next)
+    have hLater : (stackAdjoint gain A finish ts next).input = transfer.1 • transfer.2.mulVec out := by
+      funext j
+      exact ih next j
+    change (blockAdjoint gain (A t) x (stackAdjoint gain A finish ts next).input).input i =
+      ((Real.sqrt (epsilon + meanSquare x))⁻¹ * transfer.1) *
+        ((blockInputProjection gain (A t) x * transfer.2).mulVec out) i
+    rw [blockAdjoint_input_mulVec, hLater, Matrix.mulVec_smul, Matrix.mulVec_mulVec]
+    simp only [Pi.smul_apply, smul_eq_mul, mul_assoc]
 
 private theorem sum_layerContribution [Fintype I] (layer : I)
     (dA G : I → Channel pairs → Channel pairs → ℝ) (u v : Channel pairs → ℝ) :

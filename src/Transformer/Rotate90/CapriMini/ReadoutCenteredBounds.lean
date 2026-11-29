@@ -25,13 +25,16 @@ theorem readoutAdjoint_centered (E : Token → Channel pairs → ℝ) (p : Token
   simp only [mul_ite, mul_one, mul_zero, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
 
 set_option maxRecDepth 2000 in
-theorem rowProbabilities_sum (w : Weights pairs depth) (a b : Token) :
-    ∑ q, rowProbabilities w a b q = 1 := by
-  unfold rowProbabilities
+theorem tokenSoftmax_sum (z : Token → ℝ) :
+    (∑ q, Real.exp (z q) / ∑ j, Real.exp (z j)) = 1 := by
   rw [← Finset.sum_div]
-  have hpos : 0 < ∑ q : Token, Real.exp (logit w a b q) :=
-    Finset.sum_pos (fun q _ => Real.exp_pos (logit w a b q)) ⟨0, Finset.mem_univ 0⟩
+  have hpos : 0 < ∑ q : Token, Real.exp (z q) :=
+    Finset.sum_pos (fun q _ => Real.exp_pos (z q)) ⟨0, Finset.mem_univ 0⟩
   exact div_self hpos.ne'
+
+theorem rowProbabilities_sum (w : Weights pairs depth) (a b : Token) :
+    ∑ q, rowProbabilities w a b q = 1 :=
+  tokenSoftmax_sum (logit w a b)
 
 def centeredReadoutAdjointBounds (W : Coordinate pairs depth → DyadicBounds bits)
     (P : Vector (DyadicBounds bits) 97) (target : Token) : BoundVector pairs bits :=
