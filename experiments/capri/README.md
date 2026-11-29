@@ -12,17 +12,20 @@ Q and K get separate per-head RMSNorm with epsilon `2^-23`. Apply LeRoPE
 to both using the frequency `10000^(-2j/d) * exp(alpha[j])` for band `j`.
 The log-frequency offsets are shared by all heads and layers, start at
 zero and receive gradients during training. Values use their projected
-coordinates. Over the `t + 1` visible keys, SSMax uses the fixed score
-`dot(q, k) * log(t + 1) / d`. This is the inverse-width real attention
-of the pinned GPT checkout, with the length multiplier of Nakanishi,
-arXiv:2501.19399, Eq. 2.
+coordinates. Over the `N = t + 1` visible keys, SSMax uses the score
+`s * log(N) * dot(q, k) / sqrt(d)` from Nakanishi, arXiv:2501.19399,
+`eq:ssmax_impl`. Each layer and head learns its own real `s`, initialized
+to 1. To reuse the pinned real attention primitive, Capri multiplies
+each rotated query by `s * sqrt(d)` before the primitive's `log(N) / d`
+gain. The backward pass accumulates the scale gradients and returns the
+query adjoint through both the scale and its rotation.
 
 ```text
 x = E[tokens]
 gain = 1 / sqrt(2 * layers)
 
 for each layer:
-    a = CausalSSMax(LeRoPE(QKNorm(x @ Wq, x @ Wk)), x @ Wv) @ Wo
+    a = CausalSSMax(LeRoPE(QKNorm(x @ Wq, x @ Wk)), x @ Wv, s) @ Wo
     x = x + gain * a
     n = RMSNorm(x)
     z = ReLU(RMSNorm(n @ W1))
@@ -52,7 +55,7 @@ AdamW and the frozen data and scorer. Run the following from this directory.
 cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
 cargo +stable build --release --locked --offline
 mkdir -p runs
-out=$(mktemp -d runs/boolean-shift.XXXXXXXX)
+out=$(mktemp -d runs/canonical-ssmax.XXXXXXXX)
 target/release/capri train suite-boolean-and-shift 0 1000 "$out/seed0"
 target/release/capri replay "$out/seed0"
 ```
@@ -65,7 +68,8 @@ training split each epoch and uses AdamW with learning rate `1e-3`,
 betas `(0.9, 0.98)`, weight decay `1e-4` and masked cross-entropy.
 It saves FP32 weights and scores at the requested final update.
 `replay` verifies the checkpoint digest, rebuilds the same case and
-recomputes the split scores in a separate process.
+recomputes the split scores in a separate process. Use build `1d667c70`
+to replay inverse-width checkpoints made before the learned scales.
 
 ## Boolean AND shift check
 
@@ -73,14 +77,15 @@ On the reference case's two-layer model, seed 0 and 1,000 updates gave
 128/128 exact training sequences, 7/7 on `validation/novel` and 64/64 on
 `test`. Independent replay matched all reported split scores. The seven
 tests include a scalar FP64 forward oracle at each supported head width,
-prefix causality and finite differences for the full parameter vector
-and the shared LeRoPE frequencies.
+prefix causality and finite differences for the full parameter vector,
+the shared LeRoPE frequencies and the learned SSMax scales. All eight
+scales in the two-layer run moved from 1 into the range 1.0134–1.0425.
 
 On an RTX 3050 Laptop GPU with 4 GiB, the same case also completes two
 updates and an independent replay at both 64 and 256 layers. These runs
-check execution at depth. Recomputing activations produced byte-identical
-weights to retaining them on the two-layer training run and the 64-layer
-check.
+check execution at depth. With the earlier inverse-width placement at
+`1d667c70`, recomputing activations produced byte-identical weights to
+retaining them on the two-layer training run and the 64-layer check.
 
 ```sh
 for depth in 64 256; do

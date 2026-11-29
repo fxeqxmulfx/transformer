@@ -79,7 +79,8 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                 for h in 0..c.heads {
                     let at = h * d;
                     let q = &qkv[t][at..at + d];
-                    let gain = ((t + 1) as f64).ln() / d as f64;
+                    let s = f64::from(weights[p.score_scales + h]);
+                    let gain = s * ((t + 1) as f64).ln() / (d as f64).sqrt();
                     let scores: Vec<_> = qkv[..=t]
                         .iter()
                         .map(|row| gain * dot(q, &row[width + at..width + at + d]))
@@ -143,6 +144,9 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
     {
         *freq = (i as f32 - 2.0) * 0.05;
     }
+    let score_scales = engine.blocks[0].weights.score_scales;
+    assert_eq!(&weights[score_scales..], &[1.0; 4]);
+    weights[score_scales..].copy_from_slice(&[0.0, -0.4, 0.65, 1.3]);
     engine.restore(&weights)?;
     let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
     let labels = [1, 2, u32::MAX, 3, 4, u32::MAX, 5, 0];
@@ -170,15 +174,17 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
     engine.backward(batch)?;
     let gradient = engine.parameters.gradient.read()?;
     let mut rng = Random::new(11);
-    for freq_only in [false, true] {
+    let probes = [
+        ("all", 0..weights.len(), 0.0001),
+        ("LeRoPE", alpha..alpha + config.head_width() / 2, 0.003),
+        ("score scales", score_scales..weights.len(), 0.003),
+    ];
+    for (name, range, delta) in probes {
         let mut direction: Vec<f32> = (0..weights.len())
             .map(|_| rng.gauss(0.0, 1.0) as f32)
             .collect();
-        let delta = if freq_only { 0.003 } else { 0.0001 };
-        if freq_only {
-            direction[..alpha].fill(0.0);
-            direction[alpha + config.head_width() / 2..].fill(0.0);
-        }
+        direction[..range.start].fill(0.0);
+        direction[range.end..].fill(0.0);
         let exact: f64 = gradient
             .iter()
             .zip(&direction)
@@ -198,12 +204,12 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
             );
         }
         let finite = (losses[1] - losses[0]) / f64::from(2.0 * delta);
-        println!("frequency only={freq_only}: analytic={exact:.8}, finite difference={finite:.8}");
+        println!("{name}: analytic={exact:.8}, finite difference={finite:.8}");
         assert!(exact.abs() > 1e-5);
-        let tolerance = if freq_only {
-            5e-7
-        } else {
+        let tolerance = if name == "all" {
             0.002 * (1.0 + finite.abs())
+        } else {
+            5e-7
         };
         assert!((finite - exact).abs() < tolerance);
     }

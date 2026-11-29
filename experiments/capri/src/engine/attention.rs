@@ -2,11 +2,17 @@
 use crate::{attention as qk, ordinary_attention, ordinary_forward, rotary};
 use kernite_cuda::{Cuda, Grid};
 
-use super::{Batch, F, P, Result, Shape, grid};
+use super::{Batch, F, P, Result, Shape, grid, ssmax};
+
+pub(super) struct HeadScales {
+    pub values: P,
+    pub gradients: P,
+}
 
 pub(super) struct Trace {
     pub qkv: F,
-    normalized: F,
+    // Holds the Q/K normalization during rotation, then the scaled QKV.
+    attention_input: F,
     rotated: F,
     probabilities: F,
     pub output: F,
@@ -17,7 +23,7 @@ impl Trace {
         let plane = shape.rows() * shape.width;
         Ok(Self {
             qkv: cuda.alloc(3 * plane)?,
-            normalized: cuda.alloc(3 * plane)?,
+            attention_input: cuda.alloc(3 * plane)?,
             rotated: cuda.alloc(3 * plane)?,
             probabilities: cuda.alloc(shape.attention_size())?,
             output: cuda.alloc(plane)?,
@@ -30,6 +36,7 @@ pub(super) struct Attention {
     forward: ordinary_forward::kernels::Kernels,
     backward: ordinary_attention::kernels::Kernels,
     rotary: rotary::kernels::Kernels,
+    scaling: ssmax::device::Kernels,
     base: F,
     base_rope: F,
     angles: F,
@@ -53,6 +60,7 @@ impl Attention {
             forward: ordinary_forward::kernels::Kernels::load(cuda)?,
             backward: ordinary_attention::kernels::Kernels::load(cuda)?,
             rotary: rotary::kernels::Kernels::load(cuda)?,
+            scaling: ssmax::device::Kernels::load(cuda)?,
             base: cuda.alloc(bands)?,
             base_rope: cuda.alloc(2 * bands)?,
             angles: cuda.alloc(bands)?,
@@ -93,12 +101,14 @@ impl Attention {
         Ok(())
     }
 
-    pub fn forward(&self, trace: &Trace, batch: Batch) -> Result<()> {
+    pub fn forward(&self, trace: &Trace, batch: Batch, scales: P) -> Result<()> {
         let heads = self.heads;
         let width = self.head_width;
         let total_heads = batch.rows * heads;
         let packed = if width == 16 { 8 } else { 4 };
         let count = batch.rows * 3 * heads * width;
+        let row_width = (heads * width) as u32;
+        let root_d = (width as f32).sqrt();
         let launch = |n: usize| Grid::new(n.div_ceil(packed) as u32, 128);
         let run = launch(total_heads);
         let h = heads as u32;
@@ -109,7 +119,7 @@ impl Attention {
                 unsafe {
                     self.qk.norm::<$d>(
                         launch(3 * total_heads),
-                        trace.normalized.ptr(),
+                        trace.attention_input.ptr(),
                         trace.qkv.ptr(),
                         h,
                         (3 * total_heads) as u32,
@@ -117,18 +127,28 @@ impl Attention {
                     self.qk.rotate::<false>(
                         grid(count),
                         trace.rotated.ptr(),
-                        trace.normalized.ptr(),
+                        trace.attention_input.ptr(),
                         self.rope.ptr(),
                         $d,
                         h,
                         length,
                         count as u32,
                     )?;
+                    self.scaling.forward(
+                        grid(count),
+                        trace.attention_input.ptr(),
+                        trace.rotated.ptr(),
+                        scales,
+                        row_width,
+                        $d,
+                        root_d,
+                        count as u32,
+                    )?;
                     self.forward.forward::<$d>(
                         run,
                         trace.output.ptr(),
                         trace.probabilities.ptr(),
-                        trace.rotated.ptr(),
+                        trace.attention_input.ptr(),
                         h,
                         length,
                         total_heads as u32,
@@ -151,13 +171,15 @@ impl Attention {
         batch: Batch,
         dy: P,
         dx: P,
-        alpha_grad: P,
-        reset: bool,
+        (alpha_grad, reset): (P, bool),
+        scales: HeadScales,
     ) -> Result<()> {
         let heads = self.heads;
         let width = self.head_width;
         let total_heads = batch.rows * heads;
         let count = batch.rows * 3 * heads * width;
+        let row_width = (heads * width) as u32;
+        let root_d = (width as f32).sqrt();
         let packed = if width == 16 { 8 } else { 4 };
         let h = heads as u32;
         let length = batch.length as u32;
@@ -176,7 +198,7 @@ impl Attention {
                         self.value_grad.ptr(),
                         dy,
                         trace.probabilities.ptr(),
-                        trace.rotated.ptr(),
+                        trace.attention_input.ptr(),
                         h,
                         length,
                         total_heads as u32,
@@ -188,10 +210,21 @@ impl Attention {
                         self.anchor_grad.ptr(),
                         self.value_grad.ptr(),
                         trace.probabilities.ptr(),
-                        trace.rotated.ptr(),
+                        trace.attention_input.ptr(),
                         h,
                         length,
                         total_heads as u32,
+                    )?;
+                    self.scaling.backward(
+                        Grid::new(h, 32),
+                        scales.gradients,
+                        self.rotated_grad.ptr(),
+                        trace.rotated.ptr(),
+                        scales.values,
+                        row_width,
+                        $d,
+                        root_d,
+                        (batch.rows * width) as u32,
                     )?;
                     self.rotary.frequency_backward(
                         Grid::new($d / 2, 32),

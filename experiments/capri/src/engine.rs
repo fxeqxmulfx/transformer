@@ -1,16 +1,17 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
 mod kernels;
+mod ssmax;
 
 pub use crate::Result;
 use crate::{base_ops, gemm, random::Random, stable_loss};
-use attention::{Attention, Trace};
+use attention::{Attention, HeadScales, Trace};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
-pub const MODEL: &str = "capri-real-ssmax-lerope-relu-rms92";
+pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const DECAY: f32 = 1e-4;
 
 pub(super) fn grid(count: usize) -> Grid {
@@ -89,6 +90,7 @@ struct BlockWeights {
     output: usize,
     up: usize,
     down: usize,
+    score_scales: usize,
 }
 
 struct Block {
@@ -145,14 +147,19 @@ impl Parameters {
             .checked_mul(4)
             .and_then(|n| hidden.checked_mul(2).and_then(|h| n.checked_add(h)))
             .ok_or("weight dimensions overflow")?;
-        let count = per_block
+        let scale_start = per_block
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(init))
+            .ok_or("weight dimensions overflow")?;
+        let count = shape
+            .heads
+            .checked_mul(shape.layers)
+            .and_then(|n| n.checked_add(scale_start))
             .filter(|&n| n <= u32::MAX as usize)
             .ok_or("parameter dimensions exceed the kernel address range")?;
         let mut layout = Vec::with_capacity(shape.layers);
         let mut rng = Random::new(seed);
-        let mut values: Vec<f32> = (0..count)
+        let mut values: Vec<f32> = (0..scale_start)
             .map(|i| {
                 if (e..init).contains(&i) {
                     0.0
@@ -161,6 +168,7 @@ impl Parameters {
                 }
             })
             .collect();
+        values.resize(count, 1.0);
         let p = cuda.upload(&values)?;
         values.fill(0.0);
         let first = cuda.upload(&values)?;
@@ -172,6 +180,7 @@ impl Parameters {
                 output: start + 3 * square,
                 up: start + 4 * square,
                 down: start + 4 * square + hidden,
+                score_scales: scale_start + l * shape.heads,
             });
         }
         Ok((
@@ -380,7 +389,8 @@ impl Engine {
             self.parameters.value(p.qkv),
             (rows, w, 3 * w),
         )?;
-        self.attention.forward(&a.attention, batch)?;
+        self.attention
+            .forward(&a.attention, batch, self.parameters.value(p.score_scales))?;
         self.mm(
             branch,
             a.attention.output.ptr(),
@@ -641,8 +651,11 @@ impl Engine {
                 shape,
                 matrix_input,
                 work.qkv.ptr(),
-                p.grad(p.alpha),
-                level == last,
+                (p.grad(p.alpha), level == last),
+                HeadScales {
+                    values: p.value(weights.score_scales),
+                    gradients: p.grad(weights.score_scales),
+                },
             )?;
             self.linear_backward(upstream, work.qkv.ptr(), x, weights.qkv, (rows, w, 3 * w))?;
             unsafe {
