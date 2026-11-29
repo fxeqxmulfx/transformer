@@ -12,6 +12,7 @@ public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.CapriMini.Defs
 
 /-!
 # Expressivity and learning for Rotate90 on modular division
@@ -73,4 +74,7 @@ rank-r spectral bridge preserves labels even when feature recovery is nonunique.
 `Scale` unrolls the normalized ReLU stack and transfers a residual-energy
 budget from depth 256 to any finite stack with positive response energy.
 It also gives the sharp uniform local-write budget for mask 28.
+
+`CapriMini` specifies the W32 ReLU stack with mask 92, tied readout,
+depth-scaled writes and He normal FFN initialization.
 -/

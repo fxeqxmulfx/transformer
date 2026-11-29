@@ -700,6 +700,9 @@ multiplier `1/sqrt(2*L)` across `L` ReLU blocks. The input is the raw
 tied embedding sum with a quarter-turn on the second operand. Each block
 has its own width-32 matrix.
 
+The embedding coefficients are initialized with Gaussian variance `1/32`.
+The FFN uses He normal with variance `2/32`.
+
 ```text
 x = E[a] + J(E[b])
 for j = 1, …, L:
@@ -716,6 +719,7 @@ All RMSNorms use epsilon `1e-5`. The common multiplier is the largest
 one that guarantees a one-half budget on the sum of squared local writes
 in the ReLU blocks for all weights and inputs.
 [Lean theorem](../../src/Transformer/Rotate90/Scale/Sharp.lean)
+[Lean model and initialization](../../src/Transformer/Rotate90/CapriMini/Defs.lean)
 
 From the repository root:
 
