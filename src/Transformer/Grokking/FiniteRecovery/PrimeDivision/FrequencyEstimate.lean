@@ -124,6 +124,19 @@ theorem eventually_primeDivisionRelativeError97_le_of_grh (grh : DirichletLZeros
       field_simp [hroot.ne', hpos.ne']
       nlinarith only [Real.sq_sqrt hpos.le]
 
+/-- Squaring the GRH frequency estimate gives a uniform logarithmic fourth-power rate. -/
+theorem eventually_sq_primeDivisionRelativeError97_le_of_grh (grh : DirichletLZerosOnLine) :
+    ∃ C > 0, ∀ᶠ x : ℝ in atTop, ∀ b : Units97,
+      primeDivisionRelativeError97 b x ^ 2 ≤ C * (Real.log x ^ 4 / x) := by
+  obtain ⟨C, hC, h⟩ := eventually_primeDivisionRelativeError97_le_of_grh grh
+  refine ⟨C ^ 2, sq_pos_of_pos hC, ?_⟩
+  filter_upwards [h, eventually_ge_atTop (2 : ℝ)] with x hx h₂ b
+  have h₀ := (abs_nonneg _).trans (abs_primeDivisionFrequency97_le b 1 x)
+  calc
+    _ ≤ (C * (Real.log x ^ 2 / Real.sqrt x)) ^ 2 :=
+      (sq_le_sq₀ h₀ (by positivity)).mpr (hx b)
+    _ = _ := by rw [mul_pow, div_pow, Real.sq_sqrt (by linarith)]; ring
+
 /-- The fixed-denominator version of the uniform relative error estimate. -/
 theorem primeDivisionRelativeError97_isBigO_of_grh (grh : DirichletLZerosOnLine) (b : Units97) :
     primeDivisionRelativeError97 b =O[atTop] (fun x => Real.log x ^ 2 / Real.sqrt x) := by
