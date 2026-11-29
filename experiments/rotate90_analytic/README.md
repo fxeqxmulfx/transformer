@@ -1119,6 +1119,58 @@ Across the full search, stable endpoints are available on five
 of the twelve tested splits. The fixed retry order gives stable
 endpoints on four, including one of its three fresh splits.
 
+#### Numerical W12 × 8 training in Lean
+
+The [Lean executable](lean/Main.lean) trains the 2,316-weight capri-mini
+in binary64 on CPU. It uses mask 92, He initialization, the same
+SplitMix64 streams for split, initialization and batches, and AdamW
+with peak LR 0.12, betas (0.9, 0.95), epsilon 1e-8, and decoupled
+decay 0.0001 for both groups. Its reverse pass accumulates the
+gradient of the shared embedding from the two operands and the
+readout. The ReLU derivative at zero is zero.
+
+From the repository root, run:
+
+```sh
+cd experiments/rotate90_analytic/lean
+LAKE_ARTIFACT_CACHE=false lake build
+LAKE_ARTIFACT_CACHE=false lake exe capri-train --check
+LAKE_ARTIFACT_CACHE=false lake exe capri-train ../runs/capri-mini-lean-w12x8-seed11-cap6000 11 6000 100
+```
+
+The check compares split and sampler rows against the Rust data
+source and compares the reverse pass against central differences.
+The last three run arguments are the common split and training
+seed, the WSD budget, and the scoring interval. The output contains
+the periodic curve, the final scores and margins on both halves,
+and the terminal weights in little-endian binary64, with the tied
+table first and layer matrices in row-major order. The output
+directory must be new.
+
+Run the same 6,000-update schedule on seeds 11, 17, 29 and 61
+with a held-out evaluation every 100 steps.
+
+| Seed | First checked 100% | Final training correct | Final held-out correct | Held-out minimum logit gap |
+| ---: | ---: | ---: | ---: | ---: |
+| 11 | 5,100 | 4,656 | 4,656 | 1.053990 |
+| 17 | 5,300 | 4,656 | 4,654 | −2.230035 |
+| 29 | | 1,924 | 1,243 | −1.989853 |
+| 61 | | 1,939 | 1,235 | −1.459027 |
+
+Seed 11 is correct on all 9,312 equations at the zero-rate endpoint,
+with mean held-out cross-entropy 0.006268. Every sampled held-out
+score from step 5,600 through 6,000 is perfect. The smallest logit
+gap is for `25 / 83 = 19 (mod 97)`. The run takes 99.3 seconds on
+CPU including evaluations. Seed 17 reaches perfect held-out
+accuracy at a checked update and ends with two errors.
+
+The executable is a numerical companion to the [real-arithmetic
+trajectory](../../src/Transformer/Rotate90/CapriMini/Training.lean)
+and the [convergence problem](../../src/Transformer/Grokking/FiniteRecovery/CapriMini.lean).
+Its binary64 computations use the same equations as the real
+model. Certified bounds on rounding and on the real terminal
+state remain to be established.
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

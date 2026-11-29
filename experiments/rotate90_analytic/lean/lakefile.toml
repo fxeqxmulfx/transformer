@@ -1,0 +1,11 @@
+name = "capri-mini-numerical"
+defaultTargets = ["capri-train"]
+
+[[lean_lib]]
+name = "CapriMiniNumerical"
+leanOptions = { autoImplicit = false }
+
+[[lean_exe]]
+name = "capri-train"
+root = "Main"
+leanOptions = { autoImplicit = false }
