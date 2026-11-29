@@ -9,6 +9,7 @@ public import Transformer.Rotate90.Learning
 public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
+public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.SiLU.FirstHit
 
 /-!
@@ -67,4 +68,7 @@ New directions are necessary for span escape but do not certify generalization.
 projections. Its expanded real and complex source models agree exactly. Strict
 class margins survive final RMSNorm and bounded execution error; a conditional
 rank-r spectral bridge preserves labels even when feature recovery is nonunique.
+
+`Scale` unrolls the normalized ReLU stack and transfers a residual-energy
+budget from depth 256 to any finite stack with positive response energy.
 -/

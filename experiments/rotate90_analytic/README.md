@@ -880,6 +880,27 @@ fastest tested values at 16, 64 and 256 layers fit the capped scale
 `1/sqrt(2*max(L,64))`. The cap is an empirical choice from three depths
 and one seed.
 
+The real-arithmetic [Lean bound](../../src/Transformer/Rotate90/Scale/Trace.lean)
+gives `L * alpha^2` as an upper bound on the sum of squared RMS deviations
+from the normalized skip at each layer. Pre-ReLU RMSNorm bounds each
+unscaled branch RMS by one. The standard scale keeps the bound at one half
+for every positive depth. Transferring the 16-layer coefficient directly
+to depth 256 raises the bound to eight.
+
+The accumulated FFN output also depends on the correlations between its
+branch outputs. Propagate each branch through the later skip multipliers
+and, for mask 92, the final RMSNorm multiplier. Write `E_L` for the mean
+square of the sum of those propagated, unscaled branches. In the
+[Lean calibration](../../src/Transformer/Rotate90/Scale/Energy.lean),
+`sqrt(E_256 / (512 * E_L))` matches the output energy budget of the
+256-layer reference for fixed measured contributions and positive target
+energy. It agrees with the standard scale exactly when
+`E_L / L = E_256 / 256`. If the measured energy is affine in depth,
+`E_L = a * (L + offset)`, the rule has the smooth form
+`sqrt((256 + offset) / (512 * (L + offset)))`. These statements concern
+signal energy on the calibration traces. The optimizer can change the
+traces as it trains, and first-hit times are measured separately above.
+
 To reproduce the comparisons:
 
 ```sh
