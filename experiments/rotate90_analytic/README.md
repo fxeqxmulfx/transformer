@@ -735,9 +735,107 @@ batches of 1 and 512, from device-resident token IDs through least-index argmax.
 
 In a preliminary seed-11 run capped at 10,000 updates, the plain model first
 reached 99% at update 4,900 (16.61 s) and 100% at update 8,872 (30.14 s)
-on a GeForce RTX 3050 Laptop GPU. At that checkpoint it also classified all
-4,656 training equations correctly. Its forward pass took 0.129 ms for one
+on a GeForce RTX 3050 Laptop GPU. Both are timings of the single-model
+engine, before the stack engine below. At that checkpoint it also classified
+all 4,656 training equations correctly. Its forward pass took 0.129 ms for one
 equation and 0.177 ms for a batch of 512.
+
+#### The stack engine and other depths
+
+`sweep.sh depth 64`, `depth 128` and `depth 256` train deeper stacks with the same
+protocol and the same files. A run goes through the stack engine in `src/deep`, which
+takes four kernel launches per update: `train` (forward and backward of the 512 equations
+of the batch), `update` (AdamW on every weight), `score` (all 4,656 held-out equations) and
+`finish` (the sum of the losses and the right answers, which the host reads once per
+100 updates). Updates that are queued after the one that finished a run do nothing. Up to
+64 layers the training of an update runs beside the scoring of the update before it, on
+two CUDA streams. Deeper stacks run the kernels one after the other. The results do not
+depend on it.
+
+Measured on a GeForce RTX 3050 Laptop GPU on 2026-11-29 as the time of updates 101–200 of
+runs of 200 updates on seed 11 (the column `elapsed_seconds`). No run was trained to the end.
+The depth runs used the single-model engine of `src/engine.rs` before. It and the stack engine
+ran alternately on the same GPU, whose clock was not fixed: nvidia-smi reported between
+1500 and 1990 MHz over the runs.
+
+| Layers | Single-model engine, ms per update | Stack engine, ms per update | Ratio |
+| ---: | ---: | ---: | ---: |
+| 16 | 3.33 | 0.171 | 19.4 |
+| 64 | 11.5 | 0.414 | 27.8 |
+| 128 | 22.3 | 0.757 | 29.4 |
+| 256 | 44.3 | 1.449 | 30.6 |
+
+At these rates 20,000 updates take about 3.4, 8.3, 15 and 29 seconds, plus the start, the
+final checks and whatever an early stop saves. These are extrapolations from the short
+windows above. No run of that length was made.
+
+The streams save about a tenth of an update up to 16 layers and less for deeper stacks.
+Each entry is the median of six alternating runs of the build before them and the build
+with them (four for 96 and deeper). Above 64 layers both builds run the kernels one after
+the other, so a change there is noise.
+
+| Layers | Without streams, ms per update | With streams, ms per update | Change |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.1071 | 0.0944 | −11.9% |
+| 8 | 0.1574 | 0.1407 | −10.6% |
+| 16 | 0.1848 | 0.1662 | −10.1% |
+| 32 | 0.2660 | 0.2469 | −7.2% |
+| 48 | 0.3445 | 0.3286 | −4.6% |
+| 64 | 0.4255 | 0.4171 | −2.0% |
+| 96 | 0.5910 | 0.5887 | −0.4% |
+| 128 | 0.7555 | 0.7569 | +0.2% |
+| 256 | 1.4429 | 1.4458 | +0.2% |
+
+The message of commit 8047a5c4 quotes earlier numbers that were not alternated. At 32 layers
+it left out one of its two runs (0.3231 ms per update) that disagreed with the other. This
+table replaces those numbers. At 64 layers the slowest of the six runs with streams
+(0.4230 ms) was faster than the fastest without (0.4233 ms); that margin is small.
+
+What was checked to keep the results the same:
+
+- The kernels are written in the order of the single-model engine's sums, products and rounding
+  steps (`src/deep/program.rs`). `gpu_stack_scores_match_the_single_model_engine`,
+  `gpu_stack_gradients_match_the_single_model_engine` and
+  `gpu_stack_updates_match_the_single_model_engine` compare the bits of both engines, the
+  scores up to 64 layers, the gradients up to 64 and the updates at 1, 2, 16 and 64.
+- `gpu_overlapped_runs_are_the_sequential_ones` compares a run with streams with one without:
+  the curve without its seconds, the weight file and, for a run that diverges, the error.
+- The results are also compared with plain Rust in FP64, which shares no code with the kernels
+  (`src/deep/plain.rs` and `src/check/stack.rs`), within rounding:
+  `gpu_stack_scores_match_plain_rust_f64` (1 to 256 layers), `gpu_stack_rows_match_plain_rust_f64`,
+  `gpu_stack_gradients_match_plain_rust_f64` and `gpu_stack_updates_match_plain_rust_f64`.
+- Against the build before the streams, the curves and the weights of bounded runs of seed 11
+  were the same bytes: 130 updates at depths 1, 2, 4, 16, 33 and 64, and 60 at 96, 128 and 256.
+
+What was tried and not kept, with the same bits as the kernel in use:
+
+- Streams at every depth gave no gain above 64 layers: 0.7587 ms per update at 128 layers,
+  against 0.7575 and 0.7554 without them, and 1.4818 and 1.4731 at 256, against 1.4443 and
+  1.4442. Two runs each, not alternated. `train` and `score` each fill the GPU then, so that
+  running both at once only makes them wait for each other. That is my reading of the timings.
+- `score` with tiles of four rows by four channels: 29.7, 95.4, 313.6, 604.3 and 1185.5 µs at
+  1, 16, 64, 128 and 256 layers, against 25.7, 79.2, 254.3, 488.6 and 954.0 µs of the kernel in
+  use. Single timings, not alternated.
+- `score` with tiles of four rows by eight channels, a layer's matrix in shared memory and
+  four warps per block: 26.9, 79.6, 253.7, 480.3 and 740.9 µs, against 24.6, 79.9, 259.6, 499.7
+  and 775.2 µs. Those are medians of 24 alternating runs per depth in one process: 9% longer at
+  1 layer, the same at 16, and 2.3%, 3.9% and 4.4% less at 64, 128 and 256. The gain was too
+  small for the added code.
+- Not tried: CUDA graphs, and a `score` with warps of a size that shares evenly among the
+  GPU's 64 sub-cores. `score` has 146 warps of 32 rows. By the launch sizes the busiest
+  sub-core has 3 of them and the average 2.3, so a kernel with the same work per warp that
+  shared them evenly could take at best about three quarters of the time. That is arithmetic,
+  not a measurement.
+
+Commands, from the experiment directory after a release build:
+
+```sh
+# The time of updates 101-200 of a run of 200 updates, from the fifth column in seconds.
+target/release/rotate90-silu stack 64 11 200 /tmp/stack64.csv
+awk -F, '$1==100{a=$5} $1==200{print ($5-a)*10, "ms per update"}' /tmp/stack64.csv
+# The bit-for-bit and FP64 comparisons above; needs an idle CUDA device.
+cargo test --release --locked deep:: -- --ignored --test-threads=1
+```
 
 ### GPU profile of mask 64 with zero embedding decay
 
@@ -769,11 +867,11 @@ transposes (6.5%). RMSNorm used 3.7% and AdamW used 0.6%. Nsight Compute
 for each full-batch forward multiplication and one block for each weight
 gradient. The two single-block kernels achieved 4.7% of peak SM throughput.
 
-The first optimization to benchmark is a scoring path that keeps the held-out
-rows on the GPU, reuses the transposed embedding table across batches and
-returns aggregated hits and loss. This preserves the per-update observation
-of the first perfect score. A smaller output tile for W32 is a separate
-candidate for both forward and backward multiplication.
+The sweep of the 512 masks and the stack engine (see above) now score that way: the
+held-out rows stay on the GPU, and the hits and losses are summed there. This profile
+predates it and describes the single-model engine, so that its 75% is not their share.
+A smaller output tile for W32 is a separate candidate for both forward and backward
+multiplication and has not been tried on the single-model engine.
 
 Run these commands from the experiment directory after a release build with
 the CUDA Toolkit on `PATH`.

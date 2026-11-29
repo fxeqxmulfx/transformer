@@ -20,9 +20,9 @@ const OVERLAP_DEPTH: usize = 64;
 struct Overlap {
     updating: Stream,
     scoring: Stream,
-    /// The update of the last step was launched.
+    /// Recorded after the `update` of the last step.
     updated: Event,
-    /// The scoring of the last step was launched.
+    /// Recorded after the `finish` of the last step, and so of its scoring.
     scored: Event,
 }
 
