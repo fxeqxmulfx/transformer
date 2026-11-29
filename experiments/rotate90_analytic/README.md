@@ -803,6 +803,19 @@ shorter run exactly. Accuracy rose to 3,295/4,656 (70.77%) at update
 also the best measured one, at 3,492/4,656 (75.00%), with held-out
 mean cross-entropy of 0.8467.
 
+Repeat with a fixed learning rate of 0.05, starting from the same seed
+and using the same minibatch order and scoring times.
+
+```sh
+cargo run --release --locked -- capri-sgd 32 11 100000 \
+    runs/capri-sgd-w64-depth32-seed11-cap100000-mask92-lr0.05 0.05 64
+```
+
+At rate 0.05, accuracy was 2,146/4,656 (46.09%) at update 50,000
+and 2,605/4,656 (55.95%) at update 100,000. The peak was 2,615/4,656
+(56.16%) at update 98,300. Final held-out mean cross-entropy was
+1.6587. At the same budget, rate 0.1 led by 19.05 percentage points.
+
 ### capri-mini AdamW WSD
 
 The experiment asks how capri-mini trains with AdamW using a linear warmup, a
