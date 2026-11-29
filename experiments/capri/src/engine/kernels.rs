@@ -30,6 +30,26 @@ pub mod device {
         }
     }
 
+    pub unsafe extern "ptx-kernel" fn clear_adjoint_rows(
+        out: *mut f32,
+        count: u32,
+        active: u32,
+        capacity: u32,
+    ) {
+        let (i, step, row, at): (u32, u32, u32, u32);
+        index(i);
+        let valid: pred;
+        setp.lt.u32(valid, i, count);
+        if valid {
+            div.u32(step, i, active);
+            rem.u32(row, i, active);
+            mad.lo.u32(at, step, capacity, row);
+            let zero: f32;
+            mov.f32(zero, 0.0);
+            store(out, at, zero);
+        }
+    }
+
     // Forward computes x + gain * branch. Backward to the branch is gain * upstream.
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn residual<const BACK: bool>(

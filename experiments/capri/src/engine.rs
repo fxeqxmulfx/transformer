@@ -1,17 +1,22 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
 mod kernels;
+mod replay;
+mod schedule;
 mod ssmax;
 
 pub use crate::Result;
 use crate::{base_ops, gemm, random::Random, stable_loss};
 use attention::{Attention, HeadScales, Trace};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
+use replay::{GateWeights, Message, Replay};
+use schedule::Execution;
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
 pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
+const LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
 const DECAY: f32 = 1e-4;
 
 pub(super) fn grid(count: usize) -> Grid {
@@ -30,6 +35,14 @@ pub struct Shape {
 }
 
 impl Shape {
+    pub fn model(self) -> &'static str {
+        if self.layers >= 3 { LOOP_MODEL } else { MODEL }
+    }
+
+    pub fn depth(self) -> usize {
+        schedule::applications(self.layers).expect("validated unroll")
+    }
+
     fn validate(self) -> Result<()> {
         if [
             self.vocab,
@@ -91,11 +104,7 @@ struct BlockWeights {
     up: usize,
     down: usize,
     score_scales: usize,
-}
-
-struct Block {
-    weights: BlockWeights,
-    output: F,
+    replay: Option<GateWeights>,
 }
 
 // One block's internal activations. The reverse pass recreates them from the
@@ -151,10 +160,19 @@ impl Parameters {
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(init))
             .ok_or("weight dimensions overflow")?;
-        let count = shape
+        let gate_start = shape
             .heads
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(scale_start))
+            .ok_or("weight dimensions overflow")?;
+        let gate_matrix = w
+            .checked_mul(replay::rank(w))
+            .and_then(|n| n.checked_mul(2))
+            .ok_or("message gate dimensions overflow")?;
+        let count = gate_matrix
+            .checked_mul(2)
+            .and_then(|n| n.checked_mul(schedule::middle(shape.layers)))
+            .and_then(|n| n.checked_add(gate_start))
             .filter(|&n| n <= u32::MAX as usize)
             .ok_or("parameter dimensions exceed the kernel address range")?;
         let mut layout = Vec::with_capacity(shape.layers);
@@ -168,21 +186,30 @@ impl Parameters {
                 }
             })
             .collect();
-        values.resize(count, 1.0);
-        let p = cuda.upload(&values)?;
-        values.fill(0.0);
-        let first = cuda.upload(&values)?;
-        let second = cuda.upload(&values)?;
+        values.resize(gate_start, 1.0);
         for l in 0..shape.layers {
             let start = init + per_block * l;
+            let replay = (0 < l && l + 1 < shape.layers).then(|| {
+                let down = values.len();
+                values.extend((0..gate_matrix).map(|_| rng.gauss(0.0, 0.02) as f32));
+                let up = values.len();
+                values.resize(up + gate_matrix, 0.0);
+                GateWeights { down, up }
+            });
             layout.push(BlockWeights {
                 qkv: start,
                 output: start + 3 * square,
                 up: start + 4 * square,
                 down: start + 4 * square + hidden,
                 score_scales: scale_start + l * shape.heads,
+                replay,
             });
         }
+        assert_eq!(values.len(), count);
+        let p = cuda.upload(&values)?;
+        values.fill(0.0);
+        let first = cuda.upload(&values)?;
+        let second = cuda.upload(&values)?;
         Ok((
             Self {
                 values: p,
@@ -205,6 +232,7 @@ impl Parameters {
 
 struct Work {
     transpose: F,
+    weight_grad: F,
     branch: F,
     upstream: F,
     midpoint: F,
@@ -221,13 +249,14 @@ impl Work {
         let hidden = shape.hidden;
         let plane = rows * width;
         let transpose = (rows * shape.vocab)
-            .max(plane)
+            .max(2 * plane)
             .max(rows * hidden)
             .max(shape.vocab * width)
             .max(3 * width * width)
             .max(width * hidden);
         Ok(Self {
             transpose: cuda.alloc(transpose)?,
+            weight_grad: cuda.alloc((3 * width * width).max(width * hidden))?,
             branch: cuda.alloc(plane)?,
             upstream: cuda.alloc(plane)?,
             midpoint: cuda.alloc(plane)?,
@@ -247,7 +276,9 @@ pub struct Engine {
     parameters: Parameters,
     attention: Attention,
     activations: Activations,
-    blocks: Vec<Block>,
+    blocks: Vec<BlockWeights>,
+    execution: Execution,
+    replay: Option<Replay>,
     work: Work,
     ops: base_ops::kernels::Kernels,
     gemm: gemm::kernels::Kernels,
@@ -268,16 +299,8 @@ impl Engine {
         let cuda = Cuda::new()?;
         let rows = shape.rows();
         let logits = rows * shape.vocab;
-        let (parameters, weights) = Parameters::new(&cuda, shape, seed)?;
-        let blocks = weights
-            .into_iter()
-            .map(|weights| {
-                Ok(Block {
-                    weights,
-                    output: cuda.alloc(rows * shape.width)?,
-                })
-            })
-            .collect::<Result<_>>()?;
+        let execution = Execution::new(&cuda, shape.layers, rows * shape.width)?;
+        let (parameters, blocks) = Parameters::new(&cuda, shape, seed)?;
         Ok(Self {
             config: shape,
             logits: cuda.alloc(logits)?,
@@ -286,6 +309,10 @@ impl Engine {
             attention: Attention::new(&cuda, &shape)?,
             activations: Activations::new(&cuda, shape)?,
             blocks,
+            execution,
+            replay: (shape.layers >= 3)
+                .then(|| Replay::new(&cuda, shape))
+                .transpose()?,
             work: Work::new(&cuda, shape)?,
             ops: base_ops::kernels::Kernels::load(&cuda)?,
             gemm: gemm::kernels::Kernels::load(&cuda)?,
@@ -361,19 +388,75 @@ impl Engine {
         dx: P,
         dy: P,
         x: P,
-        offset: usize,
+        (offset, accumulate): (usize, bool),
         dims: (usize, usize, usize),
     ) -> Result<()> {
         let (rows, input, output) = dims;
         let transpose = self.transpose(x, rows, input)?;
         self.mm(
-            self.parameters.grad(offset),
+            self.parameter_gradient(offset, accumulate),
             transpose,
             dy,
             (input, rows, output),
         )?;
+        self.finish_gradient(offset, input * output, accumulate)?;
         let transpose = self.transpose(self.parameters.value(offset), input, output)?;
         self.mm(dx, dy, transpose, (rows, output, input))
+    }
+
+    fn parameter_gradient(&self, offset: usize, accumulate: bool) -> P {
+        if accumulate {
+            self.work.weight_grad.ptr()
+        } else {
+            self.parameters.grad(offset)
+        }
+    }
+
+    fn add_gradient(&self, dst: P, contribution: P, count: usize) -> Result<()> {
+        // SAFETY: the destination and the contribution each cover count floats.
+        unsafe {
+            self.ops
+                .add(grid(count), dst, dst, contribution, count as u32)?;
+        }
+        Ok(())
+    }
+
+    fn finish_gradient(&self, offset: usize, count: usize, accumulate: bool) -> Result<()> {
+        if accumulate {
+            self.add_gradient(
+                self.parameters.grad(offset),
+                self.work.weight_grad.ptr(),
+                count,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn application_input(
+        &self,
+        step: schedule::Application,
+        batch: Batch,
+    ) -> Result<(P, Option<Message>)> {
+        let x = step
+            .input
+            .map_or(self.embedded.ptr(), |i| self.execution.output(i));
+        match step.message {
+            Some(previous) => {
+                let message = Message {
+                    input: x,
+                    previous: self.execution.output(previous),
+                    weights: self.blocks[step.layer].replay.unwrap(),
+                };
+                Ok((
+                    self.replay
+                        .as_ref()
+                        .unwrap()
+                        .forward(self, message, batch)?,
+                    Some(message),
+                ))
+            }
+            None => Ok((x, None)),
+        }
     }
 
     fn activate(&self, x: P, p: BlockWeights, batch: Batch) -> Result<()> {
@@ -481,15 +564,17 @@ impl Engine {
                 count,
             )?;
         }
-        for l in &self.blocks {
-            self.activate(x, l.weights, shape)?;
+        for (i, &step) in self.execution.steps.iter().enumerate() {
+            let (input, _) = self.application_input(step, shape)?;
+            let weights = self.blocks[step.layer];
+            self.activate(input, weights, shape)?;
             self.mm(
                 branch,
                 self.activations.activated.ptr(),
-                self.parameters.value(l.weights.down),
+                self.parameters.value(weights.down),
                 (rows, c.hidden, w),
             )?;
-            x = l.output.ptr();
+            x = self.execution.output(i);
             unsafe {
                 self.norm.residual::<false>(
                     grid(rows * w),
@@ -550,7 +635,7 @@ impl Engine {
         let work = &self.work;
         let a = &self.activations;
         let p = &self.parameters;
-        let last = self.blocks.len() - 1;
+        let last = self.execution.steps.len() - 1;
         let upstream = work.upstream.ptr();
         let branch = work.branch.ptr();
         let matrix_input = work.matrix_input.ptr();
@@ -567,30 +652,35 @@ impl Engine {
         self.mm(branch, dl, p.values.ptr(), (rows, c.vocab, w))?;
         // SAFETY: normalize the readout adjoint against the final residual state.
         unsafe {
+            let adjoints = rows * w * self.execution.steps.len();
+            self.norm.clear_adjoint_rows(
+                grid(adjoints),
+                self.execution.gradients.ptr(),
+                adjoints as u32,
+                count,
+                (c.rows() * w) as u32,
+            )?;
             self.norm.rms::<true, false>(
                 warp,
-                upstream,
-                self.blocks[last].output.ptr(),
+                self.execution.gradient(last),
+                self.execution.output(last),
                 branch,
                 w as u32,
                 inverse,
             )?;
         }
-        for (level, l) in self.blocks.iter().enumerate().rev() {
-            let weights = l.weights;
-            let x = if level == 0 {
-                self.embedded.ptr()
-            } else {
-                self.blocks[level - 1].output.ptr()
-            };
+        for (level, &step) in self.execution.steps.iter().enumerate().rev() {
+            let weights = self.blocks[step.layer];
+            let (x, message) = self.application_input(step, shape)?;
+            let incoming = self.execution.gradient(level);
             self.activate(x, weights, shape)?;
-            // SAFETY: read the incoming adjoint before reusing its buffer for the next layer.
+            // SAFETY: the accumulated incoming adjoint covers this application's full batch.
             unsafe {
                 self.norm.residual::<true>(
                     elementwise,
                     branch,
-                    upstream,
-                    upstream,
+                    incoming,
+                    incoming,
                     self.scale,
                     count,
                 )?;
@@ -599,7 +689,7 @@ impl Engine {
                 work.activation.ptr(),
                 branch,
                 a.activated.ptr(),
-                weights.down,
+                (weights.down, step.accumulate),
                 (rows, c.hidden, w),
             )?;
             unsafe {
@@ -616,12 +706,12 @@ impl Engine {
                 matrix_input,
                 work.preactivation.ptr(),
                 a.ffn_input.ptr(),
-                weights.up,
+                (weights.up, step.accumulate),
                 (rows, w, c.hidden),
             )?;
             unsafe {
                 self.ops
-                    .add(elementwise, matrix_input, matrix_input, upstream, count)?;
+                    .add(elementwise, matrix_input, matrix_input, incoming, count)?;
                 self.norm.rms::<true, false>(
                     warp,
                     midpoint,
@@ -643,7 +733,7 @@ impl Engine {
                 matrix_input,
                 branch,
                 a.attention.output.ptr(),
-                weights.output,
+                (weights.output, step.accumulate),
                 (rows, w, w),
             )?;
             self.attention.backward(
@@ -654,13 +744,30 @@ impl Engine {
                 (p.grad(p.alpha), level == last),
                 HeadScales {
                     values: p.value(weights.score_scales),
-                    gradients: p.grad(weights.score_scales),
+                    gradients: self.parameter_gradient(weights.score_scales, step.accumulate),
                 },
             )?;
-            self.linear_backward(upstream, work.qkv.ptr(), x, weights.qkv, (rows, w, 3 * w))?;
-            unsafe {
-                self.ops
-                    .add(elementwise, upstream, upstream, midpoint, count)?;
+            self.finish_gradient(weights.score_scales, c.heads, step.accumulate)?;
+            self.linear_backward(
+                upstream,
+                work.qkv.ptr(),
+                x,
+                (weights.qkv, step.accumulate),
+                (rows, w, 3 * w),
+            )?;
+            self.add_gradient(upstream, midpoint, rows * w)?;
+            if let Some(m) = message {
+                let (dx, dm) = self.replay.as_ref().unwrap().backward(
+                    self,
+                    m,
+                    upstream,
+                    shape,
+                    step.accumulate,
+                )?;
+                self.add_gradient(self.execution.gradient(step.input.unwrap()), dx, rows * w)?;
+                self.add_gradient(self.execution.gradient(step.message.unwrap()), dm, rows * w)?;
+            } else if let Some(input) = step.input {
+                self.add_gradient(self.execution.gradient(input), upstream, rows * w)?;
             }
         }
         // SAFETY: input-lookup gradients accumulate into the tied embedding gradient.

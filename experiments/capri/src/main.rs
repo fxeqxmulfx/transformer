@@ -1,7 +1,7 @@
 //! Train and replay Capri on the frozen GPT stress suite.
 use arithmetic::{hash, reference as arithmetic_data};
 use data::Task;
-use engine::{Engine, MODEL, Shape};
+use engine::{Engine, Shape};
 use random::Random;
 use serde_json::{Value, json};
 use std::{env, fs, path::Path};
@@ -102,8 +102,9 @@ fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -
         .flat_map(f32::to_le_bytes)
         .collect();
     let record = json!({
-        "model": MODEL, "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
+        "model": shape.model(), "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
         "case": case, "seed": seed, "steps": steps, "layers": shape.layers, "gpu": engine.gpu(),
+        "executed_layers": shape.depth(),
         "weights_sha256": hash(&weights), "primary": task.selection, "splits": splits,
     });
     fs::write(out.join("weights.f32"), weights)?;
@@ -118,16 +119,17 @@ fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -
 
 fn replay(out: &Path) -> Result<()> {
     let record: Value = serde_json::from_slice(&fs::read(out.join("result.json"))?)?;
-    if record["model"] != MODEL || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes())
-    {
-        return Err("checkpoint belongs to another model or suite".into());
-    }
     let case = record["case"].as_str().ok_or("missing case")?;
     let layers = record["layers"]
         .as_u64()
         .and_then(|x| usize::try_from(x).ok())
         .ok_or("invalid layer count")?;
     let (task, shape) = load_case(case, Some(layers))?;
+    if record["model"] != shape.model()
+        || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes())
+    {
+        return Err("checkpoint belongs to another model or suite".into());
+    }
     let bytes = fs::read(out.join("weights.f32"))?;
     let (words, tail) = bytes.as_chunks::<4>();
     if !tail.is_empty() || record["weights_sha256"] != hash(&bytes) {
@@ -147,7 +149,8 @@ fn replay(out: &Path) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"model": MODEL, "case": case, "steps": record["steps"], "splits": splits})
+        json!({"model": shape.model(), "case": case, "steps": record["steps"], "layers": layers,
+            "executed_layers": shape.depth(), "splits": splits})
     );
     Ok(())
 }
