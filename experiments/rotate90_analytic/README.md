@@ -1043,6 +1043,73 @@ for trial in 16:16 16:64 16:256 64:32 64:64 64:128 64:256 \
 done
 ```
 
+### One RMS mask across depths and seeds
+
+Which fixed RMS placement minimizes the worst number of updates to a
+perfect held-out score across depths 16, 64 and 256 and seeds 11, 17 and
+23? Use the standard multiplier `1/sqrt(2*L)` and the depth sweep's
+BF16 forward pass, FP32 backward pass and Fast AdamW throughout.
+
+First compare masks 18, 28, 88 and 92 through 5,000 updates. The entries
+are steps to 100% in seed order 11 / 17 / 23. Parentheses give the peak
+correct count out of 4,656 at the cap.
+
+| Layers | Mask 18 | Mask 28 | Mask 88 | Mask 92 |
+| ---: | --- | --- | --- | --- |
+| 16 | 867 / 1,807 / 1,680 | (3,761) / 852 / 1,080 | 1,119 / 2,141 / 739 | 768 / 1,693 / 1,976 |
+| 64 | 514 / 508 / 861 | 385 / 677 / 2,358 | 537 / (3,657) / 347 | 607 / 959 / 397 |
+| 256 | 680 / (4,655) / 566 | 442 / 948 / 2,601 | 2,802 / (4,655) / 1,982 | 394 / 1,017 / 390 |
+
+Mask 28's capped 16-layer seed-11 curve matches its 20,000-update run,
+which first hits 100% at 18,004. Mask 92 sets a worst-case bound of 1,976
+updates across the nine cells. Of all 512 masks, 105 reached 100% in both
+seed-11 endpoint sweeps. At 64 layers, 67 of those 105 reach 100% by 5,000
+updates. Fourteen masks, including 92, meet the 1,976 bound at all three
+depths on seed 11. On seeds 17 and 23 each of the 13 challengers has at
+least one cell beyond 1,976. Mask 92 therefore has the smallest worst
+first-hit time over the full mask family on this grid.
+
+Restricting the choice to 64 and 256 layers gives mask 92 a bound of
+1,017. Twenty-seven masks meet it at 256 layers on seed 11. Eight were
+outside the three-depth screen, so evaluate them at 64 layers as well.
+Twelve masks meet 1,017 at both depths on seed 11. Mask 92 alone meets it
+in every cell on seeds 17 and 23. These comparisons use width 32 and the
+ReLU FFN.
+
+From the experiment directory, use the two full endpoint sweeps as inputs
+and replay the retained candidates with the same scale depth as stack depth.
+
+```sh
+for depth in 16 256; do ./sweep.sh depth "$depth" 20000; done
+out=$(mktemp -d runs/depth-mask-robustness.XXXXXXXX)
+bin=target/release/rotate90-silu
+for depth in 16 64 256; do
+    for seed in 11 17 23; do
+        "$bin" sweep-depth-masks "$depth" "$seed" 5000 \
+            "$out/base-$depth-$seed" "$depth" 18 28 88 92
+    done
+done
+mapfile -t candidates < <(awk -F, 'FNR==1 {next}
+    NR==FNR {if ($16!="") passed[$1]=1; next}
+    $16!="" && ($1 in passed) {print $1}' \
+    runs/w32-depth16-rms-bf16-seed11-cap20000/summary.csv \
+    runs/w32-depth256-rms-bf16-seed11-cap20000/summary.csv)
+"$bin" sweep-depth-masks 64 11 5000 "$out/candidates-64-11" 64 "${candidates[@]}"
+for depth in 16 64 256; do
+    for seed in 17 23; do
+        "$bin" sweep-depth-masks "$depth" "$seed" 1976 \
+            "$out/three-depths-$depth-$seed" "$depth" 17 21 22 26 30 70 80 89 93 94 95 198
+    done
+done
+"$bin" sweep-depth-masks 64 11 1017 "$out/extra-64-11" 64 280 284 287 348 351 408 412 472
+for depth in 64 256; do
+    for seed in 17 23; do
+        "$bin" sweep-depth-masks "$depth" "$seed" 1017 \
+            "$out/two-depths-$depth-$seed" "$depth" 18 20 21 22 24 28 31 89 95 348 351
+    done
+done
+```
+
 ### Residual energy calibration at shallow depths
 
 Does the depth-256 calibration transfer to two, four and eight blocks at
