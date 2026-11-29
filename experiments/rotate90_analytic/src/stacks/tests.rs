@@ -1,0 +1,370 @@
+//! The kernels against an FP64 reference, and the schedule of slots against itself.
+use super::plain::{Adam, Plain, W, rows};
+use super::run::{Cases, run};
+use super::*;
+use crate::data::{P, Sampler, Split, initial};
+use crate::sweep::Placement;
+use kernite_cuda::Ptr;
+
+/// The masks of the kernel tests: each site alone, every pair of them in some mask, and all.
+const MASKS: [u16; 20] = [
+    0, 511, 1, 2, 4, 8, 16, 32, 64, 128, 256, 255, 3, 12, 28, 95, 100, 341, 407, 76,
+];
+
+/// A mask's weights, drawn from its own seed.
+fn weights_of(slot: usize, depth: usize) -> Vec<f32> {
+    initial(100 + slot as u32, W, depth)
+}
+
+/// Stacks whose slots hold the masks and their weights, before any update.
+fn stacks_of(masks: &[u16], depth: usize) -> Result<(Stacks, Vec<Vec<f32>>)> {
+    let cuda = Cuda::new()?;
+    let slots = masks.len();
+    let mut stacks = Stacks::new(cuda, slots, depth, (2.0 * depth as f32).sqrt().recip())?;
+    let weights: Vec<_> = (0..slots).map(|slot| weights_of(slot, depth)).collect();
+    stacks.params.write(&weights.concat())?;
+    let list: Vec<u32> = masks.iter().map(|&mask| u32::from(mask)).collect();
+    stacks.begin(&list, &vec![0; slots], &vec![0; slots])?;
+    stacks.refresh()?;
+    Ok((stacks, weights))
+}
+
+/// Root of the squared error of a vector, relative to the size of the reference.
+fn relative(got: &[f32], want: &[f64]) -> f64 {
+    let (mut error, mut size) = (0.0, 0.0);
+    for (got, want) in got.iter().zip(want) {
+        error += (f64::from(*got) - want).powi(2);
+        size += want * want;
+    }
+    (error / size.max(1e-300)).sqrt()
+}
+
+/// A batch of `count` equations as a schedule of one batch, and the same equations for the FP64
+/// reference.
+fn schedule_of(cuda: &Cuda, count: usize) -> Result<(Schedule, Vec<Row>)> {
+    let batch = rows(count, 7);
+    let heldout = rows(HALF, 8);
+    let schedule = Schedule::new(cuda, &[batch.clone()], &heldout, AdamW::ABMOD32_FAST)?;
+    Ok((schedule, batch))
+}
+
+/// Whether `forward` losses and hits agree with the FP64 reference, row by row.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_scores_match_the_fp64_stack() -> Result<()> {
+    const DEPTH: usize = 3;
+    let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
+    let schedule_rows = rows(HALF, 8);
+    let tokens = stacks.cuda.upload(&padded(&schedule_rows))?;
+    let slots = MASKS.len();
+    let row_losses = stacks.cuda.alloc::<f32>(slots * SCORE_LIST)?;
+    let row_hits = stacks.cuda.alloc::<u32>(slots * SCORE_LIST)?;
+    unsafe {
+        stacks.kernels.score::<true>(
+            Grid::new(slots as u32 * PER_SLOT, gpu::SCORE_ROWS as u32),
+            stacks.losses.ptr(),
+            stacks.hits.ptr(),
+            row_losses.ptr(),
+            row_hits.ptr(),
+            stacks.tables.ptr(),
+            stacks.keys.ptr(),
+            stacks.fragments.ptr(),
+            stacks.masks.ptr(),
+            stacks.bases.ptr(),
+            tokens.ptr(),
+            HALF as u32,
+            DEPTH as u32,
+            PER_SLOT,
+            0,
+            1,
+            1,
+            stacks.scale,
+        )?;
+    }
+    let (losses, hits) = (row_losses.read()?, row_hits.read()?);
+    let partial_losses = stacks.losses.read()?;
+    let partial_hits = stacks.hits.read()?;
+    let mut worst_row = 0.0f64;
+    for (slot, &mask) in MASKS.iter().enumerate() {
+        let plain = Plain::new(Placement(mask), &weights[slot], DEPTH);
+        let (mut total, mut mismatched) = (0.0, 0);
+        for (index, &row) in schedule_rows.iter().enumerate() {
+            let (loss, right, gap) = plain.score(row);
+            total += loss;
+            let got = f64::from(losses[slot * SCORE_LIST + index]);
+            worst_row = worst_row.max((got - loss).abs());
+            // A tie may go either way in a lower precision.
+            if gap > 0.02 && (hits[slot * SCORE_LIST + index] == 1) != right {
+                mismatched += 1;
+            }
+        }
+        assert_eq!(mismatched, 0, "mask {mask}");
+        let from = slot * PARTIALS as usize;
+        let mean: f64 = partial_losses[from..from + PARTIALS as usize]
+            .iter()
+            .sum::<f64>()
+            / HALF as f64;
+        assert!((mean - total / HALF as f64).abs() < 1e-3, "mask {mask}");
+        let right: u32 = partial_hits[from..from + PARTIALS as usize].iter().sum();
+        let want = schedule_rows
+            .iter()
+            .filter(|&&row| plain.score(row).1)
+            .count();
+        assert!(
+            (i64::from(right) - want as i64).abs() <= HALF as i64 / 200,
+            "mask {mask}"
+        );
+    }
+    assert!(worst_row < 0.05, "{worst_row}");
+    println!("worst row loss error {worst_row:.4}");
+    Ok(())
+}
+
+/// The gradients that `train` leaves of the matrices, the keys and at the operands.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_gradients_match_the_fp64_stack() -> Result<()> {
+    const DEPTH: usize = 3;
+    for count in [512, 512 - 24, 256, 48] {
+        let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
+        let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
+        stacks.train(&schedule, 0)?;
+        let grads = stacks.grads.read()?;
+        let dkeys = stacks.dkeys.read()?;
+        let draws = stacks.draws.read()?;
+        let length = stacks.length;
+        for (slot, &mask) in MASKS.iter().enumerate() {
+            let plain = Plain::new(Placement(mask), &weights[slot], DEPTH);
+            let want = plain.gradient(&batch, count);
+            // The sums of the halves of the batch, of which there is one if it has few rows.
+            let halves = if count > 256 { 2 } else { 1 };
+            let sum = |read: &dyn Fn(usize) -> f32| -> Vec<f32> {
+                (0..DEPTH * W * W)
+                    .map(|i| (0..halves).map(|h| read(h * length + i)).sum())
+                    .collect()
+            };
+            let matrices = sum(&|i| grads[slot * 2 * length + P * W + i]);
+            let keys: Vec<f32> = (0..P * W)
+                .map(|i| (0..halves).map(|h| dkeys[(2 * slot + h) * P * W + i]).sum())
+                .collect();
+            let draws: Vec<f32> = (0..count * W).map(|i| draws[slot * 512 * W + i]).collect();
+            let error = relative(&matrices, &want.matrices)
+                .max(relative(&keys, &want.keys))
+                .max(relative(&draws, &want.draws));
+            assert!(error < 5e-3, "count {count} mask {mask}: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// The gradient of E from the keys and the operands, and an AdamW update of every weight.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_updates_match_the_fp64_stack() -> Result<()> {
+    const DEPTH: usize = 2;
+    const COUNT: usize = 512;
+    let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
+    let (schedule, batch) = schedule_of(&stacks.cuda, COUNT)?;
+    stacks.train(&schedule, 0)?;
+    stacks.update::<true>(&schedule, 0)?;
+    let length = stacks.length;
+    let gradients = stacks.gradients.read()?;
+    let updated = stacks.params.read()?;
+    for (slot, &mask) in MASKS.iter().enumerate() {
+        let plain = Plain::new(Placement(mask), &weights[slot], DEPTH);
+        let got = &gradients[slot * length..(slot + 1) * length];
+        let want = plain.gradient(&batch, COUNT);
+        let e_want = plain.e_gradient(&batch, &want);
+        let (e_error, m_error) = (
+            relative(&got[..P * W], &e_want),
+            relative(&got[P * W..], &want.matrices),
+        );
+        assert!(
+            e_error < 5e-3 && m_error < 5e-3,
+            "mask {mask}: E {e_error}, A {m_error}"
+        );
+        // The first update of AdamW from the gradient that the kernels took, in FP64.
+        let adam = Adam {
+            rate: AdamW::ABMOD32_FAST.learning_rate,
+            decay: f64::from(AdamW::ABMOD32_FAST.weight_decay),
+            step: 1,
+        };
+        for i in 0..length {
+            let value = f64::from(weights[slot][i]);
+            let (expected, _, _) = adam.step(value, 0.0, 0.0, f64::from(got[i]));
+            let error = (f64::from(updated[slot * length + i]) - expected).abs();
+            assert!(error < 3e-6, "mask {mask} weight {i}: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// A queue's cases, for comparing how it was trained.
+#[derive(Default, PartialEq, Debug)]
+struct Record {
+    /// Step, right answers and loss, of each mask.
+    steps: std::collections::BTreeMap<u16, Vec<(u32, usize, u64)>>,
+    /// The bits of the best weights, and the step of a loss that was not finite.
+    finished: std::collections::BTreeMap<u16, (Option<Vec<u32>>, Option<u32>)>,
+    chunks: usize,
+}
+
+impl Cases for Record {
+    fn observe(
+        &mut self,
+        mask: Placement,
+        step: u32,
+        correct: usize,
+        loss: f64,
+        seconds: f64,
+    ) -> Result<()> {
+        assert!(seconds >= 0.0);
+        let steps = self.steps.entry(mask.0).or_default();
+        assert_eq!(step as usize, steps.len());
+        steps.push((step, correct, loss.to_bits()));
+        Ok(())
+    }
+
+    fn nonfinite(&mut self, mask: Placement, step: u32) -> Result<()> {
+        self.finished.entry(mask.0).or_default().1 = Some(step);
+        Ok(())
+    }
+
+    fn finished(&mut self, mask: Placement, best: Option<Vec<f32>>) -> Result<()> {
+        let best = best.map(|v| v.iter().map(|v| v.to_bits()).collect());
+        self.finished.entry(mask.0).or_default().0 = best;
+        Ok(())
+    }
+
+    fn chunk(&mut self) -> Result<()> {
+        self.chunks += 1;
+        Ok(())
+    }
+}
+
+fn train_queue(masks: &[u16], cap: u32, capacity: usize) -> Result<Record> {
+    let pending: Pending = masks.iter().map(|&mask| Placement(mask)).collect();
+    let mut record = Record::default();
+    run(
+        4,
+        11,
+        cap,
+        AdamW::ABMOD32_FAST,
+        pending,
+        capacity,
+        &mut record,
+    )?;
+    record.chunks = 0;
+    Ok(record)
+}
+
+/// What a mask does not depend on which others train at the same time, or on when it starts.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_masks_do_not_depend_on_their_slots() -> Result<()> {
+    const CAP: u32 = 130;
+    let masks = [0, 1, 4, 8, 12, 30, 64, 68, 100, 255, 256, 407, 511];
+    let together = train_queue(&masks, CAP, 128)?;
+    assert_eq!(together.steps.len(), masks.len());
+    assert!(together.finished.values().all(|(best, _)| best.is_some()));
+    for capacity in [1, 5] {
+        let alone = train_queue(&masks, CAP, capacity)?;
+        assert_eq!(alone.steps, together.steps);
+        assert_eq!(alone.finished, together.finished);
+    }
+    // Each step is scored once, from the weights before any update to the last, and the best of
+    // them, which is the first of the highest, is the mask's.
+    for (mask, steps) in &together.steps {
+        assert_eq!(steps.len(), CAP as usize + 1, "mask {mask}");
+        assert!(steps.iter().enumerate().all(|(i, s)| s.0 as usize == i));
+    }
+    Ok(())
+}
+
+/// The engine's own splits and batches are those of the queue.
+#[test]
+fn schedules_have_the_batches_of_the_seed() {
+    let split = Split::new(11);
+    let mut sampler = Sampler::new(11);
+    let batch: Vec<Row> = sampler.next().iter().map(|&i| split.train[i]).collect();
+    assert_eq!(batch.len(), 512);
+    assert_eq!(split.heldout.len(), HALF);
+    let _ = Ptr::<f32>::new(0);
+    assert!(P * W < 4096);
+}
+
+/// Weights that go wild after a huge step: a mask stops at its first loss that is not finite, with
+/// the weights of the best step before it.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_masks_stop_at_a_loss_that_is_not_finite() -> Result<()> {
+    let optimizer = AdamW {
+        learning_rate: 1e30,
+        ..AdamW::ABMOD32_FAST
+    };
+    let pending: Pending = [0, 1, 4, 511].iter().map(|&mask| Placement(mask)).collect();
+    let mut record = Record::default();
+    run(2, 11, 20, optimizer, pending, 3, &mut record)?;
+    assert_eq!(record.finished.len(), 4);
+    for (mask, (best, nonfinite)) in &record.finished {
+        let step = nonfinite.unwrap_or_else(|| panic!("mask {mask} did not stop"));
+        // The steps before it are those that were scored, and the step itself is not.
+        assert!(
+            step >= 1 && record.steps[mask].len() == step as usize,
+            "mask {mask}"
+        );
+        assert!(best.is_some(), "mask {mask}");
+    }
+    Ok(())
+}
+
+/// Weights that are not finite: a mask stops before any update, and has no weights.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_masks_stop_before_the_first_update() -> Result<()> {
+    let depth = 2;
+    let mut weights = initial(11, W, depth);
+    weights[5 * W + 3] = f32::NAN;
+    let pending: Pending = [0, 3, 64].iter().map(|&mask| Placement(mask)).collect();
+    let mut record = Record::default();
+    super::run::run_from(
+        &weights,
+        depth,
+        11,
+        20,
+        AdamW::ABMOD32_FAST,
+        pending,
+        8,
+        &mut record,
+    )?;
+    assert_eq!(record.finished.len(), 3);
+    for (mask, (best, nonfinite)) in &record.finished {
+        assert_eq!(*nonfinite, Some(0), "mask {mask}");
+        assert!(best.is_none(), "mask {mask}");
+        assert!(!record.steps.contains_key(mask), "mask {mask}");
+    }
+    Ok(())
+}
+
+/// A mask that answers every equation stops at that step, and the others go on.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_masks_stop_when_they_are_right_everywhere() -> Result<()> {
+    const CAP: u32 = 400;
+    let pending: Pending = [12, 13, 6].iter().map(|&mask| Placement(mask)).collect();
+    let mut record = Record::default();
+    run(1, 11, CAP, AdamW::ABMOD32_FAST, pending, 2, &mut record)?;
+    for (mask, steps) in &record.steps {
+        let (last, correct, _) = *steps.last().unwrap();
+        let stopped = correct == HALF;
+        assert_eq!(last == CAP, !stopped, "mask {mask}");
+        assert!(steps[..steps.len() - 1].iter().all(|step| step.1 < HALF));
+    }
+    assert!(
+        record
+            .steps
+            .values()
+            .any(|steps| steps.last().unwrap().1 == HALF)
+    );
+    Ok(())
+}

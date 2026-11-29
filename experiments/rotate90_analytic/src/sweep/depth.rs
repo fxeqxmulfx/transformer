@@ -1,17 +1,22 @@
-//! Restartable queue of all nine-bit masks for a W32 residual stack.
+//! Restartable queue of all nine-bit masks for a W32 residual stack. Many masks train together on
+//! the GPU (see `stacks`), and each is written as a case of the queue when it stops.
 use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave, writer_lock};
 use crate::{
-    Arm, Result,
-    data::{HALF, Sampler, Split},
-    engine::Engine,
+    Result,
+    data::HALF,
+    stacks::{self, Cases},
 };
 use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
     fs,
-    io::{BufWriter, ErrorKind, Write},
+    io::ErrorKind,
     num::NonZeroU16,
-    path::Path,
-    time::Instant,
+    path::{Path, PathBuf},
 };
+
+/// Masks that may train together, if the GPU has the memory.
+const TOGETHER: usize = 128;
 
 pub fn run_depth(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Result<()> {
     run_queue(depth, seed, cap, directory, 0..Placement::COUNT)
@@ -30,10 +35,7 @@ pub(super) fn run_queue(
     fs::create_dir_all(directory)?;
     let _lock = writer_lock(directory)?;
     let manifest = directory.join("protocol.txt");
-    let protocol = format!(
-        "rotate90-w32-stack-rms-v1\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\n",
-        OPTIMIZER.learning_rate, OPTIMIZER.embedding_decay, OPTIMIZER.weight_decay
-    );
+    let protocol = protocol(depth, seed, cap);
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != protocol {
             return Err(format!("{} has a different sweep protocol. Choose a fresh output directory to keep its results.", directory.display()).into());
@@ -42,80 +44,127 @@ pub(super) fn run_queue(
         atomic_write(&manifest, protocol.as_bytes())?;
     }
     let (pending, mut output) = load_queue(seed, cap, directory, queue, Some(depth))?;
-    let active = directory.join("active");
-    let split = Split::new(seed);
-    for mask in pending {
-        fs::create_dir_all(&active)?;
-        for name in ["curve.csv", "best.f32", "nonfinite.txt"] {
-            match fs::remove_file(active.join(name)) {
+    let mut recorder = Recorder {
+        active: directory.join("active"),
+        output: &mut output,
+        cases: BTreeMap::new(),
+    };
+    stacks::run(
+        usize::from(depth.get()),
+        seed,
+        cap,
+        OPTIMIZER,
+        pending.into(),
+        TOGETHER,
+        &mut recorder,
+    )?;
+    recorder.output.report(None)
+}
+
+/// What a directory of results of this sweep was trained with. The forward pass is in BF16 on the
+/// tensor cores and the backward pass is in FP32 (see `stacks`).
+fn protocol(depth: NonZeroU16, seed: u32, cap: u32) -> String {
+    format!(
+        "rotate90-w32-stack-rms-v2\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\nforward=bf16\nbackward=fp32\n",
+        OPTIMIZER.learning_rate, OPTIMIZER.embedding_decay, OPTIMIZER.weight_decay
+    )
+}
+
+/// A mask that trains.
+struct Running {
+    mask: Placement,
+    curve: String,
+    stats: Stats,
+}
+
+impl Running {
+    fn new(mask: Placement) -> Self {
+        Self {
+            mask,
+            curve: format!("{}\n", report::CURVE_HEADER),
+            stats: Stats::default(),
+        }
+    }
+}
+
+/// Writes the cases of a directory as their masks stop.
+struct Recorder<'o, 'd> {
+    output: &'o mut wave::Output<'d>,
+    /// Where a case is written before it is named as finished.
+    active: PathBuf,
+    cases: BTreeMap<u16, Running>,
+}
+
+impl Recorder<'_, '_> {
+    fn case(&mut self, mask: Placement) -> &mut Running {
+        self.cases
+            .entry(mask.0)
+            .or_insert_with(|| Running::new(mask))
+    }
+
+    /// Write a case, and name it as finished.
+    fn write(&mut self, case: &Running, best: Option<Vec<f32>>) -> Result<()> {
+        fs::create_dir_all(&self.active)?;
+        // Only the queue writer owns these files, which an interrupted run may have left.
+        for name in ["curve.csv", "best.f32", "nonfinite.txt", "result.csv"] {
+            match fs::remove_file(self.active.join(name)) {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }
         }
-        let stats = train_case(depth, mask, &split, &active, &output)?;
-        output.publish(&active, mask, stats)?;
-        output.report(None)?;
+        fs::write(self.active.join("curve.csv"), &case.curve)?;
+        if let Some(best) = best {
+            let bytes: Vec<_> = best.into_iter().flat_map(f32::to_le_bytes).collect();
+            fs::write(self.active.join("best.f32"), bytes)?;
+        }
+        if let Some(step) = case.stats.nonfinite_at {
+            fs::write(self.active.join("nonfinite.txt"), format!("{step}\n"))?;
+        }
+        self.output.publish(&self.active, case.mask, case.stats)
     }
-    Ok(())
 }
 
-fn train_case(
-    depth: NonZeroU16,
-    mask: Placement,
-    split: &Split,
-    active: &Path,
-    output: &wave::Output<'_>,
-) -> Result<Stats> {
-    let mut engine = Engine::new(Arm::GridStack(depth, mask), output.seed)?;
-    let mut sampler = Sampler::new(output.seed);
-    let mut curve = BufWriter::new(fs::File::create(active.join("curve.csv"))?);
-    writeln!(curve, "{}", report::CURVE_HEADER)?;
-    println!("Depth {depth}, mask {} ({})", mask.0, mask.names());
-    let mut stats = Stats::default();
-    let mut best = Vec::new();
-    let mut score = engine.batch_score(&split.heldout)?;
-    let start = Instant::now();
-    for step in 0..=output.cap {
-        if step > 0 {
-            let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
-            engine.forward(&batch)?;
-            engine.backward(batch.len())?;
-            engine.update(step, OPTIMIZER)?;
-            score = engine.batch_score(&split.heldout)?;
-        }
-        let (correct, loss) = score;
-        if !loss.is_finite() {
-            stats.nonfinite_at = Some(step);
-            fs::write(active.join("nonfinite.txt"), format!("{step}\n"))?;
-            println!("Mask {} stopped at nonfinite loss on update {step}", mask.0);
-            break;
-        }
-        let seconds = if step == 0 {
-            0.0
-        } else {
-            start.elapsed().as_secs_f64()
-        };
-        writeln!(curve, "{step},{correct},{HALF},{loss:.9},{seconds:.6}")?;
-        if stats.observe(step, correct) {
-            best = engine.params.read()?;
-        }
-        if correct == HALF || step == output.cap {
-            break;
-        }
-        if step.is_multiple_of(500) {
-            curve.flush()?;
-            output.report(Some(&[(mask, stats)]))?;
-        }
+impl Cases for Recorder<'_, '_> {
+    fn observe(
+        &mut self,
+        mask: Placement,
+        step: u32,
+        correct: usize,
+        loss: f64,
+        seconds: f64,
+    ) -> Result<()> {
+        let case = self.case(mask);
+        writeln!(case.curve, "{step},{correct},{HALF},{loss:.9},{seconds:.6}")?;
+        case.stats.observe(step, correct);
+        Ok(())
     }
-    curve.flush()?;
-    if !best.is_empty() {
-        let bytes: Vec<_> = best.into_iter().flat_map(f32::to_le_bytes).collect();
-        fs::write(active.join("best.f32"), bytes)?;
+
+    fn nonfinite(&mut self, mask: Placement, step: u32) -> Result<()> {
+        println!("Mask {} stopped at nonfinite loss on update {step}", mask.0);
+        self.case(mask).stats.nonfinite_at = Some(step);
+        Ok(())
     }
-    println!(
-        "Mask {} finished: peak {}/{HALF} on update {}, first 99% {:?}, first 100% {:?}",
-        mask.0, stats.best_correct, stats.best_step, stats.first99, stats.first100
-    );
-    Ok(stats)
+
+    fn finished(&mut self, mask: Placement, best: Option<Vec<f32>>) -> Result<()> {
+        let case = self
+            .cases
+            .remove(&mask.0)
+            .unwrap_or_else(|| Running::new(mask));
+        let stats = case.stats;
+        println!(
+            "Mask {} finished at update {}: peak {}/{HALF} on update {}, first 99% {:?}, first 100% {:?}",
+            mask.0, stats.step, stats.best_correct, stats.best_step, stats.first99, stats.first100
+        );
+        self.write(&case, best)
+    }
+
+    fn chunk(&mut self) -> Result<()> {
+        let running: Vec<_> = self
+            .cases
+            .values()
+            .map(|case| (case.mask, case.stats))
+            .collect();
+        self.output.report(Some(&running))
+    }
 }

@@ -294,51 +294,96 @@ fn gpu_restart_and_best_weights() -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[ignore = "requires NVIDIA CUDA"]
-fn gpu_depth_queue_preserves_completed_cases_and_matches_fixed_stack() -> Result<()> {
-    let dir = test_directory()?;
-    let layers = 16u16.try_into()?;
-    const CAP: u32 = 12;
-    depth::run_queue(layers, 11, CAP, &dir, 68..69)?;
-
-    let case = dir.join("case-068");
-    let saved_curve = fs::read(case.join("curve.csv"))?;
-    let stats = report::read_stack_result(&case, CAP, layers)?;
-    let timing = dir.join("timing.csv");
-    crate::deep::run(Arm::Abmod32Stack(layers), 11, CAP, &timing, OPTIMIZER)?;
-    assert_eq!(curve(&case.join("curve.csv"))?, curve(&timing)?);
-
-    let weights = fs::read(case.join("best.f32"))?;
-    let weights: Vec<_> = weights
+/// Right answers of weights, as the single-model engine counts them.
+fn fp32_score(layers: NonZeroU16, mask: u16, weights: &Path) -> Result<usize> {
+    let bytes = fs::read(weights)?;
+    let weights: Vec<_> = bytes
         .as_chunks::<4>()
         .0
         .iter()
         .copied()
         .map(f32::from_le_bytes)
         .collect();
-    let mut engine = Engine::new(Arm::GridStack(layers, Placement(68)), 11)?;
+    let mut engine = Engine::new(Arm::GridStack(layers, Placement(mask)), 11)?;
     engine.params.write(&weights)?;
-    assert_eq!(engine.score(&Split::new(11).heldout)?.0, stats.best_correct);
+    Ok(engine.score(&Split::new(11).heldout)?.0)
+}
 
+/// The depth queue writes the cases it trains, keeps the ones it has, and starts the rest again.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
+    let dir = test_directory()?;
+    let layers: NonZeroU16 = 4u16.try_into()?;
+    const CAP: u32 = 90;
+    depth::run_queue(layers, 11, CAP, &dir, 68..69)?;
+
+    let case = dir.join("case-068");
+    let saved_curve = fs::read(case.join("curve.csv"))?;
+    let stats = report::read_stack_result(&case, CAP, layers)?;
+    assert_eq!(stats.step, CAP);
+    // The forward pass of the sweep is in BF16, which is not quite what the FP32 engine scores.
+    let fp32 = fp32_score(layers, 68, &case.join("best.f32"))?;
+    assert!(
+        fp32.abs_diff(stats.best_correct) <= HALF / 50,
+        "{fp32} {}",
+        stats.best_correct
+    );
+
+    let manifest = fs::read_to_string(dir.join("protocol.txt"))?;
+    assert!(manifest.contains("forward=bf16\nbackward=fp32\n"));
     let active = dir.join("active");
     fs::create_dir(&active)?;
     fs::write(active.join("curve.csv"), "partial")?;
     fs::write(active.join("nonfinite.txt"), "0\n")?;
-    assert!(depth::run_queue(17u16.try_into()?, 11, CAP, &dir, 68..70).is_err());
+    assert!(depth::run_queue(5u16.try_into()?, 11, CAP, &dir, 68..70).is_err());
     depth::run_queue(layers, 11, CAP, &dir, 68..70)?;
     assert_eq!(fs::read(case.join("curve.csv"))?, saved_curve);
+    assert!(dir.join("case-069/curve.csv").exists());
     assert!(!dir.join("case-069/nonfinite.txt").exists());
     assert!(!active.exists());
     assert!(fs::read_to_string(dir.join("report.md"))?.contains("Completed 2/512"));
+    assert_eq!(
+        fs::read_to_string(dir.join("summary.csv"))?.lines().count(),
+        3
+    );
 
     let deeper = dir.join("depth64");
-    let layers = 64u16.try_into()?;
+    let layers: NonZeroU16 = 64u16.try_into()?;
     depth::run_queue(layers, 11, 1, &deeper, 511..512)?;
     assert_eq!(
         report::read_stack_result(&deeper.join("case-511"), 1, layers)?.step,
         1
     );
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// A mask that answers every equation stops early, and its curve ends at that update.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_depth_queue_stops_masks_that_are_right_everywhere() -> Result<()> {
+    let dir = test_directory()?;
+    let layers: NonZeroU16 = 1u16.try_into()?;
+    const CAP: u32 = 400;
+    // Masks 12 and 6 answer everything before update 400 with the current kernels.
+    depth::run_queue(layers, 11, CAP, &dir, 6..14)?;
+    let mut early = 0;
+    for mask in 6..14 {
+        let case = dir.join(format!("case-{mask:03}"));
+        let stats = report::read_stack_result(&case, CAP, layers)?;
+        let lines = fs::read_to_string(case.join("curve.csv"))?.lines().count();
+        match stats.first100 {
+            Some(step) => {
+                early += 1;
+                assert_eq!((stats.step, lines), (step, step as usize + 2));
+                assert_eq!(stats.correct, HALF);
+            }
+            None => assert_eq!((stats.step, lines), (CAP, CAP as usize + 2)),
+        }
+        assert!(case.join("best.f32").exists());
+    }
+    assert!(early >= 1);
     fs::remove_dir_all(dir)?;
     Ok(())
 }

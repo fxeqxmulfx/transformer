@@ -196,9 +196,21 @@ pub(super) fn progress(
             .max_by_key(|(mask, s)| (s.best_correct, std::cmp::Reverse((s.best_step, mask.0))))
             .unwrap();
         if depth.is_some() {
+            // The slots are at updates of their own.
+            let masks = match running.len() {
+                1 => format!("mask {first}"),
+                count => format!("{count} masks ({first} to {last})"),
+            };
+            let lowest = running.iter().map(|(_, s)| s.step).min().unwrap();
+            let highest = running.iter().map(|(_, s)| s.step).max().unwrap();
+            let at = if lowest == highest {
+                format!("update {lowest}")
+            } else {
+                format!("updates {lowest} to {highest}")
+            };
             writeln!(
                 text,
-                "\nTraining mask {} ({}), now at update {step}. Peak {}/{HALF} at update {}.",
+                "\nTraining {masks}, at {at}. Highest peak of these: mask {} ({}) with {}/{HALF} at update {}.",
                 mask.0,
                 mask.names(),
                 s.best_correct,

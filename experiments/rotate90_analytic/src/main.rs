@@ -20,6 +20,7 @@ mod deep;
 mod dense;
 mod engine;
 mod lookup;
+mod stacks;
 mod sweep;
 use sweep::Placement;
 

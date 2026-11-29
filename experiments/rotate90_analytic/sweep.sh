@@ -25,7 +25,7 @@ case "${1:-depth}" in
             echo "Usage: $0 $command [LAYERS [MAX_UPDATES]]" >&2
             exit 2
         fi
-        stack_out=${SWEEP_DIR:-"$experiment/runs/w32-depth$layers-rms-seed11-cap$cap"}
+        stack_out=${SWEEP_DIR:-"$experiment/runs/w32-depth$layers-rms-bf16-seed11-cap$cap"}
         case "$command" in
             depth)
                 build

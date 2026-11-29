@@ -1,0 +1,216 @@
+//! The schedule of slots. A mask trains in one slot from its first update to its last, and when it
+//! stops, the next mask of the queue takes the slot: no slot is without work while the queue has
+//! masks.
+use super::{CHUNK, Pending, Schedule, Stacks, gpu};
+use crate::data::{HALF, P, Row, Sampler, Split, initial};
+use crate::{AdamW, Placement, Result};
+use kernite_cuda::{Cuda, Event, Timed};
+
+/// Bytes of GPU memory that the slots may take.
+const BUDGET: usize = 2_400_000_000;
+
+/// What the queue is told of the masks as they train.
+pub(crate) trait Cases {
+    /// A step of a mask whose loss is finite, in the order of its steps. `seconds` is since the
+    /// first chunk of the mask.
+    fn observe(
+        &mut self,
+        mask: Placement,
+        step: u32,
+        correct: usize,
+        loss: f64,
+        seconds: f64,
+    ) -> Result<()>;
+    /// The loss of a mask was not finite at a step, which is its last.
+    fn nonfinite(&mut self, mask: Placement, step: u32) -> Result<()>;
+    /// A mask has stopped. `best` is the weights of its best step, if one of its steps has a loss.
+    fn finished(&mut self, mask: Placement, best: Option<Vec<f32>>) -> Result<()>;
+    /// The masks have trained a chunk of updates, which `observe` has been told all of.
+    fn chunk(&mut self) -> Result<()>;
+}
+
+/// A mask in a slot.
+struct Slot {
+    mask: Placement,
+    /// Updates it has had before the next chunk.
+    base: u32,
+    /// Seconds from the start of the queue to the start of its first chunk.
+    started: f64,
+    /// Whether a step of it has a finite loss.
+    scored: bool,
+}
+
+/// Slots that fit the GPU's memory for a stack of `depth` layers, at most `wanted`.
+fn slots_that_fit(wanted: usize, depth: usize) -> usize {
+    let w = gpu::W;
+    let length = P * w + depth * w * w;
+    let floats = 6 * length // the weights, their moments, the best ones and two gradients
+        + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
+        + gpu::BATCH_ROWS * w // the gradients at the operands
+        + 128 * w // the keys in FP32
+        + depth * (gpu::LAYER_WORDS + w * w) // the matrices in BF16 and FP32
+        + 2 * depth * gpu::TRAIN_WARPS * 1024; // the activations
+    let logged = super::PARTIALS as usize + CHUNK as usize + 1;
+    wanted.min(BUDGET / (4 * floats + 12 * logged)).max(1)
+}
+
+/// Train the masks of a queue, as many at a time as fit the GPU, and tell `cases` what each does.
+/// A mask begins at the weights of the seed and takes the batches of the seed in order, so that
+/// what it does not depend on which masks are in the other slots, or on when it starts.
+pub(crate) fn run(
+    depth: usize,
+    seed: u32,
+    cap: u32,
+    optimizer: AdamW,
+    pending: Pending,
+    capacity: usize,
+    cases: &mut impl Cases,
+) -> Result<()> {
+    let weights = initial(seed, gpu::W, depth);
+    run_from(
+        &weights, depth, seed, cap, optimizer, pending, capacity, cases,
+    )
+}
+
+/// `run`, where the weights of the masks before any update are `weights`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_from(
+    weights: &[f32],
+    depth: usize,
+    seed: u32,
+    cap: u32,
+    optimizer: AdamW,
+    mut pending: Pending,
+    capacity: usize,
+    cases: &mut impl Cases,
+) -> Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let cuda = Cuda::new()?;
+    let split = Split::new(seed);
+    let mut sampler = Sampler::new(seed);
+    let batches: Vec<Vec<Row>> = (0..cap)
+        .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
+        .collect();
+    let slots = slots_that_fit(capacity.min(pending.len()), depth);
+    let scale = (2.0 * depth as f32).sqrt().recip();
+    let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
+    let schedule = Schedule::new(&stacks.cuda, &batches, &split.heldout, optimizer)?;
+    drop(batches);
+    println!(
+        "Depth {depth}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
+        pending.len(),
+        stacks.cuda.name(),
+        stacks.length(),
+        optimizer.learning_rate,
+        optimizer.weight_decay
+    );
+    let begin = stacks.cuda.timed_event()?;
+    let marks: Vec<Event<Timed>> = (0..=CHUNK)
+        .map(|_| Ok(stacks.cuda.timed_event()?))
+        .collect::<Result<_>>()?;
+    begin.record()?;
+
+    let mut taken: Vec<Option<Slot>> = (0..slots).map(|_| None).collect();
+    let mut fresh = vec![0u32; slots];
+    loop {
+        // Give the free slots the next masks of the queue.
+        for (slot, busy) in taken.iter_mut().enumerate() {
+            fresh[slot] = 0;
+            if busy.is_none()
+                && let Some(mask) = pending.pop_front()
+            {
+                stacks.restart(slot, weights)?;
+                *busy = Some(Slot {
+                    mask,
+                    base: 0,
+                    started: 0.0,
+                    scored: false,
+                });
+                fresh[slot] = 1;
+            }
+        }
+        let Some(columns) = taken.iter().flatten().map(|slot| cap - slot.base).max() else {
+            return Ok(());
+        };
+        let columns = columns.min(CHUNK);
+        let masks: Vec<_> = taken
+            .iter()
+            .map(|busy| match busy {
+                Some(slot) => u32::from(slot.mask.0),
+                None => gpu::DONE,
+            })
+            .collect();
+        let bases: Vec<_> = taken
+            .iter()
+            .map(|busy| busy.as_ref().map_or(0, |slot| slot.base))
+            .collect();
+
+        // Launch the chunk, and read what the masks scored.
+        marks[0].record()?;
+        stacks.begin(&masks, &bases, &fresh)?;
+        if fresh.contains(&1) {
+            stacks.refresh()?;
+            stacks.score(&schedule, 0, true)?;
+            stacks.finish(0, cap, true)?;
+        }
+        for column in 0..columns {
+            stacks.train(&schedule, column)?;
+            stacks.update::<false>(&schedule, column)?;
+            stacks.refresh()?;
+            stacks.score(&schedule, column, false)?;
+            stacks.finish(column, cap, false)?;
+            marks[column as usize + 1].record()?;
+        }
+        let log = stacks.read_log(slots)?;
+        let since =
+            |mark: &Event<Timed>| -> Result<f64> { Ok(mark.duration_since(&begin)?.as_secs_f64()) };
+        let chunk_start = since(&marks[0])?;
+        let ends = marks[1..=columns as usize]
+            .iter()
+            .map(since)
+            .collect::<Result<Vec<_>>>()?;
+
+        // Tell the cases, and free the slots whose masks have stopped.
+        for slot in 0..slots {
+            let Some(busy) = taken[slot].as_mut() else {
+                continue;
+            };
+            if fresh[slot] == 1 {
+                busy.started = chunk_start;
+            }
+            let (mask, base, started) = (busy.mask, busy.base, busy.started);
+            let mut stopped = false;
+            let initial = (fresh[slot] == 1).then(|| (0, log.get(slot, CHUNK as usize), 0.0));
+            let updates = (0..columns).map(|column| {
+                let seconds = ends[column as usize] - started;
+                (base + column + 1, log.get(slot, column as usize), seconds)
+            });
+            for (step, (correct, loss), seconds) in initial.into_iter().chain(updates) {
+                if step > cap {
+                    break;
+                }
+                if !loss.is_finite() {
+                    cases.nonfinite(mask, step)?;
+                    stopped = true;
+                    break;
+                }
+                cases.observe(mask, step, correct, loss, seconds)?;
+                busy.scored = true;
+                if correct == HALF || step == cap {
+                    stopped = true;
+                    break;
+                }
+            }
+            if stopped {
+                let best = busy.scored.then(|| stacks.best(slot)).transpose()?;
+                taken[slot] = None;
+                cases.finished(mask, best)?;
+            } else {
+                busy.base = (base + columns).min(cap);
+            }
+        }
+        cases.chunk()?;
+    }
+}

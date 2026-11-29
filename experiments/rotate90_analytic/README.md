@@ -707,10 +707,10 @@ and optionally the budget to select another depth.
 ```
 
 Use the same depth and budget to reopen the report. The default output is
-`runs/w32-depth<LAYERS>-rms-seed11-cap<MAX_UPDATES>` in this experiment.
-`SWEEP_DIR` overrides the full output path. The runner checks the saved depth,
-seed, budget and optimizer before resuming. It keeps finished cases and
-restarts an interrupted mask from its initial weights.
+`runs/w32-depth<LAYERS>-rms-bf16-seed11-cap<MAX_UPDATES>` in this experiment.
+`SWEEP_DIR` overrides the full output path. The runner checks the saved
+protocol (depth, seed, budget, optimizer and precision) before resuming. It keeps
+finished cases; a mask that was training when the run was interrupted starts over.
 
 The stack shares one mask across all layers. Using the bit numbers and
 `N_i` definitions of the one-block sweep, its equations are
@@ -727,19 +727,68 @@ scores = N_8(z)
 
 Bits 2 to 5 act in every block. Bit 6 acts once on the final hidden state.
 Mask 68 is the fixed pre-norm stack below. All masks at a depth share their
-initial weights, split, minibatch order and W32 Fast optimizer. The sweep
-uses the single-model CUDA engine with configurable normalization sites.
-It scores all 4,656 held-out equations at initialization and after every
-update, stopping at the first perfect score, the budget or a nonfinite
-loss. The report ranks masks by peak accuracy. Both the report and CSV
-record the first updates at 99% and 100%. The CSV identifies the first nonfinite
-update, if any. Each case retains its curve and the weights at its first
-best finite evaluation.
+initial weights, split, minibatch order and W32 Fast optimizer. The sweep scores
+all 4,656 held-out equations at initialization and after every update, stopping
+at the first perfect score, the budget or a nonfinite loss. The report ranks masks
+by peak accuracy. Both the report and CSV record the first updates at 99% and
+100%. The CSV identifies the first nonfinite update, if any. Each case retains its
+curve and the weights at its first best finite evaluation. The elapsed seconds of
+a curve are of the mask's own time in the queue, from the start of its first chunk
+of 100 updates.
 
-`sweep.sh depth 16 1` completed all 512 masks on CUDA. Rerunning the
-same queue preserved every curve byte for byte. The CUDA tests also
-matched the fixed stack's accuracy and loss through 12 updates of mask
-68 at depth 16 and scored mask 511 at depth 64.
+**Precision.** The products of the forward pass (matrix and readout) take their
+factors rounded to BF16, as tensor-core `mma` instructions of shape m16n8k16, and
+accumulate in FP32. The norms, the residual sums, the scores and the loss are in FP32.
+The backward pass is in FP32 and uses the factors unrounded, so each gradient is the
+straight-through gradient of the rounded products, with FP32 master weights in AdamW.
+The directory of an earlier FP32 sweep
+(`runs/w32-depth<LAYERS>-rms-seed11-cap<MAX_UPDATES>`) keeps its own protocol
+file, and the new sweep refuses to resume it.
+
+**How the sweep runs.** `src/stacks` trains many masks at once, each in a slot
+of its own: 128 of them if they fit the GPU's memory (2.4 GB of it). A mask that
+stops gives its slot to the next mask of the queue, so the GPU has work in every slot
+until the queue is empty. Every slot goes through the same kernels at every update:
+`train` (forward and backward of a batch, in blocks of half a batch per mask), AdamW
+(`update_words`, `update_matrices`), `refresh` (the weights in BF16 and the tables),
+`score` (the held-out equations) and `finish` (the log, the best weights and the stop
+mark). The host launches 100 updates at a time and then reads the log. A mask's
+curve does not depend on the masks in the other slots or on when it starts
+(`stacks::tests::gpu_masks_do_not_depend_on_their_slots`).
+
+The tests compare the kernels with an FP64 reference (`src/stacks/plain.rs`), which
+rounds the factors as the kernels do: losses and hits of 4,656 equations of 20
+masks, the gradients of matrices, keys and operands for batches of 512, 488,
+256 and 48 rows, and one AdamW update of every weight. The depth queue's
+own tests check that completed cases are kept, that a mask that answers everything
+stops early, that a nonfinite loss stops a mask with the weights of its best step, and
+that the best weights score like the FP32 engine (within 2% of the held-out
+equations, since the precision differs).
+
+```sh
+cargo test --release --locked stacks -- --ignored --test-threads=1
+cargo test --release --locked depth_queue -- --ignored --test-threads=1
+```
+
+**Speed.** One run of each, on the RTX 3050 laptop, with its clock unpinned. The wall
+time is of the whole process: startup, the batch tables, every update's score and
+the reports:
+
+| Depth | Updates | Time for 512 masks | Per mask and update |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,200 | 7.9 s | 12.8 µs |
+| 16 | 200 | 5.1 s | 49 µs |
+| 16 | 600 | 14.7 s | 48 µs |
+| 64 | 100 | 8.6 s | 167 µs |
+
+The single-model engine that ran the sweep before took 3 ms per update of one mask at
+depth 16. At 20,000 updates per mask, 512 masks at depth 16 are extrapolated to 8 minutes
+at the measured rate, against 8.5 hours (not run), if no mask stops early. The precision
+changes the trajectories: the BF16 and FP32 runs of masks 0 to 4 agree to a relative
+difference of about 1e-4 in the loss for the first updates, then diverge, and their peaks
+at 600 updates were 4,535, 4,421, 4,321, 4,583 and 4,630 (BF16) against 3,577,
+4,550, 4,084, 4,537 and 4,386 (FP32).
+
 
 ### Timing the fixed W32 stack
 

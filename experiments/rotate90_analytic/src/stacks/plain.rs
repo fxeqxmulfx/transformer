@@ -1,0 +1,356 @@
+//! A stack in plain Rust FP64, with the factors of every product rounded to BF16 as the kernels
+//! round them, and the gradient of the straight-through FP64 backward pass: it takes the factors
+//! unrounded. It shares no code with the kernels.
+use crate::Placement;
+use crate::data::{P, Row};
+use kernite_cuda::bf16;
+
+pub(super) const W: usize = 32;
+
+/// SplitMix64, for the test data.
+pub(super) struct Rng(pub u64);
+
+impl Rng {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+}
+
+/// Equations for the tests.
+pub(super) fn rows(count: usize, seed: u64) -> Vec<Row> {
+    let mut rng = Rng(seed);
+    (0..count)
+        .map(|_| [0, 1, 2].map(|_| (rng.next() % P as u64) as u32))
+        .collect()
+}
+
+/// `x` as the kernels round a factor of a product: to FP32, and then to BF16.
+fn rounded(x: f64) -> f64 {
+    f64::from(bf16::from_f32(x as f32).to_f32())
+}
+
+/// `x` after its RMSNorm if it is `on`, and the reciprocal RMS.
+fn norm(x: &[f64], on: bool) -> (Vec<f64>, f64) {
+    if !on {
+        return (x.to_vec(), 1.0);
+    }
+    let mean = x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64;
+    let inv = (mean + 1e-5).sqrt().recip();
+    (x.iter().map(|v| v * inv).collect(), inv)
+}
+
+/// The gradient before a norm, from the gradient `g` at its output `y`.
+fn adjoint(g: &[f64], y: &[f64], inv: f64, on: bool) -> Vec<f64> {
+    if !on {
+        return g.to_vec();
+    }
+    let mean = g.iter().zip(y).map(|(g, y)| g * y).sum::<f64>() / y.len() as f64;
+    g.iter().zip(y).map(|(g, y)| (g - y * mean) * inv).collect()
+}
+
+/// What a layer keeps for its backward pass.
+struct Layer {
+    /// The rows before the norm, the reciprocal RMS, and the rows that the product takes.
+    x: Vec<f64>,
+    inv_x: f64,
+    n: Vec<f64>,
+    /// The output of the product, after the pre-ReLU norm if there is one, and its reciprocal RMS.
+    pre: Vec<f64>,
+    inv_pre: f64,
+    /// The output of the ReLU after the branch norm, and its reciprocal RMS.
+    act: Vec<f64>,
+    inv_act: f64,
+}
+
+/// The activations of one row.
+struct Pass {
+    layers: Vec<Layer>,
+    h: Vec<f64>,
+    inv_h: f64,
+    /// The normalized class rows, the scores and the reciprocal RMS of the scores.
+    keys: Vec<Vec<f64>>,
+    z: Vec<f64>,
+    inv_z: f64,
+}
+
+/// The weights of a mask in FP64: the rows of E, and then the layers' matrices.
+pub(super) struct Plain<'a> {
+    pub mask: Placement,
+    weights: &'a [f32],
+    depth: usize,
+}
+
+impl<'a> Plain<'a> {
+    pub fn new(mask: Placement, weights: &'a [f32], depth: usize) -> Self {
+        assert_eq!(weights.len(), P * W + depth * W * W);
+        Self {
+            mask,
+            weights,
+            depth,
+        }
+    }
+
+    fn on(&self, site: u16) -> bool {
+        self.mask.has(site)
+    }
+
+    /// Row `q` of E.
+    fn word(&self, q: usize) -> Vec<f64> {
+        self.weights[q * W..(q + 1) * W]
+            .iter()
+            .map(|&v| f64::from(v))
+            .collect()
+    }
+
+    /// Element `(k, j)` of the matrix of a layer.
+    fn matrix(&self, layer: usize, k: usize, j: usize) -> f64 {
+        f64::from(self.weights[P * W + layer * W * W + k * W + j])
+    }
+
+    fn scale(&self) -> f64 {
+        (2.0 * self.depth as f64).sqrt().recip()
+    }
+
+    /// E[b] after the rotation by J: the even channel is minus the next, the odd the previous.
+    fn rotate(b: &[f64]) -> Vec<f64> {
+        (0..W)
+            .map(|i| if i % 2 == 0 { -b[i ^ 1] } else { b[i ^ 1] })
+            .collect()
+    }
+
+    fn forward(&self, row: Row) -> Pass {
+        let [a, b, _] = row.map(|v| v as usize);
+        let numerator = norm(&self.word(a), self.on(Placement::NUMERATOR)).0;
+        let denominator = norm(&self.word(b), self.on(Placement::DENOMINATOR)).0;
+        let rotated = Self::rotate(&denominator);
+        let mut x: Vec<f64> = numerator.iter().zip(&rotated).map(|(a, b)| a + b).collect();
+        let mut layers = Vec::new();
+        for layer in 0..self.depth {
+            let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
+            let (normalized, inv_x) = norm(&x, ffn || skip);
+            let n = if ffn { normalized.clone() } else { x.clone() };
+            let pre: Vec<f64> = (0..W)
+                .map(|j| {
+                    (0..W)
+                        .map(|k| rounded(n[k]) * rounded(self.matrix(layer, k, j)))
+                        .sum()
+                })
+                .collect();
+            let (pre, inv_pre) = norm(&pre, self.on(Placement::PRE_RELU));
+            let act: Vec<f64> = pre.iter().map(|v| v.max(0.0)).collect();
+            let (act, inv_act) = norm(&act, self.on(Placement::BRANCH));
+            let skipped = if skip { &normalized } else { &x };
+            let next = skipped
+                .iter()
+                .zip(&act)
+                .map(|(s, v)| s + self.scale() * v)
+                .collect();
+            layers.push(Layer {
+                x: std::mem::replace(&mut x, next),
+                inv_x,
+                n,
+                pre,
+                inv_pre,
+                act,
+                inv_act,
+            });
+        }
+        let (h, inv_h) = norm(&x, self.on(Placement::HIDDEN));
+        let keys: Vec<Vec<f64>> = (0..P)
+            .map(|q| norm(&self.word(q), self.on(Placement::CLASS)).0)
+            .collect();
+        let raw: Vec<f64> = keys
+            .iter()
+            .map(|key| {
+                h.iter()
+                    .zip(key)
+                    .map(|(h, k)| rounded(*h) * rounded(*k))
+                    .sum()
+            })
+            .collect();
+        let (z, inv_z) = norm(&raw, self.on(Placement::LOGITS));
+        Pass {
+            layers,
+            h,
+            inv_h,
+            keys,
+            z,
+            inv_z,
+        }
+    }
+
+    /// Loss, whether the equation is right, and the gap between its two highest scores.
+    pub fn score(&self, row: Row) -> (f64, bool, f64) {
+        let z = self.forward(row).z;
+        let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
+        let first = z.iter().position(|v| *v == max).unwrap();
+        let mut sorted = z.clone();
+        sorted.sort_by(f64::total_cmp);
+        (
+            max - z[row[2] as usize] + total.ln(),
+            first == row[2] as usize,
+            sorted[P - 1] - sorted[P - 2],
+        )
+    }
+
+    /// The gradient of the mean cross-entropy over `batch` equations, of which `rows` are some:
+    /// the matrices by layer, the rows of E that the keys are, and at the sum of the operands of
+    /// each row.
+    pub fn gradient(&self, rows: &[Row], batch: usize) -> Gradient {
+        let (depth, scale) = (self.depth, self.scale());
+        let mut gradient = Gradient {
+            matrices: vec![0.0; depth * W * W],
+            keys: vec![0.0; P * W],
+            draws: Vec::with_capacity(rows.len() * W),
+        };
+        for &row in rows {
+            let pass = self.forward(row);
+            let max = pass.z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let total: f64 = pass.z.iter().map(|v| (v - max).exp()).sum();
+            let mut dz: Vec<f64> = pass.z.iter().map(|v| (v - max).exp() / total).collect();
+            dz[row[2] as usize] -= 1.0;
+            dz.iter_mut().for_each(|v| *v /= batch as f64);
+            let dz = adjoint(&dz, &pass.z, pass.inv_z, self.on(Placement::LOGITS));
+            let mut dh = vec![0.0; W];
+            for q in 0..P {
+                for k in 0..W {
+                    dh[k] += dz[q] * pass.keys[q][k];
+                    gradient.keys[q * W + k] += dz[q] * pass.h[k];
+                }
+            }
+            let mut g = adjoint(&dh, &pass.h, pass.inv_h, self.on(Placement::HIDDEN));
+            for layer in (0..depth).rev() {
+                let kept = &pass.layers[layer];
+                let mut d: Vec<f64> = g.iter().map(|v| v * scale).collect();
+                d = adjoint(&d, &kept.act, kept.inv_act, self.on(Placement::BRANCH));
+                for (d, pre) in d.iter_mut().zip(&kept.pre) {
+                    if *pre <= 0.0 {
+                        *d = 0.0;
+                    }
+                }
+                let dpre = adjoint(&d, &kept.pre, kept.inv_pre, self.on(Placement::PRE_RELU));
+                let mut dn = vec![0.0; W];
+                for k in 0..W {
+                    for j in 0..W {
+                        dn[k] += dpre[j] * self.matrix(layer, k, j);
+                        gradient.matrices[layer * W * W + k * W + j] += kept.n[k] * dpre[j];
+                    }
+                }
+                let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
+                let (mut through, mut raw) = (vec![0.0; W], vec![0.0; W]);
+                for i in 0..W {
+                    if ffn {
+                        through[i] += dn[i];
+                    } else {
+                        raw[i] += dn[i];
+                    }
+                    if skip {
+                        through[i] += g[i];
+                    } else {
+                        raw[i] += g[i];
+                    }
+                }
+                if ffn || skip {
+                    let y: Vec<f64> = kept.x.iter().map(|v| v * kept.inv_x).collect();
+                    let back = adjoint(&through, &y, kept.inv_x, true);
+                    g = back.iter().zip(&raw).map(|(a, b)| a + b).collect();
+                } else {
+                    g = raw;
+                }
+            }
+            gradient.draws.extend(g);
+        }
+        gradient
+    }
+
+    /// The gradient of E, from the gradients of the keys and at the operands of `rows`: the
+    /// readout takes row `q` of E as its key, and the operands of a row are E[a] and the rotated
+    /// E[b]. The gradient of a normalized site comes back through the norm of its row of E.
+    pub fn e_gradient(&self, rows: &[Row], gradient: &Gradient) -> Vec<f64> {
+        let mut result = vec![0.0; P * W];
+        for word in 0..P {
+            let value = self.word(word);
+            let norm_inv = norm(&value, true).1;
+            let y: Vec<f64> = value.iter().map(|v| v * norm_inv).collect();
+            let mut through = vec![0.0; W];
+            let mut raw = vec![0.0; W];
+            let add = |target: &mut [f64], on: bool, through: &mut [f64], raw: &mut [f64]| {
+                let into = if on { through } else { raw };
+                into.iter_mut().zip(target).for_each(|(a, b)| *a += *b);
+            };
+            for (index, row) in rows.iter().enumerate() {
+                let dx = &gradient.draws[index * W..(index + 1) * W];
+                if row[0] as usize == word {
+                    let mut numerator = dx.to_vec();
+                    add(
+                        &mut numerator,
+                        self.on(Placement::NUMERATOR),
+                        &mut through,
+                        &mut raw,
+                    );
+                }
+                if row[1] as usize == word {
+                    // The adjoint of the rotation J, at E[b].
+                    let mut denominator: Vec<f64> = (0..W)
+                        .map(|i| if i % 2 == 0 { dx[i + 1] } else { -dx[i - 1] })
+                        .collect();
+                    add(
+                        &mut denominator,
+                        self.on(Placement::DENOMINATOR),
+                        &mut through,
+                        &mut raw,
+                    );
+                }
+            }
+            let mut class = gradient.keys[word * W..(word + 1) * W].to_vec();
+            add(
+                &mut class,
+                self.on(Placement::CLASS),
+                &mut through,
+                &mut raw,
+            );
+            let through = adjoint(&through, &y, norm_inv, true);
+            // The norms have an adjoint only if some site of the row is normalized.
+            let normalized = self.on(Placement::NUMERATOR)
+                || self.on(Placement::DENOMINATOR)
+                || self.on(Placement::CLASS);
+            for i in 0..W {
+                result[word * W + i] = raw[i] + if normalized { through[i] } else { 0.0 };
+            }
+        }
+        result
+    }
+}
+
+/// What the rows of a batch contribute to a gradient.
+pub(super) struct Gradient {
+    pub matrices: Vec<f64>,
+    pub keys: Vec<f64>,
+    pub draws: Vec<f64>,
+}
+
+/// The AdamW update of one weight, from its value, the moments and the gradient. `step` is the
+/// number of the update, from one.
+pub(super) struct Adam {
+    pub rate: f64,
+    pub decay: f64,
+    pub step: u32,
+}
+
+impl Adam {
+    /// The new value of a weight, and its moments.
+    pub fn step(&self, value: f64, m: f64, v: f64, g: f64) -> (f64, f64, f64) {
+        let rate = self.rate * (f64::from(self.step) / 10.0).min(1.0);
+        let m = m + 0.1 * (g - m);
+        let v = 0.98 * v + 0.02 * g * g;
+        let step = self.step as i32;
+        let (bc1, bc2) = (1.0 - 0.9f64.powi(step), 1.0 - 0.98f64.powi(step));
+        let update = rate * m / bc1 / (v.sqrt() / bc2.sqrt() + 1e-8);
+        (value * (1.0 - rate * self.decay) - update, m, v)
+    }
+}
