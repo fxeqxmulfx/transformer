@@ -100,6 +100,38 @@ private theorem abs_primeCountAP_sub_logIntegral_le (r : ZMod 97) {C x : ℝ}
         ((2 * C + k) / Real.log 2) * (Real.sqrt x * Real.log x) := add_le_add le_rfl hsmall
     _ = _ := by dsimp [k]; ring
 
+/-- The prime-power gap in any residue class is bounded by the gap of the
+ordinary Chebyshev functions. See Lee, arXiv:2301.13457, Corollary 4.4. -/
+theorem psiAP_sub_thetaAP_le (r : ZMod 97) {x : ℝ} (hx : 2 ≤ x) :
+    Chebyshev.psiAP 97 r x - Chebyshev.thetaAP 97 r x ≤
+      2 * Real.log 4 / Real.log 2 ^ 2 * Real.sqrt x * Real.log x ^ 2 := by
+  have hgap : Chebyshev.psiAP 97 r x - Chebyshev.thetaAP 97 r x ≤ ψ x - θ x := by
+    rw [← Chebyshev.sum_psiAP (q := 97) x, ← Chebyshev.sum_thetaAP (q := 97) x,
+      ← Finset.sum_sub_distrib]
+    exact Finset.single_le_sum
+      (f := fun r : ZMod 97 => Chebyshev.psiAP 97 r x - Chebyshev.thetaAP 97 r x)
+      (fun a _ => sub_nonneg.mpr (Chebyshev.thetaAP_le_psiAP 97 a x))
+      (Finset.mem_univ r)
+  have hp : x ^ ((1 : ℝ) / 3) ≤ Real.sqrt x := by
+    rw [Real.sqrt_eq_rpow]
+    exact Real.rpow_le_rpow_of_exponent_le (by linarith) (by norm_num)
+  have hl : 0 < Real.log 2 := Real.log_pos one_lt_two
+  have hu : 1 ≤ Real.log x / Real.log 2 :=
+    (le_div_iff₀ hl).2 (by simpa using Real.log_le_log (by norm_num) hx)
+  have hu₂ : Real.log x / Real.log 2 ≤ (Real.log x / Real.log 2) ^ 2 := by
+    nlinarith [mul_nonneg (sub_nonneg.mpr hu) (zero_le_one.trans hu)]
+  have hmax : max (Real.log x / Real.log 2 - 2) 0 ≤ (Real.log x / Real.log 2) ^ 2 :=
+    max_le ((sub_le_self _ (by norm_num)).trans hu₂) (sq_nonneg _)
+  have hlarge : ψ x - θ x ≤ 2 * Real.log 4 / Real.log 2 ^ 2 * Real.sqrt x * Real.log x ^ 2 := by
+    calc _ ≤ Real.log 4 * (Real.sqrt x + max (Real.log x / Real.log 2 - 2) 0 *
+          x ^ ((1 : ℝ) / 3)) := Chebyshev.psi_sub_theta_le_log_four_mul (by linarith)
+      _ ≤ Real.log 4 * ((Real.log x / Real.log 2) ^ 2 * Real.sqrt x +
+            (Real.log x / Real.log 2) ^ 2 * Real.sqrt x) := by
+          gcongr
+          simpa using mul_le_mul_of_nonneg_right (hu.trans hu₂) (Real.sqrt_nonneg x)
+      _ = _ := by rw [div_pow]; ring
+  exact hgap.trans hlarge
+
 /-- Lee, arXiv:2301.13457, Corollary 1.1. The residue-class von Mangoldt bound
 `ψ(x; 97, r) = x / 96 + O(√x log² x)` gives the stated error for the number of
 prime numerators. Removing prime powers and summing by parts are unconditional. -/
@@ -116,31 +148,6 @@ theorem exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP
     by dsimp [D]; positivity, fun b q hb hq x hx => ?_⟩
   have hθ (x : ℝ) (hx : 2 ≤ x) :
       |Chebyshev.thetaAP 97 (b * q) x - x / 96| ≤ D * Real.sqrt x * Real.log x ^ 2 := by
-    have hgap : Chebyshev.psiAP 97 (b * q) x - Chebyshev.thetaAP 97 (b * q) x ≤ ψ x - θ x := by
-      rw [← Chebyshev.sum_psiAP (q := 97) x, ← Chebyshev.sum_thetaAP (q := 97) x,
-        ← Finset.sum_sub_distrib]
-      exact Finset.single_le_sum
-        (f := fun r : ZMod 97 => Chebyshev.psiAP 97 r x - Chebyshev.thetaAP 97 r x)
-        (fun a _ => sub_nonneg.mpr (Chebyshev.thetaAP_le_psiAP 97 a x))
-        (Finset.mem_univ (b * q))
-    have hp : x ^ ((1 : ℝ) / 3) ≤ Real.sqrt x := by
-      rw [Real.sqrt_eq_rpow]
-      exact Real.rpow_le_rpow_of_exponent_le (by linarith) (by norm_num)
-    have hl : 0 < Real.log 2 := Real.log_pos one_lt_two
-    have hu : 1 ≤ Real.log x / Real.log 2 :=
-      (le_div_iff₀ hl).2 (by simpa using Real.log_le_log (by norm_num) hx)
-    have hu₂ : Real.log x / Real.log 2 ≤ (Real.log x / Real.log 2) ^ 2 := by
-      nlinarith [mul_nonneg (sub_nonneg.mpr hu) (zero_le_one.trans hu)]
-    have hmax : max (Real.log x / Real.log 2 - 2) 0 ≤ (Real.log x / Real.log 2) ^ 2 :=
-      max_le ((sub_le_self _ (by norm_num)).trans hu₂) (sq_nonneg _)
-    have hlarge : ψ x - θ x ≤ 2 * Real.log 4 / Real.log 2 ^ 2 * Real.sqrt x * Real.log x ^ 2 := by
-      calc _ ≤ Real.log 4 * (Real.sqrt x + max (Real.log x / Real.log 2 - 2) 0 *
-            x ^ ((1 : ℝ) / 3)) := Chebyshev.psi_sub_theta_le_log_four_mul (by linarith)
-        _ ≤ Real.log 4 * ((Real.log x / Real.log 2) ^ 2 * Real.sqrt x +
-              (Real.log x / Real.log 2) ^ 2 * Real.sqrt x) := by
-            gcongr
-            simpa using mul_le_mul_of_nonneg_right (hu.trans hu₂) (Real.sqrt_nonneg x)
-        _ = _ := by rw [div_pow]; ring
     have hnonneg := sub_nonneg.mpr (Chebyshev.thetaAP_le_psiAP (q := 97) (a := b * q) (x := x))
     calc _ ≤ |Chebyshev.psiAP 97 (b * q) x - x / 96| +
           (Chebyshev.psiAP 97 (b * q) x - Chebyshev.thetaAP 97 (b * q) x) := by
@@ -152,7 +159,7 @@ theorem exists_abs_primeDivisionCount_sub_logIntegral_le_of_psiAP
       _ ≤ _ := by
         dsimp [D]
         rw [add_mul, add_mul]
-        exact add_le_add (hψ _ (mul_ne_zero hb hq) x hx) (hgap.trans hlarge)
+        exact add_le_add (hψ _ (mul_ne_zero hb hq) x hx) (psiAP_sub_thetaAP_le (b * q) hx)
   rw [primeDivisionCount_eq_primeCountAP b q hb]
   exact abs_primeCountAP_sub_logIntegral_le (b * q) hD hx hθ
 

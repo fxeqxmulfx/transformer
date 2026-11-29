@@ -4,6 +4,8 @@ public import Transformer.Grokking.FiniteRecovery.PrimeDivision.RieszFormula
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.RieszCorrections
 public import Mathlib.NumberTheory.Chebyshev
 public import Statements
+import TauCeti.NumberTheory.DirichletCharacter.LFunction.GRH
+import TauCeti.NumberTheory.LSeries.RiemannZeta.RiemannHypothesis
 import TauCeti.NumberTheory.LFunctions.Zeros.Completion.Dirichlet.Growth
 import TauCeti.NumberTheory.LFunctions.Zeros.Completion.Dirichlet.Zeros
 
@@ -26,8 +28,9 @@ private theorem sqrt_mul_log_sq_le {x y : ℝ} (hx : 2 ≤ x) (hxy : x ≤ y) :
   have hl : 0 ≤ Real.log x := Real.log_nonneg (by linarith)
   gcongr
 
-private theorem exists_norm_rieszDifference_dirichlet_le (grh : DirichletLZerosOnLine)
-    {N : ℕ} [NeZero N] (χ : DirichletCharacter ℂ N) (hp : χ.IsPrimitive) (hχ : χ ≠ 1) :
+private theorem exists_norm_rieszDifference_dirichlet_le
+    {N : ℕ} [NeZero N] (χ : DirichletCharacter ℂ N) (hp : χ.IsPrimitive) (hχ : χ ≠ 1)
+    (hzeros : ∀ z : ℂ, 0 < z.re → z.re < 1 → χ.LFunction z = 0 → z.re = 1 / 2) :
     ∃ B > 0, ∀ x ≥ 2, ‖rieszDifference (χ.rieszZeroSide hp) x‖ ≤
       B * Real.sqrt x * Real.log x ^ 2 := by
   obtain ⟨C, hC, hg⟩ := exists_norm_dirichletData_completed_le_exp_mul_log χ hp hχ
@@ -41,7 +44,7 @@ private theorem exists_norm_rieszDifference_dirichlet_le (grh : DirichletLZerosO
     exact hg z
   have hline (z : ℂ) (hz : F z = 0) : z.re = 1 / 2 := by
     have hz' := re_mem_Ioo_of_dirichletData_entireCompletion_eq_zero χ hp hz
-    exact grh N χ z hz'.1 hz'.2 ((dirichletData_entireCompletion_eq_zero_iff χ hp hχ hz'.1).1 hz)
+    exact hzeros z hz'.1 hz'.2 ((dirichletData_entireCompletion_eq_zero_iff χ hp hχ hz'.1).1 hz)
   obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_zeroSeries_le hd hF₀ hC hFg hline
   have ha : 1 ≤ χ.gammaPoleOffset := by
     rcases χ.even_or_odd with he | ho
@@ -53,12 +56,13 @@ private theorem exists_norm_rieszDifference_dirichlet_le (grh : DirichletLZerosO
 
 /-- GRH bounds the unsmoothed twisted von Mangoldt sum for a primitive
 nonprincipal Dirichlet character. See Lee, arXiv:2301.13457, Theorem 4.3. -/
-theorem exists_norm_twist_vonMangoldt_le_of_grh (grh : DirichletLZerosOnLine)
-    {N : ℕ} [NeZero N] (χ : DirichletCharacter ℂ N) (hp : χ.IsPrimitive) (hχ : χ ≠ 1) :
+theorem exists_norm_twist_vonMangoldt_le_of_criticalLine
+    {N : ℕ} [NeZero N] (χ : DirichletCharacter ℂ N) (hp : χ.IsPrimitive) (hχ : χ ≠ 1)
+    (hzeros : ∀ z : ℂ, 0 < z.re → z.re < 1 → χ.LFunction z = 0 → z.re = 1 / 2) :
     ∃ B > 0, ∀ x : ℝ, 2 ≤ x →
       ‖∑ n ∈ Finset.Ioc 0 ⌊x⌋₊, χ n * (vonMangoldt n : ℂ)‖ ≤
         B * Real.sqrt x * Real.log x ^ 2 := by
-  obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_dirichlet_le grh χ hp hχ
+  obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_dirichlet_le χ hp hχ hzeros
   refine ⟨B, hB, fun x hx => ?_⟩
   let n := ⌊x⌋₊
   let a := (fun n : ℕ => χ n) * fun n => (vonMangoldt n : ℂ)
@@ -82,7 +86,15 @@ theorem exists_norm_twist_vonMangoldt_le_of_grh (grh : DirichletLZerosOnLine)
     rw [mul_assoc, mul_assoc]
     exact mul_le_mul_of_nonneg_left (sqrt_mul_log_sq_le hn (Nat.floor_le (by linarith))) hB.le)
 
-private theorem exists_norm_rieszDifference_zeta_le (grh : DirichletLZerosOnLine) :
+/-- Lee, arXiv:2301.13457, Theorem 4.3 for a primitive nonprincipal character under GRH. -/
+theorem exists_norm_twist_vonMangoldt_le_of_grh (grh : DirichletLZerosOnLine)
+    {N : ℕ} [NeZero N] (χ : DirichletCharacter ℂ N) (hp : χ.IsPrimitive) (hχ : χ ≠ 1) :
+    ∃ B > 0, ∀ x : ℝ, 2 ≤ x →
+      ‖∑ n ∈ Finset.Ioc 0 ⌊x⌋₊, χ n * (vonMangoldt n : ℂ)‖ ≤
+        B * Real.sqrt x * Real.log x ^ 2 :=
+  exists_norm_twist_vonMangoldt_le_of_criticalLine χ hp hχ (grh N χ)
+
+private theorem exists_norm_rieszDifference_zeta_le (rh : RiemannHypothesis) :
     ∃ B > 0, ∀ x ≥ 2, ‖rieszDifference riemannZetaRieszZeroSide x‖ ≤
       B * Real.sqrt x * Real.log x ^ 2 := by
   obtain ⟨C, hC, hg⟩ := exists_norm_zetaEntireCompletion_le_exp_mul_log
@@ -93,8 +105,8 @@ private theorem exists_norm_rieszDifference_zeta_le (grh : DirichletLZerosOnLine
     have hΛ : completedRiemannZeta z = 0 :=
       (mul_eq_zero.mp ((zetaEntireCompletion_eq_mul h₀ h₁).symm.trans hz)).resolve_left
         (mul_ne_zero h₀ (sub_ne_zero.mpr h₁))
-    apply grh 1 (1 : DirichletCharacter ℂ 1) z hstrip.1 hstrip.2
-    rw [DirichletCharacter.LFunction_modOne_eq, riemannZeta_def_of_ne_zero h₀, hΛ, zero_div]
+    apply riemannHypothesis_iff_mem_Ioo.mp rh z _ hstrip
+    rw [riemannZeta_def_of_ne_zero h₀, hΛ, zero_div]
   obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_zeroSeries_le
     differentiable_zetaEntireCompletion (by simp) hC hg hline
   simpa only [funext riemannZetaRieszZeroSide_def, zero_mul, add_zero] using
@@ -108,12 +120,11 @@ private theorem psi_eq_rieszDifference (n : ℕ) :
   simpa using (Finset.sum_Ioc_add_eq_sum_Icc (f := fun k => (vonMangoldt k : ℂ))
     (Nat.zero_le n)).symm
 
-/-- The principal von Mangoldt estimate for the zeta function. GRH at modulus one
-supplies the critical-line statement. See Lee, arXiv:2301.13457, §4. -/
-theorem exists_norm_psi_sub_le_of_grh (grh : DirichletLZerosOnLine) :
+/-- The principal von Mangoldt estimate from the Riemann hypothesis. See Lee, arXiv:2301.13457, §4. -/
+theorem exists_norm_psi_sub_le_of_rh (rh : RiemannHypothesis) :
     ∃ B > 0, ∀ x ≥ 2, ‖(Chebyshev.psi x : ℂ) - (x : ℂ)‖ ≤
       B * Real.sqrt x * Real.log x ^ 2 := by
-  obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_zeta_le grh
+  obtain ⟨B, hB, hb⟩ := exists_norm_rieszDifference_zeta_le rh
   let A := 1 / Real.log 2 ^ 2 + 1 / Real.log 2
   refine ⟨B + 2 * A, by dsimp [A]; positivity, fun x hx => ?_⟩
   let n := ⌊x⌋₊
@@ -147,5 +158,12 @@ theorem exists_norm_psi_sub_le_of_grh (grh : DirichletLZerosOnLine) :
     (by linarith [Real.log_nonneg (show 1 ≤ x by linarith)] : 1 ≤ 1 + Real.log x).trans
       (one_add_log_le_sqrt_mul_log_sq hx)
   nlinarith only [hm, hc]
+
+/-- The principal estimate under Dirichlet GRH, using modulus one for zeta. -/
+theorem exists_norm_psi_sub_le_of_grh (grh : DirichletLZerosOnLine) :
+    ∃ B > 0, ∀ x ≥ 2, ‖(Chebyshev.psi x : ℂ) - (x : ℂ)‖ ≤ B * Real.sqrt x * Real.log x ^ 2 :=
+  exists_norm_psi_sub_le_of_rh ((DirichletCharacter.dirichletGRH_modOne_iff 1).mp
+    ((DirichletCharacter.dirichletGRH_iff_mem_Ioo (1 : DirichletCharacter ℂ 1)).mpr
+      fun s hz hs => grh 1 1 s hs.1 hs.2 hz))
 
 end Transformer.Grokking.FiniteRecovery

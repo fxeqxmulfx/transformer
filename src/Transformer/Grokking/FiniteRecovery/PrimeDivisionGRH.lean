@@ -3,6 +3,7 @@ module
 public import Transformer.Grokking.FiniteRecovery.PrimeDivisionEstimate
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.VonMangoldtOnCriticalLine
 public import Mathlib.NumberTheory.LSeries.PrimesInAP
+public import TauCeti.NumberTheory.DirichletCharacter.LFunction.GRH
 import Mathlib.NumberTheory.DirichletCharacter.Bounds
 import TauCeti.NumberTheory.DirichletCharacter.Quadratic
 import Transformer.GRH
@@ -33,7 +34,7 @@ local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
   classical
   exact twistedVonMangoldtSum97 χ x - (if χ = 1 then (x : ℂ) else 0)
 
-private theorem primeDivision_psiAP_bound_of_twistedVonMangoldt
+theorem primeDivision_psiAP_bound_of_twistedVonMangoldt
     (bound : ∃ C > 0, ∀ (χ : DirichletCharacter ℂ 97) (x : ℝ), 2 ≤ x →
       ‖twistedVonMangoldtError97 χ x‖ ≤ C * Real.sqrt x * Real.log x ^ 2) :
     ∃ C > 0, ∀ r : ZMod 97, r ≠ 0 → ∀ x ≥ 2,
@@ -106,11 +107,11 @@ private theorem twistedVonMangoldtSum97_one (x : ℝ) :
   · simp [hn, MulChar.map_zero]
   · simp [hn, MulChar.one_apply (isUnit_iff_ne_zero.mpr hn)]
 
-private theorem exists_norm_twistedVonMangoldtError97_one_le (grh : DirichletLZerosOnLine) :
+private theorem exists_norm_twistedVonMangoldtError97_one_le (rh : RiemannHypothesis) :
     ∃ C > 0, ∀ x ≥ 2, ‖twistedVonMangoldtError97 1 x‖ ≤
       C * Real.sqrt x * Real.log x ^ 2 := by
   classical
-  obtain ⟨B, hB, hψ⟩ := exists_norm_psi_sub_le_of_grh grh
+  obtain ⟨B, hB, hψ⟩ := exists_norm_psi_sub_le_of_rh rh
   let A := 1 / Real.log 2 ^ 2 + 1 / Real.log 2
   refine ⟨B + A, by dsimp [A]; positivity, fun x hx => ?_⟩
   have hp : Nat.Prime 97 := Fact.out
@@ -127,7 +128,8 @@ private theorem exists_norm_twistedVonMangoldtError97_one_le (grh : DirichletLZe
 
 /-- The fixed-level version of Lee, arXiv:2301.13457, Theorem 4.3.
 A single constant works for all the characters modulo `97`. -/
-theorem exists_norm_twistedVonMangoldtError97_le_of_grh (grh : DirichletLZerosOnLine) :
+theorem exists_norm_twistedVonMangoldtError97_le_of_level_grh
+    (grh : ∀ χ : DirichletCharacter ℂ 97, TauCeti.DirichletGRH χ) :
     ∃ C > 0, ∀ (χ : DirichletCharacter ℂ 97) (x : ℝ), 2 ≤ x →
       ‖twistedVonMangoldtError97 χ x‖ ≤ C * Real.sqrt x * Real.log x ^ 2 := by
   classical
@@ -136,14 +138,22 @@ theorem exists_norm_twistedVonMangoldtError97_le_of_grh (grh : DirichletLZerosOn
         C * Real.sqrt x * Real.log x ^ 2 := by
     by_cases he : χ = 1
     · subst χ
-      exact exists_norm_twistedVonMangoldtError97_one_le grh
+      exact exists_norm_twistedVonMangoldtError97_one_le (TauCeti.dirichletGRH_one_iff.mp (grh 1))
     · have hp := DirichletCharacter.isPrimitive_of_ne_one_of_prime (show Nat.Prime 97 from Fact.out) he
       simpa only [twistedVonMangoldtError97, ite_eq_right he, sub_zero, twistedVonMangoldtSum97] using
-        exists_norm_twist_vonMangoldt_le_of_grh grh χ hp he
+        exists_norm_twist_vonMangoldt_le_of_criticalLine χ hp he
+          (fun z h₀ h₁ hz => (χ.dirichletGRH_iff_mem_Ioo.mp (grh χ)) z hz ⟨h₀, h₁⟩)
   choose C hC hbound using hex
   refine ⟨∑ χ, C χ, Finset.sum_pos (fun χ _ => hC χ) Finset.univ_nonempty, fun χ x hx => (hbound χ x hx).trans ?_⟩
   have hsum : C χ ≤ ∑ η, C η := single_le_sum (fun η _ => (hC η).le) (mem_univ χ)
   gcongr
+
+/-- Global Dirichlet GRH supplies the critical-line hypothesis at level 97. -/
+theorem exists_norm_twistedVonMangoldtError97_le_of_grh (grh : DirichletLZerosOnLine) :
+    ∃ C > 0, ∀ (χ : DirichletCharacter ℂ 97) (x : ℝ), 2 ≤ x →
+      ‖twistedVonMangoldtError97 χ x‖ ≤ C * Real.sqrt x * Real.log x ^ 2 :=
+  exists_norm_twistedVonMangoldtError97_le_of_level_grh fun χ =>
+    χ.dirichletGRH_iff_mem_Ioo.mpr fun z hz hs => grh 97 χ z hs.1 hs.2 hz
 
 /-- A single error constant works for all nonzero denominators, nonzero quotients,
 and real cutoffs at least two under GRH. See Lee, arXiv:2301.13457, Corollary 1.1. -/
