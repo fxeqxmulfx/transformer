@@ -49,10 +49,6 @@ pub(super) struct Layer {
     pub up: Projection,
     pub down: Projection,
     pub score: usize,
-    /// The complex vectors that project each normalized skip to its scalar write gate.
-    pub write_gates: [usize; 2],
-    /// The same for the skip gates.
-    pub skip_gates: [usize; 2],
 }
 
 impl Layer {
@@ -84,7 +80,7 @@ impl Parameters {
             .map(|_| rng.gauss(0.0, 0.02) as f32)
             .collect();
         values.resize(embed_size + frequencies, 0.0);
-        let mut layers: Vec<_> = (0..cfg.layers)
+        let layers: Vec<_> = (0..cfg.layers)
             .map(|_| {
                 let score = values.len();
                 values.extend(SCORE_INIT);
@@ -99,22 +95,11 @@ impl Parameters {
                     gate: projection(width, 4 * width),
                     up: projection(width, 4 * width),
                     down: projection(4 * width, width),
-                    write_gates: [0; 2],
-                    skip_gates: [0; 2],
                 }
             })
             .collect();
-        // The checkpoint layout pads to an even count before the gates.
+        // The flat AdamW buffers are updated in pairs of real coordinates.
         values.resize(values.len().next_multiple_of(2), 0.0);
-        for layer in &mut layers {
-            let mut gate_vectors = || {
-                let start = values.len();
-                values.resize(start + 4 * width, 0.0);
-                [start, start + 2 * width]
-            };
-            layer.write_gates = gate_vectors();
-            layer.skip_gates = gate_vectors();
-        }
         let count = values.len();
         Ok(Self {
             value: cuda.upload(&values)?,

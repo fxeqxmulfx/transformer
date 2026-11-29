@@ -1,6 +1,6 @@
 //! Argand's complex decoder and tied vocabulary readout on Kernite.
 //!
-//! One model trains here: skip and write gates around every sublayer, score
+//! One model trains here: additive complex residuals, score
 //! multipliers starting at `1 + 0i`, and the clipped momentum steps of the
 //! Lean `fullGradientMomentumRun` on the full training gradient plus
 //! `PENALTY * x`. Earlier residual, score and optimizer variants are in
@@ -12,6 +12,7 @@ pub(crate) mod muon;
 mod muon_kernels;
 pub(crate) mod page;
 mod reduction;
+#[cfg(test)]
 mod residual;
 pub(crate) mod rmsprop;
 mod row_clip;
@@ -23,15 +24,14 @@ mod weights;
 pub(crate) use crate::Result;
 use crate::{base_ops, optimizer_kernels, random::Random, stable_loss, suite::Shape};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
-use residual::Sublayer;
-use tape::{Context, Pair, Tape};
+use tape::{Context, Pair, Rms, Tape};
 use weights::Parameters;
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
 /// The forward graph used by every training and checkpoint reader in this build.
-pub const MODEL: &str = "argand-skip-write-rms72-tied-score-init-one";
+pub const MODEL: &str = "argand-additive-attention-rms72-ffn-rms28-tied-score-init-one";
 
 /// The coefficient λ of the penalty `(λ/2)‖x‖²` in the full-gradient objective.
 pub const PENALTY: f32 = 1e-4;
@@ -259,12 +259,12 @@ impl Engine {
             .recip();
         for _ in 0..self.repeat {
             for layer in &p.layers {
-                let attention = Sublayer::read(tape, &ctx, p, layer, 0, x, width)?;
+                let skip = tape.rms(&ctx, x, width, Rms::Complex)?;
                 let q = layer.q.project(tape, &ctx, p, x, rows)?;
                 let k = layer.k.project(tape, &ctx, p, x, rows)?;
                 let v = layer.v.project(tape, &ctx, p, x, rows)?;
-                let q = tape.rms(&ctx, q, head_width)?;
-                let k = tape.rms(&ctx, k, head_width)?;
+                let q = tape.rms(&ctx, q, head_width, Rms::Complex)?;
+                let k = tape.rms(&ctx, k, head_width, Rms::Complex)?;
                 let q = tape.rotate(&ctx, q)?;
                 let k = tape.rotate(&ctx, k)?;
                 let q = tape
@@ -281,14 +281,16 @@ impl Engine {
                 let a = tape.mm(&ctx, score.matrix(batch * heads, length, length), v)?;
                 let a = tape.heads(&ctx, a, true)?;
                 let a = layer.o.project(tape, &ctx, p, a, rows)?;
-                x = attention.write(tape, &ctx, a, scale)?;
+                let attention_sum = tape.sum(&ctx, skip, a, scale)?;
+                x = tape.rms(&ctx, attention_sum, width, Rms::Complex)?;
 
-                let ffn = Sublayer::read(tape, &ctx, p, layer, 1, x, width)?;
-                let g = layer.gate.project(tape, &ctx, p, x, rows)?;
-                let u = layer.up.project(tape, &ctx, p, x, rows)?;
+                let n = tape.rms(&ctx, x, width, Rms::Rotate90)?;
+                let g = layer.gate.project(tape, &ctx, p, n, rows)?;
+                let g = tape.rms(&ctx, g, layer.gate.layout().2, Rms::Rotate90)?;
+                let u = layer.up.project(tape, &ctx, p, n, rows)?;
                 let f = tape.product(&ctx, g, u)?;
                 let f = layer.down.project(tape, &ctx, p, f, rows)?;
-                x = ffn.write(tape, &ctx, f, scale)?;
+                x = tape.sum(&ctx, n, f, scale)?;
             }
         }
         Ok(x)
@@ -554,8 +556,7 @@ pub fn check() -> Result<()> {
     println!(
         "Tiled complex products equal the 16 x 16 kernel's with k whole, and agree within {products:.1e} of the largest value with k split"
     );
-    let mut initial = engine.weights()?;
-    let width = engine.shape.width;
+    let initial = engine.weights()?;
     if engine
         .parameters
         .layers
@@ -571,38 +572,17 @@ pub fn check() -> Result<()> {
     engine.forward(&[1], &[2], 1, 1)?;
     let logits = engine.logits.part(..6).ok_or("logit capacity")?.read()?;
     let loss = engine.losses(1)?[0];
+    // Only one real coordinate survives. The last FFN skip brings it to
+    // sqrt(real width) up to the epsilon correction.
+    let expected = (2.0 * engine.shape.width as f32).sqrt() * 0.125;
     if engine.predictions.read()?[0] != 2
         || !loss.is_finite()
-        || (logits[2] - 0.5).abs() > 1e-5
-        || (logits[1] - 0.25).abs() > 1e-5
+        || (logits[2] - expected).abs() > 1e-5
+        || (logits[1] - expected / 2.0).abs() > 1e-5
     {
         return Err("the tied classifier failed to predict the unseen token".into());
     }
 
-    // Each layer appends its attention and FFN write gates, then its two skip
-    // gates, after all other coordinates. All start at zero.
-    let gates = 8 * width * engine.shape.layers;
-    let first_gate = initial.len() - gates;
-    let offsets: Vec<_> = engine
-        .parameters
-        .layers
-        .iter()
-        .flat_map(|layer| layer.write_gates.into_iter().chain(layer.skip_gates))
-        .collect();
-    if initial[first_gate..].iter().any(|&v| v != 0.0)
-        || offsets
-            .iter()
-            .enumerate()
-            .any(|(j, &at)| at != first_gate + 2 * width * j)
-    {
-        return Err("the gate vectors are not the trailing zero coordinates".into());
-    }
-    // Exercise the input and parameter adjoints away from the identity.
-    for &at in &offsets {
-        for (j, value) in initial[at..at + 2 * width].iter_mut().enumerate() {
-            *value = 0.01 * ((j % 7) as f32 - 3.0);
-        }
-    }
     engine.restore(&initial)?;
     let tokens = [1, 2, 3, 3, 1, 0];
     let labels = [2, 3, 4, u32::MAX, 5, 2];
@@ -643,12 +623,6 @@ pub fn check() -> Result<()> {
     engine.forward(&tokens, &labels, 2, 3)?;
     engine.backward()?;
     let gradient = engine.parameters.grad.read()?;
-    for &at in &offsets {
-        let g = &gradient[at..at + 2 * width];
-        if (0..2).any(|coord| g[coord..].iter().step_by(2).all(|x| x.abs() < 1e-6)) {
-            return Err("missing real or imaginary token-gate gradient".into());
-        }
-    }
     if !gradient.iter().all(|g| g.is_finite())
         || !gradient[2 * 4 * 16..2 * 5 * 16]
             .iter()
@@ -668,18 +642,15 @@ pub fn check() -> Result<()> {
     for trial in 0..5 {
         let mut direction: Vec<_> = initial.iter().map(|_| rng.gauss(0.0, 1.0) as f32).collect();
         if trial >= 3 {
-            // Trial 3 probes the write gates alone. Trial 4 probes the skip gates alone.
-            direction[..first_gate].fill(0.0);
+            // Probe the two FFN projections separately to check the gate RMS adjoint.
+            let mut projected = vec![0.0; direction.len()];
             for layer in &engine.parameters.layers {
-                let excluded = if trial == 3 {
-                    layer.skip_gates
-                } else {
-                    layer.write_gates
-                };
-                for at in excluded {
-                    direction[at..at + 2 * width].fill(0.0);
-                }
+                let projection = if trial == 3 { &layer.gate } else { &layer.up };
+                let (offset, inputs, outputs) = projection.layout();
+                let range = offset..offset + 2 * inputs * outputs;
+                projected[range.clone()].copy_from_slice(&direction[range]);
             }
+            direction = projected;
         }
         let delta = 0.0002;
         let mut losses = [0.0; 2];

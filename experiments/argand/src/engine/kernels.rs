@@ -336,54 +336,86 @@ pub(super) mod device {
     }
 
     // One warp per row, looping over its two real coordinates per complex number.
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn rms<const BACK: bool>(
-        y: *mut f32, x: *const f32, dy: *const f32, width: u32, gain: f32,
+    // `gain` is the reciprocal real width for Rotate90 and sqrt(complex width) otherwise.
+    #[instances((false, false), (true, false), (false, true), (true, true))]
+    pub unsafe extern "ptx-kernel" fn rms<const BACK: bool, const ROTATE90: bool>(
+        y: *mut f32,
+        x: *const f32,
+        dy: *const f32,
+        width: u32,
+        gain: f32,
     ) {
-        let (row,lane,j,base,at): (u32,u32,u32,u32,u32);
-        mov.u32(row,ctaid.x); mov.u32(lane,tid.x);
-        mul.lo.u32(base,row,width);
-        mov.u32(j,lane);
-        let (square,dot,v,g): (f32,f32,f32,f32);
-        mov.f32(square,0.0); mov.f32(dot,0.0);
+        let (row, lane, j, base, at): (u32, u32, u32, u32, u32);
+        mov.u32(row, ctaid.x);
+        mov.u32(lane, tid.x);
+        mul.lo.u32(base, row, width);
+        mov.u32(j, lane);
+        let (square, dot, v, g): (f32, f32, f32, f32);
+        mov.f32(square, 0.0);
+        mov.f32(dot, 0.0);
         let active: pred;
         label(reduce);
-        setp.ge.u32(active,j,width);
-        if active { bra(finish_reduce); }
-        add.u32(at,base,j);
-        load(v,x,at);
-        fma.rn.f32(square,v,v,square);
-        if BACK { load(g,dy,at); fma.rn.f32(dot,v,g,dot); }
-        add.u32(j,j,32);
+        setp.ge.u32(active, j, width);
+        if active {
+            bra(finish_reduce);
+        }
+        add.u32(at, base, j);
+        load(v, x, at);
+        fma.rn.f32(square, v, v, square);
+        if BACK {
+            load(g, dy, at);
+            fma.rn.f32(dot, v, g, dot);
+        }
+        add.u32(j, j, 32);
         bra(reduce);
         label(finish_reduce);
         reduce_sum(square);
-        sqrt.rn.f32(square,square);
-        let denom: f32;
-        add.rn.f32(denom,square,1e-6);
-        div.rn.f32(gain,gain,denom);
         if BACK {
             reduce_sum(dot);
-            setp.gt.f32(active,square,0.0);
-            if active {
-                mul.rn.f32(denom,denom,square);
-                div.rn.f32(dot,dot,denom);
-            } else { mov.f32(dot,0.0); }
         }
-        mov.u32(j,lane);
+        let denom: f32;
+        if ROTATE90 {
+            fma.rn.f32(denom, square, gain, 1e-5);
+            if BACK {
+                mul.rn.f32(dot, dot, gain);
+                div.rn.f32(dot, dot, denom);
+            }
+            sqrt.rn.f32(square, denom);
+            div.rn.f32(gain, 1.0, square);
+        } else {
+            sqrt.rn.f32(square, square);
+            add.rn.f32(denom, square, 1e-6);
+            div.rn.f32(gain, gain, denom);
+            if BACK {
+                setp.gt.f32(active, square, 0.0);
+                if active {
+                    mul.rn.f32(denom, denom, square);
+                    div.rn.f32(dot, dot, denom);
+                } else {
+                    mov.f32(dot, 0.0);
+                }
+            }
+        }
+        mov.u32(j, lane);
         label(write);
-        setp.ge.u32(active,j,width);
-        if active { ret(); }
-        add.u32(at,base,j);
-        load(v,x,at);
-        if BACK {
-            load(g,dy,at);
-            neg.f32(v,v);
-            fma.rn.f32(v,v,dot,g);
+        setp.ge.u32(active, j, width);
+        if active {
+            ret();
         }
-        mul.rn.f32(v,v,gain);
-        if BACK { accumulate(y,at,v); } else { put(y,at,v); }
-        add.u32(j,j,32);
+        add.u32(at, base, j);
+        load(v, x, at);
+        if BACK {
+            load(g, dy, at);
+            neg.f32(v, v);
+            fma.rn.f32(v, v, dot, g);
+        }
+        mul.rn.f32(v, v, gain);
+        if BACK {
+            accumulate(y, at, v);
+        } else {
+            put(y, at, v);
+        }
+        add.u32(j, j, 32);
         bra(write);
     }
 

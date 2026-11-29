@@ -1,8 +1,9 @@
 # Argand
 
-The native decoder uses the two residual RMS placements of Rotate90 mask 72
-around each attention and FFN sublayer. Both sites use Argand's complex RMS.
-[Rotate90 placement sweep](../rotate90_analytic/README.md#exhaustive-rmsnorm-sweep)
+The native decoder uses additive complex residuals. Its FFN uses the three
+RMS placements of Rotate90 mask 28. Attention uses complex RMS on its skip,
+residual sum and Q/K heads.
+[Rotate90 placement sweep](../rotate90_analytic/README.md#rmsnorm-sweep-at-a-selected-depth)
 
 ## Hyperparameters
 
@@ -13,7 +14,8 @@ around each attention and FFN sublayer. Both sites use Argand's complex RMS.
 | `layers` | Model configuration | Number of distinct layers. |
 | `repeat` | `1` in the short screen | Number of passes through the same layers. |
 | `ffn_expansion` | `4` | Ratio of the FFN intermediate width to `c`. |
-| `eps` | `1e-6` | Offset added to the vector norm in `complex_rmsnorm`. |
+| Attention epsilon | `1e-6` | Offset added to the vector norm in `complex_rmsnorm`. |
+| FFN epsilon | `1e-5` | Offset added to the mean square in `rmsnorm`. |
 | `rope_base` | `10000` | Base of the LeRoPE frequency schedule. |
 
 ### Initialization
@@ -27,15 +29,13 @@ of each part.
 | Embedding and tied output table `E` | $\mathcal N(0,0.02^2)$ per part. |
 | Attention matrices `W_Q`, `W_K`, `W_V`, `W_O` | $\mathcal N(0,0.02^2)$ per part. |
 | FFN matrices `W_g`, `W_u`, `W_F` | $\mathcal N(0,0.02^2)$ per part. |
-| Skip and write vectors `w_skip`, `w_write` in each sublayer | $0+0i$ in every entry. |
 | LeRoPE log-frequency adjustments $\alpha_m$ | $0$ for every $m$, shared across heads and layers. |
 | `s_init` of the learned score multiplier `s` | $1+0i$ in every layer. |
 | SGD velocity $v_0$ | $0$ for every real coordinate. |
 | WSD learning rate at the first update | $0$. |
 
-Both gates start at $1+0i$. At initialization the sublayer computes
-`N(N(x) + scale * F(x))`, where `N` is complex RMS. Each stress run uses one
-of the seeds `0`, `1` or `2` to initialize `E` and the attention and FFN matrices.
+Each stress run uses one of the seeds `0`, `1` or `2` to initialize `E` and
+the attention and FFN matrices.
 [Kernite parameter initialization](src/engine/weights.rs)
 
 ### Objective, optimizer and WSD
@@ -102,32 +102,15 @@ For a sequence of `T` tokens, select the corresponding rows from `E` to obtain
 `emb = E[tokens]` of shape `T × c`.
 
 Use the selected rows directly as the initial residual state `x = emb`.
-For each token vector $v$ with $c$ complex channels, the skip and residual
-sum use $N(v)=\sqrt{c}\,v/(\lVert v\rVert_2+10^{-6})$, where
-$\lVert v\rVert_2^2=\sum_{j=1}^c (\operatorname{Re}(v_j)^2+\operatorname{Im}(v_j)^2)$.
 
-## Skip and write gates
+## Residual connections
 
-Each attention and FFN sublayer learns two complex vectors `w_skip` and
-`w_write`, each of length `c`. Both gates use the same normalized skip
-vector `n`. For each token, multiply the matching complex entries of its
-row and a gate vector, sum the products, and add $1+0i$. This gives one
-complex number per token for each gate.
-
-~~~text
-skip_write_sublayer(x, w_skip, w_write, F, scale, ...):
-    n = complex_rmsnorm(x)             # T × c
-    g_skip = 1 + n @ w_skip            # T
-    g_write = 1 + n @ w_write          # T
-    y = F(x, ...)                      # T × c
-    return complex_rmsnorm(g_skip[:, None] * n + scale * (g_write[:, None] * y))
-~~~
-
-The skip gate multiplies `n`. The write gate
-multiplies the block output `y` before scaling the residual
-write. Each gate applies its token's complex number to every entry of
-that token vector. The sublayer returns a complex matrix of shape `T × c`.
-The two sublayers add $4c$ complex parameters per layer.
+For a vector $v$ of $k$ complex channels, let $\lVert v\rVert_2^2$ be the
+sum of squares over its $2k$ real coordinates. Attention uses
+$\operatorname{complex\_rmsnorm}(v)=\sqrt{k}\,v/(\lVert v\rVert_2+10^{-6})$.
+The FFN uses $\operatorname{rmsnorm}(v)=v/\sqrt{\lVert v\rVert_2^2/(2k)+10^{-5}}$.
+Both residual connections add the normalized skip and the scaled branch
+in the complex stream, using `scale = 1/sqrt(2 * layers * repeat)`.
 
 The earlier decoder at commit `17e0ca393e60` used
 `g_skip * x + scale * g_write * N(F(N(x)))`. It applied RMS to token
@@ -215,15 +198,16 @@ Si‴ = softmax(mask(real(Si″)), axis=-1) + i * softmax(mask(imag(Si″)), axi
 
 ## complex_ffn
 
-The input `x_in` is the state returned by the attention sublayer, of shape `T × c`. The
-intermediate vectors have length `m = ffn_expansion * c`.
+The shared FFN and skip input `x_in` is the RMSNorm of the attention
+residual, of shape `T × c`. The intermediate vectors have length `m =
+ffn_expansion * c`.
 With the example width, this gives `m=256`.
 
 **Step 1.** Multiply `x_in` by the learned complex matrices `W_g` and `W_u`
 of shape `c × m` to obtain `G` and `U`, both of shape `T × m`.
 
-**Step 2.** Multiply the complex numbers at matching entries of `G` and
-`U`.
+**Step 2.** Apply RMSNorm to the rows of `G`, then multiply the complex
+numbers at matching entries of the normalized `G` and `U`.
 
 **Step 3.** Multiply the result by the learned complex matrix `W_F` of shape
 `m × c` to obtain the output of shape `T × c`.
@@ -251,12 +235,10 @@ scale = 1 / sqrt(2 * L)
 
 for i in range(repeat):
     for j in range(layers):
-        x = skip_write_sublayer(
-            x, w_skip_attn[j], w_write_attn[j], complex_attention_j, scale, sin_cos
-        )
-        x = skip_write_sublayer(
-            x, w_skip_ffn[j], w_write_ffn[j], complex_ffn_j, scale
-        )
+        a = complex_attention_j(x, sin_cos)
+        x = complex_rmsnorm(complex_rmsnorm(x) + scale * a)
+        n = rmsnorm(x)
+        x = n + scale * complex_ffn_j(n)
 
 logits_re = real(x) @ real(E).T          # T × vocab_size
 logits_im = imag(x) @ imag(E).T          # T × vocab_size
@@ -267,4 +249,4 @@ loss = cross_entropy(logits, tokens)
 
 The LeRoPE tables use `c=64` and `d=16`. The short screen used each test
 case's model dimensions and supervised positions.
-[Run settings](README.md#training-and-replay) · [Residual gates](src/engine/residual.rs)
+[Run settings](README.md#training-and-replay) · [Forward pass](src/engine.rs)

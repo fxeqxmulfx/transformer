@@ -8,17 +8,17 @@ multiplier, its optimizer and its batch.
 
 ## Training and replay
 
-The native attention and FFN sublayers now use the RMS placement of Rotate90
-mask 72. With `n = complex_rmsnorm(x)`, each computes
-`complex_rmsnorm(g_skip * n + scale * g_write * F(x))`. Both gates read
-`n`. The first attention reads the raw token embeddings, and the tied
-classifier reads the last FFN's output directly. The attention heads use
-Argand's original complex RMS on Q and K.
-[Placement sweep](../rotate90_analytic/README.md#exhaustive-rmsnorm-sweep)
+The native decoder adds complex skip and write vectors directly. In the
+FFN, Rotate90 mask 28 applies RMSNorm to the vector shared by both FFN
+projections and the skip, and to the gate projection before the complex
+product. Each RMSNorm averages over the real and imaginary coordinates
+with `1e-5` inside the square root. Attention uses complex RMS on Q, K,
+its skip and its residual sum. It reads the incoming state directly. The
+tied classifier reads the last FFN's output directly.
+[Placement sweep](../rotate90_analytic/README.md#rmsnorm-sweep-at-a-selected-depth)
 
-Argand has trainable skip and write gates around every sublayer and
-starts its score multiplier at $s_0 = 1 + 0i$. The default `run` command
-uses the clipped momentum steps of Lean's `fullGradientMomentumRun`.
+Argand starts its score multiplier at $s_0 = 1 + 0i$. The default `run`
+command uses the clipped momentum update rule of Lean's `fullGradientMomentumRun`.
 Each momentum update takes the gradient of the full
 training loss plus $\frac{\lambda}{2}\lVert\theta\rVert^2$, with
 $\lambda = 10^{-4}$. The model has no configuration flags and runs on
@@ -29,7 +29,7 @@ The build checks the checkout's commit. [Pinned checkout](../phasor_value_transp
 ```sh
 cargo +stable build --locked --release
 target/release/argand check
-out=runs/argand-rms72-short
+out=runs/argand-ffn-rms28-short
 mkdir -p "$out"
 ./run_argand.sh short 1 "$out" 1000 | tee "$out/short-1000.jsonl"
 ```
@@ -54,12 +54,28 @@ a fraction of the measured time.
 
 Each update visits the training split in order, in microbatches of the
 case's batch size. Scoring uses the same batch size and scores each
-example independently. One checkpoint replayed with batches of 16, 32
-and 128 gave identical scores and losses on all 13 splits with the earlier
-placement. Use a fresh directory for mask 72. To replay or resume the
-earlier checkpoints, use their archived binary or build commit `17e0ca393e60`.
-That revision also supports the full-batch checkpoints from `e38c01a3` and
-`7399c3bb` with score initialization one and penalty 1e-4.
+example independently. Use a fresh directory for the current model. To
+replay or resume checkpoints made with mask 72 in both sublayers and
+skip/write gates, build `3a849684` or use the archived binary. Build
+`17e0ca393e60` for the earlier gated placement, including the compatible
+full-batch checkpoints from `e38c01a3` and `7399c3bb` with score
+initialization one and penalty 1e-4. One checkpoint of that earlier placement
+replayed with batches of 16, 32 and 128 gave identical scores and losses
+on all 13 splits.
+
+### Additive residuals and FFN mask 28 on the Boolean AND shift
+
+With seed 0 and full-batch clipped momentum, the current decoder first
+scored 7/7 on `validation/novel` at update 756. The independent replay
+reproduced the validation loss of 0.844822 and scored 27/64 on `test`.
+This comparison changes both the FFN normalization and the residual
+gates. The following sections give results for the earlier models.
+
+```sh
+out=$(mktemp -d runs/argand-ffn-rms28-boolean.XXXXXXXX)
+target/release/argand run suite-boolean-and-shift 0 1 "$out" 1000
+target/release/argand replay suite-boolean-and-shift 0 1 "$out"
+```
 
 ### Mask 72 on the Boolean AND shift
 
@@ -1948,13 +1964,12 @@ jq -s 'sort_by(.identity.model,.identity.seed)' "$out"/*/"$task"/seed*/result.js
 #### Skip and write gates with AMSGradW
 
 At commit 7399c3bb the Argand commands selected `skip-write-gate` by
-default. These gates are the residual of this crate. Each attention
+default. Each attention
 and FFN sublayer computes both complex gates from the normalized incoming
 token vector. The skip gate multiplies the incoming residual and the write
 gate multiplies the normalized block output before scaling the write.
 The two vectors in each sublayer start at zero, giving both gates an
 initial value of `1 + 0i`.
-[Architecture](ARGAND.md)
 
 At that commit Argand defaulted to minibatch SGD with momentum `0.9`, zero
 weight decay and the WSD schedule on Kernite 0.8.0.

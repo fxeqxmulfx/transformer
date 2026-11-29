@@ -7,7 +7,7 @@ use crate::{
 use serde_json::Value;
 use std::{fs, io::Write, path::Path};
 
-/// Weight shapes are shared by the two RMS placements. Their logits differ.
+/// Check the forward graph and parameter layout before replaying a checkpoint.
 pub(crate) fn check_model(metadata: &Value) -> Result<()> {
     if metadata["model"] != crate::engine::MODEL {
         return Err("checkpoint uses a different Argand model; use its original build".into());

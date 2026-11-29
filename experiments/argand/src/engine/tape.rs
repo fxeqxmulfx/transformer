@@ -51,9 +51,15 @@ impl Matrix {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum Rms {
+    Complex,
+    Rotate90,
+}
+
+#[derive(Clone, Copy)]
 enum Operation {
     Matrix(Matrix, Matrix, Matrix),
-    Rms(Pair, Pair, usize),
+    Rms(Pair, Pair, usize, Rms),
     Product(Pair, Pair, Pair),
     Sum(Pair, Pair, Pair, f32),
     Heads(Pair, Pair, bool),
@@ -147,34 +153,14 @@ impl Tape {
         )
     }
 
-    pub fn rms(&mut self, ctx: &Context<'_>, x: Pair, width: usize) -> Result<Pair> {
+    pub fn rms(&mut self, ctx: &Context<'_>, x: Pair, width: usize, kind: Rms) -> Result<Pair> {
         let out = self.allocate(ctx.cuda, x.len)?;
-        self.apply(ctx, Operation::Rms(out, x, width), out)
+        self.apply(ctx, Operation::Rms(out, x, width, kind), out)
     }
 
     pub fn product(&mut self, ctx: &Context<'_>, a: Pair, b: Pair) -> Result<Pair> {
         let out = self.allocate(ctx.cuda, a.len)?;
         self.apply(ctx, Operation::Product(out, a, b), out)
-    }
-
-    /// Multiply each row by 1 + sum_j input[j] * weights[j].
-    /// The complex projection produces one scalar per token, shared by its channels.
-    pub fn gate_rows(
-        &mut self,
-        ctx: &Context<'_>,
-        values: Pair,
-        input: Pair,
-        weights: Pair,
-    ) -> Result<Pair> {
-        let width = weights.len / 2;
-        let rows = input.len / weights.len;
-        let gate = self.mm(
-            ctx,
-            input.matrix(1, rows, width),
-            weights.matrix(1, width, 1),
-        )?;
-        let correction = self.mm(ctx, gate.matrix(rows, 1, 1), values.matrix(rows, 1, width))?;
-        self.sum(ctx, values, correction, 1.0)
     }
 
     pub fn sum(&mut self, ctx: &Context<'_>, a: Pair, b: Pair, scale: f32) -> Result<Pair> {
@@ -339,26 +325,27 @@ impl Context<'_> {
                 Operation::Matrix(y, a, b) => {
                     self.matmul(y, a, b, [y.pair.x, a.pair.x, b.pair.x], false)?;
                 }
-                Operation::Rms(y, x, width) => {
+                Operation::Rms(y, x, width, kind) => {
+                    let size = (2 * width) as u32;
                     let launch = Grid::new((x.len / (2 * width)) as u32, 32);
-                    if BACK {
-                        k.rms::<true>(
-                            launch,
-                            x.dx,
-                            x.x,
-                            y.dx,
-                            (2 * width) as u32,
-                            (width as f32).sqrt(),
-                        )?;
-                    } else {
-                        k.rms::<false>(
-                            launch,
-                            y.x,
-                            x.x,
-                            y.dx,
-                            (2 * width) as u32,
-                            (width as f32).sqrt(),
-                        )?;
+                    let output = if BACK { x.dx } else { y.x };
+                    let gain = match kind {
+                        Rms::Complex => (width as f32).sqrt(),
+                        Rms::Rotate90 => (size as f32).recip(),
+                    };
+                    match (BACK, kind) {
+                        (false, Rms::Complex) => {
+                            k.rms::<false, false>(launch, output, x.x, y.dx, size, gain)?
+                        }
+                        (true, Rms::Complex) => {
+                            k.rms::<true, false>(launch, output, x.x, y.dx, size, gain)?
+                        }
+                        (false, Rms::Rotate90) => {
+                            k.rms::<false, true>(launch, output, x.x, y.dx, size, gain)?
+                        }
+                        (true, Rms::Rotate90) => {
+                            k.rms::<true, true>(launch, output, x.x, y.dx, size, gain)?
+                        }
                     }
                 }
                 Operation::Product(y, a, b) => {
