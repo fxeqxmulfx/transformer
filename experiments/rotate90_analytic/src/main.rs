@@ -15,6 +15,7 @@ include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod check;
 mod cohort;
 mod data;
+mod deep;
 mod dense;
 mod engine;
 mod lookup;

@@ -1,4 +1,5 @@
 use crate::data::{self, BATCH, P, PARAMETERS, Row};
+use crate::deep::Scorer;
 use crate::{AdamW, Arm, Placement, Result, dense, gemm, lookup, ops};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 
@@ -42,6 +43,8 @@ pub struct Engine {
     write: F,
     residual: F,
     stack: Option<Stack>,
+    /// The fast scoring path of a residual stack.
+    scorer: Option<Scorer>,
     hidden: F,
     dhidden: F,
     dresidual: F,
@@ -90,6 +93,10 @@ impl Engine {
             write: channels()?,
             residual: channels()?,
             stack: Stack::new(&cuda, arm)?,
+            scorer: arm
+                .is_stack()
+                .then(|| Scorer::new(&cuda, arm.depth(), arm.stack_scale()))
+                .transpose()?,
             hidden: channels()?,
             dhidden: channels()?,
             dresidual: channels()?,
@@ -580,11 +587,29 @@ impl Engine {
         Ok(self.class_scores().part(..rows * P).unwrap().read()?)
     }
 
+    /// Per-row losses and hits of the last `forward`, for comparison with other kernels.
+    #[cfg(test)]
+    pub(crate) fn row_results(&self, n: usize) -> Result<(Vec<f32>, Vec<u32>)> {
+        Ok((
+            self.losses.part(..n).unwrap().read()?,
+            self.hits.part(..n).unwrap().read()?,
+        ))
+    }
+
     pub fn branch_gain(&self) -> Result<f32> {
         Ok(self.params.part(PARAMETERS..=PARAMETERS).unwrap().read()?[0])
     }
 
+    /// Right answers and mean loss. A residual stack scores all rows in one launch.
     pub fn score(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
+        if let Some(scorer) = &mut self.scorer {
+            return scorer.score(&self.cuda, &self.params, rows);
+        }
+        self.score_in_batches(rows)
+    }
+
+    /// `score`, one batch of at most `BATCH` rows after another, with the layer kernels.
+    pub fn score_in_batches(&mut self, rows: &[Row]) -> Result<(usize, f64)> {
         let mut correct = 0;
         let mut total_loss = 0.0;
         for batch in rows.chunks(BATCH) {

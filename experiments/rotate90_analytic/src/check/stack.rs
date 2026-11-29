@@ -4,7 +4,7 @@ use crate::Arm;
 const WIDTH: usize = 32;
 
 /// Independent FP64 pass through all layers, with the embedding tied to the readout.
-fn scores(depth: usize, weights: &[f64], [a, b, _]: Row) -> Vec<f64> {
+pub(crate) fn scores(depth: usize, weights: &[f64], [a, b, _]: Row) -> Vec<f64> {
     let (table, matrices) = weights.split_at(P * WIDTH);
     let row = |q: u32| &table[q as usize * WIDTH..(q as usize + 1) * WIDTH];
     let (a, b) = (row(a), row(b));

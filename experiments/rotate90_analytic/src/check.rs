@@ -5,7 +5,7 @@ use crate::{
     engine::Engine,
 };
 
-mod stack;
+pub(crate) mod stack;
 
 fn norm(v: &[f64]) -> Vec<f64> {
     let den = (1e-5 + v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
