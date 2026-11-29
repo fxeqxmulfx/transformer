@@ -1368,6 +1368,9 @@ Each training row uses one forward traversal. The final RMS frame
 supplies the softmax, its readout cotangent, and the tied embedding
 write during the reverse pass. At `37c2e6e5`, the same run took 378
 seconds and produced the same update-1 maximum width.
+With the paired dot product in `d53e60ff`, `96 --replay 2` reached the
+same update-1 width in 260 seconds. It reached an update-2 width of
+3,536,220,385 units of 2⁻⁹⁶ in 516 seconds.
 
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
