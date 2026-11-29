@@ -1,0 +1,236 @@
+//! The pinned real causal attention, Q/K normalization and learned RoPE.
+use crate::{attention as qk, ordinary_attention, ordinary_forward, rotary};
+use kernite_cuda::{Cuda, Grid};
+
+use super::{Batch, F, P, Result, Shape, grid};
+
+pub(super) struct Trace {
+    pub qkv: F,
+    normalized: F,
+    rotated: F,
+    probabilities: F,
+    pub output: F,
+}
+
+impl Trace {
+    pub fn new(cuda: &Cuda, shape: &Shape) -> Result<Self> {
+        let plane = shape.rows() * shape.width;
+        Ok(Self {
+            qkv: cuda.alloc(3 * plane)?,
+            normalized: cuda.alloc(3 * plane)?,
+            rotated: cuda.alloc(3 * plane)?,
+            probabilities: cuda.alloc(shape.attention_size())?,
+            output: cuda.alloc(plane)?,
+        })
+    }
+}
+
+pub(super) struct Attention {
+    qk: qk::kernels::Kernels,
+    forward: ordinary_forward::kernels::Kernels,
+    backward: ordinary_attention::kernels::Kernels,
+    rotary: rotary::kernels::Kernels,
+    base: F,
+    base_rope: F,
+    angles: F,
+    rope: F,
+    score_grad: F,
+    value_grad: F,
+    anchor_grad: F,
+    rotated_grad: F,
+    normalized_grad: F,
+    table_length: usize,
+    heads: usize,
+    head_width: usize,
+}
+
+impl Attention {
+    pub fn new(cuda: &Cuda, shape: &Shape) -> Result<Self> {
+        let plane = shape.rows() * shape.width;
+        let bands = shape.max_length * (shape.head_width() / 2);
+        Ok(Self {
+            qk: qk::kernels::Kernels::load(cuda)?,
+            forward: ordinary_forward::kernels::Kernels::load(cuda)?,
+            backward: ordinary_attention::kernels::Kernels::load(cuda)?,
+            rotary: rotary::kernels::Kernels::load(cuda)?,
+            base: cuda.alloc(bands)?,
+            base_rope: cuda.alloc(2 * bands)?,
+            angles: cuda.alloc(bands)?,
+            rope: cuda.alloc(2 * bands)?,
+            score_grad: cuda.alloc(shape.attention_size())?,
+            value_grad: cuda.alloc(plane)?,
+            anchor_grad: cuda.alloc(plane)?,
+            rotated_grad: cuda.alloc(3 * plane)?,
+            normalized_grad: cuda.alloc(3 * plane)?,
+            table_length: 0,
+            heads: shape.heads,
+            head_width: shape.head_width(),
+        })
+    }
+
+    pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+        let bands = self.head_width / 2;
+        let count = length * bands;
+        if self.table_length != length {
+            let (base, rope) = rotary::base_tables(length, self.head_width, false);
+            self.base.part_mut(..count).unwrap().write(&base)?;
+            self.base_rope.part_mut(..2 * count).unwrap().write(&rope)?;
+            self.table_length = length;
+        }
+        // SAFETY: all tables contain count entries per angle or trigonometric component.
+        unsafe {
+            self.rotary.table(
+                grid(count),
+                self.rope.ptr(),
+                self.angles.ptr(),
+                self.base.ptr(),
+                self.base_rope.ptr(),
+                frequencies,
+                bands as u32,
+                count as u32,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn forward(&self, trace: &Trace, batch: Batch) -> Result<()> {
+        let heads = self.heads;
+        let width = self.head_width;
+        let total_heads = batch.rows * heads;
+        let packed = if width == 16 { 8 } else { 4 };
+        let count = batch.rows * 3 * heads * width;
+        let launch = |n: usize| Grid::new(n.div_ceil(packed) as u32, 128);
+        let run = launch(total_heads);
+        let h = heads as u32;
+        let length = batch.length as u32;
+        // SAFETY: every trace uses the packed Q,K,V layout of the pinned kernels.
+        macro_rules! compute {
+            ($d:literal) => {
+                unsafe {
+                    self.qk.norm::<$d>(
+                        launch(3 * total_heads),
+                        trace.normalized.ptr(),
+                        trace.qkv.ptr(),
+                        h,
+                        (3 * total_heads) as u32,
+                    )?;
+                    self.qk.rotate::<false>(
+                        grid(count),
+                        trace.rotated.ptr(),
+                        trace.normalized.ptr(),
+                        self.rope.ptr(),
+                        $d,
+                        h,
+                        length,
+                        count as u32,
+                    )?;
+                    self.forward.forward::<$d>(
+                        run,
+                        trace.output.ptr(),
+                        trace.probabilities.ptr(),
+                        trace.rotated.ptr(),
+                        h,
+                        length,
+                        total_heads as u32,
+                    )?;
+                }
+            };
+        }
+        match width {
+            16 => compute!(16),
+            32 => compute!(32),
+            128 => compute!(128),
+            _ => unreachable!("validated head width"),
+        }
+        Ok(())
+    }
+
+    pub fn backward(
+        &self,
+        trace: &Trace,
+        batch: Batch,
+        dy: P,
+        dx: P,
+        alpha_grad: P,
+        reset: bool,
+    ) -> Result<()> {
+        let heads = self.heads;
+        let width = self.head_width;
+        let total_heads = batch.rows * heads;
+        let count = batch.rows * 3 * heads * width;
+        let packed = if width == 16 { 8 } else { 4 };
+        let h = heads as u32;
+        let length = batch.length as u32;
+        let run = Grid::new(total_heads.div_ceil(packed) as u32, 128);
+        let norm = Grid::new((total_heads * 3 / (packed / 4)) as u32, 32);
+        // SAFETY: backward uses the same launch layout and buffers as forward, and
+        // the shared alpha gradient is initialized by the first reverse layer.
+        macro_rules! compute {
+            ($d:literal) => {
+                unsafe {
+                    self.backward.query_backward::<$d>(
+                        run,
+                        self.rotated_grad.ptr(),
+                        self.score_grad.ptr(),
+                        self.anchor_grad.ptr(),
+                        self.value_grad.ptr(),
+                        dy,
+                        trace.probabilities.ptr(),
+                        trace.rotated.ptr(),
+                        h,
+                        length,
+                        total_heads as u32,
+                    )?;
+                    self.qk.key_backward::<$d>(
+                        run,
+                        self.rotated_grad.ptr(),
+                        self.score_grad.ptr(),
+                        self.anchor_grad.ptr(),
+                        self.value_grad.ptr(),
+                        trace.probabilities.ptr(),
+                        trace.rotated.ptr(),
+                        h,
+                        length,
+                        total_heads as u32,
+                    )?;
+                    self.rotary.frequency_backward(
+                        Grid::new($d / 2, 32),
+                        alpha_grad,
+                        trace.rotated.ptr(),
+                        self.rotated_grad.ptr(),
+                        self.angles.ptr(),
+                        $d / 2,
+                        h,
+                        length,
+                        batch.rows as u32,
+                        u32::from(reset),
+                    )?;
+                    self.qk.rotate::<true>(
+                        grid(count),
+                        self.normalized_grad.ptr(),
+                        self.rotated_grad.ptr(),
+                        self.rope.ptr(),
+                        $d,
+                        h,
+                        length,
+                        count as u32,
+                    )?;
+                    self.qk.norm_backward::<$d>(
+                        norm,
+                        dx,
+                        trace.qkv.ptr(),
+                        self.normalized_grad.ptr(),
+                        h,
+                    )?;
+                }
+            };
+        }
+        match width {
+            16 => compute!(16),
+            32 => compute!(32),
+            128 => compute!(128),
+            _ => unreachable!("validated head width"),
+        }
+        Ok(())
+    }
+}

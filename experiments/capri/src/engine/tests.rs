@@ -1,0 +1,238 @@
+use super::*;
+
+fn dot(x: &[f64], y: &[f64]) -> f64 {
+    x.iter().zip(y).map(|(a, b)| a * b).sum()
+}
+
+fn rms(x: &mut [f64], epsilon: f64) {
+    let denominator = (dot(x, x) / x.len() as f64 + epsilon).sqrt();
+    for v in x {
+        *v /= denominator;
+    }
+}
+
+fn linear(x: &[f64], weights: &[f32], out: usize) -> Vec<f64> {
+    (0..out)
+        .map(|j| {
+            x.iter()
+                .zip(weights.chunks_exact(out))
+                .map(|(v, w)| v * f64::from(w[j]))
+                .sum()
+        })
+        .collect()
+}
+
+fn mean_ce(logits: &[f64], labels: &[u32], vocab: usize) -> f64 {
+    let mut total = 0.0;
+    let mut count = 0;
+    for (row, &label) in logits.chunks_exact(vocab).zip(labels) {
+        if let Some(target) = row.get(label as usize) {
+            let max = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let mass: f64 = row.iter().map(|x| (x - max).exp()).sum();
+            total += mass.ln() + (max - target);
+            count += 1;
+        }
+    }
+    total / count as f64
+}
+
+fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
+    let c = engine.config;
+    let width = c.width;
+    let d = c.head_width();
+    let bands = d / 2;
+    let alpha = engine.parameters.alpha;
+    let scale = (2.0 * c.layers as f64).sqrt().recip();
+    let mut logits = Vec::new();
+    for tokens in tokens.chunks_exact(length) {
+        let mut x: Vec<Vec<_>> = tokens
+            .iter()
+            .map(|&id| {
+                weights[id as usize * width..][..width]
+                    .iter()
+                    .copied()
+                    .map(f64::from)
+                    .collect()
+            })
+            .collect();
+        for l in &engine.blocks {
+            let p = l.weights;
+            let mut qkv: Vec<_> = x
+                .iter()
+                .map(|row| linear(row, &weights[p.qkv..], 3 * width))
+                .collect();
+            for (t, row) in qkv.iter_mut().enumerate() {
+                for q_or_k in row[..2 * width].chunks_exact_mut(d) {
+                    rms(q_or_k, f64::from(f32::EPSILON));
+                    for b in 0..bands {
+                        let frequency = 10_000_f64.powf(-2.0 * b as f64 / d as f64)
+                            * f64::from(weights[alpha + b]).exp();
+                        let (sin, cos) = (t as f64 * frequency).sin_cos();
+                        let (a, z) = (q_or_k[b], q_or_k[b + bands]);
+                        q_or_k[b] = a * cos - z * sin;
+                        q_or_k[b + bands] = a * sin + z * cos;
+                    }
+                }
+            }
+            for (t, row) in x.iter_mut().enumerate() {
+                let mut attended = vec![0.0; width];
+                for h in 0..c.heads {
+                    let at = h * d;
+                    let q = &qkv[t][at..at + d];
+                    let gain = ((t + 1) as f64).ln() / d as f64;
+                    let scores: Vec<_> = qkv[..=t]
+                        .iter()
+                        .map(|row| gain * dot(q, &row[width + at..width + at + d]))
+                        .collect();
+                    let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
+                    let total = masses.iter().sum::<f64>();
+                    for (key, mass) in masses.into_iter().enumerate() {
+                        for j in 0..d {
+                            attended[at + j] += mass / total * qkv[key][2 * width + at + j];
+                        }
+                    }
+                }
+                let att = linear(&attended, &weights[p.output..], width);
+                for (value, branch) in row.iter_mut().zip(att) {
+                    *value += scale * branch;
+                }
+                rms(row, 1e-5);
+                let mut pre = linear(row, &weights[p.up..], c.hidden);
+                rms(&mut pre, 1e-5);
+                for v in &mut pre {
+                    *v = v.max(0.0);
+                }
+                let ffn = linear(&pre, &weights[p.down..], width);
+                for (value, branch) in row.iter_mut().zip(ffn) {
+                    *value += scale * branch;
+                }
+            }
+        }
+        for mut row in x {
+            rms(&mut row, 1e-5);
+            logits.extend(weights[..c.vocab * width].chunks_exact(width).map(|word| {
+                row.iter()
+                    .zip(word)
+                    .map(|(h, e)| h * f64::from(*e))
+                    .sum::<f64>()
+            }));
+        }
+    }
+    logits
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn logits_causality_and_training_gradients_match_references() -> Result<()> {
+    let config = Shape {
+        width: 32,
+        heads: 2,
+        hidden: 19,
+        layers: 2,
+        vocab: 7,
+        max_batch: 2,
+        max_length: 4,
+    };
+    let mut engine = Engine::new(config, 71)?;
+    let mut weights = engine.weights()?;
+    let alpha = engine.parameters.alpha;
+    for (i, freq) in weights[alpha..alpha + config.head_width() / 2]
+        .iter_mut()
+        .enumerate()
+    {
+        *freq = (i as f32 - 2.0) * 0.05;
+    }
+    engine.restore(&weights)?;
+    let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
+    let labels = [1, 2, u32::MAX, 3, 4, u32::MAX, 5, 0];
+    let rows = tokens.len() * config.vocab;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 4)?;
+    let logits = engine.logits.part(..rows).unwrap().read()?;
+    let want = reference(&engine, &weights, &tokens, 4);
+    for (&got, expected) in logits.iter().zip(want) {
+        assert!(
+            (f64::from(got) - expected).abs() < 4e-6,
+            "{got} != {expected}"
+        );
+    }
+    let mut changed = tokens;
+    changed[3] = 4;
+    changed[7] = 5;
+    engine.forward(&changed, &labels, 2, 4)?;
+    let new = engine.logits.part(..rows).unwrap().read()?;
+    for t in [0, 1, 2, 4, 5, 6] {
+        let range = t * config.vocab..(t + 1) * config.vocab;
+        assert_eq!(logits[range.clone()], new[range]);
+    }
+
+    engine.forward(&tokens, &labels, 2, 4)?;
+    engine.backward(batch)?;
+    let gradient = engine.parameters.gradient.read()?;
+    let mut rng = Random::new(11);
+    for freq_only in [false, true] {
+        let mut direction: Vec<f32> = (0..weights.len())
+            .map(|_| rng.gauss(0.0, 1.0) as f32)
+            .collect();
+        let delta = if freq_only { 0.003 } else { 0.0001 };
+        if freq_only {
+            direction[..alpha].fill(0.0);
+            direction[alpha + config.head_width() / 2..].fill(0.0);
+        }
+        let exact: f64 = gradient
+            .iter()
+            .zip(&direction)
+            .map(|(&g, &d)| f64::from(g) * f64::from(d))
+            .sum();
+        let mut losses = [0.0; 2];
+        for (sign, loss) in [-1.0, 1.0].into_iter().zip(&mut losses) {
+            let perturb: Vec<_> = weights
+                .iter()
+                .zip(&direction)
+                .map(|(&x, &d)| x + sign * delta * d)
+                .collect();
+            *loss = mean_ce(
+                &reference(&engine, &perturb, &tokens, 4),
+                &labels,
+                config.vocab,
+            );
+        }
+        let finite = (losses[1] - losses[0]) / f64::from(2.0 * delta);
+        println!("frequency only={freq_only}: analytic={exact:.8}, finite difference={finite:.8}");
+        assert!(exact.abs() > 1e-5);
+        let tolerance = if freq_only {
+            5e-7
+        } else {
+            0.002 * (1.0 + finite.abs())
+        };
+        assert!((finite - exact).abs() < tolerance);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn remaining_head_widths_match_the_scalar_forward() -> Result<()> {
+    for width in [32, 128] {
+        let config = Shape {
+            width,
+            heads: 1,
+            hidden: 19,
+            layers: 1,
+            vocab: 7,
+            max_batch: 1,
+            max_length: 3,
+        };
+        let mut engine = Engine::new(config, 23)?;
+        let tokens = [0, 2, 1];
+        engine.forward(&tokens, &[4, 3, 2], 1, tokens.len())?;
+        let expected = reference(&engine, &engine.weights()?, &tokens, tokens.len());
+        for (&got, want) in engine.logits.read()?.iter().zip(expected) {
+            assert!(
+                (f64::from(got) - want).abs() < 4e-6,
+                "head width {width}: {got} != {want}"
+            );
+        }
+    }
+    Ok(())
+}

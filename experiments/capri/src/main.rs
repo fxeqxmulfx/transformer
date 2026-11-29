@@ -1,0 +1,170 @@
+//! Train and replay Capri on the frozen GPT stress suite.
+use arithmetic::{hash, reference as arithmetic_data};
+use data::Task;
+use engine::{Engine, MODEL, Shape};
+use random::Random;
+use serde_json::{Value, json};
+use std::{env, fs, path::Path};
+
+include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
+mod engine;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn load_case(case: &str, override_layers: Option<usize>) -> Result<(Task, Shape)> {
+    let suite: Value = serde_json::from_str(arithmetic::ORIGINAL35)?;
+    let row = suite["tasks"]
+        .as_array()
+        .ok_or("missing suite tasks")?
+        .iter()
+        .find(|row| row["name"] == case)
+        .ok_or("unknown GPT stress case")?;
+    let config = |key: &str| {
+        row["case"][key]
+            .as_u64()
+            .and_then(|value| usize::try_from(value).ok())
+            .ok_or_else(|| format!("missing case field {key}"))
+    };
+    let task = data::build(row)?;
+    let max_length = task
+        .splits
+        .values()
+        .flatten()
+        .map(|example| {
+            example
+                .tokens
+                .len()
+                .max(example.prompt.len() + example.limit.saturating_sub(1))
+        })
+        .max()
+        .ok_or("no examples")?;
+    let width = config("width")?;
+    let shape = Shape {
+        vocab: task.vocab,
+        width,
+        heads: config("heads")?,
+        hidden: 4 * width,
+        layers: override_layers.unwrap_or(config("layers")?),
+        max_batch: config("batch")?,
+        max_length,
+    };
+    Ok((task, shape))
+}
+
+fn score(engine: &mut Engine, task: &Task) -> Result<Value> {
+    let mut splits = serde_json::Map::new();
+    for (name, examples) in &task.splits {
+        let report = metrics::evaluate(engine, examples, name != "train" && name != "train_clean")?;
+        splits.insert(name.clone(), report);
+    }
+    Ok(Value::Object(splits))
+}
+
+fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -> Result<()> {
+    if steps == 0 {
+        return Err("expected at least one training update".into());
+    }
+    let (task, shape) = load_case(case, layers)?;
+    let train = task
+        .splits
+        .get("train")
+        .filter(|split| !split.is_empty())
+        .ok_or("missing training split")?;
+    let mut engine = Engine::new(shape, seed)?;
+    fs::create_dir(out)?;
+    let mut random = Random::words(&[seed, 1]);
+    let mut indices: Vec<_> = (0..train.len() as u32).collect();
+    let mut offset = indices.len();
+    let mut packed = metrics::Packed::default();
+    for step in 1..=steps {
+        if offset == indices.len() {
+            random.shuffle(&mut indices);
+            offset = 0;
+        }
+        let end = (offset + shape.max_batch).min(indices.len());
+        packed.fill(train, &indices[offset..end]);
+        let loss = engine.update(
+            &packed.tokens,
+            &packed.labels,
+            end - offset,
+            packed.length,
+            step,
+        )?;
+        if step == 1 || step.is_multiple_of(100) || step == steps {
+            eprintln!("{}", json!({"step": step, "train_batch_loss": loss}));
+        }
+        offset = end;
+    }
+    let splits = score(&mut engine, &task)?;
+    let weights: Vec<u8> = engine
+        .weights()?
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    let record = json!({
+        "model": MODEL, "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
+        "case": case, "seed": seed, "steps": steps, "layers": shape.layers, "gpu": engine.gpu(),
+        "weights_sha256": hash(&weights), "primary": task.selection, "splits": splits,
+    });
+    fs::write(out.join("weights.f32"), weights)?;
+    fs::write(
+        out.join("result.pending"),
+        serde_json::to_vec_pretty(&record)?,
+    )?;
+    fs::rename(out.join("result.pending"), out.join("result.json"))?;
+    println!("{record}");
+    Ok(())
+}
+
+fn replay(out: &Path) -> Result<()> {
+    let record: Value = serde_json::from_slice(&fs::read(out.join("result.json"))?)?;
+    if record["model"] != MODEL || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes())
+    {
+        return Err("checkpoint belongs to another model or suite".into());
+    }
+    let case = record["case"].as_str().ok_or("missing case")?;
+    let layers = record["layers"]
+        .as_u64()
+        .and_then(|x| usize::try_from(x).ok())
+        .ok_or("invalid layer count")?;
+    let (task, shape) = load_case(case, Some(layers))?;
+    let bytes = fs::read(out.join("weights.f32"))?;
+    let (words, tail) = bytes.as_chunks::<4>();
+    if !tail.is_empty() || record["weights_sha256"] != hash(&bytes) {
+        return Err("invalid checkpoint weights".into());
+    }
+    let mut engine = Engine::new(shape, 0)?;
+    engine.restore(
+        &words
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect::<Vec<_>>(),
+    )?;
+    let splits = score(&mut engine, &task)?;
+    if record["splits"] != splits {
+        return Err("replayed scores differ from the saved scores".into());
+    }
+    println!(
+        "{}",
+        json!({"model": MODEL, "case": case, "steps": record["steps"], "splits": splits})
+    );
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match args.as_slice() {
+        [command, case, seed, steps, out, rest @ ..] if command == "train" && rest.len() <= 1 => {
+            train(
+                case,
+                seed.parse()?,
+                steps.parse()?,
+                Path::new(out),
+                rest.first().map(|n| n.parse()).transpose()?,
+            )
+        }
+        [command, dir] if command == "replay" => replay(Path::new(dir)),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR".into()),
+    }
+}
