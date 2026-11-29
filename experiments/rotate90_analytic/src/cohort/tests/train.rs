@@ -46,10 +46,10 @@ fn gpu_train_rows_match_the_single_model_engine() -> Result<()> {
         let placements: Vec<_> = masks.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params)?;
-        let tokens = cohort.cuda.upload(&pack(&batch))?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
         let n = batch.len();
         cohort.unit()?;
-        cohort.train(&tokens, n)?;
+        cohort.train(&launch)?;
         let inputs = cohort.rows.inputs.read()?;
         let hidden = cohort.rows.hidden.read()?;
         let dlogits = cohort.rows.dlogits.read()?;
@@ -107,14 +107,14 @@ fn gpu_train_time() -> Result<()> {
         let initial = crate::data::initial(11, 32, 1);
         let params: Vec<f32> = (0..slots).flat_map(|_| initial.iter().copied()).collect();
         cohort.params.write(&params)?;
-        let tokens = cohort.cuda.upload(&pack(&batch))?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
         cohort.unit()?;
-        cohort.train(&tokens, batch.len())?;
+        cohort.train(&launch)?;
         let start = cohort.cuda.timed_event()?;
         let stop = cohort.cuda.timed_event()?;
         start.record()?;
         for _ in 0..20 {
-            cohort.train(&tokens, batch.len())?;
+            cohort.train(&launch)?;
         }
         stop.record()?;
         stop.sync()?;
@@ -213,10 +213,10 @@ fn gpu_train_rows_match_plain_rust_f64() -> Result<()> {
         let placements: Vec<_> = masks.iter().map(|&m| Placement(m)).collect();
         let mut cohort = Cohort::new(&placements)?;
         cohort.params.write(&params.concat())?;
-        let tokens = cohort.cuda.upload(&pack(&batch))?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
         let n = batch.len();
         cohort.unit()?;
-        cohort.train(&tokens, n)?;
+        cohort.train(&launch)?;
         let inputs = cohort.rows.inputs.read()?;
         let hidden = cohort.rows.hidden.read()?;
         let dlogits = cohort.rows.dlogits.read()?;
@@ -251,6 +251,240 @@ fn gpu_train_rows_match_plain_rust_f64() -> Result<()> {
             worst.map(|v| format!("{v:.1e}")).join(", ")
         );
         assert!(worst.iter().all(|&error| error < 3e-6), "{worst:?}");
+    }
+    Ok(())
+}
+
+/// Masks with every switch both on and off, and every path of the embedding's gradient.
+const MASKS: [u16; 21] = [
+    0, 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 12, 28, 48, 31, 27, 129, 130, 131, 448, 511,
+];
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_gradients_match_the_single_model_engine() -> Result<()> {
+    for steps in [0, 3, 9] {
+        let mut engines = Vec::new();
+        let mut params = Vec::new();
+        let mut batch = Vec::new();
+        for &mask in &MASKS {
+            let (engine, weights, rows) = backward(mask, steps)?;
+            params.extend(weights);
+            engines.push(engine);
+            batch = rows;
+        }
+        let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
+        let mut cohort = Cohort::new(&placements)?;
+        cohort.params.write(&params)?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
+        cohort.unit()?;
+        cohort.train(&launch)?;
+        cohort.update::<true>(&launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
+        let gradients = cohort.gradients.read()?;
+        for (slot, &mask) in MASKS.iter().enumerate() {
+            let want = engines[slot].gradients.read()?;
+            let got = &gradients[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
+            if let Some(at) = differ(got, &want) {
+                let wrong = (0..got.len())
+                    .filter(|&i| got[i].to_bits() != want[i].to_bits())
+                    .count();
+                panic!(
+                    "steps {steps} mask {mask}: {wrong} of {} differ, first at {at}: {} and {}",
+                    got.len(),
+                    got[at],
+                    want[at]
+                );
+            }
+        }
+        println!(
+            "steps {steps}: {} gradients of {} masks agree",
+            gpu::PARAMETERS,
+            MASKS.len()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_updates_match_the_single_model_engine() -> Result<()> {
+    let steps = 12;
+    let split = Split::new(11);
+    // Weights after each update by the single-model engine, for every mask.
+    let mut expected = Vec::new();
+    for &mask in &MASKS {
+        let mut sampler = Sampler::new(11);
+        let mut engine = Engine::new(Arm::Grid(Placement(mask)), 11)?;
+        let mut history = Vec::new();
+        for step in 1..=steps {
+            let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+            engine.forward(&batch)?;
+            engine.backward(batch.len())?;
+            engine.update(step, AdamW::ABMOD32_FAST)?;
+            history.push(engine.params.read()?);
+        }
+        expected.push(history);
+    }
+    let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
+    let mut cohort = Cohort::new(&placements)?;
+    let initial = crate::data::initial(11, 32, 1);
+    let params: Vec<f32> = MASKS.iter().flat_map(|_| initial.iter().copied()).collect();
+    cohort.params.write(&params)?;
+    cohort.unit()?;
+    let mut sampler = Sampler::new(11);
+    for step in 1..=steps {
+        let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+        let launch = Batch::new(&cohort.cuda, &batch)?;
+        cohort.train(&launch)?;
+        cohort.update::<false>(&launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
+        let params = cohort.params.read()?;
+        for (slot, &mask) in MASKS.iter().enumerate() {
+            let got = &params[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
+            let want = &expected[slot][step as usize - 1];
+            if let Some(at) = differ(got, want) {
+                panic!(
+                    "mask {mask} step {step} parameter {at}: {} and {}",
+                    got[at], want[at]
+                );
+            }
+        }
+    }
+    println!("{steps} updates of {} masks agree", MASKS.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_gradients_match_plain_rust_f64() -> Result<()> {
+    for steps in [0, 9, 40] {
+        let mut params = Vec::new();
+        let mut batch = Vec::new();
+        for &mask in &MASKS {
+            let (_, weights, rows) = backward(mask, steps)?;
+            params.push(weights);
+            batch = rows;
+        }
+        let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
+        let mut cohort = Cohort::new(&placements)?;
+        cohort.params.write(&params.concat())?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
+        cohort.unit()?;
+        cohort.train(&launch)?;
+        cohort.update::<true>(&launch, &Scalars::new(1, AdamW::ABMOD32_FAST))?;
+        let gradients = cohort.gradients.read()?;
+        let mut worst = 0.0_f64;
+        for (slot, &mask) in MASKS.iter().enumerate() {
+            let p = params[slot].iter().map(|&v| f64::from(v)).collect();
+            let want = Plain::new(Placement(mask), p).gradient(&batch);
+            let got = &gradients[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
+            let (error, size) = spans(got, &want);
+            worst = worst.max(error / size);
+        }
+        println!("steps {steps}: largest error of a gradient, of the largest value {worst:.1e}");
+        assert!(worst < 3e-6);
+    }
+    Ok(())
+}
+
+/// Training in plain Rust FP64 beside the GPU from the same weights.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_updates_match_plain_rust_f64() -> Result<()> {
+    let steps = 12;
+    let split = Split::new(11);
+    let placements: Vec<_> = MASKS.iter().map(|&m| Placement(m)).collect();
+    let mut cohort = Cohort::new(&placements)?;
+    let initial = crate::data::initial(11, 32, 1);
+    let params: Vec<f32> = MASKS.iter().flat_map(|_| initial.iter().copied()).collect();
+    cohort.params.write(&params)?;
+    cohort.unit()?;
+    let exact: Vec<f64> = initial.iter().map(|&v| f64::from(v)).collect();
+    let mut plain: Vec<_> = MASKS
+        .iter()
+        .map(|_| (exact.clone(), Adam::new(exact.len())))
+        .collect();
+    let mut sampler = Sampler::new(11);
+    for step in 1..=steps {
+        let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+        let launch = Batch::new(&cohort.cuda, &batch)?;
+        cohort.train(&launch)?;
+        cohort.update::<false>(&launch, &Scalars::new(step, AdamW::ABMOD32_FAST))?;
+        let params = cohort.params.read()?;
+        let mut worst = (0.0_f64, 0.0_f64, 0);
+        let mut mean = 0.0;
+        for (slot, ((p, adam), &mask)) in plain.iter_mut().zip(&MASKS).enumerate() {
+            let gradient = Plain::new(Placement(mask), p.clone()).gradient(&batch);
+            adam.update(p, &gradient, step, 0.1, 0.0001);
+            let got = &params[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
+            let (error, size) = spans(got, p);
+            let squares: f64 = got
+                .iter()
+                .zip(p.iter())
+                .map(|(g, w)| (f64::from(*g) - w).powi(2))
+                .sum();
+            mean += squares.sqrt() / (p.len() as f64).sqrt();
+            if error / size > worst.0 {
+                worst = (error / size, error, mask);
+            }
+        }
+        println!(
+            "step {step}: largest parameter error {:.1e} of the largest value ({:.1e}, mask {}), mean rms {:.1e}",
+            worst.0,
+            worst.1,
+            worst.2,
+            mean / MASKS.len() as f64
+        );
+        // Adam divides by the gradient's own size, so a tiny gradient is a tiny denominator.
+        assert!(worst.0 < 1e-4 && mean / (MASKS.len() as f64) < 1e-6);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA; prints timings"]
+fn gpu_update_time() -> Result<()> {
+    let split = Split::new(11);
+    let mut sampler = Sampler::new(11);
+    let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+    let scalars = Scalars::new(1, AdamW::ABMOD32_FAST);
+    for (first, slots) in [(0, 128), (384, 128), (0, 512)] {
+        let placements: Vec<_> = (0..slots).map(|m| Placement(first + m as u16)).collect();
+        let mut cohort = Cohort::new(&placements)?;
+        let initial = crate::data::initial(11, 32, 1);
+        let params: Vec<f32> = (0..slots).flat_map(|_| initial.iter().copied()).collect();
+        cohort.params.write(&params)?;
+        cohort.moments.zero()?;
+        cohort.variances.zero()?;
+        let launch = Batch::new(&cohort.cuda, &batch)?;
+        cohort.unit()?;
+        cohort.train(&launch)?;
+        cohort.update::<false>(&launch, &scalars)?;
+        let times = [(); 2].map(|()| cohort.cuda.timed_event());
+        let [start, stop] = times;
+        let (start, stop) = (start?, stop?);
+        start.record()?;
+        for _ in 0..20 {
+            cohort.update::<false>(&launch, &scalars)?;
+        }
+        stop.record()?;
+        stop.sync()?;
+        let us = 1e6 * stop.duration_since(&start)?.as_secs_f64() / 20.0;
+        println!(
+            "update, masks {first}..+{slots}: {us:.1} us, {:.3} us per model",
+            us / slots as f64
+        );
+        start.record()?;
+        for _ in 0..20 {
+            cohort.train(&launch)?;
+            cohort.update::<false>(&launch, &scalars)?;
+        }
+        stop.record()?;
+        stop.sync()?;
+        let us = 1e6 * stop.duration_since(&start)?.as_secs_f64() / 20.0;
+        println!(
+            "train and update, masks {first}..+{slots}: {us:.1} us, {:.3} us per model",
+            us / slots as f64
+        );
     }
     Ok(())
 }

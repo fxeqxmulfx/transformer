@@ -1206,4 +1206,318 @@ pub mod kernels {
         bra.uni(chunk);
         label(finished);
     }
+
+    /// Rows of the table of sums: 97 words padded to whole eights, then the 32 rows of A.
+    const SUM_ROWS: usize = 104 + W;
+    /// Threads that hold a tile of sums: eight rows of the table by four columns each.
+    const TILE_THREADS: usize = SUM_ROWS;
+    pub const UPDATE_THREADS: usize = 160;
+
+    /// Add to `acc` what the lookups of one word contribute, in row order. `offsets` bounds the
+    /// word's `entries`, each of which is a row and whether the word is its denominator. Either
+    /// the normalized operands or, where `RAW`, the others.
+    fn lookups<const RAW: bool>(
+        acc: [f32; 32],
+        offsets: u64,
+        entries: u64,
+        draw: u64,
+        word: u32,
+        mask: u32,
+    ) {
+        let (at, end, numerator, denominator): (u32, u32, u32, u32);
+        let p: u64;
+        let more: pred;
+        mad.wide.u32(p, word, 4, offsets);
+        ld.global.u32(at, [p]);
+        ld.global.u32(end, [p + 4]);
+        and.b32(numerator, mask, NUMERATOR);
+        and.b32(denominator, mask, DENOMINATOR);
+        setp.lt.u32(more, at, end);
+        if !more {
+            bra(done);
+        }
+        label(next);
+        let (entry, row, site): (u32, u32, u32);
+        let (second, include): (pred, pred);
+        let dx: [f32; 32];
+        mad.wide.u32(p, at, 4, entries);
+        ld.global.u32(entry, [p]);
+        shr.u32(row, entry, 1);
+        and.b32(entry, entry, 1);
+        setp.ne.u32(second, entry, 0);
+        selp.u32(site, denominator, numerator, second);
+        if RAW {
+            setp.eq.u32(include, site, 0);
+        } else {
+            setp.ne.u32(include, site, 0);
+        }
+        mad.wide.u32(p, row, 4 * W, draw);
+        for q in 0..8 {
+            ld.global.v4.f32(
+                (dx[4 * q], dx[4 * q + 1], dx[4 * q + 2], dx[4 * q + 3]),
+                [p + 16 * q],
+            );
+        }
+        for k in 0..16 {
+            let (even, odd, sum): (f32, f32, f32);
+            neg.f32(odd, dx[2 * k]);
+            selp.f32(even, dx[2 * k + 1], dx[2 * k], second);
+            selp.f32(odd, odd, dx[2 * k + 1], second);
+            add.rn.f32(sum, acc[2 * k], even);
+            selp.f32(acc[2 * k], sum, acc[2 * k], include);
+            add.rn.f32(sum, acc[2 * k + 1], odd);
+            selp.f32(acc[2 * k + 1], sum, acc[2 * k + 1], include);
+        }
+        add.u32(at, at, 1);
+        setp.lt.u32(more, at, end);
+        if more {
+            bra(next);
+        }
+        label(done);
+    }
+
+    /// Sum the batch, then move every parameter of a slot by one AdamW update and renormalize
+    /// its words. The rows of the batch that `train` left are the factors of the sums, which
+    /// are taken row by row. `PROBE` also writes the gradient.
+    #[reqntid(UPDATE_THREADS)]
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn update<const PROBE: bool>(
+        params: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        unit: *mut f32,
+        gradients: *mut f32,
+        inputs: *const f32,
+        hidden: *const f32,
+        dlogits: *const f32,
+        dpre: *const f32,
+        draw: *const f32,
+        masks: *const u32,
+        offsets: *const u32,
+        entries: *const u32,
+        count: u32,
+        rate: f32,
+        decay: f32,
+        bc1: f32,
+        bc2root: f32,
+    ) {
+        let table: shared<[f32; SUM_ROWS * W], 16>;
+        let (slot, thread, mask, at): (u32, u32, u32, u32);
+        let p: u64;
+        mov.u32(slot, ctaid.x);
+        mov.u32(thread, tid.x);
+        mad.wide.u32(p, slot, 4, masks);
+        ld.global.u32(mask, [p]);
+
+        note("tiles of the two sums, a row of the batch at a time");
+        let (idle, more): (pred, pred);
+        setp.ge.u32(idle, thread, TILE_THREADS);
+        if idle {
+            bra(summed);
+        }
+        let (oct, quad, kind, stride, row): (u32, u32, u32, u32, u32);
+        let (left, right, dl, fi, hs, ps): (u64, u64, u64, u64, u64, u64);
+        let word_tile: pred;
+        shr.u32(oct, thread, 3);
+        and.b32(quad, thread, 7);
+        setp.lt.u32(word_tile, oct, 13);
+        mad.wide.u32(dl, slot, 4 * TRAIN_ROWS * CLASS_ROW, dlogits);
+        mad.wide.u32(fi, slot, 4 * TRAIN_ROWS * W, inputs);
+        mad.wide.u32(hs, slot, 4 * TRAIN_ROWS * W, hidden);
+        mad.wide.u32(ps, slot, 4 * TRAIN_ROWS * W, dpre);
+        selp.b64(left, dl, fi, word_tile);
+        selp.b64(right, hs, ps, word_tile);
+        selp.u32(stride, 4 * CLASS_ROW, 4 * W, word_tile);
+        sub.u32(kind, oct, 13);
+        selp.u32(kind, oct, kind, word_tile);
+        mad.wide.u32(left, kind, 32, left);
+        mad.wide.u32(right, quad, 16, right);
+        let acc: [f32; 32];
+        for j in 0..32 {
+            mov.f32(acc[j], 0.0);
+        }
+        mov.u32(row, 0);
+        label(rows);
+        let (x, y): ([f32; 32], [f32; 16]);
+        for u in 0..4 {
+            let (lp, rp): (u64, u64);
+            let here: u32;
+            add.u32(here, row, u);
+            mad.wide.u32(lp, here, stride, left);
+            mad.wide.u32(rp, here, 4 * W, right);
+            let c = 8 * u;
+            ld.global.v4.f32((x[c], x[c + 1], x[c + 2], x[c + 3]), [lp]);
+            ld.global
+                .v4
+                .f32((x[c + 4], x[c + 5], x[c + 6], x[c + 7]), [lp + 16]);
+            ld.global
+                .v4
+                .f32((y[4 * u], y[4 * u + 1], y[4 * u + 2], y[4 * u + 3]), [rp]);
+        }
+        for u in 0..4 {
+            for e in 0..4 {
+                for r in 0..8 {
+                    fma.rn
+                        .f32(acc[8 * e + r], x[8 * u + r], y[4 * u + e], acc[8 * e + r]);
+                }
+            }
+        }
+        add.u32(row, row, 4);
+        setp.lt.u32(more, row, count);
+        if more {
+            bra.uni(rows);
+        }
+        mov.u32(at, table);
+        mad.lo.u32(at, oct, 1024, at);
+        mad.lo.u32(at, quad, 16, at);
+        for r in 0..8 {
+            st.shared.v4.f32(
+                [at + 128 * r],
+                (acc[r], acc[8 + r], acc[16 + r], acc[24 + r]),
+            );
+        }
+        label(summed);
+        bar.sync(0);
+
+        note("one thread per row of the parameters");
+        let (word, word_row): (pred, u32);
+        setp.ge.u32(idle, thread, PARAMETERS / W);
+        if idle {
+            ret();
+        }
+        setp.lt.u32(word, thread, P);
+        selp.u32(word_row, 0, 7, word);
+        add.u32(word_row, word_row, thread);
+        mov.u32(at, table);
+        mad.lo.u32(at, word_row, 128, at);
+        let (g, value, m, v): ([f32; 32], [f32; 32], [f32; 32], [f32; 32]);
+        for q in 0..8 {
+            ld.shared.v4.f32(
+                (g[4 * q], g[4 * q + 1], g[4 * q + 2], g[4 * q + 3]),
+                [at + 16 * q],
+            );
+        }
+        let index: u32;
+        let (pp, mp, vp, gp): (u64, u64, u64, u64);
+        mad.lo.u32(index, slot, PARAMETERS / W, thread);
+        mad.wide.u32(pp, index, 4 * W, params);
+        mad.wide.u32(mp, index, 4 * W, moments);
+        mad.wide.u32(vp, index, 4 * W, variances);
+        mad.wide.u32(gp, index, 4 * W, gradients);
+        for q in 0..8 {
+            let c = 4 * q;
+            ld.global.v4.f32(
+                (value[c], value[c + 1], value[c + 2], value[c + 3]),
+                [pp + 16 * q],
+            );
+            ld.global
+                .v4
+                .f32((m[c], m[c + 1], m[c + 2], m[c + 3]), [mp + 16 * q]);
+            ld.global
+                .v4
+                .f32((v[c], v[c + 1], v[c + 2], v[c + 3]), [vp + 16 * q]);
+        }
+
+        note("the gradient of a word: its readout, then what its lookups add");
+        let (bits, inv, off): (u32, f32, pred);
+        if !word {
+            bra(no_word);
+        }
+        let (y, eg, class_on, dx_slot): ([f32; 32], [f32; 32], pred, u64);
+        rms_inverse(inv, value);
+        for j in 0..32 {
+            mul.rn.f32(y[j], value[j], inv);
+        }
+        mad.wide.u32(dx_slot, slot, 4 * TRAIN_ROWS * W, draw);
+        and.b32(bits, mask, CLASS);
+        setp.ne.u32(class_on, bits, 0);
+        for j in 0..32 {
+            selp.f32(eg[j], g[j], 0.0, class_on);
+        }
+        and.b32(bits, mask, NUMERATOR | DENOMINATOR);
+        setp.eq.u32(off, bits, 0);
+        if off {
+            bra.uni(no_normalized);
+        }
+        lookups::<false>(eg, offsets, entries, dx_slot, thread, mask);
+        label(no_normalized);
+        and.b32(bits, mask, NUMERATOR | DENOMINATOR | CLASS);
+        setp.eq.u32(off, bits, 0);
+        if off {
+            bra.uni(no_adjoint);
+        }
+        norm_adjoint(eg, y, inv);
+        for j in 0..32 {
+            let sum: f32;
+            add.rn.f32(sum, g[j], eg[j]);
+            selp.f32(g[j], eg[j], sum, class_on);
+        }
+        label(no_adjoint);
+        and.b32(bits, mask, NUMERATOR | DENOMINATOR);
+        setp.eq.u32(off, bits, NUMERATOR | DENOMINATOR);
+        if off {
+            bra.uni(no_raw);
+        }
+        lookups::<true>(g, offsets, entries, dx_slot, thread, mask);
+        label(no_raw);
+        label(no_word);
+
+        note("AdamW");
+        if PROBE {
+            for q in 0..8 {
+                st.global.v4.f32(
+                    [gp + 16 * q],
+                    (g[4 * q], g[4 * q + 1], g[4 * q + 2], g[4 * q + 3]),
+                );
+            }
+        }
+        let (speed, shrink): (f32, f32);
+        div.rn.f32(speed, rate, bc1);
+        mul.rn.f32(shrink, rate, decay);
+        sub.rn.f32(shrink, 1.0, shrink);
+        for j in 0..32 {
+            let z: f32;
+            sub.rn.f32(z, g[j], m[j]);
+            fma.rn.f32(m[j], 0.1, z, m[j]);
+            mul.rn.f32(z, g[j], g[j]);
+            mul.rn.f32(v[j], v[j], 0.98);
+            fma.rn.f32(v[j], 0.02, z, v[j]);
+            sqrt.rn.f32(z, v[j]);
+            div.rn.f32(z, z, bc2root);
+            add.rn.f32(z, z, 1e-8);
+            mul.rn.f32(g[j], m[j], speed);
+            div.rn.f32(g[j], g[j], z);
+            mul.rn.f32(value[j], value[j], shrink);
+            sub.rn.f32(value[j], value[j], g[j]);
+        }
+        for q in 0..8 {
+            let c = 4 * q;
+            st.global.v4.f32(
+                [pp + 16 * q],
+                (value[c], value[c + 1], value[c + 2], value[c + 3]),
+            );
+            st.global
+                .v4
+                .f32([mp + 16 * q], (m[c], m[c + 1], m[c + 2], m[c + 3]));
+            st.global
+                .v4
+                .f32([vp + 16 * q], (v[c], v[c + 1], v[c + 2], v[c + 3]));
+        }
+        if !word {
+            ret();
+        }
+        rms_inverse(inv, value);
+        mad.lo.u32(index, slot, P, thread);
+        mad.wide.u32(pp, index, 4 * W, unit);
+        for j in 0..32 {
+            mul.rn.f32(value[j], value[j], inv);
+        }
+        for q in 0..8 {
+            let c = 4 * q;
+            st.global.v4.f32(
+                [pp + 16 * q],
+                (value[c], value[c + 1], value[c + 2], value[c + 3]),
+            );
+        }
+    }
 }
