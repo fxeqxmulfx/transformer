@@ -378,6 +378,17 @@ fn main() -> Result<()> {
         [cmd, depth, seed, cap, directory] if cmd == "sweep-depth" => {
             sweep::run_depth(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
         }
+        [cmd, depth, seed, cap, directory] if cmd == "rotate90" => {
+            let depth: NonZeroU16 = depth.parse()?;
+            sweep::run_depth_masks(
+                depth,
+                seed.parse()?,
+                cap.parse()?,
+                Path::new(directory),
+                depth,
+                vec![Placement::ROTATE90_W32.0],
+            )
+        }
         [cmd, depth, seed, cap, directory, scale_depth, masks @ ..]
             if cmd == "sweep-depth-masks" =>
         {
@@ -427,7 +438,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | rotate90 DEPTH SEED CAP DIRECTORY | stack DEPTH SEED CAP NEW_CSV | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

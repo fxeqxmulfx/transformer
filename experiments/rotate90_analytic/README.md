@@ -693,6 +693,44 @@ cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 cargo test --release --locked cohort::tests -- --ignored --nocapture --test-threads=1
 ```
 
+### Rotate90 W32
+
+The fixed Rotate90 W32 variant uses mask 28 and the shared multiplier
+`1/sqrt(2*L)` for a stack of `L` ReLU blocks. The input is the raw tied
+embedding sum with a quarter-turn on the second operand. Each block has
+its own width-32 matrix.
+
+```text
+x = E[a] + J(E[b])
+for j = 1, …, L:
+    f = ReLU(RMSNorm(RMSNorm(x) A[j]))
+    x = RMSNorm(x) + f / sqrt(2*L)
+z[q] = dot(x, E[q])
+```
+
+The three RMSNorm sites are the FFN input, the skip and the pre-ReLU
+activations, with epsilon `1e-5`. The common multiplier is the largest
+one that guarantees a one-half budget on the sum of squared local
+writes for all weights and inputs.
+[Lean theorem](../../src/Transformer/Rotate90/Scale/Sharp.lean)
+
+From the repository root:
+
+```sh
+./experiments/rotate90_analytic/sweep.sh rotate90
+./experiments/rotate90_analytic/sweep.sh rotate90 256 11 20000
+```
+
+The arguments are layers, seed and maximum updates, with defaults 16,
+11 and 20,000. The command uses the depth sweep's BF16 forward products,
+FP32 backward pass and W32 Fast AdamW. It scores all 4,656 held-out rows
+every update and stops at the first perfect score, the cap or a nonfinite
+loss. Results live in `runs/rotate90-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>`
+under this experiment. Set `SWEEP_DIR` to override the output path. Each
+directory contains the protocol, report, summary and the case's curve
+and best weights when it has a finite evaluation. Rerunning the same
+command retains its completed case.
+
 ### RMSNorm sweep at a selected depth
 
 With no arguments, `sweep.sh` starts or resumes the **512-mask sweep at depth

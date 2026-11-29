@@ -32,6 +32,9 @@ impl Placement {
     pub const LOGITS: u16 = 1 << 8;
     pub const COUNT: u16 = 1 << 9;
 
+    /// The fixed Rotate90 W32 model uses RMSNorm only at these three block sites.
+    pub const ROTATE90_W32: Self = Self(Self::FFN_INPUT | Self::SKIP | Self::PRE_RELU);
+
     pub fn has(self, site: u16) -> bool {
         self.0 & site != 0
     }

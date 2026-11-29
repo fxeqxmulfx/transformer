@@ -17,6 +17,19 @@ show_report() {
 }
 
 case "${1:-depth}" in
+    rotate90)
+        layers=${2:-16}
+        seed=${3:-11}
+        cap=${4:-20000}
+        if (( $# > 4 )) || [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
+            echo "Usage: $0 rotate90 [LAYERS [SEED [MAX_UPDATES]]]" >&2
+            exit 2
+        fi
+        model_out=${SWEEP_DIR:-"$experiment/runs/rotate90-w32-depth$layers-seed$seed-cap$cap"}
+        build
+        echo "Rotate90 W32: $model_out"
+        exec "$experiment/target/release/rotate90-silu" rotate90 "$layers" "$seed" "$cap" "$model_out"
+        ;;
     depth|depth-status|depth-watch|timing)
         command=${1:-depth}
         layers=${2:-16}
@@ -73,7 +86,8 @@ case "${1:-depth}" in
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]]"
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|rotate90 [LAYERS [SEED [MAX_UPDATES]]]]"
+        echo "rotate90 starts or resumes the fixed W32 mask-28 model (defaults: 16 layers, seed 11, 20000 updates)."
         echo "depth (default) starts or resumes a 512-mask sweep at the selected depth (default 16), with seed 11 and up to 20000 updates per mask."
         echo "depth-status and depth-watch read the report for that depth and budget."
         echo "timing measures the fixed pre-norm stack in a fresh directory for seeds 11, 17 and 23."
