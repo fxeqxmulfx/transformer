@@ -118,6 +118,22 @@ theorem measureReal_primeDivisionBatchDeviation_le (b : Units97) (x : ℝ)
         measureReal_batchFrequencyDeviation_le hm draw hindep hdraw q hδ (fun i => hLaw i q)
     _ = _ := by simp only [Finset.sum_const, Finset.card_univ, ZMod.card_units, nsmul_eq_mul]; norm_num; ring
 
+omit [MeasurableSpace Ω] [IsProbabilityMeasure μ] in
+private theorem primeDivisionBatchSpectrum_failure_subset_deviation (b : Units97) (x : ℝ)
+    {m : ℕ} (draw : Fin m → Ω → Units97) (δ : ℝ) :
+    {ω | ∃ z ∈ spectrum ℂ (primeDivisionBatchGram97 (fun i => draw i ω)),
+      z.im ≠ 0 ∨ primeDivisionRelativeError97 b x + δ < |z.re - 1|} ⊆
+    {ω | ∃ q : Units97, δ < |96 * (primeDivisionBatchFrequency97 (fun i => draw i ω) q -
+      primeDivisionFrequency97 b q x)|} := by
+  intro ω hω
+  by_contra hall
+  obtain ⟨z, hz, hf⟩ := hω
+  have he (q : Units97) :
+      |96 * (primeDivisionBatchFrequency97 (fun i => draw i ω) q - primeDivisionFrequency97 b q x)| ≤ δ :=
+    not_lt.mp (fun h => hall ⟨q, h⟩)
+  obtain ⟨hz₀, hle⟩ := primeDivisionBatchGram97_spectrum_le_of_deviation b x _ he z hz
+  exact hf.elim (fun h => h hz₀) (fun h => h.not_ge hle)
+
 /-- The same bound controls failures of the real spectral interval
 `1 ± (ε_X + δ)` for the batch Gram. -/
 theorem measureReal_primeDivisionBatchSpectrum_failure_le (b : Units97) (x : ℝ)
@@ -127,23 +143,8 @@ theorem measureReal_primeDivisionBatchSpectrum_failure_le (b : Units97) (x : ℝ
     μ.real {ω | ∃ z ∈ spectrum ℂ (primeDivisionBatchGram97 (fun i => draw i ω)),
       z.im ≠ 0 ∨ primeDivisionRelativeError97 b x + δ < |z.re - 1|} ≤
       192 * Real.exp (-2 * (m : ℝ) * (δ / 96) ^ 2) := by
-  refine (measureReal_mono ?_).trans
+  exact (measureReal_mono (primeDivisionBatchSpectrum_failure_subset_deviation b x draw δ)).trans
     (measureReal_primeDivisionBatchDeviation_le b x hm draw hindep hdraw hLaw hδ)
-  intro ω hω
-  by_contra hall
-  obtain ⟨z, hz, hf⟩ := hω
-  have he (q : Units97) :
-      |96 * (primeDivisionBatchFrequency97 (fun i => draw i ω) q - primeDivisionFrequency97 b q x)| ≤ δ :=
-    not_lt.mp (fun h => hall ⟨q, h⟩)
-  have hq (q : Units97) : |96 * primeDivisionBatchFrequency97 (fun i => draw i ω) q - 1| ≤
-      primeDivisionRelativeError97 b x + δ := by
-    rw [show 96 * primeDivisionBatchFrequency97 (fun i => draw i ω) q - 1 =
-      (96 * primeDivisionFrequency97 b q x - 1) +
-        96 * (primeDivisionBatchFrequency97 (fun i => draw i ω) q - primeDivisionFrequency97 b q x)
-      by ring]
-    exact (abs_add_le _ _).trans (add_le_add (abs_primeDivisionFrequency97_le b q x) (he q))
-  obtain ⟨hz₀, hle⟩ := primeDivisionBatchGram97_spectrum_le _ hq z hz
-  exact hf.elim (fun h => h hz₀) (fun h => h.not_ge hle)
 
 private theorem exp_batch_tail_le {m : ℕ} {δ η : ℝ} (hδ : 0 < δ) (hη : 0 < η)
     (hm : (96 : ℝ) ^ 2 / (2 * δ ^ 2) * Real.log (192 / η) ≤ m) :
@@ -164,6 +165,29 @@ private theorem exp_batch_tail_le {m : ℕ} {δ η : ℝ} (hδ : 0 < δ) (hη : 
       mul_le_mul_of_nonneg_left ((Real.le_log_iff_exp_le (by positivity)).mp hlog) (by norm_num)
     _ = η := by ring
 
+/-- A bound on simultaneous class frequency deviations gives a lower bound
+on the probability of the corresponding spectral interval. -/
+theorem one_sub_le_measureReal_primeDivisionBatchSpectrum_of_deviation_le
+    (b : Units97) (x : ℝ) {m : ℕ} (draw : Fin m → Ω → Units97)
+    (hdraw : ∀ i, Measurable (draw i)) {δ η : ℝ}
+    (h : μ.real {ω | ∃ q : Units97, δ < |96 * (primeDivisionBatchFrequency97 (fun i => draw i ω) q -
+      primeDivisionFrequency97 b q x)|} ≤ η) :
+    1 - η ≤ μ.real {ω | ∀ z ∈ spectrum ℂ (primeDivisionBatchGram97 (fun i => draw i ω)),
+      z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ} := by
+  let good : Set (Fin m → Units97) := {batch | ∀ z ∈ spectrum ℂ (primeDivisionBatchGram97 batch),
+    z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ}
+  have hg : MeasurableSet good := (Set.to_countable good).measurableSet
+  have hmeas : Measurable (fun ω i => draw i ω) := Measurable.of_eval hdraw
+  have hbad : μ.real ((fun ω i => draw i ω) ⁻¹' good)ᶜ ≤ η := by
+    convert (measureReal_mono (primeDivisionBatchSpectrum_failure_subset_deviation b x draw δ)).trans h using 2
+    ext ω
+    simp only [good, Set.mem_compl_iff, Set.mem_preimage, Set.mem_ofPred_eq,
+      not_forall, not_and_or, not_le, exists_prop]
+  have hu : μ.real univ = 1 := by simp [measureReal_def]
+  rw [measureReal_compl (hg.preimage hmeas), hu] at hbad
+  change 1 - η ≤ μ.real ((fun ω i => draw i ω) ⁻¹' good)
+  linarith only [hbad]
+
 /-- The logarithmic sample-size threshold gives the spectral interval
 with probability at least `1 - η`. -/
 theorem one_sub_le_measureReal_primeDivisionBatchSpectrum (b : Units97) (x : ℝ)
@@ -174,19 +198,8 @@ theorem one_sub_le_measureReal_primeDivisionBatchSpectrum (b : Units97) (x : ℝ
     (hsize : (96 : ℝ) ^ 2 / (2 * δ ^ 2) * Real.log (192 / η) ≤ m) :
     1 - η ≤ μ.real {ω | ∀ z ∈ spectrum ℂ (primeDivisionBatchGram97 (fun i => draw i ω)),
       z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ} := by
-  let good : Set (Fin m → Units97) := {batch | ∀ z ∈ spectrum ℂ (primeDivisionBatchGram97 batch),
-    z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ}
-  have hg : MeasurableSet good := (Set.to_countable good).measurableSet
-  have hmeas : Measurable (fun ω i => draw i ω) := Measurable.of_eval hdraw
-  have hbad : μ.real ((fun ω i => draw i ω) ⁻¹' good)ᶜ ≤ η := by
-    convert (measureReal_primeDivisionBatchSpectrum_failure_le b x hm draw hindep hdraw hLaw hδ).trans
-      (exp_batch_tail_le hδ hη hsize) using 2
-    ext ω
-    simp only [good, Set.mem_compl_iff, Set.mem_preimage, Set.mem_ofPred_eq,
-      not_forall, not_and_or, not_le, exists_prop]
-  have hu : μ.real univ = 1 := by simp [measureReal_def]
-  rw [measureReal_compl (hg.preimage hmeas), hu] at hbad
-  change 1 - η ≤ μ.real ((fun ω i => draw i ω) ⁻¹' good)
-  linarith only [hbad]
+  exact one_sub_le_measureReal_primeDivisionBatchSpectrum_of_deviation_le b x draw hdraw
+    ((measureReal_primeDivisionBatchDeviation_le b x hm draw hindep hdraw hLaw hδ).trans
+      (exp_batch_tail_le hδ hη hsize))
 
 end Transformer.Grokking.FiniteRecovery

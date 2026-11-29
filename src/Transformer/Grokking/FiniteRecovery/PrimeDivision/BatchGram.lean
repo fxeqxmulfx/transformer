@@ -67,6 +67,19 @@ theorem primeDivisionBatchGram97_spectrum_le {m : ℕ} (batch : Fin m → Units9
   obtain ⟨q, rfl⟩ := hz
   exact ⟨Complex.ofReal_im _, by simpa only [Complex.ofReal_re] using h q⟩
 
+/-- Uniform deviations from the prime frequencies enlarge the population
+spectral interval by at most the specified deviation radius. -/
+theorem primeDivisionBatchGram97_spectrum_le_of_deviation (b : Units97) (x : ℝ)
+    {m : ℕ} (batch : Fin m → Units97) {δ : ℝ}
+    (h : ∀ q, |96 * (primeDivisionBatchFrequency97 batch q - primeDivisionFrequency97 b q x)| ≤ δ)
+    (z : ℂ) (hz : z ∈ spectrum ℂ (primeDivisionBatchGram97 batch)) :
+    z.im = 0 ∧ |z.re - 1| ≤ primeDivisionRelativeError97 b x + δ := by
+  refine primeDivisionBatchGram97_spectrum_le batch (fun q => ?_) z hz
+  rw [show 96 * primeDivisionBatchFrequency97 batch q - 1 =
+    (96 * primeDivisionFrequency97 b q x - 1) +
+      96 * (primeDivisionBatchFrequency97 batch q - primeDivisionFrequency97 b q x) by ring]
+  exact (abs_add_le _ _).trans (add_le_add (abs_primeDivisionFrequency97_le b q x) (h q))
+
 example := primeDivisionBatchGram97_eq_gram (m := 1) (fun _ => 1)
 example := primeDivisionBatchFrequency97_eq_sum (m := 1) (fun _ => 1) 1
 
