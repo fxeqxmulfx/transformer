@@ -135,16 +135,20 @@ noncomputable def initial (cfg : RunConfig) : Option (RunState cfg) := do
   return ⟨table, sampler, fun i =>
     Grokking.AdamW.seededScalarState (Paired.initialWeights cfg.pairs cfg.depth cfg.trainingSeed i)⟩
 
+/-- Translate a contiguous batch of positions from the current epoch into table slots. -/
+def batchSlots (size : TrainingSize) (table : Vector (Fin 9312) 9312)
+    (sampler : SiLU.Shuffle size.rows) (batchIndex : ℕ) : List (Fin 9312) :=
+  let start := batchIndex * batchSize
+  let batch := sampler.order.toArray.extract start (start + batchSize)
+  batch.toList.map fun i => table.get (i.castLE (by have := size.fits; omega))
+
 /-- Reorder only at epoch boundaries, then take the next batch. The final
 batch of an epoch contains any remaining rows of the training prefix. -/
 def nextBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
     Option (SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) := do
   let batchIndex := completed % batchesPerEpoch cfg.trainingSize
   let sampler ← if 0 < completed ∧ batchIndex = 0 then SiLU.shuffle s.sampler else some s.sampler
-  let start := batchIndex * batchSize
-  let batch := sampler.order.toArray.extract start (start + batchSize)
-  let slots := batch.toList.map fun i => s.table.get (i.castLE (by have := cfg.trainingSize.fits; omega))
-  return (sampler, slots)
+  return (sampler, batchSlots cfg.trainingSize s.table sampler batchIndex)
 
 /-- Evaluate the gradient at the old weights and update both groups with
 ordinary decoupled AdamW in real arithmetic. -/

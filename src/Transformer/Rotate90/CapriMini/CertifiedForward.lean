@@ -20,10 +20,10 @@ namespace Transformer.Rotate90.CapriMini.Paired
 
 open Landscape.Neural
 
-abbrev BoundVector (n : ℕ+) := Vector (Vector DyadicBounds 2) n
-abbrev BoundMatrix (n : ℕ+) := Channel n → Channel n → DyadicBounds
+abbrev BoundVector (n : ℕ+) (bits : ℕ := 40) := Vector (Vector (DyadicBounds bits) 2) n
+abbrev BoundMatrix (n : ℕ+) (bits : ℕ := 40) := Channel n → Channel n → DyadicBounds bits
 
-variable {pairs depth : ℕ+}
+variable {pairs depth : ℕ+} {bits : ℕ}
 
 private theorem ofFn_forall₂ {A B : Type*} {R : A → B → Prop} {n : ℕ}
     (f : Fin n → A) (g : Fin n → B) (h : ∀ i, R (f i) (g i)) :
@@ -34,22 +34,22 @@ private theorem ofFn_forall₂ {A B : Type*} {R : A → B → Prop} {n : ℕ}
       rw [List.ofFn_succ, List.ofFn_succ]
       exact .cons (h 0) (ih _ _ fun i => h i.succ)
 
-def BoundVector.ofFn (x : Channel pairs → DyadicBounds) : BoundVector pairs :=
+def BoundVector.ofFn (x : Channel pairs → DyadicBounds bits) : BoundVector pairs bits :=
   Vector.ofFn fun i : Fin pairs => Vector.ofFn fun j : Fin 2 => x (i, j)
 
-def BoundVector.get (x : BoundVector pairs) (i : Channel pairs) : DyadicBounds :=
+def BoundVector.get (x : BoundVector pairs bits) (i : Channel pairs) : DyadicBounds bits :=
   (Vector.get x i.1).get i.2
 
-@[simp] theorem BoundVector.get_ofFn (x : Channel pairs → DyadicBounds) (i : Channel pairs) :
+@[simp] theorem BoundVector.get_ofFn (x : Channel pairs → DyadicBounds bits) (i : Channel pairs) :
     (BoundVector.ofFn x).get i = x i := by
   simp [BoundVector.get, BoundVector.ofFn]
 
-def normRadicand (x : BoundVector pairs) : DyadicBounds :=
-  .add (.rational 1 100000)
+def normRadicand (x : BoundVector pairs bits) : DyadicBounds bits :=
+  .add (.rational 1 100000 bits)
     (.mul (.sum fun i => ((x.get i).mul (x.get i)).relu)
-      (.rational 1 (Fintype.card (Channel pairs) : ℤ)))
+      (.rational 1 (Fintype.card (Channel pairs) : ℤ) bits))
 
-private theorem normRadicand_sound {x : BoundVector pairs} {v : Channel pairs → ℝ}
+private theorem normRadicand_sound {x : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hx : ∀ i, (x.get i).Holds (v i)) :
     (normRadicand x).Holds (epsilon + meanSquare v) := by
   have hcard : 0 < (Fintype.card (Channel pairs) : ℤ) := by positivity
@@ -60,20 +60,20 @@ private theorem normRadicand_sound {x : BoundVector pairs} {v : Channel pairs �
     simpa [pow_two, max_eq_right (mul_self_nonneg (v i))] using
       DyadicBounds.relu_sound (DyadicBounds.mul_sound (hx i) (hx i))
   unfold normRadicand
-  have heps : (DyadicBounds.rational 1 100000).Holds epsilon := by
-    simpa [epsilon] using DyadicBounds.rational_sound 1 100000 (by decide)
+  have heps : (DyadicBounds.rational 1 100000 bits).Holds epsilon := by
+    simpa [epsilon] using DyadicBounds.rational_sound 1 100000 (by decide) bits
   apply DyadicBounds.add_sound heps
   simpa [meanSquare, div_eq_mul_inv] using
-    DyadicBounds.mul_sound hsum (DyadicBounds.rational_sound 1 _ hcard)
+    DyadicBounds.mul_sound hsum (DyadicBounds.rational_sound 1 _ hcard bits)
 
-def normBounds (x : BoundVector pairs) : Option (BoundVector pairs) :=
+def normBounds (x : BoundVector pairs bits) : Option (BoundVector pairs bits) :=
   let r := (normRadicand x).sqrt
   if 0 < r.lo then
     let inv := r.recip
     some (BoundVector.ofFn fun i => (x.get i).mul inv)
   else none
 
-private theorem normBounds_sound {x y : BoundVector pairs} {v : Channel pairs → ℝ}
+private theorem normBounds_sound {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hx : ∀ i, (x.get i).Holds (v i)) (h : normBounds x = some y) :
     ∀ i, (y.get i).Holds (rmsNorm epsilon v i) := by
   unfold normBounds at h
@@ -87,16 +87,16 @@ private theorem normBounds_sound {x y : BoundVector pairs} {v : Channel pairs �
       (DyadicBounds.recip_sound (DyadicBounds.sqrt_sound (normRadicand_sound hx) hrad.le) hpos)
   · simp [hpos] at h
 
-def blockBounds (gain : DyadicBounds) (A : BoundMatrix pairs)
-    (x : BoundVector pairs) : Option (BoundVector pairs) := do
+def blockBounds (gain : DyadicBounds bits) (A : BoundMatrix pairs bits)
+    (x : BoundVector pairs bits) : Option (BoundVector pairs bits) := do
   let n ← normBounds x
   let pre := BoundVector.ofFn fun j => .sum fun i => (n.get i).mul (A i j)
   let y ← normBounds pre
   return BoundVector.ofFn fun i => (n.get i).add (gain.mul (y.get i).relu)
 
-private theorem blockBounds_sound {gain : DyadicBounds} {α : ℝ}
-    {A : BoundMatrix pairs} {M : Channel pairs → Channel pairs → ℝ}
-    {x y : BoundVector pairs} {v : Channel pairs → ℝ}
+private theorem blockBounds_sound {gain : DyadicBounds bits} {α : ℝ}
+    {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
+    {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hα : gain.Holds α) (hA : ∀ i j, (A i j).Holds (M i j))
     (hx : ∀ i, (x.get i).Holds (v i)) (h : blockBounds gain A x = some y) :
     ∀ i, (y.get i).Holds (Scale.block epsilon α M v i) := by
@@ -122,16 +122,16 @@ private theorem blockBounds_sound {gain : DyadicBounds} {α : ℝ}
         rw [BoundVector.get_ofFn]
         exact DyadicBounds.add_sound (hn' i) (DyadicBounds.mul_sound hα (DyadicBounds.relu_sound (hz i)))
 
-def stackBounds (gain : DyadicBounds) :
-    List (BoundMatrix pairs) → BoundVector pairs → Option (BoundVector pairs)
+def stackBounds (gain : DyadicBounds bits) :
+    List (BoundMatrix pairs bits) → BoundVector pairs bits → Option (BoundVector pairs bits)
   | [], v => some v
   | A :: rest, v => (blockBounds gain A v).bind (stackBounds gain rest)
 
-private theorem stackBounds_sound {gain : DyadicBounds} {α : ℝ}
-    {As : List (BoundMatrix pairs)} {Ms : List (Channel pairs → Channel pairs → ℝ)}
+private theorem stackBounds_sound {gain : DyadicBounds bits} {α : ℝ}
+    {As : List (BoundMatrix pairs bits)} {Ms : List (Channel pairs → Channel pairs → ℝ)}
     (hα : gain.Holds α)
     (hA : List.Forall₂ (fun A M => ∀ i j, (A i j).Holds (M i j)) As Ms)
-    {x y : BoundVector pairs} {v : Channel pairs → ℝ}
+    {x y : BoundVector pairs bits} {v : Channel pairs → ℝ}
     (hx : ∀ i, (x.get i).Holds (v i)) (h : stackBounds gain As x = some y) :
     ∀ i, (y.get i).Holds (Scale.stack epsilon α Ms v i) := by
   induction hA generalizing x y v with
@@ -144,31 +144,31 @@ private theorem stackBounds_sound {gain : DyadicBounds} {α : ℝ}
       | some z =>
         exact ih (blockBounds_sound hα hA hx hb) (by simpa [stackBounds, hb] using h)
 
-def embeddingBounds (W : Coordinate pairs depth → DyadicBounds) (q : Token)
-    (i : Channel pairs) : DyadicBounds := W (.inl (q, i))
+def embeddingBounds (W : Coordinate pairs depth → DyadicBounds bits) (q : Token)
+    (i : Channel pairs) : DyadicBounds bits := W (.inl (q, i))
 
-def inputBounds (W : Coordinate pairs depth → DyadicBounds) (a b : Token) :
-    BoundVector pairs :=
+def inputBounds (W : Coordinate pairs depth → DyadicBounds bits) (a b : Token) :
+    BoundVector pairs bits :=
   BoundVector.ofFn fun i => (embeddingBounds W a i).add
     (if i.2 = 0 then (embeddingBounds W b (i.1, 1)).neg else embeddingBounds W b (i.1, 0))
 
 /-- The shipped W12 × 8 gain is exactly 1/4. For any paired capri-mini
 shape, supply an enclosure of its real depth multiplier. -/
-def logitBounds (W : Coordinate pairs depth → DyadicBounds) (gain : DyadicBounds)
-    (a b : Token) : Option (Token → DyadicBounds) := do
+def logitBounds (W : Coordinate pairs depth → DyadicBounds bits) (gain : DyadicBounds bits)
+    (a b : Token) : Option (Token → DyadicBounds bits) := do
   let x ← stackBounds gain (List.ofFn fun j i k => W (.inr (j, i, k))) (inputBounds W a b)
   let h ← normBounds x
   return fun q => .sum fun i => (h.get i).mul (embeddingBounds W q i)
 
 /-- Success of the dyadic forward pass proves a bound on each actual
 logit in the real mask-92 model. -/
-theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds} {w : Weights pairs depth}
-    {gain : DyadicBounds} {z : Token → DyadicBounds} (a b : Token)
+theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds bits} {w : Weights pairs depth}
+    {gain : DyadicBounds bits} {z : Token → DyadicBounds bits} (a b : Token)
     (hW : ∀ i, (W i).Holds (w i)) (hg : gain.Holds (residualGain depth))
     (h : logitBounds W gain a b = some z) :
     ∀ q, (z q).Holds (logit w a b q) := by
   unfold logitBounds at h
-  let matrices : List (BoundMatrix pairs) := List.ofFn fun j i k => W (.inr (j, i, k))
+  let matrices : List (BoundMatrix pairs bits) := List.ofFn fun j i k => W (.inr (j, i, k))
   cases hs : stackBounds gain matrices (inputBounds W a b) with
   | none => simp [matrices, hs] at h
   | some x =>
@@ -184,7 +184,7 @@ theorem logitBounds_sound {W : Coordinate pairs depth → DyadicBounds} {w : Wei
         some z at h
       injection h with heq
       subst z
-      have hmat : List.Forall₂ (fun (M : BoundMatrix pairs) A => ∀ i j, (M i j).Holds (A i j))
+      have hmat : List.Forall₂ (fun (M : BoundMatrix pairs bits) A => ∀ i j, (M i j).Holds (A i j))
           matrices (List.ofFn (blockMatrix w)) := by
         apply ofFn_forall₂
         intro j i k

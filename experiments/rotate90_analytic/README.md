@@ -1214,16 +1214,20 @@ in the denominator. A common logit shift preserves these probabilities.
 The [root-variance recurrence](../../src/Transformer/Rotate90/CapriMini/VarianceBounds.lean)
 agrees with the square root of the actual AdamW second buffer.
 
-Run the initial weight calculation and a 97-class softmax example:
+Evaluate the seed-11 initialization and all 512 rows of its first minibatch:
 
 ```sh
 LAKE_ARTIFACT_CACHE=false lake build Transformer.Rotate90
-LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 768
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 768 --first-batch
 ```
 
 The largest width among the 2,316 seed-11 initial weight intervals is
 4,332,611 grid units of 2⁻⁷⁶⁸. The largest probability interval in
-the softmax example is 44 grid units.
+the synthetic softmax example is 44 grid units. Across the 512 training
+rows it is 72,876,486,945 grid units, less than 2⁻⁷³¹. The
+[probability enclosure](../../src/Transformer/Rotate90/CapriMini/CertifiedSoftmax.lean)
+composes the initialization and forward checker and uses the actual
+first minibatch order from the seeded sampler.
 
 #### Training-set size at W12 × 8
 
