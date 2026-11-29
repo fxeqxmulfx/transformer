@@ -19,46 +19,6 @@ open Landscape.Neural
 
 variable {pairs : ℕ+} {bits : ℕ}
 
-/-- The mask-92 branch from the capri-mini experiment can use the raw
-dense product and share the first RMS across both normalizations. -/
-theorem branchNormalization_shared (A : Channel pairs → Channel pairs → ℝ)
-    (x : Channel pairs → ℝ) :
-    let raw := dense A x
-    let pre := dense A (rmsNorm epsilon x)
-    let r := Real.sqrt (epsilon + meanSquare x)
-    let q := Real.sqrt (epsilon * (epsilon + meanSquare x) + meanSquare raw)
-    (∀ j, rmsNorm epsilon pre j = raw j / q) ∧
-      (Real.sqrt (epsilon + meanSquare pre))⁻¹ = r / q := by
-  let raw := dense A x
-  let pre := dense A (rmsNorm epsilon x)
-  let r := Real.sqrt (epsilon + meanSquare x)
-  let d := epsilon * (epsilon + meanSquare x) + meanSquare raw
-  let q := Real.sqrt d
-  have he : 0 < epsilon := by norm_num [epsilon]
-  have hr2 := rmsNorm_radicand_pos he x
-  have hr : 0 < r := Real.sqrt_pos.2 hr2
-  have hd : 0 < d := add_pos_of_pos_of_nonneg (mul_pos he hr2) (meanSquare_nonneg raw)
-  have hq : 0 < q := Real.sqrt_pos.2 hd
-  have hpre : pre = fun j => raw j / r := by
-    funext j
-    simp only [pre, raw, dense, rmsNorm, r, div_mul_eq_mul_div, Finset.sum_div]
-  have hMean : meanSquare pre = meanSquare raw / r ^ 2 := by
-    rw [hpre]
-    simp only [meanSquare, div_pow, ← Finset.sum_div]
-    ring
-  have hRad : epsilon + meanSquare pre = d / r ^ 2 := by
-    rw [hMean, show r ^ 2 = epsilon + meanSquare x from Real.sq_sqrt hr2.le]
-    dsimp only [d]
-    field_simp [hr2.ne']
-  have hRoot : Real.sqrt (epsilon + meanSquare pre) = q / r := by
-    rw [hRad, Real.sqrt_div hd.le, Real.sqrt_sq_eq_abs, abs_of_pos hr]
-  constructor
-  · intro j
-    change pre j / Real.sqrt (epsilon + meanSquare pre) = raw j / q
-    rw [hRoot, congrFun hpre j]
-    field_simp [hr.ne', hq.ne']
-  · rw [hRoot, inv_div]
-
 /-- Enclose the normalized branch and its inverse RMS using the raw
 dense output and the input norm radicand. -/
 def sharedBranchFrame (A : BoundMatrix pairs bits) (X : BoundVector pairs bits) :
@@ -66,10 +26,14 @@ def sharedBranchFrame (A : BoundMatrix pairs bits) (X : BoundVector pairs bits) 
   let raw := denseBounds A X
   let r2 := normRadicand X
   let eps := DyadicBounds.rational 1 100000 bits
-  let q := ((eps.mul r2).add (meanSquareBounds raw)).sqrt
+  let offset := eps.mul r2
+  let q := (offset.add (meanSquareBounds raw)).sqrt
   if 0 < q.lo then
     let recip := q.recip
-    some ⟨BoundVector.ofFn fun j => (raw.get j).mul recip, r2.sqrt.mul recip⟩
+    let center := DyadicBounds.point (max 1 ((offset.lo + offset.hi) / 2)) bits
+    let direct := BoundVector.ofFn fun j => (raw.get j).mul recip
+    let refined := centeredNormBoundsWithOffset raw center (offset.add center.neg) recip
+    some ⟨(refined.map (direct.intersect ·)).getD direct, r2.sqrt.mul recip⟩
   else none
 
 theorem sharedBranchFrame_sound {A : BoundMatrix pairs bits} {X : BoundVector pairs bits}
@@ -79,7 +43,8 @@ theorem sharedBranchFrame_sound {A : BoundMatrix pairs bits} {X : BoundVector pa
   let raw := denseBounds A X
   let r2 := normRadicand X
   let eps := DyadicBounds.rational 1 100000 bits
-  let q := ((eps.mul r2).add (meanSquareBounds raw)).sqrt
+  let offset := eps.mul r2
+  let q := (offset.add (meanSquareBounds raw)).sqrt
   change (if 0 < q.lo then _ else none) = some F at h
   by_cases hq : 0 < q.lo
   · rw [ite_eq_left hq, Option.some.injEq] at h
@@ -89,15 +54,39 @@ theorem sharedBranchFrame_sound {A : BoundMatrix pairs bits} {X : BoundVector pa
     have he0 : 0 < epsilon := by norm_num [epsilon]
     have hRaw := denseBounds_sound hA hX
     have hRad := normRadicand_sound hX
+    have hActual := DyadicBounds.mul_sound he hRad
+    have hActualPos : 0 < epsilon * (epsilon + meanSquare x) :=
+      mul_pos he0 (rmsNorm_radicand_pos he0 x)
     have hq : q.Holds (Real.sqrt (epsilon * (epsilon + meanSquare x) + meanSquare (dense M x))) :=
-      DyadicBounds.sqrt_sound
-        (DyadicBounds.add_sound (DyadicBounds.mul_sound he hRad) (meanSquareBounds_sound hRaw))
-        (add_nonneg (mul_nonneg he0.le (rmsNorm_radicand_pos he0 x).le) (meanSquare_nonneg _))
+      DyadicBounds.sqrt_sound (DyadicBounds.add_sound hActual (meanSquareBounds_sound hRaw))
+        (rmsNorm_radicand_pos hActualPos _).le
     have hi := DyadicBounds.recip_sound hq ‹0 < q.lo›
     have hExact := branchNormalization_shared M x
-    refine ⟨fun j => ?_, ?_⟩
-    · rw [hExact.1 j, div_eq_mul_inv]
-      simpa only [BoundVector.get_ofFn] using DyadicBounds.mul_sound (hRaw j) hi
+    let k := max 1 ((offset.lo + offset.hi) / 2)
+    let center := DyadicBounds.point k bits
+    let exactCenter := (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
+    let direct := BoundVector.ofFn fun j => (raw.get j).mul q.recip
+    have hCenter : center.Holds exactCenter := DyadicBounds.point_sound k
+    have hk : 0 < k := lt_of_lt_of_le (by decide) (le_max_left _ _)
+    have hCenterPos : 0 < exactCenter :=
+      div_pos (by exact_mod_cast hk) (DyadicBounds.scaleAt_pos bits)
+    have hDirect : direct.Encloses (rmsNorm (epsilon * (epsilon + meanSquare x)) (dense M x)) :=
+      fun j => by
+        rw [rmsNorm, div_eq_mul_inv]
+        simpa only [direct, BoundVector.get_ofFn] using DyadicBounds.mul_sound (hRaw j) hi
+    refine ⟨?_, ?_⟩
+    · change ((centeredNormBoundsWithOffset raw center (offset.add center.neg) q.recip).map
+          (direct.intersect ·) |>.getD direct).Encloses (rmsNorm epsilon (dense M (rmsNorm epsilon x)))
+      have hRefinement : (rmsNorm epsilon (dense M (rmsNorm epsilon x))) =
+          rmsNorm (epsilon * (epsilon + meanSquare x)) (dense M x) := funext hExact.1
+      rw [hRefinement]
+      cases h : centeredNormBoundsWithOffset raw center (offset.add center.neg) q.recip with
+      | none => simpa only [h, Option.map_none, Option.getD_none] using hDirect
+      | some R =>
+        have hDelta := DyadicBounds.add_sound hActual (DyadicBounds.neg_sound hCenter)
+        simpa only [h, Option.map_some, Option.getD_some] using
+          BoundVector.intersect_sound hDirect (centeredNormBoundsWithOffset_sound hRaw
+          hActualPos hCenterPos hCenter (by simpa only [sub_eq_add_neg] using hDelta) hi h)
     · rw [hExact.2, div_eq_mul_inv]
       exact DyadicBounds.mul_sound (DyadicBounds.sqrt_sound hRad (rmsNorm_radicand_pos he0 x).le) hi
   · rw [ite_eq_right hq] at h

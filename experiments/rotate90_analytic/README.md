@@ -1348,6 +1348,11 @@ weighted sum of embedding differences. Intersecting the two readout
 enclosures further reduced the same update-2 width to 1,369,856,941,762
 units in 231 seconds.
 
+The shared branch also centers the raw dense vector and the offset in
+its RMS radicand. The real offset is ε times the input norm radicand.
+Keeping its perturbation in the denominator correction lets the
+checker tighten the raw branch activation before applying ReLU.
+
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current

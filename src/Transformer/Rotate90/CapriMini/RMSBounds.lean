@@ -23,9 +23,53 @@ open Paired (rmsTangent)
 
 variable {C : Type*} [Fintype C]
 
-/-- The exact normalized activation written as the activation at a
-chosen center plus a correction. The component's own perturbation
-is collected into one term. -/
+/-- The exact normalized activation at a chosen center plus a correction,
+including a change to the positive offset in the RMS radicand. The
+component's own perturbation is collected into one term. -/
+theorem rmsNorm_variable_centered {eps eps₀ : ℝ} (he : 0 < eps) (he₀ : 0 < eps₀)
+    (x c : C → ℝ) (i : C) [DecidableEq C] :
+    let r := Real.sqrt (eps + meanSquare x)
+    let r₀ := Real.sqrt (eps₀ + meanSquare c)
+    let gain := fun j => (x j + c j) / ((Fintype.card C : ℝ) * (r + r₀))
+    let center := rmsNorm eps₀ c i
+    rmsNorm eps x i = center +
+      ((1 - center * gain i) * (x i - c i) -
+        center * ((eps - eps₀) / (r + r₀) +
+          ∑ j ∈ Finset.univ.erase i, gain j * (x j - c j))) / r := by
+  dsimp only
+  let r := Real.sqrt (eps + meanSquare x)
+  let r₀ := Real.sqrt (eps₀ + meanSquare c)
+  let gain := fun j => (x j + c j) / ((Fintype.card C : ℝ) * (r + r₀))
+  let center := rmsNorm eps₀ c i
+  have hx := rmsNorm_radicand_pos he x
+  have hc := rmsNorm_radicand_pos he₀ c
+  have hr : 0 < r := Real.sqrt_pos.2 hx
+  have hr₀ : 0 < r₀ := Real.sqrt_pos.2 hc
+  have hsq : (r - r₀) * (r + r₀) = (eps - eps₀) + (meanSquare x - meanSquare c) := by
+    nlinarith only [Real.sq_sqrt hx.le, Real.sq_sqrt hc.le]
+  have hsum : (∑ j, gain j * (x j - c j)) = (meanSquare x - meanSquare c) / (r + r₀) := by
+    unfold gain
+    simp_rw [div_mul_eq_mul_div]
+    rw [← Finset.sum_div, ← div_div]
+    have hterm (j : C) : (x j + c j) * (x j - c j) = (x j)^2 - (c j)^2 := by ring
+    simp_rw [hterm]
+    rw [Finset.sum_sub_distrib, ← div_sub_div_same]
+    rfl
+  have hdiff : (eps - eps₀) / (r + r₀) + (∑ j, gain j * (x j - c j)) = r - r₀ := by
+    rw [hsum, ← add_div]
+    exact (div_eq_iff (add_pos hr hr₀).ne').2 hsq.symm
+  rw [← Finset.sum_erase_add Finset.univ (fun j => gain j * (x j - c j))
+    (Finset.mem_univ i)] at hdiff
+  have hmul := congrArg (fun a : ℝ => center * a) hdiff
+  have hcenter : center * r₀ = c i := div_mul_cancel₀ _ hr₀.ne'
+  change x i / r = center +
+    ((1 - center * gain i) * (x i - c i) -
+      center * ((eps - eps₀) / (r + r₀) + ∑ j ∈ Finset.univ.erase i, gain j * (x j - c j))) / r
+  apply mul_right_cancel₀ hr.ne'
+  rw [div_mul_cancel₀ _ hr.ne', add_mul, div_mul_cancel₀ _ hr.ne']
+  nlinarith only [hmul, hcenter]
+
+/-- The centered normalization formula with the same offset at both inputs. -/
 theorem rmsNorm_centered {eps : ℝ} (he : 0 < eps) (x c : C → ℝ) (i : C)
     [DecidableEq C] :
     let r := Real.sqrt (eps + meanSquare x)
@@ -35,36 +79,7 @@ theorem rmsNorm_centered {eps : ℝ} (he : 0 < eps) (x c : C → ℝ) (i : C)
     rmsNorm eps x i = center +
       ((1 - center * gain i) * (x i - c i) -
         center * ∑ j ∈ Finset.univ.erase i, gain j * (x j - c j)) / r := by
-  dsimp only
-  let r := Real.sqrt (eps + meanSquare x)
-  let r₀ := Real.sqrt (eps + meanSquare c)
-  let gain := fun j => (x j + c j) / ((Fintype.card C : ℝ) * (r + r₀))
-  let center := rmsNorm eps c i
-  have hx := rmsNorm_radicand_pos he x
-  have hc := rmsNorm_radicand_pos he c
-  have hr : 0 < r := Real.sqrt_pos.2 hx
-  have hr₀ : 0 < r₀ := Real.sqrt_pos.2 hc
-  have hsq : (r - r₀) * (r + r₀) = meanSquare x - meanSquare c := by
-    nlinarith only [Real.sq_sqrt hx.le, Real.sq_sqrt hc.le]
-  have hsum : (∑ j, gain j * (x j - c j)) = r - r₀ := by
-    unfold gain
-    simp_rw [div_mul_eq_mul_div]
-    rw [← Finset.sum_div, ← div_div]
-    have hterm (j : C) : (x j + c j) * (x j - c j) = (x j)^2 - (c j)^2 := by ring
-    simp_rw [hterm]
-    rw [Finset.sum_sub_distrib, ← div_sub_div_same]
-    change (meanSquare x - meanSquare c) / (r + r₀) = r - r₀
-    exact (div_eq_iff (add_pos hr hr₀).ne').2 hsq.symm
-  have hsplit := (Finset.sum_erase_add Finset.univ (fun j => gain j * (x j - c j))
-    (Finset.mem_univ i)).trans hsum
-  have hmul := congrArg (fun a : ℝ => center * a) hsplit
-  have hcenter : center * r₀ = c i := div_mul_cancel₀ _ hr₀.ne'
-  change x i / r = center +
-    ((1 - center * gain i) * (x i - c i) -
-      center * ∑ j ∈ Finset.univ.erase i, gain j * (x j - c j)) / r
-  apply mul_right_cancel₀ hr.ne'
-  rw [div_mul_cancel₀ _ hr.ne', add_mul, div_mul_cancel₀ _ hr.ne']
-  nlinarith only [hmul, hcenter]
+  simpa only [sub_self, zero_div, zero_add] using rmsNorm_variable_centered he he x c i
 
 example : 0 < (1 / 100000 : ℝ) := by norm_num
 
@@ -113,5 +128,51 @@ theorem rmsTangent_selfAdjoint (x u v : C → ℝ) :
       rw [commute u v, mul_comm (dot y u)]
     _ = ∑ i, rmsTangent x v i * u i := (form v u).symm
     _ = _ := Finset.sum_congr rfl fun i _ => mul_comm _ _
+
+namespace Paired
+
+variable {pairs : ℕ+}
+
+/-- The mask-92 branch from the capri-mini experiment can use the raw
+dense product and share the first RMS across both normalizations. -/
+theorem branchNormalization_shared (A : Channel pairs → Channel pairs → ℝ)
+    (x : Channel pairs → ℝ) :
+    let raw := dense A x
+    let pre := dense A (rmsNorm epsilon x)
+    let r := Real.sqrt (epsilon + meanSquare x)
+    let q := Real.sqrt (epsilon * (epsilon + meanSquare x) + meanSquare raw)
+    (∀ j, rmsNorm epsilon pre j = raw j / q) ∧
+      (Real.sqrt (epsilon + meanSquare pre))⁻¹ = r / q := by
+  let raw := dense A x
+  let pre := dense A (rmsNorm epsilon x)
+  let r := Real.sqrt (epsilon + meanSquare x)
+  let d := epsilon * (epsilon + meanSquare x) + meanSquare raw
+  let q := Real.sqrt d
+  have he : 0 < epsilon := by norm_num [epsilon]
+  have hr2 := rmsNorm_radicand_pos he x
+  have hr : 0 < r := Real.sqrt_pos.2 hr2
+  have hd : 0 < d := add_pos_of_pos_of_nonneg (mul_pos he hr2) (meanSquare_nonneg raw)
+  have hq : 0 < q := Real.sqrt_pos.2 hd
+  have hpre : pre = fun j => raw j / r := by
+    funext j
+    simp only [pre, raw, dense, rmsNorm, r, div_mul_eq_mul_div, Finset.sum_div]
+  have hMean : meanSquare pre = meanSquare raw / r ^ 2 := by
+    rw [hpre]
+    simp only [meanSquare, div_pow, ← Finset.sum_div]
+    ring
+  have hRad : epsilon + meanSquare pre = d / r ^ 2 := by
+    rw [hMean, show r ^ 2 = epsilon + meanSquare x from Real.sq_sqrt hr2.le]
+    dsimp only [d]
+    field_simp [hr2.ne']
+  have hRoot : Real.sqrt (epsilon + meanSquare pre) = q / r := by
+    rw [hRad, Real.sqrt_div hd.le, Real.sqrt_sq_eq_abs, abs_of_pos hr]
+  constructor
+  · intro j
+    change pre j / Real.sqrt (epsilon + meanSquare pre) = raw j / q
+    rw [hRoot, congrFun hpre j]
+    field_simp [hr.ne', hq.ne']
+  · rw [hRoot, inv_div]
+
+end Paired
 
 end Transformer.Rotate90.CapriMini
