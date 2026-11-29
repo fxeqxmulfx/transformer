@@ -133,7 +133,7 @@ impl Stack {
     pub(super) fn update<const PROBE: bool>(&self, batch: Batch, scalars: &Scalars) -> Result<()> {
         unsafe {
             self.kernels.update_embedding::<PROBE>(
-                Grid::new(1, gpu::EMBEDDING_THREADS as u32),
+                Grid::new(gpu::EMBEDDING_BLOCKS as u32, gpu::EMBEDDING_THREADS as u32),
                 self.params.ptr(),
                 self.classes.ptr(),
                 self.moments.ptr(),

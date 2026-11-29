@@ -808,9 +808,10 @@ pub mod kernels {
         sub.rn.f32(shrink, 1.0, shrink);
     }
 
-    /// Add to `acc` what the lookups of one word contribute, in row order. `offsets` bounds the
-    /// word's `entries`, each of which is a row and whether the word is its denominator.
-    fn lookups(acc: [f32; 32], offsets: u64, entries: u64, draw: u64, word: u32) {
+    /// Add to `acc`, four channels of one word, what the word's lookups contribute, in row order.
+    /// `offsets` bounds the word's `entries`, each of which is a row and whether the word is its
+    /// denominator. `draw` is the gradient of the raw rows at the four channels.
+    fn lookups(acc: [f32; 4], offsets: u64, entries: u64, draw: u64, word: u32) {
         let (at, end): (u32, u32);
         let p: u64;
         let more: pred;
@@ -824,15 +825,15 @@ pub mod kernels {
         label(next);
         let (entry, row): (u32, u32);
         let second: pred;
-        let dx: [f32; 32];
+        let dx: [f32; 4];
         mad.wide.u32(p, at, 4, entries);
         ld.global.u32(entry, [p]);
         shr.u32(row, entry, 1);
         and.b32(entry, entry, 1);
         setp.ne.u32(second, entry, 0);
         mad.wide.u32(p, row, 4 * W, draw);
-        load_row(dx, p);
-        for k in 0..16 {
+        ld.global.v4.f32((dx[0], dx[1], dx[2], dx[3]), [p]);
+        for k in 0..2 {
             let (even, odd): (f32, f32);
             neg.f32(odd, dx[2 * k]);
             selp.f32(even, dx[2 * k + 1], dx[2 * k], second);
@@ -848,13 +849,16 @@ pub mod kernels {
         label(done);
     }
 
-    /// Words of the table of sums, padded to whole eights.
-    const SUM_WORDS: usize = 104;
-    pub const EMBEDDING_THREADS: usize = SUM_WORDS;
+    /// Words of one block of `update_embedding`. Its threads are a word and four channels.
+    const EMBEDDING_WORDS: usize = 8;
+    pub const EMBEDDING_THREADS: usize = 8 * EMBEDDING_WORDS;
+    pub const EMBEDDING_BLOCKS: usize = P.div_ceil(EMBEDDING_WORDS);
+    /// Rows of the batch that a step of a summing loop takes.
+    const ROW_STEP: usize = 8;
 
     /// Sum the batch's gradient of E, which `train` left the factors of, then move every word
-    /// by one AdamW update and write its column of the class table. One block: a thread per
-    /// tile of 8 words by 4 channels, then a thread per word. `PROBE` also writes the gradient.
+    /// by one AdamW update and write its column of the class table. A thread has four channels of
+    /// one word, and needs nothing of any other thread. `PROBE` also writes the gradient.
     #[reqntid(EMBEDDING_THREADS)]
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn update_embedding<const PROBE: bool>(
@@ -875,99 +879,84 @@ pub mod kernels {
         bc1: f32,
         bc2root: f32,
     ) {
-        let table: shared<[f32; SUM_WORDS * W], 16>;
         unless_done(done);
-        let (thread, oct, quad, row, at): (u32, u32, u32, u32, u32);
-        let (left, right): (u64, u64);
-        let more: pred;
+        let (thread, word, quad, row): (u32, u32, u32, u32);
+        let (left, right, draw_at): (u64, u64, u64);
+        let (more, idle): (pred, pred);
         mov.u32(thread, tid.x);
-        shr.u32(oct, thread, 3);
+        mov.u32(word, ctaid.x);
+        shr.u32(quad, thread, 3);
+        mad.lo.u32(word, word, EMBEDDING_WORDS, quad);
         and.b32(quad, thread, 7);
-        mad.wide.u32(left, oct, 32, dlogits);
+        setp.ge.u32(idle, word, P);
+        if idle {
+            ret();
+        }
+        mad.wide.u32(left, word, 4, dlogits);
         mad.wide.u32(right, quad, 16, hidden);
-        let acc: [f32; 32];
-        for j in 0..32 {
-            mov.f32(acc[j], 0.0);
+        mad.wide.u32(draw_at, quad, 16, draw);
+
+        note("the products of the scores' gradients and the hidden rows, in row order");
+        let acc: [f32; 4];
+        for e in 0..4 {
+            mov.f32(acc[e], 0.0);
         }
         mov.u32(row, 0);
         label(rows);
-        let (x, y): ([f32; 32], [f32; 16]);
-        for u in 0..4 {
-            let (lp, rp): (u64, u64);
-            let here: u32;
-            add.u32(here, row, u);
-            mad.wide.u32(lp, here, 4 * CLASS_ROW, left);
-            mad.wide.u32(rp, here, 4 * W, right);
-            let c = 8 * u;
-            ld.global.v4.f32((x[c], x[c + 1], x[c + 2], x[c + 3]), [lp]);
-            ld.global
-                .v4
-                .f32((x[c + 4], x[c + 5], x[c + 6], x[c + 7]), [lp + 16]);
-            ld.global
-                .v4
-                .f32((y[4 * u], y[4 * u + 1], y[4 * u + 2], y[4 * u + 3]), [rp]);
+        let (x, y): ([f32; ROW_STEP], [f32; 4 * ROW_STEP]);
+        for u in 0..ROW_STEP {
+            ld.global.f32(x[u], [left + 4 * CLASS_ROW * u]);
+            ld.global.v4.f32(
+                (y[4 * u], y[4 * u + 1], y[4 * u + 2], y[4 * u + 3]),
+                [right + 4 * W * u],
+            );
         }
-        for u in 0..4 {
+        for u in 0..ROW_STEP {
             for e in 0..4 {
-                for r in 0..8 {
-                    fma.rn
-                        .f32(acc[8 * e + r], x[8 * u + r], y[4 * u + e], acc[8 * e + r]);
-                }
+                fma.rn.f32(acc[e], x[u], y[4 * u + e], acc[e]);
             }
         }
-        add.u32(row, row, 4);
+        add.u64(left, left, 4 * CLASS_ROW * ROW_STEP);
+        add.u64(right, right, 4 * W * ROW_STEP);
+        add.u32(row, row, ROW_STEP);
         setp.lt.u32(more, row, count);
         if more {
             bra.uni(rows);
         }
-        mov.u32(at, table);
-        mad.lo.u32(at, oct, 1024, at);
-        mad.lo.u32(at, quad, 16, at);
-        for r in 0..8 {
-            st.shared.v4.f32(
-                [at + 128 * r],
-                (acc[r], acc[8 + r], acc[16 + r], acc[24 + r]),
-            );
-        }
-        bar.sync(0);
+        lookups(acc, offsets, entries, draw_at, word);
 
-        note("one thread per word");
-        let idle: pred;
-        setp.ge.u32(idle, thread, P);
-        if idle {
-            ret();
-        }
-        let (g, value, m, v): ([f32; 32], [f32; 32], [f32; 32], [f32; 32]);
-        mov.u32(at, table);
-        mad.lo.u32(at, thread, 128, at);
-        for q in 0..8 {
-            ld.shared.v4.f32(
-                (g[4 * q], g[4 * q + 1], g[4 * q + 2], g[4 * q + 3]),
-                [at + 16 * q],
-            );
-        }
+        note("AdamW on the four weights");
+        let (value, m, v): ([f32; 4], [f32; 4], [f32; 4]);
         let (pp, mp, vp, gp): (u64, u64, u64, u64);
-        mad.wide.u32(pp, thread, 4 * W, params);
-        mad.wide.u32(mp, thread, 4 * W, moments);
-        mad.wide.u32(vp, thread, 4 * W, variances);
-        mad.wide.u32(gp, thread, 4 * W, gradients);
-        load_row(value, pp);
-        load_row(m, mp);
-        load_row(v, vp);
-        lookups(g, offsets, entries, draw, thread);
+        mad.wide.u32(pp, word, 4 * W, params);
+        mad.wide.u32(pp, quad, 16, pp);
+        mad.wide.u32(mp, word, 4 * W, moments);
+        mad.wide.u32(mp, quad, 16, mp);
+        mad.wide.u32(vp, word, 4 * W, variances);
+        mad.wide.u32(vp, quad, 16, vp);
+        mad.wide.u32(gp, word, 4 * W, gradients);
+        mad.wide.u32(gp, quad, 16, gp);
+        ld.global
+            .v4
+            .f32((value[0], value[1], value[2], value[3]), [pp]);
+        ld.global.v4.f32((m[0], m[1], m[2], m[3]), [mp]);
+        ld.global.v4.f32((v[0], v[1], v[2], v[3]), [vp]);
         if PROBE {
-            store_row(gp, g);
+            st.global.v4.f32([gp], (acc[0], acc[1], acc[2], acc[3]));
         }
         let (speed, shrink): (f32, f32);
         adamw_constants(speed, shrink, rate, decay, bc1);
-        for j in 0..32 {
-            adamw(value[j], m[j], v[j], g[j], speed, shrink, bc2root);
+        for j in 0..4 {
+            adamw(value[j], m[j], v[j], acc[j], speed, shrink, bc2root);
         }
-        store_row(pp, value);
-        store_row(mp, m);
-        store_row(vp, v);
-        mad.wide.u32(pp, thread, 4, classes);
-        for j in 0..32 {
+        st.global
+            .v4
+            .f32([pp], (value[0], value[1], value[2], value[3]));
+        st.global.v4.f32([mp], (m[0], m[1], m[2], m[3]));
+        st.global.v4.f32([vp], (v[0], v[1], v[2], v[3]));
+        mad.wide.u32(pp, word, 4, classes);
+        mad.wide.u32(pp, quad, 16 * CLASS_STRIDE, pp);
+        for j in 0..4 {
             st.global.f32([pp + 4 * CLASS_STRIDE * j], value[j]);
         }
     }
