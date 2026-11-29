@@ -41,6 +41,8 @@ public import Transformer.Grokking.FiniteRecovery.PrimeDivision.PrimeProduct
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.CharacterGram
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.UniformBatch
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.UniformSGD
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDAlmostSure
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDFiniteRecovery
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.BatchBernstein
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoisyReadout
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.ShortIntervals
