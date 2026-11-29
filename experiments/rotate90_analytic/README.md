@@ -746,7 +746,8 @@ The directory of an earlier FP32 sweep
 file, and the new sweep refuses to resume it.
 
 **How the sweep runs.** `src/stacks` trains many masks at once, each in a slot
-of its own: 128 of them if they fit the GPU's memory (2.4 GB of it). A mask that
+of its own: 128 of them if they fit the GPU's memory (2.4 GB of it). Depth 256 has
+96, since the activations for the backward pass take 16.8 MB per mask. A mask that
 stops gives its slot to the next mask of the queue, so the GPU has work in every slot
 until the queue is empty. Every slot goes through the same kernels at every update:
 `train` (forward and backward of a batch, in blocks of half a batch per mask), AdamW
@@ -771,8 +772,9 @@ cargo test --release --locked depth_queue -- --ignored --test-threads=1
 ```
 
 **Speed.** One run of each, on the RTX 3050 laptop, with its clock unpinned. The wall
-time is of the whole process: startup, the batch tables, every update's score and
-the reports:
+time is of the whole process: startup (2 to 3 s), the batch tables, every update's score
+and the reports. The kernels alone take less per mask and update, since startup is spread
+over few updates and the last wave has fewer masks than slots.
 
 | Depth | Updates | Time for 512 masks | Per mask and update |
 | ---: | ---: | ---: | ---: |
@@ -780,14 +782,50 @@ the reports:
 | 16 | 200 | 5.1 s | 49 µs |
 | 16 | 600 | 14.7 s | 48 µs |
 | 64 | 100 | 8.6 s | 167 µs |
+| 256 | 50 | 17.1 s | 667 µs |
+| 256 | 100 | 32.9 s | 642 µs |
 
 The single-model engine that ran the sweep before took 3 ms per update of one mask at
-depth 16. At 20,000 updates per mask, 512 masks at depth 16 are extrapolated to 8 minutes
-at the measured rate, against 8.5 hours (not run), if no mask stops early. The precision
-changes the trajectories: the BF16 and FP32 runs of masks 0 to 4 agree to a relative
-difference of about 1e-4 in the loss for the first updates, then diverge, and their peaks
-at 600 updates were 4,535, 4,421, 4,321, 4,583 and 4,630 (BF16) against 3,577,
-4,550, 4,084, 4,537 and 4,386 (FP32).
+depth 16 and 38 ms at depth 256 (the first five masks of a run of 100 updates, updates
+11 to 100). A column of 96 masks at depth 256 takes 52 ms in kernels (546 µs per mask
+and update).
+At 20,000 updates per mask, 512 masks are extrapolated to 8 minutes at depth 16 and
+1.6 hours at depth 256, at the measured rates and if no mask stops early, against 8.5
+and 108 hours for the single-model engine (none of these was run). Masks do stop early:
+in a 150 s excerpt of the depth-16 sweep at that cap, 235 of 512 masks had finished
+(86 at the cap, 149 at 100%), after 9,870 updates on average (median 4,996), and in a
+150 s excerpt at depth 256, 27 masks had finished, all at 100%, after 394 to 2,478 updates
+(median 904), while 94 masks were training at up to 2,500 updates.
+
+The precision changes the trajectories. Masks 0 to 4 at depth 16 agree with the FP32
+engine to a relative difference of about 1e-4 in the loss for the first updates, then
+diverge, and their peaks at 600 updates were 4,535, 4,421, 4,321, 4,583 and 4,630 (BF16)
+against 3,577, 4,550, 4,084, 4,537 and 4,386 (FP32). At depth 256 the first 11 steps of
+88 masks agree to a median relative loss difference of 1.2e-4 (90% of points within
+1.6e-3, the largest 5.6e-2), and to 10 held-out equations at most.
+
+**What limits depth 256.** The numbers are of one profiled run of 12 updates (96 slots,
+clock unpinned). Per column of 96 masks: `train` 29.7 ms (57%), `score` 16.5 ms (32%),
+`update_matrices` 3.9 ms, the refresh (`tiles`, `weights`, `tables`) 2.0 ms, `finish`
+0.2 ms.
+
+- `score` is at the tensor cores' limit. A column has 58.2 million `mma` instructions,
+  and a microbenchmark of that instruction (BF16 factors, FP32 accumulation, m16n8k16)
+  reads 7.8 SM cycles each: 16 ms at about 1.75 GHz, against the 16.5 ms measured. Half
+  of its warp samples wait for the tensor pipe.
+- `train` is bound by the FP32 backward pass: 54% of its samples are in the loop that
+  multiplies the gradient by a layer's matrix and accumulates the matrix's gradient, 17%
+  in the forward pass, and 6% in waiting for a layer's saved rows. A thread of the kernel
+  uses 255 registers and a block (eight warps) 64 KB of shared memory, so an SM holds one
+  block and the 8 warps hide little latency: they issue 1.9 instructions per cycle of the
+  SM's four. Hints to prefetch the next layer's rows, fragments and matrix made `train` 1%
+  to 6% slower.
+- The kernels that update and refresh the weights move about 11 MB per mask and column;
+  merging them into one is estimated to save about 2% of a column, and was not done.
+
+Two blocks per SM would need at most 128 registers per thread and 48 KB of shared memory
+per block. That layout was not tried. Capping the kernel at 128 registers with `maxnreg` made
+`train` 1.9 times slower at depth 16, because it spills.
 
 
 ### Timing the fixed W32 stack
