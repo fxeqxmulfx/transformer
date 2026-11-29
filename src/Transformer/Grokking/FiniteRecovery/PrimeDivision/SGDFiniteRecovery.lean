@@ -67,6 +67,43 @@ private theorem ae_exists_uniformPrimeSGD97_hits_one {x : ℝ} (hx : 2 ≤ x) (b
   obtain ⟨n, hn⟩ := Set.mem_iUnion.mp he
   exact ⟨n, hn⟩
 
+/-- If each class has a one-hit batch before step t, the error at step t is zero. -/
+theorem primeDivisionSGD97_eq_of_hits_one {batches : ℕ → Fin 96 → Units97} {t : ℕ}
+    (h : ∀ q : Units97, ∃ n ∈ Finset.range t, primeBatchHits97 (batches n) q = 1)
+    (wStar w₀ : Weights97) :
+    primeDivisionSGD97 batches wStar w₀ t = wStar := by
+  classical
+  apply sub_eq_zero.mp
+  apply primeDivisionValueEquiv97.injective
+  ext q
+  rw [map_zero, PiLp.zero_apply]
+  apply norm_eq_zero.mp
+  apply sq_eq_zero_iff.mp
+  rw [sq_norm_primeDivisionSGD97_value_sub]
+  obtain ⟨n, hn, hq⟩ := h q
+  have hprod : (∏ i ∈ Finset.range t, (1 - 96 * primeDivisionBatchFrequency97
+      (batches i) q) ^ 2) = 0 := by
+    apply Finset.prod_eq_zero hn
+    rw [primeDivisionBatchFrequency97_eq_hits, hq]
+    norm_num
+  rw [hprod, zero_mul]
+
+example (e : Fin 96 ≃ Units97) : primeDivisionSGD97 (fun _ => e) 0 0 1 = 0 := by
+  apply primeDivisionSGD97_eq_of_hits_one
+  intro q
+  refine ⟨0, by simp, ?_⟩
+  unfold primeBatchHits97
+  have h : (Finset.univ.filter fun i => e i = q) = {e.symm q} := by
+    ext i
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
+    constructor
+    · intro hi
+      apply e.injective
+      simpa using hi
+    · rintro rfl
+      simp
+  rw [h, Finset.card_singleton]
+
 /-- With a fresh batch of size 96 at each step, one almost-sure event gives
 finite exact recovery for all target and initial coefficients. -/
 theorem ae_uniformPrimeSGD97_finite_exact {x : ℝ} (hx : 2 ≤ x) (b : Units97)
@@ -80,22 +117,10 @@ theorem ae_uniformPrimeSGD97_finite_exact {x : ℝ} (hx : 2 ≤ x) (b : Units97)
   choose n hn using ha
   obtain ⟨U, hU⟩ := (Set.finite_range n).bddAbove
   refine ⟨U + 1, fun t ht wStar w₀ => ?_⟩
-  apply sub_eq_zero.mp
-  apply primeDivisionValueEquiv97.injective
-  ext q
-  rw [map_zero, PiLp.zero_apply]
-  apply norm_eq_zero.mp
-  apply sq_eq_zero_iff.mp
-  rw [sq_norm_primeDivisionSGD97_value_sub]
-  have hnt : n q < t := by
-    have hsum : n q ≤ U := hU (Set.mem_range_self q)
-    omega
-  have hprod : (∏ i ∈ Finset.range t, (1 - 96 * primeDivisionBatchFrequency97
-      (fun j => primeUnitQuotient97 b (a i j)) q) ^ 2) = 0 := by
-    apply Finset.prod_eq_zero (Finset.mem_range.mpr hnt)
-    rw [primeDivisionBatchFrequency97_eq_hits, hn q]
-    norm_num
-  rw [hprod, zero_mul]
+  apply primeDivisionSGD97_eq_of_hits_one _ wStar w₀
+  intro q
+  have hsum : n q ≤ U := hU (Set.mem_range_self q)
+  exact ⟨n q, Finset.mem_range.mpr (by omega), hn q⟩
 
 /-- GRH eventually gives finite exact recovery at batch size 96. -/
 theorem eventually_ae_uniformPrimeSGD97_finite_exact_of_grh (grh : DirichletLZerosOnLine) :
