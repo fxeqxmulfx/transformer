@@ -10,6 +10,7 @@ enum Schedule {
     WarmupConstant,
     FlatCosine,
     Cosine,
+    WsdPolish { prefix: u32, ratio: f64 },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -41,11 +42,7 @@ impl AdamWPlan {
             "warmup-constant" => Schedule::WarmupConstant,
             "flat-cosine" => Schedule::FlatCosine,
             "cosine" => Schedule::Cosine,
-            _ => {
-                return Err(
-                    "schedule must be wsd, constant, warmup-constant, flat-cosine or cosine".into(),
-                );
-            }
+            _ => Self::parse_polish(schedule)?,
         };
         if !(0.0..1.0).contains(&beta1) || !(0.0..1.0).contains(&beta2) {
             return Err("AdamW betas must be finite and in [0, 1)".into());
@@ -61,6 +58,28 @@ impl AdamWPlan {
         })
     }
 
+    fn parse_polish(schedule: &str) -> Result<Schedule> {
+        let Some((prefix, ratio)) = schedule
+            .strip_prefix("wsd-polish:")
+            .and_then(|arguments| arguments.split_once(':'))
+        else {
+            return Err("expected wsd, constant, warmup-constant, flat-cosine, cosine or wsd-polish:PREFIX:RATIO".into());
+        };
+        let prefix = prefix.parse()?;
+        let ratio = ratio.parse()?;
+        if prefix == 0 || !(0.0 < ratio && ratio <= 1.0) {
+            return Err("polish needs a positive prefix and a rate ratio in (0, 1]".into());
+        }
+        Ok(Schedule::WsdPolish { prefix, ratio })
+    }
+
+    pub fn polish(self) -> Option<(u32, f64)> {
+        match self.schedule {
+            Schedule::WsdPolish { prefix, ratio } => Some((prefix, ratio)),
+            _ => None,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self.schedule {
             Schedule::Fast => "fast",
@@ -69,6 +88,7 @@ impl AdamWPlan {
             Schedule::WarmupConstant => "warmup-constant",
             Schedule::FlatCosine => "flat-cosine",
             Schedule::Cosine => "cosine",
+            Schedule::WsdPolish { .. } => "wsd-polish",
         }
     }
 
@@ -76,6 +96,7 @@ impl AdamWPlan {
         match self.schedule {
             Schedule::Fast => 10,
             Schedule::Constant | Schedule::FlatCosine => 0,
+            Schedule::WsdPolish { prefix, .. } => (prefix / 50).max(1),
             _ => (budget / 50).max(1),
         }
     }
@@ -84,12 +105,21 @@ impl AdamWPlan {
     pub fn cooldown_start(self, budget: u32) -> u32 {
         match self.schedule {
             Schedule::Wsd | Schedule::FlatCosine => budget - budget / 5,
+            Schedule::WsdPolish { prefix, .. } => prefix - prefix / 5,
             Schedule::Cosine => self.warmup(budget),
             _ => budget,
         }
     }
 
     pub fn rate(self, peak: f64, step: u32, budget: u32) -> f64 {
+        let budget = if let Some((prefix, ratio)) = self.polish() {
+            if step > prefix {
+                return peak * ratio;
+            }
+            prefix
+        } else {
+            budget
+        };
         let cooldown_start = self.cooldown_start(budget);
         if cooldown_start < budget && step > cooldown_start {
             let progress = f64::from(step - cooldown_start) / f64::from(budget - cooldown_start);
@@ -150,6 +180,22 @@ mod tests {
         assert_eq!(flat_cosine.rate(0.1, 2400, 3000), 0.1);
         assert!(flat_cosine.rate(0.1, 2401, 3000) < 0.1);
         assert_eq!(flat_cosine.rate(0.1, 3000, 3000), 0.0);
+        Ok(())
+    }
+
+    #[test]
+    fn polish_preserves_the_prefix_and_keeps_a_positive_rate() -> Result<()> {
+        let plan = AdamWPlan::trial("wsd-polish:3000:0.05", 0.9, 0.95, 1e-8)?;
+        assert_eq!(plan.warmup(6000), 60);
+        assert_eq!(plan.cooldown_start(6000), 2400);
+        for step in 1..=3000 {
+            assert_eq!(
+                plan.rate(0.06, step, 6000),
+                AdamWPlan::WSD.rate(0.06, step, 3000)
+            );
+        }
+        assert_eq!(plan.rate(0.06, 3001, 6000), 0.003);
+        assert_eq!(plan.rate(0.06, 6000, 6000), 0.003);
         Ok(())
     }
 }

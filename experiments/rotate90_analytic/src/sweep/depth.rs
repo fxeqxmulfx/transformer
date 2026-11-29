@@ -128,7 +128,11 @@ pub(crate) fn run_adamw(
 ) -> Result<()> {
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
-    let min_lr = if adamw.name() == "wsd" {
+    let polish = adamw.polish();
+    if polish.is_some_and(|(prefix, _)| prefix >= cap) {
+        return Err("the WSD prefix must end before the training budget".into());
+    }
+    let min_lr = if adamw.name() == "wsd" || polish.is_some() {
         0.0
     } else {
         let peak = optimizer.learning_rate;
@@ -143,6 +147,13 @@ pub(crate) fn run_adamw(
         adamw.warmup(cap),
         adamw.cooldown_start(cap),
     );
+    if let Some((prefix, ratio)) = polish {
+        let tail_rate = optimizer.learning_rate * ratio;
+        write!(
+            scale_record,
+            "\npolish_start={prefix}\npolish_ratio={ratio}\npolish_lr={tail_rate}"
+        )?;
+    }
     if adamw.epsilon != AdamWPlan::WSD.epsilon {
         write!(scale_record, "\nepsilon={}", adamw.epsilon)?;
     }

@@ -942,6 +942,10 @@ rate through 80% of the budget and then decays to zero. `flat-cosine`
 uses that same decay after starting at the peak rate. The optional
 embedding decay replaces the shared decay for the tied embeddings.
 
+`wsd-polish:PREFIX:RATIO` runs WSD over the prefix budget, then
+continues with a constant learning rate of peak rate times the ratio.
+It carries the weights and both AdamW moments into the low-rate phase.
+
 The first screen used W16 × 8, W12 × 8 and W12 × 12 on seed 29.
 Each shape ran 3,000 updates with zero decay and epsilon 1e-8.
 Cross `cosine`, `constant`, `warmup-constant` and `wsd` with rates
