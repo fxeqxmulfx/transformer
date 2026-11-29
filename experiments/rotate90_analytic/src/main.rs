@@ -13,6 +13,8 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod check;
+#[cfg(test)]
+mod cohort;
 mod data;
 mod dense;
 mod engine;

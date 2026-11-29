@@ -147,7 +147,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
 }
 
 /// Direct scalar FP64 implementation of the nine switches, independent of GPU buffer routing.
-fn grid_scores(mask: Placement, p: &[f64], row: &Row) -> Vec<f64> {
+pub(crate) fn grid_scores(mask: Placement, p: &[f64], row: &Row) -> Vec<f64> {
     const WIDTH: usize = 32;
     let apply = |site, v: &[f64]| if mask.has(site) { norm(v) } else { v.to_vec() };
     let table = |q: usize| &p[q * WIDTH..(q + 1) * WIDTH];
