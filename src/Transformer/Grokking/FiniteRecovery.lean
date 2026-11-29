@@ -37,6 +37,7 @@ public import Transformer.Grokking.FiniteRecovery.DivisionMask
 public import Transformer.Grokking.FiniteRecovery.PrimeDivisionGRH
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.GRHConverse
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.CharacterGram
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.UniformBatch
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.ShortIntervals
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.ExplicitCutoff
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.PoweredCount

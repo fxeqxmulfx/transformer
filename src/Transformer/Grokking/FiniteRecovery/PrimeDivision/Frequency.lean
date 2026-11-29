@@ -54,7 +54,8 @@ theorem primeUnitNumerators97_card_pos {x : ℝ} (hx : 2 ≤ x) :
   refine ⟨2, Finset.mem_filter.mpr ⟨Nat.mem_primesLE.mpr ⟨?_, Nat.prime_two⟩, by decide⟩⟩
   exact (Nat.le_floor_iff' (by decide : (2 : ℕ) ≠ 0)).mpr (by exact_mod_cast hx)
 
-private theorem card_primeQuotientFiber (b q : Units97) (x : ℝ) :
+/-- The quotient fiber has cardinality equal to the corresponding prime count. -/
+theorem card_primeUnitQuotient97_fiber (b q : Units97) (x : ℝ) :
     Fintype.card {a : primeUnitNumerators97 x // primeUnitQuotient97 b a = q} =
       primeDivisionCount b q x := by
   classical
@@ -85,7 +86,7 @@ theorem sum_primeUnitQuotient97 {M : Type*} [AddCommMonoid M]
   apply Finset.sum_congr rfl
   intro q _
   simp only [Finset.sum_const, Finset.card_univ]
-  rw [card_primeQuotientFiber b q x]
+  rw [card_primeUnitQuotient97_fiber b q x]
 
 /-- The sum of the reduced quotient counts is exactly the number of unit observations. -/
 theorem sum_primeDivisionCount_eq_card97 (b : Units97) (x : ℝ) :
