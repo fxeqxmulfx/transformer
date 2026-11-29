@@ -996,6 +996,48 @@ cargo test --release --locked propagated_response_recovers_the_residual_readout
 cargo test --release --locked gpu_calibrate_shallow_residual_energy -- --ignored --nocapture --test-threads=1
 ```
 
+### Depth-only multipliers for shallow mask 28
+
+Keep the three mask-28 normalizations and vary only the fixed FFN multiplier.
+The smooth shifted rule uses the previous depth-256 and depth-16 numbers.
+Setting `alpha(L) = sqrt((256 + c)/(512*(L + c)))` keeps the depth-256
+coefficient. Requiring `alpha(16) = 1/sqrt(128)` gives `c = 64`, hence
+`alpha(L) = sqrt(5/(8*(L + 64)))`. It satisfies the uniform one-half
+local write budget for every depth through 256. The depth-16 anchor is an
+empirical choice from the earlier seed-11 comparison.
+
+Compare that rule with the standard `1/sqrt(2*L)` and the one-quarter
+budget `1/(2*sqrt(L))` at 2, 4, 8 and 16 layers, width 32. Each multiplier
+is fixed throughout training. For seeds 11, 17 and 23, all three rules use
+the same initialization, split and minibatches and stop at the first
+perfect held-out score or at 20,000 updates.
+
+The entries give updates to the first 100% for seeds 11 / 17 / 23.
+Parentheses give peak correct counts out of 4,656 at the cap.
+
+| Depth | Standard | One-quarter budget | Shifted |
+| ---: | --- | --- | --- |
+| 2 | 4,389 / 7,063 / 7,126 | (4,655) / 16,578 / (4,519) | (238) / (201) / (189) |
+| 4 | 801 / 3,691 / 2,567 | 4,289 / 1,365 / 3,380 | (3,171) / (2,930) / (2,637) |
+| 8 | 1,264 / 2,373 / 466 | 973 / 6,005 / 737 | 7,349 / (2,011) / 2,104 |
+| 16 | 18,004 / 852 / 1,080 | 14,470 / 1,195 / 3,723 | 4,715 / 2,918 / 2,624 |
+
+The standard rule reaches 100% in all 12 cases and is fastest in nine.
+The one-quarter rule reaches 100% in ten and is fastest in two. The
+shifted rule reaches 100% in five, and its only win is the depth-16,
+seed-11 case used to set the offset. The depth-16 win reverses on both
+other seeds. The standard rule transfers the same uniform squared-write
+budget from depth 256 and has the best success count in this screen.
+Eleven runs with archived matches reproduce the accuracy and loss curves
+and the best weights exactly.
+
+```sh
+cd experiments/rotate90_analytic
+mkdir -p runs
+export ROTATE90_MASK28_TRANSFER_DIR="$(mktemp -d "$PWD/runs/mask28-transfer.XXXXXXXX")"
+cargo test --release --locked gpu_compare_mask28_shallow_scales -- --ignored --nocapture --test-threads=1
+```
+
 ### Scale gradient during training
 
 Does adding final RMSNorm change the gradient of the loss with respect to

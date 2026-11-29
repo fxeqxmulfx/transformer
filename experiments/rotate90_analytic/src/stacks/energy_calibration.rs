@@ -17,6 +17,54 @@ const REFERENCE_DEPTH: usize = 256;
 const CAP: u32 = 20_000;
 const PANEL: usize = 128;
 
+/// This offset keeps the depth-256 multiplier and halves the standard multiplier at depth 16.
+fn shifted_mask28_scale(depth: usize) -> f32 {
+    let offset = 64.0;
+    let reference = f64::from(Shape::at_depth(REFERENCE_DEPTH).scale);
+    (reference * ((REFERENCE_DEPTH as f64 + offset) / (depth as f64 + offset)).sqrt()) as f32
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA and ROTATE90_MASK28_TRANSFER_DIR"]
+fn gpu_compare_mask28_shallow_scales() -> Result<()> {
+    let root = PathBuf::from(
+        env::var_os("ROTATE90_MASK28_TRANSFER_DIR")
+            .ok_or("set ROTATE90_MASK28_TRANSFER_DIR to a fresh directory")?,
+    );
+    assert_eq!(shifted_mask28_scale(256), Shape::at_depth(256).scale);
+    assert_eq!(
+        shifted_mask28_scale(16),
+        Shape::at_scale_depth(16, 64).scale
+    );
+    for seed in [11, 17, 23] {
+        for depth in [2, 4, 8, 16] {
+            let directory = root.join(format!("seed-{seed}/depth-{depth}"));
+            let layers = NonZeroU16::new(depth).unwrap();
+            let depth = usize::from(depth);
+            let alternatives = [
+                ("standard", Shape::at_depth(depth).scale),
+                (
+                    "quarter-budget",
+                    Shape::at_scale_depth(depth, 2 * depth).scale,
+                ),
+                ("shifted", shifted_mask28_scale(depth)),
+            ];
+            for (name, alpha) in alternatives {
+                println!("Seed {seed}, depth {depth}, {name}: alpha {alpha:.9}");
+                run_depth_mask_at_scale(
+                    layers,
+                    seed,
+                    CAP,
+                    &directory.join(name),
+                    Placement(28),
+                    alpha,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires NVIDIA CUDA and ROTATE90_ENERGY_CALIBRATION_DIR"]
 fn gpu_calibrate_shallow_residual_energy() -> Result<()> {
