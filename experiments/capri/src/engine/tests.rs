@@ -368,6 +368,19 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         assert!(exact.abs() > 1e-5);
         assert!((exact - finite).abs() < 4e-5 + 0.015 * finite.abs());
     }
+
+    for passes in 1..=3 {
+        engine.set_middle_passes(passes)?;
+        engine.forward(&tokens, &labels, 2, 4)?;
+        let logits = engine.logits.read()?;
+        if passes == 3 {
+            assert_eq!(logits, opened);
+        }
+        for (&got, want) in logits.iter().zip(reference(&engine, &weights, &tokens, 4)) {
+            assert!((f64::from(got) - want).abs() < 5e-6);
+        }
+    }
+    assert_eq!(engine.weights()?, weights);
     Ok(())
 }
 

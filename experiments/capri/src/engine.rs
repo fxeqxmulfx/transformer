@@ -353,6 +353,10 @@ impl Engine {
         self.cuda.name()
     }
 
+    pub fn set_middle_passes(&mut self, passes: usize) -> Result<()> {
+        self.execution.set_middle_passes(self.config.layers, passes)
+    }
+
     pub fn losses(&self, rows: usize) -> Result<Vec<f32>> {
         Ok(self.losses.part(..rows).ok_or("loss capacity")?.read()?)
     }

@@ -18,6 +18,23 @@ const BANK: usize = 64;
 const VALUE_START: u32 = KEY_START + BANK as u32;
 const VOCAB: usize = VALUE_START as usize + BANK;
 const MASK: u32 = u32::MAX;
+const MULTI_QUERY_SLOTS: usize = 8;
+
+#[derive(Clone, Copy)]
+struct Queries {
+    slots: usize,
+    limit: usize,
+}
+
+const SINGLE: Queries = Queries { slots: 1, limit: 1 };
+const MATCHED_SINGLE: Queries = Queries {
+    slots: MULTI_QUERY_SLOTS,
+    limit: 1,
+};
+const MULTIPLE: Queries = Queries {
+    slots: MULTI_QUERY_SLOTS,
+    limit: MULTI_QUERY_SLOTS,
+};
 
 #[derive(Default)]
 struct Examples {
@@ -31,10 +48,16 @@ impl Examples {
         self.labels.clear();
     }
 
-    fn append(&mut self, length: usize, keys: usize, needle: usize, rng: &mut Random) {
-        // Reserve the last two tokens for the query and use nonoverlapping
-        // two-token slots so the needle can go at either edge of the haystack.
-        let slots = length / 2 - 1;
+    fn append(
+        &mut self,
+        length: usize,
+        keys: usize,
+        needle: usize,
+        queries: Queries,
+        rng: &mut Random,
+    ) -> (u32, u32) {
+        // Keep pairs and queries in nonoverlapping two-token slots.
+        let slots = length / 2 - queries.slots;
         let distractors = rng.sample(slots - 1, keys - 1);
         let positions = std::iter::once(needle).chain(
             distractors
@@ -53,6 +76,16 @@ impl Examples {
         self.tokens.extend([QUERY, KEY_START + addresses[0] as u32]);
         self.labels.resize(start + length - 1, MASK);
         self.labels.push(VALUE_START + values[0] as u32);
+        for pair in 1..keys.min(queries.limit) {
+            let at = start + length - 2 * (pair + 1);
+            self.tokens[at] = QUERY;
+            self.tokens[at + 1] = KEY_START + addresses[pair] as u32;
+            self.labels[at + 1] = VALUE_START + values[pair] as u32;
+        }
+        (
+            KEY_START + addresses[1] as u32,
+            VALUE_START + values[1] as u32,
+        )
     }
 }
 
@@ -68,7 +101,7 @@ fn shape(length: usize) -> Shape {
     }
 }
 
-fn evaluate(engine: &mut Engine, seed: u32) -> Result<Vec<Value>> {
+fn evaluate(engine: &mut Engine, seed: u32, query_swap: bool) -> Result<Vec<Value>> {
     let length = engine.config.max_length;
     let mut rng = Random::words(&[seed, 0x4556414c]);
     let mut groups = Vec::new();
@@ -76,6 +109,7 @@ fn evaluate(engine: &mut Engine, seed: u32) -> Result<Vec<Value>> {
     for keys in KEYS {
         let mut depths = Vec::new();
         let mut total_correct = 0;
+        let (mut changed, mut both_correct, mut alternate_correct) = (0, 0, 0);
         for depth in 0..DEPTHS {
             let mut correct = 0;
             let mut loss = 0.0;
@@ -83,8 +117,9 @@ fn evaluate(engine: &mut Engine, seed: u32) -> Result<Vec<Value>> {
             for start in (0..PER_CELL).step_by(BATCH) {
                 let batch = BATCH.min(PER_CELL - start);
                 examples.clear();
-                for _ in 0..batch {
-                    examples.append(length, keys, needle, &mut rng);
+                let mut alternatives = [(0, 0); BATCH];
+                for alternate in &mut alternatives[..batch] {
+                    *alternate = examples.append(length, keys, needle, SINGLE, &mut rng);
                 }
                 engine.forward(&examples.tokens, &examples.labels, batch, length)?;
                 let rows = batch * length;
@@ -93,6 +128,27 @@ fn evaluate(engine: &mut Engine, seed: u32) -> Result<Vec<Value>> {
                 for row in (length - 1..rows).step_by(length) {
                     correct += usize::from(predictions[row] == examples.labels[row]);
                     loss += f64::from(losses[row]);
+                }
+                if query_swap {
+                    let original_correct: Vec<_> = (length - 1..rows)
+                        .step_by(length)
+                        .map(|row| predictions[row] == examples.labels[row])
+                        .collect();
+                    for (row, &(key, value)) in
+                        (length - 1..rows).step_by(length).zip(&alternatives)
+                    {
+                        examples.tokens[row] = key;
+                        examples.labels[row] = value;
+                    }
+                    engine.forward(&examples.tokens, &examples.labels, batch, length)?;
+                    let swapped = engine.predictions.part(..rows).unwrap().read()?;
+                    for (row, original) in (length - 1..rows).step_by(length).zip(original_correct)
+                    {
+                        let correct = swapped[row] == examples.labels[row];
+                        changed += usize::from(swapped[row] != predictions[row]);
+                        both_correct += usize::from(original && correct);
+                        alternate_correct += usize::from(correct);
+                    }
                 }
             }
             if !loss.is_finite() {
@@ -107,10 +163,16 @@ fn evaluate(engine: &mut Engine, seed: u32) -> Result<Vec<Value>> {
             }));
         }
         let count = DEPTHS * PER_CELL;
-        groups.push(json!({
+        let mut group = json!({
             "keys": keys, "correct": total_correct, "examples": count,
             "accuracy": total_correct as f64 / count as f64, "depths": depths,
-        }));
+        });
+        if query_swap {
+            group["query_swap"] = json!({
+                "changed": changed, "both_correct": both_correct, "alternate_correct": alternate_correct,
+            });
+        }
+        groups.push(group);
     }
     Ok(groups)
 }
@@ -120,41 +182,38 @@ fn grid_slot(length: usize, depth: usize) -> usize {
     (last_slot * depth + (DEPTHS - 1) / 2) / (DEPTHS - 1)
 }
 
-fn train_variant(
-    position: Position,
-    name: &str,
+fn train(
+    engine: &mut Engine,
+    progress: (&str, &str),
     seed: u32,
     steps: u32,
-    shape: Shape,
-) -> Result<Value> {
-    let mut engine = Engine::with_position(shape, seed, position)?;
+    queries: Queries,
+) -> Result<u64> {
+    let (field, name) = progress;
+    let length = engine.config.max_length;
+    let slots = length / 2 - queries.slots;
     let mut random = Random::words(&[seed, 0x54524149]);
     let mut examples = Examples::default();
     let mut window_loss = 0.0;
     let mut window_steps = 0;
+    let mut supervised = 0;
     for step in 1..=steps {
         examples.clear();
         for _ in 0..BATCH {
             let keys = KEYS[random.below(KEYS.len() as u32) as usize];
             // With uniform target placement, the locations of pairs alone
             // carry no information about which key will be queried.
-            let slots = shape.max_length / 2 - 1;
             let needle = random.below(slots as u32) as usize;
-            examples.append(shape.max_length, keys, needle, &mut random);
+            examples.append(length, keys, needle, queries, &mut random);
+            supervised += keys.min(queries.limit) as u64;
         }
-        window_loss += engine.update(
-            &examples.tokens,
-            &examples.labels,
-            BATCH,
-            shape.max_length,
-            step,
-        )?;
+        window_loss += engine.update(&examples.tokens, &examples.labels, BATCH, length, step)?;
         window_steps += 1;
         if step.is_multiple_of(100) || step == steps {
             eprintln!(
                 "{}",
                 json!({
-                    "position": name, "step": step,
+                    field: name, "step": step,
                     "train_mean_nll": window_loss / f64::from(window_steps),
                 })
             );
@@ -162,19 +221,33 @@ fn train_variant(
             window_steps = 0;
         }
     }
-    Ok(json!({
-        "position": name, "gpu": engine.gpu(), "evaluations": evaluate(&mut engine, seed)?,
-        "log_frequency_offsets": engine.log_frequencies()?,
-    }))
+    Ok(supervised)
 }
 
-pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
+fn validate(steps: u32, length: usize, slots: usize) -> Result<()> {
     if steps == 0 {
         return Err("expected at least one training update".into());
     }
-    if !(2 * (KEYS[KEYS.len() - 1] + 1)..=2048).contains(&length) || !length.is_multiple_of(2) {
-        return Err("expected an even context length in 66..=2048".into());
+    let minimum = 2 * (KEYS[KEYS.len() - 1] + slots);
+    if !(minimum..=2048).contains(&length) || !length.is_multiple_of(2) {
+        return Err(format!("expected an even context length in {minimum}..=2048").into());
     }
+    Ok(())
+}
+
+fn save_report(out: &Path, record: &Value) -> Result<()> {
+    fs::write(
+        out.join("result.pending"),
+        serde_json::to_vec_pretty(record)?,
+    )?;
+    Ok(fs::rename(
+        out.join("result.pending"),
+        out.join("result.json"),
+    )?)
+}
+
+pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
+    validate(steps, length, SINGLE.slots)?;
     let shape = shape(length);
     fs::create_dir(out)?;
     let mut variants = Vec::new();
@@ -183,7 +256,12 @@ pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
         (Position::PartialRope, "p-rope"),
         (Position::LeRope, "lerope"),
     ] {
-        variants.push(train_variant(position, name, seed, steps, shape)?);
+        let mut engine = Engine::with_position(shape, seed, position)?;
+        train(&mut engine, ("position", name), seed, steps, SINGLE)?;
+        variants.push(json!({
+            "position": name, "gpu": engine.gpu(), "evaluations": evaluate(&mut engine, seed, false)?,
+            "log_frequency_offsets": engine.log_frequencies()?,
+        }));
     }
     let record = json!({
         "benchmark": "lerope-niah-v1", "seed": seed, "steps": steps, "context": length,
@@ -191,11 +269,7 @@ pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
         "training_needle_positions": "uniform_slots",
         "layers": shape.layers, "executed_layers": shape.depth(), "variants": variants,
     });
-    fs::write(
-        out.join("result.pending"),
-        serde_json::to_vec_pretty(&record)?,
-    )?;
-    fs::rename(out.join("result.pending"), out.join("result.json"))?;
+    save_report(out, &record)?;
     for variant in &variants {
         let summary: Vec<_> = variant["evaluations"]
             .as_array()
@@ -217,6 +291,107 @@ pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn run_query_ablation(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
+    validate(steps, length, MULTI_QUERY_SLOTS)?;
+    let shape = shape(length);
+    fs::create_dir(out)?;
+    let mut variants = Vec::new();
+    for (name, queries) in [("single", MATCHED_SINGLE), ("multiple", MULTIPLE)] {
+        let mut engine = Engine::with_position(shape, seed, Position::Rope)?;
+        let supervised = train(&mut engine, ("training", name), seed, steps, queries)?;
+        let weights: Vec<_> = engine
+            .weights()?
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mut evaluations = Vec::new();
+        for passes in 1..=3 {
+            engine.set_middle_passes(passes)?;
+            let groups = evaluate(&mut engine, seed, false)?;
+            let correct: u64 = groups
+                .iter()
+                .map(|group| group["correct"].as_u64().unwrap())
+                .sum();
+            let count = KEYS.len() * DEPTHS * PER_CELL;
+            println!("{name}  {passes} passes  {correct}/{count}");
+            evaluations.push(json!({
+                "passes": passes, "correct": correct, "examples": count, "groups": groups,
+            }));
+        }
+        let digest = arithmetic::hash(&weights);
+        fs::write(out.join(format!("{name}.f32")), weights)?;
+        variants.push(json!({
+            "training": name, "max_queries": queries.limit, "supervised_targets": supervised,
+            "gpu": engine.gpu(), "weights_sha256": digest, "evaluations": evaluations,
+        }));
+    }
+    save_report(
+        out,
+        &json!({
+            "benchmark": "niah-query-ablation-v1", "position": "rope", "seed": seed,
+            "steps": steps, "context": length, "batch": BATCH, "width": shape.width,
+            "heads": shape.heads, "layers": shape.layers, "trained_passes": 3,
+            "training_query_slots": MULTI_QUERY_SLOTS, "variants": variants,
+        }),
+    )
+}
+
+pub fn query_swap(out: &Path) -> Result<()> {
+    let record: Value = serde_json::from_slice(&fs::read(out.join("result.json"))?)?;
+    if record["benchmark"] != "niah-query-ablation-v1" || record["position"] != "rope" {
+        return Err("expected a fixed-RoPE NIAH query ablation".into());
+    }
+    let seed = u32::try_from(record["seed"].as_u64().ok_or("missing seed")?)?;
+    let steps = u32::try_from(record["steps"].as_u64().ok_or("missing step count")?)?;
+    let length = usize::try_from(record["context"].as_u64().ok_or("missing context")?)?;
+    validate(steps, length, MULTI_QUERY_SLOTS)?;
+    let mut engine = Engine::with_position(shape(length), seed, Position::Rope)?;
+    let mut measured = Vec::new();
+    let variants = record["variants"]
+        .as_array()
+        .ok_or("missing training variants")?;
+    for name in ["single", "multiple"] {
+        let variant = variants
+            .iter()
+            .find(|item| item["training"] == name)
+            .ok_or("missing arm")?;
+        let saved = variant["evaluations"]
+            .as_array()
+            .and_then(|scores| scores.iter().find(|score| score["passes"] == 3))
+            .ok_or("missing original three-pass evaluation")?;
+        let bytes = fs::read(out.join(format!("{name}.f32")))?;
+        let (words, tail) = bytes.as_chunks::<4>();
+        if !tail.is_empty() || variant["weights_sha256"] != arithmetic::hash(&bytes) {
+            return Err("invalid NIAH checkpoint weights".into());
+        }
+        let weights: Vec<_> = words.iter().copied().map(f32::from_le_bytes).collect();
+        engine.restore(&weights)?;
+        let groups = evaluate(&mut engine, seed, true)?;
+        let original: Vec<_> = groups
+            .iter()
+            .cloned()
+            .map(|mut group| {
+                group.as_object_mut().unwrap().remove("query_swap");
+                group
+            })
+            .collect();
+        if saved["groups"] != json!(original) {
+            return Err(format!("replayed scores differ for {name}").into());
+        }
+        measured.push(json!({
+            "training": name, "weights_sha256": variant["weights_sha256"], "groups": groups,
+        }));
+    }
+    println!(
+        "{}",
+        json!({
+            "benchmark": "niah-query-swap-v1", "seed": seed, "steps": steps, "context": length,
+            "passes": 3, "variants": measured,
+        })
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,7 +407,8 @@ mod tests {
         for keys in KEYS {
             for depth in 0..DEPTHS {
                 examples.clear();
-                examples.append(length, keys, grid_slot(length, depth), &mut rng);
+                let (alternate_key, alternate_value) =
+                    examples.append(length, keys, grid_slot(length, depth), SINGLE, &mut rng);
                 assert_eq!(examples.tokens.len(), length);
                 assert_eq!(examples.labels.len(), length);
                 let (query, gold) = (examples.tokens[length - 1], examples.labels[length - 1]);
@@ -270,7 +446,56 @@ mod tests {
                 let last_slot = haystack.len() / 2 - 1;
                 let needle = 2 * ((last_slot * depth + 5) / 10);
                 assert_eq!(&haystack[needle..needle + 2], &[query, gold]);
+                assert_ne!(alternate_key, query);
+                assert_ne!(alternate_value, gold);
+                assert!(
+                    haystack
+                        .as_chunks::<2>()
+                        .0
+                        .contains(&[alternate_key, alternate_value])
+                );
             }
+        }
+    }
+
+    #[test]
+    fn paired_training_examples_share_the_haystack_and_gold_query() {
+        let length = 128;
+        let tail = length - 2 * MULTI_QUERY_SLOTS;
+        let mut single_rng = Random::new(44);
+        let mut multi_rng = Random::new(44);
+        for keys in KEYS {
+            let mut single = Examples::default();
+            let mut multiple = Examples::default();
+            single.append(length, keys, 17, MATCHED_SINGLE, &mut single_rng);
+            multiple.append(length, keys, 17, MULTIPLE, &mut multi_rng);
+            assert_eq!(single.tokens[..tail], multiple.tokens[..tail]);
+            assert_eq!(single.tokens[length - 2..], multiple.tokens[length - 2..]);
+            assert_eq!(single.labels[length - 1], multiple.labels[length - 1]);
+            assert!(single.labels[..length - 1].iter().all(|&id| id == MASK));
+            assert!(multiple.labels[..tail].iter().all(|&id| id == MASK));
+            assert!(multiple.tokens[tail..].iter().all(|&id| id < VALUE_START));
+            let mut queried = HashSet::new();
+            for (slot, labels) in multiple.tokens[tail..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(multiple.labels[tail..].as_chunks::<2>().0)
+            {
+                assert_eq!(labels[0], MASK);
+                if slot[0] == QUERY {
+                    assert!(queried.insert(slot[1]));
+                    assert!(
+                        multiple.tokens[..tail]
+                            .as_chunks::<2>()
+                            .0
+                            .contains(&[slot[1], labels[1]])
+                    );
+                } else {
+                    assert_eq!(labels[1], MASK);
+                }
+            }
+            assert_eq!(queried.len(), keys.min(MULTI_QUERY_SLOTS));
         }
     }
 }

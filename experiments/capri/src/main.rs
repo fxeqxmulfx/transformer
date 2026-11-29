@@ -172,6 +172,10 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "lerope-test" => {
             niah::run(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR".into()),
+        [command, seed, steps, context, out] if command == "niah-queries" => {
+            niah::run_query_ablation(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
+        }
+        [command, dir] if command == "niah-query-swap" => niah::query_swap(Path::new(dir)),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR".into()),
     }
 }

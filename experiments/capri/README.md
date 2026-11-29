@@ -207,3 +207,59 @@ Uniform guessing among the 64 value tokens gives 1.56% expected
 accuracy. LeRoPE leads p-RoPE by one and two answers across the two
 seeds. The low retrieval accuracy in all three variants limits
 what this pilot can say about the effect of learned frequencies.
+
+### Multiple training queries and replay depth
+
+The Inkling 2 Mini [Basis Recall Easy
+experiment](../inkling_stress/README.md#results) supervises eight queries
+per table and evaluates different numbers of passes at fixed weights.
+Capri's `niah-queries` tests both ideas with fixed RoPE. The arms share
+the initialization, optimizer, update count and sampled haystacks. In
+training they reserve the last 16 tokens for the query suffix. Both arms
+have the same last query. The single-query arm fills the rest of the
+suffix with filler tokens. The multiple-query arm asks up to eight
+distinct keys from the table and supervises each query. In the query
+suffix, answers appear only as labels.
+
+Evaluation uses the existing single-query NIAH grid, including the same
+prompts as the frequency experiment for each seed. Each trained model
+runs that grid with one, two and three middle passes on the same
+parameters, for three, four and five layer applications, respectively.
+The report records the number of supervised training targets and exact
+counts and NLL by key count and depth. It also records the hashes of the
+two saved weight files. Training uses three middle passes.
+
+`niah-query-swap` reloads the saved weights, verifies their digests and
+reproduces the original three-pass scores. It also asks for another
+key from each unchanged haystack. It reports changed predictions and
+the number of haystacks answered correctly for both queries.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/niah-queries.XXXXXXXX)
+target/release/capri niah-queries 42 3000 128 "$out/seed42"
+target/release/capri niah-queries 43 3000 128 "$out/seed43"
+jq '.variants[] | {training, supervised_targets, passes: [.evaluations[] | {passes, correct, examples}]}' "$out/seed42/result.json"
+for seed in 42 43; do
+    target/release/capri niah-query-swap "$out/seed$seed" > "$out/seed$seed/query-swap.json"
+done
+```
+
+Both RTX 3050 Laptop GPU runs used 3,000 updates, context length 128
+and 24,000 training sequences per arm. The multiple-query arms
+supervised 143,908 and 143,824 targets, about six times as many
+as the single-query arms. Each entry counts exact answers out of 1,760.
+
+| Seed | Training queries | 1 pass | 2 passes | 3 passes | Both keys correct at 3 passes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 42 | Single | 36 | 34 | 33 | 0 |
+| 42 | Multiple | 241 | 319 | 326 | 9 |
+| 43 | Single | 60 | 51 | 60 | 0 |
+| 43 | Multiple | 256 | 275 | 286 | 3 |
+
+Most of the gain from replay in the multiple-query arms appeared on the
+second pass. A uniform guess among the values in the haystack would yield
+341 expected correct answers across the balanced grid. The multiple-query
+models changed only 75 and 134 predictions when the queried key changed.
+They both showed weak key-dependent retrieval at this update budget.

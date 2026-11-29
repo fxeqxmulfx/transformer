@@ -1,4 +1,4 @@
-//! Three replays of the middle stack reuse the saved first-layer output.
+//! Replays of the middle stack reuse the saved first-layer output.
 use super::{Cuda, F, P, Result};
 
 pub(super) const MIDDLE_PASSES: usize = 3;
@@ -23,8 +23,9 @@ pub(super) struct Application {
     pub accumulate: bool,
 }
 
-fn plan(layers: usize) -> Vec<Application> {
+fn plan(layers: usize, passes: usize) -> Vec<Application> {
     debug_assert!(layers > 0);
+    debug_assert!((1..=MIDDLE_PASSES).contains(&passes));
     let mut steps = vec![Application {
         layer: 0,
         input: None,
@@ -32,14 +33,14 @@ fn plan(layers: usize) -> Vec<Application> {
         accumulate: false,
     }];
     let mut previous = None;
-    for pass in 0..MIDDLE_PASSES {
+    for pass in 0..passes {
         for layer in 1..layers.saturating_sub(1) {
             let input = if layer == 1 { 0 } else { steps.len() - 1 };
             steps.push(Application {
                 layer,
                 input: Some(input),
                 message: previous,
-                accumulate: pass + 1 < MIDDLE_PASSES,
+                accumulate: pass + 1 < passes,
             });
         }
         previous = Some(steps.len() - 1);
@@ -69,11 +70,19 @@ impl Execution {
             .filter(|n| *n <= u32::MAX as usize)
             .ok_or("unrolled residual tape exceeds the kernel address range")?;
         Ok(Self {
-            steps: plan(layers),
+            steps: plan(layers, MIDDLE_PASSES),
             outputs: cuda.alloc(count)?,
             gradients: cuda.alloc(count)?,
             stride,
         })
+    }
+
+    pub fn set_middle_passes(&mut self, layers: usize, passes: usize) -> Result<()> {
+        if !(1..=MIDDLE_PASSES).contains(&passes) {
+            return Err("expected one to three middle passes".into());
+        }
+        self.steps = plan(layers, passes);
+        Ok(())
     }
 
     pub fn output(&self, step: usize) -> P {
@@ -103,14 +112,14 @@ mod tests {
             (3, vec![0, 1, 1, 1, 2]),
             (4, vec![0, 1, 2, 1, 2, 1, 2, 3]),
         ] {
-            let steps = plan(layers);
+            let steps = plan(layers, MIDDLE_PASSES);
             assert_eq!(
                 steps.iter().map(|step| step.layer).collect::<Vec<_>>(),
                 expected
             );
             assert_eq!(Some(steps.len()), applications(layers));
         }
-        let steps = plan(4);
+        let steps = plan(4, MIDDLE_PASSES);
         let dependencies: Vec<_> = steps
             .iter()
             .map(|step| (step.input, step.message))
@@ -128,5 +137,18 @@ mod tests {
                 (Some(6), None),
             ]
         );
+        for passes in 1..=MIDDLE_PASSES {
+            let steps = plan(3, passes);
+            assert_eq!(steps.len(), 2 + passes);
+            assert_eq!(steps.last().unwrap().input, Some(passes));
+            assert!(!steps[passes].accumulate);
+            assert_eq!(
+                steps[1..passes]
+                    .iter()
+                    .filter(|step| step.accumulate)
+                    .count(),
+                passes - 1
+            );
+        }
     }
 }
