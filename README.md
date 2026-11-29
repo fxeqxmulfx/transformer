@@ -6,7 +6,7 @@ the correct token has a strictly higher logit than every other token on every
 held-out input.
 
 The native decoder uses additive complex residuals and the RMS placement of
-Rotate90 mask 28 in the FFN. [Native Argand architecture](experiments/argand/ARGAND.md)
+Rotate90 mask 92 in the FFN and readout. [Native Argand architecture](experiments/argand/ARGAND.md)
 
 For division modulo 97 in real arithmetic, **3 of 5 equally weighted milestones
 are complete (60%)**. Lean proves that the observed equations identify the target

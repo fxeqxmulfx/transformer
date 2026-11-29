@@ -1,4 +1,4 @@
-//! Scalar reference for the current complex residual and FFN placement.
+//! Scalar reference for the complex residual, FFN and readout normalization.
 
 use super::{Engine, Result, weights::Projection};
 use crate::suite::Shape;
@@ -10,7 +10,7 @@ fn attention_norm([a, b]: [f64; 2]) -> [f64; 2] {
 
 #[test]
 #[ignore = "requires CUDA"]
-fn mask28_logits_match_single_token_attention_and_ffn() -> Result<()> {
+fn mask92_logits_match_single_token_attention_and_ffn() -> Result<()> {
     let inputs = [0.25_f32, 2e-15, 0.0];
     let shape = Shape {
         width: 2,
@@ -58,7 +58,10 @@ fn mask28_logits_match_single_token_attention_and_ffn() -> Result<()> {
         let (u, v) = (a / input_rms, b / input_rms);
         let gate_rms = (7.0 * u * u / 16.0 + 1e-5).sqrt();
         let write = scale * u * u / gate_rms;
-        for (&actual, wanted) in scores[3..].iter().zip([u, v + write, write]) {
+        let hidden = [u, v + write, write];
+        let readout_rms = (hidden.iter().map(|h| h * h).sum::<f64>() / 4.0 + 1e-5).sqrt();
+        for (&actual, h) in scores[3..].iter().zip(hidden) {
+            let wanted = h / readout_rms;
             assert!(
                 (f64::from(actual) - wanted).abs() < 3e-6,
                 "input {input}: got {actual}, expected {wanted}"

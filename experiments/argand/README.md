@@ -8,13 +8,13 @@ multiplier, its optimizer and its batch.
 
 ## Training and replay
 
-The native decoder adds complex skip and write vectors directly. In the
-FFN, Rotate90 mask 28 applies RMSNorm to the vector shared by both FFN
-projections and the skip, and to the gate projection before the complex
-product. Each RMSNorm averages over the real and imaginary coordinates
-with `1e-5` inside the square root. Attention uses complex RMS on Q, K,
-its skip and its residual sum. It reads the incoming state directly. The
-tied classifier reads the last FFN's output directly.
+The native decoder adds complex skip and write vectors directly. The
+Rotate90 mask 92 placement applies RMSNorm to the vector shared by both
+FFN projections and the skip, to the gate projection before the complex
+product, and to the final state before the tied classifier. Each RMSNorm
+averages over the real and imaginary coordinates with `1e-5` inside the
+square root. Attention reads the incoming state directly and uses complex
+RMS on Q, K, its skip and its residual sum.
 [Placement sweep](../rotate90_analytic/README.md#rmsnorm-sweep-at-a-selected-depth)
 
 Argand starts its score multiplier at $s_0 = 1 + 0i$. The default `run`
@@ -29,7 +29,7 @@ The build checks the checkout's commit. [Pinned checkout](../phasor_value_transp
 ```sh
 cargo +stable build --locked --release
 target/release/argand check
-out=runs/argand-ffn-rms28-short
+out=runs/argand-rms92-short
 mkdir -p "$out"
 ./run_argand.sh short 1 "$out" 1000 | tee "$out/short-1000.jsonl"
 ```
@@ -54,8 +54,9 @@ a fraction of the measured time.
 
 Each update visits the training split in order, in microbatches of the
 case's batch size. Scoring uses the same batch size and scores each
-example independently. Use a fresh directory for the current model. To
-replay or resume checkpoints made with mask 72 in both sublayers and
+example independently. Use a fresh directory for the current model. Build
+`d475d82b` to replay or resume the additive model with mask 28. To replay
+or resume checkpoints made with mask 72 in both sublayers and
 skip/write gates, build `3a849684` or use the archived binary. Build
 `17e0ca393e60` for the earlier gated placement, including the compatible
 full-batch checkpoints from `e38c01a3` and `7399c3bb` with score
@@ -63,9 +64,22 @@ initialization one and penalty 1e-4. One checkpoint of that earlier placement
 replayed with batches of 16, 32 and 128 gave identical scores and losses
 on all 13 splits.
 
+### Mask 92 on the Boolean AND shift
+
+With seed 0 and full-batch clipped momentum, adding readout RMSNorm
+moves the first 7/7 on `validation/novel` from update 756 to 380. The
+independent replay at update 380 reproduces the validation loss of
+3.294966 and scores 27/64 on `test`, the same test count as mask 28.
+
+```sh
+out=$(mktemp -d runs/argand-rms92-boolean.XXXXXXXX)
+target/release/argand run suite-boolean-and-shift 0 1 "$out" 1000
+target/release/argand replay suite-boolean-and-shift 0 1 "$out"
+```
+
 ### Additive residuals and FFN mask 28 on the Boolean AND shift
 
-With seed 0 and full-batch clipped momentum, the current decoder first
+With seed 0 and full-batch clipped momentum, the mask-28 decoder first
 scored 7/7 on `validation/novel` at update 756. The independent replay
 reproduced the validation loss of 0.844822 and scored 27/64 on `test`.
 This comparison changes both the FFN normalization and the residual

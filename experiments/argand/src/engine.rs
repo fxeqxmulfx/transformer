@@ -31,7 +31,7 @@ type F = Buffer<f32>;
 type P = Ptr<f32>;
 
 /// The forward graph used by every training and checkpoint reader in this build.
-pub const MODEL: &str = "argand-additive-attention-rms72-ffn-rms28-tied-score-init-one";
+pub const MODEL: &str = "argand-additive-attention-rms72-ffn-readout-rms92-tied-score-init-one";
 
 /// The coefficient λ of the penalty `(λ/2)‖x‖²` in the full-gradient objective.
 pub const PENALTY: f32 = 1e-4;
@@ -314,14 +314,14 @@ impl Engine {
             heads,
             head_width: width / heads,
         };
-        let h = hidden.matrix(1, rows, width);
+        let h = self.tape.rms(&ctx, hidden, width, Rms::Rotate90)?;
         let classifier = self
             .parameters
             .embedding()
             .matrix(1, self.config.vocab, width)
             .transpose()
             .conjugate();
-        let scores = self.tape.mm(&ctx, h, classifier)?;
+        let scores = self.tape.mm(&ctx, h.matrix(1, rows, width), classifier)?;
         let count = rows * self.config.vocab;
         // SAFETY: each row of scores covers the entire vocabulary.
         unsafe {
@@ -572,7 +572,7 @@ pub fn check() -> Result<()> {
     engine.forward(&[1], &[2], 1, 1)?;
     let logits = engine.logits.part(..6).ok_or("logit capacity")?.read()?;
     let loss = engine.losses(1)?[0];
-    // Only one real coordinate survives. The last FFN skip brings it to
+    // Only one real coordinate survives. The readout RMSNorm brings it to
     // sqrt(real width) up to the epsilon correction.
     let expected = (2.0 * engine.shape.width as f32).sqrt() * 0.125;
     if engine.predictions.read()?[0] != 2
