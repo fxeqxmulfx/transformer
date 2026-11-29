@@ -3,7 +3,7 @@ module
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCooldown
 public import Transformer.Rotate90.CapriMini.AdamWCenteredBounds
-public import Transformer.Rotate90.CapriMini.BatchGradientBounds
+public import Transformer.Rotate90.CapriMini.ChunkedGradientBounds
 public import Transformer.Rotate90.CapriMini.CoordinateGrid
 
 /-!
@@ -74,14 +74,19 @@ theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
         refine ⟨hp, ?_, ?_⟩ <;>
           simpa only [seededScalarState, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
 
+/-- Apply the optimizer update to the gradient computed for a scheduled batch. -/
+def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.Shuffle fullTraining.rows)
+    (G : WeightBox 6 8 bits) : Option (ReplayState bits) :=
+  let coeffs := wsdCoefficients bits completed
+  (packCoordinates fun i => replayScalarStateBounds coeffs
+    (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
+
 /-- One complete prefix update on the exact sampler and optimizer clock.
 Each failed interval range test propagates to the whole update. -/
 def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
   (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
-    (batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind fun G =>
-      let coeffs := wsdCoefficients bits completed
-      (packCoordinates fun i => replayScalarStateBounds coeffs
-        (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
+    (batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
+      (replayGradientStep completed R sampler)
 
 theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState bits}
     (hR : R.Encloses (stateAt seed11Wsd completed))
@@ -100,6 +105,7 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     | none => simp [hg] at h
     | some G =>
       rw [hg, Option.bind_some] at h
+      unfold replayGradientStep at h
       let next := fun i => replayScalarStateBounds (wsdCoefficients bits completed)
         (R.optimizer.get (coordinateIndex i)) (G i)
       change (packCoordinates next).map _ = some T at h

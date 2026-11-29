@@ -1336,6 +1336,15 @@ LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build Transformer.Gro
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniIntervals.lean 192 --replay 4
 ```
 
+Pass a worker count after the update count to evaluate the row chunks
+concurrently. The [chunked sum theorem](../../src/Transformer/Rotate90/CapriMini/ChunkedGradientBounds.lean)
+shows that adding the dyadic subtotals before dividing by the batch
+length gives exactly the same gradient intervals.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j6 -s 32768 --run scripts/CapriMiniIntervals.lean 96 --replay 1 6
+```
+
 The [replay theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)
 relates any successful prefix to the corresponding exact-real state.
 It uses the actual epoch reshuffles and partial batches and retains
