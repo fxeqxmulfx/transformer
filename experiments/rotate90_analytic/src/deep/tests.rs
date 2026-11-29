@@ -1,6 +1,8 @@
 //! The stack kernels against the single-model engine, bit for bit.
+mod train;
+
 use super::*;
-use crate::data::{HALF, Sampler, Split};
+use crate::data::{HALF, Row, Sampler, Split};
 use crate::{AdamW, Arm, engine::Engine};
 
 /// A stack of a depth after `steps` updates by the single-model engine.

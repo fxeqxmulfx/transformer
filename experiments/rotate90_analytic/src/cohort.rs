@@ -5,7 +5,7 @@ use crate::{Placement, Result};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
 #[cfg(test)]
-mod plain;
+pub(crate) mod plain;
 mod program;
 mod run;
 #[cfg(test)]

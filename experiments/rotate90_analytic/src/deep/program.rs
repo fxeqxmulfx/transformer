@@ -105,11 +105,13 @@ pub mod kernels {
     }
 
     /// `tile[8 e + r]` is row `r` of the lane's 8 times column `4 i + e` of a 32 by 32 matrix in
-    /// global memory, from zero. `rows` is the exchange buffer at the lane's rows. `columns` is
-    /// the matrix at its columns, whose rows are `STEP` bytes apart.
-    fn layer<const STEP: usize>(tile: [f32; 32], rows: u32, columns: u64) {
-        for j in 0..32 {
-            mov.f32(tile[j], 0.0);
+    /// global memory, added to `tile`, or to zero where `FIRST`. `rows` is the exchange buffer at
+    /// the lane's rows. `columns` is the matrix at its columns, whose rows are `STEP` bytes apart.
+    fn layer<const FIRST: bool, const STEP: usize>(tile: [f32; 32], rows: u32, columns: u64) {
+        if FIRST {
+            for j in 0..32 {
+                mov.f32(tile[j], 0.0);
+            }
         }
         for k in 0..32 {
             let (x, y): ([f32; 8], [f32; 4]);
@@ -284,7 +286,7 @@ pub mod kernels {
             mul.rn.f32(r[j], x[j], inv);
         }
         put_row(row_at, r);
-        layer::<128>(tile, rows_at, columns);
+        layer::<true, 128>(tile, rows_at, columns);
         put_tile(tile_at, tile);
         take_row(r, row_at);
         for j in 0..32 {
@@ -420,6 +422,659 @@ pub mod kernels {
         setp.eq.u32(first, lane, 0);
         if first {
             red.global.add.u32([hits], hits_now);
+        }
+    }
+
+    /// Rows of a training batch, and of its buffers.
+    pub const TRAIN_ROWS: usize = 512;
+    /// Floats from one row of the logit gradients to the next: 97 classes, padded.
+    pub const CLASS_ROW: usize = 104;
+
+    /// Load one row of 32 floats.
+    fn load_row(x: [f32; 32], p: u64) {
+        for q in 0..8 {
+            ld.global.v4.f32(
+                (x[4 * q], x[4 * q + 1], x[4 * q + 2], x[4 * q + 3]),
+                [p + 16 * q],
+            );
+        }
+    }
+
+    /// Store one row of 32 floats.
+    fn store_row(p: u64, x: [f32; 32]) {
+        for q in 0..8 {
+            st.global.v4.f32(
+                [p + 16 * q],
+                (x[4 * q], x[4 * q + 1], x[4 * q + 2], x[4 * q + 3]),
+            );
+        }
+    }
+
+    /// The adjoint of RMSNorm: `y` is the normalized row, `inv` its reciprocal RMS, and `g` the
+    /// gradient at `y` in, the gradient at the raw row out.
+    fn norm_adjoint(g: [f32; 32], y: [f32; 32], inv: f32) {
+        let s: [f32; 32];
+        let (dot, v): (f32, f32);
+        for j in 0..32 {
+            fma.rn.f32(s[j], y[j], g[j], 0.0);
+        }
+        tree32(dot, s);
+        mul.rn.f32(dot, dot, 1.0 / (W as f32));
+        for j in 0..32 {
+            mul.rn.f32(v, y[j], dot);
+            sub.rn.f32(v, g[j], v);
+            mul.rn.f32(g[j], v, inv);
+        }
+    }
+
+    /// `(exp(z - max) / total - label) / n`, the gradient of the mean cross-entropy in a score.
+    fn class_gradient(out: f32, z: f32, max: f32, total: f32, label: pred, n: f32) {
+        let (q, one): (f32, f32);
+        sub.rn.f32(q, z, max);
+        mul.rn.f32(q, q, 1.4426950408889634);
+        ex2.approx.f32(q, q);
+        div.rn.f32(q, q, total);
+        selp.f32(one, 1.0, 0.0, label);
+        sub.rn.f32(q, q, one);
+        div.rn.f32(out, q, n);
+    }
+
+    /// One round of the chain over the classes of the readout: the gradient of the classes
+    /// `32 J .. 32 J + 32`, in the tile layout of `z`, through the exchange buffer. `table` is E
+    /// at the lane's columns.
+    fn readout_round<const J: usize, const FIRST: bool>(
+        dh: [f32; 32],
+        z: [f32; 96],
+        tile_at: u32,
+        rows_at: u32,
+        table: u64,
+    ) {
+        let t: [f32; 32];
+        let columns: u64;
+        for e in 0..4 {
+            for r in 0..8 {
+                mov.f32(t[8 * e + r], z[12 * r + 4 * J + e]);
+            }
+        }
+        put_tile(tile_at, t);
+        add.u64(columns, table, 128 * 32 * J);
+        layer::<FIRST, 128>(dh, rows_at, columns);
+    }
+
+    /// One training batch, forward and backward. One warp per 32 rows of `tokens`, which are
+    /// padded to whole warps. For each layer the rows `r` after its RMSNorm, a reciprocal RMS
+    /// and the signs of the preactivations (bit `j` is `pre[j] > 0`), and the gradients of the
+    /// preactivations go to global memory. `normals` and `dpres` have 512 rows of 32 for each
+    /// layer, `marks` 512 pairs, `hidden` and `draw` 512 rows of 32. `transposed` has a
+    /// transposed copy of each matrix.
+    #[reqntid(32)]
+    pub unsafe extern "ptx-kernel" fn train(
+        normals: *mut f32,
+        marks: *mut u32,
+        dpres: *mut f32,
+        hidden: *mut f32,
+        dlogits: *mut f32,
+        draw: *mut f32,
+        params: *const f32,
+        transposed: *const f32,
+        classes: *const f32,
+        tokens: *const u32,
+        count: u32,
+        depth: u32,
+        scale: f32,
+    ) {
+        let exchange: shared<[f32; EXCHANGE], 16>;
+        let (lane, group, i, row, start): (u32, u32, u32, u32, u32);
+        mov.u32(lane, tid.x);
+        and.b32(group, lane, 24);
+        and.b32(i, lane, 7);
+        mov.u32(start, ctaid.x);
+        shl.b32(start, start, 5);
+        add.u32(row, start, lane);
+
+        note("where the lane's row, tile and columns are");
+        let (buffer, row_at, rows_at, tile_at): (u32, u32, u32, u32);
+        let (p, columns, class_columns): (u64, u64, u64);
+        mov.u32(buffer, exchange);
+        mad.lo.u32(row_at, lane, 4, buffer);
+        mad.lo.u32(rows_at, group, 4, buffer);
+        mad.lo.u32(tile_at, i, 4 * GROUP, rows_at);
+        add.u64(columns, params, 4 * E);
+        mad.wide.u32(columns, i, 16, columns);
+        mad.wide.u32(class_columns, i, 16, classes);
+        let (normal_at, mark_at, dpre_at): (u64, u64, u64);
+        mad.wide.u32(normal_at, row, 4 * W, normals);
+        mad.wide.u32(mark_at, row, 8, marks);
+        mad.wide.u32(dpre_at, row, 4 * W, dpres);
+
+        let token: u32;
+        let x: [f32; 32];
+        mad.wide.u32(p, row, 4, tokens);
+        ld.global.u32(token, [p]);
+        embed(x, params, token);
+
+        note("forward: RMSNorm, the matrix, ReLU, the residual");
+        let (ell, at): (u32, u32);
+        let more: pred;
+        mov.u32(ell, 0);
+        label(layers);
+        let inv: f32;
+        let (r, tile): ([f32; 32], [f32; 32]);
+        rms_inverse(inv, x);
+        for j in 0..32 {
+            mul.rn.f32(r[j], x[j], inv);
+        }
+        store_row(normal_at, r);
+        put_row(row_at, r);
+        layer::<true, 128>(tile, rows_at, columns);
+        put_tile(tile_at, tile);
+        take_row(r, row_at);
+        let (bits, t): (u32, u32);
+        mov.u32(bits, 0);
+        for j in 0..32 {
+            set.gt.u32.f32(t, r[j], 0.0);
+            bfi.b32(bits, t, bits, j, 1);
+            max.f32(r[j], r[j], 0.0);
+            fma.rn.f32(x[j], scale, r[j], x[j]);
+        }
+        st.global.f32([mark_at], inv);
+        st.global.u32([mark_at + 4], bits);
+        add.u64(columns, columns, 4 * W * W);
+        add.u64(normal_at, normal_at, 4 * W * TRAIN_ROWS);
+        add.u64(mark_at, mark_at, 8 * TRAIN_ROWS);
+        add.u64(dpre_at, dpre_at, 4 * W * TRAIN_ROWS);
+        add.u32(ell, ell, 1);
+        setp.lt.u32(more, ell, depth);
+        if more {
+            bra.uni(layers);
+        }
+
+        note("the final RMSNorm, the scores of the 97 classes and the largest of each row");
+        let inv_hidden: f32;
+        rms_inverse(inv_hidden, x);
+        for j in 0..32 {
+            mul.rn.f32(x[j], x[j], inv_hidden);
+        }
+        mad.wide.u32(p, row, 4 * W, hidden);
+        store_row(p, x);
+        let last: f32;
+        add.u64(p, params, 96 * 4 * W);
+        score_of(last, x, p);
+        put_row(row_at, x);
+        let z: [f32; 96];
+        scores(z, rows_at, class_columns);
+        let (tails, m, total): ([f32; 8], [f32; 8], [f32; 8]);
+        let peer: f32;
+        let first: pred;
+        setp.eq.u32(first, i, 0);
+        spread(tails, last, group);
+        for r in 0..8 {
+            mov.f32(m[r], tails[r]);
+            for c in 0..12 {
+                max.f32(m[r], m[r], z[12 * r + c]);
+            }
+        }
+        for b in 0..3 {
+            for r in 0..8 {
+                shfl.sync.bfly.b32(peer, m[r], 1 << b, 31, ALL);
+                max.f32(m[r], m[r], peer);
+            }
+        }
+        for r in 0..8 {
+            let t: [f32; 4];
+            let q: f32;
+            for e in 0..4 {
+                for j in 0..3 {
+                    sub.rn.f32(q, z[12 * r + 4 * j + e], m[r]);
+                    mul.rn.f32(q, q, 1.4426950408889634);
+                    ex2.approx.f32(q, q);
+                    if j == 0 {
+                        mov.f32(t[e], q);
+                    } else {
+                        add.rn.f32(t[e], t[e], q);
+                    }
+                }
+            }
+            sub.rn.f32(q, tails[r], m[r]);
+            mul.rn.f32(q, q, 1.4426950408889634);
+            ex2.approx.f32(q, q);
+            selp.f32(q, q, 0.0, first);
+            add.rn.f32(t[0], t[0], q);
+            add.rn.f32(t[0], t[0], t[1]);
+            add.rn.f32(t[2], t[2], t[3]);
+            add.rn.f32(total[r], t[0], t[2]);
+        }
+        sum_group(total);
+        let (best, sum): (f32, f32);
+        own_row(best, m, i);
+        own_row(sum, total, i);
+
+        note("the gradient of the scores, to global memory");
+        let n_f: f32;
+        let (four_i, target, at_group): (u32, u32, u32);
+        let targets: [u32; 8];
+        cvt.rn.f32.u32(n_f, count);
+        shl.b32(four_i, i, 2);
+        add.u32(at_group, start, group);
+        mad.wide.u32(p, at_group, 4, tokens);
+        ld.global
+            .v4
+            .u32((targets[0], targets[1], targets[2], targets[3]), [p]);
+        ld.global
+            .v4
+            .u32((targets[4], targets[5], targets[6], targets[7]), [p + 16]);
+        for r in 0..8 {
+            shr.u32(targets[r], targets[r], 16);
+        }
+        shr.u32(target, token, 16);
+        let dlast: f32;
+        let (lab96, label): (pred, pred);
+        setp.eq.u32(lab96, target, 96);
+        class_gradient(dlast, last, best, sum, lab96, n_f);
+        for r in 0..8 {
+            for e in 0..4 {
+                for j in 0..3 {
+                    let cls: u32;
+                    add.u32(cls, four_i, e + 32 * j);
+                    setp.eq.u32(label, cls, targets[r]);
+                    class_gradient(
+                        z[12 * r + 4 * j + e],
+                        z[12 * r + 4 * j + e],
+                        m[r],
+                        total[r],
+                        label,
+                        n_f,
+                    );
+                }
+            }
+        }
+        let (dl_row, dl_at): (u64, u64);
+        let first_row: u32;
+        mov.u32(first_row, at_group);
+        mad.wide.u32(dl_row, first_row, 4 * CLASS_ROW, dlogits);
+        mad.wide.u32(dl_at, i, 16, dl_row);
+        for r in 0..8 {
+            for j in 0..3 {
+                let c = 12 * r + 4 * j;
+                st.global.v4.f32(
+                    [dl_at + 4 * CLASS_ROW * r + 128 * j],
+                    (z[c], z[c + 1], z[c + 2], z[c + 3]),
+                );
+            }
+        }
+        mad.wide.u32(p, row, 4 * CLASS_ROW, dlogits);
+        st.global.f32([p + 384], dlast);
+
+        note("back through the readout, the classes in order, and the final RMSNorm");
+        let (dh, dl_tails): ([f32; 32], [f32; 8]);
+        let e96: [f32; 4];
+        let readout: u64;
+        mad.wide.u32(readout, i, 16, params);
+        spread(dl_tails, dlast, group);
+        readout_round::<0, true>(dh, z, tile_at, rows_at, readout);
+        readout_round::<1, false>(dh, z, tile_at, rows_at, readout);
+        readout_round::<2, false>(dh, z, tile_at, rows_at, readout);
+        add.u64(p, readout, 96 * 4 * W);
+        ld.global.v4.f32((e96[0], e96[1], e96[2], e96[3]), [p]);
+        for e in 0..4 {
+            for r in 0..8 {
+                fma.rn
+                    .f32(dh[8 * e + r], dl_tails[r], e96[e], dh[8 * e + r]);
+            }
+        }
+        put_tile(tile_at, dh);
+        let (u, y): ([f32; 32], [f32; 32]);
+        take_row(u, row_at);
+        mad.wide.u32(p, row, 4 * W, hidden);
+        load_row(y, p);
+        norm_adjoint(u, y, inv_hidden);
+
+        note("backward: ReLU and the residual, the matrix, RMSNorm");
+        let (columns_t, back): (u64, u64);
+        let (down, behind): (u32, u32);
+        sub.u32(down, depth, 1);
+        mad.wide.u32(columns_t, down, 4 * W * W, transposed);
+        mad.wide.u32(columns_t, i, 16, columns_t);
+        mov.u32(behind, depth);
+        label(layers_back);
+        sub.u64(normal_at, normal_at, 4 * W * TRAIN_ROWS);
+        sub.u64(mark_at, mark_at, 8 * TRAIN_ROWS);
+        sub.u64(dpre_at, dpre_at, 4 * W * TRAIN_ROWS);
+        let (dp, dinput): ([f32; 32], [f32; 32]);
+        let (signs, bit): (u32, u32);
+        let positive: pred;
+        ld.global.f32(inv, [mark_at]);
+        ld.global.u32(signs, [mark_at + 4]);
+        for j in 0..32 {
+            mul.rn.f32(dp[j], u[j], scale);
+            and.b32(bit, signs, 1 << j);
+            setp.ne.u32(positive, bit, 0);
+            selp.f32(dp[j], dp[j], 0.0, positive);
+        }
+        store_row(dpre_at, dp);
+        put_row(row_at, dp);
+        layer::<true, 128>(tile, rows_at, columns_t);
+        put_tile(tile_at, tile);
+        take_row(dinput, row_at);
+        load_row(y, normal_at);
+        norm_adjoint(dinput, y, inv);
+        for j in 0..32 {
+            add.rn.f32(u[j], u[j], dinput[j]);
+        }
+        sub.u64(columns_t, columns_t, 4 * W * W);
+        sub.u32(behind, behind, 1);
+        setp.ne.u32(more, behind, 0);
+        if more {
+            bra.uni(layers_back);
+        }
+        mad.wide.u32(p, row, 4 * W, draw);
+        store_row(p, u);
+    }
+
+    /// One AdamW step of a value, its moment and its variance. `g` is the gradient in, scratch
+    /// afterwards. `speed` is the rate over the bias correction of the moment, `shrink` what is
+    /// left of a value after weight decay, `root` the square root of the variance's correction.
+    fn adamw(p: f32, m: f32, v: f32, g: f32, speed: f32, shrink: f32, root: f32) {
+        let z: f32;
+        sub.rn.f32(z, g, m);
+        fma.rn.f32(m, 0.1, z, m);
+        mul.rn.f32(z, g, g);
+        mul.rn.f32(v, v, 0.98);
+        fma.rn.f32(v, 0.02, z, v);
+        sqrt.rn.f32(z, v);
+        div.rn.f32(z, z, root);
+        add.rn.f32(z, z, 1e-8);
+        mul.rn.f32(g, m, speed);
+        div.rn.f32(g, g, z);
+        mul.rn.f32(p, p, shrink);
+        sub.rn.f32(p, p, g);
+    }
+
+    /// The constants of `adamw` from a step's scalars.
+    fn adamw_constants(speed: f32, shrink: f32, rate: f32, decay: f32, bc1: f32) {
+        div.rn.f32(speed, rate, bc1);
+        mul.rn.f32(shrink, rate, decay);
+        sub.rn.f32(shrink, 1.0, shrink);
+    }
+
+    /// Add to `acc` what the lookups of one word contribute, in row order. `offsets` bounds the
+    /// word's `entries`, each of which is a row and whether the word is its denominator.
+    fn lookups(acc: [f32; 32], offsets: u64, entries: u64, draw: u64, word: u32) {
+        let (at, end): (u32, u32);
+        let p: u64;
+        let more: pred;
+        mad.wide.u32(p, word, 4, offsets);
+        ld.global.u32(at, [p]);
+        ld.global.u32(end, [p + 4]);
+        setp.lt.u32(more, at, end);
+        if !more {
+            bra(done);
+        }
+        label(next);
+        let (entry, row): (u32, u32);
+        let second: pred;
+        let dx: [f32; 32];
+        mad.wide.u32(p, at, 4, entries);
+        ld.global.u32(entry, [p]);
+        shr.u32(row, entry, 1);
+        and.b32(entry, entry, 1);
+        setp.ne.u32(second, entry, 0);
+        mad.wide.u32(p, row, 4 * W, draw);
+        load_row(dx, p);
+        for k in 0..16 {
+            let (even, odd): (f32, f32);
+            neg.f32(odd, dx[2 * k]);
+            selp.f32(even, dx[2 * k + 1], dx[2 * k], second);
+            selp.f32(odd, odd, dx[2 * k + 1], second);
+            add.rn.f32(acc[2 * k], acc[2 * k], even);
+            add.rn.f32(acc[2 * k + 1], acc[2 * k + 1], odd);
+        }
+        add.u32(at, at, 1);
+        setp.lt.u32(more, at, end);
+        if more {
+            bra(next);
+        }
+        label(done);
+    }
+
+    /// Words of the table of sums, padded to whole eights.
+    const SUM_WORDS: usize = 104;
+    pub const EMBEDDING_THREADS: usize = SUM_WORDS;
+
+    /// Sum the batch's gradient of E, which `train` left the factors of, then move every word
+    /// by one AdamW update and write its column of the class table. One block: a thread per
+    /// tile of 8 words by 4 channels, then a thread per word. `PROBE` also writes the gradient.
+    #[reqntid(EMBEDDING_THREADS)]
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn update_embedding<const PROBE: bool>(
+        params: *mut f32,
+        classes: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        gradients: *mut f32,
+        hidden: *const f32,
+        dlogits: *const f32,
+        draw: *const f32,
+        offsets: *const u32,
+        entries: *const u32,
+        count: u32,
+        rate: f32,
+        decay: f32,
+        bc1: f32,
+        bc2root: f32,
+    ) {
+        let table: shared<[f32; SUM_WORDS * W], 16>;
+        let (thread, oct, quad, row, at): (u32, u32, u32, u32, u32);
+        let (left, right): (u64, u64);
+        let more: pred;
+        mov.u32(thread, tid.x);
+        shr.u32(oct, thread, 3);
+        and.b32(quad, thread, 7);
+        mad.wide.u32(left, oct, 32, dlogits);
+        mad.wide.u32(right, quad, 16, hidden);
+        let acc: [f32; 32];
+        for j in 0..32 {
+            mov.f32(acc[j], 0.0);
+        }
+        mov.u32(row, 0);
+        label(rows);
+        let (x, y): ([f32; 32], [f32; 16]);
+        for u in 0..4 {
+            let (lp, rp): (u64, u64);
+            let here: u32;
+            add.u32(here, row, u);
+            mad.wide.u32(lp, here, 4 * CLASS_ROW, left);
+            mad.wide.u32(rp, here, 4 * W, right);
+            let c = 8 * u;
+            ld.global.v4.f32((x[c], x[c + 1], x[c + 2], x[c + 3]), [lp]);
+            ld.global
+                .v4
+                .f32((x[c + 4], x[c + 5], x[c + 6], x[c + 7]), [lp + 16]);
+            ld.global
+                .v4
+                .f32((y[4 * u], y[4 * u + 1], y[4 * u + 2], y[4 * u + 3]), [rp]);
+        }
+        for u in 0..4 {
+            for e in 0..4 {
+                for r in 0..8 {
+                    fma.rn
+                        .f32(acc[8 * e + r], x[8 * u + r], y[4 * u + e], acc[8 * e + r]);
+                }
+            }
+        }
+        add.u32(row, row, 4);
+        setp.lt.u32(more, row, count);
+        if more {
+            bra.uni(rows);
+        }
+        mov.u32(at, table);
+        mad.lo.u32(at, oct, 1024, at);
+        mad.lo.u32(at, quad, 16, at);
+        for r in 0..8 {
+            st.shared.v4.f32(
+                [at + 128 * r],
+                (acc[r], acc[8 + r], acc[16 + r], acc[24 + r]),
+            );
+        }
+        bar.sync(0);
+
+        note("one thread per word");
+        let idle: pred;
+        setp.ge.u32(idle, thread, P);
+        if idle {
+            ret();
+        }
+        let (g, value, m, v): ([f32; 32], [f32; 32], [f32; 32], [f32; 32]);
+        mov.u32(at, table);
+        mad.lo.u32(at, thread, 128, at);
+        for q in 0..8 {
+            ld.shared.v4.f32(
+                (g[4 * q], g[4 * q + 1], g[4 * q + 2], g[4 * q + 3]),
+                [at + 16 * q],
+            );
+        }
+        let (pp, mp, vp, gp): (u64, u64, u64, u64);
+        mad.wide.u32(pp, thread, 4 * W, params);
+        mad.wide.u32(mp, thread, 4 * W, moments);
+        mad.wide.u32(vp, thread, 4 * W, variances);
+        mad.wide.u32(gp, thread, 4 * W, gradients);
+        load_row(value, pp);
+        load_row(m, mp);
+        load_row(v, vp);
+        lookups(g, offsets, entries, draw, thread);
+        if PROBE {
+            store_row(gp, g);
+        }
+        let (speed, shrink): (f32, f32);
+        adamw_constants(speed, shrink, rate, decay, bc1);
+        for j in 0..32 {
+            adamw(value[j], m[j], v[j], g[j], speed, shrink, bc2root);
+        }
+        store_row(pp, value);
+        store_row(mp, m);
+        store_row(vp, v);
+        mad.wide.u32(pp, thread, 4, classes);
+        for j in 0..32 {
+            st.global.f32([pp + 4 * CLASS_STRIDE * j], value[j]);
+        }
+    }
+
+    pub const MATRIX_THREADS: usize = 128;
+
+    /// Sum the batch's gradient of a matrix, which `train` left the factors of, then move its
+    /// 1,024 weights by one AdamW update. One block per matrix. A thread has the sums of four
+    /// rows by two columns. `transposed` gets a copy of the matrix after the update, its columns
+    /// in consecutive rows. `PROBE` also writes the gradient.
+    #[reqntid(MATRIX_THREADS)]
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn update_matrices<const PROBE: bool>(
+        params: *mut f32,
+        transposed: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        gradients: *mut f32,
+        normals: *const f32,
+        dpres: *const f32,
+        count: u32,
+        rate: f32,
+        decay: f32,
+        bc1: f32,
+        bc2root: f32,
+    ) {
+        let (thread, ell, a, b, row, index): (u32, u32, u32, u32, u32, u32);
+        let (left, right, p): (u64, u64, u64);
+        let more: pred;
+        mov.u32(thread, tid.x);
+        mov.u32(ell, ctaid.x);
+        shr.u32(a, thread, 4);
+        and.b32(b, thread, 15);
+        mad.wide.u32(left, ell, 4 * W * TRAIN_ROWS, normals);
+        mad.wide.u32(left, a, 16, left);
+        mad.wide.u32(right, ell, 4 * W * TRAIN_ROWS, dpres);
+        mad.wide.u32(right, b, 8, right);
+
+        note("sums of the products of a normalized row and the gradients of a preactivation row");
+        let acc: [f32; 8];
+        for j in 0..8 {
+            mov.f32(acc[j], 0.0);
+        }
+        mov.u32(row, 0);
+        label(rows);
+        let (x, y): ([f32; 16], [f32; 8]);
+        for u in 0..4 {
+            let (lp, rp): (u64, u64);
+            let here: u32;
+            add.u32(here, row, u);
+            mad.wide.u32(lp, here, 4 * W, left);
+            mad.wide.u32(rp, here, 4 * W, right);
+            ld.global
+                .v4
+                .f32((x[4 * u], x[4 * u + 1], x[4 * u + 2], x[4 * u + 3]), [lp]);
+            ld.global.v2.f32((y[2 * u], y[2 * u + 1]), [rp]);
+        }
+        for u in 0..4 {
+            for k in 0..4 {
+                for j in 0..2 {
+                    fma.rn
+                        .f32(acc[2 * k + j], x[4 * u + k], y[2 * u + j], acc[2 * k + j]);
+                }
+            }
+        }
+        add.u32(row, row, 4);
+        setp.lt.u32(more, row, count);
+        if more {
+            bra.uni(rows);
+        }
+
+        note("AdamW on the eight weights");
+        let (pp, mp, vp, gp, tp): (u64, u64, u64, u64, u64);
+        let (weights, value, m, v): (u32, [f32; 8], [f32; 8], [f32; 8]);
+        mul.lo.u32(index, ell, W * W);
+        add.u32(index, index, E);
+        mad.lo.u32(weights, a, 4 * W, b);
+        add.u32(weights, weights, b);
+        add.u32(index, index, weights);
+        mad.wide.u32(pp, index, 4, params);
+        mad.wide.u32(mp, index, 4, moments);
+        mad.wide.u32(vp, index, 4, variances);
+        mad.wide.u32(gp, index, 4, gradients);
+        for k in 0..4 {
+            ld.global
+                .v2
+                .f32((value[2 * k], value[2 * k + 1]), [pp + 4 * W * k]);
+            ld.global.v2.f32((m[2 * k], m[2 * k + 1]), [mp + 4 * W * k]);
+            ld.global.v2.f32((v[2 * k], v[2 * k + 1]), [vp + 4 * W * k]);
+            if PROBE {
+                st.global
+                    .v2
+                    .f32([gp + 4 * W * k], (acc[2 * k], acc[2 * k + 1]));
+            }
+        }
+        let (speed, shrink): (f32, f32);
+        adamw_constants(speed, shrink, rate, decay, bc1);
+        for j in 0..8 {
+            adamw(value[j], m[j], v[j], acc[j], speed, shrink, bc2root);
+        }
+        for k in 0..4 {
+            st.global
+                .v2
+                .f32([pp + 4 * W * k], (value[2 * k], value[2 * k + 1]));
+            st.global.v2.f32([mp + 4 * W * k], (m[2 * k], m[2 * k + 1]));
+            st.global.v2.f32([vp + 4 * W * k], (v[2 * k], v[2 * k + 1]));
+        }
+        let (corner, four_a): (u32, u32);
+        shl.b32(four_a, a, 2);
+        mul.lo.u32(corner, ell, W * W);
+        mad.wide.u32(tp, corner, 4, transposed);
+        for j in 0..2 {
+            let q: u64;
+            let place: u32;
+            mad.lo.u32(place, b, 2, j);
+            mad.lo.u32(place, place, W, four_a);
+            mad.wide.u32(q, place, 4, tp);
+            st.global
+                .v4
+                .f32([q], (value[j], value[2 + j], value[4 + j], value[6 + j]));
         }
     }
 }

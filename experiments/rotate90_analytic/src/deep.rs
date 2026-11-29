@@ -5,9 +5,15 @@ use crate::batch::pack;
 use crate::data::{BATCH, Row};
 use kernite_cuda::{Buffer, Cuda, Grid};
 
+#[cfg(test)]
+mod model;
+#[cfg(test)]
+mod plain;
 mod program;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use model::Stack;
 use program::kernels as gpu;
 
 /// The mean of row losses, added as `Engine::score` adds them.
