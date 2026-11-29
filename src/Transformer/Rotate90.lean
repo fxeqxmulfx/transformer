@@ -10,6 +10,7 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 
 /-!
@@ -71,4 +72,5 @@ rank-r spectral bridge preserves labels even when feature recovery is nonunique.
 
 `Scale` unrolls the normalized ReLU stack and transfers a residual-energy
 budget from depth 256 to any finite stack with positive response energy.
+It also gives the sharp uniform local-write budget for mask 28.
 -/

@@ -887,6 +887,30 @@ unscaled branch RMS by one. The standard scale keeps the bound at one half
 for every positive depth. Transferring the 16-layer coefficient directly
 to depth 256 raises the bound to eight.
 
+The [sharp mask-28 theorem](../../src/Transformer/Rotate90/Scale/Sharp.lean)
+gives the converse over all weights and inputs at every positive channel
+count. Positive constant-channel preactivations can bring the sum of
+squared local writes arbitrarily close to `L * alpha^2` even with positive
+epsilon. Thus the largest common nonnegative multiplier certifying the
+one-half budget is `1/sqrt(2*L)`. Scaling each activated branch by its
+own RMS denominator instead adds the post-ReLU RMSNorm site of mask 60.
+
+At depth 256 and seed 11, the paired replay of masks 28 and 60 reproduces
+the accuracy and loss curves and the best-weight files of the full sweep.
+Mask 28 gets all 4,656 held-out rows right at update 442. Mask 60 peaks
+at 2,019 correct at update 1,728 and finishes with 719 correct at update
+20,000. Both use the same depth multiplier. The extra normalization
+changes the branch and its training gradient.
+
+From the experiment directory, the paired replay is:
+
+```sh
+cargo build --release --locked
+mkdir -p runs
+out=$(mktemp -d runs/adaptive-branch-replay.XXXXXXXX)
+target/release/rotate90-silu sweep-depth-masks 256 11 20000 "$out" 256 28 60
+```
+
 The accumulated FFN output also depends on the correlations between its
 branch outputs. Propagate each branch through the later skip multipliers
 and, for mask 92, the final RMSNorm multiplier. Write `E_L` for the mean
