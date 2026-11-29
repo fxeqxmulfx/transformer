@@ -88,6 +88,83 @@ fn gpu_stack_gradients_match_the_single_model_engine() -> Result<()> {
     Ok(())
 }
 
+/// The scores' gradient divides in one of two ways, by how far below its row's largest score a
+/// class of the warp's rows is. E is scaled up so that both ways are taken.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_stack_gradients_match_with_large_scores() -> Result<()> {
+    let split = Split::new(11);
+    let (mut near, mut far) = (0, 0);
+    for (depth, scale) in [
+        (1u16, 4.0f32),
+        (1, 7.0),
+        (1, 7.5),
+        (1, 8.0),
+        (1, 9.0),
+        (2, 10.0),
+        (5, 12.0),
+        (16, 10.0),
+        (2, 200.0),
+    ] {
+        let arm = Arm::Abmod32Stack(depth.try_into()?);
+        let mut engine = Engine::new(arm, 11)?;
+        let mut weights = engine.params.read()?;
+        for weight in &mut weights[..gpu::E] {
+            *weight *= scale;
+        }
+        engine.params.part_mut(..).unwrap().write(&weights)?;
+        let mut sampler = Sampler::new(11);
+        let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+        engine.forward(&batch)?;
+        engine.backward(batch.len())?;
+        let stack = stack(&engine, depth)?;
+        let batches = Batches::new(&stack.cuda, std::slice::from_ref(&batch))?;
+        stack.train(batches.at(0))?;
+        let rows = engine.rows(batch.len())?;
+        let dlogits: Vec<f32> = stack
+            .rows
+            .dlogits
+            .read()?
+            .chunks(gpu::CLASS_ROW)
+            .take(batch.len())
+            .flat_map(|row| row[..97].to_vec())
+            .collect();
+        differ(
+            &format!("depth {depth} scale {scale} dlogits"),
+            &dlogits,
+            &rows.dlogits,
+        );
+        stack.update::<true>(batches.at(0), &Scalars::new(1, AdamW::ABMOD32_FAST))?;
+        differ(
+            &format!("depth {depth} scale {scale} gradient"),
+            &stack.gradients.read()?,
+            &engine.gradients.read()?,
+        );
+        let params: Vec<f64> = weights.iter().map(|&v| f64::from(v)).collect();
+        let mut warps = (0, 0);
+        for rows in batch.chunks(32) {
+            let spread = rows.iter().map(|&row| {
+                let z = crate::check::stack::scores(usize::from(depth), &params, row);
+                let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                z.iter().copied().fold(f64::INFINITY, f64::min) - max
+            });
+            if spread.fold(0.0, f64::min) < -62.0 {
+                warps.1 += 1;
+            } else {
+                warps.0 += 1;
+            }
+        }
+        println!(
+            "depth {depth} scale {scale}: {} warps near, {} far",
+            warps.0, warps.1
+        );
+        near += warps.0;
+        far += warps.1;
+    }
+    assert!(near > 0 && far > 0, "{near} {far}");
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_stack_updates_match_the_single_model_engine() -> Result<()> {

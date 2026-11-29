@@ -651,6 +651,62 @@ pub mod kernels {
         div.rn.f32(out, q, n);
     }
 
+    /// `a / b`, rounded to nearest, as `div.rn` gives it, where `y` is `1 / b` rounded to nearest
+    /// and `nb` is `-b`. `a` is zero, or from `2^-97` to 1 in size, and `b` is from 1 to 512.
+    /// After the first correction of the quotient, `q` is within one ulp of it, so that the
+    /// second one rounds it correctly. `div.rn` took about 80 cycles a division in the gradient of
+    /// the scores, and this takes five instructions. `q` is none of the other values.
+    fn quotient(q: f32, a: f32, nb: f32, y: f32) {
+        let r: f32;
+        mul.rn.f32(q, a, y);
+        for k in 0..2 {
+            fma.rn.f32(r, nb, q, a);
+            fma.rn.f32(q, r, y, q);
+        }
+    }
+
+    /// `class_gradient` where no class is so far below the largest that its exponential is tiny.
+    /// `yt` and `yn` are the reciprocals of `total` and `n`, `nt` and `nn` the opposites.
+    fn class_gradient_fast(
+        out: f32,
+        z: f32,
+        max: f32,
+        nt: f32,
+        yt: f32,
+        label: pred,
+        nn: f32,
+        yn: f32,
+    ) {
+        let (t, a, one, d): (f32, f32, f32, f32);
+        sub.rn.f32(t, z, max);
+        mul.rn.f32(t, t, 1.4426950408889634);
+        ex2.approx.f32(a, t);
+        quotient(d, a, nt, yt);
+        selp.f32(one, 1.0, 0.0, label);
+        sub.rn.f32(d, d, one);
+        quotient(t, d, nn, yn);
+        mov.f32(out, t);
+    }
+
+    /// Move the first of 8 values to the end, the others forward.
+    fn rotate(x: [f32; 8]) {
+        let first: f32;
+        mov.f32(first, x[0]);
+        for r in 0..7 {
+            mov.f32(x[r], x[r + 1]);
+        }
+        mov.f32(x[7], first);
+    }
+
+    fn rotate_words(x: [u32; 8]) {
+        let first: u32;
+        mov.u32(first, x[0]);
+        for r in 0..7 {
+            mov.u32(x[r], x[r + 1]);
+        }
+        mov.u32(x[7], first);
+    }
+
     /// One training batch, forward and backward. One warp per 32 rows of `tokens`, which are
     /// padded to whole warps. For each layer the rows `r` after its RMSNorm, a reciprocal RMS
     /// and the signs of the preactivations (bit `j` is `pre[j] > 0`), and the gradients of the
@@ -806,12 +862,15 @@ pub mod kernels {
                 max.f32(m[r], m[r], peer);
             }
         }
+        let lowest: f32;
+        mov.f32(lowest, 0.0);
         for r in 0..8 {
             let t: [f32; 4];
             let q: f32;
             for e in 0..4 {
                 for j in 0..3 {
                     sub.rn.f32(q, z[12 * r + 4 * j + e], m[r]);
+                    min.f32(lowest, lowest, q);
                     mul.rn.f32(q, q, 1.4426950408889634);
                     ex2.approx.f32(q, q);
                     if j == 0 {
@@ -822,6 +881,7 @@ pub mod kernels {
                 }
             }
             sub.rn.f32(q, tails[r], m[r]);
+            min.f32(lowest, lowest, q);
             mul.rn.f32(q, q, 1.4426950408889634);
             ex2.approx.f32(q, q);
             selp.f32(q, q, 0.0, first);
@@ -857,6 +917,65 @@ pub mod kernels {
         let (lab96, label): (pred, pred);
         setp.eq.u32(lab96, target, 96);
         class_gradient(dlast, last, best, sum, lab96, n_f);
+        note(
+            "The rows are taken one at a time, each in turn at the front, so that the code is short.",
+        );
+        let (yt, nt): ([f32; 8], [f32; 8]);
+        let (yn, nn): (f32, f32);
+        for r in 0..8 {
+            div.rn.f32(yt[r], 1.0, total[r]);
+            neg.f32(nt[r], total[r]);
+        }
+        div.rn.f32(yn, 1.0, n_f);
+        neg.f32(nn, n_f);
+        let tiny: pred;
+        let any_tiny: pred;
+        setp.lt.f32(tiny, lowest, -62.0);
+        vote.sync.any.pred(any_tiny, tiny, ALL);
+        if any_tiny {
+            bra.uni(careful);
+        }
+        let rows_left: u32;
+        mov.u32(rows_left, 8);
+        label(gradient_rows);
+        for e in 0..4 {
+            for j in 0..3 {
+                let cls: u32;
+                add.u32(cls, four_i, e + 32 * j);
+                setp.eq.u32(label, cls, targets[0]);
+                class_gradient_fast(
+                    z[4 * j + e],
+                    z[4 * j + e],
+                    m[0],
+                    nt[0],
+                    yt[0],
+                    label,
+                    nn,
+                    yn,
+                );
+            }
+        }
+        let front: [f32; 12];
+        for c in 0..12 {
+            mov.f32(front[c], z[c]);
+        }
+        for c in 0..84 {
+            mov.f32(z[c], z[c + 12]);
+        }
+        for c in 0..12 {
+            mov.f32(z[84 + c], front[c]);
+        }
+        rotate(m);
+        rotate(nt);
+        rotate(yt);
+        rotate_words(targets);
+        sub.u32(rows_left, rows_left, 1);
+        setp.ne.u32(more, rows_left, 0);
+        if more {
+            bra.uni(gradient_rows);
+        }
+        bra.uni(graded);
+        label(careful);
         for r in 0..8 {
             for e in 0..4 {
                 for j in 0..3 {
@@ -874,6 +993,7 @@ pub mod kernels {
                 }
             }
         }
+        label(graded);
         let (dl_row, dl_at): (u64, u64);
         let first_row: u32;
         mov.u32(first_row, at_group);
