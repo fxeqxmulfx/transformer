@@ -45,7 +45,9 @@ public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDAlmostSure
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDFiniteRecovery
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SGDRecoveryTail
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SingleHitTaylor
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.SignedRecoveryRate
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.BatchBernstein
+public import Transformer.Grokking.FiniteRecovery.PrimeDivision.LeRoPEPrimeAttention
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoisyReadout
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseSGD
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.NoiseFloorCorrection

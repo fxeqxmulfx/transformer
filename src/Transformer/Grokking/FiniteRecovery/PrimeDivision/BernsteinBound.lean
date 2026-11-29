@@ -109,15 +109,15 @@ private theorem mgf_le_bernstein {Y : Ω → ℝ} (hY : Measurable Y)
       simpa only [K, mul_comm v, div_eq_mul_inv, mul_assoc, mul_left_comm, add_comm] using
         Real.add_one_le_exp (K * v)
 
-/-- Bernstein's upper tail with a common upper bound on the second moments. -/
-theorem measureReal_sum_ge_le_bernstein {m : ℕ} (hm : 0 < m) (Y : Fin m → Ω → ℝ)
+/-- Bernstein's upper tail with the sum of individual second-moment bounds. -/
+theorem measureReal_sum_ge_le_bernstein_of_sum_bounds {m : ℕ} (Y : Fin m → Ω → ℝ)
     (hindep : iIndepFun Y μ) (hY : ∀ i, Measurable (Y i)) (hbound : ∀ i ω, |Y i ω| ≤ 1)
-    (hmean : ∀ i, ∫ ω, Y i ω ∂μ = 0) {v t : ℝ} (hv : 0 < v) (ht : 0 < t)
-    (hvar : ∀ i, (∫ ω, Y i ω ^ 2 ∂μ) ≤ v) :
-    μ.real {ω | t ≤ ∑ i : Fin m, Y i ω} ≤ Real.exp (-t ^ 2 / (2 * ((m : ℝ) * v + t / 3))) := by
-  let V := (m : ℝ) * v
+    (hmean : ∀ i, ∫ ω, Y i ω ∂μ = 0) {v : Fin m → ℝ} {t : ℝ} (hv : 0 < ∑ i, v i) (ht : 0 < t)
+    (hvar : ∀ i, (∫ ω, Y i ω ^ 2 ∂μ) ≤ v i) :
+    μ.real {ω | t ≤ ∑ i : Fin m, Y i ω} ≤ Real.exp (-t ^ 2 / (2 * (∑ i, v i + t / 3))) := by
+  let V := ∑ i, v i
   let s := t / (V + t / 3)
-  have hV : 0 < V := mul_pos (Nat.cast_pos.mpr hm) hv
+  have hV : 0 < V := hv
   have hden : 0 < V + t / 3 := by linarith
   have hs : 0 ≤ s := div_nonneg ht.le hden.le
   have hs₃ : s < 3 := (div_lt_iff₀ hden).mpr (by linarith)
@@ -128,13 +128,12 @@ theorem measureReal_sum_ge_le_bernstein {m : ℕ} (hm : 0 < m) (Y : Fin m → Ω
     dsimp only [T]
     rw [hindep.mgf_sum hY]
     calc
-      _ ≤ ∏ _i : Fin m, Real.exp (v * s ^ 2 / (2 * (1 - s / 3))) :=
+      _ ≤ ∏ i : Fin m, Real.exp (v i * s ^ 2 / (2 * (1 - s / 3))) :=
         Finset.prod_le_prod₀ (fun i _ => mgf_nonneg) fun i _ =>
           mgf_le_bernstein (hY i) (hbound i) (hmean i) (hvar i) hs hs₃
       _ = _ := by
         rw [← Real.exp_sum]
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, V]
-        ring_nf
+        rw [← Finset.sum_div, ← Finset.sum_mul]
   simp only [← Finset.sum_apply]
   calc
     _ ≤ Real.exp (-s * t) * mgf T μ s := measure_ge_le_exp_mul_mgf t hs h_int
@@ -151,5 +150,17 @@ theorem measureReal_sum_ge_le_bernstein {m : ℕ} (hm : 0 < m) (Y : Fin m → Ω
       change -(t / (V + t / 3)) * t + V * (t / (V + t / 3)) ^ 2 / (2 * (V / (V + t / 3))) = _
       field_simp [hden.ne', hV.ne']
       ring
+
+/-- Bernstein's upper tail with a common upper bound on the second moments. -/
+theorem measureReal_sum_ge_le_bernstein {m : ℕ} (hm : 0 < m) (Y : Fin m → Ω → ℝ)
+    (hindep : iIndepFun Y μ) (hY : ∀ i, Measurable (Y i)) (hbound : ∀ i ω, |Y i ω| ≤ 1)
+    (hmean : ∀ i, ∫ ω, Y i ω ∂μ = 0) {v t : ℝ} (hv : 0 < v) (ht : 0 < t)
+    (hvar : ∀ i, (∫ ω, Y i ω ^ 2 ∂μ) ≤ v) :
+    μ.real {ω | t ≤ ∑ i : Fin m, Y i ω} ≤ Real.exp (-t ^ 2 / (2 * ((m : ℝ) * v + t / 3))) := by
+  have hV : 0 < ∑ _i : Fin m, v := by
+    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    exact mul_pos (Nat.cast_pos.mpr hm) hv
+  simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
+    measureReal_sum_ge_le_bernstein_of_sum_bounds Y hindep hY hbound hmean hV ht hvar
 
 end Transformer.Grokking.FiniteRecovery
