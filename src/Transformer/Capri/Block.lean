@@ -1,0 +1,91 @@
+module
+
+public import Transformer.Capri.Defs
+
+/-!
+# Attention and the square mask-92 block
+
+Sources: `experiments/capri/src/engine{.rs,/attention.rs,/ssmax.rs,/relative.rs}`.
+SSMax is applied over visible keys only. The optional Inkling bias is
+added after the content gain. The value path uses its projected coordinates.
+-/
+
+@[expose] public section
+
+namespace Transformer.Capri
+
+variable {s : Shape} {A : Type} [AddCommGroup A]
+
+/-- Normalize each projected Q or K head, then rotate its two halves. -/
+noncomputable def positionedHead (op : Ops A) (mode : Position) (w : Weights s A)
+    (t : ℕ) (x : HeadChannel s → A) : HeadChannel s → A :=
+  let n := rms op qkEps x
+  match mode with
+  | .inklingBias => n
+  | _ => fun (side, j) =>
+      let angle := op.mul (op.constant t) (frequency op mode w j)
+      let c := op.cos angle
+      let sn := op.sin angle
+      if side.val = 0 then op.mul c (n (0, j)) - op.mul sn (n (1, j))
+      else op.mul sn (n (0, j)) + op.mul c (n (1, j))
+
+/-- A query-dependent projection, learned channel scales and an L2 cap.
+The distance bank is shared by the heads of this layer. -/
+noncomputable def relativeQuery (op : Ops A) (w : Weights s A) (l : Layer s)
+    (x : Row s A) (h : Head s) : RelativeChannel → A :=
+  let r := fun j =>
+    op.mul (project op x (fun i k => w (.relativeProjection l i h k)) j)
+      (w (.relativeScale l h j))
+  let divisor := op.sqrt (dot op r r) + op.constant (1 / 1000000)
+  let clip := op.capOne (op.div (op.constant 8) divisor)
+  fun j => op.mul clip (r j)
+
+noncomputable def distanceBias (op : Ops A) (w : Weights s A) (l : Layer s)
+    (r : RelativeChannel → A) (lag : ℕ) : A :=
+  if fits : lag < s.extent then dot op r (fun j => w (.distance l j ⟨lag, fits⟩)) else 0
+
+/-- One causal head's pre-softmax scores on the query position and its prefix. -/
+noncomputable def headScores (op : Ops A) (mode : Position) (w : Weights s A)
+    (l : Layer s) (h : Head s) (t : ℕ) (query : Row s A)
+    (visible : Fin (t + 1) → Row s A) : Fin (t + 1) → A :=
+  let q := positionedHead op mode w t
+    (project op query (fun i j => w (.matrix l 0 i (h, j))))
+  let gain := op.div (op.mul (w (.scoreScale l h)) (op.constant (Real.log (t + 1))))
+    (op.constant (Real.sqrt s.headWidth))
+  let relative := relativeQuery op w l query h
+  fun u =>
+    let k := positionedHead op mode w u.val
+      (project op (visible u) (fun i j => w (.matrix l 1 i (h, j))))
+    let score := op.mul gain (dot op q k)
+    if mode = .inklingBias then score + distanceBias op w l relative (t - u.val)
+    else score
+
+/-- Sum the causal value vectors with SSMax's normalized probabilities and
+apply the learned multi-head output projection. -/
+noncomputable def attention (op : Ops A) (mode : Position) (w : Weights s A) (l : Layer s)
+    (t : ℕ) (query : Row s A) (visible : Fin (t + 1) → Row s A) : Row s A :=
+  let weights (h : Head s) (u : Fin (t + 1)) :=
+    op.exp (headScores op mode w l h t query visible u)
+  let attended : Row s A := fun (h, j) =>
+    let total := ∑ u, weights h u
+    ∑ u, op.mul (op.div (weights h u) total)
+      (project op (visible u) (fun i k => w (.matrix l 2 i (h, k))) j)
+  project op attended (fun i j => w (.matrix l 3 i j))
+
+def addWrite (op : Ops A) (γ : ℝ) (x y : Row s A) : Row s A :=
+  fun j => x j + op.mul (op.constant γ) (y j)
+
+/-- Mask 92 shares the normalized post-attention row with the FFN skip.
+The second RMSNorm precedes ReLU inside the width-preserving projection. -/
+noncomputable def blockRow (op : Ops A) (mode : Position) (w : Weights s A) (l : Layer s)
+    (t : ℕ) (query : Row s A) (visible : Fin (t + 1) → Row s A) : Row s A :=
+  let n := rms op rowEps
+    (addWrite op (gain s) query (attention op mode w l t query visible))
+  let z := rms op rowEps (project op n (fun i j => w (.matrix l 4 i j)))
+  addWrite op (gain s) n (fun j => op.relu (z j))
+
+noncomputable def block (op : Ops A) (mode : Position)
+    (w : Weights s A) (l : Layer s) (x : Stream s A) : Stream s A :=
+  fun t => blockRow op mode w l t (x t) (fun u => x u.val)
+
+end Transformer.Capri

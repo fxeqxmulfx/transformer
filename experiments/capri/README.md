@@ -5,6 +5,17 @@ vocabulary table. The feed-forward branch uses the square ReLU block,
 He initialization and mask 92 from [capri-mini](../rotate90_analytic/README.md#capri-mini).
 This experiment trains the decoder on the frozen GPT stress tasks.
 
+## Lean specification
+
+[`Transformer.Capri`](../../src/Transformer/Capri.lean) specifies the decoder
+in exact real arithmetic. It includes the shared embedding table, the
+initialization law, the positional modes, the restarted middle stack,
+masked cross-entropy, the directional gradient and the AdamW WSD trajectory
+on a supplied minibatch sequence. The proofs cover prefix causality,
+the matching logits and loss of the real and tangent evaluators, and
+the initialization marginals. The native engine evaluates in FP32 and
+has separate numerical forward and backward tests.
+
 ## Block
 
 For a row at position `t` numbered from zero and a head of width `d`,
