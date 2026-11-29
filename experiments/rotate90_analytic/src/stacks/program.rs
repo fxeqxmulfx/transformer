@@ -398,9 +398,9 @@ pub mod kernels {
         st.global.f32([ptr], value);
     }
 
-    /// The reciprocal of `sqrt(mean(x^2) + 1e-5)` of the lane's four rows, whose 32 channels are
-    /// in the four lanes of its quad.
-    fn quad_norm(inv: [f32; 4], x: [f32; 32]) {
+    /// The reciprocal RMS of the lane's four rows. Inactive channels are zero and the mean
+    /// divides by the active width.
+    fn quad_norm(inv: [f32; 4], x: [f32; 32], channel_mean: f32) {
         let s: [f32; 4];
         let peer: f32;
         for r in 0..4 {
@@ -416,7 +416,7 @@ pub mod kernels {
             }
         }
         for r in 0..4 {
-            fma.rn.f32(s[r], s[r], 1.0 / (W as f32), 0.00001);
+            fma.rn.f32(s[r], s[r], channel_mean, 0.00001);
             rsqrt.approx.f32(inv[r], s[r]);
         }
     }
@@ -536,6 +536,7 @@ pub mod kernels {
         params: *const f32,
         masks: *const u32,
         params_bytes: u32,
+        channel_mean: f32,
     ) {
         let (word, slot, mask): (u32, u32, u32);
         let (p, row, at): (u64, u64, u64);
@@ -557,7 +558,7 @@ pub mod kernels {
         for j in 1..32 {
             fma.rn.f32(s, v[j], v[j], s);
         }
-        fma.rn.f32(s, s, 1.0 / (W as f32), 0.00001);
+        fma.rn.f32(s, s, channel_mean, 0.00001);
         rsqrt.approx.f32(inv, s);
         let (nv, dv, kv): ([f32; 32], [f32; 32], [f32; 32]);
         let (fn_, fd, fk): (f32, f32, f32);
@@ -716,6 +717,7 @@ pub mod kernels {
         init: u32,
         scale: f32,
         kind: u32,
+        channel_mean: f32,
     ) {
         let partials: shared<[f64; 32], 16>;
         let (t, warp, lane, r0, c, block, slot, group, mask): (
@@ -817,7 +819,7 @@ pub mod kernels {
         if !x_on {
             bra.uni(no_x);
         }
-        quad_norm(inv, x);
+        quad_norm(inv, x, channel_mean);
         for r in 0..4 {
             selp.f32(nscale[r], inv[r], 1.0, ffn);
             selp.f32(xscale[r], inv[r], 1.0, skip);
@@ -828,7 +830,7 @@ pub mod kernels {
         if !pre_on {
             bra.uni(no_pre);
         }
-        quad_norm(inv, pre);
+        quad_norm(inv, pre, channel_mean);
         for r in 0..4 {
             for m in 0..8 {
                 mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv[r]);
@@ -853,7 +855,7 @@ pub mod kernels {
         if !branch_on {
             bra.uni(no_branch);
         }
-        quad_norm(inv, pre);
+        quad_norm(inv, pre, channel_mean);
         for r in 0..4 {
             mul.rn.f32(s2[r], inv[r], scale);
         }
@@ -880,7 +882,7 @@ pub mod kernels {
         if !hidden_on {
             bra.uni(no_hidden);
         }
-        quad_norm(hscale, x);
+        quad_norm(hscale, x, channel_mean);
         label(no_hidden);
         fragments(a, x, hscale);
         let (two_c, first): (u32, pred);
@@ -1119,9 +1121,9 @@ pub mod kernels {
     /// Rows of saved activations of a warp for one layer: 32 rows of 32 channels.
     const X_BYTES: usize = 4096;
 
-    /// `1 / sqrt(...)` for a row and its adjoint: `g` becomes `(g - y (y . g) / 32) inv` for the
+    /// `1 / sqrt(...)` for a row and its adjoint: `g` becomes `(g - y (y . g) / width) inv` for the
     /// four rows, where `y` is the normalized row.
-    fn adjoint(g: [f32; 32], y: [f32; 32], inv: [f32; 4]) {
+    fn adjoint(g: [f32; 32], y: [f32; 32], inv: [f32; 4], channel_mean: f32) {
         let dot: [f32; 4];
         let peer: f32;
         for r in 0..4 {
@@ -1136,8 +1138,10 @@ pub mod kernels {
                 add.rn.f32(dot[r], dot[r], peer);
             }
         }
+        let negative_mean: f32;
+        neg.f32(negative_mean, channel_mean);
         for r in 0..4 {
-            mul.rn.f32(dot[r], dot[r], -1.0 / (W as f32));
+            mul.rn.f32(dot[r], dot[r], negative_mean);
         }
         for r in 0..4 {
             for m in 0..8 {
@@ -1162,6 +1166,7 @@ pub mod kernels {
         x_on: pred,
         ffn: pred,
         skip: pred,
+        channel_mean: f32,
     ) {
         for r in 0..4 {
             mov.f32(nscale[r], 1.0);
@@ -1171,7 +1176,7 @@ pub mod kernels {
         if !x_on {
             bra.uni(raw);
         }
-        quad_norm(inv, x);
+        quad_norm(inv, x, channel_mean);
         for r in 0..4 {
             selp.f32(nscale[r], inv[r], 1.0, ffn);
             selp.f32(xscale[r], inv[r], 1.0, skip);
@@ -1313,6 +1318,7 @@ pub mod kernels {
         cap: u32,
         scale: f32,
         kind: u32,
+        channel_mean: f32,
     ) {
         let exchange: shared<[f32; TRAIN_WARPS * 1024], 16>;
         let partial: shared<[f32], 16>;
@@ -1459,11 +1465,24 @@ pub mod kernels {
             }
         }
         blocks(b, layer_at);
-        layer_forward(pre, a, b, x, inv, nscale, xscale, zero, x_on, ffn, skip);
+        layer_forward(
+            pre,
+            a,
+            b,
+            x,
+            inv,
+            nscale,
+            xscale,
+            zero,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
         if !pre_on {
             bra.uni(no_pre);
         }
-        quad_norm(inv, pre);
+        quad_norm(inv, pre, channel_mean);
         for r in 0..4 {
             for m in 0..8 {
                 mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv[r]);
@@ -1488,7 +1507,7 @@ pub mod kernels {
         if !branch_on {
             bra.uni(no_branch);
         }
-        quad_norm(inv, pre);
+        quad_norm(inv, pre, channel_mean);
         for r in 0..4 {
             mul.rn.f32(s2[r], inv[r], scale);
         }
@@ -1516,7 +1535,7 @@ pub mod kernels {
         if !hidden_on {
             bra.uni(no_hidden);
         }
-        quad_norm(hscale, x);
+        quad_norm(hscale, x, channel_mean);
         label(no_hidden);
         fragments(a, x, hscale);
         let (two_c, first): (u32, pred);
@@ -1715,7 +1734,7 @@ pub mod kernels {
                 mul.rn.f32(y[8 * r + m], x[8 * r + m], hscale[r]);
             }
         }
-        adjoint(g, y, hscale);
+        adjoint(g, y, hscale, channel_mean);
         label(raw_hidden);
 
         note("back through the layers");
@@ -1749,7 +1768,20 @@ pub mod kernels {
             }
         }
         blocks(b, layer_at);
-        layer_forward(pre, a, b, x, inv, nscale, xscale, zero, x_on, ffn, skip);
+        layer_forward(
+            pre,
+            a,
+            b,
+            x,
+            inv,
+            nscale,
+            xscale,
+            zero,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
         let (inv4, inv5): ([f32; 4], [f32; 4]);
         for r in 0..4 {
             mov.f32(inv4[r], 1.0);
@@ -1758,7 +1790,7 @@ pub mod kernels {
         if !pre_on {
             bra.uni(no_pre_back);
         }
-        quad_norm(inv4, pre);
+        quad_norm(inv4, pre, channel_mean);
         for r in 0..4 {
             for m in 0..8 {
                 mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv4[r]);
@@ -1782,13 +1814,13 @@ pub mod kernels {
         if !branch_on {
             bra.uni(no_branch_back);
         }
-        quad_norm(inv5, act);
+        quad_norm(inv5, act, channel_mean);
         for r in 0..4 {
             for m in 0..8 {
                 mul.rn.f32(act[8 * r + m], act[8 * r + m], inv5[r]);
             }
         }
-        adjoint(d, act, inv5);
+        adjoint(d, act, inv5, channel_mean);
         label(no_branch_back);
         if relu_on {
             bra.uni(relu_adjoint);
@@ -1805,7 +1837,7 @@ pub mod kernels {
         if !pre_on {
             bra.uni(no_pre_adjoint);
         }
-        adjoint(d, pre, inv4);
+        adjoint(d, pre, inv4, channel_mean);
         label(no_pre_adjoint);
         put_exchange(put_at, d);
         bar.warp.sync(ALL);
@@ -1862,7 +1894,7 @@ pub mod kernels {
         if !x_on {
             bra.uni(no_x_adjoint);
         }
-        adjoint(w, y, inv);
+        adjoint(w, y, inv, channel_mean);
         label(no_x_adjoint);
         for i in 0..32 {
             let (from_n, from_x): (f32, f32);
@@ -1905,13 +1937,15 @@ pub mod kernels {
 
     /// The gradient of a row before its norm, from the gradient `g` of the normalized row `y`,
     /// whose reciprocal RMS is `inv`.
-    fn unit_adjoint(g: [f32; 32], y: [f32; 32], inv: f32) {
+    fn unit_adjoint(g: [f32; 32], y: [f32; 32], inv: f32, channel_mean: f32) {
         let dot: f32;
         mul.rn.f32(dot, y[0], g[0]);
         for j in 1..32 {
             fma.rn.f32(dot, y[j], g[j], dot);
         }
-        mul.rn.f32(dot, dot, -1.0 / (W as f32));
+        let negative_mean: f32;
+        neg.f32(negative_mean, channel_mean);
+        mul.rn.f32(dot, dot, negative_mean);
         for j in 0..32 {
             fma.rn.f32(g[j], y[j], dot, g[j]);
             mul.rn.f32(g[j], g[j], inv);
@@ -1972,6 +2006,7 @@ pub mod kernels {
         first_mix: f32,
         beta2: f32,
         second_mix: f32,
+        channel_mean: f32,
     ) {
         let (slot, word, mask, bi, count): (u32, u32, u32, u32, u32);
         let (p, q): (u64, u64);
@@ -2142,12 +2177,12 @@ pub mod kernels {
         for j in 1..32 {
             fma.rn.f32(s, value[j], value[j], s);
         }
-        fma.rn.f32(s, s, 1.0 / (W as f32), 0.00001);
+        fma.rn.f32(s, s, channel_mean, 0.00001);
         rsqrt.approx.f32(inv, s);
         for j in 0..32 {
             mul.rn.f32(y[j], value[j], inv);
         }
-        unit_adjoint(g, y, inv);
+        unit_adjoint(g, y, inv, channel_mean);
         label(no_norm);
         for j in 0..32 {
             if any_on {

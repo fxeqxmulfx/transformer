@@ -1,4 +1,4 @@
-use super::{OPTIMIZER, Placement, atomic_write, protocol, wave::Output, writer_lock};
+use super::{OPTIMIZER, Placement, Width, atomic_write, protocol, wave::Output, writer_lock};
 use crate::Result;
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -78,6 +78,7 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
         seed,
         cap,
         depth: None,
+        width: Width::FULL,
         total: Placement::COUNT,
         optimizer: OPTIMIZER,
         completed: Vec::new(),

@@ -3,6 +3,7 @@ use super::plain::{Adam, Plain, W, rows};
 use super::run::{Cases, run};
 use super::*;
 use crate::data::{P, Sampler, Split, initial};
+use crate::initialization::Initialization;
 use crate::sweep::Placement;
 use kernite_cuda::Ptr;
 
@@ -86,6 +87,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
             1,
             stacks.scale,
             stacks.activation.0,
+            stacks.channel_mean,
         )?;
     }
     let (losses, hits) = (row_losses.read()?, row_hits.read()?);
@@ -202,6 +204,52 @@ fn gpu_updates_match_the_fp64_stack() -> Result<()> {
             let error = (f64::from(updated[slot * length + i]) - expected).abs();
             assert!(error < 3e-6, "mask {mask} weight {i}: {error}");
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
+    const DEPTH: usize = 2;
+    const COUNT: usize = 512;
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM;
+    for d in [8, 16, 24] {
+        let width = Width::new(d)?;
+        let compact = Initialization::EMBEDDING_HE.weights(11, d, DEPTH)?;
+        let padded = width.pad(compact.clone(), DEPTH);
+        assert_eq!(width.compact(padded.clone(), DEPTH)?, compact);
+        let mut stacks = Stacks::new(Cuda::new()?, 1, DEPTH, 0.5)?;
+        stacks.channel_mean = width.channel_mean();
+        stacks.restart(0, &padded)?;
+        stacks.begin(&[u32::from(mask.0)], &[0], &[1])?;
+        stacks.refresh()?;
+        let (schedule, batch) = schedule_of(&stacks.cuda, COUNT)?;
+        let plain = Plain::at_width(mask, &compact, DEPTH, d);
+        stacks.score(&schedule, 0, true)?;
+        stacks.finish(0, &schedule, true)?;
+        let (_, loss) = stacks.read_log(1)?.get(0, CHUNK as usize);
+        let oracle = rows(HALF, 8)
+            .into_iter()
+            .map(|row| plain.score(row).0)
+            .sum::<f64>()
+            / HALF as f64;
+        assert!(
+            (loss - oracle).abs() < 1e-3,
+            "width {d}: {loss} vs {oracle}"
+        );
+
+        stacks.train(&schedule, 0)?;
+        stacks.update::<true>(&schedule, 0)?;
+        let got = width.compact(stacks.gradients.read()?, DEPTH)?;
+        let gradient = plain.gradient(&batch, COUNT);
+        let want = [plain.e_gradient(&batch, &gradient), gradient.matrices].concat();
+        let error = relative(&got, &want);
+        assert!(error < 5e-3, "width {d}: relative gradient error {error}");
+        assert_eq!(
+            width.compact(stacks.params.read()?, DEPTH)?.len(),
+            width.parameters(DEPTH)
+        );
     }
     Ok(())
 }

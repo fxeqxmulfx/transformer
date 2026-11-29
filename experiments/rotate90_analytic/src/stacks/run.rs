@@ -1,7 +1,7 @@
 //! The schedule of slots. A mask trains in one slot from its first update to its last, and when it
 //! stops, the next mask of the queue takes the slot: no slot is without work while the queue has
 //! masks.
-use super::{CHUNK, Pending, Schedule, Stacks, gpu};
+use super::{CHUNK, Pending, Schedule, Stacks, Width, gpu};
 use crate::activations::Activation;
 use crate::adamw_plan::AdamWPlan;
 use crate::data::{HALF, P, Row, Sampler, Split};
@@ -72,6 +72,7 @@ fn slots_that_fit(wanted: usize, depth: usize) -> usize {
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
     pub depth: usize,
+    pub width: Width,
     pub scale: f32,
     pub activation: Activation,
     pub initialization: Initialization,
@@ -86,6 +87,7 @@ impl Shape {
     pub(crate) fn at_scale_depth(depth: usize, scale_depth: usize) -> Self {
         Self {
             depth,
+            width: Width::FULL,
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
@@ -106,7 +108,10 @@ pub(crate) fn run(
     capacity: usize,
     cases: &mut impl Cases,
 ) -> Result<()> {
-    let weights = shape.initialization.weights(seed, gpu::W, shape.depth)?;
+    let weights = shape
+        .initialization
+        .weights(seed, shape.width.get(), shape.depth)?;
+    let weights = shape.width.pad(weights, shape.depth);
     run_from(
         &weights, shape, seed, cap, optimizer, pending, capacity, cases,
     )
@@ -142,6 +147,7 @@ pub(super) fn run_from(
     let slots = slots_that_fit(capacity.min(pending.len()), depth);
     let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
     stacks.activation = activation;
+    stacks.channel_mean = shape.width.channel_mean();
     let schedule = Schedule::new(
         &stacks.cuda,
         &batches,
@@ -151,10 +157,11 @@ pub(super) fn run_from(
     )?;
     drop(batches);
     println!(
-        "Depth {depth}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
+        "Depth {depth}, width {}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
+        shape.width.get(),
         pending.len(),
         stacks.cuda.name(),
-        stacks.length(),
+        shape.width.parameters(depth),
         optimizer.learning_rate,
         optimizer.weight_decay
     );
@@ -268,7 +275,10 @@ pub(super) fn run_from(
                 }
             }
             if stopped {
-                let best = busy.scored.then(|| stacks.best(slot)).transpose()?;
+                let best = busy
+                    .scored
+                    .then(|| shape.width.compact(stacks.best(slot)?, depth))
+                    .transpose()?;
                 taken[slot] = None;
                 cases.finished(mask, best)?;
             } else {

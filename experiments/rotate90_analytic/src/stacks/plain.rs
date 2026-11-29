@@ -87,15 +87,21 @@ pub(super) struct Plain<'a> {
     pub mask: Placement,
     weights: &'a [f32],
     depth: usize,
+    width: usize,
 }
 
 impl<'a> Plain<'a> {
     pub fn new(mask: Placement, weights: &'a [f32], depth: usize) -> Self {
-        assert_eq!(weights.len(), P * W + depth * W * W);
+        Self::at_width(mask, weights, depth, W)
+    }
+
+    pub fn at_width(mask: Placement, weights: &'a [f32], depth: usize, width: usize) -> Self {
+        assert_eq!(weights.len(), P * width + depth * width * width);
         Self {
             mask,
             weights,
             depth,
+            width,
         }
     }
 
@@ -105,7 +111,7 @@ impl<'a> Plain<'a> {
 
     /// Row `q` of E.
     fn word(&self, q: usize) -> Vec<f64> {
-        self.weights[q * W..(q + 1) * W]
+        self.weights[q * self.width..(q + 1) * self.width]
             .iter()
             .map(|&v| f64::from(v))
             .collect()
@@ -113,7 +119,9 @@ impl<'a> Plain<'a> {
 
     /// Element `(k, j)` of the matrix of a layer.
     fn matrix(&self, layer: usize, k: usize, j: usize) -> f64 {
-        f64::from(self.weights[P * W + layer * W * W + k * W + j])
+        f64::from(
+            self.weights[P * self.width + layer * self.width * self.width + k * self.width + j],
+        )
     }
 
     fn scale(&self) -> f64 {
@@ -122,7 +130,7 @@ impl<'a> Plain<'a> {
 
     /// E[b] after the rotation by J: the even channel is minus the next, the odd the previous.
     fn rotate(b: &[f64]) -> Vec<f64> {
-        (0..W)
+        (0..b.len())
             .map(|i| if i % 2 == 0 { -b[i ^ 1] } else { b[i ^ 1] })
             .collect()
     }
@@ -138,9 +146,9 @@ impl<'a> Plain<'a> {
             let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
             let (normalized, inv_x) = norm(&x, ffn || skip);
             let n = if ffn { normalized.clone() } else { x.clone() };
-            let pre: Vec<f64> = (0..W)
+            let pre: Vec<f64> = (0..self.width)
                 .map(|j| {
-                    (0..W)
+                    (0..self.width)
                         .map(|k| factor::<BF16>(n[k]) * factor::<BF16>(self.matrix(layer, k, j)))
                         .sum()
                 })
@@ -208,8 +216,8 @@ impl<'a> Plain<'a> {
     }
 
     /// Unscaled FFN output propagated through the realized skip gains and final RMSNorm.
-    fn propagated_response(&self, pass: &Pass) -> [f64; W] {
-        let mut response = [0.0; W];
+    fn propagated_response(&self, pass: &Pass) -> Vec<f64> {
+        let mut response = vec![0.0; self.width];
         for layer in &pass.layers {
             let skip = if self.on(Placement::SKIP) {
                 layer.inv_x
@@ -220,7 +228,8 @@ impl<'a> Plain<'a> {
                 *total = skip * *total + branch;
             }
         }
-        response.map(|v| v * pass.inv_h)
+        response.iter_mut().for_each(|v| *v *= pass.inv_h);
+        response
     }
 
     /// Average the response mean square over the calibration rows and channels.
@@ -234,7 +243,7 @@ impl<'a> Plain<'a> {
                     .sum::<f64>()
             })
             .sum::<f64>()
-            / (rows.len() * W) as f64
+            / (rows.len() * self.width) as f64
     }
 
     /// The gradient of the mean cross-entropy over `batch` equations, of which `rows` are some:
@@ -252,9 +261,9 @@ impl<'a> Plain<'a> {
     ) -> Gradient {
         let depth = self.depth;
         let mut gradient = Gradient {
-            matrices: vec![0.0; depth * W * W],
-            keys: vec![0.0; P * W],
-            draws: Vec::with_capacity(rows.len() * W),
+            matrices: vec![0.0; depth * self.width * self.width],
+            keys: vec![0.0; P * self.width],
+            draws: Vec::with_capacity(rows.len() * self.width),
             scale: vec![0.0; depth],
             loss: 0.0,
         };
@@ -267,11 +276,11 @@ impl<'a> Plain<'a> {
             dz[row[2] as usize] -= 1.0;
             dz.iter_mut().for_each(|v| *v /= batch as f64);
             let dz = adjoint(&dz, &pass.z, pass.inv_z, self.on(Placement::LOGITS));
-            let mut dh = vec![0.0; W];
+            let mut dh = vec![0.0; self.width];
             for q in 0..P {
-                for k in 0..W {
+                for k in 0..self.width {
                     dh[k] += dz[q] * pass.keys[q][k];
-                    gradient.keys[q * W + k] += dz[q] * pass.h[k];
+                    gradient.keys[q * self.width + k] += dz[q] * pass.h[k];
                 }
             }
             let mut g = adjoint(&dh, &pass.h, pass.inv_h, self.on(Placement::HIDDEN));
@@ -286,16 +295,17 @@ impl<'a> Plain<'a> {
                     }
                 }
                 let dpre = adjoint(&d, &kept.pre, kept.inv_pre, self.on(Placement::PRE_RELU));
-                let mut dn = vec![0.0; W];
-                for k in 0..W {
-                    for j in 0..W {
+                let mut dn = vec![0.0; self.width];
+                for k in 0..self.width {
+                    for j in 0..self.width {
                         dn[k] += dpre[j] * self.matrix(layer, k, j);
-                        gradient.matrices[layer * W * W + k * W + j] += kept.n[k] * dpre[j];
+                        gradient.matrices[layer * self.width * self.width + k * self.width + j] +=
+                            kept.n[k] * dpre[j];
                     }
                 }
                 let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
-                let (mut through, mut raw) = (vec![0.0; W], vec![0.0; W]);
-                for i in 0..W {
+                let (mut through, mut raw) = (vec![0.0; self.width], vec![0.0; self.width]);
+                for i in 0..self.width {
                     if ffn {
                         through[i] += dn[i];
                     } else {
@@ -324,19 +334,19 @@ impl<'a> Plain<'a> {
     /// readout takes row `q` of E as its key, and the operands of a row are E[a] and the rotated
     /// E[b]. The gradient of a normalized site comes back through the norm of its row of E.
     pub fn e_gradient(&self, rows: &[Row], gradient: &Gradient) -> Vec<f64> {
-        let mut result = vec![0.0; P * W];
+        let mut result = vec![0.0; P * self.width];
         for word in 0..P {
             let value = self.word(word);
             let norm_inv = norm(&value, true).1;
             let y: Vec<f64> = value.iter().map(|v| v * norm_inv).collect();
-            let mut through = vec![0.0; W];
-            let mut raw = vec![0.0; W];
+            let mut through = vec![0.0; self.width];
+            let mut raw = vec![0.0; self.width];
             let add = |target: &mut [f64], on: bool, through: &mut [f64], raw: &mut [f64]| {
                 let into = if on { through } else { raw };
                 into.iter_mut().zip(target).for_each(|(a, b)| *a += *b);
             };
             for (index, row) in rows.iter().enumerate() {
-                let dx = &gradient.draws[index * W..(index + 1) * W];
+                let dx = &gradient.draws[index * self.width..(index + 1) * self.width];
                 if row[0] as usize == word {
                     let mut numerator = dx.to_vec();
                     add(
@@ -348,7 +358,7 @@ impl<'a> Plain<'a> {
                 }
                 if row[1] as usize == word {
                     // The adjoint of the rotation J, at E[b].
-                    let mut denominator: Vec<f64> = (0..W)
+                    let mut denominator: Vec<f64> = (0..self.width)
                         .map(|i| if i % 2 == 0 { dx[i + 1] } else { -dx[i - 1] })
                         .collect();
                     add(
@@ -359,7 +369,7 @@ impl<'a> Plain<'a> {
                     );
                 }
             }
-            let mut class = gradient.keys[word * W..(word + 1) * W].to_vec();
+            let mut class = gradient.keys[word * self.width..(word + 1) * self.width].to_vec();
             add(
                 &mut class,
                 self.on(Placement::CLASS),
@@ -371,8 +381,8 @@ impl<'a> Plain<'a> {
             let normalized = self.on(Placement::NUMERATOR)
                 || self.on(Placement::DENOMINATOR)
                 || self.on(Placement::CLASS);
-            for i in 0..W {
-                result[word * W + i] = raw[i] + if normalized { through[i] } else { 0.0 };
+            for i in 0..self.width {
+                result[word * self.width + i] = raw[i] + if normalized { through[i] } else { 0.0 };
             }
         }
         result

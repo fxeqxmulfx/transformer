@@ -1,5 +1,6 @@
 //! Exhaustive W32 normalization placements and the restartable experiment queue.
 use crate::cohort::Trainer;
+use crate::stacks::Width;
 use crate::{AdamW, Result};
 use std::{fs, path::Path};
 
@@ -123,6 +124,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             seed,
             cap,
             depth: None,
+            width: Width::FULL,
             total: Placement::COUNT,
             optimizer: OPTIMIZER,
             completed: Vec::new(),
@@ -152,9 +154,13 @@ fn load_queue(
                 return Err(format!("mask does not match {}", path.display()).into());
             }
             let stats = match output.depth {
-                Some(depth) => {
-                    report::read_stack_result(&path, output.cap, depth, stop_at_perfect)?
-                }
+                Some(depth) => report::read_stack_result(
+                    &path,
+                    output.cap,
+                    depth,
+                    output.width,
+                    stop_at_perfect,
+                )?,
                 None => report::read_result(&path, output.cap)?,
             };
             output.completed.push((Placement(id), stats));

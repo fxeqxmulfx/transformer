@@ -2,6 +2,7 @@
 use super::{OPTIMIZER, Placement, atomic_write, report, report::Stats};
 use crate::cohort::{CHUNK, Trainer};
 use crate::data::HALF;
+use crate::stacks::Width;
 use crate::{AdamW, Result};
 use std::{fmt::Write, fs, path::Path};
 
@@ -68,6 +69,7 @@ pub(super) struct Output<'a> {
     pub seed: u32,
     pub cap: u32,
     pub depth: Option<std::num::NonZeroU16>,
+    pub width: Width,
     pub total: u16,
     pub optimizer: AdamW,
     pub completed: Vec<(Placement, Stats)>,

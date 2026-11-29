@@ -849,6 +849,23 @@ comparison to finish at 100% on all three seeds. It first reached
 99% at updates 529, 982 and 767 and stayed at 100% from updates
 2,722, 2,826 and 2,663, respectively.
 
+#### Width and depth
+
+Append an even width from 2 to 32 to the explicit WSD optimizer settings.
+At width `d` and depth `L`, the tied embeddings and independent FFN
+matrices contain `97*d + L*d*d` trainable scalars. Both groups start
+with Gaussian variance `2/d`. The pairwise quarter-turn, mask 92,
+ReLU and multiplier `1/sqrt(2*L)` apply at each shape.
+
+```sh
+./experiments/rotate90_analytic/sweep.sh capri-wsd 8 11 3000 0.06 0.0001 16
+```
+
+The GPU uses the same W32 tensor-core tiles at narrower widths. Inactive
+channels and weights stay zero, and RMSNorm divides by the active width.
+Saved `best.f32` weights are compact, with the `97 × d` table followed by
+the `L` row-major `d × d` matrices.
+
 ### capri-mini activation sweep
 
 The sweep fixes depth 256, width 32, mask 92, the multiplier `1/sqrt(512)`,

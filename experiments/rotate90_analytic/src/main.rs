@@ -483,11 +483,14 @@ fn main() -> Result<()> {
             Ok(())
         }
         [cmd, depth, seed, cap, directory, optimizer @ ..] if cmd == "capri-wsd" => {
-            if !matches!(optimizer.len(), 0 | 2) {
-                return Err("expected PEAK_LR WEIGHT_DECAY together".into());
-            }
+            let (width, optimizer) = match optimizer {
+                [] | [_, _] => (stacks::Width::FULL, optimizer),
+                [_, _, width] => (stacks::Width::new(width.parse()?)?, &optimizer[..2]),
+                _ => return Err("expected PEAK_LR WEIGHT_DECAY [WIDTH]".into()),
+            };
             sweep::run_wsd(
                 depth.parse()?,
+                width,
                 seed.parse()?,
                 cap.parse()?,
                 Path::new(directory),
@@ -569,7 +572,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

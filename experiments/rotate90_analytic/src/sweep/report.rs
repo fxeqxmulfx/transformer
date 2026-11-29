@@ -1,8 +1,5 @@
 use super::{Placement, atomic_write, wave::Output};
-use crate::{
-    Result,
-    data::{HALF, P},
-};
+use crate::{Result, data::HALF, stacks::Width};
 use std::{fmt::Write, fs, num::NonZeroU16, path::Path};
 
 pub(super) const STATS_HEADER: &str =
@@ -60,6 +57,7 @@ pub(super) fn read_stack_result(
     path: &Path,
     cap: u32,
     depth: NonZeroU16,
+    width: Width,
     stop_at_perfect: bool,
 ) -> Result<Stats> {
     let failure = path.join("nonfinite.txt");
@@ -68,7 +66,7 @@ pub(super) fn read_stack_result(
     } else {
         None
     };
-    let weight_bytes = (P + usize::from(depth.get()) * 32) * 32 * size_of::<f32>();
+    let weight_bytes = width.parameters(usize::from(depth.get())) * size_of::<f32>();
     read_curve(
         path,
         cap,
@@ -173,6 +171,7 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         seed,
         cap,
         depth,
+        width,
         total,
         optimizer,
         completed,
@@ -193,6 +192,14 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         completed.len()
     );
     if let Some(depth) = depth {
+        if *width != Width::FULL {
+            writeln!(
+                text,
+                "\nWidth {}, {} parameters.",
+                width.get(),
+                width.parameters(usize::from(depth.get()))
+            )?;
+        }
         let nonfinite = completed
             .iter()
             .filter(|(_, s)| s.nonfinite_at.is_some())

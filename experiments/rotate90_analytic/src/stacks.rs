@@ -22,8 +22,10 @@ mod run;
 mod scale_gradient;
 #[cfg(test)]
 mod tests;
+mod width;
 pub(crate) use program::kernels as gpu;
 pub(crate) use run::{Cases, Shape, run};
+pub(crate) use width::Width;
 
 /// Columns of the log: updates of a chunk between which the host does not look at the GPU. A slot
 /// is refilled after a whole chunk.
@@ -97,6 +99,7 @@ pub(crate) struct Stacks {
     /// Floats of the weights of a slot: E, then the matrices.
     length: usize,
     scale: f32,
+    channel_mean: f32,
     activation: Activation,
     params: Buffer<f32>,
     moments: Buffer<f32>,
@@ -143,6 +146,7 @@ impl Stacks {
             depth,
             length,
             scale,
+            channel_mean: Width::FULL.channel_mean(),
             activation: Activation::RELU,
             params: cuda.alloc(slots * length)?,
             moments: cuda.alloc(slots * length)?,
@@ -193,7 +197,7 @@ impl Stacks {
 
     /// Bytes of the weights of a slot.
     fn stride(&self) -> u32 {
-        (4 * self.length) as u32
+        (4 * self.length()) as u32
     }
 
     /// Give a slot a mask's weights, before any update.
@@ -243,6 +247,7 @@ impl Stacks {
                 self.params.ptr(),
                 self.masks.ptr(),
                 self.stride(),
+                self.channel_mean,
             )?;
             self.kernels.weights(
                 Grid::new(layers, 128),
@@ -288,6 +293,7 @@ impl Stacks {
                 schedule.cap,
                 self.scale,
                 self.activation.0,
+                self.channel_mean,
             )?;
         }
         Ok(())
@@ -319,6 +325,7 @@ impl Stacks {
                 first_mix,
                 beta2,
                 second_mix,
+                self.channel_mean,
             )?;
             self.kernels.update_matrices::<PROBE>(
                 Grid::new(layers, 128),
@@ -370,6 +377,7 @@ impl Stacks {
                 u32::from(init),
                 self.scale,
                 self.activation.0,
+                self.channel_mean,
             )?;
         }
         Ok(())

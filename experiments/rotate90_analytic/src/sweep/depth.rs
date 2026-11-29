@@ -7,7 +7,7 @@ use crate::{
     adamw_plan::AdamWPlan,
     data::HALF,
     initialization::Initialization,
-    stacks::{self, Cases},
+    stacks::{self, Cases, Width},
 };
 use std::{
     collections::BTreeMap,
@@ -119,6 +119,7 @@ pub(crate) fn run_initialization(
 
 pub(crate) fn run_wsd(
     depth: NonZeroU16,
+    width: Width,
     seed: u32,
     cap: u32,
     directory: &Path,
@@ -127,6 +128,21 @@ pub(crate) fn run_wsd(
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
     let adamw = AdamWPlan::Wsd;
+    let mut scale_record = format!(
+        "scale_depth={depth}\ninitialization={}\nadamw=wsd\nbeta1={}\nbeta2={}\nwarmup={}\ncooldown_start={}\nmin_lr=0\nstop=budget",
+        initialization.0,
+        AdamWPlan::BETA1,
+        adamw.beta2(),
+        adamw.warmup(cap),
+        adamw.cooldown_start(cap),
+    );
+    if width != Width::FULL {
+        write!(
+            scale_record,
+            "\nwidth={}\nlayout=compact-with-w32-tiles",
+            width.get()
+        )?;
+    }
     run(
         depth,
         seed,
@@ -138,16 +154,10 @@ pub(crate) fn run_wsd(
             shape: stacks::Shape {
                 initialization,
                 adamw,
+                width,
                 ..stacks::Shape::at_depth(usize::from(depth.get()))
             },
-            scale_record: format!(
-                "scale_depth={depth}\ninitialization={}\nadamw=wsd\nbeta1={}\nbeta2={}\nwarmup={}\ncooldown_start={}\nmin_lr=0\nstop=budget",
-                initialization.0,
-                AdamWPlan::BETA1,
-                adamw.beta2(),
-                adamw.warmup(cap),
-                adamw.cooldown_start(cap),
-            ),
+            scale_record,
             masks: &[mask],
         }),
     )
@@ -239,6 +249,7 @@ fn run(
             seed,
             cap,
             depth: Some(depth),
+            width: shape.width,
             total,
             optimizer,
             completed: Vec::new(),
