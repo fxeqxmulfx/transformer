@@ -1184,12 +1184,25 @@ The checker decodes the binary64 weights as dyadic rationals and
 evaluates the forward pass with 40 fractional bits. On seed 11
 all 9,312 rows pass a lower logit-gap bound of one. Pass two
 additional arguments, `START STOP`, to check a half-open range of
-numerator-major table slots. The [soundness
+numerator-major table slots. After the range, an optional
+`GAP_NUM GAP_DEN` selects a positive rational lower bound.
+The checker accepts one to four interleaved binary64 words per
+coordinate and encloses their exact dyadic sum.
+The [soundness
 theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniCertificate.lean)
 shows that a passing box solves the real task for every weight vector
 inside it. An enclosure of the real AdamW iterate at update 6,000
 remains the missing premise for transferring this result to the seeded
 training trajectory.
+
+The [AdamW enclosure](../../src/Transformer/Rotate90/CapriMini/AdamWBounds.lean)
+evaluates the first adaptive direction at the two gradient endpoints
+and factors the shared gradient in subsequent updates. The
+[bound for the actual gradient stream](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniDirection.lean)
+limits each corrected direction to magnitude 7/6. The
+[centered RMSNorm formulas](../../src/Transformer/Rotate90/CapriMini/RMSBounds.lean)
+and [softmax bounds](../../src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)
+retain common terms in the interval calculations.
 
 #### Training-set size at W12 × 8
 

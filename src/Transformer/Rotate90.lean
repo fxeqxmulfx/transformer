@@ -13,6 +13,9 @@ public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
+public import Transformer.Rotate90.CapriMini.AdamWBounds
+public import Transformer.Rotate90.CapriMini.RMSBounds
+public import Transformer.Rotate90.CapriMini.SoftmaxBounds
 
 /-!
 # Expressivity and learning for Rotate90 on modular division
