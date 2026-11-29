@@ -51,14 +51,11 @@ saved output and shares the same layer weights. The last layer reads
 the third pass. A model with `L >= 3` therefore executes `2 + 3*(L-2)`
 blocks. The residual multiplier uses the number of stored layers.
 
-Capri treats its middle stack as one core block and reads the preceding
-pass's final state at the same token position. Each middle layer owns
-one gate on the shared residual stream. The gate projects the normalized
-input and message to width `max(1, D/16)`, then projects to `2D` channels
-for the tanh forget and admit gates. The second projection starts at
-zero, so all three passes initially give the same result. Backward
-accumulates the gradients from every use of a shared layer and follows
-both the saved input and message dependencies.
+From the second pass onward, every middle layer adds the preceding
+pass's RMS-normalized final state at the same token position. The
+addition uses the fixed residual multiplier `1/sqrt(2*L)`. The
+reverse pass accumulates gradients across all uses of each shared
+layer, the saved prelude and the previous pass.
 
 ```text
 run_stack(x):
@@ -74,10 +71,7 @@ run_stack(x):
         x = prelude
         for layer = 2 .. layers-1:
             if previous exists:
-                m = RMSNorm(previous)
-                b = concat(RMSNorm(x), RMSNorm(m)) @ Wdown[layer]
-                forget, admit = split(tanh(b @ Wup[layer]))
-                x = (1 - forget) * x + admit * m
+                x = x + gain * RMSNorm(previous)
             x = block(layer, x)
         previous = x
     return block(layers, x)
@@ -113,32 +107,33 @@ It saves FP32 weights and scores at the requested final update.
 recomputes the split scores in a separate process. Use build `1d667c70`
 to replay inverse-width checkpoints made before the learned scales.
 Use `a81faf46` for checkpoints with three or more layers made before the
-middle-layer loop. Existing one- and two-layer canonical SSMax checkpoints
-can be replayed with the current build.
+middle-layer loop. Use `be286aa2` for the gated middle-loop checkpoints.
+Existing one- and two-layer canonical SSMax checkpoints can be replayed
+with the current build.
 
 ## Boolean AND shift check
 
 On the reference case's two-layer model, seed 0 and 1,000 updates gave
 128/128 exact training sequences, 7/7 on `validation/novel` and 64/64 on
-`test`. Independent replay matched all reported split scores. The nine
-tests include a scalar FP64 forward oracle at each supported head width,
+`test`. Independent replay matched all reported split scores. The tests
+include a scalar FP64 forward oracle at each supported head width,
 prefix causality and finite differences for the full parameter vector,
 the shared LeRoPE frequencies and the learned SSMax scales. They also
-check the restarted schedule, closed-gate equivalence and derivatives
-through the prelude, reused weights and the message gate. All eight SSMax
-scales in the two-layer run moved from 1 into the range 1.0134–1.0425.
-Repeating the two-layer run after adding the loop gives byte-identical
-weights to `a81faf46`.
+check the restarted schedule and derivatives through the prelude,
+shared weights and the additive connection to the previous pass.
+All eight SSMax scales in the two-layer run moved from 1 into the
+range 1.0134–1.0425. The two-layer run gives byte-identical weights
+to `a81faf46`.
 
-With three stored layers and five block applications, the same 1,000
-updates reach 128/128, 7/7 and 64/64 on the same splits. The saved
-checkpoint independently replays these scores.
+With the additive loop, three stored layers and five block applications,
+seed 0 reaches 128/128, 7/7 and 64/64 on the same splits in 1,000 updates.
+The saved checkpoint independently replays these scores.
 
-On an RTX 3050 Laptop GPU with 4 GiB, the same case completes two updates
-and an independent replay at both 64 and 256 stored layers, with 188 and
-764 block applications respectively. With the earlier inverse-width placement at
-`1d667c70`, recomputing activations produced byte-identical weights to
-retaining them on the two-layer training run and the 64-layer check.
+On an RTX 3050 Laptop GPU with 4 GiB, the earlier loop at `be286aa2`
+completed two updates and an independent replay at 64 and 256 stored
+layers, with 188 and 764 block applications respectively. At `1d667c70`,
+recomputing activations produced byte-identical weights to retaining
+them on the two-layer training run and the 64-layer check.
 
 ```sh
 target/release/capri train suite-boolean-and-shift 0 1000 "$out/depth-3" 3
@@ -195,8 +190,9 @@ target/release/capri lerope-test 43 3000 128 "$out/seed43"
 jq '.variants[] | {position, keys: [.evaluations[] | {keys, correct, examples}]}' "$out/seed42/result.json"
 ```
 
-In the 128-token pilot on an RTX 3050 Laptop GPU, each variant trained
-for 3,000 updates and answered 1,760 held-out queries per seed.
+In the 128-token pilot on an RTX 3050 Laptop GPU at `a17326af`, each
+variant used the gated loop, trained for 3,000 updates and answered 1,760
+held-out queries per seed.
 
 | Seed | RoPE | p-RoPE | LeRoPE |
 | ---: | ---: | ---: | ---: |
@@ -246,10 +242,11 @@ for seed in 42 43; do
 done
 ```
 
-Both RTX 3050 Laptop GPU runs used 3,000 updates, context length 128
-and 24,000 training sequences per arm. The multiple-query arms
-supervised 143,908 and 143,824 targets, about six times as many
-as the single-query arms. Each entry counts exact answers out of 1,760.
+Both RTX 3050 Laptop GPU runs at `be286aa2` used the gated loop, 3,000
+updates, context length 128 and 24,000 training sequences per arm.
+The multiple-query arms supervised 143,908 and 143,824 targets, about
+six times as many as the single-query arms. Each entry counts exact
+answers out of 1,760.
 
 | Seed | Training queries | 1 pass | 2 passes | 3 passes | Both keys correct at 3 passes |
 | ---: | --- | ---: | ---: | ---: | ---: |

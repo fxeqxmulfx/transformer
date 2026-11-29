@@ -19,6 +19,7 @@ const VALUE_START: u32 = KEY_START + BANK as u32;
 const VOCAB: usize = VALUE_START as usize + BANK;
 const MASK: u32 = u32::MAX;
 const MULTI_QUERY_SLOTS: usize = 8;
+const MIDDLE_REPLAY: &str = "additive-v1";
 
 #[derive(Clone, Copy)]
 struct Queries {
@@ -264,7 +265,7 @@ pub fn run(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
         }));
     }
     let record = json!({
-        "benchmark": "lerope-niah-v1", "seed": seed, "steps": steps, "context": length,
+        "benchmark": "lerope-niah-v1", "middle_replay": MIDDLE_REPLAY, "seed": seed, "steps": steps, "context": length,
         "batch": BATCH, "width": shape.width, "heads": shape.heads,
         "training_needle_positions": "uniform_slots",
         "layers": shape.layers, "executed_layers": shape.depth(), "variants": variants,
@@ -328,7 +329,7 @@ pub fn run_query_ablation(seed: u32, steps: u32, length: usize, out: &Path) -> R
     save_report(
         out,
         &json!({
-            "benchmark": "niah-query-ablation-v1", "position": "rope", "seed": seed,
+            "benchmark": "niah-query-ablation-v1", "middle_replay": MIDDLE_REPLAY, "position": "rope", "seed": seed,
             "steps": steps, "context": length, "batch": BATCH, "width": shape.width,
             "heads": shape.heads, "layers": shape.layers, "trained_passes": 3,
             "training_query_slots": MULTI_QUERY_SLOTS, "variants": variants,
@@ -345,6 +346,12 @@ pub fn query_swap(out: &Path) -> Result<()> {
     let steps = u32::try_from(record["steps"].as_u64().ok_or("missing step count")?)?;
     let length = usize::try_from(record["context"].as_u64().ok_or("missing context")?)?;
     validate(steps, length, MULTI_QUERY_SLOTS)?;
+    if record.get("middle_replay").is_none() {
+        return Err("replay this gated Capri NIAH checkpoint with build be286aa2".into());
+    }
+    if record["middle_replay"] != MIDDLE_REPLAY {
+        return Err("NIAH checkpoint uses a different middle replay".into());
+    }
     let mut engine = Engine::with_position(shape(length), seed, Position::Rope)?;
     let mut measured = Vec::new();
     let variants = record["variants"]
@@ -385,7 +392,7 @@ pub fn query_swap(out: &Path) -> Result<()> {
     println!(
         "{}",
         json!({
-            "benchmark": "niah-query-swap-v1", "seed": seed, "steps": steps, "context": length,
+            "benchmark": "niah-query-swap-v1", "middle_replay": MIDDLE_REPLAY, "seed": seed, "steps": steps, "context": length,
             "passes": 3, "variants": measured,
         })
     );

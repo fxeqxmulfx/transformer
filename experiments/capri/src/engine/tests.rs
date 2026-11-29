@@ -60,20 +60,11 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
             let p = engine.blocks[step.layer];
             let mut x = step.input.map_or(&embedding, |i| &saved[i]).clone();
             if let Some(previous) = step.message {
-                let gate = p.replay.unwrap();
-                let rank = replay::rank(width);
                 for (x, m) in x.iter_mut().zip(&saved[previous]) {
                     let mut m = m.clone();
                     rms(&mut m, 1e-5);
-                    let mut features = x.clone();
-                    rms(&mut features, 1e-5);
-                    let mut nm = m.clone();
-                    rms(&mut nm, 1e-5);
-                    features.extend(nm);
-                    let bottleneck = linear(&features, &weights[gate.down..], rank);
-                    let logits = linear(&bottleneck, &weights[gate.up..], 2 * width);
-                    for j in 0..width {
-                        x[j] = (1.0 - logits[j].tanh()) * x[j] + logits[j + width].tanh() * m[j];
+                    for (value, message) in x.iter_mut().zip(m) {
+                        *value += scale * message;
                     }
                 }
             }
@@ -285,28 +276,10 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
     let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
     let labels = [1, 2, u32::MAX, 3, 4, u32::MAX, 5, 0];
     let count = tokens.len() * shape.width;
-    engine.forward(&tokens, &labels, 2, 4)?;
-    let closed = engine.logits.read()?;
-    for i in [1, 2] {
-        let first = engine.execution.read_output(i, count)?;
-        assert_eq!(first, engine.execution.read_output(i + 2, count)?);
-        assert_eq!(first, engine.execution.read_output(i + 4, count)?);
-    }
-
-    let mut weights = engine.weights()?;
-    let gate = engine.blocks[1].replay.unwrap();
+    let weights = engine.weights()?;
     let mut rng = Random::new(55);
-    let matrix_size = 2 * shape.width * replay::rank(shape.width);
-    for layer in &engine.blocks[1..3] {
-        let up = layer.replay.unwrap().up;
-        for x in &mut weights[up..up + matrix_size] {
-            *x = rng.gauss(0.0, 0.2) as f32;
-        }
-    }
-    engine.restore(&weights)?;
     let batch = engine.forward_batch(&tokens, &labels, 2, 4)?;
-    let opened = engine.logits.read()?;
-    assert_ne!(closed, opened);
+    let full = engine.logits.read()?;
     assert_ne!(
         engine.execution.read_output(2, count)?,
         engine.execution.read_output(4, count)?
@@ -315,7 +288,7 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         engine.execution.read_output(4, count)?,
         engine.execution.read_output(6, count)?
     );
-    for (&got, want) in opened.iter().zip(reference(&engine, &weights, &tokens, 4)) {
+    for (&got, want) in full.iter().zip(reference(&engine, &weights, &tokens, 4)) {
         assert!(
             (f64::from(got) - want).abs() < 5e-6,
             "replay logit {got} != {want}"
@@ -325,7 +298,7 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
     let changed = engine.logits.read()?;
     for t in [0, 1, 2, 4, 5, 6] {
         let range = t * shape.vocab..(t + 1) * shape.vocab;
-        assert_eq!(opened[range.clone()], changed[range]);
+        assert_eq!(full[range.clone()], changed[range]);
     }
 
     engine.forward(&tokens, &labels, 2, 4)?;
@@ -334,7 +307,6 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
     let ranges = [
         ("prelude", engine.blocks[0].qkv..engine.blocks[1].qkv),
         ("shared core", engine.blocks[1].qkv..engine.blocks[3].qkv),
-        ("message gate", gate.down..gate.up + matrix_size),
         (
             "shared score scales",
             engine.blocks[1].score_scales..engine.blocks[3].score_scales,
@@ -374,7 +346,7 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         engine.forward(&tokens, &labels, 2, 4)?;
         let logits = engine.logits.read()?;
         if passes == 3 {
-            assert_eq!(logits, opened);
+            assert_eq!(logits, full);
         }
         for (&got, want) in logits.iter().zip(reference(&engine, &weights, &tokens, 4)) {
             assert!((f64::from(got) - want).abs() < 5e-6);

@@ -126,6 +126,9 @@ fn replay(out: &Path) -> Result<()> {
         .and_then(|x| usize::try_from(x).ok())
         .ok_or("invalid layer count")?;
     let (task, shape) = load_case(case, Some(layers))?;
+    if record["model"] == engine::GATED_LOOP_MODEL {
+        return Err("replay this gated Capri checkpoint with build be286aa2".into());
+    }
     if record["model"] != shape.model()
         || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes())
     {
