@@ -2,7 +2,7 @@
 //! the GPU (see `stacks`), and each is written as a case of the queue when it stops.
 use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave, writer_lock};
 use crate::{
-    Result,
+    AdamW, Result,
     activations::Activation,
     adamw_plan::AdamWPlan,
     data::HALF,
@@ -52,6 +52,7 @@ pub fn run_depth_masks(
         seed,
         cap,
         directory,
+        OPTIMIZER,
         masks.iter().copied(),
         Some(Selection {
             shape: stacks::Shape::at_scale_depth(
@@ -77,6 +78,7 @@ pub(crate) fn run_activation(
         seed,
         cap,
         directory,
+        OPTIMIZER,
         [mask],
         Some(Selection {
             shape: stacks::Shape {
@@ -102,6 +104,7 @@ pub(crate) fn run_initialization(
         seed,
         cap,
         directory,
+        OPTIMIZER,
         [mask],
         Some(Selection {
             shape: stacks::Shape {
@@ -114,7 +117,13 @@ pub(crate) fn run_initialization(
     )
 }
 
-pub(crate) fn run_wsd(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Result<()> {
+pub(crate) fn run_wsd(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    optimizer: AdamW,
+) -> Result<()> {
     let mask = Placement::ROTATE90_W32_HIDDEN_NORM.0;
     let initialization = Initialization::EMBEDDING_HE;
     let adamw = AdamWPlan::Wsd;
@@ -123,6 +132,7 @@ pub(crate) fn run_wsd(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) 
         seed,
         cap,
         directory,
+        optimizer,
         [mask],
         Some(Selection {
             shape: stacks::Shape {
@@ -161,6 +171,7 @@ pub(crate) fn run_depth_mask_at_scale(
         seed,
         cap,
         directory,
+        OPTIMIZER,
         std::iter::once(mask.0),
         Some(Selection {
             shape: stacks::Shape {
@@ -180,7 +191,7 @@ pub(super) fn run_queue(
     directory: &Path,
     queue: std::ops::Range<u16>,
 ) -> Result<()> {
-    run(depth, seed, cap, directory, queue, None)
+    run(depth, seed, cap, directory, OPTIMIZER, queue, None)
 }
 
 fn run(
@@ -188,6 +199,7 @@ fn run(
     seed: u32,
     cap: u32,
     directory: &Path,
+    optimizer: AdamW,
     queue: impl IntoIterator<Item = u16>,
     selection: Option<Selection<'_>>,
 ) -> Result<()> {
@@ -197,7 +209,7 @@ fn run(
     fs::create_dir_all(directory)?;
     let _lock = writer_lock(directory)?;
     let manifest = directory.join("protocol.txt");
-    let mut protocol = protocol(depth, seed, cap);
+    let mut protocol = protocol(depth, seed, cap, optimizer);
     let (shape, total) = if let Some(Selection {
         shape,
         scale_record,
@@ -220,13 +232,17 @@ fn run(
         atomic_write(&manifest, protocol.as_bytes())?;
     }
     let (pending, mut output) = load_queue(
-        seed,
-        cap,
-        directory,
         queue,
-        Some(depth),
-        total,
         shape.adamw.stop_at_perfect(),
+        wave::Output {
+            directory,
+            seed,
+            cap,
+            depth: Some(depth),
+            total,
+            optimizer,
+            completed: Vec::new(),
+        },
     )?;
     let mut recorder = Recorder {
         active: directory.join("active"),
@@ -237,7 +253,7 @@ fn run(
         shape,
         seed,
         cap,
-        OPTIMIZER,
+        optimizer,
         pending.into(),
         TOGETHER,
         &mut recorder,
@@ -247,10 +263,10 @@ fn run(
 
 /// What a directory of results of this sweep was trained with. The forward pass is in BF16 on the
 /// tensor cores and the backward pass is in FP32 (see `stacks`).
-fn protocol(depth: NonZeroU16, seed: u32, cap: u32) -> String {
+fn protocol(depth: NonZeroU16, seed: u32, cap: u32, optimizer: AdamW) -> String {
     format!(
         "rotate90-w32-stack-rms-v2\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\nforward=bf16\nbackward=fp32\n",
-        OPTIMIZER.learning_rate, OPTIMIZER.embedding_decay, OPTIMIZER.weight_decay
+        optimizer.learning_rate, optimizer.embedding_decay, optimizer.weight_decay
     )
 }
 

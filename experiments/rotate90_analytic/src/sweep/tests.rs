@@ -1,6 +1,7 @@
 use super::*;
 use crate::data::{HALF, Sampler, Split};
 use crate::{AdamW, Arm, ResidualNorm, engine::Engine};
+use std::num::NonZeroU16;
 
 fn test_directory() -> Result<std::path::PathBuf> {
     let nonce = std::time::SystemTime::now()

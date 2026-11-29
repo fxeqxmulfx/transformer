@@ -242,13 +242,18 @@ impl AdamW {
     };
 
     fn from_args(args: &[String], arm: Arm) -> Result<Self> {
+        let default = if arm.is_abmod32() {
+            Self::ABMOD32_FAST
+        } else {
+            Self::ORIGINAL
+        };
+        default.with_overrides(args)
+    }
+
+    fn with_overrides(self, args: &[String]) -> Result<Self> {
         let [learning_rate, weight_decay, embedding_override @ ..] = args else {
             return if args.is_empty() {
-                Ok(if arm.is_abmod32() {
-                    Self::ABMOD32_FAST
-                } else {
-                    Self::ORIGINAL
-                })
+                Ok(self)
             } else {
                 Err("pass both LR and WEIGHT_DECAY".into())
             };
@@ -477,8 +482,17 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        [cmd, depth, seed, cap, directory] if cmd == "capri-wsd" => {
-            sweep::run_wsd(depth.parse()?, seed.parse()?, cap.parse()?, Path::new(directory))
+        [cmd, depth, seed, cap, directory, optimizer @ ..] if cmd == "capri-wsd" => {
+            if !matches!(optimizer.len(), 0 | 2) {
+                return Err("expected PEAK_LR WEIGHT_DECAY together".into());
+            }
+            sweep::run_wsd(
+                depth.parse()?,
+                seed.parse()?,
+                cap.parse()?,
+                Path::new(directory),
+                AdamW::ABMOD32_FAST.with_overrides(optimizer)?,
+            )
         }
         [cmd, depth, seed, cap, directory, mask @ ..]
             if cmd == "capri-mini" || cmd == "rotate90" =>
@@ -555,7 +569,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | {capri-mini|capri-wsd} DEPTH SEED CAP DIRECTORY | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | capri-mini DEPTH SEED CAP DIRECTORY | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

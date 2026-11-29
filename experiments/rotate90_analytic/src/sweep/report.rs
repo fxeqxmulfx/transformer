@@ -1,4 +1,4 @@
-use super::{OPTIMIZER, Placement, atomic_write};
+use super::{Placement, atomic_write, wave::Output};
 use crate::{
     Result,
     data::{HALF, P},
@@ -167,15 +167,16 @@ pub(super) fn summary(
     atomic_write(&directory.join("summary.csv"), text.as_bytes())
 }
 
-pub(super) fn progress(
-    directory: &Path,
-    seed: u32,
-    cap: u32,
-    completed: &[(Placement, Stats)],
-    running: Option<&[(Placement, Stats)]>,
-    depth: Option<NonZeroU16>,
-    total: u16,
-) -> Result<()> {
+pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)]>) -> Result<()> {
+    let Output {
+        directory,
+        seed,
+        cap,
+        depth,
+        total,
+        optimizer,
+        completed,
+    } = output;
     let perfect = completed
         .iter()
         .filter(|(_, s)| s.first100.is_some())
@@ -186,9 +187,9 @@ pub(super) fn progress(
         .count();
     let mut text = format!(
         "# Rotate90 RMSNorm sweep\n\nSeed {seed}, limit {cap} updates, {HALF} held-out equations.\nAdamW lr={}, wd(E)={}, wd(A)={}.\n\nCompleted {}/{total}. Reached 99% in {near} completed runs and 100% in {perfect}.\n",
-        OPTIMIZER.learning_rate,
-        OPTIMIZER.embedding_decay,
-        OPTIMIZER.weight_decay,
+        optimizer.learning_rate,
+        optimizer.embedding_decay,
+        optimizer.weight_decay,
         completed.len()
     );
     if let Some(depth) = depth {

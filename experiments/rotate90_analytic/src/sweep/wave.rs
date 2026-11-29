@@ -1,8 +1,8 @@
 //! A wave of masks that train in lock step, and the cases that it finishes.
 use super::{OPTIMIZER, Placement, atomic_write, report, report::Stats};
-use crate::Result;
 use crate::cohort::{CHUNK, Trainer};
 use crate::data::HALF;
+use crate::{AdamW, Result};
 use std::{fmt::Write, fs, path::Path};
 
 /// Masks that train together.
@@ -69,21 +69,14 @@ pub(super) struct Output<'a> {
     pub cap: u32,
     pub depth: Option<std::num::NonZeroU16>,
     pub total: u16,
+    pub optimizer: AdamW,
     pub completed: Vec<(Placement, Stats)>,
 }
 
 impl Output<'_> {
     pub fn report(&self, running: Option<&[(Placement, Stats)]>) -> Result<()> {
         report::summary(self.directory, &self.completed, self.depth)?;
-        report::progress(
-            self.directory,
-            self.seed,
-            self.cap,
-            &self.completed,
-            running,
-            self.depth,
-            self.total,
-        )
+        report::progress(self, running)
     }
 
     /// Write the cases that have stopped since the last call, and the report.

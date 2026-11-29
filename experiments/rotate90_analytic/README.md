@@ -766,6 +766,9 @@ training continues through the budget unless a nonfinite loss occurs.
 
 The default output path under this experiment is
 `runs/capri-wsd-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`.
+Pass a peak learning rate and a shared weight decay after the budget to
+override 0.1 and 0.0001. With explicit settings, the directory gains a
+`-lr<PEAK_LR>-wd<WEIGHT_DECAY>` suffix.
 
 At depth 256 and seed 11, both runs used mask 92, the same initialization
 and a cap of 3,000 updates.
@@ -779,6 +782,24 @@ WSD reached 99% in fewer updates and first reached 100% during cosine
 decay. It scored 100% at every evaluation from update 2,653 to 3,000,
 ending with a held-out cross-entropy of 0.000034737. The comparison changes
 the learning-rate schedule and `beta2` together.
+
+#### Peak learning rate and weight decay
+
+Screen peak rates 0.03, 0.06, 0.1 and 0.16 against decay values 0, 0.0001,
+0.003 and 0.03. Keep depth 256, seed 11, the 3,000-update budget and all
+other WSD settings fixed. Reuse the reference run for (0.1, 0.0001).
+
+```sh
+for lr in 0.03 0.06 0.1 0.16; do
+    for wd in 0 0.0001 0.003 0.03; do
+        if [[ $lr == 0.1 && $wd == 0.0001 ]]; then
+            ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 11 3000
+        else
+            ./experiments/rotate90_analytic/sweep.sh capri-wsd 256 11 3000 "$lr" "$wd"
+        fi
+    done
+done
+```
 
 ### capri-mini activation sweep
 

@@ -1,7 +1,7 @@
 //! Exhaustive W32 normalization placements and the restartable experiment queue.
 use crate::cohort::Trainer;
 use crate::{AdamW, Result};
-use std::{fs, num::NonZeroU16, path::Path};
+use std::{fs, path::Path};
 
 mod depth;
 mod report;
@@ -115,8 +115,19 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
     } else {
         atomic_write(&manifest, protocol(seed, cap).as_bytes())?;
     }
-    let (pending, mut output) =
-        load_queue(seed, cap, directory, queue, None, Placement::COUNT, true)?;
+    let (pending, mut output) = load_queue(
+        queue,
+        true,
+        wave::Output {
+            directory,
+            seed,
+            cap,
+            depth: None,
+            total: Placement::COUNT,
+            optimizer: OPTIMIZER,
+            completed: Vec::new(),
+        },
+    )?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -129,39 +140,28 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
 
 /// Read every committed case under the writer lock and reconstruct the report.
 fn load_queue(
-    seed: u32,
-    cap: u32,
-    directory: &Path,
     queue: impl IntoIterator<Item = u16>,
-    depth: Option<NonZeroU16>,
-    total: u16,
     stop_at_perfect: bool,
+    mut output: wave::Output<'_>,
 ) -> Result<(Vec<Placement>, wave::Output<'_>)> {
-    let mut completed = Vec::new();
     let mut pending = Vec::new();
     for id in queue {
-        let path = directory.join(format!("case-{id:03}"));
+        let path = output.directory.join(format!("case-{id:03}"));
         if path.try_exists()? {
             if fs::read_to_string(path.join("mask.txt"))? != format!("{id}\n") {
                 return Err(format!("mask does not match {}", path.display()).into());
             }
-            let stats = match depth {
-                Some(depth) => report::read_stack_result(&path, cap, depth, stop_at_perfect)?,
-                None => report::read_result(&path, cap)?,
+            let stats = match output.depth {
+                Some(depth) => {
+                    report::read_stack_result(&path, output.cap, depth, stop_at_perfect)?
+                }
+                None => report::read_result(&path, output.cap)?,
             };
-            completed.push((Placement(id), stats));
+            output.completed.push((Placement(id), stats));
         } else {
             pending.push(Placement(id));
         }
     }
-    let output = wave::Output {
-        directory,
-        seed,
-        cap,
-        depth,
-        total,
-        completed,
-    };
     output.report(None)?;
     Ok((pending, output))
 }

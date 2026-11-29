@@ -1,4 +1,4 @@
-use super::{Placement, atomic_write, protocol, report, writer_lock};
+use super::{OPTIMIZER, Placement, atomic_write, protocol, wave::Output, writer_lock};
 use crate::Result;
 use std::{fs, io::ErrorKind, path::Path};
 
@@ -73,8 +73,16 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
     if stored != current {
         atomic_write(&manifest, current.as_bytes())?;
     }
-    report::summary(directory, &[], None)?;
-    report::progress(directory, seed, cap, &[], None, None, Placement::COUNT)?;
+    Output {
+        directory,
+        seed,
+        cap,
+        depth: None,
+        total: Placement::COUNT,
+        optimizer: OPTIMIZER,
+        completed: Vec::new(),
+    }
+    .report(None)?;
     fs::remove_file(pending)?;
     Ok(())
 }
