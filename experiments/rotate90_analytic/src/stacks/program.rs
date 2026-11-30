@@ -2392,33 +2392,51 @@ pub mod kernels {
                     shfl.sync.bfly.b32(peer, m, 1 << bb, 31, ALL);
                     max.f32(m, m, peer);
                 }
-                mov.f32(total, 0.0);
+                note(
+                    "the exponentials of the target and of the other classes apart: the derivative at",
+                );
+                note(
+                    "the target is the share of the others, which FP32 has to all of its digits where",
+                );
+                note("the share of the target less one has none");
+                let (rest, own): (f32, f32);
+                mov.f32(rest, 0.0);
+                mov.f32(own, 0.0);
                 for qi in 0..25 {
-                    let e: f32;
+                    let (e, part): (f32, f32);
+                    let label: pred;
                     sub.rn.f32(e, z[26 * h + qi], m);
                     mul.rn.f32(e, e, 1.4426950408889634);
                     ex2.approx.f32(e, e);
-                    add.rn.f32(total, total, e);
+                    setp.eq.u32(label, tc, 8 * (qi / 2) + qi % 2);
+                    selp.f32(part, 0.0, e, label);
+                    add.rn.f32(rest, rest, part);
+                    selp.f32(part, e, 0.0, label);
+                    add.rn.f32(own, own, part);
                 }
                 for bb in 0..2 {
-                    shfl.sync.bfly.b32(peer, total, 1 << bb, 31, ALL);
-                    add.rn.f32(total, total, peer);
+                    shfl.sync.bfly.b32(peer, rest, 1 << bb, 31, ALL);
+                    add.rn.f32(rest, rest, peer);
+                    shfl.sync.bfly.b32(peer, own, 1 << bb, 31, ALL);
+                    add.rn.f32(own, own, peer);
                 }
+                add.rn.f32(total, rest, own);
                 note("the gradient of the scores of the row, and its dot with the scores");
                 let (yt, dot): (f32, f32);
                 div.rn.f32(yt, 1.0, total);
                 selp.f32(fv, yn, 0.0, valid[r]);
+                mul.rn.f32(rest, rest, yt);
+                neg.f32(rest, rest);
                 mov.f32(dot, 0.0);
                 for qi in 0..25 {
-                    let (e, one): (f32, f32);
+                    let e: f32;
                     let (label, off): (pred, pred);
                     sub.rn.f32(e, z[26 * h + qi], m);
                     mul.rn.f32(e, e, 1.4426950408889634);
                     ex2.approx.f32(e, e);
                     mul.rn.f32(e, e, yt);
                     setp.eq.u32(label, tc, 8 * (qi / 2) + qi % 2);
-                    selp.f32(one, 1.0, 0.0, label);
-                    sub.rn.f32(e, e, one);
+                    selp.f32(e, rest, e, label);
                     mul.rn.f32(e, e, fv);
                     if qi == 24 {
                         setp.eq.u32(off, c, 0);

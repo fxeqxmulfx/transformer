@@ -73,7 +73,7 @@ struct Layer {
 
 /// What the readout of a row keeps for its backward pass.
 pub(super) struct Head {
-    h: Vec<f64>,
+    pub h: Vec<f64>,
     inv_h: f64,
     /// The normalized class rows, the scores and the reciprocal RMS of the scores.
     keys: Vec<Vec<f64>>,
@@ -82,6 +82,17 @@ pub(super) struct Head {
 }
 
 impl Head {
+    /// The largest sum of magnitudes of the products that make a score, after the norm of the scores.
+    pub fn size(&self) -> f64 {
+        self.keys
+            .iter()
+            .map(|key| {
+                let sum: f64 = self.h.iter().zip(key).map(|(h, k)| (h * k).abs()).sum();
+                sum * self.inv_z
+            })
+            .fold(0.0, f64::max)
+    }
+
     /// Loss, whether the equation is right, and the gap between its two highest scores.
     pub fn score(&self, row: Row) -> (f64, bool, f64) {
         let z = &self.z;
@@ -132,7 +143,7 @@ impl<'a> Plain<'a> {
     }
 
     /// Row `q` of E.
-    fn word(&self, q: usize) -> Vec<f64> {
+    pub fn word(&self, q: usize) -> Vec<f64> {
         self.weights[q * self.width..(q + 1) * self.width]
             .iter()
             .map(|&v| f64::from(v))
@@ -168,16 +179,29 @@ impl<'a> Plain<'a> {
 
     /// The scores of the last layer's output.
     pub fn head<const BF16: bool>(&self, x: &[f64]) -> Head {
+        self.head_of(x, |_, v| factor::<BF16>(v), |_, v| factor::<BF16>(v))
+    }
+
+    /// The same with the factors that `hidden` makes of the output's places and `class` of the rows of E,
+    /// by their place.
+    pub fn head_of(
+        &self,
+        x: &[f64],
+        hidden: impl Fn(usize, f64) -> f64,
+        class: impl Fn(usize, f64) -> f64,
+    ) -> Head {
         let (h, inv_h) = norm(x, self.on(Placement::HIDDEN));
         let keys: Vec<Vec<f64>> = (0..P)
             .map(|q| norm(&self.word(q), self.on(Placement::CLASS)).0)
             .collect();
         let raw: Vec<f64> = keys
             .iter()
-            .map(|key| {
+            .enumerate()
+            .map(|(q, key)| {
                 h.iter()
                     .zip(key)
-                    .map(|(h, k)| factor::<BF16>(*h) * factor::<BF16>(*k))
+                    .enumerate()
+                    .map(|(c, (h, k))| hidden(c, *h) * class(q * self.width + c, *k))
                     .sum()
             })
             .collect();
@@ -204,7 +228,9 @@ impl<'a> Plain<'a> {
         let total: f64 = head.z.iter().map(|v| (v - max).exp()).sum();
         let loss = (max - head.z[target] + total.ln()) / batch as f64;
         let mut dz: Vec<f64> = head.z.iter().map(|v| (v - max).exp() / total).collect();
-        dz[target] -= 1.0;
+        // The share of the target less one, which FP64 has no digits of for a share near one.
+        let rest = (0..P).filter(|&q| q != target).map(|q| dz[q]).sum::<f64>();
+        dz[target] = -rest;
         dz.iter_mut().for_each(|v| *v /= batch as f64);
         let dz = adjoint(&dz, &head.z, head.inv_z, self.on(Placement::LOGITS));
         let mut dh = vec![0.0; self.width];

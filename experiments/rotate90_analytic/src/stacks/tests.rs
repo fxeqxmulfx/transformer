@@ -528,8 +528,8 @@ fn gpu_masks_stop_before_the_first_update() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_masks_stop_when_they_are_right_everywhere() -> Result<()> {
-    const CAP: u32 = 400;
-    let pending: Pending = [12, 13, 6].iter().map(|&mask| Placement(mask)).collect();
+    const CAP: u32 = 600;
+    let pending: Pending = [12, 13, 68].iter().map(|&mask| Placement(mask)).collect();
     let mut record = Record::default();
     run(
         Shape::at_depth(1),

@@ -176,7 +176,7 @@ fn run_projected(
     }
     let (version, score_every, forward) = if fused {
         (
-            "rotate90-capri-projected-fused-v2",
+            "rotate90-capri-projected-fused-v3",
             stacks::Layout::Projected64.score_every(),
             "tensor-core-bf16",
         )
@@ -580,7 +580,7 @@ fn run_selected(
 /// tensor cores and the backward pass is in FP32 (see `stacks`).
 fn protocol(depth: NonZeroU16, seed: u32, cap: u32, optimizer: AdamW) -> String {
     format!(
-        "rotate90-w32-stack-rms-v2\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\n{}forward=bf16\nbackward=fp32\n",
+        "rotate90-w32-stack-rms-v3\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\n{}forward=bf16\nbackward=fp32\n",
         optimizer_record(optimizer)
     )
 }

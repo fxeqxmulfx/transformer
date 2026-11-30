@@ -430,3 +430,112 @@ fn gpu_layer_gradients_against_fp64() -> Result<()> {
     }
     Ok(())
 }
+
+/// How many rows of a batch have a loss that the softmax of FP32 cannot tell from zero, and what the
+/// kernel's gradient at the operands of each row is off by, through a healthy mask's training.
+/// `DEPTH` is read from the environment, and the updates that are looked at are `AT`.
+#[test]
+#[ignore = "diagnosis; requires NVIDIA CUDA"]
+fn gpu_rows_of_small_loss() -> Result<()> {
+    const CAP: u32 = 10000;
+    let depth = env("DEPTH", 256) as usize;
+    let mask = env("MASK", 92) as u16;
+    let at: Vec<u32> = std::env::var("AT")
+        .unwrap_or("100,1000".into())
+        .split(',')
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let cuda = Cuda::new()?;
+    let split = Split::new(11);
+    let mut sampler = Sampler::new(11);
+    let batches: Vec<Vec<Row>> = (0..CAP)
+        .map(|_| sampler.next().iter().map(|&i| split.train[i]).collect())
+        .collect();
+    let scale = (2.0 * depth as f32).sqrt().recip();
+    let mut stacks = Stacks::new(cuda, 1, depth, scale, Layout::Projected64)?;
+    let schedule = Schedule::new(
+        &stacks.cuda,
+        &batches,
+        &split.heldout,
+        AdamW::ABMOD32_FAST,
+        Update::AdamW(AdamWPlan::FAST),
+    )?;
+    let initial = Layout::pack_projected(&crate::engine::projected_initial(11, depth, 64));
+    stacks.restart(0, &initial)?;
+    stacks.begin(&[u32::from(mask)], &[0], &[1])?;
+    stacks.refresh()?;
+    let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+    let e = P * W;
+    let last = at.iter().copied().max().unwrap();
+    let mut base = 0;
+    while base < last {
+        stacks.begin(&[u32::from(mask)], &[base], &[0])?;
+        for column in 0..CHUNK {
+            let step = base + column + 1;
+            if !at.contains(&step) {
+                stacks.step::<false>(&schedule, column)?;
+                continue;
+            }
+            let before = Layout::unpack_projected(stacks.params.read()?);
+            stacks.step::<true>(&schedule, column)?;
+            let got = Layout::unpack_projected(stacks.gradients.read()?);
+            let batch = &batches[step as usize - 1];
+            let plain = Projected::new(Placement(mask), &before, depth);
+            let (want, want_e) = plain.gradient_on_threads(batch, f64::from(scale), threads);
+            let draws = stacks.draws.read()?;
+            let per_row = |r: usize| {
+                let size: f64 = want.draws[r * W..][..W].iter().map(|v| v * v).sum();
+                (
+                    relative(&draws[r * W..][..W], &want.draws[r * W..][..W]),
+                    size.sqrt(),
+                )
+            };
+            let chunk = batch.len().div_ceil(threads);
+            let mut losses: Vec<f64> = std::thread::scope(|scope| {
+                let tasks: Vec<_> = batch
+                    .chunks(chunk)
+                    .map(|rows| {
+                        let plain = &plain;
+                        scope.spawn(move || {
+                            rows.iter()
+                                .map(|&row| plain.score(row, f64::from(scale)).0)
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                tasks.into_iter().flat_map(|t| t.join().unwrap()).collect()
+            });
+            let bands = [1e-12, 1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e9];
+            let mut line = String::new();
+            let mut low = 0.0;
+            for band in bands {
+                let rows: Vec<usize> = (0..batch.len())
+                    .filter(|&r| losses[r] >= low && losses[r] < band)
+                    .collect();
+                if !rows.is_empty() {
+                    let mut errors: Vec<f64> = rows.iter().map(|&r| per_row(r).0).collect();
+                    errors.sort_by(f64::total_cmp);
+                    let size: f64 = rows.iter().map(|&r| per_row(r).1).sum();
+                    line += &format!(
+                        " [<{band:.0e}: {} rows, median error {:.1e}, share of gradient {:.1e}]",
+                        rows.len(),
+                        errors[errors.len() / 2],
+                        size / (0..batch.len()).map(|r| per_row(r).1).sum::<f64>(),
+                    );
+                }
+                low = band;
+            }
+            losses.sort_by(f64::total_cmp);
+            println!(
+                "mask {mask} update {step}: mean loss {:.2e}, least {:.1e}, median {:.1e}; matrices {:.1e} off, E {:.1e};{line}",
+                losses.iter().sum::<f64>() / losses.len() as f64,
+                losses[0],
+                losses[losses.len() / 2],
+                relative(&got[e..], &want.matrices),
+                relative(&got[..e], &want_e),
+            );
+        }
+        base += CHUNK;
+    }
+    Ok(())
+}
