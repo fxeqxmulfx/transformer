@@ -87,6 +87,18 @@ attribute [local simp] Prod.fst_sum
     values (addWrite jetOps γ x y) = addWrite realOps γ (values x) (values y) :=
   funext (addWrite_value γ x y)
 
+@[local simp] private theorem ffnWrite_value (w : Weights s Jet) (l : Layer s)
+    (n : Row s Jet) (i : Channel s) :
+    (ffnWrite jetOps w l n i).1 = ffnWrite realOps (values w) l (values n) i := by
+  cases h : s.ffnWidth with
+  | none => simp [ffnWrite, h]
+  | some _ =>
+    simp only [ffnWrite, h, project_value]
+    congr 1
+    funext j
+    change (jetOps.relu _).1 = _
+    simp
+
 private theorem block_value (mode : Position) (w : Weights s Jet) (l : Layer s)
     (x : Stream s Jet) :
     (fun t => values (block jetOps mode w l x t)) =
@@ -97,7 +109,7 @@ private theorem block_value (mode : Position) (w : Weights s Jet) (l : Layer s)
   congr 1
   · simp
   · funext i
-    change (jetOps.relu _).1 = _
+    change (ffnWrite jetOps _ _ _ i).1 = _
     simp
 
 private theorem message_value (x : Stream s Jet) (m : ℕ → Option (Row s Jet)) :
@@ -135,7 +147,7 @@ private theorem replay_value (mode : Position) (w : Weights s Jet) (pre : Stream
     simp only [readMessage, values, rms_value]
     rw [← same]
 
-private theorem hidden_value (mode : Position) (p : ExtraPasses) (w : Weights s Jet)
+private theorem hidden_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
     (x : ℕ → Token s) :
     (fun t => values (hidden jetOps mode p w x t)) =
       hidden realOps mode p (values w) x := by
@@ -150,7 +162,7 @@ private theorem hidden_value (mode : Position) (p : ExtraPasses) (w : Weights s 
 
 /-- The forward value returned by the directional evaluator equals
 the real decoder, with all rotary modes and pass budgets included. -/
-theorem logits_value (mode : Position) (p : ExtraPasses) (w : Weights s Jet)
+theorem logits_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
     (x : ℕ → Token s) (t : ℕ) (q : Token s) :
     (logits jetOps mode p w x t q).1 = logits realOps mode p (fun i => (w i).1) x t q := by
   have same := congrFun (hidden_value mode p w x) t
@@ -160,7 +172,7 @@ theorem logits_value (mode : Position) (p : ExtraPasses) (w : Weights s Jet)
   simp only [values, rms_value]
   rw [same]
 
-private theorem exampleLoss_value (mode : Position) (p : ExtraPasses)
+private theorem exampleLoss_value (mode : Position) (p : MiddlePasses)
     (w : Weights s Jet) (ex : Example s) :
     (exampleLoss jetOps mode p w ex).1 = exampleLoss realOps mode p (values w) ex := by
   simp only [exampleLoss, Prod.fst_sum]
@@ -170,7 +182,7 @@ private theorem exampleLoss_value (mode : Position) (p : ExtraPasses)
 
 /-- In the masked batch objective the tangent program preserves the
 exact real loss, including the averaging over supervised tokens. -/
-theorem objective_value (mode : Position) (p : ExtraPasses)
+theorem objective_value (mode : Position) (p : MiddlePasses)
     (w : Weights s Jet) (batch : List (Example s)) :
     (objective jetOps mode p w batch).1 =
       objective realOps mode p (fun i => (w i).1) batch := by

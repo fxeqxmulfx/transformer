@@ -16,10 +16,13 @@ previous pass output at the same token. The two boundary layers run once.
 
 namespace Transformer.Capri
 
-/-- The CUDA evaluator supports these three pass budgets. Two extra passes
-is the training default. -/
-abbrev ExtraPasses := Fin 3
-def trainedPasses : ExtraPasses := 2
+/-- The positive pass budget counts the first pass through the middle stack. -/
+abbrev MiddlePasses := ℕ+
+def trainedPasses : MiddlePasses := 3
+
+/-- Number of block applications with the two boundaries run once each. -/
+def Shape.applications (s : Shape) (passes : MiddlePasses) : ℕ :=
+  min 2 (s.layers : ℕ) + ((s.layers : ℕ) - 2) * (passes : ℕ)
 
 def firstLayer (s : Shape) : Layer s := ⟨0, s.layers.pos⟩
 
@@ -47,30 +50,31 @@ noncomputable def readMessage (op : Ops A) (previous : Stream s A) : Stream s A 
 
 /-- The residual before the final RMSNorm. A one-layer model returns the
 prelude, and a two-layer model runs straight through its two boundaries. -/
-noncomputable def hidden (op : Ops A) (mode : Position) (passes : ExtraPasses)
+noncomputable def hidden (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (tokens : ℕ → Token s) : Stream s A :=
   let prelude := block op mode w (firstLayer s) (fun t i => w (.embedding (tokens t) i))
   if (s.layers : ℕ) = 1 then prelude
   else
     let input :=
       if 2 < (s.layers : ℕ) then
-        InklingLoop.passes (middle op mode w) (readMessage op) prelude passes.val
+        InklingLoop.passes (middle op mode w) (readMessage op) prelude ((passes : ℕ) - 1)
       else prelude
     block op mode w (lastLayer s) input
 
 /-- The classifier uses the same embedding table as the input lookup. -/
-noncomputable def logits (op : Ops A) (mode : Position) (passes : ExtraPasses)
+noncomputable def logits (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (tokens : ℕ → Token s) (t : ℕ) : Token s → A :=
   let row := rms op rowEps (hidden op mode passes w tokens t)
   fun q => dot op row (fun j => w (.embedding q j))
 
-noncomputable def forward (w : Weights s) (tokens : ℕ → Token s) (t : ℕ) : Token s → ℝ :=
-  logits realOps .capri trainedPasses w tokens t
+noncomputable def forward (w : Weights s) (tokens : ℕ → Token s) (t : ℕ)
+    (passes : MiddlePasses := trainedPasses) : Token s → ℝ :=
+  logits realOps .capri passes w tokens t
 
 open InklingLoop in
 /-- The concrete Capri decoder preserves prefix causality at every supported
 replay budget and in every positional mode. -/
-theorem logits_agree (op : Ops A) (mode : Position) (passes : ExtraPasses)
+theorem logits_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (t : ℕ) (x y : ℕ → Token s) (h : Agree t x y) :
     Agree t (logits op mode passes w x) (logits op mode passes w y) := by
   have blocks (k : ℕ) (l : Layer s) (a b : Stream s A) (hab : Agree k a b) :
@@ -117,13 +121,15 @@ theorem logits_agree (op : Ops A) (mode : Position) (passes : ExtraPasses)
   unfold logits
   rw [states i hi]
 
-private def tiny : Shape := ⟨2, 1, 1, 3, 2⟩
+private def tiny : Shape := ⟨2, 1, 1, 3, 2, some 5⟩
 
 example : middleLayers tiny = [(1 : Layer tiny)] := by decide
 
+example : tiny.applications 4 = 6 := by decide
+
 example (w : Weights tiny) :
-    InklingLoop.Agree 0 (forward w (fun _ => 0))
-      (forward w (fun t => if t = 0 then 0 else 1)) := by
+    InklingLoop.Agree 0 (fun t => forward w (fun _ => 0) t 4)
+      (fun t => forward w (fun i => if i = 0 then 0 else 1) t 4) := by
   apply logits_agree
   intro i hi
   have : i = 0 := by omega

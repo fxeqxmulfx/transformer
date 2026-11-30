@@ -10,12 +10,15 @@ use crate::{base_ops, gemm, random::Random, stable_loss, training};
 use attention::{Attention, HeadScales, Trace};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 use schedule::Execution;
+use std::num::NonZeroUsize;
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
 pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92";
 const LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92-additive-replay3";
+pub const CONFIGURABLE_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-configurable-v1";
+pub const DEFAULT_MIDDLE_PASSES: usize = 3;
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
@@ -47,11 +50,19 @@ pub struct Shape {
     pub layers: usize,
     pub max_batch: usize,
     pub max_length: usize,
+    pub ffn_width: Option<NonZeroUsize>,
+    pub middle_passes: usize,
 }
 
 impl Shape {
     pub fn model(self) -> &'static str {
-        if self.layers >= 3 { LOOP_MODEL } else { MODEL }
+        if self.ffn_width.is_some() || self.middle_passes != DEFAULT_MIDDLE_PASSES {
+            CONFIGURABLE_MODEL
+        } else if self.layers >= 3 {
+            LOOP_MODEL
+        } else {
+            MODEL
+        }
     }
 
     pub fn checkpoint_build(self, model: &str) -> Option<&'static str> {
@@ -64,7 +75,7 @@ impl Shape {
     }
 
     pub fn depth(self) -> usize {
-        schedule::applications(self.layers).expect("validated unroll")
+        schedule::applications(self.layers, self.middle_passes).expect("validated unroll")
     }
 
     fn validate(self) -> Result<()> {
@@ -75,6 +86,7 @@ impl Shape {
             self.layers,
             self.max_batch,
             self.max_length,
+            self.middle_passes,
         ]
         .contains(&0)
             || !self.width.is_multiple_of(self.heads)
@@ -90,6 +102,7 @@ impl Shape {
         let rows = product(&[self.max_batch, self.max_length]).ok_or("batch size overflow")?;
         let addresses = [
             product(&[rows, self.width, 3]),
+            product(&[rows, self.inner_width()]),
             product(&[rows, self.vocab]),
             product(&[rows, self.heads, self.max_length]),
         ];
@@ -108,6 +121,9 @@ impl Shape {
     fn head_width(self) -> usize {
         self.width / self.heads
     }
+    fn inner_width(self) -> usize {
+        self.ffn_width.map_or(self.width, NonZeroUsize::get)
+    }
     fn attention_size(self) -> usize {
         self.rows() * self.heads * self.max_length
     }
@@ -123,7 +139,8 @@ struct Batch {
 struct BlockWeights {
     qkv: usize,
     output: usize,
-    ffn: usize,
+    up: usize,
+    down: Option<usize>,
     score_scales: usize,
     relative: Option<relative::Weights>,
 }
@@ -145,8 +162,8 @@ impl Activations {
             attention: Trace::new(cuda, &shape)?,
             midpoint: cuda.alloc(rows * shape.width)?,
             ffn_input: cuda.alloc(rows * shape.width)?,
-            preactivation: cuda.alloc(rows * shape.width)?,
-            activated: cuda.alloc(rows * shape.width)?,
+            preactivation: cuda.alloc(rows * shape.inner_width())?,
+            activated: cuda.alloc(rows * shape.inner_width())?,
         })
     }
 }
@@ -175,7 +192,14 @@ impl Parameters {
             .checked_add(shape.head_width() / 2)
             .ok_or("parameter dimensions overflow")?;
         let square = w.checked_mul(w).ok_or("weight dimensions overflow")?;
-        let per_block = square.checked_mul(5).ok_or("weight dimensions overflow")?;
+        let projection = w
+            .checked_mul(shape.inner_width())
+            .ok_or("FFN dimensions overflow")?;
+        let matrices = if shape.ffn_width.is_some() { 2 } else { 1 };
+        let per_block = square
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(projection.checked_mul(matrices)?))
+            .ok_or("weight dimensions overflow")?;
         let scale_start = per_block
             .checked_mul(shape.layers)
             .and_then(|n| n.checked_add(init))
@@ -201,23 +225,28 @@ impl Parameters {
         };
         let mut layout = Vec::with_capacity(shape.layers);
         let mut rng = Random::new(seed);
-        // capri-mini uses He normal with the model width for its tied table
-        // and square ReLU projections.
+        // Capri-mini uses He normal for the tied table and each FFN projection.
         let he = (2.0 / w as f64).sqrt();
         let mut values = Vec::with_capacity(count);
         values.extend((0..e).map(|_| rng.gauss(0.0, he) as f32));
         values.resize(init, 0.0);
         for l in 0..shape.layers {
             let start = values.len();
+            let up = start + 4 * square;
             layout.push(BlockWeights {
                 qkv: start,
                 output: start + 3 * square,
-                ffn: start + 4 * square,
+                up,
+                down: shape.ffn_width.map(|_| up + projection),
                 score_scales: scale_start + l * shape.heads,
                 relative: None,
             });
             values.extend((0..4 * square).map(|_| rng.gauss(0.0, 0.02) as f32));
-            values.extend((0..square).map(|_| rng.gauss(0.0, he) as f32));
+            values.extend((0..projection).map(|_| rng.gauss(0.0, he) as f32));
+            if let Some(hidden) = shape.ffn_width {
+                let down_he = (2.0 / hidden.get() as f64).sqrt();
+                values.extend((0..projection).map(|_| rng.gauss(0.0, down_he) as f32));
+            }
         }
         values.resize(shared_count, 1.0);
         if position == Position::InklingBias {
@@ -267,6 +296,7 @@ struct Work {
     midpoint: F,
     matrix_input: F,
     preactivation: F,
+    ffn_activation: Option<F>,
     qkv: F,
 }
 
@@ -275,13 +305,15 @@ impl Work {
         let rows = shape.rows();
         let width = shape.width;
         let plane = rows * width;
-        let weight_scratch = if position == Position::InklingBias {
-            (3 * width * width).max(relative::CHANNELS * relative::extent(shape))
-        } else {
-            3 * width * width
-        };
+        let inner = shape.inner_width();
+        let inner_plane = rows * inner;
+        let mut weight_scratch = (3 * width * width).max(width * inner);
+        if position == Position::InklingBias {
+            weight_scratch = weight_scratch.max(relative::CHANNELS * relative::extent(shape));
+        }
         let transpose = (rows * shape.vocab)
             .max(plane)
+            .max(inner_plane)
             .max(shape.vocab * width)
             .max(weight_scratch);
         Ok(Self {
@@ -291,7 +323,11 @@ impl Work {
             upstream: cuda.alloc(plane)?,
             midpoint: cuda.alloc(plane)?,
             matrix_input: cuda.alloc(plane)?,
-            preactivation: cuda.alloc(plane)?,
+            preactivation: cuda.alloc(inner_plane)?,
+            ffn_activation: shape
+                .ffn_width
+                .map(|_| cuda.alloc(inner_plane))
+                .transpose()?,
             qkv: cuda.alloc(3 * plane)?,
         })
     }
@@ -334,7 +370,8 @@ impl Engine {
         let cuda = Cuda::new()?;
         let rows = shape.rows();
         let logits = rows * shape.vocab;
-        let execution = Execution::new(&cuda, shape.layers, rows * shape.width)?;
+        let execution =
+            Execution::new(&cuda, shape.layers, shape.middle_passes, rows * shape.width)?;
         let (parameters, blocks) = Parameters::new(&cuda, shape, seed, position)?;
         Ok(Self {
             config: shape,
@@ -531,6 +568,7 @@ impl Engine {
     fn activate(&self, x: P, p: BlockWeights, batch: Batch) -> Result<()> {
         let rows = batch.rows;
         let w = self.config.width;
+        let inner = self.config.inner_width();
         let warp = Grid::new(rows as u32, 32);
         let a = &self.activations;
         let branch = self.work.branch.ptr();
@@ -580,8 +618,8 @@ impl Engine {
         self.mm(
             a.preactivation.ptr(),
             a.ffn_input.ptr(),
-            self.parameters.value(p.ffn),
-            (rows, w, w),
+            self.parameters.value(p.up),
+            (rows, w, inner),
         )?;
         unsafe {
             self.norm.rms::<false, true>(
@@ -589,8 +627,8 @@ impl Engine {
                 a.activated.ptr(),
                 a.preactivation.ptr(),
                 a.preactivation.ptr(),
-                w as u32,
-                (w as f32).recip(),
+                inner as u32,
+                (inner as f32).recip(),
             )?;
         }
         Ok(())
@@ -645,13 +683,26 @@ impl Engine {
             let input = self.application_input(step, shape)?;
             let weights = self.blocks[step.layer];
             self.activate(input, weights, shape)?;
+            let activated = self.activations.activated.ptr();
+            let write = if let Some(offset) = weights.down {
+                let write = self.work.branch.ptr();
+                self.mm(
+                    write,
+                    activated,
+                    self.parameters.value(offset),
+                    (rows, c.inner_width(), w),
+                )?;
+                write
+            } else {
+                activated
+            };
             x = self.execution.output(i);
             unsafe {
                 self.norm.residual::<false>(
                     grid(rows * w),
                     x,
                     self.activations.ffn_input.ptr(),
-                    self.activations.activated.ptr(),
+                    write,
                     self.scale,
                     count,
                 )?;
@@ -699,6 +750,7 @@ impl Engine {
         let rows = shape.rows;
         let c = self.config;
         let w = c.width;
+        let inner = c.inner_width();
         let count = (rows * w) as u32;
         let elementwise = grid(rows * w);
         let warp = Grid::new(rows as u32, 32);
@@ -755,21 +807,34 @@ impl Engine {
                     self.scale,
                     count,
                 )?;
+            }
+            let mut activation_gradient = branch;
+            if let Some(offset) = weights.down {
+                activation_gradient = work.ffn_activation.as_ref().unwrap().ptr();
+                self.linear_backward(
+                    activation_gradient,
+                    branch,
+                    a.activated.ptr(),
+                    (offset, step.accumulate),
+                    (rows, inner, w),
+                )?;
+            }
+            unsafe {
                 self.norm.rms::<true, true>(
                     warp,
                     work.preactivation.ptr(),
                     a.preactivation.ptr(),
-                    branch,
-                    w as u32,
-                    inverse,
+                    activation_gradient,
+                    inner as u32,
+                    (inner as f32).recip(),
                 )?;
             }
             self.linear_backward(
                 matrix_input,
                 work.preactivation.ptr(),
                 a.ffn_input.ptr(),
-                (weights.ffn, step.accumulate),
-                (rows, w, w),
+                (weights.up, step.accumulate),
+                (rows, w, inner),
             )?;
             unsafe {
                 self.ops

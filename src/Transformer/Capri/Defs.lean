@@ -9,8 +9,8 @@ public import Mathlib.Tactic.DeriveFintype
 /-!
 # Capri dimensions, weights, and scalar operations
 
-Source: `experiments/capri/src/engine.rs`, square ReLU layout (632bb70b)
-and relative-bias position mode (3da5cb24). Coordinates use the real
+Source: `experiments/capri/src/engine.rs`, the square and projected ReLU
+layouts and the relative-bias position mode. Coordinates use the real
 split-half rotary layout. Arithmetic in the specification is real.
 -/
 
@@ -24,9 +24,11 @@ structure Shape where
   bands : ℕ+
   layers : ℕ+
   context : ℕ+
+  ffnWidth : Option ℕ+ := none
 
 def Shape.headWidth (s : Shape) : ℕ := 2 * (s.bands : ℕ)
 def Shape.width (s : Shape) : ℕ := (s.heads : ℕ) * s.headWidth
+def Shape.projectedWidth (s : Shape) : ℕ := (s.ffnWidth.map (fun h => (h : ℕ))).getD 0
 
 abbrev Token (s : Shape) := Fin (s.vocab : ℕ)
 abbrev Head (s : Shape) := Fin (s.heads : ℕ)
@@ -34,6 +36,7 @@ abbrev Band (s : Shape) := Fin (s.bands : ℕ)
 abbrev Layer (s : Shape) := Fin (s.layers : ℕ)
 abbrev HeadChannel (s : Shape) := Fin 2 × Band s
 abbrev Channel (s : Shape) := Head s × HeadChannel s
+abbrev Inner (s : Shape) := Fin s.projectedWidth
 abbrev Row (s : Shape) (A : Type) := Channel s → A
 abbrev Stream (s : Shape) (A : Type) := ℕ → Row s A
 
@@ -44,9 +47,13 @@ def Shape.extent (s : Shape) : ℕ := min (s.context : ℕ) 1024
 /-- Roles zero, one and two are Q, K and V, followed by output and square FFN. -/
 abbrev MatrixRole := Fin 5
 
+-- The derived Fintype synthesizes a sum over all parameter groups.
+set_option synthInstance.maxSize 512 in
 inductive Coordinate (s : Shape)
   | embedding (token : Token s) (channel : Channel s)
   | matrix (layer : Layer s) (role : MatrixRole) (input output : Channel s)
+  | ffnUp (layer : Layer s) (input : Channel s) (output : Inner s)
+  | ffnDown (layer : Layer s) (input : Inner s) (output : Channel s)
   | scoreScale (layer : Layer s) (head : Head s)
   | frequency (band : Band s)
   | relativeProjection (layer : Layer s) (input : Channel s)

@@ -1,17 +1,13 @@
 //! Replays of the middle stack reuse the saved first-layer output.
 use super::{Cuda, F, P, Result};
 
-pub(super) const MIDDLE_PASSES: usize = 3;
-
 pub(super) fn middle(layers: usize) -> usize {
     layers.saturating_sub(2)
 }
 
-pub(super) fn applications(layers: usize) -> Option<usize> {
+pub(super) fn applications(layers: usize, passes: usize) -> Option<usize> {
     let fixed = layers.min(2);
-    middle(layers)
-        .checked_mul(MIDDLE_PASSES)?
-        .checked_add(fixed)
+    middle(layers).checked_mul(passes)?.checked_add(fixed)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +21,7 @@ pub(super) struct Application {
 
 fn plan(layers: usize, passes: usize) -> Vec<Application> {
     debug_assert!(layers > 0);
-    debug_assert!((1..=MIDDLE_PASSES).contains(&passes));
+    debug_assert!(passes > 0);
     let mut steps = vec![Application {
         layer: 0,
         input: None,
@@ -33,7 +29,8 @@ fn plan(layers: usize, passes: usize) -> Vec<Application> {
         accumulate: false,
     }];
     let mut previous = None;
-    for pass in 0..passes {
+    let replay_passes = if layers >= 3 { passes } else { 0 };
+    for pass in 0..replay_passes {
         for layer in 1..layers.saturating_sub(1) {
             let input = if layer == 1 { 0 } else { steps.len() - 1 };
             steps.push(Application {
@@ -61,25 +58,29 @@ pub(super) struct Execution {
     outputs: F,
     pub gradients: F,
     stride: usize,
+    capacity_passes: usize,
 }
 
 impl Execution {
-    pub fn new(cuda: &Cuda, layers: usize, stride: usize) -> Result<Self> {
-        let count = applications(layers)
+    pub fn new(cuda: &Cuda, layers: usize, passes: usize, stride: usize) -> Result<Self> {
+        let count = applications(layers, passes)
             .and_then(|n| n.checked_mul(stride))
             .filter(|n| *n <= u32::MAX as usize)
             .ok_or("unrolled residual tape exceeds the kernel address range")?;
         Ok(Self {
-            steps: plan(layers, MIDDLE_PASSES),
+            steps: plan(layers, passes),
             outputs: cuda.alloc(count)?,
             gradients: cuda.alloc(count)?,
             stride,
+            capacity_passes: passes,
         })
     }
 
     pub fn set_middle_passes(&mut self, layers: usize, passes: usize) -> Result<()> {
-        if !(1..=MIDDLE_PASSES).contains(&passes) {
-            return Err("expected one to three middle passes".into());
+        if !(1..=self.capacity_passes).contains(&passes) {
+            return Err(
+                "expected a positive middle pass count within the allocated replay capacity".into(),
+            );
         }
         self.steps = plan(layers, passes);
         Ok(())
@@ -103,6 +104,7 @@ impl Execution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::DEFAULT_MIDDLE_PASSES;
 
     #[test]
     fn only_middle_layers_repeat_and_each_replay_restarts_from_the_prelude() {
@@ -112,14 +114,17 @@ mod tests {
             (3, vec![0, 1, 1, 1, 2]),
             (4, vec![0, 1, 2, 1, 2, 1, 2, 3]),
         ] {
-            let steps = plan(layers, MIDDLE_PASSES);
+            let steps = plan(layers, DEFAULT_MIDDLE_PASSES);
             assert_eq!(
                 steps.iter().map(|step| step.layer).collect::<Vec<_>>(),
                 expected
             );
-            assert_eq!(Some(steps.len()), applications(layers));
+            assert_eq!(
+                Some(steps.len()),
+                applications(layers, DEFAULT_MIDDLE_PASSES)
+            );
         }
-        let steps = plan(4, MIDDLE_PASSES);
+        let steps = plan(4, DEFAULT_MIDDLE_PASSES);
         let dependencies: Vec<_> = steps
             .iter()
             .map(|step| (step.input, step.message))
@@ -137,7 +142,7 @@ mod tests {
                 (Some(6), None),
             ]
         );
-        for passes in 1..=MIDDLE_PASSES {
+        for passes in 1..=7 {
             let steps = plan(3, passes);
             assert_eq!(steps.len(), 2 + passes);
             assert_eq!(steps.last().unwrap().input, Some(passes));
@@ -150,5 +155,7 @@ mod tests {
                 passes - 1
             );
         }
+        assert_eq!(plan(2, usize::MAX).len(), 2);
+        assert_eq!(applications(4, usize::MAX), None);
     }
 }

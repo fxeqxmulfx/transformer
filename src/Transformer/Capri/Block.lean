@@ -3,7 +3,7 @@ module
 public import Transformer.Capri.Defs
 
 /-!
-# Attention and the square mask-92 block
+# Attention and the mask-92 ReLU block
 
 Sources: `experiments/capri/src/engine{.rs,/attention.rs,/ssmax.rs,/relative.rs}`.
 SSMax is applied over visible keys only. The optional Inkling bias is
@@ -75,14 +75,24 @@ noncomputable def attention (op : Ops A) (mode : Position) (w : Weights s A) (l 
 def addWrite (op : Ops A) (γ : ℝ) (x y : Row s A) : Row s A :=
   fun j => x j + op.mul (op.constant γ) (y j)
 
-/-- Mask 92 shares the normalized post-attention row with the FFN skip.
-The second RMSNorm precedes ReLU inside the width-preserving projection. -/
+/-- The projected FFN from capri-mini uses RMSNorm and ReLU on the inner
+coordinates. The square FFN writes its activated row directly. -/
+noncomputable def ffnWrite (op : Ops A) (w : Weights s A) (l : Layer s) (n : Row s A) :
+    Row s A :=
+  match s.ffnWidth with
+  | none =>
+    let z := rms op rowEps (project op n (fun i j => w (.matrix l 4 i j)))
+    fun j => op.relu (z j)
+  | some _ =>
+    let z := rms op rowEps (project op n (fun i j => w (.ffnUp l i j)))
+    project op (fun j => op.relu (z j)) (fun i j => w (.ffnDown l i j))
+
+/-- Mask 92 shares the normalized post-attention row with the FFN skip. -/
 noncomputable def blockRow (op : Ops A) (mode : Position) (w : Weights s A) (l : Layer s)
     (t : ℕ) (query : Row s A) (visible : Fin (t + 1) → Row s A) : Row s A :=
   let n := rms op rowEps
     (addWrite op (gain s) query (attention op mode w l t query visible))
-  let z := rms op rowEps (project op n (fun i j => w (.matrix l 4 i j)))
-  addWrite op (gain s) n (fun j => op.relu (z j))
+  addWrite op (gain s) n (ffnWrite op w l n)
 
 noncomputable def block (op : Ops A) (mode : Position)
     (w : Weights s A) (l : Layer s) (x : Stream s A) : Stream s A :=

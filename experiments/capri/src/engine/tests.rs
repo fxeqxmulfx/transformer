@@ -148,10 +148,15 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     *value += scale * branch;
                 }
                 rms(row, 1e-5);
-                let mut pre = linear(row, &weights[p.ffn..], width);
+                let mut pre = linear(row, &weights[p.up..], c.inner_width());
                 rms(&mut pre, 1e-5);
-                for (value, branch) in row.iter_mut().zip(pre) {
-                    *value += scale * branch.max(0.0);
+                pre.iter_mut().for_each(|value| *value = value.max(0.0));
+                let write = match p.down {
+                    Some(down) => linear(&pre, &weights[down..], width),
+                    None => pre,
+                };
+                for (value, branch) in row.iter_mut().zip(write) {
+                    *value += scale * branch;
                 }
             }
             saved.push(x);
@@ -179,6 +184,8 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
         vocab: 7,
         max_batch: 2,
         max_length: 4,
+        ffn_width: None,
+        middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     let mut engine = Engine::new(config, 71)?;
     let mut weights = engine.weights()?;
@@ -272,6 +279,8 @@ fn remaining_head_widths_match_the_scalar_forward() -> Result<()> {
             vocab: 7,
             max_batch: 1,
             max_length: 3,
+            ffn_width: None,
+            middle_passes: DEFAULT_MIDDLE_PASSES,
         };
         let mut engine = Engine::new(config, 23)?;
         let tokens = [0, 2, 1];
@@ -290,6 +299,11 @@ fn remaining_head_widths_match_the_scalar_forward() -> Result<()> {
 #[test]
 #[ignore = "requires CUDA"]
 fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
+    check_replay(None, DEFAULT_MIDDLE_PASSES)?;
+    check_replay(NonZeroUsize::new(113), 4)
+}
+
+fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result<()> {
     let shape = Shape {
         width: 32,
         heads: 2,
@@ -297,6 +311,8 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         vocab: 7,
         max_batch: 2,
         max_length: 4,
+        ffn_width,
+        middle_passes,
     };
     let mut engine = Engine::new(shape, 71)?;
     let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
@@ -330,7 +346,7 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
     engine.forward(&tokens, &labels, 2, 4)?;
     engine.backward(batch)?;
     let gradient = engine.parameters.gradient.read()?;
-    let ranges = [
+    let mut ranges = vec![
         ("prelude", engine.blocks[0].qkv..engine.blocks[1].qkv),
         ("shared core", engine.blocks[1].qkv..engine.blocks[3].qkv),
         (
@@ -338,6 +354,13 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
             engine.blocks[1].score_scales..engine.blocks[3].score_scales,
         ),
     ];
+    if let Some(hidden) = ffn_width {
+        let projection = shape.width * hidden.get();
+        let block = engine.blocks[1];
+        let down = block.down.unwrap();
+        ranges.push(("shared FFN up", block.up..down));
+        ranges.push(("shared FFN down", down..down + projection));
+    }
     let delta = 0.00001_f32;
     for (name, range) in ranges {
         let mut direction = vec![0.0; weights.len()];
@@ -367,17 +390,18 @@ fn replays_start_at_the_prelude_and_train_shared_weights() -> Result<()> {
         assert!((exact - finite).abs() < 4e-5 + 0.015 * finite.abs());
     }
 
-    for passes in 1..=3 {
+    for passes in 1..=middle_passes {
         engine.set_middle_passes(passes)?;
         engine.forward(&tokens, &labels, 2, 4)?;
         let logits = engine.logits.read()?;
-        if passes == 3 {
+        if passes == middle_passes {
             assert_eq!(logits, full);
         }
         for (&got, want) in logits.iter().zip(reference(&engine, &weights, &tokens, 4)) {
             assert!((f64::from(got) - want).abs() < 5e-6);
         }
     }
+    assert!(engine.set_middle_passes(middle_passes + 1).is_err());
     assert_eq!(engine.weights()?, weights);
     Ok(())
 }
@@ -392,6 +416,8 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
         layers: 2,
         max_batch: 1,
         max_length: 32,
+        ffn_width: None,
+        middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     let tokens: Vec<_> = (0..shape.max_length as u32).map(|i| i % 7).collect();
     let labels = &tokens;
@@ -434,6 +460,8 @@ fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
         vocab: 7,
         max_batch: 1,
         max_length: 2,
+        ffn_width: None,
+        middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     let mut engine = Engine::new(shape, 43)?;
     let initial = engine.weights()?;
@@ -442,7 +470,7 @@ fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
     let he = (2.0 / shape.width as f64).sqrt();
     for (offset, &value) in initial.iter().enumerate() {
         let expected = if offset < engine.parameters.alpha
-            || (block.ffn..block.score_scales).contains(&offset)
+            || (block.up..block.score_scales).contains(&offset)
         {
             rng.gauss(0.0, he) as f32
         } else if offset >= block.score_scales {
@@ -504,6 +532,8 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
         layers: 3,
         max_batch: 2,
         max_length: 12,
+        ffn_width: None,
+        middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     let baseline = Engine::with_position(shape, 29, Position::LeRope)?.weights()?;
     let mut engine = Engine::with_position(shape, 29, Position::InklingBias)?;

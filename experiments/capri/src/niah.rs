@@ -99,6 +99,8 @@ fn shape(length: usize) -> Shape {
         layers: 3,
         max_batch: BATCH,
         max_length: length,
+        ffn_width: None,
+        middle_passes: crate::engine::DEFAULT_MIDDLE_PASSES,
     }
 }
 

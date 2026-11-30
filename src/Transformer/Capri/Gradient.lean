@@ -34,7 +34,7 @@ def targets {s : Shape} (batch : List (Example s)) : ℕ :=
   (batch.map Example.targets).sum
 
 noncomputable def exampleLoss {s : Shape} {A : Type} [AddCommGroup A]
-    (op : Ops A) (mode : Position) (passes : ExtraPasses) (w : Weights s A)
+    (op : Ops A) (mode : Position) (passes : MiddlePasses) (w : Weights s A)
     (ex : Example s) : A :=
     ∑ t : Fin (ex.length : ℕ), match ex.labels t with
       | none => 0
@@ -45,7 +45,7 @@ noncomputable def exampleLoss {s : Shape} {A : Type} [AddCommGroup A]
 /-- Masked exact-real cross-entropy divided by the number of targets.
 The CUDA trainer accepts batches with at least one labeled token. -/
 noncomputable def objective {s : Shape} {A : Type} [AddCommGroup A]
-    (op : Ops A) (mode : Position) (passes : ExtraPasses) (w : Weights s A)
+    (op : Ops A) (mode : Position) (passes : MiddlePasses) (w : Weights s A)
     (batch : List (Example s)) : A :=
   op.div (batch.foldr (fun ex acc => exampleLoss op mode passes w ex + acc) 0)
     (op.constant (targets batch))
@@ -133,18 +133,18 @@ variable {s : Shape}
 
 /-- Directional logit derivative for the full decoder. Parameter sharing
 is by coordinate, so one direction perturbs all uses of that weight. -/
-noncomputable def logitTangent (mode : Position) (passes : ExtraPasses)
+noncomputable def logitTangent (mode : Position) (passes : MiddlePasses)
     (w dw : Weights s) (tokens : ℕ → Token s) (t : ℕ) (q : Token s) : ℝ :=
   (logits jetOps mode passes (fun i => (w i, dw i)) tokens t q).2
 
-noncomputable def lossTangent (mode : Position) (passes : ExtraPasses)
+noncomputable def lossTangent (mode : Position) (passes : MiddlePasses)
     (w dw : Weights s) (batch : List (Example s)) : ℝ :=
   (objective jetOps mode passes (fun i => (w i, dw i)) batch).2
 
 /-- Coordinate gradient formed from the analytic directional pass.
 The definition specifies the training adjoint without fixing a GPU
 evaluation order for the reductions. -/
-noncomputable def batchGradient (mode : Position) (passes : ExtraPasses)
+noncomputable def batchGradient (mode : Position) (passes : MiddlePasses)
     (w : Weights s) (batch : List (Example s)) : Weights s :=
   fun j => lossTangent mode passes w (fun i => if i = j then 1 else 0) batch
 

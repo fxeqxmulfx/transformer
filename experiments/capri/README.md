@@ -1,8 +1,10 @@
 # Capri
 
 Capri is a real causal decoder with one residual stream and a tied
-vocabulary table. The feed-forward branch uses the square ReLU block,
-He initialization and mask 92 from [capri-mini](../rotate90_analytic/README.md#capri-mini).
+vocabulary table. The feed-forward branch uses mask-92 ReLU and He
+initialization from [capri-mini](../rotate90_analytic/README.md#capri-mini).
+The projected variant has an independent inner width. The middle-layer
+pass count is a separate hyperparameter for both FFN variants.
 This experiment trains the decoder on the frozen GPT stress tasks.
 
 ## Lean specification
@@ -38,29 +40,36 @@ block(layer, x):
     a = CausalSSMax(LeRoPE(QKNorm(x @ Wq, x @ Wk)), x @ Wv, s) @ Wo
     x = x + gain * a
     n = RMSNorm(x)
-    z = ReLU(RMSNorm(n @ Wffn))
-    return n + gain * z
+    if projected:
+        z = ReLU(RMSNorm(n @ Up))
+        write = z @ Down
+    else:
+        write = ReLU(RMSNorm(n @ Wffn))
+    return n + gain * write
 
 x = run_stack(E[tokens])
 logits = RMSNorm(x) @ E.T
 ```
 
-The mask shares `n` between the FFN input and skip and applies RMSNorm
-to the width-`D` preactivation and final residual rows. These RMSNorms
-use `sqrt(mean(x²) + 1e-5)`. Each layer owns one `D × D` FFN matrix.
-The tied embedding table and FFN matrices use independent centered
-Gaussian weights with variance `2/D`, as in capri-mini at width `D`.
+The mask shares `n` between the FFN input and skip. RMSNorm uses
+`sqrt(mean(x²) + 1e-5)` over the row it normalizes. The projected branch
+normalizes its `H`-wide preactivation and projects the activation back
+to the residual width `D`. It stores `Up [D,H]` followed by `Down [H,D]`
+for each layer. The square branch stores one `D × D` matrix.
+The independent Gaussian initialization uses variance `2/D` for the
+tied table, `Up` and the square matrix, and `2/H` for `Down`.
 The attention projections use Gaussian standard deviation 0.02.
 
 ## Middle-layer loop
 
 The one- and two-layer models apply each block once. From three stored
-layers onward, Capri follows the three-pass replay topology of
+layers onward, Capri follows the additive replay topology of
 [Inkling 2 Mini](../inkling_stress/README.md#model). The first and last
 layers run once. Each middle pass starts again from the first layer's
 saved output and shares the same layer weights. The last layer reads
-the third pass. A model with `L >= 3` therefore executes `2 + 3*(L-2)`
-blocks. The residual multiplier uses the number of stored layers.
+the final pass. A model with `L >= 3` and `P` passes therefore executes
+`2 + P*(L-2)` blocks. The residual multiplier uses the number of
+stored layers. The default is three passes.
 
 From the second pass onward, every middle layer adds the preceding
 pass's RMS-normalized final state at the same token position. The
@@ -78,7 +87,7 @@ run_stack(x):
 
     prelude = x
     previous = none
-    repeat 3 times:
+    repeat P times:
         x = prelude
         for layer = 2 .. layers-1:
             if previous exists:
@@ -107,8 +116,12 @@ target/release/capri train suite-boolean-and-shift 0 1000 "$out/seed0"
 target/release/capri replay "$out/seed0"
 ```
 
-`train CASE SEED STEPS NEW_DIR [LAYERS]` uses the case's width, head
-count and batch size. The optional last argument overrides depth. The
+`train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]]`
+uses the case's residual width, head count and batch size. The suffix
+overrides stored depth, selects the projected FFN with positive inner
+width `FFN_WIDTH`, and sets the positive total pass count. Use `square`
+to select the original FFN with a custom pass count. The defaults are
+the case's depth, the square FFN and three passes. The
 pinned attention kernels support head widths 16, 32 and 128. At width
 16 they process adjacent heads in pairs. The trainer shuffles the
 training split each epoch and uses masked cross-entropy. AdamW follows
@@ -118,8 +131,10 @@ For a budget of `T` updates, the warmup lasts `max(1, floor(T/50))`
 updates and the rate holds through `T - floor(T/5)`. The final
 `floor(T/5)` updates decay to zero on a cosine. The trainer saves
 FP32 weights and scores at the requested final update.
-`replay` verifies the checkpoint digest, rebuilds the same case and
-recomputes the split scores in a separate process. Use build `1d667c70`
+`replay` verifies the checkpoint digest, restores the saved FFN width
+and pass count, and recomputes the split scores in a separate process.
+Earlier square checkpoints without these fields use the training defaults.
+Use build `1d667c70`
 to replay inverse-width checkpoints made before the learned scales.
 Use `a81faf46` for checkpoints with three or more layers made before the
 middle-layer loop. Use `be286aa2` for the gated middle-loop checkpoints
@@ -159,6 +174,25 @@ for depth in 64 256; do
     target/release/capri train suite-boolean-and-shift 0 2 "$out/depth-$depth" "$depth"
     target/release/capri replay "$out/depth-$depth"
 done
+```
+
+With the projected FFN, both three-layer configurations below reached
+128/128 exact training sequences, 7/7 on `validation/novel` and 64/64
+on `test` after 1,000 updates at seed 0. Independent replay matched all
+saved split scores for both configurations and the earlier square model.
+The CUDA regression checks compare width 113 and four passes with a
+scalar forward oracle and finite differences of the shared projections.
+
+| Inner width | Middle passes | Executed layers |
+| ---: | ---: | ---: |
+| 64 | 1 | 3 |
+| 128 | 4 | 6 |
+
+```sh
+target/release/capri train suite-boolean-and-shift 0 1000 "$out/h64-p1" 3 64 1
+target/release/capri replay "$out/h64-p1"
+target/release/capri train suite-boolean-and-shift 0 1000 "$out/h128-p4" 3 128 4
+target/release/capri replay "$out/h128-p4"
 ```
 
 ## LeRoPE multi-key retrieval

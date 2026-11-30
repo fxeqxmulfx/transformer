@@ -1,10 +1,10 @@
 //! Train and evaluate Capri on native stress and retrieval tasks.
 use arithmetic::{hash, reference as arithmetic_data};
 use data::Task;
-use engine::{Engine, Shape};
+use engine::{CONFIGURABLE_MODEL, DEFAULT_MIDDLE_PASSES, Engine, Shape};
 use random::Random;
 use serde_json::{Value, json};
-use std::{env, fs, path::Path};
+use std::{env, fs, num::NonZeroUsize, path::Path};
 
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod engine;
@@ -48,6 +48,8 @@ fn load_case(case: &str, override_layers: Option<usize>) -> Result<(Task, Shape)
         layers: override_layers.unwrap_or(config("layers")?),
         max_batch: config("batch")?,
         max_length,
+        ffn_width: None,
+        middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     Ok((task, shape))
 }
@@ -61,11 +63,21 @@ fn score(engine: &mut Engine, task: &Task) -> Result<Value> {
     Ok(Value::Object(splits))
 }
 
-fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -> Result<()> {
+fn train(
+    case: &str,
+    seed: u32,
+    steps: u32,
+    out: &Path,
+    layers: Option<usize>,
+    ffn_width: Option<NonZeroUsize>,
+    middle_passes: usize,
+) -> Result<()> {
     if steps == 0 {
         return Err("expected at least one training update".into());
     }
-    let (task, shape) = load_case(case, layers)?;
+    let (task, mut shape) = load_case(case, layers)?;
+    shape.ffn_width = ffn_width;
+    shape.middle_passes = middle_passes;
     let train = task
         .splits
         .get("train")
@@ -109,6 +121,7 @@ fn train(case: &str, seed: u32, steps: u32, out: &Path, layers: Option<usize>) -
     let record = json!({
         "model": shape.model(), "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
         "case": case, "seed": seed, "steps": steps, "layers": shape.layers, "gpu": engine.gpu(),
+        "ffn_width": shape.ffn_width, "middle_passes": shape.middle_passes,
         "executed_layers": shape.depth(),
         "optimizer": "adamw-wsd", "peak_lr": training::PEAK_RATE,
         "weights_sha256": hash(&weights), "primary": task.selection, "splits": splits,
@@ -130,10 +143,21 @@ fn replay(out: &Path) -> Result<()> {
         .as_u64()
         .and_then(|x| usize::try_from(x).ok())
         .ok_or("invalid layer count")?;
-    let (task, shape) = load_case(case, Some(layers))?;
+    let (task, mut shape) = load_case(case, Some(layers))?;
     let model = record["model"].as_str().ok_or("missing Capri model")?;
     if let Some(build) = shape.checkpoint_build(model) {
         return Err(format!("replay this Capri checkpoint with build {build}").into());
+    }
+    if model == CONFIGURABLE_MODEL
+        && (record.get("ffn_width").is_none() || record.get("middle_passes").is_none())
+    {
+        return Err("missing configurable Capri checkpoint dimensions".into());
+    }
+    if let Some(width) = record.get("ffn_width") {
+        shape.ffn_width = serde_json::from_value(width.clone())?;
+    }
+    if let Some(passes) = record.get("middle_passes") {
+        shape.middle_passes = serde_json::from_value(passes.clone())?;
     }
     if model != shape.model() || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes()) {
         return Err("checkpoint belongs to another model or suite".into());
@@ -158,6 +182,7 @@ fn replay(out: &Path) -> Result<()> {
     println!(
         "{}",
         json!({"model": shape.model(), "case": case, "steps": record["steps"], "layers": layers,
+            "ffn_width": shape.ffn_width, "middle_passes": shape.middle_passes,
             "executed_layers": shape.depth(), "splits": splits})
     );
     Ok(())
@@ -166,13 +191,16 @@ fn replay(out: &Path) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
-        [command, case, seed, steps, out, rest @ ..] if command == "train" && rest.len() <= 1 => {
+        [command, case, seed, steps, out, rest @ ..] if command == "train" && rest.len() <= 3 => {
             train(
                 case,
                 seed.parse()?,
                 steps.parse()?,
                 Path::new(out),
                 rest.first().map(|n| n.parse()).transpose()?,
+                rest.get(1).filter(|width| width.as_str() != "square")
+                    .map(|width| width.parse()).transpose()?,
+                rest.get(2).map(|n| n.parse()).transpose()?.unwrap_or(DEFAULT_MIDDLE_PASSES),
             )
         }
         [command, dir] if command == "replay" => replay(Path::new(dir)),
@@ -186,6 +214,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
     }
 }

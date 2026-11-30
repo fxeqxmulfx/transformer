@@ -21,15 +21,17 @@ open scoped NNReal
 
 variable {s : Shape}
 
-/-- The tied table and the square FFN use He normal. Q/K/V/output and
-the optional bias matrices use standard deviation 0.02. Scales start at
-one and frequency offsets at zero. -/
+/-- The tied table and FFN inputs use He variance 2/D. The down projection
+uses 2/H. Q/K/V/output and the optional bias matrices use standard
+deviation 0.02. Scales start at one and frequency offsets at zero. -/
 noncomputable def coordinateLaw (i : Coordinate s) : Measure ℝ :=
   let he : ℝ≥0 := 2 / (s.width : ℝ≥0)
   let other : ℝ≥0 := 1 / 2500
   match i with
   | .embedding .. => gaussianReal 0 he
   | .matrix _ role .. => gaussianReal 0 (if role.val = 4 then he else other)
+  | .ffnUp .. => gaussianReal 0 he
+  | .ffnDown .. => gaussianReal 0 (2 / (s.projectedWidth : ℝ≥0))
   | .scoreScale .. | .relativeScale .. => Measure.dirac 1
   | .frequency .. => Measure.dirac 0
   | .relativeProjection .. | .distance .. => gaussianReal 0 other
@@ -47,19 +49,23 @@ theorem initialization_marginal (i : Coordinate s) :
   rw [initializationLaw, Measure.pi_map_eval]
   simp
 
-private def tinyTrain : Shape := ⟨2, 1, 1, 3, 2⟩
+private def tinyTrain : Shape := ⟨2, 1, 1, 3, 2, some 5⟩
 
 example :
     (initializationLaw tinyTrain).map (Function.eval (.frequency 0)) = Measure.dirac 0 := by
   rw [initialization_marginal, coordinateLaw]
 
-/-- The ambient coordinate type includes the union of all position modes.
-Only the applicable weights participate in an optimizer step. -/
+/-- Only the coordinates of the selected position and FFN modes
+participate in an optimizer step. -/
 def Coordinate.active (mode : Position) (i : Coordinate s) : Bool :=
   match i with
   | .frequency .. => mode.learnsFrequency
   | .relativeProjection .. | .relativeScale .. | .distance .. => decide (mode = .inklingBias)
-  | .embedding .. | .matrix .. | .scoreScale .. => true
+  | .matrix _ role .. => decide (role.val < 4) || s.ffnWidth.isNone
+  | .embedding .. | .ffnUp .. | .ffnDown .. | .scoreScale .. => true
+
+example : Coordinate.active .capri (.matrix (s := tinyTrain) 0 4 (0, 0, 0) (0, 0, 0)) =
+    false := by decide
 
 /-- One-based update rate. The decoder uses peak 0.001 with the same
 warmup and cosine endpoint as the capri-mini WSD profile. -/
@@ -89,13 +95,13 @@ noncomputable def weightDecay (mode : Position) (i : Coordinate s) : ℝ :=
   | .frequency .. => if mode = .leRoPE then 0 else 1 / 10000
   | _ => 1 / 10000
 
-/-- Advance one minibatch. Training uses the fixed three-pass budget
-where the depth is at least three. -/
+/-- Advance one minibatch using the selected total middle-pass budget. -/
 noncomputable def step (mode : Position) (budget : ℕ+) (state : TrainState s)
-    (batch : List (Example s)) : Option (TrainState s) :=
+    (batch : List (Example s)) (passes : MiddlePasses := trainedPasses) :
+    Option (TrainState s) :=
   if state.completed < (budget : ℕ) ∧ 0 < targets batch then
     let lr := rate budget (state.completed + 1)
-    let g := clipGradient mode (batchGradient mode trainedPasses state.weights batch)
+    let g := clipGradient mode (batchGradient mode passes state.weights batch)
     let update i :=
       if i.active mode then
         Grokking.AdamW.scalarNativeStep (9 / 10) (19 / 20) (1 / 100000000)
@@ -108,7 +114,8 @@ noncomputable def step (mode : Position) (budget : ℕ+) (state : TrainState s)
 fixed. For instance, the frequency offset is frozen in ordinary RoPE. -/
 theorem step_inactive (mode : Position) (budget : ℕ+) (state next : TrainState s)
     (batch : List (Example s)) (i : Coordinate s) (inactive : i.active mode = false)
-    (h : step mode budget state batch = some next) : next.coordinates i = state.coordinates i := by
+    (passes : MiddlePasses) (h : step mode budget state batch passes = some next) :
+    next.coordinates i = state.coordinates i := by
   unfold step at h
   split at h
   · cases h
@@ -127,13 +134,14 @@ example (w : Weights tinyTrain) :
   cases result : step .rope 1 (seedState w) [oneTarget] with
   | none => simp [result] at h
   | some next =>
-    exact ⟨next, rfl, step_inactive _ _ _ _ _ _ rfl result⟩
+    exact ⟨next, rfl, step_inactive _ _ _ _ _ _ rfl trainedPasses result⟩
 
 /-- Evaluate an explicit sequence of minibatches, retaining both moments
 and the update counter across the warmup, plateau and cosine phases. -/
 noncomputable def train (mode : Position) (budget : ℕ+) (w : Weights s)
-    (batches : List (List (Example s))) : Option (TrainState s) :=
-  batches.foldlM (step mode budget) (seedState w)
+    (batches : List (List (Example s))) (passes : MiddlePasses := trainedPasses) :
+    Option (TrainState s) :=
+  batches.foldlM (fun state batch => step mode budget state batch passes) (seedState w)
 
 example : rate 3000 3000 = 0 := by
   norm_num [rate, Rotate90.CapriMini.Schedule.rate, Rotate90.CapriMini.Schedule.cooldownStart,
