@@ -345,8 +345,18 @@ impl Stacks {
         }
     }
 
-    /// Forward, backward and AdamW of the projected matrices for the batches of this column.
+    /// Forward, and then backward and AdamW of the projected matrices for the batches of this
+    /// column. They are two kernels, which hand the rows and their gradients over in global memory.
     fn train_projected<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
+        self.projected_phase::<false, 1>(schedule, column)?;
+        self.projected_phase::<PROBE, 2>(schedule, column)
+    }
+
+    fn projected_phase<const PROBE: bool, const PHASE: u32>(
+        &self,
+        schedule: &Schedule,
+        column: u32,
+    ) -> Result<()> {
         if !matches!(schedule.update, Update::AdamW(_)) {
             return Err("the projected layout trains with AdamW".into());
         }
@@ -354,7 +364,7 @@ impl Stacks {
             .with_shared(gpu::PROJECTED_SHARED as u32);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
-            self.kernels.train_projected::<PROBE>(
+            self.kernels.train_projected::<PROBE, PHASE>(
                 grid,
                 self.params.ptr(),
                 self.moments.ptr(),

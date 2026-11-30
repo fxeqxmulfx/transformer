@@ -2927,8 +2927,8 @@ pub mod kernels {
     ///
     /// `dkeys` and `draws` are as `train` leaves them, for `update_words`.
     #[reqntid(TRAIN_THREADS)]
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn train_projected<const PROBE: bool>(
+    #[instances((false, 1), (false, 2), (true, 2))]
+    pub unsafe extern "ptx-kernel" fn train_projected<const PROBE: bool, const PHASE: u32>(
         params: *mut f32,
         moments: *mut f32,
         variances: *mut f32,
@@ -3034,6 +3034,9 @@ pub mod kernels {
         let (zero, left): (f32, u32);
         let more: pred;
         mov.f32(zero, 0.0);
+        if PHASE == 2 {
+            bra.uni(skip_forward);
+        }
         mov.u32(half, 0);
         label(forward_halves);
         if true {
@@ -3144,6 +3147,10 @@ pub mod kernels {
         if more {
             bra.uni(forward_halves);
         }
+        if PHASE == 1 {
+            ret();
+        }
+        label(skip_forward);
         mad.wide.u32(rows0, matrices, 2 * 8 * X_BYTES, xs);
 
         note("back through the layers, the halves of the batch in turn in each");

@@ -847,9 +847,11 @@ target/release/rotate90-silu capri-projected-norms 256 11 10000 \
     runs/capri-projected-norms-1024-d256-h64-s11-cap10000 64
 ```
 
-**How it runs.** A slot's update is one launch of `train_projected`. A block of 256
-threads per slot runs the halves of the batch forward, then goes back through the
-layers once. In each layer it takes the halves in turn and updates the layer's
+**How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
+The first runs the halves of the batch forward, with a block of 256 threads per slot, and
+leaves the rows of every layer, the gradient at the output of the last one and the keys'
+gradients in global memory. The second
+goes back through the layers once. In each layer it takes the halves in turn and updates the layer's
 weights, moments and BF16 fragments before it goes to the layer below. The weights
 are in the order of the tensor-core tiles, so the fragments are an element-wise
 conversion. A layer's four matrices and the sums of their gradients stay in shared
@@ -872,6 +874,9 @@ The 98 s and the 26 s were measured before the last correctness fixes, which mad
 full batch 0.7% slower. At the last rate, 1,024 masks that all reach the cap of
 10,000 updates take an extrapolated 2.6 hours, against 22 hours before. Neither was
 run. Masks that stop early take less.
+
+The rescue of the norms and the split into phases came after these numbers. In alternating
+short runs (64 masks, 20 updates, setup included) the rescue cost 2.4% and the split 1.2%.
 
 Kernel times of a column of 64 slots are 58.7 ms for a full batch, 22.4 ms for the
 batch of 48 rows and 44.1 ms for `score`. What made the difference, in the order
@@ -955,6 +960,14 @@ cargo test --release --locked --no-run
 compute-sanitizer --tool racecheck --racecheck-report all <test binary> \
     stacks::tests::kernels::gpu_sanitizer_workload --ignored --test-threads=1
 ```
+
+Its cost follows the layers, not the masks: one slot at depth 256 takes racecheck 48 s for
+one update, against 0.3 s natively, and the layers all run the same barriers. So
+`gpu_sanitizer_masks_projected` has two layers, the fewest that show what a layer leaves for
+the next, and 112 masks: every one and two of the ten sites, on and off. A batch of 512 rows
+takes racecheck 8 s for all of them. `COUNT` picks the rows; 48, 288 and 512 have one half
+and two, with idle warps. The four tools report no error, leak or hazard at the three
+counts.
 
 **The trajectories changed.** The sum of a batch's gradient is in another order, so
 a mask does not follow the earlier engine's trajectory bit by bit. From weights that

@@ -582,3 +582,36 @@ fn gpu_sanitizer_workload() -> Result<()> {
     }
     Ok(())
 }
+
+/// Masks of `bits` sites that have at most two sites or lack at most two: every site is on and off
+/// with every other, for the paths that the mask chooses.
+fn covering_masks(bits: u32) -> Vec<u16> {
+    let full = (1u16 << bits) - 1;
+    let mut masks: Vec<u16> = vec![0];
+    for i in 0..bits {
+        masks.push(1 << i);
+        for j in 0..i {
+            masks.push(1 << i | 1 << j);
+        }
+    }
+    let complements: Vec<u16> = masks.iter().map(|m| full ^ m).collect();
+    masks.extend(complements);
+    masks.sort_unstable();
+    masks.dedup();
+    masks
+}
+
+/// Shallow stacks of many masks, for `racecheck`. Its cost follows the layers and the slots, and all
+/// layers run the same barriers, so depth adds repetition and the masks add paths. Two layers are the
+/// fewest that show what one layer leaves for the next. `COUNT` picks the rows of the batch.
+#[test]
+#[ignore = "requires NVIDIA CUDA; a workload for compute-sanitizer"]
+fn gpu_sanitizer_masks_projected() -> Result<()> {
+    let masks = covering_masks(10);
+    let count = std::env::var("COUNT").map_or(512, |v| v.parse().unwrap());
+    let (stacks, _, _) = projected_stacks(&masks, 2)?;
+    let (schedule, _) = schedule_of(&stacks.cuda, count)?;
+    stacks.step::<true>(&schedule, 0)?;
+    println!("{} masks, {count} rows", masks.len());
+    Ok(())
+}
