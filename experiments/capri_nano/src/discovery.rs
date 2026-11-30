@@ -1,0 +1,92 @@
+//! Shift-aligned logit energy on the complete nonzero division table.
+//! Align every row by its quotient and average it over operand pairs.
+
+mod pressure;
+mod tangent;
+
+use crate::Outcome;
+use crate::cert::{DEPTH, read_state, weights};
+use crate::data::{P, Row, table};
+use crate::grid::D;
+use crate::model::Model;
+use std::ops::RangeInclusive;
+
+const UNITS: usize = P - 1;
+type Aligned = [f64; UNITS];
+type RelativeClasses = [[usize; UNITS]; P];
+
+struct Energy {
+    mean: Aligned,
+    coherent: f64,
+    residual: f64,
+}
+
+fn visit_aligned(
+    model: &Model,
+    w: &[f64],
+    rows: &[Row],
+    classes: &RelativeClasses,
+    mut record: impl FnMut(usize, f64),
+) {
+    model.visit_logits(w, rows, &mut model.scratch(), |row, logits| {
+        let shift = logits[1..].iter().sum::<f64>() / UNITS as f64;
+        for (offset, &c) in classes[row[2] as usize].iter().enumerate() {
+            record(offset, logits[c] - shift);
+        }
+        false
+    });
+}
+
+fn energy(mut mean: Aligned, total: f64, row_count: usize) -> Energy {
+    for x in &mut mean {
+        *x /= row_count as f64;
+    }
+    let coherent = mean.iter().map(|x| x * x).sum::<f64>();
+    let residual = total / row_count as f64 - coherent;
+    Energy { mean, coherent, residual }
+}
+
+fn measure(model: &Model, w: &[f64], rows: &[Row], classes: &RelativeClasses) -> Energy {
+    let mut mean = [0.0; UNITS];
+    let mut total = 0.0;
+    visit_aligned(model, w, rows, classes, |offset, x| {
+        mean[offset] += x;
+        total += x * x;
+    });
+    energy(mean, total, rows.len())
+}
+
+pub fn run(dir: &str, steps: RangeInclusive<usize>, pressure_seed: Option<u32>, tangent: bool) -> Outcome {
+    if steps.is_empty() {
+        return Err("the starting step must precede or equal the ending step".into());
+    }
+    let rows: Vec<_> = table().into_iter().filter(|row| row[0] != 0).collect();
+    let classes = std::array::from_fn(|q| std::array::from_fn(|i| q * (i + 1) % P));
+    let model = Model::new(D, DEPTH);
+    if tangent {
+        if pressure_seed.is_some() {
+            return Err("select either the initialization tangent or AdamW pressure".into());
+        }
+        return tangent::run(dir, steps, &model, &rows, &classes);
+    }
+    if let Some(seed) = pressure_seed {
+        return pressure::run(dir, steps, seed, &model, &rows, &classes);
+    }
+    let mut previous: Option<Energy> = None;
+    println!("step,coherent,residual,fraction,coherent_linear_gain,residual_gain");
+    for t in steps {
+        let w = weights(&read_state(&format!("{dir}/state_{t}.bin"), t)?);
+        let current = measure(&model, &w, &rows, &classes);
+        let Energy { coherent, residual, .. } = current;
+        let fraction = coherent / (coherent + residual);
+        print!("{t},{coherent:.12e},{residual:.12e},{fraction:.12e},");
+        if let Some(old) = previous {
+            let linear = old.mean.iter().zip(&current.mean).map(|(&a, &b)| 2.0 * a * (b - a)).sum::<f64>();
+            println!("{linear:.12e},{:.12e}", residual - old.residual);
+        } else {
+            println!(",");
+        }
+        previous = Some(current);
+    }
+    Ok(())
+}

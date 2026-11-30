@@ -1,6 +1,7 @@
 mod big;
 mod cert;
 mod data;
+mod discovery;
 mod grid;
 mod harmonics;
 mod kernels;
@@ -149,9 +150,16 @@ fn main() -> Outcome {
             list(&args, "updates", "false")[0],
         ),
         Some("search") => search::search(&args),
+        Some("discovery") => discovery::run(
+            &list::<String>(&args, "dir", "runs/cert")[0],
+            list(&args, "from", "0")[0]..=list(&args, "to", "467")[0],
+            list::<bool>(&args, "pressure", "false")[0].then(|| list(&args, "seed", "421")[0]),
+            list(&args, "tangent", "false")[0],
+        ),
         Some("fast") => search::fast(&args),
-        _ => {
-            Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics|mechanism key=value...".into())
-        }
+        _ => Err(
+            "usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics|mechanism|discovery key=value..."
+                .into(),
+        ),
     }
 }

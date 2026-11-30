@@ -117,7 +117,6 @@ impl Model {
     }
     /// The sum of the row gradients into `g`, and the sum of the row losses.
     pub fn gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) -> f64 {
-        let (d, b) = (self.d, rows.len());
         self.forward(w, rows, s);
         let mut loss = 0.0;
         for (k, row) in rows.iter().enumerate() {
@@ -131,6 +130,24 @@ impl Model {
             r[row[2] as usize] -= 1.0;
             loss += sum.ln() + peak - z[row[2] as usize];
         }
+        self.backward(w, rows, s, g);
+        loss
+    }
+
+    /// Pull back the uniform-minus-label cotangent for each training row.
+    pub fn uniform_label_gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) {
+        self.forward(w, rows, s);
+        for (k, row) in rows.iter().enumerate() {
+            let r = &mut s.r[k * Q..][..Q];
+            r[..P].fill(1.0 / P as f64);
+            r[P..].fill(0.0);
+            r[row[2] as usize] -= 1.0;
+        }
+        self.backward(w, rows, s, g);
+    }
+
+    fn backward(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) {
+        let (d, b) = (self.d, rows.len());
         s.table[..P * d].copy_from_slice(&w[..P * d]);
         s.u[..b * d].fill(0.0);
         gemm(&mut s.u, &s.r, &s.table, b, d, P, d, d, Q, 1);
@@ -165,7 +182,6 @@ impl Model {
                 g[e + i + 1] -= u[i];
             }
         }
-        loss
     }
     /// Visit batch traces after replacing selected ReLUs with their odd part.
     pub fn visit_batches(

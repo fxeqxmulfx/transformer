@@ -474,6 +474,22 @@ pub(crate) fn weights(s: &State) -> Vec<f64> {
     s.groups.iter().flat_map(of).collect()
 }
 
+/// First moments and second-moment square roots in weight order.
+pub(crate) fn moments(s: &State) -> (Vec<f64>, Vec<f64>) {
+    let mut first = Vec::with_capacity(P * D + DEPTH * D * D);
+    let mut roots = Vec::with_capacity(first.capacity());
+    for g in &s.groups {
+        for r in 0..g.w.rows() {
+            for c in 0..D {
+                first.push(to_f64(s.p, &g.m.big(r, c)));
+                let x = g.x.big(r, c);
+                roots.push(if x.0.is_empty() { 0.0 } else { 2f64.powf(x.log2() - s.p as f64) });
+            }
+        }
+    }
+    (first, roots)
+}
+
 /// Write the certificates of the updates from the state in `dir`, or from the initial digits at precision `p`.
 pub fn run(seed: u32, dir: &str, p: Option<usize>, until: usize) -> Result<(), Fail> {
     std::fs::create_dir_all(dir)?;

@@ -228,6 +228,83 @@ Check the additive score theorem from the repository root.
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Mechanism.lean
 ```
 
+## Discovery from initialization
+
+The discovery score uses every multiplicative frequency. For nonzero
+operands and classes, center the logits over the 96 classes and reindex
+them by the relative class `d = c / (a/b)`. Write the resulting table as
+`Z(a,b,d)` and average it over the 9,216 operand pairs to get `m(d)`.
+The aligned component has energy `C = Σ_d m(d)²`. Its residual has energy
+`R = mean_(a,b) Σ_d (Z(a,b,d) − m(d))²`. Lean proves the energy split.
+This is the coherent multiplicative spectrum with the constant mode
+removed. The discovery predicate is `0 < C` and `R ≤ C`. Its definition
+uses the arithmetic of the task and fixes the threshold before any
+checkpoint is selected.
+
+On the seed-421 saved states, the binary64 fraction `C/(C+R)` starts at
+`8.99e-6`, reaches 48.28% at 284, and first reaches half at 285 with
+50.74%. It reaches 88.28% at 467. The odds `C/R` fall on 90 updates
+before the first crossing. Extrapolating the geometric growth measured
+from 240 to 260 predicts the integer update 276. With the weights
+linearized at initialization, applying the actual cumulative parameter
+displacement to update 285 gives a fraction of only `2.89e-5`. The two
+central-difference scales change that estimate by less than `8e-8`.
+
+The optimizer probe splits the actual AdamW displacement into weight
+decay, retained first moment, current uniform-minus-label gradient, and
+current softmax-minus-uniform correction. The three adaptive terms all
+use the saved next second-moment denominator. Lean checks the scalar
+decomposition. The binary64 probe reconstructs the saved parameter
+updates around the transition to within `6e-12` per coordinate. On the
+71 updates from 230→231 through 300→301, the first-order contributions
+to the change in log odds sum to +2.905 from retained momentum, +1.955
+from the label term, and +3.288 from the softmax correction. The measured
+remainder is −2.505 and the total change is +5.643. The correction
+contributes positively on each of these 71 updates. The direction
+estimates use central differences and report their scale sensitivity.
+
+Lean's `seeded_discovery_by` gives a deadline for the actual scheduled
+AdamW dynamics. Start with an admissible region containing the seeded
+state. At step `t`, it must be preserved by the scheduled update and
+supply a coherent-energy multiplier lower bound `l(t)` and a
+residual-energy multiplier upper bound `u(t)`. It suffices to obtain
+`l(t)` from the linear part of the change of the aligned mean.
+`coherentEnergy_step_of_forecast` converts a mean-logit prediction and
+coordinatewise remainder bounds into that lower bound. The first
+horizon at which `C(0) Π l(t) ≥ R(0) Π u(t)`, with a positive signal
+floor, bounds the discovery time. The products may include contractions
+during warmup.
+
+As a diagnostic, insert the measured one-step linear factors
+`1 + coherentTransfer(t,t+1)/C(t)` and residual ratios
+`R(t+1)/R(t)` into the comparison. The numerical lower envelope at 285
+is 72.23 against residual energy 238.85, and first overtakes the
+residual at 319. This quantifies the loss from discarding the squared
+mean-logit increment, even with the observed trajectory supplying the
+rates.
+
+The remaining proof obligation is an independently verified invariant
+giving useful update and remainder bounds from seed 421. The measured
+crossing at 285 and the split of the saved updates are numerical
+observations. The exact-real deadline theorem is conditional on that
+invariant.
+
+Run the probes from this folder with the saved states in `runs/cert`.
+
+```sh
+./target/release/capri-nano discovery > runs/discovery.csv
+./target/release/capri-nano discovery pressure=true from=0 to=20 > runs/discovery-pressure-initial.csv
+./target/release/capri-nano discovery pressure=true from=230 to=300 > runs/discovery-pressure.csv
+./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
+```
+
+Check the comparison theorem from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Config
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
+```
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
