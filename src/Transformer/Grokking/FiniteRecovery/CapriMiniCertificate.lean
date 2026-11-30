@@ -2,6 +2,7 @@ module
 
 public import Transformer.Grokking.FiniteRecovery.CapriMiniConvergence
 public import Transformer.Rotate90.CapriMini.CertifiedForward
+public import Transformer.Rotate90.CapriMini.DifferenceMatrixBounds
 
 /-!
 # Terminal correctness certificates for capri-mini
@@ -24,6 +25,17 @@ variable {cfg : RunConfig} {bits : ℕ}
 
 abbrev Box (cfg : RunConfig) (bits : ℕ := 40) :=
   Paired.Coordinate cfg.pairs cfg.depth → DyadicBounds bits
+
+/-- The terminal table can use a coarser grid than the training replay. -/
+def terminalCheckBits (bits : ℕ) : ℕ := min 40 bits
+
+def terminalCheckBox {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits) :
+    Paired.Coordinate pairs depth → DyadicBounds (terminalCheckBits bits) :=
+  fun i => Paired.trimDyadicBounds (W i) (min_le_right _ _)
+
+theorem terminalCheckBox_sound {W : Box cfg bits} {w : Weights cfg}
+    (hW : ∀ i, (W i).Holds (w i)) : ∀ i, (terminalCheckBox W i).Holds (w i) :=
+  fun i => Paired.trimDyadicBounds_sound (min_le_right _ _) (hW i)
 
 def checkReadout {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
     (gap : ℤ) (slot : Fin 9312) (H : Paired.BoundVector pairs bits) : Bool :=
@@ -137,5 +149,18 @@ theorem seed11_converges_of_box {W : Box seed11Wsd bits} {gap : ℤ}
     norm_num
   rw [hg]
   simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
+
+theorem seed11_converges_of_terminal_check_box {W : Box seed11Wsd bits} {gap : ℤ}
+    (hgap : 0 < gap)
+    (h : checkAll (terminalCheckBox W) (.rational 1 4 (terminalCheckBits bits)) gap = true)
+    {s : RunState seed11Wsd} (hrun : run seed11Wsd 6000 = some s)
+    (hW : ∀ i, (W i).Holds (s.weights i)) : ConvergesToDivision seed11Wsd :=
+  seed11_converges_of_box hgap h hrun (terminalCheckBox_sound hW)
+
+example :
+    let W : Box seed11Wsd 96 := fun _ => ⟨1, 3⟩
+    let i : Paired.Coordinate 6 8 := .inl (0, (0, 0))
+    (terminalCheckBox W i).lo = 0 ∧ (terminalCheckBox W i).hi = 1 := by
+  decide +kernel
 
 end Transformer.Grokking.FiniteRecovery.CapriMini

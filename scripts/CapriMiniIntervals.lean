@@ -11,7 +11,8 @@ Pass --replay UPDATES to carry the sampler and both moments through WSD.
 Pass --replay-history UPDATES to also retain shared AdamW error terms.
 An optional WORKERS argument runs the independent row chunks in parallel.
 For update 6,000, the script checks the full division table using the
-weights at update 5,999, since the final learning rate is zero.
+weights at update 5,999, since the final learning rate is zero. Its
+terminal grid uses at most 40 fractional bits.
 The reported widths are integers in units of 2 to the negative BITS.
 -/
 
@@ -136,9 +137,11 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     (← IO.getStdout).flush
   if updates == 6000 then
     IO.println "Update 6000 has rate zero. Checking the weights enclosed at update 5999."
-    let gain := DyadicBounds.rational 1 4 bits
+    let W := terminalCheckBox state.weights
+    let terminal := Vector.ofFn fun i => W (Paired.coordinateAt i)
+    let gain := DyadicBounds.rational 1 4 (terminalCheckBits bits)
     for slot in List.finRange 9312 do
-      unless checkRow state.weights gain 1 slot do
+      unless checkRow (fun i => terminal.get (Paired.coordinateIndex i)) gain 1 slot do
         throw (IO.userError s!"row {slot.val} failed the terminal logit-gap enclosure")
     IO.println "All 9,312 terminal rows have a positive enclosed logit gap."
 
