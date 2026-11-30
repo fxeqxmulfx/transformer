@@ -57,6 +57,22 @@ def stackBounds (gain : DyadicBounds bits) (As : List (BoundMatrix pairs bits)) 
     Option (BoundVector pairs bits) :=
   stackBoundsFromDifference refine gain As (BoundForwardDifference.start X)
 
+/-- An explicit block result can be substituted before checking the rest of the
+direct forward pass. This lets each equality use its own kernel reduction. -/
+theorem stackBounds_false_cons {gain : DyadicBounds bits} {A : BoundMatrix pairs bits}
+    {As : List (BoundMatrix pairs bits)} {X Y : BoundVector pairs bits}
+    (h : blockBounds gain A X = some Y) :
+    stackBounds gain (A :: As) X false = stackBounds gain As Y false := by
+  unfold blockBounds at h
+  cases hFrame : blockFrame A X with
+  | none => simp [hFrame] at h
+  | some frame =>
+    simp only [hFrame, Option.map_some, Option.some.injEq] at h
+    subst Y
+    change (blockFrame A X).bind _ = _
+    rw [hFrame]
+    rfl
+
 private theorem stackBoundsFromDifference_sound {refine : Bool} {gain : DyadicBounds bits} {α : ℝ}
     {As : List (BoundMatrix pairs bits)} {Ms : List (Channel pairs → Channel pairs → ℝ)}
     (hα : gain.Holds α)

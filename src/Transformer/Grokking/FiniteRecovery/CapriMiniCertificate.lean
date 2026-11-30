@@ -33,6 +33,17 @@ def checkReadout {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → Dya
   (List.finRange 97).all fun k => k == q ||
     decide ((z k).hi + gap ≤ lower ∨ gap ≤ (Paired.readoutGapBounds W H q k).lo)
 
+/-- Each competitor can be checked with a separate kernel reduction. -/
+theorem checkReadout_eq_true_iff {pairs depth : ℕ+}
+    {W : Paired.Coordinate pairs depth → DyadicBounds bits} {gap : ℤ} {slot : Fin 9312}
+    {H : Paired.BoundVector pairs bits} :
+    checkReadout W gap slot H = true ↔ ∀ k : Fin 97,
+      k = target slot ∨
+        (Paired.readoutBounds W H k).hi + gap ≤ (Paired.readoutBounds W H (target slot)).lo ∨
+        gap ≤ (Paired.readoutGapBounds W H (target slot) k).lo := by
+  simp only [checkReadout, List.all_eq_true, List.mem_finRange, true_implies, Bool.or_eq_true,
+    beq_iff_eq, decide_eq_true_eq]
+
 /-- Try the one-box forward pass and refine across layers if the margin
 certificate needs it. Both passes share the hidden vector across logits. -/
 def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
@@ -42,9 +53,21 @@ def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicB
   (Paired.hiddenBounds W gain row.1 row.2 false).any check ||
     (Paired.hiddenBounds W gain row.1 row.2 true).any check
 
+theorem checkRow_of_hidden {pairs depth : ℕ+}
+    {W : Paired.Coordinate pairs depth → DyadicBounds bits} {gain : DyadicBounds bits}
+    {gap : ℤ} {slot : Fin 9312} {H : Paired.BoundVector pairs bits} {refine : Bool}
+    (hHidden : Paired.hiddenBounds W gain (SiLU.operands slot).1 (SiLU.operands slot).2 refine = some H)
+    (hReadout : checkReadout W gap slot H = true) : checkRow W gain gap slot = true := by
+  cases refine <;> simp [checkRow, hHidden, hReadout]
+
 def checkAll {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
     (gain : DyadicBounds bits) (gap : ℤ) : Bool :=
   (List.finRange 9312).all (checkRow W gain gap)
+
+theorem checkAll_eq_true_iff {pairs depth : ℕ+}
+    {W : Paired.Coordinate pairs depth → DyadicBounds bits} {gain : DyadicBounds bits} {gap : ℤ} :
+    checkAll W gain gap = true ↔ ∀ slot, checkRow W gain gap slot = true := by
+  simp only [checkAll, List.all_eq_true, List.mem_finRange, true_implies]
 
 private theorem checkReadout_sound {W : Box cfg bits} {w : Weights cfg} {H : Paired.BoundVector cfg.pairs bits}
     {gap : ℤ} {slot : Fin 9312} (hW : ∀ i, (W i).Holds (w i)) (hgap : 0 < gap)
@@ -53,15 +76,14 @@ private theorem checkReadout_sound {W : Box cfg bits} {w : Weights cfg} {H : Pai
     Protocol.predict (rowLogits w slot) = target slot := by
   let row := SiLU.operands slot
   let z := Paired.readoutBounds W H
-  simp only [checkReadout, List.all_eq_true, List.mem_finRange, true_implies, Bool.or_eq_true,
-    beq_iff_eq, decide_eq_true_eq] at h
+  have hMargins := checkReadout_eq_true_iff.1 h
   have hb := Paired.readoutBounds_sound hW hH
   have hlt (k : Fin 97) (hk : k ≠ target slot) :
       rowLogits w slot k < rowLogits w slot (target slot) := by
     have hs := DyadicBounds.scaleAt_pos bits
     have hgap' : (0 : ℝ) < (gap : ℝ) := by exact_mod_cast hgap
     change Paired.logit w row.1 row.2 k < Paired.logit w row.1 row.2 (target slot)
-    rcases (h k).resolve_left hk with hDirect | hShared
+    rcases (hMargins k).resolve_left hk with hDirect | hShared
     · have hGap : ((z k).hi : ℝ) + gap ≤ ((z (target slot)).lo : ℝ) := by exact_mod_cast hDirect
       apply lt_of_mul_lt_mul_left _ hs.le
       exact (hb k).2.trans_lt ((show ((z k).hi : ℝ) < (z (target slot)).lo by
@@ -100,7 +122,7 @@ theorem checkAll_sound {W : Box cfg bits} {w : Weights cfg} {gain : DyadicBounds
     (hgap : 0 < gap) (h : checkAll W gain gap = true) : SolvesDivision w := by
   intro slot
   exact checkRow_sound hW hg hgap
-    (List.all_eq_true.1 h slot (List.mem_finRange slot))
+    (checkAll_eq_true_iff.1 h slot)
 
 /-- One terminal box and a proof that it contains the actual seed-11
 iterate suffice for the convergence goal in `CapriMiniConvergence`. -/
