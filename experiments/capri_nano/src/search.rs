@@ -51,7 +51,7 @@ pub fn search(args: &[String]) -> Outcome {
     })
 }
 
-/// Seeds of the bare `capri-mini` command: W32, Fast AdamW, stopped at the first perfect held-out score.
+/// Search W32 Fast AdamW seeds, stopping at the first perfect held-out score.
 pub fn fast(args: &[String]) -> Outcome {
     let (from, to): (u32, u32) = (list(args, "from", "1")[0], list(args, "to", "1000")[0]);
     let depths: Vec<usize> = list(args, "depth", "2,3,4");

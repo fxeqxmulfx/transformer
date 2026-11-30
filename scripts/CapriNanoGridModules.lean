@@ -27,9 +27,9 @@ def parts : Nat := 24
 def final (t : Nat) : List String :=
   [s!"capri_final {t} {size}", "", "namespace Transformer.Grokking.FiniteRecovery.CapriNano", "",
     "open Transformer.Grokking.FiniteRecovery.CapriMini Transformer.Rotate90.CapriMini Transformer.Rotate90.CapriNano", "",
-    "/-- The exact-real AdamW run of capri-nano with four blocks and seed 421 on the", "division table modulo 97 answers all held-out rows after " ++
+    "/-- The exact-real AdamW run of CAPRI Nano on the", "division table modulo 97 answers all held-out rows after " ++
       s!"{t} updates, and", "no earlier state does. -/",
-    s!"theorem firstPerfect_fast_four : FirstPerfect (fast 4 421) {t} :=",
+    s!"theorem firstPerfect_fast_four : FirstPerfect config {t} :=",
     "  firstPerfect_of (by norm_num) CapriNanoGrid.none CapriNanoGrid.solved", "",
     "end Transformer.Grokking.FiniteRecovery.CapriNano", "",
     "#print axioms Transformer.Grokking.FiniteRecovery.CapriNano.firstPerfect_fast_four"]
@@ -43,14 +43,14 @@ def fullTable (t : Nat) : IO Unit := do
       "open Transformer.Grokking.FiniteRecovery.CapriMini Transformer.Rotate90.CapriMini", "",
       "/-- This is the first state of the exact-real AdamW run to solve the entire division table. -/",
       "theorem firstFullTable_fast_four :",
-      s!"    (∃ s, run (fast 4 421) {t} = some s ∧ SolvesDivision s.weights) ∧",
-      s!"    ∀ earlier < {t}, ¬ ∃ s, run (fast 4 421) earlier = some s ∧ SolvesDivision s.weights := by",
+      s!"    (∃ s, run config {t} = some s ∧ SolvesDivision s.weights) ∧",
+      s!"    ∀ earlier < {t}, ¬ ∃ s, run config earlier = some s ∧ SolvesDivision s.weights := by",
       "  refine ⟨CapriNanoGrid.fullTableSolved, ?_⟩",
       "  rintro earlier he ⟨s, hs, hsolves⟩",
       "  exact CapriNanoGrid.none earlier he ⟨s, hs, fun i => hsolves (heldoutSlot s.table i)⟩", "",
       "end Transformer.Grokking.FiniteRecovery.CapriNano", "",
       "#print axioms Transformer.Grokking.FiniteRecovery.CapriNano.firstFullTable_fast_four"]
-    ["CapriNanoGrid.FullTable"]
+    ["CapriNanoGrid.FullTable", "CapriNanoGrid.Config"]
 
 def main (args : List String) : IO Unit := do
   let some t := args.head? >>= String.toNat? | throw (IO.userError "usage: CapriNanoGridModules.lean T [--full-table]")
@@ -63,4 +63,5 @@ def main (args : List String) : IO Unit := do
     write s!"Step{k}" ["Orders", s!"S{k}", s!"S{k + 1}"] [s!"capri_step {k}", s!"capri_wrong {k}"]
   write "Net" ["Orders", s!"S{t}"] [s!"capri_net {t}"]
   for j in [0:parts] do write s!"Held{j}" ["Net"] [s!"capri_held {t} {size} {parts} {j}"]
-  write "Final" ("Start" :: (List.range t).map (fun k => s!"Step{k}") ++ (List.range parts).map fun j => s!"Held{j}") (final t)
+  write "Final" ("Start" :: (List.range t).map (fun k => s!"Step{k}") ++ (List.range parts).map fun j => s!"Held{j}")
+    (final t) ["CapriNanoGrid.Config"]

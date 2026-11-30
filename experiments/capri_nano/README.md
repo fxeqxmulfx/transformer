@@ -1,13 +1,14 @@
-# capri-nano: a short run and its kernel certificate
+# CAPRI Nano
 
-Does the exact-real AdamW trajectory of capri-nano reach a perfect held-out
+Does the exact-real AdamW trajectory of CAPRI Nano reach a perfect held-out
 score on division modulo 97, and can Lean's kernel check it?
 
-Capri-nano is the cheapest run found of the original square capri-mini. It is
-`Transformer.Rotate90.CapriMini.fast (depth := 4) (seed := 421)`: W32 × 4,
-7,200 weights, tied table, He variance `2/width`, the seeded table split and
-sampler, batches of 512 rows, Fast AdamW (peak 0.1, β = (0.9, 0.98), ε = 1e-8,
-decay 1e-4), budget 20,000. `runs/` holds the generated data and is not
+The certified CAPRI Nano configuration is
+`Transformer.Grokking.FiniteRecovery.CapriNano.config`. It has width 32,
+four square blocks, 7,200 weights, a tied table, and He variance `2/width`.
+The split, initialization, and sampler use seed 421. Training uses batches of
+512 rows and Fast AdamW (peak 0.1, β = (0.9, 0.98), ε = 1e-8, decay 1e-4)
+with a budget of 20,000 updates. `runs/` holds the generated data and is not
 committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
 
 ## Runs
@@ -43,7 +44,7 @@ radii. `Final` states
 
 ```lean
 theorem Transformer.Grokking.FiniteRecovery.CapriNano.firstPerfect_fast_four :
-    FirstPerfect (fast 4 421) 467
+    FirstPerfect Transformer.Grokking.FiniteRecovery.CapriNano.config 467
 ```
 
 about the exact-real run: update 467 is the first perfect state. The search,

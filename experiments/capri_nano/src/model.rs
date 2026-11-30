@@ -1,4 +1,4 @@
-//! Mask-92 capri-mini forward and reverse passes on a batch, in binary64.
+//! CAPRI Nano forward and reverse passes on a batch, in binary64.
 
 use crate::data::{BATCH, P, Row};
 use crate::kernels::{exp, gemm};

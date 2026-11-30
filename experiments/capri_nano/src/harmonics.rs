@@ -1,4 +1,4 @@
-//! Multiplicative character projections of the tied logits of saved capri-nano
+//! Multiplicative character projections of the tied logits of saved CAPRI Nano
 //! states. Uses the division character code of review/flat_spectrum.md, with
 //! binary64 checkpoint evaluation and the original logit for class zero.
 
