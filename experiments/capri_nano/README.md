@@ -55,6 +55,30 @@ it: 467 update modules, 467 wrong rows and 24 held-out modules, with `#print axi
 of summed module time. The memory in use on the machine, sampled during the
 build and partly due to another one, was 86 GB at most. Its object files take 83 GB.
 
+## Full-table certificate
+
+`Transformer.Grokking.FiniteRecovery.CapriNano.firstFullTable_fast_four`
+states that update 467 is the first exact-real state that satisfies
+`SolvesDivision`. All 9,312 pairs modulo 97 with nonzero denominator are
+included, among them the zero numerators. The extension uses the original
+reached state and held-out checks, and runs forward checks on the 4,656
+training pairs. The kernel verifies every slot is covered by combining
+the slots' bit masks. Each earlier state is
+excluded by its existing wrong held-out row.
+
+The local check reused the compiled `CapriMiniGrid.Run.Final` under its
+original names. The new theorem's axiom audit reported `propext`,
+`Classical.choice` and `Quot.sound`. The local evidence is in
+`runs/evidence/full-table/`.
+
+With `CapriNanoGrid.Run.Final` and its dependencies already built, generate
+and build the extension from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriNanoGridModules.lean 467 --full-table
+LAKE_ARTIFACT_CACHE=false LEAN_NUM_THREADS=4 lake build CapriNanoGrid.Run.FullTable
+```
+
 ## Multiplicative character readout
 
 The additive phase matrix of division, `exp(2πi(a/b)/97)`, has orthogonal

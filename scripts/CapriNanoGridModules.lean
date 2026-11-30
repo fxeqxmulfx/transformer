@@ -5,13 +5,16 @@
 the run whose first perfect state follows `T` updates into
 `scripts/CapriNanoGrid/Run`. Each holds the commands of one state, update or
 part of the held-out half; `Final` has the theorem.
+
+Pass `--full-table` after `T` to write the training-half checks and the
+full-table theorem. These modules import the original certificate.
 -/
 
 def run : System.FilePath := "scripts" / "CapriNanoGrid" / "Run"
 
 /-- A module with imports from the run. -/
-def write (name : String) (imports : List String) (commands : List String) : IO Unit := do
-  let heads := "import CapriNanoGrid" :: imports.map fun m => s!"import CapriNanoGrid.Run.{m}"
+def write (name : String) (imports : List String) (commands : List String) (extra : List String := []) : IO Unit := do
+  let heads := ["import CapriNanoGrid"] ++ extra.map (fun m => s!"import {m}") ++ imports.map (fun m => s!"import CapriNanoGrid.Run.{m}")
   let text := "\n".intercalate heads ++ "\n\n" ++ "\n".intercalate commands ++ "\n"
   let file := run / s!"{name}.lean"
   if ← file.pathExists then if (← IO.FS.readFile file) == text then return
@@ -31,9 +34,28 @@ def final (t : Nat) : List String :=
     "end Transformer.Grokking.FiniteRecovery.CapriNano", "",
     "#print axioms Transformer.Grokking.FiniteRecovery.CapriNano.firstPerfect_fast_four"]
 
+def fullTable (t : Nat) : IO Unit := do
+  let training := (List.range parts).map fun j => s!"Train{j}"
+  for (m, j) in training.zipIdx do
+    write m ["Net"] [s!"capri_train {t} {size} {parts} {j}"] ["CapriNanoGrid.Training"]
+  write "FullTable" ("Final" :: training)
+    [s!"capri_full_table {t} {size}", "", "namespace Transformer.Grokking.FiniteRecovery.CapriNano", "",
+      "open Transformer.Grokking.FiniteRecovery.CapriMini Transformer.Rotate90.CapriMini", "",
+      "/-- This is the first state of the exact-real AdamW run to solve the entire division table. -/",
+      "theorem firstFullTable_fast_four :",
+      s!"    (∃ s, run (fast 4 421) {t} = some s ∧ SolvesDivision s.weights) ∧",
+      s!"    ∀ earlier < {t}, ¬ ∃ s, run (fast 4 421) earlier = some s ∧ SolvesDivision s.weights := by",
+      "  refine ⟨CapriNanoGrid.fullTableSolved, ?_⟩",
+      "  rintro earlier he ⟨s, hs, hsolves⟩",
+      "  exact CapriNanoGrid.none earlier he ⟨s, hs, fun i => hsolves (heldoutSlot s.table i)⟩", "",
+      "end Transformer.Grokking.FiniteRecovery.CapriNano", "",
+      "#print axioms Transformer.Grokking.FiniteRecovery.CapriNano.firstFullTable_fast_four"]
+    ["CapriNanoGrid.FullTable"]
+
 def main (args : List String) : IO Unit := do
-  let some t := args.head? >>= String.toNat? | throw (IO.userError "usage: CapriNanoGridModules.lean T")
+  let some t := args.head? >>= String.toNat? | throw (IO.userError "usage: CapriNanoGridModules.lean T [--full-table]")
   IO.FS.createDirAll run
+  if args.drop 1 == ["--full-table"] then return ← fullTable t
   write "Orders" [] [s!"capri_orders {(t - 1) / 10 + 1}"]
   write "Start" ["Orders", "S0"] ["capri_start"]
   for k in [0:t + 1] do write s!"S{k}" [] [s!"capri_state {k}"]
