@@ -41,7 +41,7 @@ private theorem exact_mul_point (bits : ℕ) (k v : ℤ) :
     (exact k bits).mul ⟨v, v⟩ = ⟨k * v, k * v⟩ := by
   have hs : scaleAt bits ≠ 0 := (scaleAt_pos_int bits).ne'
   have e : k * scaleAt bits * v = k * v * scaleAt bits := by ring
-  simp only [DyadicBounds.mul, exact, lowerProduct, upperProduct, ceilDiv, min_self, max_self, e,
+  simp only [mul_eq_div_scale, exact, lowerProduct, upperProduct, ceilDiv, min_self, max_self, e,
     Int.mul_ediv_cancel _ hs, ← Int.neg_mul, neg_neg]
 
 private theorem radiusBounds_total (bits terms uniform : ℕ) (hbits : 24 ≤ bits)

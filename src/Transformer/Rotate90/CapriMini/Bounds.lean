@@ -101,6 +101,14 @@ theorem divNat_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x)
     (by simpa only [Int.cast_natCast] using
       (div_le_div_of_nonneg_right hx.2 hr).trans (div_bounds a.hi n hn').2)⟩
 
+/-- Divide by a power of two with an arithmetic shift in each rounding direction. -/
+def divPow2 (a : DyadicBounds bits) (n : ℕ) : DyadicBounds bits :=
+  ⟨a.lo >>> n, -((-a.hi) >>> n)⟩
+
+theorem divPow2_eq_divNat (a : DyadicBounds bits) (n : ℕ) :
+    a.divPow2 n = a.divNat (2 ^ n) := by
+  simp only [divPow2, divNat, ceilDiv, Int.shiftRight_eq_div_pow]
+
 def add (a b : DyadicBounds bits) : DyadicBounds bits :=
   ⟨a.lo + b.lo, a.hi + b.hi⟩
 
@@ -154,6 +162,14 @@ def lowerProduct (a b : DyadicBounds bits) : ℤ :=
 def upperProduct (a b : DyadicBounds bits) : ℤ :=
   max (max (a.lo * b.lo) (a.lo * b.hi)) (max (a.hi * b.lo) (a.hi * b.hi))
 
+/-- Compute both product endpoints on the squared grid, sharing the four products. -/
+def unroundedProduct (a b : DyadicBounds bits) : ℤ × ℤ :=
+  let ll := a.lo * b.lo
+  let lh := a.lo * b.hi
+  let hl := a.hi * b.lo
+  let hh := a.hi * b.hi
+  (min (min ll lh) (min hl hh), max (max ll lh) (max hl hh))
+
 private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy : c ≤ y ∧ y ≤ d) :
     min (min (a * c) (a * d)) (min (b * c) (b * d)) ≤ x * y ∧
       x * y ≤ max (max (a * c) (a * d)) (max (b * c) (b * d)) := by
@@ -187,7 +203,12 @@ theorem productEndpoints_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Hol
   simpa only [lowerProduct, upperProduct, Int.cast_min, Int.cast_max, Int.cast_mul] using mul_between hx hy
 
 def mul (a b : DyadicBounds bits) : DyadicBounds bits :=
-  ⟨lowerProduct a b / S, ceilDiv (upperProduct a b) S⟩
+  let (lo, hi) := unroundedProduct a b
+  (⟨lo, hi⟩ : DyadicBounds bits).divPow2 bits
+
+theorem mul_eq_div_scale (a b : DyadicBounds bits) :
+    a.mul b = ⟨lowerProduct a b / S, ceilDiv (upperProduct a b) S⟩ := by
+  simp [mul, unroundedProduct, lowerProduct, upperProduct, divPow2_eq_divNat, divNat, scaleAt]
 
 theorem mul_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
     (mul a b).Holds (x * y) := by
@@ -195,7 +216,8 @@ theorem mul_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b
   have ⟨hlo, hhi⟩ := productEndpoints_sound hx hy
   have e : ((S : ℝ) * x * ((S : ℝ) * y)) / (S : ℝ) = (S : ℝ) * (x * y) := by
     field_simp [(scaleAt_pos bits).ne']
-  unfold Holds mul
+  rw [mul_eq_div_scale]
+  unfold Holds
   rw [← e]
   exact ⟨(div_bounds _ _ hscale).1.trans (div_le_div_of_nonneg_right hlo (scaleAt_pos bits).le),
     (div_le_div_of_nonneg_right hhi (scaleAt_pos bits).le).trans (div_bounds _ _ hscale).2⟩
