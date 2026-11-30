@@ -1646,7 +1646,9 @@ propagates each gradient error jointly through the weight and both
 AdamW moments, keeps the most recent terms, and encloses the older
 terms by intervals. Lean proves the replay invariant and checks a
 two-step scalar warmup example where carrying the history narrows
-the weight enclosure.
+the weight enclosure. With 96 fractional bits and the persistent
+optimizer grid, the first two seed-11 minibatches had maximum parameter
+widths of 15 and 261 units of the weight grid, respectively.
 
 ```sh
 systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
@@ -1665,7 +1667,15 @@ LEAN_NUM_THREADS=3 prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 1
   --replay-history 1 3 --save "$checkpoint_dir/update-1.jsonl"
 LEAN_NUM_THREADS=3 prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 192 \
   --replay-history 2 3 --resume "$checkpoint_dir/update-1.jsonl" --save "$checkpoint_dir/update-2.jsonl"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniEmitReplayCheckpoint.lean 192 "$checkpoint_dir/update-1.jsonl" \
+  > "$checkpoint_dir/Update1.lean"
 ```
+
+The emitter writes Lean definitions of the saved state. The initial
+sampler and coordinate checks combine with `replayHistoryStart_of_checks`.
+After a checked direct optimizer step, `replayHistoryGradientStep_of_coordinates`
+combines the coordinate checks for the signed history update.
 
 For the kernel certificate, a proof of each segment's computation
 extends the preceding state enclosure via `replayHistorySegment_sound`.
