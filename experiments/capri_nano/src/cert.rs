@@ -114,13 +114,17 @@ fn gram_bound(g: &Grid, a: &Mat) -> u128 {
 
 /// The packed constants of a state for the row program, with the bounds that its scalar checks need.
 fn net(g: &Grid, s: &State) -> Net {
+    forward_net(g, &s.groups.iter().map(|group| (&group.w, group.rw)).collect::<Vec<_>>())
+}
+
+pub(crate) fn forward_net(g: &Grid, groups: &[(&Mat, u128)]) -> Net {
     let mut table = g.mat(P, D);
-    for (q, row) in s.groups[..P].iter().enumerate() {
+    for (q, (row, _)) in groups[..P].iter().enumerate() {
         for i in 0..D {
-            table.digits_mut(q, i).copy_from_slice(row.w.digits(0, i));
+            table.digits_mut(q, i).copy_from_slice(row.digits(0, i));
         }
     }
-    let radii: Vec<u128> = s.groups[..P].iter().map(|x| x.rw).collect();
+    let radii: Vec<u128> = groups[..P].iter().map(|&(_, r)| r).collect();
     let radius = *radii.iter().max().unwrap();
     let mut acc = Acc::new();
     let size = (0..P)
@@ -130,14 +134,14 @@ fn net(g: &Grid, s: &State) -> Net {
         })
         .max()
         .unwrap();
-    let layers = s.groups[P..]
+    let layers = groups[P..]
         .iter()
-        .map(|x| Layer {
-            mat: x.w.clone(),
-            radius: x.rw,
-            op: (gram_bound(g, &x.w) + 33) << 16,
-            col_sums: x.w.sums(),
-            row_sums: (0..D).map(|r| x.w.row_sum(r)).collect(),
+        .map(|&(mat, radius)| Layer {
+            mat: mat.clone(),
+            radius,
+            op: (gram_bound(g, mat) + 33) << 16,
+            col_sums: mat.sums(),
+            row_sums: (0..D).map(|r| mat.row_sum(r)).collect(),
         })
         .collect();
     Net {

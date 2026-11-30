@@ -430,6 +430,38 @@ The signed projection and residual values here come from the
 saved state. Their roles in a prediction from seed 421 would
 require bounds derived from the training dynamics.
 
+The forward-only check needs just two statistics. Let `v` be a
+nonzero quotient witness, `L` a positive lower bound on its
+mean-logit pairing, and `S` an upper bound on the total aligned
+energy `C + R`. By Cauchy–Schwarz, `S ‖v‖² ≤ 2L²` implies
+discovery. `discovered_of_row_intervals` proves this criterion
+with a signed lower contribution and a squared upper contribution
+for each row. It needs no estimate of the exact aligned mean.
+
+The Rust integer check starts with the archived step-300 state.
+It generates its witness independently with the seed-421
+two-update anchored-mask forecast and rounds it to multiples of
+`1/256`. The check truncates the archived weights to a 64-bit
+fractional grid and expands their Euclidean error radii. After the
+forward pass, the 16-bit fractional logit digits have a radius of
+at most two output grid units before centering. Summing the integer
+budgets over all 9,216 rows gives a normalized projection lower
+bound of 22.1990 and a total energy upper bound of 819.2491. The
+resulting margin in `2(L/‖v‖)² − S` is at least 166.34.
+At 285 the same method gives 14.4764 and 484.9199, respectively,
+so its sufficient criterion misses the first observed crossing.
+
+Lean checks the general rounding transfer from a reached state,
+the forward logit radius, and the two-statistic criterion. In the
+local archive, the kernel also checked the forward-radius guard
+on row `(1,1)` at step 300 and the final integer inequality on
+the reported sums. Kernel validation of the aggregate still
+requires checking the intervals on all rows and their reduction.
+The integer probe uses the saved endpoint, so its passing margin
+checks a finite state rather than supplying a deadline from
+initialization. Its only optimizer updates belong to the
+independent surrogate.
+
 The remaining proof obligation is an independently verified invariant
 giving useful update and remainder bounds from seed 421. The measured
 crossing at 285 and the split of the saved updates are numerical
@@ -447,6 +479,8 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
 ./target/release/capri-nano discovery growth=radial > runs/discovery-growth.csv
 ./target/release/capri-nano discovery growth=initial > runs/discovery-growth-initial.csv
+./target/release/capri-nano discovery growth=grid to=285 > runs/discovery-grid-285.csv
+./target/release/capri-nano discovery growth=grid to=300 > runs/discovery-grid-300.csv
 ./target/release/capri-nano discovery growth=affine refresh=20 > runs/discovery-affine-20-independent.csv
 ./target/release/capri-nano discovery growth=affine refresh=2 to=340 check=20,262,285,300,320,340 > runs/discovery-affine-2-validation.csv
 ./target/release/capri-nano discovery growth=affine refresh=5 to=340 check=20,262,285,340 > runs/discovery-affine-5-validation.csv
@@ -471,6 +505,9 @@ LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CoherentGrowth.lea
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CoherentGrowth
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Surrogate.lean
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/GradientTransfer.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointBounds.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CheckpointForward
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointRound.lean
 ```
 
 ## Reproduction

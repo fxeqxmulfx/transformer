@@ -92,14 +92,12 @@ struct Trace {
     on: Vec<bool>,
 }
 
-/// `rowK`.
-pub fn row(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize, t: usize) -> RowOut {
+fn forward(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize, mut trace: impl FnMut(Trace)) -> (Site, Mat, u128) {
     let turned = rotate(g, &row_of(g, &net.table, b), false);
     let mut x = g.add(&net.table, a, &turned, 0);
     let mut rho = net.radii[a] + net.radii[b];
     let one = Big::pow2(g.p);
     let gain_digit = Big::pow2(g.e).add(&g.gain);
-    let mut traces = vec![];
     for l in &net.layers {
         let site = g.norm(acc, rho, &x, 0);
         let y = dense(g, acc, l, &site.out);
@@ -108,7 +106,7 @@ pub fn row(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize, t: usize) -> 
         let (f, on) = g.relu(branch.rho, &branch.out);
         x = g.lin2(acc, &one, &gain_digit, &site.out, &f);
         rho = site.rho + mul_up(branch.rho, g.gain_up) + 14;
-        traces.push(Trace { site, branch, on });
+        trace(Trace { site, branch, on });
     }
     let h = g.norm(acc, rho, &x, 0);
     let mut z = g.mat(1, P);
@@ -118,6 +116,19 @@ pub fn row(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize, t: usize) -> 
         g.lin(acc, terms, &net.row_sums[q], &sa, z.digits_mut(0, q));
     }
     let zeta = mul_up(h.rho, net.size) + ((1449 * net.radius) >> 8) + 2;
+    (h, z, zeta)
+}
+
+/// The forward-only digits and their common coordinate error radius.
+pub fn forward_logits(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize) -> (Mat, u128) {
+    let (_, logits, radius) = forward(g, net, acc, a, b, |_| ());
+    (logits, radius)
+}
+
+/// `rowK`.
+pub fn row(g: &Grid, net: &Net, acc: &mut Acc, a: usize, b: usize, t: usize) -> RowOut {
+    let mut traces = Vec::with_capacity(net.layers.len());
+    let (h, z, zeta) = forward(g, net, acc, a, b, |trace| traces.push(trace));
     let d = g.cotangent(acc, zeta, t, &z);
     let sizes: Vec<u128> = (0..P).map(|q| g.signed(&d.big(0, q)).size.shr(g.p - 32).u128() + 1).collect();
     let total: u128 = sizes.iter().sum();

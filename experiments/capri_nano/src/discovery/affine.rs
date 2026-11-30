@@ -52,6 +52,24 @@ fn affine_energy(
     (energy(mean, total, rows.len()), reference.map(|_| energy(error_mean, error_total, rows.len())))
 }
 
+fn step(run: &mut Run, anchor: &mut [f64], refresh: usize, approximation: Approximation) {
+    if run.t > 0 && run.t.is_multiple_of(refresh) {
+        anchor.copy_from_slice(&run.w);
+    }
+    run.step_affine(anchor, approximation);
+}
+
+/// Generate the anchored-mask forecast's coherent direction using only the seed.
+pub(super) fn checkpoint_witness(seed: u32, horizon: usize, rows: &[Row], classes: &RelativeClasses) -> [f64; UNITS] {
+    let mut run = Run::new(&Cfg::fast(DEPTH, seed));
+    let mut anchor = run.w.clone();
+    for _ in 0..horizon {
+        step(&mut run, &mut anchor, 2, Approximation::Masks);
+    }
+    let delta: Vec<_> = run.w.iter().zip(&anchor).map(|(w, a)| w - a).collect();
+    affine_energy(&run.model, &anchor, &delta, rows, classes, &mut run.model.scratch(), None).0.mean
+}
+
 pub fn run(
     dir: &str,
     steps: RangeInclusive<usize>,
@@ -128,10 +146,9 @@ pub fn run(
         }
         previous = Some(affine);
         if t > 0 && t.is_multiple_of(options.refresh) {
-            anchor.copy_from_slice(&run.w);
             anchor_step = t;
         }
-        run.step_affine(&anchor, options.approximation);
+        step(&mut run, &mut anchor, options.refresh, options.approximation);
     }
     Ok(())
 }
