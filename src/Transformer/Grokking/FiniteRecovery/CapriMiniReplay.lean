@@ -73,11 +73,17 @@ theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
         refine ⟨hp, ?_, ?_⟩ <;>
           simpa only [seededScalarState, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
 
+def replayScalarStepBounds (completed : ℕ) (C : AdamWStepCoefficients bits)
+    (B : ScalarStateBounds bits) (G : DyadicBounds bits) : Option (ScalarStateBounds bits) :=
+  if completed = 0 then
+    (initialScalarStateStepBounds C B.parameter G).orElse fun _ => replayScalarStateBounds C B G
+  else replayScalarStateBounds C B G
+
 /-- Apply the optimizer update to the gradient computed for a scheduled batch. -/
 def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.Shuffle fullTraining.rows)
     (G : WeightBox 6 8 bits) : Option (ReplayState bits) :=
   let coeffs := wsdCoefficients bits completed
-  (packCoordinates fun i => replayScalarStateBounds coeffs
+  (packCoordinates fun i => replayScalarStepBounds completed coeffs
     (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
 
 /-- A replay update can use 2,316 separate kernel checks, one for each
@@ -85,10 +91,10 @@ parameter and its two AdamW buffers. -/
 theorem replayGradientStep_of_coordinates {completed : ℕ} {R : ReplayState bits}
     {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 bits}
     {next : Vector (ScalarStateBounds bits) 2316}
-    (h : ∀ i, replayScalarStateBounds (wsdCoefficients bits completed)
+    (h : ∀ i, replayScalarStepBounds completed (wsdCoefficients bits completed)
       (R.optimizer.get (coordinateIndex (coordinateAt i))) (G (coordinateAt i)) = some (next.get i)) :
     replayGradientStep completed R sampler G = some ⟨R.table, sampler, next⟩ := by
-  have hp := packCoordinates_of_get (f := fun i => replayScalarStateBounds
+  have hp := packCoordinates_of_get (f := fun i => replayScalarStepBounds completed
     (wsdCoefficients bits completed) (R.optimizer.get (coordinateIndex i)) (G i)) (v := next) h
   simp only [replayGradientStep, hp, Option.map_some]
 
@@ -118,7 +124,7 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
     (hG : G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights))
     (h : replayGradientStep completed R sampler G = some T) : T.Encloses (stateAt seed11Wsd (completed + 1)) := by
   let s := stateAt seed11Wsd completed
-  let next := fun i => replayScalarStateBounds (wsdCoefficients bits completed)
+  let next := fun i => replayScalarStepBounds completed (wsdCoefficients bits completed)
     (R.optimizer.get (coordinateIndex i)) (G i)
   unfold replayGradientStep at h
   change (packCoordinates next).map _ = some T at h
@@ -139,8 +145,41 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
         (s.optimizer i).clock := by
       rw [hm.2.2]
       exact wsdCoefficients_sound bits completed
-    have hStep := replayScalarStateBounds_sound hC (hR.2.2 i) (hG i)
-      (by norm_num) (by norm_num) hv (packCoordinates_get hp i)
+    have hB := hR.2.2 i
+    have hCoordinate := packCoordinates_get hp i
+    dsimp only [next, replayScalarStepBounds] at hCoordinate
+    have hRegular := replayScalarStateBounds_sound (R := v.get (coordinateIndex i))
+      hC hB (hG i) (by norm_num) (by norm_num) hv
+    have hStep : (v.get (coordinateIndex i)).Encloses (scalarNativeStep
+        (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
+        (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
+        (s.optimizer i) (batchGradient batch s.weights i)) := by
+      by_cases hFirst : completed = 0
+      · rw [ite_eq_left hFirst] at hCoordinate
+        cases hInitial : initialScalarStateStepBounds (wsdCoefficients bits completed)
+            (R.optimizer.get (coordinateIndex i)).parameter (G i) with
+        | none =>
+          rw [hInitial] at hCoordinate
+          exact hRegular hCoordinate
+        | some result =>
+          rw [hInitial] at hCoordinate
+          change some result = _ at hCoordinate
+          rw [Option.some.inj hCoordinate] at hInitial
+          have hClock : (s.optimizer i).clock = 0 := hm.2.2.trans hFirst
+          rw [hClock] at hC
+          have hState : s.optimizer i = seededScalarState (s.optimizer i).parameter := by
+            have hMoment : (s.optimizer i).moment = 0 := by
+              simpa [hFirst, firstMomentAt, momentAt, s] using hm.1
+            have hVariance : (s.optimizer i).variance = 0 := by
+              simpa [hFirst, secondMomentAt, momentAt, s] using hm.2.1
+            generalize s.optimizer i = old at hMoment hVariance hClock ⊢
+            cases old
+            simpa [seededScalarState] using And.intro hMoment (And.intro hVariance hClock)
+          have hStart := initialScalarStateStepBounds_sound
+            hC hB.1 (hG i) (by norm_num) (by norm_num) (by norm_num) hInitial
+          rwa [← hState] at hStart
+      · rw [ite_eq_right hFirst] at hCoordinate
+        exact hRegular hCoordinate
     cases i <;> exact hStep
 
 /-- One complete prefix update on the exact sampler and optimizer clock.

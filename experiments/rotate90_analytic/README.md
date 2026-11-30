@@ -1590,6 +1590,13 @@ grid units to 72–101.
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniDifferenceBench.lean --guard
 ```
 
+At the first update the replay encloses the direction as
+`g / (|g| + epsilon)` and retains both uncorrected moments. On the
+guarded 96-bit gradient from the first six seed-11 minibatch rows, this
+reduced the maximum parameter width from 6,057,321,619 to 2,054 grid
+units. It narrowed 2,186 parameter intervals and kept identical endpoints
+for both moment buffers.
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a

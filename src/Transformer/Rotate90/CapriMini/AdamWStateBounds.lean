@@ -129,4 +129,40 @@ theorem scalarStateStepBounds_sound {C : AdamWStepCoefficients bits}
   · rw [ite_eq_right hp] at h
     cases h
 
+/-- The initialized update uses the monotone bias-corrected direction and
+still stores both uncorrected moments for the next update. -/
+def initialScalarStateStepBounds (C : AdamWStepCoefficients bits) (P G : DyadicBounds bits) :
+    Option (ScalarStateBounds bits) :=
+  (initialParameterBounds C.epsilon C.decay C.rate P G).map fun parameter =>
+    let zero := DyadicBounds.exact 0 bits
+    ⟨parameter, momentBounds C.beta1 zero G, momentBounds C.beta2 zero (squareBounds G)⟩
+
+theorem initialScalarStateStepBounds_sound {C : AdamWStepCoefficients bits}
+    {P G : DyadicBounds bits} {R : ScalarStateBounds bits} {b1 b2 eps decay rate p g : ℝ}
+    (hC : C.Encloses b1 b2 eps decay rate 0) (hP : P.Holds p) (hG : G.Holds g)
+    (hb1 : b1 ≠ 1) (hb2 : b2 ≠ 1) (he : 0 < eps)
+    (h : initialScalarStateStepBounds C P G = some R) :
+    R.Encloses (scalarNativeStep b1 b2 eps decay rate (seededScalarState p) g) := by
+  rcases hC with ⟨hBeta1, hBeta2, hEps, hDecay, hRate, _, _⟩
+  unfold initialScalarStateStepBounds at h
+  cases hp : initialParameterBounds C.epsilon C.decay C.rate P G with
+  | none => simp [hp] at h
+  | some parameter =>
+    rw [hp, Option.map_some, Option.some.injEq] at h
+    subst R
+    have hz : (DyadicBounds.exact 0 bits).Holds (0 : ℝ) := by
+      simpa only [Int.cast_zero] using DyadicBounds.exact_sound 0 bits
+    exact ⟨initialParameterBounds_sound hb1 hb2 he hEps hDecay hRate hP hG hp,
+      momentBounds_sound hBeta1 hz hG, momentBounds_sound hBeta2 hz (squareBounds_sound hG)⟩
+
+example :
+    let zero := DyadicBounds.exact 0 40
+    let one := DyadicBounds.exact 1 40
+    let C : AdamWStepCoefficients 40 := ⟨zero, zero, one, zero, one, one, one⟩
+    (initialScalarStateStepBounds C (.exact 2 40) one).any (fun R =>
+      decide (R.parameter.lo = 3 * 2 ^ 39 ∧ R.parameter.hi = 3 * 2 ^ 39 ∧
+        R.moment.lo = one.lo ∧ R.moment.hi = one.hi ∧
+        R.variance.lo = one.lo ∧ R.variance.hi = one.hi)) = true := by
+  decide +kernel
+
 end Transformer.Rotate90.CapriMini
