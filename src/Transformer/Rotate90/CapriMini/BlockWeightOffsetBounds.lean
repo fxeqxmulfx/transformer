@@ -60,8 +60,8 @@ noncomputable def BlockWeightOffset.value (b : BlockWeightOffset pairs) : Channe
 
 def blockWeightOffsetBoundsOnGrid (P Q : BlockCoefficientColumns pairs small)
     (N V : BoundVector pairs small) (delta : BlockCoefficientColumns pairs bits) : BoundVector pairs bits :=
-  .ofFn fun i => DyadicBounds.sum fun j => DyadicBounds.mixedDotBounds
-    (fun k => ((Q.get i k).mul (N.get j)).add ((P.get i j).mul (V.get k))) (delta.get j)
+  .ofFn fun i => DyadicBounds.mixedDotBoundsSum (fun j k =>
+    ((Q.get i k).mulUnrounded (N.get j)).add ((P.get i j).mulUnrounded (V.get k))) delta.get
 
 private theorem blockWeightOffsetBoundsOnGrid_sound {P Q : BlockCoefficientColumns pairs small}
     {N V : BoundVector pairs small} {delta : BlockCoefficientColumns pairs bits} {b : BlockWeightOffset pairs}
@@ -71,9 +71,9 @@ private theorem blockWeightOffsetBoundsOnGrid_sound {P Q : BlockCoefficientColum
   intro i
   rw [blockWeightOffsetBoundsOnGrid, BoundVector.get_ofFn, BlockWeightOffset.value, Pi.add_apply,
     sharedMatrixOffset]
-  exact DyadicBounds.sum_sound fun j => DyadicBounds.mixedDotBounds_sound (fun k =>
-    DyadicBounds.add_sound (DyadicBounds.mul_sound (hQ i k) (hN j))
-      (DyadicBounds.mul_sound (hP i j) (hV k))) (hDelta j)
+  exact DyadicBounds.mixedDotBoundsSum_sound (fun j k =>
+    DyadicBounds.add_sound (DyadicBounds.mulUnrounded_sound (hQ i k) (hN j))
+      (DyadicBounds.mulUnrounded_sound (hP i j) (hV k))) hDelta
 
 def BoundBlockWeightOffset.evaluate (B : BoundBlockWeightOffset pairs bits) : BoundVector pairs bits :=
   blockWeightOffsetBoundsOnGrid B.direct B.throughPreactivation B.normalized B.cotangent B.delta

@@ -1579,6 +1579,13 @@ by 57–81% and the maximum block-gradient intervals by 79–85% compared
 with `532a761a`. The three row calculations took 45.1 seconds in total
 with this change, up from 37.0 seconds.
 
+The readout and block weight-offset enclosures keep the products of
+their signed coefficients on the squared coefficient grid. They round
+once after summing over the table rows or matrix entries. With 192 replay
+bits and 16 gradient guard bits, the first scheduled rows at updates 0
+and 1 had 1,171 and 1,176 narrower gradient intervals, respectively. All
+2,316 intervals in each row were contained in their previous bounds.
+
 The replay evaluates and averages the gradients on a grid with 16 extra
 fractional bits. At 96 replay bits with the guarded initializer, the three
 sampled rows' maximum table-gradient widths fell from 353,682–882,245
@@ -1670,6 +1677,8 @@ LEAN_NUM_THREADS=3 prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 1
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
   scripts/CapriMiniEmitReplayCheckpoint.lean 192 "$checkpoint_dir/update-1.jsonl" \
   > "$checkpoint_dir/Update1.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniDifferenceBench.lean --checkpoint 192 50 "$checkpoint_dir/update-1.jsonl"
 ```
 
 The emitter writes Lean definitions of the saved state. The initial

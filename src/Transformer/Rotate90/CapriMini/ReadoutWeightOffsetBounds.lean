@@ -84,18 +84,22 @@ theorem projectedTableEffectBounds_sound
       (DyadicBounds.mul_sound (BlockCoefficientColumns.applyBounds_sound hP hB i) (hH j))) hV
 
 def BoundReadoutWeightOffset.evaluate (R : BoundReadoutWeightOffset pairs bits) : BoundVector pairs bits :=
-  let table := Vector.ofFn fun q =>
-    projectedTableEffectBounds R.projection (R.logits.get q) R.hidden (R.offsets.get q) (R.residual.get q)
-  .ofFn fun i => DyadicBounds.sum fun q : Token => (table.get q).get i
+  let table := R.logits.map R.projection.applyBounds
+  .ofFn fun i => DyadicBounds.mixedDotBoundsSum (fun q j =>
+    ((R.residual.get q).mulUnrounded (R.projection.get i j)).add
+      (((table.get q).get i).mulUnrounded (R.hidden.get j))) (fun q j => (R.offsets.get q).get j)
 
 theorem BoundReadoutWeightOffset.evaluate_sound {R : BoundReadoutWeightOffset pairs bits}
     {r : ReadoutWeightOffset pairs} (hR : R.Encloses r) : R.evaluate.Encloses r.value := by
   intro i
   rw [evaluate, BoundVector.get_ofFn, ReadoutWeightOffset.value, Matrix.mulVec_sum, Finset.sum_apply]
-  apply DyadicBounds.sum_sound
-  intro q
-  rw [Vector.get_ofFn]
-  exact projectedTableEffectBounds_sound hR.1 (hR.2.1 q) hR.2.2.1 (hR.2.2.2.1 q) (hR.2.2.2.2 q) i
+  simp_rw [← projectedReadoutTableMatrix_mulVec]
+  simp only [Matrix.mulVec, dotProduct, projectedReadoutTableMatrix]
+  apply DyadicBounds.mixedDotBoundsSum_sound _ hR.2.2.2.1
+  intro q j
+  rw [Vector.get_map]
+  exact DyadicBounds.add_sound (DyadicBounds.mulUnrounded_sound (hR.2.2.2.2 q) (hR.1 i j))
+    (DyadicBounds.mulUnrounded_sound (BlockCoefficientColumns.applyBounds_sound hR.1 (hR.2.1 q) i) (hR.2.2.1 j))
 
 def BoundReadoutWeightOffset.transport (R : BoundReadoutWeightOffset pairs bits)
     (M : BlockCoefficientColumns pairs bits) (s : DyadicBounds bits) : BoundReadoutWeightOffset pairs bits :=
