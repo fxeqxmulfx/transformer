@@ -15,6 +15,20 @@ const BYTES_PER_SAMPLE: usize = 2;
 const VOCAB: usize = 256;
 const PACKET: &str = "capri-pcm16-nd-v1";
 
+pub(crate) fn pcm16_input(pcm: &[u8], channels: usize) -> Result<Input<3>> {
+    let frame_width = channels
+        .checked_mul(BYTES_PER_SAMPLE)
+        .filter(|&width| width > 0)
+        .ok_or("invalid PCM16 channel count")?;
+    if !pcm.len().is_multiple_of(frame_width) {
+        return Err("PCM16 data must contain whole frames".into());
+    }
+    Input::new(
+        [pcm.len() / frame_width, channels, BYTES_PER_SAMPLE],
+        pcm.iter().copied().map(u32::from).collect(),
+    )
+}
+
 struct Audio {
     format: Format,
     input: Input<3>,
@@ -23,15 +37,10 @@ struct Audio {
 impl Audio {
     fn read_wave(bytes: &[u8]) -> Result<Self> {
         let (format, samples) = wav::read(bytes)?;
-        Self::new(
+        Ok(Self {
             format,
-            [
-                format.frames(samples.len())?,
-                usize::from(format.channels),
-                BYTES_PER_SAMPLE,
-            ],
-            samples.iter().copied().map(u32::from).collect(),
-        )
+            input: pcm16_input(samples, usize::from(format.channels))?,
+        })
     }
 
     fn new(format: Format, extent: [usize; 3], tokens: Vec<u32>) -> Result<Self> {

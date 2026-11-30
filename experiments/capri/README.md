@@ -706,6 +706,80 @@ done
 gnuplot -c plot_forecast_grid.gp "$out"
 ```
 
+## Synchronized volume and stereo PCM16 in 5D
+
+The five coordinates are time, depth, row, column and lane. A toy
+clip supplies five voxels and two stereo PCM16 frames through the
+native audio tokenizer. The suffix asks for one voxel and one
+channel sample at the same time. The voxel lane is zero. The four
+audio lanes hold the low and high bytes of the two microphone
+channels at the scene's reference position. Each voxel distractor
+differs from the target in time, depth, row or column.
+
+Both bytes of each audio word vary independently between 0 and 128.
+The first query predicts one of eight symbols encoding the voxel bit
+and the two audio bytes. Three later query markers score each component
+separately. The input contains neither predicted answers nor teacher
+answers. All 13 observations are shuffled independently of their
+values and the queried channel varies by layout.
+
+The split groups all 8,192 value assignments by the count of positive
+voxels and the multiset of four PCM16 words. Thus swapping two voxel
+values or the two channels of the same frame leaves the split unchanged.
+The intervention score requires both the original and changed combined
+predictions to be correct. The 4D control drops the lane coordinate
+while keeping all token values and order. In 1D only the shuffled
+sequence indices are available. Training uses matched initialization,
+scenes and layouts, width 64, three layers, two heads and batch size 64.
+The held-out split is evaluated under eight fixed layouts.
+
+The coordinate-drop evaluation uses the trained 5D checkpoint and
+zeros one axis at a time. The extrapolation evaluation increases
+temporal distances by four and spatial distances by two while leaving
+the audio lane spacing fixed. Full YaRN adapts to those logical extents.
+These tests exercise joint readout from synthetic synchronized evidence.
+
+All three seeds reached perfect 5D accuracy on the test split.
+Each seed scored the same 11,112 held-out scene and layout pairs after
+6,000 updates. Combined-symbol validation stayed at 100% from steps
+2,000, 3,500 and 1,000 for seeds 11, 17 and 23, respectively.
+
+| Geometry | Combined symbol | Voxel | Exact PCM16 word |
+| --- | ---: | ---: | ---: |
+| 5D | 100% | 100% | 100% |
+| 4D | 49.27% | 100% | 48.66% |
+| 1D | 23.10% | 70.19% | 36.84% |
+
+The 5D model correctly changed the combined prediction for all 25,248
+held-out audio interventions and all 30,240 held-out voxel interventions
+across seeds. Dropping time or the audio lane from the trained 5D model
+reduced combined accuracy to 34.05% and 38.54%. Dropping a single spatial
+axis left between 75.78% and 76.02%.
+
+On stretched coordinates, full YaRN raised combined-symbol test accuracy
+from 91.80% to 99.70%. The independently queried voxel and both PCM bytes
+were jointly correct in all 33,336 stretched cases with YaRN.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/av-5d.XXXXXXXX)
+for seed in 11 17 23; do
+    target/release/capri av-5d "$seed" 6000 "$out/seed$seed" 2>"$out/seed$seed.log"
+done
+jq -Rrs '
+    def accuracy($metric; $geometry):
+        map(select(.geometry == $geometry) | .validation) |
+        (100 * (map(.[$metric])|add) / (map(.cases)|add));
+    split("\n") | map(fromjson? | select(has("validation"))) |
+    group_by(.step)[] |
+    [.[0].step, accuracy("joint"; "5d"), accuracy("joint"; "4d"),
+      accuracy("joint"; "1d"), accuracy("all_components"; "5d"),
+      accuracy("all_components"; "4d"), accuracy("all_components"; "1d")] | @csv
+' "$out"/seed*.log > "$out/validation.csv"
+gnuplot -c plot_av_5d.gp "$out"
+```
+
 ## Axial video continuation in 3D and 4D
 
 For 3D the coordinates are time, row and column. For 4D they are time,
