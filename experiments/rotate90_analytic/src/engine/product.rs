@@ -10,6 +10,8 @@ use crate::stacks::gpu as activation_gpu;
 mod kernels;
 mod projection;
 #[cfg(test)]
+mod stress;
+#[cfg(test)]
 mod tests;
 use kernels::kernels as gpu;
 use projection::Projection;

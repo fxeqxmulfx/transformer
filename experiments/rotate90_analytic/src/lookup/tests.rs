@@ -31,7 +31,12 @@ fn equations(count: usize) -> Vec<[u32; 2]> {
 }
 
 /// `E[a] + J E[b]`, where J maps the even channel to minus the next one and the odd to the one before.
-fn embed(numerator: &[f32], denominator: &[f32], tokens: &[[u32; 2]], width: usize) -> Vec<f32> {
+pub(super) fn embed(
+    numerator: &[f32],
+    denominator: &[f32],
+    tokens: &[[u32; 2]],
+    width: usize,
+) -> Vec<f32> {
     let mut out = Vec::new();
     for &[a, b] in tokens {
         for column in 0..width {
@@ -44,7 +49,7 @@ fn embed(numerator: &[f32], denominator: &[f32], tokens: &[[u32; 2]], width: usi
 }
 
 /// What `embed` sends back to the tables, in the order of the batch and on top of `g`.
-fn embed_bwd(
+pub(super) fn embed_bwd(
     g: &[f32],
     dx: &[f32],
     tokens: &[[u32; 2]],

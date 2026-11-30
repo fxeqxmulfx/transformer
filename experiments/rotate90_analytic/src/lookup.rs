@@ -184,4 +184,6 @@ pub mod kernels {
 }
 
 #[cfg(test)]
+mod stress;
+#[cfg(test)]
 mod tests;
