@@ -38,6 +38,31 @@ def terminalAdjointEffectBounds (W : Coordinate pairs depth → DyadicBounds bit
     let remaining := BoundReadoutWeightOffset.ofFullGrid P B F₀.value offsets residual
     (⟨T, .readout remaining, F.inverse, []⟩, V₀)
 
+/-- Assemble the terminal effect from independently checked readout and
+RMS computations so the reverse certificate can reuse their values. -/
+theorem terminalAdjointEffectBounds_of_stages {W : Coordinate pairs depth → DyadicBounds bits}
+    {D : BoundForwardDifference pairs bits} {F F₀ : NormFrame pairs bits}
+    {P₀ K : Vector (DyadicBounds bits) 97} {target : Token}
+    {G U₀ V₀ : BoundVector pairs bits} {B : Vector (BoundVector pairs bits) 97}
+    {C linear : BlockCoefficientColumns pairs bits}
+    {offsets : Vector (BoundVector pairs bits) 97} {remaining : BoundReadoutWeightOffset pairs bits}
+    (hG : rmsRootSlopeBounds D.input D.center F F₀ = some G)
+    (hU : centeredReadoutAdjointBounds (midpointWeightBox W) P₀ target = U₀)
+    (hV : normFrameAdjoint F₀ U₀ = V₀)
+    (hB : readoutSecantColumns W P₀ K = B) (hC : readoutSecantChannelMatrix W B = C)
+    (hLinear : let S := rmsSecantMatrixBounds G F F₀
+      (((rmsAdjointProjectionBounds F).mul C).mul S).add
+        (subtractOuterBounds ((rmsAdjointActivationBounds F F₀ U₀).mul S) V₀ G) = linear)
+    (hOffsets : (Vector.ofFn fun q => BoundVector.ofFn fun i =>
+      (embeddingBounds W q i).add (embeddingBounds (midpointWeightBox W) q i).neg) = offsets)
+    (hRemaining : BoundReadoutWeightOffset.ofFullGrid (rmsAdjointProjectionBounds F) B F₀.value offsets
+      (lossCotangentBounds P₀ target) = remaining) :
+    terminalAdjointEffectBounds W D F F₀ P₀ K target =
+      some (⟨linear, .readout remaining, F.inverse, []⟩, V₀) := by
+  dsimp only at hLinear
+  simp only [terminalAdjointEffectBounds, hG, Option.map_some, hU, hV, hB, hC,
+    hLinear, hOffsets, hRemaining]
+
 set_option maxHeartbeats 600000 in
 theorem terminalAdjointEffectBounds_sound {W : Coordinate pairs depth → DyadicBounds bits}
     {w : Weights pairs depth} {D : BoundForwardDifference pairs bits} {F F₀ : NormFrame pairs bits}

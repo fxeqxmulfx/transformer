@@ -1750,6 +1750,29 @@ LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env bash -c \
   'LEAN_PATH="$1:$LEAN_PATH" lean -j1 -s 32768 "$1/TerminalRow750.lean"' bash "$checkpoint_dir"
 ```
 
+The signed terminal effect trace imports the terminal exponential proof.
+It checks the reference probabilities, weighted readout mean, each of
+the 97 readout columns, and the RMS correction. The resulting equality
+gives the signed map and readout weight offsets for the reverse pass.
+For row 750, Lean checked and compiled the effect in 39 seconds at 208
+fractional bits and 38 seconds at 1,024 fractional bits, with about
+4.3 GiB peak resident memory in both runs.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false lake env bash -eu -c \
+  'export LEAN_PATH="$1:$LEAN_PATH"; lean -j1 -s 32768 --root="$1" \
+     -o "$1/TerminalRow750.olean" "$1/TerminalRow750.lean"' bash "$checkpoint_dir"
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false lake env lean -j1 --run \
+  scripts/CapriMiniEmitTerminalEffect.lean 192 "$checkpoint_dir/update-0.jsonl" 0 50 TerminalRow750 \
+  > "$checkpoint_dir/TerminalEffectRow750.lean"
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false lake env bash -eu -c \
+  'export LEAN_PATH="$1:$LEAN_PATH"; lean -j1 -s 32768 --root="$1" \
+     -o "$1/TerminalEffectRow750.olean" "$1/TerminalEffectRow750.lean"' bash "$checkpoint_dir"
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

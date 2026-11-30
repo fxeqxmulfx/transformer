@@ -120,3 +120,65 @@ def save {bits : Nat} (path : FilePath) (completed : Nat) (R : HistoryReplayStat
     if ← pending.pathExists then IO.FS.removeFile pending
 
 end CapriMiniReplayCheckpoint
+
+namespace CapriMiniTerminalTrace
+
+open Transformer.Rotate90 Transformer.Rotate90.CapriMini Transformer.Rotate90.CapriMini.Paired
+open Transformer.Grokking.FiniteRecovery.CapriMini
+
+structure Row (bits : Nat) where
+  completed : Nat
+  slot : Fin 9312
+  weights : WeightBox 6 8 (bits + gradientGuardBits)
+  state : BoundForwardDifference 6 (bits + gradientGuardBits)
+  frame : NormFrame 6 (bits + gradientGuardBits)
+
+structure Exponentials (bits : Nat) where
+  shift : Int
+  actual : Vector (DyadicBounds bits) 97
+  baseline : Option (NormFrame 6 bits × Vector (DyadicBounds bits) 97)
+  shared : Bool
+
+def loadRow (bits : Nat) (path : System.FilePath) (position : Nat) : IO (Row bits) := do
+  let (completed, R) ← CapriMiniReplayCheckpoint.load bits path
+  let some (_, batch) := scheduledBatch fullTraining completed R.base.table R.base.sampler
+    | throw (IO.userError "scheduled batch failed")
+  let some slot := batch[position]? | throw (IO.userError "POSITION is outside the scheduled batch")
+  let W := (guardGradientWeights R.base.weights).atCoordinate
+  let gain := (DyadicBounds.rational 1 4 bits).padPrecision gradientGuardBits
+  let row := SiLU.operands slot
+  let mut D := BoundForwardDifference.start (inputBounds W row.1 row.2)
+  for t in List.finRange 8 do
+    let A : BoundMatrix 6 (bits + gradientGuardBits) := fun i j => W (.inr (t, i, j))
+    let some F := blockFrame A D.input | throw (IO.userError s!"block {t.val} frame failed")
+    D := D.advanceOrReset gain A F
+  let some F := refinedNormFrame D.input | throw (IO.userError "final normalization frame failed")
+  return ⟨completed, slot, W, D, F⟩
+
+def exponentials {bits : Nat} (W : WeightBox 6 8 bits) (D : BoundForwardDifference 6 bits)
+    (F : NormFrame 6 bits) (terms : Nat) : Option (Exponentials bits) := do
+  let Z := Vector.ofFn (readoutBounds W F.value)
+  let k := logitShift Z
+  let X := shiftedLogitsBy Z.get k
+  let baseline := do
+    let F₀ ← refinedNormFrame D.center
+    let E₀ ← exponentialRowBounds (shiftedLogitsBy (readoutBounds (midpointWeightBox W) F₀.value) k) terms 5
+    some (F₀, E₀)
+  let shared := if 1024 ≤ bits then baseline.bind fun (F₀, E₀) =>
+    exponentialRowAround X (shiftedLogitsBy (readoutBounds (midpointWeightBox W) F₀.value) k) E₀ terms 5
+    else none
+  let E ← shared.orElse (fun _ => exponentialRowBounds X terms 5)
+  return ⟨k, E, baseline, shared.isSome⟩
+
+def Row.traceNamespace {bits : Nat} (row : Row bits) (name : String) : String :=
+  s!"{name}.Precision{bits}.Update{row.completed}.Slot{row.slot.val}"
+
+def renderInterval {bits : Nat} (X : DyadicBounds bits) : String := s!"⟨{X.lo}, {X.hi}⟩"
+
+def renderVector {α : Type} {n : Nat} (f : α → String) (xs : Vector α n) : String :=
+  "#v[" ++ String.intercalate ", " (xs.toArray.toList.map f) ++ "]"
+
+def renderBoundVector {bits : Nat} (V : BoundVector 6 bits) : String :=
+  renderVector (renderVector renderInterval) V
+
+end CapriMiniTerminalTrace

@@ -22,6 +22,22 @@ def readoutSecantColumns (W : Coordinate pairs depth → DyadicBounds bits)
   Vector.ofFn fun q => BoundVector.ofFn fun i =>
     (K.get q).mul ((embeddingBounds W q i).add (mean.get i).neg)
 
+/-- Once the weighted mean has been checked, each readout column can be
+checked independently against the same mean. -/
+theorem readoutSecantColumns_of_stages {W : Coordinate pairs depth → DyadicBounds bits}
+    {P K : Vector (DyadicBounds bits) 97} {mean : BoundVector pairs bits}
+    {B : Vector (BoundVector pairs bits) 97}
+    (hMean : (BoundVector.ofFn fun i => DyadicBounds.dotBounds P.get (fun q => embeddingBounds W q i)) = mean)
+    (hB : ∀ q, (BoundVector.ofFn fun i => (K.get q).mul ((embeddingBounds W q i).add (mean.get i).neg)) = B.get q) :
+    readoutSecantColumns W P K = B := by
+  unfold readoutSecantColumns
+  simp only [hMean]
+  apply Vector.ext
+  intro i hi
+  change (Vector.ofFn _).get ⟨i, hi⟩ = _
+  rw [Vector.get_ofFn]
+  exact hB _
+
 theorem readoutSecantColumns_sound {W : Coordinate pairs depth → DyadicBounds bits}
     {w : Weights pairs depth} {P₀ K : Vector (DyadicBounds bits) 97} {p₀ omega : Token → ℝ}
     (hW : ∀ k, (W k).Holds (w k)) (hP : ∀ q, (P₀.get q).Holds (p₀ q))
