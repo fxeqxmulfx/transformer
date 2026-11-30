@@ -831,7 +831,7 @@ The comparison uses residual width 32, FFN width 64, 256 layers, seed 11,
 He initialization, gain `1/sqrt(512)` and Fast AdamW. The seed fixes the
 initial weights, the equal train and held-out splits, and the minibatch
 order in all arms. Held-out scoring runs every ten updates. Each
-arm stops at 100% held-out accuracy or 5,000 updates.
+arm stops at 100% held-out accuracy or 10,000 updates.
 
 The width-64 sweep runs in the fused depth-sweep engine in `src/stacks`.
 It trains masks in parallel GPU slots, uses BF16 tensor-core
@@ -843,8 +843,8 @@ described above. The command below skips completed masks on rerun.
 ```sh
 cd experiments/rotate90_analytic
 cargo build --release --locked
-target/release/rotate90-silu capri-projected-norms 256 11 5000 \
-    runs/capri-projected-norms-1024-d256-h64-s11-cap5000 64
+target/release/rotate90-silu capri-projected-norms 256 11 10000 \
+    runs/capri-projected-norms-1024-d256-h64-s11-cap10000 64
 ```
 
 #### Projected FFN at depth three on modular division
