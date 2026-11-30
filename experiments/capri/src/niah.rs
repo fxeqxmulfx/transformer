@@ -5,9 +5,16 @@ use crate::{
     random::Random,
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    io::{BufWriter, Write},
+    path::Path,
+};
 
 const KEYS: [usize; 5] = [2, 4, 8, 16, 32];
+const LEROPE_KEYS: [usize; 2] = [2, 4];
+const LEROPE_SCORE_EVERY: u32 = 500;
+const LEROPE_VALIDATION_STREAM: u32 = 0x56414c32;
 const DEPTHS: usize = 11;
 const PER_CELL: usize = 32;
 const BATCH: usize = 8;
@@ -105,11 +112,21 @@ fn shape(length: usize) -> Shape {
 }
 
 fn evaluate(engine: &mut Engine, seed: u32, query_swap: bool) -> Result<Vec<Value>> {
+    evaluate_grid(engine, seed, query_swap, &KEYS, None)
+}
+
+fn evaluate_grid(
+    engine: &mut Engine,
+    seed: u32,
+    query_swap: bool,
+    key_counts: &[usize],
+    mut recorded_predictions: Option<&mut Vec<u32>>,
+) -> Result<Vec<Value>> {
     let length = engine.config.max_length;
     let mut rng = Random::words(&[seed, 0x4556414c]);
     let mut groups = Vec::new();
     let mut examples = Examples::default();
-    for keys in KEYS {
+    for &keys in key_counts {
         let mut depths = Vec::new();
         let mut total_correct = 0;
         let (mut changed, mut both_correct, mut alternate_correct) = (0, 0, 0);
@@ -128,6 +145,9 @@ fn evaluate(engine: &mut Engine, seed: u32, query_swap: bool) -> Result<Vec<Valu
                 let rows = batch * length;
                 let predictions = engine.predictions.part(..rows).unwrap().read()?;
                 let losses = engine.losses(rows)?;
+                if let Some(recorded) = recorded_predictions.as_deref_mut() {
+                    recorded.extend(predictions[length - 1..].iter().step_by(length));
+                }
                 for row in (length - 1..rows).step_by(length) {
                     correct += usize::from(predictions[row] == examples.labels[row]);
                     loss += f64::from(losses[row]);
@@ -192,6 +212,18 @@ fn train(
     steps: u32,
     queries: Queries,
 ) -> Result<u64> {
+    train_with_monitor(engine, progress, seed, steps, queries, &KEYS, |_, _| Ok(()))
+}
+
+fn train_with_monitor(
+    engine: &mut Engine,
+    progress: (&str, &str),
+    seed: u32,
+    steps: u32,
+    queries: Queries,
+    key_counts: &[usize],
+    mut observe: impl FnMut(&mut Engine, u32) -> Result<()>,
+) -> Result<u64> {
     let (field, name) = progress;
     let length = engine.config.max_length;
     let slots = length / 2 - queries.slots;
@@ -203,7 +235,7 @@ fn train(
     for step in 1..=steps {
         examples.clear();
         for _ in 0..BATCH {
-            let keys = KEYS[random.below(KEYS.len() as u32) as usize];
+            let keys = key_counts[random.below(key_counts.len() as u32) as usize];
             // With uniform target placement, the locations of pairs alone
             // carry no information about which key will be queried.
             let needle = random.below(slots as u32) as usize;
@@ -230,15 +262,20 @@ fn train(
             window_loss = 0.0;
             window_steps = 0;
         }
+        observe(engine, step)?;
     }
     Ok(supervised)
 }
 
 fn validate(steps: u32, length: usize, slots: usize) -> Result<()> {
+    validate_grid(steps, length, slots, KEYS[KEYS.len() - 1])
+}
+
+fn validate_grid(steps: u32, length: usize, slots: usize, maximum_keys: usize) -> Result<()> {
     if steps == 0 {
         return Err("expected at least one training update".into());
     }
-    let minimum = 2 * (KEYS[KEYS.len() - 1] + slots);
+    let minimum = 2 * (maximum_keys + slots);
     if !(minimum..=2048).contains(&length) || !length.is_multiple_of(2) {
         return Err(format!("expected an even context length in {minimum}..=2048").into());
     }
@@ -345,6 +382,99 @@ pub fn run_query_ablation(seed: u32, steps: u32, length: usize, out: &Path) -> R
             "steps": steps, "context": length, "batch": BATCH, "width": shape.width,
             "heads": shape.heads, "layers": shape.layers, "trained_passes": 3,
             "training_query_slots": MULTI_QUERY_SLOTS, "variants": variants,
+        }),
+    )
+}
+
+/// Compare learned and fixed rotary frequencies on the same multi-query batches.
+pub fn run_lerope_pair(seed: u32, steps: u32, length: usize, out: &Path) -> Result<()> {
+    validate_grid(
+        steps,
+        length,
+        MULTIPLE.slots,
+        LEROPE_KEYS[LEROPE_KEYS.len() - 1],
+    )?;
+    let shape = shape(length);
+    fs::create_dir(out)?;
+    let mut curve = BufWriter::new(fs::File::create(out.join("validation.csv"))?);
+    writeln!(curve, "position,step,keys,correct,examples")?;
+    let mut variants = Vec::new();
+    for (position, name) in [(Position::Rope, "rope"), (Position::LeRope, "lerope")] {
+        let mut engine = Engine::with_position(shape, seed, position)?;
+        let mut observe = |engine: &mut Engine, step: u32| -> Result<()> {
+            if step.is_multiple_of(LEROPE_SCORE_EVERY) || step == steps {
+                let groups = evaluate_grid(
+                    engine,
+                    seed ^ LEROPE_VALIDATION_STREAM,
+                    false,
+                    &LEROPE_KEYS,
+                    None,
+                )?;
+                for group in groups {
+                    writeln!(
+                        curve,
+                        "{name},{step},{},{},{}",
+                        group["keys"], group["correct"], group["examples"]
+                    )?;
+                }
+                curve.flush()?;
+            }
+            Ok(())
+        };
+        observe(&mut engine, 0)?;
+        let supervised = train_with_monitor(
+            &mut engine,
+            ("position", name),
+            seed,
+            steps,
+            MULTIPLE,
+            &LEROPE_KEYS,
+            observe,
+        )?;
+        let offsets = engine.log_frequencies()?;
+        let mut predictions = Vec::new();
+        let scores = evaluate_grid(
+            &mut engine,
+            seed,
+            true,
+            &LEROPE_KEYS,
+            Some(&mut predictions),
+        )?;
+        let mut weights = engine.weights()?;
+        let checkpoint: Vec<_> = weights
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        fs::write(out.join(format!("{name}.f32")), &checkpoint)?;
+        let mut variant = json!({
+            "position": name, "gpu": engine.gpu(), "supervised_targets": supervised,
+            "weights_sha256": arithmetic::hash(&checkpoint), "evaluations": scores,
+            "log_frequency_offsets": offsets,
+        });
+        if position == Position::LeRope {
+            weights[engine.frequency_offsets()].fill(0.0);
+            engine.restore(&weights)?;
+            let mut zeroed = Vec::new();
+            let scores = evaluate_grid(&mut engine, seed, true, &LEROPE_KEYS, Some(&mut zeroed))?;
+            let changed = predictions
+                .iter()
+                .zip(zeroed)
+                .filter(|(a, b)| *a != b)
+                .count();
+            variant["zero_offsets"] =
+                json!({"predictions_changed": changed, "evaluations": scores});
+        }
+        variants.push(variant);
+    }
+    save_report(
+        out,
+        &json!({
+            "benchmark": "niah-lerope-pair-v1", "ffn": FFN, "middle_replay": MIDDLE_REPLAY,
+            "optimizer": "adamw-wsd", "peak_lr": crate::training::PEAK_RATE,
+            "seed": seed, "steps": steps, "context": length, "batch": BATCH, "width": shape.width,
+            "heads": shape.heads, "layers": shape.layers, "executed_layers": shape.depth(),
+            "training_query_slots": MULTIPLE.slots, "validation_every": LEROPE_SCORE_EVERY,
+            "keys": LEROPE_KEYS, "variants": variants,
         }),
     )
 }

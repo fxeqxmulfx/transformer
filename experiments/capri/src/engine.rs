@@ -26,6 +26,7 @@ const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Position {
     Capri,
+    NoPe,
     Rope,
     PartialRope,
     LeRope,
@@ -421,7 +422,7 @@ impl Engine {
         Ok(self.parameters.values.read()?)
     }
 
-    fn frequency_offsets(&self) -> std::ops::Range<usize> {
+    pub(crate) fn frequency_offsets(&self) -> std::ops::Range<usize> {
         let first = self.parameters.alpha;
         first..first + self.config.head_width() / 2
     }

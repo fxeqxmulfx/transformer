@@ -21,7 +21,7 @@ noncomputable def positionedHead (op : Ops A) (mode : Position) (w : Weights s A
     (t : ℕ) (x : HeadChannel s → A) : HeadChannel s → A :=
   let n := rms op qkEps x
   match mode with
-  | .inklingBias => n
+  | .noPe | .inklingBias => n
   | _ => fun (side, j) =>
       let angle := op.mul (op.constant t) (frequency op mode w j)
       let c := op.cos angle
@@ -92,6 +92,37 @@ theorem attention_one_visible (mode : Position) (w : Weights s) (l : Layer s)
   have he : e 0 ≠ 0 := Real.exp_ne_zero _
   rw [Fin.sum_univ_one, Fin.sum_univ_one, div_self he, one_mul]
 
+/-- At a fixed query in the Capri position-read experiment, NoPE attention
+is invariant under reordering the visible rows. Q/K RMSNorm and SSMax use
+the same row functions and the same prefix length after reindexing. -/
+theorem attention_noPe_reindex (w : Weights s) (l : Layer s) (t : ℕ)
+    (query : Row s ℝ) (visible : Fin (t + 1) → Row s ℝ) (π : Equiv.Perm (Fin (t + 1))) :
+    attention realOps .noPe w l t query (fun u => visible (π u)) =
+      attention realOps .noPe w l t query visible := by
+  let probability (rows : Fin (t + 1) → Row s ℝ) (h : Head s) (u : Fin (t + 1)) :=
+    Real.exp (headScores realOps .noPe w l h t query rows u)
+  have reindex (h : Head s) (u : Fin (t + 1)) :
+      probability (fun i => visible (π i)) h u = probability visible h (π u) := by
+    rfl
+  have denominator (h : Head s) :
+      (∑ u, probability (fun i => visible (π i)) h u) = ∑ u, probability visible h u := by
+    simp only [reindex]
+    exact Equiv.sum_comp π (probability visible h)
+  simp only [attention]
+  apply congrArg (fun attended : Row s ℝ =>
+    project realOps attended (fun i j => w (.matrix l 3 i j)))
+  funext channel
+  obtain ⟨h, j⟩ := channel
+  let value (u : Fin (t + 1)) :=
+    project realOps (visible u) (fun i k => w (.matrix l 2 i (h, k))) j
+  change (∑ u, (probability (fun i => visible (π i)) h u /
+    ∑ k, probability (fun i => visible (π i)) h k) * value (π u)) =
+      ∑ u, (probability visible h u / ∑ k, probability visible h k) * value u
+  rw [denominator]
+  simp only [reindex]
+  exact Equiv.sum_comp π (fun u =>
+    (probability visible h u / ∑ k, probability visible h k) * value u)
+
 def addWrite (op : Ops A) (γ : ℝ) (x y : Row s A) : Row s A :=
   fun j => x j + op.mul (op.constant γ) (y j)
 
@@ -113,6 +144,15 @@ noncomputable def blockRow (op : Ops A) (mode : Position) (w : Weights s A) (l :
   let n := rms op rowEps
     (addWrite op (gain s) query (attention op mode w l t query visible))
   addWrite op (gain s) n (ffnWrite op w l n)
+
+/-- A swapped prefix with the same query row gives the same NoPE block
+output. This applies to the last position of a one-layer Capri decoder. -/
+theorem blockRow_noPe_reindex (w : Weights s) (l : Layer s) (t : ℕ)
+    (query : Row s ℝ) (visible : Fin (t + 1) → Row s ℝ) (π : Equiv.Perm (Fin (t + 1))) :
+    blockRow realOps .noPe w l t query (fun u => visible (π u)) =
+      blockRow realOps .noPe w l t query visible := by
+  unfold blockRow
+  rw [attention_noPe_reindex w l t query visible π]
 
 noncomputable def block (op : Ops A) (mode : Position)
     (w : Weights s A) (l : Layer s) (x : Stream s A) : Stream s A :=

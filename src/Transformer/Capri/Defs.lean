@@ -65,12 +65,12 @@ inductive Coordinate (s : Shape)
 abbrev Weights (s : Shape) (A : Type := ℝ) := Coordinate s → A
 
 inductive Position where
-  | capri | rope | partialRope | leRoPE | inklingBias
+  | capri | noPe | rope | partialRope | leRoPE | inklingBias
   deriving DecidableEq
 
 def Position.learnsFrequency : Position → Bool
   | .capri | .leRoPE => true
-  | .rope | .partialRope | .inklingBias => false
+  | .noPe | .rope | .partialRope | .inklingBias => false
 
 /-- The specification evaluates the same expression with real values or with a
 value and its directional derivative. Only nonlinear scalar operations
@@ -132,6 +132,6 @@ noncomputable def frequency (op : Ops A) (mode : Position)
   | .capri | .leRoPE => op.mul base (op.exp (w (.frequency j)))
   | .rope => base
   | .partialRope => if j.val < 3 * (s.bands : ℕ) / 4 then base else 0
-  | .inklingBias => 0
+  | .noPe | .inklingBias => 0
 
 end Transformer.Capri

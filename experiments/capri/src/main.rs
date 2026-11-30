@@ -9,6 +9,7 @@ use std::{env, fs, num::NonZeroUsize, path::Path};
 include!(concat!(env!("OUT_DIR"), "/upstream.rs"));
 mod engine;
 mod niah;
+mod position_read;
 mod training;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -207,6 +208,19 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "lerope-test" => {
             niah::run(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
+        [command, seed, steps, context, out] if command == "niah-lerope" => {
+            niah::run_lerope_pair(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
+        }
+        [command, seed, steps, out, args @ ..] if command == "position-read" && args.len() <= 3 => {
+            position_read::run(
+                seed.parse()?,
+                steps.parse()?,
+                Path::new(out),
+                args.first().map(|value| value.parse()).transpose()?.unwrap_or(6),
+                args.get(1).map(|value| value.parse()).transpose()?.unwrap_or(32),
+                args.get(2).map(|value| value.parse()).transpose()?,
+            )
+        }
         [command, seed, steps, context, out] if command == "niah-queries" => {
             niah::run_query_ablation(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
@@ -214,6 +228,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
     }
 }

@@ -100,6 +100,7 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     rms(q_or_k, f64::from(f32::EPSILON));
                     for b in 0..bands {
                         let frequency = if biases.is_some()
+                            || engine.position == Position::NoPe
                             || (engine.position == Position::PartialRope && b >= 3 * bands / 4)
                         {
                             0.0
@@ -424,7 +425,12 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
     let rows = tokens.len() * shape.vocab;
     let mut before = Vec::new();
     let mut after = Vec::new();
-    for position in [Position::Rope, Position::PartialRope, Position::LeRope] {
+    for position in [
+        Position::Rope,
+        Position::PartialRope,
+        Position::LeRope,
+        Position::NoPe,
+    ] {
         let mut engine = Engine::with_position(shape, 23, position)?;
         let initial = engine.weights()?;
         engine.forward(&tokens, labels, 1, tokens.len())?;
@@ -447,6 +453,7 @@ fn retrieval_variants_change_only_the_selected_frequencies() -> Result<()> {
     assert_eq!(before[0], before[2]);
     assert_ne!(before[0], before[1]);
     assert_eq!(after[0], after[2]);
+    assert_ne!(before[0], before[3]);
     Ok(())
 }
 

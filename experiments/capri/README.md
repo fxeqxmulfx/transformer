@@ -202,6 +202,79 @@ uses one token position and a single table read per middle pass. The
 attention branch reduces to the value and output projections. This
 compares the Capri and capri-mini blocks on the same point-read questions.
 
+## Position read with swapped values
+
+The three-token task presents `[a, b, QUERY]` and asks for the token
+immediately before the query. Each scored pair also includes
+`[b, a, QUERY]`, with the opposite target. A pair is correct when both
+prompts are answered correctly. There are 16 possible values and all
+120 unordered pairs are scored in both orders at the final checkpoint.
+The validation curve uses 32 separately sampled pairs and scores them
+every 50 updates.
+
+The decoder has one stored layer, width 32, one head, the square mask-92
+FFN and the same AdamW WSD schedule in all arms. NoPE sets every rotary
+band to the identity. At the final query, its Q/K normalization, SSMax
+and FFN receive the same query and the same multiset of visible rows
+under a swap. Lean proves that permuting those rows preserves the
+attention and block output. The pair metric therefore gives zero in
+exact arithmetic even when one prompt is answered correctly.
+[Permutation invariance](../../src/Transformer/Capri/Block.lean)
+
+RoPE and LeRoPE reached 120/120 final pairs at all six seeds on an RTX
+3050 Laptop GPU. NoPE gave 0/120 at every seed, with identical predictions
+on the two prompts of each pair. The table gives the first validation
+update from which all 32 pairs remained correct through update 5,000.
+
+| Seed | RoPE | LeRoPE |
+| ---: | ---: | ---: |
+| 11 | 500 | 500 |
+| 17 | 750 | 800 |
+| 23 | 550 | 600 |
+| 42 | 950 | 850 |
+| 43 | 1,000 | 950 |
+| 44 | 650 | 700 |
+
+LeRoPE reached perfect validation first in two pairs of runs. RoPE
+reached it first in three and one pair tied. Both means were 733.3
+updates. The three-token test gives a clean positional control and
+similar convergence times for the two rotary modes.
+
+For longer contexts, `position-read` places the distractor one token
+to either side of the target or 6, 12 or 18 tokens farther back, subject
+to the available prefix. The initial 32-token, lag-six pilot scored
+0/600 with NoPE, 50/600 with RoPE and 50–75/600 with LeRoPE by 3,000
+updates on seeds 42, 43 and 44.
+
+At context eight and target lag one, the distractor lags are two and
+seven. Seed 42 reached 240/240 final pairs with both rotary modes.
+Its perfect validation suffix began at 2,600 updates with LeRoPE and
+4,000 with RoPE. The other two seeds finished at 156/240 for both
+modes (43) and 56/240 for RoPE versus 72/240 for LeRoPE (44).
+Fixing the distractor lag at seven isolates a separation of six tokens,
+near the fastest band's initial period of `2π`. Both rotary modes
+then reached 120/120 on all six seeds. LeRoPE reached a stable perfect
+score first once, RoPE four times, and one pair tied. All eight-token
+NoPE runs had zero correct pairs.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/position-read.XXXXXXXX)
+for seed in 11 17 23 42 43 44; do
+    target/release/capri position-read "$seed" 5000 "$out/seed$seed" 1 3
+done
+gnuplot -c plot_position_read.gp "$out" 1500
+mkdir -p "$out/close-and-periodic" "$out/fixed-periodic" "$out/lag6"
+for seed in 42 43 44; do
+    target/release/capri position-read "$seed" 5000 "$out/close-and-periodic/seed$seed" 1 8
+    target/release/capri position-read "$seed" 3000 "$out/lag6/seed$seed" 6 32
+done
+for seed in 11 17 23 42 43 44; do
+    target/release/capri position-read "$seed" 5000 "$out/fixed-periodic/seed$seed" 1 8 7
+done
+```
+
 ## LeRoPE multi-key retrieval
 
 Karypis et al., *LeRoPE: Learnable RoPE Frequencies Improve Language
@@ -261,6 +334,51 @@ Uniform guessing among the 64 value tokens gives 1.56% expected
 accuracy. LeRoPE leads p-RoPE by one and two answers across the two
 seeds. The low retrieval accuracy in all three variants limits
 what this pilot can say about the effect of learned frequencies.
+
+### Paired check of learned frequencies
+
+The current square-FFN model also ran the original single-query grid
+at context 66, seed 42 and 3,000 updates. RoPE, p-RoPE and LeRoPE scored
+49, 53 and 63 of 1,760 queries, respectively.
+
+`niah-lerope` pairs fixed and learned frequencies on the two- and
+four-key groups, with supervision at each distinct query from the
+haystack. Both variants use the same initial weights, every training
+example, and validation and test cohorts. The context is 64 tokens.
+Accuracy is logged at initialization and every 500 updates on a
+separate validation stream. The final grid contains 352 test queries
+per key count. Both budgets start from initialization with their own
+WSD schedules.
+
+| Updates | Seed | RoPE correct | LeRoPE correct | LeRoPE with offsets reset | Changed predictions after reset |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,000 | 42 | 235 | 265 | 265 | 39 |
+| 3,000 | 43 | 198 | 219 | 220 | 34 |
+| 3,000 | 44 | 230 | 130 | 141 | 98 |
+| 6,000 | 42 | 264 | 276 | 283 | 42 |
+| 6,000 | 43 | 232 | 290 | 287 | 36 |
+| 6,000 | 44 | 267 | 273 | 273 | 54 |
+
+Counts are out of 704. Resetting only the learned log-frequency offsets
+in the trained LeRoPE model changes 36–54 predictions at the larger
+budget. Its exact counts improve over the independently trained RoPE
+on all three seeds at 6,000 updates. The fixed-weight reset produces
+similar exact counts on this grid, so the endpoint gap also reflects
+the weights learned during training.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/lerope-paired.XXXXXXXX)
+target/release/capri lerope-test 42 3000 66 "$out/grid-seed42"
+for budget in 3000 6000; do
+    mkdir -p "$out/cap$budget"
+    for seed in 42 43 44; do
+        target/release/capri niah-lerope "$seed" "$budget" 64 "$out/cap$budget/pair-seed$seed"
+    done
+    gnuplot -c plot_lerope_pair.gp "$out/cap$budget" "$budget"
+done
+```
 
 ### Multiple training queries and replay depth
 

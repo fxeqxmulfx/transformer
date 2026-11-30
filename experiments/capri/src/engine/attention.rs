@@ -92,9 +92,14 @@ impl Attention {
         let count = length * bands;
         if self.table_length != length {
             let (mut base, mut rope) = rotary::base_tables(length, self.head_width, false);
-            if self.position == Position::PartialRope {
+            let active_bands = match self.position {
+                Position::NoPe => 0,
+                Position::PartialRope => 3 * bands / 4,
+                _ => bands,
+            };
+            if active_bands < bands {
                 for pos in 0..length {
-                    let slow = (pos * bands + 3 * bands / 4)..(pos + 1) * bands;
+                    let slow = (pos * bands + active_bands)..(pos + 1) * bands;
                     base[slow.clone()].fill(0.0);
                     rope[slow.clone()].fill(1.0);
                     rope[count + slow.start..count + slow.end].fill(0.0);
