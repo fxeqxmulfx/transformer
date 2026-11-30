@@ -1503,6 +1503,18 @@ check a positive logit gap on each of the 9,312 equations. The
 uses both the successful replay and the successful table check. The
 full run still requires narrower enclosures through the training steps.
 
+The native executable uses the same interval evaluator. On the
+three-worker 96-bit run, the first update took 462 seconds and returned
+a maximum weight width of 121,901,873 units of 2⁻⁹⁶, matching the
+interpreted run.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false LEAN_NUM_THREADS=3 lake build capri-intervals
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LEAN_NUM_THREADS=3 .lake/build/bin/capri-intervals 96 --replay 1 3
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out
