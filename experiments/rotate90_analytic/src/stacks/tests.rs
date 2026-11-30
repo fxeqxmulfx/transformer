@@ -7,6 +7,8 @@ use crate::initialization::Initialization;
 use crate::sweep::Placement;
 use kernite_cuda::Ptr;
 
+mod projected;
+
 /// The masks of the kernel tests: each site alone, every pair of them in some mask, and all.
 const MASKS: [u16; 20] = [
     0, 511, 1, 2, 4, 8, 16, 32, 64, 128, 256, 255, 3, 12, 28, 95, 100, 341, 407, 76,
@@ -21,7 +23,13 @@ fn weights_of(slot: usize, depth: usize) -> Vec<f32> {
 fn stacks_of(masks: &[u16], depth: usize) -> Result<(Stacks, Vec<Vec<f32>>)> {
     let cuda = Cuda::new()?;
     let slots = masks.len();
-    let mut stacks = Stacks::new(cuda, slots, depth, (2.0 * depth as f32).sqrt().recip())?;
+    let mut stacks = Stacks::new(
+        cuda,
+        slots,
+        depth,
+        (2.0 * depth as f32).sqrt().recip(),
+        Layout::Square,
+    )?;
     let weights: Vec<_> = (0..slots).map(|slot| weights_of(slot, depth)).collect();
     stacks.params.write(&weights.concat())?;
     let list: Vec<u32> = masks.iter().map(|&mask| u32::from(mask)).collect();
@@ -67,7 +75,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
     let row_losses = stacks.cuda.alloc::<f32>(slots * SCORE_LIST)?;
     let row_hits = stacks.cuda.alloc::<u32>(slots * SCORE_LIST)?;
     unsafe {
-        stacks.kernels.score::<true>(
+        stacks.kernels.score::<true, 1>(
             Grid::new(slots as u32 * PER_SLOT, gpu::SCORE_ROWS as u32),
             stacks.losses.ptr(),
             stacks.hits.ptr(),
@@ -83,6 +91,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
             DEPTH as u32,
             PER_SLOT,
             0,
+            1,
             1,
             1,
             stacks.scale,
@@ -290,7 +299,7 @@ fn gpu_compact_stack_matches_the_fp64_stack() -> Result<()> {
         let compact = Initialization::EMBEDDING_HE.weights(11, d, DEPTH)?;
         let padded = width.pad(compact.clone(), DEPTH);
         assert_eq!(width.compact(padded.clone(), DEPTH)?, compact);
-        let mut stacks = Stacks::new(Cuda::new()?, 1, DEPTH, 0.5)?;
+        let mut stacks = Stacks::new(Cuda::new()?, 1, DEPTH, 0.5, Layout::Square)?;
         stacks.channel_mean = width.channel_mean();
         stacks.restart(0, &padded)?;
         stacks.begin(&[u32::from(mask.0)], &[0], &[1])?;
@@ -368,7 +377,7 @@ impl Cases for Record {
     ) -> Result<()> {
         assert!(seconds >= 0.0);
         let steps = self.steps.entry(mask.0).or_default();
-        assert_eq!(step as usize, steps.len());
+        assert!(steps.last().is_none_or(|previous| previous.0 < step));
         steps.push((step, correct, loss.to_bits()));
         Ok(())
     }

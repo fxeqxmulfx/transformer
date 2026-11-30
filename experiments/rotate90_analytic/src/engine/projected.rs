@@ -13,7 +13,7 @@ pub(crate) fn parameters(depth: usize, hidden: usize) -> usize {
     WIDTH * (P + 2 * depth * hidden)
 }
 
-pub(super) fn initial(seed: u32, depth: usize, hidden: usize) -> Vec<f32> {
+pub(crate) fn initial(seed: u32, depth: usize, hidden: usize) -> Vec<f32> {
     let projection = WIDTH * hidden;
     let mut weights = initial_with_ffn(
         seed,

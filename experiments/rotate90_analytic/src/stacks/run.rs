@@ -1,7 +1,7 @@
 //! The schedule of slots. A mask trains in one slot from its first update to its last, and when it
 //! stops, the next mask of the queue takes the slot: no slot is without work while the queue has
 //! masks.
-use super::{CHUNK, Pending, Schedule, Stacks, Update, Width, gpu};
+use super::{CHUNK, Layout, Pending, Schedule, Stacks, Update, Width, gpu};
 use crate::activations::Activation;
 use crate::adamw_plan::AdamWPlan;
 use crate::data::{HALF, P, Row, Sampler, Split};
@@ -55,14 +55,14 @@ struct Slot {
 }
 
 /// Slots that fit the GPU's memory for a stack of `depth` layers, at most `wanted`.
-fn slots_that_fit(wanted: usize, depth: usize) -> usize {
+fn slots_that_fit(wanted: usize, depth: usize, layout: Layout) -> usize {
     let w = gpu::W;
-    let length = P * w + depth * w * w;
+    let length = layout.parameters(depth);
     let floats = 6 * length // the weights, their moments, the best ones and two gradients
         + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
         + gpu::BATCH_ROWS * w // the gradients at the operands
         + 128 * w // the keys in FP32
-        + depth * (gpu::LAYER_WORDS + w * w) // the matrices in BF16 and FP32
+        + depth * layout.tiles() * (gpu::LAYER_WORDS + w * w) // the matrices in BF16 and FP32
         + 2 * depth * gpu::TRAIN_WARPS * 1024; // the activations
     let logged = super::PARTIALS as usize + CHUNK as usize + 1;
     wanted.min(BUDGET / (4 * floats + 12 * logged)).max(1)
@@ -73,6 +73,7 @@ fn slots_that_fit(wanted: usize, depth: usize) -> usize {
 pub(crate) struct Shape {
     pub depth: usize,
     pub width: Width,
+    pub layout: Layout,
     pub scale: f32,
     pub activation: Activation,
     pub initialization: Initialization,
@@ -95,6 +96,7 @@ impl Shape {
         Self {
             depth,
             width: Width::FULL,
+            layout: Layout::Square,
             scale: (2.0 * scale_depth as f32).sqrt().recip(),
             activation: Activation::RELU,
             initialization: Initialization::BASELINE,
@@ -116,12 +118,21 @@ pub(crate) fn run(
     capacity: usize,
     cases: &mut impl Cases,
 ) -> Result<()> {
-    let weights = shape.initialization.weights(
-        shape.training.seed.unwrap_or(seed),
-        shape.width.get(),
-        shape.depth,
-    )?;
-    let weights = shape.width.pad(weights, shape.depth);
+    let weight_seed = shape.training.seed.unwrap_or(seed);
+    let weights = match shape.layout {
+        Layout::Square => {
+            let weights =
+                shape
+                    .initialization
+                    .weights(weight_seed, shape.width.get(), shape.depth)?;
+            shape.width.pad(weights, shape.depth)
+        }
+        Layout::Projected64 => Layout::pack_projected(&crate::engine::projected_initial(
+            weight_seed,
+            shape.depth,
+            64,
+        )),
+    };
     run_from(
         &weights, shape, seed, cap, optimizer, pending, capacity, cases,
     )
@@ -155,8 +166,8 @@ pub(super) fn run_from(
         activation,
         ..
     } = shape;
-    let slots = slots_that_fit(capacity.min(pending.len()), depth);
-    let mut stacks = Stacks::new(cuda, slots, depth, scale)?;
+    let slots = slots_that_fit(capacity.min(pending.len()), depth, shape.layout);
+    let mut stacks = Stacks::new(cuda, slots, depth, scale, shape.layout)?;
     stacks.activation = activation;
     stacks.channel_mean = shape.width.channel_mean();
     let schedule = Schedule::new(
@@ -167,12 +178,20 @@ pub(super) fn run_from(
         shape.update,
     )?;
     drop(batches);
+    let width = match shape.layout {
+        Layout::Square => shape.width.get().to_string(),
+        Layout::Projected64 => "32 with FFN width 64".to_owned(),
+    };
+    let parameters = match shape.layout {
+        Layout::Square => shape.width.parameters(depth),
+        Layout::Projected64 => shape.layout.parameters(depth),
+    };
     println!(
         "Depth {depth}, width {}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
-        shape.width.get(),
+        width,
         pending.len(),
         stacks.cuda.name(),
-        shape.width.parameters(depth),
+        parameters,
         optimizer.learning_rate,
         optimizer.weight_decay
     );
@@ -229,8 +248,13 @@ pub(super) fn run_from(
             stacks.train(&schedule, column)?;
             stacks.update::<false>(&schedule, column)?;
             stacks.refresh()?;
-            stacks.score(&schedule, column, false)?;
-            stacks.finish(column, &schedule, false)?;
+            if taken.iter().flatten().any(|slot| {
+                let step = slot.base + column + 1;
+                step <= cap && shape.layout.scores(step, cap)
+            }) {
+                stacks.score(&schedule, column, false)?;
+                stacks.finish(column, &schedule, false)?;
+            }
             marks[column as usize + 1].record()?;
         }
         let log = stacks.read_log(slots)?;
@@ -261,6 +285,9 @@ pub(super) fn run_from(
                 if step > cap {
                     break;
                 }
+                if !shape.layout.scores(step, cap) {
+                    continue;
+                }
                 if !loss.is_finite() {
                     cases.nonfinite(mask, step)?;
                     stopped = true;
@@ -288,7 +315,10 @@ pub(super) fn run_from(
             if stopped {
                 let best = busy
                     .scored
-                    .then(|| shape.width.compact(stacks.best(slot)?, depth))
+                    .then(|| match shape.layout {
+                        Layout::Square => shape.width.compact(stacks.best(slot)?, depth),
+                        Layout::Projected64 => Ok(Layout::unpack_projected(stacks.best(slot)?)),
+                    })
                     .transpose()?;
                 taken[slot] = None;
                 cases.finished(mask, best)?;

@@ -14,6 +14,7 @@ use kernite_cuda::{Buffer, Cuda, Grid};
 
 #[cfg(test)]
 mod energy_calibration;
+mod layout;
 #[cfg(test)]
 mod plain;
 mod program;
@@ -23,6 +24,7 @@ mod scale_gradient;
 #[cfg(test)]
 mod tests;
 mod width;
+pub(crate) use layout::Layout;
 pub(crate) use program::kernels as gpu;
 pub(crate) use run::{Cases, Shape, TrainingOptions, run};
 pub(crate) use width::Width;
@@ -121,6 +123,7 @@ pub(crate) struct Stacks {
     kernels: gpu::Kernels,
     slots: usize,
     depth: usize,
+    layout: Layout,
     /// Floats of the weights of a slot: E, then the matrices.
     length: usize,
     scale: f32,
@@ -161,14 +164,16 @@ pub(crate) struct Stacks {
 
 impl Stacks {
     /// Room for `slots` masks of a stack of `depth` layers, whose branches are added with `scale`.
-    pub(crate) fn new(cuda: Cuda, slots: usize, depth: usize, scale: f32) -> Result<Self> {
+    fn new(cuda: Cuda, slots: usize, depth: usize, scale: f32, layout: Layout) -> Result<Self> {
         let kernels = gpu::Kernels::load(&cuda)?;
-        let length = P * gpu::W + depth * gpu::W * gpu::W;
+        let matrices = depth * layout.tiles();
+        let length = layout.parameters(depth);
         let log = slots * (CHUNK as usize + 1);
         let mut result = Self {
             kernels,
             slots,
             depth,
+            layout,
             length,
             scale,
             channel_mean: Width::FULL.channel_mean(),
@@ -184,8 +189,8 @@ impl Stacks {
             tables: cuda.alloc(slots * gpu::TABLE)?,
             keys: cuda.alloc(slots * gpu::KEY_WORDS)?,
             class_tiles: cuda.alloc(slots * 128 * gpu::W)?,
-            matrix_tiles: cuda.alloc(slots * depth * gpu::W * gpu::W)?,
-            fragments: cuda.alloc(slots * depth * gpu::LAYER_WORDS)?,
+            matrix_tiles: cuda.alloc(slots * matrices * gpu::W * gpu::W)?,
+            fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
             grads: cuda.alloc(2 * slots * length)?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
             draws: cuda.alloc(slots * gpu::BATCH_ROWS * gpu::W)?,
@@ -262,7 +267,8 @@ impl Stacks {
 
     /// The operand tables and keys, and the weights of the layers, from the parameters.
     fn refresh(&self) -> Result<()> {
-        let layers = (self.slots * self.depth) as u32;
+        let matrices = (self.depth * self.layout.tiles()) as u32;
+        let grid = Grid::new(self.slots as u32 * matrices, 128);
         unsafe {
             self.kernels.tables(
                 Grid::new(self.slots as u32, P as u32),
@@ -275,18 +281,18 @@ impl Stacks {
                 self.channel_mean,
             )?;
             self.kernels.weights(
-                Grid::new(layers, 128),
+                grid,
                 self.fragments.ptr(),
                 self.params.ptr(),
                 self.stride(),
-                self.depth as u32,
+                matrices,
             )?;
             self.kernels.tiles(
-                Grid::new(layers, 128),
+                grid,
                 self.matrix_tiles.ptr(),
                 self.params.ptr(),
                 self.stride(),
-                self.depth as u32,
+                matrices,
             )?;
         }
         Ok(())
@@ -294,10 +300,17 @@ impl Stacks {
 
     /// Forward and backward of the batches that the slots take in this column.
     fn train(&self, schedule: &Schedule, column: u32) -> Result<()> {
+        match self.layout {
+            Layout::Square => self.train_layout::<1>(schedule, column),
+            Layout::Projected64 => self.train_layout::<4>(schedule, column),
+        }
+    }
+
+    fn train_layout<const TILES: usize>(&self, schedule: &Schedule, column: u32) -> Result<()> {
         let grid = Grid::new(2 * self.slots as u32, gpu::TRAIN_THREADS as u32)
             .with_shared(gpu::TRAIN_SHARED as u32);
         unsafe {
-            self.kernels.train(
+            self.kernels.train::<TILES>(
                 grid,
                 self.grads.ptr(),
                 self.dkeys.ptr(),
@@ -337,7 +350,7 @@ impl Stacks {
         schedule: &Schedule,
         column: u32,
     ) -> Result<()> {
-        let layers = (self.slots * self.depth) as u32;
+        let matrices = (self.depth * self.layout.tiles()) as u32;
         let first = schedule.batches.at(0);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
@@ -366,7 +379,7 @@ impl Stacks {
                 self.channel_mean,
             )?;
             self.kernels.update_matrices::<PROBE, SGD>(
-                Grid::new(layers, 128),
+                Grid::new(self.slots as u32 * matrices, 128),
                 self.params.ptr(),
                 self.moments.ptr(),
                 self.variances.ptr(),
@@ -377,7 +390,7 @@ impl Stacks {
                 schedule.counts.ptr(),
                 schedule.scalars.ptr(),
                 self.stride(),
-                self.depth as u32,
+                matrices,
                 column,
                 schedule.cap,
                 first_mix,
@@ -392,11 +405,23 @@ impl Stacks {
     /// Score the held-out equations, a column of each slot, or with `init` the slots that are
     /// fresh before their first update.
     fn score(&self, schedule: &Schedule, column: u32, init: bool) -> Result<()> {
+        match self.layout {
+            Layout::Square => self.score_layout::<1>(schedule, column, init),
+            Layout::Projected64 => self.score_layout::<4>(schedule, column, init),
+        }
+    }
+
+    fn score_layout<const TILES: usize>(
+        &self,
+        schedule: &Schedule,
+        column: u32,
+        init: bool,
+    ) -> Result<()> {
         let grid = Grid::new(self.slots as u32 * PER_SLOT, gpu::SCORE_ROWS as u32);
         // The probing pointers are not read by the instances that score runs do.
         let none = kernite_cuda::Ptr::new(0);
         unsafe {
-            self.kernels.score::<false>(
+            self.kernels.score::<false, TILES>(
                 grid,
                 self.losses.ptr(),
                 self.hits.ptr(),
@@ -413,6 +438,7 @@ impl Stacks {
                 PER_SLOT,
                 column,
                 schedule.cap,
+                self.layout.score_every(),
                 u32::from(init),
                 self.scale,
                 self.activation.0,
@@ -440,6 +466,7 @@ impl Stacks {
                 CHUNK + 1,
                 column,
                 schedule.cap,
+                self.layout.score_every(),
                 u32::from(schedule.update.stop_at_perfect()),
                 u32::from(init),
                 PARTIALS,

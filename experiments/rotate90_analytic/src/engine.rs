@@ -12,7 +12,7 @@ mod projected;
 mod stack;
 use stack::Stack;
 
-pub(crate) use projected::parameters as projected_parameters;
+pub(crate) use projected::{initial as projected_initial, parameters as projected_parameters};
 
 type F = Buffer<f32>;
 type Address = Ptr<f32>;

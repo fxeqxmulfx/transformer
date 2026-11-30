@@ -136,6 +136,7 @@ pub(crate) fn run_capri_mini(
         directory,
         ffn_width,
         &[Placement::ROTATE90_W32_HIDDEN_NORM.0],
+        false,
     )
 }
 
@@ -153,6 +154,7 @@ pub(crate) fn run_projected_norms(
         directory,
         ffn_width,
         &Placement::PROJECTED_NORMS,
+        ffn_width == 64,
     )
 }
 
@@ -163,16 +165,25 @@ fn run_projected(
     directory: &Path,
     ffn_width: usize,
     masks: &[u16],
+    fused: bool,
 ) -> Result<()> {
-    const SCORE_EVERY: u32 = 10;
     if !matches!(ffn_width, 64 | 128 | 256) {
         return Err("expected a projected FFN width of 64, 128 or 256".into());
     }
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
+    let (version, score_every, forward) = if fused {
+        (
+            "rotate90-capri-projected-fused-v1",
+            stacks::Layout::Projected64.score_every(),
+            "tensor-core-bf16",
+        )
+    } else {
+        ("rotate90-capri-projected-v1", 10, "bf16-operands-fp32-gemm")
+    };
     let protocol = format!(
-        "rotate90-capri-projected-v1\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\n{optimizer}forward=bf16-operands-fp32-gemm\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks={masks:?}\n",
+        "{version}\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={score_every}\n{optimizer}forward={forward}\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks={masks:?}\n",
         Initialization::EMBEDDING_HE.0,
         optimizer = optimizer_record(OPTIMIZER),
     );
@@ -181,7 +192,7 @@ fn run_projected(
             directory,
             seed,
             cap,
-            score_every: SCORE_EVERY,
+            score_every,
             depth: Some(depth),
             width: Width::FULL,
             projected_width: Some(ffn_width),
@@ -193,9 +204,25 @@ fn run_projected(
         &protocol,
         masks.iter().copied(),
         |pending, cases| {
+            if fused {
+                let shape = stacks::Shape {
+                    layout: stacks::Layout::Projected64,
+                    initialization: Initialization::EMBEDDING_HE,
+                    ..stacks::Shape::at_depth(usize::from(depth.get()))
+                };
+                return stacks::run(
+                    shape,
+                    seed,
+                    cap,
+                    OPTIMIZER,
+                    pending.into(),
+                    masks.len(),
+                    cases,
+                );
+            }
             for mask in pending {
                 let arm = Arm::CapriProjectedStack(depth, ffn_width, mask);
-                train_dense(arm, seed, cap, SCORE_EVERY, mask, cases, |gpu, step| {
+                train_dense(arm, seed, cap, score_every, mask, cases, |gpu, step| {
                     gpu.update(step, OPTIMIZER)
                 })?;
             }
