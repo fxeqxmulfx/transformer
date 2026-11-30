@@ -32895,7 +32895,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`replayHistoryPrefix_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniHistoryReplay.lean#L156) | theorem | proved |
 | [`seed11_converges_of_history_replay`](src/Transformer/Grokking/FiniteRecovery/CapriMiniHistoryReplay.lean#L179) | theorem | proved |
 
-**[Transformer.Grokking.FiniteRecovery.CapriMiniReplay](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)** — 306 lines
+**[Transformer.Grokking.FiniteRecovery.CapriMiniReplay](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)** — 307 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -32914,16 +32914,16 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`replayStepFromBatch_eq`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L118) | theorem | proved |
 | [`replayGradientStep_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L137) | theorem | proved |
 | [`replayAdvance`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L207) | def |  |
-| [`replayGain_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L212) | theorem | proved |
-| [`replayBatchGradient_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L221) | theorem | proved |
-| [`replayGuardedBatchGradient_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L228) | theorem | proved |
-| [`replayAdvance_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L235) | theorem | proved |
-| [`replayPrefix`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L254) | def |  |
-| [`replayPrefix_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L259) | theorem | proved |
-| [`seed11_prefix_weights`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L272) | theorem | proved |
-| [`seed11_converges_of_replay`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L282) | theorem | proved |
-| [`seed11_endpoint_weights_eq_previous`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L291) | theorem | proved |
-| [`seed11_converges_of_replay_before_zero`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L298) | theorem | proved |
+| [`replayGain_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L213) | theorem | proved |
+| [`replayBatchGradient_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L222) | theorem | proved |
+| [`replayGuardedBatchGradient_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L229) | theorem | proved |
+| [`replayAdvance_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L236) | theorem | proved |
+| [`replayPrefix`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L255) | def |  |
+| [`replayPrefix_sound`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L260) | theorem | proved |
+| [`seed11_prefix_weights`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L273) | theorem | proved |
+| [`seed11_converges_of_replay`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L283) | theorem | proved |
+| [`seed11_endpoint_weights_eq_previous`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L292) | theorem | proved |
+| [`seed11_converges_of_replay_before_zero`](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean#L299) | theorem | proved |
 
 **[Transformer.Grokking.FiniteRecovery.CapriMiniReplaySegment](src/Transformer/Grokking/FiniteRecovery/CapriMiniReplaySegment.lean)** — 181 lines
 

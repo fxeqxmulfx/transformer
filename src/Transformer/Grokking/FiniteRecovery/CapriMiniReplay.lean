@@ -209,7 +209,8 @@ def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Opti
     (fineBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayGradientStep completed R sampler)
 
-private theorem replayGain_sound (bits : ℕ) :
+/-- The quarter-scale enclosure for the eight-layer replay's residual gain. -/
+theorem replayGain_sound (bits : ℕ) :
     (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
   have he : residualGain 8 = 1 / 4 := by
     unfold residualGain

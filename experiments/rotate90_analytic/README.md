@@ -1707,6 +1707,29 @@ LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$checkpoint_dir/Seed11FirstBatch.lean"
 ```
 
+The forward trace checks each normalization frame and signed transport
+for a scheduled training row. Its enclosure theorem uses the recorded
+weight intervals as hypotheses about the real weights. At update zero,
+`--initial-block` checks the input and first matrix against the actual
+initializer and proves the first block enclosure without hypotheses.
+For the first training row at 192 replay bits, the full forward trace
+checked in 164 seconds at 5.8 GiB peak resident memory. The closed first
+block proof checked in 153 seconds at 3.9 GiB.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build capri-intervals
+prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 192 \
+  --replay-history 0 --save "$checkpoint_dir/update-0.jsonl"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniEmitForwardTrace.lean 192 "$checkpoint_dir/update-0.jsonl" 0 \
+  > "$checkpoint_dir/ForwardRow750.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$checkpoint_dir/ForwardRow750.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniEmitForwardTrace.lean --initial-block 192 "$checkpoint_dir/update-0.jsonl" 0 \
+  > "$checkpoint_dir/InitialBlockRow750.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$checkpoint_dir/InitialBlockRow750.lean"
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out
