@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.ExpBounds
+public import Transformer.Rotate90.CapriMini.ExpFastBounds
 public import Batteries.Data.Vector.Lemmas
 
 /-!
@@ -107,7 +107,7 @@ theorem probabilitiesFromExp_sound {n : ℕ} {e : Vector (DyadicBounds bits) n}
 /-- Materialize the exponential enclosures with enough range reduction for each logit. -/
 def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
     Option (Vector (DyadicBounds bits) n) :=
-  let bounds := Vector.ofFn fun i => (X.get i).expAdaptiveBounds terms halvings
+  let bounds := Vector.ofFn fun i => (X.get i).expReplayBounds terms halvings
   if (List.finRange n).all fun i => (bounds.get i).isSome then
     some (bounds.map fun v => v.getD (.exact 0 bits))
   else none
@@ -116,7 +116,7 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
     (h : exponentialRowBounds X terms halvings = some E) :
     ∀ i, (E.get i).Holds (Real.exp (z i)) := by
-  let bounds := Vector.ofFn fun i => (X.get i).expAdaptiveBounds terms halvings
+  let bounds := Vector.ofFn fun i => (X.get i).expReplayBounds terms halvings
   change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
     some (bounds.map fun v => v.getD (.exact 0 bits)) else none) = some E at h
   by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
@@ -125,10 +125,10 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     rw [← hP]
     intro i
     have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
-    cases he : (X.get i).expAdaptiveBounds terms halvings with
+    cases he : (X.get i).expReplayBounds terms halvings with
     | none => simp [bounds, he] at hi
     | some e =>
-      simpa [bounds, he] using DyadicBounds.expAdaptiveBounds_sound (hx i) he
+      simpa [bounds, he] using DyadicBounds.expReplayBounds_sound (hx i) he
   · rw [ite_eq_right hAll] at h
     cases h
 

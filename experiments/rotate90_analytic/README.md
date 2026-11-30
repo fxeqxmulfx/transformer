@@ -1318,6 +1318,17 @@ positive lower bound. Lean verifies that logits 0 and −350 at 96 bits
 give the second class a probability upper bound of at most two grid units.
 [Softmax bounds](../../src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)
 
+At 1,024 or more fractional bits the exponential checker uses additional
+halvings to reduce the Taylor remainder. A finer working grid limits
+rounding error in the subsequent squarings. Across 97 logits from 0 to −336,
+the 32,768-bit prototype took 19.3 seconds compared with 126.6 seconds
+for the ordinary Taylor evaluation. The maximum width fell from 95
+to two grid units.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniExpBench.lean
+```
+
 The [root-variance recurrence](../../src/Transformer/Rotate90/CapriMini/VarianceBounds.lean)
 agrees with the square root of the actual AdamW second buffer.
 

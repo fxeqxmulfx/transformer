@@ -42,12 +42,8 @@ def expSmallBounds (x : DyadicBounds bits) (terms : ℕ) : DyadicBounds bits :=
   let polynomial := expNearBounds x terms (exact 0 bits)
   polynomial.widen (rational 2 terms.factorial bits)
 
-theorem expSmallBounds_sound {X : DyadicBounds bits} {x : ℝ}
-    (hx : X.Holds x) (hsmall : |x| ≤ 1) {terms : ℕ} (hterms : 0 < terms) :
-    (expSmallBounds X terms).Holds (Real.exp x) := by
-  let p := Real.expNear terms x 0
-  have hz : (exact 0 bits).Holds (0 : ℝ) := by simpa using exact_sound 0 bits
-  have hpoly := expNearBounds_sound hx hz terms
+theorem expNear_remainder_le {x : ℝ} (hsmall : |x| ≤ 1) {terms : ℕ} (hterms : 0 < terms) :
+    |Real.exp x - Real.expNear terms x 0| ≤ |x| ^ terms * (2 / (terms.factorial : ℝ)) := by
   have hfact : 0 < (terms.factorial : ℝ) := by exact_mod_cast Nat.factorial_pos terms
   have hn : 0 < (terms : ℝ) := by exact_mod_cast hterms
   have hn₁ : (1 : ℝ) ≤ terms := by exact_mod_cast hterms
@@ -55,19 +51,22 @@ theorem expSmallBounds_sound {X : DyadicBounds bits} {x : ℝ}
       2 / (terms.factorial : ℝ) := by
     rw [div_le_div_iff₀ (mul_pos hfact hn) hfact, Nat.cast_succ]
     nlinarith [mul_nonneg (sub_nonneg.mpr hn₁) hfact.le]
-  have hb0 : 0 ≤ (terms.succ : ℝ) / ((terms.factorial : ℝ) * terms) := by positivity
+  have h : |Real.exp x - Real.expNear terms x 0| ≤
+      |x| ^ terms * ((terms.succ : ℝ) / ((terms.factorial : ℝ) * terms)) := by
+    simpa [Real.expNear] using Real.exp_bound hsmall hterms
+  exact h.trans (mul_le_mul_of_nonneg_left hb (by positivity))
+
+theorem expSmallBounds_sound {X : DyadicBounds bits} {x : ℝ}
+    (hx : X.Holds x) (hsmall : |x| ≤ 1) {terms : ℕ} (hterms : 0 < terms) :
+    (expSmallBounds X terms).Holds (Real.exp x) := by
+  have hz : (exact 0 bits).Holds (0 : ℝ) := by simpa using exact_sound 0 bits
+  have hpoly := expNearBounds_sound hx hz terms
   have harr := pow_le_one₀ (abs_nonneg x) hsmall (n := terms)
-  have herror : |Real.exp x - p| ≤ 2 / (terms.factorial : ℝ) := by
-    have h : |Real.exp x - p| ≤
-        |x| ^ terms * ((terms.succ : ℝ) / ((terms.factorial : ℝ) * terms)) := by
-      simpa [p, Real.expNear] using Real.exp_bound hsmall hterms
-    have hunit : |x| ^ terms * ((terms.succ : ℝ) / ((terms.factorial : ℝ) * terms)) ≤
-        (terms.succ : ℝ) / ((terms.factorial : ℝ) * terms) := by
-      simpa using mul_le_mul_of_nonneg_right harr hb0
-    exact h.trans (hunit.trans hb)
+  have herror := (expNear_remainder_le hsmall hterms).trans
+    (mul_le_mul_of_nonneg_right harr (by positivity))
   have h2 : (rational 2 terms.factorial bits).Holds (2 / (terms.factorial : ℝ)) := by
     simpa using rational_sound 2 terms.factorial (by exact_mod_cast Nat.factorial_pos terms) bits
-  exact widen_sound hpoly h2 herror
+  exact widen_sound hpoly h2 (by simpa only [one_mul] using herror)
 
 /-- Reconstruct the exponential after halving its argument. -/
 def expSquares : ℕ → DyadicBounds bits → DyadicBounds bits
