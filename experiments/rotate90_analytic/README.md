@@ -1516,6 +1516,18 @@ systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
   env LEAN_NUM_THREADS=3 .lake/build/bin/capri-intervals 96 --replay 1 3
 ```
 
+The history replay uses the same batches and WSD coefficients. It
+propagates each gradient error jointly through the weight and both
+AdamW moments, keeps the most recent terms, and encloses the older
+terms by intervals. Lean proves the replay invariant and checks a
+two-step scalar warmup example where carrying the history narrows
+the weight enclosure.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LEAN_NUM_THREADS=3 .lake/build/bin/capri-intervals 96 --replay-history 2 3
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

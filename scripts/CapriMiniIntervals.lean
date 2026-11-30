@@ -1,5 +1,5 @@
 import Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
-import Transformer.Grokking.FiniteRecovery.CapriMiniReplay
+import Transformer.Grokking.FiniteRecovery.CapriMiniHistoryReplay
 
 /-!
 # Evaluate the proof-backed capri-mini initialization and softmax
@@ -8,6 +8,7 @@ Run with LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniInterval
 Pass --first-batch to also evaluate the first 512 training rows of seed 11.
 Pass --first-step to bound the gradient and all weights after one AdamW update.
 Pass --replay UPDATES to carry the sampler and both moments through WSD.
+Pass --replay-history UPDATES to also retain shared AdamW error terms.
 An optional WORKERS argument runs the independent row chunks in parallel.
 For update 6,000, the script checks the full division table using the
 weights at update 5,999, since the final learning rate is zero.
@@ -110,26 +111,31 @@ private def batchGradientParallel {bits : Nat} (W : Paired.WeightBox 6 8 bits) (
     sum.divNat batch.length
 
 open Transformer.Grokking.FiniteRecovery.CapriMini in
-private def replayAdvanceParallel {bits : Nat} (terms completed workers : Nat)
-    (R : ReplayState bits) : IO (Option (ReplayState bits)) := do
-  let some (sampler, batch) := scheduledBatch fullTraining completed R.table R.sampler | return none
-  let gradient ← batchGradientParallel R.weights terms workers batch
-  return gradient.bind (replayGradientStep completed R sampler)
-
-open Transformer.Grokking.FiniteRecovery.CapriMini in
-private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (updates workers : Nat) : IO Unit := do
+private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (updates workers : Nat)
+    (keepHistory : Bool) : IO Unit := do
   let W : Paired.WeightBox 6 8 bits := fun i => weights[Paired.coordinateOffset i]!
   let some initial := replayStart W
     | throw (IO.userError "seed-11 replay initialization failed")
   let terms := replayTerms bits
   let start ← IO.monoMsNow
   let mut state := initial
+  let mut history := if keepHistory then some (replayHistoryStart initial) else none
   for completed in [0:min updates 5999] do
-    let result ← if workers == 1 then pure (replayAdvance terms 5 completed state) else
-      replayAdvanceParallel terms completed workers state
-    let some next := result
-      | throw (IO.userError s!"interval range check failed on update {completed + 1}")
+    let some (sampler, batch) := scheduledBatch fullTraining completed state.table state.sampler
+      | throw (IO.userError s!"sampler failed on update {completed + 1}")
+    let gradient ← if workers == 1 then
+      pure (Paired.batchGradientBounds state.weights (.rational 1 4 bits) terms 5 batch)
+    else batchGradientParallel state.weights terms workers batch
+    let some G := gradient
+      | throw (IO.userError s!"gradient range check failed on update {completed + 1}")
+    let result : Option (ReplayState bits × Option (HistoryReplayState bits)) := match history with
+      | none => (replayGradientStep completed state sampler G).map fun R => (R, none)
+      | some H => (replayHistoryGradientStep completed H sampler G).map fun R =>
+        (HistoryReplayState.base R, some R)
+    let some (next, nextHistory) := result
+      | throw (IO.userError s!"optimizer range check failed on update {completed + 1}")
     state := next
+    history := nextHistory
     let width := state.optimizer.toArray.foldl
       (fun width entry => max width (entry.parameter.hi - entry.parameter.lo).toNat) 0
     let elapsed := (← IO.monoMsNow) - start
@@ -148,18 +154,21 @@ def main (args : List String) : IO Unit := do
     | [arg] => pure (arg, "", 0, 1)
     | [arg, "--first-batch"] => pure (arg, "--first-batch", 0, 1)
     | [arg, "--first-step"] => pure (arg, "--first-step", 0, 1)
-    | [arg, "--replay", text] | [arg, "--replay", text, _] =>
+    | [arg, mode, text] | [arg, mode, text, _] =>
+      unless mode == "--replay" || mode == "--replay-history" do
+        throw (IO.userError "expected --replay or --replay-history before UPDATES")
       match text.toNat? with
       | some n =>
         unless 0 < n && n ≤ 6000 do
           throw (IO.userError "expected an update count from 1 to 6000")
         match (args[3]?.getD "1").toNat? with
         | some workers =>
-          if 0 < workers then pure (arg, "--replay", n, workers)
+          if 0 < workers then pure (arg, mode, n, workers)
           else throw (IO.userError "expected a positive worker count")
         | none => throw (IO.userError "expected a natural number for WORKERS")
       | none => throw (IO.userError "expected a natural number for UPDATES")
-    | _ => throw (IO.userError "expected BITS [--first-batch | --first-step | --replay UPDATES [WORKERS]]")
+    | _ => throw (IO.userError
+        "expected BITS [--first-batch | --first-step | (--replay | --replay-history) UPDATES [WORKERS]]")
   let some bits := arg.toNat? | throw (IO.userError "expected a natural number for BITS")
   unless 24 ≤ bits do
     throw (IO.userError "expected at least 24 fractional bits")
@@ -174,5 +183,5 @@ def main (args : List String) : IO Unit := do
     let (gradientWidth, weightWidth) ← firstStepWidths weights
     IO.println s!"2,316 first-batch gradients: maximum width {gradientWidth} × 2^(-{bits})"
     IO.println s!"2,316 weights after one AdamW update: maximum width {weightWidth} × 2^(-{bits})"
-  if mode == "--replay" then
-    runReplay weights updates workers
+  if mode == "--replay" || mode == "--replay-history" then
+    runReplay weights updates workers (mode == "--replay-history")
