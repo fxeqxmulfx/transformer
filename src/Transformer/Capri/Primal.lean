@@ -147,11 +147,11 @@ private theorem replay_value (mode : Position) (w : Weights s Jet) (pre : Stream
     simp only [readMessage, values, rms_value]
     rw [← same]
 
-private theorem hidden_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
-    (x : ℕ → Token s) :
-    (fun t => values (hidden jetOps mode p w x t)) =
-      hidden realOps mode p (values w) x := by
-  unfold hidden
+private theorem hiddenRows_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
+    (x : Stream s Jet) :
+    (fun t => values (hiddenRows jetOps mode p w x t)) =
+      hiddenRows realOps mode p (values w) (fun t => values (x t)) := by
+  unfold hiddenRows
   split
   · exact block_value _ _ _ _
   · simp only [block_value]
@@ -160,17 +160,28 @@ private theorem hidden_value (mode : Position) (p : MiddlePasses) (w : Weights s
     · rw [replay_value, block_value]
     · exact block_value _ _ _ _
 
+/-- The primal component of an exported latent equals the real forward row. -/
+theorem summaryRow_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
+    (x : Stream s Jet) (t : ℕ) :
+    values (summaryRow jetOps mode p w x t) =
+      summaryRow realOps mode p (values w) (fun i => values (x i)) t := by
+  simp only [summaryRow, rms_values]
+  rw [congrFun (hiddenRows_value mode p w x) t]
+
+/-- The row-input directional decoder preserves the exact real readout. -/
+theorem logitsRows_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
+    (x : Stream s Jet) (t : ℕ) (q : Token s) :
+    (logitsRows jetOps mode p w x t q).1 =
+      logitsRows realOps mode p (values w) (fun i => values (x i)) t q := by
+  simp only [logitsRows, dot_value, summaryRow_value]
+  rfl
+
 /-- The forward value returned by the directional evaluator equals
 the real decoder, with all rotary modes and pass budgets included. -/
 theorem logits_value (mode : Position) (p : MiddlePasses) (w : Weights s Jet)
     (x : ℕ → Token s) (t : ℕ) (q : Token s) :
-    (logits jetOps mode p w x t q).1 = logits realOps mode p (fun i => (w i).1) x t q := by
-  have same := congrFun (hidden_value mode p w x) t
-  simp only [logits, dot_value]
-  congr 1
-  funext j
-  simp only [values, rms_value]
-  rw [same]
+    (logits jetOps mode p w x t q).1 = logits realOps mode p (fun i => (w i).1) x t q :=
+  logitsRows_value mode p w (fun i => embedRow w (x i)) t q
 
 private theorem exampleLoss_value (mode : Position) (p : MiddlePasses)
     (w : Weights s Jet) (ex : Example s) :

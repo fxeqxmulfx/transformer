@@ -23,7 +23,7 @@ noncomputable def positionedHead (op : Ops A) (mode : Position) (w : Weights s A
   match mode with
   | .noPe | .inklingBias => n
   | _ => fun (side, j) =>
-      let angle := op.mul (op.constant t) (frequency op mode w j)
+      let angle := op.mul (op.constant (mode.bandCoordinate t j)) (frequency op mode w j)
       let c := op.cos angle
       let sn := op.sin angle
       if side.val = 0 then op.mul c (n (0, j)) - op.mul sn (n (1, j))

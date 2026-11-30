@@ -64,13 +64,33 @@ inductive Coordinate (s : Shape)
 
 abbrev Weights (s : Shape) (A : Type := ℝ) := Coordinate s → A
 
+/-- Row and column coordinates, in the same order as the native axial table. -/
+abbrev GridPoint := ℤ × ℤ
+
+/-- Even rotary bands follow the row. Odd bands follow the column. -/
+def bandAxis {s : Shape} (j : Band s) : Fin 2 := ⟨j.val % 2, Nat.mod_lt _ (by decide)⟩
+
 inductive Position where
   | capri | noPe | rope | partialRope | leRoPE | inklingBias
+  | leRoPE2D (points : List GridPoint)
   deriving DecidableEq
 
 def Position.learnsFrequency : Position → Bool
-  | .capri | .leRoPE => true
+  | .capri | .leRoPE | .leRoPE2D _ => true
   | .noPe | .rope | .partialRope | .inklingBias => false
+
+/-- LeRoPE's separate clipped, decay-free group is shared by both geometries. -/
+def Position.clipsFrequency : Position → Bool
+  | .leRoPE | .leRoPE2D _ => true
+  | _ => false
+
+/-- A geometry supplies angles only. Causal order is still the sequence order. -/
+def Position.bandCoordinate {s : Shape} (mode : Position) (t : ℕ) (j : Band s) : ℝ :=
+  match mode with
+  | .leRoPE2D points =>
+    let point := points[t]?.getD (0, 0)
+    if (bandAxis j).val = 0 then point.1 else point.2
+  | _ => t
 
 /-- The specification evaluates the same expression with real values or with a
 value and its directional derivative. Only nonlinear scalar operations
@@ -129,7 +149,7 @@ noncomputable def frequency (op : Ops A) (mode : Position)
     (w : Weights s A) (j : Band s) : A :=
   let base := op.constant (baseFrequency s j)
   match mode with
-  | .capri | .leRoPE => op.mul base (op.exp (w (.frequency j)))
+  | .capri | .leRoPE | .leRoPE2D _ => op.mul base (op.exp (w (.frequency j)))
   | .rope => base
   | .partialRope => if j.val < 3 * (s.bands : ℕ) / 4 then base else 0
   | .noPe | .inklingBias => 0

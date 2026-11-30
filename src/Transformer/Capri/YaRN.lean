@@ -37,34 +37,47 @@ theorem yarnLogitGain_default (training document : ℕ+) :
   ring
 
 /-- The scaled log-frequency offsets and SSMax head scales used for the
-current document. Every other coordinate is read directly from the checkpoint. -/
-noncomputable def yarnInferenceWeights (training document : ℕ+) (c : ℝ)
+current geometry. Extents may vary by rotary band. -/
+noncomputable def yarnWeightView (training document : Band s → ℕ+) (gain : ℝ)
     (w : Weights s) : Weights s
   | .frequency j =>
     let φ := frequency realOps .leRoPE w j
-    let ψ := yarnFrequency φ (contextScale (training : ℕ) (document : ℕ)) (training : ℕ)
+    let L := (training j : ℕ)
+    let ψ := yarnFrequency φ (contextScale L (document j : ℕ)) L
     w (.frequency j) + Real.log (ψ / φ)
-  | .scoreScale l h => yarnLogitGain training document c * w (.scoreScale l h)
+  | .scoreScale l h => gain * w (.scoreScale l h)
   | i => w i
+
+/-- Appendix D.2 uses the same training and document lengths on every 1D band. -/
+noncomputable def yarnInferenceWeights (training document : ℕ+) (c : ℝ)
+    (w : Weights s) : Weights s :=
+  yarnWeightView (fun _ => training) (fun _ => document) (yarnLogitGain training document c) w
 
 private theorem learnedFrequency_pos (w : Weights s) (j : Band s) :
     0 < frequency realOps .leRoPE w j :=
   mul_pos (Real.rpow_pos_of_pos (by norm_num) _) (Real.exp_pos _)
 
-/-- In LeRoPE Appendix D.2 the band rotation count uses the learned
-frequency. The transformed log-offset produces exactly its NTK-by-parts frequency. -/
-theorem frequency_yarn (training document : ℕ+) (c : ℝ) (w : Weights s) (j : Band s) :
-    frequency realOps .leRoPE (yarnInferenceWeights training document c w) j =
+/-- The transformed log-offset produces the NTK-by-parts frequency at the band's extents. -/
+theorem frequency_yarnWeightView (training document : Band s → ℕ+) (gain : ℝ)
+    (w : Weights s) (j : Band s) :
+    frequency realOps .leRoPE (yarnWeightView training document gain w) j =
       yarnFrequency (frequency realOps .leRoPE w j)
-        (contextScale (training : ℕ) (document : ℕ)) (training : ℕ) := by
+        (contextScale (training j : ℕ) (document j : ℕ)) (training j : ℕ) := by
   let φ := frequency realOps .leRoPE w j
-  let ψ := yarnFrequency φ (contextScale (training : ℕ) (document : ℕ)) (training : ℕ)
+  let ψ := yarnFrequency φ (contextScale (training j : ℕ) (document j : ℕ)) (training j : ℕ)
   have hφ : 0 < φ := learnedFrequency_pos w j
   have hψ : 0 < ψ := yarn_frequency_positive hφ (context_scale_ge_one _ _) _
   change baseFrequency s j * Real.exp (w (.frequency j) + Real.log (ψ / φ)) = ψ
   rw [Real.exp_add, Real.exp_log (div_pos hψ hφ), ← mul_assoc]
   change φ * (ψ / φ) = ψ
   rw [← mul_div_assoc, mul_div_cancel_left₀ _ hφ.ne']
+
+/-- In LeRoPE Appendix D.2 the 1D band rotation count uses the learned frequency. -/
+theorem frequency_yarn (training document : ℕ+) (c : ℝ) (w : Weights s) (j : Band s) :
+    frequency realOps .leRoPE (yarnInferenceWeights training document c w) j =
+      yarnFrequency (frequency realOps .leRoPE w j)
+        (contextScale (training : ℕ) (document : ℕ)) (training : ℕ) :=
+  frequency_yarnWeightView _ _ _ w j
 
 /-- The adapted Capri frequency uses LeRoPE Appendix D.2's explicit
 NTK-by-parts multiplier on the checkpoint frequency. -/
@@ -90,20 +103,33 @@ theorem headScores_yarn (training document : ℕ+) (c : ℝ) (w : Weights s)
     simp only [positionedHead, frequency_yarn]
   simp only [headScores, reduceCtorEq, ite_false]
   rw [positioned, positioned]
-  simp only [yarnInferenceWeights, realOps]
+  simp only [yarnInferenceWeights, yarnWeightView, realOps]
   rw [show yarnLogitGain training document 0 = 1 by simp [yarnLogitGain], one_mul]
   ring
 
-/-- When the document fits the training window, LeRoPE Appendix D.2
-sets both inference factors to one. -/
-theorem yarnInferenceWeights_of_le (training document : ℕ+) (c : ℝ) (w : Weights s)
-    (h : (document : ℕ) ≤ (training : ℕ)) : yarnInferenceWeights training document c w = w := by
-  have scale : contextScale (training : ℕ) (document : ℕ) = 1 :=
-    context_scale_unextended (by exact_mod_cast training.pos) (by exact_mod_cast h)
+/-- A unit temperature and extents within training recover the checkpoint on every coordinate. -/
+theorem yarnWeightView_of_le (training document : Band s → ℕ+) (w : Weights s)
+    (h : ∀ j, (document j : ℕ) ≤ (training j : ℕ)) :
+    yarnWeightView training document 1 w = w := by
+  have scale (j : Band s) : contextScale (training j : ℕ) (document j : ℕ) = 1 :=
+    context_scale_unextended (by exact_mod_cast (training j).pos) (by exact_mod_cast h j)
   funext i
   cases i <;> try rfl
-  · simp [yarnInferenceWeights, yarnLogitGain, scale]
-  · simp [yarnInferenceWeights, scale, yarn_frequency_one, (learnedFrequency_pos w _).ne']
+  · simp [yarnWeightView]
+  · simp [yarnWeightView, scale, yarn_frequency_one, (learnedFrequency_pos w _).ne']
+
+/-- The document-length gain of Appendix D.2 is one within the training window. -/
+theorem yarnLogitGain_of_le (training document : ℕ+) (c : ℝ)
+    (h : (document : ℕ) ≤ (training : ℕ)) : yarnLogitGain training document c = 1 := by
+  have scale : contextScale (training : ℕ) (document : ℕ) = 1 :=
+    context_scale_unextended (by exact_mod_cast training.pos) (by exact_mod_cast h)
+  simp [yarnLogitGain, scale]
+
+/-- When the 1D document fits the training window, Appendix D.2 recovers the checkpoint. -/
+theorem yarnInferenceWeights_of_le (training document : ℕ+) (c : ℝ) (w : Weights s)
+    (h : (document : ℕ) ≤ (training : ℕ)) : yarnInferenceWeights training document c w = w := by
+  rw [yarnInferenceWeights, yarnLogitGain_of_le _ _ _ h]
+  exact yarnWeightView_of_le _ _ w (fun _ => h)
 
 /-- Capri inference with Appendix D.2's full, per-document YaRN recipe
 at a position in the document. The same factors reach every block application. -/
@@ -136,6 +162,13 @@ example : yarnLogitGain 8 128 (1 / 10) = logitGain 16 := by
   norm_num [contextScale]
 
 private def tiny : Shape := ⟨2, 1, 1, 3, 128, none⟩
+
+example : yarnLogitGain 8 4 (1 / 10) = 1 :=
+  yarnLogitGain_of_le _ _ _ (by decide)
+
+example (w : Weights tiny) :
+    yarnWeightView (fun _ => 8) (fun _ => 4) 1 w = w :=
+  yarnWeightView_of_le _ _ w (by intro j; decide)
 
 example (w : Weights tiny) : yarnInferenceWeights 8 4 (1 / 10) w = w :=
   yarnInferenceWeights_of_le 8 4 (1 / 10) w (by decide)

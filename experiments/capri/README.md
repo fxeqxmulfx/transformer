@@ -18,6 +18,16 @@ the matching logits and loss of the real and tangent evaluators, and
 the initialization marginals. The native engine evaluates in FP32 and
 has separate numerical forward and backward tests.
 
+The [image specification](../../src/Transformer/Capri/Image.lean)
+shares the decoder across tile encoding, stream planning and local
+pixel generation. It includes the shared gradient and optimizer step
+and the closed loop that re-encodes each generated tile. Its inference
+entry point `Image.generate` always applies full YaRN to the 1D stream
+and the axial calls. The stream uses the full document length. The
+local calls use each grid axis for the frequencies and the grid area
+for the SSMax logit gain. Both views reduce to the trained weights
+when their extents fit the training windows.
+
 ## Block
 
 For a row at position `t` numbered from zero and a head of width `d`,

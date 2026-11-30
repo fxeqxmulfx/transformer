@@ -48,11 +48,10 @@ noncomputable def middle (op : Ops A) (mode : Position) (w : Weights s A)
 noncomputable def readMessage (op : Ops A) (previous : Stream s A) : Stream s A :=
   fun t => rms op rowEps (previous t)
 
-/-- The residual before the final RMSNorm. A one-layer model returns the
-prelude, and a two-layer model runs straight through its two boundaries. -/
-noncomputable def hidden (op : Ops A) (mode : Position) (passes : MiddlePasses)
-    (w : Weights s A) (tokens : ℕ → Token s) : Stream s A :=
-  let prelude := block op mode w (firstLayer s) (fun t i => w (.embedding (tokens t) i))
+/-- Run the shared stack from already embedded rows, including injected latents. -/
+noncomputable def hiddenRows (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (input : Stream s A) : Stream s A :=
+  let prelude := block op mode w (firstLayer s) input
   if (s.layers : ℕ) = 1 then prelude
   else
     let input :=
@@ -61,22 +60,38 @@ noncomputable def hidden (op : Ops A) (mode : Position) (passes : MiddlePasses)
       else prelude
     block op mode w (lastLayer s) input
 
+def embedRow (w : Weights s A) (token : Token s) : Row s A :=
+  fun j => w (.embedding token j)
+
+/-- A one-layer model returns the prelude. Two layers run through both boundaries. -/
+noncomputable def hidden (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (tokens : ℕ → Token s) : Stream s A :=
+  hiddenRows op mode passes w (fun t => embedRow w (tokens t))
+
+/-- The exported latent is the normalized row immediately before the tied readout. -/
+noncomputable def summaryRow (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (input : Stream s A) (t : ℕ) : Row s A :=
+  rms op rowEps (hiddenRows op mode passes w input t)
+
 /-- The classifier uses the same embedding table as the input lookup. -/
+noncomputable def logitsRows (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (input : Stream s A) (t : ℕ) : Token s → A :=
+  fun q => dot op (summaryRow op mode passes w input t) (embedRow w q)
+
 noncomputable def logits (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (tokens : ℕ → Token s) (t : ℕ) : Token s → A :=
-  let row := rms op rowEps (hidden op mode passes w tokens t)
-  fun q => dot op row (fun j => w (.embedding q j))
+  logitsRows op mode passes w (fun i => embedRow w (tokens i)) t
 
 noncomputable def forward (w : Weights s) (tokens : ℕ → Token s) (t : ℕ)
     (passes : MiddlePasses := trainedPasses) : Token s → ℝ :=
   logits realOps .capri passes w tokens t
 
 open InklingLoop in
-/-- The concrete Capri decoder preserves prefix causality at every supported
-replay budget and in every positional mode. -/
-theorem logits_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
-    (w : Weights s A) (t : ℕ) (x y : ℕ → Token s) (h : Agree t x y) :
-    Agree t (logits op mode passes w x) (logits op mode passes w y) := by
+/-- Capri preserves prefix causality for row inputs, including injected latent rows,
+at every replay budget and in each positional mode. -/
+theorem hiddenRows_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (t : ℕ) (x y : Stream s A) (h : Agree t x y) :
+    Agree t (hiddenRows op mode passes w x) (hiddenRows op mode passes w y) := by
   have blocks (k : ℕ) (l : Layer s) (a b : Stream s A) (hab : Agree k a b) :
       Agree k (block op mode w l a) (block op mode w l b) := by
     intro i hi
@@ -101,25 +116,35 @@ theorem logits_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
         intro i hi
         simp only [addMessage, hab i hi, hmn i hi]
     exact folds (middleLayers s) a b hab
-  have emb : Agree t (fun i j => w (.embedding (x i) j))
-      (fun i j => w (.embedding (y i) j)) := by
-    intro i hi
-    exact congrArg (fun token j => w (.embedding token j)) (h i hi)
-  have pre := blocks t (firstLayer s) _ _ emb
-  have states : Agree t (hidden op mode passes w x) (hidden op mode passes w y) := by
-    unfold hidden
+  have pre := blocks t (firstLayer s) _ _ h
+  unfold hiddenRows
+  split
+  · exact pre
+  · apply blocks t
     split
+    · apply passes_agree _ _ core _ _ _ _ pre
+      intro k a b hab i hi
+      unfold readMessage
+      rw [hab i hi]
     · exact pre
-    · apply blocks t
-      split
-      · apply passes_agree _ _ core _ _ _ _ pre
-        intro k a b hab i hi
-        unfold readMessage
-        rw [hab i hi]
-      · exact pre
+
+open InklingLoop in
+/-- Tied readout preserves the row-input decoder's prefix causality. -/
+theorem logitsRows_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (t : ℕ) (x y : Stream s A) (h : Agree t x y) :
+    Agree t (logitsRows op mode passes w x) (logitsRows op mode passes w y) := by
   intro i hi
-  unfold logits
-  rw [states i hi]
+  unfold logitsRows summaryRow
+  rw [hiddenRows_agree op mode passes w t x y h i hi]
+
+open InklingLoop in
+/-- Token embedding preserves prefix causality for the input-token interface. -/
+theorem logits_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
+    (w : Weights s A) (t : ℕ) (x y : ℕ → Token s) (h : Agree t x y) :
+    Agree t (logits op mode passes w x) (logits op mode passes w y) := by
+  apply logitsRows_agree
+  intro i hi
+  exact congrArg (embedRow w) (h i hi)
 
 private def tiny : Shape := ⟨2, 1, 1, 3, 2, some 5⟩
 

@@ -87,27 +87,31 @@ The default Capri mode uses the ordinary AdamW group for these offsets. -/
 noncomputable def clipGradient (mode : Position) (g : Weights s) : Weights s :=
   let norm := Real.sqrt (∑ j : Band s, g (.frequency j) ^ 2)
   fun i => match i with
-    | .frequency .. => if mode = .leRoPE ∧ 1 < norm then g i / norm else g i
+    | .frequency .. => if mode.clipsFrequency ∧ 1 < norm then g i / norm else g i
     | _ => g i
 
 noncomputable def weightDecay (mode : Position) (i : Coordinate s) : ℝ :=
   match i with
-  | .frequency .. => if mode = .leRoPE then 0 else 1 / 10000
+  | .frequency .. => if mode.clipsFrequency then 0 else 1 / 10000
   | _ => 1 / 10000
+
+/-- Apply one summed minibatch adjoint with the shared AdamW state. -/
+noncomputable def applyGradient (mode : Position) (budget : ℕ+) (state : TrainState s)
+    (gradient : Weights s) : TrainState s :=
+  let lr := rate budget (state.completed + 1)
+  let g := clipGradient mode gradient
+  ⟨state.completed + 1, fun i =>
+    if i.active mode then
+      Grokking.AdamW.scalarNativeStep (9 / 10) (19 / 20) (1 / 100000000)
+        (weightDecay mode i) lr (state.coordinates i) (g i)
+    else state.coordinates i⟩
 
 /-- Advance one minibatch using the selected total middle-pass budget. -/
 noncomputable def step (mode : Position) (budget : ℕ+) (state : TrainState s)
     (batch : List (Example s)) (passes : MiddlePasses := trainedPasses) :
     Option (TrainState s) :=
   if state.completed < (budget : ℕ) ∧ 0 < targets batch then
-    let lr := rate budget (state.completed + 1)
-    let g := clipGradient mode (batchGradient mode passes state.weights batch)
-    let update i :=
-      if i.active mode then
-        Grokking.AdamW.scalarNativeStep (9 / 10) (19 / 20) (1 / 100000000)
-          (weightDecay mode i) lr (state.coordinates i) (g i)
-      else state.coordinates i
-    some ⟨state.completed + 1, update⟩
+    some (applyGradient mode budget state (batchGradient mode passes state.weights batch))
   else none
 
 /-- A successful update keeps inactive coordinates and their moments
@@ -119,7 +123,7 @@ theorem step_inactive (mode : Position) (budget : ℕ+) (state next : TrainState
   unfold step at h
   split at h
   · cases h
-    simp only [inactive, Bool.false_eq_true, ↓reduceIte]
+    simp only [applyGradient, inactive, Bool.false_eq_true, ↓reduceIte]
   · cases h
 
 private def oneTarget : Example tinyTrain :=
