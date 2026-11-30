@@ -15,7 +15,7 @@ composed estimate with enclosures evaluated locally at that block.
 
 namespace Transformer.Rotate90.CapriMini.Paired
 
-open Landscape.Neural
+open Landscape.Neural Matrix
 
 variable {pairs : ℕ+} {bits : ℕ} {I : Type*} [DecidableEq I]
 
@@ -90,9 +90,10 @@ private theorem stackAdjointBounds_transfer_sound {P : Type*} {gain : DyadicBoun
           | some S => simpa only [N, reference, hs, Option.map_some, Option.getD_some, Option.isSome_some, ↓reduceIte]
               using (BoundForwardDifference.advanceWithTransport_sound hD hα (hA t) hF' hs).1
         obtain ⟨hLater, hOutput, hCoefficients, hInverse, hv, hReference⟩ := ih hN hTail
-        have hRef (V : BoundAdjointReference pairs bits)
+        have hRef (V : BoundBlockAdjointReference pairs bits)
             (hV : (shift.bind fun s => later.reference.map (·.throughBlock s.2)) = some V) :
-            V.Encloses (x - c) (stackAdjoint α M f ts next).input
+            V.Encloses (x - c) ((Matrix.of (M t) - midpointMatrix (A t))ᵀ.mulVec (rmsNorm epsilon c))
+              (stackAdjoint α M f ts next).input
               (stackAdjoint α (fun s => midpointMatrix (A s)) f₀ ts nextC).input := by
           cases hs : shift with
           | none => simp [hs] at hV

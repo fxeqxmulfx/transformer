@@ -132,8 +132,8 @@ structure BlockTransportBounds (pairs : ℕ+) (bits : ℕ) where
 
 /-- A common signed map of the input change, with a separate weight contribution. -/
 def BlockTransportBounds.EnclosesDifference (E : BlockTransportBounds pairs bits)
-    (dx dy : Channel pairs → ℝ) : Prop :=
-  ∃ (T B : Matrix (Channel pairs) (Channel pairs) ℝ) (f : Channel pairs → ℝ),
+    (dx dy f : Channel pairs → ℝ) : Prop :=
+  ∃ (T B : Matrix (Channel pairs) (Channel pairs) ℝ),
     E.transport.Encloses T ∧ E.forcingMap.Encloses B ∧ E.forcing.Encloses f ∧ dy = T.mulVec dx + B.mulVec f
 
 def blockSecantBounds (gain : DyadicBounds bits) (A A₀ : BoundMatrix pairs bits)
@@ -152,9 +152,8 @@ theorem blockSecantBounds_sound {gain : DyadicBounds bits} {g : ℝ} {A A₀ : B
     (hg : gain.Holds g) (hA : A.Encloses M) (hA₀ : A₀.Encloses M₀)
     (hX : X.Encloses x) (hX₀ : X₀.Encloses x₀) (hF : F.Encloses M x) (hF₀ : F₀.Encloses M₀ x₀)
     (h : blockSecantBounds gain A A₀ X X₀ F F₀ = some E) :
-    ∃ (T B : Matrix (Channel pairs) (Channel pairs) ℝ) (f : Channel pairs → ℝ),
-      E.transport.Encloses T ∧ E.forcingMap.Encloses B ∧ E.forcing.Encloses f ∧
-      Scale.block epsilon g M x - Scale.block epsilon g M₀ x₀ = T.mulVec (x - x₀) + B.mulVec f := by
+    E.EnclosesDifference (x - x₀) (Scale.block epsilon g M x - Scale.block epsilon g M₀ x₀)
+      ((M - M₀)ᵀ.mulVec (rmsNorm epsilon x₀)) := by
   unfold blockSecantBounds at h
   cases hR : rmsSecantBounds X X₀ F.inputNorm F₀.inputNorm with
   | none => simp [hR] at h
@@ -176,7 +175,8 @@ theorem blockSecantBounds_sound {gain : DyadicBounds bits} {g : ℝ} {A A₀ : B
           rw [BlockCoefficientColumns.get_ofFn, Matrix.sub_apply, Matrix.transpose_apply,
             Matrix.transpose_apply, sub_eq_add_neg]
           exact DyadicBounds.add_sound (hA j i) (DyadicBounds.neg_sound (hA₀ j i))
-      refine ⟨_, _, _, BlockCoefficientColumns.mul_sound ?_ hR', hB,
+      rw [Matrix.transpose_sub]
+      refine ⟨_, _, BlockCoefficientColumns.mul_sound ?_ hR', hB,
         BlockCoefficientColumns.applyBounds_sound hDelta hF₀.1.1, block_secant (by norm_num [epsilon]) g M M₀ x x₀⟩
       exact BlockCoefficientColumns.add_sound (BlockCoefficientColumns.identity_sound pairs bits)
         (BlockCoefficientColumns.mul_sound hB hAt)

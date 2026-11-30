@@ -15,7 +15,7 @@ left-multiplies each contribution's matrix before applying it to its source.
 
 namespace Transformer.Rotate90.CapriMini.Paired
 
-open Matrix
+open Landscape.Neural Matrix
 
 variable {pairs : ℕ+} {bits : ℕ}
 
@@ -105,13 +105,15 @@ def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
   (D.advanceWithTransport gain A F).map Prod.fst
 
 theorem BoundForwardDifference.advanceWithTransport_sound {D N : BoundForwardDifference pairs bits}
-    {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits} {M : Channel pairs → Channel pairs → ℝ}
+    {gain : DyadicBounds bits} {g : ℝ} {A : BoundMatrix pairs bits}
+    {M : Matrix (Channel pairs) (Channel pairs) ℝ}
     {F : BlockFrame pairs bits} {x c : Channel pairs → ℝ} {R : BlockTransportBounds pairs bits}
     (hD : D.EnclosesAt x c) (hg : gain.Holds g) (hA : A.Encloses M) (hF : F.Encloses M x)
     (h : D.advanceWithTransport gain A F = some (N, R)) :
     let y := Scale.block epsilon g M x
     let y₀ := Scale.block epsilon g (midpointMatrix A) c
-    N.EnclosesAt y y₀ ∧ R.EnclosesDifference (x - c) (y - y₀) := by
+    N.EnclosesAt y y₀ ∧ R.EnclosesDifference (x - c) (y - y₀)
+      ((M - midpointMatrix A)ᵀ.mulVec (rmsNorm epsilon c)) := by
   let A₀ := midpointMatrixBounds A
   let M₀ := midpointMatrix A
   have hA₀ : A₀.Encloses M₀ := midpointMatrixBounds_sound A
@@ -129,11 +131,12 @@ theorem BoundForwardDifference.advanceWithTransport_sound {D N : BoundForwardDif
       simp [hE] at h
       obtain ⟨rfl, rfl⟩ := h
       have hRef := blockFrame_sound hA₀ hc hF₀
+      let f := (M - M₀)ᵀ.mulVec (rmsNorm epsilon c)
       have hTransport : E.EnclosesDifference (x - c)
-          (Scale.block epsilon g M x - Scale.block epsilon g M₀ c) :=
+          (Scale.block epsilon g M x - Scale.block epsilon g M₀ c) f :=
         blockSecantBounds_sound hg hA hA₀ hX hc hF hRef hE
       refine ⟨?_, hTransport⟩
-      obtain ⟨T, B, f, hT, hB, hf, hDelta⟩ := hTransport
+      obtain ⟨T, B, hT, hB, hf, hDelta⟩ := hTransport
       let shifted : List (DifferenceTerm pairs) := (B, f) :: ts.map fun t => (T * t.1, t.2)
       let terms : List (BoundDifferenceTerm pairs bits) :=
         (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mulForDifference t.1, t.2)
@@ -196,11 +199,13 @@ example :
     let X : BoundVector 1 40 := BoundVector.ofFn fun _ => .exact 1 40
     let A : BoundMatrix 1 40 := fun _ _ => .exact 1 40
     let gain := DyadicBounds.exact 1 40
-    let y := Scale.block epsilon 1 (fun (_ _ : Channel 1) => 1) (fun _ => 1)
+    let M : Matrix (Channel 1) (Channel 1) ℝ := fun _ _ => 1
+    let y := Scale.block epsilon 1 M (fun _ => 1)
     let c := midpointActivation X
     let y₀ := Scale.block epsilon 1 (midpointMatrix A) c
     ∃ F S R, blockFrame A X = some F ∧ (BoundForwardDifference.start X).advanceWithTransport gain A F = some (S, R) ∧
-      S.EnclosesAt y y₀ ∧ R.EnclosesDifference ((fun _ => 1) - c) (y - y₀) := by
+      S.EnclosesAt y y₀ ∧ R.EnclosesDifference ((fun _ => 1) - c) (y - y₀)
+        ((M - midpointMatrix A)ᵀ.mulVec (rmsNorm epsilon c)) := by
   let X : BoundVector 1 40 := BoundVector.ofFn fun _ => .exact 1 40
   let A : BoundMatrix 1 40 := fun _ _ => .exact 1 40
   let gain := DyadicBounds.exact 1 40
