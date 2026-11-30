@@ -9,7 +9,8 @@ Pass --first-batch to also evaluate the first 512 training rows of seed 11.
 Pass --first-step to bound the gradient and all weights after one AdamW update.
 Pass --replay UPDATES to carry the sampler and both moments through WSD.
 An optional WORKERS argument runs the independent row chunks in parallel.
-At 6,000 updates, the script also checks the full division table.
+For update 6,000, the script checks the full division table using the
+weights at update 5,999, since the final learning rate is zero.
 The reported widths are integers in units of 2 to the negative BITS.
 -/
 
@@ -123,7 +124,7 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
   let terms := replayTerms bits
   let start ← IO.monoMsNow
   let mut state := initial
-  for completed in [0:updates] do
+  for completed in [0:min updates 5999] do
     let result ← if workers == 1 then pure (replayAdvance terms 5 completed state) else
       replayAdvanceParallel terms completed workers state
     let some next := result
@@ -135,6 +136,7 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms"
     (← IO.getStdout).flush
   if updates == 6000 then
+    IO.println "Update 6000 has rate zero. Checking the weights enclosed at update 5999."
     let gain := DyadicBounds.rational 1 4 bits
     for slot in List.finRange 9312 do
       unless checkRow state.weights gain 1 slot do

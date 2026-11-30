@@ -205,4 +205,21 @@ theorem seed11_converges_of_replay {logTerms expTerms halvings : ℕ} {R : Repla
   seed11_converges_of_box hgap hCheck (run_eq_stateAt seed11Wsd 6000)
     (seed11_prefix_weights hBits hReplay)
 
+/-- The final scheduled update has rate zero, so the exact terminal
+weights are already attained after 5,999 updates. -/
+theorem seed11_endpoint_weights_eq_previous :
+    (stateAt seed11Wsd 6000).weights = (stateAt seed11Wsd 5999).weights :=
+  step_weights_eq_of_rate_zero (cfg := seed11Wsd) (t := 5999)
+    (wsd_rate_zero _ 6000 6000 (by decide) (Nat.le_refl _)) (step_eq_stateAt seed11Wsd 5999)
+
+/-- The weights at the last positive-rate update also certify the
+actual update-6,000 endpoint. -/
+theorem seed11_converges_of_replay_before_zero {logTerms expTerms halvings : ℕ} {R : ReplayState bits}
+    {gap : ℤ} (hBits : 24 ≤ bits) (hgap : 0 < gap)
+    (hReplay : replayPrefix (initialWeightBox bits logTerms 11) expTerms halvings 5999 = some R)
+    (hCheck : checkAll R.weights (.rational 1 4 bits) gap = true) : ConvergesToDivision seed11Wsd := by
+  apply seed11_converges_of_box hgap hCheck (run_eq_stateAt seed11Wsd 6000)
+  rw [seed11_endpoint_weights_eq_previous]
+  exact seed11_prefix_weights hBits hReplay
+
 end Transformer.Grokking.FiniteRecovery.CapriMini

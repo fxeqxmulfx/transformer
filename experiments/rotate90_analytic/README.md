@@ -1484,8 +1484,10 @@ with a maximum weight width of 2.64·10⁻⁵ at update 4 in 287 seconds.
 With the same arguments, the composed checker finished with a width
 of 1.61·10⁻⁸ in 454 seconds of replay on CPU.
 
-The command accepts up to 6,000 updates. At that endpoint it checks
-for a positive logit gap on each of the 9,312 equations. The
+The command accepts up to 6,000 updates. The final update has rate
+zero, so Lean proves that the exact weights at update 6,000 equal
+those at update 5,999. The script uses the update-5,999 bounds to
+check a positive logit gap on each of the 9,312 equations. The
 [convergence theorem](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplay.lean)
 uses both the successful replay and the successful table check. The
 full run still requires narrower enclosures through the training steps.

@@ -36,7 +36,8 @@ theorem wsd_rate_zero (peak : ℝ) (budget step : ℕ) (hbudget : 5 ≤ budget)
 example : Schedule.rate .wsd (3/25) 6000 6000 = 0 :=
   wsd_rate_zero _ _ _ (by decide) (Nat.le_refl _)
 
-private theorem step_weights_eq_of_rate_zero {cfg : RunConfig} {t : ℕ} {s s' : RunState cfg}
+/-- A scheduled update at zero learning rate preserves all weights. -/
+theorem step_weights_eq_of_rate_zero {cfg : RunConfig} {t : ℕ} {s s' : RunState cfg}
     (h : cfg.schedule.rate cfg.adamw.peakRate cfg.budget (t + 1) = 0)
     (hs : step t s = some s') : s'.weights = s.weights := by
   unfold step at hs
