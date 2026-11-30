@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.CoefficientMatrixBounds
+public import Transformer.Rotate90.CapriMini.DifferenceMatrixBounds
 
 /-! # Signed terms of a capri-mini activation difference -/
 
@@ -25,7 +25,7 @@ noncomputable def differenceSum (terms : List (DifferenceTerm pairs)) : Channel 
 
 def differenceSumBounds (terms : List (BoundDifferenceTerm pairs bits)) : BoundVector pairs bits :=
   terms.foldr (fun t acc =>
-    let value := t.1.applyBounds t.2
+    let value := t.1.applyForDifference t.2
     BoundVector.ofFn fun i => (value.get i).add (acc.get i)) (BoundVector.ofFn fun _ => .exact 0 bits)
 
 theorem differenceSumBounds_sound {terms : List (BoundDifferenceTerm pairs bits)} {ts : List (DifferenceTerm pairs)}
@@ -40,17 +40,17 @@ theorem differenceSumBounds_sound {terms : List (BoundDifferenceTerm pairs bits)
     intro i
     simp only [differenceSumBounds, List.foldr_cons, BoundVector.get_ofFn, differenceSum,
       List.map_cons, List.sum_cons, Pi.add_apply]
-    exact DyadicBounds.add_sound (BlockCoefficientColumns.applyBounds_sound h₁.1 h₁.2 i) (ih i)
+    exact DyadicBounds.add_sound (BlockCoefficientColumns.applyForDifference_sound h₁.1 h₁.2 i) (ih i)
 
 theorem transportTerms_sound {T : BlockCoefficientColumns pairs bits}
     {τ : Matrix (Channel pairs) (Channel pairs) ℝ} (hT : T.Encloses τ)
     {terms : List (BoundDifferenceTerm pairs bits)} {ts : List (DifferenceTerm pairs)}
     (h : List.Forall₂ BoundDifferenceTerm.Encloses terms ts) :
-    List.Forall₂ BoundDifferenceTerm.Encloses (terms.map fun t => (T.mul t.1, t.2))
+    List.Forall₂ BoundDifferenceTerm.Encloses (terms.map fun t => (T.mulForDifference t.1, t.2))
       (ts.map fun t => (τ * t.1, t.2)) := by
   induction h with
   | nil => exact .nil
-  | cons h₁ _ ih => exact .cons ⟨BlockCoefficientColumns.mul_sound hT h₁.1, h₁.2⟩ ih
+  | cons h₁ _ ih => exact .cons ⟨BlockCoefficientColumns.mulForDifference_sound hT h₁.1, h₁.2⟩ ih
 
 theorem differenceSum_transport (τ : Matrix (Channel pairs) (Channel pairs) ℝ)
     (ts : List (DifferenceTerm pairs)) :

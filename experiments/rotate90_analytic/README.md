@@ -1535,6 +1535,21 @@ operand, two corner products give the same extrema as all four.
 The rounding step uses signed right shifts that Lean proves equivalent
 to outward integer division.
 
+At 4,096 fractional bits and above, the signed difference calculation
+rounds transport coefficients outward to a 96-bit grid. Reference
+values and the source differences stay on the full grid. Each dot
+product between the grids rounds back onto the source grid. Lean
+proves the resulting enclosures for the forward and reverse passes.
+On the first three seed-11 minibatch rows at 4,096 bits, the total row
+evaluation time fell from 29.0 seconds to 21.6 seconds compared with
+`8d5c9c42`. Each row retained its measured maximum width in both the
+table and the residual matrices.
+[Mixed-precision dot products](../../src/Transformer/Rotate90/CapriMini/MixedDotProductBounds.lean)
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniDifferenceBench.lean
+```
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a

@@ -77,7 +77,7 @@ def BoundForwardDifference.advanceWithTransport (D : BoundForwardDifference pair
   let A₀ := midpointMatrixBounds A
   let F₀ ← blockFrame A₀ D.center
   let E ← blockSecantBounds gain A A₀ D.input D.center F F₀
-  let terms := (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mul t.1, t.2)
+  let terms := (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mulForDifference t.1, t.2)
   return (fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀) terms, E)
 
 /-- Check the reference frame, signed secant, transported terms and next
@@ -87,7 +87,7 @@ theorem BoundForwardDifference.advanceWithTransport_of_stages {D N : BoundForwar
     {E : BlockTransportBounds pairs bits} {terms : List (BoundDifferenceTerm pairs bits)}
     (hFrame : blockFrame (midpointMatrixBounds A) D.center = some F₀)
     (hSecant : blockSecantBounds gain A (midpointMatrixBounds A) D.input D.center F F₀ = some E)
-    (hTerms : D.terms.map (fun t => (E.transport.mul t.1, t.2)) = terms)
+    (hTerms : D.terms.map (fun t => (E.transport.mulForDifference t.1, t.2)) = terms)
     (hNext : fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀)
       ((E.forcingMap, E.forcing) :: terms) = N) :
     D.advanceWithTransport gain A F = some (N, E) := by
@@ -96,7 +96,7 @@ theorem BoundForwardDifference.advanceWithTransport_of_stages {D N : BoundForwar
   change (blockSecantBounds gain A (midpointMatrixBounds A) D.input D.center F F₀).bind _ = _
   rw [hSecant, Option.bind_some]
   change some (fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀)
-    ((E.forcingMap, E.forcing) :: D.terms.map (fun t => (E.transport.mul t.1, t.2))), E) = _
+    ((E.forcingMap, E.forcing) :: D.terms.map (fun t => (E.transport.mulForDifference t.1, t.2))), E) = _
   rw [hTerms, hNext]
 
 def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
@@ -136,7 +136,7 @@ theorem BoundForwardDifference.advanceWithTransport_sound {D N : BoundForwardDif
       obtain ⟨T, B, f, hT, hB, hf, hDelta⟩ := hTransport
       let shifted : List (DifferenceTerm pairs) := (B, f) :: ts.map fun t => (T * t.1, t.2)
       let terms : List (BoundDifferenceTerm pairs bits) :=
-        (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mul t.1, t.2)
+        (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mulForDifference t.1, t.2)
       have hTerms : List.Forall₂ BoundDifferenceTerm.Encloses terms shifted :=
         .cons ⟨hB, hf⟩ (transportTerms_sound hT ht)
       have hCenter := blockFrameOutput_sound hg hRef

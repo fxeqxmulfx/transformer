@@ -24,7 +24,7 @@ def BoundActivationEffect.Encloses (E : BoundActivationEffect pairs bits) (dx du
 
 def BoundActivationEffect.withReference (E : BoundActivationEffect pairs bits)
     (D : BoundForwardDifference pairs bits) (U₀ : BoundVector pairs bits) : BoundVector pairs bits :=
-  let accumulated := differenceSumBounds (D.terms.map fun t => (E.linear.mul t.1, t.2))
+  let accumulated := differenceSumBounds (D.terms.map fun t => (E.linear.mulForDifference t.1, t.2))
   .ofFn fun j => (U₀.get j).add (E.scale.mul ((accumulated.get j).add (E.remainder.get j)))
 
 theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pairs bits}
@@ -44,8 +44,8 @@ theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pai
 
 def BoundActivationEffect.throughBlock (E : BoundActivationEffect pairs bits) (B : BlockTransportBounds pairs bits) :
     BoundActivationEffect pairs bits :=
-  let shift := (E.linear.mul B.forcingMap).applyBounds B.forcing
-  ⟨E.linear.mul B.transport, .ofFn fun j => (E.remainder.get j).add (shift.get j), E.scale⟩
+  let shift := (E.linear.mulForDifference B.forcingMap).applyForDifference B.forcing
+  ⟨E.linear.mulForDifference B.transport, .ofFn fun j => (E.remainder.get j).add (shift.get j), E.scale⟩
 
 theorem BoundActivationEffect.throughBlock_sound {E : BoundActivationEffect pairs bits}
     {B : BlockTransportBounds pairs bits} {dx dy du : Channel pairs → ℝ}
@@ -53,11 +53,11 @@ theorem BoundActivationEffect.throughBlock_sound {E : BoundActivationEffect pair
     (E.throughBlock B).Encloses dx du := by
   obtain ⟨T, F, f, hT, hF, hf, hy⟩ := hB
   obtain ⟨M, r, s, hM, hr, hs, hu⟩ := hE
-  refine ⟨M * T, r + (M * F).mulVec f, s, BlockCoefficientColumns.mul_sound hM hT, ?_, hs, ?_⟩
+  refine ⟨M * T, r + (M * F).mulVec f, s, BlockCoefficientColumns.mulForDifference_sound hM hT, ?_, hs, ?_⟩
   · intro j
     simp only [throughBlock, BoundVector.get_ofFn, Pi.add_apply]
     exact DyadicBounds.add_sound (hr j)
-      (BlockCoefficientColumns.applyBounds_sound (BlockCoefficientColumns.mul_sound hM hF) hf j)
+      (BlockCoefficientColumns.applyForDifference_sound (BlockCoefficientColumns.mulForDifference_sound hM hF) hf j)
   · rw [hu, hy, Matrix.mulVec_add, Matrix.mulVec_mulVec, Matrix.mulVec_mulVec]
     congr 1
     abel
