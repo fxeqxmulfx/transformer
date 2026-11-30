@@ -42,6 +42,71 @@ theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pai
   rw [withReference, BoundVector.get_ofFn, hj]
   exact DyadicBounds.add_sound (hU j) (DyadicBounds.mul_sound hs (DyadicBounds.add_sound (hTransported j) (hr j)))
 
+def BoundActivationEffect.throughBlock (E : BoundActivationEffect pairs bits) (B : BlockTransportBounds pairs bits) :
+    BoundActivationEffect pairs bits :=
+  let shift := (E.linear.mul B.forcingMap).applyBounds B.forcing
+  ⟨E.linear.mul B.transport, .ofFn fun j => (E.remainder.get j).add (shift.get j), E.scale⟩
+
+theorem BoundActivationEffect.throughBlock_sound {E : BoundActivationEffect pairs bits}
+    {B : BlockTransportBounds pairs bits} {dx dy du : Channel pairs → ℝ}
+    (hB : B.EnclosesDifference dx dy) (hE : E.Encloses dy du) :
+    (E.throughBlock B).Encloses dx du := by
+  obtain ⟨T, F, f, hT, hF, hf, hy⟩ := hB
+  obtain ⟨M, r, s, hM, hr, hs, hu⟩ := hE
+  refine ⟨M * T, r + (M * F).mulVec f, s, BlockCoefficientColumns.mul_sound hM hT, ?_, hs, ?_⟩
+  · intro j
+    simp only [throughBlock, BoundVector.get_ofFn, Pi.add_apply]
+    exact DyadicBounds.add_sound (hr j)
+      (BlockCoefficientColumns.applyBounds_sound (BlockCoefficientColumns.mul_sound hM hF) hf j)
+  · rw [hu, hy, Matrix.mulVec_add, Matrix.mulVec_mulVec, Matrix.mulVec_mulVec]
+    congr 1
+    abel
+
+theorem combine_scaled_activation_effect {C : Type*} [Fintype C]
+    {dx du r f : C → ℝ} {J U X : Matrix C C ℝ} {s : ℝ} (hu : du = s • (J.mulVec dx + r)) :
+    U.mulVec du + X.mulVec dx + f = (X + s • (U * J)).mulVec dx + (s • U.mulVec r + f) := by
+  rw [hu, Matrix.mulVec_smul, Matrix.mulVec_add, Matrix.mulVec_mulVec, Matrix.add_mulVec, Matrix.smul_mulVec, smul_add]
+  abel
+
+def BoundActivationEffect.ofDifference (U U₀ : BoundVector pairs bits) : BoundActivationEffect pairs bits :=
+  ⟨.ofFn fun _ _ => .exact 0 bits, .ofFn fun j => (U.get j).add (U₀.get j).neg, .exact 1 bits⟩
+
+theorem BoundActivationEffect.ofDifference_sound {U U₀ : BoundVector pairs bits} {dx u u₀ : Channel pairs → ℝ}
+    (hU : U.Encloses u) (hU₀ : U₀.Encloses u₀) : (ofDifference U U₀).Encloses dx (u - u₀) := by
+  refine ⟨0, u - u₀, 1, ?_, ?_, ?_, ?_⟩
+  · intro i j
+    simpa only [ofDifference, BlockCoefficientColumns.get_ofFn, Matrix.zero_apply, Int.cast_zero]
+      using DyadicBounds.exact_sound 0 bits
+  · intro j
+    simp only [ofDifference, BoundVector.get_ofFn, Pi.sub_apply, sub_eq_add_neg]
+    exact DyadicBounds.add_sound (hU j) (DyadicBounds.neg_sound (hU₀ j))
+  · simpa only [ofDifference, Int.cast_one] using DyadicBounds.exact_sound 1 bits
+  · simp only [Matrix.zero_mulVec, zero_add, one_smul]
+
+/-- The reference is available even when a gate prevents a signed effect. -/
+structure BoundAdjointReference (pairs : ℕ+) (bits : ℕ) where
+  value : BoundVector pairs bits
+  effect : Option (BoundActivationEffect pairs bits)
+
+def BoundAdjointReference.Encloses (R : BoundAdjointReference pairs bits) (dx u u₀ : Channel pairs → ℝ) : Prop :=
+  R.value.Encloses u₀ ∧ ∀ E, R.effect = some E → E.Encloses dx (u - u₀)
+
+def BoundAdjointReference.throughBlock (R : BoundAdjointReference pairs bits) (B : BlockTransportBounds pairs bits) :
+    BoundAdjointReference pairs bits :=
+  {R with effect := R.effect.map (·.throughBlock B)}
+
+theorem BoundAdjointReference.throughBlock_sound {R : BoundAdjointReference pairs bits}
+    {B : BlockTransportBounds pairs bits} {dx dy u u₀ : Channel pairs → ℝ}
+    (hB : B.EnclosesDifference dx dy) (hR : R.Encloses dy u u₀) :
+    (R.throughBlock B).Encloses dx u u₀ := by
+  refine ⟨hR.1, fun E hE => ?_⟩
+  cases h : R.effect with
+  | none => simp [throughBlock, h] at hE
+  | some S =>
+    simp only [throughBlock, h, Option.map_some, Option.some.injEq] at hE
+    subst E
+    exact BoundActivationEffect.throughBlock_sound hB (hR.2 S h)
+
 example :
     let X : BoundVector 1 40 := .ofFn fun _ => .exact 1 40
     let D := BoundForwardDifference.start X

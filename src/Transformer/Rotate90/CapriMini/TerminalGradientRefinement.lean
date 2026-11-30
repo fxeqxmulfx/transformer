@@ -17,7 +17,7 @@ variable {pairs depth : ℕ+} {bits : ℕ}
 def refineTerminalAdjoint (W : Coordinate pairs depth → DyadicBounds bits)
     (D : BoundForwardDifference pairs bits) (F : NormFrame pairs bits)
     (E : Vector (DyadicBounds bits) 97) (k : ℤ) (terms halvings : ℕ) (target : Token) :
-    Option (BoundVector pairs bits × BoundVector pairs bits) := do
+    Option (BoundVector pairs bits × BoundAdjointReference pairs bits) := do
   let F₀ ← refinedNormFrame D.center
   let Z₀ := readoutBounds (midpointWeightBox W) F₀.value
   let E₀ ← exponentialRowBounds (shiftedLogitsBy Z₀ k) terms halvings
@@ -27,14 +27,15 @@ def refineTerminalAdjoint (W : Coordinate pairs depth → DyadicBounds bits)
 theorem refineTerminalAdjoint_sound {W : Coordinate pairs depth → DyadicBounds bits}
     {w : Weights pairs depth} {D : BoundForwardDifference pairs bits} {F : NormFrame pairs bits}
     {E : Vector (DyadicBounds bits) 97} {k : ℤ} {terms halvings : ℕ} {target : Token}
-    {V V₀ : BoundVector pairs bits} {x c : Channel pairs → ℝ}
+    {V : BoundVector pairs bits} {R₀ : BoundAdjointReference pairs bits} {x c : Channel pairs → ℝ}
     (hW : ∀ i, (W i).Holds (w i)) (hD : D.EnclosesAt x c) (hF : F.Encloses x)
     (he : exponentialRowBounds (shiftedLogitsBy (readoutBounds W F.value) k) terms halvings = some E)
-    (h : refineTerminalAdjoint W D F E k terms halvings target = some (V, V₀)) :
+    (h : refineTerminalAdjoint W D F E k terms halvings target = some (V, R₀)) :
     let z := tiedReadout (embedding w) (rmsNorm epsilon x)
     let z₀ := tiedReadout (embedding (midpointWeights W)) (rmsNorm epsilon c)
-    V.Encloses (rmsTangent x (readoutAdjoint (embedding w) (lossCotangent (softmaxValue z) target))) ∧
-      V₀.Encloses (rmsTangent c (readoutAdjoint (embedding (midpointWeights W)) (lossCotangent (softmaxValue z₀) target))) := by
+    let v := rmsTangent x (readoutAdjoint (embedding w) (lossCotangent (softmaxValue z) target))
+    let v₀ := rmsTangent c (readoutAdjoint (embedding (midpointWeights W)) (lossCotangent (softmaxValue z₀) target))
+    V.Encloses v ∧ R₀.Encloses (x - c) v v₀ := by
   have hc := hD.2.choose_spec.1
   cases hF₀ : refinedNormFrame D.center with
   | none => simp [refineTerminalAdjoint, hF₀] at h

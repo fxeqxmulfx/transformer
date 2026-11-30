@@ -21,7 +21,7 @@ variable {pairs depth : ℕ+} {bits : ℕ}
 
 def rowGradientFinish (W : WeightBox pairs depth bits) (terms halvings : ℕ) (target : Token)
     (T : BoundForwardDifference pairs bits) (F : NormFrame pairs bits) :
-    Option (BoundVector pairs bits × Option (BoundVector pairs bits) × Vector (DyadicBounds bits) 97) :=
+    Option (BoundVector pairs bits × Option (BoundAdjointReference pairs bits) × Vector (DyadicBounds bits) 97) :=
   let Z := readoutBounds W F.value
   let k := logitShift (Vector.ofFn Z)
   (exponentialRowBounds (shiftedLogitsBy Z k) terms halvings).map fun E =>
@@ -40,14 +40,15 @@ private noncomputable def probabilitiesAt (w : Weights pairs depth) (x : Channel
 private theorem rowGradientFinish_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
     {terms halvings : ℕ} {target : Token} {T : BoundForwardDifference pairs bits}
     {F : NormFrame pairs bits} {x c : Channel pairs → ℝ}
-    {U : BoundVector pairs bits} {V : Option (BoundVector pairs bits)} {D : Vector (DyadicBounds bits) 97}
+    {U : BoundVector pairs bits} {V : Option (BoundAdjointReference pairs bits)} {D : Vector (DyadicBounds bits) 97}
     (hW : W.Encloses w) (hT : T.EnclosesAt x c) (hF : F.Encloses x)
     (h : rowGradientFinish W terms halvings target T F = some (U, V, D)) :
     let d := lossCotangent (probabilitiesAt w x) target
     let w₀ := midpointWeights W
     let d₀ := lossCotangent (probabilitiesAt w₀ c) target
-    U.Encloses (rmsTangent x (readoutAdjoint (embedding w) d)) ∧
-      (∀ V₀, V = some V₀ → V₀.Encloses (rmsTangent c (readoutAdjoint (embedding w₀) d₀))) ∧
+    let v := rmsTangent x (readoutAdjoint (embedding w) d)
+    let v₀ := rmsTangent c (readoutAdjoint (embedding w₀) d₀)
+    U.Encloses v ∧ (∀ V₀, V = some V₀ → V₀.Encloses (x - c) v v₀) ∧
       ∀ q, (D.get q).Holds (d q) := by
   let Z := readoutBounds W F.value
   let k := logitShift (Vector.ofFn Z)
@@ -119,9 +120,9 @@ theorem rowGradientBounds_sound {W : WeightBox pairs depth bits} {w : Weights pa
     let valid := fun x (P : Vector (DyadicBounds bits) 97) =>
       ∀ q, (P.get q).Holds (lossCotangent (probabilitiesAt w x) target q)
     have hFinish (T : BoundForwardDifference pairs bits) (F : NormFrame pairs bits) (x c : Channel pairs → ℝ)
-        {U : BoundVector pairs bits} {V : Option (BoundVector pairs bits)} {P : Vector (DyadicBounds bits) 97}
+        {U : BoundVector pairs bits} {V : Option (BoundAdjointReference pairs bits)} {P : Vector (DyadicBounds bits) 97}
         (hT : T.EnclosesAt x c) (hF : F.Encloses x) (hf : finish T F = some (U, V, P)) :
-        U.Encloses (f x) ∧ (∀ U₀, V = some U₀ → U₀.Encloses (f₀ c)) ∧ valid x P :=
+        U.Encloses (f x) ∧ (∀ U₀, V = some U₀ → U₀.Encloses (x - c) (f x) (f₀ c)) ∧ valid x P :=
       rowGradientFinish_sound hW hT hF hf
     have hBounds := stackAdjointBoundsWithOutput_sound hg (M := blockMatrix w)
       (fun t i j => hW (.inr (t, i, j))) hFinish layers (inputBounds_sound row.1 row.2 hW) hr

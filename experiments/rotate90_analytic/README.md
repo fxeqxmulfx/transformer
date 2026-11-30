@@ -1431,6 +1431,14 @@ maximum weight width of 129,842,435 units of 2⁻⁹⁶ in 520 seconds.
 At update 2 the maximum width was 610,181,501 units in 974 seconds.
 It reached update 3 at 3,716,042,037 units in 1,430 seconds.
 
+The reverse pass carries the signed dependence of the cotangent on the
+activation back through each forward block. It combines this dependence
+with the block's own activation dependence before applying either to an
+input perturbation. It does the same for the preactivation cotangent used
+in the matrix gradient. If the gate check fails, the next block can still
+use the direct enclosure of the cotangent difference.
+[Signed activation effect](../../src/Transformer/Rotate90/CapriMini/ActivationEffectBounds.lean)
+
 The [centered AdamW step](../../src/Transformer/Rotate90/CapriMini/AdamWCenteredBounds.lean)
 reuses the previous moments when evaluating the direction at a fixed
 gradient near the middle of the interval. It factors the current
