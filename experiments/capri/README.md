@@ -568,6 +568,99 @@ done
 cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
 ```
 
+## Seasonal forecasting on growing grids
+
+The benchmark expands a causal seasonal window through `2 × 2`,
+`4 × 2`, `4 × 4`, `8 × 4` and `8 × 8` cells. The axes are cycle
+and phase within the period. Doubling the first axis lengthens the
+history of the same templates. Doubling the second also changes
+the period. The last cell is a query and each other cell is an
+observed difference token. The target is the next scalar level.
+
+The levels repeat a template with entries in `[-4, 3]`. LGT, MASH
+and MASH-half use the pinned DiffGPT v4 codec at 5a37c515, lag one,
+a 32-token vocabulary and a declared domain of `[-8, 8]`. The
+native prefix-only encoder supplies the input and decoder anchor.
+The generator checks that appending the held-out target preserves
+the prefix, that there is zero clipping and that the gold token
+rounds back to the correct level. At these even periods the token
+at the same phase in the preceding cycle is a perfect seasonal
+baseline.
+
+A fixed hash splits different templates within each period. At
+period two, all 64 templates are used, split 36/13/15 for train,
+validation and test. At periods four and eight, disjoint fixed
+samples of 512/128/192 templates are used. The same templates are
+kept when only the history axis grows. Both geometries see the same
+token sequence and minibatches. The 1D arm uses absolute sequence
+indices for LeRoPE, and the 2D arm uses the cycle and phase.
+
+The one-layer width-32 Capri keeps its weights and AdamW moments
+across all five stages. Each stage runs 1,200 updates at one size.
+The checkpoint from the first stage is also evaluated immediately
+on all five sizes with and without inference YaRN. It receives no
+larger-grid updates for those evaluations. Reported metrics include
+exact source-token accuracy, rounded decoded-level accuracy and
+absolute error on the reconstructed numeric level.
+
+Rounded decoded-level test accuracy after training at each size,
+pooled over seeds 11, 17 and 23. Each pair is 1D / 2D.
+
+| Cycles × period | LGT | MASH | MASH-half |
+|---|---:|---:|---:|
+| 2 × 2 | 66.7% / 51.1% | 93.3% / 100% | 93.3% / 100% |
+| 4 × 2 | 73.3% / 71.1% | 100% / 100% | 100% / 100% |
+| 4 × 4 | 95.8% / 99.7% | 97.2% / 94.3% | 90.3% / 93.2% |
+| 8 × 4 | 97.4% / 99.8% | 97.6% / 94.6% | 93.8% / 93.6% |
+| 8 × 8 | 97.6% / 98.4% | 99.8% / 95.5% | 95.3% / 93.4% |
+
+Under the frozen 2 × 2 checkpoint with YaRN, 2D MASH and MASH-half both
+kept 100% at 4 × 2. Their respective 1D scores were 86.7% and 73.3%.
+Each score there uses the same 15 held-out templates across seeds.
+On the first grid with a longer period, 4 × 4, every frozen arm
+scored below 37%. At 8 × 8 the frozen 2D scores with YaRN were
+20.1%, 24.0% and 13.5% for LGT, MASH and MASH-half, respectively.
+Without YaRN they were 18.1%, 12.2% and 13.2%.
+
+The best geometry after adaptation depends on the codec and the grid.
+2D improved LGT at both period-four sizes. At 8 × 8 the best result
+was 1D MASH with 575 of 576 predictions correct and mean absolute
+error 0.00278. Validation accuracy on the largest grid stayed within
+2.1 percentage points in each arm and finished close to its value at
+the first measurement across the 1,200 updates. This test measures
+one-step forecasting on a synthetic seasonal series with a known period.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/forecast-grid.XXXXXXXX)
+for seed in 11 17 23; do
+    for codec in lgt mash mash-half; do
+        name=$codec-seed$seed
+        target/release/capri forecast-grid "$codec" "$seed" 1200 "$out/$name" 2>"$out/$name.log"
+    done
+done
+
+for codec in lgt mash mash-half; do
+    jq -rs '
+        def accuracy: (map(.value_hits)|add) * 100 / (map(.examples)|add);
+        . as $runs | range(0; 5) as $i |
+        [$i, ([$runs[].linear.after_training[$i].test] | accuracy),
+             ([$runs[].axial.after_training[$i].test] | accuracy),
+             ([$runs[].linear.small_checkpoint[$i].yarn] | accuracy),
+             ([$runs[].axial.small_checkpoint[$i].yarn] | accuracy)] | @csv
+    ' "$out/$codec"-seed*/result.json > "$out/$codec.csv"
+    jq -rs '
+        def accuracy: (map(.validation.value_hits)|add) * 100 / (map(.validation.examples)|add);
+        map(select(has("validation"))) | group_by(.step)[] |
+        (if .[0].stage_updates == 200 and .[0].step > 200 then "" else empty end),
+        ([.[0].step, (map(select(.geometry == "linear")) | accuracy),
+                     (map(select(.geometry == "axial")) | accuracy)] | @csv)
+    ' "$out/$codec"-seed*.log > "$out/$codec-validation.csv"
+done
+gnuplot -c plot_forecast_grid.gp "$out"
+```
+
 ## Axial video continuation in 3D and 4D
 
 For 3D the coordinates are time, row and column. For 4D they are time,
