@@ -922,6 +922,24 @@ where a factor lies within rounding of two BF16 numbers. Most masks agree to 2e-
 and a few have such a factor. 17 deliberate errors in the kernels were each caught by
 a test, after two were missed the first time and the tests were given the case.
 
+**Rows above 1.8e19.** Rows of an unnormalized FFN can grow from layer to layer, and their
+squares overflow FP32 above 1.8e19. The norms then took `1 / sqrt(inf) = 0` and made the row
+zero without any sign of it. Mask 138 trained with a matrix gradient of exactly 0 from update
+712 to 722 (FP64 on the same weights and four rows of the batch: 0.18 to 0.34 largest, in the three of
+these updates that were compared), and stopped at a loss that is not finite at
+730, the first score after its weights were NaN at 723. Masks 8, 9, 10, 11 and 72 spent
+91 to 99.7% of their evaluations at a loss of exactly ln 97, an output of zero, and were
+recorded as runs of 10,000 updates. The norms now take the rows whose reciprocal RMS came out
+as 0 again, scaled by 2^-70. The rows that fit FP32 keep their bits, and nothing is clipped.
+`gpu_huge_rows_match_the_fp64_stack` compares rows of 1e20 with FP64 (at most 8e-5
+relative, gradients). Results of the engine before this are under protocol
+`rotate90-capri-projected-fused-v1` and do not mix with those of `v2`.
+
+That fix does not make mask 138 converge. With it the loss is not finite at update 720, as the
+activations themselves leave FP32 (peak 1.2e35 before update 715). Masks 8 to 11 stop at 690
+to 1,020. A continuation in FP64 with unrounded factors from the state at update 711 is finite
+at update 731, with rows of 3.6e41.
+
 `compute-sanitizer` 2026.4 (memcheck with `--leak-check full --padding 64`, synccheck,
 initcheck in global and shared memory, and racecheck) reports no error, leak or hazard
 in the kernels of `src/stacks`, `src/dense` and `src/lookup`. Two bugs of the fused

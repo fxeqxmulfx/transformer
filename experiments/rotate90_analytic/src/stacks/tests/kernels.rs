@@ -555,5 +555,30 @@ fn gpu_sanitizer_workload() -> Result<()> {
         stacks.finish(0, &schedule, false)?;
         assert_eq!(stacks.params.read()?.len(), masks.len() * stacks.length);
     }
+    // Rows whose squares overflow FP32, so that the norms take their rescue, in masks with every
+    // inner norm, with the skip norm alone, and with the norms of the classes and the logits.
+    for count in [48, 288, 512] {
+        let masks = [1023, 136, 384];
+        let (mut stacks, mut weights, _) = projected_stacks(&masks, 2)?;
+        weights[..P * W].iter_mut().for_each(|w| *w *= 1e20);
+        stacks
+            .params
+            .write(&Layout::pack_projected(&weights).repeat(masks.len()))?;
+        stacks.refresh()?;
+        let (schedule, _) = schedule_of(&stacks.cuda, count)?;
+        stacks.score(&schedule, 0, true)?;
+        stacks.finish(0, &schedule, true)?;
+        stacks.step::<true>(&schedule, 0)?;
+        stacks.step::<false>(&schedule, 0)?;
+        assert_eq!(stacks.params.read()?.len(), masks.len() * stacks.length);
+        let (mut square, mut weights) = stacks_of(&[511, 136, 384], 2)?;
+        for w in weights.iter_mut().flat_map(|w| &mut w[..P * W]) {
+            *w *= 1e20;
+        }
+        square.params.write(&weights.concat())?;
+        square.refresh()?;
+        square.score(&schedule, 0, true)?;
+        square.step::<true>(&schedule, 0)?;
+    }
     Ok(())
 }

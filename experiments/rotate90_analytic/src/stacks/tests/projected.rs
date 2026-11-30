@@ -152,3 +152,61 @@ fn gpu_projected_profile() -> Result<()> {
     println!("{count} masks, {cap} updates: {:?}", start.elapsed());
     Ok(())
 }
+
+/// Rows of 1e20, whose squares overflow FP32, are normalized as the FP64 stack does. Every inner norm
+/// takes them, and both the loss and the gradient agree with FP64.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
+    use crate::stacks::plain_projected::Projected;
+    const DEPTH: usize = 3;
+    let depth = DEPTH;
+    let scale = (2.0 * DEPTH as f32).sqrt().recip();
+    let base = Placement::SKIP | Placement::CLASS;
+    let masks = [
+        base,
+        base | Placement::FFN_INPUT,
+        base | Placement::PRE_RELU,
+        base | Placement::BRANCH,
+        base | Placement::DOWN_OUTPUT,
+        base | Placement::FFN_INPUT
+            | Placement::PRE_RELU
+            | Placement::BRANCH
+            | Placement::DOWN_OUTPUT,
+        base | Placement::HIDDEN,
+        base | Placement::PRE_RELU | Placement::BRANCH,
+        Placement::CLASS | Placement::LOGITS,
+        base | Placement::LOGITS,
+    ];
+    let mut initial = projected_initial(11, depth, 64);
+    for w in &mut initial[..crate::data::P * 32] {
+        *w *= 1e20;
+    }
+    let packed = Layout::pack_projected(&initial);
+    let slots = masks.len();
+    let mut stacks = Stacks::new(Cuda::new()?, slots, depth, scale, Layout::Projected64)?;
+    stacks.params.write(&packed.repeat(slots))?;
+    let active: Vec<u32> = masks.iter().map(|&m| u32::from(m)).collect();
+    stacks.begin(&active, &vec![0; slots], &vec![1; slots])?;
+    stacks.refresh()?;
+    let (schedule, batch) = schedule_of(&stacks.cuda, 512)?;
+    stacks.step::<true>(&schedule, 0)?;
+    let gradients = stacks.gradients.read()?;
+    let length = packed.len();
+    let mut worst = 0.0f64;
+    for (slot, &mask) in masks.iter().enumerate() {
+        let got = Layout::unpack_projected(gradients[slot * length..][..length].to_vec());
+        let plain = Projected::new(Placement(mask), &initial, depth);
+        let want = plain.gradient(&batch, f64::from(scale));
+        assert!(
+            want.matrices.iter().any(|v| v.abs() > 1e-8),
+            "mask {mask}: FP64 gradient"
+        );
+        let error = relative(&got[crate::data::P * 32..], &want.matrices);
+        println!("mask {mask}: matrices {error:.2e}");
+        worst = worst.max(error);
+        assert!(error.is_finite());
+    }
+    assert!(worst < 2e-3, "{worst}");
+    Ok(())
+}

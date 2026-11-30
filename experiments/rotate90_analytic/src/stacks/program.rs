@@ -399,6 +399,79 @@ pub mod kernels {
         st.global.f32([ptr], value);
     }
 
+    /// 2^-70: the squares of a row times it fit FP32 for every finite row.
+    const RESCUE: f32 = 8.470329472543003e-22;
+
+    /// Replace the reciprocal RMS of the rows whose squares overflowed FP32, where the reciprocal
+    /// square root of infinity is 0. The sum is of the rows scaled by 2^-70, of 8 channels of `x`,
+    /// and with `PAIR` of `y`, rectified with `RELU`. A sum of squares that overflows is at least
+    /// 2^128, so the epsilon is far below its rounding. `mean` is the reciprocal of the width.
+    fn rescue_rows<const PAIR: bool, const RELU: bool>(
+        inv: [f32; 4],
+        x: [f32; 32],
+        y: [f32; 32],
+        mean: f32,
+    ) {
+        let lost: [pred; 4];
+        let (some, any): (pred, pred);
+        for r in 0..4 {
+            setp.eq.f32(lost[r], inv[r], 0.0);
+        }
+        or.pred(some, lost[0], lost[1]);
+        or.pred(some, some, lost[2]);
+        or.pred(some, some, lost[3]);
+        vote.sync.any.pred(any, some, ALL);
+        if !any {
+            bra.uni(rows_fit);
+        }
+        for r in 0..4 {
+            let (sum, peer): (f32, f32);
+            mov.f32(sum, 0.0);
+            for m in 0..8 {
+                let u: f32;
+                mul.rn.f32(u, x[8 * r + m], RESCUE);
+                if RELU {
+                    max.f32(u, u, 0.0);
+                }
+                fma.rn.f32(sum, u, u, sum);
+                if PAIR {
+                    let v: f32;
+                    mul.rn.f32(v, y[8 * r + m], RESCUE);
+                    if RELU {
+                        max.f32(v, v, 0.0);
+                    }
+                    fma.rn.f32(sum, v, v, sum);
+                }
+            }
+            for b in 0..2 {
+                shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
+                add.rn.f32(sum, sum, peer);
+            }
+            mul.rn.f32(sum, sum, mean);
+            rsqrt.approx.f32(sum, sum);
+            mul.rn.f32(sum, sum, RESCUE);
+            selp.f32(inv[r], sum, inv[r], lost[r]);
+        }
+        label(rows_fit);
+    }
+
+    /// The same for the one row of a thread, which the words of E are: 32 channels of `v`.
+    fn rescue_word(inv: f32, v: [f32; 32], mean: f32) {
+        let lost: pred;
+        let (sum, u): (f32, f32);
+        setp.eq.f32(lost, inv, 0.0);
+        if lost {
+            mov.f32(sum, 0.0);
+            for j in 0..32 {
+                mul.rn.f32(u, v[j], RESCUE);
+                fma.rn.f32(sum, u, u, sum);
+            }
+            mul.rn.f32(sum, sum, mean);
+            rsqrt.approx.f32(sum, sum);
+            mul.rn.f32(inv, sum, RESCUE);
+        }
+    }
+
     /// The reciprocal RMS of the lane's four rows. Inactive channels are zero and the mean
     /// divides by the active width.
     fn quad_norm(inv: [f32; 4], x: [f32; 32], channel_mean: f32) {
@@ -420,6 +493,7 @@ pub mod kernels {
             fma.rn.f32(s[r], s[r], channel_mean, 0.00001);
             rsqrt.approx.f32(inv[r], s[r]);
         }
+        rescue_rows::<false, false>(inv, x, x, channel_mean);
     }
 
     /// One RMS denominator for the two 32-column tiles of an inner row.
@@ -438,6 +512,9 @@ pub mod kernels {
             fma.rn.f32(sum, sum, 1.0 / 64.0, 0.00001);
             rsqrt.approx.f32(inv[r], sum);
         }
+        let mean: f32;
+        mov.f32(mean, 1.0 / 64.0);
+        rescue_rows::<true, false>(inv, x, y, mean);
     }
 
     fn scale_rows(x: [f32; 32], scale: [f32; 4]) {
@@ -469,6 +546,35 @@ pub mod kernels {
             fma.rn.f32(s[h], s[h], 1.0 / (P as f32), 0.00001);
             rsqrt.approx.f32(inv[h], s[h]);
         }
+        // The same rescue as `rescue_rows` for scores whose squares overflow.
+        let lost: [pred; 2];
+        let (some, any): (pred, pred);
+        for h in 0..2 {
+            setp.eq.f32(lost[h], inv[h], 0.0);
+        }
+        or.pred(some, lost[0], lost[1]);
+        vote.sync.any.pred(any, some, ALL);
+        if !any {
+            bra.uni(scores_fit);
+        }
+        for h in 0..2 {
+            let (sum, peer): (f32, f32);
+            mov.f32(sum, 0.0);
+            for q in 0..26 {
+                let u: f32;
+                mul.rn.f32(u, z[26 * h + q], RESCUE);
+                fma.rn.f32(sum, u, u, sum);
+            }
+            for b in 0..2 {
+                shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
+                add.rn.f32(sum, sum, peer);
+            }
+            mul.rn.f32(sum, sum, 1.0 / (P as f32));
+            rsqrt.approx.f32(sum, sum);
+            mul.rn.f32(sum, sum, RESCUE);
+            selp.f32(inv[h], sum, inv[h], lost[h]);
+        }
+        label(scores_fit);
     }
 
     /// The fragments of `m16n8k16` for the lane's two sets of 16 rows: entry `8 s + 4 b + i` has
@@ -596,6 +702,7 @@ pub mod kernels {
         }
         fma.rn.f32(s, s, channel_mean, 0.00001);
         rsqrt.approx.f32(inv, s);
+        rescue_word(inv, v, channel_mean);
         let (nv, dv, kv): ([f32; 32], [f32; 32], [f32; 32]);
         let (fn_, fd, fk): (f32, f32, f32);
         let (bits, on): (u32, pred);
@@ -795,6 +902,9 @@ pub mod kernels {
             fma.rn.f32(sum, sum, 1.0 / 64.0, 0.00001);
             rsqrt.approx.f32(inv[r], sum);
         }
+        let mean: f32;
+        mov.f32(mean, 1.0 / 64.0);
+        rescue_rows::<true, true>(inv, x, y, mean);
     }
 
     /// `fragments` of the rectified rows.
@@ -3488,6 +3598,7 @@ pub mod kernels {
         }
         fma.rn.f32(s, s, channel_mean, 0.00001);
         rsqrt.approx.f32(inv, s);
+        rescue_word(inv, value, channel_mean);
         for j in 0..32 {
             mul.rn.f32(y[j], value[j], inv);
         }

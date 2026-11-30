@@ -176,7 +176,7 @@ fn run_projected(
     }
     let (version, score_every, forward) = if fused {
         (
-            "rotate90-capri-projected-fused-v1",
+            "rotate90-capri-projected-fused-v2",
             stacks::Layout::Projected64.score_every(),
             "tensor-core-bf16",
         )
