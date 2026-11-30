@@ -56,9 +56,18 @@ fn measure(model: &Model, w: &[f64], rows: &[Row], classes: &RelativeClasses) ->
     energy(mean, total, rows.len())
 }
 
-pub fn run(dir: &str, steps: RangeInclusive<usize>, pressure_seed: Option<u32>, tangent: bool) -> Outcome {
+pub fn run(
+    dir: &str,
+    steps: RangeInclusive<usize>,
+    pressure_seed: Option<u32>,
+    damping: bool,
+    tangent: bool,
+) -> Outcome {
     if steps.is_empty() {
         return Err("the starting step must precede or equal the ending step".into());
+    }
+    if damping && pressure_seed.is_none() {
+        return Err("the residual damping probe requires pressure=true".into());
     }
     let rows: Vec<_> = table().into_iter().filter(|row| row[0] != 0).collect();
     let classes = std::array::from_fn(|q| std::array::from_fn(|i| q * (i + 1) % P));
@@ -70,7 +79,7 @@ pub fn run(dir: &str, steps: RangeInclusive<usize>, pressure_seed: Option<u32>, 
         return tangent::run(dir, steps, &model, &rows, &classes);
     }
     if let Some(seed) = pressure_seed {
-        return pressure::run(dir, steps, seed, &model, &rows, &classes);
+        return pressure::run(dir, steps, seed, &model, &rows, &classes, damping);
     }
     let mut previous: Option<Energy> = None;
     println!("step,coherent,residual,fraction,coherent_linear_gain,residual_gain");

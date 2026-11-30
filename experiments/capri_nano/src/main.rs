@@ -154,6 +154,7 @@ fn main() -> Outcome {
             &list::<String>(&args, "dir", "runs/cert")[0],
             list(&args, "from", "0")[0]..=list(&args, "to", "467")[0],
             list::<bool>(&args, "pressure", "false")[0].then(|| list(&args, "seed", "421")[0]),
+            list(&args, "damping", "false")[0],
             list(&args, "tangent", "false")[0],
         ),
         Some("fast") => search::fast(&args),

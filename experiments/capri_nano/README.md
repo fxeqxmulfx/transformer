@@ -263,6 +263,28 @@ remainder is −2.505 and the total change is +5.643. The correction
 contributes positively on each of these 71 updates. The direction
 estimates use central differences and report their scale sensitivity.
 
+Splitting the softmax correction into its effects on `C` and `R`
+identifies where its contribution comes from. The table sums the
+directional changes of the two logarithms over updates 230 through 300.
+The raw minibatch direction removes AdamW's diagonal preconditioner and
+is rescaled to the same parameter-space norm at each step.
+
+| Softmax correction direction | Sum of changes in log C | Sum of changes in log R | Updates with positive change in log odds |
+| --- | ---: | ---: | ---: |
+| AdamW preconditioned | −10.360 | −13.648 | 71 / 71 |
+| Raw minibatch | −48.210 | −137.915 | 71 / 71 |
+
+The contribution to the odds near discovery comes from stronger
+proportional damping of the residual. The complete AdamW steps still
+increase the residual on 48 of the 71 updates, from 69.35 at step 230
+to 275.32 at 301. At initialization the AdamW
+correction decreases the log odds by about 1.03 to first order, as it
+damps the coherent component faster. Both the conditional 96-class
+probabilities and the nonzero probabilities from the full 97-class
+softmax have positive direct inner product with the residual at every
+checkpoint measured in these two windows. In the later window the
+conditional inner product divided by `R` ranges from 0.00494 to 0.01087.
+
 Lean's `seeded_discovery_by` gives a deadline for the actual scheduled
 AdamW dynamics. Start with an admissible region containing the seeded
 state. At step `t`, it must be preserved by the scheduled update and
@@ -274,6 +296,16 @@ coordinatewise remainder bounds into that lower bound. The first
 horizon at which `C(0) Π l(t) ≥ R(0) Π u(t)`, with a positive signal
 floor, bounds the discovery time. The products may include contractions
 during warmup.
+
+For the conditional softmax `p` on the 96 relative classes, Lean proves
+`⟨Z − m, p⟩ ≥ μ R`, with the inner product averaged over operand rows
+and `μ = exp(−2K)/96` when the centered logits are bounded by `K`.
+The finite-update lemma gives a residual multiplier
+`1 − 2ημ + 2β + γ` for a logit increment `d` when the residual
+pairing with `d + ηp` is at most `βR` and the residual energy of `d`
+is at most `γR`. For the trained network, those budgets must cover the
+97th class, batch sampling, the changing network Jacobian, AdamW's
+moments and preconditioner, and the finite step.
 
 As a diagnostic, insert the measured one-step linear factors
 `1 + coherentTransfer(t,t+1)/C(t)` and residual ratios
@@ -295,6 +327,8 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery > runs/discovery.csv
 ./target/release/capri-nano discovery pressure=true from=0 to=20 > runs/discovery-pressure-initial.csv
 ./target/release/capri-nano discovery pressure=true from=230 to=300 > runs/discovery-pressure.csv
+./target/release/capri-nano discovery pressure=true damping=true from=0 to=20 > runs/discovery-damping-initial.csv
+./target/release/capri-nano discovery pressure=true damping=true from=230 to=300 > runs/discovery-damping.csv
 ./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
 ```
 
@@ -303,6 +337,8 @@ Check the comparison theorem from the repository root.
 ```sh
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Config
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Discovery
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Residual.lean
 ```
 
 ## Reproduction
