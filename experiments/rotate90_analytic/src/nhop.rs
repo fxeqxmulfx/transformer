@@ -7,6 +7,7 @@ use std::{
     fs::{self, File},
     io::{BufWriter, Write},
     path::Path,
+    str::FromStr,
 };
 
 mod model;
@@ -25,6 +26,59 @@ const TRAIN_STREAM: u64 = 0x6e686f705f74726e;
 const PEAK: f64 = 0.01;
 const DECAY: f64 = 1e-4;
 const OPTIMIZER: AdamWPlan = AdamWPlan::WSD;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum ScaleDepth {
+    #[default]
+    Stored,
+    Executed,
+    ExecutedWrites,
+}
+
+#[derive(Clone, Copy)]
+struct Gains {
+    ffn: f64,
+    injection: f64,
+}
+
+impl ScaleDepth {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Stored => "stored",
+            Self::Executed => "executed",
+            Self::ExecutedWrites => "executed-writes",
+        }
+    }
+
+    fn gains(self, depth: usize, passes: usize) -> Gains {
+        let stored = (2.0 * depth as f64).sqrt().recip();
+        let ffn = match self {
+            Self::Stored => stored,
+            Self::Executed | Self::ExecutedWrites => {
+                let applications = 2 + passes * (depth - 2);
+                (2.0 * applications as f64).sqrt().recip()
+            }
+        };
+        let injection = match self {
+            Self::Executed => ffn,
+            Self::Stored | Self::ExecutedWrites => stored,
+        };
+        Gains { ffn, injection }
+    }
+}
+
+impl FromStr for ScaleDepth {
+    type Err = &'static str;
+
+    fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
+        match name {
+            "stored" => Ok(Self::Stored),
+            "executed" => Ok(Self::Executed),
+            "executed-writes" => Ok(Self::ExecutedWrites),
+            _ => Err("expected scale depth stored, executed or executed-writes"),
+        }
+    }
+}
 
 struct Question {
     start: usize,
@@ -158,7 +212,13 @@ fn evaluate(model: &Model<'_>, cohort: &Cohort, phase: &str, mut output: impl Wr
     Ok(())
 }
 
-pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Result<()> {
+pub(crate) fn run(
+    seed: u32,
+    updates: u32,
+    directory: &Path,
+    depth: usize,
+    scale_depth: ScaleDepth,
+) -> Result<()> {
     if depth < 3 {
         return Err("N-Hop Lookup needs at least three stored layers".into());
     }
@@ -174,8 +234,11 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
          test_cases_per_hop={TEST_CASES}\nvalidation_cases_per_hop={VALIDATION_CASES}\n\
          validate_every={VALIDATE_EVERY}\ntrain_stream={TRAIN_STREAM:#x}\n\
          validation_stream={VALIDATION_STREAM:#x}\ntest_stream={TEST_STREAM:#x}\n\
-         optimizer=wsd\npeak={PEAK}\nwd={DECAY}\nbeta1={}\nbeta2={}\nepsilon={}\n",
-            OPTIMIZER.beta1, OPTIMIZER.beta2, OPTIMIZER.epsilon,
+         scale_depth={}\noptimizer=wsd\npeak={PEAK}\nwd={DECAY}\nbeta1={}\nbeta2={}\nepsilon={}\n",
+            scale_depth.name(),
+            OPTIMIZER.beta1,
+            OPTIMIZER.beta2,
+            OPTIMIZER.epsilon,
         ),
     )?;
     let mut optimizer = Optimizer::new(seed, depth)?;
@@ -184,7 +247,7 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
     let mut validation_log = BufWriter::new(File::create(directory.join("validation.csv"))?);
     writeln!(validation_log, "step,hops,questions,model_correct")?;
     validate(
-        &Model::new(&optimizer.weights, depth),
+        &Model::new(&optimizer.weights, depth, scale_depth),
         &validation,
         0,
         &mut validation_log,
@@ -195,7 +258,7 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
         "phase,hops,passes,questions,model_correct,control_correct"
     )?;
     evaluate(
-        &Model::new(&optimizer.weights, depth),
+        &Model::new(&optimizer.weights, depth, scale_depth),
         &cohort,
         "initial",
         &mut out,
@@ -208,7 +271,7 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
     let mut gradient = vec![0.0; optimizer.weights.len()];
     for step in 1..=updates {
         gradient.fill(0.0);
-        let model = Model::new(&optimizer.weights, depth);
+        let model = Model::new(&optimizer.weights, depth, scale_depth);
         let mut loss = 0.0;
         for _ in 0..BATCH {
             let hops = 1 + below(&mut training, TRAIN_HOPS);
@@ -223,7 +286,7 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
         writeln!(curve, "{step},{loss:.12}")?;
         if step.is_multiple_of(VALIDATE_EVERY) || step == updates {
             validate(
-                &Model::new(&optimizer.weights, depth),
+                &Model::new(&optimizer.weights, depth, scale_depth),
                 &validation,
                 step,
                 &mut validation_log,
@@ -238,7 +301,7 @@ pub(crate) fn run(seed: u32, updates: u32, directory: &Path, depth: usize) -> Re
         return Err("nonfinite final N-Hop weights".into());
     }
     evaluate(
-        &Model::new(&optimizer.weights, depth),
+        &Model::new(&optimizer.weights, depth, scale_depth),
         &cohort,
         "trained",
         &mut out,
@@ -267,31 +330,54 @@ mod tests {
     }
 
     #[test]
+    fn executed_depth_counts_both_boundaries_once() {
+        assert_eq!(
+            ScaleDepth::Stored.gains(3, 1).ffn,
+            ScaleDepth::Executed.gains(3, 1).ffn
+        );
+        let stored = ScaleDepth::Stored.gains(4, 3);
+        let executed = ScaleDepth::Executed.gains(4, 3);
+        let writes_only = ScaleDepth::ExecutedWrites.gains(4, 3);
+        assert_eq!(stored.ffn, ScaleDepth::Stored.gains(4, 1).ffn);
+        assert_eq!(executed.ffn, 0.25);
+        assert_eq!(executed.injection, executed.ffn);
+        assert_eq!(writes_only.ffn, executed.ffn);
+        assert_eq!(writes_only.injection, stored.ffn);
+    }
+
+    #[test]
     fn shared_replay_gradients_match_a_finite_difference() -> Result<()> {
         let depth = 4;
         let weights = Optimizer::new(11, depth)?.weights;
         let question = Question::generate(23, 3);
-        let mut gradient = vec![0.0; weights.len()];
-        Model::new(&weights, depth).accumulate(&question, &mut gradient);
         let direction: Vec<_> = (0..weights.len())
             .map(|i| ((17 * i + 5) % 23) as f64 / 11.0 - 1.0)
             .collect();
-        let loss_in_direction = |scale: f64| {
-            let shifted: Vec<_> = weights
-                .iter()
-                .zip(&direction)
-                .map(|(weight, d)| weight + scale * d)
-                .collect();
-            Model::new(&shifted, depth).accumulate(&question, &mut vec![0.0; weights.len()])
-        };
         let epsilon = 1e-6;
-        let difference =
-            (loss_in_direction(epsilon) - loss_in_direction(-epsilon)) / (2.0 * epsilon);
-        let backward: f64 = gradient.iter().zip(direction).map(|(g, d)| g * d).sum();
-        assert!(
-            (difference - backward).abs() < 1e-6,
-            "{difference} versus {backward}"
-        );
+        for scale_depth in [
+            ScaleDepth::Stored,
+            ScaleDepth::Executed,
+            ScaleDepth::ExecutedWrites,
+        ] {
+            let mut gradient = vec![0.0; weights.len()];
+            Model::new(&weights, depth, scale_depth).accumulate(&question, &mut gradient);
+            let loss_in_direction = |scale: f64| {
+                let shifted: Vec<_> = weights
+                    .iter()
+                    .zip(&direction)
+                    .map(|(weight, d)| weight + scale * d)
+                    .collect();
+                Model::new(&shifted, depth, scale_depth)
+                    .accumulate(&question, &mut vec![0.0; weights.len()])
+            };
+            let difference =
+                (loss_in_direction(epsilon) - loss_in_direction(-epsilon)) / (2.0 * epsilon);
+            let backward: f64 = gradient.iter().zip(&direction).map(|(g, d)| g * d).sum();
+            assert!(
+                (difference - backward).abs() < 1e-6,
+                "{scale_depth:?}: {difference} versus {backward}"
+            );
+        }
         Ok(())
     }
 }

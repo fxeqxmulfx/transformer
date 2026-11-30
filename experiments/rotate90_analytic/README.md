@@ -1021,6 +1021,78 @@ done
 gnuplot -c experiments/rotate90_analytic/plot_nhop.gp "$out"
 ```
 
+##### Scale by stored or executed depth
+
+The three-layer W32 square ReLU model has one replayed block. For stored
+depth `L` and `P` middle passes it executes `M = 2 + P * (L - 2)` blocks.
+Let `g_stored = 1/sqrt(2*L)` and `g_executed = 1/sqrt(2*M)`. A positive
+pass count of one gives the same gain in both rules. At ten passes and
+three stored layers, the executed-depth gain is half the stored-depth
+gain.
+
+| Scale depth | FFN residual writes | Retrieved row and previous-pass message |
+| --- | --- | --- |
+| `stored` | `g_stored` | `g_stored` |
+| `executed` | `g_executed` | `g_executed` |
+| `executed-writes` | `g_executed` | `g_stored` |
+
+The final optional argument to `capri-nhop` selects the rule and defaults
+to `stored`. The FFN gain applies to every application, including the
+first and last layers. The injected gain multiplies both the rotated
+retrieved embedding and the normalized message from the previous pass.
+The forward and reverse passes use the same pair of gains. In training
+`P` equals the question's hop count. In evaluation it equals the pass
+budget set for the model.
+
+Each paired run uses the same starting weights, fresh minibatches,
+held-out cohorts and WSD parameters for its seed and budget. Training
+samples one to five hops. The table shows exact counts on 512 fresh
+ten-hop questions with ten passes. Evaluation uses the model's own keys.
+Each budget has its own WSD schedule and starts from the same seed.
+
+| Updates | Scale depth | Seed 11 | Seed 17 | Seed 23 |
+| ---: | --- | ---: | ---: | ---: |
+| 8,000 | stored | 512 | 512 | 512 |
+| 8,000 | executed | 17 | 11 | 9 |
+| 8,000 | executed-writes | 498 | 499 | 504 |
+| 32,000 | stored | 512 | 512 | 512 |
+| 32,000 | executed | 161 | 112 | 173 |
+| 32,000 | executed-writes | 512 | 512 | 512 |
+| 64,000 | executed | 272 | 224 | 277 |
+
+At the 32,000-update budget, the stored-depth runs maintained perfect
+ten-hop validation accuracy from updates 3,000–4,000. The FFN-only runs
+maintained it from updates 12,600–18,000. Under the shared executed-depth
+gain, all seeds scored 512/512 at five and six hops, with a drop to
+112–173/512 at ten. With FFN scaling held fixed, the reduction at the two
+injection sites produced the gap between the executed-depth variants.
+The 64,000-update follow-up tested the shared executed-depth gain.
+Its ten-hop test accuracy reached 43.75–54.10%. The mean ten-hop
+validation accuracy of each seed improved by less than half a percentage
+point between its last two 4,000-update windows.
+The plots show ten-hop validation accuracy recorded every 200 updates.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/capri-nhop-scale-depth.XXXXXXXX")
+for budget in 8000 32000 64000; do
+    base="$out"
+    if [ "$budget" -gt 8000 ]; then base="$out/cap$budget"; fi
+    mkdir -p "$base"
+    for seed in 11 17 23; do
+        for rule in stored executed executed-writes; do
+            if [ "$budget" -eq 64000 ] && [ "$rule" != executed ]; then continue; fi
+            target/release/rotate90-silu capri-nhop "$seed" "$budget" "$base/$rule-seed$seed" 3 "$rule"
+        done
+    done
+done
+gnuplot -c plot_nhop_scale.gp "$out" 8000
+gnuplot -c plot_nhop_scale.gp "$out/cap32000" 32000
+gnuplot -c plot_nhop_scale.gp "$out/cap64000" 64000 executed
+```
+
 ### capri-mini minibatch SGD
 
 This run measures held-out recovery of modular division with a constant

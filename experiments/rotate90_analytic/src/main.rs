@@ -432,13 +432,29 @@ fn rotate90_mask(args: &[String], default: Placement) -> Result<Placement> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, seed, updates, directory, depth @ ..] if cmd == "capri-nhop" => {
-            let depth = match depth {
-                [] => 3,
-                [value] => usize::from(value.parse::<u16>()?),
-                _ => return Err("expected capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS]".into()),
-            };
-            nhop::run(seed.parse()?, updates.parse()?, Path::new(directory), depth)
+        [cmd, seed, updates, directory, options @ ..] if cmd == "capri-nhop" => {
+            if options.len() > 2 {
+                return Err(
+                    "expected capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [stored|executed|executed-writes]]".into(),
+                );
+            }
+            let depth = options
+                .first()
+                .map(|value| value.parse::<u16>())
+                .transpose()?
+                .unwrap_or(3);
+            let scale_depth = options
+                .get(1)
+                .map(|value| value.parse())
+                .transpose()?
+                .unwrap_or_default();
+            nhop::run(
+                seed.parse()?,
+                updates.parse()?,
+                Path::new(directory),
+                usize::from(depth),
+                scale_depth,
+            )
         }
         [cmd, depth, seed, cap, output, mask @ ..]
             if cmd == "rotate90-argand" || (cmd == "stack" && mask.is_empty()) =>
@@ -636,7 +652,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-silu check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-silu check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [stored|executed|executed-writes]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

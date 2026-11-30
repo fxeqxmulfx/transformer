@@ -1,6 +1,6 @@
 //! FP64 square mask-92 blocks and the hard-routing replay from CapriMini/Lookup.lean.
 
-use super::Question;
+use super::{Gains, Question, ScaleDepth};
 use crate::data::P;
 
 pub(super) const WIDTH: usize = 32;
@@ -44,12 +44,13 @@ struct Trace {
     passes: Vec<Pass>,
     coda: Block,
     output: Normalized,
+    gains: Gains,
 }
 
 pub(super) struct Model<'a> {
     weights: &'a [f64],
     depth: usize,
-    gain: f64,
+    scale_depth: ScaleDepth,
 }
 
 fn dot(x: &[f64], y: &[f64]) -> f64 {
@@ -73,13 +74,13 @@ fn argmax(logits: &[f64; P]) -> usize {
 }
 
 impl<'a> Model<'a> {
-    pub(super) fn new(weights: &'a [f64], depth: usize) -> Self {
+    pub(super) fn new(weights: &'a [f64], depth: usize, scale_depth: ScaleDepth) -> Self {
         assert!(depth >= 3);
         assert_eq!(weights.len(), EMBEDDINGS + depth * WIDTH * WIDTH);
         Self {
             weights,
             depth,
-            gain: (2.0 * depth as f64).sqrt().recip(),
+            scale_depth,
         }
     }
 
@@ -95,14 +96,14 @@ impl<'a> Model<'a> {
         &self.weights[Self::matrix_offset(layer)..][..WIDTH * WIDTH]
     }
 
-    fn block(&self, layer: usize, x: &Row) -> (Row, Block) {
+    fn block(&self, layer: usize, x: &Row, gain: f64) -> (Row, Block) {
         let input = Normalized::new(x);
         let mut preactivation = [0.0; WIDTH];
         for (&v, row) in input.row.iter().zip(self.matrix(layer).chunks_exact(WIDTH)) {
             add_scaled(&mut preactivation, row, v);
         }
         let pre_relu = Normalized::new(&preactivation);
-        let output = std::array::from_fn(|i| input.row[i] + self.gain * pre_relu.row[i].max(0.0));
+        let output = std::array::from_fn(|i| input.row[i] + gain * pre_relu.row[i].max(0.0));
         (output, Block { input, pre_relu })
     }
 
@@ -112,10 +113,11 @@ impl<'a> Model<'a> {
         block: &Block,
         upstream: &Row,
         gradient: &mut [f64],
+        gain: f64,
     ) -> Row {
         let d_activation = std::array::from_fn(|i| {
             if block.pre_relu.row[i] > 0.0 {
-                self.gain * upstream[i]
+                gain * upstream[i]
             } else {
                 0.0
             }
@@ -167,7 +169,8 @@ impl<'a> Model<'a> {
     }
 
     fn forward(&self, question: &Question, count: usize, teacher_forced: bool) -> Trace {
-        let (prelude, prelude_block) = self.block(0, self.embedding(question.start));
+        let gains = self.scale_depth.gains(self.depth, count);
+        let (prelude, prelude_block) = self.block(0, self.embedding(question.start), gains.ffn);
         let mut passes: Vec<Pass> = Vec::with_capacity(count);
         let mut key = question.start;
         let mut x = prelude;
@@ -180,14 +183,14 @@ impl<'a> Model<'a> {
                 } else {
                     retrieved[i - 1]
                 };
-                prelude[i] + self.gain * signed
+                prelude[i] + gains.injection * signed
             });
             let mut blocks = Vec::with_capacity(self.depth - 2);
             for layer in 1..self.depth - 1 {
                 if let Some(previous) = passes.last() {
-                    add_scaled(&mut x, &previous.output.row, self.gain);
+                    add_scaled(&mut x, &previous.output.row, gains.injection);
                 }
-                let (next, trace) = self.block(layer, &x);
+                let (next, trace) = self.block(layer, &x, gains.ffn);
                 x = next;
                 blocks.push(trace);
             }
@@ -205,12 +208,13 @@ impl<'a> Model<'a> {
                 output,
             });
         }
-        let (x, coda) = self.block(self.depth - 1, &x);
+        let (x, coda) = self.block(self.depth - 1, &x, gains.ffn);
         Trace {
             prelude: prelude_block,
             passes,
             coda,
             output: Normalized::new(&x),
+            gains,
         }
     }
 
@@ -224,11 +228,17 @@ impl<'a> Model<'a> {
     pub(super) fn accumulate(&self, question: &Question, gradient: &mut [f64]) -> f64 {
         let hops = question.tables.len();
         let trace = self.forward(question, hops, true);
+        let gains = trace.gains;
         let last_value = trace.passes.last().unwrap().value;
         let (state_gradient, mut loss) =
             self.readout_backward(&trace.output, last_value, 1.0, gradient);
-        let mut d_previous =
-            self.block_backward(self.depth - 1, &trace.coda, &state_gradient, gradient);
+        let mut d_previous = self.block_backward(
+            self.depth - 1,
+            &trace.coda,
+            &state_gradient,
+            gradient,
+            gains.ffn,
+        );
         let mut d_prelude = [0.0; WIDTH];
         for (index, pass) in trace.passes.iter().enumerate().rev() {
             let (d_key, hop_loss) =
@@ -238,20 +248,20 @@ impl<'a> Model<'a> {
             add_scaled(&mut d_input, &d_key, 1.0);
             let mut d_message = [0.0; WIDTH];
             for (j, block) in pass.blocks.iter().enumerate().rev() {
-                d_input = self.block_backward(j + 1, block, &d_input, gradient);
-                add_scaled(&mut d_message, &d_input, self.gain);
+                d_input = self.block_backward(j + 1, block, &d_input, gradient, gains.ffn);
+                add_scaled(&mut d_message, &d_input, gains.injection);
             }
             add_scaled(&mut d_prelude, &d_input, 1.0);
             let word = pass.value * WIDTH;
             for i in (0..WIDTH).step_by(2) {
-                gradient[word + i] += self.gain * d_input[i + 1];
-                gradient[word + i + 1] -= self.gain * d_input[i];
+                gradient[word + i] += gains.injection * d_input[i + 1];
+                gradient[word + i + 1] -= gains.injection * d_input[i];
             }
             if index > 0 {
                 d_previous = trace.passes[index - 1].output.backward(&d_message);
             }
         }
-        let d_start = self.block_backward(0, &trace.prelude, &d_prelude, gradient);
+        let d_start = self.block_backward(0, &trace.prelude, &d_prelude, gradient, gains.ffn);
         add_scaled(
             &mut gradient[question.start * WIDTH..][..WIDTH],
             &d_start,
