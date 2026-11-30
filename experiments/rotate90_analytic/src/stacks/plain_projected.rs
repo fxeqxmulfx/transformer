@@ -30,6 +30,7 @@ pub(super) struct Projected<'a> {
     words: Plain<'a>,
     matrices: &'a [f32],
     depth: usize,
+    exact: bool,
 }
 
 impl<'a> Projected<'a> {
@@ -40,6 +41,29 @@ impl<'a> Projected<'a> {
             words: Plain::new(mask, words, 0),
             matrices,
             depth,
+            exact: false,
+        }
+    }
+
+    /// The products without any rounding of their factors, in FP64.
+    pub fn exact(mut self) -> Self {
+        self.exact = true;
+        self
+    }
+
+    fn factor(&self, x: f64) -> f64 {
+        if self.exact {
+            factor::<false>(x)
+        } else {
+            factor::<true>(x)
+        }
+    }
+
+    fn head(&self, x: &[f64]) -> super::plain::Head {
+        if self.exact {
+            self.words.head::<false>(x)
+        } else {
+            self.words.head::<true>(x)
         }
     }
 
@@ -62,7 +86,7 @@ impl<'a> Projected<'a> {
         let pre: Vec<f64> = (0..H)
             .map(|j| {
                 (0..W)
-                    .map(|k| factor::<true>(n[k]) * factor::<true>(self.up(layer, k, j)))
+                    .map(|k| self.factor(n[k]) * self.factor(self.up(layer, k, j)))
                     .sum()
             })
             .collect();
@@ -72,7 +96,7 @@ impl<'a> Projected<'a> {
         let write: Vec<f64> = (0..W)
             .map(|o| {
                 (0..H)
-                    .map(|i| factor::<true>(act[i]) * factor::<true>(self.down(layer, i, o)))
+                    .map(|i| self.factor(act[i]) * self.factor(self.down(layer, i, o)))
                     .sum()
             })
             .collect();
@@ -103,7 +127,7 @@ impl<'a> Projected<'a> {
         for layer in 0..self.depth {
             x = self.layer(layer, &x, scale).1;
         }
-        self.words.head::<true>(&x).score(row)
+        self.head(&x).score(row)
     }
 
     /// The gradient of the mean cross-entropy over the rows: the matrices by layer, row by row,
@@ -124,7 +148,7 @@ impl<'a> Projected<'a> {
                 layers.push(kept);
                 x = next;
             }
-            let head = self.words.head::<true>(&x);
+            let head = self.head(&x);
             let (loss, mut g) =
                 self.words
                     .readout(&head, row[2] as usize, rows.len(), &mut gradient.keys);
@@ -164,5 +188,71 @@ impl<'a> Projected<'a> {
             gradient.draws.extend(g);
         }
         gradient
+    }
+}
+
+impl Projected<'_> {
+    /// The largest magnitude of the rows at the input of every layer and at the last output, of the
+    /// widest of the kernel's intermediate values, and the loss. Nothing is rounded but the factors.
+    pub fn trace(&self, row: Row, scale: f64) -> (Vec<f64>, f64, f64) {
+        let top = |v: &[f64]| v.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        let mut x = self.words.embedding(row);
+        let mut sizes = vec![top(&x)];
+        let mut widest = 0.0f64;
+        for layer in 0..self.depth {
+            let (kept, next) = self.layer(layer, &x, scale);
+            widest = widest
+                .max(top(&kept.act))
+                .max(top(&kept.write))
+                .max(top(&next));
+            sizes.push(top(&next));
+            x = next;
+        }
+        let loss = self.head(&x).score(row).0;
+        (sizes, widest, loss)
+    }
+}
+
+impl Projected<'_> {
+    /// The largest magnitude at the input of any layer and at the last output, with FP64 factors.
+    pub fn peak(&self, row: Row, scale: f64) -> f64 {
+        self.trace(row, scale).0.into_iter().fold(0.0, f64::max)
+    }
+
+    /// The mean gradient of the batch from chunks of rows on threads, and what E gets from it.
+    pub fn gradient_on_threads(
+        &self,
+        rows: &[Row],
+        scale: f64,
+        threads: usize,
+    ) -> (Gradient, Vec<f64>) {
+        let size = rows.len().div_ceil(threads);
+        let parts: Vec<Gradient> = std::thread::scope(|scope| {
+            let tasks: Vec<_> = rows
+                .chunks(size)
+                .map(|chunk| scope.spawn(move || self.gradient(chunk, scale)))
+                .collect();
+            tasks.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let mut total = Gradient {
+            matrices: vec![0.0; self.depth * LAYER],
+            keys: vec![0.0; P * W],
+            draws: Vec::new(),
+            scale: Vec::new(),
+            loss: 0.0,
+        };
+        for (chunk, part) in rows.chunks(size).zip(parts) {
+            let weight = chunk.len() as f64 / rows.len() as f64;
+            total.loss += part.loss * weight;
+            for (t, p) in total.matrices.iter_mut().zip(part.matrices) {
+                *t += p * weight;
+            }
+            for (t, p) in total.keys.iter_mut().zip(part.keys) {
+                *t += p * weight;
+            }
+            total.draws.extend(part.draws.iter().map(|v| v * weight));
+        }
+        let e = self.words.e_gradient(rows, &total);
+        (total, e)
     }
 }

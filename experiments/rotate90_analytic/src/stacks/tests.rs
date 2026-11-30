@@ -9,6 +9,7 @@ use kernite_cuda::Ptr;
 
 mod kernels;
 mod projected;
+mod trace;
 
 /// The masks of the kernel tests: each site alone, every pair of them in some mask, and all.
 const MASKS: [u16; 20] = [
@@ -473,7 +474,15 @@ fn gpu_masks_stop_at_a_loss_that_is_not_finite() -> Result<()> {
     };
     let pending: Pending = [0, 1, 4, 511].iter().map(|&mask| Placement(mask)).collect();
     let mut record = Record::default();
-    run(Shape::at_depth(2), 11, 20, optimizer, pending, 3, &mut record)?;
+    run(
+        Shape::at_depth(2),
+        11,
+        20,
+        optimizer,
+        pending,
+        3,
+        &mut record,
+    )?;
     assert_eq!(record.finished.len(), 4);
     for (mask, (best, nonfinite)) in &record.finished {
         let step = nonfinite.unwrap_or_else(|| panic!("mask {mask} did not stop"));
