@@ -4,6 +4,7 @@
 use super::plain::{Gradient, Plain, W, adjoint, factor, norm};
 use crate::Placement;
 use crate::data::{P, Row};
+use kernite_cuda::bf16;
 
 /// Columns between the projections.
 const H: usize = 2 * W;
@@ -25,12 +26,32 @@ struct Layer {
     inv_write: f64,
 }
 
+/// The row factors of the products: of Up, of Down, and of the class rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    Normalized,
+    Rectified,
+    Hidden,
+}
+
+/// A factor of a row, by its place. The readout comes after the last layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Turn {
+    layer: usize,
+    kind: Kind,
+    place: usize,
+}
+
 /// The weights of a mask, with the matrices row by row.
 pub(super) struct Projected<'a> {
     words: Plain<'a>,
     matrices: &'a [f32],
     depth: usize,
     exact: bool,
+    /// Factors that are rounded to the other side of them.
+    turns: Vec<Turn>,
+    /// The rounded class rows, if they are not the ones that FP64 rounds.
+    classes: Option<&'a [f64]>,
 }
 
 impl<'a> Projected<'a> {
@@ -42,6 +63,8 @@ impl<'a> Projected<'a> {
             matrices,
             depth,
             exact: false,
+            turns: Vec::new(),
+            classes: None,
         }
     }
 
@@ -49,6 +72,34 @@ impl<'a> Projected<'a> {
     pub fn exact(mut self) -> Self {
         self.exact = true;
         self
+    }
+
+    /// Round the factors at the turns to the BF16 number on the other side of them.
+    pub fn turned(mut self, turns: &[Turn]) -> Self {
+        self.turns = turns.to_vec();
+        self
+    }
+
+    /// Take the kernel's rounded class rows, by class and channel.
+    pub fn with_classes(mut self, classes: &'a [f64]) -> Self {
+        self.classes = Some(classes);
+        self
+    }
+
+    /// The factor of a row's products that is `x`, at a place that may turn.
+    fn at(&self, layer: usize, kind: Kind, place: usize, x: f64) -> f64 {
+        let near = self.factor(x);
+        if !self.turns.contains(&Turn { layer, kind, place }) {
+            return near;
+        }
+        // Bits next to each other are numbers next to each other, by magnitude.
+        let bits = bf16::from_f32(x as f32).to_bits();
+        let other = if near.abs() > x.abs() {
+            bits - 1
+        } else {
+            bits + 1
+        };
+        f64::from(bf16::from_bits(other).to_f32())
     }
 
     fn factor(&self, x: f64) -> f64 {
@@ -60,11 +111,14 @@ impl<'a> Projected<'a> {
     }
 
     fn head(&self, x: &[f64]) -> super::plain::Head {
-        if self.exact {
-            self.words.head::<false>(x)
-        } else {
-            self.words.head::<true>(x)
-        }
+        self.words.head_of(
+            x,
+            |c, v| self.at(self.depth, Kind::Hidden, c, v),
+            |place, v| match self.classes {
+                Some(classes) => classes[place],
+                None => self.factor(v),
+            },
+        )
     }
 
     fn on(&self, site: u16) -> bool {
@@ -86,7 +140,10 @@ impl<'a> Projected<'a> {
         let pre: Vec<f64> = (0..H)
             .map(|j| {
                 (0..W)
-                    .map(|k| self.factor(n[k]) * self.factor(self.up(layer, k, j)))
+                    .map(|k| {
+                        self.at(layer, Kind::Normalized, k, n[k])
+                            * self.factor(self.up(layer, k, j))
+                    })
                     .sum()
             })
             .collect();
@@ -96,7 +153,10 @@ impl<'a> Projected<'a> {
         let write: Vec<f64> = (0..W)
             .map(|o| {
                 (0..H)
-                    .map(|i| self.factor(act[i]) * self.factor(self.down(layer, i, o)))
+                    .map(|i| {
+                        self.at(layer, Kind::Rectified, i, act[i])
+                            * self.factor(self.down(layer, i, o))
+                    })
                     .sum()
             })
             .collect();
@@ -254,5 +314,59 @@ impl Projected<'_> {
         }
         let e = self.words.e_gradient(rows, &total);
         (total, e)
+    }
+}
+
+impl Projected<'_> {
+    /// The factors of the row's products within `distance` of the number where their rounding to
+    /// BF16 turns, the nearest first. The distance is a fraction of the RMS of the factors beside it,
+    /// as the error of a sum in FP32 is.
+    pub fn turns(&self, row: Row, scale: f64, distance: f64) -> Vec<Turn> {
+        let mut near: Vec<(f64, Turn)> = Vec::new();
+        let mut take = |layer: usize, kind: Kind, values: &[f64]| {
+            let mean = values.iter().map(|v| v * v).sum::<f64>() / values.len() as f64;
+            for (place, &v) in values.iter().enumerate() {
+                if v == 0.0 {
+                    continue;
+                }
+                let down = (v as f32).to_bits() & 0xffff_0000;
+                let turn = f64::from(f32::from_bits(down | 0x8000));
+                let off = (v - turn).abs() / mean.sqrt();
+                if off <= distance {
+                    near.push((off, Turn { layer, kind, place }));
+                }
+            }
+        };
+        let mut x = self.words.embedding(row);
+        for layer in 0..self.depth {
+            let (kept, next) = self.layer(layer, &x, scale);
+            take(layer, Kind::Normalized, &kept.n);
+            take(layer, Kind::Rectified, &kept.act);
+            x = next;
+        }
+        take(self.depth, Kind::Hidden, &self.head(&x).h);
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.into_iter().map(|(_, turn)| turn).collect()
+    }
+}
+
+impl Projected<'_> {
+    /// The largest sum of magnitudes that makes a score of the row, which is what an error of FP32
+    /// in a score is a fraction of, and the gradient of the row is as far off as a score is.
+    pub fn score_size(&self, row: Row, scale: f64) -> f64 {
+        let mut x = self.words.embedding(row);
+        for layer in 0..self.depth {
+            x = self.layer(layer, &x, scale).1;
+        }
+        self.head(&x).size()
+    }
+}
+
+impl Projected<'_> {
+    /// The class rows before the rounding to BF16, by class and channel.
+    pub fn class_rows(&self) -> Vec<f64> {
+        (0..P)
+            .flat_map(|q| norm(&self.words.word(q), self.on(Placement::CLASS)).0)
+            .collect()
     }
 }

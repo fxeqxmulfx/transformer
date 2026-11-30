@@ -2,7 +2,7 @@ use super::Activation;
 use crate::{Result, stacks::gpu};
 use kernite_cuda::{Cuda, Grid};
 
-fn value(kind: &str, x: f64) -> f64 {
+pub(crate) fn value(kind: &str, x: f64) -> f64 {
     let sigmoid = || 1.0 / (1.0 + (-x).exp());
     let softplus = || x.exp().ln_1p();
     match kind {

@@ -4,7 +4,7 @@
 use super::kernels::Kernels;
 use super::tests::{elements, warps};
 use crate::Result;
-use crate::stress::{Guarded, assert_all, finite, hostile, same};
+use crate::stress::{Guarded, assert_all, finite, hostile, rows_of, same};
 use kernite_cuda::{Cuda, Grid, bf16};
 
 /// Sizes around the warp, the block, and what the launches round up to.
@@ -330,31 +330,6 @@ fn gpu_stress_gains() -> Result<()> {
 }
 
 const _: fn(f32, f32) -> bool = same;
-
-/// Rows of every magnitude, with a single outlier, zeros, and rows with a number that is not finite.
-fn rows_of(width: usize, rows: usize) -> Vec<f32> {
-    let mut rng = crate::stress::Rng(width as u64);
-    let mut out = Vec::with_capacity(width * rows);
-    for row in 0..rows {
-        let scale = 10f32.powi((row % 84) as i32 - 45);
-        let mut values: Vec<f32> = (0..width)
-            .map(|_| ((rng.next() >> 40) as f32 / 8_388_608.0 - 1.0) * scale)
-            .collect();
-        match row % 9 {
-            // One number far above the rest.
-            0 => values[row % width] = 3e37,
-            1 => values[row % width] = 1.9e19,
-            2 => values.iter_mut().for_each(|v| *v = 0.0),
-            3 => values[row % width] = f32::INFINITY,
-            4 => values[row % width] = f32::NAN,
-            5 => values.iter_mut().for_each(|v| *v = 1.8446744e19),
-            6 => values.iter_mut().for_each(|v| *v = f32::from_bits(1)),
-            _ => {}
-        }
-        out.extend(values);
-    }
-    out
-}
 
 /// A row in FP64, forward or back. A number that is not finite is where it is, as FP32 has it.
 fn plain_norm(x: &[f32], g: &[f32], back: bool) -> Vec<f64> {

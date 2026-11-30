@@ -158,3 +158,28 @@ pub(crate) fn assert_all(name: &str, got: &[f32], want: &(dyn Fn(usize) -> f32 +
         }
     });
 }
+
+/// Rows of every magnitude, with a single outlier, zeros, and rows with a number that is not finite.
+pub(crate) fn rows_of(width: usize, rows: usize) -> Vec<f32> {
+    let mut rng = Rng(width as u64);
+    let mut out = Vec::with_capacity(width * rows);
+    for row in 0..rows {
+        let scale = 10f32.powi((row % 84) as i32 - 45);
+        let mut values: Vec<f32> = (0..width)
+            .map(|_| ((rng.next() >> 40) as f32 / 8_388_608.0 - 1.0) * scale)
+            .collect();
+        match row % 9 {
+            // One number far above the rest.
+            0 => values[row % width] = 3e37,
+            1 => values[row % width] = 1.9e19,
+            2 => values.iter_mut().for_each(|v| *v = 0.0),
+            3 => values[row % width] = f32::INFINITY,
+            4 => values[row % width] = f32::NAN,
+            5 => values.iter_mut().for_each(|v| *v = 1.8446744e19),
+            6 => values.iter_mut().for_each(|v| *v = f32::from_bits(1)),
+            _ => {}
+        }
+        out.extend(values);
+    }
+    out
+}

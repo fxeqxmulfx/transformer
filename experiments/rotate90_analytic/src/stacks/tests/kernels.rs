@@ -21,7 +21,7 @@ fn projected_masks() -> Vec<u16> {
 }
 
 /// The constants that the kernels take for update `step` of a schedule of `cap`.
-fn constants(optimizer: AdamW, step: u32, cap: u32, decay: f32) -> Adamw {
+pub(super) fn constants(optimizer: AdamW, step: u32, cap: u32, decay: f32) -> Adamw {
     let plan = AdamWPlan::FAST;
     let scalars = Scalars::with_plan(step, cap, optimizer, plan);
     Adamw {
@@ -106,7 +106,7 @@ fn gpu_tables_weights_and_tiles_match_plain_rust() -> Result<()> {
 }
 
 /// Stacks of the projected layout with the weights of a seed, and the weights row by row.
-fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, Vec<f32>, f64)> {
+pub(super) fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, Vec<f32>, f64)> {
     let scale = (2.0 * depth as f32).sqrt().recip();
     let weights = projected_initial(11, depth, 2 * W);
     let packed = Layout::pack_projected(&weights);
@@ -585,7 +585,7 @@ fn gpu_sanitizer_workload() -> Result<()> {
 
 /// Masks of `bits` sites that have at most two sites or lack at most two: every site is on and off
 /// with every other, for the paths that the mask chooses.
-fn covering_masks(bits: u32) -> Vec<u16> {
+pub(super) fn covering_masks(bits: u32) -> Vec<u16> {
     let full = (1u16 << bits) - 1;
     let mut masks: Vec<u16> = vec![0];
     for i in 0..bits {

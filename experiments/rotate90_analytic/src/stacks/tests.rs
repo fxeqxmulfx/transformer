@@ -9,6 +9,7 @@ use kernite_cuda::Ptr;
 
 mod kernels;
 mod projected;
+mod stress;
 mod trace;
 
 /// The masks of the kernel tests: each site alone, every pair of them in some mask, and all.

@@ -61,4 +61,4 @@ pub(crate) const GATES: [(&str, Activation); 7] = [
 ];
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
