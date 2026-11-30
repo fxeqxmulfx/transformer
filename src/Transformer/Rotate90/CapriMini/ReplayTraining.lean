@@ -8,7 +8,7 @@ public import Transformer.Rotate90.CapriMini.Training
 
 The block and its real tangent come from the mask-92 capri-mini model.
 “Middle-layer loop” in `experiments/capri/README.md` supplies the additive
-replay, with a capri-mini threshold strictly above three stored layers.
+replay for three or more stored layers.
 The replayed square model shares the original weight and sampler types.
 Its tangent follows all uses of the same middle-layer weights.
 -/

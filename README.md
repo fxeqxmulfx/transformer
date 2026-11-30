@@ -37,7 +37,7 @@ capri-mini is the real width-32 Rotate90 model with mask 92 and Gaussian
 initialization with variance `2/32` for the embedding and original FFN.
 Its projected variant exposes the inner FFN width as a separate hyperparameter.
 The Lean models also expose the additive middle-layer pass budget for depths
-above three.
+of three or more.
 [Model and launch commands](experiments/rotate90_analytic/README.md#capri-mini) ·
 [Middle-layer loop](experiments/rotate90_analytic/README.md#middle-layer-loop)
 

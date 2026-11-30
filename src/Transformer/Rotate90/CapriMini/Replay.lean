@@ -11,8 +11,8 @@ loop” in `experiments/capri/README.md` to the single residual row of
 capri-mini. Each middle pass starts at the first layer's output. Each middle
 block after the first pass receives the normalized output of the preceding
 pass, scaled by the stored-depth gain. The two boundary layers run once.
-The capri-mini threshold is strictly above three stored layers, and the pass
-budget counts the first middle pass.
+Replay starts at three stored layers, with just the second layer in the
+middle. The pass budget counts the first middle pass.
 -/
 
 @[expose] public section
@@ -34,7 +34,7 @@ theorem middleLayers_length (depth : ℕ+) : (middleLayers depth).length = (dept
 evaluator is applied at the one token position of the modular-division model. -/
 def applyStack {S : Type*} (depth middlePasses : ℕ+) (block : Fin (depth : ℕ) → S → S)
     (readMessage : S → S) (addMessage : S → S → S) (input : S) : S :=
-  if 3 < (depth : ℕ) ∧ 1 < (middlePasses : ℕ) then
+  if 2 < (depth : ℕ) ∧ 1 < (middlePasses : ℕ) then
     let prelude := block ⟨0, depth.pos⟩ input
     let last : Fin (depth : ℕ) := ⟨(depth : ℕ) - 1, by have := depth.pos; omega⟩
     let middle (pre : ℕ → S) (message : ℕ → Option S) (t : ℕ) :=
@@ -48,14 +48,14 @@ def applyStack {S : Type*} (depth middlePasses : ℕ+) (block : Fin (depth : ℕ
   else
     (List.finRange (depth : ℕ)).foldl (fun x layer => block layer x) input
 
-/-- At the capri-mini threshold of three stored layers or less, the
-model is the ordinary layer sequence for every requested pass budget. -/
-theorem applyStack_shallow {S : Type*} {depth : ℕ+} (h : (depth : ℕ) ≤ 3)
+/-- With one or two stored layers, the model is the ordinary layer sequence
+for every requested pass budget, as in Capri's “Middle-layer loop”. -/
+theorem applyStack_shallow {S : Type*} {depth : ℕ+} (h : (depth : ℕ) ≤ 2)
     (middlePasses : ℕ+) (block : Fin (depth : ℕ) → S → S)
     (readMessage : S → S) (addMessage : S → S → S) (input : S) :
     applyStack depth middlePasses block readMessage addMessage input =
       (List.finRange (depth : ℕ)).foldl (fun x layer => block layer x) input := by
-  simp [applyStack, show ¬ 3 < (depth : ℕ) by omega]
+  simp [applyStack, show ¬ 2 < (depth : ℕ) by omega]
 
 /-- One middle pass recovers the original capri-mini layer order at any depth. -/
 theorem applyStack_once {S : Type*} (depth : ℕ+) (block : Fin (depth : ℕ) → S → S)
@@ -68,11 +68,15 @@ private def taggedBlock {n : ℕ} (i : Fin n) (x : ℕ) : ℕ := 2 * x + i.val
 
 example : applyStack 1 3 taggedBlock id (· + ·) 1 = 2 := by decide
 
-example : applyStack 2 3 taggedBlock id (· + ·) 1 = 5 := by decide
-
-example : applyStack 3 3 taggedBlock id (· + ·) 1 = 12 := by
+example : applyStack 2 3 taggedBlock id (· + ·) 1 = 5 := by
   rw [applyStack_shallow (by decide)]
   decide
+
+example : middleLayers 3 = [1] := by decide
+
+example : applyStack 3 1 taggedBlock id (· + ·) 1 = 12 := by decide
+
+example : applyStack 3 3 taggedBlock id (· + ·) 1 = 72 := by decide
 
 example : applyStack 4 1 taggedBlock id (· + ·) 1 = 27 := by
   rw [applyStack_once]

@@ -95,5 +95,5 @@ AdamW trajectories include W32 Fast, WSD and the W12 × 8 polish run.
 the two-projection model. It specifies the native weight layout, the two
 fan-in variances and the real-arithmetic AdamW trajectory.
 Both block types admit additive middle-layer replay with a configurable
-pass budget at depths above three.
+pass budget at depths of three or more.
 -/

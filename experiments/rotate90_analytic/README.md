@@ -809,10 +809,11 @@ done
 #### Middle-layer loop
 
 The Lean model follows the [additive replay in Capri](../capri/README.md#middle-layer-loop).
-At depths `L <= 3` it applies each stored layer once. At depths `L > 3`
+At depths `L <= 2` it applies each stored layer once. At depths `L >= 3`
 the first and last layers run once, and layers 2 through `L-1` share their
-weights across `middlePasses` passes. This positive hyperparameter counts
-the first pass. Each pass restarts at the saved first-layer output. From
+weights across `middlePasses` passes. At depth three, layer 2 is the
+entire middle stack. The positive pass budget includes its first pass.
+Each pass restarts at the saved first-layer output. From
 the second pass onward, each middle layer receives the same additive
 message from the preceding pass's final state.
 
@@ -830,7 +831,7 @@ repeat middlePasses times:
 x = block(L, previous)
 ```
 
-At `L > 3` this gives `2 + middlePasses * (L - 2)` block applications.
+At `L >= 3` this gives `2 + middlePasses * (L - 2)` block applications.
 The gain uses stored depth `L` for every block write and every message.
 The one-pass energy estimate above counts each stored block once.
 The gradient propagates through the saved prelude, the message RMSNorm

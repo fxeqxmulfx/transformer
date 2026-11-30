@@ -69812,7 +69812,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`BoundCotangentRemainder.transport`](src/Transformer/Rotate90/CapriMini/ReadoutWeightOffsetBounds.lean#L140) | def |  |
 | [`BoundCotangentRemainder.transport_sound`](src/Transformer/Rotate90/CapriMini/ReadoutWeightOffsetBounds.lean#L146) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMini.Replay](src/Transformer/Rotate90/CapriMini/Replay.lean)** — 121 lines
+**[Transformer.Rotate90.CapriMini.Replay](src/Transformer/Rotate90/CapriMini/Replay.lean)** — 125 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -69822,10 +69822,10 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`applyStack_shallow`](src/Transformer/Rotate90/CapriMini/Replay.lean#L53) | theorem | proved |
 | [`applyStack_once`](src/Transformer/Rotate90/CapriMini/Replay.lean#L61) | theorem | proved |
 | [`taggedBlock`](src/Transformer/Rotate90/CapriMini/Replay.lean#L67) | def |  |
-| [`Row`](src/Transformer/Rotate90/CapriMini/Replay.lean#L87) | abbrev |  |
-| [`primal`](src/Transformer/Rotate90/CapriMini/Replay.lean#L90) | def |  |
-| [`withTangent`](src/Transformer/Rotate90/CapriMini/Replay.lean#L97) | def |  |
-| [`gradientFromLogits`](src/Transformer/Rotate90/CapriMini/Replay.lean#L106) | def |  |
+| [`Row`](src/Transformer/Rotate90/CapriMini/Replay.lean#L91) | abbrev |  |
+| [`primal`](src/Transformer/Rotate90/CapriMini/Replay.lean#L94) | def |  |
+| [`withTangent`](src/Transformer/Rotate90/CapriMini/Replay.lean#L101) | def |  |
+| [`gradientFromLogits`](src/Transformer/Rotate90/CapriMini/Replay.lean#L110) | def |  |
 
 **[Transformer.Rotate90.CapriMini.ReplayTraining](src/Transformer/Rotate90/CapriMini/ReplayTraining.lean)** — 110 lines
 
