@@ -222,6 +222,9 @@ fn main() -> Result<()> {
         [command, seed, steps, out] if command == "axial-yarn" => {
             axial_retrieval::run_yarn(seed.parse()?, steps.parse()?, Path::new(out))
         }
+        [command, seed, steps, out, layers, width] if command == "recursive-tiles" => {
+            engine::image_tiles::run(seed.parse()?, steps.parse()?, Path::new(out), layers.parse()?, width.parse()?)
+        }
         [command, seed, steps, out, args @ ..] if command == "position-read" && args.len() <= 3 => {
             position_read::run(
                 seed.parse()?,
@@ -248,6 +251,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
     }
 }

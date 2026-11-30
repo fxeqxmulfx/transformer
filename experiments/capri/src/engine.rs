@@ -1,6 +1,7 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
 mod axial;
+pub(crate) mod image_tiles;
 mod kernels;
 mod relative;
 mod schedule;
@@ -664,6 +665,17 @@ impl Engine {
         length: usize,
         rotary: RotaryContext<'_>,
     ) -> Result<Batch> {
+        self.forward_conditioned(tokens, labels, batch, (length, rotary), None)
+    }
+
+    fn forward_conditioned(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        (length, rotary): (usize, RotaryContext<'_>),
+        additions: Option<&[f32]>,
+    ) -> Result<Batch> {
         let c = self.config;
         if batch == 0
             || batch > c.max_batch
@@ -671,6 +683,7 @@ impl Engine {
             || length > c.max_length
             || tokens.len() != batch * length
             || labels.len() != tokens.len()
+            || additions.is_some_and(|values| values.len() != tokens.len() * c.width)
             || tokens.iter().any(|&token| token as usize >= c.vocab)
         {
             return Err("invalid Capri input batch".into());
@@ -722,6 +735,14 @@ impl Engine {
                 w as u32,
                 count,
             )?;
+        }
+        if let Some(values) = additions {
+            self.work
+                .branch
+                .part_mut(..values.len())
+                .unwrap()
+                .write(values)?;
+            self.add_gradient(x, self.work.branch.ptr(), values.len())?;
         }
         for (i, &step) in self.execution.steps.iter().enumerate() {
             let input = self.application_input(step, shape)?;
@@ -860,6 +881,10 @@ impl Engine {
     }
 
     fn backward(&self, shape: Batch) -> Result<()> {
+        self.backward_from(shape, None)
+    }
+
+    fn backward_from(&self, shape: Batch, hidden_gradient: Option<P>) -> Result<()> {
         let rows = shape.rows;
         let c = self.config;
         let w = c.width;
@@ -886,6 +911,9 @@ impl Engine {
             (c.vocab, rows, w),
         )?;
         self.mm(branch, dl, p.values.ptr(), (rows, c.vocab, w))?;
+        if let Some(gradient) = hidden_gradient {
+            self.add_gradient(branch, gradient, rows * w)?;
+        }
         // SAFETY: normalize the readout adjoint against the final residual state.
         unsafe {
             let adjoints = rows * w * self.execution.steps.len();

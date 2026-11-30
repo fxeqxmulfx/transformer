@@ -142,6 +142,103 @@ and `7f938a90` for the earlier expanded FFN with the additive loop or
 with one or two layers. NIAH checkpoints with the expanded FFN also
 require their original build.
 
+## Recursive binary image tiles
+
+The input is a binary `2 × 2` tile and a sequence of three commands.
+`COPY`, `ROTATE` and `INVERT` respectively copy the previous tile,
+rotate it clockwise by 90 degrees or invert its pixels. Together the
+input tile and three outputs make a `4 × 4` image. The 16 input
+bitmaps and 27 command sequences form 432 examples. The residue of
+`(bitmap + 2 * program) % 5` puts 260 cases into training, 86 into
+validation and 86 into test. The split holds out input/program
+combinations.
+
+Three calls use a single Capri and one set of optimizer moments.
+The encoder applies axial 2D LeRoPE to the four pixel tokens and
+takes one summary state at the end. The 1D stream takes one summary
+vector per previous tile, the command tokens, and a query. The state
+at the query conditions the local drawing call. This call uses 2D
+LeRoPE to predict the four binary pixels in row-major order.
+The stream contains three image vectors before the last tile plus
+three command tokens and one query, for seven positions total.
+
+Each update supervises the four pixels of one output tile, cycling
+through the three tiles. Training uses true past tiles and shifted
+true pixels in the drawing call. Pixel cross-entropy supplies the
+adjoint for the drawing, stream and encoding calls. The reverse pass
+recomputes each call, gathers the vector cotangents and sums the
+shared parameter gradients before AdamW. A CUDA test checks the
+complete weight gradient against finite differences.
+
+Validation generates all three tiles greedily and re-encodes the
+generated pixels for the next stream call. A complete image requires
+all 12 generated pixels to match. Evaluation also scores gold past
+tiles and a rollout with the drawing vector set to zero.
+
+For seed 11 and width 64, one, two and three layers each generate
+all 86 held-out images exactly after 12,000 updates. On validation,
+the first checkpoint followed only by perfect scores occurs at
+11,500, 2,000 and 5,000 updates respectively. The three-layer run
+uses one middle pass and briefly drops below perfect after reaching
+it. The two-layer model also reaches 86/86 on seeds 17 and 23 after
+24,000 and 12,000 updates. Their sustained perfect validation
+checkpoints start at 6,000 and 9,500. Zeroing the drawing vector on
+the seed 11 two-layer checkpoint reduces the test score to 1/86
+images and 522/1,032 pixels.
+
+The narrower one-layer model continues to improve with a longer
+budget. The 24,000-update run rises from 5/86 exact validation
+images at update 6,000 to 37/86 at its end. The 48,000-update run
+first reaches 86/86 on validation at 23,500 and stays there starting
+at 34,500. Its final closed-loop test scores are below.
+
+| Updates | Exact test images | Correct test pixels |
+| ---: | ---: | ---: |
+| 6,000 | 6/86 | 571/1,032 |
+| 24,000 | 37/86 | 828/1,032 |
+| 48,000 | 86/86 | 1,032/1,032 |
+
+Each budget is a fresh run with the initialization fixed by the
+shape and seed. The AdamW WSD warmup and decay depend on the budget.
+Accuracy curves use the independent validation split every 500
+updates.
+Each completed run saves little-endian FP32 weights alongside
+`result.json`.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/recursive-tiles.XXXXXXXX)
+for spec in 'w32-short 11 6000 1 32' 'w32-medium 11 24000 1 32' \
+    'w32-long 11 48000 1 32' 'w64-l1 11 12000 1 64' \
+    'w64-l2 11 12000 2 64' 'w64-l3 11 12000 3 64' \
+    'w64-l2-seed17 17 24000 2 64' 'w64-l2-seed23 23 12000 2 64'; do
+    read -r name seed steps layers width <<< "$spec"
+    target/release/capri recursive-tiles "$seed" "$steps" "$out/$name" "$layers" "$width" \
+        2>"$out/$name.log"
+done
+
+curve() {
+    jq -rs --arg label "$1" '
+        (["update", $label, "pixels"] | @csv),
+        (.[] | select(.step) |
+          [.step, (100 * .rollout.images_correct / .rollout.images),
+           (100 * .rollout.pixels_correct / .rollout.pixels)] | @csv)
+    ' "$out/$2.log" > "$out/$2.csv"
+}
+curve "1 layer" w64-l1
+curve "2 layers" w64-l2
+curve "3 layers" w64-l3
+gnuplot -c plot_recursive_tiles.gp "$out/validation-depth.png" 12000 \
+    "$out/w64-l1.csv" "$out/w64-l2.csv" "$out/w64-l3.csv"
+curve "6000-update budget" w32-short
+curve "24000-update budget" w32-medium
+curve "48000-update budget" w32-long
+gnuplot -c plot_recursive_tiles.gp "$out/validation-duration.png" 48000 \
+    "$out/w32-short.csv" "$out/w32-medium.csv" "$out/w32-long.csv"
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+```
+
 ## Boolean AND shift check
 
 At `a81faf46`, the reference case's two-layer model with seed 0 gave
