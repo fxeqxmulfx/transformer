@@ -18,15 +18,27 @@ the matching logits and loss of the real and tangent evaluators, and
 the initialization marginals. The native engine evaluates in FP32 and
 has separate numerical forward and backward tests.
 
-The [image specification](../../src/Transformer/Capri/Image.lean)
-shares the decoder across tile encoding, stream planning and local
-pixel generation. It includes the shared gradient and optimizer step
-and the closed loop that re-encodes each generated tile. Its inference
-entry point `Image.generate` always applies full YaRN to the 1D stream
-and the axial calls. The stream uses the full document length. The
-local calls use each grid axis for the frequencies and the grid area
-for the SSMax logit gain. Both views reduce to the trained weights
-when their extents fit the training windows.
+For a rectangular token grid, use
+[`Capri.Grid.generate`](../../src/Transformer/Capri/Grid/Inference.lean).
+Each image pixel or quantized table value supplies one token. The default
+patch is 16 × 16, giving a 64 × 64 grid of vectors for a 1024 × 1024
+history. The history and the forecast are tiled separately at their shared
+boundary. The supplied padding token fills partial patches and the returned
+grid contains the requested forecast rows.
+
+One checkpoint encodes each history patch, plans at the next position in
+the upper 2D grid and draws each forecast patch locally. The formal rollout
+retains the drawn cells and re-encodes the patch for the next prediction.
+Both scales always use full axial YaRN. The upper extent covers the planned
+history and forecast patches, while the local extent is the patch size.
+[`Capri.Grid.train`](../../src/Transformer/Capri/Grid/Training.lean) uses
+teacher forcing, trains all three calls together and scores only real cells.
+The coordinate checks and training definitions are part of the Lean model.
+
+The [binary image command experiment](../../src/Transformer/Capri/Image.lean)
+uses a 1D planning stream with full YaRN and 2D local calls. Its closed loop
+re-encodes each generated tile and the native `recursive-tiles` command
+evaluates this variant.
 
 The [axial specification](../../src/Transformer/Capri/AxialND.lean)
 also describes video and volumes over time. Raster order increments
