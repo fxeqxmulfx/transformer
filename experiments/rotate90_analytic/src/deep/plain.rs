@@ -86,11 +86,12 @@ impl Plain {
         let exps: Vec<f64> = logits.iter().map(|z| (z - max).exp()).collect();
         let total: f64 = exps.iter().sum();
         let loss = max - logits[target] + total.ln();
-        let dlogits: Vec<f64> = exps
-            .iter()
-            .enumerate()
-            .map(|(c, e)| (e / total - f64::from(u8::from(c == target))) / n as f64)
-            .collect();
+        let mut dlogits: Vec<f64> = exps.iter().map(|e| e / total / n as f64).collect();
+        // The share of the target less one, without its cancellation.
+        dlogits[target] = -(0..P)
+            .filter(|&c| c != target)
+            .map(|c| dlogits[c])
+            .sum::<f64>();
         let dhidden: Vec<f64> = (0..W)
             .map(|j| (0..P).map(|c| dlogits[c] * word(c)[j]).sum())
             .collect();

@@ -432,7 +432,7 @@ impl Engine {
         self.labels.part_mut(..n).unwrap().write(&labels)?;
         self.forward_scores(n)?;
         unsafe {
-            self.ops.loss(
+            self.dense.loss(
                 warps(n),
                 self.dlogits.ptr(),
                 self.losses.ptr(),

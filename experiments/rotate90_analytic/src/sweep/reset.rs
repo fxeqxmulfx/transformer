@@ -27,10 +27,12 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
     let manifest = directory.join("protocol.txt");
     let stored = fs::read_to_string(&manifest)?;
     let current = protocol(seed, cap);
-    let legacy = format!(
+    // Decays that were not in the protocol, and the softmax that cancelled at the target.
+    let first = format!(
         "rotate90-w32-rms-v1\nseed={seed}\ncap={cap}\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n"
     );
-    if stored != current && stored != legacy {
+    let second = current.replacen("rms-v3", "rms-v2", 1);
+    if ![&current, &first, &second].contains(&&stored) {
         return Err("output directory has a different sweep protocol".into());
     }
     let mut cases = Vec::new();

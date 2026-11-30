@@ -17,6 +17,20 @@ fn batch_of(count: usize, seed: u64) -> Vec<Row> {
         .collect()
 }
 
+/// Every other row with the class of its largest score for a target, so that its loss is small.
+fn confident(rows: &mut [Row], plain: &Plain) {
+    let row = |row: &Row| plain.pass(row, 1).dlogits;
+    for r in rows.iter_mut().step_by(2) {
+        let mut shares = row(r);
+        // A derivative at the target is minus the share of the others; the rest are the shares.
+        shares[r[2] as usize] += 1.0;
+        let best = (0..P)
+            .max_by(|&a, &b| shares[a].total_cmp(&shares[b]))
+            .unwrap();
+        r[2] = best as u32;
+    }
+}
+
 fn scaled(mask: u64, e: f32, matrix: f32) -> Vec<f32> {
     let mut weights = crate::data::initial(11 + mask as u32, 32, 1);
     for (i, w) in weights.iter_mut().enumerate() {
@@ -75,6 +89,7 @@ fn gpu_stress_train_and_update() -> Result<()> {
     let huge = Placement::FFN_INPUT | Placement::SKIP | Placement::CLASS | Placement::HIDDEN;
     let pre = huge | Placement::PRE_RELU | Placement::BRANCH;
     let mut worst = [0.0f64; 6];
+    let (mut worst_target, mut tiny) = (0.0f64, 0u32);
     let off = Placement::HIDDEN
         | Placement::CLASS
         | Placement::SKIP
@@ -103,7 +118,12 @@ fn gpu_stress_train_and_update() -> Result<()> {
             if sites != 0 && round % 3 != 0 {
                 continue;
             }
-            let batch = batch_of(count, count as u64);
+            let mut batch = batch_of(count, count as u64);
+            // The batch is one for all the masks, and confident for the first of them.
+            let first = params[0].iter().map(|&v| f64::from(v)).collect();
+            if matrix <= 4.0 && e <= 30.0 {
+                confident(&mut batch, &Plain::new(placements[0], first));
+            }
             let mut cohort = Cohort::new(&placements)?;
             cohort.params.write(&params.concat())?;
             let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
@@ -134,6 +154,19 @@ fn gpu_stress_train_and_update() -> Result<()> {
                     take(2, &dlogits[gpu::CLASS_ROW * at..][..P], &want.dlogits);
                     take(3, &part(&dpre), &want.dpre);
                     take(4, &part(&draw), &want.draw);
+                    // With raw scores, the derivative at the target alone, whose loss may be tiny.
+                    let target = row[2] as usize;
+                    if mask & Placement::LOGITS == 0 && e <= 30.0 {
+                        let want = want.dlogits[target];
+                        let got = f64::from(dlogits[gpu::CLASS_ROW * at + target]);
+                        let error = (got - want).abs() / (want.abs() + 1e-35);
+                        tiny += u32::from(want.abs() * (count as f64) < 1e-8);
+                        worst_target = worst_target.max(error);
+                        assert!(
+                            error < 1e-2,
+                            "mask {mask} E {e:e} matrix {matrix:e}, {count} rows, row {r}: target {got:e}, want {want:e}"
+                        );
+                    }
                 }
                 let gradient = &gradients[slot * gpu::PARAMETERS..][..gpu::PARAMETERS];
                 let gradient_want = plain.gradient(&batch);
@@ -151,6 +184,8 @@ fn gpu_stress_train_and_update() -> Result<()> {
             }
         }
     }
+    assert!(tiny > 0);
+    println!("target: worst error {worst_target:.1e}, {tiny} rows with a share under 1e-8");
     println!(
         "train, update: worst of input, hidden, dlogits, dpre, draw, gradient {}",
         worst.map(|v| format!("{v:.1e}")).join(", ")

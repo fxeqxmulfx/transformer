@@ -114,7 +114,7 @@ fn writer_lock(directory: &Path) -> Result<fs::File> {
 
 fn protocol(seed: u32, cap: u32) -> String {
     format!(
-        "rotate90-w32-rms-v2\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\n",
+        "rotate90-w32-rms-v3\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\n",
         OPTIMIZER.learning_rate, OPTIMIZER.embedding_decay, OPTIMIZER.weight_decay
     )
 }

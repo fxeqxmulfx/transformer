@@ -20,6 +20,20 @@ fn batch_of(count: usize, seed: u64) -> Vec<Row> {
         .collect()
 }
 
+/// Every other row with the class of its largest score for a target, so that its loss is small.
+fn confident(rows: &mut [Row], plain: &Plain) {
+    let row = |row: &Row| plain.pass(row, 1).dlogits;
+    for r in rows.iter_mut().step_by(2) {
+        let mut shares = row(r);
+        // A derivative at the target is minus the share of the others; the rest are the shares.
+        shares[r[2] as usize] += 1.0;
+        let best = (0..P)
+            .max_by(|&a, &b| shares[a].total_cmp(&shares[b]))
+            .unwrap();
+        r[2] = best as u32;
+    }
+}
+
 fn scaled(depth: usize, seed: u32, e: f32, matrix: f32) -> Vec<f32> {
     let mut weights = crate::data::initial(seed, 32, depth);
     for (i, w) in weights.iter_mut().enumerate() {
@@ -66,9 +80,13 @@ fn gpu_stress_class_table() -> Result<()> {
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_train_and_update() -> Result<()> {
     let mut worst = [0.0f64; 3];
+    let (mut worst_target, mut tiny) = (0.0f64, 0u32);
     for (depth, e, matrix) in [
         (1usize, 1.0f32, 1.0f32),
         (2, 1e-4, 1.0),
+        (1, 4.0, 1.0),
+        (1, 7.0, 1.0),
+        (2, 9.0, 1.0),
         (3, 1.0, 4.0),
         (2, 30.0, 0.2),
         (2, 1e20, 1.0),
@@ -80,13 +98,18 @@ fn gpu_stress_train_and_update() -> Result<()> {
             if depth > 1 && round % 2 != depth % 2 {
                 continue;
             }
-            let batch = batch_of(count, count as u64);
+            let mut batch = batch_of(count, count as u64);
             let weights = scaled(depth, 11 + round as u32, e, matrix);
+            if matrix <= 4.0 && e <= 30.0 {
+                let plain = Plain::new(weights.iter().map(|&v| f64::from(v)).collect());
+                confident(&mut batch, &plain);
+            }
             let stack = stack_of(depth, &weights)?;
             let batches = Batches::new(&stack.cuda, std::slice::from_ref(&batch))?;
             stack.train(batches.at(0))?;
             let hidden = stack.rows.hidden.read()?;
             let draw = stack.rows.draw.read()?;
+            let dlogits = stack.rows.dlogits.read()?;
             let plain = Plain::new(weights.iter().map(|&v| f64::from(v)).collect());
             let mut spread = [(0.0f64, 0.0f64); 3];
             let mut take = |i: usize, got: &[f32], want: &[f64]| {
@@ -97,6 +120,18 @@ fn gpu_stress_train_and_update() -> Result<()> {
                 let want = plain.pass(row, count);
                 take(0, &hidden[32 * r..][..32], &want.hidden);
                 take(1, &draw[32 * r..][..32], &want.draw);
+                let target = row[2] as usize;
+                if e <= 30.0 {
+                    let want = want.dlogits[target];
+                    let got = f64::from(dlogits[gpu::CLASS_ROW * r + target]);
+                    let error = (got - want).abs() / (want.abs() + 1e-35);
+                    tiny += u32::from(want.abs() * (count as f64) < 1e-8);
+                    worst_target = worst_target.max(error);
+                    assert!(
+                        error < 1e-2,
+                        "depth {depth} E {e:e}, {count} rows, row {r}: target {got:e}, want {want:e}"
+                    );
+                }
             }
             stack.update::<true>(batches.at(0), &Scalars::new(1, AdamW::ABMOD32_FAST))?;
             let got = stack.gradients.read()?;
@@ -114,6 +149,8 @@ fn gpu_stress_train_and_update() -> Result<()> {
             }
         }
     }
+    assert!(tiny > 0);
+    println!("target: worst error {worst_target:.1e}, {tiny} rows with a share under 1e-8");
     println!(
         "train, update: worst of hidden, draw, gradient {}",
         worst.map(|v| format!("{v:.1e}")).join(", ")

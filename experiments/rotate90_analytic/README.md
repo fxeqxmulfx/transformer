@@ -952,14 +952,29 @@ depend on the size of a gradient. Mask 17 of the projected sweep reached 100% at
 at update 6,400 the mean loss of its batch was 6e-8 and the kernel's gradient of the matrices was
 48% off FP64 (29% at E), with 0.2% off at update 4,000. The derivative is now minus the share of
 the other classes, summed apart, and a batch at such a loss agrees with FP64 to 1e-4 over the
-112 masks of the stress test. This is in `stacks` only. The single-model engine, `cohort` and
-`deep` reproduce the pinned upstream `ops.loss` bit for bit, and it has `p - 1`.
-It changes the bits of every training run of the stacks. At depth 1, over six seeds of
-512 masks, 143 masks answered every held-out equation before and 150 after, with 58 masks that
-only the earlier did and 65 that only the later did: no sign of a systematic effect there. It
-is not measured at depth 256. The results before are under protocols
-`rotate90-capri-projected-fused-v1` (and `v2`, which had the first change of these and no
-published results) and `rotate90-w32-stack-rms-v2`; the ones after are under `v3` of both.
+112 masks of the stress test. It is in `stacks`, in the single-model engine (`dense::loss`, which is the
+pinned `ops::loss` with another derivative at the target: loss, hit and the other derivatives have its
+bits, and the pinned kernel itself is left as it was), and in `cohort` and `deep`, which have the bits of
+the engine. The derivative at the target is within 4e-6 of FP64 in `dense::loss`, 2e-4 in `cohort` and 4e-5 in `deep`,
+for rows with a share of the others down to 1e-30, where `p - 1` is 0.
+
+It changes the bits of every training run. Comparisons of runs before and after, of the same masks,
+batches and seeds, six seeds of 512 masks up to 3,000 updates at depth 1, count the masks
+that answered every held-out equation:
+
+| Kernels | before | after | only before | only after |
+| --- | ---: | ---: | ---: | ---: |
+| `stacks` | 143 | 150 | 58 | 65 |
+| `cohort` | 176 | 181 | 31 | 36 |
+
+There is no sign of a systematic effect at depth 1, and it is not measured at depth 256. The protocols of the runs before,
+which are not mixed with those after, are `rotate90-capri-projected-fused-v1` (and `v2`, with the first change of these and no
+published results), `rotate90-w32-stack-rms-v2`, `rotate90-w32-rms-v2`,
+`rotate90-capri-projected-v1` and `rotate90-capri-sgd-dense-v1`, and the five are now
+`v3`, `v3`, `v3`, `v2` and `v2`. `sweep-reset` takes the directories of `rotate90-w32-rms-v1` and `v2`.
+
+Timing of the softmax, five alternating runs with one test thread: `cohort` train +1.3 to +2.2%, `deep` train
+2 to 15% faster, whose cause was not looked for.
 
 **Stress tests.** Every kernel has a test of hostile numbers, or of weights of every magnitude
 where the numbers are weights, of the sizes around a warp, a half and a block, and between guards
@@ -979,7 +994,8 @@ fail when the rescue of a norm is taken away (in `tables`, `cohort` and `deep`),
 is `p - 1` again and when one shuffle of its sum is removed.
 
 Found by the stress tests and fixed: the norm overflow in `dense`, `cohort` and `deep`, and
-the softmax. Removing any one of the 12 barriers of `train_projected` is reported by racecheck.
+the softmax in `stacks`, `cohort`, `deep` and the engine. The test of the engine's loss, and of
+`cohort` and `deep`, fail when `p - 1` is put back, in the fast and in the careful path of `deep`. Removing any one of the 12 barriers of `train_projected` is reported by racecheck.
 
 `compute-sanitizer` 2026.4 (memcheck with `--leak-check full --padding 64`, synccheck,
 initcheck in global and shared memory, and racecheck) reports no error, leak or hazard

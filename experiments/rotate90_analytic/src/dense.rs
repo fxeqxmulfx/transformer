@@ -359,6 +359,108 @@ pub mod kernels {
         }
         write(dst, i, y);
     }
+
+    /// `ops::loss` of the pinned grokking commit, with another derivative at the target: one warp per
+    /// row takes the loss, whether the first class with the largest score is the target, and the
+    /// gradient of the mean cross-entropy. The share of the target less one has no digits in FP32
+    /// once the loss is under 1e-7, so the derivative is minus the share of the other classes. The
+    /// loss, the hit and the other derivatives have the bits of `ops::loss`.
+    pub unsafe extern "ptx-kernel" fn loss(
+        dlogits: *mut f32,
+        losses: *mut f32,
+        hits: *mut u32,
+        logits: *const f32,
+        targets: *const u32,
+        batch: u32,
+    ) {
+        let (i, b, lane, at, target): (u32, u32, u32, u32, u32);
+        let address: u64;
+        index(i);
+        shr.u32(b, i, 5);
+        and.b32(lane, i, 31);
+        let past: pred;
+        setp.ge.u32(past, b, batch);
+        if past {
+            ret();
+        }
+        mad.wide.u32(address, b, 4, targets);
+        ld.global.u32(target, [address]);
+        let (v, p): ([f32; 4], [f32; 4]);
+        let (max, peer, total, rest, part, chosen, n): (f32, f32, f32, f32, f32, f32, f32);
+        let (cls, best, candidate): (u32, u32, u32);
+        mov.f32(max, f32::NEG_INFINITY);
+        mov.f32(chosen, 0.0);
+        mov.u32(best, 0xffffffff);
+        for j in 0..4 {
+            add.u32(cls, lane, 32 * j);
+            mov.f32(v[j], f32::NEG_INFINITY);
+            setp.lt.u32(past, cls, 97);
+            if past {
+                mad.lo.u32(at, b, 97, cls);
+                read(v[j], logits, at);
+            }
+            max.f32(max, max, v[j]);
+        }
+        for j in 0..5 {
+            shfl.sync.bfly.b32(peer, max, 1 << j, 31, 0xffffffff);
+            max.f32(max, max, peer);
+        }
+        mov.f32(total, 0.0);
+        mov.f32(rest, 0.0);
+        for j in 0..4 {
+            sub.rn.f32(p[j], v[j], max);
+            mul.rn.f32(p[j], p[j], 1.4426950408889634);
+            ex2.approx.f32(p[j], p[j]);
+            add.rn.f32(total, total, p[j]);
+            add.u32(cls, lane, 32 * j);
+            setp.eq.u32(past, cls, target);
+            selp.f32(part, 0.0, p[j], past);
+            add.rn.f32(rest, rest, part);
+            if past {
+                mov.f32(chosen, v[j]);
+            }
+            setp.eq.f32(past, v[j], max);
+            if past {
+                min.u32(best, best, cls);
+            }
+        }
+        warp_sum(total);
+        warp_sum(rest);
+        warp_sum(chosen);
+        for j in 0..5 {
+            shfl.sync.bfly.b32(candidate, best, 1 << j, 31, 0xffffffff);
+            min.u32(best, best, candidate);
+        }
+        cvt.rn.f32.u32(n, batch);
+        div.rn.f32(rest, rest, total);
+        neg.f32(rest, rest);
+        for j in 0..4 {
+            add.u32(cls, lane, 32 * j);
+            setp.lt.u32(past, cls, 97);
+            if past {
+                let is_target: pred;
+                div.rn.f32(p[j], p[j], total);
+                setp.eq.u32(is_target, cls, target);
+                selp.f32(p[j], rest, p[j], is_target);
+                div.rn.f32(p[j], p[j], n);
+                mad.lo.u32(at, b, 97, cls);
+                write(dlogits, at, p[j]);
+            }
+        }
+        setp.eq.u32(past, lane, 0);
+        if past {
+            lg2.approx.f32(total, total);
+            mul.rn.f32(total, total, 0.6931471805599453);
+            sub.rn.f32(chosen, max, chosen);
+            add.rn.f32(total, total, chosen);
+            write(losses, b, total);
+            let hit: pred;
+            setp.eq.u32(hit, best, target);
+            selp.u32(best, 1, 0, hit);
+            mad.wide.u32(address, b, 4, hits);
+            st.global.u32([address], best);
+        }
+    }
 }
 
 #[cfg(test)]

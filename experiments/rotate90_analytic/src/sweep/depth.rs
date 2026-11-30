@@ -181,7 +181,7 @@ fn run_projected(
             "tensor-core-bf16",
         )
     } else {
-        ("rotate90-capri-projected-v1", 10, "bf16-operands-fp32-gemm")
+        ("rotate90-capri-projected-v2", 10, "bf16-operands-fp32-gemm")
     };
     let protocol = format!(
         "{version}\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={score_every}\n{optimizer}forward={forward}\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks={masks:?}\n",
@@ -325,7 +325,7 @@ pub(crate) fn run_sgd(
             return Err("expected a positive update budget".into());
         }
         let protocol = format!(
-            "rotate90-capri-sgd-dense-v1\ndepth={depth}\nwidth={width}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\nlr={learning_rate}\nwd_e=0\nwd_a=0\nforward=bf16-operands-fp32-gemm\nbackward=fp32\nscale_depth={depth}\ninitialization={}\noptimizer=sgd\nschedule=none\nmodulus={P}\nbatch_size={BATCH}\nstop=perfect-or-budget\nmasks=[{mask}]\n",
+            "rotate90-capri-sgd-dense-v2\ndepth={depth}\nwidth={width}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\nlr={learning_rate}\nwd_e=0\nwd_a=0\nforward=bf16-operands-fp32-gemm\nbackward=fp32\nscale_depth={depth}\ninitialization={}\noptimizer=sgd\nschedule=none\nmodulus={P}\nbatch_size={BATCH}\nstop=perfect-or-budget\nmasks=[{mask}]\n",
             initialization.0
         );
         return run_selected(

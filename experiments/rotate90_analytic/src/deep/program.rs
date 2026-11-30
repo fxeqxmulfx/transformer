@@ -466,15 +466,16 @@ pub mod kernels {
     /// Floats from one row of the logit gradients to the next: 97 classes, padded.
     pub const CLASS_ROW: usize = 104;
 
-    /// `(exp(z - max) / total - label) / n`, the gradient of the mean cross-entropy in a score.
-    fn class_gradient(out: f32, z: f32, max: f32, total: f32, label: pred, n: f32) {
-        let (q, one): (f32, f32);
+    /// The gradient of the mean cross-entropy in a score: `exp(z - max) / total / n`, and `share / n`
+    /// at the target, where `share` is minus the part of the other classes in `total`. It is the
+    /// `exp(z - max) / total - 1` of the target without the cancellation.
+    fn class_gradient(out: f32, z: f32, max: f32, total: f32, label: pred, share: f32, n: f32) {
+        let q: f32;
         sub.rn.f32(q, z, max);
         mul.rn.f32(q, q, 1.4426950408889634);
         ex2.approx.f32(q, q);
         div.rn.f32(q, q, total);
-        selp.f32(one, 1.0, 0.0, label);
-        sub.rn.f32(q, q, one);
+        selp.f32(q, share, q, label);
         div.rn.f32(out, q, n);
     }
 
@@ -501,16 +502,16 @@ pub mod kernels {
         nt: f32,
         yt: f32,
         label: pred,
+        share: f32,
         nn: f32,
         yn: f32,
     ) {
-        let (t, a, one, d): (f32, f32, f32, f32);
+        let (t, a, d): (f32, f32, f32);
         sub.rn.f32(t, z, max);
         mul.rn.f32(t, t, 1.4426950408889634);
         ex2.approx.f32(a, t);
         quotient(d, a, nt, yt);
-        selp.f32(one, 1.0, 0.0, label);
-        sub.rn.f32(d, d, one);
+        selp.f32(d, share, d, label);
         quotient(t, d, nn, yn);
         mov.f32(out, t);
     }
@@ -965,19 +966,32 @@ pub mod kernels {
             }
         }
         mov.f32(lowest, 0.0);
+        note("and of the other classes than the target, in the same order");
+        let (targets, share, two_j): ([u32; 4], [f32; 4], u32);
+        let label96: pred;
+        shl.b32(two_j, i, 1);
         for r in 0..4 {
-            let t: [f32; 2];
-            let q: f32;
+            shr.u32(targets[r], tok[r], 16);
+        }
+        for r in 0..4 {
+            let (t, s): ([f32; 2], [f32; 2]);
+            let (q, rest, cls): (f32, f32, u32);
+            let label: pred;
             for c in 0..2 {
                 for j in 0..3 {
                     sub.rn.f32(q, z[8 * j + 4 * c + r], m[r]);
                     min.f32(lowest, lowest, q);
                     mul.rn.f32(q, q, 1.4426950408889634);
                     ex2.approx.f32(q, q);
+                    add.u32(cls, two_j, c + 32 * j);
+                    setp.eq.u32(label, cls, targets[r]);
+                    selp.f32(rest, 0.0, q, label);
                     if j == 0 {
                         mov.f32(t[c], q);
+                        mov.f32(s[c], rest);
                     } else {
                         add.rn.f32(t[c], t[c], q);
+                        add.rn.f32(s[c], s[c], rest);
                     }
                 }
             }
@@ -986,29 +1000,38 @@ pub mod kernels {
             mul.rn.f32(q, q, 1.4426950408889634);
             ex2.approx.f32(q, q);
             selp.f32(q, q, 0.0, first);
+            setp.eq.u32(label96, targets[r], 96);
+            selp.f32(rest, 0.0, q, label96);
             add.rn.f32(t[0], t[0], q);
+            add.rn.f32(s[0], s[0], rest);
             add.rn.f32(total[r], t[0], t[1]);
+            add.rn.f32(share[r], s[0], s[1]);
         }
         for b in 0..4 {
             for r in 0..4 {
                 shfl.sync.bfly.b32(peer, total[r], 1 << b, 31, ALL);
                 add.rn.f32(total[r], total[r], peer);
+                shfl.sync.bfly.b32(peer, share[r], 1 << b, 31, ALL);
+                add.rn.f32(share[r], share[r], peer);
             }
+        }
+        for r in 0..4 {
+            div.rn.f32(share[r], share[r], total[r]);
+            neg.f32(share[r], share[r]);
         }
 
         note("the gradient of the scores, class 96 first");
-        let (targets, yt, nt, tails): ([u32; 4], [f32; 4], [f32; 4], [f32; 4]);
+        let (yt, nt, tails): ([f32; 4], [f32; 4], [f32; 4]);
         let (n_f, yn, nn): (f32, f32, f32);
-        let (tiny, any_tiny, label96): (pred, pred, pred);
+        let (tiny, any_tiny): (pred, pred);
         cvt.rn.f32.u32(n_f, count);
         div.rn.f32(yn, 1.0, n_f);
         neg.f32(nn, n_f);
         for r in 0..4 {
-            shr.u32(targets[r], tok[r], 16);
             div.rn.f32(yt[r], 1.0, total[r]);
             neg.f32(nt[r], total[r]);
             setp.eq.u32(label96, targets[r], 96);
-            class_gradient(tails[r], tail[r], m[r], total[r], label96, n_f);
+            class_gradient(tails[r], tail[r], m[r], total[r], label96, share[r], n_f);
         }
         mad.wide.u32(p, row0, 4 * CLASS_ROW, dlogits);
         if first {
@@ -1048,6 +1071,7 @@ pub mod kernels {
                     nt[r],
                     yt[r],
                     label,
+                    share[r],
                     nn,
                     yn,
                 );
@@ -1059,7 +1083,15 @@ pub mod kernels {
             for r in 0..4 {
                 add.u32(cls, two_i, c);
                 setp.eq.u32(label, cls, targets[r]);
-                class_gradient(z[4 * c + r], z[4 * c + r], m[r], total[r], label, n_f);
+                class_gradient(
+                    z[4 * c + r],
+                    z[4 * c + r],
+                    m[r],
+                    total[r],
+                    label,
+                    share[r],
+                    n_f,
+                );
             }
         }
         label(graded);

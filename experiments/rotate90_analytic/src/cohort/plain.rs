@@ -108,11 +108,12 @@ impl Plain {
         let total: f64 = exps.iter().sum();
         let loss = max - logits.y[target] + total.ln();
         let scale = (n as f64).recip();
-        let at_scores: Vec<_> = exps
-            .iter()
-            .enumerate()
-            .map(|(c, e)| scale * (e / total - f64::from(u8::from(c == target))))
-            .collect();
+        let mut at_scores: Vec<_> = exps.iter().map(|e| scale * e / total).collect();
+        // The share of the target less one, without its cancellation.
+        at_scores[target] = -(0..P)
+            .filter(|&c| c != target)
+            .map(|c| at_scores[c])
+            .sum::<f64>();
 
         let dlogits = logits.adjoint(&at_scores);
         let dhidden: Vec<_> = (0..W)

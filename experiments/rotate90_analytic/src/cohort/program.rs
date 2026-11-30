@@ -483,15 +483,16 @@ pub mod kernels {
         }
     }
 
-    /// `(exp(z - max) / total - label) / n`, the gradient of the mean cross-entropy in a score.
-    fn class_gradient(out: f32, z: f32, max: f32, total: f32, label: pred, n: f32) {
-        let (q, one): (f32, f32);
+    /// The gradient of the mean cross-entropy in a score: `exp(z - max) / total / n`, and `share / n`
+    /// at the target, where `share` is minus the part of the other classes in `total`. It is the
+    /// `exp(z - max) / total - 1` of the target without the cancellation.
+    fn class_gradient(out: f32, z: f32, max: f32, total: f32, label: pred, share: f32, n: f32) {
+        let q: f32;
         sub.rn.f32(q, z, max);
         mul.rn.f32(q, q, 1.4426950408889634);
         ex2.approx.f32(q, q);
         div.rn.f32(q, q, total);
-        selp.f32(one, 1.0, 0.0, label);
-        sub.rn.f32(q, q, one);
+        selp.f32(q, share, q, label);
         div.rn.f32(out, q, n);
     }
 
@@ -1040,38 +1041,10 @@ pub mod kernels {
         }
         let first: pred;
         setp.eq.u32(first, i, 0);
-        for r in 0..8 {
-            let t: [f32; 4];
-            let q: f32;
-            for e in 0..4 {
-                for j in 0..3 {
-                    sub.rn.f32(q, z[12 * r + 4 * j + e], m[r]);
-                    mul.rn.f32(q, q, 1.4426950408889634);
-                    ex2.approx.f32(q, q);
-                    if j == 0 {
-                        mov.f32(t[e], q);
-                    } else {
-                        add.rn.f32(t[e], t[e], q);
-                    }
-                }
-            }
-            sub.rn.f32(q, tails[r], m[r]);
-            mul.rn.f32(q, q, 1.4426950408889634);
-            ex2.approx.f32(q, q);
-            selp.f32(q, q, 0.0, first);
-            add.rn.f32(t[0], t[0], q);
-            add.rn.f32(t[0], t[0], t[1]);
-            add.rn.f32(t[2], t[2], t[3]);
-            add.rn.f32(total[r], t[0], t[2]);
-        }
-        sum_group(total);
-        own_row(own_best, m, i);
-        own_row(own_total, total, i);
-
-        note("the gradient of the scores, in place");
-        let (n_f, four_i, target, at_group): (f32, u32, u32, u32);
-        let targets: [u32; 8];
-        cvt.rn.f32.u32(n_f, count);
+        note("the targets, for the sum of the exponentials of the other classes");
+        let (four_i, at_group): (u32, u32);
+        let (targets, share): ([u32; 8], [f32; 8]);
+        let (lab96, label): (pred, pred);
         shl.b32(four_i, i, 2);
         add.u32(at_group, start, group);
         mad.wide.u32(p, at_group, 4, tokens);
@@ -1084,11 +1057,60 @@ pub mod kernels {
         for r in 0..8 {
             shr.u32(targets[r], targets[r], 16);
         }
+        for r in 0..8 {
+            let (t, s): ([f32; 4], [f32; 4]);
+            let (q, rest, cls): (f32, f32, u32);
+            for e in 0..4 {
+                for j in 0..3 {
+                    sub.rn.f32(q, z[12 * r + 4 * j + e], m[r]);
+                    mul.rn.f32(q, q, 1.4426950408889634);
+                    ex2.approx.f32(q, q);
+                    add.u32(cls, four_i, e + 32 * j);
+                    setp.eq.u32(label, cls, targets[r]);
+                    selp.f32(rest, 0.0, q, label);
+                    if j == 0 {
+                        mov.f32(t[e], q);
+                        mov.f32(s[e], rest);
+                    } else {
+                        add.rn.f32(t[e], t[e], q);
+                        add.rn.f32(s[e], s[e], rest);
+                    }
+                }
+            }
+            sub.rn.f32(q, tails[r], m[r]);
+            mul.rn.f32(q, q, 1.4426950408889634);
+            ex2.approx.f32(q, q);
+            selp.f32(q, q, 0.0, first);
+            setp.eq.u32(lab96, targets[r], 96);
+            selp.f32(rest, 0.0, q, lab96);
+            add.rn.f32(t[0], t[0], q);
+            add.rn.f32(s[0], s[0], rest);
+            add.rn.f32(t[0], t[0], t[1]);
+            add.rn.f32(s[0], s[0], s[1]);
+            add.rn.f32(t[2], t[2], t[3]);
+            add.rn.f32(s[2], s[2], s[3]);
+            add.rn.f32(total[r], t[0], t[2]);
+            add.rn.f32(share[r], s[0], s[2]);
+        }
+        sum_group(total);
+        sum_group(share);
+        for r in 0..8 {
+            div.rn.f32(share[r], share[r], total[r]);
+            neg.f32(share[r], share[r]);
+        }
+        let own_share: f32;
+        own_row(own_best, m, i);
+        own_row(own_total, total, i);
+        own_row(own_share, share, i);
+
+        note("the gradient of the scores, in place");
+        let dlast: f32;
+        let dots_own: f32;
+        let (n_f, target): (f32, u32);
+        cvt.rn.f32.u32(n_f, count);
         shr.u32(target, token, 16);
-        let (dlast, dots_own): (f32, f32);
-        let (lab96, label): (pred, pred);
         setp.eq.u32(lab96, target, 96);
-        class_gradient(dlast, last, own_best, own_total, lab96, n_f);
+        class_gradient(dlast, last, own_best, own_total, lab96, own_share, n_f);
         let dl_tails: [f32; 8];
         if off {
             bra.uni(plain_scores);
@@ -1104,7 +1126,15 @@ pub mod kernels {
                     let cls: u32;
                     add.u32(cls, four_i, e + 32 * j);
                     setp.eq.u32(label, cls, targets[r]);
-                    class_gradient(d, z[12 * r + 4 * j + e], m[r], total[r], label, n_f);
+                    class_gradient(
+                        d,
+                        z[12 * r + 4 * j + e],
+                        m[r],
+                        total[r],
+                        label,
+                        share[r],
+                        n_f,
+                    );
                     fma.rn.f32(t[e], z[12 * r + 4 * j + e], d, t[e]);
                 }
             }
@@ -1127,7 +1157,15 @@ pub mod kernels {
                     let (cls, idx): (u32, u32);
                     add.u32(cls, four_i, e + 32 * j);
                     setp.eq.u32(label, cls, targets[r]);
-                    class_gradient(d, z[12 * r + 4 * j + e], m[r], total[r], label, n_f);
+                    class_gradient(
+                        d,
+                        z[12 * r + 4 * j + e],
+                        m[r],
+                        total[r],
+                        label,
+                        share[r],
+                        n_f,
+                    );
                     mul.rn.f32(peer, z[12 * r + 4 * j + e], dots[r]);
                     sub.rn.f32(d, d, peer);
                     mul.rn.f32(z[12 * r + 4 * j + e], d, inverses[r]);
@@ -1152,6 +1190,7 @@ pub mod kernels {
                         m[r],
                         total[r],
                         label,
+                        share[r],
                         n_f,
                     );
                 }

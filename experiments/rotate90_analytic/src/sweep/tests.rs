@@ -77,12 +77,14 @@ fn reset_clears_the_selected_idle_queue_and_recovers_from_interruption() -> Resu
 }
 
 #[test]
-fn legacy_decay_results_require_an_explicit_reset() -> Result<()> {
-    let legacy =
-        "rotate90-w32-rms-v1\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n";
+fn legacy_results_require_an_explicit_reset() -> Result<()> {
+    let legacies = [
+        "rotate90-w32-rms-v1\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0\nwd_a=0.0001\n",
+        "rotate90-w32-rms-v2\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0.0001\nwd_a=0.0001\n",
+    ];
     let current =
-        "rotate90-w32-rms-v2\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0.0001\nwd_a=0.0001\n";
-    for interrupted in [false, true] {
+        "rotate90-w32-rms-v3\nseed=11\ncap=3000\nscore_every=1\nlr=0.1\nwd_e=0.0001\nwd_a=0.0001\n";
+    for (legacy, interrupted) in legacies.into_iter().flat_map(|l| [(l, false), (l, true)]) {
         let dir = test_directory()?;
         let case = dir.join("case-003");
         fs::create_dir_all(&case)?;
@@ -266,16 +268,16 @@ fn gpu_waves_match_the_single_model_engine() -> Result<()> {
     Ok(())
 }
 
-/// Mask 31 answers all equations at update 1009, so its wave goes on with the two others.
+/// Mask 72 answers all equations at update 350, so its wave goes on with the two others.
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_masks_that_stop_early_leave_the_rest_of_their_wave_alone() -> Result<()> {
-    const CAP: u32 = 1050;
+    const CAP: u32 = 400;
     let dir = test_directory()?;
-    run_queue(11, CAP, &dir, 30..33)?;
-    for mask in 30..33 {
+    run_queue(11, CAP, &dir, 71..74)?;
+    for mask in 71..74 {
         let reference = single(mask, CAP, OPTIMIZER)?;
-        assert_eq!(reference.stats.first100.is_some(), mask == 31);
+        assert_eq!(reference.stats.first100.is_some(), mask == 72);
         assert_case(&dir, mask, CAP, &reference)?;
     }
     fs::remove_dir_all(dir)?;

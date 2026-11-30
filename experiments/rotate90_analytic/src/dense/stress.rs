@@ -4,7 +4,7 @@
 use super::kernels::Kernels;
 use super::tests::{elements, warps};
 use crate::Result;
-use crate::stress::{Guarded, assert_all, finite, hostile, rows_of, same};
+use crate::stress::{Guarded, Rng, assert_all, finite, hostile, rows_of, same};
 use kernite_cuda::{Cuda, Grid, bf16};
 
 /// Sizes around the warp, the block, and what the launches round up to.
@@ -420,5 +420,111 @@ fn gpu_stress_norms_of_every_magnitude() -> Result<()> {
         };
     }
     widths!(11, 22, 32, 64, 97, 128, 256);
+    Ok(())
+}
+
+/// The loss, the hit and the derivatives of the other classes have the bits of the pinned `ops::loss`,
+/// and the derivative at the target is the one of FP64, also where the loss is far under 1e-7.
+#[test]
+#[ignore = "stress; requires NVIDIA CUDA"]
+fn gpu_stress_loss() -> Result<()> {
+    const P: usize = 97;
+    let cuda = Cuda::new()?;
+    let kernels = Kernels::load(&cuda)?;
+    let pinned = crate::ops::kernels::Kernels::load(&cuda)?;
+    let mut rng = Rng(7);
+    let mut worst = 0.0f64;
+    let mut tiny = 0;
+    for batch in [1usize, 2, 31, 32, 33, 511, 512] {
+        let (mut logits, mut targets) = (Vec::with_capacity(batch * P), Vec::with_capacity(batch));
+        for row in 0..batch {
+            let scale = [1e-30f32, 1e-3, 1.0, 10.0, 60.0, 1e4][row % 6];
+            let mut scores: Vec<f32> = (0..P)
+                .map(|_| ((rng.next() >> 40) as f32 / 8_388_608.0 - 1.0) * scale)
+                .collect();
+            let target = (rng.next() % P as u64) as usize;
+            match row % 5 {
+                // The target far above the rest by 5 to 90, so that the loss is 1e-2 to 1e-38.
+                0 | 1 => {
+                    let gap = 5.0 + (rng.next() % 85) as f32;
+                    scores.iter_mut().for_each(|v| *v = v.rem_euclid(1.0));
+                    scores[target] = 1.0 + gap;
+                }
+                2 => scores.fill(2.5),
+                3 => scores[target] = -1e5,
+                _ => {}
+            }
+            targets.push(target as u32);
+            logits.extend(scores);
+        }
+        let source = Guarded::of(&cuda, &logits)?;
+        let list = cuda.upload(&targets)?;
+        let outputs = || -> Result<_> {
+            Ok((
+                Guarded::new(&cuda, batch * P)?,
+                Guarded::new(&cuda, batch)?,
+                Guarded::new(&cuda, batch)?,
+            ))
+        };
+        let ((mine, losses, hits), (theirs, their_losses, their_hits)) = (outputs()?, outputs()?);
+        let n = batch as u32;
+        unsafe {
+            kernels.loss(
+                warps(batch),
+                mine.ptr(),
+                losses.ptr(),
+                hits.ptr(),
+                source.ptr(),
+                list.ptr(),
+                n,
+            )?;
+            pinned.loss(
+                warps(batch),
+                theirs.ptr(),
+                their_losses.ptr(),
+                their_hits.ptr(),
+                source.ptr(),
+                list.ptr(),
+                n,
+            )?;
+        }
+        let (mine, theirs) = (mine.floats("dlogits")?, theirs.floats("pinned dlogits")?);
+        assert_eq!(losses.bits("losses")?, their_losses.bits("pinned losses")?);
+        assert_eq!(hits.bits("hits")?, their_hits.bits("pinned hits")?);
+        for row in 0..batch {
+            let target = targets[row] as usize;
+            let scores: Vec<f64> = logits[row * P..][..P]
+                .iter()
+                .map(|&v| f64::from(v))
+                .collect();
+            let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let terms: Vec<f64> = scores.iter().map(|v| (v - max).exp()).collect();
+            let total: f64 = terms.iter().sum();
+            let rest: f64 = (0..P).filter(|&c| c != target).map(|c| terms[c]).sum();
+            for class in 0..P {
+                let got = mine[row * P + class];
+                if class != target {
+                    assert!(
+                        same(got, theirs[row * P + class]),
+                        "row {row} class {class}"
+                    );
+                    continue;
+                }
+                let want = -rest / total / batch as f64;
+                tiny += u32::from(want.abs() < 1e-8 / batch as f64);
+                let error = (f64::from(got) - want).abs();
+                // An error of FP32 in a score of 60 is one of the exponential.
+                assert!(
+                    error <= 4e-5 * want.abs() + 1e-37,
+                    "row {row} of {batch}: target {got:e}, want {want:e}"
+                );
+                worst = worst.max(error / (want.abs() + 1e-37));
+            }
+        }
+    }
+    assert!(tiny > 100);
+    println!(
+        "loss: worst error at the target {worst:.1e}, {tiny} rows under 1e-8; the rest the pinned bits"
+    );
     Ok(())
 }
