@@ -36,6 +36,62 @@ fn mean_ce(logits: &[f64], labels: &[u32], vocab: usize) -> f64 {
     total / count as f64
 }
 
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn yarn_matches_materialized_frequencies_and_attention_gain() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        layers: 1,
+        max_batch: 1,
+        max_length: 16,
+        ffn_width: None,
+        middle_passes: 1,
+    };
+    let mut engine = Engine::with_position(shape, 41, Position::LeRope)?;
+    let mut weights = engine.weights()?;
+    let bands = engine.frequency_offsets();
+    // Leave every band below one training rotation, including the fastest.
+    weights[bands.clone()].fill(-1.0);
+    engine.restore(&weights)?;
+    let yarn = Yarn {
+        training_length: NonZeroUsize::new(4).unwrap(),
+        temperature_coefficient: 0.1,
+    };
+    let tokens: Vec<_> = (0..16).map(|i| (3 * i + 1) % 7).collect();
+    let labels = [u32::MAX; 16];
+    engine.forward(&tokens[..4], &labels[..4], 1, 4)?;
+    let short = engine.logits.part(..4 * shape.vocab).unwrap().read()?;
+    engine.forward_yarn(&tokens[..4], &labels[..4], 1, 4, yarn)?;
+    assert_eq!(
+        short,
+        engine.logits.part(..4 * shape.vocab).unwrap().read()?
+    );
+    engine.forward(&tokens, &labels, 1, 16)?;
+    let naive = engine.logits.read()?;
+    engine.forward_yarn(&tokens, &labels, 1, 16, yarn)?;
+    let extended = engine.logits.read()?;
+    assert_eq!(weights, engine.weights()?);
+    engine.forward(&tokens, &labels, 1, 16)?;
+    assert_eq!(naive, engine.logits.read()?);
+    assert!(
+        naive
+            .iter()
+            .zip(&extended)
+            .any(|(a, b)| (a - b).abs() > 1e-3)
+    );
+    for offset in &mut weights[bands] {
+        *offset -= 4.0_f32.ln();
+    }
+    weights[engine.blocks[0].score_scales] *= (1.0 + 0.1 * 4.0_f32.ln()).powi(2);
+    let expected = reference(&engine, &weights, &tokens, 16);
+    for (actual, expected) in extended.into_iter().zip(expected) {
+        assert!((f64::from(actual) - expected).abs() < 2e-5);
+    }
+    Ok(())
+}
+
 fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
     reference_with_visibility(engine, weights, tokens, length, None)
 }
@@ -228,7 +284,7 @@ fn masked_replay_matches_scalar_logits_and_gradients() -> Result<()> {
             .all(|(a, b)| a.to_bits() == b.to_bits())
     );
     engine.set_middle_passes(2)?;
-    let batch = engine.forward_batch(&tokens, &labels, 2, shape.max_length)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, shape.max_length, None)?;
     let reference = |weights: &[f32]| {
         reference_with_visibility(&engine, weights, &tokens, shape.max_length, Some(&mask))
     };
@@ -291,7 +347,7 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
     let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
     let labels = [1, 2, u32::MAX, 3, 4, u32::MAX, 5, 0];
     let rows = tokens.len() * config.vocab;
-    let batch = engine.forward_batch(&tokens, &labels, 2, 4)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 4, None)?;
     let logits = engine.logits.part(..rows).unwrap().read()?;
     let want = reference(&engine, &weights, &tokens, 4);
     for (&got, expected) in logits.iter().zip(want) {
@@ -408,7 +464,7 @@ fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result
     let count = tokens.len() * shape.width;
     let weights = engine.weights()?;
     let mut rng = Random::new(55);
-    let batch = engine.forward_batch(&tokens, &labels, 2, 4)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 4, None)?;
     let full = engine.logits.read()?;
     assert_ne!(
         engine.execution.read_output(2, count)?,
@@ -641,7 +697,7 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
     engine.restore(&weights)?;
     let tokens: Vec<_> = (0..24).map(|i| (i * 3 / 2) % 13).collect();
     let labels: Vec<_> = (0..24).map(|i| (i * 5 + 2) % 13).collect();
-    let batch = engine.forward_batch(&tokens, &labels, 2, 12)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 12, None)?;
     let actual = engine.logits.read()?;
     let reference_logits = reference(&engine, &weights, &tokens, 12);
     for (&a, b) in actual.iter().zip(reference_logits) {

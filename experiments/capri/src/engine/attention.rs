@@ -5,7 +5,7 @@ use crate::{
 };
 use kernite_cuda::{Buffer, Cuda, Grid};
 
-use super::{Batch, F, P, Position, Result, Shape, grid, relative, ssmax};
+use super::{Batch, F, P, Position, Result, Shape, Yarn, grid, relative, ssmax};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -52,6 +52,7 @@ pub(super) struct Attention {
     rotated_grad: F,
     normalized_grad: F,
     table_length: usize,
+    logit_gain: f32,
     heads: usize,
     head_width: usize,
     position: Position,
@@ -128,13 +129,14 @@ impl Attention {
             rotated_grad: cuda.alloc(3 * plane)?,
             normalized_grad: cuda.alloc(3 * plane)?,
             table_length: 0,
+            logit_gain: 1.0,
             heads: shape.heads,
             head_width: shape.head_width(),
             position,
         })
     }
 
-    pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+    fn check_visibility(&self, length: usize) -> Result<()> {
         if self
             .masked
             .as_ref()
@@ -142,6 +144,20 @@ impl Attention {
         {
             return Err("the input must use the context length of its visibility mask".into());
         }
+        Ok(())
+    }
+
+    pub fn prepare_yarn(&mut self, length: usize, yarn: Yarn, offsets: &[f32]) -> Result<()> {
+        self.check_visibility(length)?;
+        let table = yarn.table(length, offsets);
+        self.rope.part_mut(..table.len()).unwrap().write(&table)?;
+        self.logit_gain = yarn.logit_gain(length);
+        Ok(())
+    }
+
+    pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+        self.logit_gain = 1.0;
+        self.check_visibility(length)?;
         if self.position == Position::InklingBias {
             return Ok(());
         }
@@ -195,7 +211,8 @@ impl Attention {
         let packed = if width == 16 { 8 } else { 4 };
         let count = batch.rows * 3 * heads * width;
         let row_width = (heads * width) as u32;
-        let root_d = (width as f32).sqrt();
+        // SSMax scales Q only, so this multiplies the pre-softmax logits by YaRN's gain.
+        let root_d = (width as f32).sqrt() * self.logit_gain;
         let launch = |n: usize| Grid::new(n.div_ceil(packed) as u32, 128);
         let run = launch(total_heads);
         let h = heads as u32;

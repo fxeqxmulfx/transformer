@@ -4,6 +4,7 @@ mod kernels;
 mod relative;
 mod schedule;
 mod ssmax;
+mod yarn;
 
 pub use crate::Result;
 use crate::{base_ops, gemm, random::Random, stable_loss, training};
@@ -11,6 +12,7 @@ use attention::{Attention, HeadScales, Trace};
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 use schedule::Execution;
 use std::num::NonZeroUsize;
+pub use yarn::Yarn;
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
@@ -650,6 +652,7 @@ impl Engine {
         labels: &[u32],
         batch: usize,
         length: usize,
+        yarn: Option<Yarn>,
     ) -> Result<Batch> {
         let c = self.config;
         if batch == 0
@@ -675,8 +678,13 @@ impl Engine {
             .max(1) as f32;
         self.inputs.part_mut(..rows).unwrap().write(tokens)?;
         self.labels.part_mut(..rows).unwrap().write(labels)?;
-        self.attention
-            .prepare(length, self.parameters.value(self.parameters.alpha))?;
+        if let Some(yarn) = yarn.filter(|yarn| length > yarn.training_length.get()) {
+            let offsets = self.log_frequencies()?;
+            self.attention.prepare_yarn(length, yarn, &offsets)?;
+        } else {
+            self.attention
+                .prepare(length, self.parameters.value(self.parameters.alpha))?;
+        }
         let mut x = self.embedded.ptr();
         // SAFETY: token indices are validated and every row fits the indicated buffer.
         unsafe {
@@ -752,7 +760,26 @@ impl Engine {
         batch: usize,
         length: usize,
     ) -> Result<()> {
-        self.forward_batch(tokens, labels, batch, length)
+        self.forward_batch(tokens, labels, batch, length, None)
+            .map(|_| ())
+    }
+
+    pub fn forward_yarn(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        length: usize,
+        yarn: Yarn,
+    ) -> Result<()> {
+        if !self.position.learns_frequencies()
+            || !yarn.temperature_coefficient.is_finite()
+            || yarn.temperature_coefficient < 0.0
+            || !yarn.logit_gain(length).is_finite()
+        {
+            return Err("expected LeRoPE and a finite nonnegative YaRN coefficient".into());
+        }
+        self.forward_batch(tokens, labels, batch, length, Some(yarn))
             .map(|_| ())
     }
 
@@ -960,7 +987,7 @@ impl Engine {
         if step == 0 || step > budget {
             return Err("AdamW step must be within the one-based update budget".into());
         }
-        let shape = self.forward_batch(tokens, labels, batch, length)?;
+        let shape = self.forward_batch(tokens, labels, batch, length, None)?;
         let loss = self.mean_loss(labels)?;
         if !loss.is_finite() {
             return Err(format!("nonfinite training loss at update {step}").into());

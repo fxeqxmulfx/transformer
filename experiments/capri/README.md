@@ -348,6 +348,79 @@ done
 gnuplot -c plot_position_relay.gp "$out" 1000
 ```
 
+## LeRoPE with YaRN on longer contexts
+
+Karypis et al., *LeRoPE* (arXiv:2607.10134v1), §7 and Appendix D.2,
+apply YaRN at inference to extend a pretrained model's context. The
+NTK-by-parts ramp uses the rotations of each learned frequency during
+training, with thresholds of 1 and 32 rotations. For a document of
+length `L` tested after training at length `L_train`, let
+`s = max(1, L / L_train)`. Each learned frequency is multiplied by
+`1/s + w * (1 - 1/s)`, where `w` is the clipped rotation ramp. YaRN
+also multiplies the pre-softmax attention logits by
+`(1 + 0.1 * ln(s))^2`. Figure 5 uses this recipe for single-needle
+retrieval. Our synthetic test isolates retrieval by relative position
+with two competing symbols and no content key.
+
+The last token queries the symbol at lag `3L/4`. A distractor at lag
+`L/4` is drawn from the same 16-symbol vocabulary. All other positions
+are sampled from four filler symbols. Every prompt is paired with a
+second prompt that swaps the two candidates and keeps the fillers. The
+target is the entire symbol ID. A pair passes when both answers are
+correct. The residue of `(a + b) % 8` for the zero-based symbol IDs
+partitions the 120 possible unordered pairs into training (0–4),
+validation (5) and test (6–7). Each of the 30 held-out symbol pairs is
+tested with four fresh filler sequences at every length.
+
+The one-layer, width-32, single-head model trains at length 8 with
+AdamW WSD and batch size 16. It uses Capri's dense causal SSMax
+attention and square FFN. The same weights and test prompts are
+evaluated three ways at lengths 8, 16, 32, 64 and 128. The naive arm
+keeps the learned frequencies and the existing SSMax scale. The
+NTK-by-parts arm rescales the frequencies. The YaRN arm uses the same
+interpolation and applies the additional logit multiplier.
+
+After 6,000 updates, five of six seeds score 120/120 with YaRN at
+every length. Pooled counts of correct pairs below include all six
+seeds, with 720 pairs per row.
+
+| Context | Naive | NTK-by-parts | YaRN |
+| ---: | ---: | ---: | ---: |
+| 8 | 624 | 624 | 624 |
+| 16 | 20 | 624 | 624 |
+| 32 | 86 | 624 | 624 |
+| 64 | 13 | 592 | 624 |
+| 128 | 39 | 565 | 624 |
+
+At the 16× extension to 128 tokens, the temperature improves over
+interpolation alone at seeds 17, 23 and 47. The per-seed results
+below are out of 120 pairs.
+
+| Seed | Naive | NTK-by-parts | YaRN |
+| ---: | ---: | ---: | ---: |
+| 11 | 27 | 120 | 120 |
+| 17 | 8 | 105 | 120 |
+| 23 | 4 | 108 | 120 |
+| 31 | 0 | 120 | 120 |
+| 47 | 0 | 88 | 120 |
+| 59 | 0 | 24 | 24 |
+
+Seed 59 also scores 24/120 at the training length after 6,000
+updates. A fresh run with a 12,000-update schedule reaches 120/120
+at length 8 and through length 64 with YaRN. At length 128 it
+scores 0/120 naive and 56/120 with either scaling method.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/yarn.XXXXXXXX)
+for seed in 11 17 23 31 47 59; do
+    target/release/capri yarn-retrieval "$seed" 6000 8 "$out/seed$seed"
+done
+target/release/capri yarn-retrieval 59 12000 8 "$out/seed59-long"
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+```
+
 ## LeRoPE multi-key retrieval
 
 Karypis et al., *LeRoPE: Learnable RoPE Frequencies Improve Language
