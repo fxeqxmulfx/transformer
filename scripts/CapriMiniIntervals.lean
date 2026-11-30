@@ -134,6 +134,7 @@ private def runReplay {bits : Nat} (initial : ReplayState bits) (initialHistory 
   for completed in [first:last] do
     let some (sampler, batch) := scheduledBatch fullTraining completed state.table state.sampler
       | throw (IO.userError s!"sampler failed on update {completed + 1}")
+    let gradientStart ← IO.monoMsNow
     let gain := DyadicBounds.rational 1 4 bits
     let gradient ← if workers == 1 then
       pure (Paired.fineBatchGradientBounds state.weights gain terms 5 batch)
@@ -143,12 +144,16 @@ private def runReplay {bits : Nat} (initial : ReplayState bits) (initialHistory 
         terms workers batch
     let some G := gradient
       | throw (IO.userError s!"gradient range check failed on update {completed + 1}")
+    let packed := Vector.ofFn fun i => G (Paired.coordinateAt i)
+    let G := Paired.PackedGradient.atCoordinate packed
+    let optimizerStart ← IO.monoMsNow
     let result : Option (ReplayState bits × Option (HistoryReplayState bits)) := match history with
       | none => (replayGradientStep completed state sampler G).map fun R => (R, none)
       | some H => (replayHistoryGradientStep completed H sampler G).map fun R =>
         (HistoryReplayState.base R, some R)
     let some (next, nextHistory) := result
       | throw (IO.userError s!"optimizer range check failed on update {completed + 1}")
+    let optimizerEnd ← IO.monoMsNow
     state := next
     history := nextHistory
     let width := state.optimizer.toArray.foldl
@@ -156,7 +161,7 @@ private def runReplay {bits : Nat} (initial : ReplayState bits) (initialHistory 
         let parameter : DyadicBounds bits := entry.parameter.trimPrecision
         max width (parameter.hi - parameter.lo).toNat) 0
     let elapsed := (← IO.monoMsNow) - start
-    IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms"
+    IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms, gradient {optimizerStart - gradientStart} ms, optimizer {optimizerEnd - optimizerStart} ms"
     (← IO.getStdout).flush
   if let some path := save then
     let some R := history | throw (IO.userError "checkpoint requires history replay")
