@@ -26,6 +26,19 @@ pub mod kernels {
         }
     }
 
+    /// The sum over the lanes of a warp, whose halves of 64 bits go through the shuffle apart.
+    fn warp_sum64(x: f64) {
+        let (low, high, other_low, other_high): (u32, u32, u32, u32);
+        let peer: f64;
+        for j in 0..5 {
+            mov.b64((low, high), x);
+            shfl.sync.bfly.b32(other_low, low, 1 << j, 31, 0xffffffff);
+            shfl.sync.bfly.b32(other_high, high, 1 << j, 31, 0xffffffff);
+            mov.b64(peer, (other_low, other_high));
+            add.rn.f64(x, x, peer);
+        }
+    }
+
     /// Round a forward operand to BF16 and store its exact value as FP32 for SGEMM.
     pub unsafe extern "ptx-kernel" fn round_bf16(dst: *mut f32, src: *const f32, count: u32) {
         let i: u32;
@@ -204,6 +217,27 @@ pub mod kernels {
         fma.rn.f32(ss, ss, 1.0 / (WIDTH as f32), 0.00001);
         sqrt.rn.f32(inv, ss);
         div.rn.f32(inv, 1.0, inv);
+        // The squares of a finite row fit FP64 where their sum does not fit FP32. Its rows that
+        // fit keep the bits of the sum in FP32.
+        let lost: pred;
+        setp.eq.f32(lost, inv, 0.0);
+        if !lost {
+            bra.uni(fits);
+        }
+        if true {
+            let (sum, wide): (f64, f64);
+            mov.f64(sum, 0f64);
+            for j in 0..(WIDTH + 31) / 32 {
+                cvt.f64.f32(wide, x[j]);
+                fma.rn.f64(sum, wide, wide, sum);
+            }
+            warp_sum64(sum);
+            fma.rn.f64(sum, sum, 1f64 / (WIDTH as f64), 0.00001f64);
+            sqrt.rn.f64(sum, sum);
+            div.rn.f64(sum, 1f64, sum);
+            cvt.rn.f32.f64(inv, sum);
+        }
+        label(fits);
         for j in 0..(WIDTH + 31) / 32 {
             mul.rn.f32(x[j], x[j], inv);
             if BACK {
@@ -327,5 +361,7 @@ pub mod kernels {
     }
 }
 
+#[cfg(test)]
+mod stress;
 #[cfg(test)]
 mod tests;

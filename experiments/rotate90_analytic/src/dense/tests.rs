@@ -34,12 +34,12 @@ fn error(got: f32, want: f64, size: f64) -> f64 {
 }
 
 /// Blocks of 128 threads for `count` elements.
-fn elements(count: usize) -> Grid {
+pub(super) fn elements(count: usize) -> Grid {
     Grid::new(count.div_ceil(128) as u32, 128)
 }
 
 /// One warp for each row.
-fn warps(rows: usize) -> Grid {
+pub(super) fn warps(rows: usize) -> Grid {
     Grid::new(rows as u32, 32)
 }
 

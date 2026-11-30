@@ -25,6 +25,8 @@ mod initialization;
 mod lookup;
 mod nhop;
 mod stacks;
+#[cfg(test)]
+mod stress;
 mod sweep;
 use sweep::Placement;
 
