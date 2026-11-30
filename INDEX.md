@@ -69840,7 +69840,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`blockFrameOutput`](src/Transformer/Rotate90/CapriMini/SharedNormalizationBounds.lean#L141) | def |  |
 | [`blockFrameOutput_sound`](src/Transformer/Rotate90/CapriMini/SharedNormalizationBounds.lean#L145) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMini.SoftmaxBounds](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)** — 196 lines
+**[Transformer.Rotate90.CapriMini.SoftmaxBounds](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)** — 207 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -69849,14 +69849,14 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`probabilitiesFromExp`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L80) | def |  |
 | [`probabilitiesFromExp_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L86) | theorem | proved |
 | [`collectExponentialRow`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L107) | def |  |
-| [`collectExponentialRow_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L114) | theorem | proved |
-| [`exponentialRowBounds`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L136) | def |  |
-| [`exponentialRowBounds_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L140) | theorem | proved |
-| [`exponentialRowAround`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L148) | def |  |
-| [`exponentialRowAround_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L152) | theorem | proved |
-| [`softmaxBounds`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L160) | def |  |
-| [`softmaxBounds_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L165) | theorem | proved |
-| [`softmaxBounds_shift_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L177) | theorem | proved |
+| [`collectExponentialRow_eq_some_iff`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L115) | theorem | proved |
+| [`exponentialRowBounds`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L147) | def |  |
+| [`exponentialRowBounds_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L151) | theorem | proved |
+| [`exponentialRowAround`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L159) | def |  |
+| [`exponentialRowAround_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L163) | theorem | proved |
+| [`softmaxBounds`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L171) | def |  |
+| [`softmaxBounds_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L176) | theorem | proved |
+| [`softmaxBounds_shift_sound`](src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean#L188) | theorem | proved |
 
 **[Transformer.Rotate90.CapriMini.SoftmaxSecantBounds](src/Transformer/Rotate90/CapriMini/SoftmaxSecantBounds.lean)** — 126 lines
 

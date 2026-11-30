@@ -111,26 +111,37 @@ def collectExponentialRow {n : ℕ} (evaluate : Fin n → Option (DyadicBounds b
     some (bounds.map fun v => v.getD (.exact 0 bits))
   else none
 
-private theorem collectExponentialRow_sound {n : ℕ} {E : Vector (DyadicBounds bits) n}
-    {z : Fin n → ℝ} {evaluate : Fin n → Option (DyadicBounds bits)}
-    (he : ∀ i bound, evaluate i = some bound → bound.Holds (Real.exp (z i)))
-    (h : collectExponentialRow evaluate = some E) :
-    ∀ i, (E.get i).Holds (Real.exp (z i)) := by
-  let bounds := Vector.ofFn evaluate
-  change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
-    some (bounds.map fun v => v.getD (.exact 0 bits)) else none) = some E at h
-  by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
-  · rw [ite_eq_left hAll] at h
-    have hP := Option.some.inj h
-    rw [← hP]
-    intro i
-    have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
-    cases hEntry : evaluate i with
-    | none => simp [bounds, hEntry] at hi
-    | some e =>
-      simpa [bounds, hEntry] using he i e hEntry
-  · rw [ite_eq_right hAll] at h
-    cases h
+/-- Check the entries separately before assembling the exponential row. -/
+theorem collectExponentialRow_eq_some_iff {n : ℕ} {E : Vector (DyadicBounds bits) n}
+    {evaluate : Fin n → Option (DyadicBounds bits)} :
+    collectExponentialRow evaluate = some E ↔ ∀ i, evaluate i = some (E.get i) := by
+  unfold collectExponentialRow
+  constructor
+  · intro h i
+    dsimp only at h
+    split at h
+    · rename_i hAll
+      have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
+      rw [← Option.some.inj h, Vector.get_map, Vector.get_ofFn]
+      cases hEntry : evaluate i with
+      | none => simp [Vector.get_ofFn, hEntry] at hi
+      | some b => rfl
+    · cases h
+  · intro h
+    have hAll : ((List.finRange n).all fun i => ((Vector.ofFn evaluate).get i).isSome) = true := by
+      apply List.all_eq_true.mpr
+      intro i _
+      simp only [Vector.get_ofFn, h, Option.isSome_some]
+    rw [ite_eq_left hAll]
+    apply congrArg some
+    apply Vector.ext
+    intro j hj
+    change ((Vector.ofFn evaluate).map (fun v => v.getD (.exact 0 bits))).get ⟨j, hj⟩ = _
+    rw [Vector.get_map, Vector.get_ofFn, h]
+    rfl
+
+example {n : ℕ} (E : Vector (DyadicBounds bits) n) : collectExponentialRow (some ∘ E.get) = some E :=
+  collectExponentialRow_eq_some_iff.2 (fun _ => rfl)
 
 /-- Materialize the exponential enclosures with enough range reduction for each logit. -/
 def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
@@ -141,7 +152,7 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
     (h : exponentialRowBounds X terms halvings = some E) :
     ∀ i, (E.get i).Holds (Real.exp (z i)) :=
-  collectExponentialRow_sound (fun i _ => DyadicBounds.expReplayBounds_sound (hx i)) h
+  fun i => DyadicBounds.expReplayBounds_sound (hx i) (collectExponentialRow_eq_some_iff.1 h i)
 
 /-- Reuse the reference row's exponentials where its logits are close enough
 to the actual logits. Other entries can still use the ordinary evaluator. -/
@@ -154,7 +165,7 @@ theorem exponentialRowAround_sound {n : ℕ} {X X₀ E₀ E : Vector (DyadicBoun
     (hx₀ : ∀ i, (X₀.get i).Holds (z₀ i)) (he₀ : ∀ i, (E₀.get i).Holds (Real.exp (z₀ i)))
     (h : exponentialRowAround X X₀ E₀ terms halvings = some E) :
     ∀ i, (E.get i).Holds (Real.exp (z i)) :=
-  collectExponentialRow_sound (fun i _ => DyadicBounds.expAroundBounds_sound (hx i) (hx₀ i) (he₀ i)) h
+  fun i => DyadicBounds.expAroundBounds_sound (hx i) (hx₀ i) (he₀ i) (collectExponentialRow_eq_some_iff.1 h i)
 
 /-- The complete interval softmax on a finite row. -/
 def softmaxBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :

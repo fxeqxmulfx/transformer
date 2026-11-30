@@ -1730,6 +1730,26 @@ LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$checkpoint_dir/InitialBlockRow750.lean"
 ```
 
+The terminal trace imports the compiled forward trace. Its kernel
+checks cover each of the 97 actual and reference exponentials and the
+softmax slopes. The resulting cotangent expression supplies the boundary
+data for the reverse pass. The emitter follows the replay's choice of
+ordinary or shared exponentials at the given precision.
+On row 750, the terminal checks took 25 seconds at 208 fractional bits
+and 40 seconds at 1,024 fractional bits, with 3.2 GiB peak resident memory
+in both runs. The higher-precision run checked the terminal equations
+against the recorded forward data.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 \
+  --root="$checkpoint_dir" -o "$checkpoint_dir/ForwardRow750.olean" "$checkpoint_dir/ForwardRow750.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniEmitTerminalTrace.lean 192 "$checkpoint_dir/update-0.jsonl" 0 50 ForwardRow750 \
+  > "$checkpoint_dir/TerminalRow750.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env bash -c \
+  'LEAN_PATH="$1:$LEAN_PATH" lean -j1 -s 32768 "$1/TerminalRow750.lean"' bash "$checkpoint_dir"
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out
