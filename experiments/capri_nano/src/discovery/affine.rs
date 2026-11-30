@@ -52,10 +52,14 @@ fn affine_energy(
     (energy(mean, total, rows.len()), reference.map(|_| energy(error_mean, error_total, rows.len())))
 }
 
-fn step(run: &mut Run, anchor: &mut [f64], refresh: usize, approximation: Approximation) {
+pub(super) fn refresh_anchor(run: &Run, anchor: &mut [f64], refresh: usize) {
     if run.t > 0 && run.t.is_multiple_of(refresh) {
         anchor.copy_from_slice(&run.w);
     }
+}
+
+fn step(run: &mut Run, anchor: &mut [f64], refresh: usize, approximation: Approximation) {
+    refresh_anchor(run, anchor, refresh);
     run.step_affine(anchor, approximation);
 }
 

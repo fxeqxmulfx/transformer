@@ -157,6 +157,11 @@ fn main() -> Outcome {
                 "radial" => Some(discovery::Growth::Radial),
                 "initial" => Some(discovery::Growth::Initial(seed)),
                 "grid" => Some(discovery::Growth::Grid { seed, export: list(&args, "export", "false")[0] }),
+                "margin" => Some(discovery::Growth::Margin {
+                    seed,
+                    witness: list(&args, "witness", "300")[0],
+                    validate: list(&args, "validate", "false")[0],
+                }),
                 "affine" => Some(discovery::Growth::Affine(discovery::AffineOptions {
                     seed,
                     refresh: list(&args, "refresh", "20")[0],
@@ -174,11 +179,11 @@ fn main() -> Outcome {
                         _ => return Err("approx must be both, logits, pullback, masks or smooth-pullback".into()),
                     },
                 })),
-                _ => return Err("growth must be none, radial, initial, affine or grid".into()),
+                _ => return Err("growth must be none, radial, initial, affine, margin or grid".into()),
             };
             let last = match growth {
                 Some(discovery::Growth::Affine(_)) => "20",
-                Some(discovery::Growth::Grid { .. }) => "300",
+                Some(discovery::Growth::Grid { .. } | discovery::Growth::Margin { .. }) => "300",
                 _ => "467",
             };
             discovery::run(

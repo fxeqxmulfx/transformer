@@ -474,11 +474,51 @@ the exact finite change as a signed linear term plus a quadratic
 term, so a dynamics estimate can track the joint margin through
 the optimizer update.
 
-The remaining proof obligation is an independently verified invariant
-giving useful update and remainder bounds from seed 421. The measured
-crossing at 285 and the split of the saved updates are numerical
-observations. The exact-real deadline theorem is conditional on that
-invariant.
+### Transport of the signed margin
+
+The fixed-direction probe uses the seed-generated direction at horizon
+300 throughout. At each surrogate state it tries one AdamW update with
+the full gradient, using that state's weights and moments and the same
+scheduled minibatch. The trial recomputes both moment updates and the
+adaptive denominator. Its result is discarded. The surrogate continues
+with its two-update anchored masks. All margin measurements in this
+probe use the nonlinear forward pass.
+
+Write `Fₜ` for the surrogate's margin, `Hₜ` for the margin after the
+full-gradient trial starting at its state at update `t`, and `Aₜ` for
+the margin of the actual state. The local defect is `Hₜ − Fₜ₊₁`.
+The transport remainder with unit multiplier is
+`(Aₜ₊₁ − Hₜ) − (Aₜ − Fₜ)`. The seed-only calculation provides
+`Fₜ` and the local defects. The checkpoint validation measures the
+transport remainder.
+
+| Update | Surrogate margin | After adding local defects | Saved margin |
+| ---: | ---: | ---: | ---: |
+| 230 | −79.42 | −78.24 | −69.05 |
+| 266 | 6.14 | 11.11 | −124.77 |
+| 285 | 335.09 | 344.25 | −16.56 |
+| 286 | 359.18 | 368.84 | 3.75 |
+| 300 | 661.88 | 677.14 | 166.44 |
+
+The raw surrogate and both corrections first cross this fixed-direction
+threshold at 266. The second correction sums the local changes in
+projection and energy separately before forming the joint margin. The
+saved run first crosses this witness threshold at 286 in binary64, one
+update after its full coherent-energy criterion crosses. At 300 the local
+defects add 15.26 to the forecast. Accumulated transport contributes
+−510.70 to the saved margin relative to that corrected forecast.
+
+Lean's `seeded_discovery_by_margin_drift` proves a conditional deadline
+for the exact scheduled run. It propagates a lower margin-error bound
+from zero at initialization, multiplying the old bound by a nonnegative
+transport factor and adding the local defect minus a one-sided transport
+allowance. A strictly positive resulting margin implies discovery. With
+unit factors and no credit for favorable transport, the measured adverse
+allowances through 300 sum to 580.49, leaving 96.65 of margin in the
+binary64 comparison. To obtain a deadline from initialization, the local
+trial floors and transport allowances still need exact bounds from an
+independently verified invariant. The exact discovery certificate at
+300 uses the saved endpoint.
 
 Run the probes from this folder with the saved states in `runs/cert`.
 
@@ -493,6 +533,10 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery growth=initial > runs/discovery-growth-initial.csv
 ./target/release/capri-nano discovery growth=grid to=285 > runs/discovery-grid-285.csv
 ./target/release/capri-nano discovery growth=grid to=300 > runs/discovery-grid-300.csv
+./target/release/capri-nano discovery growth=margin > runs/discovery-margin-independent.csv
+./target/release/capri-nano discovery growth=margin validate=true > runs/discovery-margin-validation.csv
+cmp <(cut -d, -f1-11 runs/discovery-margin-independent.csv) \
+    <(cut -d, -f1-11 runs/discovery-margin-validation.csv)
 ./target/release/capri-nano discovery growth=affine refresh=20 > runs/discovery-affine-20-independent.csv
 ./target/release/capri-nano discovery growth=affine refresh=2 to=340 check=20,262,285,300,320,340 > runs/discovery-affine-2-validation.csv
 ./target/release/capri-nano discovery growth=affine refresh=5 to=340 check=20,262,285,340 > runs/discovery-affine-5-validation.csv
@@ -505,6 +549,9 @@ do
   done
 done
 ```
+
+Build the conditional deadline from the repository root with
+`LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.MarginDrift`.
 
 Check the comparison theorem from the repository root.
 

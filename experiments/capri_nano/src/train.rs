@@ -116,19 +116,32 @@ impl Run {
     }
     /// One update; returns the batch loss.
     pub fn step(&mut self) -> f64 {
-        self.step_with_gradient(Model::gradient)
+        self.step_with_gradient(Model::gradient, None)
     }
 
     /// Reuse the same sampler, moments and bias corrections with an affine logit model.
     pub fn step_affine(&mut self, anchor: &[f64], approximation: Approximation) -> f64 {
-        self.step_with_gradient(|model, w, rows, scratch, g| {
-            model.affine_gradient(anchor, w, rows, scratch, g, approximation)
-        })
+        self.step_affine_with_trial(anchor, approximation, None)
+    }
+
+    /// Advance the surrogate and write the exact-gradient trial weights from
+    /// the same starting weights, moment buffers and batch.
+    pub fn step_affine_with_trial(
+        &mut self,
+        anchor: &[f64],
+        approximation: Approximation,
+        trial: Option<&mut [f64]>,
+    ) -> f64 {
+        self.step_with_gradient(
+            |model, w, rows, scratch, g| model.affine_gradient(anchor, w, rows, scratch, g, approximation),
+            trial,
+        )
     }
 
     fn step_with_gradient(
         &mut self,
         gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
+        mut trial: Option<&mut [f64]>,
     ) -> f64 {
         self.t += 1;
         let c = &self.cfg;
@@ -136,6 +149,10 @@ impl Run {
         let batch = self.sampler.next();
         let mut rows = Vec::with_capacity(BATCH);
         rows.extend(batch.iter().map(|&i| self.train[i]));
+        if let Some(trial) = &mut trial {
+            trial.fill(0.0);
+            self.model.gradient(&self.w, &rows, &mut self.s, trial);
+        }
         let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g);
         let k = 1.0 / batch.len() as f64;
         let lr = c.rate(self.t);
@@ -143,13 +160,20 @@ impl Run {
         self.p2 *= c.b2;
         let (f1, f2) = (1.0 / (1.0 - self.p1), 1.0 / (1.0 - self.p2));
         let te = P * c.d;
+        let update = |w, m, v, g, wd| {
+            let m = c.b1 * m + (1.0 - c.b1) * g;
+            let v: f64 = c.b2 * v + (1.0 - c.b2) * g * g;
+            let w = (1.0 - lr * wd) * w - lr * f1 * m / ((f2 * v).sqrt() + c.eps);
+            (w, m, v)
+        };
         for i in 0..self.w.len() {
             let g = k * self.g[i];
             self.g[i] = g;
-            self.m[i] = c.b1 * self.m[i] + (1.0 - c.b1) * g;
-            self.v[i] = c.b2 * self.v[i] + (1.0 - c.b2) * g * g;
             let wd = if i < te { c.wde } else { c.wdf };
-            self.w[i] = (1.0 - lr * wd) * self.w[i] - lr * f1 * self.m[i] / ((f2 * self.v[i]).sqrt() + c.eps);
+            if let Some(trial) = &mut trial {
+                trial[i] = update(self.w[i], self.m[i], self.v[i], k * trial[i], wd).0;
+            }
+            (self.w[i], self.m[i], self.v[i]) = update(self.w[i], self.m[i], self.v[i], g, wd);
         }
         self.rows = rows;
         loss * k
@@ -207,5 +231,33 @@ impl std::fmt::Display for Cfg {
             self.wdf,
             self.wde
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trial_matches_full_update_from_surrogate_moments() {
+        let cfg = Cfg::fast(4, 421);
+        let mut reference = Run::new(&cfg);
+        let mut surrogate = Run::new(&cfg);
+        let mut with_trial = Run::new(&cfg);
+        let anchor = surrogate.w.clone();
+        let mut weights = vec![0.0; anchor.len()];
+        for _ in 0..4 {
+            reference.w.copy_from_slice(&surrogate.w);
+            reference.m.copy_from_slice(&surrogate.m);
+            reference.v.copy_from_slice(&surrogate.v);
+            reference.step();
+            surrogate.step_affine(&anchor, Approximation::Masks);
+            with_trial.step_affine_with_trial(&anchor, Approximation::Masks, Some(&mut weights));
+            assert_eq!(weights, reference.w);
+            assert_eq!(with_trial.w, surrogate.w);
+            assert_eq!(with_trial.m, surrogate.m);
+            assert_eq!(with_trial.v, surrogate.v);
+        }
+        assert_ne!(weights, surrogate.w);
     }
 }

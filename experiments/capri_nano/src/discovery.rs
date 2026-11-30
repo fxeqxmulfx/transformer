@@ -4,6 +4,7 @@
 mod affine;
 mod checkpoint;
 mod growth;
+mod margin;
 mod pressure;
 mod tangent;
 
@@ -30,6 +31,7 @@ pub enum Growth {
     Initial(u32),
     Affine(AffineOptions),
     Grid { seed: u32, export: bool },
+    Margin { seed: u32, witness: usize, validate: bool },
 }
 
 fn aligned_row(row: Row, logits: &[f64], classes: &RelativeClasses, mut record: impl FnMut(usize, f64)) {
@@ -97,6 +99,9 @@ pub fn run(
             Growth::Initial(seed) => growth::initial(dir, seed, &model, &rows, &classes),
             Growth::Affine(options) => affine::run(dir, steps, &options, &rows, &classes),
             Growth::Grid { seed, export } => checkpoint::run(dir, *steps.end(), seed, &rows, &classes, export),
+            Growth::Margin { seed, witness, validate } => {
+                margin::run(dir, steps, seed, witness, validate, &rows, &classes)
+            }
         };
     }
     if tangent {
