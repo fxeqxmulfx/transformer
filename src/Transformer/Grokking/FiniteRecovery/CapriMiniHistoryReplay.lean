@@ -23,7 +23,7 @@ variable {bits : ℕ}
 
 structure HistoryReplayState (bits : ℕ) where
   base : ReplayState bits
-  histories : Vector (AdamWHistory bits) 2316
+  histories : Vector (AdamWHistory (bits + optimizerGuardBits)) 2316
 
 def HistoryReplayState.Encloses (R : HistoryReplayState bits) (s : RunState seed11Wsd) : Prop :=
   R.base.Encloses s ∧
@@ -38,11 +38,13 @@ theorem replayHistoryStart_sound {R : ReplayState bits} {s : RunState seed11Wsd}
   simpa only [replayHistoryStart, Vector.get_map] using adamwHistoryStart_sound (hR.2.2 i)
 
 def assembleHistoryReplay (U : ReplayState bits)
-    (v : Vector (ScalarStateBounds bits × AdamWHistory bits) 2316) : HistoryReplayState bits :=
+    (v : Vector (ScalarStateBounds (bits + optimizerGuardBits) ×
+      AdamWHistory (bits + optimizerGuardBits)) 2316) : HistoryReplayState bits :=
   ⟨{ U with optimizer := v.map Prod.fst }, v.map Prod.snd⟩
 
 private theorem assembleHistoryReplay_sound {U : ReplayState bits} {s : RunState seed11Wsd}
-    {v : Vector (ScalarStateBounds bits × AdamWHistory bits) 2316} (hU : U.Encloses s)
+    {v : Vector (ScalarStateBounds (bits + optimizerGuardBits) × AdamWHistory (bits + optimizerGuardBits)) 2316}
+    (hU : U.Encloses s)
     (h : ∀ i : Coordinate 6 8, ((v.get (coordinateIndex i)).1.Encloses (s.optimizer i)) ∧
       ((v.get (coordinateIndex i)).2.Encloses (s.optimizer i))) :
     (assembleHistoryReplay U v).Encloses s := by
@@ -55,23 +57,23 @@ private theorem assembleHistoryReplay_sound {U : ReplayState bits} {s : RunState
     exact (h i).2
 
 def refineReplayWithHistory (completed : ℕ) (R : HistoryReplayState bits)
-    (U : ReplayState bits) (G : WeightBox 6 8 bits) : HistoryReplayState bits :=
-  let C := wsdCoefficients bits completed
+    (U : ReplayState bits) (G : WeightBox 6 8 (bits + gradientGuardBits)) : HistoryReplayState bits :=
+  let C := wsdCoefficients (bits + optimizerGuardBits) completed
   let next := Vector.ofFn fun i =>
-    adamwHistoryStep C (R.histories.get i) (U.optimizer.get i) (G (coordinateAt i))
+    adamwHistoryStep C (R.histories.get i) (U.optimizer.get i) (padOptimizerGradient (G (coordinateAt i)))
   assembleHistoryReplay U next
 
 def replayHistoryGradientStep (completed : ℕ) (R : HistoryReplayState bits)
-    (sampler : SiLU.Shuffle fullTraining.rows) (G : WeightBox 6 8 bits) :
+    (sampler : SiLU.Shuffle fullTraining.rows) (G : WeightBox 6 8 (bits + gradientGuardBits)) :
     Option (HistoryReplayState bits) :=
   (replayGradientStep completed R.base sampler G).map fun U => refineReplayWithHistory completed R U G
 
 theorem refineReplayWithHistory_sound {completed : ℕ} {R : HistoryReplayState bits}
-    {U : ReplayState bits} {G : WeightBox 6 8 bits} {s : RunState seed11Wsd}
+    {U : ReplayState bits} {G : WeightBox 6 8 (bits + gradientGuardBits)} {s : RunState seed11Wsd}
     (hU : U.Encloses s)
     (hStep : ∀ i : Coordinate 6 8,
-      let result := adamwHistoryStep (wsdCoefficients bits completed)
-        (R.histories.get (coordinateIndex i)) (U.optimizer.get (coordinateIndex i)) (G i)
+      let result := adamwHistoryStep (wsdCoefficients (bits + optimizerGuardBits) completed)
+        (R.histories.get (coordinateIndex i)) (U.optimizer.get (coordinateIndex i)) (padOptimizerGradient (G i))
       result.1.Encloses (s.optimizer i) ∧ result.2.Encloses (s.optimizer i)) :
     (refineReplayWithHistory completed R U G).Encloses s := by
   unfold refineReplayWithHistory
@@ -80,7 +82,8 @@ theorem refineReplayWithHistory_sound {completed : ℕ} {R : HistoryReplayState 
   simpa only [Vector.get_ofFn, coordinateAt_index] using hStep i
 
 theorem replayHistoryGradientStep_sound {completed : ℕ} {R T : HistoryReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)} {G : WeightBox 6 8 bits}
+    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
+    {G : WeightBox 6 8 (bits + gradientGuardBits)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (hBatch : scheduledBatch fullTraining completed R.base.table R.base.sampler = some (sampler, batch))
     (hG : G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights))
@@ -96,18 +99,18 @@ theorem replayHistoryGradientStep_sound {completed : ℕ} {R T : HistoryReplaySt
     let s := stateAt seed11Wsd completed
     let next := stateAt seed11Wsd (completed + 1)
     have hStep (i : Coordinate 6 8) :
-        let result := adamwHistoryStep (wsdCoefficients bits completed)
-          (R.histories.get (coordinateIndex i)) (U.optimizer.get (coordinateIndex i)) (G i)
+        let result := adamwHistoryStep (wsdCoefficients (bits + optimizerGuardBits) completed)
+          (R.histories.get (coordinateIndex i)) (U.optimizer.get (coordinateIndex i)) (padOptimizerGradient (G i))
         result.1.Encloses (next.optimizer i) ∧ result.2.Encloses (next.optimizer i) := by
       have hm := stateAt_moments seed11Wsd i completed
       have hv : 0 ≤ (s.optimizer i).variance := by
         rw [hm.2.1]
         exact second_moment_nonneg (95 / 100) _ completed (by norm_num) (by norm_num)
       let rate := seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1)
-      have hC : (wsdCoefficients bits completed).Encloses
+      have hC : (wsdCoefficients (bits + optimizerGuardBits) completed).Encloses
           (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000) rate (s.optimizer i).clock := by
         rw [hm.2.2]
-        exact wsdCoefficients_sound bits completed
+        exact wsdCoefficients_sound (bits + optimizerGuardBits) completed
       have hExact : next.optimizer i = scalarNativeStep (9 / 10) (95 / 100) (1 / 100000000)
           (1 / 10000) rate (s.optimizer i) (batchGradient batch s.weights i) := by
         change (stateAt seed11Wsd (completed + 1)).optimizer i = _
@@ -118,13 +121,14 @@ theorem replayHistoryGradientStep_sound {completed : ℕ} {R T : HistoryReplaySt
       rw [hExact] at hDirect
       dsimp only
       rw [hExact]
-      exact adamwHistoryStep_sound hC (hR.2 i) (hG i) (by norm_num) (by norm_num) hv hDirect
+      exact adamwHistoryStep_sound hC (hR.2 i) (padOptimizerGradient_sound (hG i))
+        (by norm_num) (by norm_num) hv hDirect
     exact refineReplayWithHistory_sound hBase hStep
 
 def replayHistoryAdvance (terms halvings completed : ℕ) (R : HistoryReplayState bits) :
     Option (HistoryReplayState bits) :=
   (scheduledBatch fullTraining completed R.base.table R.base.sampler).bind fun (sampler, batch) =>
-    (guardedBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch).bind
+    (fineBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayHistoryGradientStep completed R sampler)
 
 theorem replayHistoryAdvance_sound {terms halvings completed : ℕ} {R T : HistoryReplayState bits}
@@ -138,7 +142,7 @@ theorem replayHistoryAdvance_sound {terms halvings completed : ℕ} {R T : Histo
     obtain ⟨sampler, batch⟩ := pair
     rw [hb, Option.bind_some] at h
     dsimp only at h
-    cases hg : guardedBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch with
+    cases hg : fineBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch with
     | none => simp only [hg, Option.bind_none] at h; cases h
     | some G =>
       rw [hg, Option.bind_some] at h
@@ -179,7 +183,7 @@ theorem seed11_converges_of_history_replay {logTerms expTerms halvings : ℕ} {R
   apply seed11_converges_of_box hgap hCheck (run_eq_stateAt seed11Wsd 6000)
   rw [seed11_endpoint_weights_eq_previous]
   have h0 := initial_run_bounds (terms := logTerms) hBits (run_eq_stateAt seed11Wsd 0)
-  exact fun i => ((replayHistoryPrefix_sound h0 hReplay).1.2.2 i).1
+  exact ReplayState.weights_sound (replayHistoryPrefix_sound h0 hReplay).1
 
 /-- Two warmup steps with positive gradient intervals retain a narrower
 parameter enclosure when the first step's shared error is carried forward. -/

@@ -22,26 +22,40 @@ open Transformer.Rotate90.CapriMini
 open Transformer.Rotate90.CapriMini.Paired
 open Transformer.Grokking.AdamW
 
-/-- Cache every coordinate once between updates. -/
+/-- Retain enough fractional bits to resolve the squared gradients in
+the second buffer before taking their square root. -/
+def optimizerGuardBits : ℕ := gradientGuardBits + 48
+
+/-- Cache every coordinate on the optimizer grid between updates. -/
 structure ReplayState (bits : ℕ) where
   table : Vector (Fin 9312) 9312
   sampler : SiLU.Shuffle fullTraining.rows
-  optimizer : Vector (ScalarStateBounds bits) 2316
+  optimizer : Vector (ScalarStateBounds (bits + optimizerGuardBits)) 2316
 
 variable {bits : ℕ}
 
 def ReplayState.weights (R : ReplayState bits) : WeightBox 6 8 bits :=
-  fun i => (R.optimizer.get (coordinateIndex i)).parameter
+  fun i => (R.optimizer.get (coordinateIndex i)).parameter.trimPrecision
 
 def ReplayState.Encloses (R : ReplayState bits) (s : RunState seed11Wsd) : Prop :=
   R.table = s.table ∧ R.sampler = s.sampler ∧
     ∀ i : Coordinate 6 8, (R.optimizer.get (coordinateIndex i)).Encloses (s.optimizer i)
 
+theorem ReplayState.weights_sound {R : ReplayState bits} {s : RunState seed11Wsd}
+    (h : R.Encloses s) : R.weights.Encloses s.weights :=
+  fun i => DyadicBounds.trimPrecision_sound (h.2.2 i).1
+
+def padOptimizerGradient (G : DyadicBounds (bits + gradientGuardBits)) :
+    DyadicBounds (bits + optimizerGuardBits) := G.padPrecision 48
+
+theorem padOptimizerGradient_sound {G : DyadicBounds (bits + gradientGuardBits)} {g : ℝ}
+    (h : G.Holds g) : (padOptimizerGradient G).Holds g := DyadicBounds.padPrecision_sound h 48
+
 def replayStart (W : WeightBox 6 8 bits) : Option (ReplayState bits) :=
   (SiLU.splitOrder 11).bind fun table =>
     (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).map fun sampler =>
-      let zero := DyadicBounds.exact 0 bits
-      let optimizer := Vector.ofFn fun i => ⟨W (coordinateAt i), zero, zero⟩
+      let zero := DyadicBounds.exact 0 (bits + optimizerGuardBits)
+      let optimizer := Vector.ofFn fun i => ⟨(W (coordinateAt i)).padPrecision optimizerGuardBits, zero, zero⟩
       ⟨table, sampler, optimizer⟩
 
 theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
@@ -70,8 +84,8 @@ theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
       · have hp := hW i
         rw [← Option.some.inj hs] at hp ⊢
         simp only [Vector.get_ofFn, coordinateAt_index]
-        refine ⟨hp, ?_, ?_⟩ <;>
-          simpa only [seededScalarState, Int.cast_zero] using DyadicBounds.exact_sound 0 bits
+        refine ⟨DyadicBounds.padPrecision_sound hp optimizerGuardBits, ?_, ?_⟩ <;>
+          simpa only [seededScalarState, Int.cast_zero] using DyadicBounds.exact_sound 0 (bits + optimizerGuardBits)
 
 def replayScalarStepBounds (completed : ℕ) (C : AdamWStepCoefficients bits)
     (B : ScalarStateBounds bits) (G : DyadicBounds bits) : Option (ScalarStateBounds bits) :=
@@ -81,21 +95,24 @@ def replayScalarStepBounds (completed : ℕ) (C : AdamWStepCoefficients bits)
 
 /-- Apply the optimizer update to the gradient computed for a scheduled batch. -/
 def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.Shuffle fullTraining.rows)
-    (G : WeightBox 6 8 bits) : Option (ReplayState bits) :=
-  let coeffs := wsdCoefficients bits completed
+    (G : WeightBox 6 8 (bits + gradientGuardBits)) : Option (ReplayState bits) :=
+  let coeffs := wsdCoefficients (bits + optimizerGuardBits) completed
   (packCoordinates fun i => replayScalarStepBounds completed coeffs
-    (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
+    (R.optimizer.get (coordinateIndex i)) (padOptimizerGradient (G i))).map fun next =>
+      ⟨R.table, sampler, next⟩
 
 /-- A replay update can use 2,316 separate kernel checks, one for each
 parameter and its two AdamW buffers. -/
 theorem replayGradientStep_of_coordinates {completed : ℕ} {R : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 bits}
-    {next : Vector (ScalarStateBounds bits) 2316}
-    (h : ∀ i, replayScalarStepBounds completed (wsdCoefficients bits completed)
-      (R.optimizer.get (coordinateIndex (coordinateAt i))) (G (coordinateAt i)) = some (next.get i)) :
+    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
+    {next : Vector (ScalarStateBounds (bits + optimizerGuardBits)) 2316}
+    (h : ∀ i, replayScalarStepBounds completed (wsdCoefficients (bits + optimizerGuardBits) completed)
+      (R.optimizer.get (coordinateIndex (coordinateAt i))) (padOptimizerGradient (G (coordinateAt i))) =
+        some (next.get i)) :
     replayGradientStep completed R sampler G = some ⟨R.table, sampler, next⟩ := by
   have hp := packCoordinates_of_get (f := fun i => replayScalarStepBounds completed
-    (wsdCoefficients bits completed) (R.optimizer.get (coordinateIndex i)) (G i)) (v := next) h
+    (wsdCoefficients (bits + optimizerGuardBits) completed) (R.optimizer.get (coordinateIndex i))
+      (padOptimizerGradient (G i))) (v := next) h
   simp only [replayGradientStep, hp, Option.map_some]
 
 theorem replayStepFromBatch_eq {completed : ℕ} {R : ReplayState bits}
@@ -118,14 +135,16 @@ theorem replayStepFromBatch_eq {completed : ℕ} {R : ReplayState bits}
 /-- Check the optimizer separately once the gradient of the exact scheduled
 batch has an enclosure. The proof of that enclosure can be split into smaller checks. -/
 theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)} {G : WeightBox 6 8 bits}
+    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
+    {G : WeightBox 6 8 (bits + gradientGuardBits)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (hBatch : scheduledBatch fullTraining completed R.table R.sampler = some (sampler, batch))
     (hG : G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights))
     (h : replayGradientStep completed R sampler G = some T) : T.Encloses (stateAt seed11Wsd (completed + 1)) := by
   let s := stateAt seed11Wsd completed
-  let next := fun i => replayScalarStepBounds completed (wsdCoefficients bits completed)
-    (R.optimizer.get (coordinateIndex i)) (G i)
+  let C := wsdCoefficients (bits + optimizerGuardBits) completed
+  let next := fun i => replayScalarStepBounds completed C
+    (R.optimizer.get (coordinateIndex i)) (padOptimizerGradient (G i))
   unfold replayGradientStep at h
   change (packCoordinates next).map _ = some T at h
   cases hp : packCoordinates next with
@@ -139,25 +158,26 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
     have hv : 0 ≤ (s.optimizer i).variance := by
       rw [hm.2.1]
       exact second_moment_nonneg (95/100) _ completed (by norm_num) (by norm_num)
-    have hC : (wsdCoefficients bits completed).Encloses
+    have hC : C.Encloses
         (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
         (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
         (s.optimizer i).clock := by
       rw [hm.2.2]
-      exact wsdCoefficients_sound bits completed
+      exact wsdCoefficients_sound (bits + optimizerGuardBits) completed
     have hB := hR.2.2 i
+    have hGrad := padOptimizerGradient_sound (hG i)
     have hCoordinate := packCoordinates_get hp i
     dsimp only [next, replayScalarStepBounds] at hCoordinate
     have hRegular := replayScalarStateBounds_sound (R := v.get (coordinateIndex i))
-      hC hB (hG i) (by norm_num) (by norm_num) hv
+      hC hB hGrad (by norm_num) (by norm_num) hv
     have hStep : (v.get (coordinateIndex i)).Encloses (scalarNativeStep
         (9 / 10) (95 / 100) (1 / 100000000) (1 / 10000)
         (seed11Wsd.schedule.rate seed11Wsd.adamw.peakRate seed11Wsd.budget (completed + 1))
         (s.optimizer i) (batchGradient batch s.weights i)) := by
       by_cases hFirst : completed = 0
       · rw [ite_eq_left hFirst] at hCoordinate
-        cases hInitial : initialScalarStateStepBounds (wsdCoefficients bits completed)
-            (R.optimizer.get (coordinateIndex i)).parameter (G i) with
+        cases hInitial : initialScalarStateStepBounds C
+            (R.optimizer.get (coordinateIndex i)).parameter (padOptimizerGradient (G i)) with
         | none =>
           rw [hInitial] at hCoordinate
           exact hRegular hCoordinate
@@ -176,7 +196,7 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
             cases old
             simpa [seededScalarState] using And.intro hMoment (And.intro hVariance hClock)
           have hStart := initialScalarStateStepBounds_sound
-            hC hB.1 (hG i) (by norm_num) (by norm_num) (by norm_num) hInitial
+            hC hB.1 hGrad (by norm_num) (by norm_num) (by norm_num) hInitial
           rwa [← hState] at hStart
       · rw [ite_eq_right hFirst] at hCoordinate
         exact hRegular hCoordinate
@@ -186,7 +206,7 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
 Each failed interval range test propagates to the whole update. -/
 def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
   (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
-    (guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
+    (fineBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayGradientStep completed R sampler)
 
 private theorem replayGain_sound (bits : ℕ) :
@@ -203,14 +223,14 @@ theorem replayBatchGradient_sound {terms halvings completed : ℕ} {R : ReplaySt
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (h : batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch = some G) :
     G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights) :=
-  batchGradientBounds_sound (fun i => (hR.2.2 i).1) (replayGain_sound bits) h
+  batchGradientBounds_sound (ReplayState.weights_sound hR) (replayGain_sound bits) h
 
 theorem replayGuardedBatchGradient_sound {terms halvings completed : ℕ} {R : ReplayState bits}
-    {G : WeightBox 6 8 bits} {batch : List (Fin 9312)}
+    {G : WeightBox 6 8 (bits + gradientGuardBits)} {batch : List (Fin 9312)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
-    (h : guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch = some G) :
+    (h : fineBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch = some G) :
     G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights) :=
-  guardedBatchGradientBounds_sound (fun i => (hR.2.2 i).1) (replayGain_sound bits) h
+  fineBatchGradientBounds_sound (ReplayState.weights_sound hR) (replayGain_sound bits) h
 
 theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState bits}
     (hR : R.Encloses (stateAt seed11Wsd completed))
@@ -223,7 +243,7 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     obtain ⟨nextSampler, batch⟩ := pair
     rw [hb, Option.bind_some] at h
     dsimp only at h
-    cases hg : guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch with
+    cases hg : fineBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch with
     | none => simp [hg] at h
     | some G =>
       rw [hg, Option.bind_some] at h
@@ -255,7 +275,7 @@ theorem seed11_prefix_weights {logTerms expTerms halvings n : ℕ} {R : ReplaySt
     R.weights.Encloses (stateAt seed11Wsd n).weights := by
   have h0 : WeightBox.Encloses (initialWeightBox (pairs := 6) (depth := 8) bits logTerms 11) (stateAt seed11Wsd 0).weights :=
     initial_run_bounds (terms := logTerms) hBits (run_eq_stateAt seed11Wsd 0)
-  exact fun i => ((replayPrefix_sound h0 h).2.2 i).1
+  exact ReplayState.weights_sound (replayPrefix_sound h0 h)
 
 /-- A replay that reaches update 6,000 with a passing full-table enclosure
 certifies convergence of the exact seeded run. The gap is in grid units. -/

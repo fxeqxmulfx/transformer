@@ -10,6 +10,7 @@ Pass --first-step to bound the gradient and all weights after one AdamW update.
 Pass --replay UPDATES to carry the sampler and both moments through WSD.
 Pass --replay-history UPDATES to also retain shared AdamW error terms.
 An optional WORKERS argument runs the independent row chunks in parallel.
+The replay retains the AdamW state on a finer grid between updates.
 For update 6,000, the script checks the full division table using the
 weights at update 5,999, since the final learning rate is zero. Its
 terminal grid uses at most 40 fractional bits.
@@ -119,12 +120,11 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
       | throw (IO.userError s!"sampler failed on update {completed + 1}")
     let gain := DyadicBounds.rational 1 4 bits
     let gradient ← if workers == 1 then
-      pure (Paired.guardedBatchGradientBounds state.weights gain terms 5 batch)
+      pure (Paired.fineBatchGradientBounds state.weights gain terms 5 batch)
     else do
       let padded := Paired.guardGradientWeights state.weights
-      let fine ← batchGradientParallel padded.atCoordinate (gain.padPrecision Paired.gradientGuardBits)
+      batchGradientParallel padded.atCoordinate (gain.padPrecision Paired.gradientGuardBits)
         terms workers batch
-      pure (fine.map fun G i => (G i).trimPrecision)
     let some G := gradient
       | throw (IO.userError s!"gradient range check failed on update {completed + 1}")
     let result : Option (ReplayState bits × Option (HistoryReplayState bits)) := match history with
@@ -136,7 +136,9 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     state := next
     history := nextHistory
     let width := state.optimizer.toArray.foldl
-      (fun width entry => max width (entry.parameter.hi - entry.parameter.lo).toNat) 0
+      (fun width entry =>
+        let parameter : DyadicBounds bits := entry.parameter.trimPrecision
+        max width (parameter.hi - parameter.lo).toNat) 0
     let elapsed := (← IO.monoMsNow) - start
     IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms"
     (← IO.getStdout).flush
