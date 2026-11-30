@@ -2,6 +2,7 @@ module
 
 public import Transformer.Rotate90.CapriMini.ForwardDifferenceBounds
 public import Transformer.Rotate90.CapriMini.BlockWeightOffsetBounds
+public import Transformer.Rotate90.CapriMini.ReadoutWeightOffsetBounds
 
 /-! # Separate the activation and weight contributions to a cotangent difference -/
 
@@ -16,7 +17,7 @@ variable {pairs : ℕ+} {bits : ℕ}
 /-- Keep the common reciprocal RMS outside both cotangent contributions. -/
 structure BoundActivationEffect (pairs : ℕ+) (bits : ℕ) where
   linear : BlockCoefficientColumns pairs bits
-  remainder : BoundVector pairs bits
+  remainder : BoundCotangentRemainder pairs bits
   scale : DyadicBounds bits
   weightTerms : List (BoundBlockWeightOffset pairs bits)
 
@@ -31,7 +32,8 @@ def BoundActivationEffect.withReference (E : BoundActivationEffect pairs bits)
     (D : BoundForwardDifference pairs bits) (U₀ : BoundVector pairs bits) : BoundVector pairs bits :=
   let accumulated := differenceSumBounds (D.terms.map fun t => (E.linear.mulForDifference t.1, t.2))
   let weights := blockWeightOffsetSumBounds E.weightTerms
-  .ofFn fun j => (U₀.get j).add (E.scale.mul ((accumulated.get j).add ((E.remainder.get j).add (weights.get j))))
+  let remainder := E.remainder.evaluate
+  .ofFn fun j => (U₀.get j).add (E.scale.mul ((accumulated.get j).add ((remainder.get j).add (weights.get j))))
 
 theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pairs bits}
     {D : BoundForwardDifference pairs bits} {U₀ : BoundVector pairs bits} {x c u u₀ : Channel pairs → ℝ}
@@ -41,6 +43,7 @@ theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pai
   obtain ⟨M, r, s, weights, hM, hr, hs, hWeights, hu⟩ := hE
   have hTransported := differenceSumBounds_sound (transportTerms_sound hM hTerms)
   have hWeightSum := blockWeightOffsetSumBounds_sound hWeights
+  have hRemainder := BoundCotangentRemainder.evaluate_sound hr
   rw [differenceSum_transport, ← hDifference] at hTransported
   intro j
   have hj := congrFun hu j
@@ -48,10 +51,10 @@ theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pai
   rw [sub_eq_iff_eq_add, add_comm _ (u₀ j)] at hj
   rw [withReference, BoundVector.get_ofFn, hj]
   exact DyadicBounds.add_sound (hU j) (DyadicBounds.mul_sound hs
-    (DyadicBounds.add_sound (hTransported j) (DyadicBounds.add_sound (hr j) (hWeightSum j))))
+    (DyadicBounds.add_sound (hTransported j) (DyadicBounds.add_sound (hRemainder j) (hWeightSum j))))
 
 def BoundActivationEffect.ofDifference (U U₀ : BoundVector pairs bits) : BoundActivationEffect pairs bits :=
-  ⟨.ofFn fun _ _ => .exact 0 bits, .ofFn fun j => (U.get j).add (U₀.get j).neg, .exact 1 bits, []⟩
+  ⟨.ofFn fun _ _ => .exact 0 bits, .interval (.ofFn fun j => (U.get j).add (U₀.get j).neg), .exact 1 bits, []⟩
 
 theorem BoundActivationEffect.ofDifference_sound {U U₀ : BoundVector pairs bits} {dx u u₀ : Channel pairs → ℝ}
     (hU : U.Encloses u) (hU₀ : U₀.Encloses u₀) : (ofDifference U U₀).Encloses dx (u - u₀) := by
@@ -60,7 +63,7 @@ theorem BoundActivationEffect.ofDifference_sound {U U₀ : BoundVector pairs bit
     simpa only [ofDifference, BlockCoefficientColumns.get_ofFn, Matrix.zero_apply, Int.cast_zero]
       using DyadicBounds.exact_sound 0 bits
   · intro j
-    simp only [ofDifference, BoundVector.get_ofFn, Pi.sub_apply, sub_eq_add_neg]
+    simp only [BoundVector.get_ofFn, Pi.sub_apply, sub_eq_add_neg]
     exact DyadicBounds.add_sound (hU j) (DyadicBounds.neg_sound (hU₀ j))
   · simpa only [ofDifference, Int.cast_one] using DyadicBounds.exact_sound 1 bits
   · simp only [blockWeightOffsetSum, List.map_nil, List.sum_nil, Matrix.zero_mulVec, add_zero, zero_add, one_smul]
@@ -143,11 +146,12 @@ theorem BoundAdjointReference.throughBlock_sound {R : BoundAdjointReference pair
 example :
     let X : BoundVector 1 40 := .ofFn fun _ => .exact 1 40
     let D := BoundForwardDifference.start X
-    let E : BoundActivationEffect 1 40 := ⟨.identity 1 40, .ofFn fun _ => .exact 0 40, .exact 1 40, []⟩
+    let E : BoundActivationEffect 1 40 :=
+      ⟨.identity 1 40, .interval (.ofFn fun _ => .exact 0 40), .exact 1 40, []⟩
     (E.withReference D D.center).Encloses (fun _ => 1) := by
   let X : BoundVector 1 40 := .ofFn fun _ => .exact 1 40
   let D := BoundForwardDifference.start X
-  let E : BoundActivationEffect 1 40 := ⟨.identity 1 40, .ofFn fun _ => .exact 0 40, .exact 1 40, []⟩
+  let E : BoundActivationEffect 1 40 := ⟨.identity 1 40, .interval (.ofFn fun _ => .exact 0 40), .exact 1 40, []⟩
   let x : Channel 1 → ℝ := fun _ => 1
   let c := midpointActivation X
   have hOne : (DyadicBounds.exact 1 40).Holds (1 : ℝ) := by
@@ -155,7 +159,8 @@ example :
   have hX : X.Encloses x := fun j => by simpa only [X, x, BoundVector.get_ofFn] using hOne
   have hD : D.EnclosesAt x c := BoundForwardDifference.start_paired_sound hX
   have hZero : E.remainder.Encloses 0 := fun j => by
-    simpa only [E, BoundVector.get_ofFn, Pi.zero_apply, Int.cast_zero] using DyadicBounds.exact_sound 0 40
+    simpa only [E, BoundCotangentRemainder.Encloses, BoundVector.get_ofFn, Pi.zero_apply, Int.cast_zero]
+      using DyadicBounds.exact_sound 0 40
   have hE : E.Encloses (x - c) (x - c) :=
     ⟨1, 0, 1, [], BlockCoefficientColumns.identity_sound 1 40, hZero, hOne, .nil, by
       simp only [blockWeightOffsetSum, List.map_nil, List.sum_nil, Matrix.one_mulVec, add_zero, one_smul]⟩

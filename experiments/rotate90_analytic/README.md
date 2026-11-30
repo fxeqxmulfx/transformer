@@ -1566,6 +1566,14 @@ matrix offset reduced the measured row calculations from 43.4 to
 37.0 seconds in total in the same comparison. The six measured maximum
 widths increased by at most 63 units of 2⁻⁴⁰⁹⁶ compared with `0aecf105`.
 
+The [tied readout offset](../../src/Transformer/Rotate90/CapriMini/ReadoutWeightOffsetBounds.lean)
+composes the residual block adjoints with the same signed projection
+before applying the offsets in the embedding table. On the same three
+rows at 4,096 bits, this narrowed the maximum table-gradient intervals
+by 57–81% and the maximum block-gradient intervals by 79–85% compared
+with `532a761a`. The three row calculations took 45.1 seconds in total
+with this change, up from 37.0 seconds.
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a

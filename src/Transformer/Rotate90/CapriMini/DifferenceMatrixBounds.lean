@@ -18,23 +18,32 @@ namespace Transformer.Rotate90.CapriMini.Paired
 
 variable {pairs : ℕ+} {bits small : ℕ}
 
+/-- Coefficients of retained weight terms use a smaller grid than their offsets. -/
+def weightOffsetCoefficientBits (bits : ℕ) : ℕ := min 28 bits
+
 private theorem dyadicCast_sound {a b : ℕ} (h : a = b) {X : DyadicBounds a} {x : ℝ}
     (hx : X.Holds x) : (cast (congrArg (fun q : ℕ => DyadicBounds q) h) X).Holds x := by
   subst b
   exact hx
 
+def trimDyadicBounds (A : DyadicBounds bits) (h : small ≤ bits) : DyadicBounds small :=
+  let value : DyadicBounds (small + (bits - small)) :=
+    cast (congrArg (fun q : ℕ => DyadicBounds q) (Nat.add_sub_of_le h).symm) A
+  value.trimPrecision
+
+theorem trimDyadicBounds_sound {A : DyadicBounds bits} {a : ℝ} (h : small ≤ bits) (hA : A.Holds a) :
+    (trimDyadicBounds A h).Holds a :=
+  DyadicBounds.trimPrecision_sound (dyadicCast_sound (Nat.add_sub_of_le h).symm hA)
+
 def BlockCoefficientColumns.trim (A : BlockCoefficientColumns pairs bits) (h : small ≤ bits) :
     BlockCoefficientColumns pairs small :=
-  .ofFn fun i j =>
-    let value : DyadicBounds (small + (bits - small)) :=
-      cast (congrArg (fun q : ℕ => DyadicBounds q) (Nat.add_sub_of_le h).symm) (A.get i j)
-    value.trimPrecision
+  .ofFn fun i j => trimDyadicBounds (A.get i j) h
 
 theorem BlockCoefficientColumns.trim_sound {A : BlockCoefficientColumns pairs bits}
     {M : Matrix (Channel pairs) (Channel pairs) ℝ} (h : small ≤ bits) (hA : A.Encloses M) :
     (A.trim h).Encloses M := fun i j => by
   rw [trim, get_ofFn]
-  exact DyadicBounds.trimPrecision_sound (dyadicCast_sound (Nat.add_sub_of_le h).symm (hA i j))
+  exact trimDyadicBounds_sound h (hA i j)
 
 def BlockCoefficientColumns.pad (A : BlockCoefficientColumns pairs small) (h : small ≤ bits) :
     BlockCoefficientColumns pairs bits :=
@@ -70,15 +79,21 @@ theorem BlockCoefficientColumns.mulForDifference_sound
   · exact mul_sound hA hB
 
 def BoundVector.trim (A : BoundVector pairs bits) (h : small ≤ bits) : BoundVector pairs small :=
-  .ofFn fun i =>
-    let value : DyadicBounds (small + (bits - small)) :=
-      cast (congrArg (fun q : ℕ => DyadicBounds q) (Nat.add_sub_of_le h).symm) (A.get i)
-    value.trimPrecision
+  .ofFn fun i => trimDyadicBounds (A.get i) h
 
 theorem BoundVector.trim_sound {A : BoundVector pairs bits} {a : Channel pairs → ℝ}
     (h : small ≤ bits) (hA : A.Encloses a) : (A.trim h).Encloses a := fun i => by
   rw [trim, get_ofFn]
-  exact DyadicBounds.trimPrecision_sound (dyadicCast_sound (Nat.add_sub_of_le h).symm (hA i))
+  exact trimDyadicBounds_sound h (hA i)
+
+def scaleColumns (s : DyadicBounds bits) (P : BlockCoefficientColumns pairs bits) :
+    BlockCoefficientColumns pairs bits := .ofFn fun i j => s.mul (P.get i j)
+
+theorem scaleColumns_sound {s : DyadicBounds bits} {P : BlockCoefficientColumns pairs bits}
+    {r : ℝ} {p : Matrix (Channel pairs) (Channel pairs) ℝ} (hs : s.Holds r) (hP : P.Encloses p) :
+    (scaleColumns s P).Encloses (r • p) := fun i j => by
+  simp only [scaleColumns, BlockCoefficientColumns.get_ofFn, Matrix.smul_apply, smul_eq_mul]
+  exact DyadicBounds.mul_sound hs (hP i j)
 
 /-- Only the coefficients are trimmed. Round the result on the
 original grid of the enclosed differences. -/

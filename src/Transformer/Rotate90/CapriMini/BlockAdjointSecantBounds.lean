@@ -20,15 +20,6 @@ open Landscape.Neural Matrix
 
 variable {pairs : ℕ+} {bits : ℕ}
 
-def scaleColumns (s : DyadicBounds bits) (P : BlockCoefficientColumns pairs bits) :
-    BlockCoefficientColumns pairs bits := .ofFn fun i j => s.mul (P.get i j)
-
-private theorem scaleColumns_sound {s : DyadicBounds bits} {P : BlockCoefficientColumns pairs bits}
-    {r : ℝ} {p : Matrix (Channel pairs) (Channel pairs) ℝ} (hs : s.Holds r) (hP : P.Encloses p) :
-    (scaleColumns s P).Encloses (r • p) := fun i j => by
-  simp only [scaleColumns, BlockCoefficientColumns.get_ofFn, Matrix.smul_apply, smul_eq_mul]
-  exact DyadicBounds.mul_sound hs (hP i j)
-
 def addWeightMap (L U : BlockCoefficientColumns pairs bits)
     (incoming : BoundBlockIncoming pairs bits) : BlockCoefficientColumns pairs bits :=
   incoming.weightMap.elim L fun K => L.add (scaleColumns incoming.activation.scale (U.mulForDifference K))
@@ -68,7 +59,7 @@ def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
   let uMap := P.add (C.mul E.preUpstream)
   let upstream := incoming.activation
   let inputMap := xMap.add (scaleColumns upstream.scale (uMap.mul upstream.linear))
-  let uEffect := uMap.scaledApply upstream.scale upstream.remainder
+  let uEffect := upstream.remainder.transport uMap upstream.scale
   let inputWeightMap := addWeightMap (C.mul E.preWeight) uMap incoming
   let localOffset := BoundBlockWeightOffset.ofFullGrid P inputWeightMap F₀.inputNorm.value R₀.preactivation Δ
   let inputOffsets := localOffset :: transportBlockWeightOffsets (scaleColumns upstream.scale uMap) upstream.weightTerms
@@ -76,7 +67,7 @@ def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
   let qOffset := (BlockCoefficientColumns.ofFn fun i j => Δ j i).applyBounds F₀.inputNorm.value
   let preOffset := (addWeightMap E.preWeight E.preUpstream incoming).applyForDifference qOffset
   let preMap := E.preState.add (scaleColumns upstream.scale (E.preUpstream.mul upstream.linear))
-  let preUp := E.preUpstream.scaledApply upstream.scale upstream.remainder
+  let preUp := (upstream.remainder.transport E.preUpstream upstream.scale).evaluate
   let preWeights := blockWeightOffsetSumBounds
     (transportBlockWeightOffsets (scaleColumns upstream.scale E.preUpstream) upstream.weightTerms)
   let viaForward := combinedDifferenceBounds preMap E.norm nScaled R₀.preactivation D.terms
@@ -129,7 +120,7 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   have hInU := BlockCoefficientColumns.add_sound hP (BlockCoefficientColumns.mul_sound hC hZ)
   have hInputMap := BlockCoefficientColumns.add_sound hInX
     (scaleColumns_sound ht (BlockCoefficientColumns.mul_sound hInU hJ))
-  have hu := BlockCoefficientColumns.scaledApply_sound hInU ht hRem
+  have hu := BoundCotangentRemainder.transport_sound hRem hInU ht
   have hw : (BoundBlockWeightOffset.ofFullGrid _ _ _ _ Δ).Encloses inputOffset :=
     BoundBlockWeightOffset.ofFullGrid_sound hP
       (addWeightMap_sound (BlockCoefficientColumns.mul_sound hC hQ) hInU ht hK) hF₀.1.1 hR₀.2.2 hΔ
@@ -150,7 +141,7 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
     simpa only [BlockCoefficientColumns.get_ofFn, Matrix.transpose_apply] using hΔ j i
   have hOffset := BlockCoefficientColumns.applyForDifference_sound (addWeightMap_sound hQ hZ ht hK)
     (BlockCoefficientColumns.applyBounds_sound hDT hF₀.1.1)
-  have hUp := BlockCoefficientColumns.scaledApply_sound hZ ht hRem
+  have hUp := BoundCotangentRemainder.evaluate_sound (BoundCotangentRemainder.transport_sound hRem hZ ht)
   have hPreWeights := blockWeightOffsetSumBounds_sound
     (blockWeightOffsetTransport_sound (scaleColumns_sound ht hZ) hOffsets)
   have hPreWeight (j : Channel pairs) :
@@ -168,10 +159,14 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   intro i j
   have hForward := combinedDifferenceBounds_sound hPreMap hNorm hScale hR₀.2.2 hTerms i j
   rw [← hDiff] at hForward
+  have hUpAt (j : Channel pairs) :
+      ((incoming.activation.remainder.transport E.preUpstream incoming.activation.scale).evaluate.get j).Holds
+        (t * Z.mulVec rem j) := by
+    simpa only [Pi.smul_apply, smul_eq_mul] using hUp j
   have hWeight := DyadicBounds.add_sound (DyadicBounds.add_sound
     (DyadicBounds.mul_sound (hF₀.1.1 i) (hR₀.2.2 j))
     (DyadicBounds.mul_sound (hScale i)
-      (DyadicBounds.add_sound (DyadicBounds.add_sound (hUp j) (hPreWeight j)) (hOffset j)))) hForward
+      (DyadicBounds.add_sound (DyadicBounds.add_sound (hUpAt j) (hPreWeight j)) (hOffset j)))) hForward
   change ((applyBlockAdjointSecants A A₀ D F F₀ incoming R₀ E).2 i j).Holds
     (actual.normalized i * actual.preactivation j)
   convert hWeight using 1 <;> try rfl

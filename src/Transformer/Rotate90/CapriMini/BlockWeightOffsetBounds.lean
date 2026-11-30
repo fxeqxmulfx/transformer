@@ -27,19 +27,16 @@ structure BlockWeightOffset (pairs : ℕ+) where
   cotangent : Channel pairs → ℝ
   delta : Matrix (Channel pairs) (Channel pairs) ℝ
 
-/-- The signed maps multiply small offsets, which retain the original grid. -/
-def blockWeightCoefficientBits (bits : ℕ) : ℕ := min 28 bits
-
 structure BoundBlockWeightOffset (pairs : ℕ+) (bits : ℕ) where
-  direct : BlockCoefficientColumns pairs (blockWeightCoefficientBits bits)
-  throughPreactivation : BlockCoefficientColumns pairs (blockWeightCoefficientBits bits)
-  normalized : BoundVector pairs (blockWeightCoefficientBits bits)
-  cotangent : BoundVector pairs (blockWeightCoefficientBits bits)
+  direct : BlockCoefficientColumns pairs (weightOffsetCoefficientBits bits)
+  throughPreactivation : BlockCoefficientColumns pairs (weightOffsetCoefficientBits bits)
+  normalized : BoundVector pairs (weightOffsetCoefficientBits bits)
+  cotangent : BoundVector pairs (weightOffsetCoefficientBits bits)
   delta : BlockCoefficientColumns pairs bits
 
 def BoundBlockWeightOffset.ofFullGrid (P Q : BlockCoefficientColumns pairs bits)
     (N V : BoundVector pairs bits) (delta : BoundMatrix pairs bits) : BoundBlockWeightOffset pairs bits :=
-  let h : blockWeightCoefficientBits bits ≤ bits := min_le_right _ _
+  let h : weightOffsetCoefficientBits bits ≤ bits := min_le_right _ _
   ⟨P.trim h, Q.trim h, N.trim h, V.trim h, .ofFn delta⟩
 
 def BoundBlockWeightOffset.Encloses (B : BoundBlockWeightOffset pairs bits) (b : BlockWeightOffset pairs) : Prop :=
@@ -52,7 +49,7 @@ theorem BoundBlockWeightOffset.ofFullGrid_sound
     (hP : P.Encloses b.direct) (hQ : Q.Encloses b.throughPreactivation) (hN : N.Encloses b.normalized)
     (hV : V.Encloses b.cotangent) (hDelta : delta.Encloses b.delta) :
     (ofFullGrid P Q N V delta).Encloses b := by
-  let h : blockWeightCoefficientBits bits ≤ bits := min_le_right _ _
+  let h : weightOffsetCoefficientBits bits ≤ bits := min_le_right _ _
   refine ⟨BlockCoefficientColumns.trim_sound h hP, BlockCoefficientColumns.trim_sound h hQ,
     BoundVector.trim_sound h hN, BoundVector.trim_sound h hV, fun i j => ?_⟩
   simpa only [ofFullGrid, BlockCoefficientColumns.get_ofFn] using hDelta i j
@@ -89,11 +86,11 @@ noncomputable def BlockWeightOffset.transport (M : Matrix (Channel pairs) (Chann
     (b : BlockWeightOffset pairs) : BlockWeightOffset pairs :=
   {b with direct := M * b.direct, throughPreactivation := M * b.throughPreactivation}
 
-def BoundBlockWeightOffset.transport (M : BlockCoefficientColumns pairs (blockWeightCoefficientBits bits))
+def BoundBlockWeightOffset.transport (M : BlockCoefficientColumns pairs (weightOffsetCoefficientBits bits))
     (B : BoundBlockWeightOffset pairs bits) : BoundBlockWeightOffset pairs bits :=
   {B with direct := M.mul B.direct, throughPreactivation := M.mul B.throughPreactivation}
 
-theorem BoundBlockWeightOffset.transport_sound {M : BlockCoefficientColumns pairs (blockWeightCoefficientBits bits)}
+theorem BoundBlockWeightOffset.transport_sound {M : BlockCoefficientColumns pairs (weightOffsetCoefficientBits bits)}
     {m : Matrix (Channel pairs) (Channel pairs) ℝ} {B : BoundBlockWeightOffset pairs bits}
     {b : BlockWeightOffset pairs} (hM : M.Encloses m) (h : B.Encloses b) :
     (B.transport M).Encloses (b.transport m) :=
@@ -126,7 +123,7 @@ theorem blockWeightOffsetSumBounds_sound {terms : List (BoundBlockWeightOffset p
 
 def transportBlockWeightOffsets (M : BlockCoefficientColumns pairs bits)
     (terms : List (BoundBlockWeightOffset pairs bits)) : List (BoundBlockWeightOffset pairs bits) :=
-  let small := M.trim (show blockWeightCoefficientBits bits ≤ bits from min_le_right _ _)
+  let small := M.trim (show weightOffsetCoefficientBits bits ≤ bits from min_le_right _ _)
   terms.map (·.transport small)
 
 theorem blockWeightOffsetTransport_sound {M : BlockCoefficientColumns pairs bits}
@@ -135,7 +132,7 @@ theorem blockWeightOffsetTransport_sound {M : BlockCoefficientColumns pairs bits
     (h : List.Forall₂ BoundBlockWeightOffset.Encloses terms ts) :
     List.Forall₂ BoundBlockWeightOffset.Encloses (transportBlockWeightOffsets M terms) (ts.map (·.transport m)) := by
   have hSmall := BlockCoefficientColumns.trim_sound
-    (show blockWeightCoefficientBits bits ≤ bits from min_le_right _ _) hM
+    (show weightOffsetCoefficientBits bits ≤ bits from min_le_right _ _) hM
   induction h with
   | nil => exact .nil
   | cons h₁ _ ih => exact .cons (BoundBlockWeightOffset.transport_sound hSmall h₁) ih

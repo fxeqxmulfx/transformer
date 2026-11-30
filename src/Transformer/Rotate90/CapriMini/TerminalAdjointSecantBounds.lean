@@ -19,25 +19,6 @@ open Landscape.Neural Matrix
 
 variable {pairs depth : ℕ+} {bits : ℕ}
 
-def projectedTableEffectBounds (P : BlockCoefficientColumns pairs bits)
-    (B H V : BoundVector pairs bits) (D : DyadicBounds bits) : BoundVector pairs bits :=
-  let projected := P.applyBounds B
-  BoundVector.ofFn fun i => DyadicBounds.dotBounds (fun j =>
-    (D.mul (P.get i j)).add ((projected.get i).mul (H.get j))) V.get
-
-theorem projectedTableEffectBounds_sound {P : BlockCoefficientColumns pairs bits} {B H V : BoundVector pairs bits}
-    {D : DyadicBounds bits} {p : Matrix (Channel pairs) (Channel pairs) ℝ}
-    {b h v : Channel pairs → ℝ} {d : ℝ}
-    (hP : P.Encloses p) (hB : B.Encloses b) (hH : H.Encloses h) (hV : V.Encloses v) (hD : D.Holds d) :
-    (projectedTableEffectBounds P B H V D).Encloses
-      (p.mulVec fun j => d * v j + b j * ∑ k, h k * v k) := by
-  rw [← projectedReadoutTableMatrix_mulVec]
-  intro i
-  rw [projectedTableEffectBounds, BoundVector.get_ofFn]
-  exact DyadicBounds.dotBounds_sound (fun j =>
-    DyadicBounds.add_sound (DyadicBounds.mul_sound hD (hP i j))
-      (DyadicBounds.mul_sound (BlockCoefficientColumns.applyBounds_sound hP hB i) (hH j))) hV
-
 def terminalAdjointEffectBounds (W : Coordinate pairs depth → DyadicBounds bits)
     (D : BoundForwardDifference pairs bits) (F F₀ : NormFrame pairs bits)
     (P₀ K : Vector (DyadicBounds bits) 97) (target : Token) :
@@ -54,10 +35,8 @@ def terminalAdjointEffectBounds (W : Coordinate pairs depth → DyadicBounds bit
     let offsets := Vector.ofFn fun q => BoundVector.ofFn fun i =>
       (embeddingBounds W q i).add (embeddingBounds (midpointWeightBox W) q i).neg
     let residual := lossCotangentBounds P₀ target
-    let table := Vector.ofFn fun q =>
-      projectedTableEffectBounds P (B.get q) F₀.value (offsets.get q) (residual.get q)
-    let remaining := BoundVector.ofFn fun i => DyadicBounds.sum fun q : Token => (table.get q).get i
-    (⟨T, remaining, F.inverse, []⟩, V₀)
+    let remaining := BoundReadoutWeightOffset.ofFullGrid P B F₀.value offsets residual
+    (⟨T, .readout remaining, F.inverse, []⟩, V₀)
 
 set_option maxHeartbeats 600000 in
 theorem terminalAdjointEffectBounds_sound {W : Coordinate pairs depth → DyadicBounds bits}
@@ -110,35 +89,22 @@ theorem terminalAdjointEffectBounds_sound {W : Coordinate pairs depth → Dyadic
     have hOffsets (q : Token) : (offsets.get q).Encloses (E q - E₀ q) := fun i => by
       simp only [offsets, Vector.get_ofFn, BoundVector.get_ofFn, Pi.sub_apply, sub_eq_add_neg, E, E₀]
       exact DyadicBounds.add_sound (hW (.inl (q,i))) (DyadicBounds.neg_sound (midpointWeightBox_sound W (.inl (q,i))))
-    let P := rmsAdjointProjectionBounds F
-    let B := readoutSecantColumns W P₀ K
-    let residual := lossCotangentBounds P₀ target
-    let table := Vector.ofFn fun q =>
-      projectedTableEffectBounds P (B.get q) F₀.value (offsets.get q) (residual.get q)
-    have hTable (q : Token) :
-        (projectedTableEffectBounds P (B.get q) F₀.value (offsets.get q) (residual.get q)).Encloses
-          ((rmsAdjointProjection x).mulVec (f q)) :=
-      projectedTableEffectBounds_sound hProj (hB q) hF₀.1 (hOffsets q)
-        (lossCotangentBounds_sound hP₀ target q)
-    let remaining := fun i => ∑ q, (rmsAdjointProjection x).mulVec (f q) i
-    have hSum (i : Channel pairs) : (DyadicBounds.sum fun q : Token => (table.get q).get i).Holds (remaining i) := by
-      unfold remaining
-      apply DyadicBounds.sum_sound
-      intro q
-      simpa only [table, Vector.get_ofFn] using hTable q i
+    let remaining : ReadoutWeightOffset pairs :=
+      ⟨rmsAdjointProjection x, b, rmsNorm epsilon c, fun q => E q - E₀ q, d₀⟩
+    have hTable : (BoundReadoutWeightOffset.ofFullGrid _ _ _ offsets _).Encloses remaining :=
+      BoundReadoutWeightOffset.ofFullGrid_sound hProj hB hF₀.1 hOffsets
+        (lossCotangentBounds_sound hP₀ target)
     let T := rmsAdjointProjection x * A * rmsSecant epsilon x c + rmsAdjointStateMap x c u₀
     let scale := (Real.sqrt (epsilon + meanSquare x))⁻¹
-    refine ⟨⟨T, remaining, scale, [], hT, ?_, hF.2, .nil, ?_⟩, hBase⟩
-    · intro i
-      rw [BoundVector.get_ofFn]
-      exact hSum i
-    · funext i
-      simp only [blockWeightOffsetSum, List.map_nil, List.sum_nil, add_zero, Pi.sub_apply,
-        Pi.smul_apply, Pi.add_apply, smul_eq_mul]
-      change rmsTangent x u i - rmsTangent c u₀ i = scale * (T.mulVec (x - c) i + remaining i)
-      rw [rmsTangent_transport_compose x c u u₀ A f hReadout i]
-      simp only [T, scale, remaining, div_eq_mul_inv]
-      ring
+    refine ⟨⟨T, remaining.value, scale, [], hT, ⟨remaining, hTable, rfl⟩, hF.2, .nil, ?_⟩, hBase⟩
+    funext i
+    simp only [blockWeightOffsetSum, List.map_nil, List.sum_nil, add_zero, Pi.sub_apply,
+      Pi.smul_apply, Pi.add_apply, smul_eq_mul]
+    change rmsTangent x u i - rmsTangent c u₀ i = scale * (T.mulVec (x - c) i + remaining.value i)
+    rw [rmsTangent_transport_compose x c u u₀ A f hReadout i]
+    simp only [T, scale, ReadoutWeightOffset.value, remaining, Matrix.mulVec_sum, Finset.sum_apply,
+      div_eq_mul_inv, f, Pi.sub_apply]
+    ring
 
 def terminalAdjointSecantBounds (W : Coordinate pairs depth → DyadicBounds bits)
     (D : BoundForwardDifference pairs bits) (F F₀ : NormFrame pairs bits)
