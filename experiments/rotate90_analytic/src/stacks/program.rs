@@ -399,13 +399,33 @@ pub mod kernels {
         st.global.f32([ptr], value);
     }
 
-    /// 2^-70: the squares of a row times it fit FP32 for every finite row.
-    const RESCUE: f32 = 8.470329472543003e-22;
+    /// The sum over the quad of lanes, whose halves of 64 bits go through the shuffle apart.
+    fn quad_sum64(x: f64) {
+        let (low, high, other_low, other_high): (u32, u32, u32, u32);
+        let peer: f64;
+        for b in 0..2 {
+            mov.b64((low, high), x);
+            shfl.sync.bfly.b32(other_low, low, 1 << b, 31, ALL);
+            shfl.sync.bfly.b32(other_high, high, 1 << b, 31, ALL);
+            mov.b64(peer, (other_low, other_high));
+            add.rn.f64(x, x, peer);
+        }
+    }
+
+    /// The reciprocal RMS of a row of FP64 sums, as FP32: `sum` is its sum of squares.
+    fn inverse64(inv: f32, sum: f64, mean: f32) {
+        let wide: f64;
+        cvt.f64.f32(wide, mean);
+        fma.rn.f64(sum, sum, wide, 0.00001f64);
+        sqrt.rn.f64(sum, sum);
+        div.rn.f64(sum, 1f64, sum);
+        cvt.rn.f32.f64(inv, sum);
+    }
 
     /// Replace the reciprocal RMS of the rows whose squares overflowed FP32, where the reciprocal
-    /// square root of infinity is 0. The sum is of the rows scaled by 2^-70, of 8 channels of `x`,
-    /// and with `PAIR` of `y`, rectified with `RELU`. A sum of squares that overflows is at least
-    /// 2^128, so the epsilon is far below its rounding. `mean` is the reciprocal of the width.
+    /// square root of infinity is 0, by the one of their sum in FP64, which every finite row fits. The
+    /// sum is of 8 channels of `x`, and with `PAIR` of `y`, rectified with `RELU`. `mean` is the
+    /// reciprocal of the width. Rows that fit keep their bits.
     fn rescue_rows<const PAIR: bool, const RELU: bool>(
         inv: [f32; 4],
         x: [f32; 32],
@@ -425,32 +445,30 @@ pub mod kernels {
             bra.uni(rows_fit);
         }
         for r in 0..4 {
-            let (sum, peer): (f32, f32);
-            mov.f32(sum, 0.0);
+            let (sum, wide): (f64, f64);
+            let kept: f32;
+            mov.f64(sum, 0f64);
             for m in 0..8 {
                 let u: f32;
-                mul.rn.f32(u, x[8 * r + m], RESCUE);
+                mov.f32(u, x[8 * r + m]);
                 if RELU {
                     max.f32(u, u, 0.0);
                 }
-                fma.rn.f32(sum, u, u, sum);
+                cvt.f64.f32(wide, u);
+                fma.rn.f64(sum, wide, wide, sum);
                 if PAIR {
                     let v: f32;
-                    mul.rn.f32(v, y[8 * r + m], RESCUE);
+                    mov.f32(v, y[8 * r + m]);
                     if RELU {
                         max.f32(v, v, 0.0);
                     }
-                    fma.rn.f32(sum, v, v, sum);
+                    cvt.f64.f32(wide, v);
+                    fma.rn.f64(sum, wide, wide, sum);
                 }
             }
-            for b in 0..2 {
-                shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
-                add.rn.f32(sum, sum, peer);
-            }
-            mul.rn.f32(sum, sum, mean);
-            rsqrt.approx.f32(sum, sum);
-            mul.rn.f32(sum, sum, RESCUE);
-            selp.f32(inv[r], sum, inv[r], lost[r]);
+            quad_sum64(sum);
+            inverse64(kept, sum, mean);
+            selp.f32(inv[r], kept, inv[r], lost[r]);
         }
         label(rows_fit);
     }
@@ -458,17 +476,15 @@ pub mod kernels {
     /// The same for the one row of a thread, which the words of E are: 32 channels of `v`.
     fn rescue_word(inv: f32, v: [f32; 32], mean: f32) {
         let lost: pred;
-        let (sum, u): (f32, f32);
+        let (sum, wide): (f64, f64);
         setp.eq.f32(lost, inv, 0.0);
         if lost {
-            mov.f32(sum, 0.0);
+            mov.f64(sum, 0f64);
             for j in 0..32 {
-                mul.rn.f32(u, v[j], RESCUE);
-                fma.rn.f32(sum, u, u, sum);
+                cvt.f64.f32(wide, v[j]);
+                fma.rn.f64(sum, wide, wide, sum);
             }
-            mul.rn.f32(sum, sum, mean);
-            rsqrt.approx.f32(sum, sum);
-            mul.rn.f32(inv, sum, RESCUE);
+            inverse64(inv, sum, mean);
         }
     }
 
@@ -546,7 +562,7 @@ pub mod kernels {
             fma.rn.f32(s[h], s[h], 1.0 / (P as f32), 0.00001);
             rsqrt.approx.f32(inv[h], s[h]);
         }
-        // The same rescue as `rescue_rows` for scores whose squares overflow.
+        // As `rescue_rows` for scores whose squares overflow.
         let lost: [pred; 2];
         let (some, any): (pred, pred);
         for h in 0..2 {
@@ -558,21 +574,17 @@ pub mod kernels {
             bra.uni(scores_fit);
         }
         for h in 0..2 {
-            let (sum, peer): (f32, f32);
-            mov.f32(sum, 0.0);
+            let (sum, wide): (f64, f64);
+            let (kept, mean): (f32, f32);
+            mov.f64(sum, 0f64);
             for q in 0..26 {
-                let u: f32;
-                mul.rn.f32(u, z[26 * h + q], RESCUE);
-                fma.rn.f32(sum, u, u, sum);
+                cvt.f64.f32(wide, z[26 * h + q]);
+                fma.rn.f64(sum, wide, wide, sum);
             }
-            for b in 0..2 {
-                shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
-                add.rn.f32(sum, sum, peer);
-            }
-            mul.rn.f32(sum, sum, 1.0 / (P as f32));
-            rsqrt.approx.f32(sum, sum);
-            mul.rn.f32(sum, sum, RESCUE);
-            selp.f32(inv[h], sum, inv[h], lost[h]);
+            quad_sum64(sum);
+            mov.f32(mean, 1.0 / (P as f32));
+            inverse64(kept, sum, mean);
+            selp.f32(inv[h], kept, inv[h], lost[h]);
         }
         label(scores_fit);
     }
