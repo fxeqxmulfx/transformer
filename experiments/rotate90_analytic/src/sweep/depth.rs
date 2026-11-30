@@ -119,6 +119,57 @@ pub(crate) fn run_initialization(
     )
 }
 
+pub(crate) fn run_capri_mini(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    ffn_width: usize,
+) -> Result<()> {
+    const SCORE_EVERY: u32 = 10;
+    match ffn_width {
+        32 => return run_initialization(Initialization::EMBEDDING_HE, depth, seed, cap, directory),
+        64 | 128 | 256 => {}
+        _ => return Err("expected a capri-mini FFN width of 32, 64, 128 or 256".into()),
+    }
+    if !(1..=i32::MAX as u32).contains(&cap) {
+        return Err("expected a positive update budget within the AdamW exponent range".into());
+    }
+    let arm = Arm::CapriProjectedStack(depth, ffn_width);
+    let mask = Placement::ROTATE90_W32_HIDDEN_NORM;
+    let protocol = format!(
+        "rotate90-capri-projected-v1\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\n{optimizer}forward=bf16-operands-fp32-gemm\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks=[{}]\n",
+        Initialization::EMBEDDING_HE.0,
+        mask.0,
+        optimizer = optimizer_record(OPTIMIZER),
+    );
+    run_selected(
+        wave::Output {
+            directory,
+            seed,
+            cap,
+            score_every: SCORE_EVERY,
+            depth: Some(depth),
+            width: Width::FULL,
+            projected_width: Some(ffn_width),
+            total: 1,
+            optimizer: report::adamw_description(OPTIMIZER),
+            completed: Vec::new(),
+        },
+        true,
+        &protocol,
+        [mask.0],
+        |pending, cases| {
+            if pending.is_empty() {
+                return Ok(());
+            }
+            train_dense(arm, seed, cap, SCORE_EVERY, mask, cases, |gpu, step| {
+                gpu.update(step, OPTIMIZER)
+            })
+        },
+    )
+}
+
 pub(crate) fn run_adamw(
     depth: NonZeroU16,
     width: Width,
@@ -231,6 +282,7 @@ pub(crate) fn run_sgd(
                 score_every: SCORE_EVERY,
                 depth: Some(depth),
                 width: Width::W64,
+                projected_width: None,
                 total: 1,
                 optimizer: sgd_description(learning_rate),
                 completed: Vec::new(),
@@ -240,7 +292,15 @@ pub(crate) fn run_sgd(
             [mask],
             |pending, recorder| {
                 if let Some(&mask) = pending.first() {
-                    train_wide(depth, seed, cap, rate, SCORE_EVERY, mask, recorder)?;
+                    train_dense(
+                        Arm::Capri64Stack(depth),
+                        seed,
+                        cap,
+                        SCORE_EVERY,
+                        mask,
+                        recorder,
+                        |gpu, _| gpu.update_sgd(rate),
+                    )?;
                 }
                 Ok(())
             },
@@ -279,20 +339,18 @@ fn sgd_description(learning_rate: f64) -> String {
     format!("Minibatch SGD (up to {BATCH} rows), constant lr={learning_rate}.")
 }
 
-fn train_wide(
-    depth: NonZeroU16,
+fn train_dense(
+    arm: Arm,
     seed: u32,
     cap: u32,
-    rate: f32,
     score_every: u32,
     mask: Placement,
     cases: &mut impl Cases,
+    update: impl Fn(&Engine, u32) -> Result<()>,
 ) -> Result<()> {
-    let arm = Arm::Capri64Stack(depth);
     let mut gpu = Engine::new(arm, seed)?;
     println!(
-        "capri-mini W{}, depth {depth}, {} weights on {}, minibatch SGD lr {rate}",
-        arm.width(),
+        "{arm:?}, {} weights on {}",
         gpu.params.len(),
         gpu.cuda.name()
     );
@@ -306,7 +364,7 @@ fn train_wide(
             let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
             gpu.forward(&batch)?;
             gpu.backward(batch.len())?;
-            gpu.update_sgd(rate)?;
+            update(&gpu, step)?;
         }
         if !step.is_multiple_of(score_every) && step != cap {
             continue;
@@ -328,7 +386,9 @@ fn train_wide(
         if correct == HALF || step == cap {
             break;
         }
-        cases.chunk()?;
+        if step.is_multiple_of(100) {
+            cases.chunk()?;
+        }
     }
     cases.finished(mask, best)
 }
@@ -409,6 +469,7 @@ fn run(
             score_every: 1,
             depth: Some(depth),
             width: shape.width,
+            projected_width: None,
             total,
             optimizer: match shape.update {
                 Update::AdamW(_) => report::adamw_description(optimizer),
@@ -465,7 +526,14 @@ fn run_selected(
 /// tensor cores and the backward pass is in FP32 (see `stacks`).
 fn protocol(depth: NonZeroU16, seed: u32, cap: u32, optimizer: AdamW) -> String {
     format!(
-        "rotate90-w32-stack-rms-v2\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\nlr={}\nwd_e={}\nwd_a={}\nforward=bf16\nbackward=fp32\n",
+        "rotate90-w32-stack-rms-v2\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every=1\n{}forward=bf16\nbackward=fp32\n",
+        optimizer_record(optimizer)
+    )
+}
+
+fn optimizer_record(optimizer: AdamW) -> String {
+    format!(
+        "lr={}\nwd_e={}\nwd_a={}\n",
         optimizer.learning_rate, optimizer.embedding_decay, optimizer.weight_decay
     )
 }

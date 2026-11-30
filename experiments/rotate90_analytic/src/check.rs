@@ -14,8 +14,8 @@ fn norm(v: &[f64]) -> Vec<f64> {
 
 fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
     let mask = match arm {
-        Arm::ArgandStack { .. } | Arm::GatedStack(..) => {
-            unreachable!("checked by the product reference")
+        Arm::ArgandStack { .. } | Arm::GatedStack(..) | Arm::CapriProjectedStack(..) => {
+            unreachable!("checked by a separate scalar reference")
         }
         _ => arm.grid_mask(),
     };
@@ -117,6 +117,7 @@ fn loss(arm: Arm, p: &[f64], rows: &[Row]) -> f64 {
             Arm::Grid(_)
             | Arm::GridStack(..)
             | Arm::Capri64Stack(..)
+            | Arm::CapriProjectedStack(..)
             | Arm::Abmod32Stack(..)
             | Arm::ArgandStack { .. }
             | Arm::GatedStack(..) => {

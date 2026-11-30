@@ -59,8 +59,18 @@ case "${1:-depth}" in
         if [[ $command == rotate90-argand ]]; then
             default_mask=28
         fi
-        mask=${5-$default_mask}
-        if (( $# > 5 )) || [[ $command == capri-mini && $# -gt 4 ]] ||
+        mask=$default_mask
+        ffn_width=32
+        if [[ $command == capri-mini ]]; then
+            ffn_width=${5-32}
+            if [[ ! $ffn_width =~ ^(32|64|128|256)$ ]]; then
+                echo "Expected capri-mini FFN width 32, 64, 128 or 256." >&2
+                exit 2
+            fi
+        else
+            mask=${5-$default_mask}
+        fi
+        if (( $# > 5 )) ||
             [[ ! $layers =~ ^[1-9][0-9]*$ || ! $seed =~ ^[0-9]+$ || ! $cap =~ ^[1-9][0-9]*$ ]]; then
             echo "See $0 --help for $command arguments." >&2
             exit 2
@@ -73,12 +83,19 @@ case "${1:-depth}" in
         if [[ $mask == 92 ]]; then
             mask_suffix=-mask92
         fi
-        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap$mask_suffix"}
+        ffn_suffix=
+        if [[ $ffn_width != 32 ]]; then
+            ffn_suffix="-ffn$ffn_width"
+        fi
+        model_out=${SWEEP_DIR:-"$experiment/runs/${command}-w32-depth$layers-seed$seed-cap$cap$mask_suffix$ffn_suffix"}
         build
         if [[ $command != rotate90-argand ]]; then
-            echo "$command W32, mask $mask: $model_out"
             model_args=("$command" "$layers" "$seed" "$cap" "$model_out")
-            if [[ $command == rotate90 ]]; then
+            if [[ $command == capri-mini ]]; then
+                echo "$command W32, FFN width $ffn_width, mask $mask: $model_out"
+                model_args+=("$ffn_width")
+            else
+                echo "$command W32, mask $mask: $model_out"
                 model_args+=("$mask")
             fi
             exec "$experiment/target/release/rotate90-silu" "${model_args[@]}"
@@ -236,8 +253,8 @@ case "${1:-depth}" in
         exec watch --interval 2 --no-title --exec "$experiment/sweep.sh" status
         ;;
     -h|--help)
-        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
-        echo "capri-mini starts or resumes W32 ReLU with mask 92 and Gaussian variance 2/32 for E and FFN (defaults: 16 layers, seed 11, 20000 updates)."
+        echo "Usage: $0 [run|status|watch|reset|{depth|depth-status|depth-watch|timing} [LAYERS [MAX_UPDATES]]|capri-mini [LAYERS [SEED [MAX_UPDATES [FFN_WIDTH]]]]|{rotate90|rotate90-argand} [LAYERS [SEED [MAX_UPDATES [MASK]]]]]"
+        echo "capri-mini starts or resumes W32 ReLU with mask 92 (defaults: 16 layers, seed 11, 20000 updates, FFN width 32; also accepts 64, 128 or 256)."
         echo "capri-wsd [LAYERS [SEED [MAX_UPDATES [PEAK_LR WEIGHT_DECAY [WIDTH]]]]] uses AdamW (beta1 0.9, beta2 0.95) and WSD (2% warmup, 20% cosine decay to zero). Defaults: 16 layers, seed 11, 3000 updates, peak LR 0.1, decay 0.0001, width 32."
         echo "capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] tests a custom AdamW plan."
         echo "rotate90 runs the historical W32 benchmark with embedding variance 1/32 and mask 28 or 92 (default 92)."

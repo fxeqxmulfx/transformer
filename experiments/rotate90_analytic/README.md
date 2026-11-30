@@ -727,13 +727,14 @@ From the repository root:
 ```sh
 ./experiments/rotate90_analytic/sweep.sh capri-mini
 ./experiments/rotate90_analytic/sweep.sh capri-mini 256 11 20000
+./experiments/rotate90_analytic/sweep.sh capri-mini 256 11 3000 64
 ```
 
-The arguments are layers, seed and maximum updates, with defaults 16,
-11 and 20,000. The command uses the depth sweep's BF16 forward products,
-FP32 backward pass and W32 Fast AdamW. It scores all 4,656 held-out rows
-every update and stops at the first perfect score, the cap or a nonfinite
-loss. The default output directory is
+The arguments are layers, seed, maximum updates and FFN width, with defaults
+16, 11, 20,000 and 32. The W32 FFN uses the depth sweep's BF16 forward
+products, FP32 backward pass and W32 Fast AdamW. It scores all 4,656
+held-out rows every update and stops at the first perfect score, the cap
+or a nonfinite loss. The default output directory is
 `runs/capri-mini-w32-depth<LAYERS>-seed<SEED>-cap<MAX_UPDATES>-mask92`
 under this experiment. The `rotate90` benchmark command uses Gaussian
 embedding variance `1/32`, accepts an optional mask after the budget
@@ -746,6 +747,48 @@ With seed 11, the first perfect held-out scores came at updates 2,019,
 917 and 2,174 for depths 16, 256 and 512, respectively. The depth-256
 and depth-512 scores, losses and best weights reproduced the corresponding
 `embedding-he` runs exactly.
+
+#### Inner FFN width at depth 256
+
+Widths 64, 128 and 256 use a learned projection back to the 32 residual
+channels and append `-ffn<H>` to the default output directory. A layer computes
+`n = RMSNorm(x)`, `f = ReLU(RMSNorm(n @ Up))` and
+`x = n + (f @ Down) / sqrt(2*L)`. The two matrices have shapes
+`[32, H]` and `[H, 32]` and Gaussian fan-in variances `2/32` and
+`2/H`. The block writes after the learned down projection, so its
+RMS depends on that matrix. A saved checkpoint stores the tied table
+followed by each layer's row-major Up and Down matrices.
+
+The depth-256 comparison uses seed 11, the same embedding initialization,
+split, minibatch order, and W32 Fast AdamW with a 3,000-update budget.
+Width 32 uses the fused W32 kernels and evaluates every update. Projected
+widths use layer-by-layer GEMM with BF16-rounded forward operands, an FP32
+backward pass and evaluation every ten updates and at the cap. Both paths
+score all 4,656 held-out equations at an evaluation.
+
+| FFN width | Parameters | First ≥99% | First 100% | Peak correct | Last update | Wall time (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 (×1) | 265,248 | 406 | 917 | 4,656 | 917 | 4.41 |
+| 64 (×2) | 1,051,680 | — | — | 73 | 3,000 | 143.78 |
+| 128 (×4) | 2,100,256 | — | — | 69 | 3,000 | 175.61 |
+| 256 (×8) | 4,197,408 | — | — | 78 | 3,000 | 226.68 |
+
+The original capri-mini reproduced its held-out curve and best weights.
+All three projected widths peaked at initialization and finished with
+33 correct. Wall time includes setup, training and scoring on the RTX 3050
+Laptop GPU. The runs compare the original block with three learned
+down-projection variants under one optimizer setting and one seed.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/capri-ffn-width.XXXXXXXX")
+for width in 32 64 128 256; do
+    /usr/bin/time -f '%e' -o "$out/ffn$width.seconds" \
+        target/release/rotate90-silu capri-mini 256 11 3000 "$out/ffn$width" "$width"
+done
+```
 
 ### capri-mini minibatch SGD
 

@@ -1,0 +1,129 @@
+use super::{Engine, P, Result, WIDTH, initial, parameters};
+use crate::{Arm, data::Row, initialization::Initialization};
+use kernite_cuda::bf16;
+
+#[test]
+fn projected_weights_keep_the_original_embedding_table() -> Result<()> {
+    let base = Initialization::EMBEDDING_HE.weights(11, WIDTH, 0)?;
+    for hidden in [64, 128, 256] {
+        let weights = initial(11, 2, hidden);
+        assert_eq!(weights.len(), parameters(2, hidden));
+        assert_eq!(&weights[..base.len()], base.as_slice());
+    }
+    Ok(())
+}
+
+fn norm(row: &[f64]) -> Vec<f64> {
+    let mean_square = row.iter().map(|x| x * x).sum::<f64>() / row.len() as f64;
+    row.iter()
+        .map(|x| x / (mean_square + 1e-5).sqrt())
+        .collect()
+}
+
+fn logits(weights: &[f64], hidden: usize, [a, b, _]: Row, round: bool) -> Vec<f64> {
+    let (embeddings, blocks) = weights.split_at(P * WIDTH);
+    let word = |id: u32| &embeddings[id as usize * WIDTH..][..WIDTH];
+    let a = word(a);
+    let b = word(b);
+    let mut state: Vec<_> = (0..WIDTH)
+        .map(|i| a[i] + if i % 2 == 0 { -b[i + 1] } else { b[i - 1] })
+        .collect();
+    let factor = |x: f64| {
+        if round {
+            f64::from(f32::from(bf16::from_f32(x as f32)))
+        } else {
+            x
+        }
+    };
+    let product = |row: &[f64], matrix: &[f64], columns: usize| {
+        (0..columns)
+            .map(|j| {
+                row.iter()
+                    .enumerate()
+                    .map(|(i, &x)| factor(x) * factor(matrix[i * columns + j]))
+                    .sum::<f64>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let projection = WIDTH * hidden;
+    let depth = blocks.len() / (2 * projection);
+    let scale = (2.0 * depth as f64).sqrt().recip();
+    for block in blocks.chunks_exact(2 * projection) {
+        let skip = norm(&state);
+        let mut activated = norm(&product(&skip, &block[..projection], hidden));
+        activated.iter_mut().for_each(|x| *x = x.max(0.0));
+        let write = product(&activated, &block[projection..], WIDTH);
+        state = skip.iter().zip(write).map(|(x, f)| x + scale * f).collect();
+    }
+    let out = norm(&state);
+    embeddings
+        .chunks_exact(WIDTH)
+        .map(|class| {
+            out.iter()
+                .zip(class)
+                .map(|(&x, &e)| factor(x) * factor(e))
+                .sum()
+        })
+        .collect()
+}
+
+fn loss(weights: &[f64], hidden: usize, rows: &[Row]) -> f64 {
+    let total: f64 = rows
+        .iter()
+        .map(|&row| {
+            let z = logits(weights, hidden, row, false);
+            let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            max - z[row[2] as usize] + z.iter().map(|x| (x - max).exp()).sum::<f64>().ln()
+        })
+        .sum();
+    total / rows.len() as f64
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
+    let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2]];
+    for hidden in [64, 128, 256] {
+        let mut gpu = Engine::new(Arm::CapriProjectedStack(2u16.try_into()?, hidden), 11)?;
+        let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
+        gpu.forward(&rows)?;
+        let expected = rows
+            .iter()
+            .flat_map(|&row| logits(&weights, hidden, row, true));
+        for (actual, expected) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
+            assert!(
+                (f64::from(actual) - expected).abs() < 2e-3,
+                "H{hidden}: {actual} versus {expected}"
+            );
+        }
+        gpu.backward(rows.len())?;
+        let grad = gpu.gradients.read()?;
+        let ranges: Vec<_> = std::iter::once(0)
+            .chain((0..=4).map(|i| WIDTH * (P + i * hidden)))
+            .collect();
+        // Check the tied table and both rectangular matrices in each layer.
+        // A finite difference of the unrounded reference approximates the BF16
+        // straight-through gradient to the precision of the forward operands.
+        for group in ranges.windows(2) {
+            let mut plus = weights.clone();
+            let mut minus = weights.clone();
+            let mut analytic = 0.0;
+            let eps = 1e-6;
+            for i in group[0]..group[1] {
+                let direction = (((i * 17 + 5) % 23) as f64 - 11.0) / 11.0;
+                plus[i] += eps * direction;
+                minus[i] -= eps * direction;
+                analytic += f64::from(grad[i]) * direction;
+            }
+            let numerical =
+                (loss(&plus, hidden, &rows) - loss(&minus, hidden, &rows)) / (2.0 * eps);
+            assert!(
+                (analytic - numerical).abs() < 0.025 * numerical.abs().max(1.0),
+                "H{hidden}, weights {}..{}: GPU {analytic}, scalar {numerical}",
+                group[0],
+                group[1],
+            );
+        }
+    }
+    Ok(())
+}

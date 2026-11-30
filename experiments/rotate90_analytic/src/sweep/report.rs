@@ -63,8 +63,7 @@ pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
 pub(super) fn read_stack_result(
     path: &Path,
     cap: u32,
-    depth: NonZeroU16,
-    width: Width,
+    parameters: usize,
     stop_at_perfect: bool,
     score_every: u32,
 ) -> Result<Stats> {
@@ -74,7 +73,7 @@ pub(super) fn read_stack_result(
     } else {
         None
     };
-    let weight_bytes = width.parameters(usize::from(depth.get())) * size_of::<f32>();
+    let weight_bytes = parameters * size_of::<f32>();
     read_curve(
         path,
         cap,
@@ -184,6 +183,7 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         score_every,
         depth,
         width,
+        projected_width,
         total,
         optimizer,
         completed,
@@ -207,7 +207,14 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         )?;
     }
     if let Some(depth) = depth {
-        if *width != Width::FULL {
+        if let Some(hidden) = projected_width {
+            writeln!(
+                text,
+                "\nWidth {}, FFN width {hidden}, {} parameters.",
+                width.get(),
+                output.stack_parameters(*depth)
+            )?;
+        } else if *width != Width::FULL {
             writeln!(
                 text,
                 "\nWidth {}, {} parameters.",

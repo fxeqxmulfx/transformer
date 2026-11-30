@@ -1,4 +1,5 @@
 use super::product::ProductStack;
+use super::projected::ProjectedStack;
 use super::{Arm, Cuda, Engine, F, P, Placement, Result, grid};
 use crate::data::BATCH;
 
@@ -19,6 +20,7 @@ struct Branch {
 pub(super) enum Stack {
     Relu(ReluStack),
     Product(ProductStack),
+    Projected(ProjectedStack),
 }
 
 impl Stack {
@@ -39,6 +41,13 @@ impl Stack {
                 arm.stack_scale(),
                 Some(activation),
             )?)))
+        } else if let Arm::CapriProjectedStack(_, hidden) = arm {
+            Ok(Some(Self::Projected(ProjectedStack::new(
+                cuda,
+                arm.depth(),
+                hidden,
+                arm.stack_scale(),
+            )?)))
         } else {
             Ok(Some(Self::Relu(ReluStack::new(cuda, arm)?)))
         }
@@ -48,6 +57,7 @@ impl Stack {
         match self {
             Self::Relu(stack) => stack.output(),
             Self::Product(stack) => stack.output(),
+            Self::Projected(stack) => stack.output(),
         }
     }
 
@@ -55,6 +65,7 @@ impl Stack {
         match self {
             Self::Relu(stack) => stack.forward(gpu, rows),
             Self::Product(stack) => stack.forward(gpu, rows),
+            Self::Projected(stack) => stack.forward(gpu, rows),
         }
     }
 
@@ -62,6 +73,7 @@ impl Stack {
         match self {
             Self::Relu(stack) => stack.backward(gpu, grad, rows),
             Self::Product(stack) => stack.backward(gpu, grad, rows),
+            Self::Projected(stack) => stack.backward(gpu, grad, rows),
         }
     }
 }

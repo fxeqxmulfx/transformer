@@ -8,8 +8,11 @@ mod prediction;
 #[cfg(test)]
 pub(crate) mod probe;
 mod product;
+mod projected;
 mod stack;
 use stack::Stack;
+
+pub(crate) use projected::parameters as projected_parameters;
 
 type F = Buffer<f32>;
 type Address = Ptr<f32>;
@@ -68,11 +71,19 @@ impl Engine {
     pub fn new(arm: Arm, seed: u32) -> Result<Self> {
         let cuda = Cuda::new()?;
         let width = arm.width();
+        let ffn_width = match arm {
+            Arm::CapriProjectedStack(_, hidden) => hidden,
+            _ => width,
+        };
+        let scratch_width = ffn_width.max(P);
+        let round_operands = matches!(arm, Arm::Capri64Stack(..) | Arm::CapriProjectedStack(..));
         let channels = || cuda.alloc(BATCH * width);
         let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
             product::initial(seed, arm.depth())
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
+        } else if let Arm::CapriProjectedStack(_, hidden) = arm {
+            projected::initial(seed, arm.depth(), hidden)
         } else if matches!(arm, Arm::Capri64Stack(..)) {
             Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?
         } else {
@@ -114,9 +125,12 @@ impl Engine {
             dpre: channels()?,
             dinput: channels()?,
             draw: channels()?,
-            scratch: cuda.alloc(BATCH * width.max(P))?,
-            rounded_operands: if matches!(arm, Arm::Capri64Stack(..)) {
-                Some([channels()?, cuda.alloc(width * width.max(P))?])
+            scratch: cuda.alloc(BATCH * scratch_width)?,
+            rounded_operands: if round_operands {
+                Some([
+                    cuda.alloc(BATCH * ffn_width)?,
+                    cuda.alloc(width * scratch_width)?,
+                ])
             } else {
                 None
             },
@@ -238,14 +252,16 @@ impl Engine {
         x: Address,
         grad: Address,
         rows: usize,
+        width: usize,
     ) -> Result<()> {
         unsafe {
             let launch = warps(rows);
             let rows = rows as u32;
-            match self.arm.width() {
+            match width {
                 32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows)?,
                 64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows)?,
                 128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows)?,
+                256 => self.dense.norm::<256, BACK>(launch, dst, x, grad, rows)?,
                 _ => unreachable!("unsupported engine width"),
             };
         }
@@ -253,11 +269,11 @@ impl Engine {
     }
 
     fn rms(&self, dst: &F, x: Address, rows: usize) -> Result<()> {
-        self.norm_kernel::<false>(dst.ptr(), x, x, rows)
+        self.norm_kernel::<false>(dst.ptr(), x, x, rows, self.arm.width())
     }
 
     fn rms_back(&self, dst: Address, x: Address, g: &F, rows: usize) -> Result<()> {
-        self.norm_kernel::<true>(dst, x, g.ptr(), rows)
+        self.norm_kernel::<true>(dst, x, g.ptr(), rows, self.arm.width())
     }
 
     fn activation<const BACK: bool>(&self, dst: &F, grad: &F, count: usize) -> Result<()> {

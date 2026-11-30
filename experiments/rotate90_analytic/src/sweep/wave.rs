@@ -71,12 +71,21 @@ pub(super) struct Output<'a> {
     pub score_every: u32,
     pub depth: Option<std::num::NonZeroU16>,
     pub width: Width,
+    pub projected_width: Option<usize>,
     pub total: u16,
     pub optimizer: String,
     pub completed: Vec<(Placement, Stats)>,
 }
 
 impl Output<'_> {
+    pub fn stack_parameters(&self, depth: std::num::NonZeroU16) -> usize {
+        let depth = usize::from(depth.get());
+        match self.projected_width {
+            Some(hidden) => crate::engine::projected_parameters(depth, hidden),
+            None => self.width.parameters(depth),
+        }
+    }
+
     pub fn report(&self, running: Option<&[(Placement, Stats)]>) -> Result<()> {
         report::summary(self.directory, &self.completed, self.depth)?;
         report::progress(self, running)

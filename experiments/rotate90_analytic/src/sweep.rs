@@ -12,7 +12,7 @@ mod tests;
 mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
-pub(crate) use depth::{run_activation, run_adamw, run_initialization, run_sgd};
+pub(crate) use depth::{run_activation, run_adamw, run_capri_mini, run_initialization, run_sgd};
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
@@ -126,6 +126,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             score_every: 1,
             depth: None,
             width: Width::FULL,
+            projected_width: None,
             total: Placement::COUNT,
             optimizer: report::adamw_description(OPTIMIZER),
             completed: Vec::new(),
@@ -158,8 +159,7 @@ fn load_queue(
                 Some(depth) => report::read_stack_result(
                     &path,
                     output.cap,
-                    depth,
-                    output.width,
+                    output.stack_parameters(depth),
                     stop_at_perfect,
                     output.score_every,
                 )?,
