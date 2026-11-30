@@ -62,3 +62,10 @@ srcDir = "scripts"
 name = "CapriMiniReplayCheckpoint"
 srcDir = "scripts"
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }
+
+# The certificate of the capri-mini run: the loader, and the modules written by
+# scripts/CapriMiniGridModules.lean (experiments/capri_short_run).
+[[lean_lib]]
+name = "CapriMiniGrid"
+srcDir = "scripts"
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }
