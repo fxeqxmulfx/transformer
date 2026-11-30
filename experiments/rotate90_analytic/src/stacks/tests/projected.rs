@@ -23,7 +23,7 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
     let packed = Layout::pack_projected(&initial);
     assert_eq!(Layout::unpack_projected(packed.clone()), initial);
     let heldout = rows(HALF, 8);
-    for count in [48, 488] {
+    for count in [48, 288, 488, 512] {
         let mut stacks = Stacks::new(Cuda::new()?, slots, DEPTH, scale, Layout::Projected64)?;
         stacks.params.write(&packed.repeat(slots))?;
         let active = masks.iter().copied().map(u32::from).collect::<Vec<_>>();
@@ -150,12 +150,5 @@ fn gpu_projected_profile() -> Result<()> {
         &mut record,
     )?;
     println!("{count} masks, {cap} updates: {:?}", start.elapsed());
-    Ok(())
-}
-
-#[test]
-#[ignore = "writes the PTX of the kernels"]
-fn dump_ptx() -> Result<()> {
-    std::fs::write(std::env::var("PTX_OUT")?, super::super::gpu::PTX)?;
     Ok(())
 }

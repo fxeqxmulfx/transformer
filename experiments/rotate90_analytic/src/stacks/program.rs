@@ -1719,10 +1719,9 @@ pub mod kernels {
                     mul.rn.f32(v[r], v[r], scale[r]);
                 }
             }
-            st.shared.v4.f32(
-                [at[m % 2] + AT + 1024 * (m / 2)],
-                (v[0], v[1], v[2], v[3]),
-            );
+            st.shared
+                .v4
+                .f32([at[m % 2] + AT + 1024 * (m / 2)], (v[0], v[1], v[2], v[3]));
         }
     }
 
@@ -1731,10 +1730,9 @@ pub mod kernels {
         own_places(at, t, base);
         for m in 0..8 {
             let v: [f32; 4];
-            ld.shared.v4.f32(
-                (v[0], v[1], v[2], v[3]),
-                [at[m % 2] + AT + 1024 * (m / 2)],
-            );
+            ld.shared
+                .v4
+                .f32((v[0], v[1], v[2], v[3]), [at[m % 2] + AT + 1024 * (m / 2)]);
             for r in 0..4 {
                 mov.f32(x[8 * r + m], v[r]);
             }
@@ -1859,12 +1857,7 @@ pub mod kernels {
     /// Put a warp's gradient of a layer's matrix `TILE` in the buffer of its rows, which the warp
     /// is done with, and add up the eight warps' in the order of the weights. The sum is added to
     /// the one of the first half of the batch if this is the second.
-    fn store_tile_gradient<const TILE: usize>(
-        acc: [f32; 32],
-        second: pred,
-        t: u32,
-        base: u32,
-    ) {
+    fn store_tile_gradient<const TILE: usize>(acc: [f32; 32], second: pred, t: u32, base: u32) {
         let (v, sum): ([f32; 4], [f32; 4]);
         let (at, from): (u32, u32);
         bar.warp.sync(ALL);
@@ -3068,10 +3061,9 @@ pub mod kernels {
                 ld.global
                     .v4
                     .f32((w[0], w[1], w[2], w[3]), [from + 4 * W * W * q]);
-                st.shared.v4.f32(
-                    [to + LAYER_AT + 4 * W * W * q],
-                    (w[0], w[1], w[2], w[3]),
-                );
+                st.shared
+                    .v4
+                    .f32([to + LAYER_AT + 4 * W * W * q], (w[0], w[1], w[2], w[3]));
             }
         }
         let step: u32;
@@ -3143,12 +3135,14 @@ pub mod kernels {
                     (value[i], value[i + 1], value[i + 2], value[i + 3]),
                     [own + LAYER_AT + 4 * W * W * q],
                 );
-                ld.global
-                    .v4
-                    .f32((m[i], m[i + 1], m[i + 2], m[i + 3]), [own_m + 4 * W * W * q]);
-                ld.global
-                    .v4
-                    .f32((v[i], v[i + 1], v[i + 2], v[i + 3]), [own_v + 4 * W * W * q]);
+                ld.global.v4.f32(
+                    (m[i], m[i + 1], m[i + 2], m[i + 3]),
+                    [own_m + 4 * W * W * q],
+                );
+                ld.global.v4.f32(
+                    (v[i], v[i + 1], v[i + 2], v[i + 3]),
+                    [own_v + 4 * W * W * q],
+                );
                 ld.shared.v4.f32(
                     (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
                     [own + SUMS_AT + 4 * W * W * q],
@@ -3178,12 +3172,14 @@ pub mod kernels {
                     [own_tile + 4 * W * W * q],
                     (value[i], value[i + 1], value[i + 2], value[i + 3]),
                 );
-                st.global
-                    .v4
-                    .f32([own_m + 4 * W * W * q], (m[i], m[i + 1], m[i + 2], m[i + 3]));
-                st.global
-                    .v4
-                    .f32([own_v + 4 * W * W * q], (v[i], v[i + 1], v[i + 2], v[i + 3]));
+                st.global.v4.f32(
+                    [own_m + 4 * W * W * q],
+                    (m[i], m[i + 1], m[i + 2], m[i + 3]),
+                );
+                st.global.v4.f32(
+                    [own_v + 4 * W * W * q],
+                    (v[i], v[i + 1], v[i + 2], v[i + 3]),
+                );
                 for e in 0..2 {
                     cvt.rn
                         .bf16x2
