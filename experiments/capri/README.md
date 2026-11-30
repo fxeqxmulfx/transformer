@@ -882,6 +882,82 @@ jq -Rrs '
 gnuplot -c plot_av_5d.gp "$out"
 ```
 
+## 4D volume and audio with a frozen choice readout
+
+The static volume contains four observed voxels. Three distractors
+differ from the target along depth, row or column. The sound segment
+has two frames with two PCM16 channels per frame. Each word has two
+independently varying byte tokens and goes through the same Capri
+with local coordinates `frame × channel × byte` and a summary marker.
+Identical PCM words reuse that local call. The gradient sums all
+occurrences before the local reverse pass.
+
+The upper 4D coordinates are depth, row, column and track. Voxels
+use track zero. The four PCM summaries use tracks 2, 4, 6 and 8 in
+frame-major then channel order. They are added to audio marker
+embeddings. The order of the eight observations is shuffled. A
+single query at the requested track and voxel location predicts
+one of eight outcomes, pairing the voxel bit with an exact PCM word.
+The controls see the same input rows and training batches with the
+track coordinate zeroed, or with ordinary 1D positions.
+
+The task uses ordinary next-token cross-entropy over the entire
+vocabulary. After training, the checkpoint stays frozen. The
+Jev-style readout uses only the queried token's logits. It applies
+softmax over the caller's allowed labels and returns the selected
+token and probabilities in caller order. The experiment checks
+eight-option readouts, four-option subsets that include the correct
+answer, reversed order and exclusion of the previous winner. All
+these readouts reuse the same logit vector. Evaluation verifies that
+the weights are unchanged. The JSON report includes a decoded
+example with the occupancy bit and signed PCM16 for each option.
+
+The 4,096 value assignments are partitioned by voxel population and
+the multiset of PCM words. A swap of voxel values, stereo channels
+or audio frames leaves that partition unchanged. A paired score
+requires both the original and intervened prediction to be correct.
+The test uses eight fixed layouts. This task measures synthetic
+retrieval and a closed choice over known labels. See
+[`Capri.VolumeChoice`](../../src/Transformer/Capri/VolumeChoice.lean) and
+[`Capri.Choice`](../../src/Transformer/Capri/Choice.lean) for the
+input construction and the proofs of normalization, ranking and
+conditional restriction from the same logits.
+
+Every 4D checkpoint answered all 4,944 test cases correctly after
+6,000 updates. Across seeds 11, 17 and 23, exact validation accuracy
+stayed at 100% from steps 500, 500 and 1,000, respectively.
+
+| Geometry | Joint choice, eight options | Voxel | Exact PCM16 |
+| --- | ---: | ---: | ---: |
+| 4D | 100% | 100% | 100% |
+| 4D with track zeroed | 54.01% | 100% | 54.01% |
+| 1D | 41.27% | 77.02% | 53.71% |
+
+The 4D model also got 14,832 of 14,832 right on the four-option lists
+that contained the correct label. All candidate changes used the
+same logits and left the checkpoint unchanged. It got both decisions
+right for every voxel swap (11,136 pairs), channel swap (11,088)
+and frame swap (11,088). The probabilities describe the available
+options for this synthetic distribution.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/volume-choice.XXXXXXXX)
+for seed in 11 17 23; do
+    target/release/capri volume-choice "$seed" 6000 "$out/seed$seed" 2>"$out/seed$seed.log"
+done
+jq -Rrs '
+    def accuracy($geometry):
+        map(select(.geometry == $geometry) | .validation) |
+        100 * (map(.correct)|add) / (map(.cases)|add);
+    split("\n") | map(fromjson? | select(has("step") and (.validation | type == "object"))) |
+    group_by(.step)[] |
+    [.[0].step, accuracy("4d"), accuracy("no-lane"), accuracy("1d")] | @csv
+' "$out"/seed*.log >"$out/validation.csv"
+gnuplot -c plot_volume_choice.gp "$out"
+```
+
 ## Axial video continuation in 3D and 4D
 
 For 3D the coordinates are time, row and column. For 4D they are time,

@@ -1,16 +1,16 @@
 //! Condition the native decoder on shared-weight latent rows.
 use super::{Batch, Engine, F, Result, RotaryContext};
 
-pub(super) struct Call<'a> {
+pub(super) struct Call<'a, const D: usize = 2> {
     pub(super) length: usize,
-    rotary: RotaryContext<'a>,
+    rotary: RotaryContext<'a, D>,
     pub(super) tokens: Vec<u32>,
     pub(super) labels: Vec<u32>,
     pub(super) additions: Option<Vec<f32>>,
 }
 
-impl<'a> Call<'a> {
-    pub(super) fn new(length: usize, rotary: RotaryContext<'a>) -> Self {
+impl<'a, const D: usize> Call<'a, D> {
+    pub(super) fn new(length: usize, rotary: RotaryContext<'a, D>) -> Self {
         Self {
             length,
             rotary,

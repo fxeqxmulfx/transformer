@@ -8,6 +8,7 @@ mod kernels;
 mod relative;
 mod schedule;
 mod ssmax;
+pub(crate) mod volume_choice;
 mod yarn;
 
 pub use crate::Result;
