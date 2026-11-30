@@ -114,7 +114,13 @@ fn gpu_stress_every_number_through_silu() -> Result<()> {
                                 let v = f64::from(x);
                                 let s = 1.0 / (1.0 + (-v).exp());
                                 let want = if back { s + v * s * (1.0 - s) } else { v * s };
-                                let size = want.abs().max(f64::from(f32::MIN_POSITIVE));
+                                // The derivative is zero near -1.278, where its terms are not.
+                                let terms = if back {
+                                    s + (v * s * (1.0 - s)).abs()
+                                } else {
+                                    want.abs()
+                                };
+                                let size = terms.max(f64::from(f32::MIN_POSITIVE));
                                 let error = (f64::from(got) - want).abs() / size.max(1e-30);
                                 // A negative tail underflows in FP32 and not in FP64.
                                 let tail = want.abs() < 1e-30;
@@ -140,7 +146,7 @@ fn gpu_stress_every_number_through_silu() -> Result<()> {
             }
         }
         println!("silu back {back}: worst relative error {worst:.2e} at {worst_at:e}");
-        assert!(worst < 1e-2, "{worst} at {worst_at}");
+        assert!(worst < 1e-5, "{worst} at {worst_at}");
     }
     Ok(())
 }

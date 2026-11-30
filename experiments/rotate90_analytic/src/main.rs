@@ -24,6 +24,8 @@ mod engine;
 mod initialization;
 mod lookup;
 mod nhop;
+#[cfg(test)]
+mod ops_stress;
 mod stacks;
 #[cfg(test)]
 mod stress;
