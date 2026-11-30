@@ -182,3 +182,6 @@ pub mod kernels {
         store(g, i, total);
     }
 }
+
+#[cfg(test)]
+mod tests;

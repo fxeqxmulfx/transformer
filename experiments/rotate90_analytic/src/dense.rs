@@ -326,3 +326,6 @@ pub mod kernels {
         write(dst, i, y);
     }
 }
+
+#[cfg(test)]
+mod tests;
