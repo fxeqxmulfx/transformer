@@ -84,7 +84,7 @@ private theorem expWithPower_sound {X Y : DyadicBounds bits} {x : ℝ} {terms ha
 def padPrecision (X : DyadicBounds bits) (more : ℕ) : DyadicBounds (bits + more) :=
   ⟨X.lo * (2 : ℤ)^more, X.hi * (2 : ℤ)^more⟩
 
-private theorem pad_sound {X : DyadicBounds bits} {x : ℝ} (hx : X.Holds x) (more : ℕ) :
+theorem padPrecision_sound {X : DyadicBounds bits} {x : ℝ} (hx : X.Holds x) (more : ℕ) :
     (X.padPrecision more).Holds x := by
   unfold Holds padPrecision at *
   have hg : 0 ≤ (2 : ℝ)^more := by positivity
@@ -97,7 +97,7 @@ def trimPrecision {more : ℕ} (X : DyadicBounds (bits + more)) : DyadicBounds b
   let q := X.divPow2 more
   ⟨q.lo, q.hi⟩
 
-private theorem trim_sound {more : ℕ} {X : DyadicBounds (bits + more)} {x : ℝ} (hx : X.Holds x) :
+theorem trimPrecision_sound {more : ℕ} {X : DyadicBounds (bits + more)} {x : ℝ} (hx : X.Holds x) :
     (X.trimPrecision : DyadicBounds bits).Holds x := by
   have h : (X.divPow2 more).Holds (x / (2 : ℝ)^more) := by
     simpa [divPow2_eq_divNat] using divNat_sound hx (show 0 < (2 : ℕ)^more by positivity)
@@ -126,7 +126,7 @@ private theorem expFast_sound {X Y : DyadicBounds bits} {x : ℝ} {terms halves 
   | some E =>
     simp only [he, Option.map_some, Option.some.injEq] at h
     subst Y
-    exact trim_sound (expWithPower_sound (pad_sound hx _) he)
+    exact trimPrecision_sound (expWithPower_sound (padPrecision_sound hx _) he)
 
 /-- Use the finer grid for high-precision softmax evaluations. If the
 range check fails, the adaptive exponential still gives an enclosure. -/

@@ -65,7 +65,9 @@ private theorem radiusBounds_total (bits terms uniform : ℕ) (hbits : 24 ≤ bi
     exact (Nat.pow_le_pow_right (by decide : 0 < 2) he).trans hh
   unfold radiusBounds
   rw [ite_eq_left hunit]
-  change ((logBounds (rational rem ((2 : ℤ)^24) bits) terms d).map _).isSome = true
+  change ((logReplayBounds (rational rem ((2 : ℤ)^24) bits) terms d).map _).isSome = true
+  rw [Option.isSome_map]
+  apply logReplayBounds_isSome
   rw [logBounds, rational_pow_point bits 24 _ hbits, exact_mul_point]
   let S := (scaleAt bits : ℤ)
   let F := (2 : ℤ)^(bits - 24)

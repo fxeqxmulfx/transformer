@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.LogBounds
+public import Transformer.Rotate90.CapriMini.LogFastBounds
 public import Transformer.Rotate90.CapriMini.AngleBounds
 public import Transformer.Rotate90.CapriMini.Defs
 public import Transformer.Rotate90.SiLU.FirstHit
@@ -25,7 +25,7 @@ def radiusBounds (bits terms uniform : ℕ) : Option (DyadicBounds bits) :=
     let remaining : ℕ := 2 ^ 24 - uniform
     let doublings := 24 - (remaining.log2 + 1)
     let argument := DyadicBounds.rational remaining ((2 : ℤ)^24) bits
-    (argument.logBounds terms doublings).map fun log =>
+    (argument.logReplayBounds terms doublings).map fun log =>
       ((DyadicBounds.exact (-2) bits).mul log).sqrt
   else none
 
@@ -38,8 +38,8 @@ theorem radiusBounds_sound {bits terms uniform : ℕ} {b : DyadicBounds bits}
     let rem : ℕ := 2 ^ 24 - uniform
     let doublings := 24 - (rem.log2 + 1)
     let a := DyadicBounds.rational rem ((2 : ℤ)^24) bits
-    change (a.logBounds terms doublings).map _ = some b at h
-    cases hl : a.logBounds terms doublings with
+    change (a.logReplayBounds terms doublings).map _ = some b at h
+    cases hl : a.logReplayBounds terms doublings with
     | none => simp [hl] at h
     | some L =>
       simp [hl] at h
@@ -57,7 +57,7 @@ theorem radiusBounds_sound {bits terms uniform : ℕ} {b : DyadicBounds bits}
         have ht : (uniform : ℝ) < 2^24 := by exact_mod_cast hunit
         have hh := (div_lt_one (by positivity : (0 : ℝ) < 2^24)).2 ht
         linarith
-      have hlog := DyadicBounds.logBounds_sound hh hsmall hl
+      have hlog := DyadicBounds.logReplayBounds_sound hh hsmall hl
       have hnonpos : Real.log (1 - (uniform : ℝ) / 2^24) ≤ 0 :=
         Real.log_nonpos hsmall.le (sub_le_self _ (by positivity))
       apply DyadicBounds.sqrt_sound

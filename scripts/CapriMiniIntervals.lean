@@ -17,15 +17,6 @@ The reported widths are integers in units of 2 to the negative BITS.
 
 open Transformer.Rotate90 Transformer.Rotate90.CapriMini
 
-private def appendWeight {bits : Nat} (weights : Array (DyadicBounds bits))
-    (i : Paired.Coordinate 6 8) : IO (Array (DyadicBounds bits)) := do
-  let offset := Paired.coordinateOffset i
-  unless offset == weights.size do
-    throw (IO.userError s!"expected offset {weights.size}, got {offset}")
-  match initialWeightBounds bits (bits + 16) 11 i with
-  | none => throw (IO.userError s!"initial weight {offset} failed its range test")
-  | some b => return weights.push b
-
 private def coordinates : List (Paired.Coordinate 6 8) :=
   let channels : List (Paired.Channel 6) :=
     (List.finRange 6).flatMap fun i => (List.finRange 2).map fun j => (i, j)
@@ -35,9 +26,12 @@ private def coordinates : List (Paired.Coordinate 6 8) :=
   embedding ++ ffn
 
 private def initialBox (bits : Nat) : IO (Array (DyadicBounds bits)) := do
+  let variance := DyadicBounds.rational 2 (Paired.width 6) bits
   let mut weights := Array.mkEmpty 2316
-  for i in coordinates do
-    weights ← appendWeight weights i
+  for pair in [0:2316 / 2] do
+    let some (cosine, sine) := seededNormalPairBounds variance (bits + 16) 11 (2 * pair)
+      | throw (IO.userError s!"initial weight pair {pair} failed its range test")
+    weights := (weights.push cosine).push sine
   return weights
 
 private def maxWidth {bits : Nat} (bounds : Array (DyadicBounds bits)) : Nat :=

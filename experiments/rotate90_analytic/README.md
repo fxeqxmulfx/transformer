@@ -1308,7 +1308,19 @@ The [initial-state enclosure](../../src/Transformer/Rotate90/CapriMini/InitialSt
 covers each coordinate of the exact seeded initialization at any
 precision with at least 24 fractional bits. It uses a checked logarithm
 for the Box–Muller radius and half-angle formulas for the 24-bit
-dyadic angle. The softmax enclosure evaluates exp with a checked tail
+dyadic angle. At 1,024 bits and above the logarithm checker repeatedly
+takes square roots before evaluating a shorter Taylor series. It uses
+extra precision during the root extraction and reconstruction. On the
+first eight seed-11 draws at 32,768 bits, this reduced the logarithm
+check from 41 seconds to 4.0 seconds and the maximum width from 196,617
+to six grid units. The initializer computes the radius and angle once
+per adjacent pair of weights.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniLogBench.lean 32768 8
+```
+
+The softmax enclosure evaluates exp with a checked tail
 bound and retains the dependence between the numerator and its term
 in the denominator. A common logit shift preserves these probabilities.
 The exponential checker increases the number of halvings until both
