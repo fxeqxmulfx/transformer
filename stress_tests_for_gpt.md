@@ -519,6 +519,10 @@ The native synthetic study holds this question out of training and reports
 the generated letter alongside accuracy on freshly sampled tables at five
 hop counts. [Training and scoring commands](experiments/phasor_value_transport/README.md#synthetic-lookup-questions)
 
+The capri-mini adaptation uses numeric symbols, a single indexed table
+read per middle pass, and exact final-symbol scoring.
+[capri-mini task and Lean evaluator](experiments/rotate90_analytic/README.md#n-hop-lookup-with-a-read-only-table)
+
 ## Sources and reproducibility
 
 The native Phasor runner trains the default pair-class triple-transport architecture

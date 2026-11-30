@@ -15,6 +15,7 @@ public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
 public import Transformer.Rotate90.CapriMini.ReplayTraining
 public import Transformer.Rotate90.CapriMini.ProjectedTraining
+public import Transformer.Rotate90.CapriMini.Lookup
 public import Transformer.Rotate90.CapriMini.AdamWBounds
 public import Transformer.Rotate90.CapriMini.ExpBounds
 public import Transformer.Rotate90.CapriMini.InitializationBounds
@@ -96,4 +97,6 @@ the two-projection model. It specifies the native weight layout, the two
 fan-in variances and the real-arithmetic AdamW trajectory.
 Both block types admit additive middle-layer replay with a configurable
 pass budget at depths of three or more.
+`CapriMini.Lookup` uses that topology for N-Hop Lookup with one
+external table read per pass and a predicted key for each later read.
 -/

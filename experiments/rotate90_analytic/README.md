@@ -846,6 +846,51 @@ reported width comparison.
 [Square FFN training](../../src/Transformer/Rotate90/CapriMini/ReplayTraining.lean) ·
 [Projected FFN training](../../src/Transformer/Rotate90/CapriMini/ProjectedTraining.lean)
 
+#### N-Hop Lookup with a read-only table
+
+This adapts the [synthetic N-Hop task](../../stress_tests_for_gpt.md#n-hop-lookup)
+to capri-mini's 97-symbol vocabulary. A question supplies a starting key
+and one freshly shuffled permutation for each of its `N` hops. The target
+is the symbol reached by composing all `N` lookups. The model predicts
+one of the 97 symbols with its tied classifier. Use at least three
+stored layers so the middle stack has a block.
+
+The model receives the starting key and a point-read interface. At pass
+`t` it reads only entry `T[t][key]`. The first key is the supplied start.
+For every later pass, the tied readout of the preceding middle state
+predicts the key, with ties going to the smallest token. The exact
+composition is kept in the label and the diagnostic scorer.
+
+```text
+gain = 1 / sqrt(2 * L)
+prelude = block(1, E[start])
+previous = none
+for t = 0, …, middlePasses - 1:
+    key = start if previous is none else decode(previous)
+    value = read(t, key)
+    x = prelude + gain * J(E[value])
+    for layer = 2, …, L - 1:
+        if previous exists:
+            x = x + gain * RMSNorm(previous)
+        x = block(layer, x)
+    previous = x
+prediction = decode(block(L, previous))
+
+decode(x) = argmax(RMSNorm(x) @ E.T)
+```
+
+Choose the pass budget independently of the target hop count. At `P < N`
+the score still uses the `N`-hop target. Reads after the last table
+return the supplied key, so extra passes introduce no new table entries.
+Report exact final-symbol accuracy by hop count on the same sampled
+questions and weights across pass budgets. The ideal routing control
+uses each retrieved value as the next key. The paired two-hop examples
+have the same first value and different final symbols. Lean checks that
+one pass produces identical logits for any such pair.
+
+[Seeded questions, labels and score](../../src/Transformer/Rotate90/CapriMini/LookupData.lean) ·
+[Square and projected model evaluators](../../src/Transformer/Rotate90/CapriMini/Lookup.lean)
+
 ### capri-mini minibatch SGD
 
 This run measures held-out recovery of modular division with a constant
