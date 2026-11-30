@@ -81,6 +81,10 @@ impl Model {
     }
     /// The traces and the logits of at most `BATCH` rows, padded to a multiple of 4 with the last.
     pub fn forward(&self, w: &[f64], rows: &[Row], s: &mut Scratch) {
+        self.forward_control(w, rows, s, 0);
+    }
+
+    fn forward_control(&self, w: &[f64], rows: &[Row], s: &mut Scratch, linearized: usize) {
         let (d, b) = (self.d, rows.len());
         for (r, x) in rows.iter().zip(s.x.chunks_exact_mut(d)) {
             let (a, e) = (r[0] as usize * d, r[1] as usize * d);
@@ -96,8 +100,10 @@ impl Model {
             gemm(&mut s.t, n, &w[P * d + l * d * d..], b, d, d, d, d, d, 1);
             let y = &mut s.y[l * BATCH * d..][..b * d];
             norm(&s.t[..b * d], y, &mut s.inv_br[l * BATCH..], d);
+            let odd_only = linearized & (1 << l) != 0;
             for ((x, n), y) in s.x.iter_mut().zip(n).zip(y) {
-                *x = *n + self.gain * y.max(0.0);
+                let activation = if odd_only { 0.5 * *y } else { y.max(0.0) };
+                *x = *n + self.gain * activation;
             }
         }
         norm(&s.x[..b * d], &mut s.h, &mut s.inv_h, d);
@@ -161,20 +167,31 @@ impl Model {
         }
         loss
     }
-    /// Visit the unpadded logits in input order, stopping when the callback returns true.
-    pub fn visit_logits(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(Row, &[f64]) -> bool) {
+    /// Visit batch traces after replacing selected ReLUs with their odd part.
+    pub fn visit_batches(
+        &self,
+        w: &[f64],
+        rows: &[Row],
+        s: &mut Scratch,
+        linearized: usize,
+        mut stop: impl FnMut(&[Row], &Scratch) -> bool,
+    ) {
         for part in rows.chunks(BATCH) {
             let mut padded = part.to_vec();
             while padded.len() % 4 != 0 {
                 padded.push(part[0]);
             }
-            self.forward(w, &padded, s);
-            for (k, r) in part.iter().enumerate() {
-                if stop(*r, &s.z[k * Q..][..P]) {
-                    return;
-                }
+            self.forward_control(w, &padded, s, linearized);
+            if stop(part, s) {
+                return;
             }
         }
+    }
+    /// Visit the unpadded logits in input order, stopping when the callback returns true.
+    pub fn visit_logits(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(Row, &[f64]) -> bool) {
+        self.visit_batches(w, rows, s, 0, |part, trace| {
+            part.iter().enumerate().any(|(k, &r)| stop(r, &trace.z[k * Q..][..P]))
+        });
     }
     /// The gap of each row's answer over its competitors, until `stop` of one.
     pub fn gaps(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(f64) -> bool) {

@@ -4,6 +4,7 @@ mod data;
 mod grid;
 mod harmonics;
 mod kernels;
+mod mechanism;
 mod model;
 mod radius;
 mod rows;
@@ -139,8 +140,18 @@ fn main() -> Outcome {
             list(&args, "select", "465")[0],
             &list(&args, "steps", "465,466,467"),
         ),
+        Some("mechanism") => mechanism::run(
+            list(&args, "seed", "421")[0],
+            &list::<String>(&args, "dir", "runs/cert")[0],
+            &list(&args, "steps", "0,100,200,300,350,400,430,450,465,466,467"),
+            list(&args, "reference", "467")[0],
+            list(&args, "controls", "true")[0],
+            list(&args, "updates", "false")[0],
+        ),
         Some("search") => search::search(&args),
         Some("fast") => search::fast(&args),
-        _ => Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics key=value...".into()),
+        _ => {
+            Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics|mechanism key=value...".into())
+        }
     }
 }

@@ -184,7 +184,7 @@ fn to_f64(p: usize, x: &Big) -> f64 {
     }
 }
 
-fn rate(t: usize) -> u64 {
+pub(crate) fn rate(t: usize) -> u64 {
     (t as u64 + 1).min(10)
 }
 

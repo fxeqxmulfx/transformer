@@ -11,11 +11,11 @@ use std::f64::consts::TAU;
 
 const UNITS: usize = P - 1;
 const NYQUIST: usize = UNITS / 2;
-type Phase = [f64; 2];
-type Basis = [[Phase; P]; NYQUIST + 1];
+pub(crate) type Phase = [f64; 2];
+pub(crate) type Basis = [[Phase; P]; NYQUIST + 1];
 
 /// The 96 units in order of their logarithm to base 5, a generator modulo 97.
-fn basis() -> Basis {
+pub(crate) fn basis() -> Basis {
     let mut units = [0; UNITS];
     let mut q = 1;
     for unit in &mut units {
@@ -72,12 +72,20 @@ fn fit(train: &[Sample], basis: &Basis) -> [Phase; NYQUIST + 1] {
     })
 }
 
-fn norm_sq([re, im]: Phase) -> f64 {
+pub(crate) fn norm_sq([re, im]: Phase) -> f64 {
     re * re + im * im
 }
 
 fn multiplicity(k: usize) -> f64 {
     if k == 0 || k == NYQUIST { 1.0 } else { 2.0 }
+}
+
+/// Add a real mode and its conjugate to the nonzero-class scores.
+pub(crate) fn add_mode(scores: &mut [f64; P], mode: usize, [re, im]: Phase, basis: &Basis) {
+    let weight = multiplicity(mode);
+    for (score, [cos, sin]) in scores[1..].iter_mut().zip(basis[mode][1..].iter().copied()) {
+        *score += weight * (re * cos - im * sin);
+    }
 }
 
 struct ResultAt {
@@ -125,14 +133,11 @@ fn sweep(samples: &[Sample], basis: &Basis, order: &[usize], fit: &[Phase; NYQUI
         prefixes[0].record(&scores, sample.target);
         let (mut energy, mut residual) = (0.0, 0.0);
         for (i, &k) in order.iter().enumerate() {
-            let [re, im] = sample.modes[k];
-            let weight = multiplicity(k);
-            for (score, [cos, sin]) in scores[1..].iter_mut().zip(basis[k][1..].iter().copied()) {
-                *score += weight * (re * cos - im * sin);
-            }
+            add_mode(&mut scores, k, sample.modes[k], basis);
             let prefix = &mut prefixes[i + 1];
             prefix.record(&scores, sample.target);
             if sample.target != 0 {
+                let weight = multiplicity(k);
                 let [x, y] = aligned(sample, k, basis);
                 let [fx, fy] = fit[k];
                 energy += weight * norm_sq(sample.modes[k]);

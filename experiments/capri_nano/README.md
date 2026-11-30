@@ -147,6 +147,87 @@ cargo build --locked --release
 ./target/release/capri-nano harmonics select=430 steps=429,430,431,466,467 > runs/harmonics-select-430.csv
 ```
 
+## How the trained model combines the operands
+
+Before the blocks, CAPRI Nano adds the numerator embedding and the rotated
+denominator embedding. A linear readout of that sum gives one score term
+per operand. RMS normalization at this site multiplies all class scores
+by a common positive factor. Lean proves that strictly correct division
+on the unit table is impossible with such additive scores. For distinct
+answers `q` and `r`, the quotient diagonals `a=q b` and `a=r b` each
+visit every numerator and denominator once. Summing the two classes'
+score gaps over those diagonals would give opposite signs to the same
+sum. See [the additive score obstruction](../../scripts/CapriNanoGrid/Mechanism.lean).
+
+The probe applies the final tied readout to the normalized residual at
+each block boundary. For each of the four frequencies from update 465,
+it Fourier-transforms the nonzero class logits and fits one complex
+amplitude on the training half. The fitted pattern for a mode is
+`α conj(χ(a/b)) = α conj(χ(a)) χ(b)`, a product of a numerator phase and
+a denominator phase. At update 467 these patterns explain the following
+fractions of the four modes' held-out energy.
+
+| Residual site | Input | After block 1 | After block 2 | After block 3 | After block 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Explained energy | 0.03% | 1.00% | 7.59% | 52.05% | 89.60% |
+
+In the scan of all 468 saved states, the final residual first crossed 50%
+explained energy at 281. With the readout directions fixed to update 467,
+it crossed at 286. The complex amplitudes are fitted separately on the
+training rows at each state in both cases. The raw classifier first passed
+50% nonzero held-out accuracy at 328. At 281 the raw classifier had 880
+correct training answers out of 4,656. The phase signal builds up in the
+residual stream before training or held-out accuracy saturates.
+
+To intervene on a block, the probe replaces `ReLU(y)` by its odd part
+`y/2`. The change removes the even term `|y|/2` and retains the branch's
+normalization, matrix, and residual path. In a separate intervention,
+the probe subtracts the four modes from the final logits and keeps the
+zero-class logit and the mean over nonzero classes.
+
+| Update-467 forward pass | Nonzero held-out answers correct out of 4,608 |
+| --- | ---: |
+| Original | 4,608 |
+| Keep only the four modes, with the mean and zero-class logit | 4,608 |
+| Remove the four modes from the logits | 1 |
+| Remove the even term in block 1 | 2,048 |
+| Remove the even term in block 2 | 2,185 |
+| Remove the even term in block 3 | 3,572 |
+| Remove the even term in block 4 | 4,457 |
+| Remove the even term in all four blocks | 57 |
+
+The checkpoint interventions link the even terms in the nonlinear
+branches to the quotient-phase signal and link that signal to the output
+decisions. To probe training, we also measured the phase power for each
+saved update from 240→241 through 300→301 with the readout directions fixed
+at 467. Phase power is twice the sum of the squared fitted complex
+amplitudes. It increased on all 61 updates, from 0.581 to 19.097.
+Applying only the AdamW decay of each update produced negligible change.
+Restoring one parameter group to its previous value while keeping the
+other groups at their updated values reduced the measured growth most
+for block 4 and the tied embedding, by 6.32 and 5.92 summed over the
+61 comparisons, respectively.
+
+The additive obstruction is exact. Stage measurements and interventions
+use binary64 on the single certified seed. These measurements locate
+amplification of the quotient signal along the realized updates. The
+conditions under which AdamW discovers that signal from initialization
+remain open.
+
+Run the probe from this folder with the saved states in `runs/cert`.
+
+```sh
+./target/release/capri-nano mechanism > runs/mechanism.csv
+./target/release/capri-nano mechanism controls=false steps="$(seq -s, 0 467)" > runs/mechanism-trajectory.csv
+./target/release/capri-nano mechanism controls=false updates=true steps="$(seq -s, 240 300)" > runs/mechanism-updates.csv
+```
+
+Check the additive score theorem from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Mechanism.lean
+```
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
