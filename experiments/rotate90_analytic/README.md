@@ -891,6 +891,55 @@ one pass produces identical logits for any such pair.
 [Seeded questions, labels and score](../../src/Transformer/Rotate90/CapriMini/LookupData.lean) ·
 [Square and projected model evaluators](../../src/Transformer/Rotate90/CapriMini/Lookup.lean)
 
+##### Native W32 benchmark
+
+`capri-nhop` runs the square mask-92 model in Rust FP64 on CPU. The
+three-layer experiment repeats only layer 2. It starts from
+`embedding-he` and trains on fresh questions with one to five hops
+sampled uniformly, in minibatches of 64. Teacher forcing supplies the
+correct key during training. The loss is final-answer cross-entropy
+plus mean cross-entropy over the middle readouts. AdamW uses WSD with
+peak rate `0.01`, betas `(0.9, 0.95)`, and decay `1e-4`.
+
+Evaluation uses the model's own keys and 512 fresh questions at each
+length from one through ten. The cohort is shared across model seeds
+and budgets. Each checkpoint is scored at every combination of true
+hop count and pass budget in that range. The oracle control applies
+the same number of reads with exact key propagation.
+The run writes `settings.txt`, `scores.csv`, `training.csv` and the
+final little-endian parameter array `weights.f64` into a new directory.
+`validation.csv` records exact accuracy with passes equal to hops
+at initialization, every 200 updates and at the budget. It uses a
+separate 256-question cohort at each length.
+
+With the 2,000-update budget, W32 solved all one-hop questions and
+129, 85 and 170 of 512 ten-hop questions at seeds 11, 17 and 23.
+With 8,000 updates, each seed solved all 512 test questions at every
+length from one through ten when passes equaled hops.
+
+On the 8,000-update schedules, ten-hop validation accuracy was
+95–123 out of 256 at update 2,000. Every seed reached 256/256 by
+update 3,200 and retained that score at all later evaluations.
+The shorter WSD run has its own cooldown. The curve from the longer
+schedule shows the growth through and beyond update 2,000.
+
+For the ten-hop test, the same final checkpoints scored 5/512 with
+one pass, 8/512 with five passes, 5/512 with nine passes, and
+512/512 with ten. Each of these counts matched the exact-key control.
+The plot command writes `validation-accuracy.png` for one, five and ten
+hops. Its vertical guide marks update 2,000.
+
+```sh
+mkdir -p experiments/rotate90_analytic/runs
+out=$(mktemp -d "$PWD/experiments/rotate90_analytic/runs/capri-nhop.XXXXXXXX")
+for budget in 2000 8000; do
+    for seed in 11 17 23; do
+        ./experiments/rotate90_analytic/sweep.sh capri-nhop "$seed" "$budget" "$out/cap$budget-seed$seed" 3
+    done
+done
+gnuplot -c experiments/rotate90_analytic/plot_nhop.gp "$out"
+```
+
 ### capri-mini minibatch SGD
 
 This run measures held-out recovery of modular division with a constant
