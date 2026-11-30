@@ -99,7 +99,7 @@ fn loss(weights: &[f64], hidden: usize, mask: Placement, rows: &[Row]) -> f64 {
 fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
     let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2]];
     let baseline = Placement::ROTATE90_W32_HIDDEN_NORM;
-    let cases = Placement::PROJECTED_NORMS
+    let cases = Placement::PROJECTED_BRANCH_MASKS
         .map(|id| (64, Placement(id)))
         .into_iter()
         .chain([(128, baseline), (256, baseline)]);

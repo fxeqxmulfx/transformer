@@ -39,7 +39,7 @@ pub(crate) fn initial(seed: u32, depth: usize, hidden: usize) -> Vec<f32> {
 struct Block {
     up: usize,
     down: usize,
-    normalized: F,
+    normalized: Option<F>,
     pre: F,
     activated: F,
     normalized_activation: Option<F>,
@@ -51,6 +51,8 @@ pub(super) struct ProjectedStack {
     layers: Vec<Block>,
     hidden: usize,
     scale: f32,
+    normalize_input: bool,
+    normalize_skip: bool,
     normalize_pre: bool,
     write: F,
     write_grad: F,
@@ -66,6 +68,8 @@ impl ProjectedStack {
         mask: Placement,
     ) -> Result<Self> {
         let projection = WIDTH * hidden;
+        let normalize_input = mask.has(Placement::FFN_INPUT);
+        let normalize_skip = mask.has(Placement::SKIP);
         let residual = || cuda.alloc(BATCH * WIDTH);
         let inner = || cuda.alloc(BATCH * hidden);
         let layers = (0..depth)
@@ -74,7 +78,9 @@ impl ProjectedStack {
                 Ok(Block {
                     up,
                     down: up + projection,
-                    normalized: residual()?,
+                    normalized: (normalize_input || normalize_skip)
+                        .then(residual)
+                        .transpose()?,
                     pre: inner()?,
                     activated: inner()?,
                     normalized_activation: mask.has(Placement::BRANCH).then(inner).transpose()?,
@@ -90,6 +96,8 @@ impl ProjectedStack {
             layers,
             hidden,
             scale,
+            normalize_input,
+            normalize_skip,
             normalize_pre: mask.has(Placement::PRE_RELU),
             write: residual()?,
             write_grad: residual()?,
@@ -101,14 +109,29 @@ impl ProjectedStack {
         &self.layers.last().expect("stack depth is positive").output
     }
 
+    fn ffn_input<'a>(&self, block: &'a Block, state: &'a F) -> &'a F {
+        if self.normalize_input {
+            block.normalized.as_ref().unwrap()
+        } else {
+            state
+        }
+    }
+
     pub(super) fn forward(&self, gpu: &Engine, rows: usize) -> Result<&F> {
         let hidden = self.hidden;
         let mut state = &gpu.raw;
         for block in &self.layers {
-            gpu.rms(&block.normalized, state.ptr(), rows)?;
+            if let Some(normalized) = &block.normalized {
+                gpu.rms(normalized, state.ptr(), rows)?;
+            }
+            let skip = if self.normalize_skip {
+                block.normalized.as_ref().unwrap()
+            } else {
+                state
+            };
             gpu.forward_mm(
                 block.pre.ptr(),
-                block.normalized.ptr(),
+                self.ffn_input(block, state).ptr(),
                 gpu.params.at(block.up).unwrap(),
                 rows,
                 hidden,
@@ -155,7 +178,7 @@ impl ProjectedStack {
                 gpu.dense.scaled_residual::<false, false>(
                     grid(rows * WIDTH),
                     block.output.ptr(),
-                    block.normalized.ptr(),
+                    skip.ptr(),
                     self.write.ptr(),
                     self.scale,
                     (rows * WIDTH) as u32,
@@ -236,7 +259,7 @@ impl ProjectedStack {
             }
             gpu.mm(
                 gpu.gradients.at(block.up).unwrap(),
-                gpu.transpose(block.normalized.ptr(), rows, WIDTH)?,
+                gpu.transpose(self.ffn_input(block, input).ptr(), rows, WIDTH)?,
                 self.hidden_grad.ptr(),
                 WIDTH,
                 hidden,
@@ -250,8 +273,13 @@ impl ProjectedStack {
                 WIDTH,
                 hidden,
             )?;
-            gpu.add(&gpu.dinput, &gpu.dinput, upstream, count)?;
-            gpu.rms_back(gpu.draw.ptr(), input.ptr(), &gpu.dinput, rows)?;
+            gpu.stack_input_adjoint(
+                input,
+                upstream,
+                self.normalize_input,
+                self.normalize_skip,
+                rows,
+            )?;
             upstream = &gpu.draw;
         }
         Ok(())

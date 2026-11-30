@@ -36,6 +36,8 @@ impl Placement {
     pub const LOGITS: u16 = 1 << 8;
     /// Extra site available in the projected FFN, outside the nine-bit square sweep.
     pub const DOWN_OUTPUT: u16 = 1 << 9;
+    /// The projected sweep can select any of the ten independent sites.
+    pub const PROJECTED_COUNT: u16 = Self::DOWN_OUTPUT << 1;
     pub const COUNT: u16 = 1 << 9;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
@@ -43,7 +45,8 @@ impl Placement {
     /// Mask 92 adds RMSNorm to the final hidden state before the tied readout.
     pub const ROTATE90_W32_HIDDEN_NORM: Self = Self(Self::ROTATE90_W32.0 | Self::HIDDEN);
     /// The eight combinations of the three sites inside a projected FFN branch.
-    pub const PROJECTED_NORMS: [u16; 8] = {
+    #[cfg(test)]
+    pub const PROJECTED_BRANCH_MASKS: [u16; 8] = {
         let base = Self::FFN_INPUT | Self::SKIP | Self::HIDDEN;
         [
             base,

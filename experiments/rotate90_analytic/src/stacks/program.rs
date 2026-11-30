@@ -808,10 +808,14 @@ pub mod kernels {
         x: [f32; 32],
         layer: u64,
         scale: f32,
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
         pre_on: pred,
         branch_on: pred,
         down_on: pred,
         zero: f32,
+        channel_mean: f32,
     ) {
         let (left, right, relu_left, relu_right, write): (
             [f32; 32],
@@ -826,9 +830,17 @@ pub mod kernels {
             [f32; 4],
             [f32; 4],
         );
-        let channel_mean: f32;
-        mov.f32(channel_mean, 1.0 / 32.0);
-        quad_norm(input_scale, x, channel_mean);
+        let (inv, skip_scale): ([f32; 4], [f32; 4]);
+        input_norms(
+            inv,
+            input_scale,
+            skip_scale,
+            x,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
         projected_activations(
             left,
             right,
@@ -848,7 +860,7 @@ pub mod kernels {
             quad_norm(down_scale, write, channel_mean);
             scale_rows(write, down_scale);
         }
-        scale_rows(x, input_scale);
+        scale_rows(x, skip_scale);
         for j in 0..32 {
             fma.rn.f32(x[j], write[j], scale, x[j]);
         }
@@ -976,7 +988,19 @@ pub mod kernels {
         flag::<{ DOWN_OUTPUT }>(down_on, mask);
         label(layers);
         if TILES == 4 {
-            projected_forward(x, layer_at, scale, pre_on, branch_on, down_on, zero);
+            projected_forward(
+                x,
+                layer_at,
+                scale,
+                x_on,
+                ffn,
+                skip,
+                pre_on,
+                branch_on,
+                down_on,
+                zero,
+                channel_mean,
+            );
         } else {
             blocks(b, layer_at);
             for r in 0..4 {
@@ -1350,18 +1374,12 @@ pub mod kernels {
         }
     }
 
-    /// The four layer weights of a lane, then the pass up to the preactivations: `nscale` and
-    /// `xscale` are the reciprocal RMS of the rows where a mask has FFN_INPUT or SKIP, else 1, and
-    /// `inv` the reciprocal. `pre` is the raw product.
-    fn layer_forward(
-        pre: [f32; 32],
-        a: [bf16x2; 16],
-        b: [bf16x2; 16],
-        x: [f32; 32],
+    /// Compute the RMS once if either input path uses it, then select each path's scale.
+    fn input_norms(
         inv: [f32; 4],
         nscale: [f32; 4],
         xscale: [f32; 4],
-        zero: f32,
+        x: [f32; 32],
         x_on: pred,
         ffn: pred,
         skip: pred,
@@ -1381,8 +1399,64 @@ pub mod kernels {
             selp.f32(xscale[r], inv[r], 1.0, skip);
         }
         label(raw);
+    }
+
+    /// Pass up to the square layer's raw preactivations.
+    fn layer_forward(
+        pre: [f32; 32],
+        a: [bf16x2; 16],
+        b: [bf16x2; 16],
+        x: [f32; 32],
+        inv: [f32; 4],
+        nscale: [f32; 4],
+        xscale: [f32; 4],
+        zero: f32,
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
+        channel_mean: f32,
+    ) {
+        input_norms(inv, nscale, xscale, x, x_on, ffn, skip, channel_mean);
         fragments(a, x, nscale);
         products::<false>(pre, a, b, zero);
+    }
+
+    /// Add the raw input gradients and the adjoint of the shared normalized input.
+    fn input_adjoint(
+        g: [f32; 32],
+        x: [f32; 32],
+        dn: [f32; 32],
+        inv: [f32; 4],
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
+        channel_mean: f32,
+    ) {
+        let (w, y): ([f32; 32], [f32; 32]);
+        for r in 0..4 {
+            for m in 0..8 {
+                let i = 8 * r + m;
+                let (from_ffn, from_skip): (f32, f32);
+                selp.f32(from_ffn, dn[i], 0.0, ffn);
+                selp.f32(from_skip, g[i], 0.0, skip);
+                add.rn.f32(w[i], from_ffn, from_skip);
+                mul.rn.f32(y[i], x[i], inv[r]);
+            }
+        }
+        if x_on {
+            adjoint(w, y, inv, channel_mean);
+        }
+        for i in 0..32 {
+            let (from_ffn, from_skip): (f32, f32);
+            selp.f32(from_ffn, 0.0, dn[i], ffn);
+            selp.f32(from_skip, 0.0, g[i], skip);
+            add.rn.f32(from_ffn, from_ffn, from_skip);
+            if x_on {
+                add.rn.f32(g[i], w[i], from_ffn);
+            } else {
+                mov.f32(g[i], from_ffn);
+            }
+        }
     }
 
     /// The exchange buffer gets the lane's eight gradients of a tile's columns, four rows each.
@@ -1528,6 +1602,9 @@ pub mod kernels {
         tile: u64,
         gradient: u64,
         scale: f32,
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
         pre_on: pred,
         branch_on: pred,
         down_on: pred,
@@ -1540,12 +1617,21 @@ pub mod kernels {
         b2: pred,
         b1: pred,
         b0: pred,
+        channel_mean: f32,
     ) {
         let (left, right, relu_left, relu_right): ([f32; 32], [f32; 32], [f32; 32], [f32; 32]);
         let (input_scale, pre_scale, relu_scale): ([f32; 4], [f32; 4], [f32; 4]);
-        let channel_mean: f32;
-        mov.f32(channel_mean, 1.0 / 32.0);
-        quad_norm(input_scale, x, channel_mean);
+        let (inv, skip_scale): ([f32; 4], [f32; 4]);
+        input_norms(
+            inv,
+            input_scale,
+            skip_scale,
+            x,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
         projected_activations(
             left,
             right,
@@ -1620,11 +1706,7 @@ pub mod kernels {
         bar.warp.sync(ALL);
         back_tile::<32>(dn, x, input_scale, exch, matrix_at, part, b2, b1, b0);
         store_matrix_gradient(grad_at, partial, t);
-        for j in 0..32 {
-            add.rn.f32(g[j], g[j], dn[j]);
-        }
-        scale_rows(x, input_scale);
-        adjoint(g, x, input_scale, channel_mean);
+        input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
     }
 
     /// One training batch of 512 rows, forward and backward, without the sums over the rows of the
@@ -1808,7 +1890,19 @@ pub mod kernels {
             }
         }
         if TILES == 4 {
-            projected_forward(x, layer_at, scale, pre_on, branch_on, down_on, zero);
+            projected_forward(
+                x,
+                layer_at,
+                scale,
+                x_on,
+                ffn,
+                skip,
+                pre_on,
+                branch_on,
+                down_on,
+                zero,
+                channel_mean,
+            );
         } else {
             blocks(b, layer_at);
             layer_forward(
@@ -2122,6 +2216,9 @@ pub mod kernels {
                 tile_at,
                 grad_at,
                 scale,
+                x_on,
+                ffn,
+                skip,
                 pre_on,
                 branch_on,
                 down_on,
@@ -2134,6 +2231,7 @@ pub mod kernels {
                 b2,
                 b1,
                 b0,
+                channel_mean,
             );
         } else {
             blocks(b, layer_at);
@@ -2217,33 +2315,7 @@ pub mod kernels {
             store_matrix_gradient(grad_at, partial_base, t);
 
             note("the gradient of the layer's input, through the norm if the mask has it");
-            let w: [f32; 32];
-            for r in 0..4 {
-                for m in 0..8 {
-                    let i = 8 * r + m;
-                    let (from_n, from_x): (f32, f32);
-                    selp.f32(from_n, dn[i], 0.0, ffn);
-                    selp.f32(from_x, g[i], 0.0, skip);
-                    add.rn.f32(w[i], from_n, from_x);
-                    mul.rn.f32(y[i], x[i], inv[r]);
-                }
-            }
-            if !x_on {
-                bra.uni(no_x_adjoint);
-            }
-            adjoint(w, y, inv, channel_mean);
-            label(no_x_adjoint);
-            for i in 0..32 {
-                let (from_n, from_x): (f32, f32);
-                selp.f32(from_n, 0.0, dn[i], ffn);
-                selp.f32(from_x, 0.0, g[i], skip);
-                add.rn.f32(from_n, from_n, from_x);
-                if x_on {
-                    add.rn.f32(g[i], w[i], from_n);
-                } else {
-                    mov.f32(g[i], from_n);
-                }
-            }
+            input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
         }
         sub.u64(x_at, x_at, 8 * X_BYTES);
         sub.u64(layer_at, layer_at, TILES * 4 * LAYER_WORDS);

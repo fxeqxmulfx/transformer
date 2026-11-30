@@ -251,24 +251,44 @@ impl ReluStack {
                 width,
                 width,
             )?;
-            // When both paths normalize, sum their gradients before the shared RMS adjoint.
-            match (self.normalize_input, self.normalize_skip) {
-                (true, true) => {
-                    gpu.add(&gpu.dinput, upstream, &gpu.dinput, count)?;
-                    gpu.rms_back(gpu.draw.ptr(), input.ptr(), &gpu.dinput, rows)?;
-                }
-                (true, false) => {
-                    gpu.rms_back(gpu.dinput.ptr(), input.ptr(), &gpu.dinput, rows)?;
-                    gpu.add(&gpu.draw, upstream, &gpu.dinput, count)?;
-                }
-                (false, true) => {
-                    gpu.rms_back(gpu.draw.ptr(), input.ptr(), upstream, rows)?;
-                    gpu.add(&gpu.draw, &gpu.draw, &gpu.dinput, count)?;
-                }
-                (false, false) => gpu.add(&gpu.draw, upstream, &gpu.dinput, count)?,
-            }
+            gpu.stack_input_adjoint(
+                input,
+                upstream,
+                self.normalize_input,
+                self.normalize_skip,
+                rows,
+            )?;
             upstream = &gpu.draw;
         }
         Ok(())
+    }
+}
+
+impl Engine {
+    /// Combine the FFN input gradient in dinput with the skip gradient into draw.
+    pub(super) fn stack_input_adjoint(
+        &self,
+        input: &F,
+        upstream: &F,
+        normalize_input: bool,
+        normalize_skip: bool,
+        rows: usize,
+    ) -> Result<()> {
+        let count = rows * self.arm.width();
+        match (normalize_input, normalize_skip) {
+            (true, true) => {
+                self.add(&self.dinput, upstream, &self.dinput, count)?;
+                self.rms_back(self.draw.ptr(), input.ptr(), &self.dinput, rows)
+            }
+            (true, false) => {
+                self.rms_back(self.dinput.ptr(), input.ptr(), &self.dinput, rows)?;
+                self.add(&self.draw, upstream, &self.dinput, count)
+            }
+            (false, true) => {
+                self.rms_back(self.draw.ptr(), input.ptr(), upstream, rows)?;
+                self.add(&self.draw, &self.draw, &self.dinput, count)
+            }
+            (false, false) => self.add(&self.draw, upstream, &self.dinput, count),
+        }
     }
 }

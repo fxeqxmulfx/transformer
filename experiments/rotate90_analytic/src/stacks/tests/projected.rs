@@ -12,7 +12,11 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
     const DEPTH: usize = 3;
     const HIDDEN: usize = 64;
     let depth = NonZeroU16::try_from(DEPTH as u16)?;
-    let masks = Placement::PROJECTED_NORMS;
+    let masks = Placement::PROJECTED_BRANCH_MASKS
+        .into_iter()
+        .chain((0..10).map(|bit| 1 << bit))
+        .chain([0, 341, 511, 682, Placement::PROJECTED_COUNT - 1])
+        .collect::<Vec<_>>();
     let slots = masks.len();
     let scale = (2.0 * DEPTH as f32).sqrt().recip();
     let initial = projected_initial(11, DEPTH, HIDDEN);
@@ -22,7 +26,8 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
     for count in [48, 488] {
         let mut stacks = Stacks::new(Cuda::new()?, slots, DEPTH, scale, Layout::Projected64)?;
         stacks.params.write(&packed.repeat(slots))?;
-        stacks.begin(&masks.map(u32::from), &[0; 8], &[1; 8])?;
+        let active = masks.iter().copied().map(u32::from).collect::<Vec<_>>();
+        stacks.begin(&active, &vec![0; slots], &vec![1; slots])?;
         stacks.refresh()?;
         let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
         stacks.score(&schedule, 0, true)?;
@@ -40,7 +45,7 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
             decay: f64::from(optimizer.weight_decay),
             step: 1,
         };
-        for (slot, mask) in masks.into_iter().enumerate() {
+        for (slot, &mask) in masks.iter().enumerate() {
             let mut engine =
                 Engine::new(Arm::CapriProjectedStack(depth, HIDDEN, Placement(mask)), 11)?;
             let (expected_hits, expected_loss) = engine.score_in_batches(&heldout)?;
@@ -92,7 +97,7 @@ fn gpu_fused_projected_queue_scores_at_the_interval_and_cap() -> Result<()> {
             11,
             CAP,
             AdamW::ABMOD32_FAST,
-            Placement::PROJECTED_NORMS.map(Placement).into(),
+            Placement::PROJECTED_BRANCH_MASKS.map(Placement).into(),
             capacity,
             &mut result,
         )?;

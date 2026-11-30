@@ -809,31 +809,32 @@ done
 #### Normalization across the projected FFN
 
 Does normalizing the output of the down projection improve the projected
-FFN at depth 256? The sweep crosses three independent RMSNorm sites in
-the branch: after `Up` before ReLU, after ReLU before `Down`, and after
-`Down` before multiplying by the residual gain. The new site uses bit 9
-(512). All arms retain the RMSNorm shared by the FFN input and skip and the
-final RMSNorm before tied scoring.
+FFN at depth 256, and how does it interact with the other RMSNorm sites?
+The sweep runs all 1,024 combinations in the projected model. For each
+mask from 0 to 511, adding 512 turns on RMSNorm after `Down` before
+multiplying by the residual gain. Masks 92 and 604 are one such pair.
 
-| Mask | Before ReLU | After ReLU | After Down |
-| ---: | :---: | :---: | :---: |
-| 76 | — | — | — |
-| 92 | Yes | — | — |
-| 108 | — | Yes | — |
-| 124 | Yes | Yes | — |
-| 588 | — | — | Yes |
-| 604 | Yes | — | Yes |
-| 620 | — | Yes | Yes |
-| 636 | Yes | Yes | Yes |
+| Bit value | RMSNorm site |
+| ---: | --- |
+| 1 | Numerator embedding |
+| 2 | Denominator embedding before the quarter-turn |
+| 4 | FFN input before `Up` |
+| 8 | Residual skip |
+| 16 | After `Up`, before ReLU |
+| 32 | After ReLU, before `Down` |
+| 64 | Final hidden state before tied scoring |
+| 128 | Class embedding |
+| 256 | Logits |
+| 512 | After `Down`, before the residual gain |
 
 The comparison uses residual width 32, FFN width 64, 256 layers, seed 11,
 He initialization, gain `1/sqrt(512)` and Fast AdamW. The seed fixes the
 initial weights, the equal train and held-out splits, and the minibatch
-order in all eight arms. Held-out scoring runs every ten updates. Each
+order in all arms. Held-out scoring runs every ten updates. Each
 arm stops at 100% held-out accuracy or 5,000 updates.
 
 The width-64 sweep runs in the fused depth-sweep engine in `src/stacks`.
-It trains the eight masks in parallel GPU slots, uses BF16 tensor-core
+It trains masks in parallel GPU slots, uses BF16 tensor-core
 products in the forward pass and uses unrounded FP32 factors in the
 backward pass. Each inner RMSNorm spans all 64 channels. The final
 `best.f32` checkpoints use the row-major embedding, Up and Down layout
@@ -843,7 +844,7 @@ described above. The command below skips completed masks on rerun.
 cd experiments/rotate90_analytic
 cargo build --release --locked
 target/release/rotate90-silu capri-projected-norms 256 11 5000 \
-    runs/capri-projected-norms-fused-d256-h64-s11-cap5000 64
+    runs/capri-projected-norms-1024-d256-h64-s11-cap5000 64
 ```
 
 #### Projected FFN at depth three on modular division

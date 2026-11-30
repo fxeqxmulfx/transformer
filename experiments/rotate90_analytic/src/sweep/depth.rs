@@ -147,13 +147,14 @@ pub(crate) fn run_projected_norms(
     directory: &Path,
     ffn_width: usize,
 ) -> Result<()> {
+    let masks: Vec<_> = (0..Placement::PROJECTED_COUNT).collect();
     run_projected(
         depth,
         seed,
         cap,
         directory,
         ffn_width,
-        &Placement::PROJECTED_NORMS,
+        &masks,
         ffn_width == 64,
     )
 }
@@ -210,15 +211,7 @@ fn run_projected(
                     initialization: Initialization::EMBEDDING_HE,
                     ..stacks::Shape::at_depth(usize::from(depth.get()))
                 };
-                return stacks::run(
-                    shape,
-                    seed,
-                    cap,
-                    OPTIMIZER,
-                    pending.into(),
-                    masks.len(),
-                    cases,
-                );
+                return stacks::run(shape, seed, cap, OPTIMIZER, pending.into(), TOGETHER, cases);
             }
             for mask in pending {
                 let arm = Arm::CapriProjectedStack(depth, ffn_width, mask);
