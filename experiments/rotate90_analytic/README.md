@@ -1376,7 +1376,7 @@ agrees with the square root of the actual AdamW second buffer.
 Evaluate the seed-11 initialization and all 512 rows of its first minibatch:
 
 ```sh
-LAKE_ARTIFACT_CACHE=false lake build Transformer.Rotate90
+LAKE_ARTIFACT_CACHE=false lake build CapriMiniReplayCheckpoint
 LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 768 --first-batch
 ```
 
@@ -1652,6 +1652,26 @@ the weight enclosure.
 systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
   env LEAN_NUM_THREADS=3 .lake/build/bin/capri-intervals 96 --replay-history 2 3
 ```
+
+History replay can save the sampler, parameters, moment buffers and
+signed AdamW history at the requested update. The target update remains
+absolute when resuming. Each save publishes a new file after the
+complete state has been written.
+
+```sh
+checkpoint_dir=experiments/rotate90_analytic/runs/capri-mini-lean-w12x8-seed11-cap6000/segments-192
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build capri-intervals
+LEAN_NUM_THREADS=3 prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 192 \
+  --replay-history 1 3 --save "$checkpoint_dir/update-1.jsonl"
+LEAN_NUM_THREADS=3 prlimit --as=10000000000 -- .lake/build/bin/capri-intervals 192 \
+  --replay-history 2 3 --resume "$checkpoint_dir/update-1.jsonl" --save "$checkpoint_dir/update-2.jsonl"
+```
+
+For the kernel certificate, a proof of each segment's computation
+extends the preceding state enclosure via `replayHistorySegment_sound`.
+At update 5,999 the resulting enclosure and the checked terminal table
+give convergence of the exact WSD run.
+[Segment and endpoint proofs](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplaySegment.lean)
 
 #### Training-set size at W12 × 8
 

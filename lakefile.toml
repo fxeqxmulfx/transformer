@@ -1,7 +1,7 @@
 name = "transformer"
 # Keep this toolchain's dependencies separate from the Lean 4.36 worktrees.
 packagesDir = ".lake/packages-4.37"
-defaultTargets = ["Transformer"]
+defaultTargets = ["Transformer", "CapriMiniReplayCheckpoint"]
 # Lake's artifact cache, shared by the agents' worktrees (AGENTS.md, Board): a
 # module built in one is linked into the others' .lake/build, not rebuilt.  Every
 # `lake` runs with LAKE_ARTIFACT_CACHE=false, or Lake extends the cache to Mathlib.
@@ -57,3 +57,8 @@ leanOptions = { autoImplicit = false, Elab.async = false }
 name = "capri-intervals"
 root = "CapriMiniIntervals"
 srcDir = "scripts"
+
+[[lean_lib]]
+name = "CapriMiniReplayCheckpoint"
+srcDir = "scripts"
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }

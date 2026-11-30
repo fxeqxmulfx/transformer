@@ -1,5 +1,5 @@
 import Transformer.Grokking.FiniteRecovery.CapriMiniFirstStep
-import Transformer.Grokking.FiniteRecovery.CapriMiniHistoryReplay
+import CapriMiniReplayCheckpoint
 
 /-!
 # Evaluate the proof-backed capri-mini initialization and softmax
@@ -10,6 +10,8 @@ Pass --first-step to bound the gradient and all weights after one AdamW update.
 Pass --replay UPDATES to carry the sampler and both moments through WSD.
 Pass --replay-history UPDATES to also retain shared AdamW error terms.
 An optional WORKERS argument runs the independent row chunks in parallel.
+History replay accepts --resume FILE and --save FILE to continue from
+an existing checkpoint and publish a new one at the requested update.
 The replay retains the AdamW state on a finer grid between updates.
 For update 6,000, the script checks the full division table using the
 weights at update 5,999, since the final learning rate is zero. Its
@@ -18,6 +20,21 @@ The reported widths are integers in units of 2 to the negative BITS.
 -/
 
 open Transformer.Rotate90 Transformer.Rotate90.CapriMini
+open Transformer.Grokking.FiniteRecovery.CapriMini
+
+private structure ReplayFiles where
+  resume : Option System.FilePath := none
+  save : Option System.FilePath := none
+
+private def readReplayFiles : List String → ReplayFiles → IO ReplayFiles
+  | [], files => pure files
+  | "--resume" :: name :: rest, files =>
+    if files.resume.isSome then throw (IO.userError "expected at most one --resume file")
+    else readReplayFiles rest {files with resume := some ⟨name⟩}
+  | "--save" :: name :: rest, files =>
+    if files.save.isSome then throw (IO.userError "expected at most one --save file")
+    else readReplayFiles rest {files with save := some ⟨name⟩}
+  | _, _ => throw (IO.userError "expected --resume FILE or --save FILE")
 
 private def coordinates : List (Paired.Coordinate 6 8) :=
   let channels : List (Paired.Channel 6) :=
@@ -105,17 +122,16 @@ private def batchGradientParallel {bits : Nat} (W : Paired.WeightBox 6 8 bits) (
     let sum := subtotals.foldr (fun box acc => DyadicBounds.add (box.get index) acc) (DyadicBounds.exact 0 bits)
     sum.divNat batch.length
 
-open Transformer.Grokking.FiniteRecovery.CapriMini in
-private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (updates workers : Nat)
-    (keepHistory : Bool) : IO Unit := do
-  let W : Paired.WeightBox 6 8 bits := fun i => weights[Paired.coordinateOffset i]!
-  let some initial := replayStart W
-    | throw (IO.userError "seed-11 replay initialization failed")
+private def runReplay {bits : Nat} (initial : ReplayState bits) (initialHistory : Option (HistoryReplayState bits))
+    (first updates workers : Nat) (save : Option System.FilePath) : IO Unit := do
+  let last := min updates 5999
+  unless first ≤ last do
+    throw (IO.userError s!"checkpoint at update {first} is ahead of the requested replay")
   let terms := replayTerms (bits + Paired.gradientGuardBits)
   let start ← IO.monoMsNow
   let mut state := initial
-  let mut history := if keepHistory then some (replayHistoryStart initial) else none
-  for completed in [0:min updates 5999] do
+  let mut history := initialHistory
+  for completed in [first:last] do
     let some (sampler, batch) := scheduledBatch fullTraining completed state.table state.sampler
       | throw (IO.userError s!"sampler failed on update {completed + 1}")
     let gain := DyadicBounds.rational 1 4 bits
@@ -142,6 +158,10 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     let elapsed := (← IO.monoMsNow) - start
     IO.println s!"Update {completed + 1}: maximum weight width {width} × 2^(-{bits}), elapsed {elapsed} ms"
     (← IO.getStdout).flush
+  if let some path := save then
+    let some R := history | throw (IO.userError "checkpoint requires history replay")
+    CapriMiniReplayCheckpoint.save path last R
+    IO.println s!"Saved update {last} to {path}."
   if updates == 6000 then
     IO.println "Update 6000 has rate zero. Checking the weights enclosed at update 5999."
     let W := terminalCheckBox state.weights
@@ -153,28 +173,39 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     IO.println "All 9,312 terminal rows have a positive enclosed logit gap."
 
 def main (args : List String) : IO Unit := do
-  let (arg, mode, updates, workers) ← match args with
-    | [arg] => pure (arg, "", 0, 1)
-    | [arg, "--first-batch"] => pure (arg, "--first-batch", 0, 1)
-    | [arg, "--first-step"] => pure (arg, "--first-step", 0, 1)
-    | [arg, mode, text] | [arg, mode, text, _] =>
+  let (arg, mode, updates, workers, files) ← match args with
+    | [arg] => pure (arg, "", 0, 1, ({} : ReplayFiles))
+    | [arg, "--first-batch"] => pure (arg, "--first-batch", 0, 1, {})
+    | [arg, "--first-step"] => pure (arg, "--first-step", 0, 1, {})
+    | arg :: mode :: text :: rest =>
       unless mode == "--replay" || mode == "--replay-history" do
         throw (IO.userError "expected --replay or --replay-history before UPDATES")
-      match text.toNat? with
-      | some n =>
-        unless 0 < n && n ≤ 6000 do
-          throw (IO.userError "expected an update count from 1 to 6000")
-        match (args[3]?.getD "1").toNat? with
-        | some workers =>
-          if 0 < workers then pure (arg, mode, n, workers)
-          else throw (IO.userError "expected a positive worker count")
-        | none => throw (IO.userError "expected a natural number for WORKERS")
-      | none => throw (IO.userError "expected a natural number for UPDATES")
+      let some n := text.toNat? | throw (IO.userError "expected a natural number for UPDATES")
+      unless n ≤ 6000 do
+        throw (IO.userError "expected an update count from 0 to 6000")
+      let (workers, flags) := match rest with
+        | count :: tail => if let some workers := count.toNat? then (workers, tail) else (1, rest)
+        | [] => (1, [])
+      unless 0 < workers do
+        throw (IO.userError "expected a positive worker count")
+      let files ← readReplayFiles flags {}
+      if mode != "--replay-history" && (files.save.isSome || files.resume.isSome) then
+        throw (IO.userError "checkpoints require --replay-history")
+      pure (arg, mode, n, workers, files)
     | _ => throw (IO.userError
-        "expected BITS [--first-batch | --first-step | (--replay | --replay-history) UPDATES [WORKERS]]")
+        "expected BITS [--first-batch | --first-step | (--replay | --replay-history) UPDATES [WORKERS] [--resume FILE] [--save FILE]]")
   let some bits := arg.toNat? | throw (IO.userError "expected a natural number for BITS")
   unless 24 ≤ bits do
     throw (IO.userError "expected at least 24 fractional bits")
+  if let some path := files.save then
+    if ← path.pathExists then
+      throw (IO.userError s!"checkpoint already exists at {path}")
+    if let some parent := path.parent then IO.FS.createDirAll parent
+  if let some path := files.resume then
+    let (first, R) ← CapriMiniReplayCheckpoint.load bits path
+    IO.println s!"Resuming at update {first} from {path}."
+    runReplay R.base (some R) first updates workers files.save
+    return
   let weights ← initialBox bits
   let softmax ← softmaxExample bits
   IO.println s!"2,316 seed-11 initial weights: maximum width {maxWidth weights} × 2^(-{bits})"
@@ -187,4 +218,7 @@ def main (args : List String) : IO Unit := do
     IO.println s!"2,316 first-batch gradients: maximum width {gradientWidth} × 2^(-{bits})"
     IO.println s!"2,316 weights after one AdamW update: maximum width {weightWidth} × 2^(-{bits})"
   if mode == "--replay" || mode == "--replay-history" then
-    runReplay weights updates workers (mode == "--replay-history")
+    let W : Paired.WeightBox 6 8 bits := fun i => weights[Paired.coordinateOffset i]!
+    let some initial := replayStart W | throw (IO.userError "seed-11 replay initialization failed")
+    let history := if mode == "--replay-history" then some (replayHistoryStart initial) else none
+    runReplay initial history 0 updates workers files.save
