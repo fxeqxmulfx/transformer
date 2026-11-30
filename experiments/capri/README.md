@@ -45,6 +45,39 @@ also describes video and volumes over time. Raster order increments
 the last coordinate first, while each rotary band follows its assigned
 axis. It proves prefix causality with full axial YaRN at fixed geometry.
 
+### Audio in the ND input
+
+[`Capri.Audio.encode`](../../src/Transformer/Capri/Audio.lean)
+maps a signed PCM16 word to two byte tokens, low byte first. The
+model geometry is frame × channel × byte. The sample rate stays in
+the audio metadata. `Audio.decode` reverses the mapping exactly and
+rejects a non-audio token at the affected sample. The codebook occupies
+256 consecutive IDs and can move within the shared vocabulary.
+
+[`ND.Input`](../../src/Transformer/Capri/NDInput.lean) is the dense
+ND token input. `Audio.segment` encodes blocks of 128 frames by default
+with the actual frame count for the last block. The same Capri weights
+and full axial YaRN summarize each block locally. A mixed 1D sequence
+contains text tokens, modality delimiters and marked media summaries.
+For generation, `ND.planMixed` reads a modality query at the end of the
+prefix, and `Audio.renderBlock` draws the corresponding bytes with
+the local geometry and reassembles the samples.
+
+The Rust CLI reads and writes RIFF/WAVE signed PCM16. It preserves
+the sample rate, channel count, sample order and sample bits. Writing
+uses a canonical WAV header. The token packet stores the extent,
+sample rate and byte IDs in raster order. The `check` command runs
+one native ND forward pass per audio block on CUDA using a fixed
+initialization.
+
+```sh
+cargo +stable build --release --locked --offline
+target/release/capri audio encode input.wav audio.tokens.json
+target/release/capri audio decode audio.tokens.json recovered.wav
+target/release/capri audio roundtrip input.wav recovered.wav
+target/release/capri audio check input.wav
+```
+
 ## Block
 
 For a row at position `t` numbered from zero and a head of width `d`,
