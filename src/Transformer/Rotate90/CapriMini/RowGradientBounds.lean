@@ -19,18 +19,35 @@ open Landscape.Neural
 
 variable {pairs depth : ℕ+} {bits : ℕ}
 
+def rowGradientFinishResult (W : WeightBox pairs depth bits) (target : Token)
+    (F : NormFrame pairs bits) (E : Vector (DyadicBounds bits) 97)
+    (refined : Option (BoundVector pairs bits × BoundAdjointReference pairs bits)) :
+    BoundVector pairs bits × Option (BoundAdjointReference pairs bits) × Vector (DyadicBounds bits) 97 :=
+  let P := probabilitiesFromExp E
+  let D := lossCotangentBounds P target
+  let U := (readoutAdjointBounds W D).intersect (centeredReadoutAdjointBounds W P target)
+  let base := normFrameAdjoint F U
+  (refined.map fun (V, V₀) => (base.intersect V, some V₀, D)).getD (base, none, D)
+
 def rowGradientFinish (W : WeightBox pairs depth bits) (terms halvings : ℕ) (target : Token)
     (T : BoundForwardDifference pairs bits) (F : NormFrame pairs bits) :
     Option (BoundVector pairs bits × Option (BoundAdjointReference pairs bits) × Vector (DyadicBounds bits) 97) :=
   let Z := readoutBounds W F.value
   let k := logitShift (Vector.ofFn Z)
   (exponentialRowBounds (shiftedLogitsBy Z k) terms halvings).map fun E =>
-    let P := probabilitiesFromExp E
-    let D := lossCotangentBounds P target
-    let U := (readoutAdjointBounds W D).intersect (centeredReadoutAdjointBounds W P target)
-    let base := normFrameAdjoint F U
-    let refined := refineTerminalAdjoint W T F E k terms halvings target
-    ((refined.map fun (V, V₀) => (base.intersect V, some V₀, D)).getD (base, none, D))
+    rowGradientFinishResult W target F E (refineTerminalAdjoint W T F E k terms halvings target)
+
+/-- Check the logit shift, exponential row and refinement independently before
+computing the terminal loss cotangent. -/
+theorem rowGradientFinish_of_stages {W : WeightBox pairs depth bits}
+    {terms halvings : ℕ} {target : Token} {T : BoundForwardDifference pairs bits}
+    {F : NormFrame pairs bits} {E : Vector (DyadicBounds bits) 97} {k : ℤ}
+    {refined : Option (BoundVector pairs bits × BoundAdjointReference pairs bits)}
+    (hShift : logitShift (Vector.ofFn (readoutBounds W F.value)) = k)
+    (hE : exponentialRowBounds (shiftedLogitsBy (readoutBounds W F.value) k) terms halvings = some E)
+    (hRefine : refineTerminalAdjoint W T F E k terms halvings target = refined) :
+    rowGradientFinish W terms halvings target T F = some (rowGradientFinishResult W target F E refined) := by
+  simp only [rowGradientFinish, hShift, hE, Option.map_some, hRefine]
 
 private noncomputable def probabilitiesAt (w : Weights pairs depth) (x : Channel pairs → ℝ)
     (q : Token) : ℝ :=
@@ -58,6 +75,7 @@ private theorem rowGradientFinish_sound {W : WeightBox pairs depth bits} {w : We
     unfold rowGradientFinish at h
     change (exponentialRowBounds (shiftedLogitsBy Z k) terms halvings).map _ = _ at h
     rw [he, Option.map_some, Option.some.injEq] at h
+    unfold rowGradientFinishResult at h
     let z := tiedReadout (embedding w) (rmsNorm epsilon x)
     let s : ℝ := (k : ℝ) / (DyadicBounds.scaleAt bits : ℝ)
     have hp (q : Token) : ((probabilitiesFromExp E).get q).Holds (probabilitiesAt w x q) := by

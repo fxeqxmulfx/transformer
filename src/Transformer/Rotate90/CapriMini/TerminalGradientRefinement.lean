@@ -24,6 +24,25 @@ def refineTerminalAdjoint (W : Coordinate pairs depth → DyadicBounds bits)
   let K ← softmaxSecantSlopes E E₀
   terminalAdjointSecantBounds W D F F₀ (probabilitiesFromExp E₀) K target
 
+/-- Use separate checks for the reference RMS frame, reference exponentials
+and shared softmax slopes. -/
+theorem refineTerminalAdjoint_of_stages {W : Coordinate pairs depth → DyadicBounds bits}
+    {D : BoundForwardDifference pairs bits} {F F₀ : NormFrame pairs bits}
+    {E E₀ K : Vector (DyadicBounds bits) 97} {k : ℤ} {terms halvings : ℕ} {target : Token}
+    (hFrame : refinedNormFrame D.center = some F₀)
+    (hExp : exponentialRowBounds (shiftedLogitsBy (readoutBounds (midpointWeightBox W) F₀.value) k)
+      terms halvings = some E₀)
+    (hSlopes : softmaxSecantSlopes E E₀ = some K) :
+    refineTerminalAdjoint W D F E k terms halvings target =
+      terminalAdjointSecantBounds W D F F₀ (probabilitiesFromExp E₀) K target := by
+  change (refinedNormFrame D.center).bind _ = _
+  rw [hFrame, Option.bind_some]
+  change (exponentialRowBounds (shiftedLogitsBy (readoutBounds (midpointWeightBox W) F₀.value) k)
+    terms halvings).bind _ = _
+  rw [hExp, Option.bind_some]
+  change (softmaxSecantSlopes E E₀).bind _ = _
+  rw [hSlopes, Option.bind_some]
+
 theorem refineTerminalAdjoint_sound {W : Coordinate pairs depth → DyadicBounds bits}
     {w : Weights pairs depth} {D : BoundForwardDifference pairs bits} {F : NormFrame pairs bits}
     {E : Vector (DyadicBounds bits) 97} {k : ℤ} {terms halvings : ℕ} {target : Token}
