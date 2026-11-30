@@ -150,13 +150,23 @@ fn main() -> Outcome {
             list(&args, "updates", "false")[0],
         ),
         Some("search") => search::search(&args),
-        Some("discovery") => discovery::run(
-            &list::<String>(&args, "dir", "runs/cert")[0],
-            list(&args, "from", "0")[0]..=list(&args, "to", "467")[0],
-            list::<bool>(&args, "pressure", "false")[0].then(|| list(&args, "seed", "421")[0]),
-            list(&args, "damping", "false")[0],
-            list(&args, "tangent", "false")[0],
-        ),
+        Some("discovery") => {
+            let seed = list(&args, "seed", "421")[0];
+            let growth = match list::<String>(&args, "growth", "none")[0].as_str() {
+                "none" => None,
+                "radial" => Some(discovery::Growth::Radial),
+                "initial" => Some(discovery::Growth::Initial(seed)),
+                _ => return Err("growth must be none, radial or initial".into()),
+            };
+            discovery::run(
+                &list::<String>(&args, "dir", "runs/cert")[0],
+                list(&args, "from", "0")[0]..=list(&args, "to", "467")[0],
+                list::<bool>(&args, "pressure", "false")[0].then_some(seed),
+                list(&args, "damping", "false")[0],
+                list(&args, "tangent", "false")[0],
+                growth,
+            )
+        }
         Some("fast") => search::fast(&args),
         _ => Err(
             "usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics|mechanism|discovery key=value..."

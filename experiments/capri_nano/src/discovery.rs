@@ -1,6 +1,7 @@
 //! Shift-aligned logit energy on the complete nonzero division table.
 //! Align every row by its quotient and average it over operand pairs.
 
+mod growth;
 mod pressure;
 mod tangent;
 
@@ -19,6 +20,11 @@ struct Energy {
     mean: Aligned,
     coherent: f64,
     residual: f64,
+}
+
+pub enum Growth {
+    Radial,
+    Initial(u32),
 }
 
 fn visit_aligned(
@@ -62,6 +68,7 @@ pub fn run(
     pressure_seed: Option<u32>,
     damping: bool,
     tangent: bool,
+    growth: Option<Growth>,
 ) -> Outcome {
     if steps.is_empty() {
         return Err("the starting step must precede or equal the ending step".into());
@@ -72,6 +79,15 @@ pub fn run(
     let rows: Vec<_> = table().into_iter().filter(|row| row[0] != 0).collect();
     let classes = std::array::from_fn(|q| std::array::from_fn(|i| q * (i + 1) % P));
     let model = Model::new(D, DEPTH);
+    if let Some(growth) = growth {
+        if pressure_seed.is_some() || tangent {
+            return Err("select either coherent growth, the initialization tangent or AdamW pressure".into());
+        }
+        return match growth {
+            Growth::Radial => growth::radial(dir, steps, &model, &rows, &classes),
+            Growth::Initial(seed) => growth::initial(dir, seed, &model, &rows, &classes),
+        };
+    }
     if tangent {
         if pressure_seed.is_some() {
             return Err("select either the initialization tangent or AdamW pressure".into());

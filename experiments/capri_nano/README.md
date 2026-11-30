@@ -315,6 +315,50 @@ residual at 319. This quantifies the loss from discarding the squared
 mean-logit increment, even with the observed trajectory supplying the
 rates.
 
+The sharper comparison uses the radial factor
+`f = ⟨m(t), m(t+1)⟩ / C(t)` and the perpendicular energy
+`D = ‖m(t+1) − f m(t)‖²`. For this factor the decomposition
+`C(t+1) = f² C(t) + D` is exact. Lean's
+`seeded_discovery_by_affine_growth` propagates an affine lower bound
+from initialization. It uses a nonnegative lower bound on the radial
+factor, a lower bound on the offset energy for that factor, and a
+residual upper bound. The forecast lemma takes coordinatewise error
+intervals for the next mean, and even an initially zero mean can gain
+signal from the offset term.
+
+Using the measured radial factors alone yields a floor of 103.39 at
+285, first overtaking the measured residual at 305. The resulting
+log-energy deficit at 285 is 0.867. The first 20 updates contribute
+0.701 of this deficit, about 81%. With the measured energy at 20 as
+the starting value and the subsequent measured radial factors, the
+numerical deadline is 287. The signed projection on the centered
+correct-class direction chosen before training accounts for 12.52 of
+the 246.05 coherent energy at 285 and never reaches the residual in
+the saved run. The forecast needs directions across the full mean
+profile.
+
+The first update admits a direct numerical test from the seed. With
+both moments and the AdamW clock initialized to zero, the coordinate
+displacement is `−η(decay w + g/(|g| + ε))` for the actual first
+minibatch gradient `g`. The Lean scalar first-step identity already
+checks this reduction. The tangent along this displacement forecasts
+an orthogonal contribution of `2.305e-5` against the full trial step's
+`2.377e-5`. The maximum coordinate error in the next mean is
+`1.683e-4`. The trial step agrees with the saved first mean to about
+`1e-14` per coordinate. The measured error, used as a uniform budget
+in the forecast inequality, would retain a positive driving term of
+`1.502e-5`. This one-step experiment measures how tight a useful
+error bound must be.
+
+Using the common first-step denominator, the uniform-minus-label and
+softmax-minus-uniform terms each put about `0.0275` energy into the
+perpendicular component of the mean tangent. They point in almost
+opposite directions. Their joint perpendicular energy is
+`2.31e-5`. The estimate uses the two smaller central-difference
+scales reported by the probe. Forecasting the first-step source
+requires preserving this signed cancellation through the
+preconditioner and network.
+
 The remaining proof obligation is an independently verified invariant
 giving useful update and remainder bounds from seed 421. The measured
 crossing at 285 and the split of the saved updates are numerical
@@ -330,6 +374,8 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery pressure=true damping=true from=0 to=20 > runs/discovery-damping-initial.csv
 ./target/release/capri-nano discovery pressure=true damping=true from=230 to=300 > runs/discovery-damping.csv
 ./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
+./target/release/capri-nano discovery growth=radial > runs/discovery-growth.csv
+./target/release/capri-nano discovery growth=initial > runs/discovery-growth-initial.csv
 ```
 
 Check the comparison theorem from the repository root.
@@ -339,6 +385,7 @@ LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Config
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Discovery
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Residual.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CoherentGrowth.lean
 ```
 
 ## Reproduction
