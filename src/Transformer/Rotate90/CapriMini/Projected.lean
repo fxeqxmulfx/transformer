@@ -5,7 +5,8 @@ public import Transformer.Rotate90.CapriMini.Replay
 /-!
 # capri-mini with an independent inner FFN width
 
-Source is “Inner FFN width at depth 256” in
+Sources are “Inner FFN width at depth 256” and
+“Projected FFN at depth three on modular division” in
 `experiments/rotate90_analytic/README.md` and the native model in
 `src/engine/projected.rs` of that experiment at `1e08ebad`. This is the
 real-arithmetic model. The residual width is even for the quarter-turn.
@@ -66,6 +67,15 @@ noncomputable def hidden (w : Weights pairs ffnWidth depth) (a b : Token)
 noncomputable def logit (w : Weights pairs ffnWidth depth) (a b q : Token)
     (middlePasses : ℕ+ := 1) : ℝ :=
   tiedReadout (embedding w) (hidden w a b middlePasses) q
+
+/-- One pass applies each stored projected block once, in the order of
+`ProjectedStack::forward` in the native modular-division sweeps. -/
+theorem hidden_once (w : Weights pairs ffnWidth depth) (a b : Token) :
+    hidden w a b 1 =
+      rmsNorm epsilon ((List.finRange (depth : ℕ)).foldl
+        (fun x j => block (residualGain depth) (upMatrix w j) (downMatrix w j) x)
+        (tiedInput (embedding w) a b)) := by
+  simp only [hidden, Replay.primal, Replay.applyStack_once]
 
 /-- Parameter count for the rectangular FFN in “Inner FFN width at depth 256”
 of the experiment README. -/
@@ -128,6 +138,17 @@ noncomputable def initialWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
     Weights pairs ffnWidth depth :=
   fun i => SiLU.normalEntry (SiLU.weightSeed seed) (coordinateOffset i) (initialVariance i)
 
+/-- The projected sweeps use the same seeded embedding-he table across FFN
+widths and depths. In the real model it is also the original square model's
+embedding-he table, by the shared table offsets and variances. -/
+theorem embedding_initialWeights (seed : UInt32) :
+    embedding (initialWeights pairs ffnWidth depth seed) =
+      Paired.embedding (Paired.initialWeights pairs depth seed) := by
+  funext token i
+  change SiLU.normalEntry (SiLU.weightSeed seed) (token.val * Paired.width pairs +
+      Paired.channelOffset i) (Paired.initialVariance pairs) = _
+  rfl
+
 example : Fintype.card (Coordinate 16 64 256) = 1051680 := by
   rw [card_coordinate]
   decide
@@ -139,6 +160,23 @@ example : Fintype.card (Coordinate 16 128 256) = 2100256 := by
 example : Fintype.card (Coordinate 16 256 256) = 4197408 := by
   rw [card_coordinate]
   decide
+
+example : Fintype.card (Coordinate 16 64 3) = 15392 := by
+  rw [card_coordinate]
+  decide
+
+example : Fintype.card (Coordinate 16 128 3) = 27680 := by
+  rw [card_coordinate]
+  decide
+
+example : Fintype.card (Coordinate 16 256 3) = 52256 := by
+  rw [card_coordinate]
+  decide
+
+example (seed : UInt32) :
+    embedding (initialWeights 16 64 3 seed) = embedding (initialWeights 16 256 256 seed) := by
+  rw [embedding_initialWeights, embedding_initialWeights]
+  rfl
 
 example : coordinateOffset (.inr (0, .inr (0, (0, 0))) : Coordinate 16 95 256) =
     3104 + 32 * 95 := by decide

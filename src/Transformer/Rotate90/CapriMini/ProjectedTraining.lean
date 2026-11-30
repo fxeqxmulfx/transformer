@@ -13,7 +13,7 @@ with the native zero derivative at the ReLU kink. It reuses capri-mini's
 seeded split, batch order and scalar AdamW recurrence. The equations
 are in real arithmetic with an optimizer trajectory indexed by updates.
 Middle-layer replay uses the single-row adaptation of Capri's topology
-in `CapriMini.Replay`. The original experiment uses one pass.
+in `CapriMini.Replay`. Both modular-division sweeps use one pass.
 -/
 
 @[expose] public section
@@ -73,7 +73,8 @@ structure RunConfig extends CapriMini.RunConfig where
   ffnWidth : ℕ+
   middlePasses : ℕ+ := 1
 
-/-- W32 Fast AdamW, as used in the depth-256 comparison, with a projected FFN. -/
+/-- W32 Fast AdamW for the projected FFN. The rate ramps up for ten updates
+and then stays at the peak, as in `Engine::update` of the native benchmark. -/
 noncomputable def fast (ffnWidth : ℕ+) (depth : ℕ+ := 16) (seed : UInt32 := 11)
     (budget : ℕ+ := 20000) (middlePasses : ℕ+ := 1) : RunConfig :=
   { toRunConfig := CapriMini.fast depth seed budget, ffnWidth, middlePasses }
@@ -122,5 +123,53 @@ noncomputable def step {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
 noncomputable def run (cfg : RunConfig) : ℕ → Option (RunState cfg)
   | 0 => initial cfg
   | completed + 1 => (run cfg completed).bind (step completed)
+
+/-- Change the evaluation cap without changing the model, sampler or AdamW profile. -/
+def RunConfig.withBudget (cfg : RunConfig) (budget : ℕ+) : RunConfig :=
+  { cfg with toRunConfig := { cfg.toRunConfig with budget } }
+
+/-- The optimizer buffers and the sampler depend on the model shape and split. -/
+def RunState.withBudget {cfg : RunConfig} (s : RunState cfg) (budget : ℕ+) :
+    RunState (cfg.withBudget budget) :=
+  ⟨s.table, s.sampler, s.optimizer⟩
+
+/-- In the projected division sweeps, Fast AdamW has a fixed ten-update ramp.
+Changing the cap leaves both the learning rate and the entire real trajectory
+unchanged, including the sampler and bias-correction clock. This is before
+applying the scheduled evaluation and stopping rule. -/
+theorem run_withBudget_fast (cfg : RunConfig) (h : cfg.schedule = .fast)
+    (budget : ℕ+) (stepIndex : ℕ) :
+    run (cfg.withBudget budget) stepIndex =
+      (run cfg stepIndex).map (fun s => s.withBudget budget) := by
+  induction stepIndex with
+  | zero =>
+    simp only [run, initial, CapriMini.initial, RunConfig.withBudget, RunState.withBudget]
+    cases SiLU.splitOrder cfg.splitSeed <;>
+      cases SiLU.firstShuffle cfg.trainingSize.rows
+        (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) <;> rfl
+  | succ completed ih =>
+    rw [run, run, ih]
+    cases run cfg completed with
+    | none => rfl
+    | some s =>
+      change step completed (s.withBudget budget) =
+        (step completed s).map (fun next => next.withBudget budget)
+      unfold step
+      change (scheduledBatch cfg.trainingSize completed s.table s.sampler).map
+          (stepFromBatch completed (s.withBudget budget)) =
+        ((scheduledBatch cfg.trainingSize completed s.table s.sampler).map
+          (stepFromBatch completed s)).map (fun next => next.withBudget budget)
+      cases scheduledBatch cfg.trainingSize completed s.table s.sampler with
+      | none => rfl
+      | some out =>
+        simp [stepFromBatch, RunConfig.withBudget, RunState.withBudget,
+          h, Schedule.rate, Schedule.cooldownStart, Schedule.warmup]
+        funext i
+        cases i <;> rfl
+
+example (ffnWidth : ℕ+) :
+    run (fast ffnWidth 3 11 32000) 8000 =
+      (run (fast ffnWidth 3 11 8000) 8000).map (fun s => s.withBudget 32000) :=
+  run_withBudget_fast (fast ffnWidth 3 11 8000) rfl 32000 8000
 
 end Transformer.Rotate90.CapriMini.Projected

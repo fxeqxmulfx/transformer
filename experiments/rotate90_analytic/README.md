@@ -813,14 +813,25 @@ Each seed splits all 9,312 equations into equal train and held-out sets.
 The three mask-92, W32 blocks all use the projected FFN and retain their
 normalized residual. The input is `E[a] + J(E[b])` and the readout is tied
 to `E`. Each stored block runs once. For each seed the widths share the
-split, minibatch order and `embedding-he` table. Training uses constant
-Fast AdamW at `0.1`. Scoring covers the entire held-out set at initialization
-and every ten updates. Each run stops at the first perfect score or its cap.
+split, minibatch order and `embedding-he` table. Fast AdamW warms up
+linearly to `0.1` over ten updates and then holds that rate. Scoring covers
+the entire held-out set at initialization, every ten updates and at the cap.
+Each run stops at the first perfect score or its cap.
 
 The first sweep caps each run at 8,000 updates. The 32,000-update sweep
 reuses perfect runs and reruns every unfinished case from its original
 seed. The step, correct count and mean loss matched at every evaluation
 of the shared prefix. The GPU was an RTX 3050 Laptop GPU.
+
+In Lean, `CapriMini.Projected.fast 256 3 11 32000` specifies the extended
+width-256 run with one pass. The
+[training formalization](../../src/Transformer/Rotate90/CapriMini/ProjectedTraining.lean)
+proves that changing the Fast cap preserves the exact-real weights,
+sampler and optimizer buffers at each update. The
+[evaluation formalization](../../src/Transformer/Rotate90/CapriMini/ProjectedEvaluation.lean)
+defines the full held-out loss and count, scheduled first hits, the
+earliest peak and stopping. The measured scores below come from BF16
+forward products and FP32 optimization on the GPU.
 
 Each score counts correct predictions out of 4,656. The 8,000-update
 column uses the final evaluation of the first sweep, including early

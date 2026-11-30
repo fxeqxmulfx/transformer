@@ -14,7 +14,7 @@ public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
 public import Transformer.Rotate90.CapriMini.ReplayTraining
-public import Transformer.Rotate90.CapriMini.ProjectedTraining
+public import Transformer.Rotate90.CapriMini.ProjectedEvaluation
 public import Transformer.Rotate90.CapriMini.Lookup
 public import Transformer.Rotate90.CapriMini.AdamWBounds
 public import Transformer.Rotate90.CapriMini.ExpBounds
@@ -93,8 +93,10 @@ and depth, with mask 92, tied readout and depth-scaled writes. The tied
 embedding and FFN both start with He variance `2/width`. The seeded
 AdamW trajectories include W32 Fast, WSD and the W12 × 8 polish run.
 `CapriMini.Projected` adds an independent positive inner FFN width for
-the two-projection model. It specifies the native weight layout, the two
-fan-in variances and the real-arithmetic AdamW trajectory.
+the two-projection ReLU model. It specifies the native weight layout, the two
+fan-in variances, the real-arithmetic AdamW trajectory and the held-out
+cadence and stopping rule for modular division. A change to the Fast
+profile's cap preserves the underlying optimizer trajectory.
 Both block types admit additive middle-layer replay with a configurable
 pass budget at depths of three or more.
 `CapriMini.Lookup` uses that topology for N-Hop Lookup with one
