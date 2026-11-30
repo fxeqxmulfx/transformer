@@ -2,6 +2,7 @@ mod big;
 mod cert;
 mod data;
 mod grid;
+mod harmonics;
 mod kernels;
 mod model;
 mod radius;
@@ -132,8 +133,14 @@ fn main() -> Outcome {
             cert::run(list(&args, "seed", "421")[0], &dir, (p > 0).then_some(p), list(&args, "until", "467")[0])
         }
         Some("wrong") => cert::wrong(list(&args, "seed", "421")[0], &list::<String>(&args, "dir", "runs/cert")[0]),
+        Some("harmonics") => harmonics::run(
+            list(&args, "seed", "421")[0],
+            &list::<String>(&args, "dir", "runs/cert")[0],
+            list(&args, "select", "465")[0],
+            &list(&args, "steps", "465,466,467"),
+        ),
         Some("search") => search::search(&args),
         Some("fast") => search::fast(&args),
-        _ => Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong key=value...".into()),
+        _ => Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics key=value...".into()),
     }
 }

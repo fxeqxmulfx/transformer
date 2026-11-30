@@ -55,6 +55,73 @@ it: 467 update modules, 467 wrong rows and 24 held-out modules, with `#print axi
 of summed module time. The memory in use on the machine, sampled during the
 build and partly due to another one, was 86 GB at most. Its object files take 83 GB.
 
+## Multiplicative character readout
+
+The additive phase matrix of division, `exp(2πi(a/b)/97)`, has orthogonal
+columns. Its 96 singular values are all `√97`, so a minimum-nuclear-norm
+completion from this training half cannot recover that matrix. On the nonzero
+residues, each multiplicative character instead gives an outer product
+`χ(a/b) = χ(a) conj(χ(b))`. The two statements concern encodings of the same
+division task. See the [flat division kernel](../../src/Transformer/Grokking/FlatSpectrum/TablePart/DivFlat.lean#L64)
+and [character code](../../src/Transformer/Grokking/FlatSpectrum/FeatureCodes/PoweredDivision.lean#L39).
+
+The forward-only probe takes the Fourier transform of each saved state's 96
+nonzero-class logits, in the order of discrete logs to base 5 modulo 97.
+It keeps the mean of these logits and the original zero-class logit. On the
+training rows with nonzero answers, it fits one complex amplitude per harmonic
+against the known quotient phase. The squared fitted amplitude, counting both
+members of a conjugate pair, ranks the modes at the selection checkpoint.
+At every evaluated checkpoint the probe reconstructs logits from prefixes of
+this fixed order, and reports the fraction of nonconstant Fourier energy
+retained and explained by the fitted quotient phases on held-out nonzero rows.
+The phase amplitudes are used only for ranking and measuring alignment. The
+reconstruction uses each row's actual Fourier coefficients. The probe checks
+that the complete bank reconstructs the original logits and their score.
+
+| Update | Raw held-out correct | Raw minimum margin | Four-mode held-out correct | Four-mode minimum margin |
+| ---: | ---: | ---: | ---: | ---: |
+| 465 | 4655 / 4656 | −0.261259 | 4656 / 4656 | 0.012848 |
+| 466 | 4654 / 4656 | −0.458848 | 4656 / 4656 | 0.088710 |
+| 467 | 4656 / 4656 | 0.026270 | 4656 / 4656 | 0.150226 |
+
+The four frequencies, `31, 29, 14, 34`, are the top four in the training-only
+rankings at both 465 and 466. The full scan of states 0 through 467 found 465
+to be the first perfect held-out state for this fixed bank. At 465 the
+projection retains 98.12% of the nonconstant held-out energy on nonzero
+answers, and the fitted rank-one quotient patterns explain 89.41% of that
+retained energy. The ranking from 467 swaps 34 and 28. Its top five first
+give a perfect held-out score at 466.
+
+Scanning all prefixes of the ranking from 467 gives an earlier isolated
+perfect score at update 430 with 18 modes and minimum margin 0.067661. The
+raw model gets 4637 of 4656 at that update. When ranked on the training rows
+at 430 itself, every prefix misses at least one held-out row. The 430 result
+uses the later ranking and a search across prefixes. These projections
+are binary64 measurements on saved model outputs. The Lean certificate
+establishes the first-perfect result for the raw exact-real trajectory.
+
+For prime sampling at a fixed nonzero denominator, the same 96 characters
+diagonalize the quotient-frequency weights. The normalized sample Gram has
+eigenvalues `96 p_X(q)`, where `p_X(q)` is the fraction of eligible primes at
+most `X` with quotient `q`. The vendored Dirichlet GRH proof bounds the deviation
+from one by `O(log² X / √X)`. This bounds the conditioning of any retained
+character subspace via restriction of the Gram quadratic form. It also
+controls the change in mean squared alignment error under prime weighting
+for a frozen checkpoint, since the squared residual at fixed denominator is
+a nonnegative function of the quotient. The probe measures the original
+shuffled residue split. See the [Gram theorem](../../src/Transformer/Grokking/FiniteRecovery/PrimeDivision/CharacterGram.lean#L100).
+
+Run the probe from this folder with the saved states in `runs/cert`.
+
+```sh
+cargo build --locked --release
+./target/release/capri-nano harmonics select=467 steps=466,467 > runs/harmonics.csv
+./target/release/capri-nano harmonics select=466 steps="$(seq -s, 0 467)" > runs/harmonics-trajectory-select-466.csv
+./target/release/capri-nano harmonics select=467 steps="$(seq -s, 0 467)" > runs/harmonics-trajectory.csv
+./target/release/capri-nano harmonics select=465 steps=464,465,466,467 > runs/harmonics-select-465.csv
+./target/release/capri-nano harmonics select=430 steps=429,430,431,466,467 > runs/harmonics-select-430.csv
+```
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:

@@ -161,8 +161,8 @@ impl Model {
         }
         loss
     }
-    /// The gap of each row's answer over its competitors, until `stop` of one.
-    pub fn gaps(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(f64) -> bool) {
+    /// Visit the unpadded logits in input order, stopping when the callback returns true.
+    pub fn visit_logits(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(Row, &[f64]) -> bool) {
         for part in rows.chunks(BATCH) {
             let mut padded = part.to_vec();
             while padded.len() % 4 != 0 {
@@ -170,14 +170,15 @@ impl Model {
             }
             self.forward(w, &padded, s);
             for (k, r) in part.iter().enumerate() {
-                let z = &s.z[k * Q..][..P];
-                let t = z[r[2] as usize];
-                let c = z.iter().enumerate().filter(|(q, _)| *q as u32 != r[2]).fold(f64::MIN, |m, (_, v)| m.max(*v));
-                if stop(t - c) {
+                if stop(*r, &s.z[k * Q..][..P]) {
                     return;
                 }
             }
         }
+    }
+    /// The gap of each row's answer over its competitors, until `stop` of one.
+    pub fn gaps(&self, w: &[f64], rows: &[Row], s: &mut Scratch, mut stop: impl FnMut(f64) -> bool) {
+        self.visit_logits(w, rows, s, |r, z| stop(gap(z, r[2] as usize)));
     }
     pub fn score(&self, w: &[f64], rows: &[Row], s: &mut Scratch) -> (usize, f64) {
         let (mut ok, mut worst) = (0, f64::MAX);
@@ -197,4 +198,9 @@ impl Model {
         });
         ok
     }
+}
+
+pub fn gap(scores: &[f64], answer: usize) -> f64 {
+    let rival = scores.iter().enumerate().filter(|&(q, _)| q != answer).fold(f64::MIN, |m, (_, v)| m.max(*v));
+    scores[answer] - rival
 }

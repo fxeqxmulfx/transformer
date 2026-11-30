@@ -469,7 +469,7 @@ fn start(path: &str, p: usize) -> std::io::Result<State> {
 }
 
 /// The weights in binary64, in the order of the initializer.
-fn weights(s: &State) -> Vec<f64> {
+pub(crate) fn weights(s: &State) -> Vec<f64> {
     let of = |g: &Group| (0..g.w.rows() * D).map(|k| to_f64(s.p, &g.w.big(k / D, k % D))).collect::<Vec<_>>();
     s.groups.iter().flat_map(of).collect()
 }
