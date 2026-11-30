@@ -34,12 +34,12 @@ fn rounded(x: f64) -> f64 {
 }
 
 /// Exact FP64 factors are available for a central-difference check of the adjoints.
-fn factor<const BF16: bool>(x: f64) -> f64 {
+pub(super) fn factor<const BF16: bool>(x: f64) -> f64 {
     if BF16 { rounded(x) } else { x }
 }
 
 /// `x` after its RMSNorm if it is `on`, and the reciprocal RMS.
-fn norm(x: &[f64], on: bool) -> (Vec<f64>, f64) {
+pub(super) fn norm(x: &[f64], on: bool) -> (Vec<f64>, f64) {
     if !on {
         return (x.to_vec(), 1.0);
     }
@@ -49,7 +49,7 @@ fn norm(x: &[f64], on: bool) -> (Vec<f64>, f64) {
 }
 
 /// The gradient before a norm, from the gradient `g` at its output `y`.
-fn adjoint(g: &[f64], y: &[f64], inv: f64, on: bool) -> Vec<f64> {
+pub(super) fn adjoint(g: &[f64], y: &[f64], inv: f64, on: bool) -> Vec<f64> {
     if !on {
         return g.to_vec();
     }
@@ -71,15 +71,37 @@ struct Layer {
     inv_act: f64,
 }
 
-/// The activations of one row.
-struct Pass {
-    layers: Vec<Layer>,
+/// What the readout of a row keeps for its backward pass.
+pub(super) struct Head {
     h: Vec<f64>,
     inv_h: f64,
     /// The normalized class rows, the scores and the reciprocal RMS of the scores.
     keys: Vec<Vec<f64>>,
     z: Vec<f64>,
     inv_z: f64,
+}
+
+impl Head {
+    /// Loss, whether the equation is right, and the gap between its two highest scores.
+    pub fn score(&self, row: Row) -> (f64, bool, f64) {
+        let z = &self.z;
+        let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
+        let first = z.iter().position(|v| *v == max).unwrap();
+        let mut sorted = z.clone();
+        sorted.sort_by(f64::total_cmp);
+        (
+            max - z[row[2] as usize] + total.ln(),
+            first == row[2] as usize,
+            sorted[P - 1] - sorted[P - 2],
+        )
+    }
+}
+
+/// The activations of one row.
+struct Pass {
+    layers: Vec<Layer>,
+    head: Head,
 }
 
 /// The weights of a mask in FP64: the rows of E, and then the layers' matrices.
@@ -135,12 +157,86 @@ impl<'a> Plain<'a> {
             .collect()
     }
 
-    fn forward<const BF16: bool>(&self, row: Row, scale: f64) -> Pass {
+    /// The rows of the first layer's input.
+    pub fn embedding(&self, row: Row) -> Vec<f64> {
         let [a, b, _] = row.map(|v| v as usize);
         let numerator = norm(&self.word(a), self.on(Placement::NUMERATOR)).0;
         let denominator = norm(&self.word(b), self.on(Placement::DENOMINATOR)).0;
         let rotated = Self::rotate(&denominator);
-        let mut x: Vec<f64> = numerator.iter().zip(&rotated).map(|(a, b)| a + b).collect();
+        numerator.iter().zip(&rotated).map(|(a, b)| a + b).collect()
+    }
+
+    /// The scores of the last layer's output.
+    pub fn head<const BF16: bool>(&self, x: &[f64]) -> Head {
+        let (h, inv_h) = norm(x, self.on(Placement::HIDDEN));
+        let keys: Vec<Vec<f64>> = (0..P)
+            .map(|q| norm(&self.word(q), self.on(Placement::CLASS)).0)
+            .collect();
+        let raw: Vec<f64> = keys
+            .iter()
+            .map(|key| {
+                h.iter()
+                    .zip(key)
+                    .map(|(h, k)| factor::<BF16>(*h) * factor::<BF16>(*k))
+                    .sum()
+            })
+            .collect();
+        let (z, inv_z) = norm(&raw, self.on(Placement::LOGITS));
+        Head {
+            h,
+            inv_h,
+            keys,
+            z,
+            inv_z,
+        }
+    }
+
+    /// The loss of a row in a batch and the gradient at the last layer's output. `keys` takes what
+    /// the row adds to the gradient of the class rows.
+    pub fn readout(
+        &self,
+        head: &Head,
+        target: usize,
+        batch: usize,
+        keys: &mut [f64],
+    ) -> (f64, Vec<f64>) {
+        let max = head.z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = head.z.iter().map(|v| (v - max).exp()).sum();
+        let loss = (max - head.z[target] + total.ln()) / batch as f64;
+        let mut dz: Vec<f64> = head.z.iter().map(|v| (v - max).exp() / total).collect();
+        dz[target] -= 1.0;
+        dz.iter_mut().for_each(|v| *v /= batch as f64);
+        let dz = adjoint(&dz, &head.z, head.inv_z, self.on(Placement::LOGITS));
+        let mut dh = vec![0.0; self.width];
+        for q in 0..P {
+            for k in 0..self.width {
+                dh[k] += dz[q] * head.keys[q][k];
+                keys[q * self.width + k] += dz[q] * head.h[k];
+            }
+        }
+        let g = adjoint(&dh, &head.h, head.inv_h, self.on(Placement::HIDDEN));
+        (loss, g)
+    }
+
+    /// The gradient at a layer's input, from the gradient `dn` at the rows that its product takes
+    /// and the gradient `g` at the skip path.
+    pub fn input_adjoint(&self, g: &[f64], dn: &[f64], x: &[f64], inv_x: f64) -> Vec<f64> {
+        let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
+        let (mut through, mut raw) = (vec![0.0; x.len()], vec![0.0; x.len()]);
+        for i in 0..x.len() {
+            (if ffn { &mut through } else { &mut raw })[i] += dn[i];
+            (if skip { &mut through } else { &mut raw })[i] += g[i];
+        }
+        if !(ffn || skip) {
+            return raw;
+        }
+        let y: Vec<f64> = x.iter().map(|v| v * inv_x).collect();
+        let back = adjoint(&through, &y, inv_x, true);
+        back.iter().zip(&raw).map(|(a, b)| a + b).collect()
+    }
+
+    fn forward<const BF16: bool>(&self, row: Row, scale: f64) -> Pass {
+        let mut x = self.embedding(row);
         let mut layers = Vec::new();
         for layer in 0..self.depth {
             let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
@@ -172,28 +268,8 @@ impl<'a> Plain<'a> {
                 inv_act,
             });
         }
-        let (h, inv_h) = norm(&x, self.on(Placement::HIDDEN));
-        let keys: Vec<Vec<f64>> = (0..P)
-            .map(|q| norm(&self.word(q), self.on(Placement::CLASS)).0)
-            .collect();
-        let raw: Vec<f64> = keys
-            .iter()
-            .map(|key| {
-                h.iter()
-                    .zip(key)
-                    .map(|(h, k)| factor::<BF16>(*h) * factor::<BF16>(*k))
-                    .sum()
-            })
-            .collect();
-        let (z, inv_z) = norm(&raw, self.on(Placement::LOGITS));
-        Pass {
-            layers,
-            h,
-            inv_h,
-            keys,
-            z,
-            inv_z,
-        }
+        let head = self.head::<BF16>(&x);
+        Pass { layers, head }
     }
 
     /// Loss, whether the equation is right, and the gap between its two highest scores.
@@ -202,17 +278,7 @@ impl<'a> Plain<'a> {
     }
 
     pub fn score_at<const BF16: bool>(&self, row: Row, scale: f64) -> (f64, bool, f64) {
-        let z = self.forward::<BF16>(row, scale).z;
-        let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
-        let first = z.iter().position(|v| *v == max).unwrap();
-        let mut sorted = z.clone();
-        sorted.sort_by(f64::total_cmp);
-        (
-            max - z[row[2] as usize] + total.ln(),
-            first == row[2] as usize,
-            sorted[P - 1] - sorted[P - 2],
-        )
+        self.forward::<BF16>(row, scale).head.score(row)
     }
 
     /// Unscaled FFN output propagated through the realized skip gains and final RMSNorm.
@@ -228,7 +294,7 @@ impl<'a> Plain<'a> {
                 *total = skip * *total + branch;
             }
         }
-        response.iter_mut().for_each(|v| *v *= pass.inv_h);
+        response.iter_mut().for_each(|v| *v *= pass.head.inv_h);
         response
     }
 
@@ -269,21 +335,9 @@ impl<'a> Plain<'a> {
         };
         for &row in rows {
             let pass = self.forward::<BF16>(row, scale);
-            let max = pass.z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let total: f64 = pass.z.iter().map(|v| (v - max).exp()).sum();
-            gradient.loss += (max - pass.z[row[2] as usize] + total.ln()) / batch as f64;
-            let mut dz: Vec<f64> = pass.z.iter().map(|v| (v - max).exp() / total).collect();
-            dz[row[2] as usize] -= 1.0;
-            dz.iter_mut().for_each(|v| *v /= batch as f64);
-            let dz = adjoint(&dz, &pass.z, pass.inv_z, self.on(Placement::LOGITS));
-            let mut dh = vec![0.0; self.width];
-            for q in 0..P {
-                for k in 0..self.width {
-                    dh[k] += dz[q] * pass.keys[q][k];
-                    gradient.keys[q * self.width + k] += dz[q] * pass.h[k];
-                }
-            }
-            let mut g = adjoint(&dh, &pass.h, pass.inv_h, self.on(Placement::HIDDEN));
+            let (loss, mut g) =
+                self.readout(&pass.head, row[2] as usize, batch, &mut gradient.keys);
+            gradient.loss += loss;
             for layer in (0..depth).rev() {
                 let kept = &pass.layers[layer];
                 gradient.scale[layer] += g.iter().zip(&kept.act).map(|(g, b)| g * b).sum::<f64>();
@@ -303,27 +357,7 @@ impl<'a> Plain<'a> {
                             kept.n[k] * dpre[j];
                     }
                 }
-                let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
-                let (mut through, mut raw) = (vec![0.0; self.width], vec![0.0; self.width]);
-                for i in 0..self.width {
-                    if ffn {
-                        through[i] += dn[i];
-                    } else {
-                        raw[i] += dn[i];
-                    }
-                    if skip {
-                        through[i] += g[i];
-                    } else {
-                        raw[i] += g[i];
-                    }
-                }
-                if ffn || skip {
-                    let y: Vec<f64> = kept.x.iter().map(|v| v * kept.inv_x).collect();
-                    let back = adjoint(&through, &y, kept.inv_x, true);
-                    g = back.iter().zip(&raw).map(|(a, b)| a + b).collect();
-                } else {
-                    g = raw;
-                }
+                g = self.input_adjoint(&g, &dn, &kept.x, kept.inv_x);
             }
             gradient.draws.extend(g);
         }
@@ -402,10 +436,10 @@ fn propagated_response_recovers_the_residual_readout() {
                 let pass = plain.forward::<true>(row, scale);
                 let response = plain.propagated_response(&pass);
                 let skip =
-                    pass.layers.iter().map(|layer| layer.inv_x).product::<f64>() * pass.inv_h;
+                    pass.layers.iter().map(|layer| layer.inv_x).product::<f64>() * pass.head.inv_h;
                 for (channel, contribution) in response.into_iter().enumerate() {
                     let reconstructed = skip * pass.layers[0].x[channel] + scale * contribution;
-                    assert!((pass.h[channel] - reconstructed).abs() < 1e-12);
+                    assert!((pass.head.h[channel] - reconstructed).abs() < 1e-12);
                 }
             }
         }

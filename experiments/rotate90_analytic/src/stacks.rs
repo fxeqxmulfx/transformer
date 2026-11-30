@@ -17,7 +17,11 @@ mod energy_calibration;
 mod layout;
 #[cfg(test)]
 mod plain;
+#[cfg(test)]
+mod plain_projected;
 mod program;
+#[cfg(test)]
+mod reference;
 mod run;
 #[cfg(test)]
 mod scale_gradient;
@@ -148,7 +152,7 @@ pub(crate) struct Stacks {
     matrix_tiles: Buffer<f32>,
     fragments: Buffer<u32>,
     /// The gradients of the matrices, of the keys, and at the operands of each row of a batch. The
-    /// projected layout has those of one layer, whose weights are updated with it.
+    /// projected layout has no matrices here: `train_projected` keeps a layer's in shared memory.
     grads: Buffer<f32>,
     dkeys: Buffer<f32>,
     draws: Buffer<f32>,
@@ -197,7 +201,7 @@ impl Stacks {
             fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
             grads: cuda.alloc(match layout {
                 Layout::Square => 2 * slots * length,
-                Layout::Projected64 => slots * layout.tiles() * gpu::W * gpu::W,
+                Layout::Projected64 => 4,
             })?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
             draws: cuda.alloc(slots * gpu::BATCH_ROWS * gpu::W)?,

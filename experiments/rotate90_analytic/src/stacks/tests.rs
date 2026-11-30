@@ -7,6 +7,7 @@ use crate::initialization::Initialization;
 use crate::sweep::Placement;
 use kernite_cuda::Ptr;
 
+mod kernels;
 mod projected;
 
 /// The masks of the kernel tests: each site alone, every pair of them in some mask, and all.
@@ -63,17 +64,15 @@ fn schedule_of(cuda: &Cuda, count: usize) -> Result<(Schedule, Vec<Row>)> {
     Ok((schedule, batch))
 }
 
-/// Whether `forward` losses and hits agree with the FP64 reference, row by row.
-#[test]
-#[ignore = "requires NVIDIA CUDA"]
-fn gpu_scores_match_the_fp64_stack() -> Result<()> {
-    const DEPTH: usize = 3;
-    let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
-    let schedule_rows = rows(HALF, 8);
-    let tokens = stacks.cuda.upload(&padded(&schedule_rows))?;
-    let slots = MASKS.len();
-    let row_losses = stacks.cuda.alloc::<f32>(slots * SCORE_LIST)?;
-    let row_hits = stacks.cuda.alloc::<u32>(slots * SCORE_LIST)?;
+/// The loss and whether it is right of every equation of every slot, as `score` probes them. The
+/// slots must be fresh: the score is of the weights before any update.
+pub(super) fn probe_scores(stacks: &Stacks, equations: &[Row]) -> Result<(Vec<f32>, Vec<u32>)> {
+    let slots = stacks.slots;
+    let tokens = stacks.cuda.upload(&padded(equations))?;
+    let mut row_losses = stacks.cuda.alloc::<f32>(slots * SCORE_LIST)?;
+    let mut row_hits = stacks.cuda.alloc::<u32>(slots * SCORE_LIST)?;
+    row_losses.zero()?;
+    row_hits.zero()?;
     unsafe {
         stacks.kernels.score::<true, 1>(
             Grid::new(slots as u32 * PER_SLOT, gpu::SCORE_ROWS as u32),
@@ -88,7 +87,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
             stacks.bases.ptr(),
             tokens.ptr(),
             HALF as u32,
-            DEPTH as u32,
+            stacks.depth as u32,
             PER_SLOT,
             0,
             1,
@@ -99,7 +98,17 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
             stacks.channel_mean,
         )?;
     }
-    let (losses, hits) = (row_losses.read()?, row_hits.read()?);
+    Ok((row_losses.read()?, row_hits.read()?))
+}
+
+/// Whether `forward` losses and hits agree with the FP64 reference, row by row.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_scores_match_the_fp64_stack() -> Result<()> {
+    const DEPTH: usize = 3;
+    let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
+    let schedule_rows = rows(HALF, 8);
+    let (losses, hits) = probe_scores(&stacks, &schedule_rows)?;
     let partial_losses = stacks.losses.read()?;
     let partial_hits = stacks.hits.read()?;
     let mut worst_row = 0.0f64;

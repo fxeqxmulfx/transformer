@@ -63,8 +63,8 @@ pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout, sms: u
     let floats = match layout {
         // the weights, their moments, the best ones and two gradients, and the matrices in FP32
         Layout::Square => 6 * length + matrices * w * w,
-        // the gradients are of one layer
-        Layout::Projected64 => 4 * length + layout.tiles() * w * w,
+        // the gradients are in shared memory
+        Layout::Projected64 => 4 * length,
     } + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
         + gpu::BATCH_ROWS * w // the gradients at the operands
         + 128 * w // the keys in FP32

@@ -1745,6 +1745,7 @@ pub mod kernels {
     fn back_product<const TILE: usize, const PAIR: bool>(
         dn: [f32; 32],
         other: [f32; 32],
+        idle: pred,
         t: u32,
         base: u32,
     ) {
@@ -1759,6 +1760,9 @@ pub mod kernels {
             mad.lo.u32(at[e], at[e], 16, buffer);
         }
         mov.u32(left, 4);
+        if idle {
+            bra.uni(no_rows);
+        }
         label(columns);
         for e in 0..8 {
             let (d, a, b): ([f32; 4], [f32; 8], [f32; 8]);
@@ -1796,11 +1800,12 @@ pub mod kernels {
         if more {
             bra.uni(columns);
         }
+        label(no_rows);
     }
 
     /// The gradient of a matrix of 32 columns over the warp's 32 rows: `acc[8 e + m]` is of the
     /// lane's channel `m` and column `8 e + r0`.
-    fn weight_gradient(acc: [f32; 32], t: u32, base: u32) {
+    fn weight_gradient(acc: [f32; 32], idle: pred, t: u32, base: u32) {
         let (turn, more): (u32, pred);
         let (buffer, r0, c, d_line, d_turn): (u32, u32, u32, u32, u32);
         let (x_line, x_turn): ([u32; 2], [u32; 2]);
@@ -1816,6 +1821,9 @@ pub mod kernels {
             mov.f32(acc[j], 0.0);
         }
         mov.u32(turn, 0);
+        if idle {
+            bra.uni(no_rows);
+        }
         label(groups);
         let (d_at, x_at): (u32, [u32; 2]);
         add.u32(d_at, turn, d_turn);
@@ -1852,6 +1860,7 @@ pub mod kernels {
         if more {
             bra.uni(groups);
         }
+        label(no_rows);
     }
 
     /// Put a warp's gradient of a layer's matrix `TILE` in the buffer of its rows, which the warp
@@ -1890,12 +1899,16 @@ pub mod kernels {
             }
         }
         bar.sync(0);
-        ld.shared.v4.f32(
-            (v[0], v[1], v[2], v[3]),
-            [from + SUMS_AT + 4 * W * W * TILE],
-        );
         for e in 0..4 {
-            selp.f32(v[e], v[e], 0.0, second);
+            mov.f32(v[e], 0.0);
+        }
+        if second {
+            ld.shared.v4.f32(
+                (v[0], v[1], v[2], v[3]),
+                [from + SUMS_AT + 4 * W * W * TILE],
+            );
+        }
+        for e in 0..4 {
             add.rn.f32(sum[e], sum[e], v[e]);
         }
         st.shared.v4.f32(
@@ -1996,6 +2009,24 @@ pub mod kernels {
         }
     }
 
+    /// The same, or zero in a warp without rows.
+    fn load_rows_of(x: [f32; 32], at: u64, idle: pred) {
+        for r in 0..4 {
+            for q in 0..2 {
+                let i = 8 * r + 4 * q;
+                for e in 0..4 {
+                    mov.f32(x[i + e], 0.0);
+                }
+                if !idle {
+                    ld.global.v4.f32(
+                        (x[i], x[i + 1], x[i + 2], x[i + 3]),
+                        [at + 512 * (2 * r + q)],
+                    );
+                }
+            }
+        }
+    }
+
     /// The place of a thread's four rows in the saved rows of a layer.
     fn saved_place(at: u64, rows: u64, t: u32) {
         let (warp, lane): (u32, u32);
@@ -2015,18 +2046,6 @@ pub mod kernels {
         setp.ge.u32(idle, row, count);
     }
 
-    /// The part of a warp without rows in the gradients of a layer's matrices.
-    fn idle_backward(second: pred, t: u32, base: u32) {
-        let acc: [f32; 32];
-        for j in 0..32 {
-            mov.f32(acc[j], 0.0);
-        }
-        store_tile_gradient::<2>(acc, second, t, base);
-        store_tile_gradient::<3>(acc, second, t, base);
-        store_tile_gradient::<0>(acc, second, t, base);
-        store_tile_gradient::<1>(acc, second, t, base);
-    }
-
     /// Recompute the inner activations, then backpropagate through both rectangular projections.
     /// `rows` and `layer` are the saved rows and the fragments of the layer, and `base` the shared
     /// memory of the block. The gradients of the matrices are left there, and added to what it has
@@ -2043,6 +2062,7 @@ pub mod kernels {
         pre_on: pred,
         branch_on: pred,
         down_on: pred,
+        idle: pred,
         zero: f32,
         t: u32,
         base: u32,
@@ -2059,7 +2079,7 @@ pub mod kernels {
         }
         if true {
             let (x, skip_scale): ([f32; 32], [f32; 4]);
-            load_rows(x, saved);
+            load_rows_of(x, saved, idle);
             input_norms(
                 inv,
                 input_scale,
@@ -2104,11 +2124,11 @@ pub mod kernels {
         let acc: [f32; 32];
         put_lines::<{ ROWS_AT }, true, true>(left, relu_scale, t, base);
         bar.warp.sync(ALL);
-        weight_gradient(acc, t, base);
+        weight_gradient(acc, idle, t, base);
         store_tile_gradient::<2>(acc, second, t, base);
         put_lines::<{ ROWS_AT }, true, true>(right, relu_scale, t, base);
         bar.warp.sync(ALL);
-        weight_gradient(acc, t, base);
+        weight_gradient(acc, idle, t, base);
         store_tile_gradient::<3>(acc, second, t, base);
         note("the rows of the left half wait in the buffer of the rows");
         put_lines::<{ ROWS_AT }, false, false>(left, relu_scale, t, base);
@@ -2117,7 +2137,7 @@ pub mod kernels {
             mov.f32(dleft[j], 0.0);
             mov.f32(dright[j], 0.0);
         }
-        back_product::<2, true>(dleft, dright, t, base);
+        back_product::<2, true>(dleft, dright, idle, t, base);
         let kept: [f32; 32];
         get_lines::<{ ROWS_AT }>(kept, t, base);
         if !branch_on {
@@ -2138,7 +2158,7 @@ pub mod kernels {
         adjoint_pair(dleft, dright, kept, right, pre_scale);
         label(raw_up);
         let (x, dn): ([f32; 32], [f32; 32]);
-        load_rows(x, saved);
+        load_rows_of(x, saved, idle);
         for j in 0..32 {
             mov.f32(dn[j], 0.0);
         }
@@ -2146,17 +2166,21 @@ pub mod kernels {
         put_lines::<0, false, false>(dleft, relu_scale, t, base);
         put_lines::<{ ROWS_AT }, false, true>(x, input_scale, t, base);
         bar.warp.sync(ALL);
-        weight_gradient(acc, t, base);
+        weight_gradient(acc, idle, t, base);
         store_tile_gradient::<0>(acc, second, t, base);
-        back_product::<0, false>(dn, dn, t, base);
+        back_product::<0, false>(dn, dn, idle, t, base);
         bar.warp.sync(ALL);
         put_lines::<0, false, false>(dright, relu_scale, t, base);
         put_lines::<{ ROWS_AT }, false, true>(x, input_scale, t, base);
         bar.warp.sync(ALL);
-        back_product::<1, false>(dn, dn, t, base);
-        weight_gradient(acc, t, base);
+        back_product::<1, false>(dn, dn, idle, t, base);
+        weight_gradient(acc, idle, t, base);
         store_tile_gradient::<1>(acc, second, t, base);
+        if idle {
+            bra.uni(no_input);
+        }
         input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
+        label(no_input);
     }
 
     /// The gradient `g` of the mean cross-entropy at the last layer's rows `x`, and at the class
@@ -3077,12 +3101,6 @@ pub mod kernels {
         }
         setp.ne.u32(second, step, 0);
         warp_idle(idle, warp, half, count);
-        if !idle {
-            bra.uni(busy);
-        }
-        idle_backward(second, t, base);
-        bra.uni(half_done);
-        label(busy);
         projected_backward(
             g,
             rows,
@@ -3095,12 +3113,12 @@ pub mod kernels {
             pre_on,
             branch_on,
             down_on,
+            idle,
             zero,
             t,
             base,
             channel_mean,
         );
-        label(half_done);
         note("the halves take turns at being first, so they change places once per layer");
         if !two {
             bra.uni(layer_done);
