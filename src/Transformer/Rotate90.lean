@@ -26,6 +26,7 @@ public import Transformer.Rotate90.CapriMini.BatchGradientBounds
 public import Transformer.Rotate90.CapriMini.VarianceBounds
 public import Transformer.Rotate90.CapriMini.RMSBounds
 public import Transformer.Rotate90.CapriMini.SoftmaxBounds
+public import Transformer.Rotate90.CapriMini.Grid
 
 /-!
 # Expressivity and learning for Rotate90 on modular division
@@ -101,4 +102,6 @@ Both block types admit additive middle-layer replay with a configurable
 pass budget at depths of three or more.
 `CapriMini.Lookup` uses that topology for N-Hop Lookup with one
 external table read per pass and a predicted key for each later read.
+`CapriMini.Grid` follows the exact W32 × 4 Fast run of the original square
+model in the kernel.
 -/
