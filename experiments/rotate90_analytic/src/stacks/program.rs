@@ -1374,6 +1374,8 @@ pub mod kernels {
     pub const TRAIN_THREADS: usize = 32 * TRAIN_WARPS;
     /// Bytes of shared memory that the launch of a block has past `exchange`: the sums of its warps.
     pub const TRAIN_SHARED: usize = 4096 * TRAIN_WARPS;
+    /// The same of the four matrices of a projected layer.
+    pub const LAYER_SHARED: usize = 4 * 4 * W * W;
     /// Rows of a batch. A block of `train` has half of them.
     pub const BATCH_ROWS: usize = 512;
     /// Rows of saved activations of a warp for one layer: 32 rows of 32 channels.
@@ -1698,38 +1700,81 @@ pub mod kernels {
     }
 
     /// Add to `dn`, the lane's four rows by eight channels, the products of the rows in an
-    /// exchange buffer and the transpose of a matrix of 32 columns. `lines` is the lane's row
-    /// group in the first eight lines.
-    fn back_product(dn: [f32; 32], lines: [u32; 8], tile: u64) {
-        let (tile_at, left, more): (u64, u32, pred);
+    /// exchange buffer and the transpose of a matrix of 32 columns, which is in the order of the
+    /// tiles in shared memory, at the lane's channels. `lines` is the lane's row group in the
+    /// first eight lines.
+    fn back_product(dn: [f32; 32], lines: [u32; 8], k: u32) {
+        let (k_at, left, more): (u32, u32, pred);
         let at: [u32; 8];
         for e in 0..8 {
             mov.u32(at[e], lines[e]);
         }
-        mov.u64(tile_at, tile);
+        mov.u32(k_at, k);
         mov.u32(left, 4);
         label(columns);
         for e in 0..8 {
-            let (d, k): ([f32; 4], [f32; 8]);
+            let (d, a): ([f32; 4], [f32; 8]);
             ld.shared.v4.f32((d[0], d[1], d[2], d[3]), [at[e]]);
-            ld.global
-                .v4
-                .f32((k[0], k[1], k[2], k[3]), [tile_at + 128 * e]);
-            ld.global
-                .v4
-                .f32((k[4], k[5], k[6], k[7]), [tile_at + 128 * e + 16]);
+            for q in 0..2 {
+                ld.shared.v4.f32(
+                    (a[4 * q], a[4 * q + 1], a[4 * q + 2], a[4 * q + 3]),
+                    [k_at + 128 * e + 16 * q],
+                );
+            }
             for r in 0..4 {
                 for m in 0..8 {
-                    fma.rn.f32(dn[8 * r + m], d[r], k[m], dn[8 * r + m]);
+                    fma.rn.f32(dn[8 * r + m], d[r], a[m], dn[8 * r + m]);
                 }
             }
         }
         for e in 0..8 {
             add.u32(at[e], at[e], 1024);
         }
-        add.u64(tile_at, tile_at, 1024);
+        add.u32(k_at, k_at, 1024);
         sub.u32(left, left, 1);
         setp.ne.u32(more, left, 0);
+        if more {
+            bra.uni(columns);
+        }
+    }
+
+    /// The same for the two matrices at `k`, whose columns lines stand for, added to `left` and
+    /// `right`: a matrix is in the order of the tiles in shared memory, at the lane's channels.
+    fn back_products(left: [f32; 32], right: [f32; 32], lines: [u32; 8], k: u32) {
+        let (k_at, more): (u32, pred);
+        let (at, left_count): ([u32; 8], u32);
+        for e in 0..8 {
+            mov.u32(at[e], lines[e]);
+        }
+        mov.u32(k_at, k);
+        mov.u32(left_count, 4);
+        label(columns);
+        for e in 0..8 {
+            let (d, a, b): ([f32; 4], [f32; 8], [f32; 8]);
+            ld.shared.v4.f32((d[0], d[1], d[2], d[3]), [at[e]]);
+            for q in 0..2 {
+                ld.shared.v4.f32(
+                    (a[4 * q], a[4 * q + 1], a[4 * q + 2], a[4 * q + 3]),
+                    [k_at + 128 * e + 16 * q],
+                );
+                ld.shared.v4.f32(
+                    (b[4 * q], b[4 * q + 1], b[4 * q + 2], b[4 * q + 3]),
+                    [k_at + 4 * W * W + 128 * e + 16 * q],
+                );
+            }
+            for r in 0..4 {
+                for m in 0..8 {
+                    fma.rn.f32(left[8 * r + m], d[r], a[m], left[8 * r + m]);
+                    fma.rn.f32(right[8 * r + m], d[r], b[m], right[8 * r + m]);
+                }
+            }
+        }
+        for e in 0..8 {
+            add.u32(at[e], at[e], 1024);
+        }
+        add.u32(k_at, k_at, 1024);
+        sub.u32(left_count, left_count, 1);
+        setp.ne.u32(more, left_count, 0);
         if more {
             bra.uni(columns);
         }
@@ -1788,12 +1833,20 @@ pub mod kernels {
         }
     }
 
-    /// Put a warp's gradient of a tile in an exchange buffer that the warp is done with, and add up
-    /// the eight warps' in the order of the weights. `at` is the lane's place in the buffer of its
-    /// warp, `first` the buffer of the first warp.
-    fn store_tile_gradient(gradient: u64, acc: [f32; 32], at: u32, first: u32, t: u32) {
+    /// Put a warp's gradient of a tile in an exchange buffer that the warp is done with, add up the
+    /// eight warps', and leave the sum at `gradient`, added to what is there if this is the second
+    /// half of a batch. `at` is the lane's place in the buffer of its warp, `first` the buffer of
+    /// the first warp.
+    fn store_tile_gradient(
+        gradient: u64,
+        acc: [f32; 32],
+        second: pred,
+        at: u32,
+        first: u32,
+        t: u32,
+    ) {
         let (v, sum): ([f32; 4], [f32; 4]);
-        let (from, to): (u32, u64);
+        let from: u32;
         bar.warp.sync(ALL);
         for e in 0..4 {
             for q in 0..2 {
@@ -1806,7 +1859,6 @@ pub mod kernels {
         }
         bar.sync(0);
         mad.lo.u32(from, t, 16, first);
-        mad.wide.u32(to, t, 16, gradient);
         ld.shared.v4.f32((sum[0], sum[1], sum[2], sum[3]), [from]);
         for w in 1..TRAIN_WARPS {
             ld.shared
@@ -1816,8 +1868,18 @@ pub mod kernels {
                 add.rn.f32(sum[e], sum[e], v[e]);
             }
         }
-        st.global.v4.f32([to], (sum[0], sum[1], sum[2], sum[3]));
         bar.sync(0);
+        if !second {
+            bra.uni(alone);
+        }
+        ld.global.v4.f32((v[0], v[1], v[2], v[3]), [gradient]);
+        for e in 0..4 {
+            add.rn.f32(sum[e], sum[e], v[e]);
+        }
+        label(alone);
+        st.global
+            .v4
+            .f32([gradient], (sum[0], sum[1], sum[2], sum[3]));
     }
 
     /// The adjoint of the RMSNorm over the 64 rectified columns, whose normalized rows are the
@@ -1860,6 +1922,43 @@ pub mod kernels {
         }
     }
 
+    fn get_lines(x: [f32; 32], at: [u32; 2]) {
+        for m in 0..8 {
+            let v: [f32; 4];
+            ld.shared
+                .v4
+                .f32((v[0], v[1], v[2], v[3]), [at[m % 2] + 1024 * (m / 2)]);
+            for r in 0..4 {
+                mov.f32(x[8 * r + m], v[r]);
+            }
+        }
+    }
+
+    /// Keep the gradient at the operands of the lane's four rows.
+    fn put_draws(at: u64, g: [f32; 32]) {
+        for r in 0..4 {
+            let off = 16 * (r / 2) + 8 * (r % 2);
+            for i in 0..4 {
+                st.global.v2.f32(
+                    [at + 4 * W * off + 32 * i],
+                    (g[8 * r + 2 * i], g[8 * r + 2 * i + 1]),
+                );
+            }
+        }
+    }
+
+    fn get_draws(g: [f32; 32], at: u64) {
+        for r in 0..4 {
+            let off = 16 * (r / 2) + 8 * (r % 2);
+            for i in 0..4 {
+                ld.global.v2.f32(
+                    (g[8 * r + 2 * i], g[8 * r + 2 * i + 1]),
+                    [at + 4 * W * off + 32 * i],
+                );
+            }
+        }
+    }
+
     fn load_rows(x: [f32; 32], at: u64) {
         for r in 0..4 {
             for q in 0..2 {
@@ -1874,13 +1973,15 @@ pub mod kernels {
 
     /// Recompute the inner activations, then backpropagate through both rectangular projections.
     /// The exchange buffers `d` and `x` are of the gradient at a matrix's columns and of the rows
-    /// that it multiplies.
+    /// that it multiplies, and `k` has the layer's four matrices. The gradients of the matrices
+    /// are left in `halves`, and added to what it has if this is the second half of the batch.
     fn projected_backward(
         g: [f32; 32],
         saved: u64,
         layer: u64,
-        tile: u64,
-        gradient: u64,
+        k: u32,
+        halves: u64,
+        second: pred,
         scale: f32,
         x_on: pred,
         ffn: pred,
@@ -1896,9 +1997,7 @@ pub mod kernels {
         d_turn: u32,
         x_line: [u32; 2],
         x_turn: [u32; 2],
-        d_sum: u32,
         x_sum: u32,
-        d_first: u32,
         x_first: u32,
         t: u32,
         channel_mean: f32,
@@ -1949,35 +2048,38 @@ pub mod kernels {
         }
         // The weight-gradient contraction uses the normalized rows, while the
         // gradient at their input uses the unrounded projection matrix.
-        let (matrix_at, grad_at): (u64, u64);
         let acc: [f32; 32];
-        add.u64(matrix_at, tile, 2 * 4 * W * W);
-        add.u64(grad_at, gradient, 2 * 4 * W * W);
+        let half_at: u64;
+        add.u64(half_at, halves, 2 * 4 * W * W);
         put_scaled_lines::<true>(x_put, left, relu_scale);
         bar.warp.sync(ALL);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
-        store_tile_gradient(grad_at, acc, x_sum, x_first, t);
-        add.u64(grad_at, grad_at, 4 * W * W);
+        store_tile_gradient(half_at, acc, second, x_sum, x_first, t);
+        add.u64(half_at, half_at, 4 * W * W);
         put_scaled_lines::<true>(x_put, right, relu_scale);
         bar.warp.sync(ALL);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
-        store_tile_gradient(grad_at, acc, x_sum, x_first, t);
+        store_tile_gradient(half_at, acc, second, x_sum, x_first, t);
+        note("the rows of the left half wait in the buffer of the rows");
+        put_lines(x_put, left);
         let (dleft, dright): ([f32; 32], [f32; 32]);
         for j in 0..32 {
             mov.f32(dleft[j], 0.0);
             mov.f32(dright[j], 0.0);
         }
-        back_product(dleft, d_lines, matrix_at);
-        add.u64(matrix_at, matrix_at, 4 * W * W);
-        back_product(dright, d_lines, matrix_at);
+        let k_down: u32;
+        add.u32(k_down, k, 2 * 4 * W * W);
+        back_products(dleft, dright, d_lines, k_down);
+        let kept: [f32; 32];
+        get_lines(kept, x_put);
         if !branch_on {
             bra.uni(raw_relu);
         }
-        relu_adjoint_pair(dleft, dright, left, right, relu_scale);
+        relu_adjoint_pair(dleft, dright, kept, right, relu_scale);
         label(raw_relu);
         for j in 0..32 {
             let (pos_left, pos_right): (pred, pred);
-            setp.gt.f32(pos_left, left[j], 0.0);
+            setp.gt.f32(pos_left, kept[j], 0.0);
             setp.gt.f32(pos_right, right[j], 0.0);
             selp.f32(dleft[j], dleft[j], 0.0, pos_left);
             selp.f32(dright[j], dright[j], 0.0, pos_right);
@@ -1985,7 +2087,7 @@ pub mod kernels {
         if !pre_on {
             bra.uni(raw_up);
         }
-        adjoint_pair(dleft, dright, left, right, pre_scale);
+        adjoint_pair(dleft, dright, kept, right, pre_scale);
         label(raw_up);
         let (x, dn): ([f32; 32], [f32; 32]);
         load_rows(x, saved);
@@ -1996,317 +2098,49 @@ pub mod kernels {
         put_lines(d_put, dleft);
         put_scaled_lines::<false>(x_put, x, input_scale);
         bar.warp.sync(ALL);
-        back_product(dn, d_lines, tile);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
-        store_tile_gradient(gradient, acc, d_sum, d_first, t);
-        add.u64(matrix_at, tile, 4 * W * W);
-        add.u64(grad_at, gradient, 4 * W * W);
-        put_lines(d_put, dright);
+        store_tile_gradient(halves, acc, second, x_sum, x_first, t);
+        back_product(dn, d_lines, k);
         bar.warp.sync(ALL);
-        back_product(dn, d_lines, matrix_at);
+        put_lines(d_put, dright);
+        put_scaled_lines::<false>(x_put, x, input_scale);
+        bar.warp.sync(ALL);
+        let k_right: u32;
+        add.u32(k_right, k, 4 * W * W);
+        back_product(dn, d_lines, k_right);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
-        store_tile_gradient(grad_at, acc, d_sum, d_first, t);
+        add.u64(half_at, halves, 4 * W * W);
+        store_tile_gradient(half_at, acc, second, x_sum, x_first, t);
         input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
     }
 
-    /// One training batch of 512 rows, forward and backward, without the sums over the rows of the
-    /// two halves that a block has. A block has 256 rows in eight warps of 32. The forward pass is
-    /// in BF16 on the tensor cores, whose factors are the rows and the weights rounded to BF16, and
-    /// whose sums are in FP32. The backward pass is in FP32, and takes the unrounded factors.
-    ///
-    /// The sum of a batch is the sum of the two halves, which `update` takes: `grads` has the
-    /// gradient of every matrix of the half in the order of the weights, `dkeys` of the keys, and
-    /// `draws` the gradient at the operands' sum of each row.
-    #[reqntid(TRAIN_THREADS)]
-    #[instances(1, 4)]
-    pub unsafe extern "ptx-kernel" fn train<const TILES: usize>(
-        grads: *mut f32,
-        dkeys: *mut f32,
-        draws: *mut f32,
-        xs: *mut f32,
-        tables: *const f32,
-        keys: *const u32,
-        frags: *const u32,
-        at: *const f32,
-        kt: *const f32,
-        masks: *const u32,
-        tokens: *const u32,
-        bases: *const u32,
-        counts: *const u32,
-        params_bytes: u32,
-        depth: u32,
-        column: u32,
-        cap: u32,
-        scale: f32,
-        kind: u32,
+    /// The gradient `g` of the mean cross-entropy at the last layer's rows `x`, and at the class
+    /// keys, whose sum over the block's 256 rows goes to `dkeys`.
+    fn readout_gradient(
+        g: [f32; 32],
+        x: [f32; 32],
+        tok: [u32; 4],
+        valid: [pred; 4],
+        count: u32,
+        key_at: u64,
+        kt0: u64,
+        dkeys: u64,
+        c: u32,
+        slot: u32,
+        half: u32,
+        t: u32,
+        hidden_on: pred,
+        logits_on: pred,
+        zero: f32,
+        exch: u32,
+        put_at: u32,
+        part0: u32,
+        partial_base: u32,
+        b2: pred,
+        b1: pred,
+        b0: pred,
         channel_mean: f32,
     ) {
-        let exchange: shared<[f32; TRAIN_WARPS * 1024], 16>;
-        let partial: shared<[f32], 16>;
-        let (t, warp, lane, r0, c, block, slot, half, mask): (
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-            u32,
-        );
-        let p: u64;
-        mov.u32(t, tid.x);
-        shr.u32(warp, t, 5);
-        and.b32(lane, t, 31);
-        shr.u32(r0, lane, 2);
-        and.b32(c, lane, 3);
-        mov.u32(block, ctaid.x);
-        shr.u32(slot, block, 1);
-        and.b32(half, block, 1);
-        mad.wide.u32(p, slot, 4, masks);
-        ld.global.u32(mask, [p]);
-        let (x_on, ffn, skip, pre_on, branch_on, hidden_on, logits_on, stop): (
-            pred,
-            pred,
-            pred,
-            pred,
-            pred,
-            pred,
-            pred,
-            pred,
-        );
-        let first_row: u32;
-        flag::<{ DONE }>(stop, mask);
-        if stop {
-            ret();
-        }
-        let (bi, count): (u32, u32);
-        mad.wide.u32(p, slot, 4, bases);
-        ld.global.u32(bi, [p]);
-        add.u32(bi, bi, column);
-        setp.ge.u32(stop, bi, cap);
-        if stop {
-            ret();
-        }
-        mad.wide.u32(p, bi, 4, counts);
-        ld.global.u32(count, [p]);
-        mul.lo.u32(first_row, half, 256);
-        setp.ge.u32(stop, first_row, count);
-        if stop {
-            ret();
-        }
-        flag::<{ FFN_INPUT | SKIP }>(x_on, mask);
-        flag::<{ FFN_INPUT }>(ffn, mask);
-        flag::<{ SKIP }>(skip, mask);
-        flag::<{ PRE_RELU }>(pre_on, mask);
-        flag::<{ BRANCH }>(branch_on, mask);
-        flag::<{ HIDDEN }>(hidden_on, mask);
-        flag::<{ LOGITS }>(logits_on, mask);
-
-        note("the rows of the lane, and what the kernel reads and writes");
-        let lane_row: u32;
-        let tok: [u32; 4];
-        let valid: [pred; 4];
-        mad.lo.u32(lane_row, warp, 32, first_row);
-        add.u32(lane_row, lane_row, r0);
-        mad.wide.u32(p, bi, 4 * BATCH_ROWS, tokens);
-        mad.wide.u32(p, lane_row, 4, p);
-        for r in 0..4 {
-            let off = 16 * (r / 2) + 8 * (r % 2);
-            let row: u32;
-            ld.global.u32(tok[r], [p + 4 * off]);
-            add.u32(row, lane_row, off);
-            setp.lt.u32(valid[r], row, count);
-        }
-        let (num_at, den_at, key_at, layer0, tile0, x0, kt0): (u64, u64, u64, u64, u64, u64, u64);
-        mad.wide.u32(num_at, slot, 4 * TABLE, tables);
-        mad.wide.u32(num_at, c, 32, num_at);
-        add.u64(den_at, num_at, 4 * P * W);
-        mad.wide.u32(key_at, slot, 4 * KEY_WORDS, keys);
-        mad.wide.u32(key_at, lane, 16, key_at);
-        let sd: u32;
-        mul.lo.u32(sd, slot, depth);
-        mul.lo.u32(sd, sd, TILES);
-        mad.wide.u32(layer0, sd, 4 * LAYER_WORDS, frags);
-        mad.wide.u32(layer0, lane, 16, layer0);
-        if TILES == 4 {
-            note("the projected matrices have the order of the tiles");
-            mad.wide.u32(tile0, slot, params_bytes, at);
-            add.u64(tile0, tile0, 4 * E);
-        } else {
-            mad.wide.u32(tile0, sd, 4 * W * W, at);
-        }
-        mad.wide.u32(tile0, c, 32, tile0);
-        mad.wide.u32(kt0, slot, 4 * 128 * 32, kt);
-        mad.wide.u32(kt0, c, 32, kt0);
-        let bd: u32;
-        mul.lo.u32(bd, block, depth);
-        mul.wide.u32(x0, bd, 8 * X_BYTES);
-        add.u64(x0, x0, xs);
-        mad.wide.u32(x0, warp, X_BYTES, x0);
-        mad.wide.u32(x0, lane, 16, x0);
-
-        note("the exchange buffer of the warp and its sums");
-        let (exch, part_at): (u32, u32);
-        mov.u32(exch, exchange);
-        mad.lo.u32(exch, warp, 4096, exch);
-        mad.lo.u32(exch, r0, 16, exch);
-        mov.u32(part_at, partial);
-        mad.lo.u32(part_at, warp, 4096, part_at);
-        mad.lo.u32(part_at, lane, 128, part_at);
-        let (put_at, part0): (u32, u32);
-        mad.lo.u32(put_at, c, 256, exch);
-        mov.u32(part0, part_at);
-        let (d_put, x_put, x_line, x_turn): ([u32; 2], [u32; 2], [u32; 2], [u32; 2]);
-        let d_lines: [u32; 8];
-        let (d_line, d_turn, d_sum, x_sum, d_first, x_first): (u32, u32, u32, u32, u32, u32);
-        if TILES == 4 {
-            let (d_base, x_base, group, line): (u32, u32, u32, u32);
-            mov.u32(d_first, exchange);
-            mov.u32(x_first, partial);
-            mad.lo.u32(d_base, warp, 4096, d_first);
-            mad.lo.u32(x_base, warp, 4096, x_first);
-            shl.b32(group, r0, 4);
-            for e in 0..8 {
-                add.u32(d_lines[e], group, 16 * e);
-                and.b32(d_lines[e], d_lines[e], 112);
-                add.u32(d_lines[e], d_lines[e], d_base);
-                add.u32(d_lines[e], d_lines[e], 128 * e);
-            }
-            shl.b32(line, r0, 7);
-            add.u32(d_line, d_base, line);
-            mov.u32(d_turn, group);
-            mad.lo.u32(d_sum, c, 32, line);
-            add.u32(x_sum, d_sum, x_base);
-            add.u32(d_sum, d_sum, d_base);
-            for o in 0..2 {
-                let (k, place): (u32, u32);
-                mad.lo.u32(k, c, 2, o);
-                shl.b32(x_turn[o], k, 4);
-                shl.b32(k, k, 7);
-                add.u32(x_line[o], x_base, k);
-                add.u32(place, group, x_turn[o]);
-                and.b32(place, place, 112);
-                add.u32(x_put[o], x_line[o], place);
-                add.u32(d_put[o], d_base, k);
-                add.u32(d_put[o], d_put[o], place);
-            }
-        }
-        let (b2, b1, b0): (pred, pred, pred);
-        let rb: u32;
-        and.b32(rb, r0, 4);
-        setp.ne.u32(b2, rb, 0);
-        and.b32(rb, r0, 2);
-        setp.ne.u32(b1, rb, 0);
-        and.b32(rb, r0, 1);
-        setp.ne.u32(b0, rb, 0);
-
-        note("the rows of the lane, and the layers, which save the rows they start from");
-        let (x, pre): ([f32; 32], [f32; 32]);
-        let (a, b): ([bf16x2; 16], [bf16x2; 16]);
-        let (inv, nscale, xscale, s2): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
-        let (zero, left): (f32, u32);
-        let more: pred;
-        let (x_at, layer_at): (u64, u64);
-        mov.f32(zero, 0.0);
-        embed(x, num_at, den_at, tok);
-        mov.u64(x_at, x0);
-        mov.u64(layer_at, layer0);
-        mov.u32(left, depth);
-        let (relu_on, down_on): (pred, pred);
-        setp.eq.u32(relu_on, kind, RELU);
-        flag::<{ DOWN_OUTPUT }>(down_on, mask);
-        label(layers);
-        for r in 0..4 {
-            for q in 0..2 {
-                st.global.v4.f32(
-                    [x_at + 512 * (2 * r + q)],
-                    (
-                        x[8 * r + 4 * q],
-                        x[8 * r + 4 * q + 1],
-                        x[8 * r + 4 * q + 2],
-                        x[8 * r + 4 * q + 3],
-                    ),
-                );
-            }
-        }
-        if TILES == 4 {
-            projected_forward(
-                x,
-                layer_at,
-                scale,
-                x_on,
-                ffn,
-                skip,
-                pre_on,
-                branch_on,
-                down_on,
-                zero,
-                channel_mean,
-            );
-        } else {
-            blocks(b, layer_at);
-            layer_forward(
-                pre,
-                a,
-                b,
-                x,
-                inv,
-                nscale,
-                xscale,
-                zero,
-                x_on,
-                ffn,
-                skip,
-                channel_mean,
-            );
-            if !pre_on {
-                bra.uni(no_pre);
-            }
-            quad_norm(inv, pre, channel_mean);
-            for r in 0..4 {
-                for m in 0..8 {
-                    mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv[r]);
-                }
-            }
-            label(no_pre);
-            if relu_on {
-                bra.uni(relu_forward);
-            }
-            activation_tile::<false>(pre, pre, kind);
-            bra.uni(activated);
-            label(relu_forward);
-            for j in 0..32 {
-                max.f32(pre[j], pre[j], 0.0);
-            }
-            label(activated);
-            for r in 0..4 {
-                mov.f32(s2[r], scale);
-            }
-            if !branch_on {
-                bra.uni(no_branch);
-            }
-            quad_norm(inv, pre, channel_mean);
-            for r in 0..4 {
-                mul.rn.f32(s2[r], inv[r], scale);
-            }
-            label(no_branch);
-            for r in 0..4 {
-                for m in 0..8 {
-                    let u: f32;
-                    mul.rn.f32(u, x[8 * r + m], xscale[r]);
-                    fma.rn.f32(x[8 * r + m], pre[8 * r + m], s2[r], u);
-                }
-            }
-        }
-        add.u64(x_at, x_at, 8 * X_BYTES);
-        add.u64(layer_at, layer_at, TILES * 4 * LAYER_WORDS);
-        sub.u32(left, left, 1);
-        setp.ne.u32(more, left, 0);
-        if more {
-            bra.uni(layers);
-        }
-
         note("the final norm, the scores, and the gradient of the mean cross-entropy in them");
         let hscale: [f32; 4];
         for r in 0..4 {
@@ -2317,6 +2151,7 @@ pub mod kernels {
         }
         quad_norm(hscale, x, channel_mean);
         label(no_hidden);
+        let a: [bf16x2; 16];
         fragments(a, x, hscale);
         let (two_c, first): (u32, pred);
         let (n_f, yn): (f32, f32);
@@ -2462,7 +2297,7 @@ pub mod kernels {
             let (v, out, lane_t, j_t, kk): ([f32; 4], [f32; 4], u32, u32, u32);
             shr.u32(lane_t, t, 3);
             and.b32(j_t, t, 7);
-            mov.u32(col, partial);
+            mov.u32(col, partial_base);
             mad.lo.u32(col, lane_t, 128, col);
             mad.lo.u32(col, j_t, 16, col);
             for e in 0..4 {
@@ -2502,7 +2337,7 @@ pub mod kernels {
         }
 
         note("back through the final norm");
-        let (g, y): ([f32; 32], [f32; 32]);
+        let y: [f32; 32];
         for j in 0..32 {
             mov.f32(g[j], dn[j]);
         }
@@ -2516,14 +2351,283 @@ pub mod kernels {
         }
         adjoint(g, y, hscale, channel_mean);
         label(raw_hidden);
+    }
+
+    /// One training batch of 512 rows, forward and backward, without the sums over the rows of the
+    /// two halves that a block has. A block has 256 rows in eight warps of 32. The forward pass is
+    /// in BF16 on the tensor cores, whose factors are the rows and the weights rounded to BF16, and
+    /// whose sums are in FP32. The backward pass is in FP32, and takes the unrounded factors.
+    ///
+    /// The sum of a batch is the sum of the two halves, which `update` takes: `grads` has the
+    /// gradient of every matrix of the half in the order of the weights, `dkeys` of the keys, and
+    /// `draws` the gradient at the operands' sum of each row.
+    #[reqntid(TRAIN_THREADS)]
+    pub unsafe extern "ptx-kernel" fn train(
+        grads: *mut f32,
+        dkeys: *mut f32,
+        draws: *mut f32,
+        xs: *mut f32,
+        tables: *const f32,
+        keys: *const u32,
+        frags: *const u32,
+        at: *const f32,
+        kt: *const f32,
+        masks: *const u32,
+        tokens: *const u32,
+        bases: *const u32,
+        counts: *const u32,
+        params_bytes: u32,
+        depth: u32,
+        column: u32,
+        cap: u32,
+        scale: f32,
+        kind: u32,
+        channel_mean: f32,
+    ) {
+        let exchange: shared<[f32; TRAIN_WARPS * 1024], 16>;
+        let partial: shared<[f32], 16>;
+        let (t, warp, lane, r0, c, block, slot, half, mask): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        let p: u64;
+        mov.u32(t, tid.x);
+        shr.u32(warp, t, 5);
+        and.b32(lane, t, 31);
+        shr.u32(r0, lane, 2);
+        and.b32(c, lane, 3);
+        mov.u32(block, ctaid.x);
+        shr.u32(slot, block, 1);
+        and.b32(half, block, 1);
+        mad.wide.u32(p, slot, 4, masks);
+        ld.global.u32(mask, [p]);
+        let (x_on, ffn, skip, pre_on, branch_on, hidden_on, logits_on, stop): (
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+        );
+        let first_row: u32;
+        flag::<{ DONE }>(stop, mask);
+        if stop {
+            ret();
+        }
+        let (bi, count): (u32, u32);
+        mad.wide.u32(p, slot, 4, bases);
+        ld.global.u32(bi, [p]);
+        add.u32(bi, bi, column);
+        setp.ge.u32(stop, bi, cap);
+        if stop {
+            ret();
+        }
+        mad.wide.u32(p, bi, 4, counts);
+        ld.global.u32(count, [p]);
+        mul.lo.u32(first_row, half, 256);
+        setp.ge.u32(stop, first_row, count);
+        if stop {
+            ret();
+        }
+        flag::<{ FFN_INPUT | SKIP }>(x_on, mask);
+        flag::<{ FFN_INPUT }>(ffn, mask);
+        flag::<{ SKIP }>(skip, mask);
+        flag::<{ PRE_RELU }>(pre_on, mask);
+        flag::<{ BRANCH }>(branch_on, mask);
+        flag::<{ HIDDEN }>(hidden_on, mask);
+        flag::<{ LOGITS }>(logits_on, mask);
+
+        note("the rows of the lane, and what the kernel reads and writes");
+        let lane_row: u32;
+        let tok: [u32; 4];
+        let valid: [pred; 4];
+        mad.lo.u32(lane_row, warp, 32, first_row);
+        add.u32(lane_row, lane_row, r0);
+        mad.wide.u32(p, bi, 4 * BATCH_ROWS, tokens);
+        mad.wide.u32(p, lane_row, 4, p);
+        for r in 0..4 {
+            let off = 16 * (r / 2) + 8 * (r % 2);
+            let row: u32;
+            ld.global.u32(tok[r], [p + 4 * off]);
+            add.u32(row, lane_row, off);
+            setp.lt.u32(valid[r], row, count);
+        }
+        let (num_at, den_at, key_at, layer0, tile0, x0, kt0): (u64, u64, u64, u64, u64, u64, u64);
+        mad.wide.u32(num_at, slot, 4 * TABLE, tables);
+        mad.wide.u32(num_at, c, 32, num_at);
+        add.u64(den_at, num_at, 4 * P * W);
+        mad.wide.u32(key_at, slot, 4 * KEY_WORDS, keys);
+        mad.wide.u32(key_at, lane, 16, key_at);
+        let sd: u32;
+        mul.lo.u32(sd, slot, depth);
+        mad.wide.u32(layer0, sd, 4 * LAYER_WORDS, frags);
+        mad.wide.u32(layer0, lane, 16, layer0);
+        mad.wide.u32(tile0, sd, 4 * W * W, at);
+        mad.wide.u32(tile0, c, 32, tile0);
+        mad.wide.u32(kt0, slot, 4 * 128 * 32, kt);
+        mad.wide.u32(kt0, c, 32, kt0);
+        let bd: u32;
+        mul.lo.u32(bd, block, depth);
+        mul.wide.u32(x0, bd, 8 * X_BYTES);
+        add.u64(x0, x0, xs);
+        mad.wide.u32(x0, warp, X_BYTES, x0);
+        mad.wide.u32(x0, lane, 16, x0);
+
+        note("the exchange buffer of the warp and its sums");
+        let (exch, part_at): (u32, u32);
+        mov.u32(exch, exchange);
+        mad.lo.u32(exch, warp, 4096, exch);
+        mad.lo.u32(exch, r0, 16, exch);
+        mov.u32(part_at, partial);
+        mad.lo.u32(part_at, warp, 4096, part_at);
+        mad.lo.u32(part_at, lane, 128, part_at);
+        let (put_at, part0): (u32, u32);
+        mad.lo.u32(put_at, c, 256, exch);
+        mov.u32(part0, part_at);
+
+        let (b2, b1, b0): (pred, pred, pred);
+        let rb: u32;
+        and.b32(rb, r0, 4);
+        setp.ne.u32(b2, rb, 0);
+        and.b32(rb, r0, 2);
+        setp.ne.u32(b1, rb, 0);
+        and.b32(rb, r0, 1);
+        setp.ne.u32(b0, rb, 0);
+
+        note("the rows of the lane, and the layers, which save the rows they start from");
+        let (x, pre): ([f32; 32], [f32; 32]);
+        let (a, b): ([bf16x2; 16], [bf16x2; 16]);
+        let (inv, nscale, xscale, s2): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
+        let (zero, left): (f32, u32);
+        let more: pred;
+        let (x_at, layer_at): (u64, u64);
+        mov.f32(zero, 0.0);
+        embed(x, num_at, den_at, tok);
+        mov.u64(x_at, x0);
+        mov.u64(layer_at, layer0);
+        mov.u32(left, depth);
+        let relu_on: pred;
+        setp.eq.u32(relu_on, kind, RELU);
+        label(layers);
+        for r in 0..4 {
+            for q in 0..2 {
+                st.global.v4.f32(
+                    [x_at + 512 * (2 * r + q)],
+                    (
+                        x[8 * r + 4 * q],
+                        x[8 * r + 4 * q + 1],
+                        x[8 * r + 4 * q + 2],
+                        x[8 * r + 4 * q + 3],
+                    ),
+                );
+            }
+        }
+        blocks(b, layer_at);
+        layer_forward(
+            pre,
+            a,
+            b,
+            x,
+            inv,
+            nscale,
+            xscale,
+            zero,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
+        if !pre_on {
+            bra.uni(no_pre);
+        }
+        quad_norm(inv, pre, channel_mean);
+        for r in 0..4 {
+            for m in 0..8 {
+                mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv[r]);
+            }
+        }
+        label(no_pre);
+        if relu_on {
+            bra.uni(relu_forward);
+        }
+        activation_tile::<false>(pre, pre, kind);
+        bra.uni(activated);
+        label(relu_forward);
+        for j in 0..32 {
+            max.f32(pre[j], pre[j], 0.0);
+        }
+        label(activated);
+        for r in 0..4 {
+            mov.f32(s2[r], scale);
+        }
+        if !branch_on {
+            bra.uni(no_branch);
+        }
+        quad_norm(inv, pre, channel_mean);
+        for r in 0..4 {
+            mul.rn.f32(s2[r], inv[r], scale);
+        }
+        label(no_branch);
+        for r in 0..4 {
+            for m in 0..8 {
+                let u: f32;
+                mul.rn.f32(u, x[8 * r + m], xscale[r]);
+                fma.rn.f32(x[8 * r + m], pre[8 * r + m], s2[r], u);
+            }
+        }
+        add.u64(x_at, x_at, 8 * X_BYTES);
+        add.u64(layer_at, layer_at, 4 * LAYER_WORDS);
+        sub.u32(left, left, 1);
+        setp.ne.u32(more, left, 0);
+        if more {
+            bra.uni(layers);
+        }
+
+        let g: [f32; 32];
+        let partial_base: u32;
+        mov.u32(partial_base, partial);
+        readout_gradient(
+            g,
+            x,
+            tok,
+            valid,
+            count,
+            key_at,
+            kt0,
+            dkeys,
+            c,
+            slot,
+            half,
+            t,
+            hidden_on,
+            logits_on,
+            zero,
+            exch,
+            put_at,
+            part0,
+            partial_base,
+            b2,
+            b1,
+            b0,
+            channel_mean,
+        );
 
         note("back through the layers");
         sub.u64(x_at, x_at, 8 * X_BYTES);
-        sub.u64(layer_at, layer_at, TILES * 4 * LAYER_WORDS);
+        sub.u64(layer_at, layer_at, 4 * LAYER_WORDS);
         let tile_at: u64;
         mul.lo.u32(left, depth, 1);
         sub.u32(left, left, 1);
-        mad.wide.u32(tile_at, left, TILES * 4 * W * W, tile0);
+        mad.wide.u32(tile_at, left, 4 * W * W, tile0);
         let (grad_at, grad0): (u64, u64);
         let (gb, gd): (u32, u32);
         mov.u32(gb, half);
@@ -2531,18 +2635,323 @@ pub mod kernels {
         mul.lo.u32(gd, gb, 1);
         mad.wide.u32(grad0, gd, params_bytes, grads);
         add.u64(grad0, grad0, 4 * E);
-        mad.wide.u32(grad_at, left, TILES * 4 * W * W, grad0);
-        let partial_base: u32;
-        mov.u32(partial_base, partial);
+        mad.wide.u32(grad_at, left, 4 * W * W, grad0);
         mov.u32(left, depth);
         label(layers_back);
-        if TILES == 4 {
-            projected_backward(
-                g,
-                x_at,
+        load_rows(x, x_at);
+        blocks(b, layer_at);
+        layer_forward(
+            pre,
+            a,
+            b,
+            x,
+            inv,
+            nscale,
+            xscale,
+            zero,
+            x_on,
+            ffn,
+            skip,
+            channel_mean,
+        );
+        let (inv4, inv5): ([f32; 4], [f32; 4]);
+        for r in 0..4 {
+            mov.f32(inv4[r], 1.0);
+            mov.f32(inv5[r], 1.0);
+        }
+        if !pre_on {
+            bra.uni(no_pre_back);
+        }
+        quad_norm(inv4, pre, channel_mean);
+        for r in 0..4 {
+            for m in 0..8 {
+                mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv4[r]);
+            }
+        }
+        label(no_pre_back);
+        let (act, d): ([f32; 32], [f32; 32]);
+        if relu_on {
+            bra.uni(relu_recompute);
+        }
+        activation_tile::<false>(act, pre, kind);
+        bra.uni(recomputed);
+        label(relu_recompute);
+        for j in 0..32 {
+            max.f32(act[j], pre[j], 0.0);
+        }
+        label(recomputed);
+        for j in 0..32 {
+            mul.rn.f32(d[j], g[j], scale);
+        }
+        if !branch_on {
+            bra.uni(no_branch_back);
+        }
+        quad_norm(inv5, act, channel_mean);
+        for r in 0..4 {
+            for m in 0..8 {
+                mul.rn.f32(act[8 * r + m], act[8 * r + m], inv5[r]);
+            }
+        }
+        adjoint(d, act, inv5, channel_mean);
+        label(no_branch_back);
+        if relu_on {
+            bra.uni(relu_adjoint);
+        }
+        activation_tile::<true>(d, pre, kind);
+        bra.uni(activation_adjoint);
+        label(relu_adjoint);
+        for j in 0..32 {
+            let pos: pred;
+            setp.gt.f32(pos, pre[j], 0.0);
+            selp.f32(d[j], d[j], 0.0, pos);
+        }
+        label(activation_adjoint);
+        if !pre_on {
+            bra.uni(no_pre_adjoint);
+        }
+        adjoint(d, pre, inv4, channel_mean);
+        label(no_pre_adjoint);
+        put_exchange(put_at, d);
+        bar.warp.sync(ALL);
+        let dn: [f32; 32];
+        for j in 0..32 {
+            mov.f32(dn[j], 0.0);
+        }
+        back_tile::<32>(dn, x, nscale, exch, tile_at, part0, b2, b1, b0);
+        store_matrix_gradient(grad_at, partial_base, t);
+
+        note("the gradient of the layer's input, through the norm if the mask has it");
+        input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
+        sub.u64(x_at, x_at, 8 * X_BYTES);
+        sub.u64(layer_at, layer_at, 4 * LAYER_WORDS);
+        sub.u64(tile_at, tile_at, 4 * W * W);
+        sub.u64(grad_at, grad_at, 4 * W * W);
+        sub.u32(left, left, 1);
+        setp.ne.u32(more, left, 0);
+        if more {
+            bra.uni(layers_back);
+        }
+
+        note("the gradient at the sum of the operands of each row");
+        let (draw_at, two_c): (u64, u32);
+        shl.b32(two_c, c, 1);
+        mad.wide.u32(draw_at, slot, 4 * BATCH_ROWS * W, draws);
+        mad.wide.u32(draw_at, two_c, 4, draw_at);
+        mad.wide.u32(draw_at, lane_row, 4 * W, draw_at);
+        put_draws(draw_at, g);
+    }
+
+    /// One update of the projected matrices of every slot: forward, backward and AdamW of a batch,
+    /// and the BF16 fragments of the new matrices. A block has a slot, and takes its batch in two
+    /// halves of 256 rows, one after the other. It keeps a layer's matrices in shared memory while
+    /// it goes back through it, so that they can be updated in place before the next.
+    ///
+    /// `dkeys` and `draws` are as `train` leaves them, for `update_words`. `halves` has 4,096
+    /// floats per slot for the matrix gradients of a layer.
+    #[reqntid(TRAIN_THREADS)]
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn train_projected<const PROBE: bool>(
+        params: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        frags: *mut u32,
+        gradients: *mut f32,
+        halves: *mut f32,
+        dkeys: *mut f32,
+        draws: *mut f32,
+        xs: *mut f32,
+        tables: *const f32,
+        keys: *const u32,
+        kt: *const f32,
+        masks: *const u32,
+        tokens: *const u32,
+        bases: *const u32,
+        counts: *const u32,
+        scalars: *const f32,
+        params_bytes: u32,
+        depth: u32,
+        column: u32,
+        cap: u32,
+        scale: f32,
+        channel_mean: f32,
+        first_mix: f32,
+        beta2: f32,
+        second_mix: f32,
+        epsilon: f32,
+    ) {
+        let exchange: shared<[f32; TRAIN_WARPS * 1024], 16>;
+        let partial: shared<[f32], 16>;
+        let (t, warp, lane, r0, c, slot, half, mask): (u32, u32, u32, u32, u32, u32, u32, u32);
+        let p: u64;
+        mov.u32(t, tid.x);
+        shr.u32(warp, t, 5);
+        and.b32(lane, t, 31);
+        shr.u32(r0, lane, 2);
+        and.b32(c, lane, 3);
+        mov.u32(slot, ctaid.x);
+        mad.wide.u32(p, slot, 4, masks);
+        ld.global.u32(mask, [p]);
+        let (x_on, ffn, skip, pre_on, branch_on, down_on, hidden_on, logits_on, stop): (
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+            pred,
+        );
+        flag::<{ DONE }>(stop, mask);
+        if stop {
+            ret();
+        }
+        let (bi, count): (u32, u32);
+        mad.wide.u32(p, slot, 4, bases);
+        ld.global.u32(bi, [p]);
+        add.u32(bi, bi, column);
+        setp.ge.u32(stop, bi, cap);
+        if stop {
+            ret();
+        }
+        mad.wide.u32(p, bi, 4, counts);
+        ld.global.u32(count, [p]);
+        let two: pred;
+        setp.gt.u32(two, count, 256);
+        flag::<{ FFN_INPUT | SKIP }>(x_on, mask);
+        flag::<{ FFN_INPUT }>(ffn, mask);
+        flag::<{ SKIP }>(skip, mask);
+        flag::<{ PRE_RELU }>(pre_on, mask);
+        flag::<{ BRANCH }>(branch_on, mask);
+        flag::<{ DOWN_OUTPUT }>(down_on, mask);
+        flag::<{ HIDDEN }>(hidden_on, mask);
+        flag::<{ LOGITS }>(logits_on, mask);
+
+        note("what the kernel reads and writes");
+        let (num_at, den_at, key_at, layer0, x0, kt0, half_rows): (
+            u64,
+            u64,
+            u64,
+            u64,
+            u64,
+            u64,
+            u64,
+        );
+        mad.wide.u32(num_at, slot, 4 * TABLE, tables);
+        mad.wide.u32(num_at, c, 32, num_at);
+        add.u64(den_at, num_at, 4 * P * W);
+        mad.wide.u32(key_at, slot, 4 * KEY_WORDS, keys);
+        mad.wide.u32(key_at, lane, 16, key_at);
+        let matrices: u32;
+        mul.lo.u32(matrices, slot, depth);
+        mad.wide.u32(layer0, matrices, 4 * 4 * LAYER_WORDS, frags);
+        mad.wide.u32(layer0, lane, 16, layer0);
+        mad.wide.u32(kt0, slot, 4 * 128 * 32, kt);
+        mad.wide.u32(kt0, c, 32, kt0);
+        mad.wide.u32(x0, matrices, 2 * 8 * X_BYTES, xs);
+        mad.wide.u32(x0, warp, X_BYTES, x0);
+        mad.wide.u32(x0, lane, 16, x0);
+        mul.wide.u32(half_rows, depth, 8 * X_BYTES);
+
+        note("the exchange buffers of the warp, and the buffer of the matrices");
+        let (exch, part0, put_at, partial_base): (u32, u32, u32, u32);
+        mov.u32(partial_base, partial);
+        mov.u32(exch, exchange);
+        mad.lo.u32(exch, warp, 4096, exch);
+        mad.lo.u32(exch, r0, 16, exch);
+        mad.lo.u32(part0, warp, 4096, partial_base);
+        mad.lo.u32(part0, lane, 128, part0);
+        mad.lo.u32(put_at, c, 256, exch);
+        let (b2, b1, b0): (pred, pred, pred);
+        let rb: u32;
+        and.b32(rb, r0, 4);
+        setp.ne.u32(b2, rb, 0);
+        and.b32(rb, r0, 2);
+        setp.ne.u32(b1, rb, 0);
+        and.b32(rb, r0, 1);
+        setp.ne.u32(b0, rb, 0);
+        let (d_put, x_put, x_line, x_turn): ([u32; 2], [u32; 2], [u32; 2], [u32; 2]);
+        let d_lines: [u32; 8];
+        let (d_line, d_turn, x_sum, k_at, k_put): (u32, u32, u32, u32, u32);
+        if true {
+            let (d_base, x_base, group, line): (u32, u32, u32, u32);
+            mov.u32(d_base, exchange);
+            mad.lo.u32(d_base, warp, 4096, d_base);
+            mad.lo.u32(x_base, warp, 4096, partial_base);
+            shl.b32(group, r0, 4);
+            for e in 0..8 {
+                add.u32(d_lines[e], group, 16 * e);
+                and.b32(d_lines[e], d_lines[e], 112);
+                add.u32(d_lines[e], d_lines[e], d_base);
+                add.u32(d_lines[e], d_lines[e], 128 * e);
+            }
+            shl.b32(line, r0, 7);
+            add.u32(d_line, d_base, line);
+            mov.u32(d_turn, group);
+            mad.lo.u32(x_sum, c, 32, line);
+            add.u32(x_sum, x_sum, x_base);
+            for o in 0..2 {
+                let (k, place): (u32, u32);
+                mad.lo.u32(k, c, 2, o);
+                shl.b32(x_turn[o], k, 4);
+                shl.b32(k, k, 7);
+                add.u32(x_line[o], x_base, k);
+                add.u32(place, group, x_turn[o]);
+                and.b32(place, place, 112);
+                add.u32(x_put[o], x_line[o], place);
+                add.u32(d_put[o], d_base, k);
+                add.u32(d_put[o], d_put[o], place);
+            }
+            add.u32(k_at, partial_base, 4096 * TRAIN_WARPS);
+            mad.lo.u32(k_put, t, 16, k_at);
+            mad.lo.u32(k_at, c, 32, k_at);
+        }
+
+        note("the halves of the batch: the layers, which save the rows they start from");
+        let (zero, left, two_c): (f32, u32, u32);
+        let more: pred;
+        let draw_at: u64;
+        mov.f32(zero, 0.0);
+        shl.b32(two_c, c, 1);
+        mad.wide.u32(draw_at, slot, 4 * BATCH_ROWS * W, draws);
+        mad.wide.u32(draw_at, two_c, 4, draw_at);
+        mad.lo.u32(rb, warp, 32, r0);
+        mad.wide.u32(draw_at, rb, 4 * W, draw_at);
+        mov.u32(half, 0);
+        label(forward_halves);
+        if true {
+            let x: [f32; 32];
+            let tok: [u32; 4];
+            let valid: [pred; 4];
+            let lane_row: u32;
+            let (x_at, layer_at): (u64, u64);
+            mad.lo.u32(lane_row, half, 256, rb);
+            mad.wide.u32(p, bi, 4 * BATCH_ROWS, tokens);
+            mad.wide.u32(p, lane_row, 4, p);
+            for r in 0..4 {
+                let off = 16 * (r / 2) + 8 * (r % 2);
+                let row: u32;
+                ld.global.u32(tok[r], [p + 4 * off]);
+                add.u32(row, lane_row, off);
+                setp.lt.u32(valid[r], row, count);
+            }
+            embed(x, num_at, den_at, tok);
+            mov.u64(x_at, x0);
+            mov.u64(layer_at, layer0);
+            mov.u32(left, depth);
+            label(layers);
+            for r in 0..4 {
+                for q in 0..2 {
+                    let i = 8 * r + 4 * q;
+                    st.global.v4.f32(
+                        [x_at + 512 * (2 * r + q)],
+                        (x[i], x[i + 1], x[i + 2], x[i + 3]),
+                    );
+                }
+            }
+            projected_forward(
+                x,
                 layer_at,
-                tile_at,
-                grad_at,
                 scale,
                 x_on,
                 ffn,
@@ -2551,131 +2960,229 @@ pub mod kernels {
                 branch_on,
                 down_on,
                 zero,
-                d_put,
-                x_put,
-                d_lines,
-                d_line,
-                d_turn,
-                x_line,
-                x_turn,
-                d_sum,
-                x_sum,
-                d_first,
-                x_first,
-                t,
                 channel_mean,
             );
-        } else {
-            load_rows(x, x_at);
-            blocks(b, layer_at);
-            layer_forward(
-                pre,
-                a,
-                b,
+            add.u64(x_at, x_at, 8 * X_BYTES);
+            add.u64(layer_at, layer_at, 4 * 4 * LAYER_WORDS);
+            sub.u32(left, left, 1);
+            setp.ne.u32(more, left, 0);
+            if more {
+                bra.uni(layers);
+            }
+            let g: [f32; 32];
+            readout_gradient(
+                g,
                 x,
-                inv,
-                nscale,
-                xscale,
+                tok,
+                valid,
+                count,
+                key_at,
+                kt0,
+                dkeys,
+                c,
+                slot,
+                half,
+                t,
+                hidden_on,
+                logits_on,
                 zero,
-                x_on,
-                ffn,
-                skip,
+                exch,
+                put_at,
+                part0,
+                partial_base,
+                b2,
+                b1,
+                b0,
                 channel_mean,
             );
-            let (inv4, inv5): ([f32; 4], [f32; 4]);
-            for r in 0..4 {
-                mov.f32(inv4[r], 1.0);
-                mov.f32(inv5[r], 1.0);
-            }
-            if !pre_on {
-                bra.uni(no_pre_back);
-            }
-            quad_norm(inv4, pre, channel_mean);
-            for r in 0..4 {
-                for m in 0..8 {
-                    mul.rn.f32(pre[8 * r + m], pre[8 * r + m], inv4[r]);
-                }
-            }
-            label(no_pre_back);
-            let (act, d): ([f32; 32], [f32; 32]);
-            if relu_on {
-                bra.uni(relu_recompute);
-            }
-            activation_tile::<false>(act, pre, kind);
-            bra.uni(recomputed);
-            label(relu_recompute);
-            for j in 0..32 {
-                max.f32(act[j], pre[j], 0.0);
-            }
-            label(recomputed);
-            for j in 0..32 {
-                mul.rn.f32(d[j], g[j], scale);
-            }
-            if !branch_on {
-                bra.uni(no_branch_back);
-            }
-            quad_norm(inv5, act, channel_mean);
-            for r in 0..4 {
-                for m in 0..8 {
-                    mul.rn.f32(act[8 * r + m], act[8 * r + m], inv5[r]);
-                }
-            }
-            adjoint(d, act, inv5, channel_mean);
-            label(no_branch_back);
-            if relu_on {
-                bra.uni(relu_adjoint);
-            }
-            activation_tile::<true>(d, pre, kind);
-            bra.uni(activation_adjoint);
-            label(relu_adjoint);
-            for j in 0..32 {
-                let pos: pred;
-                setp.gt.f32(pos, pre[j], 0.0);
-                selp.f32(d[j], d[j], 0.0, pos);
-            }
-            label(activation_adjoint);
-            if !pre_on {
-                bra.uni(no_pre_adjoint);
-            }
-            adjoint(d, pre, inv4, channel_mean);
-            label(no_pre_adjoint);
-            put_exchange(put_at, d);
-            bar.warp.sync(ALL);
-            for j in 0..32 {
-                mov.f32(dn[j], 0.0);
-            }
-            back_tile::<32>(dn, x, nscale, exch, tile_at, part0, b2, b1, b0);
-            store_matrix_gradient(grad_at, partial_base, t);
+            let at: u64;
+            mad.wide.u32(at, half, 4 * 256 * W, draw_at);
+            put_draws(at, g);
+        }
+        add.u64(x0, x0, half_rows);
+        add.u32(half, half, 1);
+        setp.eq.u32(more, half, 1);
+        and.pred(more, more, two);
+        if more {
+            bra.uni(forward_halves);
+        }
+        mad.wide.u32(x0, matrices, 2 * 8 * X_BYTES, xs);
+        mad.wide.u32(x0, warp, X_BYTES, x0);
+        mad.wide.u32(x0, lane, 16, x0);
 
-            note("the gradient of the layer's input, through the norm if the mask has it");
-            input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
+        note("back through the layers, the halves of the batch in turn in each");
+        let (g, waiting): ([f32; 32], [f32; 32]);
+        get_draws(g, draw_at);
+        let second_draws: u64;
+        add.u64(second_draws, draw_at, 4 * 256 * W);
+        get_draws(waiting, second_draws);
+        let (x_at, layer_at, tile_at, fragment_at, half_at, last): (u64, u64, u64, u64, u64, u32);
+        let (m_at, v_at, g_at): (u64, u64, u64);
+        let (rate, decay, bc1, root, speed, shrink): (f32, f32, f32, f32, f32, f32);
+        mad.wide.u32(p, bi, 16, scalars);
+        ld.global.v4.f32((rate, decay, bc1, root), [p]);
+        div.rn.f32(speed, rate, bc1);
+        mul.rn.f32(shrink, rate, decay);
+        sub.rn.f32(shrink, 1.0, shrink);
+        sub.u32(last, depth, 1);
+        mad.wide.u32(x_at, last, 8 * X_BYTES, x0);
+        mad.wide.u32(layer_at, last, 4 * 4 * LAYER_WORDS, layer0);
+        mad.wide
+            .u32(fragment_at, matrices, 4 * 4 * LAYER_WORDS, frags);
+        mad.wide
+            .u32(fragment_at, last, 4 * 4 * LAYER_WORDS, fragment_at);
+        mad.wide.u32(fragment_at, t, 8, fragment_at);
+        if true {
+            let (from_slot, from_layer): (u64, u64);
+            mul.wide.u32(from_slot, slot, params_bytes);
+            add.u64(from_slot, from_slot, 4 * E);
+            mul.wide.u32(from_layer, last, 4 * 4 * W * W);
+            add.u64(from_layer, from_layer, from_slot);
+            mad.wide.u32(from_layer, t, 16, from_layer);
+            add.u64(tile_at, params, from_layer);
+            add.u64(m_at, moments, from_layer);
+            add.u64(v_at, variances, from_layer);
+            add.u64(g_at, gradients, from_layer);
+        }
+        mad.wide.u32(half_at, slot, 4 * 4 * W * W, halves);
+        mad.wide.u32(half_at, t, 16, half_at);
+        mov.u32(left, depth);
+        label(layers_back);
+        for q in 0..4 {
+            let w: [f32; 4];
+            ld.global
+                .v4
+                .f32((w[0], w[1], w[2], w[3]), [tile_at + 4 * W * W * q]);
+            st.shared
+                .v4
+                .f32([k_put + 4 * W * W * q], (w[0], w[1], w[2], w[3]));
+        }
+        let saved: u64;
+        mov.u64(saved, x_at);
+        mov.u32(half, 0);
+        label(halves_back);
+        let second: pred;
+        setp.ne.u32(second, half, 0);
+        projected_backward(
+            g,
+            saved,
+            layer_at,
+            k_at,
+            half_at,
+            second,
+            scale,
+            x_on,
+            ffn,
+            skip,
+            pre_on,
+            branch_on,
+            down_on,
+            zero,
+            d_put,
+            x_put,
+            d_lines,
+            d_line,
+            d_turn,
+            x_line,
+            x_turn,
+            x_sum,
+            partial_base,
+            t,
+            channel_mean,
+        );
+        if !two {
+            bra.uni(layer_done);
+        }
+        for j in 0..32 {
+            let keep: f32;
+            mov.f32(keep, g[j]);
+            mov.f32(g[j], waiting[j]);
+            mov.f32(waiting[j], keep);
+        }
+        add.u64(saved, saved, half_rows);
+        add.u32(half, half, 1);
+        setp.eq.u32(more, half, 1);
+        if more {
+            bra.uni(halves_back);
+        }
+        label(layer_done);
+
+        note("the weights of the layer, four tiles of sixteen weights per thread");
+        if true {
+            let (value, m, v, grad): ([f32; 16], [f32; 16], [f32; 16], [f32; 16]);
+            for q in 0..4 {
+                let i = 4 * q;
+                ld.shared.v4.f32(
+                    (value[i], value[i + 1], value[i + 2], value[i + 3]),
+                    [k_put + 4 * W * W * q],
+                );
+                ld.global
+                    .v4
+                    .f32((m[i], m[i + 1], m[i + 2], m[i + 3]), [m_at + 4 * W * W * q]);
+                ld.global
+                    .v4
+                    .f32((v[i], v[i + 1], v[i + 2], v[i + 3]), [v_at + 4 * W * W * q]);
+                ld.global.v4.f32(
+                    (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
+                    [half_at + 4 * W * W * q],
+                );
+            }
+            if PROBE {
+                for q in 0..4 {
+                    let i = 4 * q;
+                    st.global.v4.f32(
+                        [g_at + 4 * W * W * q],
+                        (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
+                    );
+                }
+            }
+            for j in 0..16 {
+                adamw(
+                    value[j], m[j], v[j], grad[j], speed, shrink, root, first_mix, beta2,
+                    second_mix, epsilon,
+                );
+            }
+            for q in 0..4 {
+                let i = 4 * q;
+                let w: [bf16x2; 2];
+                st.global.v4.f32(
+                    [tile_at + 4 * W * W * q],
+                    (value[i], value[i + 1], value[i + 2], value[i + 3]),
+                );
+                st.global
+                    .v4
+                    .f32([m_at + 4 * W * W * q], (m[i], m[i + 1], m[i + 2], m[i + 3]));
+                st.global
+                    .v4
+                    .f32([v_at + 4 * W * W * q], (v[i], v[i + 1], v[i + 2], v[i + 3]));
+                for e in 0..2 {
+                    cvt.rn
+                        .bf16x2
+                        .f32(w[e], value[i + 2 * e + 1], value[i + 2 * e]);
+                }
+                st.global
+                    .v2
+                    .b32([fragment_at + 4 * LAYER_WORDS * q], (w[0], w[1]));
+            }
         }
         sub.u64(x_at, x_at, 8 * X_BYTES);
-        sub.u64(layer_at, layer_at, TILES * 4 * LAYER_WORDS);
-        sub.u64(tile_at, tile_at, TILES * 4 * W * W);
-        sub.u64(grad_at, grad_at, TILES * 4 * W * W);
+        sub.u64(layer_at, layer_at, 4 * 4 * LAYER_WORDS);
+        sub.u64(fragment_at, fragment_at, 4 * 4 * LAYER_WORDS);
+        sub.u64(tile_at, tile_at, 4 * 4 * W * W);
+        sub.u64(m_at, m_at, 4 * 4 * W * W);
+        sub.u64(v_at, v_at, 4 * 4 * W * W);
+        sub.u64(g_at, g_at, 4 * 4 * W * W);
         sub.u32(left, left, 1);
         setp.ne.u32(more, left, 0);
         if more {
             bra.uni(layers_back);
         }
-
-        note("the gradient at the sum of the operands of each row");
-        let draw_at: u64;
-        mad.wide.u32(draw_at, slot, 4 * 512 * W, draws);
-        for r in 0..4 {
-            let off = 16 * (r / 2) + 8 * (r % 2);
-            let (q_at, rr): (u64, u32);
-            add.u32(rr, lane_row, off);
-            mad.wide.u32(q_at, rr, 4 * W, draw_at);
-            mad.wide.u32(q_at, two_c, 4, q_at);
-            for i in 0..4 {
-                st.global.v2.f32(
-                    [q_at + 4 * (8 * i)],
-                    (g[8 * r + 2 * i], g[8 * r + 2 * i + 1]),
-                );
-            }
+        put_draws(draw_at, g);
+        if !two {
+            bra.uni(first_only);
         }
+        put_draws(second_draws, waiting);
+        label(first_only);
     }
 
     /// The gradient of a row before its norm, from the gradient `g` of the normalized row `y`,

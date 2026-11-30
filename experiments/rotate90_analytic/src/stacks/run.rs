@@ -54,18 +54,32 @@ struct Slot {
     scored: bool,
 }
 
-/// Slots that fit the GPU's memory for a stack of `depth` layers, at most `wanted`.
-pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout) -> usize {
+/// Slots that fit the GPU's memory for a stack of `depth` layers, at most `wanted`. The GPU has
+/// `sms` multiprocessors.
+pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout, sms: usize) -> usize {
     let w = gpu::W;
     let length = layout.parameters(depth);
-    let floats = 6 * length // the weights, their moments, the best ones and two gradients
-        + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
+    let matrices = depth * layout.tiles();
+    let floats = match layout {
+        // the weights, their moments, the best ones and two gradients, and the matrices in FP32
+        Layout::Square => 6 * length + matrices * w * w,
+        // the gradients are of one layer
+        Layout::Projected64 => 4 * length + layout.tiles() * w * w,
+    } + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
         + gpu::BATCH_ROWS * w // the gradients at the operands
         + 128 * w // the keys in FP32
-        + depth * layout.tiles() * (gpu::LAYER_WORDS + w * w) // the matrices in BF16 and FP32
+        + matrices * gpu::LAYER_WORDS // the matrices in BF16
         + 2 * depth * gpu::TRAIN_WARPS * 1024; // the activations
     let logged = super::PARTIALS as usize + CHUNK as usize + 1;
-    wanted.min(BUDGET / (4 * floats + 12 * logged)).max(1)
+    let fits = BUDGET / (4 * floats + 12 * logged);
+    match layout {
+        Layout::Square => wanted.min(fits).max(1),
+        // A slot is a block that fills an SM, so a last round of few blocks costs a whole one.
+        Layout::Projected64 => {
+            let whole = fits / sms * sms;
+            wanted.min(if whole > 0 { whole } else { fits }).max(1)
+        }
+    }
 }
 
 /// The layer count and the common FFN multiplier.
@@ -166,7 +180,12 @@ pub(super) fn run_from(
         activation,
         ..
     } = shape;
-    let slots = slots_that_fit(capacity.min(pending.len()), depth, shape.layout);
+    let slots = slots_that_fit(
+        capacity.min(pending.len()),
+        depth,
+        shape.layout,
+        cuda.multiprocessors() as usize,
+    );
     let mut stacks = Stacks::new(cuda, slots, depth, scale, shape.layout)?;
     stacks.activation = activation;
     stacks.channel_mean = shape.width.channel_mean();
@@ -245,9 +264,7 @@ pub(super) fn run_from(
             stacks.finish(0, &schedule, true)?;
         }
         for column in 0..columns {
-            stacks.train(&schedule, column)?;
-            stacks.update::<false>(&schedule, column)?;
-            stacks.refresh()?;
+            stacks.step::<false>(&schedule, column)?;
             if taken.iter().flatten().any(|slot| {
                 let step = slot.base + column + 1;
                 step <= cap && shape.layout.scores(step, cap)

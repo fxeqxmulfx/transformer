@@ -147,7 +147,8 @@ pub(crate) struct Stacks {
     class_tiles: Buffer<f32>,
     matrix_tiles: Buffer<f32>,
     fragments: Buffer<u32>,
-    /// The gradients of the matrices, of the keys, and at the operands of each row of a batch.
+    /// The gradients of the matrices, of the keys, and at the operands of each row of a batch. The
+    /// projected layout has those of one layer, whose weights are updated with it.
     grads: Buffer<f32>,
     dkeys: Buffer<f32>,
     draws: Buffer<f32>,
@@ -194,7 +195,10 @@ impl Stacks {
                 Layout::Projected64 => 4,
             })?,
             fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
-            grads: cuda.alloc(2 * slots * length)?,
+            grads: cuda.alloc(match layout {
+                Layout::Square => 2 * slots * length,
+                Layout::Projected64 => slots * layout.tiles() * gpu::W * gpu::W,
+            })?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
             draws: cuda.alloc(slots * gpu::BATCH_ROWS * gpu::W)?,
             activations: cuda.alloc(2 * slots * depth * gpu::TRAIN_WARPS * 1024)?,
@@ -270,19 +274,10 @@ impl Stacks {
 
     /// The operand tables and keys, and the weights of the layers, from the parameters.
     fn refresh(&self) -> Result<()> {
+        self.refresh_words()?;
         let matrices = (self.depth * self.layout.tiles()) as u32;
         let grid = Grid::new(self.slots as u32 * matrices, 128);
         unsafe {
-            self.kernels.tables(
-                Grid::new(self.slots as u32, P as u32),
-                self.tables.ptr(),
-                self.keys.ptr(),
-                self.class_tiles.ptr(),
-                self.params.ptr(),
-                self.masks.ptr(),
-                self.stride(),
-                self.channel_mean,
-            )?;
             match self.layout {
                 Layout::Square => {
                     self.kernels.weights(
@@ -312,19 +307,89 @@ impl Stacks {
         Ok(())
     }
 
-    /// Forward and backward of the batches that the slots take in this column.
-    fn train(&self, schedule: &Schedule, column: u32) -> Result<()> {
+    /// The operand tables and keys.
+    fn refresh_words(&self) -> Result<()> {
+        unsafe {
+            self.kernels.tables(
+                Grid::new(self.slots as u32, P as u32),
+                self.tables.ptr(),
+                self.keys.ptr(),
+                self.class_tiles.ptr(),
+                self.params.ptr(),
+                self.masks.ptr(),
+                self.stride(),
+                self.channel_mean,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Train a column of each slot, and bring what the kernels read of the weights up to date.
+    /// A probing step also writes the gradients.
+    fn step<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
         match self.layout {
-            Layout::Square => self.train_layout::<1>(schedule, column),
-            Layout::Projected64 => self.train_layout::<4>(schedule, column),
+            Layout::Square => {
+                self.train(schedule, column)?;
+                self.update::<PROBE>(schedule, column)?;
+                self.refresh()
+            }
+            Layout::Projected64 => {
+                self.train_projected::<PROBE>(schedule, column)?;
+                self.update_words::<PROBE, false>(schedule, column)?;
+                self.refresh_words()
+            }
         }
     }
 
-    fn train_layout<const TILES: usize>(&self, schedule: &Schedule, column: u32) -> Result<()> {
+    /// Forward, backward and AdamW of the projected matrices for the batches of this column.
+    fn train_projected<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
+        if !matches!(schedule.update, Update::AdamW(_)) {
+            return Err("the projected layout trains with AdamW".into());
+        }
+        let grid = Grid::new(self.slots as u32, gpu::TRAIN_THREADS as u32)
+            .with_shared((gpu::TRAIN_SHARED + gpu::LAYER_SHARED) as u32);
+        let [first_mix, beta2, second_mix] = schedule.moments;
+        unsafe {
+            self.kernels.train_projected::<PROBE>(
+                grid,
+                self.params.ptr(),
+                self.moments.ptr(),
+                self.variances.ptr(),
+                self.fragments.ptr(),
+                self.gradients.ptr(),
+                self.grads.ptr(),
+                self.dkeys.ptr(),
+                self.draws.ptr(),
+                self.activations.ptr(),
+                self.tables.ptr(),
+                self.keys.ptr(),
+                self.class_tiles.ptr(),
+                self.masks.ptr(),
+                schedule.batches.at(0).tokens,
+                self.bases.ptr(),
+                schedule.counts.ptr(),
+                schedule.scalars.ptr(),
+                self.stride(),
+                self.depth as u32,
+                column,
+                schedule.cap,
+                self.scale,
+                self.channel_mean,
+                first_mix,
+                beta2,
+                second_mix,
+                schedule.epsilon,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Forward and backward of the batches that the slots take in this column.
+    fn train(&self, schedule: &Schedule, column: u32) -> Result<()> {
         let grid = Grid::new(2 * self.slots as u32, gpu::TRAIN_THREADS as u32)
             .with_shared(gpu::TRAIN_SHARED as u32);
         unsafe {
-            self.kernels.train::<TILES>(
+            self.kernels.train(
                 grid,
                 self.grads.ptr(),
                 self.dkeys.ptr(),
@@ -333,10 +398,7 @@ impl Stacks {
                 self.tables.ptr(),
                 self.keys.ptr(),
                 self.fragments.ptr(),
-                match self.layout {
-                    Layout::Square => self.matrix_tiles.ptr(),
-                    Layout::Projected64 => self.params.ptr(),
-                },
+                self.matrix_tiles.ptr(),
                 self.class_tiles.ptr(),
                 self.masks.ptr(),
                 schedule.batches.at(0).tokens,
@@ -362,12 +424,12 @@ impl Stacks {
         }
     }
 
-    fn apply_update<const PROBE: bool, const SGD: bool>(
+    /// Update the words of E from the gradients at the keys and the operands.
+    fn update_words<const PROBE: bool, const SGD: bool>(
         &self,
         schedule: &Schedule,
         column: u32,
     ) -> Result<()> {
-        let matrices = (self.depth * self.layout.tiles()) as u32;
         let first = schedule.batches.at(0);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
@@ -395,6 +457,19 @@ impl Stacks {
                 schedule.embedding_decay,
                 self.channel_mean,
             )?;
+        }
+        Ok(())
+    }
+
+    fn apply_update<const PROBE: bool, const SGD: bool>(
+        &self,
+        schedule: &Schedule,
+        column: u32,
+    ) -> Result<()> {
+        self.update_words::<PROBE, SGD>(schedule, column)?;
+        let matrices = self.depth as u32;
+        let [first_mix, beta2, second_mix] = schedule.moments;
+        unsafe {
             self.kernels.update_matrices::<PROBE, SGD>(
                 Grid::new(self.slots as u32 * matrices, 128),
                 self.params.ptr(),

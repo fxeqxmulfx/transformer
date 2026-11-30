@@ -33,8 +33,7 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
         stacks.score(&schedule, 0, true)?;
         let losses = stacks.losses.read()?;
         let hits = stacks.hits.read()?;
-        stacks.train(&schedule, 0)?;
-        stacks.update::<true>(&schedule, 0)?;
+        stacks.step::<true>(&schedule, 0)?;
         let gradients = stacks.gradients.read()?;
         let updated = stacks.params.read()?;
         let length = packed.len();
@@ -137,7 +136,7 @@ fn gpu_projected_profile() -> Result<()> {
         initialization: crate::initialization::Initialization::EMBEDDING_HE,
         ..Shape::at_depth(256)
     };
-    let count = super::super::run::slots_that_fit(slots, 256, Layout::Projected64) as u16;
+    let count = super::super::run::slots_that_fit(slots, 256, Layout::Projected64, 16) as u16;
     let masks = (0..count).map(|i| Placement(i * 21 % Placement::PROJECTED_COUNT));
     let mut record = Record::default();
     let start = std::time::Instant::now();
