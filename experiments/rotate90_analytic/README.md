@@ -1688,6 +1688,8 @@ combines the coordinate checks for the signed history update.
 
 For the kernel certificate, a proof of each segment's computation
 extends the preceding state enclosure via `replayHistorySegment_sound`.
+The canonical start has a closed enclosure proof `seed11InitialHistory_encloses`
+at concrete supported precisions.
 At update 5,999 the resulting enclosure and the checked terminal table
 give convergence of the exact WSD run.
 [Segment and endpoint proofs](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplaySegment.lean)

@@ -15,8 +15,44 @@ namespace Transformer.Grokking.FiniteRecovery.CapriMini
 
 open Transformer.Rotate90 Transformer.Rotate90.CapriMini
 open Transformer.Rotate90.CapriMini.Paired
+open Transformer.Grokking.AdamW
 
 variable {bits : ℕ}
+
+private theorem replayStart_isSome (W : WeightBox 6 8 bits) : (replayStart W).isSome = true := by
+  have h := run_eq_stateAt seed11Wsd 0
+  change ((SiLU.splitOrder 11).bind fun table =>
+    (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun sampler =>
+      some (⟨table, sampler, fun i => seededScalarState (initialWeights 6 8 11 i)⟩ : RunState seed11Wsd)) =
+    some (stateAt seed11Wsd 0) at h
+  unfold replayStart
+  cases hTable : SiLU.splitOrder 11 with
+  | none => rw [hTable, Option.bind_none] at h; cases h
+  | some table =>
+    cases hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
+    | none => rw [hTable, Option.bind_some, hSampler, Option.bind_none] at h; cases h
+    | some sampler => simp only [Option.bind_some, Option.map_some, Option.isSome_some]
+
+theorem seed11InitialHistory_isSome (bits logTerms : ℕ) :
+    ((replayStart (initialWeightBox (pairs := 6) (depth := 8) bits logTerms 11)).map replayHistoryStart).isSome = true := by
+  rw [Option.isSome_map]
+  exact replayStart_isSome _
+
+/-- The seed-11 enclosure at update zero, with the exact initial sampler. -/
+def seed11InitialHistory (bits logTerms : ℕ) : HistoryReplayState bits :=
+  ((replayStart (initialWeightBox bits logTerms 11)).map replayHistoryStart).get
+    (seed11InitialHistory_isSome bits logTerms)
+
+/-- The canonical replay initial state encloses the exact initial trajectory
+at every supported grid width. -/
+theorem seed11InitialHistory_encloses {bits logTerms : ℕ} (hBits : 24 ≤ bits) :
+    (seed11InitialHistory bits logTerms).Encloses (stateAt seed11Wsd 0) :=
+  replayHistoryPrefix_sound (terms := 0) (halvings := 0)
+    (initial_run_bounds hBits (run_eq_stateAt seed11Wsd 0))
+    (Option.some_get (seed11InitialHistory_isSome bits logTerms)).symm
+
+example : (seed11InitialHistory 192 208).Encloses (stateAt seed11Wsd 0) :=
+  seed11InitialHistory_encloses (by decide)
 
 /-- Check an initial checkpoint's sampler and coordinates separately. -/
 theorem replayHistoryStart_of_checks {W : WeightBox 6 8 bits} {R : HistoryReplayState bits}
