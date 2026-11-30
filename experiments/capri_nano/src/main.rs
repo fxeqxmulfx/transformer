@@ -162,6 +162,12 @@ fn main() -> Outcome {
                     witness: list(&args, "witness", "300")[0],
                     validate: list(&args, "validate", "false")[0],
                 }),
+                "transport" => Some(discovery::Growth::Transport(discovery::TransportOptions {
+                    seed,
+                    witness: list(&args, "witness", "300")[0],
+                    fraction: list(&args, "fraction", "0.25")[0],
+                    validate: list(&args, "validate", "false")[0],
+                })),
                 "affine" => Some(discovery::Growth::Affine(discovery::AffineOptions {
                     seed,
                     refresh: list(&args, "refresh", "20")[0],
@@ -179,11 +185,13 @@ fn main() -> Outcome {
                         _ => return Err("approx must be both, logits, pullback, masks or smooth-pullback".into()),
                     },
                 })),
-                _ => return Err("growth must be none, radial, initial, affine, margin or grid".into()),
+                _ => return Err("growth must be none, radial, initial, affine, margin, transport or grid".into()),
             };
             let last = match growth {
                 Some(discovery::Growth::Affine(_)) => "20",
-                Some(discovery::Growth::Grid { .. } | discovery::Growth::Margin { .. }) => "300",
+                Some(
+                    discovery::Growth::Grid { .. } | discovery::Growth::Margin { .. } | discovery::Growth::Transport(_),
+                ) => "300",
                 _ => "467",
             };
             discovery::run(

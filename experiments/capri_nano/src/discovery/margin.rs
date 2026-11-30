@@ -1,6 +1,8 @@
 //! Compare the signed discovery margin after two AdamW updates starting
 //! from the same surrogate state. Saved checkpoints only score the forecast.
 
+pub(in crate::discovery) mod transport;
+
 use super::{Aligned, RelativeClasses, affine, measure};
 use crate::Outcome;
 use crate::cert::{DEPTH, read_state, weights};
@@ -29,6 +31,18 @@ fn score(model: &Model, w: &[f64], rows: &[Row], classes: &RelativeClasses, dire
     }
 }
 
+fn direction(seed: u32, witness: usize, rows: &[Row], classes: &RelativeClasses) -> Result<Aligned, &'static str> {
+    let mut direction = affine::checkpoint_witness(seed, witness, rows, classes);
+    let norm = direction.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if norm <= 0.0 || !norm.is_finite() {
+        return Err("the forecast witness must have finite, positive norm");
+    }
+    for x in &mut direction {
+        *x /= norm;
+    }
+    Ok(direction)
+}
+
 pub(super) fn run(
     dir: &str,
     steps: RangeInclusive<usize>,
@@ -38,14 +52,7 @@ pub(super) fn run(
     rows: &[Row],
     classes: &RelativeClasses,
 ) -> Outcome {
-    let mut direction = affine::checkpoint_witness(seed, witness, rows, classes);
-    let norm = direction.iter().map(|x| x * x).sum::<f64>().sqrt();
-    if norm <= 0.0 || !norm.is_finite() {
-        return Err("the forecast witness must have finite, positive norm".into());
-    }
-    for x in &mut direction {
-        *x /= norm;
-    }
+    let direction = direction(seed, witness, rows, classes)?;
 
     let mut run = Run::new(&Cfg::fast(DEPTH, seed));
     let mut anchor = run.w.clone();

@@ -14,6 +14,7 @@ use crate::data::{P, Row, table};
 use crate::grid::D;
 use crate::model::Model;
 pub use affine::Options as AffineOptions;
+pub use margin::transport::Options as TransportOptions;
 use std::ops::RangeInclusive;
 
 const UNITS: usize = P - 1;
@@ -32,6 +33,7 @@ pub enum Growth {
     Affine(AffineOptions),
     Grid { seed: u32, export: bool },
     Margin { seed: u32, witness: usize, validate: bool },
+    Transport(TransportOptions),
 }
 
 fn aligned_row(row: Row, logits: &[f64], classes: &RelativeClasses, mut record: impl FnMut(usize, f64)) {
@@ -102,6 +104,7 @@ pub fn run(
             Growth::Margin { seed, witness, validate } => {
                 margin::run(dir, steps, seed, witness, validate, &rows, &classes)
             }
+            Growth::Transport(options) => margin::transport::run(dir, steps, &options, &rows, &classes),
         };
     }
     if tangent {
