@@ -52,8 +52,8 @@ dist/
 /experiments/archive/synthetic_trainers/runs/
 /experiments/runs
 /experiments/*/data
-# The modules that scripts/CapriMiniGridModules.lean writes.
-/scripts/CapriMiniGrid/Run/
+# The modules that scripts/CapriNanoGridModules.lean writes.
+/scripts/CapriNanoGrid/Run/
 /python/runs
 /python/results/
 # The GPTMini benchmark project moved to legacy/gpt_mini (2c81c3f0); what is

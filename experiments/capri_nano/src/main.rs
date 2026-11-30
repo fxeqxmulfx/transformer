@@ -1,0 +1,139 @@
+mod big;
+mod cert;
+mod data;
+mod grid;
+mod kernels;
+mod model;
+mod radius;
+mod rows;
+mod search;
+mod train;
+
+use kernite_cpu::{SPIN, launch};
+use kernite_graph_engine::{Engine, nodes};
+use std::error::Error;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use train::*;
+
+type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
+
+/// Runs `task(0), task(1), ...` until one gives false or `tasks` are taken, on a place per NUMA node.
+pub fn on_engine(tasks: u64, task: impl Fn(u64) -> bool + Send + Sync + 'static) -> Outcome {
+    let mut e = Engine::on(nodes::<2>()?, SPIN)?;
+    let (next, task) = (Arc::new(AtomicU64::new(0)), Arc::new(task));
+    let mut taken = e.graph.memory(vec![0u64; e.cpus.len()])?;
+    for (p, cpu) in e.cpus.into_iter().enumerate() {
+        let (next, task) = (next.clone(), task.clone());
+        cpu.call(&mut e.graph, taken.part_mut(p..p + 1), move |count| {
+            let mine = AtomicU64::new(0);
+            launch(cpu.grid(), |_| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= tasks || !task(i) {
+                        break;
+                    }
+                    mine.fetch_add(1, Ordering::Relaxed);
+                }
+            })?;
+            count[0] = mine.into_inner();
+            Ok::<(), kernite_cpu::Error>(())
+        });
+    }
+    e.run()?;
+    Ok(())
+}
+
+fn list<T: std::str::FromStr>(args: &[String], key: &str, default: &str) -> Vec<T> {
+    let find = |a: &String| a.strip_prefix(&format!("{key}=")).map(str::to_string);
+    let text = args.iter().find_map(find).unwrap_or(default.to_string());
+    text.split(',').map(|v| v.parse().unwrap_or_else(|_| panic!("cannot read {key}={v}"))).collect()
+}
+
+/// `key=v1,v2,...` arguments; the sweep is their Cartesian product.
+fn configs(args: &[String]) -> Vec<Cfg> {
+    let mut out = vec![Cfg::default()];
+    let mut by = |key: &str, default: &str, set: &dyn Fn(&mut Cfg, &str)| {
+        let values: Vec<String> = list(args, key, default);
+        out = out
+            .iter()
+            .flat_map(|c| {
+                values.iter().map(|v| {
+                    let mut c = c.clone();
+                    set(&mut c, v);
+                    c
+                })
+            })
+            .collect();
+    };
+    by("d", "12", &|c, v| c.d = v.parse().unwrap());
+    by("depth", "8", &|c, v| c.depth = v.parse().unwrap());
+    by("seed", "11", &|c, v| {
+        c.split = v.parse().unwrap();
+        c.seed = c.split;
+    });
+    by("budget", "6000", &|c, v| c.budget = v.parse().unwrap());
+    by("schedule", "wsd", &|c, v| c.schedule = v.to_string());
+    by("peak", "0.12", &|c, v| c.peak = v.parse().unwrap());
+    by("b1", "0.9", &|c, v| c.b1 = v.parse().unwrap());
+    by("b2", "0.95", &|c, v| c.b2 = v.parse().unwrap());
+    by("eps", "1e-8", &|c, v| c.eps = v.parse().unwrap());
+    by("wd", "1e-4", &|c, v| c.wdf = v.parse().unwrap());
+    by("wde", "1e-4", &|c, v| c.wde = v.parse().unwrap());
+    out
+}
+
+/// Train each configuration to its first perfect held-out score or its budget.
+fn sweep(list: Vec<Cfg>) -> Outcome {
+    on_engine(list.len() as u64, move |i| {
+        let c = &list[i as usize];
+        let mut r = Run::new(c);
+        let first = r.first_perfect(|_, _| true);
+        let (a, b, m) = r.score();
+        println!("{c} first={first:?} train={a} held={b} margin={m:.3}");
+        true
+    })
+}
+
+/// Largest coordinate distance between a run and a copy moved by `delta`.
+fn growth(c: &Cfg, delta: f64, every: usize) {
+    let (mut a, mut b) = (Run::new(c), Run::new(c));
+    for (i, x) in b.w.iter_mut().enumerate() {
+        *x += if i % 2 == 0 { delta } else { -delta };
+    }
+    for t in 1..=c.budget {
+        a.step();
+        b.step();
+        if t % every == 0 {
+            let dist = a.w.iter().zip(&b.w).fold(0f64, |m, (x, y)| m.max((x - y).abs()));
+            println!("t={t} dist={dist:.3e}");
+            if dist > 1e-3 {
+                break;
+            }
+        }
+    }
+}
+
+fn main() -> Outcome {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("sweep") => sweep(configs(&args)),
+        Some("growth") => {
+            growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);
+            Ok(())
+        }
+        Some("radius") => {
+            radius::report(&configs(&args)[0], list(&args, "every", "25")[0]);
+            Ok(())
+        }
+        Some("cert") => {
+            let p: usize = list(&args, "p", "0")[0];
+            let dir = list::<String>(&args, "dir", "runs/cert")[0].clone();
+            cert::run(list(&args, "seed", "421")[0], &dir, (p > 0).then_some(p), list(&args, "until", "467")[0])
+        }
+        Some("wrong") => cert::wrong(list(&args, "seed", "421")[0], &list::<String>(&args, "dir", "runs/cert")[0]),
+        Some("search") => search::search(&args),
+        Some("fast") => search::fast(&args),
+        _ => Err("usage: capri-nano sweep|search|fast|growth|radius|cert|wrong key=value...".into()),
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "capri-nano"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace]
+
+[dependencies]
+kernite-macros = "=0.8.1"
+kernite-cpu = "=0.8.1"
+kernite-graph = "=0.8.1"
+kernite-graph-engine = "=0.8.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
