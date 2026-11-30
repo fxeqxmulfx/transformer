@@ -31,14 +31,18 @@ noncomputable def Input.forward (input : Input s axes) (w : Weights s)
     (axialYarnWeights training input.extent (1 / 10) w)
     (input.tokenAt ⟨0, s.vocab.pos⟩) t
 
-/-- Read a summary marker after the local raster. Use the document extents
-for the axial NTK-by-parts ramp and YaRN temperature. -/
+/-- Read a summary marker after the local raster with the supplied weight
+view and scalar operations. -/
+noncomputable def Input.summaryWith {A : Type} [AddCommGroup A] (input : Input s axes) (op : Ops A)
+    (w : Weights s A) (summary : Token s) (passes : MiddlePasses) : Row s A :=
+  summaryRow op (.leRoPEND axes (rasterPoints input.extent ++ [rasterPoint input.extent 0]))
+    passes w (fun i => embedRow w (input.tokenAt summary i)) (gridVolume input.extent : ℕ)
+
+/-- Use the document extents for the axial NTK-by-parts ramp and YaRN temperature. -/
 noncomputable def Input.summarize (input : Input s axes) (w : Weights s)
     (training : AxialExtent axes) (summary : Token s) (passes : MiddlePasses := trainedPasses) :
     Row s ℝ :=
-  summaryRow realOps (.leRoPEND axes (rasterPoints input.extent ++ [rasterPoint input.extent 0]))
-    passes (axialYarnWeights training input.extent (1 / 10) w)
-    (fun i => embedRow w (input.tokenAt summary i)) (gridVolume input.extent : ℕ)
+  input.summaryWith realOps (axialYarnWeights training input.extent (1 / 10) w) summary passes
 
 structure DrawMarkers (s : Shape) where
   latent : Token s
@@ -52,23 +56,34 @@ def drawInput (w : Weights s) (markers : DrawMarkers s) (latent : Row s ℝ)
   | 1 => embedRow w markers.start
   | i + 2 => embedRow w ((prior[i]?.map token).getD markers.start)
 
-noncomputable def drawPrefix (w : Weights s) (mode : Position) (markers : DrawMarkers s)
-    (latent : Row s ℝ) (token : α → Token s) (pick : (Token s → ℝ) → α)
+noncomputable def drawPrefixIndexed (w : Weights s) (mode : Position) (markers : DrawMarkers s)
+    (latent : Row s ℝ) (token : α → Token s) (pick : ℕ → (Token s → ℝ) → α)
     (passes : MiddlePasses) : ℕ → List α
   | 0 => []
   | n + 1 =>
-    let prior := drawPrefix w mode markers latent token pick passes n
+    let prior := drawPrefixIndexed w mode markers latent token pick passes n
     let scores := logitsRows realOps mode passes w (drawInput w markers latent token prior) (n + 1)
-    prior ++ [pick scores]
+    prior ++ [pick n scores]
+
+theorem drawPrefixIndexed_length (w : Weights s) (mode : Position) (markers : DrawMarkers s)
+    (latent : Row s ℝ) (token : α → Token s) (pick : ℕ → (Token s → ℝ) → α)
+    (passes : MiddlePasses) (n : ℕ) :
+    (drawPrefixIndexed w mode markers latent token pick passes n).length = n := by
+  induction n with
+  | zero => simp [drawPrefixIndexed]
+  | succ n ih => simp [drawPrefixIndexed, ih]
+
+noncomputable def drawPrefix (w : Weights s) (mode : Position) (markers : DrawMarkers s)
+    (latent : Row s ℝ) (token : α → Token s) (pick : (Token s → ℝ) → α)
+    (passes : MiddlePasses) (n : ℕ) : List α :=
+  drawPrefixIndexed w mode markers latent token (fun _ => pick) passes n
 
 /-- Drawing extends the local raster prefix by exactly one value per step. -/
 theorem drawPrefix_length (w : Weights s) (mode : Position) (markers : DrawMarkers s)
     (latent : Row s ℝ) (token : α → Token s) (pick : (Token s → ℝ) → α)
     (passes : MiddlePasses) (n : ℕ) :
     (drawPrefix w mode markers latent token pick passes n).length = n := by
-  induction n with
-  | zero => simp [drawPrefix]
-  | succ n ih => simp [drawPrefix, ih]
+  exact drawPrefixIndexed_length w mode markers latent token (fun _ => pick) passes n
 
 /-- Decode a local ND block in raster order using full axial YaRN and a
 payload-specific selector for valid output symbols. -/

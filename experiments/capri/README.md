@@ -44,6 +44,11 @@ The [axial specification](../../src/Transformer/Capri/AxialND.lean)
 also describes video and volumes over time. Raster order increments
 the last coordinate first, while each rotary band follows its assigned
 axis. It proves prefix causality with full axial YaRN at fixed geometry.
+[`ND.generate`](../../src/Transformer/Capri/ND/Inference.lean) applies
+the whole split, encode, plan, draw, re-encode and join loop to any
+positive number of axes. It extends the first axis and crops partial
+edge blocks. Lean proves split/join recovery and counts one upper context
+site for every observed or generated block.
 
 ### Audio in the ND input
 
@@ -62,6 +67,9 @@ contains text tokens, modality delimiters and marked media summaries.
 For generation, `ND.planMixed` reads a modality query at the end of the
 prefix, and `Audio.renderBlock` draws the corresponding bytes with
 the local geometry and reassembles the samples.
+[`Audio.generate`](../../src/Transformer/Capri/ND/Audio.lean) uses the
+same ND rollout to continue across several audio blocks, restricts
+predictions to the byte codebook and retains the channel count and rate.
 
 The Rust CLI reads and writes RIFF/WAVE signed PCM16. It preserves
 the sample rate, channel count, sample order and sample bits. Writing
@@ -738,6 +746,14 @@ check the shared gradient by a CUDA weight perturbation.
 LGT and MASH produce the same tokens and level grid on these
 zero-anchored motifs. MASH-half uses its distinct fractional anchor.
 
+[`DiffCapri.forecast`](../../src/Transformer/Capri/DiffCapri/Forecast.lean)
+starts from raw observations and decodes a requested number of levels in
+the next cycle through the selected codec. The Lean model proves that
+the dictionary preserves the forecast and that grouping the occurrence
+cotangents preserves the encoder pullback over the reals. Its decoder
+carries the reconstructed final level of the known prefix. The native
+synthetic fixture starts decoding from its fixed zero anchor.
+
 The first four phase-band amplitudes define 256 templates split into
 160 training, 48 validation and 48 held-out templates. Curves use
 16 fixed validation templates and greedy decoding. All test sizes
@@ -922,6 +938,12 @@ retrieval and a closed choice over known labels. See
 [`Capri.Choice`](../../src/Transformer/Capri/Choice.lean) for the
 input construction and the proofs of normalization, ranking and
 conditional restriction from the same logits.
+[`VolumeChoice.train`](../../src/Transformer/Capri/VolumeChoice/Training.lean)
+uses a single weight vector for the PCM encoder and the upper 4D query,
+differentiates the mean full-vocabulary loss with respect to that vector
+and applies AdamW WSD. The real and tangent computations agree on the
+primal loss. The training logits agree with inference at the training
+extents before the closed-choice readout.
 
 Every 4D checkpoint answered all 4,944 test cases correctly after
 6,000 updates. Across seeds 11, 17 and 23, exact validation accuracy
