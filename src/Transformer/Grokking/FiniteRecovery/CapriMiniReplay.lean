@@ -147,41 +147,48 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
 Each failed interval range test propagates to the whole update. -/
 def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
   (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
-    (packedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
+    (guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayGradientStep completed R sampler)
+
+private theorem replayGain_sound (bits : ℕ) :
+    (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
+  have he : residualGain 8 = 1 / 4 := by
+    unfold residualGain
+    norm_num [show Real.sqrt (16 : ℝ) = 4 by
+      rw [show (16 : ℝ) = 4^2 by norm_num, Real.sqrt_sq_eq_abs, abs_of_nonneg (by norm_num)]]
+  rw [he]
+  simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
 
 theorem replayBatchGradient_sound {terms halvings completed : ℕ} {R : ReplayState bits}
     {G : WeightBox 6 8 bits} {batch : List (Fin 9312)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (h : batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch = some G) :
-    G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights) := by
-  have hWeight : R.weights.Encloses (stateAt seed11Wsd completed).weights := fun i => (hR.2.2 i).1
-  have hGain : (.rational 1 4 bits : DyadicBounds bits).Holds (residualGain 8) := by
-    have he : residualGain 8 = 1 / 4 := by
-      unfold residualGain
-      norm_num [show Real.sqrt (16 : ℝ) = 4 by
-        rw [show (16 : ℝ) = 4^2 by norm_num, Real.sqrt_sq_eq_abs, abs_of_nonneg (by norm_num)]]
-    rw [he]
-    simpa using DyadicBounds.rational_sound 1 4 (by decide) bits
-  exact batchGradientBounds_sound hWeight hGain h
+    G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights) :=
+  batchGradientBounds_sound (fun i => (hR.2.2 i).1) (replayGain_sound bits) h
+
+theorem replayGuardedBatchGradient_sound {terms halvings completed : ℕ} {R : ReplayState bits}
+    {G : WeightBox 6 8 bits} {batch : List (Fin 9312)}
+    (hR : R.Encloses (stateAt seed11Wsd completed))
+    (h : guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch = some G) :
+    G.Encloses (batchGradient batch (stateAt seed11Wsd completed).weights) :=
+  guardedBatchGradientBounds_sound (fun i => (hR.2.2 i).1) (replayGain_sound bits) h
 
 theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState bits}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (h : replayAdvance terms halvings completed R = some T) :
     T.Encloses (stateAt seed11Wsd (completed + 1)) := by
   unfold replayAdvance at h
-  simp only [packedBatchGradientBounds_eq] at h
   cases hb : scheduledBatch fullTraining completed R.table R.sampler with
   | none => simp only [hb, Option.bind_none] at h; cases h
   | some pair =>
     obtain ⟨nextSampler, batch⟩ := pair
     rw [hb, Option.bind_some] at h
     dsimp only at h
-    cases hg : batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch with
+    cases hg : guardedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch with
     | none => simp [hg] at h
     | some G =>
       rw [hg, Option.bind_some] at h
-      exact replayGradientStep_sound hR hb (replayBatchGradient_sound hR hg) h
+      exact replayGradientStep_sound hR hb (replayGuardedBatchGradient_sound hR hg) h
 
 /-- A successful finite prefix has the matching exact-real state at
 its final update, including both unreduced AdamW buffers. -/

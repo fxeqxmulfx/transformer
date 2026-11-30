@@ -124,7 +124,7 @@ theorem replayHistoryGradientStep_sound {completed : ℕ} {R T : HistoryReplaySt
 def replayHistoryAdvance (terms halvings completed : ℕ) (R : HistoryReplayState bits) :
     Option (HistoryReplayState bits) :=
   (scheduledBatch fullTraining completed R.base.table R.base.sampler).bind fun (sampler, batch) =>
-    (packedBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch).bind
+    (guardedBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayHistoryGradientStep completed R sampler)
 
 theorem replayHistoryAdvance_sound {terms halvings completed : ℕ} {R T : HistoryReplayState bits}
@@ -132,18 +132,17 @@ theorem replayHistoryAdvance_sound {terms halvings completed : ℕ} {R T : Histo
     (h : replayHistoryAdvance terms halvings completed R = some T) :
     T.Encloses (stateAt seed11Wsd (completed + 1)) := by
   unfold replayHistoryAdvance at h
-  simp only [packedBatchGradientBounds_eq] at h
   cases hb : scheduledBatch fullTraining completed R.base.table R.base.sampler with
   | none => simp only [hb, Option.bind_none] at h; cases h
   | some pair =>
     obtain ⟨sampler, batch⟩ := pair
     rw [hb, Option.bind_some] at h
     dsimp only at h
-    cases hg : batchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch with
+    cases hg : guardedBatchGradientBounds R.base.weights (.rational 1 4 bits) terms halvings batch with
     | none => simp only [hg, Option.bind_none] at h; cases h
     | some G =>
       rw [hg, Option.bind_some] at h
-      exact replayHistoryGradientStep_sound hR hb (replayBatchGradient_sound hR.1 hg) h
+      exact replayHistoryGradientStep_sound hR hb (replayGuardedBatchGradient_sound hR.1 hg) h
 
 def replayHistoryPrefix (W : WeightBox 6 8 bits) (terms halvings : ℕ) :
     ℕ → Option (HistoryReplayState bits)

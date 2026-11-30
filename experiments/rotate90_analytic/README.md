@@ -1579,6 +1579,17 @@ by 57–81% and the maximum block-gradient intervals by 79–85% compared
 with `532a761a`. The three row calculations took 45.1 seconds in total
 with this change, up from 37.0 seconds.
 
+The replay evaluates and sums the gradients on a grid with 16 extra
+fractional bits and rounds the minibatch average onto the replay grid.
+At 96 replay bits with the guarded initializer, the three sampled rows'
+maximum table-gradient widths fell from 353,682–882,245 grid units to
+496–817. Their maximum block-gradient widths fell from 109,220–135,600
+grid units to 72–101.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniDifferenceBench.lean --guard
+```
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a

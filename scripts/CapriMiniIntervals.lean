@@ -88,15 +88,15 @@ private def replayTerms (bits : Nat) : Nat := Id.run do
     if cutoff ≤ factorial then return n
   return bits + 1
 
-private def batchGradientParallel {bits : Nat} (W : Paired.WeightBox 6 8 bits) (terms workers : Nat)
-    (batch : List (Fin 9312)) : IO (Option (Paired.WeightBox 6 8 bits)) := do
+private def batchGradientParallel {bits : Nat} (W : Paired.WeightBox 6 8 bits) (gain : DyadicBounds bits)
+    (terms workers : Nat) (batch : List (Fin 9312)) : IO (Option (Paired.WeightBox 6 8 bits)) := do
   if batch.isEmpty then return none
   let parts := min workers batch.length
   let size := (batch.length + parts - 1) / parts
   let chunks := Paired.splitGradientRows size (parts - 1) batch
   let tasks ← chunks.mapM fun chunk => IO.asTask do
     if ← IO.checkCanceled then return none
-    return Paired.packedGradientSumBounds W (.rational 1 4 bits) terms 5 chunk
+    return Paired.packedGradientSumBounds W gain terms 5 chunk
   let results ← tasks.mapM fun task => IO.ofExcept task.get
   let some subtotals := results.mapM id | return none
   return some fun i =>
@@ -110,16 +110,21 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
   let W : Paired.WeightBox 6 8 bits := fun i => weights[Paired.coordinateOffset i]!
   let some initial := replayStart W
     | throw (IO.userError "seed-11 replay initialization failed")
-  let terms := replayTerms bits
+  let terms := replayTerms (bits + Paired.gradientGuardBits)
   let start ← IO.monoMsNow
   let mut state := initial
   let mut history := if keepHistory then some (replayHistoryStart initial) else none
   for completed in [0:min updates 5999] do
     let some (sampler, batch) := scheduledBatch fullTraining completed state.table state.sampler
       | throw (IO.userError s!"sampler failed on update {completed + 1}")
+    let gain := DyadicBounds.rational 1 4 bits
     let gradient ← if workers == 1 then
-      pure (Paired.packedBatchGradientBounds state.weights (.rational 1 4 bits) terms 5 batch)
-    else batchGradientParallel state.weights terms workers batch
+      pure (Paired.guardedBatchGradientBounds state.weights gain terms 5 batch)
+    else do
+      let padded := Paired.guardGradientWeights state.weights
+      let fine ← batchGradientParallel padded.atCoordinate (gain.padPrecision Paired.gradientGuardBits)
+        terms workers batch
+      pure (fine.map fun G i => (G i).trimPrecision)
     let some G := gradient
       | throw (IO.userError s!"gradient range check failed on update {completed + 1}")
     let result : Option (ReplayState bits × Option (HistoryReplayState bits)) := match history with
