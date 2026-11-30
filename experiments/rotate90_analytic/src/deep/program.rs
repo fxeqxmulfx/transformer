@@ -48,6 +48,30 @@ pub mod kernels {
         add.rn.f32(sum, s[0], s[1]);
     }
 
+    /// The reciprocal RMS of a row of `x` as `rms_inverse` takes it, by a sum in FP64, where the
+    /// squares of the row do not fit FP32 and `rms_inverse` gives 0. A finite row fits FP64.
+    fn rescue_row(inv: f32, x: [f32; 32], mean: f32) {
+        let lost: pred;
+        setp.eq.f32(lost, inv, 0.0);
+        if !lost {
+            bra(row_fits);
+        }
+        if true {
+            let (sum, wide): (f64, f64);
+            mov.f64(sum, 0f64);
+            for j in 0..32 {
+                cvt.f64.f32(wide, x[j]);
+                fma.rn.f64(sum, wide, wide, sum);
+            }
+            cvt.f64.f32(wide, mean);
+            fma.rn.f64(sum, sum, wide, 0.00001f64);
+            sqrt.rn.f64(sum, sum);
+            div.rn.f64(sum, 1f64, sum);
+            cvt.rn.f32.f64(inv, sum);
+        }
+        label(row_fits);
+    }
+
     /// `1 / sqrt(mean(x^2) + 1e-5)` of one row.
     fn rms_inverse(inv: f32, x: [f32; 32]) {
         let s: [f32; 32];
@@ -58,6 +82,9 @@ pub mod kernels {
         fma.rn.f32(inv, inv, 1.0 / (W as f32), 0.00001);
         sqrt.rn.f32(inv, inv);
         div.rn.f32(inv, 1.0, inv);
+        let mean: f32;
+        mov.f32(mean, 1.0 / (W as f32));
+        rescue_row(inv, x, mean);
     }
 
     /// E[a] plus the rotated E[b] of one equation.
@@ -519,6 +546,49 @@ pub mod kernels {
         }
     }
 
+    /// The reciprocal RMS of the lane's own row, by a sum in FP64, for the rows whose squares do not
+    /// fit FP32 and have an `own` of 0. `x` and `low` are those of `wide_inverse`.
+    fn rescue_wide(own: f32, x: [f32; 8], low: u32) {
+        let (lost, any): (pred, pred);
+        setp.eq.f32(lost, own, 0.0);
+        vote.sync.any.pred(any, lost, ALL);
+        if !any {
+            bra.uni(wide_fits);
+        }
+        if true {
+            let (s, wide): ([f64; 4], f64);
+            let (low_bits, high_bits, other_low, other_high): (u32, u32, u32, u32);
+            let (peer, mean): (f64, f64);
+            let (kept, mine): (f32, pred);
+            for r in 0..4 {
+                cvt.f64.f32(wide, x[r]);
+                mul.rn.f64(s[r], wide, wide);
+                cvt.f64.f32(wide, x[4 + r]);
+                fma.rn.f64(s[r], wide, wide, s[r]);
+            }
+            for b in 0..4 {
+                for r in 0..4 {
+                    mov.b64((low_bits, high_bits), s[r]);
+                    shfl.sync.bfly.b32(other_low, low_bits, 1 << b, 31, ALL);
+                    shfl.sync.bfly.b32(other_high, high_bits, 1 << b, 31, ALL);
+                    mov.b64(peer, (other_low, other_high));
+                    add.rn.f64(s[r], s[r], peer);
+                }
+            }
+            mov.f64(mean, s[0]);
+            for r in 1..4 {
+                setp.eq.u32(mine, low, r);
+                selp.f64(mean, s[r], mean, mine);
+            }
+            fma.rn.f64(mean, mean, 1f64 / (W as f64), 0.00001f64);
+            sqrt.rn.f64(mean, mean);
+            div.rn.f64(mean, 1f64, mean);
+            cvt.rn.f32.f64(kept, mean);
+            selp.f32(own, kept, own, lost);
+        }
+        label(wide_fits);
+    }
+
     /// The reciprocal of `sqrt(mean(x^2) + 1e-5)` of four rows, whose 32 channels are in the 16
     /// lanes of `group`. Each lane works one row out and gets the others' from their lanes.
     fn wide_inverse(inv: [f32; 4], x: [f32; 8], low: u32, group: u32) {
@@ -545,6 +615,7 @@ pub mod kernels {
         fma.rn.f32(own, own, 1.0 / (W as f32), 0.00001);
         sqrt.rn.f32(own, own);
         div.rn.f32(own, 1.0, own);
+        rescue_wide(own, x, low);
         for r in 0..4 {
             let lane: u32;
             add.u32(lane, group, r);

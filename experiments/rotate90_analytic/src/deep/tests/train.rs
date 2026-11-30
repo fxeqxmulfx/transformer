@@ -293,7 +293,7 @@ fn sign(words: &[u32], row: usize, channel: usize) -> bool {
 }
 
 /// The largest error and the largest magnitude of some values.
-fn spans(got: &[f32], want: &[f64]) -> (f64, f64) {
+pub(super) fn spans(got: &[f32], want: &[f64]) -> (f64, f64) {
     assert_eq!(got.len(), want.len());
     let error = |(g, w): (&f32, &f64)| (f64::from(*g) - w).abs();
     let size = want.iter().fold(0.0_f64, |size, v| size.max(v.abs()));
