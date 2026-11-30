@@ -59,20 +59,7 @@ pub fn fast(args: &[String]) -> Outcome {
     let n = depths.len() as u64;
     on_engine(u64::from(to - from) * n, move |i| {
         let (seed, depth) = (from + (i / n) as u32, depths[(i % n) as usize]);
-        let c = Cfg {
-            d: 32,
-            depth,
-            split: seed,
-            seed,
-            budget: 20000,
-            schedule: "fast".into(),
-            peak: 0.1,
-            b1: 0.9,
-            b2: 0.98,
-            eps: 1e-8,
-            wde: 1e-4,
-            wdf: 1e-4,
-        };
+        let c = Cfg::fast(depth, seed);
         let mut r = Run::new(&c);
         if let Some(t) = r.first_perfect(|t, loss| t < cap && (4 * t != 3 * cap || loss < 2.5)) {
             let cost = 1e-6 * (t * t) as f64 * (r.model.size() + 1000) as f64;

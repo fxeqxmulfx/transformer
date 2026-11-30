@@ -1,6 +1,7 @@
 //! Shift-aligned logit energy on the complete nonzero division table.
 //! Align every row by its quotient and average it over operand pairs.
 
+mod affine;
 mod growth;
 mod pressure;
 mod tangent;
@@ -25,6 +26,14 @@ struct Energy {
 pub enum Growth {
     Radial,
     Initial(u32),
+    Affine { seed: u32, refresh: usize, check: Vec<usize> },
+}
+
+fn aligned_row(row: Row, logits: &[f64], classes: &RelativeClasses, mut record: impl FnMut(usize, f64)) {
+    let shift = logits[1..].iter().sum::<f64>() / UNITS as f64;
+    for (offset, &c) in classes[row[2] as usize].iter().enumerate() {
+        record(offset, logits[c] - shift);
+    }
 }
 
 fn visit_aligned(
@@ -35,10 +44,7 @@ fn visit_aligned(
     mut record: impl FnMut(usize, f64),
 ) {
     model.visit_logits(w, rows, &mut model.scratch(), |row, logits| {
-        let shift = logits[1..].iter().sum::<f64>() / UNITS as f64;
-        for (offset, &c) in classes[row[2] as usize].iter().enumerate() {
-            record(offset, logits[c] - shift);
-        }
+        aligned_row(row, logits, classes, &mut record);
         false
     });
 }
@@ -86,6 +92,7 @@ pub fn run(
         return match growth {
             Growth::Radial => growth::radial(dir, steps, &model, &rows, &classes),
             Growth::Initial(seed) => growth::initial(dir, seed, &model, &rows, &classes),
+            Growth::Affine { seed, refresh, check } => affine::run(dir, steps, seed, refresh, &check, &rows, &classes),
         };
     }
     if tangent {

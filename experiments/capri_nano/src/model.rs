@@ -3,6 +3,8 @@
 use crate::data::{BATCH, P, Row};
 use crate::kernels::{exp, gemm};
 
+mod affine;
+
 pub const EPS: f64 = 1e-5;
 /// Classes with padding to whole vectors.
 pub const Q: usize = 104;
@@ -51,6 +53,16 @@ fn norm_back(y: &[f64], g: &mut [f64], inv: &[f64], d: usize) {
     }
 }
 
+fn tied_input(w: &[f64], rows: &[Row], input: &mut [f64], d: usize) {
+    for (r, x) in rows.iter().zip(input.chunks_exact_mut(d)) {
+        let (a, e) = (r[0] as usize * d, r[1] as usize * d);
+        for i in (0..d).step_by(2) {
+            x[i] = w[a + i] - w[e + i + 1];
+            x[i + 1] = w[a + i + 1] + w[e + i];
+        }
+    }
+}
+
 impl Model {
     pub fn new(d: usize, depth: usize) -> Self {
         Self { d, depth, gain: 1.0 / (2.0 * depth as f64).sqrt() }
@@ -86,13 +98,7 @@ impl Model {
 
     fn forward_control(&self, w: &[f64], rows: &[Row], s: &mut Scratch, linearized: usize) {
         let (d, b) = (self.d, rows.len());
-        for (r, x) in rows.iter().zip(s.x.chunks_exact_mut(d)) {
-            let (a, e) = (r[0] as usize * d, r[1] as usize * d);
-            for i in (0..d).step_by(2) {
-                x[i] = w[a + i] - w[e + i + 1];
-                x[i + 1] = w[a + i + 1] + w[e + i];
-            }
-        }
+        tied_input(w, rows, &mut s.x, d);
         for l in 0..self.depth {
             let n = &mut s.n[l * BATCH * d..][..b * d];
             norm(&s.x[..b * d], n, &mut s.inv_in[l * BATCH..], d);
@@ -118,6 +124,12 @@ impl Model {
     /// The sum of the row gradients into `g`, and the sum of the row losses.
     pub fn gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) -> f64 {
         self.forward(w, rows, s);
+        self.cross_entropy_gradient(w, rows, s, g)
+    }
+
+    // The logits provide the loss cotangent. The trace and weights
+    // supply the linear map that pulls it back to parameter space.
+    fn cross_entropy_gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) -> f64 {
         let mut loss = 0.0;
         for (k, row) in rows.iter().enumerate() {
             let (z, r) = (&s.z[k * Q..][..Q], &mut s.r[k * Q..][..Q]);

@@ -359,6 +359,39 @@ scales reported by the probe. Forecasting the first-step source
 requires preserving this signed cancellation through the
 preconditioner and network.
 
+An independent affine forecast starts at seed 421 and uses the same
+minibatches, learning rate and AdamW moments. Between refreshes it
+uses the logit Jacobian at its own latest anchor and trains on its
+own affine logits. Each refresh takes place at the forecast's own
+parameters. Saved checkpoints only contribute to error measurements.
+
+| Updates between Jacobian refreshes | Coherent energy at 20 | Residual energy at 20 | First half-energy crossing |
+| ---: | ---: | ---: | --- |
+| Saved nonlinear trajectory | 0.001690 | 77.08 | 285 |
+| 2 | 0.001718 | 74.66 | 262 |
+| 5 | 0.001290 | 81.38 | Beyond 340 if it crosses |
+| 20 | 0.07504 | 205.88 | Warmup only |
+
+With refreshes every two updates, the true nonlinear forward pass
+over the forecast's own parameters also first crosses at 262.
+At that point its amplitude gap is 0.295 and the affine gap is
+0.470. The saved run's gap is −6.757. Close logit fits at the
+forecast parameters can accompany substantial trajectory drift.
+At step 20, the coherent error amplitude is 0.00758, about 18% of
+the saved coherent amplitude, even though the energies are close.
+
+Lean's `discovered_of_forecast_gap` requires a predicted gap
+`√C − √R` greater than the sum of `√C` and `√R` for the forecast
+error table. The measured sum is 22.23 at the refresh-2 crossing
+and 39.90 at step 285, when the forecast gap is 15.21. The
+sufficient condition also fails at the later validated checkpoints
+300, 320 and 340. `nextVarianceRoot_error` gives a one-step
+root-variance bound from the old root-variance error and the current
+gradient error. `scalar_adamw_surrogate_error` bounds parameter
+error using the signed difference between the momentum error and
+the adaptive-denominator error times the reference direction. These
+estimates specify what a tighter forecast would need to verify.
+
 The remaining proof obligation is an independently verified invariant
 giving useful update and remainder bounds from seed 421. The measured
 crossing at 285 and the split of the saved updates are numerical
@@ -376,6 +409,9 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
 ./target/release/capri-nano discovery growth=radial > runs/discovery-growth.csv
 ./target/release/capri-nano discovery growth=initial > runs/discovery-growth-initial.csv
+./target/release/capri-nano discovery growth=affine refresh=20 > runs/discovery-affine-20-independent.csv
+./target/release/capri-nano discovery growth=affine refresh=2 to=340 check=20,262,285,300,320,340 > runs/discovery-affine-2-validation.csv
+./target/release/capri-nano discovery growth=affine refresh=5 to=340 check=20,262,285,340 > runs/discovery-affine-5-validation.csv
 ```
 
 Check the comparison theorem from the repository root.
@@ -386,6 +422,7 @@ LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Discovery
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Residual.lean
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CoherentGrowth.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Surrogate.lean
 ```
 
 ## Reproduction

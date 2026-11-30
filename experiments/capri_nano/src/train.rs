@@ -20,6 +20,24 @@ pub struct Cfg {
 }
 
 impl Cfg {
+    /// Width-32 Fast configuration shared by the seed search and affine forecast.
+    pub fn fast(depth: usize, seed: u32) -> Self {
+        Self {
+            d: 32,
+            depth,
+            split: seed,
+            seed,
+            budget: 20_000,
+            schedule: "fast".into(),
+            peak: 0.1,
+            b1: 0.9,
+            b2: 0.98,
+            eps: 1e-8,
+            wde: 1e-4,
+            wdf: 1e-4,
+        }
+    }
+
     pub fn rate(&self, step: usize) -> f64 {
         let n = self.budget;
         let warmup = match self.schedule.as_str() {
@@ -98,14 +116,25 @@ impl Run {
     }
     /// One update; returns the batch loss.
     pub fn step(&mut self) -> f64 {
+        self.step_with_gradient(Model::gradient)
+    }
+
+    /// Reuse the same sampler, moments and bias corrections with an affine logit model.
+    pub fn step_affine(&mut self, anchor: &[f64]) -> f64 {
+        self.step_with_gradient(|model, w, rows, scratch, g| model.affine_gradient(anchor, w, rows, scratch, g))
+    }
+
+    fn step_with_gradient(
+        &mut self,
+        gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
+    ) -> f64 {
         self.t += 1;
         let c = &self.cfg;
         self.g.fill(0.0);
         let batch = self.sampler.next();
-        let mut loss = 0.0;
         let mut rows = Vec::with_capacity(BATCH);
         rows.extend(batch.iter().map(|&i| self.train[i]));
-        loss += self.model.gradient(&self.w, &rows, &mut self.s, &mut self.g);
+        let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g);
         let k = 1.0 / batch.len() as f64;
         let lr = c.rate(self.t);
         self.p1 *= c.b1;

@@ -156,11 +156,21 @@ fn main() -> Outcome {
                 "none" => None,
                 "radial" => Some(discovery::Growth::Radial),
                 "initial" => Some(discovery::Growth::Initial(seed)),
-                _ => return Err("growth must be none, radial or initial".into()),
+                "affine" => Some(discovery::Growth::Affine {
+                    seed,
+                    refresh: list(&args, "refresh", "20")[0],
+                    check: if args.iter().any(|arg| arg.starts_with("check=")) {
+                        list(&args, "check", "")
+                    } else {
+                        Vec::new()
+                    },
+                }),
+                _ => return Err("growth must be none, radial, initial or affine".into()),
             };
+            let last = if matches!(growth, Some(discovery::Growth::Affine { .. })) { "20" } else { "467" };
             discovery::run(
                 &list::<String>(&args, "dir", "runs/cert")[0],
-                list(&args, "from", "0")[0]..=list(&args, "to", "467")[0],
+                list(&args, "from", "0")[0]..=list(&args, "to", last)[0],
                 list::<bool>(&args, "pressure", "false")[0].then_some(seed),
                 list(&args, "damping", "false")[0],
                 list(&args, "tangent", "false")[0],
