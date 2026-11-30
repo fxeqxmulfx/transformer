@@ -152,6 +152,7 @@ fn gpu_scores_match_the_fp64_stack() -> Result<()> {
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_gradients_match_the_fp64_stack() -> Result<()> {
     const DEPTH: usize = 3;
+    let mut worst = 0.0f64;
     for count in [512, 512 - 24, 256, 48] {
         let (stacks, weights) = stacks_of(&MASKS, DEPTH)?;
         let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
@@ -178,9 +179,11 @@ fn gpu_gradients_match_the_fp64_stack() -> Result<()> {
             let error = relative(&matrices, &want.matrices)
                 .max(relative(&keys, &want.keys))
                 .max(relative(&draws, &want.draws));
+            worst = worst.max(error);
             assert!(error < 5e-3, "count {count} mask {mask}: {error}");
         }
     }
+    println!("train: relative error of the gradients {worst:.1e}");
     Ok(())
 }
 

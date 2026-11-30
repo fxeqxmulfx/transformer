@@ -847,6 +847,109 @@ target/release/rotate90-silu capri-projected-norms 256 11 10000 \
     runs/capri-projected-norms-1024-d256-h64-s11-cap10000 64
 ```
 
+**How it runs.** A slot's update is one launch of `train_projected`. A block of 256
+threads per slot runs the halves of the batch forward, then goes back through the
+layers once. In each layer it takes the halves in turn and updates the layer's
+weights, moments and BF16 fragments before it goes to the layer below. The weights
+are in the order of the tensor-core tiles, so the fragments are an element-wise
+conversion. A layer's four matrices and the sums of their gradients stay in shared
+memory. A warp without rows skips the loops over them and goes through the same
+barriers as the others. `update_words`, the tables and `score` (every tenth update)
+are separate kernels. The number of slots is a multiple of the GPU's
+multiprocessors: 64 for the command above.
+
+**Speed.** On the RTX 3050 laptop, with its clock unpinned. "Earlier" is the engine of
+`b7f11cce`.
+
+| Measured | Earlier | Now |
+| --- | ---: | ---: |
+| 32 masks, 3,000 updates | 759 s | 98 s |
+| The same per mask and update | 7.9 ms | 1.02 ms |
+| 64 masks, per mask and update | — | 0.93 ms |
+| The command above at a cap of 20, all 1,024 masks | 171 s | 26 s |
+
+The 98 s and the 26 s were measured before the last correctness fixes, which made a
+full batch 0.7% slower. At the last rate, 1,024 masks that all reach the cap of
+10,000 updates take an extrapolated 2.6 hours, against 22 hours before. Neither was
+run. Masks that stop early take less.
+
+Kernel times of a column of 64 slots are 58.7 ms for a full batch, 22.4 ms for the
+batch of 48 rows and 44.1 ms for `score`. What made the difference, in the order
+that it was done (each by alternating runs; full batches at 48 slots):
+
+- Conditionals in Kernite (`if pred { … }`) become a predicate on every instruction,
+  which kept temporaries alive across the layer loop: `train` spilled 2,368 bytes
+  per thread. Branches (`bra.uni`) ended that: 374 ms to 56 ms per column.
+- The backward pass, the update and the refresh in one kernel: the update and the
+  refresh moved 13 ms of DRAM traffic per column.
+- The sums of the matrix gradients in shared memory, not in a global buffer:
+  48.1 to 46.1 ms.
+- Addresses derived where they are used, not kept in registers around the loop:
+  46.0 to 44.3 ms.
+- Warps without rows skip the loops over their rows: a batch of 48 rows takes
+  17 ms against 23 ms.
+
+Tried and not kept: reloading `x` early, loading the scratch gradients early,
+fetching the forward fragments a phase ahead (within 1% or slower), and two teams of
+four warps with their own barriers (55 ms against 48 ms). One slot's block takes
+14.7 ms, 16 take 18.6, 32 take 32.0 and 48 took 48.3: the kernel is bound by the
+latency of a block's eight warps, not by the memory. The GPU draws 84 to 86 W at
+1,890 MHz under it, with the software power limit active.
+
+**Correctness.** Every kernel of `src/stacks`, `src/dense` and `src/lookup` has a plain
+Rust function in the tests that shares no code with it (`src/stacks/reference.rs`,
+`plain.rs`, `plain_projected.rs`, `src/dense/tests.rs` and `src/lookup/tests.rs`;
+`gate` in `src/activations/tests.rs`). Those of `src/cohort` and `src/deep` have theirs
+in their own tests. The errors that the tests print:
+
+| Kernel | Compared with | Error |
+| --- | --- | --- |
+| `weights`, `tiles`, `tile_fragments` | same operations in Rust | same bits |
+| `tables` | FP64 norms | 6e-8 relative; keys same BF16 |
+| `gate` | FP64 and central differences | 2e-5 bound |
+| `score`, one tile | FP64 stack | 0.025, worst loss of a row |
+| `score`, four tiles | FP64 stack | 1.6e-3, worst mean loss of 32 rows |
+| `train` | FP64 stack | 2.5e-4 relative, gradients |
+| `train_projected` | FP64 stack | 2.4e-4 relative, gradients; AdamW and fragments same bits |
+| `update_words` | FP64 and AdamW in FP32 | 9e-8 relative, gradients; AdamW and SGD same bits |
+| `update_matrices`, `finish` | same operations in Rust | same bits |
+| `round_bf16`, `half_readout`, `gain_residual`, `scaled_residual`, `relu`, `sgd` | same operations in Rust | same bits |
+| `gain_backward`, `gain_sum`, `norm` (7 widths, both ways), `silu` | FP64 | at most 7e-7 |
+| `embed`, `embed_bwd`, `predict` | same operations in Rust | same bits |
+
+The forward products take factors in BF16, so a gradient differs from the FP64 one
+where a factor lies within rounding of two BF16 numbers. Most masks agree to 2e-7,
+and a few have such a factor. 17 deliberate errors in the kernels were each caught by
+a test, after two were missed the first time and the tests were given the case.
+
+`compute-sanitizer` 2026.4 (memcheck with `--leak-check full --padding 64`, synccheck,
+initcheck in global and shared memory, and racecheck) reports no error, leak or hazard
+in the kernels of `src/stacks`, `src/dense` and `src/lookup`. Two bugs of the fused
+kernel were found this way and fixed: an idle warp reached a block barrier through
+another instruction than the busy ones (synccheck), and the first half of a batch read
+shared memory that was not written yet (initcheck). Reading the fix of the first found
+a third: an idle warp would have loaded rows that the forward pass no longer saved.
+racecheck was checked to report a removed barrier, and memcheck an out-of-bounds write. `stacks::tests::kernels::gpu_sanitizer_workload` is a short run
+of every kernel and instance:
+
+```sh
+cargo test --release --locked --no-run
+compute-sanitizer --tool racecheck --racecheck-report all <test binary> \
+    stacks::tests::kernels::gpu_sanitizer_workload --ignored --test-threads=1
+```
+
+**The trajectories changed.** The sum of a batch's gradient is in another order, so
+a mask does not follow the earlier engine's trajectory bit by bit. From weights that
+the earlier engine trained (masks 588, 604 and 636, best checkpoints), a step of both
+engines at depth 256 on the same batch, for 11 masks and batches of 48 and 512 rows,
+differs by at most 5e-7 in the gradient. The five masks that overflow at the weights of 604 do in both. A run's outcome still depends on rounding: 32 copies of mask 636 whose
+initial weights differ by a few units in the last place peaked anywhere from 127 to
+4,656 of 4,656 by update 3,000 with this engine, and from 135 to 4,656 with the
+earlier one. 7 of 28 distinct trajectories of this engine passed 99%, and 3 of 31 of
+the earlier (Fisher's exact test: p = 0.17); at 90% it is 9 and 3 (p = 0.05, the
+threshold chosen after the fact). A single run of a mask says little about its mean
+outcome, and runs of the two engines should not be mixed in a comparison.
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.
