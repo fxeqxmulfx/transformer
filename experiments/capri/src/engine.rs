@@ -1,6 +1,8 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
 mod axial;
+mod conditioned;
+pub(crate) mod diffcapri;
 pub(crate) mod image_tiles;
 mod kernels;
 mod relative;

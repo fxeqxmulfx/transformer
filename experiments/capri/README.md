@@ -706,6 +706,108 @@ done
 gnuplot -c plot_forecast_grid.gp "$out"
 ```
 
+## DiffCapri on large seasonal grids
+
+DiffCapri forecasts the next 32 scalar levels from a single causal
+series, tokenized with the pinned native DiffGPT first-difference
+LGT, MASH or MASH-half codec. The history is reshaped as cycles by
+phase, then split into 16 × 16 patches. The history has 16, 256 or
+4,096 patches at the three tested sizes of 64, 256 and 1,024 cells
+per side. A phase band of width 16 has a four-phase motif
+`a, 0, -a, 0` with `a` from `{-3, -1, 1, 3}`. The band amplitudes
+can differ and successive cycles repeat the seasonal pattern. An
+exact seasonal copy is possible for this synthetic task.
+
+The same width-32, two-layer Capri encodes each local patch, plans
+on the patch grid and draws the two successive 16-cell strips in
+the next cycle. The first generated strip is padded and encoded
+back into the context before the second prediction. At training
+this feedback comes from the true first strip. The shared-weight
+adjoint sums the encoder, planner and drawer contributions. Both
+arms use 2D LeRoPE locally. The upper planner uses either 1D raster
+positions or the 2D cycle-band and phase-band coordinates. Larger
+planning calls use full YaRN at the respective geometries.
+
+Exact duplicate patches share their encoder call. Each occurrence
+still has its own upper-layer slot, and training sums all corresponding
+adjoints into its shared latent. For one 1,024 × 1,024 history per
+checkpoint, the test also encodes all 4,096 patches separately and
+checks their summaries against the reused ones. The unit tests
+compare the repeated token history with the full native codec and
+check the shared gradient by a CUDA weight perturbation.
+LGT and MASH produce the same tokens and level grid on these
+zero-anchored motifs. MASH-half uses its distinct fractional anchor.
+
+The first four phase-band amplitudes define 256 templates split into
+160 training, 48 validation and 48 held-out templates. Curves use
+16 fixed validation templates and greedy decoding. All test sizes
+use the same 48 held-out assignments for the first four phase bands.
+Larger sizes include additional phase bands. Training uses only the
+64 × 64 history. Test-time weights are frozen across all three sizes.
+Reported accuracy compares rounded reconstructed levels, and an
+exact forecast requires all 32 levels to match.
+
+The matched 4,000-update runs use seeds 11, 17 and 23. Each entry below
+is the pooled percentage of correct levels with the 1D / 2D planner.
+
+| History | LGT and MASH | MASH-half |
+| --- | ---: | ---: |
+| 64 × 64 | 90.5% / 95.1% | 85.9% / 94.8% |
+| 256 × 256 | 54.1% / 80.4% | 60.8% / 78.8% |
+| 1,024 × 1,024 | 61.1% / 68.3% | 61.6% / 69.3% |
+
+At both larger sizes the 2D planner improved decoded-level accuracy
+in every seed for every codec. On the largest history, whole forecasts
+are much less reliable. The 2D planner got 11 of 144 fully correct for
+LGT and MASH, and 15 of 144 for MASH-half. The respective 1D scores
+were 3 and 7 of 144.
+
+All 18 separately encoded million-cell histories matched the reused
+summaries with maximum absolute difference zero. Encoding the 4,096
+patches took 0.421–0.431 seconds per audited history on the RTX 3050
+Laptop GPU. This timing covers the encoder check. The planner and
+greedy drawing have separate evaluation timings in the run results.
+
+The LGT seed 23 validation curve was still improving near the end of
+the matched budget. A fresh 8,000-update run with the same seed and
+a longer WSD schedule brought the 2D score at the training size
+from 85.4% to 100% on the held-out test. At 1,024 × 1,024 it
+scored 65.0%, compared with 66.8% for the shorter run. Both got
+2 of 48 complete forecasts there.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/diffcapri.XXXXXXXX)
+for seed in 11 17 23; do
+    for codec in lgt mash mash-half; do
+        name=$codec-seed$seed
+        target/release/capri diffcapri "$codec" "$seed" 4000 "$out/$name" 2>"$out/$name.log"
+    done
+done
+for codec in lgt mash mash-half; do
+    jq -Rrs '
+        def accuracy($geometry):
+            map(select(.geometry == $geometry) | .validation) |
+            100 * (map(.value_hits)|add) / (map(.cells)|add);
+        split("\n") | map(fromjson? | select(has("validation"))) |
+        group_by(.step)[] |
+        [.[0].step, accuracy("linear"), accuracy("axial")] | @csv
+    ' "$out/$codec"-seed*.log > "$out/$codec-validation.csv"
+    jq -rs '
+        def accuracy: 100 * (map(.value_hits)|add) / (map(.cells)|add);
+        . as $runs | range(0; 3) as $i |
+        [$i, ([$runs[].linear[$i].score] | accuracy),
+             ([$runs[].axial[$i].score] | accuracy)] | @csv
+    ' "$out/$codec"-seed*/result.json > "$out/$codec-test.csv"
+done
+gnuplot -c plot_diffcapri.gp "$out"
+```
+
+```sh
+target/release/capri diffcapri lgt 23 8000 "$out/lgt-long" 2>"$out/lgt-long.log"
+```
+
 ## Synchronized volume and stereo PCM16 in 5D
 
 The five coordinates are time, depth, row, column and lane. A toy
