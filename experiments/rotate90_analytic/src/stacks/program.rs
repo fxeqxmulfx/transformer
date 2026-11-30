@@ -2014,6 +2014,26 @@ pub mod kernels {
         add.u64(at, at, rows);
     }
 
+    /// Whether a warp has no row of the batch in a half of it.
+    fn warp_idle(idle: pred, warp: u32, half: u32, count: u32) {
+        let row: u32;
+        mul.lo.u32(row, half, 256);
+        mad.lo.u32(row, warp, 32, row);
+        setp.ge.u32(idle, row, count);
+    }
+
+    /// The part of a warp without rows in the gradients of a layer's matrices.
+    fn idle_backward(second: pred, t: u32, base: u32) {
+        let acc: [f32; 32];
+        for j in 0..32 {
+            mov.f32(acc[j], 0.0);
+        }
+        store_tile_gradient::<2>(acc, second, t, base);
+        store_tile_gradient::<3>(acc, second, t, base);
+        store_tile_gradient::<0>(acc, second, t, base);
+        store_tile_gradient::<1>(acc, second, t, base);
+    }
+
     /// Recompute the inner activations, then backpropagate through both rectangular projections.
     /// `rows` and `layer` are the saved rows and the fragments of the layer, and `base` the shared
     /// memory of the block. The gradients of the matrices are left there, and added to what it has
@@ -2910,6 +2930,11 @@ pub mod kernels {
             saved_place(x_at, rows0, t);
             mad.wide.u32(layer_at, lane, 16, layer0);
             mov.u32(left, depth);
+            let idle: pred;
+            warp_idle(idle, warp, half, count);
+            if idle {
+                bra.uni(layers_done);
+            }
             label(layers);
             for r in 0..4 {
                 for q in 0..2 {
@@ -2940,6 +2965,7 @@ pub mod kernels {
             if more {
                 bra.uni(layers);
             }
+            label(layers_done);
             let g: [f32; 32];
             let (exch, part0, put_at, rows_base): (u32, u32, u32, u32);
             add.u32(rows_base, base, ROWS_AT);
@@ -3030,6 +3056,7 @@ pub mod kernels {
         add.u64(m_at, moments, from_slot);
         add.u64(v_at, variances, from_slot);
         add.u64(g_at, gradients, from_slot);
+        mov.u32(half, 0);
         mov.u32(left, depth);
         label(layers_back);
         if true {
@@ -3047,12 +3074,23 @@ pub mod kernels {
                 );
             }
         }
-        let rows: u64;
-        mov.u64(rows, rows_at);
-        mov.u32(half, 0);
+        let step: u32;
+        mov.u32(step, 0);
         label(halves_back);
-        let second: pred;
+        let (rows, second, idle): (u64, pred, pred);
         setp.ne.u32(second, half, 0);
+        mov.u64(rows, rows_at);
+        if second {
+            add.u64(rows, rows, half_rows);
+        }
+        setp.ne.u32(second, step, 0);
+        warp_idle(idle, warp, half, count);
+        if !idle {
+            bra.uni(busy);
+        }
+        idle_backward(second, t, base);
+        bra.uni(half_done);
+        label(busy);
         projected_backward(
             g,
             rows,
@@ -3070,7 +3108,14 @@ pub mod kernels {
             base,
             channel_mean,
         );
+        label(half_done);
+        note("the halves take turns at being first, so they change places once per layer");
         if !two {
+            bra.uni(layer_done);
+        }
+        add.u32(step, step, 1);
+        setp.eq.u32(more, step, 2);
+        if more {
             bra.uni(layer_done);
         }
         for j in 0..32 {
@@ -3079,12 +3124,8 @@ pub mod kernels {
             mov.f32(g[j], waiting[j]);
             mov.f32(waiting[j], keep);
         }
-        add.u64(rows, rows, half_rows);
-        add.u32(half, half, 1);
-        setp.eq.u32(more, half, 1);
-        if more {
-            bra.uni(halves_back);
-        }
+        xor.b32(half, half, 1);
+        bra.uni(halves_back);
         label(layer_done);
 
         note("the weights of the layer, four tiles of sixteen weights per thread");
@@ -3165,14 +3206,13 @@ pub mod kernels {
             bra.uni(layers_back);
         }
         if true {
-            let (at, first, other): (u64, u32, u32);
-            mov.u32(first, 0);
-            mov.u32(other, 1);
-            draw_place(at, draws0, first, t);
+            let (at, other): (u64, u32);
+            draw_place(at, draws0, half, t);
             put_draws(at, g);
             if !two {
                 bra.uni(first_only);
             }
+            xor.b32(other, half, 1);
             draw_place(at, draws0, other, t);
             put_draws(at, waiting);
             label(first_only);
