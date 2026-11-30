@@ -224,14 +224,14 @@ scalar FP64 loss and central differences.
 export GROKKING_SOURCE=/path/to/grokking
 cargo test --release --locked
 cargo build --release --locked
-target/release/rotate90-silu check
-for seed in 11 17 23; do target/release/rotate90-silu initial-readout "$seed"; done
+target/release/rotate90-analytic check
+for seed in 11 17 23; do target/release/rotate90-analytic initial-readout "$seed"; done
 mkdir -p runs
 out=$(mktemp -d runs/kernite080-paired.XXXXXXXX)
 for trial in peri:11 original:11 original:17 peri:17 peri:23 original:23; do
     arm=${trial%:*}
     seed=${trial#*:}
-    target/release/rotate90-silu "$arm" "$seed" 10000 10 "$out/$arm-$seed.csv"
+    target/release/rotate90-analytic "$arm" "$seed" 10000 10 "$out/$arm-$seed.csv"
 done
 ```
 
@@ -275,7 +275,7 @@ out=$(mktemp -d runs/kernite080-residual-gain.XXXXXXXX)
 for trial in peri-gain:11 peri:11 peri:17 peri-gain:17 peri-gain:23 peri:23; do
     arm=${trial%:*}
     seed=${trial#*:}
-    target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
+    target/release/rotate90-analytic "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
 done
 ```
 
@@ -329,7 +329,7 @@ mkdir -p runs
 out=$(mktemp -d runs/kernite080-input-norm.XXXXXXXX)
 for arm in input-none input-both input-rows input-sum; do
     for seed in 11 17 23; do
-        target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
+        target/release/rotate90-analytic "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" > "$out/$arm-$seed.log"
     done
 done
 ```
@@ -378,9 +378,9 @@ AdamW update agreed with a separate FP64 calculation for every weight.
 mkdir -p runs
 out=$(mktemp -d runs/kernite080-width32.XXXXXXXX)
 for seed in 11 17 23; do
-    target/release/rotate90-silu plain32 "$seed" 10000 1 "$out/control-$seed.csv" 0.01 1
+    target/release/rotate90-analytic plain32 "$seed" 10000 1 "$out/control-$seed.csv" 0.01 1
     for arm in plain32 ffn-norm32; do
-        target/release/rotate90-silu "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" 0.1 0.0001
+        target/release/rotate90-analytic "$arm" "$seed" 10000 1 "$out/$arm-$seed.csv" 0.1 0.0001
     done
 done
 ```
@@ -435,7 +435,7 @@ weights beside each CSV as little-endian FP32, first E then A, both row-major.
 mkdir -p runs
 out=$(mktemp -d runs/kernite080-abmod32.XXXXXXXX)
 for seed in 11 17 23; do
-    target/release/rotate90-silu abmod32 "$seed" 10000 1 "$out/abmod32-$seed.csv"
+    target/release/rotate90-analytic abmod32 "$seed" 10000 1 "$out/abmod32-$seed.csv"
 done
 ```
 
@@ -465,8 +465,8 @@ dump preserves every FP32 bit when parsed back.
 mkdir -p runs
 out=$(mktemp -d runs/kernite080-abmod32-ffn.XXXXXXXX)
 base="$out/abmod32-ffn-norm-11"
-target/release/rotate90-silu abmod32-ffn-norm 11 10000 1 "$base.csv"
-target/release/rotate90-silu dump-w32 "$base.f32" > "$base.weights.txt"
+target/release/rotate90-analytic abmod32-ffn-norm 11 10000 1 "$base.csv"
+target/release/rotate90-analytic dump-w32 "$base.f32" > "$base.weights.txt"
 ```
 
 ### Pre-normalizing both W32 sums
@@ -504,8 +504,8 @@ mkdir -p runs
 out=$(mktemp -d runs/kernite080-abmod32-sum.XXXXXXXX)
 for arm in abmod32-sum-raw-readout abmod32-sum-norm; do
     base="$out/$arm-11"
-    target/release/rotate90-silu "$arm" 11 10000 1 "$base.csv"
-    target/release/rotate90-silu dump-w32 "$base.f32" > "$base.weights.txt"
+    target/release/rotate90-analytic "$arm" 11 10000 1 "$base.csv"
+    target/release/rotate90-analytic dump-w32 "$base.f32" > "$base.weights.txt"
 done
 ```
 
@@ -540,12 +540,12 @@ mkdir -p runs
 out=$(mktemp -d runs/kernite080-abmod32-embedding-decay.XXXXXXXX)
 for arm in abmod32-sum-raw-rows abmod32-sum-raw-readout; do
     for decay in 0 0.0001; do
-        target/release/rotate90-silu "$arm" 11 10000 1 "$out/$arm-$decay.csv" 0.1 0.0001 "$decay"
+        target/release/rotate90-analytic "$arm" 11 10000 1 "$out/$arm-$decay.csv" 0.1 0.0001 "$decay"
     done
 done
-target/release/rotate90-silu abmod32-sum-raw-rows 11 9009 1 "$out/raw-decay-at-9009.csv" 0.1 0.0001 0.0001
+target/release/rotate90-analytic abmod32-sum-raw-rows 11 9009 1 "$out/raw-decay-at-9009.csv" 0.1 0.0001 0.0001
 for checkpoint in "$out/abmod32-sum-raw-rows-0.f32" "$out/raw-decay-at-9009.f32"; do
-    target/release/rotate90-silu dump-w32 "$checkpoint" | awk '/^E\[/ { ++n; for (i=2; i<=NF; i++) s+=$i*$i } END { print sqrt(s/n) }'
+    target/release/rotate90-analytic dump-w32 "$checkpoint" | awk '/^E\[/ { ++n; for (i=2; i<=NF; i++) s+=$i*$i } END { print sqrt(s/n) }'
 done
 ```
 
@@ -571,7 +571,7 @@ the following commands in the experiment directory.
 mkdir -p runs
 out=$(mktemp -d runs/kernite080-abmod32-h.XXXXXXXX)
 for placement in sum branch-and-sum branch; do
-    target/release/rotate90-silu "abmod32-raw-norm-$placement" 11 10000 1 "$out/$placement.csv" 0.1 0.0001 0
+    target/release/rotate90-analytic "abmod32-raw-norm-$placement" 11 10000 1 "$out/$placement.csv" 0.1 0.0001 0
 done
 ```
 
@@ -635,7 +635,7 @@ on this mask and seed. Run the pair from the experiment directory.
 mkdir -p runs
 out=$(mktemp -d runs/w32-mask64-decay.XXXXXXXX)
 for decay in 0 0.0001; do
-    target/release/rotate90-silu abmod32-raw-norm-sum 11 3000 1 \
+    target/release/rotate90-analytic abmod32-raw-norm-sum 11 3000 1 \
         "$out/decay-mask64-$decay.csv" 0.1 0.0001 "$decay"
 done
 ```
@@ -688,7 +688,7 @@ gradients, AdamW updates and loss sums with the single-model engine bit for bit 
 with plain Rust FP64 within rounding.
 
 ```sh
-target/release/rotate90-silu check
+target/release/rotate90-analytic check
 cargo test --release --locked sweep::tests::gpu_ -- --ignored --test-threads=1
 cargo test --release --locked cohort::tests -- --ignored --nocapture --test-threads=1
 ```
@@ -802,7 +802,7 @@ mkdir -p runs
 out=$(mktemp -d "$PWD/runs/capri-ffn-width.XXXXXXXX")
 for width in 32 64 128 256; do
     /usr/bin/time -f '%e' -o "$out/ffn$width.seconds" \
-        target/release/rotate90-silu capri-mini 256 11 3000 "$out/ffn$width" "$width"
+        target/release/rotate90-analytic capri-mini 256 11 3000 "$out/ffn$width" "$width"
 done
 ```
 
@@ -843,7 +843,7 @@ described above. The command below skips completed masks on rerun.
 ```sh
 cd experiments/rotate90_analytic
 cargo build --release --locked
-target/release/rotate90-silu capri-projected-norms 256 11 10000 \
+target/release/rotate90-analytic capri-projected-norms 256 11 10000 \
     runs/capri-projected-norms-1024-d256-h64-s11-cap10000 64
 ```
 
@@ -1050,11 +1050,11 @@ mkdir -p "$out/extended"
 for seed in 11 17 23; do
     for width in 64 128 256; do
         label="ffn$width-seed$seed"
-        target/release/rotate90-silu capri-mini 3 "$seed" 8000 "$out/$label" "$width"
+        target/release/rotate90-analytic capri-mini 3 "$seed" 8000 "$out/$label" "$width"
         if awk -F, 'NR == 2 { exit ($6 != "" ? 0 : 1) }' "$out/$label/case-092/result.csv"; then
             ln -s "../$label" "$out/extended/$label"
         else
-            target/release/rotate90-silu capri-mini 3 "$seed" 32000 "$out/extended/$label" "$width"
+            target/release/rotate90-analytic capri-mini 3 "$seed" 32000 "$out/extended/$label" "$width"
         fi
     done
 done
@@ -1259,7 +1259,7 @@ for budget in 8000 32000 64000; do
     for seed in 11 17 23; do
         for rule in stored executed executed-writes; do
             if [ "$budget" -eq 64000 ] && [ "$rule" != executed ]; then continue; fi
-            target/release/rotate90-silu capri-nhop "$seed" "$budget" "$base/$rule-seed$seed" 3 "$rule"
+            target/release/rotate90-analytic capri-nhop "$seed" "$budget" "$base/$rule-seed$seed" 3 "$rule"
         done
     done
 done
@@ -1311,7 +1311,7 @@ mkdir -p runs
 out=$(mktemp -d "$PWD/runs/capri-single-position-nhop.XXXXXXXX")
 for seed in 11 17 23; do
     for block in mini capri; do
-        target/release/rotate90-silu capri-nhop "$seed" 8000 "$out/$block-seed$seed" 3 stored "$block"
+        target/release/rotate90-analytic capri-nhop "$seed" 8000 "$out/$block-seed$seed" 3 stored "$block"
     done
 done
 gnuplot -c plot_nhop_capri.gp "$out"
@@ -2869,7 +2869,7 @@ From the experiment directory, the paired replay is:
 cargo build --release --locked
 mkdir -p runs
 out=$(mktemp -d runs/adaptive-branch-replay.XXXXXXXX)
-target/release/rotate90-silu sweep-depth-masks 256 11 20000 "$out" 256 28 60
+target/release/rotate90-analytic sweep-depth-masks 256 11 20000 "$out" 256 28 60
 ```
 
 The accumulated FFN output also depends on the correlations between its
@@ -2897,7 +2897,7 @@ for trial in 16:16 16:64 16:256 64:32 64:64 64:128 64:256 \
              256:16 256:64 256:256 256:1024 256:4096; do
     depth=${trial%:*}
     scale_depth=${trial#*:}
-    target/release/rotate90-silu sweep-depth-masks "$depth" 11 20000 \
+    target/release/rotate90-analytic sweep-depth-masks "$depth" 11 20000 \
         "$out/depth-$depth-scale-$scale_depth" "$scale_depth" 28 92
 done
 ```
@@ -2941,7 +2941,7 @@ and replay the retained candidates with the same scale depth as stack depth.
 ```sh
 for depth in 16 256; do ./sweep.sh depth "$depth" 20000; done
 out=$(mktemp -d runs/depth-mask-robustness.XXXXXXXX)
-bin=target/release/rotate90-silu
+bin=target/release/rotate90-analytic
 for depth in 16 64 256; do
     for seed in 11 17 23; do
         "$bin" sweep-depth-masks "$depth" "$seed" 5000 \
@@ -3262,7 +3262,7 @@ Commands, from the experiment directory after a release build:
 
 ```sh
 # The time of updates 101-200 of a run of 200 updates, from the fifth column in seconds.
-target/release/rotate90-silu stack 64 11 200 /tmp/stack64.csv
+target/release/rotate90-analytic stack 64 11 200 /tmp/stack64.csv
 awk -F, '$1==100{a=$5} $1==200{print ($5-a)*10, "ms per update"}' /tmp/stack64.csv
 # The bit-for-bit and FP64 comparisons above; needs an idle CUDA device.
 cargo test --release --locked deep:: -- --ignored --test-threads=1
@@ -3310,7 +3310,7 @@ the CUDA Toolkit on `PATH`.
 ```sh
 mkdir -p runs
 out=$(mktemp -d runs/nsight-w32.XXXXXXXX)
-bin=target/release/rotate90-silu
+bin=target/release/rotate90-analytic
 arm=abmod32-raw-norm-sum
 nsys profile --trace=cuda --sample=none --cpuctxsw=none --stats=false -o "$out/mask64" \
     "$bin" "$arm" 11 121 1 "$out/mask64.csv" 0.1 0.0001 0

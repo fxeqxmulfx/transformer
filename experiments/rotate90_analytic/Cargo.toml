@@ -1,5 +1,5 @@
 [package]
-name = "rotate90-silu"
+name = "rotate90-analytic"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
@@ -8,7 +8,7 @@ publish = false
 [workspace]
 
 [workspace.metadata.kernite]
-name = "rotate90_silu"
+name = "rotate90_analytic"
 
 [dependencies]
 kernite-cuda = "=0.8.0"

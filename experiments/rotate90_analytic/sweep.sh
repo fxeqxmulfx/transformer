@@ -19,7 +19,7 @@ show_report() {
 case "${1:-depth}" in
     capri-adamw|capri-nhop)
         build
-        exec "$experiment/target/release/rotate90-silu" "$@"
+        exec "$experiment/target/release/rotate90-analytic" "$@"
         ;;
     capri-wsd)
         layers=${2:-16}
@@ -48,7 +48,7 @@ case "${1:-depth}" in
         model_out=${SWEEP_DIR:-"$experiment/runs/capri-wsd-w$width-depth$layers-seed$seed-cap$cap-mask92$optimizer_suffix"}
         build
         echo "capri-wsd W$width, mask 92: $model_out"
-        exec "$experiment/target/release/rotate90-silu" capri-wsd "$layers" "$seed" "$cap" "$model_out" "${opts[@]}"
+        exec "$experiment/target/release/rotate90-analytic" capri-wsd "$layers" "$seed" "$cap" "$model_out" "${opts[@]}"
         ;;
     capri-mini|rotate90|rotate90-argand)
         command=$1
@@ -98,11 +98,11 @@ case "${1:-depth}" in
                 echo "$command W32, mask $mask: $model_out"
                 model_args+=("$mask")
             fi
-            exec "$experiment/target/release/rotate90-silu" "${model_args[@]}"
+            exec "$experiment/target/release/rotate90-analytic" "${model_args[@]}"
         fi
         mkdir -p -- "$model_out"
         echo "Rotate90 W32 with Argand FFN, mask $mask: $model_out"
-        exec "$experiment/target/release/rotate90-silu" rotate90-argand "$layers" "$seed" "$cap" "$model_out/curve.csv" "$mask"
+        exec "$experiment/target/release/rotate90-analytic" rotate90-argand "$layers" "$seed" "$cap" "$model_out/curve.csv" "$mask"
         ;;
     capri-activations)
         seed=${2:-11}
@@ -112,7 +112,7 @@ case "${1:-depth}" in
             exit 2
         fi
         build
-        runner="$experiment/target/release/rotate90-silu"
+        runner="$experiment/target/release/rotate90-analytic"
         if (( $# > 3 )); then
             choices=("${@:4}")
         else
@@ -167,7 +167,7 @@ case "${1:-depth}" in
             exit 2
         fi
         build
-        runner="$experiment/target/release/rotate90-silu"
+        runner="$experiment/target/release/rotate90-analytic"
         if (( $# > 2 )); then
             choices=("${@:3}")
         else
@@ -210,7 +210,7 @@ case "${1:-depth}" in
             depth)
                 build
                 echo "Depth sweep: $stack_out"
-                exec "$experiment/target/release/rotate90-silu" sweep-depth "$layers" 11 "$cap" "$stack_out"
+                exec "$experiment/target/release/rotate90-analytic" sweep-depth "$layers" 11 "$cap" "$stack_out"
                 ;;
             depth-status)
                 show_report "$stack_out"
@@ -229,7 +229,7 @@ case "${1:-depth}" in
         for seed in 11 17 23; do
             directory="$trial/seed-$seed"
             mkdir -- "$directory"
-            "$experiment/target/release/rotate90-silu" stack "$layers" "$seed" "$cap" "$directory/curve.csv" | tee "$directory/run.log"
+            "$experiment/target/release/rotate90-analytic" stack "$layers" "$seed" "$cap" "$directory/curve.csv" | tee "$directory/run.log"
             awk -F, -v seed="$seed" '
                 BEGIN { OFS = "," }
                 NR > 1 && !hit99 && 100 * $2 >= 99 * $3 { hit99 = 1; s99 = $1; t99 = $5 }
@@ -243,7 +243,7 @@ case "${1:-depth}" in
         build
         command=sweep
         if [[ ${1:-run} == reset ]]; then command=sweep-reset; fi
-        exec "$experiment/target/release/rotate90-silu" "$command" 11 3000 "$out"
+        exec "$experiment/target/release/rotate90-analytic" "$command" 11 3000 "$out"
         ;;
     status)
         show_report "$out"
