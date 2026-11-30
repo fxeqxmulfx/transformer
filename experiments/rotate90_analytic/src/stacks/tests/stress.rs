@@ -831,3 +831,39 @@ fn gpu_stress_gates() -> Result<()> {
     );
     Ok(())
 }
+
+/// The scores of one tile, the square layout, against FP64.
+#[test]
+#[ignore = "stress; requires NVIDIA CUDA"]
+fn gpu_stress_square_scores() -> Result<()> {
+    let masks = masks_of(9);
+    let depth = 2;
+    let mut worst = 0.0f64;
+    for (e, matrices) in [(1.0f32, 1.0f32), (1e-3, 1.0), (4.0, 0.2)] {
+        let (mut stacks, base) = stacks_of(&masks, depth)?;
+        let weights: Vec<Vec<f32>> = base.iter().map(|w| scaled(w, e, matrices)).collect();
+        stacks.params.write(&weights.concat())?;
+        stacks.refresh()?;
+        let (schedule, _) = schedule_of(&stacks.cuda, 48)?;
+        stacks.score(&schedule, 0, true)?;
+        let (losses, hits) = (stacks.losses.read()?, stacks.hits.read()?);
+        assert!(hits.iter().all(|&h| h <= 32));
+        let heldout = rows(HALF, 8);
+        for (slot, &mask) in masks.iter().enumerate() {
+            let plain = Plain::new(Placement(mask), &weights[slot], depth);
+            for partial in (0..PARTIALS as usize).step_by(23) {
+                let part = heldout[32 * partial..].iter().take(32);
+                let want: f64 = part.map(|&row| plain.score(row).0).sum();
+                let got = losses[slot * PARTIALS as usize + partial];
+                let error = (got - want).abs() / (32.0 + want.abs());
+                worst = worst.max(error);
+                assert!(
+                    error < 1e-2,
+                    "mask {mask} at E {e}, matrices {matrices}, partial {partial}: {got} {want}"
+                );
+            }
+        }
+    }
+    println!("score, square: worst error of 32 losses {worst:.1e}");
+    Ok(())
+}

@@ -915,7 +915,7 @@ in their own tests. The errors that the tests print:
 | `score`, one tile | FP64 stack | 0.025, worst loss of a row |
 | `score`, four tiles | FP64 stack | 1.6e-3, worst mean loss of 32 rows |
 | `train` | FP64 stack | 2.5e-4 relative, gradients |
-| `train_projected` | FP64 stack | 2.4e-4 relative, gradients; AdamW and fragments same bits |
+| `train_projected` | FP64 stack | 6e-5 relative, gradients, with the BF16 turns explained; AdamW and fragments same bits |
 | `update_words` | FP64 and AdamW in FP32 | 9e-8 relative, gradients; AdamW and SGD same bits |
 | `update_matrices`, `finish` | same operations in Rust | same bits |
 | `round_bf16`, `half_readout`, `gain_residual`, `scaled_residual`, `relu`, `sgd` | same operations in Rust | same bits |
@@ -930,30 +930,67 @@ a test, after two were missed the first time and the tests were given the case.
 **Rows above 1.8e19.** Rows of an unnormalized FFN can grow from layer to layer, and their
 squares overflow FP32 above 1.8e19. The norms then took `1 / sqrt(inf) = 0` and made the row
 zero without any sign of it. Mask 138 trained with a matrix gradient of exactly 0 from update
-712 to 722 (FP64 on the same weights and four rows of the batch: 0.18 to 0.34 largest, in the three of
-these updates that were compared), and stopped at a loss that is not finite at
+712 to 722 (FP64 on the same weights and four rows of the batch: 0.18 to 0.34 largest, in the
+three of these updates that were compared), and stopped at a loss that is not finite at
 730, the first score after its weights were NaN at 723. Masks 8, 9, 10, 11 and 72 spent
 91 to 99.7% of their evaluations at a loss of exactly ln 97, an output of zero, and were
-recorded as runs of 10,000 updates. The norms now take the rows whose reciprocal RMS came out
-as 0 again, scaled by 2^-70. The rows that fit FP32 keep their bits, and nothing is clipped.
-`gpu_huge_rows_match_the_fp64_stack` compares rows of 1e20 with FP64 (at most 8e-5
-relative, gradients). Results of the engine before this are under protocol
-`rotate90-capri-projected-fused-v1` and do not mix with those of `v2`.
+recorded as runs of 10,000 updates. The norms of `src/stacks`, `src/dense`, `src/cohort` and
+`src/deep` now sum the rows whose reciprocal RMS came out as 0 again, in FP64, which every
+finite row fits. Rows that fit FP32 keep their bits, and nothing is clipped. The
+same overflow was in the norms of the pinned upstream `ops.rms`, which this program does not
+call.
 
-That fix does not make mask 138 converge. With it the loss is not finite at update 720, as the
-activations themselves leave FP32 (peak 1.2e35 before update 715). Masks 8 to 11 stop at 690
-to 1,020. A continuation in FP64 with unrounded factors from the state at update 711 is finite
-at update 731, with rows of 3.6e41.
+That fix does not make these masks converge: their activations leave FP32. With the final
+kernels, masks 138, 8, 10, 11 and 72 stop at a loss that is not finite, at updates
+500, 1,020, 690, 2,010 and 70, and mask 9 runs all 10,000 and answers 50 of 4,656. None of
+their scores is ln 97. A continuation in FP64 with unrounded factors of mask 138 from its
+state at update 711 of the earlier kernel is finite at update 731, with rows of 3.6e41.
+
+**The derivative of the softmax at the target.** It was `p - 1`, which FP32 has no digits of
+once the loss of the row is under 1e-7, and it went through AdamW, whose update does not
+depend on the size of a gradient. Mask 17 of the projected sweep reached 100% at update 6,480;
+at update 6,400 the mean loss of its batch was 6e-8 and the kernel's gradient of the matrices was
+48% off FP64 (29% at E), with 0.2% off at update 4,000. The derivative is now minus the share of
+the other classes, summed apart, and a batch at such a loss agrees with FP64 to 1e-4 over the
+112 masks of the stress test. This is in `stacks` only. The single-model engine, `cohort` and
+`deep` reproduce the pinned upstream `ops.loss` bit for bit, and it has `p - 1`.
+It changes the bits of every training run of the stacks. At depth 1, over six seeds of
+512 masks, 143 masks answered every held-out equation before and 150 after, with 58 masks that
+only the earlier did and 65 that only the later did: no sign of a systematic effect there. It
+is not measured at depth 256. The results before are under protocols
+`rotate90-capri-projected-fused-v1` (and `v2`, which had the first change of these and no
+published results) and `rotate90-w32-stack-rms-v2`; the ones after are under `v3` of both.
+
+**Stress tests.** Every kernel has a test of hostile numbers, or of weights of every magnitude
+where the numbers are weights, of the sizes around a warp, a half and a block, and between guards
+where the memory is the test's own. They use `src/stress.rs` and are in the `stress` modules: `dense`, `lookup`, `engine/product`, `stacks`, `cohort`, `deep`, and
+`ops_stress` for the kernels of the pinned commit. They run by name:
+
+```sh
+cargo test --release --locked -- --ignored --nocapture stress
+```
+
+`round_bf16`, `half_readout` and `relu` take all 2^32 numbers, and `silu` every finite one,
+at 3.7e-6 relative forward and back (156 s). Where a gradient of `train_projected` differs from
+FP64 by more than 2e-5, the row has to be the FP64 row with at most four of its BF16 factors on the
+other side of the turn of their rounding, and the kernel's class rows are checked to be such turns. 112
+masks, 18 sizes of batch and four scales of the weights hold it, with 698 such rows. The tests
+fail when the rescue of a norm is taken away (in `tables`, `cohort` and `deep`), when the softmax
+is `p - 1` again and when one shuffle of its sum is removed.
+
+Found by the stress tests and fixed: the norm overflow in `dense`, `cohort` and `deep`, and
+the softmax. Removing any one of the 12 barriers of `train_projected` is reported by racecheck.
 
 `compute-sanitizer` 2026.4 (memcheck with `--leak-check full --padding 64`, synccheck,
 initcheck in global and shared memory, and racecheck) reports no error, leak or hazard
-in the kernels of `src/stacks`, `src/dense` and `src/lookup`. Two bugs of the fused
+in the kernels of `src/stacks`, `src/dense`, `src/lookup`, `src/cohort`, `src/deep`, the complex
+products and the pinned `ops` and `gemm`. Two bugs of the fused
 kernel were found this way and fixed: an idle warp reached a block barrier through
 another instruction than the busy ones (synccheck), and the first half of a batch read
 shared memory that was not written yet (initcheck). Reading the fix of the first found
 a third: an idle warp would have loaded rows that the forward pass no longer saved.
-racecheck was checked to report a removed barrier, and memcheck an out-of-bounds write. `stacks::tests::kernels::gpu_sanitizer_workload` is a short run
-of every kernel and instance:
+racecheck was checked to report a removed barrier, and memcheck an out-of-bounds write. `gpu_sanitizer_workload` is a short run
+of every kernel and instance, in `stacks`, `cohort` and `deep`, with rows that overflow FP32:
 
 ```sh
 cargo test --release --locked --no-run

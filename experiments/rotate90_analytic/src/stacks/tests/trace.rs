@@ -112,7 +112,7 @@ fn gpu_trace_of_a_mask() -> Result<()> {
             if scored {
                 let log = stacks.read_log(1)?;
                 let (correct, loss) = log.get(0, column as usize);
-                if watch || step % 100 == 0 {
+                if watch || step % 100 == 0 || !loss.is_finite() {
                     println!("score {step}: {correct} right, loss {loss:.9}");
                 }
                 if !loss.is_finite() {
