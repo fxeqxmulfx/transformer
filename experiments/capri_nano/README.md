@@ -1,0 +1,673 @@
+# CAPRI Nano
+
+Does the exact-real AdamW trajectory of CAPRI Nano reach a perfect held-out
+score on division modulo 97, and can Lean's kernel check it?
+
+The certified CAPRI Nano configuration is
+`Transformer.Grokking.FiniteRecovery.CapriNano.config`. It has width 32,
+four square blocks, 7,200 weights, a tied table, and He variance `2/width`.
+The split, initialization, and sampler use seed 421. Training uses batches of
+512 rows and Fast AdamW (peak 0.1, β = (0.9, 0.98), ε = 1e-8, decay 1e-4)
+with a budget of 20,000 updates. `runs/` holds the generated data and is not
+committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
+
+## Runs
+
+| Command | What it runs | What it found |
+| --- | --- | --- |
+| `fast from=1 to=1500 depth=2,3,4,6,8 cap=600` | binary64 runs of the bare Fast profile, split seed = training seed | 70 of 7,495 are perfect before update 600. By `updates² × (weights + 1000)` seed 421 with depth 4 is the cheapest: first perfect at update 467, margin 0.0263. Next is seed 392 with depth 8 (384 updates, 11,296 weights). |
+| `fast from=1500 to=6000 depth=3,4 cap=480` | the same for more seeds at two depths | none of 9,000 is perfect before update 480 |
+| `search` | random profiles (width, depth, schedule, peak, β, decay) | shorter runs exist, such as 317 updates at W32 × 6, but not with the Fast profile |
+| `growth`, `radius` | divergence of two binary64 runs; first-order growth of a provable radius | 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix |
+| `cert p=8200 until=520` | the grid trajectory and its certificate | first perfect at update 467 with margin 0.0263, as in binary64 |
+| `wrong` | one wrong held-out row of each earlier state | 467 rows |
+
+`cert` starts with 8,200 fractional bits and drops 17 to 24 for each update, so
+that all radii stay near 2^64 ulps; 431 bits are left at update 467.
+
+## The certificate
+
+`src/Transformer/Rotate90/CapriNano` proves sound a program on natural
+numbers; `scripts/CapriNanoGrid` loads the data of `runs/cert` into it. Each
+state is a module with the digits and radii of the weights, moments and roots.
+For each update the kernel evaluates:
+
+* the sampler's order and the slots of the batch;
+* the forward and backward pass of each row of the batch, with a Euclidean
+  error radius for each channel vector, and the digits and radius of each
+  chunk's gradient;
+* the AdamW update of each weight, and the radii of each table row and matrix;
+* a wrong answer on one held-out row of the state before the update.
+
+The last state's 4,656 held-out rows are all answered with a margin above the
+radii. `Final` states
+
+```lean
+theorem Transformer.Grokking.FiniteRecovery.CapriNano.firstPerfect_fast_four :
+    FirstPerfect Transformer.Grokking.FiniteRecovery.CapriNano.config 467
+```
+
+about the exact-real run: update 467 is the first perfect state. The search,
+the binary64 runs and the generator are not part of the proof.
+
+The build of 2026-11-30, under the earlier name `CapriMiniGrid`, checked all of
+it: 467 update modules, 467 wrong rows and 24 held-out modules, with `#print axioms` giving `propext`,
+`Classical.choice` and `Quot.sound`. With 22 jobs it took 2 h 36 min, 56 hours
+of summed module time. The memory in use on the machine, sampled during the
+build and partly due to another one, was 86 GB at most. Its object files take 83 GB.
+
+## Full-table certificate
+
+`Transformer.Grokking.FiniteRecovery.CapriNano.firstFullTable_fast_four`
+states that update 467 is the first exact-real state that satisfies
+`SolvesDivision`. All 9,312 pairs modulo 97 with nonzero denominator are
+included, among them the zero numerators. The extension uses the original
+reached state and held-out checks, and runs forward checks on the 4,656
+training pairs. The kernel verifies every slot is covered by combining
+the slots' bit masks. Each earlier state is
+excluded by its existing wrong held-out row.
+
+The local check reused the compiled `CapriMiniGrid.Run.Final` under its
+original names. The new theorem's axiom audit reported `propext`,
+`Classical.choice` and `Quot.sound`. The local evidence is in
+`runs/evidence/full-table/`.
+
+With `CapriNanoGrid.Run.Final` and its dependencies already built, generate
+and build the extension from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriNanoGridModules.lean 467 --full-table
+LAKE_ARTIFACT_CACHE=false LEAN_NUM_THREADS=4 lake build CapriNanoGrid.Run.FullTable
+```
+
+## Multiplicative character readout
+
+The additive phase matrix of division, `exp(2πi(a/b)/97)`, has orthogonal
+columns. Its 96 singular values are all `√97`, so a minimum-nuclear-norm
+completion from this training half cannot recover that matrix. On the nonzero
+residues, each multiplicative character instead gives an outer product
+`χ(a/b) = χ(a) conj(χ(b))`. The two statements concern encodings of the same
+division task. See the [flat division kernel](../../src/Transformer/Grokking/FlatSpectrum/TablePart/DivFlat.lean#L64)
+and [character code](../../src/Transformer/Grokking/FlatSpectrum/FeatureCodes/PoweredDivision.lean#L39).
+
+The forward-only probe takes the Fourier transform of each saved state's 96
+nonzero-class logits, in the order of discrete logs to base 5 modulo 97.
+It keeps the mean of these logits and the original zero-class logit. On the
+training rows with nonzero answers, it fits one complex amplitude per harmonic
+against the known quotient phase. The squared fitted amplitude, counting both
+members of a conjugate pair, ranks the modes at the selection checkpoint.
+At every evaluated checkpoint the probe reconstructs logits from prefixes of
+this fixed order, and reports the fraction of nonconstant Fourier energy
+retained and explained by the fitted quotient phases on held-out nonzero rows.
+The phase amplitudes are used only for ranking and measuring alignment. The
+reconstruction uses each row's actual Fourier coefficients. The probe checks
+that the complete bank reconstructs the original logits and their score.
+
+| Update | Raw held-out correct | Raw minimum margin | Four-mode held-out correct | Four-mode minimum margin |
+| ---: | ---: | ---: | ---: | ---: |
+| 465 | 4655 / 4656 | −0.261259 | 4656 / 4656 | 0.012848 |
+| 466 | 4654 / 4656 | −0.458848 | 4656 / 4656 | 0.088710 |
+| 467 | 4656 / 4656 | 0.026270 | 4656 / 4656 | 0.150226 |
+
+The four frequencies, `31, 29, 14, 34`, are the top four in the training-only
+rankings at both 465 and 466. The full scan of states 0 through 467 found 465
+to be the first perfect held-out state for this fixed bank. At 465 the
+projection retains 98.12% of the nonconstant held-out energy on nonzero
+answers, and the fitted rank-one quotient patterns explain 89.41% of that
+retained energy. The ranking from 467 swaps 34 and 28. Its top five first
+give a perfect held-out score at 466.
+
+Scanning all prefixes of the ranking from 467 gives an earlier isolated
+perfect score at update 430 with 18 modes and minimum margin 0.067661. The
+raw model gets 4637 of 4656 at that update. When ranked on the training rows
+at 430 itself, every prefix misses at least one held-out row. The 430 result
+uses the later ranking and a search across prefixes. These projections
+are binary64 measurements on saved model outputs. The Lean certificate
+establishes the first-perfect result for the raw exact-real trajectory.
+
+For prime sampling at a fixed nonzero denominator, the same 96 characters
+diagonalize the quotient-frequency weights. The normalized sample Gram has
+eigenvalues `96 p_X(q)`, where `p_X(q)` is the fraction of eligible primes at
+most `X` with quotient `q`. The vendored Dirichlet GRH proof bounds the deviation
+from one by `O(log² X / √X)`. This bounds the conditioning of any retained
+character subspace via restriction of the Gram quadratic form. It also
+controls the change in mean squared alignment error under prime weighting
+for a frozen checkpoint, since the squared residual at fixed denominator is
+a nonnegative function of the quotient. The probe measures the original
+shuffled residue split. See the [Gram theorem](../../src/Transformer/Grokking/FiniteRecovery/PrimeDivision/CharacterGram.lean#L100).
+
+Run the probe from this folder with the saved states in `runs/cert`.
+
+```sh
+cargo build --locked --release
+./target/release/capri-nano harmonics select=467 steps=466,467 > runs/harmonics.csv
+./target/release/capri-nano harmonics select=466 steps="$(seq -s, 0 467)" > runs/harmonics-trajectory-select-466.csv
+./target/release/capri-nano harmonics select=467 steps="$(seq -s, 0 467)" > runs/harmonics-trajectory.csv
+./target/release/capri-nano harmonics select=465 steps=464,465,466,467 > runs/harmonics-select-465.csv
+./target/release/capri-nano harmonics select=430 steps=429,430,431,466,467 > runs/harmonics-select-430.csv
+```
+
+## How the trained model combines the operands
+
+Before the blocks, CAPRI Nano adds the numerator embedding and the rotated
+denominator embedding. A linear readout of that sum gives one score term
+per operand. RMS normalization at this site multiplies all class scores
+by a common positive factor. Lean proves that strictly correct division
+on the unit table is impossible with such additive scores. For distinct
+answers `q` and `r`, the quotient diagonals `a=q b` and `a=r b` each
+visit every numerator and denominator once. Summing the two classes'
+score gaps over those diagonals would give opposite signs to the same
+sum. See [the additive score obstruction](../../scripts/CapriNanoGrid/Mechanism.lean).
+
+The probe applies the final tied readout to the normalized residual at
+each block boundary. For each of the four frequencies from update 465,
+it Fourier-transforms the nonzero class logits and fits one complex
+amplitude on the training half. The fitted pattern for a mode is
+`α conj(χ(a/b)) = α conj(χ(a)) χ(b)`, a product of a numerator phase and
+a denominator phase. At update 467 these patterns explain the following
+fractions of the four modes' held-out energy.
+
+| Residual site | Input | After block 1 | After block 2 | After block 3 | After block 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Explained energy | 0.03% | 1.00% | 7.59% | 52.05% | 89.60% |
+
+In the scan of all 468 saved states, the final residual first crossed 50%
+explained energy at 281. With the readout directions fixed to update 467,
+it crossed at 286. The complex amplitudes are fitted separately on the
+training rows at each state in both cases. The raw classifier first passed
+50% nonzero held-out accuracy at 328. At 281 the raw classifier had 880
+correct training answers out of 4,656. The phase signal builds up in the
+residual stream before training or held-out accuracy saturates.
+
+To intervene on a block, the probe replaces `ReLU(y)` by its odd part
+`y/2`. The change removes the even term `|y|/2` and retains the branch's
+normalization, matrix, and residual path. In a separate intervention,
+the probe subtracts the four modes from the final logits and keeps the
+zero-class logit and the mean over nonzero classes.
+
+| Update-467 forward pass | Nonzero held-out answers correct out of 4,608 |
+| --- | ---: |
+| Original | 4,608 |
+| Keep only the four modes, with the mean and zero-class logit | 4,608 |
+| Remove the four modes from the logits | 1 |
+| Remove the even term in block 1 | 2,048 |
+| Remove the even term in block 2 | 2,185 |
+| Remove the even term in block 3 | 3,572 |
+| Remove the even term in block 4 | 4,457 |
+| Remove the even term in all four blocks | 57 |
+
+The checkpoint interventions link the even terms in the nonlinear
+branches to the quotient-phase signal and link that signal to the output
+decisions. To probe training, we also measured the phase power for each
+saved update from 240→241 through 300→301 with the readout directions fixed
+at 467. Phase power is twice the sum of the squared fitted complex
+amplitudes. It increased on all 61 updates, from 0.581 to 19.097.
+Applying only the AdamW decay of each update produced negligible change.
+Restoring one parameter group to its previous value while keeping the
+other groups at their updated values reduced the measured growth most
+for block 4 and the tied embedding, by 6.32 and 5.92 summed over the
+61 comparisons, respectively.
+
+The additive obstruction is exact. Stage measurements and interventions
+use binary64 on the single certified seed. These measurements locate
+amplification of the quotient signal along the realized updates. The
+conditions under which AdamW discovers that signal from initialization
+remain open.
+
+Run the probe from this folder with the saved states in `runs/cert`.
+
+```sh
+./target/release/capri-nano mechanism > runs/mechanism.csv
+./target/release/capri-nano mechanism controls=false steps="$(seq -s, 0 467)" > runs/mechanism-trajectory.csv
+./target/release/capri-nano mechanism controls=false updates=true steps="$(seq -s, 240 300)" > runs/mechanism-updates.csv
+```
+
+Check the additive score theorem from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Mechanism.lean
+```
+
+## Discovery from initialization
+
+The discovery score uses every multiplicative frequency. For nonzero
+operands and classes, center the logits over the 96 classes and reindex
+them by the relative class `d = c / (a/b)`. Write the resulting table as
+`Z(a,b,d)` and average it over the 9,216 operand pairs to get `m(d)`.
+The aligned component has energy `C = Σ_d m(d)²`. Its residual has energy
+`R = mean_(a,b) Σ_d (Z(a,b,d) − m(d))²`. Lean proves the energy split.
+This is the coherent multiplicative spectrum with the constant mode
+removed. The discovery predicate is `0 < C` and `R ≤ C`. Its definition
+uses the arithmetic of the task and fixes the threshold before any
+checkpoint is selected.
+
+On the seed-421 saved states, the binary64 fraction `C/(C+R)` starts at
+`8.99e-6`, reaches 48.28% at 284, and first reaches half at 285 with
+50.74%. It reaches 88.28% at 467. The odds `C/R` fall on 90 updates
+before the first crossing. Extrapolating the geometric growth measured
+from 240 to 260 predicts the integer update 276. With the weights
+linearized at initialization, applying the actual cumulative parameter
+displacement to update 285 gives a fraction of only `2.89e-5`. The two
+central-difference scales change that estimate by less than `8e-8`.
+
+The optimizer probe splits the actual AdamW displacement into weight
+decay, retained first moment, current uniform-minus-label gradient, and
+current softmax-minus-uniform correction. The three adaptive terms all
+use the saved next second-moment denominator. Lean checks the scalar
+decomposition. The binary64 probe reconstructs the saved parameter
+updates around the transition to within `6e-12` per coordinate. On the
+71 updates from 230→231 through 300→301, the first-order contributions
+to the change in log odds sum to +2.905 from retained momentum, +1.955
+from the label term, and +3.288 from the softmax correction. The measured
+remainder is −2.505 and the total change is +5.643. The correction
+contributes positively on each of these 71 updates. The direction
+estimates use central differences and report their scale sensitivity.
+
+Splitting the softmax correction into its effects on `C` and `R`
+identifies where its contribution comes from. The table sums the
+directional changes of the two logarithms over updates 230 through 300.
+The raw minibatch direction removes AdamW's diagonal preconditioner and
+is rescaled to the same parameter-space norm at each step.
+
+| Softmax correction direction | Sum of changes in log C | Sum of changes in log R | Updates with positive change in log odds |
+| --- | ---: | ---: | ---: |
+| AdamW preconditioned | −10.360 | −13.648 | 71 / 71 |
+| Raw minibatch | −48.210 | −137.915 | 71 / 71 |
+
+The contribution to the odds near discovery comes from stronger
+proportional damping of the residual. The complete AdamW steps still
+increase the residual on 48 of the 71 updates, from 69.35 at step 230
+to 275.32 at 301. At initialization the AdamW
+correction decreases the log odds by about 1.03 to first order, as it
+damps the coherent component faster. Both the conditional 96-class
+probabilities and the nonzero probabilities from the full 97-class
+softmax have positive direct inner product with the residual at every
+checkpoint measured in these two windows. In the later window the
+conditional inner product divided by `R` ranges from 0.00494 to 0.01087.
+
+Lean's `seeded_discovery_by` gives a deadline for the actual scheduled
+AdamW dynamics. Start with an admissible region containing the seeded
+state. At step `t`, it must be preserved by the scheduled update and
+supply a coherent-energy multiplier lower bound `l(t)` and a
+residual-energy multiplier upper bound `u(t)`. It suffices to obtain
+`l(t)` from the linear part of the change of the aligned mean.
+`coherentEnergy_step_of_forecast` converts a mean-logit prediction and
+coordinatewise remainder bounds into that lower bound. The first
+horizon at which `C(0) Π l(t) ≥ R(0) Π u(t)`, with a positive signal
+floor, bounds the discovery time. The products may include contractions
+during warmup.
+
+For the conditional softmax `p` on the 96 relative classes, Lean proves
+`⟨Z − m, p⟩ ≥ μ R`, with the inner product averaged over operand rows
+and `μ = exp(−2K)/96` when the centered logits are bounded by `K`.
+The finite-update lemma gives a residual multiplier
+`1 − 2ημ + 2β + γ` for a logit increment `d` when the residual
+pairing with `d + ηp` is at most `βR` and the residual energy of `d`
+is at most `γR`. For the trained network, those budgets must cover the
+97th class, batch sampling, the changing network Jacobian, AdamW's
+moments and preconditioner, and the finite step.
+
+As a diagnostic, insert the measured one-step linear factors
+`1 + coherentTransfer(t,t+1)/C(t)` and residual ratios
+`R(t+1)/R(t)` into the comparison. The numerical lower envelope at 285
+is 72.23 against residual energy 238.85, and first overtakes the
+residual at 319. This quantifies the loss from discarding the squared
+mean-logit increment, even with the observed trajectory supplying the
+rates.
+
+The sharper comparison uses the radial factor
+`f = ⟨m(t), m(t+1)⟩ / C(t)` and the perpendicular energy
+`D = ‖m(t+1) − f m(t)‖²`. For this factor the decomposition
+`C(t+1) = f² C(t) + D` is exact. Lean's
+`seeded_discovery_by_affine_growth` propagates an affine lower bound
+from initialization. It uses a nonnegative lower bound on the radial
+factor, a lower bound on the offset energy for that factor, and a
+residual upper bound. The forecast lemma takes coordinatewise error
+intervals for the next mean, and even an initially zero mean can gain
+signal from the offset term.
+
+Using the measured radial factors alone yields a floor of 103.39 at
+285, first overtaking the measured residual at 305. The resulting
+log-energy deficit at 285 is 0.867. The first 20 updates contribute
+0.701 of this deficit, about 81%. With the measured energy at 20 as
+the starting value and the subsequent measured radial factors, the
+numerical deadline is 287. The signed projection on the centered
+correct-class direction chosen before training accounts for 12.52 of
+the 246.05 coherent energy at 285 and never reaches the residual in
+the saved run. The forecast needs directions across the full mean
+profile.
+
+The first update admits a direct numerical test from the seed. With
+both moments and the AdamW clock initialized to zero, the coordinate
+displacement is `−η(decay w + g/(|g| + ε))` for the actual first
+minibatch gradient `g`. The Lean scalar first-step identity already
+checks this reduction. The tangent along this displacement forecasts
+an orthogonal contribution of `2.305e-5` against the full trial step's
+`2.377e-5`. The maximum coordinate error in the next mean is
+`1.683e-4`. The trial step agrees with the saved first mean to about
+`1e-14` per coordinate. The measured error, used as a uniform budget
+in the forecast inequality, would retain a positive driving term of
+`1.502e-5`. This one-step experiment measures how tight a useful
+error bound must be.
+
+Using the common first-step denominator, the uniform-minus-label and
+softmax-minus-uniform terms each put about `0.0275` energy into the
+perpendicular component of the mean tangent. They point in almost
+opposite directions. Their joint perpendicular energy is
+`2.31e-5`. The estimate uses the two smaller central-difference
+scales reported by the probe. Forecasting the first-step source
+requires preserving this signed cancellation through the
+preconditioner and network.
+
+An independent affine forecast starts at seed 421 and uses the same
+minibatches, learning rate and AdamW moments. Between refreshes it
+uses the logit Jacobian at its own latest anchor and trains on its
+own affine logits. Each refresh takes place at the forecast's own
+parameters. Saved checkpoints only contribute to error measurements.
+
+| Updates between Jacobian refreshes | Coherent energy at 20 | Residual energy at 20 | First half-energy crossing |
+| ---: | ---: | ---: | --- |
+| Saved nonlinear trajectory | 0.001690 | 77.08 | 285 |
+| 2 | 0.001718 | 74.66 | 262 |
+| 5 | 0.001290 | 81.38 | Beyond 340 if it crosses |
+| 20 | 0.07504 | 205.88 | Warmup only |
+
+With refreshes every two updates, the true nonlinear forward pass
+over the forecast's own parameters also first crosses at 262.
+At that point its amplitude gap is 0.295 and the affine gap is
+0.470. The saved run's gap is −6.757. Close logit fits at the
+forecast parameters can accompany substantial trajectory drift.
+At step 20, the coherent error amplitude is 0.00758, about 18% of
+the saved coherent amplitude, even though the energies are close.
+
+Lean's `discovered_of_forecast_gap` requires a predicted gap
+`√C − √R` greater than the sum of `√C` and `√R` for the forecast
+error table. The measured sum is 22.23 at the refresh-2 crossing
+and 39.90 at step 285, when the forecast gap is 15.21. The
+sufficient condition also fails at the later validated checkpoints
+300, 320 and 340. `nextVarianceRoot_error` gives a one-step
+root-variance bound from the old root-variance error and the current
+gradient error. `scalar_adamw_surrogate_error` bounds parameter
+error using the signed difference between the momentum error and
+the adaptive-denominator error times the reference direction. These
+estimates specify what a tighter forecast would need to verify.
+
+Changing one part of the forecast at a time separates logit error
+from pullback error. Each row below counts the first crossing in the
+nonlinear logits evaluated at that forecast's own weights.
+
+| Approximation in the training update | Refresh every 2 updates | Refresh every 5 updates |
+| --- | ---: | ---: |
+| Affine logits and anchored pullback | 262 | None through 340 |
+| Affine logits with current pullback | 276 | 279 |
+| Current logits with fully anchored pullback | 290 | None through 340 |
+| Current logits and smooth pullback with anchored ReLU masks | 264 | 259 |
+| Current logits and ReLU masks with anchored smooth pullback | 253 | 333 |
+
+At a five-update refresh, the stale masks and the stale smooth
+terms shift the crossing in opposite directions when tested
+separately. Their combined effect delays discovery past the
+measurement window. The smooth part uses the anchored weights,
+normalized activations and RMS derivatives. The mask part uses
+only the signs of the selected preactivations. Lean's
+`lossPullback_error` separates the change in softmax probabilities
+from the probability-weighted change in target-relative tangents.
+`batchGradient_forecast_error` transfers row budgets to the actual
+minibatch gradient. The contribution of mask switches is supported
+on preactivations whose interval reaches zero and is weighted
+by the incoming tangent or cotangent.
+
+A signed projection retains more information than the full
+amplitude error bound. Take the unit direction of the forecast's
+aligned mean at the measurement step. For the two-update
+anchored-mask forecast at 300, the projection of the saved mean
+onto that direction is 22.20, and the saved residual amplitude is
+16.08. The full amplitude-error comparison at 300 has a margin
+of −13.52. Lean's `discovered_of_signed_projection` gives a
+sufficient criterion using only a positive lower bound on the
+signed projection and an upper bound on the residual energy.
+The signed projection and residual values here come from the
+saved state. Their roles in a prediction from seed 421 would
+require bounds derived from the training dynamics.
+
+The forward-only check needs just two statistics. Let `v` be a
+nonzero quotient witness, `L` a positive lower bound on its
+mean-logit pairing, and `S` an upper bound on the total aligned
+energy `C + R`. By Cauchy–Schwarz, `S ‖v‖² ≤ 2L²` implies
+discovery. `discovered_of_row_intervals` proves this criterion
+with a signed lower contribution and a squared upper contribution
+for each row. It needs no estimate of the exact aligned mean.
+
+The Rust integer check starts with the archived step-300 state.
+It generates its witness independently with the seed-421
+two-update anchored-mask forecast and rounds it to multiples of
+`1/256`. The check truncates the archived weights to a 64-bit
+fractional grid and expands their Euclidean error radii. After the
+forward pass, the 16-bit fractional logit digits have a radius of
+at most two output grid units before centering. Summing the integer
+budgets over all 9,216 rows gives a normalized projection lower
+bound of 22.1990 and a total energy upper bound of 819.2491. The
+resulting margin in `2(L/‖v‖)² − S` is at least 166.34.
+At 285 the same method gives 14.4764 and 484.9199, respectively,
+so its sufficient criterion misses the first observed crossing.
+
+Lean proves `discovered_fast_four_300` in
+`CapriNanoGrid.DiscoveryFinal300`. It states that the exact-real
+seed-421 state at 300 satisfies the discovery predicate. The
+kernel verified the coarse weights against the archive, checked
+the two integer statistics on all 9,216 rows, and gave the
+reported sums and the final inequality. The 96 forward blocks
+took 472 seconds on eight workers. Assembly applies only the
+cached optimizer proofs through 300. The theorem's axiom audit
+reports `propext`, `Classical.choice`, and `Quot.sound`.
+The integer probe uses the saved endpoint. Its only optimizer
+updates belong to the independent surrogate.
+
+The normalized joint margin is `2P² − S`, where `P` is the
+projection on the unit direction of the forecast mean. At 300,
+the seed-only forecast gives a margin of 683.94, and the saved
+state gives 166.44 in binary64 with the same direction. The
+projection falls by 9.22 and total energy falls by 471.17 when
+evaluated on the saved state. The lower energy partially offsets
+the lost projection. Lean's `projectionMargin_step_eq` expresses
+the exact finite change as a signed linear term plus a quadratic
+term, so a dynamics estimate can track the joint margin through
+the optimizer update.
+
+### Transport of the signed margin
+
+The fixed-direction probe uses the seed-generated direction at horizon
+300 throughout. At each surrogate state it tries one AdamW update with
+the full gradient, using that state's weights and moments and the same
+scheduled minibatch. The trial recomputes both moment updates and the
+adaptive denominator. Its result is discarded. The surrogate continues
+with its two-update anchored masks. All margin measurements in this
+probe use the nonlinear forward pass.
+
+Write `Fₜ` for the surrogate's margin, `Hₜ` for the margin after the
+full-gradient trial starting at its state at update `t`, and `Aₜ` for
+the margin of the actual state. The local defect is `Hₜ − Fₜ₊₁`.
+The transport remainder with unit multiplier is
+`(Aₜ₊₁ − Hₜ) − (Aₜ − Fₜ)`. The seed-only calculation provides
+`Fₜ` and the local defects. The checkpoint validation measures the
+transport remainder.
+
+| Update | Surrogate margin | After adding local defects | Saved margin |
+| ---: | ---: | ---: | ---: |
+| 230 | −79.42 | −78.24 | −69.05 |
+| 266 | 6.14 | 11.11 | −124.77 |
+| 285 | 335.09 | 344.25 | −16.56 |
+| 286 | 359.18 | 368.84 | 3.75 |
+| 300 | 661.88 | 677.14 | 166.44 |
+
+The raw surrogate and both corrections first cross this fixed-direction
+threshold at 266. The second correction sums the local changes in
+projection and energy separately before forming the joint margin. The
+saved run first crosses this witness threshold at 286 in binary64, one
+update after its full coherent-energy criterion crosses. At 300 the local
+defects add 15.26 to the forecast. Accumulated transport contributes
+−510.70 to the saved margin relative to that corrected forecast.
+
+Lean's `seeded_discovery_by_margin_drift` proves a conditional deadline
+for the exact scheduled run. It propagates a lower margin-error bound
+from zero at initialization, multiplying the old bound by a nonnegative
+transport factor and adding the local defect minus a one-sided transport
+allowance. A strictly positive resulting margin implies discovery. With
+unit factors and no credit for favorable transport, the measured adverse
+allowances through 300 sum to 580.49, leaving 96.65 of margin in the
+binary64 comparison. Charging adverse transport separately in `2P²`
+and `−S` costs 1,172.24 in total, which exceeds the corrected forecast
+margin. To obtain a deadline from initialization, the local
+trial floors and transport allowances still need exact bounds from an
+independently verified invariant. The exact discovery certificate at
+300 uses the saved endpoint.
+
+### Transporting weights and moments
+
+The secant probe propagates an estimated error in the weights, first
+moment, and square root of the second moment. Write `x̂ₜ` for the
+surrogate state, `eₜ` for its estimated error, and `Tₜ` for the scheduled
+full-gradient AdamW map in those coordinates. Starting with `e₀ = 0`, the
+probe uses a fraction `0 < θ < 1` and computes
+`eₜ₊₁ = Tₜ(x̂ₜ) − x̂ₜ₊₁ + (Tₜ(x̂ₜ + θeₜ) − Tₜ(x̂ₜ)) / θ`.
+Both trials start afresh at states generated by the surrogate and the
+estimated error. Their outputs contribute to the estimate and neither
+trial advances the surrogate. The probe evaluates discovery on the
+full nonlinear logits at the corrected weights.
+
+| Fraction θ | Largest absolute weight correction at 300 | Corrected margin at 300 |
+| ---: | ---: | ---: |
+| 0.001 | 6,089.75 | −1.11 × 10⁹ |
+| 0.25 | 27.61 | −13,841.49 |
+| 0.5 | 13.35 | −5,115.91 |
+| 0.75 | 7.77 | −161.86 |
+| 0.95 | 6.64 | −11.39 |
+
+Every tested fraction leaves the predicted margin negative through
+300, while the archived margin reaches 166.44. Shorter secants give
+much larger corrections. The formula would transport the error
+exactly for affine update maps. For this network, a deadline based
+on it needs an independent bound on the extrapolation error across
+the sequence of actual updates.
+
+Run the probes from this folder with the saved states in `runs/cert`.
+
+```sh
+./target/release/capri-nano discovery > runs/discovery.csv
+./target/release/capri-nano discovery pressure=true from=0 to=20 > runs/discovery-pressure-initial.csv
+./target/release/capri-nano discovery pressure=true from=230 to=300 > runs/discovery-pressure.csv
+./target/release/capri-nano discovery pressure=true damping=true from=0 to=20 > runs/discovery-damping-initial.csv
+./target/release/capri-nano discovery pressure=true damping=true from=230 to=300 > runs/discovery-damping.csv
+./target/release/capri-nano discovery tangent=true from=280 to=290 > runs/discovery-initial-tangent.csv
+./target/release/capri-nano discovery growth=radial > runs/discovery-growth.csv
+./target/release/capri-nano discovery growth=initial > runs/discovery-growth-initial.csv
+./target/release/capri-nano discovery growth=grid to=285 > runs/discovery-grid-285.csv
+./target/release/capri-nano discovery growth=grid to=300 > runs/discovery-grid-300.csv
+./target/release/capri-nano discovery growth=margin > runs/discovery-margin-independent.csv
+./target/release/capri-nano discovery growth=margin validate=true > runs/discovery-margin-validation.csv
+cmp <(cut -d, -f1-11 runs/discovery-margin-independent.csv) \
+    <(cut -d, -f1-11 runs/discovery-margin-validation.csv)
+for fraction in 0.001 0.25 0.5 0.75 0.95
+do
+  ./target/release/capri-nano discovery growth=transport fraction="$fraction" \
+    > "runs/discovery-transport-$fraction.csv"
+done
+./target/release/capri-nano discovery growth=affine refresh=20 > runs/discovery-affine-20-independent.csv
+./target/release/capri-nano discovery growth=affine refresh=2 to=340 check=20,262,285,300,320,340 > runs/discovery-affine-2-validation.csv
+./target/release/capri-nano discovery growth=affine refresh=5 to=340 check=20,262,285,340 > runs/discovery-affine-5-validation.csv
+for approx in logits pullback masks smooth-pullback
+do
+  for refresh in 2 5
+  do
+    ./target/release/capri-nano discovery growth=affine approx="$approx" refresh="$refresh" \
+      to=340 check=20,262,285,300,320,340 > "runs/discovery-affine-$approx-$refresh.csv"
+  done
+done
+```
+
+Build the conditional deadline from the repository root with
+`LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.MarginDrift`.
+
+Check the comparison theorem from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Config
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Discovery
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Residual.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CoherentGrowth.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CoherentGrowth
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Surrogate.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/GradientTransfer.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointBounds.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CheckpointForward
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointRound.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CheckpointAggregate
+```
+
+To generate the forward-only certificate for step 300, start in the
+repository root with the compiled `CapriNanoGrid.Run.Start` and
+`Step0` through `Step299` available. `Step300` supplies the archived
+grid digits to the header check.
+
+```sh
+export LAKE_ARTIFACT_CACHE=false
+export CAPRI_FORWARD="$PWD/experiments/capri_nano/runs/evidence/discovery/checkpoint300"
+mkdir -p "$CAPRI_FORWARD/source/CapriNanoGrid" "$CAPRI_FORWARD/objects/CapriNanoGrid"
+for object in "$PWD"/.lake/build/lib/lean/CapriNanoGrid/*.olean
+do
+  ln -sfn "$object" "$CAPRI_FORWARD/objects/CapriNanoGrid/"
+done
+ln -sfn "$PWD/.lake/build/lib/lean/CapriNanoGrid/Run" "$CAPRI_FORWARD/objects/CapriNanoGrid/Run"
+(cd experiments/capri_nano && ./target/release/capri-nano discovery growth=grid export=true) \
+  > "$CAPRI_FORWARD/source/CapriNanoGrid/DiscoveryInput300.lean"
+bash scripts/CapriNanoGridDiscovery300.sh "$CAPRI_FORWARD/source"
+lake env bash -c '
+  set -euo pipefail
+  export LEAN_PATH="$CAPRI_FORWARD/objects:$LEAN_PATH"
+  export CAPRI_FORWARD
+  build_module() {
+    lean -j 1 --root="$CAPRI_FORWARD/source" \
+      -o "$CAPRI_FORWARD/objects/CapriNanoGrid/$1.olean" "$CAPRI_FORWARD/source/CapriNanoGrid/$1.lean"
+  }
+  export -f build_module
+  build_module DiscoveryInput300
+  build_module DiscoverySample300
+  lean --run "$CAPRI_FORWARD/source/PackDiscovery300.lean" \
+    > "$CAPRI_FORWARD/source/CapriNanoGrid/DiscoveryNet300.lean"
+  build_module DiscoveryNet300
+  seq 0 95 | xargs -P 8 -n 1 bash -c '\''build_module "DiscoveryQuotient300_$1" '\'' _
+  build_module DiscoveryReach300
+  build_module DiscoveryFinal300
+'
+```
+
+The local archive keeps the original `CapriMiniGrid` and
+`Transformer.Rotate90.CapriMini.Grid` namespaces. Its generated inputs,
+ported checker sources, and build logs are in
+`runs/evidence/discovery/aggregate300/`. The generator's `original`
+argument selects those archive namespaces. The corresponding checker
+imports must use the original grid namespace as well.
+
+## Reproduction
+
+The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
+
+```sh
+cargo build --release
+```
+
+From the root of the checkout (`cert` takes 40 minutes and 63 GB in `runs/cert`):
+
+```sh
+export LAKE_ARTIFACT_CACHE=false
+lake build CapriNanoGrid
+lake env lean --run scripts/CapriNanoGridInitial.lean 8200
+(cd experiments/capri_nano && ./target/release/capri-nano cert p=8200 until=520)
+(cd experiments/capri_nano && ./target/release/capri-nano wrong)
+lake env lean --run scripts/CapriNanoGridModules.lean 467
+systemd-run --user --scope -p MemoryMax=100G env LEAN_NUM_THREADS=22 lake build CapriNanoGrid.Run.Final
+```
+
+The modules are not a default target. Lake does not track the files in `runs/cert`:
+after new data, remove `.lake/build/lib/lean/CapriNanoGrid/Run`.

@@ -1,0 +1,263 @@
+//! AdamW with the schedules of `src/Transformer/Rotate90/CapriMini/Training.lean`.
+
+use crate::data::*;
+use crate::model::*;
+
+#[derive(Clone, Debug, Default)]
+pub struct Cfg {
+    pub d: usize,
+    pub depth: usize,
+    pub split: u32,
+    pub seed: u32,
+    pub budget: usize,
+    pub schedule: String,
+    pub peak: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub eps: f64,
+    pub wde: f64,
+    pub wdf: f64,
+}
+
+impl Cfg {
+    /// Width-32 Fast configuration shared by the seed search and affine forecast.
+    pub fn fast(depth: usize, seed: u32) -> Self {
+        Self {
+            d: 32,
+            depth,
+            split: seed,
+            seed,
+            budget: 20_000,
+            schedule: "fast".into(),
+            peak: 0.1,
+            b1: 0.9,
+            b2: 0.98,
+            eps: 1e-8,
+            wde: 1e-4,
+            wdf: 1e-4,
+        }
+    }
+
+    pub fn rate(&self, step: usize) -> f64 {
+        let n = self.budget;
+        let warmup = match self.schedule.as_str() {
+            "flat-cosine" | "constant" => 0,
+            "fast" => 10,
+            "wsd" | "cosine" => (n / 50).max(1),
+            other => panic!("unknown schedule {other}"),
+        };
+        let start = match self.schedule.as_str() {
+            "cosine" => warmup,
+            "fast" | "constant" => n,
+            _ => n - n / 5,
+        };
+        if start < n && start < step {
+            let t = (step.min(n) - start) as f64 / (n - start) as f64;
+            self.peak / 2.0 * (1.0 + (std::f64::consts::PI * t).cos())
+        } else {
+            self.peak * (step as f64 / warmup.max(1) as f64).min(1.0)
+        }
+    }
+}
+
+pub struct Run {
+    pub model: Model,
+    pub w: Vec<f64>,
+    pub m: Vec<f64>,
+    pub v: Vec<f64>,
+    pub t: usize,
+    pub g: Vec<f64>,
+    pub train: Vec<Row>,
+    pub heldout: Vec<Row>,
+    sampler: Sampler,
+    s: Scratch,
+    pub loss: f64,
+    rows: Vec<Row>,
+    p1: f64,
+    p2: f64,
+    cfg: Cfg,
+}
+
+impl Run {
+    pub fn new(cfg: &Cfg) -> Self {
+        let model = Model::new(cfg.d, cfg.depth);
+        let n = model.size();
+        let (train, heldout) = split(cfg.split);
+        Run {
+            w: initial(cfg.seed, cfg.d, cfg.depth),
+            m: vec![0.0; n],
+            v: vec![0.0; n],
+            g: vec![0.0; n],
+            t: 0,
+            sampler: Sampler::new(cfg.seed, train.len()),
+            s: model.scratch(),
+            model,
+            train,
+            heldout,
+            loss: 0.0,
+            rows: vec![],
+            p1: 1.0,
+            p2: 1.0,
+            cfg: cfg.clone(),
+        }
+    }
+    /// The traces of the last batch.
+    pub fn trace(&self) -> &Scratch {
+        &self.s
+    }
+    /// The last rate with the bias corrections.
+    pub fn last(&self) -> (f64, f64, f64, &Cfg) {
+        (self.cfg.rate(self.t), 1.0 - self.p1, 1.0 - self.p2, &self.cfg)
+    }
+    /// One update; returns the rows of its batch.
+    pub fn step_rows(&mut self) -> Vec<Row> {
+        self.loss = self.step();
+        std::mem::take(&mut self.rows)
+    }
+    /// One update; returns the batch loss.
+    pub fn step(&mut self) -> f64 {
+        self.step_with_gradient(Model::gradient, None)
+    }
+
+    /// Reuse the same sampler, moments and bias corrections with an affine logit model.
+    pub fn step_affine(&mut self, anchor: &[f64], approximation: Approximation) -> f64 {
+        self.step_affine_with_trial(anchor, approximation, None)
+    }
+
+    /// Advance the surrogate and write the exact-gradient trial weights from
+    /// the same starting weights, moment buffers and batch.
+    pub fn step_affine_with_trial(
+        &mut self,
+        anchor: &[f64],
+        approximation: Approximation,
+        trial: Option<&mut [f64]>,
+    ) -> f64 {
+        self.step_with_gradient(
+            |model, w, rows, scratch, g| model.affine_gradient(anchor, w, rows, scratch, g, approximation),
+            trial,
+        )
+    }
+
+    fn step_with_gradient(
+        &mut self,
+        gradient: impl FnOnce(&Model, &[f64], &[Row], &mut Scratch, &mut [f64]) -> f64,
+        mut trial: Option<&mut [f64]>,
+    ) -> f64 {
+        self.t += 1;
+        let c = &self.cfg;
+        self.g.fill(0.0);
+        let batch = self.sampler.next();
+        let mut rows = Vec::with_capacity(BATCH);
+        rows.extend(batch.iter().map(|&i| self.train[i]));
+        if let Some(trial) = &mut trial {
+            trial.fill(0.0);
+            self.model.gradient(&self.w, &rows, &mut self.s, trial);
+        }
+        let loss = gradient(&self.model, &self.w, &rows, &mut self.s, &mut self.g);
+        let k = 1.0 / batch.len() as f64;
+        let lr = c.rate(self.t);
+        self.p1 *= c.b1;
+        self.p2 *= c.b2;
+        let (f1, f2) = (1.0 / (1.0 - self.p1), 1.0 / (1.0 - self.p2));
+        let te = P * c.d;
+        let update = |w, m, v, g, wd| {
+            let m = c.b1 * m + (1.0 - c.b1) * g;
+            let v: f64 = c.b2 * v + (1.0 - c.b2) * g * g;
+            let w = (1.0 - lr * wd) * w - lr * f1 * m / ((f2 * v).sqrt() + c.eps);
+            (w, m, v)
+        };
+        for i in 0..self.w.len() {
+            let g = k * self.g[i];
+            self.g[i] = g;
+            let wd = if i < te { c.wde } else { c.wdf };
+            if let Some(trial) = &mut trial {
+                trial[i] = update(self.w[i], self.m[i], self.v[i], k * trial[i], wd).0;
+            }
+            (self.w[i], self.m[i], self.v[i]) = update(self.w[i], self.m[i], self.v[i], g, wd);
+        }
+        self.rows = rows;
+        loss * k
+    }
+    /// Total correct over both halves, with the smallest margin.
+    pub fn score(&mut self) -> (usize, usize, f64) {
+        let (a, x) = self.model.score(&self.w, &self.train, &mut self.s);
+        let (b, y) = self.model.score(&self.w, &self.heldout, &mut self.s);
+        (a, b, x.min(y))
+    }
+}
+
+impl Run {
+    /// The held-out half is answered perfectly by the current weights.
+    pub fn perfect(&mut self) -> bool {
+        self.model.perfect(&self.w, &self.heldout, &mut self.s)
+    }
+    /// Smallest held-out gap of the answer over a competitor.
+    pub fn margin(&mut self) -> f64 {
+        self.model.score(&self.w, &self.heldout, &mut self.s).1
+    }
+}
+
+impl Run {
+    /// The first update with a perfect held-out score, while `go(update, smoothed loss)` holds.
+    pub fn first_perfect(&mut self, go: impl Fn(usize, f64) -> bool) -> Option<usize> {
+        let mut loss = 9.0;
+        for t in 1..=self.cfg.budget {
+            loss = 0.8 * loss + 0.2 * self.step();
+            if !loss.is_finite() || !go(t, loss) {
+                return None;
+            }
+            if loss < 1.0 && self.perfect() {
+                return Some(t);
+            }
+        }
+        None
+    }
+}
+
+impl std::fmt::Display for Cfg {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "d={} depth={} seed={} budget={} schedule={} peak={} b1={} b2={} eps={:e} wd={} wde={}",
+            self.d,
+            self.depth,
+            self.seed,
+            self.budget,
+            self.schedule,
+            self.peak,
+            self.b1,
+            self.b2,
+            self.eps,
+            self.wdf,
+            self.wde
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trial_matches_full_update_from_surrogate_moments() {
+        let cfg = Cfg::fast(4, 421);
+        let mut reference = Run::new(&cfg);
+        let mut surrogate = Run::new(&cfg);
+        let mut with_trial = Run::new(&cfg);
+        let anchor = surrogate.w.clone();
+        let mut weights = vec![0.0; anchor.len()];
+        for _ in 0..4 {
+            reference.w.copy_from_slice(&surrogate.w);
+            reference.m.copy_from_slice(&surrogate.m);
+            reference.v.copy_from_slice(&surrogate.v);
+            reference.step();
+            surrogate.step_affine(&anchor, Approximation::Masks);
+            with_trial.step_affine_with_trial(&anchor, Approximation::Masks, Some(&mut weights));
+            assert_eq!(weights, reference.w);
+            assert_eq!(with_trial.w, surrogate.w);
+            assert_eq!(with_trial.m, surrogate.m);
+            assert_eq!(with_trial.v, surrogate.v);
+        }
+        assert_ne!(weights, surrogate.w);
+    }
+}
