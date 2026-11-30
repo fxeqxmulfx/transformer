@@ -49,6 +49,12 @@ theorem Transformer.Grokking.FiniteRecovery.CapriMini.firstPerfect_fast_four :
 about the exact-real run: update 467 is the first perfect state. The search,
 the binary64 runs and the generator are not part of the proof.
 
+The build of 2026-11-30 checked all of it: 467 update modules, 467 wrong rows
+and 24 held-out modules, with `#print axioms` giving `propext`,
+`Classical.choice` and `Quot.sound`. With 22 jobs it took 2 h 36 min, 56 hours
+of summed module time. The memory in use on the machine, sampled during the
+build and partly due to another one, was 86 GB at most. Its object files take 83 GB.
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
