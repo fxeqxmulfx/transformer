@@ -750,14 +750,30 @@ and depth-512 scores, losses and best weights reproduced the corresponding
 
 #### Inner FFN width at depth 256
 
-Widths 64, 128 and 256 use a learned projection back to the 32 residual
-channels and append `-ffn<H>` to the default output directory. A layer computes
+The inner width `H` is a separate hyperparameter. The native command uses the
+original single-matrix block at 32. Its projected widths 64, 128 and 256
+use a learned projection back to the 32 residual channels and append
+`-ffn<H>` to the default output directory. A projected layer computes
 `n = RMSNorm(x)`, `f = ReLU(RMSNorm(n @ Up))` and
 `x = n + (f @ Down) / sqrt(2*L)`. The two matrices have shapes
 `[32, H]` and `[H, 32]` and Gaussian fan-in variances `2/32` and
-`2/H`. The block writes after the learned down projection, so its
-RMS depends on that matrix. A saved checkpoint stores the tied table
-followed by each layer's row-major Up and Down matrices.
+`2/H`. A saved checkpoint stores the tied table followed by each
+layer's row-major Up and Down matrices.
+
+The [Lean forward model](../../src/Transformer/Rotate90/CapriMini/Projected.lean)
+treats `H` as any positive integer independent of residual width and depth.
+For residual width `D` and depth `L`, it gives `D * (97 + 2 * L * H)`
+parameters and specifies the two fan-in variances and checkpoint offsets.
+The squared local write is the mean square of `f @ Down` times
+`1/(2*L)`. The one-half total bound above applies to the original
+single-matrix block, whose write is directly bounded by pre-ReLU RMSNorm.
+
+The [real-arithmetic optimizer model](../../src/Transformer/Rotate90/CapriMini/ProjectedTraining.lean)
+uses the same split and minibatches and differentiates both projections.
+`CapriMini.Projected.fast 64 256 11 3000` gives the configuration of the
+width-64 comparison arm. The existing W32 and compact trajectories and
+their certificates use the original single-matrix model in
+[`CapriMini.Training`](../../src/Transformer/Rotate90/CapriMini/Training.lean).
 
 The depth-256 comparison uses seed 11, the same embedding initialization,
 split, minibatch order, and W32 Fast AdamW with a 3,000-update budget.
