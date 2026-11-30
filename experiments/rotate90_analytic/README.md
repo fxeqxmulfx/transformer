@@ -806,6 +806,76 @@ for width in 32 64 128 256; do
 done
 ```
 
+#### Projected FFN at depth three on modular division
+
+The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.
+Each seed splits all 9,312 equations into equal train and held-out sets.
+The three mask-92, W32 blocks all use the projected FFN and retain their
+normalized residual. The input is `E[a] + J(E[b])` and the readout is tied
+to `E`. Each stored block runs once. For each seed the widths share the
+split, minibatch order and `embedding-he` table. Training uses constant
+Fast AdamW at `0.1`. Scoring covers the entire held-out set at initialization
+and every ten updates. Each run stops at the first perfect score or its cap.
+
+The first sweep caps each run at 8,000 updates. The 32,000-update sweep
+reuses perfect runs and reruns every unfinished case from its original
+seed. The step, correct count and mean loss matched at every evaluation
+of the shared prefix. The GPU was an RTX 3050 Laptop GPU.
+
+Each score counts correct predictions out of 4,656. The 8,000-update
+column uses the final evaluation of the first sweep, including early
+stops. The best and final columns cover the longer sweep.
+
+| FFN width | Seed | Correct, 8k cap | Best correct (update) | Final correct (update) |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 11 | 4,656 | 4,656 (680) | 4,656 (680) |
+| 64 | 17 | 469 | 944 (590) | 459 (32,000) |
+| 64 | 23 | 1,450 | 2,131 (380) | 1,463 (32,000) |
+| 128 | 11 | 4,640 | 4,646 (25,310) | 3,669 (32,000) |
+| 128 | 17 | 427 | 815 (520) | 441 (32,000) |
+| 128 | 23 | 4,656 | 4,656 (580) | 4,656 (580) |
+| 256 | 11 | 2,347 | 4,656 (28,490) | 4,656 (28,490) |
+| 256 | 17 | 4,656 | 4,656 (3,700) | 4,656 (3,700) |
+| 256 | 23 | 1,408 | 2,158 (2,100) | 1,497 (32,000) |
+
+Three of nine runs reached 100% by the first cap, and four reached it
+by the second. Width 256 at seed 11 improved from 50.4% at update 8,000
+to 100% at update 28,490. Width 128 at seed 11 scored 99.66% at update
+8,000 and peaked at 99.79% at update 25,310. It averaged 97.54% over
+the last 4,000 updates, with drops as low as 66.54%. The other four
+unfinished runs averaged 8.9–32.5% over that window and had all reached
+their peak before update 8,000.
+
+Each projected width reached a perfect score for at least one seed at
+depth three. At depth 256 with seed 11, all three projected widths had
+peaked at initialization under the same optimizer. The depth-three
+results use three seeds, each controlling both the initialization and
+the data split.
+
+The plot commands write `heldout-accuracy.png` to each sweep directory.
+The full-budget plot marks update 8,000.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/capri-projected-division.XXXXXXXX")
+mkdir -p "$out/extended"
+for seed in 11 17 23; do
+    for width in 64 128 256; do
+        label="ffn$width-seed$seed"
+        target/release/rotate90-silu capri-mini 3 "$seed" 8000 "$out/$label" "$width"
+        if awk -F, 'NR == 2 { exit ($6 != "" ? 0 : 1) }' "$out/$label/case-092/result.csv"; then
+            ln -s "../$label" "$out/extended/$label"
+        else
+            target/release/rotate90-silu capri-mini 3 "$seed" 32000 "$out/extended/$label" "$width"
+        fi
+    done
+done
+gnuplot -c plot_projected_division.gp "$out" 8000
+gnuplot -c plot_projected_division.gp "$out/extended" 32000
+```
+
 #### Middle-layer loop
 
 The Lean model follows the [additive replay in Capri](../capri/README.md#middle-layer-loop).
