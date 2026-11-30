@@ -65,39 +65,42 @@ impl Yarn {
 }
 
 /// Axial adaptation of D.2. Each band uses its own axis extent for the ramp;
-/// the single attention temperature uses the extension in logical grid area.
+/// the single attention temperature uses the extension in logical grid volume.
 #[derive(Clone, Copy)]
-pub struct AxialYarn {
-    pub training_extent: [NonZeroUsize; 2],
-    pub document_extent: [NonZeroUsize; 2],
+pub struct AxialYarn<const D: usize = 2> {
+    pub training_extent: [NonZeroUsize; D],
+    pub document_extent: [NonZeroUsize; D],
     pub temperature_coefficient: f64,
 }
 
-impl AxialYarn {
+impl<const D: usize> AxialYarn<D> {
     pub(super) fn extends(self) -> bool {
-        (0..2).any(|axis| self.document_extent[axis] > self.training_extent[axis])
+        (0..D).any(|axis| self.document_extent[axis] > self.training_extent[axis])
     }
 
     pub(super) fn logit_gain(self) -> f32 {
         let ratio = |axis: usize| {
             self.document_extent[axis].get() as f64 / self.training_extent[axis].get() as f64
         };
-        logit_gain(self.temperature_coefficient, (ratio(0) * ratio(1)).max(1.0))
+        logit_gain(
+            self.temperature_coefficient,
+            (0..D).map(ratio).product::<f64>().max(1.0),
+        )
     }
 
-    pub(super) fn table(self, points: &[Point], offsets: &[f32]) -> Vec<f32> {
+    pub(super) fn table(self, points: &[Point<D>], offsets: &[f32]) -> Vec<f32> {
         scaled_table(
             points.len(),
             offsets,
             |band, learned| {
-                let axis = band % 2;
+                let axis = band % D;
                 frequency(
                     learned,
                     self.training_extent[axis],
                     self.document_extent[axis].get(),
                 )
             },
-            |position, band| f64::from(points[position][band % 2]),
+            |position, band| f64::from(points[position][band % D]),
         )
     }
 }

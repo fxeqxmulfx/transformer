@@ -3,6 +3,7 @@ module
 public import Transformer.Capri.Training
 public import Transformer.Capri.Primal
 public import Transformer.Capri.Image
+public import Transformer.Capri.AxialND
 
 /-!
 # Capri
@@ -10,6 +11,6 @@ public import Transformer.Capri.Image
 The real-arithmetic causal decoder from `experiments/capri`. The
 specification combines Q/K RMSNorm, LeRoPE and SSMax, mask-92 ReLU with
 an optional projected width, configurable additive middle-layer replay,
-tied logits, directional gradients and AdamW WSD. It includes axial LeRoPE,
+tied logits, directional gradients and AdamW WSD. It includes axial LeRoPE for video,
 full YaRN and a shared-weight image loop that re-encodes generated tiles.
 -/

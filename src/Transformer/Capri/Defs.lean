@@ -67,21 +67,28 @@ abbrev Weights (s : Shape) (A : Type := ℝ) := Coordinate s → A
 /-- Row and column coordinates, in the same order as the native axial table. -/
 abbrev GridPoint := ℤ × ℤ
 
+abbrev AxialPoint (axes : ℕ+) := Vector ℤ (axes : ℕ)
+
+/-- Assign bands cyclically to the explicitly ordered coordinate axes. -/
+def axialBandAxis {s : Shape} (axes : ℕ+) (j : Band s) : Fin (axes : ℕ) :=
+  ⟨j.val % (axes : ℕ), Nat.mod_lt _ axes.pos⟩
+
 /-- Even rotary bands follow the row. Odd bands follow the column. -/
-def bandAxis {s : Shape} (j : Band s) : Fin 2 := ⟨j.val % 2, Nat.mod_lt _ (by decide)⟩
+def bandAxis {s : Shape} (j : Band s) : Fin 2 := axialBandAxis 2 j
 
 inductive Position where
   | capri | noPe | rope | partialRope | leRoPE | inklingBias
   | leRoPE2D (points : List GridPoint)
+  | leRoPEND (axes : ℕ+) (points : List (AxialPoint axes))
   deriving DecidableEq
 
 def Position.learnsFrequency : Position → Bool
-  | .capri | .leRoPE | .leRoPE2D _ => true
+  | .capri | .leRoPE | .leRoPE2D _ | .leRoPEND _ _ => true
   | .noPe | .rope | .partialRope | .inklingBias => false
 
 /-- LeRoPE's separate clipped, decay-free group is shared by both geometries. -/
 def Position.clipsFrequency : Position → Bool
-  | .leRoPE | .leRoPE2D _ => true
+  | .leRoPE | .leRoPE2D _ | .leRoPEND _ _ => true
   | _ => false
 
 /-- A geometry supplies angles only. Causal order is still the sequence order. -/
@@ -90,6 +97,8 @@ def Position.bandCoordinate {s : Shape} (mode : Position) (t : ℕ) (j : Band s)
   | .leRoPE2D points =>
     let point := points[t]?.getD (0, 0)
     if (bandAxis j).val = 0 then point.1 else point.2
+  | .leRoPEND axes points =>
+    ((points[t]?.map (fun p => p.get (axialBandAxis axes j))).getD 0 : ℤ)
   | _ => t
 
 /-- The specification evaluates the same expression with real values or with a
@@ -149,7 +158,8 @@ noncomputable def frequency (op : Ops A) (mode : Position)
     (w : Weights s A) (j : Band s) : A :=
   let base := op.constant (baseFrequency s j)
   match mode with
-  | .capri | .leRoPE | .leRoPE2D _ => op.mul base (op.exp (w (.frequency j)))
+  | .capri | .leRoPE | .leRoPE2D _ | .leRoPEND _ _ =>
+    op.mul base (op.exp (w (.frequency j)))
   | .rope => base
   | .partialRope => if j.val < 3 * (s.bands : ℕ) / 4 then base else 0
   | .noPe | .inklingBias => 0

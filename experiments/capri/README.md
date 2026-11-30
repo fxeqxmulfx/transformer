@@ -28,6 +28,11 @@ local calls use each grid axis for the frequencies and the grid area
 for the SSMax logit gain. Both views reduce to the trained weights
 when their extents fit the training windows.
 
+The [axial specification](../../src/Transformer/Capri/AxialND.lean)
+also describes video and volumes over time. Raster order increments
+the last coordinate first, while each rotary band follows its assigned
+axis. It proves prefix causality with full axial YaRN at fixed geometry.
+
 ## Block
 
 For a row at position `t` numbered from zero and a head of width `d`,
@@ -560,6 +565,73 @@ out=$(mktemp -d runs/axial-yarn.XXXXXXXX)
 for seed in 11 17 23 31 47 59; do
     target/release/capri axial-yarn "$seed" 5000 "$out/seed$seed"
 done
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+```
+
+## Axial video continuation in 3D and 4D
+
+For 3D the coordinates are time, row and column. For 4D they are time,
+depth, row and column. Band `j` observes axis `j % D` with Capri's
+learned LeRoPE frequency. Full YaRN uses NTK-by-parts along that axis
+and the D.2 temperature gain with the ratio of logical grid volumes.
+The causal mask follows the order of the input and generated tokens.
+
+The sparse test supplies `D + 1` tokens at sites in the conditioning
+prefix. One site matches the first query, and each other site differs
+from it along exactly one axis. The second query moves forward in
+time to the matching temporal site. The model predicts the first
+answer, appends its prediction at the first query's coordinates and
+predicts the second answer. A case passes when both tokens are correct.
+Training supervises both answers with teacher forcing. Evaluation uses
+the model's own first answer. The test measures sparse lookup over
+two time slices.
+
+Each dimension uses nine symbols in total and splits its 126 distinct
+candidate sets by the residue of the symbol sum modulo eight. The
+training, validation and test sets have 79, 15 and 32 candidate sets,
+respectively. At evaluation each set keeps the same token order for
+all permutations of the coordinates at both held-out translations.
+Both arms train for 6,000 updates with matched seeds, width 64, two
+heads, two layers and a batch size of 64. The baseline uses ordinary
+1D LeRoPE. The axial model uses logical training extents of five per
+axis. Validation scores all coordinate permutations every 500 updates.
+
+The table pools seeds 11, 17 and 23. Each axis-ablation arm uses the
+trained axial weights and sets the selected coordinate to zero. At
+native extents, dropping the time coordinate gives zero correct pairs
+in both dimensions. Dropping a spatial coordinate leaves about half
+of the pairs correct. At stretched extents the factors are
+`[4, 2, 4]` for 3D and `[4, 2, 4, 2]` for 4D.
+Perfect validation is sustained from the first 500-update checkpoint
+in five runs and from update 1,000 in the 4D seed-23 run.
+
+| Test geometry | 3D pairs | 4D pairs |
+| --- | ---: | ---: |
+| 1D LeRoPE, native coordinates | 280/4608 | 972/23040 |
+| Axial LeRoPE, native coordinates | 4608/4608 | 23040/23040 |
+| Stretched, unscaled | 4126/4608 | 17048/23040 |
+| Stretched, NTK-by-parts only | 4608/4608 | 23040/23040 |
+| Stretched, full YaRN | 4608/4608 | 23040/23040 |
+
+Forward and frequency-gradient CUDA checks compare two through five
+axes against the scalar reference. Separate YaRN checks materialize
+the per-axis scaling and the volume-derived temperature directly in
+the scalar model.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/axial-video.XXXXXXXX)
+for axes in 3 4; do
+    for seed in 11 17 23; do
+        name=d$axes-seed$seed
+        target/release/capri axial-video "$axes" "$seed" 6000 "$out/$name" 2>"$out/$name.log"
+        jq -rs 'map(select(.geometry=="axial"))[] |
+          [.step, (100 * .validation.both / .validation.cases)] | @csv' \
+          "$out/$name.log" > "$out/$name.csv"
+    done
+done
+gnuplot -c plot_axial_video.gp "$out" 6000
 cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
 ```
 

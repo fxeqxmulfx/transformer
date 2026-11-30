@@ -154,11 +154,11 @@ impl Attention {
         Ok(())
     }
 
-    pub fn prepare(
+    pub fn prepare<const D: usize>(
         &mut self,
         length: usize,
         frequencies: P,
-        points: Option<&[Point]>,
+        points: Option<&[Point<D>]>,
     ) -> Result<()> {
         self.logit_gain = 1.0;
         self.check_visibility(length)?;
