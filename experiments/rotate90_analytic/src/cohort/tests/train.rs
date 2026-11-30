@@ -191,7 +191,7 @@ fn plain_adamw_matches_the_definition() {
 }
 
 /// The largest error and the largest magnitude of some values.
-fn spans(got: &[f32], want: &[f64]) -> (f64, f64) {
+pub(super) fn spans(got: &[f32], want: &[f64]) -> (f64, f64) {
     let error = |(g, w): (&f32, &f64)| (f64::from(*g) - w).abs();
     let size = want.iter().fold(0.0_f64, |size, v| size.max(v.abs()));
     (got.iter().zip(want).map(error).fold(0.0, f64::max), size)

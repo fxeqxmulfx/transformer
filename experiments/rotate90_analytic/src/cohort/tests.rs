@@ -1,5 +1,6 @@
 //! The cohort against the single-model engine and against plain Rust FP64.
 mod finish;
+mod stress;
 mod train;
 
 use super::*;

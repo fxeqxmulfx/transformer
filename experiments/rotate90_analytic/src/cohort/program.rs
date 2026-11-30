@@ -65,6 +65,30 @@ pub mod kernels {
         add.rn.f32(sum, s[0], s[1]);
     }
 
+    /// The reciprocal RMS of a row of `x` as `rms_inverse` takes it, by a sum in FP64, where the
+    /// squares of the row do not fit FP32 and `rms_inverse` gives 0. A finite row fits FP64.
+    fn rescue_row(inv: f32, x: [f32; 32], mean: f32) {
+        let lost: pred;
+        setp.eq.f32(lost, inv, 0.0);
+        if !lost {
+            bra(row_fits);
+        }
+        if true {
+            let (sum, wide): (f64, f64);
+            mov.f64(sum, 0f64);
+            for j in 0..32 {
+                cvt.f64.f32(wide, x[j]);
+                fma.rn.f64(sum, wide, wide, sum);
+            }
+            cvt.f64.f32(wide, mean);
+            fma.rn.f64(sum, sum, wide, 0.00001f64);
+            sqrt.rn.f64(sum, sum);
+            div.rn.f64(sum, 1f64, sum);
+            cvt.rn.f32.f64(inv, sum);
+        }
+        label(row_fits);
+    }
+
     /// `1 / sqrt(mean(x^2) + 1e-5)` of one row.
     fn rms_inverse(inv: f32, x: [f32; 32]) {
         let s: [f32; 32];
@@ -75,6 +99,9 @@ pub mod kernels {
         fma.rn.f32(inv, inv, 1.0 / (W as f32), 0.00001);
         sqrt.rn.f32(inv, inv);
         div.rn.f32(inv, 1.0, inv);
+        let mean: f32;
+        mov.f32(mean, 1.0 / (W as f32));
+        rescue_row(inv, x, mean);
     }
 
     /// Multiply a row by its reciprocal RMS where the mask has the site.
@@ -293,6 +320,60 @@ pub mod kernels {
         }
     }
 
+    /// Finish a sum in FP64 over the 8 lanes of a group, for each of its rows.
+    fn sum_group64(s: [f64; 8]) {
+        let (low, high, other_low, other_high): (u32, u32, u32, u32);
+        let peer: f64;
+        for b in 0..3 {
+            for r in 0..8 {
+                mov.b64((low, high), s[r]);
+                shfl.sync.bfly.b32(other_low, low, 1 << b, 31, ALL);
+                shfl.sync.bfly.b32(other_high, high, 1 << b, 31, ALL);
+                mov.b64(peer, (other_low, other_high));
+                add.rn.f64(s[r], s[r], peer);
+            }
+        }
+    }
+
+    /// The reciprocal RMS of the scores of the lane's own row in FP64 sums, for the rows whose
+    /// squares do not fit FP32 and have an `inv` of 0.
+    fn rescue_scores(inv: f32, z: [f32; 96], tails: [f32; 8], first: pred, i: u32) {
+        let (lost, any): (pred, pred);
+        setp.eq.f32(lost, inv, 0.0);
+        vote.sync.any.pred(any, lost, ALL);
+        if !any {
+            bra.uni(scores_fit);
+        }
+        if true {
+            let (s, wide): ([f64; 8], f64);
+            let (own, kept): (f64, f32);
+            let mine: pred;
+            for r in 0..8 {
+                mov.f64(s[r], 0f64);
+                for c in 0..12 {
+                    cvt.f64.f32(wide, z[12 * r + c]);
+                    fma.rn.f64(s[r], wide, wide, s[r]);
+                }
+                let tail: f32;
+                selp.f32(tail, tails[r], 0.0, first);
+                cvt.f64.f32(wide, tail);
+                fma.rn.f64(s[r], wide, wide, s[r]);
+            }
+            sum_group64(s);
+            mov.f64(own, s[0]);
+            for r in 1..8 {
+                setp.eq.u32(mine, i, r);
+                selp.f64(own, s[r], own, mine);
+            }
+            fma.rn.f64(own, own, 1f64 / (P as f64), 0.00001f64);
+            sqrt.rn.f64(own, own);
+            div.rn.f64(own, 1f64, own);
+            cvt.rn.f32.f64(kept, own);
+            selp.f32(inv, kept, inv, lost);
+        }
+        label(scores_fit);
+    }
+
     /// RMSNorm of the 97 scores of each row. `last` is class 96 of the lane's own row. `inv` is
     /// the reciprocal RMS of the lane's own row, `inverses` those of the group's 8 rows.
     fn normalize_scores(
@@ -329,6 +410,7 @@ pub mod kernels {
         fma.rn.f32(inv, own, 1.0 / (P as f32), 0.00001);
         sqrt.rn.f32(inv, inv);
         div.rn.f32(inv, 1.0, inv);
+        rescue_scores(inv, z, tails, first, i);
         mul.rn.f32(last, last, inv);
         mul.rn.f32(chosen, chosen, inv);
         spread(inverses, inv, group);

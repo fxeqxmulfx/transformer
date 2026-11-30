@@ -55,7 +55,7 @@ fn gpu_stress_transpose_and_add() -> Result<()> {
 }
 
 /// Update one weight as the kernel does it, operation by operation.
-fn plain_adamw(
+pub(crate) fn plain_adamw(
     p: f32,
     m: f32,
     v: f32,
