@@ -1773,6 +1773,25 @@ systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
      -o "$1/TerminalEffectRow750.olean" "$1/TerminalEffectRow750.lean"' bash "$checkpoint_dir"
 ```
 
+The terminal cotangent trace checks the contribution of each signed
+forward term and the projected readout offsets before combining them.
+Its output gives literal input and loss bounds and the signed reference
+for the reverse start. The equality is with the same terminal function
+used by the replay. For row 750, the generated certificates compiled at
+208 and 1,024 fractional bits with 3.8 GiB peak resident memory in both
+checks.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false lake env lean -j1 --run \
+  scripts/CapriMiniEmitTerminalCotangent.lean 192 "$checkpoint_dir/update-0.jsonl" 0 50 TerminalEffectRow750 \
+  > "$checkpoint_dir/TerminalCotangentRow750.lean"
+systemd-run --user --scope --quiet -p MemoryMax=10000000000 -p MemorySwapMax=0 \
+  env LAKE_ARTIFACT_CACHE=false lake env bash -eu -c \
+  'export LEAN_PATH="$1:$LEAN_PATH"; lean -j1 -s 32768 --root="$1" \
+     -o "$1/TerminalCotangentRow750.olean" "$1/TerminalCotangentRow750.lean"' bash "$checkpoint_dir"
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out

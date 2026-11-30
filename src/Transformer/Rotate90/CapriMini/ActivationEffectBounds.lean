@@ -35,6 +35,33 @@ def BoundActivationEffect.withReference (E : BoundActivationEffect pairs bits)
   let remainder := E.remainder.evaluate
   .ofFn fun j => (U₀.get j).add (E.scale.mul ((accumulated.get j).add ((remainder.get j).add (weights.get j))))
 
+/-- Check the contribution of each signed forward term before summing and
+combining it with the separately checked readout remainder. -/
+theorem BoundActivationEffect.withReference_of_stages
+    {E : BoundActivationEffect pairs bits} {D : BoundForwardDifference pairs bits}
+    {U₀ R : BoundVector pairs bits} {values : List (BoundVector pairs bits)}
+    (hValues : D.terms.map (fun t => (E.linear.mulForDifference t.1).applyForDifference t.2) = values)
+    (hRemainder : E.remainder.evaluate = R) :
+    E.withReference D U₀ =
+      let acc := values.foldr (fun v acc => BoundVector.ofFn fun i => (v.get i).add (acc.get i))
+        (BoundVector.ofFn fun _ => .exact 0 bits)
+      let weights := blockWeightOffsetSumBounds E.weightTerms
+      .ofFn fun j => (U₀.get j).add (E.scale.mul ((acc.get j).add ((R.get j).add (weights.get j)))) := by
+  have sumValues (ts : List (BoundDifferenceTerm pairs bits)) :
+      differenceSumBounds ts =
+        (ts.map fun t => t.1.applyForDifference t.2).foldr
+          (fun v acc => BoundVector.ofFn fun i => (v.get i).add (acc.get i))
+          (BoundVector.ofFn fun _ => .exact 0 bits) := by
+    unfold differenceSumBounds
+    induction ts with
+    | nil => rfl
+    | cons t ts ih => simp only [List.foldr_cons, List.map_cons, ih]
+  have hMapped : ((D.terms.map fun t => (E.linear.mulForDifference t.1, t.2)).map
+      fun t => t.1.applyForDifference t.2) = values := by
+    rw [List.map_map]
+    exact hValues
+  rw [withReference, sumValues, hMapped, hRemainder]
+
 theorem BoundActivationEffect.withReference_sound {E : BoundActivationEffect pairs bits}
     {D : BoundForwardDifference pairs bits} {U₀ : BoundVector pairs bits} {x c u u₀ : Channel pairs → ℝ}
     (hD : D.EnclosesAt x c) (hE : E.Encloses (x - c) (u - u₀)) (hU : U₀.Encloses u₀) :
