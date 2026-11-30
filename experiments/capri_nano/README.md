@@ -392,6 +392,44 @@ error using the signed difference between the momentum error and
 the adaptive-denominator error times the reference direction. These
 estimates specify what a tighter forecast would need to verify.
 
+Changing one part of the forecast at a time separates logit error
+from pullback error. Each row below counts the first crossing in the
+nonlinear logits evaluated at that forecast's own weights.
+
+| Approximation in the training update | Refresh every 2 updates | Refresh every 5 updates |
+| --- | ---: | ---: |
+| Affine logits and anchored pullback | 262 | None through 340 |
+| Affine logits with current pullback | 276 | 279 |
+| Current logits with fully anchored pullback | 290 | None through 340 |
+| Current logits and smooth pullback with anchored ReLU masks | 264 | 259 |
+| Current logits and ReLU masks with anchored smooth pullback | 253 | 333 |
+
+At a five-update refresh, the stale masks and the stale smooth
+terms shift the crossing in opposite directions when tested
+separately. Their combined effect delays discovery past the
+measurement window. The smooth part uses the anchored weights,
+normalized activations and RMS derivatives. The mask part uses
+only the signs of the selected preactivations. Lean's
+`lossPullback_error` separates the change in softmax probabilities
+from the probability-weighted change in target-relative tangents.
+`batchGradient_forecast_error` transfers row budgets to the actual
+minibatch gradient. The contribution of mask switches is supported
+on preactivations whose interval reaches zero and is weighted
+by the incoming tangent or cotangent.
+
+A signed projection retains more information than the full
+amplitude error bound. Take the unit direction of the forecast's
+aligned mean at the measurement step. For the two-update
+anchored-mask forecast at 300, the projection of the saved mean
+onto that direction is 22.20, and the saved residual amplitude is
+16.08. The full amplitude-error comparison at 300 has a margin
+of −13.52. Lean's `discovered_of_signed_projection` gives a
+sufficient criterion using only a positive lower bound on the
+signed projection and an upper bound on the residual energy.
+The signed projection and residual values here come from the
+saved state. Their roles in a prediction from seed 421 would
+require bounds derived from the training dynamics.
+
 The remaining proof obligation is an independently verified invariant
 giving useful update and remainder bounds from seed 421. The measured
 crossing at 285 and the split of the saved updates are numerical
@@ -412,6 +450,14 @@ Run the probes from this folder with the saved states in `runs/cert`.
 ./target/release/capri-nano discovery growth=affine refresh=20 > runs/discovery-affine-20-independent.csv
 ./target/release/capri-nano discovery growth=affine refresh=2 to=340 check=20,262,285,300,320,340 > runs/discovery-affine-2-validation.csv
 ./target/release/capri-nano discovery growth=affine refresh=5 to=340 check=20,262,285,340 > runs/discovery-affine-5-validation.csv
+for approx in logits pullback masks smooth-pullback
+do
+  for refresh in 2 5
+  do
+    ./target/release/capri-nano discovery growth=affine approx="$approx" refresh="$refresh" \
+      to=340 check=20,262,285,300,320,340 > "runs/discovery-affine-$approx-$refresh.csv"
+  done
+done
 ```
 
 Check the comparison theorem from the repository root.
@@ -422,7 +468,9 @@ LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Discovery.lean
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.Discovery
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Residual.lean
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CoherentGrowth.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CoherentGrowth
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/Surrogate.lean
+LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/GradientTransfer.lean
 ```
 
 ## Reproduction

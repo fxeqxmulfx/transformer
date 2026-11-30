@@ -120,8 +120,10 @@ impl Run {
     }
 
     /// Reuse the same sampler, moments and bias corrections with an affine logit model.
-    pub fn step_affine(&mut self, anchor: &[f64]) -> f64 {
-        self.step_with_gradient(|model, w, rows, scratch, g| model.affine_gradient(anchor, w, rows, scratch, g))
+    pub fn step_affine(&mut self, anchor: &[f64], approximation: Approximation) -> f64 {
+        self.step_with_gradient(|model, w, rows, scratch, g| {
+            model.affine_gradient(anchor, w, rows, scratch, g, approximation)
+        })
     }
 
     fn step_with_gradient(

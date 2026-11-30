@@ -4,6 +4,7 @@ use crate::data::{BATCH, P, Row};
 use crate::kernels::{exp, gemm};
 
 mod affine;
+pub use affine::Approximation;
 
 pub const EPS: f64 = 1e-5;
 /// Classes with padding to whole vectors.
@@ -130,6 +131,12 @@ impl Model {
     // The logits provide the loss cotangent. The trace and weights
     // supply the linear map that pulls it back to parameter space.
     fn cross_entropy_gradient(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) -> f64 {
+        let loss = self.cross_entropy_cotangent(rows, s);
+        self.backward(w, rows, s, g, None);
+        loss
+    }
+
+    fn cross_entropy_cotangent(&self, rows: &[Row], s: &mut Scratch) -> f64 {
         let mut loss = 0.0;
         for (k, row) in rows.iter().enumerate() {
             let (z, r) = (&s.z[k * Q..][..Q], &mut s.r[k * Q..][..Q]);
@@ -142,7 +149,6 @@ impl Model {
             r[row[2] as usize] -= 1.0;
             loss += sum.ln() + peak - z[row[2] as usize];
         }
-        self.backward(w, rows, s, g);
         loss
     }
 
@@ -155,10 +161,10 @@ impl Model {
             r[P..].fill(0.0);
             r[row[2] as usize] -= 1.0;
         }
-        self.backward(w, rows, s, g);
+        self.backward(w, rows, s, g, None);
     }
 
-    fn backward(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64]) {
+    fn backward(&self, w: &[f64], rows: &[Row], s: &mut Scratch, g: &mut [f64], gate_trace: Option<&[f64]>) {
         let (d, b) = (self.d, rows.len());
         s.table[..P * d].copy_from_slice(&w[..P * d]);
         s.u[..b * d].fill(0.0);
@@ -168,9 +174,11 @@ impl Model {
         g[..P * d].copy_from_slice(&s.ge[..P * d]);
         norm_back(&s.h[..b * d], &mut s.u, &s.inv_h, d);
         for l in (0..self.depth).rev() {
-            let y = &s.y[l * BATCH * d..][..b * d];
-            for ((t, u), y) in s.t.iter_mut().zip(&s.u).zip(y) {
-                *t = if *y > 0.0 { self.gain * u } else { 0.0 };
+            let offset = l * BATCH * d;
+            let y = &s.y[offset..][..b * d];
+            let gates = &gate_trace.unwrap_or(&s.y)[offset..][..b * d];
+            for ((t, u), gate) in s.t.iter_mut().zip(&s.u).zip(gates) {
+                *t = if *gate > 0.0 { self.gain * u } else { 0.0 };
             }
             norm_back(y, &mut s.t, &s.inv_br[l * BATCH..], d);
             let n = &s.n[l * BATCH * d..][..b * d];

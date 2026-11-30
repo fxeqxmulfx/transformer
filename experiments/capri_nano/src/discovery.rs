@@ -11,6 +11,7 @@ use crate::cert::{DEPTH, read_state, weights};
 use crate::data::{P, Row, table};
 use crate::grid::D;
 use crate::model::Model;
+pub use affine::Options as AffineOptions;
 use std::ops::RangeInclusive;
 
 const UNITS: usize = P - 1;
@@ -26,7 +27,7 @@ struct Energy {
 pub enum Growth {
     Radial,
     Initial(u32),
-    Affine { seed: u32, refresh: usize, check: Vec<usize> },
+    Affine(AffineOptions),
 }
 
 fn aligned_row(row: Row, logits: &[f64], classes: &RelativeClasses, mut record: impl FnMut(usize, f64)) {
@@ -92,7 +93,7 @@ pub fn run(
         return match growth {
             Growth::Radial => growth::radial(dir, steps, &model, &rows, &classes),
             Growth::Initial(seed) => growth::initial(dir, seed, &model, &rows, &classes),
-            Growth::Affine { seed, refresh, check } => affine::run(dir, steps, seed, refresh, &check, &rows, &classes),
+            Growth::Affine(options) => affine::run(dir, steps, &options, &rows, &classes),
         };
     }
     if tangent {

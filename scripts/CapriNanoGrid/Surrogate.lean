@@ -1,4 +1,4 @@
-import CapriNanoGrid.Discovery
+import CapriNanoGrid.CoherentGrowth
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Transformer.Grokking.AdamW.ScalarDenominator
 
@@ -166,6 +166,27 @@ example :
         |1| * 1 / nextBufferDenominator 0 0 1 0 1 0 := by
   apply scalar_adamw_surrogate_error 0 0 1 0 1 _ _ 1 0 1 (by norm_num) (by norm_num) (by norm_num)
   norm_num [seededScalarState, nextBufferDenominator]
+
+/-- Use a signed coherent projection onto the forecast's mean. This
+allows changes in the remaining coherent directions when the projected
+amplitude alone dominates an independently bounded residual. -/
+theorem discovered_of_signed_projection (z forecast : X → C → ℝ) {lower upper : ℝ}
+    (hpos : 0 < lower) (href : 0 < coherentEnergy forecast)
+    (hproj : lower * Real.sqrt (coherentEnergy forecast) ≤ coherentOverlap forecast z)
+    (hres : residualEnergy z ≤ upper) (hcross : upper ≤ lower ^ 2) :
+    Discovered z := by
+  have hs := pow_le_pow_left₀ (mul_nonneg hpos.le (Real.sqrt_nonneg _)) hproj 2
+  rw [mul_pow, Real.sq_sqrt href.le] at hs
+  have hc : coherentOverlap forecast z ^ 2 ≤ coherentEnergy forecast * coherentEnergy z :=
+    Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (quotientMean forecast) (quotientMean z)
+  have hlow : lower ^ 2 ≤ coherentEnergy z := by
+    apply (mul_le_mul_iff_right₀ href).mp
+    simpa only [mul_comm] using hs.trans hc
+  exact ⟨(show 0 < lower ^ 2 by positivity).trans_le hlow, hres.trans (hcross.trans hlow)⟩
+
+example : Discovered (fun _ _ : Fin 1 => (2 : ℝ)) := by
+  apply discovered_of_signed_projection _ (fun _ _ => 1) (lower := 1) (upper := 0)
+  all_goals norm_num [coherentEnergy, coherentOverlap, residualEnergy, quotientMean]
 
 end
 

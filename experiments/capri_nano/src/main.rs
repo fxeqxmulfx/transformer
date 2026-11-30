@@ -156,7 +156,7 @@ fn main() -> Outcome {
                 "none" => None,
                 "radial" => Some(discovery::Growth::Radial),
                 "initial" => Some(discovery::Growth::Initial(seed)),
-                "affine" => Some(discovery::Growth::Affine {
+                "affine" => Some(discovery::Growth::Affine(discovery::AffineOptions {
                     seed,
                     refresh: list(&args, "refresh", "20")[0],
                     check: if args.iter().any(|arg| arg.starts_with("check=")) {
@@ -164,10 +164,18 @@ fn main() -> Outcome {
                     } else {
                         Vec::new()
                     },
-                }),
+                    approximation: match list::<String>(&args, "approx", "both")[0].as_str() {
+                        "both" => model::Approximation::Both,
+                        "logits" => model::Approximation::Logits,
+                        "pullback" => model::Approximation::Pullback,
+                        "masks" => model::Approximation::Masks,
+                        "smooth-pullback" => model::Approximation::SmoothPullback,
+                        _ => return Err("approx must be both, logits, pullback, masks or smooth-pullback".into()),
+                    },
+                })),
                 _ => return Err("growth must be none, radial, initial or affine".into()),
             };
-            let last = if matches!(growth, Some(discovery::Growth::Affine { .. })) { "20" } else { "467" };
+            let last = if matches!(growth, Some(discovery::Growth::Affine(_))) { "20" } else { "467" };
             discovery::run(
                 &list::<String>(&args, "dir", "runs/cert")[0],
                 list(&args, "from", "0")[0]..=list(&args, "to", last)[0],

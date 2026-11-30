@@ -5,9 +5,16 @@ use super::{Energy, RelativeClasses, UNITS, aligned_row, energy, measure};
 use crate::Outcome;
 use crate::cert::{DEPTH, read_state, weights};
 use crate::data::{BATCH, P, Row};
-use crate::model::{Model, Q, Scratch};
+use crate::model::{Approximation, Model, Q, Scratch};
 use crate::train::{Cfg, Run};
 use std::ops::RangeInclusive;
+
+pub struct Options {
+    pub seed: u32,
+    pub refresh: usize,
+    pub check: Vec<usize>,
+    pub approximation: Approximation,
+}
 
 fn affine_energy(
     model: &Model,
@@ -48,19 +55,17 @@ fn affine_energy(
 pub fn run(
     dir: &str,
     steps: RangeInclusive<usize>,
-    seed: u32,
-    refresh: usize,
-    check: &[usize],
+    options: &Options,
     rows: &[Row],
     classes: &RelativeClasses,
 ) -> Outcome {
-    if refresh == 0 {
+    if options.refresh == 0 {
         return Err("the affine anchor period must be positive".into());
     }
-    if check.iter().any(|t| !steps.contains(t)) {
+    if options.check.iter().any(|t| !steps.contains(t)) {
         return Err("validation steps must be in the output range".into());
     }
-    let cfg = Cfg::fast(DEPTH, seed);
+    let cfg = Cfg::fast(DEPTH, options.seed);
     let mut run = Run::new(&cfg);
     let mut anchor = run.w.clone();
     let mut anchor_step = 0;
@@ -71,14 +76,15 @@ pub fn run(
     let mut radial_floor = 0.0;
     let horizon = *steps.end();
     println!(
-        "step,anchor,affine_coherent,affine_residual,nonlinear_coherent,nonlinear_residual,mean_error,radial_floor,transverse_gain,checkpoint_coherent_error,checkpoint_residual_error"
+        "step,anchor,affine_coherent,affine_residual,nonlinear_coherent,nonlinear_residual,mean_error,radial_floor,transverse_gain,checkpoint_coherent_error,checkpoint_residual_error,checkpoint_projection"
     );
     for t in 0..=horizon {
         for (d, (w, c)) in displacement.iter_mut().zip(run.w.iter().zip(&anchor)) {
             *d = w - c;
         }
         // Checkpoint parameters and comparison errors never feed back into the surrogate.
-        let reference = check.contains(&t).then(|| read_state(&format!("{dir}/state_{t}.bin"), t)).transpose()?;
+        let reference =
+            options.check.contains(&t).then(|| read_state(&format!("{dir}/state_{t}.bin"), t)).transpose()?;
         let reference = reference.as_ref().map(weights);
         let (affine, error) = affine_energy(
             &run.model,
@@ -106,20 +112,26 @@ pub fn run(
                 affine.coherent, affine.residual, nonlinear.coherent, nonlinear.residual,
             );
             if let Some(err) = error {
-                println!(",{:.12e},{:.12e}", err.coherent.sqrt(), err.residual.sqrt());
+                print!(",{:.12e},{:.12e},", err.coherent.sqrt(), err.residual.sqrt());
+                if affine.coherent > 0.0 {
+                    let overlap = affine.mean.iter().zip(err.mean).map(|(m, e)| m * (m + e)).sum::<f64>();
+                    println!("{:.12e}", overlap / affine.coherent.sqrt());
+                } else {
+                    println!();
+                }
             } else {
-                println!(",,");
+                println!(",,,");
             }
         }
         if t == horizon {
             break;
         }
         previous = Some(affine);
-        if t > 0 && t.is_multiple_of(refresh) {
+        if t > 0 && t.is_multiple_of(options.refresh) {
             anchor.copy_from_slice(&run.w);
             anchor_step = t;
         }
-        run.step_affine(&anchor);
+        run.step_affine(&anchor, options.approximation);
     }
     Ok(())
 }
