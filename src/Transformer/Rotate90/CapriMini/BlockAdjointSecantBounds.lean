@@ -57,22 +57,6 @@ private theorem combineIncoming {C : Type*} [Fintype C]
     Matrix.smul_mulVec, smul_add]
   abel
 
-def inputWeightOffsetBounds (P Q : BlockCoefficientColumns pairs bits)
-    (N V : BoundVector pairs bits) (delta : BoundMatrix pairs bits) : BoundVector pairs bits :=
-  .ofFn fun i => DyadicBounds.sum fun j => DyadicBounds.dotBounds
-    (fun k => ((Q.get i k).mul (N.get j)).add ((P.get i j).mul (V.get k))) (delta j)
-
-private theorem inputWeightOffsetBounds_sound {P Q : BlockCoefficientColumns pairs bits}
-    {N V : BoundVector pairs bits} {delta : BoundMatrix pairs bits}
-    {p q m : Matrix (Channel pairs) (Channel pairs) ℝ} {n v : Channel pairs → ℝ}
-    (hP : P.Encloses p) (hQ : Q.Encloses q) (hN : N.Encloses n) (hV : V.Encloses v)
-    (hDelta : delta.Encloses m) (i : Channel pairs) : ((inputWeightOffsetBounds P Q N V delta).get i).Holds
-      (∑ j, ∑ k, (q i k * n j + p i j * v k) * m j k) := by
-  rw [inputWeightOffsetBounds, BoundVector.get_ofFn]
-  exact DyadicBounds.sum_sound fun j => DyadicBounds.dotBounds_sound (fun k =>
-    DyadicBounds.add_sound (DyadicBounds.mul_sound (hQ i k) (hN j))
-      (DyadicBounds.mul_sound (hP i j) (hV k))) (hDelta j)
-
 def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
     (D : BoundForwardDifference pairs bits) (F F₀ : BlockFrame pairs bits)
     (incoming : BoundBlockIncoming pairs bits) (R₀ : BoundBlockAdjoint pairs bits)
@@ -86,18 +70,22 @@ def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
   let inputMap := xMap.add (scaleColumns upstream.scale (uMap.mul upstream.linear))
   let uEffect := uMap.scaledApply upstream.scale upstream.remainder
   let inputWeightMap := addWeightMap (C.mul E.preWeight) uMap incoming
-  let wEffect := inputWeightOffsetBounds P inputWeightMap F₀.inputNorm.value R₀.preactivation Δ
-  let inputRemainder := BoundVector.ofFn fun i => (uEffect.get i).add (wEffect.get i)
+  let localOffset : BoundBlockWeightOffset pairs bits :=
+    ⟨P, inputWeightMap, F₀.inputNorm.value, R₀.preactivation, Δ⟩
+  let inputOffsets := localOffset :: upstream.weightTerms.map (·.transport (scaleColumns upstream.scale uMap))
   let nScaled := BoundVector.ofFn fun i => (F.inputNorm.value.get i).mul F.preNorm.inverse
   let qOffset := (BlockCoefficientColumns.ofFn fun i j => Δ j i).applyBounds F₀.inputNorm.value
   let preOffset := (addWeightMap E.preWeight E.preUpstream incoming).applyForDifference qOffset
   let preMap := E.preState.add (scaleColumns upstream.scale (E.preUpstream.mul upstream.linear))
   let preUp := E.preUpstream.scaledApply upstream.scale upstream.remainder
+  let preWeights := blockWeightOffsetSumBounds
+    (upstream.weightTerms.map (·.transport (scaleColumns upstream.scale E.preUpstream)))
   let viaForward := combinedDifferenceBounds preMap E.norm nScaled R₀.preactivation D.terms
   let weights : BoundMatrix pairs bits := fun i j =>
     (((F₀.inputNorm.value.get i).mul (R₀.preactivation.get j)).add
-      ((nScaled.get i).mul ((preUp.get j).add (preOffset.get j)))).add (viaForward.get i j)
-  (⟨inputMap, inputRemainder, F.inputNorm.inverse⟩, weights)
+      ((nScaled.get i).mul (((preUp.get j).add (preWeights.get j)).add (preOffset.get j)))).add
+      (viaForward.get i j)
+  (⟨inputMap, uEffect, F.inputNorm.inverse, inputOffsets⟩, weights)
 
 theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs bits}
     {D : BoundForwardDifference pairs bits} {F F₀ : BlockFrame pairs bits}
@@ -115,7 +103,7 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
       R.2.Encloses (fun i j => actual.normalized i * actual.preactivation j) := by
   obtain ⟨_, ts, _, hTerms, hDiff⟩ := hD
   obtain ⟨hNorm, hZ, hX, hQ, hP, hS⟩ := hE
-  obtain ⟨J, K, rem, t, hJ, hK, hRem, ht, hDifference⟩ := hU
+  obtain ⟨J, K, rem, t, offsets, hJ, hK, hRem, ht, hOffsets, hDifference⟩ := hU
   let pre := dense a (rmsNorm epsilon x)
   let pre₀ := dense a₀ (rmsNorm epsilon c)
   let B := reluGateMatrix gain (rmsNorm epsilon pre₀)
@@ -131,8 +119,7 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   let inputState := rmsAdjointStateMap x c (u₀ + a₀.mulVec ref.preactivation) + C * preState
   let inputUpstream := P + C * Z
   let inputWeightMap := C * Q + t • (inputUpstream * K)
-  let inputOffset := fun i => ∑ j, ∑ k,
-    (inputWeightMap i k * rmsNorm epsilon c j + P i j * ref.preactivation k) * (a - a₀) j k
+  let inputOffset : BlockWeightOffset pairs := ⟨P, inputWeightMap, rmsNorm epsilon c, ref.preactivation, a - a₀⟩
   let Δ : BoundMatrix pairs bits := fun i j => (A i j).add (A₀ i j).neg
   have hGate (j : Channel pairs) : (0 < rmsNorm epsilon pre j) ↔ (0 < rmsNorm epsilon pre₀ j) :=
     sameDeterminedReluGate_sound hF.2.1 hF₀.2.1 hg j
@@ -144,27 +131,34 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   have hInputMap := BlockCoefficientColumns.add_sound hInX
     (scaleColumns_sound ht (BlockCoefficientColumns.mul_sound hInU hJ))
   have hu := BlockCoefficientColumns.scaledApply_sound hInU ht hRem
-  have hw := inputWeightOffsetBounds_sound hP
-    (addWeightMap_sound (BlockCoefficientColumns.mul_sound hC hQ) hInU ht hK) hF₀.1.1 hR₀.2.2 hΔ
-  refine ⟨⟨inputState + t • (inputUpstream * J), t • inputUpstream.mulVec rem + inputOffset,
-    _, hInputMap, ?_, hF.1.2, ?_⟩, ?_⟩
-  · intro i
-    simpa only [applyBlockAdjointSecants, BoundVector.get_ofFn, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-      using DyadicBounds.add_sound (hu i) (hw i)
+  have hw : (BoundBlockWeightOffset.mk _ _ _ _ Δ).Encloses inputOffset :=
+    ⟨hP, addWeightMap_sound (BlockCoefficientColumns.mul_sound hC hQ) hInU ht hK, hF₀.1.1, hR₀.2.2, hΔ⟩
+  refine ⟨⟨inputState + t • (inputUpstream * J), t • inputUpstream.mulVec rem, _,
+    inputOffset :: offsets.map (·.transport (t • inputUpstream)), hInputMap, hu, hF.1.2,
+    .cons hw (blockWeightOffsetTransport_sound (scaleColumns_sound ht hInU) hOffsets), ?_⟩, ?_⟩
   · have hMix := combineIncoming (U := inputUpstream) (X := inputState) (L := C * Q)
       (f := P.mulVec ((a - a₀).mulVec ref.preactivation)) hDifference
     funext i
     have hi := congrFun hMix i
-    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul] at hi
-    rw [sharedMatrixOffset, sharedMatrixOffset] at hi
-    simp only [Pi.sub_apply, Pi.smul_apply, Pi.add_apply, smul_eq_mul]
+    simp only [Matrix.mulVec_add, Pi.add_apply, Pi.smul_apply, smul_eq_mul] at hi
+    simp only [blockWeightOffsetSum_cons, blockWeightOffsetSum_transport, Matrix.smul_mulVec,
+      Pi.sub_apply, Pi.smul_apply, Pi.add_apply, smul_eq_mul, inputOffset, BlockWeightOffset.value]
     rw [blockAdjoint_input_compose gain a a₀ x c u u₀ hGate i, div_eq_inv_mul]
-    exact congrArg ((Real.sqrt (epsilon + meanSquare x))⁻¹ * ·) hi
+    rw [← sharedMatrixOffset]
+    linear_combination (Real.sqrt (epsilon + meanSquare x))⁻¹ * hi
   have hDT : (BlockCoefficientColumns.ofFn fun i j => Δ j i).Encloses ((a - a₀)ᵀ) := fun i j => by
     simpa only [BlockCoefficientColumns.get_ofFn, Matrix.transpose_apply] using hΔ j i
   have hOffset := BlockCoefficientColumns.applyForDifference_sound (addWeightMap_sound hQ hZ ht hK)
     (BlockCoefficientColumns.applyBounds_sound hDT hF₀.1.1)
   have hUp := BlockCoefficientColumns.scaledApply_sound hZ ht hRem
+  have hPreWeights := blockWeightOffsetSumBounds_sound
+    (blockWeightOffsetTransport_sound (scaleColumns_sound ht hZ) hOffsets)
+  have hPreWeight (j : Channel pairs) :
+      ((blockWeightOffsetSumBounds
+          (incoming.activation.weightTerms.map (·.transport (scaleColumns incoming.activation.scale E.preUpstream)))).get j).Holds
+        (t * Z.mulVec (blockWeightOffsetSum offsets) j) := by
+    rw [blockWeightOffsetSum_transport] at hPreWeights
+    simpa only [Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul] using hPreWeights j
   have hPreMap := BlockCoefficientColumns.add_sound hX
     (scaleColumns_sound ht (BlockCoefficientColumns.mul_sound hZ hJ))
   have hScale : (BoundVector.ofFn fun i => (F.inputNorm.value.get i).mul F.preNorm.inverse).Encloses
@@ -176,7 +170,8 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   rw [← hDiff] at hForward
   have hWeight := DyadicBounds.add_sound (DyadicBounds.add_sound
     (DyadicBounds.mul_sound (hF₀.1.1 i) (hR₀.2.2 j))
-    (DyadicBounds.mul_sound (hScale i) (DyadicBounds.add_sound (hUp j) (hOffset j)))) hForward
+    (DyadicBounds.mul_sound (hScale i)
+      (DyadicBounds.add_sound (DyadicBounds.add_sound (hUp j) (hPreWeight j)) (hOffset j)))) hForward
   change ((applyBlockAdjointSecants A A₀ D F F₀ incoming R₀ E).2 i j).Holds
     (actual.normalized i * actual.preactivation j)
   convert hWeight using 1 <;> try rfl
@@ -185,7 +180,7 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   have hMix := congrFun
     (combineIncoming (U := Z) (X := preState) (L := Q) (f := 0) hDifference) j
   simp only [Pi.sub_apply, Pi.smul_apply, Pi.add_apply, smul_eq_mul] at hn hp
-  simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, add_zero] at hMix
+  simp only [Matrix.mulVec_add, Pi.add_apply, Pi.smul_apply, smul_eq_mul, add_zero] at hMix
   rw [hMix] at hp
   change rmsNorm epsilon x i * actual.preactivation j = _
   rw [← hn]

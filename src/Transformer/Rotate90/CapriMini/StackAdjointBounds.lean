@@ -187,7 +187,7 @@ set_option maxRecDepth 4096 in
 example :
     let X : BoundVector 1 40 := .ofFn fun _ => .exact 1 40
     let A : Fin 2 → BoundMatrix 1 40 := fun _ _ _ => .exact 1 40
-    let effect : BoundActivationEffect 1 40 := ⟨.identity 1 40, .ofFn fun _ => .exact 0 40, .exact 1 40⟩
+    let effect : BoundActivationEffect 1 40 := ⟨.identity 1 40, .ofFn fun _ => .exact 0 40, .exact 1 40, []⟩
     let finish := fun (D : BoundForwardDifference 1 40) (_ : NormFrame 1 40) =>
       some (D.input, some (⟨D.center, some effect⟩ : BoundAdjointReference 1 40), ())
     let result := stackAdjointBoundsWithOutput (.exact 1) A finish [0, 1] (BoundForwardDifference.start X)

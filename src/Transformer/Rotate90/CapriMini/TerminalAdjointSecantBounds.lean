@@ -57,7 +57,7 @@ def terminalAdjointEffectBounds (W : Coordinate pairs depth → DyadicBounds bit
     let table := Vector.ofFn fun q =>
       projectedTableEffectBounds P (B.get q) F₀.value (offsets.get q) (residual.get q)
     let remaining := BoundVector.ofFn fun i => DyadicBounds.sum fun q : Token => (table.get q).get i
-    (⟨T, remaining, F.inverse⟩, V₀)
+    (⟨T, remaining, F.inverse, []⟩, V₀)
 
 set_option maxHeartbeats 600000 in
 theorem terminalAdjointEffectBounds_sound {W : Coordinate pairs depth → DyadicBounds bits}
@@ -128,12 +128,13 @@ theorem terminalAdjointEffectBounds_sound {W : Coordinate pairs depth → Dyadic
       simpa only [table, Vector.get_ofFn] using hTable q i
     let T := rmsAdjointProjection x * A * rmsSecant epsilon x c + rmsAdjointStateMap x c u₀
     let scale := (Real.sqrt (epsilon + meanSquare x))⁻¹
-    refine ⟨⟨T, remaining, scale, hT, ?_, hF.2, ?_⟩, hBase⟩
+    refine ⟨⟨T, remaining, scale, [], hT, ?_, hF.2, .nil, ?_⟩, hBase⟩
     · intro i
       rw [BoundVector.get_ofFn]
       exact hSum i
     · funext i
-      simp only [Pi.sub_apply, Pi.smul_apply, Pi.add_apply, smul_eq_mul]
+      simp only [blockWeightOffsetSum, List.map_nil, List.sum_nil, add_zero, Pi.sub_apply,
+        Pi.smul_apply, Pi.add_apply, smul_eq_mul]
       change rmsTangent x u i - rmsTangent c u₀ i = scale * (T.mulVec (x - c) i + remaining i)
       rw [rmsTangent_transport_compose x c u u₀ A f hReadout i]
       simp only [T, scale, remaining, div_eq_mul_inv]
