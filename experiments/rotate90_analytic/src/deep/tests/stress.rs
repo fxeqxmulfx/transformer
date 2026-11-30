@@ -284,3 +284,28 @@ fn gpu_stress_finish() -> Result<()> {
     println!("finish: random columns, the same bits");
     Ok(())
 }
+
+/// Every kernel once, with rows whose squares overflow FP32, for the sanitizers.
+#[test]
+#[ignore = "requires NVIDIA CUDA; for the sanitizers"]
+fn gpu_sanitizer_workload() -> Result<()> {
+    let split = Split::new(11);
+    for (depth, e) in [(2usize, 1.0f32), (2, 1e20)] {
+        for count in [48usize, 272, 512] {
+            let weights = scaled(depth, 11, e, 1.0);
+            let stack = stack_of(depth, &weights)?;
+            let batch = batch_of(count, 7);
+            let batches = Batches::new(&stack.cuda, std::slice::from_ref(&batch))?;
+            let scalars = Scalars::new(1, AdamW::ABMOD32_FAST);
+            stack.train(batches.at(0))?;
+            stack.update::<true>(batches.at(0), &scalars)?;
+            stack.train(batches.at(0))?;
+            stack.update::<false>(batches.at(0), &scalars)?;
+            let heldout = stack.cuda.upload(&crate::batch::pack(&split.heldout))?;
+            stack.score(&heldout, HALF)?;
+            stack.finish(HALF, 0)?;
+            assert_eq!(stack.params.read()?.len(), weights.len());
+        }
+    }
+    Ok(())
+}

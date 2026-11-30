@@ -395,3 +395,45 @@ fn gpu_stress_finish() -> Result<()> {
     println!("finish: random columns, the same bits");
     Ok(())
 }
+
+/// Every kernel once, with rows and scores whose squares overflow FP32, for the sanitizers.
+#[test]
+#[ignore = "requires NVIDIA CUDA; for the sanitizers"]
+fn gpu_sanitizer_workload() -> Result<()> {
+    let split = Split::new(11);
+    let huge = Placement::FFN_INPUT | Placement::SKIP | Placement::CLASS | Placement::HIDDEN;
+    let sets = [
+        (1.0f32, 1.0f32, vec![0u16, 511, 27, 448]),
+        (1e20, 1.0, vec![huge, 511, huge | Placement::PRE_RELU]),
+        (
+            1e10,
+            1e-9,
+            vec![Placement::LOGITS, Placement::LOGITS | Placement::BRANCH],
+        ),
+    ];
+    for (e, matrix, masks) in sets {
+        for count in [48usize, 260, 512] {
+            let placements: Vec<_> = masks.iter().map(|&m| Placement(m)).collect();
+            let params: Vec<f32> = masks.iter().flat_map(|_| scaled(0, e, matrix)).collect();
+            let mut cohort = Cohort::new(&placements)?;
+            cohort.params.write(&params)?;
+            cohort.hits.zero()?;
+            cohort.best.zero()?;
+            let batch = batch_of(count, 7);
+            let batches = Batches::new(&cohort.cuda, std::slice::from_ref(&batch))?;
+            let scalars = Scalars::new(1, AdamW::ABMOD32_FAST);
+            let rows = &split.heldout[..700];
+            let tokens = cohort.cuda.upload(&pack(rows))?;
+            cohort.unit()?;
+            cohort.score(&cohort.live, &tokens, rows.len())?;
+            cohort.train(batches.at(0))?;
+            cohort.update::<true>(batches.at(0), &scalars)?;
+            cohort.unit()?;
+            cohort.train(batches.at(0))?;
+            cohort.update::<false>(batches.at(0), &scalars)?;
+            cohort.finish(HALF, 0)?;
+            assert_eq!(cohort.params.read()?.len(), params.len());
+        }
+    }
+    Ok(())
+}
