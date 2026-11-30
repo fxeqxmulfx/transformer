@@ -165,11 +165,11 @@ def upperProduct (a b : DyadicBounds bits) : ℤ :=
 
 /-- Compute the lower and upper product endpoints on the squared grid. -/
 def unroundedProduct (a b : DyadicBounds bits) : ℤ × ℤ :=
-  signedProductEndpoints a.lo a.hi b.lo b.hi
+  signedProductEndpointsUsing (decide (16384 ≤ bits)) a.lo a.hi b.lo b.hi
 
 theorem unroundedProduct_eq_endpoints (a b : DyadicBounds bits) :
     unroundedProduct a b = (lowerProduct a b, upperProduct a b) :=
-  signedProductEndpoints_eq _ _ _ _
+  signedProductEndpointsUsing_eq _ _ _ _ _
 
 private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy : c ≤ y ∧ y ≤ d) :
     min (min (a * c) (a * d)) (min (b * c) (b * d)) ≤ x * y ∧

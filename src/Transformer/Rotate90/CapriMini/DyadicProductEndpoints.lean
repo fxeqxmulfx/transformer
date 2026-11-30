@@ -1,6 +1,7 @@
 module
 
 public import Mathlib.Algebra.Order.Ring.Int
+public import Mathlib.Tactic.Ring
 
 /-!
 # Exact integer products of interval endpoints
@@ -8,6 +9,8 @@ public import Mathlib.Algebra.Order.Ring.Int
 For ordered intervals with a fixed sign on either operand, evaluate
 only the two products that give the extrema. Unordered endpoints use
 the minimum and maximum of all four corner products.
+For narrow high-precision intervals one full product can also be
+reused to obtain the other from the small endpoint differences.
 -/
 
 @[expose] public section
@@ -22,16 +25,42 @@ def fourProductEndpoints (a b c d : ℤ) : ℤ × ℤ :=
   let bd := b * d
   (min (min ac ad) (min bc bd), max (max ac ad) (max bc bd))
 
-def signedProductEndpoints (a b c d : ℤ) : ℤ × ℤ :=
+/-- Compute two selected corners. When enabled and both differences are
+small, reconstruct the second corner by expanding the endpoint shift. -/
+@[inline] def cornerProducts (share : Bool) (x y x' y' : ℤ) : ℤ × ℤ :=
+  let p := x * y
+  if share then
+    let dx := x' - x
+    let dy := y' - y
+    if max dx.natAbs.log2 dy.natAbs.log2 + 64 < min x'.natAbs.log2 y'.natAbs.log2 then
+      (p, p + x * dy + dx * y')
+    else (p, x' * y')
+  else (p, x' * y')
+
+private theorem cornerProducts_eq (share : Bool) (x y x' y' : ℤ) :
+    cornerProducts share x y x' y' = (x * y, x' * y') := by
+  cases share
+  · rfl
+  · unfold cornerProducts
+    simp only [↓reduceIte]
+    split
+    · congr 1
+      ring
+    · rfl
+
+def signedProductEndpointsUsing (share : Bool) (a b c d : ℤ) : ℤ × ℤ :=
   if a ≤ b ∧ c ≤ d then
     if 0 ≤ a then
-      ((if 0 ≤ c then a else b) * c, (if 0 ≤ d then b else a) * d)
+      cornerProducts share (if 0 ≤ c then a else b) c (if 0 ≤ d then b else a) d
     else if b ≤ 0 then
-      ((if 0 ≤ d then a else b) * d, (if 0 ≤ c then b else a) * c)
-    else if 0 ≤ c then (a * d, b * d)
-    else if d ≤ 0 then (b * c, a * c)
+      cornerProducts share (if 0 ≤ d then a else b) d (if 0 ≤ c then b else a) c
+    else if 0 ≤ c then cornerProducts share a d b d
+    else if d ≤ 0 then cornerProducts share b c a c
     else (min (a * d) (b * c), max (a * c) (b * d))
   else fourProductEndpoints a b c d
+
+def signedProductEndpoints (a b c d : ℤ) : ℤ × ℤ :=
+  signedProductEndpointsUsing false a b c d
 
 private theorem fourProducts_comm (a b c d : ℤ) :
     fourProductEndpoints a b c d = fourProductEndpoints c d a b := by
@@ -77,9 +106,10 @@ private theorem fourProducts_nonpos {a b c d : ℤ} (hb : b ≤ 0) (hab : a ≤ 
     · rename_i hc
       exact max_eq_left (mul_le_mul_of_nonpos_right hab (le_of_not_ge hc))
 
-theorem signedProductEndpoints_eq (a b c d : ℤ) :
-    signedProductEndpoints a b c d = fourProductEndpoints a b c d := by
-  unfold signedProductEndpoints
+theorem signedProductEndpointsUsing_eq (share : Bool) (a b c d : ℤ) :
+    signedProductEndpointsUsing share a b c d = fourProductEndpoints a b c d := by
+  unfold signedProductEndpointsUsing
+  simp only [cornerProducts_eq]
   split
   · rename_i h
     split
@@ -107,5 +137,9 @@ theorem signedProductEndpoints_eq (a b c d : ℤ) :
             simp only [fourProductEndpoints, min_eq_right (hAD.trans hAC), min_eq_left (hBC.trans hBD),
               max_eq_left (hAD.trans hAC), max_eq_right (hBC.trans hBD)]
   · rfl
+
+theorem signedProductEndpoints_eq (a b c d : ℤ) :
+    signedProductEndpoints a b c d = fourProductEndpoints a b c d :=
+  signedProductEndpointsUsing_eq false a b c d
 
 end Transformer.Rotate90.CapriMini

@@ -1523,6 +1523,17 @@ both endpoints. For ordered intervals with a fixed sign on either
 operand, two corner products give the same extrema as all four.
 The rounding step uses signed right shifts that Lean proves equivalent
 to outward integer division.
+
+At 16,384 fractional bits and above, narrow intervals can also reuse
+one corner product and compute the other from the endpoint differences.
+The integer identity gives the same endpoints before rounding. In a
+benchmark with 4,096 pairs of narrow intervals at 32,768 bits, this
+reduced the product calculation from 1.28 seconds to 0.82 seconds.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniProductBench.lean
+```
+
 The block-by-block checker in `73fd79da` completed `96 --replay 4`
 with a maximum weight width of 2.64·10⁻⁵ at update 4 in 287 seconds.
 With the same arguments, the composed checker finished with a width
