@@ -1374,8 +1374,8 @@ pub mod kernels {
     pub const TRAIN_THREADS: usize = 32 * TRAIN_WARPS;
     /// Bytes of shared memory that the launch of a block has past `exchange`: the sums of its warps.
     pub const TRAIN_SHARED: usize = 4096 * TRAIN_WARPS;
-    /// The same of the four matrices of a projected layer.
-    pub const LAYER_SHARED: usize = 4 * 4 * W * W;
+    /// The same of the four matrices of a projected layer, and of their gradients.
+    pub const LAYER_SHARED: usize = 2 * 4 * 4 * W * W;
     /// Rows of a batch. A block of `train` has half of them.
     pub const BATCH_ROWS: usize = 512;
     /// Rows of saved activations of a warp for one layer: 32 rows of 32 channels.
@@ -1838,7 +1838,7 @@ pub mod kernels {
     /// half of a batch. `at` is the lane's place in the buffer of its warp, `first` the buffer of
     /// the first warp.
     fn store_tile_gradient(
-        gradient: u64,
+        gradient: u32,
         acc: [f32; 32],
         second: pred,
         at: u32,
@@ -1872,12 +1872,12 @@ pub mod kernels {
         if !second {
             bra.uni(alone);
         }
-        ld.global.v4.f32((v[0], v[1], v[2], v[3]), [gradient]);
+        ld.shared.v4.f32((v[0], v[1], v[2], v[3]), [gradient]);
         for e in 0..4 {
             add.rn.f32(sum[e], sum[e], v[e]);
         }
         label(alone);
-        st.global
+        st.shared
             .v4
             .f32([gradient], (sum[0], sum[1], sum[2], sum[3]));
     }
@@ -1980,7 +1980,7 @@ pub mod kernels {
         saved: u64,
         layer: u64,
         k: u32,
-        halves: u64,
+        halves: u32,
         second: pred,
         scale: f32,
         x_on: pred,
@@ -2049,13 +2049,13 @@ pub mod kernels {
         // The weight-gradient contraction uses the normalized rows, while the
         // gradient at their input uses the unrounded projection matrix.
         let acc: [f32; 32];
-        let half_at: u64;
-        add.u64(half_at, halves, 2 * 4 * W * W);
+        let half_at: u32;
+        add.u32(half_at, halves, 2 * 4 * W * W);
         put_scaled_lines::<true>(x_put, left, relu_scale);
         bar.warp.sync(ALL);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
         store_tile_gradient(half_at, acc, second, x_sum, x_first, t);
-        add.u64(half_at, half_at, 4 * W * W);
+        add.u32(half_at, half_at, 4 * W * W);
         put_scaled_lines::<true>(x_put, right, relu_scale);
         bar.warp.sync(ALL);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
@@ -2109,7 +2109,7 @@ pub mod kernels {
         add.u32(k_right, k, 4 * W * W);
         back_product(dn, d_lines, k_right);
         weight_gradient(acc, d_line, d_turn, x_line, x_turn);
-        add.u64(half_at, halves, 4 * W * W);
+        add.u32(half_at, halves, 4 * W * W);
         store_tile_gradient(half_at, acc, second, x_sum, x_first, t);
         input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
     }
@@ -2746,8 +2746,7 @@ pub mod kernels {
     /// halves of 256 rows, one after the other. It keeps a layer's matrices in shared memory while
     /// it goes back through it, so that they can be updated in place before the next.
     ///
-    /// `dkeys` and `draws` are as `train` leaves them, for `update_words`. `halves` has 4,096
-    /// floats per slot for the matrix gradients of a layer.
+    /// `dkeys` and `draws` are as `train` leaves them, for `update_words`.
     #[reqntid(TRAIN_THREADS)]
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn train_projected<const PROBE: bool>(
@@ -2756,7 +2755,6 @@ pub mod kernels {
         variances: *mut f32,
         frags: *mut u32,
         gradients: *mut f32,
-        halves: *mut f32,
         dkeys: *mut f32,
         draws: *mut f32,
         xs: *mut f32,
@@ -3016,7 +3014,8 @@ pub mod kernels {
         let second_draws: u64;
         add.u64(second_draws, draw_at, 4 * 256 * W);
         get_draws(waiting, second_draws);
-        let (x_at, layer_at, tile_at, fragment_at, half_at, last): (u64, u64, u64, u64, u64, u32);
+        let (x_at, layer_at, tile_at, fragment_at, last): (u64, u64, u64, u64, u32);
+        let half_at: u32;
         let (m_at, v_at, g_at): (u64, u64, u64);
         let (rate, decay, bc1, root, speed, shrink): (f32, f32, f32, f32, f32, f32);
         mad.wide.u32(p, bi, 16, scalars);
@@ -3044,8 +3043,7 @@ pub mod kernels {
             add.u64(v_at, variances, from_layer);
             add.u64(g_at, gradients, from_layer);
         }
-        mad.wide.u32(half_at, slot, 4 * 4 * W * W, halves);
-        mad.wide.u32(half_at, t, 16, half_at);
+        add.u32(half_at, k_put, 4 * 4 * W * W);
         mov.u32(left, depth);
         label(layers_back);
         for q in 0..4 {
@@ -3122,7 +3120,7 @@ pub mod kernels {
                 ld.global
                     .v4
                     .f32((v[i], v[i + 1], v[i + 2], v[i + 3]), [v_at + 4 * W * W * q]);
-                ld.global.v4.f32(
+                ld.shared.v4.f32(
                     (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
                     [half_at + 4 * W * W * q],
                 );

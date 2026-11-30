@@ -357,7 +357,6 @@ impl Stacks {
                 self.variances.ptr(),
                 self.fragments.ptr(),
                 self.gradients.ptr(),
-                self.grads.ptr(),
                 self.dkeys.ptr(),
                 self.draws.ptr(),
                 self.activations.ptr(),
