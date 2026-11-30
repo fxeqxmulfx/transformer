@@ -7,8 +7,9 @@ use crate::Outcome;
 use crate::big::{Acc, Big};
 use crate::cert::{State, forward_net, read_state};
 use crate::data::{P, Row};
-use crate::grid::{D, Grid};
+use crate::grid::{D, Grid, Mat};
 use crate::rows::{Net, forward_logits};
+use std::io::{self, Write};
 
 const CHECK_PRECISION: usize = 64;
 const OUTPUT_BITS: usize = 16;
@@ -38,7 +39,59 @@ fn verification_net(state: &State, grid: &Grid) -> Result<Net, Box<dyn std::erro
     Ok(forward_net(grid, &narrowed.iter().map(|(m, r)| (m, *r)).collect::<Vec<_>>()))
 }
 
-pub fn run(dir: &str, t: usize, seed: u32, rows: &[Row], classes: &RelativeClasses) -> Outcome {
+fn matrix_input(out: &mut impl Write, name: &str, matrix: &Mat) -> io::Result<String> {
+    for row in 0..matrix.rows() {
+        let digits: Vec<_> = (0..D).map(|c| matrix.big(row, c).u128()).collect();
+        writeln!(out, "private def {name}_{row} : List Nat := {digits:?}")?;
+    }
+    Ok((0..matrix.rows()).map(|row| format!("{name}_{row}")).collect::<Vec<_>>().join(", "))
+}
+
+fn export_input(
+    grid: &Grid,
+    net: &Net,
+    witness: &[i128; UNITS],
+    lower: &[Vec<i128>],
+    upper: &[Vec<i128>],
+) -> io::Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    writeln!(
+        out,
+        "import CapriNanoGrid.CheckpointRows\n\nset_option maxRecDepth 20000\nset_option maxHeartbeats 0\n\nnamespace CapriNanoGrid.CheckpointInput"
+    )?;
+    let table = matrix_input(&mut out, "table", &net.table)?;
+    let layers = (0..net.layers.len())
+        .map(|i| matrix_input(&mut out, &format!("layer_{i}"), &net.layers[i].mat))
+        .collect::<io::Result<Vec<_>>>()?;
+    writeln!(out, "def data : Transformer.Rotate90.CapriNano.NetData := ")?;
+    writeln!(
+        out,
+        "⟨{}, {}, {}, {}, [{table}], {:?}, {}, {}, [",
+        grid.gain.u128(),
+        grid.gain_up,
+        grid.degree,
+        grid.scale,
+        net.radii,
+        net.radius,
+        net.size,
+    )?;
+    for (i, layer) in net.layers.iter().enumerate() {
+        let comma = if i + 1 < net.layers.len() { "," } else { "" };
+        writeln!(out, "⟨[{}], {}, {}⟩{comma}", layers[i], layer.radius, layer.op)?;
+    }
+    writeln!(out, "]⟩\ndef witness : List Int := {witness:?}")?;
+    for (name, ty, rows) in [("lower", "Int", lower), ("upper", "Nat", upper)] {
+        for (i, row) in rows.iter().enumerate() {
+            writeln!(out, "private def {name}_{i} : Array {ty} := #{row:?}")?;
+        }
+        let names = (0..rows.len()).map(|i| format!("{name}_{i}")).collect::<Vec<_>>().join(", ");
+        writeln!(out, "def {name} : Array (Array {ty}) := #[{names}]")?;
+    }
+    writeln!(out, "end CapriNanoGrid.CheckpointInput")?;
+    out.flush()
+}
+
+pub fn run(dir: &str, t: usize, seed: u32, rows: &[Row], classes: &RelativeClasses, export: bool) -> Outcome {
     if seed != 421 {
         return Err("the archived run and its radii use seed 421".into());
     }
@@ -61,6 +114,10 @@ pub fn run(dir: &str, t: usize, seed: u32, rows: &[Row], classes: &RelativeClass
     let mut max_radius: i128 = 0;
     let shift = grid.p - OUTPUT_BITS;
     let bias = 1i128 << (OUTPUT_BITS + 10);
+    let mut exported = export.then(|| {
+        let empty = vec![vec![0i128; UNITS]; UNITS];
+        (empty.clone(), empty)
+    });
     for &[a, b, q] in rows {
         let (logits, radius) = forward_logits(&grid, &net, &mut acc, a as usize, b as usize);
         let e = (radius >> shift) as i128 + 2;
@@ -68,12 +125,26 @@ pub fn run(dir: &str, t: usize, seed: u32, rows: &[Row], classes: &RelativeClass
         let z: [i128; P] = std::array::from_fn(|c| logits.big(0, c).shr(shift).u128() as i128 - bias);
         let sum: i128 = z[1..].iter().sum();
         let centered_radius = 2 * UNITS as i128 * e;
-        projection_lower -= centered_radius * witness_abs;
+        let mut lower = -centered_radius * witness_abs;
+        let mut upper = 0;
         for (&c, weight) in classes[q as usize].iter().zip(witness) {
             let centered = UNITS as i128 * z[c] - sum;
-            projection_lower += centered * weight;
-            energy_upper += (centered.abs() + centered_radius).pow(2);
+            lower += centered * weight;
+            upper += (centered.abs() + centered_radius).pow(2);
         }
+        projection_lower += lower;
+        energy_upper += upper;
+        if let Some((exported_lower, exported_upper)) = &mut exported {
+            if e != 2 {
+                return Err(format!("row ({a}, {b}) exceeds the proof's two-unit logit radius").into());
+            }
+            exported_lower[q as usize - 1][b as usize - 1] = lower;
+            exported_upper[q as usize - 1][b as usize - 1] = upper;
+        }
+    }
+    if let Some((lower, upper)) = exported {
+        export_input(&grid, &net, &witness, &lower, &upper)?;
+        return Ok(());
     }
     let projection = projection_lower as f64 / (rows.len() as f64 * (UNITS as i128 * OUTPUT_SCALE) as f64);
     let normalized_projection = projection / (witness_sq as f64).sqrt();

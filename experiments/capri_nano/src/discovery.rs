@@ -29,7 +29,7 @@ pub enum Growth {
     Radial,
     Initial(u32),
     Affine(AffineOptions),
-    Grid(u32),
+    Grid { seed: u32, export: bool },
 }
 
 fn aligned_row(row: Row, logits: &[f64], classes: &RelativeClasses, mut record: impl FnMut(usize, f64)) {
@@ -96,7 +96,7 @@ pub fn run(
             Growth::Radial => growth::radial(dir, steps, &model, &rows, &classes),
             Growth::Initial(seed) => growth::initial(dir, seed, &model, &rows, &classes),
             Growth::Affine(options) => affine::run(dir, steps, &options, &rows, &classes),
-            Growth::Grid(seed) => checkpoint::run(dir, *steps.end(), seed, &rows, &classes),
+            Growth::Grid { seed, export } => checkpoint::run(dir, *steps.end(), seed, &rows, &classes, export),
         };
     }
     if tangent {

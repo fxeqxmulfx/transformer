@@ -156,7 +156,7 @@ fn main() -> Outcome {
                 "none" => None,
                 "radial" => Some(discovery::Growth::Radial),
                 "initial" => Some(discovery::Growth::Initial(seed)),
-                "grid" => Some(discovery::Growth::Grid(seed)),
+                "grid" => Some(discovery::Growth::Grid { seed, export: list(&args, "export", "false")[0] }),
                 "affine" => Some(discovery::Growth::Affine(discovery::AffineOptions {
                     seed,
                     refresh: list(&args, "refresh", "20")[0],
@@ -178,7 +178,7 @@ fn main() -> Outcome {
             };
             let last = match growth {
                 Some(discovery::Growth::Affine(_)) => "20",
-                Some(discovery::Growth::Grid(_)) => "300",
+                Some(discovery::Growth::Grid { .. }) => "300",
                 _ => "467",
             };
             discovery::run(

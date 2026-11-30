@@ -451,16 +451,28 @@ resulting margin in `2(L/‖v‖)² − S` is at least 166.34.
 At 285 the same method gives 14.4764 and 484.9199, respectively,
 so its sufficient criterion misses the first observed crossing.
 
-Lean checks the general rounding transfer from a reached state,
-the forward logit radius, and the two-statistic criterion. In the
-local archive, the kernel also checked the forward-radius guard
-on row `(1,1)` at step 300 and the final integer inequality on
-the reported sums. Kernel validation of the aggregate still
-requires checking the intervals on all rows and their reduction.
-The integer probe uses the saved endpoint, so its passing margin
-checks a finite state rather than supplying a deadline from
-initialization. Its only optimizer updates belong to the
-independent surrogate.
+Lean proves `discovered_fast_four_300` in
+`CapriNanoGrid.DiscoveryFinal300`. It states that the exact-real
+seed-421 state at 300 satisfies the discovery predicate. The
+kernel verified the coarse weights against the archive, checked
+the two integer statistics on all 9,216 rows, and gave the
+reported sums and the final inequality. The 96 forward blocks
+took 472 seconds on eight workers. Assembly applies only the
+cached optimizer proofs through 300. The theorem's axiom audit
+reports `propext`, `Classical.choice`, and `Quot.sound`.
+The integer probe uses the saved endpoint. Its only optimizer
+updates belong to the independent surrogate.
+
+The normalized joint margin is `2P² − S`, where `P` is the
+projection on the unit direction of the forecast mean. At 300,
+the seed-only forecast gives a margin of 683.94, and the saved
+state gives 166.44 in binary64 with the same direction. The
+projection falls by 9.22 and total energy falls by 471.17 when
+evaluated on the saved state. The lower energy partially offsets
+the lost projection. Lean's `projectionMargin_step_eq` expresses
+the exact finite change as a signed linear term plus a quadratic
+term, so a dynamics estimate can track the joint margin through
+the optimizer update.
 
 The remaining proof obligation is an independently verified invariant
 giving useful update and remainder bounds from seed 421. The measured
@@ -508,7 +520,52 @@ LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/GradientTransfer.l
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointBounds.lean
 LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CheckpointForward
 LAKE_ARTIFACT_CACHE=false lake env lean scripts/CapriNanoGrid/CheckpointRound.lean
+LAKE_ARTIFACT_CACHE=false lake build CapriNanoGrid.CheckpointAggregate
 ```
+
+To generate the forward-only certificate for step 300, start in the
+repository root with the compiled `CapriNanoGrid.Run.Start` and
+`Step0` through `Step299` available. `Step300` supplies the archived
+grid digits to the header check.
+
+```sh
+export LAKE_ARTIFACT_CACHE=false
+export CAPRI_FORWARD="$PWD/experiments/capri_nano/runs/evidence/discovery/checkpoint300"
+mkdir -p "$CAPRI_FORWARD/source/CapriNanoGrid" "$CAPRI_FORWARD/objects/CapriNanoGrid"
+for object in "$PWD"/.lake/build/lib/lean/CapriNanoGrid/*.olean
+do
+  ln -sfn "$object" "$CAPRI_FORWARD/objects/CapriNanoGrid/"
+done
+ln -sfn "$PWD/.lake/build/lib/lean/CapriNanoGrid/Run" "$CAPRI_FORWARD/objects/CapriNanoGrid/Run"
+(cd experiments/capri_nano && ./target/release/capri-nano discovery growth=grid export=true) \
+  > "$CAPRI_FORWARD/source/CapriNanoGrid/DiscoveryInput300.lean"
+bash scripts/CapriNanoGridDiscovery300.sh "$CAPRI_FORWARD/source"
+lake env bash -c '
+  set -euo pipefail
+  export LEAN_PATH="$CAPRI_FORWARD/objects:$LEAN_PATH"
+  export CAPRI_FORWARD
+  build_module() {
+    lean -j 1 --root="$CAPRI_FORWARD/source" \
+      -o "$CAPRI_FORWARD/objects/CapriNanoGrid/$1.olean" "$CAPRI_FORWARD/source/CapriNanoGrid/$1.lean"
+  }
+  export -f build_module
+  build_module DiscoveryInput300
+  build_module DiscoverySample300
+  lean --run "$CAPRI_FORWARD/source/PackDiscovery300.lean" \
+    > "$CAPRI_FORWARD/source/CapriNanoGrid/DiscoveryNet300.lean"
+  build_module DiscoveryNet300
+  seq 0 95 | xargs -P 8 -n 1 bash -c '\''build_module "DiscoveryQuotient300_$1" '\'' _
+  build_module DiscoveryReach300
+  build_module DiscoveryFinal300
+'
+```
+
+The local archive keeps the original `CapriMiniGrid` and
+`Transformer.Rotate90.CapriMini.Grid` namespaces. Its generated inputs,
+ported checker sources, and build logs are in
+`runs/evidence/discovery/aggregate300/`. The generator's `original`
+argument selects those archive namespaces. The corresponding checker
+imports must use the original grid namespace as well.
 
 ## Reproduction
 

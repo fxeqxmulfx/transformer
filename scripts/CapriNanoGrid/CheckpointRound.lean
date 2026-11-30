@@ -47,6 +47,45 @@ def RoundedWeights (q shift : ℕ) (old new : NetData) : Prop :=
     List.Forall₂ (fun a b : LayerData =>
       b.mat = truncateMatrix shift a.mat ∧ a.radius ≤ 2 ^ shift ∧ 64 ≤ b.radius) old.layers new.layers
 
+private def layerRoundingK (shift : ℕ) : List LayerData → List LayerData → Bool
+  | [], [] => true
+  | a :: as, b :: bs =>
+    decide (b.mat = truncateMatrix shift a.mat ∧ a.radius ≤ 2 ^ shift ∧ 64 ≤ b.radius) &&
+      layerRoundingK shift as bs
+  | _, _ => false
+
+private theorem layerRoundingK_spec (shift : ℕ) (as bs : List LayerData)
+    (h : layerRoundingK shift as bs = true) :
+    List.Forall₂ (fun a b : LayerData =>
+      b.mat = truncateMatrix shift a.mat ∧ a.radius ≤ 2 ^ shift ∧ 64 ≤ b.radius) as bs := by
+  induction as generalizing bs with
+  | nil => cases bs <;> simp_all [layerRoundingK]
+  | cons a as ih =>
+    cases bs with
+    | nil => simp [layerRoundingK] at h
+    | cons b bs =>
+      rw [layerRoundingK, Bool.and_eq_true] at h
+      exact .cons (of_decide_eq_true h.1) (ih bs h.2)
+
+/-- Check the correspondence of an exported coarse grid with the
+archive, including digit widths and the enlarged radii. -/
+def roundedWeightsK (q shift : ℕ) (old new : NetData) : Bool :=
+  decide (new.table = truncateMatrix shift old.table ∧
+    ∀ c : Token, at' old.radii c.val ≤ 2 ^ shift ∧ 12 ≤ at' new.radii c.val) &&
+  (new.layers.all fun layer => Nat.beq layer.mat.length 32 &&
+    layer.mat.all (digitsOk 32 (2 ^ (q + 10 + 1)))) &&
+  layerRoundingK shift old.layers new.layers
+
+theorem roundedWeightsK_spec {q shift : ℕ} {old new : NetData}
+    (h : roundedWeightsK q shift old new = true) : RoundedWeights q shift old new := by
+  simp only [roundedWeightsK, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  obtain ⟨⟨⟨htable, hradii⟩, hshape⟩, hlayers⟩ := h
+  refine ⟨htable, hradii, ?_, layerRoundingK_spec shift old.layers new.layers hlayers⟩
+  intro l hl
+  obtain ⟨hlen, hrows⟩ := hshape l hl
+  exact ⟨Nat.eq_of_beq_eq_true hlen, fun r hr => (digitsOk_spec (hrows r hr)).1,
+    fun r hr => (digitsOk_spec (hrows r hr)).2⟩
+
 /-- The coarse table and layer radii cover the exact weights. -/
 theorem rounded_weight_near {q shift : ℕ} {old new : NetData} {w : Paired.Weights 16 4}
     (hw : WeightNear (q + shift) old w) (hround : RoundedWeights q shift old new) :
