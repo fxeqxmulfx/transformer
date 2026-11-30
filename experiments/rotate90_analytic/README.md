@@ -1278,6 +1278,23 @@ inside it. An enclosure of the real AdamW iterate at update 6,000
 remains the missing premise for transferring this result to the seeded
 training trajectory.
 
+The checkpoint tool can generate a kernel proof of a single row using
+the direct forward bounds. The proof checks each residual block, the
+final normalization, and each competing logit separately. This example
+selects row 2,482, which is `25 / 83 = 19 (mod 97)`, with the same
+radius and gap as the full-table interval run.
+
+```sh
+out=experiments/rotate90_analytic/runs/capri-mini-lean-w12x8-seed11-cap6000
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniCheckpoint.lean \
+  --emit-row-proof "$out/terminal.f64" 2482 2483 1 2 16 > "$out/row-2482.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$out/row-2482.lean"
+```
+
+For this row the staged kernel check completed in 41 seconds at
+3.1 GiB peak resident memory. Its proof uses only `propext`,
+`Classical.choice`, and `Quot.sound`.
+
 The [AdamW enclosure](../../src/Transformer/Rotate90/CapriMini/AdamWBounds.lean)
 evaluates the first adaptive direction at the two gradient endpoints
 and factors the shared gradient in subsequent updates. The
