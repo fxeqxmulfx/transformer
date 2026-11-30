@@ -72,7 +72,7 @@ impl Engine {
         let cuda = Cuda::new()?;
         let width = arm.width();
         let ffn_width = match arm {
-            Arm::CapriProjectedStack(_, hidden) => hidden,
+            Arm::CapriProjectedStack(_, hidden, _) => hidden,
             _ => width,
         };
         let scratch_width = ffn_width.max(P);
@@ -82,7 +82,7 @@ impl Engine {
             product::initial(seed, arm.depth())
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
-        } else if let Arm::CapriProjectedStack(_, hidden) = arm {
+        } else if let Arm::CapriProjectedStack(_, hidden, _) = arm {
             projected::initial(seed, arm.depth(), hidden)
         } else if matches!(arm, Arm::Capri64Stack(..)) {
             Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?

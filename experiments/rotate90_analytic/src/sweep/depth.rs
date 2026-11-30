@@ -126,21 +126,54 @@ pub(crate) fn run_capri_mini(
     directory: &Path,
     ffn_width: usize,
 ) -> Result<()> {
+    if ffn_width == 32 {
+        return run_initialization(Initialization::EMBEDDING_HE, depth, seed, cap, directory);
+    }
+    run_projected(
+        depth,
+        seed,
+        cap,
+        directory,
+        ffn_width,
+        &[Placement::ROTATE90_W32_HIDDEN_NORM.0],
+    )
+}
+
+pub(crate) fn run_projected_norms(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    ffn_width: usize,
+) -> Result<()> {
+    run_projected(
+        depth,
+        seed,
+        cap,
+        directory,
+        ffn_width,
+        &Placement::PROJECTED_NORMS,
+    )
+}
+
+fn run_projected(
+    depth: NonZeroU16,
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    ffn_width: usize,
+    masks: &[u16],
+) -> Result<()> {
     const SCORE_EVERY: u32 = 10;
-    match ffn_width {
-        32 => return run_initialization(Initialization::EMBEDDING_HE, depth, seed, cap, directory),
-        64 | 128 | 256 => {}
-        _ => return Err("expected a capri-mini FFN width of 32, 64, 128 or 256".into()),
+    if !matches!(ffn_width, 64 | 128 | 256) {
+        return Err("expected a projected FFN width of 64, 128 or 256".into());
     }
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
-    let arm = Arm::CapriProjectedStack(depth, ffn_width);
-    let mask = Placement::ROTATE90_W32_HIDDEN_NORM;
     let protocol = format!(
-        "rotate90-capri-projected-v1\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\n{optimizer}forward=bf16-operands-fp32-gemm\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks=[{}]\n",
+        "rotate90-capri-projected-v1\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={SCORE_EVERY}\n{optimizer}forward=bf16-operands-fp32-gemm\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks={masks:?}\n",
         Initialization::EMBEDDING_HE.0,
-        mask.0,
         optimizer = optimizer_record(OPTIMIZER),
     );
     run_selected(
@@ -152,20 +185,21 @@ pub(crate) fn run_capri_mini(
             depth: Some(depth),
             width: Width::FULL,
             projected_width: Some(ffn_width),
-            total: 1,
+            total: masks.len().try_into()?,
             optimizer: report::adamw_description(OPTIMIZER),
             completed: Vec::new(),
         },
         true,
         &protocol,
-        [mask.0],
+        masks.iter().copied(),
         |pending, cases| {
-            if pending.is_empty() {
-                return Ok(());
+            for mask in pending {
+                let arm = Arm::CapriProjectedStack(depth, ffn_width, mask);
+                train_dense(arm, seed, cap, SCORE_EVERY, mask, cases, |gpu, step| {
+                    gpu.update(step, OPTIMIZER)
+                })?;
             }
-            train_dense(arm, seed, cap, SCORE_EVERY, mask, cases, |gpu, step| {
-                gpu.update(step, OPTIMIZER)
-            })
+            Ok(())
         },
     )
 }

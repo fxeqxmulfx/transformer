@@ -1,6 +1,6 @@
 //! W32 capri-mini with a configurable inner ReLU layer and a learned down projection.
 
-use super::{Cuda, Engine, F, Result, grid};
+use super::{Cuda, Engine, F, Placement, Result, grid};
 use crate::data::{BATCH, P, initial_with_ffn};
 use std::f64::consts::SQRT_2;
 
@@ -42,6 +42,8 @@ struct Block {
     normalized: F,
     pre: F,
     activated: F,
+    normalized_activation: Option<F>,
+    down_output: Option<F>,
     output: F,
 }
 
@@ -49,24 +51,38 @@ pub(super) struct ProjectedStack {
     layers: Vec<Block>,
     hidden: usize,
     scale: f32,
+    normalize_pre: bool,
     write: F,
     write_grad: F,
     hidden_grad: F,
 }
 
 impl ProjectedStack {
-    pub(super) fn new(cuda: &Cuda, depth: usize, hidden: usize, scale: f32) -> Result<Self> {
+    pub(super) fn new(
+        cuda: &Cuda,
+        depth: usize,
+        hidden: usize,
+        scale: f32,
+        mask: Placement,
+    ) -> Result<Self> {
         let projection = WIDTH * hidden;
+        let residual = || cuda.alloc(BATCH * WIDTH);
+        let inner = || cuda.alloc(BATCH * hidden);
         let layers = (0..depth)
             .map(|layer| {
                 let up = P * WIDTH + layer * 2 * projection;
                 Ok(Block {
                     up,
                     down: up + projection,
-                    normalized: cuda.alloc(BATCH * WIDTH)?,
-                    pre: cuda.alloc(BATCH * hidden)?,
-                    activated: cuda.alloc(BATCH * hidden)?,
-                    output: cuda.alloc(BATCH * WIDTH)?,
+                    normalized: residual()?,
+                    pre: inner()?,
+                    activated: inner()?,
+                    normalized_activation: mask.has(Placement::BRANCH).then(inner).transpose()?,
+                    down_output: mask
+                        .has(Placement::DOWN_OUTPUT)
+                        .then(residual)
+                        .transpose()?,
+                    output: residual()?,
                 })
             })
             .collect::<Result<_>>()?;
@@ -74,9 +90,10 @@ impl ProjectedStack {
             layers,
             hidden,
             scale,
-            write: cuda.alloc(BATCH * WIDTH)?,
-            write_grad: cuda.alloc(BATCH * WIDTH)?,
-            hidden_grad: cuda.alloc(BATCH * hidden)?,
+            normalize_pre: mask.has(Placement::PRE_RELU),
+            write: residual()?,
+            write_grad: residual()?,
+            hidden_grad: inner()?,
         })
     }
 
@@ -97,27 +114,42 @@ impl ProjectedStack {
                 hidden,
                 WIDTH,
             )?;
-            gpu.norm_kernel::<false>(
-                block.activated.ptr(),
-                block.pre.ptr(),
-                block.pre.ptr(),
-                rows,
-                hidden,
-            )?;
-            gpu.activate::<false>(
-                &block.activated,
-                &block.activated,
-                &block.activated,
-                rows * hidden,
-            )?;
+            let pre = if self.normalize_pre {
+                gpu.norm_kernel::<false>(
+                    block.activated.ptr(),
+                    block.pre.ptr(),
+                    block.pre.ptr(),
+                    rows,
+                    hidden,
+                )?;
+                &block.activated
+            } else {
+                &block.pre
+            };
+            gpu.activate::<false>(&block.activated, pre, &block.activated, rows * hidden)?;
+            let down_input = if let Some(normalized) = &block.normalized_activation {
+                gpu.norm_kernel::<false>(
+                    normalized.ptr(),
+                    block.activated.ptr(),
+                    block.activated.ptr(),
+                    rows,
+                    hidden,
+                )?;
+                normalized
+            } else {
+                &block.activated
+            };
             gpu.forward_mm(
-                self.write.ptr(),
-                block.activated.ptr(),
+                block.down_output.as_ref().unwrap_or(&self.write).ptr(),
+                down_input.ptr(),
                 gpu.params.at(block.down).unwrap(),
                 rows,
                 WIDTH,
                 hidden,
             )?;
+            if let Some(raw) = &block.down_output {
+                gpu.rms(&self.write, raw.ptr(), rows)?;
+            }
             // One thread for each element of the W32 residual.
             unsafe {
                 gpu.dense.scaled_residual::<false, false>(
@@ -154,9 +186,16 @@ impl ProjectedStack {
                     count as u32,
                 )?;
             }
+            if let Some(raw) = &block.down_output {
+                gpu.rms_back(self.write_grad.ptr(), raw.ptr(), &self.write_grad, rows)?;
+            }
+            let down_input = block
+                .normalized_activation
+                .as_ref()
+                .unwrap_or(&block.activated);
             gpu.mm(
                 gpu.gradients.at(block.down).unwrap(),
-                gpu.transpose(block.activated.ptr(), rows, hidden)?,
+                gpu.transpose(down_input.ptr(), rows, hidden)?,
                 self.write_grad.ptr(),
                 hidden,
                 WIDTH,
@@ -170,6 +209,15 @@ impl ProjectedStack {
                 hidden,
                 WIDTH,
             )?;
+            if block.normalized_activation.is_some() {
+                gpu.norm_kernel::<true>(
+                    self.hidden_grad.ptr(),
+                    block.activated.ptr(),
+                    self.hidden_grad.ptr(),
+                    rows,
+                    hidden,
+                )?;
+            }
             // The positive entries of the saved ReLU output identify the active coordinates.
             gpu.activate::<true>(
                 &self.hidden_grad,
@@ -177,13 +225,15 @@ impl ProjectedStack {
                 &self.hidden_grad,
                 rows * hidden,
             )?;
-            gpu.norm_kernel::<true>(
-                self.hidden_grad.ptr(),
-                block.pre.ptr(),
-                self.hidden_grad.ptr(),
-                rows,
-                hidden,
-            )?;
+            if self.normalize_pre {
+                gpu.norm_kernel::<true>(
+                    self.hidden_grad.ptr(),
+                    block.pre.ptr(),
+                    self.hidden_grad.ptr(),
+                    rows,
+                    hidden,
+                )?;
+            }
             gpu.mm(
                 gpu.gradients.at(block.up).unwrap(),
                 gpu.transpose(block.normalized.ptr(), rows, WIDTH)?,

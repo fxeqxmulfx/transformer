@@ -806,6 +806,40 @@ for width in 32 64 128 256; do
 done
 ```
 
+#### Normalization across the projected FFN
+
+Does normalizing the output of the down projection improve the projected
+FFN at depth 256? The sweep crosses three independent RMSNorm sites in
+the branch: after `Up` before ReLU, after ReLU before `Down`, and after
+`Down` before multiplying by the residual gain. The new site uses bit 9
+(512). All arms retain the RMSNorm shared by the FFN input and skip and the
+final RMSNorm before tied scoring.
+
+| Mask | Before ReLU | After ReLU | After Down |
+| ---: | :---: | :---: | :---: |
+| 76 | — | — | — |
+| 92 | Yes | — | — |
+| 108 | — | Yes | — |
+| 124 | Yes | Yes | — |
+| 588 | — | — | Yes |
+| 604 | Yes | — | Yes |
+| 620 | — | Yes | Yes |
+| 636 | Yes | Yes | Yes |
+
+The comparison uses residual width 32, FFN width 64, 256 layers, seed 11,
+He initialization, gain `1/sqrt(512)` and Fast AdamW. The seed fixes the
+initial weights, the equal train and held-out splits, and the minibatch
+order in all eight arms. Held-out scoring runs every ten updates. Each
+arm stops at 100% held-out accuracy or 5,000 updates. The command below
+records the curves and best checkpoints and skips completed masks on rerun.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+target/release/rotate90-silu capri-projected-norms 256 11 5000 \
+    runs/capri-projected-norms-d256-h64-s11-cap5000 64
+```
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.

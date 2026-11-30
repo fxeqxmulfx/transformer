@@ -150,12 +150,16 @@ pub(super) fn summary(
     directory: &Path,
     completed: &[(Placement, Stats)],
     depth: Option<NonZeroU16>,
+    projected: bool,
 ) -> Result<()> {
     let mut text = format!(
         "mask,numerator,denominator,ffn_input,skip,pre_relu,branch,hidden,class,logits,{STATS_HEADER}"
     );
     if depth.is_some() {
         text.push_str(",nonfinite_at");
+    }
+    if projected {
+        text.push_str(",down_output");
     }
     text.push('\n');
     for &(mask, stats) in completed {
@@ -169,6 +173,9 @@ pub(super) fn summary(
             if let Some(step) = stats.nonfinite_at {
                 write!(text, "{step}")?;
             }
+        }
+        if projected {
+            write!(text, ",{}", u8::from(mask.has(Placement::DOWN_OUTPUT)))?;
         }
         text.push('\n');
     }

@@ -12,7 +12,9 @@ mod tests;
 mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
-pub(crate) use depth::{run_activation, run_adamw, run_capri_mini, run_initialization, run_sgd};
+pub(crate) use depth::{
+    run_activation, run_adamw, run_capri_mini, run_initialization, run_projected_norms, run_sgd,
+};
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
 pub use reset::reset;
@@ -32,12 +34,28 @@ impl Placement {
     pub const HIDDEN: u16 = 1 << 6;
     pub const CLASS: u16 = 1 << 7;
     pub const LOGITS: u16 = 1 << 8;
+    /// Extra site available in the projected FFN, outside the nine-bit square sweep.
+    pub const DOWN_OUTPUT: u16 = 1 << 9;
     pub const COUNT: u16 = 1 << 9;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
     pub const ROTATE90_W32: Self = Self(Self::FFN_INPUT | Self::SKIP | Self::PRE_RELU);
     /// Mask 92 adds RMSNorm to the final hidden state before the tied readout.
     pub const ROTATE90_W32_HIDDEN_NORM: Self = Self(Self::ROTATE90_W32.0 | Self::HIDDEN);
+    /// The eight combinations of the three sites inside a projected FFN branch.
+    pub const PROJECTED_NORMS: [u16; 8] = {
+        let base = Self::FFN_INPUT | Self::SKIP | Self::HIDDEN;
+        [
+            base,
+            base | Self::PRE_RELU,
+            base | Self::BRANCH,
+            base | Self::PRE_RELU | Self::BRANCH,
+            base | Self::DOWN_OUTPUT,
+            base | Self::DOWN_OUTPUT | Self::PRE_RELU,
+            base | Self::DOWN_OUTPUT | Self::BRANCH,
+            base | Self::DOWN_OUTPUT | Self::PRE_RELU | Self::BRANCH,
+        ]
+    };
 
     pub fn has(self, site: u16) -> bool {
         self.0 & site != 0
@@ -54,6 +72,7 @@ impl Placement {
             (Self::HIDDEN, "h"),
             (Self::CLASS, "E[q]"),
             (Self::LOGITS, "logits"),
+            (Self::DOWN_OUTPUT, "after Down"),
         ];
         let enabled: Vec<_> = sites
             .iter()

@@ -87,7 +87,12 @@ impl Output<'_> {
     }
 
     pub fn report(&self, running: Option<&[(Placement, Stats)]>) -> Result<()> {
-        report::summary(self.directory, &self.completed, self.depth)?;
+        report::summary(
+            self.directory,
+            &self.completed,
+            self.depth,
+            self.projected_width.is_some(),
+        )?;
         report::progress(self, running)
     }
 
