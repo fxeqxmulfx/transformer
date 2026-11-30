@@ -1330,6 +1330,17 @@ positive lower bound. Lean verifies that logits 0 and −350 at 96 bits
 give the second class a probability upper bound of at most two grid units.
 [Softmax bounds](../../src/Transformer/Rotate90/CapriMini/SoftmaxBounds.lean)
 
+At 4,096 bits and above, the square-root checker starts Newton
+iteration with a root of the leading digits and uses the lower
+endpoint's root to estimate the upper one. The integer checks certify
+the original floor roots, including when the estimate needs a fallback.
+For 1,024 pairs at 32,768 bits, the benchmark took 1.00 second with
+checked guesses and 6.33 seconds with ordinary integer roots.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniSqrtBench.lean
+```
+
 At 1,024 or more fractional bits the exponential checker uses additional
 halvings to reduce the Taylor remainder. A finer working grid limits
 rounding error in the subsequent squarings. Across 97 logits from 0 to −336,

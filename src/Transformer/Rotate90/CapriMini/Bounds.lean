@@ -4,6 +4,7 @@ public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Tactic
 public import Transformer.Rotate90.CapriMini.DyadicProductEndpoints
+public import Transformer.Rotate90.CapriMini.IntegerSqrtBounds
 
 /-!
 # Dyadic bounds for the capri-mini certificate
@@ -236,7 +237,18 @@ theorem relu_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) :
   exact ⟨max_le_max le_rfl hx.1, max_le_max le_rfl hx.2⟩
 
 def sqrt (a : DyadicBounds bits) : DyadicBounds bits :=
-  ⟨(S * a.lo).toNat.sqrt, (S * a.hi).toNat.sqrt + 1⟩
+  let lower := (S * a.lo).toNat
+  let upper := (S * a.hi).toNat
+  let (lo, hi) := if 4096 ≤ bits then integerSqrtPair lower upper else (lower.sqrt, upper.sqrt)
+  ⟨lo, hi + 1⟩
+
+theorem sqrt_eq_endpoints (a : DyadicBounds bits) :
+    a.sqrt = ⟨(S * a.lo).toNat.sqrt, (S * a.hi).toNat.sqrt + 1⟩ := by
+  unfold sqrt
+  dsimp only
+  split
+  · rw [integerSqrtPair_eq]
+  · rfl
 
 theorem sqrt_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) (hx0 : 0 ≤ x) :
     a.sqrt.Holds (Real.sqrt x) := by
@@ -259,8 +271,8 @@ theorem sqrt_sound {a : DyadicBounds bits} {x : ℝ} (hx : a.Holds x) (hx0 : 0 �
     rw [← mul_assoc, Real.sqrt_mul (mul_nonneg (scaleAt_pos bits).le (scaleAt_pos bits).le),
       ← pow_two, Real.sqrt_sq (scaleAt_pos bits).le]
   constructor
-  · simpa [sqrt, hr] using Real.nat_sqrt_le_real_sqrt.trans (Real.sqrt_le_sqrt hlo)
-  · simpa [sqrt, hr] using (Real.sqrt_le_sqrt hhi).trans Real.real_sqrt_le_nat_sqrt_succ
+  · simpa [sqrt_eq_endpoints, hr] using Real.nat_sqrt_le_real_sqrt.trans (Real.sqrt_le_sqrt hlo)
+  · simpa [sqrt_eq_endpoints, hr] using (Real.sqrt_le_sqrt hhi).trans Real.real_sqrt_le_nat_sqrt_succ
 
 def recip (a : DyadicBounds bits) : DyadicBounds bits :=
   ⟨S * S / a.hi, ceilDiv (S * S) a.lo⟩
