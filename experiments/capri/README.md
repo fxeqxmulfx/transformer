@@ -195,6 +195,13 @@ target/release/capri train suite-boolean-and-shift 0 1000 "$out/h128-p4" 3 128 4
 target/release/capri replay "$out/h128-p4"
 ```
 
+## Point-read N-Hop
+
+The [paired N-Hop experiment](../rotate90_analytic/README.md#capri-on-the-same-point-read-task)
+uses one token position and a single table read per middle pass. The
+attention branch reduces to the value and output projections. This
+compares the Capri and capri-mini blocks on the same point-read questions.
+
 ## LeRoPE multi-key retrieval
 
 Karypis et al., *LeRoPE: Learnable RoPE Frequencies Improve Language

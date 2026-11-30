@@ -1,6 +1,6 @@
-//! FP64 square mask-92 blocks and the hard-routing replay from CapriMini/Lookup.lean.
+//! FP64 square mask-92 blocks and one-position Capri attention on point-read replay.
 
-use super::{Gains, Question, ScaleDepth};
+use super::{BlockKind, Gains, Question, ScaleDepth};
 use crate::data::P;
 
 pub(super) const WIDTH: usize = 32;
@@ -31,6 +31,12 @@ impl Normalized {
 struct Block {
     input: Normalized,
     pre_relu: Normalized,
+    attention: Option<Attention>,
+}
+
+struct Attention {
+    input: Row,
+    value: Row,
 }
 
 struct Pass {
@@ -51,6 +57,7 @@ pub(super) struct Model<'a> {
     weights: &'a [f64],
     depth: usize,
     scale_depth: ScaleDepth,
+    block_kind: BlockKind,
 }
 
 fn dot(x: &[f64], y: &[f64]) -> f64 {
@@ -61,6 +68,22 @@ fn add_scaled(dst: &mut [f64], src: &[f64], scale: f64) {
     for (dst, &src) in dst.iter_mut().zip(src) {
         *dst += scale * src;
     }
+}
+
+fn project(input: &Row, matrix: &[f64]) -> Row {
+    let mut output = [0.0; WIDTH];
+    for (&value, row) in input.iter().zip(matrix.chunks_exact(WIDTH)) {
+        add_scaled(&mut output, row, value);
+    }
+    output
+}
+
+fn project_backward(input: &Row, matrix: &[f64], upstream: &Row, gradient: &mut [f64]) -> Row {
+    std::array::from_fn(|i| {
+        let offset = i * WIDTH;
+        add_scaled(&mut gradient[offset..offset + WIDTH], upstream, input[i]);
+        dot(&matrix[offset..offset + WIDTH], upstream)
+    })
 }
 
 fn argmax(logits: &[f64; P]) -> usize {
@@ -74,13 +97,22 @@ fn argmax(logits: &[f64; P]) -> usize {
 }
 
 impl<'a> Model<'a> {
-    pub(super) fn new(weights: &'a [f64], depth: usize, scale_depth: ScaleDepth) -> Self {
+    pub(super) fn new(
+        weights: &'a [f64],
+        depth: usize,
+        scale_depth: ScaleDepth,
+        block_kind: BlockKind,
+    ) -> Self {
         assert!(depth >= 3);
-        assert_eq!(weights.len(), EMBEDDINGS + depth * WIDTH * WIDTH);
+        assert_eq!(
+            weights.len(),
+            EMBEDDINGS + depth * WIDTH * WIDTH + block_kind.attention_parameters(depth)
+        );
         Self {
             weights,
             depth,
             scale_depth,
+            block_kind,
         }
     }
 
@@ -93,18 +125,39 @@ impl<'a> Model<'a> {
     }
 
     fn matrix(&self, layer: usize) -> &[f64] {
-        &self.weights[Self::matrix_offset(layer)..][..WIDTH * WIDTH]
+        self.projection(Self::matrix_offset(layer))
+    }
+
+    fn attention_offsets(&self, layer: usize) -> (usize, usize) {
+        let value = Self::matrix_offset(self.depth + 2 * layer);
+        (value, value + WIDTH * WIDTH)
+    }
+
+    fn projection(&self, offset: usize) -> &[f64] {
+        &self.weights[offset..][..WIDTH * WIDTH]
     }
 
     fn block(&self, layer: usize, x: &Row, gain: f64) -> (Row, Block) {
-        let input = Normalized::new(x);
-        let mut preactivation = [0.0; WIDTH];
-        for (&v, row) in input.row.iter().zip(self.matrix(layer).chunks_exact(WIDTH)) {
-            add_scaled(&mut preactivation, row, v);
-        }
+        let mut midpoint = *x;
+        let attention = (self.block_kind == BlockKind::Capri).then(|| {
+            // A single visible key has softmax weight one in every head.
+            let (v, o) = self.attention_offsets(layer);
+            let value = project(x, self.projection(v));
+            add_scaled(&mut midpoint, &project(&value, self.projection(o)), gain);
+            Attention { input: *x, value }
+        });
+        let input = Normalized::new(&midpoint);
+        let preactivation = project(&input.row, self.matrix(layer));
         let pre_relu = Normalized::new(&preactivation);
         let output = std::array::from_fn(|i| input.row[i] + gain * pre_relu.row[i].max(0.0));
-        (output, Block { input, pre_relu })
+        (
+            output,
+            Block {
+                input,
+                pre_relu,
+                attention,
+            },
+        )
     }
 
     fn block_backward(
@@ -124,17 +177,33 @@ impl<'a> Model<'a> {
         });
         let d_pre = block.pre_relu.backward(&d_activation);
         let mut d_normalized = *upstream;
-        let d_matrix = &mut gradient[Self::matrix_offset(layer)..][..WIDTH * WIDTH];
-        for (i, (weights, grads)) in self
-            .matrix(layer)
-            .chunks_exact(WIDTH)
-            .zip(d_matrix.chunks_exact_mut(WIDTH))
-            .enumerate()
-        {
-            d_normalized[i] += dot(weights, &d_pre);
-            add_scaled(grads, &d_pre, block.input.row[i]);
+        let offset = Self::matrix_offset(layer);
+        let d_ffn = project_backward(
+            &block.input.row,
+            self.matrix(layer),
+            &d_pre,
+            &mut gradient[offset..][..WIDTH * WIDTH],
+        );
+        add_scaled(&mut d_normalized, &d_ffn, 1.0);
+        let mut d_midpoint = block.input.backward(&d_normalized);
+        if let Some(attention) = &block.attention {
+            let (v, o) = self.attention_offsets(layer);
+            let d_attention = d_midpoint.map(|d| gain * d);
+            let d_value = project_backward(
+                &attention.value,
+                self.projection(o),
+                &d_attention,
+                &mut gradient[o..][..WIDTH * WIDTH],
+            );
+            let d_input = project_backward(
+                &attention.input,
+                self.projection(v),
+                &d_value,
+                &mut gradient[v..][..WIDTH * WIDTH],
+            );
+            add_scaled(&mut d_midpoint, &d_input, 1.0);
         }
-        block.input.backward(&d_normalized)
+        d_midpoint
     }
 
     fn logits(&self, normalized: &Normalized) -> [f64; P] {

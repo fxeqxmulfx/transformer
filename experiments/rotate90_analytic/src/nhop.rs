@@ -23,9 +23,45 @@ const PASS_BUDGETS: [usize; 10] = TEST_HOPS;
 const TEST_STREAM: u64 = 0x6e686f705f746573;
 const VALIDATION_STREAM: u64 = 0x6e686f705f76616c;
 const TRAIN_STREAM: u64 = 0x6e686f705f74726e;
+const ATTENTION_STREAM: u64 = 0x6e686f705f617474;
 const PEAK: f64 = 0.01;
 const DECAY: f64 = 1e-4;
 const OPTIMIZER: AdamWPlan = AdamWPlan::WSD;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BlockKind {
+    #[default]
+    Mini,
+    Capri,
+}
+
+impl BlockKind {
+    fn protocol(self) -> &'static str {
+        match self {
+            Self::Mini => "capri-mini-nhop-square-fp64-v1",
+            Self::Capri => "capri-nhop-single-position-square-fp64-v1",
+        }
+    }
+
+    fn attention_parameters(self, depth: usize) -> usize {
+        match self {
+            Self::Mini => 0,
+            Self::Capri => 2 * depth * WIDTH * WIDTH,
+        }
+    }
+}
+
+impl FromStr for BlockKind {
+    type Err = &'static str;
+
+    fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
+        match name {
+            "mini" => Ok(Self::Mini),
+            "capri" => Ok(Self::Capri),
+            _ => Err("expected N-Hop block mini or capri"),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum ScaleDepth {
@@ -129,12 +165,22 @@ struct Optimizer {
 }
 
 impl Optimizer {
-    fn new(seed: u32, depth: usize) -> Result<Self> {
-        let weights: Vec<_> = Initialization::EMBEDDING_HE
+    fn new(seed: u32, depth: usize, block: BlockKind) -> Result<Self> {
+        let mut weights: Vec<_> = Initialization::EMBEDDING_HE
             .weights(seed, WIDTH, depth)?
             .into_iter()
             .map(f64::from)
             .collect();
+        // Keep the shared table and FFNs identical between the two arms.
+        // Capri's value and output matrices use standard deviation 0.02.
+        if block == BlockKind::Capri {
+            let mut rng = Random(ATTENTION_STREAM ^ u64::from(seed));
+            weights.extend(
+                rng.normals(block.attention_parameters(depth), 0.02)
+                    .into_iter()
+                    .map(f64::from),
+            );
+        }
         let count = weights.len();
         Ok(Self {
             weights,
@@ -218,6 +264,7 @@ pub(crate) fn run(
     directory: &Path,
     depth: usize,
     scale_depth: ScaleDepth,
+    block: BlockKind,
 ) -> Result<()> {
     if depth < 3 {
         return Err("N-Hop Lookup needs at least three stored layers".into());
@@ -229,7 +276,7 @@ pub(crate) fn run(
     fs::write(
         directory.join("settings.txt"),
         format!(
-            "capri-mini-nhop-square-fp64-v1\nseed={seed}\ndepth={depth}\nwidth={WIDTH}\nupdates={updates}\n\
+            "{protocol}\nseed={seed}\ndepth={depth}\nwidth={WIDTH}\nupdates={updates}\n\
          batch={BATCH}\ntrain_hops=1..={TRAIN_HOPS}\ntest_hops={TEST_HOPS:?}\npasses={PASS_BUDGETS:?}\n\
          test_cases_per_hop={TEST_CASES}\nvalidation_cases_per_hop={VALIDATION_CASES}\n\
          validate_every={VALIDATE_EVERY}\ntrain_stream={TRAIN_STREAM:#x}\n\
@@ -239,15 +286,16 @@ pub(crate) fn run(
             OPTIMIZER.beta1,
             OPTIMIZER.beta2,
             OPTIMIZER.epsilon,
+            protocol = block.protocol(),
         ),
     )?;
-    let mut optimizer = Optimizer::new(seed, depth)?;
+    let mut optimizer = Optimizer::new(seed, depth, block)?;
     let cohort = sample_cohort(TEST_STREAM, TEST_CASES);
     let validation = sample_cohort(VALIDATION_STREAM, VALIDATION_CASES);
     let mut validation_log = BufWriter::new(File::create(directory.join("validation.csv"))?);
     writeln!(validation_log, "step,hops,questions,model_correct")?;
     validate(
-        &Model::new(&optimizer.weights, depth, scale_depth),
+        &Model::new(&optimizer.weights, depth, scale_depth, block),
         &validation,
         0,
         &mut validation_log,
@@ -258,7 +306,7 @@ pub(crate) fn run(
         "phase,hops,passes,questions,model_correct,control_correct"
     )?;
     evaluate(
-        &Model::new(&optimizer.weights, depth, scale_depth),
+        &Model::new(&optimizer.weights, depth, scale_depth, block),
         &cohort,
         "initial",
         &mut out,
@@ -271,7 +319,7 @@ pub(crate) fn run(
     let mut gradient = vec![0.0; optimizer.weights.len()];
     for step in 1..=updates {
         gradient.fill(0.0);
-        let model = Model::new(&optimizer.weights, depth, scale_depth);
+        let model = Model::new(&optimizer.weights, depth, scale_depth, block);
         let mut loss = 0.0;
         for _ in 0..BATCH {
             let hops = 1 + below(&mut training, TRAIN_HOPS);
@@ -286,7 +334,7 @@ pub(crate) fn run(
         writeln!(curve, "{step},{loss:.12}")?;
         if step.is_multiple_of(VALIDATE_EVERY) || step == updates {
             validate(
-                &Model::new(&optimizer.weights, depth, scale_depth),
+                &Model::new(&optimizer.weights, depth, scale_depth, block),
                 &validation,
                 step,
                 &mut validation_log,
@@ -301,7 +349,7 @@ pub(crate) fn run(
         return Err("nonfinite final N-Hop weights".into());
     }
     evaluate(
-        &Model::new(&optimizer.weights, depth, scale_depth),
+        &Model::new(&optimizer.weights, depth, scale_depth, block),
         &cohort,
         "trained",
         &mut out,
@@ -346,9 +394,31 @@ mod tests {
     }
 
     #[test]
+    fn capri_arm_keeps_the_same_seeded_embeddings_and_ffns() -> Result<()> {
+        let mini = Optimizer::new(11, 3, BlockKind::Mini)?.weights;
+        let capri = Optimizer::new(11, 3, BlockKind::Capri)?.weights;
+        assert_eq!(capri[..mini.len()], mini);
+        let mut rng = Random(ATTENTION_STREAM ^ 11);
+        let attention: Vec<_> = rng
+            .normals(6 * WIDTH * WIDTH, 0.02)
+            .into_iter()
+            .map(f64::from)
+            .collect();
+        assert_eq!(capri[mini.len()..], attention);
+        Ok(())
+    }
+
+    #[test]
     fn shared_replay_gradients_match_a_finite_difference() -> Result<()> {
+        for block in [BlockKind::Mini, BlockKind::Capri] {
+            check_replay_gradients(block)?;
+        }
+        Ok(())
+    }
+
+    fn check_replay_gradients(block: BlockKind) -> Result<()> {
         let depth = 4;
-        let weights = Optimizer::new(11, depth)?.weights;
+        let weights = Optimizer::new(11, depth, block)?.weights;
         let question = Question::generate(23, 3);
         let direction: Vec<_> = (0..weights.len())
             .map(|i| ((17 * i + 5) % 23) as f64 / 11.0 - 1.0)
@@ -360,14 +430,14 @@ mod tests {
             ScaleDepth::ExecutedWrites,
         ] {
             let mut gradient = vec![0.0; weights.len()];
-            Model::new(&weights, depth, scale_depth).accumulate(&question, &mut gradient);
+            Model::new(&weights, depth, scale_depth, block).accumulate(&question, &mut gradient);
             let loss_in_direction = |scale: f64| {
                 let shifted: Vec<_> = weights
                     .iter()
                     .zip(&direction)
                     .map(|(weight, d)| weight + scale * d)
                     .collect();
-                Model::new(&shifted, depth, scale_depth)
+                Model::new(&shifted, depth, scale_depth, block)
                     .accumulate(&question, &mut vec![0.0; weights.len()])
             };
             let difference =
@@ -375,7 +445,7 @@ mod tests {
             let backward: f64 = gradient.iter().zip(&direction).map(|(g, d)| g * d).sum();
             assert!(
                 (difference - backward).abs() < 1e-6,
-                "{scale_depth:?}: {difference} versus {backward}"
+                "{block:?}, {scale_depth:?}: {difference} versus {backward}"
             );
         }
         Ok(())

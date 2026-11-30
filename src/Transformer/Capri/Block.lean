@@ -72,6 +72,26 @@ noncomputable def attention (op : Ops A) (mode : Position) (w : Weights s A) (l 
       (project op (visible u) (fun i k => w (.matrix l 2 i (h, k))) j)
   project op attended (fun i j => w (.matrix l 3 i j))
 
+/-- With one visible key, SSMax in the Capri README's “Block” section
+assigns it weight one in every head. The attention branch composes the
+value and output projections, as in the point-read N-Hop specialization. -/
+theorem attention_one_visible (mode : Position) (w : Weights s) (l : Layer s)
+    (query value : Row s ℝ) :
+    attention realOps mode w l 0 query (fun _ => value) =
+      project realOps (project realOps value (fun i j => w (.matrix l 2 i j)))
+        (fun i j => w (.matrix l 3 i j)) := by
+  simp only [attention]
+  apply congrArg (fun attended : Row s ℝ =>
+    project realOps attended (fun i j => w (.matrix l 3 i j)))
+  funext channel
+  obtain ⟨head, channel⟩ := channel
+  let e : Fin 1 → ℝ :=
+    fun u => Real.exp (headScores realOps mode w l head 0 query (fun _ => value) u)
+  let v := project realOps value (fun i j => w (.matrix l 2 i j)) (head, channel)
+  change (∑ u : Fin 1, (e u / ∑ k : Fin 1, e k) * v) = v
+  have he : e 0 ≠ 0 := Real.exp_ne_zero _
+  rw [Fin.sum_univ_one, Fin.sum_univ_one, div_self he, one_mul]
+
 def addWrite (op : Ops A) (γ : ℝ) (x y : Row s A) : Row s A :=
   fun j => x j + op.mul (op.constant γ) (y j)
 

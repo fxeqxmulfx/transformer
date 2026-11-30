@@ -1093,6 +1093,55 @@ gnuplot -c plot_nhop_scale.gp "$out/cap32000" 32000
 gnuplot -c plot_nhop_scale.gp "$out/cap64000" 64000 executed
 ```
 
+##### Capri on the same point-read task
+
+This comparison uses the [Capri block](../capri/README.md#block) at one
+token position. The sole visible key has SSMax weight one in every head.
+Its position index is zero, so LeRoPE's rotation is the identity. The
+[Lean reduction](../../src/Transformer/Capri/Block.lean) derives the
+attention output `(x @ Wv) @ Wo` for any query and one visible row `x`.
+The native `capri` arm applies that exact specialization as
+`x + g * ((x @ Wv) @ Wo)` before the same square mask-92 FFN. The query,
+key and position parameters have zero effect in this setting.
+
+Both arms use FP64 on CPU, W32, three stored layers and fixed gain
+`1/sqrt(6)`. The starting embeddings and FFNs, batches, held-out
+questions, teacher-forcing loss and 8,000-update WSD schedule are paired
+by seed. Each Capri layer adds a value matrix and an output matrix
+initialized with standard deviation 0.02 from a separate seeded stream.
+The Capri checkpoint appends the row-major value and output matrices
+of each layer to the shared-table and FFN layout. Its active parameter
+count is 12,320, compared with 6,176 for capri-mini.
+
+At 8,000 updates both models score 512/512 on every test length from one
+to ten when passes equal hops, at all three seeds. The table gives
+the first measured update from which the 256 ten-hop validation answers
+stay perfect through the end of the run.
+
+| Model | Seed 11 | Seed 17 | Seed 23 |
+| --- | ---: | ---: | ---: |
+| capri-mini | 3,200 | 3,000 | 3,200 |
+| Capri at one position | 600 | 600 | 600 |
+
+Capri's five-pass and ten-pass accuracies on the ten-hop test are
+8/512 and 512/512 at each seed, matching the exact-path control. The
+convergence comparison measures the added value and output projections
+under the point-read protocol. A test of position-dependent attention
+needs multiple visible key positions.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d "$PWD/runs/capri-single-position-nhop.XXXXXXXX")
+for seed in 11 17 23; do
+    for block in mini capri; do
+        target/release/rotate90-silu capri-nhop "$seed" 8000 "$out/$block-seed$seed" 3 stored "$block"
+    done
+done
+gnuplot -c plot_nhop_capri.gp "$out"
+```
+
 ### capri-mini minibatch SGD
 
 This run measures held-out recovery of modular division with a constant
