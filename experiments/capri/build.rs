@@ -78,6 +78,68 @@ fn main() {
     modules.push_str(&format!(
         "#[path={path:?}] mod ordinary_relative_forward;\n"
     ));
+
+    // The masked scores keep the causal kernel's layout. Disallowed scores
+    // receive zero probability and the SSMax gain uses the visible count.
+    let with_counts = |source: &str, arguments: &str| {
+        let source = replace(
+            source,
+            "pub mod kernels {",
+            r#"pub mod kernels {
+    fn load_count(value: u32, base: u64, index: u32) {
+        let address: u64;
+        mad.wide.u32(address, index, 4, base);
+        ld.global.u32(value, [address]);
+    }"#,
+        );
+        let source = replace(
+            &source,
+            "        head_count: u32,",
+            &format!("        head_count: u32,\n{arguments}        visible_counts: *const u32,"),
+        );
+        replace(
+            &source,
+            "        add.u32(at, t, 1);",
+            "        load_count(at, visible_counts, t);",
+        )
+    };
+    // Start the value sum from zero so a masked first row cannot enter
+    // the result through the rounding of the ordinary centered sum.
+    let uncentered_values = |kernel: &str| {
+        replace(
+            kernel,
+            "                add.u32(at, anchor, col);\n                load(first[j], qkv, at);\n",
+            "",
+        )
+    };
+    let masked_forward =
+        uncentered_values(&with_counts(&source, "        visibility: *const u32,\n"));
+    let masked_forward = replace(
+        &masked_forward,
+        "        mul.rn.f32(s, s, gain);",
+        r#"        mul.rn.f32(s, s, gain);
+        let allowed: u32;
+        mad.lo.u32(at, t, length, key);
+        load_count(allowed, visibility, at);
+        let hidden: pred;
+        setp.eq.u32(hidden, allowed, 0);
+        if hidden {
+            mov.f32(s, f32::NEG_INFINITY);
+        }"#,
+    );
+    let backward = fs::read_to_string(rotary.join("ordinary_attention.rs")).unwrap();
+    let masked_backward = uncentered_values(&with_counts(&backward, ""));
+    for (name, kernel) in [
+        ("ordinary_masked_forward", masked_forward),
+        ("ordinary_masked_backward", masked_backward),
+    ] {
+        let path = out.join(format!("{name}.rs"));
+        fs::write(&path, kernel).unwrap();
+        modules.push_str(&format!(
+            "#[allow(dead_code)] #[path={path:?}] mod {name};\n"
+        ));
+    }
+
     let forward = fs::read_to_string(rotary.join("main.rs")).unwrap();
     let (_, tail) = forward
         .split_once("#[cfg(test)]\nmod loss_precision {")

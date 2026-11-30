@@ -37,6 +37,16 @@ fn mean_ce(logits: &[f64], labels: &[u32], vocab: usize) -> f64 {
 }
 
 fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
+    reference_with_visibility(engine, weights, tokens, length, None)
+}
+
+fn reference_with_visibility(
+    engine: &Engine,
+    weights: &[f32],
+    tokens: &[u32],
+    length: usize,
+    visibility: Option<&[Vec<usize>]>,
+) -> Vec<f64> {
     let c = engine.config;
     let width = c.width;
     let d = c.head_width();
@@ -116,16 +126,17 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                 }
             }
             for (t, row) in x.iter_mut().enumerate() {
+                let keys = visibility.map_or_else(|| (0..=t).collect(), |rows| rows[t].clone());
                 let mut attended = vec![0.0; width];
                 for h in 0..c.heads {
                     let at = h * d;
                     let q = &qkv[t][at..at + d];
                     let s = f64::from(weights[p.score_scales + h]);
-                    let gain = s * ((t + 1) as f64).ln() / (d as f64).sqrt();
-                    let scores: Vec<_> = qkv[..=t]
+                    let gain = s * (keys.len() as f64).ln() / (d as f64).sqrt();
+                    let scores: Vec<_> = keys
                         .iter()
-                        .enumerate()
-                        .map(|(key, row)| {
+                        .map(|&key| {
+                            let row = &qkv[key];
                             let mut score = gain * dot(q, &row[width + at..width + at + d]);
                             if let Some(biases) = &biases
                                 && t - key < extent
@@ -138,7 +149,7 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
                     let total = masses.iter().sum::<f64>();
-                    for (key, mass) in masses.into_iter().enumerate() {
+                    for (&key, mass) in keys.iter().zip(masses) {
                         for j in 0..d {
                             attended[at + j] += mass / total * qkv[key][2 * width + at + j];
                         }
@@ -173,6 +184,82 @@ fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) ->
         }
     }
     logits
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn masked_replay_matches_scalar_logits_and_gradients() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        layers: 3,
+        max_batch: 2,
+        max_length: 9,
+        ffn_width: None,
+        middle_passes: 2,
+    };
+    let mask = [
+        vec![0],
+        vec![1],
+        vec![0, 2],
+        vec![1, 3],
+        vec![2, 4],
+        vec![3, 5],
+        vec![4, 6],
+        vec![5, 7],
+        vec![6, 7, 8],
+    ];
+    let mut engine = Engine::with_visibility(shape, 43, Position::LeRope, Some(&mask))?;
+    let weights = engine.weights()?;
+    let tokens = [0, 1, 2, 2, 2, 2, 2, 2, 3, 1, 0, 2, 2, 2, 2, 2, 2, 3];
+    let mut labels = [u32::MAX; 18];
+    labels[8] = 1;
+    labels[17] = 0;
+    engine.set_middle_passes(1)?;
+    engine.forward(&tokens, &labels, 2, shape.max_length)?;
+    let shallow = engine.logits.read()?;
+    let first = &shallow[8 * shape.vocab..9 * shape.vocab];
+    let swapped = &shallow[17 * shape.vocab..];
+    assert!(
+        first
+            .iter()
+            .zip(swapped)
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    );
+    engine.set_middle_passes(2)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, shape.max_length)?;
+    let reference = |weights: &[f32]| {
+        reference_with_visibility(&engine, weights, &tokens, shape.max_length, Some(&mask))
+    };
+    let logits = engine.logits.read()?;
+    for (got, expected) in logits.into_iter().zip(reference(&weights)) {
+        assert!((f64::from(got) - expected).abs() < 6e-6);
+    }
+    engine.backward(batch)?;
+    let gradients = engine.parameters.gradient.read()?;
+    let mut rng = Random::new(71);
+    let direction: Vec<_> = weights.iter().map(|_| rng.gauss(0.0, 1.0) as f32).collect();
+    let loss = |epsilon| {
+        let perturbed: Vec<_> = weights
+            .iter()
+            .zip(&direction)
+            .map(|(&w, &d)| w + epsilon * d)
+            .collect();
+        mean_ce(&reference(&perturbed), &labels, shape.vocab)
+    };
+    let delta = 1e-4_f32;
+    let difference = (loss(delta) - loss(-delta)) / (2.0 * f64::from(delta));
+    let backward: f64 = gradients
+        .iter()
+        .zip(&direction)
+        .map(|(&g, &v)| f64::from(g) * f64::from(v))
+        .sum();
+    assert!(
+        (difference - backward).abs() < 2e-3 * (1.0 + difference.abs()),
+        "{difference} versus {backward}"
+    );
+    Ok(())
 }
 
 #[test]

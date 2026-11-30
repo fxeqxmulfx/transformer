@@ -275,6 +275,79 @@ for seed in 11 17 23 42 43 44; do
 done
 ```
 
+### Position read after four relay steps
+
+The prompt is `[a, b, R, R, R, R, R, R, QUERY]`. Its causal visibility
+graph has two lanes. Positions 0 and 1 see themselves. Each relay at
+position `i` sees `i` and `i - 2`. The query at position 8 sees 6, 7
+and itself. Every block application uses the same graph. SSMax uses
+the number of visible keys at each query in its logarithmic gain.
+
+The query reads the bit from the right lane. The two input symbols
+belong to opposite classes, with eight possible symbols per class.
+Swapping the symbols reverses the target. The readout is supervised
+at the query and at each intermediate relay position, and the score
+tests both answers at the query. For a pair with lower and higher
+symbol IDs `a` and `b`, the residue of `(a + b) % 8` places it into
+training (0–3), validation (4–5) or test (6–7). These are disjoint
+sets of 32, 16 and 16 unordered pairs. Every symbol appears in all
+three sets.
+
+The shortest path from either symbol to the query has four edges.
+Attention can traverse one edge per application. The residual, FFN
+and replay message preserve the position of their inputs. With three
+applications the query's receptive field excludes both symbols and
+both swapped prompts must receive the same prediction. Under NoPE,
+exchanging the entire lanes preserves the visibility graph, each row's
+SSMax gain and the query. The row functions are shared across positions,
+so the query output is unchanged by the swap at any depth.
+
+The RTX 3050 Laptop runs use width 32, one head, 32 prompts per
+minibatch, the square FFN and 2,000 updates with AdamW WSD. The
+residual gain counts stored layers. The two configurations execute
+four block applications through three stored layers with two middle
+passes or four stored layers with one pass. The same initialization
+and minibatch order are used for all positional modes within a
+configuration and seed.
+
+At every seed the final test scores are 0/16 for NoPE and 16/16 for
+both RoPE and LeRoPE with four applications. Reducing the replay model
+to one middle pass gives 0/16 for both rotary modes on the same weights.
+The CUDA regression test also checks bitwise equality of the two
+shallow query logit vectors and checks masked attention and replay
+gradients against the scalar FP64 evaluator.
+
+The first validation checkpoint that stays at 16/16 through update
+2,000 is recorded below. Both rotary modes average 258.3 updates
+across the six paired runs.
+
+| Stored layers | Middle passes | Seed | RoPE | LeRoPE |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 2 | 11 | 200 | 200 |
+| 3 | 2 | 17 | 300 | 350 |
+| 3 | 2 | 23 | 300 | 300 |
+| 4 | 1 | 11 | 200 | 200 |
+| 4 | 1 | 17 | 300 | 300 |
+| 4 | 1 | 23 | 250 | 200 |
+
+The copy pilot instead supervises the original symbol identity at
+the final two relays and the query. It uses all 16 answer symbols
+and a separate split by circular distance. At seed 11 with three
+layers and two passes, both rotary modes give 9/24 test pairs at
+6,000 updates and zero with a single pass on the same weights.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/position-relay-depth.XXXXXXXX)
+target/release/capri position-relay 11 6000 "$out/l3-p2-seed11" 3 2 copy
+for seed in 11 17 23; do
+    target/release/capri position-relay "$seed" 2000 "$out/bit-l3-p2-seed$seed" 3 2 bit
+    target/release/capri position-relay "$seed" 2000 "$out/bit-l4-p1-seed$seed" 4 1 bit
+done
+gnuplot -c plot_position_relay.gp "$out" 1000
+```
+
 ## LeRoPE multi-key retrieval
 
 Karypis et al., *LeRoPE: Learnable RoPE Frequencies Improve Language

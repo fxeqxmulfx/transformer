@@ -367,6 +367,15 @@ impl Engine {
     }
 
     pub fn with_position(shape: Shape, seed: u32, position: Position) -> Result<Self> {
+        Self::with_visibility(shape, seed, position, None)
+    }
+
+    pub fn with_visibility(
+        shape: Shape,
+        seed: u32,
+        position: Position,
+        visible: Option<&[Vec<usize>]>,
+    ) -> Result<Self> {
         shape.validate()?;
         let cuda = Cuda::new()?;
         let rows = shape.rows();
@@ -380,7 +389,7 @@ impl Engine {
             predictions: cuda.alloc(rows)?,
             parameters,
             position,
-            attention: Attention::new(&cuda, &shape, position)?,
+            attention: Attention::new(&cuda, &shape, position, visible)?,
             relative: (position == Position::InklingBias)
                 .then(|| relative::Relative::new(&cuda, shape))
                 .transpose()?,

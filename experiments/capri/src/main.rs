@@ -221,6 +221,15 @@ fn main() -> Result<()> {
                 args.get(2).map(|value| value.parse()).transpose()?,
             )
         }
+        [command, seed, steps, out, layers, passes, task @ ..] if command == "position-relay" => {
+            let binary = match task {
+                [] => false,
+                [name] if name == "copy" => false,
+                [name] if name == "bit" => true,
+                _ => return Err("expected position-relay task copy or bit".into()),
+            };
+            position_read::run_relay(seed.parse()?, steps.parse()?, Path::new(out), layers.parse()?, passes.parse()?, binary)
+        }
         [command, seed, steps, context, out] if command == "niah-queries" => {
             niah::run_query_ablation(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
@@ -228,6 +237,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR".into()),
     }
 }

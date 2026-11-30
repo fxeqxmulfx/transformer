@@ -1,8 +1,9 @@
 //! The pinned real causal attention, Q/K normalization and learned RoPE.
 use crate::{
-    attention as qk, ordinary_attention, ordinary_forward, ordinary_relative_forward, rotary,
+    attention as qk, ordinary_attention, ordinary_forward, ordinary_masked_backward,
+    ordinary_masked_forward, ordinary_relative_forward, rotary,
 };
-use kernite_cuda::{Cuda, Grid};
+use kernite_cuda::{Buffer, Cuda, Grid};
 
 use super::{Batch, F, P, Position, Result, Shape, grid, relative, ssmax};
 
@@ -37,6 +38,7 @@ pub(super) struct Attention {
     qk: qk::kernels::Kernels,
     forward: ordinary_forward::kernels::Kernels,
     relative_forward: Option<ordinary_relative_forward::kernels::Kernels>,
+    masked: Option<MaskedAttention>,
     backward: ordinary_attention::kernels::Kernels,
     rotary: rotary::kernels::Kernels,
     scaling: ssmax::device::Kernels,
@@ -55,8 +57,53 @@ pub(super) struct Attention {
     position: Position,
 }
 
+struct MaskedAttention {
+    forward: ordinary_masked_forward::kernels::Kernels,
+    backward: ordinary_masked_backward::kernels::Kernels,
+    entries: Buffer<u32>,
+    counts: Buffer<u32>,
+}
+
+impl MaskedAttention {
+    fn new(cuda: &Cuda, length: usize, rows: &[Vec<usize>]) -> Result<Self> {
+        if rows.len() != length {
+            return Err("expected one visibility row per context position".into());
+        }
+        let mut entries = vec![0; length * length];
+        let mut counts = Vec::with_capacity(length);
+        for (query, keys) in rows.iter().enumerate() {
+            if keys.is_empty() {
+                return Err("every masked attention query needs a visible key".into());
+            }
+            for &key in keys {
+                if key > query || entries[query * length + key] != 0 {
+                    return Err("attention visibility must contain distinct causal keys".into());
+                }
+                entries[query * length + key] = 1;
+            }
+            counts.push(keys.len() as u32);
+        }
+        Ok(Self {
+            forward: ordinary_masked_forward::kernels::Kernels::load(cuda)?,
+            backward: ordinary_masked_backward::kernels::Kernels::load(cuda)?,
+            entries: cuda.upload(&entries)?,
+            counts: cuda.upload(&counts)?,
+        })
+    }
+}
+
 impl Attention {
-    pub fn new(cuda: &Cuda, shape: &Shape, position: Position) -> Result<Self> {
+    pub fn new(
+        cuda: &Cuda,
+        shape: &Shape,
+        position: Position,
+        visible: Option<&[Vec<usize>]>,
+    ) -> Result<Self> {
+        if visible.is_some() && position == Position::InklingBias {
+            return Err(
+                "custom visibility is supported by the content-only attention kernels".into(),
+            );
+        }
         let plane = shape.rows() * shape.width;
         let bands = shape.max_length * (shape.head_width() / 2);
         Ok(Self {
@@ -64,6 +111,9 @@ impl Attention {
             forward: ordinary_forward::kernels::Kernels::load(cuda)?,
             relative_forward: (position == Position::InklingBias)
                 .then(|| ordinary_relative_forward::kernels::Kernels::load(cuda))
+                .transpose()?,
+            masked: visible
+                .map(|rows| MaskedAttention::new(cuda, shape.max_length, rows))
                 .transpose()?,
             backward: ordinary_attention::kernels::Kernels::load(cuda)?,
             rotary: rotary::kernels::Kernels::load(cuda)?,
@@ -85,6 +135,13 @@ impl Attention {
     }
 
     pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+        if self
+            .masked
+            .as_ref()
+            .is_some_and(|mask| mask.counts.len() != length)
+        {
+            return Err("the input must use the context length of its visibility mask".into());
+        }
         if self.position == Position::InklingBias {
             return Ok(());
         }
@@ -194,6 +251,18 @@ impl Attention {
                             bias.values,
                             bias.extent,
                         )?;
+                    } else if let Some(mask) = &self.masked {
+                        mask.forward.forward::<$d>(
+                            run,
+                            trace.output.ptr(),
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                            mask.entries.ptr(),
+                            mask.counts.ptr(),
+                        )?;
                     } else {
                         self.forward.forward::<$d>(
                             run,
@@ -246,19 +315,36 @@ impl Attention {
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    self.backward.query_backward::<$d>(
-                        run,
-                        self.rotated_grad.ptr(),
-                        self.score_grad.ptr(),
-                        self.anchor_grad.ptr(),
-                        self.value_grad.ptr(),
-                        dy,
-                        trace.probabilities.ptr(),
-                        trace.attention_input.ptr(),
-                        h,
-                        length,
-                        total_heads as u32,
-                    )?;
+                    if let Some(mask) = &self.masked {
+                        mask.backward.query_backward::<$d>(
+                            run,
+                            self.rotated_grad.ptr(),
+                            self.score_grad.ptr(),
+                            self.anchor_grad.ptr(),
+                            self.value_grad.ptr(),
+                            dy,
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                            mask.counts.ptr(),
+                        )?;
+                    } else {
+                        self.backward.query_backward::<$d>(
+                            run,
+                            self.rotated_grad.ptr(),
+                            self.score_grad.ptr(),
+                            self.anchor_grad.ptr(),
+                            self.value_grad.ptr(),
+                            dy,
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                        )?;
+                    }
                     self.qk.key_backward::<$d>(
                         run,
                         self.rotated_grad.ptr(),
