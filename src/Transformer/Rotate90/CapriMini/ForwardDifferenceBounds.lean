@@ -65,6 +65,12 @@ theorem BoundForwardDifference.start_sound {X : BoundVector pairs bits} {x : Cha
     (hX : X.Encloses x) : (start X).Encloses x :=
   (start_paired_sound hX).forget
 
+def BoundForwardDifference.fromTerms (direct center : BoundVector pairs bits)
+    (terms : List (BoundDifferenceTerm pairs bits)) : BoundForwardDifference pairs bits :=
+  let delta := differenceSumBounds terms
+  let corrected := BoundVector.ofFn fun i => (center.get i).add (delta.get i)
+  ⟨direct.intersect corrected, center, terms⟩
+
 def BoundForwardDifference.advanceWithTransport (D : BoundForwardDifference pairs bits)
     (gain : DyadicBounds bits) (A : BoundMatrix pairs bits) (F : BlockFrame pairs bits) :
     Option (BoundForwardDifference pairs bits × BlockTransportBounds pairs bits) := do
@@ -72,10 +78,26 @@ def BoundForwardDifference.advanceWithTransport (D : BoundForwardDifference pair
   let F₀ ← blockFrame A₀ D.center
   let E ← blockSecantBounds gain A A₀ D.input D.center F F₀
   let terms := (E.forcingMap, E.forcing) :: D.terms.map fun t => (E.transport.mul t.1, t.2)
-  let delta := differenceSumBounds terms
-  let center := blockFrameOutput gain F₀
-  let corrected := BoundVector.ofFn fun i => (center.get i).add (delta.get i)
-  return (⟨(blockFrameOutput gain F).intersect corrected, center, terms⟩, E)
+  return (fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀) terms, E)
+
+/-- Check the reference frame, signed secant, transported terms and next
+activation separately. -/
+theorem BoundForwardDifference.advanceWithTransport_of_stages {D N : BoundForwardDifference pairs bits}
+    {gain : DyadicBounds bits} {A : BoundMatrix pairs bits} {F F₀ : BlockFrame pairs bits}
+    {E : BlockTransportBounds pairs bits} {terms : List (BoundDifferenceTerm pairs bits)}
+    (hFrame : blockFrame (midpointMatrixBounds A) D.center = some F₀)
+    (hSecant : blockSecantBounds gain A (midpointMatrixBounds A) D.input D.center F F₀ = some E)
+    (hTerms : D.terms.map (fun t => (E.transport.mul t.1, t.2)) = terms)
+    (hNext : fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀)
+      ((E.forcingMap, E.forcing) :: terms) = N) :
+    D.advanceWithTransport gain A F = some (N, E) := by
+  change (blockFrame (midpointMatrixBounds A) D.center).bind _ = _
+  rw [hFrame, Option.bind_some]
+  change (blockSecantBounds gain A (midpointMatrixBounds A) D.input D.center F F₀).bind _ = _
+  rw [hSecant, Option.bind_some]
+  change some (fromTerms (blockFrameOutput gain F) (blockFrameOutput gain F₀)
+    ((E.forcingMap, E.forcing) :: D.terms.map (fun t => (E.transport.mul t.1, t.2))), E) = _
+  rw [hTerms, hNext]
 
 def BoundForwardDifference.advance (D : BoundForwardDifference pairs bits)
     (gain : DyadicBounds bits) (A : BoundMatrix pairs bits) (F : BlockFrame pairs bits) :
