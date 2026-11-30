@@ -403,6 +403,59 @@ done
 cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
 ```
 
+### Full YaRN on stretched axial grids
+
+This experiment adapts the inference recipe in LeRoPE Appendix D.2
+(arXiv:2607.10134v1) to two position axes. Each learned band uses its
+own axis's training extent for its rotation count and that axis's
+test-to-training extent ratio for NTK-by-parts. The ramp thresholds
+remain 1 and 32 rotations. Full YaRN also multiplies the attention
+logits by `(1 + 0.1 * ln(s_area))^2`, where `s_area` is the ratio of
+logical grid areas, clamped below by one. Each prompt contains four
+observed tokens at any grid extent.
+
+The correct candidate is at a positive offset of two or three
+positions along each axis from the query. One distractor shares the
+target's row and sits at the query's column. The other shares the
+target's column and sits at the query's row. Training places these
+positions in translated `4 × 4` windows. Test stretches the two
+offset coordinates around the query independently. The 55 held-out
+symbol triples and six assignments per group are the same as in the
+sparse-grid retrieval test. Four layouts cover all four combinations
+of the two training offsets at new query locations.
+
+The model is one layer with two heads of width 32. Each seed trains
+for 5,000 updates on the unstretched grid. The naive, NTK-by-parts and
+full YaRN arms use identical checkpoint weights and test prompts.
+Only the inference transformation differs. Counts are pooled over
+seeds 11, 17, 23, 31, 47 and 59, with 7,920 prompts per row.
+
+| Grid extent | 2D LeRoPE | NTK-by-parts alone | Full YaRN |
+| --- | ---: | ---: | ---: |
+| 4 × 4 | 7920 | 7920 | 7920 |
+| 8 × 8 | 2419 | 7920 | 7920 |
+| 16 × 16 | 2647 | 7920 | 7920 |
+| 32 × 16 | 1453 | 7920 | 7920 |
+| 16 × 32 | 2362 | 7920 | 7920 |
+| 32 × 32 | 2340 | 7920 | 7920 |
+| 64 × 64 | 2416 | 7920 | 7920 |
+
+Both interpolation arms also get all 1,320 groups completely
+correct at every extent. At `32 × 16`, naive 2D LeRoPE gets 1,453
+prompts and 110 complete groups. NTK-by-parts alone saturates test
+accuracy in this setup. The CUDA check tests the separate logit
+gain against its scalar equivalent at unequal axis scales.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/axial-yarn.XXXXXXXX)
+for seed in 11 17 23 31 47 59; do
+    target/release/capri axial-yarn "$seed" 5000 "$out/seed$seed"
+done
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+```
+
 ## LeRoPE with YaRN on longer contexts
 
 Karypis et al., *LeRoPE* (arXiv:2607.10134v1), §7 and Appendix D.2,

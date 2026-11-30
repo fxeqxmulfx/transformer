@@ -92,6 +92,71 @@ fn yarn_matches_materialized_frequencies_and_attention_gain() -> Result<()> {
     Ok(())
 }
 
+#[test]
+#[ignore = "requires CUDA"]
+fn axial_yarn_matches_unequal_axis_interpolation_and_area_gain() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        layers: 1,
+        max_batch: 1,
+        max_length: 4,
+        ffn_width: None,
+        middle_passes: 1,
+    };
+    let mut engine = Engine::with_position(shape, 41, Position::LeRope)?;
+    let mut weights = engine.weights()?;
+    let bands = engine.frequency_offsets();
+    // Each learned band turns less than once on its training axis.
+    weights[bands.clone()].fill(-1.0);
+    engine.restore(&weights)?;
+    let extent = |lengths: [usize; 2]| lengths.map(|n| NonZeroUsize::new(n).unwrap());
+    let yarn = AxialYarn {
+        training_extent: extent([4, 4]),
+        document_extent: extent([8, 16]),
+        temperature_coefficient: 0.1,
+    };
+    let tokens = [0, 2, 3, 4];
+    let labels = [u32::MAX; 4];
+    let points = [[-1, 2], [1, -3], [2, 1], [0, 0]];
+    let extended = points.map(|[row, col]| [2 * row, 4 * col]);
+    engine.forward_axial(&tokens, &labels, 1, &points)?;
+    let baseline = engine.logits.read()?;
+    engine.forward_axial_yarn(
+        &tokens,
+        &labels,
+        1,
+        &points,
+        AxialYarn {
+            document_extent: yarn.training_extent,
+            ..yarn
+        },
+    )?;
+    assert_eq!(baseline, engine.logits.read()?);
+    engine.forward_axial_yarn(&tokens, &labels, 1, &extended, yarn)?;
+    let actual = engine.logits.read()?;
+    assert_eq!(weights, engine.weights()?);
+    for (band, idx) in bands.enumerate() {
+        weights[idx] -= [2.0_f32, 4.0][band % 2].ln();
+    }
+    weights[engine.blocks[0].score_scales] *= (1.0 + 0.1 * 8.0_f32.ln()).powi(2);
+    let expected = reference_with_geometry(
+        &engine,
+        &weights,
+        &tokens,
+        points.len(),
+        None,
+        Some(&extended),
+    );
+    for (got, expected) in actual.into_iter().zip(expected) {
+        assert!((f64::from(got) - expected).abs() < 2e-5);
+    }
+    engine.forward_axial(&tokens, &labels, 1, &points)?;
+    assert_eq!(baseline, engine.logits.read()?);
+    Ok(())
+}
+
 fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
     reference_with_geometry(engine, weights, tokens, length, None, None)
 }

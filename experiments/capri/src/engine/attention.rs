@@ -5,7 +5,7 @@ use crate::{
 };
 use kernite_cuda::{Buffer, Cuda, Grid};
 
-use super::{Batch, F, P, Point, Position, Result, Shape, Yarn, axial, grid, relative, ssmax};
+use super::{Batch, F, P, Point, Position, Result, Shape, axial, grid, relative, ssmax};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -147,11 +147,10 @@ impl Attention {
         Ok(())
     }
 
-    pub fn prepare_yarn(&mut self, length: usize, yarn: Yarn, offsets: &[f32]) -> Result<()> {
+    pub fn prepare_scaled(&mut self, length: usize, table: &[f32], logit_gain: f32) -> Result<()> {
         self.check_visibility(length)?;
-        let table = yarn.table(length, offsets);
-        self.rope.part_mut(..table.len()).unwrap().write(&table)?;
-        self.logit_gain = yarn.logit_gain(length);
+        self.rope.part_mut(..table.len()).unwrap().write(table)?;
+        self.logit_gain = logit_gain;
         Ok(())
     }
 

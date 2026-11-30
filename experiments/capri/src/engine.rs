@@ -14,7 +14,7 @@ pub use axial::Point;
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 use schedule::Execution;
 use std::num::NonZeroUsize;
-pub use yarn::Yarn;
+pub use yarn::{AxialYarn, Yarn};
 
 type F = Buffer<f32>;
 type P = Ptr<f32>;
@@ -31,6 +31,7 @@ const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle
 enum RotaryContext<'a> {
     Linear,
     Axial(&'a [Point]),
+    AxialYarn(&'a [Point], AxialYarn),
     Yarn(Yarn),
 }
 
@@ -689,12 +690,24 @@ impl Engine {
         self.labels.part_mut(..rows).unwrap().write(labels)?;
         let frequencies = self.parameters.value(self.parameters.alpha);
         match rotary {
-            RotaryContext::Axial(points) => {
+            RotaryContext::AxialYarn(points, yarn) if yarn.extends() => {
+                let offsets = self.log_frequencies()?;
+                self.attention.prepare_scaled(
+                    length,
+                    &yarn.table(points, &offsets),
+                    yarn.logit_gain(),
+                )?;
+            }
+            RotaryContext::Axial(points) | RotaryContext::AxialYarn(points, _) => {
                 self.attention.prepare(length, frequencies, Some(points))?
             }
             RotaryContext::Yarn(yarn) if length > yarn.training_length.get() => {
                 let offsets = self.log_frequencies()?;
-                self.attention.prepare_yarn(length, yarn, &offsets)?;
+                self.attention.prepare_scaled(
+                    length,
+                    &yarn.table(length, &offsets),
+                    yarn.logit_gain(length),
+                )?;
             }
             _ => self.attention.prepare(length, frequencies, None)?,
         }
@@ -800,6 +813,31 @@ impl Engine {
             return Err("axial learned rotation requires the LeRoPE optimizer".into());
         }
         Ok(())
+    }
+
+    pub fn forward_axial_yarn(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        points: &[Point],
+        yarn: AxialYarn,
+    ) -> Result<()> {
+        self.check_axial_mode()?;
+        if !yarn.temperature_coefficient.is_finite()
+            || yarn.temperature_coefficient < 0.0
+            || !yarn.logit_gain().is_finite()
+        {
+            return Err("expected a finite nonnegative axial YaRN coefficient".into());
+        }
+        self.forward_batch(
+            tokens,
+            labels,
+            batch,
+            points.len(),
+            RotaryContext::AxialYarn(points, yarn),
+        )
+        .map(|_| ())
     }
 
     pub fn forward_yarn(
