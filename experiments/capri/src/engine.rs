@@ -1,5 +1,6 @@
 //! Capri's real causal decoder and its FP32 backward pass.
 mod attention;
+mod axial;
 mod kernels;
 mod relative;
 mod schedule;
@@ -9,6 +10,7 @@ mod yarn;
 pub use crate::Result;
 use crate::{base_ops, gemm, random::Random, stable_loss, training};
 use attention::{Attention, HeadScales, Trace};
+pub use axial::Point;
 use kernite_cuda::{Buffer, Cuda, Grid, Ptr};
 use schedule::Execution;
 use std::num::NonZeroUsize;
@@ -24,6 +26,13 @@ pub const DEFAULT_MIDDLE_PASSES: usize = 3;
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
+
+#[derive(Clone, Copy)]
+enum RotaryContext<'a> {
+    Linear,
+    Axial(&'a [Point]),
+    Yarn(Yarn),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Position {
@@ -652,7 +661,7 @@ impl Engine {
         labels: &[u32],
         batch: usize,
         length: usize,
-        yarn: Option<Yarn>,
+        rotary: RotaryContext<'_>,
     ) -> Result<Batch> {
         let c = self.config;
         if batch == 0
@@ -678,12 +687,16 @@ impl Engine {
             .max(1) as f32;
         self.inputs.part_mut(..rows).unwrap().write(tokens)?;
         self.labels.part_mut(..rows).unwrap().write(labels)?;
-        if let Some(yarn) = yarn.filter(|yarn| length > yarn.training_length.get()) {
-            let offsets = self.log_frequencies()?;
-            self.attention.prepare_yarn(length, yarn, &offsets)?;
-        } else {
-            self.attention
-                .prepare(length, self.parameters.value(self.parameters.alpha))?;
+        let frequencies = self.parameters.value(self.parameters.alpha);
+        match rotary {
+            RotaryContext::Axial(points) => {
+                self.attention.prepare(length, frequencies, Some(points))?
+            }
+            RotaryContext::Yarn(yarn) if length > yarn.training_length.get() => {
+                let offsets = self.log_frequencies()?;
+                self.attention.prepare_yarn(length, yarn, &offsets)?;
+            }
+            _ => self.attention.prepare(length, frequencies, None)?,
         }
         let mut x = self.embedded.ptr();
         // SAFETY: token indices are validated and every row fits the indicated buffer.
@@ -760,8 +773,33 @@ impl Engine {
         batch: usize,
         length: usize,
     ) -> Result<()> {
-        self.forward_batch(tokens, labels, batch, length, None)
+        self.forward_batch(tokens, labels, batch, length, RotaryContext::Linear)
             .map(|_| ())
+    }
+
+    pub fn forward_axial(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        points: &[Point],
+    ) -> Result<()> {
+        self.check_axial_mode()?;
+        self.forward_batch(
+            tokens,
+            labels,
+            batch,
+            points.len(),
+            RotaryContext::Axial(points),
+        )
+        .map(|_| ())
+    }
+
+    fn check_axial_mode(&self) -> Result<()> {
+        if self.position != Position::LeRope {
+            return Err("axial learned rotation requires the LeRoPE optimizer".into());
+        }
+        Ok(())
     }
 
     pub fn forward_yarn(
@@ -779,7 +817,7 @@ impl Engine {
         {
             return Err("expected LeRoPE and a finite nonnegative YaRN coefficient".into());
         }
-        self.forward_batch(tokens, labels, batch, length, Some(yarn))
+        self.forward_batch(tokens, labels, batch, length, RotaryContext::Yarn(yarn))
             .map(|_| ())
     }
 
@@ -984,10 +1022,49 @@ impl Engine {
         step: u32,
         budget: u32,
     ) -> Result<f64> {
+        self.update_with_rotary(
+            tokens,
+            labels,
+            batch,
+            length,
+            (step, budget),
+            RotaryContext::Linear,
+        )
+    }
+
+    pub fn update_axial(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        points: &[Point],
+        step: u32,
+        budget: u32,
+    ) -> Result<f64> {
+        self.check_axial_mode()?;
+        self.update_with_rotary(
+            tokens,
+            labels,
+            batch,
+            points.len(),
+            (step, budget),
+            RotaryContext::Axial(points),
+        )
+    }
+
+    fn update_with_rotary(
+        &mut self,
+        tokens: &[u32],
+        labels: &[u32],
+        batch: usize,
+        length: usize,
+        (step, budget): (u32, u32),
+        rotary: RotaryContext<'_>,
+    ) -> Result<f64> {
         if step == 0 || step > budget {
             return Err("AdamW step must be within the one-based update budget".into());
         }
-        let shape = self.forward_batch(tokens, labels, batch, length, None)?;
+        let shape = self.forward_batch(tokens, labels, batch, length, rotary)?;
         let loss = self.mean_loss(labels)?;
         if !loss.is_finite() {
             return Err(format!("nonfinite training loss at update {step}").into());

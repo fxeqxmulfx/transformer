@@ -348,6 +348,61 @@ done
 gnuplot -c plot_position_relay.gp "$out" 1000
 ```
 
+## Axial 2D LeRoPE on sparse-grid retrieval
+
+This experiment combines the axial rotations in
+`Transformer.RoPE.ReRoPE2D.Defs` with LeRoPE's learned log-offsets
+(arXiv:2607.10134v1, §3.1, Eq. (5)). Band `j` rotates at
+`coordinate[j % 2] * 10000^(-2j/d_head) * exp(alpha[j])`.
+Even bands use the row and odd bands use the column. The frequency
+grid and optimizer are shared with the 1D construction. The geometry
+enters only through the Q/K angles, with the causal prefix and SSMax
+staying as in Capri.
+
+Each prompt has three distinct candidate values followed by a query.
+One candidate is at the query's grid coordinate, one matches only
+the row and one matches only the column. The answer is the exact
+value at the query coordinate. For every test group the token IDs
+stay in the same order while all six assignments of the candidates
+to grid sites are evaluated. A group passes if all six answers are
+correct. The correct value appears twice per group, so any model
+that sees only the flat sequence is bounded by 2/6 correct. Removing
+one coordinate makes the assignments indistinguishable in pairs
+with distinct answers, giving a 3/6 bound.
+
+The 220 unordered triples of 12 symbols are split by the residue
+of their ID sum modulo 8. Residues 0–4 give 137 training triples,
+residue 5 gives 28 validation triples and residues 6–7 give 55 test
+triples. Training shuffles the token order and samples both offset
+coordinates from −4, −3, 3 and 4, with query coordinates in
+`[-6, 6]`. Test uses four fixed layouts at held-out query locations.
+
+The two arms train for 4,000 AdamW WSD updates from matched seeds and
+batches of 32 on a one-layer, one-head width-32 Capri. Every seed
+(11, 17, 23) gives the same test counts. The one-axis controls are
+evaluated using the trained axial weights.
+
+| Mode | Correct answers | Complete groups |
+| --- | ---: | ---: |
+| 1D LeRoPE | 440/1320 | 0/220 |
+| 2D LeRoPE | 1320/1320 | 220/220 |
+| 2D with row only | 660/1320 | 0/220 |
+| 2D with column only | 660/1320 | 0/220 |
+
+The first checkpoints after which 2D validation stays perfect are
+1,750, 250 and 3,000 updates for seeds 11, 17 and 23 respectively.
+Validation is sampled every 250 updates.
+
+```sh
+cargo +stable build --release --locked --offline
+mkdir -p runs
+out=$(mktemp -d runs/axial.XXXXXXXX)
+for seed in 11 17 23; do
+    target/release/capri axial-retrieval "$seed" 4000 "$out/seed$seed"
+done
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+```
+
 ## LeRoPE with YaRN on longer contexts
 
 Karypis et al., *LeRoPE* (arXiv:2607.10134v1), §7 and Appendix D.2,

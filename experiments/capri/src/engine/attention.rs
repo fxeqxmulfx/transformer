@@ -5,7 +5,7 @@ use crate::{
 };
 use kernite_cuda::{Buffer, Cuda, Grid};
 
-use super::{Batch, F, P, Position, Result, Shape, Yarn, grid, relative, ssmax};
+use super::{Batch, F, P, Point, Position, Result, Shape, Yarn, axial, grid, relative, ssmax};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -155,7 +155,12 @@ impl Attention {
         Ok(())
     }
 
-    pub fn prepare(&mut self, length: usize, frequencies: P) -> Result<()> {
+    pub fn prepare(
+        &mut self,
+        length: usize,
+        frequencies: P,
+        points: Option<&[Point]>,
+    ) -> Result<()> {
         self.logit_gain = 1.0;
         self.check_visibility(length)?;
         if self.position == Position::InklingBias {
@@ -163,8 +168,11 @@ impl Attention {
         }
         let bands = self.head_width / 2;
         let count = length * bands;
-        if self.table_length != length {
-            let (mut base, mut rope) = rotary::base_tables(length, self.head_width, false);
+        if points.is_some() || self.table_length != length {
+            let (mut base, mut rope) = match points {
+                Some(points) => axial::base_tables(points, self.head_width),
+                None => rotary::base_tables(length, self.head_width, false),
+            };
             let active_bands = match self.position {
                 Position::NoPe => 0,
                 Position::PartialRope => 3 * bands / 4,
@@ -180,7 +188,8 @@ impl Attention {
             }
             self.base.part_mut(..count).unwrap().write(&base)?;
             self.base_rope.part_mut(..2 * count).unwrap().write(&rope)?;
-            self.table_length = length;
+            // Only the linear table can be reused by another batch of this length.
+            self.table_length = if points.is_none() { length } else { 0 };
         }
         // SAFETY: all tables contain count entries per angle or trigonometric component.
         unsafe {

@@ -93,15 +93,16 @@ fn yarn_matches_materialized_frequencies_and_attention_gain() -> Result<()> {
 }
 
 fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
-    reference_with_visibility(engine, weights, tokens, length, None)
+    reference_with_geometry(engine, weights, tokens, length, None, None)
 }
 
-fn reference_with_visibility(
+fn reference_with_geometry(
     engine: &Engine,
     weights: &[f32],
     tokens: &[u32],
     length: usize,
     visibility: Option<&[Vec<usize>]>,
+    points: Option<&[Point]>,
 ) -> Vec<f64> {
     let c = engine.config;
     let width = c.width;
@@ -174,7 +175,9 @@ fn reference_with_visibility(
                             10_000_f64.powf(-2.0 * b as f64 / d as f64)
                                 * f64::from(weights[alpha + b]).exp()
                         };
-                        let (sin, cos) = (t as f64 * frequency).sin_cos();
+                        let coordinate =
+                            points.map_or(t as f64, |points| f64::from(points[t][b % 2]));
+                        let (sin, cos) = (coordinate * frequency).sin_cos();
                         let (a, z) = (q_or_k[b], q_or_k[b + bands]);
                         q_or_k[b] = a * cos - z * sin;
                         q_or_k[b + bands] = a * sin + z * cos;
@@ -244,6 +247,78 @@ fn reference_with_visibility(
 
 #[test]
 #[ignore = "requires CUDA"]
+fn axial_logits_and_shared_frequency_gradients_match_the_scalar_reference() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        layers: 3,
+        max_batch: 2,
+        max_length: 4,
+        ffn_width: None,
+        middle_passes: 2,
+    };
+    let mut engine = Engine::with_position(shape, 57, Position::LeRope)?;
+    let points = [[-2, 4], [3, -3], [-1, -5], [2, 1]];
+    let tokens = [0, 2, 3, 4, 2, 0, 5, 4];
+    let labels = [
+        u32::MAX,
+        u32::MAX,
+        u32::MAX,
+        2,
+        u32::MAX,
+        u32::MAX,
+        u32::MAX,
+        5,
+    ];
+    let mut weights = engine.weights()?;
+    for (band, index) in engine.frequency_offsets().enumerate() {
+        weights[index] = (band as f32 - 7.0) / 16.0;
+    }
+    engine.restore(&weights)?;
+    engine.forward(&tokens, &labels, 2, points.len())?;
+    let linear = engine.logits.read()?;
+    let batch = engine.forward_batch(
+        &tokens,
+        &labels,
+        2,
+        points.len(),
+        RotaryContext::Axial(&points),
+    )?;
+    let reference = |weights: &[f32]| {
+        reference_with_geometry(&engine, weights, &tokens, points.len(), None, Some(&points))
+    };
+    let axial = engine.logits.read()?;
+    assert_ne!(linear, axial);
+    for (got, expected) in axial.into_iter().zip(reference(&weights)) {
+        assert!((f64::from(got) - expected).abs() < 2e-5);
+    }
+    engine.backward(batch)?;
+    let gradients = engine.parameters.gradient.read()?;
+    let mut observed_axes = [false, false];
+    for (band, index) in engine.frequency_offsets().enumerate() {
+        let loss = |delta: f32| {
+            let mut w = weights.clone();
+            w[index] += delta;
+            mean_ce(&reference(&w), &labels, shape.vocab)
+        };
+        let delta = 1e-3_f32;
+        let difference = (loss(delta) - loss(-delta)) / (2.0 * f64::from(delta));
+        let backward = f64::from(gradients[index]);
+        assert!(
+            (difference - backward).abs() < 2e-5,
+            "band {band}: {difference} versus {backward}"
+        );
+        observed_axes[band % 2] |= difference.abs() > 1e-4;
+    }
+    assert_eq!(observed_axes, [true, true]);
+    engine.forward(&tokens, &labels, 2, points.len())?;
+    assert_eq!(linear, engine.logits.read()?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires CUDA"]
 fn masked_replay_matches_scalar_logits_and_gradients() -> Result<()> {
     let shape = Shape {
         vocab: 7,
@@ -284,9 +359,17 @@ fn masked_replay_matches_scalar_logits_and_gradients() -> Result<()> {
             .all(|(a, b)| a.to_bits() == b.to_bits())
     );
     engine.set_middle_passes(2)?;
-    let batch = engine.forward_batch(&tokens, &labels, 2, shape.max_length, None)?;
+    let batch =
+        engine.forward_batch(&tokens, &labels, 2, shape.max_length, RotaryContext::Linear)?;
     let reference = |weights: &[f32]| {
-        reference_with_visibility(&engine, weights, &tokens, shape.max_length, Some(&mask))
+        reference_with_geometry(
+            &engine,
+            weights,
+            &tokens,
+            shape.max_length,
+            Some(&mask),
+            None,
+        )
     };
     let logits = engine.logits.read()?;
     for (got, expected) in logits.into_iter().zip(reference(&weights)) {
@@ -347,7 +430,7 @@ fn logits_causality_and_training_gradients_match_references() -> Result<()> {
     let tokens = [0, 1, 2, 5, 2, 4, 3, 6];
     let labels = [1, 2, u32::MAX, 3, 4, u32::MAX, 5, 0];
     let rows = tokens.len() * config.vocab;
-    let batch = engine.forward_batch(&tokens, &labels, 2, 4, None)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 4, RotaryContext::Linear)?;
     let logits = engine.logits.part(..rows).unwrap().read()?;
     let want = reference(&engine, &weights, &tokens, 4);
     for (&got, expected) in logits.iter().zip(want) {
@@ -464,7 +547,7 @@ fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result
     let count = tokens.len() * shape.width;
     let weights = engine.weights()?;
     let mut rng = Random::new(55);
-    let batch = engine.forward_batch(&tokens, &labels, 2, 4, None)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 4, RotaryContext::Linear)?;
     let full = engine.logits.read()?;
     assert_ne!(
         engine.execution.read_output(2, count)?,
@@ -697,7 +780,7 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
     engine.restore(&weights)?;
     let tokens: Vec<_> = (0..24).map(|i| (i * 3 / 2) % 13).collect();
     let labels: Vec<_> = (0..24).map(|i| (i * 5 + 2) % 13).collect();
-    let batch = engine.forward_batch(&tokens, &labels, 2, 12, None)?;
+    let batch = engine.forward_batch(&tokens, &labels, 2, 12, RotaryContext::Linear)?;
     let actual = engine.logits.read()?;
     let reference_logits = reference(&engine, &weights, &tokens, 12);
     for (&a, b) in actual.iter().zip(reference_logits) {
