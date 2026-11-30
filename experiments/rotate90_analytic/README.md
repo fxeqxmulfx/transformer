@@ -1377,6 +1377,8 @@ The same module proves `replayGradientStep_sound`, which verifies the
 AdamW update from a separately checked enclosure of the scheduled batch
 gradient. The gradient and optimizer checks can therefore use
 separate kernel reductions.
+The optimizer check can also use one reduction per parameter and its
+two moment intervals before assembling the next replay state.
 The rate is min(120, update)/1000 through update 4,800. The cooldown
 bounds the cosine using neighboring dyadic angles and outward rounding.
 

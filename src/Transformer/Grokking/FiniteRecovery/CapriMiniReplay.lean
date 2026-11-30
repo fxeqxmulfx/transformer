@@ -81,6 +81,18 @@ def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.
   (packCoordinates fun i => replayScalarStateBounds coeffs
     (R.optimizer.get (coordinateIndex i)) (G i)).map fun next => ⟨R.table, sampler, next⟩
 
+/-- A replay update can use 2,316 separate kernel checks, one for each
+parameter and its two AdamW buffers. -/
+theorem replayGradientStep_of_coordinates {completed : ℕ} {R : ReplayState bits}
+    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 bits}
+    {next : Vector (ScalarStateBounds bits) 2316}
+    (h : ∀ i, replayScalarStateBounds (wsdCoefficients bits completed)
+      (R.optimizer.get (coordinateIndex (coordinateAt i))) (G (coordinateAt i)) = some (next.get i)) :
+    replayGradientStep completed R sampler G = some ⟨R.table, sampler, next⟩ := by
+  have hp := packCoordinates_of_get (f := fun i => replayScalarStateBounds
+    (wsdCoefficients bits completed) (R.optimizer.get (coordinateIndex i)) (G i)) (v := next) h
+  simp only [replayGradientStep, hp, Option.map_some]
+
 /-- Check the optimizer separately once the gradient of the exact scheduled
 batch has an enclosure. The proof of that enclosure can be split into smaller checks. -/
 theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}

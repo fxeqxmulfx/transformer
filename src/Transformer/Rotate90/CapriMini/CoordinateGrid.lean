@@ -98,4 +98,27 @@ theorem packCoordinates_get {A : Type*} [Inhabited A] {f : Coordinate 6 8 → Op
   · rw [ite_eq_right hall] at h
     cases h
 
+/-- Assemble a packed result from independently checked grid entries. -/
+theorem packCoordinates_of_get {A : Type*} [Inhabited A] {f : Coordinate 6 8 → Option A}
+    {v : Vector A 2316} (h : ∀ i, f (coordinateAt i) = some (v.get i)) :
+    packCoordinates f = some v := by
+  let results := Vector.ofFn fun i => f (coordinateAt i)
+  have hSome : ((List.finRange 2316).all fun j => (results.get j).isSome) = true := by
+    apply List.all_eq_true.2
+    intro j _
+    simp [results, h j]
+  change (if ((List.finRange 2316).all fun j => (results.get j).isSome) = true then
+    some (results.map fun a => a.getD default) else none) = some v
+  rw [ite_eq_left hSome, Option.some.injEq]
+  apply Vector.ext
+  intro j hj
+  rw [Vector.getElem_map]
+  change (results.get ⟨j, hj⟩).getD default = v.get ⟨j, hj⟩
+  simp only [results, Vector.get_ofFn, h, Option.getD_some]
+
+example : packCoordinates (fun _ => some (7 : ℕ)) = some (Vector.replicate 2316 7) := by
+  apply packCoordinates_of_get
+  intro i
+  simp
+
 end Transformer.Rotate90.CapriMini.Paired
