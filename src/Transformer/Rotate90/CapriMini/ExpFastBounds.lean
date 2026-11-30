@@ -150,6 +150,35 @@ theorem expReplayBounds_sound {X Y : DyadicBounds bits} {x : ℝ} {terms halving
       exact expFast_sound hx he
   · exact expAdaptiveBounds_sound hx h
 
+/-- Reuse a reference exponential when the whole logit difference fits a
+range whose linear Taylor remainder is at most one grid unit. -/
+def expAroundBounds (X X₀ E₀ : DyadicBounds bits) (terms halvings : ℕ) : Option (DyadicBounds bits) :=
+  let delta := X.add X₀.neg
+  match expBoundsWithRadius delta 2 0 ((bits + 1) / 2) with
+  | some correction => some (E₀.mul correction)
+  | none => expReplayBounds X terms halvings
+
+theorem expAroundBounds_sound {X X₀ E₀ E : DyadicBounds bits} {x x₀ : ℝ}
+    {terms halvings : ℕ}
+    (hX : X.Holds x) (hX₀ : X₀.Holds x₀) (hE₀ : E₀.Holds (Real.exp x₀))
+    (h : expAroundBounds X X₀ E₀ terms halvings = some E) :
+    E.Holds (Real.exp x) := by
+  let delta := X.add X₀.neg
+  cases hd : expBoundsWithRadius delta 2 0 ((bits + 1) / 2) with
+  | none =>
+    have h' : expReplayBounds X terms halvings = some E := by
+      simpa only [expAroundBounds, ← show delta = X.add X₀.neg from rfl, hd] using h
+    exact expReplayBounds_sound hX h'
+  | some correction =>
+    simp only [expAroundBounds, ← show delta = X.add X₀.neg from rfl, hd, Option.some.injEq] at h
+    subst E
+    have hδ : delta.Holds (x - x₀) := by
+      rw [sub_eq_add_neg]
+      exact add_sound hX (neg_sound hX₀)
+    have hCorr := expWithPower_sound hδ hd
+    have hExp := mul_sound hE₀ hCorr
+    rwa [← Real.exp_add, add_comm x₀, sub_add_cancel] at hExp
+
 set_option maxRecDepth 8192 in
 example : ((exact (-350) 4096).expReplayBounds 537 5).isSome = true := by decide +kernel
 

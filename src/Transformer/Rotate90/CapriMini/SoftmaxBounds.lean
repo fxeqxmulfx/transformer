@@ -104,19 +104,19 @@ theorem probabilitiesFromExp_sound {n : ℕ} {e : Vector (DyadicBounds bits) n}
   have h := probabilityBounds_sound (he i) hRest (Real.exp_pos _) hp
   rwa [add_comm (Real.exp (z i)), hsum] at h
 
-/-- Materialize the exponential enclosures with enough range reduction for each logit. -/
-def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+def collectExponentialRow {n : ℕ} (evaluate : Fin n → Option (DyadicBounds bits)) :
     Option (Vector (DyadicBounds bits) n) :=
-  let bounds := Vector.ofFn fun i => (X.get i).expReplayBounds terms halvings
+  let bounds := Vector.ofFn evaluate
   if (List.finRange n).all fun i => (bounds.get i).isSome then
     some (bounds.map fun v => v.getD (.exact 0 bits))
   else none
 
-theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n}
-    {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
-    (h : exponentialRowBounds X terms halvings = some E) :
+private theorem collectExponentialRow_sound {n : ℕ} {E : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} {evaluate : Fin n → Option (DyadicBounds bits)}
+    (he : ∀ i bound, evaluate i = some bound → bound.Holds (Real.exp (z i)))
+    (h : collectExponentialRow evaluate = some E) :
     ∀ i, (E.get i).Holds (Real.exp (z i)) := by
-  let bounds := Vector.ofFn fun i => (X.get i).expReplayBounds terms halvings
+  let bounds := Vector.ofFn evaluate
   change (if ((List.finRange n).all fun i => (bounds.get i).isSome) = true then
     some (bounds.map fun v => v.getD (.exact 0 bits)) else none) = some E at h
   by_cases hAll : ((List.finRange n).all fun i => (bounds.get i).isSome) = true
@@ -125,12 +125,36 @@ theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n
     rw [← hP]
     intro i
     have hi := List.all_eq_true.1 hAll i (List.mem_finRange i)
-    cases he : (X.get i).expReplayBounds terms halvings with
-    | none => simp [bounds, he] at hi
+    cases hEntry : evaluate i with
+    | none => simp [bounds, hEntry] at hi
     | some e =>
-      simpa [bounds, he] using DyadicBounds.expReplayBounds_sound (hx i) he
+      simpa [bounds, hEntry] using he i e hEntry
   · rw [ite_eq_right hAll] at h
     cases h
+
+/-- Materialize the exponential enclosures with enough range reduction for each logit. -/
+def exponentialRowBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+    Option (Vector (DyadicBounds bits) n) :=
+  collectExponentialRow fun i => (X.get i).expReplayBounds terms halvings
+
+theorem exponentialRowBounds_sound {n : ℕ} {X E : Vector (DyadicBounds bits) n}
+    {z : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
+    (h : exponentialRowBounds X terms halvings = some E) :
+    ∀ i, (E.get i).Holds (Real.exp (z i)) :=
+  collectExponentialRow_sound (fun i _ => DyadicBounds.expReplayBounds_sound (hx i)) h
+
+/-- Reuse the reference row's exponentials where its logits are close enough
+to the actual logits. Other entries can still use the ordinary evaluator. -/
+def exponentialRowAround {n : ℕ} (X X₀ E₀ : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :
+    Option (Vector (DyadicBounds bits) n) :=
+  collectExponentialRow fun i => (X.get i).expAroundBounds (X₀.get i) (E₀.get i) terms halvings
+
+theorem exponentialRowAround_sound {n : ℕ} {X X₀ E₀ E : Vector (DyadicBounds bits) n}
+    {z z₀ : Fin n → ℝ} {terms halvings : ℕ} (hx : ∀ i, (X.get i).Holds (z i))
+    (hx₀ : ∀ i, (X₀.get i).Holds (z₀ i)) (he₀ : ∀ i, (E₀.get i).Holds (Real.exp (z₀ i)))
+    (h : exponentialRowAround X X₀ E₀ terms halvings = some E) :
+    ∀ i, (E.get i).Holds (Real.exp (z i)) :=
+  collectExponentialRow_sound (fun i _ => DyadicBounds.expAroundBounds_sound (hx i) (hx₀ i) (he₀ i)) h
 
 /-- The complete interval softmax on a finite row. -/
 def softmaxBounds {n : ℕ} (X : Vector (DyadicBounds bits) n) (terms halvings : ℕ) :

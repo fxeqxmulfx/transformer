@@ -1329,6 +1329,20 @@ to two grid units.
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniExpBench.lean
 ```
 
+At 1,024 or more fractional bits the gradient replay computes the
+reference row's exponentials once. When the difference between an
+actual and reference logit is small enough, a linear Taylor
+enclosure bounds the exponential of that difference. Multiplying by
+the reference enclosure gives the actual exponential. Other logits
+use the ordinary range-reduced evaluator. The shared-reference
+benchmark at 32,768 bits reduced the second exponential row from
+5.4 seconds to 19 milliseconds, with three more grid units of
+maximum interval width.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniExpBench.lean --shared-reference
+```
+
 The [root-variance recurrence](../../src/Transformer/Rotate90/CapriMini/VarianceBounds.lean)
 agrees with the square root of the actual AdamW second buffer.
 
