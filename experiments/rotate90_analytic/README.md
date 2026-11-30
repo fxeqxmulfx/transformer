@@ -1556,6 +1556,16 @@ offset before bounding them. At 4,096 fractional bits, the same three
 rows had 10–13% narrower maximum table-gradient intervals and 12–13%
 narrower maximum block-gradient intervals than in `c36d321f`.
 
+The [reverse matrix offsets](../../src/Transformer/Rotate90/CapriMini/BlockWeightOffsetBounds.lean)
+carry the two signed maps for each downstream matrix through the
+earlier blocks. Applied to the same three rows, this reduced the
+maximum table intervals by a further 14–15% and the maximum block
+intervals by 12–19% compared with `80d769c1`.
+Storing the signed maps on a 28-bit grid and caching each full-grid
+matrix offset reduced the measured row calculations from 43.4 to
+37.0 seconds in total in the same comparison. The six measured maximum
+widths increased by at most 63 units of 2⁻⁴⁰⁹⁶ compared with `0aecf105`.
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a

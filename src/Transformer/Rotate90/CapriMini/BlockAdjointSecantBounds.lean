@@ -70,16 +70,15 @@ def applyBlockAdjointSecants (A A₀ : BoundMatrix pairs bits)
   let inputMap := xMap.add (scaleColumns upstream.scale (uMap.mul upstream.linear))
   let uEffect := uMap.scaledApply upstream.scale upstream.remainder
   let inputWeightMap := addWeightMap (C.mul E.preWeight) uMap incoming
-  let localOffset : BoundBlockWeightOffset pairs bits :=
-    ⟨P, inputWeightMap, F₀.inputNorm.value, R₀.preactivation, Δ⟩
-  let inputOffsets := localOffset :: upstream.weightTerms.map (·.transport (scaleColumns upstream.scale uMap))
+  let localOffset := BoundBlockWeightOffset.ofFullGrid P inputWeightMap F₀.inputNorm.value R₀.preactivation Δ
+  let inputOffsets := localOffset :: transportBlockWeightOffsets (scaleColumns upstream.scale uMap) upstream.weightTerms
   let nScaled := BoundVector.ofFn fun i => (F.inputNorm.value.get i).mul F.preNorm.inverse
   let qOffset := (BlockCoefficientColumns.ofFn fun i j => Δ j i).applyBounds F₀.inputNorm.value
   let preOffset := (addWeightMap E.preWeight E.preUpstream incoming).applyForDifference qOffset
   let preMap := E.preState.add (scaleColumns upstream.scale (E.preUpstream.mul upstream.linear))
   let preUp := E.preUpstream.scaledApply upstream.scale upstream.remainder
   let preWeights := blockWeightOffsetSumBounds
-    (upstream.weightTerms.map (·.transport (scaleColumns upstream.scale E.preUpstream)))
+    (transportBlockWeightOffsets (scaleColumns upstream.scale E.preUpstream) upstream.weightTerms)
   let viaForward := combinedDifferenceBounds preMap E.norm nScaled R₀.preactivation D.terms
   let weights : BoundMatrix pairs bits := fun i j =>
     (((F₀.inputNorm.value.get i).mul (R₀.preactivation.get j)).add
@@ -131,8 +130,9 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   have hInputMap := BlockCoefficientColumns.add_sound hInX
     (scaleColumns_sound ht (BlockCoefficientColumns.mul_sound hInU hJ))
   have hu := BlockCoefficientColumns.scaledApply_sound hInU ht hRem
-  have hw : (BoundBlockWeightOffset.mk _ _ _ _ Δ).Encloses inputOffset :=
-    ⟨hP, addWeightMap_sound (BlockCoefficientColumns.mul_sound hC hQ) hInU ht hK, hF₀.1.1, hR₀.2.2, hΔ⟩
+  have hw : (BoundBlockWeightOffset.ofFullGrid _ _ _ _ Δ).Encloses inputOffset :=
+    BoundBlockWeightOffset.ofFullGrid_sound hP
+      (addWeightMap_sound (BlockCoefficientColumns.mul_sound hC hQ) hInU ht hK) hF₀.1.1 hR₀.2.2 hΔ
   refine ⟨⟨inputState + t • (inputUpstream * J), t • inputUpstream.mulVec rem, _,
     inputOffset :: offsets.map (·.transport (t • inputUpstream)), hInputMap, hu, hF.1.2,
     .cons hw (blockWeightOffsetTransport_sound (scaleColumns_sound ht hInU) hOffsets), ?_⟩, ?_⟩
@@ -154,8 +154,8 @@ theorem applyBlockAdjointSecants_sound {gain : ℝ} {A A₀ : BoundMatrix pairs 
   have hPreWeights := blockWeightOffsetSumBounds_sound
     (blockWeightOffsetTransport_sound (scaleColumns_sound ht hZ) hOffsets)
   have hPreWeight (j : Channel pairs) :
-      ((blockWeightOffsetSumBounds
-          (incoming.activation.weightTerms.map (·.transport (scaleColumns incoming.activation.scale E.preUpstream)))).get j).Holds
+      ((blockWeightOffsetSumBounds (transportBlockWeightOffsets
+          (scaleColumns incoming.activation.scale E.preUpstream) incoming.activation.weightTerms)).get j).Holds
         (t * Z.mulVec (blockWeightOffsetSum offsets) j) := by
     rw [blockWeightOffsetSum_transport] at hPreWeights
     simpa only [Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul] using hPreWeights j
