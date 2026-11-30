@@ -1402,6 +1402,12 @@ concurrently. The [chunked sum theorem](../../src/Transformer/Rotate90/CapriMini
 shows that adding the dyadic subtotals before dividing by the batch
 length gives exactly the same gradient intervals.
 
+Within each chunk the replay adds the complete 2,316-coordinate row
+gradient to a packed accumulator and releases the row frames. The
+[packed sum theorem](../../src/Transformer/Rotate90/CapriMini/PackedGradientBounds.lean)
+proves that the streamed and original sums agree at every coordinate,
+including on a partial batch.
+
 ```sh
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j6 -s 32768 --run scripts/CapriMiniIntervals.lean 96 --replay 1 6
 ```

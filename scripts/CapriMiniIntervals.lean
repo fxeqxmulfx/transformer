@@ -95,8 +95,7 @@ private def batchGradientParallel {bits : Nat} (W : Paired.WeightBox 6 8 bits) (
   let chunks := Paired.splitGradientRows size (parts - 1) batch
   let tasks ← chunks.mapM fun chunk => IO.asTask do
     if ← IO.checkCanceled then return none
-    return (Paired.gradientSumBounds W (.rational 1 4 bits) terms 5 chunk).map fun subtotal =>
-      (Vector.ofFn fun i => subtotal (Paired.coordinateAt i) : Vector (DyadicBounds bits) 2316)
+    return Paired.packedGradientSumBounds W (.rational 1 4 bits) terms 5 chunk
   let results ← tasks.mapM fun task => IO.ofExcept task.get
   let some subtotals := results.mapM id | return none
   return some fun i =>
@@ -118,7 +117,7 @@ private def runReplay {bits : Nat} (weights : Array (DyadicBounds bits)) (update
     let some (sampler, batch) := scheduledBatch fullTraining completed state.table state.sampler
       | throw (IO.userError s!"sampler failed on update {completed + 1}")
     let gradient ← if workers == 1 then
-      pure (Paired.batchGradientBounds state.weights (.rational 1 4 bits) terms 5 batch)
+      pure (Paired.packedBatchGradientBounds state.weights (.rational 1 4 bits) terms 5 batch)
     else batchGradientParallel state.weights terms workers batch
     let some G := gradient
       | throw (IO.userError s!"gradient range check failed on update {completed + 1}")

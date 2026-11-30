@@ -3,8 +3,7 @@ module
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCertificate
 public import Transformer.Grokking.FiniteRecovery.CapriMiniCooldown
 public import Transformer.Rotate90.CapriMini.AdamWCenteredBounds
-public import Transformer.Rotate90.CapriMini.ChunkedGradientBounds
-public import Transformer.Rotate90.CapriMini.CoordinateGrid
+public import Transformer.Rotate90.CapriMini.PackedGradientBounds
 
 /-!
 # Interval replay of seed-11 W12 × 8 capri-mini
@@ -148,7 +147,7 @@ theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
 Each failed interval range test propagates to the whole update. -/
 def replayAdvance (terms halvings completed : ℕ) (R : ReplayState bits) : Option (ReplayState bits) :=
   (scheduledBatch fullTraining completed R.table R.sampler).bind fun (sampler, batch) =>
-    (batchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
+    (packedBatchGradientBounds R.weights (.rational 1 4 bits) terms halvings batch).bind
       (replayGradientStep completed R sampler)
 
 theorem replayBatchGradient_sound {terms halvings completed : ℕ} {R : ReplayState bits}
@@ -171,6 +170,7 @@ theorem replayAdvance_sound {terms halvings completed : ℕ} {R T : ReplayState 
     (h : replayAdvance terms halvings completed R = some T) :
     T.Encloses (stateAt seed11Wsd (completed + 1)) := by
   unfold replayAdvance at h
+  simp only [packedBatchGradientBounds_eq] at h
   cases hb : scheduledBatch fullTraining completed R.table R.sampler with
   | none => simp only [hb, Option.bind_none] at h; cases h
   | some pair =>
