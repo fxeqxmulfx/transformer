@@ -115,15 +115,39 @@ theorem dyadicRotations_sound (bits n k : ℕ) :
         rw [ite_eq_right he, hk, ho, Nat.cast_one]
         convert addRotations_sound h.2 hu using 1; ring
 
+/-- Cache the unit rotations from the smallest requested angle up to π/2. -/
+def dyadicUnitRotations (bits : ℕ) : ℕ → Rotation bits × List (Rotation bits)
+  | 0 => (baseRotation bits 1, [])
+  | n + 1 =>
+    let (unit, earlier) := dyadicUnitRotations bits n
+    let half := halveRotation unit.1
+    (half, half :: earlier)
+
+def dyadicRotationFromUnits (bits : ℕ) : List (Rotation bits) → ℕ → Rotation bits
+  | [], k => baseRotation bits k
+  | unit :: earlier, k =>
+    let angle := dyadicRotationFromUnits bits earlier (k / 2)
+    if k % 2 = 0 then angle else addRotations angle unit
+
+theorem dyadicRotations_eq_fromUnits (bits n k : ℕ) :
+    let cached := dyadicUnitRotations bits n
+    dyadicRotations bits n k = (cached.1, dyadicRotationFromUnits bits cached.2 k) := by
+  induction n generalizing k with
+  | zero => rfl
+  | succ n ih =>
+    simp only [dyadicRotations, ih, dyadicUnitRotations, dyadicRotationFromUnits]
+
 /-- Directed cosine and sine of the angle used by the seeded RNG. -/
 def uniformAngleBounds (bits k : ℕ) : DyadicBounds bits × DyadicBounds bits :=
-  (dyadicRotations bits 23 k).2
+  dyadicRotationFromUnits bits (dyadicUnitRotations bits 23).2 k
 
 theorem uniformAngleBounds_sound (bits k : ℕ) :
     (uniformAngleBounds bits k).1.Holds (Real.cos (2 * Real.pi * ((k : ℝ) / 2^24))) ∧
       (uniformAngleBounds bits k).2.Holds (Real.sin (2 * Real.pi * ((k : ℝ) / 2^24))) := by
   have h : 2 * Real.pi * ((k : ℝ) / 2^24) = (k : ℝ) * (Real.pi / 2^23) := by ring
   rw [h]
+  rw [show uniformAngleBounds bits k = (dyadicRotations bits 23 k).2 by
+    rw [dyadicRotations_eq_fromUnits]; rfl]
   exact (dyadicRotations_sound bits 23 k).2
 
 example :

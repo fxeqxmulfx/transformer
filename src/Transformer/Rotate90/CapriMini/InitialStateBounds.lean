@@ -102,15 +102,21 @@ def initialWeightBox {pairs depth : ℕ+} (bits terms : ℕ) (seed : UInt32)
 theorem initialWeightBox_sound {pairs depth : ℕ+} {bits terms : ℕ} (hbits : 24 ≤ bits)
     (seed : UInt32) (i : Paired.Coordinate pairs depth) :
     (initialWeightBox bits terms seed i).Holds (Paired.initialWeights pairs depth seed i) := by
-  have hr := radiusBounds_total bits terms _ hbits
+  have hprecise : 24 ≤ bits + initialWeightGuardBits := by omega
+  have hr := radiusBounds_total (bits + initialWeightGuardBits) (terms + initialWeightGuardBits) _ hprecise
     (uniform_lt (SiLU.weightSeed seed) (2 * (Paired.coordinateOffset i / 2)))
-  change (seededRadiusBounds bits terms seed (Paired.coordinateOffset i)).isSome = true at hr
+  let radius := seededRadiusBounds (bits + initialWeightGuardBits) (terms + initialWeightGuardBits)
+    seed (Paired.coordinateOffset i)
+  change radius.isSome = true at hr
   cases h : initialWeightBounds bits terms seed i with
   | none =>
-    unfold initialWeightBounds seededNormalBounds seededNormalPairBounds at h
-    cases he : seededRadiusBounds bits terms seed (Paired.coordinateOffset i) with
+    rw [initialWeightBounds_eq_trim] at h
+    unfold seededNormalBounds seededNormalPairBounds seededNormalPairBoundsWithConstants at h
+    cases he : radius with
     | none => simp [he] at hr
-    | some r => simp [he] at h
+    | some r =>
+      dsimp only [radius] at he
+      simp [he] at h
   | some b =>
     simpa only [initialWeightBox, h, Option.getD_some] using initialWeightBounds_sound h
 

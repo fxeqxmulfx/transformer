@@ -81,17 +81,26 @@ theorem seededRadiusBounds_sound {bits terms : ℕ} {seed : UInt32} {offset : �
 
 example : (seededRadiusBounds 128 144 11 0).isSome = true := by decide
 
+structure SeededNormalConstants (bits : ℕ) where
+  deviation : DyadicBounds bits
+  unitAngles : List (Rotation bits)
 
-/-- Enclose an adjacent pair of seeded Gaussian entries with one evaluation
-of the common radius and angle. The variance enclosure supplies the
-matrix-specific He scale. -/
-def seededNormalPairBounds {bits : ℕ} (variance : DyadicBounds bits) (terms : ℕ)
+def seededNormalConstants {bits : ℕ} (variance : DyadicBounds bits) : SeededNormalConstants bits :=
+  ⟨variance.sqrt, (dyadicUnitRotations bits 23).2⟩
+
+def seededNormalPairBoundsWithConstants {bits : ℕ} (constants : SeededNormalConstants bits) (terms : ℕ)
     (seed : UInt32) (offset : ℕ) : Option (DyadicBounds bits × DyadicBounds bits) := do
   let radius ← seededRadiusBounds bits terms seed offset
-  let angles := uniformAngleBounds bits
+  let angles := dyadicRotationFromUnits bits constants.unitAngles
     (SiLU.streamWord (SiLU.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
-  let scale := variance.sqrt.mul radius
+  let scale := constants.deviation.mul radius
   return (scale.mul angles.1, scale.mul angles.2)
+
+/-- Enclose adjacent seeded Gaussian entries with one evaluation
+of their common radius and angle. -/
+def seededNormalPairBounds {bits : ℕ} (variance : DyadicBounds bits) (terms : ℕ)
+    (seed : UInt32) (offset : ℕ) : Option (DyadicBounds bits × DyadicBounds bits) :=
+  seededNormalPairBoundsWithConstants (seededNormalConstants variance) terms seed offset
 
 /-- Select the component associated with the coordinate in the seed layout. -/
 def seededNormalBounds {bits : ℕ} (variance : DyadicBounds bits) (terms : ℕ)
@@ -104,38 +113,71 @@ theorem seededNormalBounds_sound {bits terms offset : ℕ} {seed : UInt32}
     (h : seededNormalBounds variance terms seed offset = some b) :
     b.Holds (SiLU.normalEntry (SiLU.weightSeed seed) offset v) := by
   cases hr : seededRadiusBounds bits terms seed offset with
-  | none => simp [seededNormalBounds, seededNormalPairBounds, hr] at h
+  | none => simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr] at h
   | some radius =>
     have hScale := DyadicBounds.mul_sound (DyadicBounds.sqrt_sound hv hv0)
       (seededRadiusBounds_sound hr)
     have hAngle := uniformAngleBounds_sound bits
       (SiLU.streamWord (SiLU.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
     by_cases he : offset % 2 = 0
-    · simp [seededNormalBounds, seededNormalPairBounds, hr, he] at h
+    · simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr, he] at h
       subst b
-      simpa only [SiLU.normalEntry, he, ite_true, SiLU.unitDraw] using
+      simpa only [SiLU.normalEntry, he, ite_true, SiLU.unitDraw, seededNormalConstants, uniformAngleBounds] using
         DyadicBounds.mul_sound hScale hAngle.1
-    · simp [seededNormalBounds, seededNormalPairBounds, hr, he] at h
+    · simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr, he] at h
       subst b
-      simpa only [SiLU.normalEntry, he, ite_false, SiLU.unitDraw] using
+      simpa only [SiLU.normalEntry, he, ite_false, SiLU.unitDraw, seededNormalConstants, uniformAngleBounds] using
         DyadicBounds.mul_sound hScale hAngle.2
+
+def initialWeightGuardBits : ℕ := 32
+
+def initialWeightConstants (pairs : ℕ+) (bits : ℕ) : SeededNormalConstants (bits + initialWeightGuardBits) :=
+  seededNormalConstants (DyadicBounds.rational 2 (Paired.width pairs) (bits + initialWeightGuardBits))
+
+/-- Use extra fractional bits for the radii and rotations. Round the two
+finished entries outward once onto the training grid. -/
+def initialWeightPairBoundsWithConstants {bits : ℕ} (constants : SeededNormalConstants (bits + initialWeightGuardBits))
+    (terms : ℕ) (seed : UInt32) (offset : ℕ) : Option (DyadicBounds bits × DyadicBounds bits) :=
+  (seededNormalPairBoundsWithConstants constants (terms + initialWeightGuardBits) seed offset).map fun (b, c) =>
+    (b.trimPrecision, c.trimPrecision)
 
 /-- Enclose a coordinate of the actual capri-mini initialization.
 Both groups use variance two divided by the real width. -/
 def initialWeightBounds {pairs depth : ℕ+} (bits terms : ℕ) (seed : UInt32)
     (i : Paired.Coordinate pairs depth) : Option (DyadicBounds bits) :=
-  seededNormalBounds (DyadicBounds.rational 2 (Paired.width pairs) bits) terms seed
-    (Paired.coordinateOffset i)
+  let offset := Paired.coordinateOffset i
+  (initialWeightPairBoundsWithConstants (initialWeightConstants pairs bits) terms seed offset).map fun b =>
+    if offset % 2 = 0 then b.1 else b.2
+
+theorem initialWeightBounds_eq_trim {pairs depth : ℕ+} (bits terms : ℕ) (seed : UInt32)
+    (i : Paired.Coordinate pairs depth) :
+    initialWeightBounds bits terms seed i =
+      (seededNormalBounds (.rational 2 (Paired.width pairs) (bits + initialWeightGuardBits))
+        (terms + initialWeightGuardBits) seed (Paired.coordinateOffset i)).map DyadicBounds.trimPrecision := by
+  unfold initialWeightBounds initialWeightPairBoundsWithConstants initialWeightConstants
+    seededNormalBounds seededNormalPairBounds
+  by_cases he : Paired.coordinateOffset i % 2 = 0 <;> simp [Option.map_map, Function.comp_def, he]
 
 theorem initialWeightBounds_sound {pairs depth : ℕ+} {bits terms : ℕ}
     {seed : UInt32} {i : Paired.Coordinate pairs depth} {b : DyadicBounds bits}
     (h : initialWeightBounds bits terms seed i = some b) :
     b.Holds (Paired.initialWeights pairs depth seed i) := by
-  apply seededNormalBounds_sound _ (NNReal.coe_nonneg _) h
-  have hw : 0 < (Paired.width pairs : ℤ) := by
-    exact_mod_cast (show 0 < Paired.width pairs by unfold Paired.width; positivity)
-  have hv := DyadicBounds.rational_sound 2 (Paired.width pairs) hw bits
-  simpa [Paired.initialVariance] using hv
+  rw [initialWeightBounds_eq_trim] at h
+  let variance := DyadicBounds.rational 2 (Paired.width pairs) (bits + initialWeightGuardBits)
+  cases hFine : seededNormalBounds variance (terms + initialWeightGuardBits) seed (Paired.coordinateOffset i) with
+  | none =>
+    simp only [variance] at hFine
+    simp [hFine] at h
+  | some fine =>
+    simp only [variance] at hFine
+    simp only [hFine, Option.map_some, Option.some.injEq] at h
+    subst b
+    apply DyadicBounds.trimPrecision_sound
+    apply seededNormalBounds_sound _ (NNReal.coe_nonneg _) hFine
+    have hw : 0 < (Paired.width pairs : ℤ) := by
+      exact_mod_cast (show 0 < Paired.width pairs by unfold Paired.width; positivity)
+    have hv := DyadicBounds.rational_sound 2 (Paired.width pairs) hw (bits + initialWeightGuardBits)
+    simpa [Paired.initialVariance] using hv
 
 example : (seededNormalBounds (.rational 1 6 128) 144 11 0).isSome = true := by decide
 

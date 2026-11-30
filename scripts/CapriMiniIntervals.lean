@@ -27,10 +27,10 @@ private def coordinates : List (Paired.Coordinate 6 8) :=
   embedding ++ ffn
 
 private def initialBox (bits : Nat) : IO (Array (DyadicBounds bits)) := do
-  let variance := DyadicBounds.rational 2 (Paired.width 6) bits
+  let constants := initialWeightConstants 6 bits
   let mut weights := Array.mkEmpty 2316
   for pair in [0:2316 / 2] do
-    let some (cosine, sine) := seededNormalPairBounds variance (bits + 16) 11 (2 * pair)
+    let some (cosine, sine) := initialWeightPairBoundsWithConstants constants (bits + 16) 11 (2 * pair)
       | throw (IO.userError s!"initial weight pair {pair} failed its range test")
     weights := (weights.push cosine).push sine
   return weights

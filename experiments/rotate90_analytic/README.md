@@ -1314,7 +1314,11 @@ extra precision during the root extraction and reconstruction. On the
 first eight seed-11 draws at 32,768 bits, this reduced the logarithm
 check from 41 seconds to 4.0 seconds and the maximum width from 196,617
 to six grid units. The initializer computes the radius and angle once
-per adjacent pair of weights.
+per adjacent pair of weights and reuses the unit rotations and standard
+deviation across pairs. It keeps 32 extra fractional bits until the final
+rounding onto the replay grid. At 96 bits, the widest of the 2,316
+seed-11 intervals fell from 3,598,872 grid units in `5fd8e5c5` to one.
+All 2,316 intervals also fit within one grid unit at 768 bits.
 
 ```sh
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniLogBench.lean 32768 8
@@ -1376,7 +1380,8 @@ LAKE_ARTIFACT_CACHE=false lake build Transformer.Rotate90
 LAKE_ARTIFACT_CACHE=false lake env lean --run scripts/CapriMiniIntervals.lean 768 --first-batch
 ```
 
-The largest width among the 2,316 seed-11 initial weight intervals is
+Before the initializer used extra fractional bits, the largest width among
+the 2,316 seed-11 initial weight intervals at 768 bits was
 4,332,611 grid units of 2⁻⁷⁶⁸. The largest probability interval in
 the synthetic softmax example is 44 grid units. Across the 512 training
 rows it is 72,876,486,945 grid units, less than 2⁻⁷³¹. The
