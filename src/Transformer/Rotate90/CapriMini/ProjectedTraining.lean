@@ -12,6 +12,8 @@ The model takes the gradient of mean full-vocabulary cross-entropy,
 with the native zero derivative at the ReLU kink. It reuses capri-mini's
 seeded split, batch order and scalar AdamW recurrence. The equations
 are in real arithmetic with an optimizer trajectory indexed by updates.
+Middle-layer replay uses the single-row adaptation of Capri's topology
+in `CapriMini.Replay`. The original experiment uses one pass.
 -/
 
 @[expose] public section
@@ -19,15 +21,16 @@ are in real arithmetic with an optimizer trajectory indexed by updates.
 namespace Transformer.Rotate90.CapriMini.Projected
 
 open Landscape.Neural
-open scoped BigOperators
 
 variable {pairs ffnWidth depth : ℕ+}
 
 /-- Cross-entropy averaged over the supplied modular-division table slots. -/
-noncomputable def batchLoss (batch : List (Fin 9312)) (w : Weights pairs ffnWidth depth) : ℝ :=
+noncomputable def batchLoss (batch : List (Fin 9312)) (w : Weights pairs ffnWidth depth)
+    (middlePasses : ℕ+ := 1) : ℝ :=
   (batch.map fun slot =>
     let row := SiLU.operands slot
-    crossEntropy (logit w row.1 row.2) (SiLU.quotient row)).sum / batch.length
+    crossEntropy (fun q => logit w row.1 row.2 q middlePasses) (SiLU.quotient row)).sum /
+      batch.length
 
 /-- The block tangent includes separate direct contributions from both projections. -/
 noncomputable def blockTangent (gain : ℝ)
@@ -45,45 +48,39 @@ noncomputable def blockTangent (gain : ℝ)
   fun i => dn i + gain * (dense down da i + dense dDown a i)
 
 /-- The tied embeddings contribute through the rotated input and the readout. -/
-noncomputable def logitTangent (w dw : Weights pairs ffnWidth depth) (a b : Token) :
-    Token → ℝ :=
+noncomputable def logitTangent (w dw : Weights pairs ffnWidth depth) (a b : Token)
+    (middlePasses : ℕ+ := 1) : Token → ℝ :=
   let gain := residualGain depth
   let input := tiedInput (embedding w) a b
   let dInput := tiedInput (embedding dw) a b
-  let layers := List.ofFn fun j : Fin (depth : ℕ) => j
-  let (x, dx) := layers.foldl (fun (x, dx) j =>
+  let (x, dx) := Replay.withTangent depth middlePasses (fun j (x, dx) =>
     let up := upMatrix w j
     let down := downMatrix w j
     (block gain up down x,
-      blockTangent gain up (upMatrix dw j) down (downMatrix dw j) x dx)) (input, dInput)
+      blockTangent gain up (upMatrix dw j) down (downMatrix dw j) x dx)) input dInput
   let h := rmsNorm epsilon x
   let dh := Paired.rmsTangent x dx
   fun q => tiedReadout (embedding w) dh q + tiedReadout (embedding dw) h q
 
 /-- Pair each coordinate's logit tangent with the full softmax residual. -/
-noncomputable def batchGradient (batch : List (Fin 9312)) (w : Weights pairs ffnWidth depth) :
-    Weights pairs ffnWidth depth := by
-  classical
-  exact fun k =>
-    let unit : Weights pairs ffnWidth depth := fun j => if j = k then 1 else 0
-    (batch.map fun slot =>
-      let row := SiLU.operands slot
-      let expLogit := fun q => Real.exp (logit w row.1 row.2 q)
-      let normalizer := ∑ q, expLogit q
-      let tangent := logitTangent w unit row.1 row.2
-      (∑ q, expLogit q / normalizer * tangent q) - tangent (SiLU.quotient row)).sum /
-      batch.length
+noncomputable def batchGradient (batch : List (Fin 9312)) (w : Weights pairs ffnWidth depth)
+    (middlePasses : ℕ+ := 1) : Weights pairs ffnWidth depth :=
+  Replay.gradientFromLogits (fun a b q => logit w a b q middlePasses)
+    (fun dw a b => logitTangent w dw a b middlePasses) batch
 
-/-- The projected model adds one shape hyperparameter to capri-mini's training settings. -/
+/-- The inner width and the total number of middle passes are independent. -/
 structure RunConfig extends CapriMini.RunConfig where
   ffnWidth : ℕ+
+  middlePasses : ℕ+ := 1
 
 /-- W32 Fast AdamW, as used in the depth-256 comparison, with a projected FFN. -/
 noncomputable def fast (ffnWidth : ℕ+) (depth : ℕ+ := 16) (seed : UInt32 := 11)
-    (budget : ℕ+ := 20000) : RunConfig :=
-  { toRunConfig := CapriMini.fast depth seed budget, ffnWidth }
+    (budget : ℕ+ := 20000) (middlePasses : ℕ+ := 1) : RunConfig :=
+  { toRunConfig := CapriMini.fast depth seed budget, ffnWidth, middlePasses }
 
 example : (fast 95 256 11 3000).ffnWidth = 95 := rfl
+
+example : (fast 95 256 11 3000 3).middlePasses = 3 := rfl
 
 /-- The clock and the two AdamW buffers belong to every trainable coordinate. -/
 structure RunState (cfg : RunConfig) where
@@ -106,7 +103,7 @@ noncomputable def initial (cfg : RunConfig) : Option (RunState cfg) := do
 noncomputable def stepFromBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg)
     (out : SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
   let (sampler, batch) := out
-  let gradient := batchGradient batch s.weights
+  let gradient := batchGradient batch s.weights cfg.middlePasses
   let p := cfg.adamw
   let rate := cfg.schedule.rate p.peakRate cfg.budget (completed + 1)
   let optimizer i :=

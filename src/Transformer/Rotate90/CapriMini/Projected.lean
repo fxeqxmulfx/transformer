@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMini.Defs
+public import Transformer.Rotate90.CapriMini.Replay
 
 /-!
 # capri-mini with an independent inner FFN width
@@ -57,14 +57,15 @@ noncomputable def block (gain : ℝ) (up : Paired.Channel pairs → Inner ffnWid
   fun i => n i + gain * dense down (activate up n) i
 
 /-- The projected capri-mini state after the final RMSNorm. -/
-noncomputable def hidden (w : Weights pairs ffnWidth depth) (a b : Token) :
-    Paired.Channel pairs → ℝ :=
+noncomputable def hidden (w : Weights pairs ffnWidth depth) (a b : Token)
+    (middlePasses : ℕ+ := 1) : Paired.Channel pairs → ℝ :=
   let input := tiedInput (embedding w) a b
-  let layers := List.ofFn fun j => (upMatrix w j, downMatrix w j)
-  rmsNorm epsilon (layers.foldl (fun x (up, down) => block (residualGain depth) up down x) input)
+  rmsNorm epsilon (Replay.primal depth middlePasses
+    (fun j => block (residualGain depth) (upMatrix w j) (downMatrix w j)) input)
 
-noncomputable def logit (w : Weights pairs ffnWidth depth) (a b q : Token) : ℝ :=
-  tiedReadout (embedding w) (hidden w a b) q
+noncomputable def logit (w : Weights pairs ffnWidth depth) (a b q : Token)
+    (middlePasses : ℕ+ := 1) : ℝ :=
+  tiedReadout (embedding w) (hidden w a b middlePasses) q
 
 /-- Parameter count for the rectangular FFN in “Inner FFN width at depth 256”
 of the experiment README. -/

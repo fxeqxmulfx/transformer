@@ -36,8 +36,10 @@ and FP64 changed 7 of 16 predictions on repeated-token inputs.
 capri-mini is the real width-32 Rotate90 model with mask 92 and Gaussian
 initialization with variance `2/32` for the embedding and original FFN.
 Its projected variant exposes the inner FFN width as a separate hyperparameter.
+The Lean models also expose the additive middle-layer pass budget for depths
+above three.
 [Model and launch commands](experiments/rotate90_analytic/README.md#capri-mini) ·
-[Projected model in Lean](src/Transformer/Rotate90/CapriMini/ProjectedTraining.lean)
+[Middle-layer loop](experiments/rotate90_analytic/README.md#middle-layer-loop)
 
 **Rotate90 with the same Peri-Norm feed-forward block peaked at 94.67% in
 one run and reached 100% in another.** With seed

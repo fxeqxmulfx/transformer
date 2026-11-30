@@ -806,6 +806,45 @@ for width in 32 64 128 256; do
 done
 ```
 
+#### Middle-layer loop
+
+The Lean model follows the [additive replay in Capri](../capri/README.md#middle-layer-loop).
+At depths `L <= 3` it applies each stored layer once. At depths `L > 3`
+the first and last layers run once, and layers 2 through `L-1` share their
+weights across `middlePasses` passes. This positive hyperparameter counts
+the first pass. Each pass restarts at the saved first-layer output. From
+the second pass onward, each middle layer receives the same additive
+message from the preceding pass's final state.
+
+```text
+gain = 1 / sqrt(2 * L)
+prelude = block(1, x)
+previous = none
+repeat middlePasses times:
+    x = prelude
+    for j = 2, …, L-1:
+        if previous exists:
+            x = x + gain * RMSNorm(previous)
+        x = block(j, x)
+    previous = x
+x = block(L, previous)
+```
+
+At `L > 3` this gives `2 + middlePasses * (L - 2)` block applications.
+The gain uses stored depth `L` for every block write and every message.
+The one-pass energy estimate above counts each stored block once.
+The gradient propagates through the saved prelude, the message RMSNorm
+and every use of a shared middle-layer weight.
+
+In Lean, `CapriMini.Replay.fast 3 256 11 3000` configures the original
+square FFN with three passes. `CapriMini.Projected.fast 64 256 11 3000 3`
+sets inner width 64 and the same pass budget independently. A pass budget
+of one gives the sequential model used by the native commands and the
+reported width comparison.
+[Replay topology](../../src/Transformer/Rotate90/CapriMini/Replay.lean) ·
+[Square FFN training](../../src/Transformer/Rotate90/CapriMini/ReplayTraining.lean) ·
+[Projected FFN training](../../src/Transformer/Rotate90/CapriMini/ProjectedTraining.lean)
+
 ### capri-mini minibatch SGD
 
 This run measures held-out recovery of modular division with a constant

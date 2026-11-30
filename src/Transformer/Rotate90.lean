@@ -13,6 +13,7 @@ public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
+public import Transformer.Rotate90.CapriMini.ReplayTraining
 public import Transformer.Rotate90.CapriMini.ProjectedTraining
 public import Transformer.Rotate90.CapriMini.AdamWBounds
 public import Transformer.Rotate90.CapriMini.ExpBounds
@@ -93,4 +94,6 @@ AdamW trajectories include W32 Fast, WSD and the W12 × 8 polish run.
 `CapriMini.Projected` adds an independent positive inner FFN width for
 the two-projection model. It specifies the native weight layout, the two
 fan-in variances and the real-arithmetic AdamW trajectory.
+Both block types admit additive middle-layer replay with a configurable
+pass budget at depths above three.
 -/
