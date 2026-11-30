@@ -125,3 +125,38 @@ fn gpu_fused_projected_queue_scores_at_the_interval_and_cap() -> Result<()> {
     }
     Ok(())
 }
+
+/// Masks spread evenly over the sweep, for a short profile of a full set of slots.
+#[test]
+#[ignore = "profile; requires NVIDIA CUDA"]
+fn gpu_projected_profile() -> Result<()> {
+    let cap = std::env::var("CAP").map_or(20, |v| v.parse().unwrap());
+    let slots = std::env::var("SLOTS").map_or(128, |v| v.parse().unwrap());
+    let shape = Shape {
+        layout: Layout::Projected64,
+        initialization: crate::initialization::Initialization::EMBEDDING_HE,
+        ..Shape::at_depth(256)
+    };
+    let count = super::super::run::slots_that_fit(slots, 256, Layout::Projected64) as u16;
+    let masks = (0..count).map(|i| Placement(i * 21 % Placement::PROJECTED_COUNT));
+    let mut record = Record::default();
+    let start = std::time::Instant::now();
+    run(
+        shape,
+        11,
+        cap,
+        AdamW::ABMOD32_FAST,
+        masks.collect(),
+        slots,
+        &mut record,
+    )?;
+    println!("{count} masks, {cap} updates: {:?}", start.elapsed());
+    Ok(())
+}
+
+#[test]
+#[ignore = "writes the PTX of the kernels"]
+fn dump_ptx() -> Result<()> {
+    std::fs::write(std::env::var("PTX_OUT")?, super::super::gpu::PTX)?;
+    Ok(())
+}

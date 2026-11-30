@@ -55,7 +55,7 @@ struct Slot {
 }
 
 /// Slots that fit the GPU's memory for a stack of `depth` layers, at most `wanted`.
-fn slots_that_fit(wanted: usize, depth: usize, layout: Layout) -> usize {
+pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout) -> usize {
     let w = gpu::W;
     let length = layout.parameters(depth);
     let floats = 6 * length // the weights, their moments, the best ones and two gradients

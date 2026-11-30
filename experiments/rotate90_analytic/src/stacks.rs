@@ -189,7 +189,10 @@ impl Stacks {
             tables: cuda.alloc(slots * gpu::TABLE)?,
             keys: cuda.alloc(slots * gpu::KEY_WORDS)?,
             class_tiles: cuda.alloc(slots * 128 * gpu::W)?,
-            matrix_tiles: cuda.alloc(slots * matrices * gpu::W * gpu::W)?,
+            matrix_tiles: cuda.alloc(match layout {
+                Layout::Square => slots * matrices * gpu::W * gpu::W,
+                Layout::Projected64 => 4,
+            })?,
             fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
             grads: cuda.alloc(2 * slots * length)?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
@@ -280,20 +283,31 @@ impl Stacks {
                 self.stride(),
                 self.channel_mean,
             )?;
-            self.kernels.weights(
-                grid,
-                self.fragments.ptr(),
-                self.params.ptr(),
-                self.stride(),
-                matrices,
-            )?;
-            self.kernels.tiles(
-                grid,
-                self.matrix_tiles.ptr(),
-                self.params.ptr(),
-                self.stride(),
-                matrices,
-            )?;
+            match self.layout {
+                Layout::Square => {
+                    self.kernels.weights(
+                        grid,
+                        self.fragments.ptr(),
+                        self.params.ptr(),
+                        self.stride(),
+                        matrices,
+                    )?;
+                    self.kernels.tiles(
+                        grid,
+                        self.matrix_tiles.ptr(),
+                        self.params.ptr(),
+                        self.stride(),
+                        matrices,
+                    )?;
+                }
+                Layout::Projected64 => self.kernels.tile_fragments(
+                    grid,
+                    self.fragments.ptr(),
+                    self.params.ptr(),
+                    self.stride(),
+                    matrices,
+                )?,
+            }
         }
         Ok(())
     }
@@ -319,7 +333,10 @@ impl Stacks {
                 self.tables.ptr(),
                 self.keys.ptr(),
                 self.fragments.ptr(),
-                self.matrix_tiles.ptr(),
+                match self.layout {
+                    Layout::Square => self.matrix_tiles.ptr(),
+                    Layout::Projected64 => self.params.ptr(),
+                },
                 self.class_tiles.ptr(),
                 self.masks.ptr(),
                 schedule.batches.at(0).tokens,

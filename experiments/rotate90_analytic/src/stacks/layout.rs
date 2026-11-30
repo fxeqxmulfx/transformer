@@ -29,37 +29,50 @@ impl Layout {
         step == cap || step.is_multiple_of(self.score_every())
     }
 
-    /// Convert the canonical row-major Up matrix to two consecutive W32 tiles.
-    /// Down already has this layout since its input dimension is the longer one.
+    /// The place in a projected tile of the weight from a channel to a column: the lanes of a warp
+    /// hold the eight channels `8 q + 2 c + o` each.
+    const fn tile_place(channel: usize, column: usize) -> usize {
+        let (block, lane, odd) = (channel / 8, channel % 8 / 2, channel % 2);
+        column * W + 8 * lane + 2 * block + odd
+    }
+
+    /// Convert the canonical row-major Up and Down to four W32 tiles, two of the columns of Up and
+    /// two of the rows of Down, in the order in which the kernels read them.
     pub(super) fn pack_projected(weights: &[f32]) -> Vec<f32> {
-        let mut packed = Vec::with_capacity(weights.len());
-        packed.extend_from_slice(&weights[..E]);
-        for layer in weights[E..].chunks_exact(4 * W * W) {
-            let (up, down) = layer.split_at(2 * W * W);
-            for tile in 0..2 {
-                for row in up.chunks_exact(2 * W) {
-                    packed.extend_from_slice(&row[tile * W..][..W]);
-                }
-            }
-            packed.extend_from_slice(down);
+        let mut packed = weights.to_vec();
+        for (to, from) in packed[E..]
+            .chunks_exact_mut(4 * W * W)
+            .zip(weights[E..].chunks_exact(4 * W * W))
+        {
+            Self::each_place(|canonical, place| to[place] = from[canonical]);
         }
         packed
     }
 
-    pub(super) fn unpack_projected(mut weights: Vec<f32>) -> Vec<f32> {
-        let mut canonical = vec![0.0; 2 * W * W];
-        for layer in weights[E..].chunks_exact_mut(4 * W * W) {
-            let (up, _) = layer.split_at_mut(2 * W * W);
-            for (tile, columns) in up.chunks_exact(W * W).enumerate() {
-                for (row, values) in canonical
-                    .chunks_exact_mut(2 * W)
-                    .zip(columns.chunks_exact(W))
-                {
-                    row[tile * W..][..W].copy_from_slice(values);
+    pub(super) fn unpack_projected(weights: Vec<f32>) -> Vec<f32> {
+        let mut canonical = weights.clone();
+        for (to, from) in canonical[E..]
+            .chunks_exact_mut(4 * W * W)
+            .zip(weights[E..].chunks_exact(4 * W * W))
+        {
+            Self::each_place(|canonical, place| to[canonical] = from[place]);
+        }
+        canonical
+    }
+
+    /// The index of every weight of a projected layer in the canonical order and in the tiles.
+    fn each_place(mut visit: impl FnMut(usize, usize)) {
+        for tile in 0..2 {
+            for channel in 0..W {
+                for column in 0..W {
+                    let place = Self::tile_place(channel, column);
+                    visit(channel * 2 * W + tile * W + column, tile * W * W + place);
+                    visit(
+                        (2 * W + tile * W + channel) * W + column,
+                        (2 + tile) * W * W + place,
+                    );
                 }
             }
-            up.copy_from_slice(&canonical);
         }
-        weights
     }
 }
