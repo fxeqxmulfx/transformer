@@ -1694,6 +1694,19 @@ At update 5,999 the resulting enclosure and the checked terminal table
 give convergence of the exact WSD run.
 [Segment and endpoint proofs](../../src/Transformer/Grokking/FiniteRecovery/CapriMiniReplaySegment.lean)
 
+The first minibatch certificate checks the seed-11 split and training
+shuffles in windows of 128 draws. Lean extracts the minibatch positions
+from the verified swaps and proves equality with `firstBatch`. Lean
+checked all 13,966 draws in 22.46 seconds at 3.2 GiB peak resident memory
+and reported only the standard axioms.
+
+```sh
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake build Transformer.Rotate90.CapriMini.InitialBatchTrace
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean --run \
+  scripts/CapriMiniEmitShuffleTrace.lean --seed11 128 > "$checkpoint_dir/Seed11FirstBatch.lean"
+LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 "$checkpoint_dir/Seed11FirstBatch.lean"
+```
+
 #### Training-set size at W12 × 8
 
 The division table contains 9,312 examples. Keep the 4,656 held-out
