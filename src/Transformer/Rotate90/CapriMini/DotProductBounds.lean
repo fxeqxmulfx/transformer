@@ -34,7 +34,7 @@ theorem dotBounds_sound {A B : C → DyadicBounds bits} {a b : C → ℝ}
   have h := divNat_sound hRaw (show 0 < (2 : ℕ) ^ bits by positivity)
   rw [hScale, mul_div_cancel_left₀ _ (scaleAt_pos bits).ne'] at h
   unfold dotBounds
-  simp only [divPow2_eq_divNat, Prod.fst_sum, Prod.snd_sum]
+  simp only [divPow2_eq_divNat, unroundedProduct_eq_endpoints, Prod.fst_sum, Prod.snd_sum]
   exact h
 
 example : (dotBounds (fun _ : Fin 2 => exact (-1) 8) (fun _ => exact 1 8)).Holds

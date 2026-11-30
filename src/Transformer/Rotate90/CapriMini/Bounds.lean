@@ -3,6 +3,7 @@ module
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Algebra.Order.BigOperators.Group.Finset
 public import Mathlib.Tactic
+public import Transformer.Rotate90.CapriMini.DyadicProductEndpoints
 
 /-!
 # Dyadic bounds for the capri-mini certificate
@@ -162,13 +163,13 @@ def lowerProduct (a b : DyadicBounds bits) : ℤ :=
 def upperProduct (a b : DyadicBounds bits) : ℤ :=
   max (max (a.lo * b.lo) (a.lo * b.hi)) (max (a.hi * b.lo) (a.hi * b.hi))
 
-/-- Compute both product endpoints on the squared grid, sharing the four products. -/
+/-- Compute the lower and upper product endpoints on the squared grid. -/
 def unroundedProduct (a b : DyadicBounds bits) : ℤ × ℤ :=
-  let ll := a.lo * b.lo
-  let lh := a.lo * b.hi
-  let hl := a.hi * b.lo
-  let hh := a.hi * b.hi
-  (min (min ll lh) (min hl hh), max (max ll lh) (max hl hh))
+  signedProductEndpoints a.lo a.hi b.lo b.hi
+
+theorem unroundedProduct_eq_endpoints (a b : DyadicBounds bits) :
+    unroundedProduct a b = (lowerProduct a b, upperProduct a b) :=
+  signedProductEndpoints_eq _ _ _ _
 
 private theorem mul_between {a b c d x y : ℝ} (hx : a ≤ x ∧ x ≤ b) (hy : c ≤ y ∧ y ≤ d) :
     min (min (a * c) (a * d)) (min (b * c) (b * d)) ≤ x * y ∧
@@ -208,7 +209,7 @@ def mul (a b : DyadicBounds bits) : DyadicBounds bits :=
 
 theorem mul_eq_div_scale (a b : DyadicBounds bits) :
     a.mul b = ⟨lowerProduct a b / S, ceilDiv (upperProduct a b) S⟩ := by
-  simp [mul, unroundedProduct, lowerProduct, upperProduct, divPow2_eq_divNat, divNat, scaleAt]
+  simp [mul, unroundedProduct_eq_endpoints, divPow2_eq_divNat, divNat, scaleAt]
 
 theorem mul_sound {a b : DyadicBounds bits} {x y : ℝ} (hx : a.Holds x) (hy : b.Holds y) :
     (mul a b).Holds (x * y) := by

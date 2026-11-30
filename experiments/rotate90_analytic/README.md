@@ -1487,7 +1487,8 @@ also multiplies the signed matrices from each block to the readout.
 It carries their shared inverse RMS factor separately and applies the
 product to the terminal cotangent once. Dot products round after
 accumulating all products on the squared dyadic grid. One sum accumulates
-both endpoints and reuses the four products that determine each range.
+both endpoints. For ordered intervals with a fixed sign on either
+operand, two corner products give the same extrema as all four.
 The rounding step uses signed right shifts that Lean proves equivalent
 to outward integer division.
 The block-by-block checker in `73fd79da` completed `96 --replay 4`
