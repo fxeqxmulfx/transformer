@@ -347,7 +347,7 @@ impl Stacks {
             return Err("the projected layout trains with AdamW".into());
         }
         let grid = Grid::new(self.slots as u32, gpu::TRAIN_THREADS as u32)
-            .with_shared((gpu::TRAIN_SHARED + gpu::LAYER_SHARED) as u32);
+            .with_shared(gpu::PROJECTED_SHARED as u32);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
             self.kernels.train_projected::<PROBE>(
