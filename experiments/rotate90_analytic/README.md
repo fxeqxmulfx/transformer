@@ -1550,6 +1550,12 @@ table and the residual matrices.
 LAKE_ARTIFACT_CACHE=false prlimit --as=10000000000 -- lake env lean -j1 -s 32768 --run scripts/CapriMiniDifferenceBench.lean
 ```
 
+The [signed block adjoint](../../src/Transformer/Rotate90/CapriMini/BlockAdjointSecantBounds.lean)
+combines the forward and reverse contributions from the current matrix
+offset before bounding them. At 4,096 fractional bits, the same three
+rows had 10–13% narrower maximum table-gradient intervals and 12–13%
+narrower maximum block-gradient intervals than in `c36d321f`.
+
 At 16,384 fractional bits and above, narrow intervals can also reuse
 one corner product and compute the other from the endpoint differences.
 The integer identity gives the same endpoints before rounding. In a
