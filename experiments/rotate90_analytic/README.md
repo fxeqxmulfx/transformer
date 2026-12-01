@@ -1121,6 +1121,65 @@ Use the original grid for its 126 completed runs, the earlier extension
 for depth 128 and seed 23 with masks 663 and 675, and the new
 `summary.csv` files for the other 160 runs.
 
+**Two more seeds for the eight masks retained by steps 1–9.** With only
+three seeds, the gap at 10,000 updates was three runs for both RMSNorm
+sites around ReLU. We chose seeds 29 and 31 before running the eight
+[retained masks](../../src/Transformer/Rotate90/Scale/ProjectedFirstNine.lean).
+The new seeds add 48 runs at depths 32, 64 and 128. Each run uses FFN
+width 32, the original optimizer and binary, and one held-out evaluation
+every ten updates. The run stops at the first measured 100% or at 10,000
+updates. The original three seeds and the two new seeds give 15 runs per
+mask, or 60 matched pairs per switch.
+
+The new seeds reach 100% in 43 of 48 runs. Across all five seeds the
+count is 108 of 120. At 10,000 updates the largest gap is for RMSNorm
+of the operand sum, with four more perfect runs when it is off. The
+off setting leads at each depth, with 20 versus 18 at depth 32, 19
+versus 18 at depth 64, and 17 versus 16 at depth 128.
+
+| RMSNorm site | Bit | New seeds off / on (out of 24 each) | All seeds off / on (out of 60 each) |
+| --- | ---: | ---: | ---: |
+| Before ReLU | 16 | 21 / 22 | 55 / 53 |
+| After ReLU | 32 | 22 / 21 | 53 / 55 |
+| Operand sum | 2048 | 23 / 20 | 56 / 52 |
+
+| Mask | New seeds reaching 100% (out of 6) | All seeds reaching 100% (out of 15) |
+| ---: | ---: | ---: |
+| 643 | 6 | 14 |
+| 659 | 5 | 13 |
+| 675 | 6 | 15 |
+| 691 | 6 | 14 |
+| 2691 | 5 | 13 |
+| 2707 | 6 | 13 |
+| 2723 | 4 | 13 |
+| 2739 | 5 | 13 |
+
+Both 675 and its pre-ReLU RMSNorm partner 691 reach 100% in all six new
+matched runs. Mask 691 gets there first in four. Across all 15 runs,
+only 675 reaches 100% every time. Turning on operand-sum RMSNorm alone
+in 675 gives mask 2723, which reaches 100% in four of the six new runs
+and 13 of 15 overall.
+
+With the original grid database available, run the following in Bash
+from `experiments/rotate90_analytic`. Use `first100` in the new and
+earlier summaries to compare runs at the same depth and seed.
+
+```sh
+set -euo pipefail
+out=runs/capri-projected-first-nine-seeds29-31-cap10000
+db=runs/capri-projected-embedding-grid-x1.sqlite3
+bin=target/release/rotate90-analytic
+masks=(643 659 675 691 2691 2707 2723 2739)
+read -r binary_hash _ < <(sha256sum "$bin")
+test "$binary_hash" = "$(sqlite3 -readonly "$db" 'SELECT binary_sha256 FROM build_info;')"
+for depth in 32 64 128; do
+    for seed in 29 31; do
+        "$bin" capri-projected-norms "$depth" "$seed" 10000 \
+            "$out/s${seed}-d${depth}" 32 "${masks[@]}"
+    done
+done
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
