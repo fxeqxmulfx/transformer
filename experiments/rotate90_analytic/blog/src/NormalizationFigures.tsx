@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, finalStateNorm, logitsNorm, noResidualGain,
-  postAdditionNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder,
+  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm, noResidualGain,
+  postAdditionNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeResidualNormOrder,
   sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -209,46 +209,6 @@ function ReadoutScale() {
   );
 }
 
-const embeddingModes = [
-  { normalized: false, label: "Raw rows" },
-  { normalized: true, label: "RMSNorm on all rows" },
-] as const;
-
-function EmbeddingOutcomes() {
-  return (
-    <div className="table-scroll" role="region" aria-label="Embedding normalization sweep results" tabIndex={0}>
-      <table className="article-table">
-        <caption>Embedding normalization sweep · seed 11 · cap 1,000 updates</caption>
-        <thead>
-          <tr>
-            <th scope="col">Depth</th>
-            <th scope="col">Embedding mode</th>
-            <th scope="col">Completed</th>
-            <th scope="col">≥99%</th>
-            <th scope="col">100%</th>
-            <th scope="col">Fastest to 100%</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sweepDepths.flatMap((depth) => embeddingModes.map(({ normalized, label }) => {
-            const { completed, reached99, reached100, fastest } = summarizeEmbeddingMode(depth, 11, normalized);
-            return (
-              <tr key={`${depth}/${label}`}>
-                <th scope="row">{depth}</th>
-                <td>{label}</td>
-                <td>{format.format(completed)} / 2,048</td>
-                <td>{completed ? format.format(reached99) : "—"}</td>
-                <td>{completed ? format.format(reached100) : "—"}</td>
-                <td>{fastest ? `${fastest.masks.join(", ")} · ${format.format(fastest.step)} updates` : "—"}</td>
-              </tr>
-            );
-          }))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 type MaskComparisonCell = ReturnType<typeof compareMaskBit>[number];
 
 function sumMaskComparisons(cells: readonly MaskComparisonCell[]) {
@@ -410,32 +370,35 @@ function PostAdditionRmsFigure() {
   );
 }
 
-function NormToggleResults({ bit, site, cells }: {
-  bit: number;
+function NormToggleResults({ change, site, cells, keep = "off", note }: {
+  change: string;
   site: string;
   cells: readonly MaskComparisonCell[];
+  keep?: "off" | "on";
+  note?: string;
 }) {
   const { pairs, onlyClear: onlyOff, onlySet: onlyOn, both } = sumMaskComparisons(cells);
-  const wins = cells.filter((cell) => cell.onlyClear > cell.onlySet).length;
+  const wins = cells.filter(({ onlyClear, onlySet }) => keep === "on" ? onlySet > onlyClear : onlyClear > onlySet).length;
 
   return (
     <>
       <p>
         Does {site} RMSNorm help training? Start with the remaining {format.format(2 * pairs / runsPerMask)} masks.
-        Match the runs at each depth and seed so that only bit {bit} changes.
+        Match the runs at each depth and seed so that {change}.
       </p>
       <p>
         With the norm off, <strong>{format.format(onlyOff + both)} of {format.format(pairs)}</strong> runs reached 100%.
         With it on, <strong>{format.format(onlyOn + both)} of {format.format(pairs)}</strong> did.
-        Turning it off produced more perfect runs in {wins} of {cells.length} seed and depth settings.
+        Turning it {keep} produced more perfect runs in {wins} of {cells.length} seed and depth settings.
       </p>
       <MaskComparisonTable cells={cells} label={`${site} RMSNorm results by depth`} clearLabel="RMSNorm off" setLabel="RMSNorm on" />
+      {note && <p>{note}</p>}
       <p>
         In {format.format(onlyOff)} matched pairs, only the run with the norm off reached 100%.
         In {format.format(onlyOn)} pairs, only the run with it on reached 100%, and both runs reached it in {format.format(both)} pairs.
       </p>
       <p>
-        Leave this norm off. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
+        Keep this RMSNorm {keep}. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
         {format.format(pairs)} runs.
       </p>
     </>
@@ -447,7 +410,7 @@ function SkipNormOutcomes() {
   return (
     <>
       <SkipRmsFigure />
-      <NormToggleResults bit={skipNorm} site="skip-path" cells={cells} />
+      <NormToggleResults change={`only bit ${skipNorm} changes`} site="skip-path" cells={cells} />
     </>
   );
 }
@@ -459,7 +422,7 @@ function PostAdditionOutcomes() {
   return (
     <>
       <PostAdditionRmsFigure />
-      <NormToggleResults bit={postAdditionNorm} site="post-addition" cells={cells} />
+      <NormToggleResults change={`only bit ${postAdditionNorm} changes`} site="post-addition" cells={cells} />
     </>
   );
 }
@@ -471,7 +434,7 @@ function LogitsNormOutcomes() {
   return (
     <>
       <ReadoutScale />
-      <NormToggleResults bit={logitsNorm} site="logit" cells={cells} />
+      <NormToggleResults change={`only bit ${logitsNorm} changes`} site="logit" cells={cells} />
     </>
   );
 }
@@ -529,7 +492,87 @@ function FinalStateOutcomes() {
   return (
     <>
       <FinalStateReadout />
-      <NormToggleResults bit={finalStateNorm} site="final-state" cells={cells} />
+      <NormToggleResults change={`only bit ${finalStateNorm} changes`} site="final-state" cells={cells} />
+    </>
+  );
+}
+
+function EmbeddingReadout() {
+  const [multiplier, setMultiplier] = useState(1);
+  const coordinate = 2 * multiplier;
+  const [a, b] = [[coordinate, coordinate], [1, 0]].map(([x, y]) => {
+    const rms = Math.hypot(x, y) / Math.sqrt(2);
+    const divisor = Math.sqrt(rms * rms + epsilon);
+    const score = 2 * x;
+    return { rms, normalizedRms: rms / divisor, score, normalizedScore: score / divisor };
+  });
+  const measurements = [
+    { label: "Input · E[a] RMS", raw: a.rms, normalized: a.normalizedRms },
+    { label: "Input · J E[b] RMS", raw: b.rms, normalized: b.normalizedRms },
+    { label: "Readout · score for a", raw: a.score, normalized: a.normalizedScore },
+    { label: "Readout · score for b", raw: b.score, normalized: b.normalizedScore },
+  ];
+  const winner = (scoreA: number, scoreB: number) => {
+    if (scoreA === scoreB) return "Tie";
+    return scoreA > scoreB ? "a" : "b";
+  };
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>One embedding table, two uses</figcaption>
+      <label className="analysis-slider">E[a] multiplier · {multiplier.toFixed(2)}×
+        <input type="range" min=".25" max="4" step=".05" value={multiplier} onChange={(event) => setMultiplier(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">
+        The raw rows are <strong>E[a] = ({coordinate.toFixed(2)}, {coordinate.toFixed(2)})</strong> and E[b] = (1, 0).
+        The example uses the same final state h = (2, 0) in both columns.
+      </p>
+      <table className="article-table readout-table" aria-label="Operand RMS and readout scores with embedding RMSNorm">
+        <thead>
+          <tr>
+            <th scope="col">Measurement</th>
+            <th scope="col">RMSNorm off</th>
+            <th scope="col">RMSNorm on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {measurements.map(({ label, raw, normalized }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td>{raw.toFixed(4)}</td>
+              <td>{normalized.toFixed(4)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Winning class</th>
+            <td><strong>{winner(a.score, b.score)}</strong></td>
+            <td><strong>{winner(a.normalizedScore, b.normalizedScore)}</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+      <p className="analysis-note">
+        In the readout, E[b] points in the same direction as h. With the row sizes nearly equal, b gets the larger dot product.
+      </p>
+    </figure>
+  );
+}
+
+function EmbeddingOutcomes() {
+  const cells = compareMaskBit(embeddingNormBits, {
+    on: downOutputNorm, off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm | logitsNorm | finalStateNorm,
+  });
+  return (
+    <>
+      <EmbeddingReadout />
+      <NormToggleResults
+        change="bits 1, 2, and 128 change together"
+        site="embedding"
+        cells={cells}
+        keep="on"
+        note="Most of the advantage comes from depths 32 and 64. At depth 128, the counts are close and the better setting depends on the seed."
+      />
     </>
   );
 }

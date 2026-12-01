@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 8,
+  minutes: 9,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -86,6 +86,15 @@ export const normalizationOrder: Article = {
         "Every class uses the same h. Dividing h by one positive number also divides all its scores by that number. Keep the class rows fixed and change the size of h. Which column's scores grow with it?",
       ],
       normalizationFigure: "final-state-outcomes",
+    },
+    {
+      title: "Should we normalize the embedding rows?",
+      paragraphs: [
+        "Take two rows of the shared embedding table, E[a] = (2, 2) and E[b] = (1, 0). The first has RMS 2 and the second has RMS about 0.707. Later these rows can also be class candidates. Hold the final state at h = (2, 0). Which candidate gets the larger score if both rows are brought close to RMS 1?",
+        "At the input the model adds E[a] to a quarter-turn of E[b]. At the readout it scores each candidate q by taking the dot product of h and E[q]. In this sweep a single switch turns RMSNorm on at all three reads. Each row has its own divisor.",
+        "Change the length of E[a]. The quarter-turn J leaves the denominator's RMS the same, so the first two rows in the figure show the sizes entering the operand sum. The last rows show how those same embeddings score when we hold h fixed.",
+      ],
+      normalizationFigure: "embedding-outcomes",
     },
   ],
 };

@@ -24,7 +24,6 @@ export const residualNormOrders = [
 ] as const;
 
 interface MaskResult {
-  readonly first99: number | undefined;
   readonly firstPerfect: number | undefined;
   readonly peakCorrect: number;
   readonly nonfiniteAt: number | undefined;
@@ -38,12 +37,11 @@ function collectResults() {
   const groups = new Map<string, Map<number, MaskResult>>();
   const [, ...rows] = snapshot.trimEnd().split(/\r?\n/);
   for (const row of rows) {
-    const [seed, depth, mask, peak, first99, firstPerfect, nonfiniteAt] = row.split(",");
+    const [seed, depth, mask, peak, , firstPerfect, nonfiniteAt] = row.split(",");
     const key = `${depth}/${seed}`;
     const group = groups.get(key) ?? new Map<number, MaskResult>();
     groups.set(key, group);
     group.set(Number(mask), {
-      first99: numberFrom(first99),
       firstPerfect: numberFrom(firstPerfect),
       peakCorrect: Number(peak),
       nonfiniteAt: numberFrom(nonfiniteAt),
@@ -111,24 +109,4 @@ export function summarizeResidualNormOrder() {
     }
   }
   return { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond };
-}
-
-export function summarizeEmbeddingMode(depth: SweepDepth, seed: number, normalized: boolean) {
-  const groups = results.get(`${depth}/${seed}`);
-  let completed = 0;
-  let reached99 = 0;
-  let reached100 = 0;
-  let fastest: { step: number; masks: number[] } | undefined;
-  for (const [mask, result] of groups ?? []) {
-    if (Boolean(mask & embeddingNormBits) !== normalized) continue;
-    completed++;
-    if (result.first99 !== undefined) reached99++;
-    const step = result.firstPerfect;
-    if (step === undefined) continue;
-    reached100++;
-    if (!fastest || step < fastest.step) fastest = { step, masks: [mask] };
-    else if (step === fastest.step) fastest.masks.push(mask);
-  }
-  fastest?.masks.sort((a, b) => a - b);
-  return { completed, reached99, reached100, fastest };
 }
