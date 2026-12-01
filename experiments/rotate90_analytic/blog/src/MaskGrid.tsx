@@ -45,10 +45,14 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
 }) {
   const channels = `${width} channels`;
   const projection = `${width} → ${width}`;
-  const normalizeEmbeddings = Boolean(bits & embeddingNormBits);
-  const embedding = (index: string) => normalizeEmbeddings ? `RMSNorm(E[${index}])` : `E[${index}]`;
-  const norm = (bit: number, label: string) => (
-    <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(bit)}>
+  const norm = (bit: number, label: string, switchedBits = bit) => (
+    <button
+      className="mask-node mask-norm"
+      type="button"
+      aria-pressed={Boolean(bits & bit)}
+      aria-description={switchedBits === embeddingNormBits ? "Toggles RMSNorm for all three embedding reads." : undefined}
+      onClick={() => toggle(switchedBits)}
+    >
       <span>RMSNorm <small>{label}</small></span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
@@ -57,20 +61,15 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
   return (
     <div className="mask-graph" role="group" aria-label="Model data flow">
       <section className="mask-stage" aria-label="Model input">
-        <div className="mask-stage-head">
-          <h3>Model input</h3>
-          <div className="mask-choices">
-            <button type="button" aria-pressed={normalizeEmbeddings} onClick={() => toggle(embeddingNormBits)}>
-              Normalize all embedding rows
-            </button>
-          </div>
-        </div>
+        <div className="mask-stage-head"><h3>Model input</h3></div>
         <GraphPair>
           <div className="mask-lane">
-            <Operation dimensions={channels}>Numerator {embedding("a")}</Operation>
+            <Operation dimensions={channels}>Numerator E[a]</Operation>
+            {norm(1, "Numerator embedding", embeddingNormBits)}
           </div>
           <div className="mask-lane">
-            <Operation dimensions={channels}>Denominator {embedding("b")}</Operation>
+            <Operation dimensions={channels}>Denominator E[b]</Operation>
+            {norm(2, "Denominator embedding", embeddingNormBits)}
             <Operation dimensions={channels}>Rotate by J</Operation>
           </div>
         </GraphPair>
@@ -123,7 +122,8 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
             {norm(finalStateNorm, "Final hidden state")}
           </div>
           <div className="mask-lane">
-            <Operation dimensions={`${classCount} × ${width}`}>Class embeddings {embedding("q")}</Operation>
+            <Operation dimensions={`${classCount} × ${width}`}>Class embeddings E[q]</Operation>
+            {norm(128, "Class embeddings", embeddingNormBits)}
           </div>
         </GraphPair>
         <div className="mask-chain">

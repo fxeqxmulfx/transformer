@@ -159,7 +159,7 @@ export const normalizationOrder: Article = {
     {
       title: "What if all three reads use normalized rows?",
       paragraphs: [
-        "Start with the graph's opening configuration, mask 852 at depth 128, and click Normalize all embedding rows. Look for the change in the numerator, the denominator, and the class embeddings in the readout. The mask becomes 983. All three reads now divide each row by its own RMS. The combined-input switch can still resize the sum after addition.",
+        "Start with the graph's opening configuration, mask 852 at depth 128, and click the RMSNorm node under the numerator embedding. The nodes under the denominator and class embeddings light up too. The mask becomes 983. Clicking any of the three switches toggles all three together. With the switches on, each read divides its row by that row's own RMS. The combined-input switch can still resize the sum after addition.",
         "The previous grid kept both operand rows raw and varied the class norm. It supplies the raw-row runs below. The next comparison pairs each raw mask with its all-normalized partner at the same depth, using the same split, initialization, and batch order. That gives 2,048 pairs at each of depths 32, 64, and 128, with ReLU, width 32, and a budget of 1,000 updates per mask.",
       ],
       normalizationFigure: "embedding-outcomes",
