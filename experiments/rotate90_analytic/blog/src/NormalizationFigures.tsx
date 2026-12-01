@@ -379,6 +379,7 @@ function NormToggleResults({ change, site, cells, keep = "off", note }: {
 }) {
   const { pairs, onlyClear: onlyOff, onlySet: onlyOn, both } = sumMaskComparisons(cells);
   const wins = cells.filter(({ onlyClear, onlySet }) => keep === "on" ? onlySet > onlyClear : onlyClear > onlySet).length;
+  const remainingMasks = pairs / runsPerMask;
 
   return (
     <>
@@ -394,13 +395,13 @@ function NormToggleResults({ change, site, cells, keep = "off", note }: {
       <MaskComparisonTable cells={cells} label={`${site} RMSNorm results by depth`} clearLabel="RMSNorm off" setLabel="RMSNorm on" />
       {note && <p>{note}</p>}
       <p>
-        In {format.format(onlyOff)} matched pairs, only the run with the norm off reached 100%.
+        {onlyOff > 0 && <>In {format.format(onlyOff)} matched pairs, only the run with the norm off reached 100%.</>}
         {onlyOn > 0
           ? <> In {format.format(onlyOn)} pairs, only the run with it on reached 100%, and both runs reached it in {format.format(both)} pairs.</>
           : <> All {format.format(both)} runs that reached 100% with the norm on have a successful match with it off.</>}
       </p>
       <p>
-        Keep this RMSNorm {keep}. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
+        Keep this RMSNorm {keep}. That takes us to <strong>{format.format(remainingMasks)} {remainingMasks === 1 ? "mask" : "masks"}</strong> and{" "}
         {format.format(pairs)} runs.
       </p>
     </>
@@ -756,6 +757,88 @@ function FfnInputOutcomes() {
   );
 }
 
+function PostReluFigure() {
+  const [secondUp, setSecondUp] = useState(-1);
+  const activated = Math.max(secondUp, 0);
+  const reluRms = Math.hypot(2, activated) / Math.sqrt(2);
+  const divisor = Math.sqrt(reluRms * reluRms + epsilon);
+  const scale = 1 / Math.sqrt(2 * exampleDepth);
+  const columns = [1, divisor].map((factor) => {
+    const x = 2 / factor;
+    const y = activated / factor;
+    const downRms = Math.hypot(x + y, x - y) / Math.sqrt(2);
+    return { input: `(${x.toFixed(2)}, ${y.toFixed(2)})`, downRms, updateRms: scale * normalizedRms(downRms) };
+  });
+  const stages = [
+    { label: "Input to Down", values: columns.map(({ input }) => input) },
+    { label: "Down output RMS", values: columns.map(({ downRms }) => downRms.toFixed(4)) },
+    { label: "Update RMS at addition", values: columns.map(({ updateRms }) => updateRms.toFixed(4)) },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>From the ReLU output to the residual update</figcaption>
+      <label className="analysis-slider">Second Up coordinate · {secondUp.toFixed(2)}
+        <input type="range" min="-2" max="4" step=".05" value={secondUp} onChange={(event) => setSecondUp(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">
+        ReLU yields <strong>(2.00, {activated.toFixed(2)})</strong>. RMSNorm at this site divides both coordinates by{" "}
+        <strong>{divisor.toFixed(4)}</strong>.
+      </p>
+      <table className="article-table readout-table" aria-label="FFN activations and update RMS with RMSNorm after ReLU">
+        <thead>
+          <tr>
+            <th scope="col">Stage</th>
+            <th scope="col">RMSNorm off</th>
+            <th scope="col">RMSNorm on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stages.map(({ label, values }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {values.map((value, column) => <td key={column}>{value}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="residual-rms-explanation">
+        When the second coordinate starts contributing to RMS, the first coordinate entering Down falls in the normalized column.
+        The later RMSNorm brings the update sizes close together.
+      </p>
+      <p className="analysis-note">
+        For this example Down maps (u, v) to (u + v, u − v). The output of Down is then normalized and scaled at depth {exampleDepth}.
+      </p>
+    </figure>
+  );
+}
+
+function PostReluOutcomes() {
+  const fixedOn = downOutputNorm | embeddingNormBits;
+  const selectedMask = fixedOn | postReluNorm;
+  const cells = compareMaskBit(postReluNorm, {
+    on: fixedOn,
+    off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm | logitsNorm | finalStateNorm
+      | combinedInputNorm | preReluNorm | ffnInputNorm,
+  });
+  return (
+    <>
+      <PostReluFigure />
+      <NormToggleResults
+        change={`only bit ${postReluNorm} changes between masks ${fixedOn} and ${selectedMask}`}
+        site="post-ReLU"
+        cells={cells}
+        keep="on"
+        note="The two additional successes come from seed 17 at depths 32 and 128. At depth 128 and seed 23, both runs fall short of 100%. Their peaks are 4,651 of 4,656 for mask 643 and 2,309 of 4,656 for mask 675."
+      />
+      <p>
+        Mask <strong>{selectedMask}</strong> normalizes the three embedding reads. In each block it normalizes the ReLU
+        output and the Down output, then scales the update by 1/√(2L) before adding it to the incoming state.
+      </p>
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-norm-order": ResidualNormOrder,
   "embedding-outcomes": EmbeddingOutcomes,
@@ -767,6 +850,7 @@ export const normalizationFigures = {
   "operand-sum-outcomes": OperandSumOutcomes,
   "pre-relu-outcomes": PreReluOutcomes,
   "ffn-input-outcomes": FfnInputOutcomes,
+  "post-relu-outcomes": PostReluOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;

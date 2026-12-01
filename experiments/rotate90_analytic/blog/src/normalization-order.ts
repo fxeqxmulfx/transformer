@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 12,
+  minutes: 13,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -119,6 +119,14 @@ export const normalizationOrder: Article = {
         "This switch resizes the copy that goes to Up. The skip path carries the original state in both columns. Change the incoming RMS and follow the two paths to the addition.",
       ],
       normalizationFigure: "ffn-input-outcomes",
+    },
+    {
+      title: "Should we normalize after ReLU?",
+      paragraphs: [
+        "Suppose Up produces (2, −1). ReLU takes it to (2, 0). The RMSNorm here sees those two output values, including the zero. What happens to the first entry into Down when the second coordinate starts coming through ReLU?",
+        "Move the second Up coordinate through zero. As that coordinate becomes positive, it starts contributing to the divisor for both coordinates. Follow the two cases through Down to the size of the update at the addition.",
+      ],
+      normalizationFigure: "post-relu-outcomes",
     },
   ],
 };
