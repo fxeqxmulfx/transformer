@@ -2,7 +2,7 @@ import type { Article } from "./articles.ts";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
-  title: "Normalization order matters",
+  title: "Normalization order and residual scaling",
   lead: "Pre-Norm, Post-Norm, and Peri-Norm put the same operation in different places. A 74-mask replay shows what moving that operation can change at 128 and 256 layers.",
   topic: "experiments",
   date: "2026-12-01",
@@ -42,7 +42,8 @@ export const normalizationOrder: Article = {
       title: "Peri-Norm across the stack",
       paragraphs: [
         "Kim et al. define Peri-LN around each attention or MLP sublayer in §3.3. They also normalize the final hidden state and make the initial embedding norm optional. In the Rotate90 graph, the initial norm acts once on the sum of the numerator embedding and the rotated denominator embedding.",
-        "Peri block (516) applies the two FFN norms. Peri + final (580) also normalizes the final hidden state. Peri + input + final (2628) adds the optional norm on the combined input. Appendix G.5 compares Peri-LN with and without that initial norm. The paper also studies QK normalization in the attention sublayer in Appendix G.7 and Appendix H.",
+        "The Peri-Norm presets apply the two FFN norms (516), add the final hidden-state norm (580), or add both the final and optional combined-input norms (2628). Appendix G.5 compares Peri-LN with and without that initial norm. The paper also studies QK normalization in the attention sublayer in Appendix G.7 and Appendix H.",
+        "The graph offers the same three choices for Pre-Norm and Post-Norm. For Post-Norm, the final-state option adds a separate RMSNorm before scoring, after the last block's post-addition RMSNorm.",
       ],
       source: { label: "Kim et al., Peri-LN, §3.3 and Appendices G.5, G.7 and H", href: "https://arxiv.org/pdf/2502.02732v3#page=4" },
     },

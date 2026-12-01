@@ -372,9 +372,14 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 .mask-id strong { font-size: 1.42rem; font-variant-numeric: tabular-nums; }
 .mask-id small { grid-column: 1 / -1; font-size: .75rem; }
-.mask-presets { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .22rem; }
+.mask-presets { width: 100%; table-layout: fixed; border-spacing: .2rem; font-size: .75rem; }
+.mask-presets caption { padding-bottom: .2rem; text-align: left; font-size: .84rem; font-weight: 650; }
+.mask-presets th, .mask-presets td { padding: 0; }
+.mask-presets th:first-child { width: 32%; text-align: left; white-space: nowrap; }
+.mask-presets thead { color: var(--muted); font-size: .7rem; }
+.mask-presets th { font-weight: 650; }
 .mask-presets button {
-  grid-column: span 2;
+  width: 100%;
   min-height: 2.2rem;
   padding: .25rem .1rem;
   border: 1px solid #b7c9bf;
@@ -383,8 +388,8 @@ h1, h2, h3, p, figure { margin: 0; }
   color: var(--accent);
   font-size: .75rem;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
-.mask-presets button:nth-child(n + 4) { grid-column: span 3; }
 .mask-presets button:hover { border-color: var(--accent); background: #e8efe4; }
 .mask-presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .mask-results { font-size: .8rem; }
@@ -402,7 +407,14 @@ h1, h2, h3, p, figure { margin: 0; }
 .mask-results small { grid-column: 1 / -1; }
 .mask-results small, .mask-results p { color: var(--muted); }
 .mask-results p { font-size: .72rem; }
-.mask-training { padding-top: .5rem; border-top: 1px solid var(--line); font-size: .76rem; }
+.mask-training {
+  margin-top: 1rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  background: var(--panel);
+  font-size: .84rem;
+}
 .mask-training summary { color: var(--accent); font-weight: 650; cursor: pointer; }
 .mask-training dl { margin: .45rem 0 0; line-height: 1.4; }
 .mask-training dt { margin-top: .35rem; font-weight: 650; }
@@ -521,6 +533,8 @@ h1, h2, h3, p, figure { margin: 0; }
   font-size: .8rem;
   line-height: 1.25;
 }
+.mask-operation, .mask-activations .mask-node { flex-direction: column; gap: .1rem; }
+.mask-dimensions { font-size: .68rem; font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }
 .mask-norm {
   justify-content: space-between;
   gap: .3rem;
