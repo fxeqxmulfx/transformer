@@ -8,13 +8,15 @@ export const topics = {
 } as const;
 
 export type Topic = keyof typeof topics;
+type UtcTimestamp = `${number}-${number}-${number}T${number}:${number}:${number}Z`;
 
 export interface Article {
   readonly id: string;
   readonly title: string;
   readonly lead: string;
   readonly topic: Topic;
-  readonly date: string;
+  readonly createdAt: UtcTimestamp;
+  readonly updatedAt: UtcTimestamp;
   readonly minutes: number;
   readonly sections: readonly {
     readonly title: string;

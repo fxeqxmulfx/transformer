@@ -5,7 +5,8 @@ export const modularDivision: Article = {
   title: "a / b mod 97 = q",
   lead: "Double a whole number and ask for a remainder of 1. That puzzle opens up a table of 9,312 answers.",
   topic: "methods",
-  date: "2026-12-01",
+  createdAt: "2026-12-01T21:17:25Z",
+  updatedAt: "2026-12-01T21:17:25Z",
   minutes: 4,
   sections: [
     {

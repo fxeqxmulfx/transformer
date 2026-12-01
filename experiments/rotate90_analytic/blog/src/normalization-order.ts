@@ -23,7 +23,8 @@ export const normalizationOrder: Article = {
   title: "Normalization order and residual scaling",
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
-  date: "2026-12-01",
+  createdAt: "2026-12-01T21:17:25Z",
+  updatedAt: "2026-12-01T21:17:25Z",
   minutes: 30,
   sections: [
     {

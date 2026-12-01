@@ -10,13 +10,6 @@ import type { Store } from "./store.ts";
 
 type Send = (message: Message) => void;
 
-const dateFormat = new Intl.DateTimeFormat("en", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 function Wordmark() {
   return (
     <>
@@ -27,10 +20,12 @@ function Wordmark() {
 }
 
 function Byline({ article }: { article: Article }) {
+  const formatUtc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC");
+
   return (
     <p className="byline">
-      <time dateTime={article.date}>{dateFormat.format(new Date(article.date))}</time>
-      <span aria-hidden="true">·</span>
+      <span>Created <time dateTime={article.createdAt}>{formatUtc(article.createdAt)}</time></span>
+      <span>Updated <time dateTime={article.updatedAt}>{formatUtc(article.updatedAt)}</time></span>
       <span>{article.minutes} min read</span>
     </p>
   );

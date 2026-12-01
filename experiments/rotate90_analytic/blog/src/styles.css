@@ -53,7 +53,8 @@ h1, h2, h3, p, figure { margin: 0; }
 .site-nav button[aria-current], .site-nav button:hover { color: var(--ink); }
 .site-nav button[aria-current] { box-shadow: 0 1px 0 var(--accent); }
 
-.byline { display: flex; align-items: baseline; gap: .5rem; color: var(--muted); font-size: .83rem; line-height: 1.5; }
+.byline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; color: var(--muted); font-size: .83rem; line-height: 1.5; }
+.byline time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .journal { width: min(100%, 44rem); margin: clamp(2rem, 6vw, 4rem) auto 4rem; }
 .journal-head { display: grid; gap: .65rem; }
