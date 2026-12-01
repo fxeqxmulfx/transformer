@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Lean in `src/` formalizes the manuscripts in `papers/` (gitignored; `./run.py papers`
-fetches missing ones; read them there, not on the web). The lab in `python/` runs the
-experiments in `experiments/`. `./run.py` runs every task.
+fetches missing ones; read them there, not on the web). Experiments are in
+`experiments/`. `./run.py` runs the Lean tasks.
 
 ## Current user override (2026-11-07)
 
@@ -10,9 +10,11 @@ experiments in `experiments/`. `./run.py` runs every task.
   regression suites. Use Rust/Kernite for experiments and native tooling.
 - Invoke Lean directly with `LAKE_ARTIFACT_CACHE=false`: `lake build`,
   `lake env lean scripts/Axioms.lean`, and the applicable Lean checks.
-- This instruction supersedes the `./run.py`, `uv` and Python-suite requirements
-  below. Existing Python sources remain reference material. Keep `INDEX.md`
-  generated; use or port a native generator when regeneration is next needed.
+- This instruction supersedes the `./run.py` requirements below. The Python lab,
+  the optimizer package, `review/` and the root plans were deleted on 2026-12-02
+  and remain in Git history up to `fb8d3dc51`; the Python sources that import them
+  no longer run and remain reference material. Keep `INDEX.md` generated; use or
+  port a native generator when regeneration is next needed.
 
 ## Always
 
@@ -61,8 +63,8 @@ experiments in `experiments/`. `./run.py` runs every task.
   One that trains nothing may leave out the large archived outputs: add
   `--no-checkout`, then run
   `git sparse-checkout set --no-cone '/*' '!/experiments/archive/'` and
-  `git checkout` in it. Keep active experiment sources local: Python tests import
-  them. Do not replace `experiments/` with a link to another checkout.
+  `git checkout` in it. Keep active experiment sources local. Do not replace
+  `experiments/` with a link to another checkout.
   `agent-kanban` and `dt` find their files from there.
 - A worktree's ignored files die with it: link its `papers`, the `packagesDir`
   in its `lake-manifest.json`, and the `runs` of every experiment it trains to the
@@ -127,43 +129,22 @@ experiments in `experiments/`. `./run.py` runs every task.
   every `src/` change.
 - Iterate with `lake build Transformer.<Module>`. Before committing: `lake build`,
   `./run.py audit`, `./run.py index`, `./run.py forbidden`.
-  `./run.py verify` runs these mandatory checks and the Python suite.
+  `./run.py verify` runs these mandatory checks and the optimizer parity checks.
 - Strict lint is optional by the user's later instruction on 2026-10-19 and
   does not run in `verify`. `./run.py lint` retains the manual command
   `lake --wfail lint --builtin-lint --linters=linter.all --code-quality`.
-  Its previous failures remain recorded in `review/dependency_update.md`.
+  Its previous failures remain recorded in Git history:
+  `git show fb8d3dc51:review/dependency_update.md`.
 - `./run.py kernel` (`lake check`) is optional while the existing 39 unfinished
   statements remain. The user explicitly retained them on 2026-10-19; do not
   remove them or present them as proved to obtain a green kernel check.
 - A Mathlib bump fixes its deprecations in the same commit.
 
-## Python
+## Experiments
 
-- Experiment: `experiments/<name>/experiment.py` and `README.md`, and a row in
-  `experiments/README.md`. The file: `from lab.dsl import *`, then
-  `experiments = {label: Experiment(...)}`; variants by `swap(base, "path", value)`,
-  `substitute(base, Block, block)`, `grid`, never by flags. `./run.py blocks` lists
-  the words.
+- `experiments/<name>/` has a `README.md` and a row in `experiments/README.md`. Runs
+  go to `runs/<label>/` beside the sources (gitignored).
 - README: the question, a table of how the runs differ, what they found.
-- `./run.py check experiments/<name>`, `show … <label>`, `run … [labels]`,
-  `report … [labels]`, `profile … <label>`. `run` trains into `runs/<label>/` beside
-  the file (gitignored) and resumes on rerun; `report` prints JSON; `profile` trains
-  one run afresh under Scalene.
-- `EXPERIMENT_PLAN.md` is the plan; obey its status.
-- New block: spec in `python/src/lab/domain/`, PyTorch in `infrastructure/`, word in
-  `dsl.py`, test in `python/tests/`. Layers domain → application → infrastructure →
-  interfaces import only their own or earlier ones; third-party packages only in the
-  last two.
-- A block's docstring cites its source (paper §, Lean declaration, ported module and
-  commit) and every deviation from it.
-- uv only through `./run.py` or plain `uv run --locked` inside `python/`; never
-  `--active`, never at the root.
-- Before committing: `./run.py test`.
-- Historical numerical references are bundled in `python/tests/references/sources/`;
-  measured benchmark sources are frozen in `scripts/fixtures/optimizer_benchmark/`.
-  `./run.py references` checks their hashes without Git or another checkout.
-  Only an explicit `./run.py references --rebuild` needs the pinned Git history;
-  never regenerate references from the implementation under test.
 
 ## Field Notes site architecture
 
