@@ -103,7 +103,7 @@ private theorem exampleLogits (eps gain amplitude : ℝ) (downOutput afterScale 
       (∑ i, state i * axis channel i) = state channel := by
     rw [Finset.sum_eq_single channel (fun i _ hi => by simp [axis, hi]) (by simp)]
     simp [axis]
-  unfold projectedLogits
+  unfold projectedLogits projectedLastState
   simp only [normAt_false, hin, exampleLayers, List.foldl_append,
     idle_prefix, List.foldl_cons, List.foldl_nil, tiedReadout, active_state]
   by_cases h0 : q = 0

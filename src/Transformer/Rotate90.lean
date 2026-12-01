@@ -10,6 +10,7 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.ProjectedFinalNorm
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
 public import Transformer.Rotate90.Scale.ProjectedModel
 public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
@@ -105,6 +106,8 @@ Post-addition RMSNorm preserves logit order in the otherwise unnormalized
 ReLU stack, and can change the prediction with FFN-input RMSNorm held on.
 Logit RMSNorm preserves all score comparisons and ties at fixed weights.
 Its shared divisor changes softmax odds and can increase the row loss.
+Final-state RMSNorm preserves logit order and ties, with a divisor that
+can depend on hidden coordinates invisible to the tied readout.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

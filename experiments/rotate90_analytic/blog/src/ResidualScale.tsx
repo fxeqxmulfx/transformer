@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, logitsNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
+  afterResidualGain, compareMaskBit, downOutputNorm, finalStateNorm, logitsNorm, noResidualGain,
+  postAdditionNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -140,14 +141,50 @@ function classProbabilities(scores: readonly number[]) {
   return weights.map((weight) => weight / total);
 }
 
+function LogitComparisonTable({ raw, normalized, label }: {
+  raw: readonly number[];
+  normalized: readonly number[];
+  label: string;
+}) {
+  const probability = classProbabilities(raw);
+  const normalizedProbability = classProbabilities(normalized);
+
+  return (
+    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <table className="article-table">
+        <thead>
+          <tr>
+            <th scope="col">Answer</th><th scope="col">Raw logit</th><th scope="col">Normalized logit</th>
+            <th scope="col">Probability off</th><th scope="col">Probability on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {raw.map((score, i) => (
+            <tr key={i}>
+              <th scope="row">{i === 0 ? "0 (target)" : i}</th>
+              <td>{score.toFixed(3)}</td><td>{normalized[i].toFixed(3)}</td>
+              <td>{(100 * probability[i]).toFixed(2)}%</td>
+              <td>{(100 * normalizedProbability[i]).toFixed(2)}%</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colSpan={3}>Target cross-entropy</th>
+            <td>{(-Math.log(probability[0])).toFixed(4)}</td>
+            <td>{(-Math.log(normalizedProbability[0])).toFixed(4)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
 function NormalizedLogits() {
   const [multiplier, setMultiplier] = useState(1);
   const raw = [2 * multiplier, multiplier, 0];
   const meanSquare = raw.reduce((sum, score) => sum + score ** 2, 0) / raw.length;
   const divisor = Math.sqrt(meanSquare + epsilon);
-  const normalized = raw.map((score) => score / divisor);
-  const probability = classProbabilities(raw);
-  const normalizedProbability = classProbabilities(normalized);
 
   return (
     <figure className="analysis-figure">
@@ -157,33 +194,29 @@ function NormalizedLogits() {
           onChange={(event) => setMultiplier(Number(event.target.value))} />
       </label>
       <p className="analysis-note">RMSNorm divisor · {divisor.toFixed(4)}</p>
-      <div className="table-scroll" role="region" aria-label="Three-class softmax comparison" tabIndex={0}>
-        <table className="article-table">
-          <thead>
-            <tr>
-              <th scope="col">Answer</th><th scope="col">Raw logit</th><th scope="col">Normalized logit</th>
-              <th scope="col">Probability off</th><th scope="col">Probability on</th>
-            </tr>
-          </thead>
-          <tbody>
-            {raw.map((score, i) => (
-              <tr key={i}>
-                <th scope="row">{i === 0 ? "0 (target)" : i}</th>
-                <td>{score.toFixed(3)}</td><td>{normalized[i].toFixed(3)}</td>
-                <td>{(100 * probability[i]).toFixed(2)}%</td>
-                <td>{(100 * normalizedProbability[i]).toFixed(2)}%</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" colSpan={3}>Target cross-entropy</th>
-              <td>{(-Math.log(probability[0])).toFixed(4)}</td>
-              <td>{(-Math.log(normalizedProbability[0])).toFixed(4)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <LogitComparisonTable raw={raw} normalized={raw.map((score) => score / divisor)}
+        label="Three-class softmax comparison" />
+    </figure>
+  );
+}
+
+function NormalizedFinalState() {
+  const [second, setSecond] = useState(0);
+  const raw = [2, 1, 0];
+  const divisor = Math.sqrt((4 + second ** 2) / 2 + epsilon);
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Can a hidden coordinate change the logits without entering a class dot product?</figcaption>
+      <label className="analysis-slider">Final state (2, {second.toFixed(2)})
+        <input type="range" min="0" max="4" step=".05" value={second}
+          onChange={(event) => setSecond(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">
+        Final-state RMSNorm divisor · {divisor.toFixed(4)}. Logit RMSNorm is off in this example.
+      </p>
+      <LogitComparisonTable raw={raw} normalized={raw.map((score) => score / divisor)}
+        label="Final-state RMSNorm readout comparison" />
     </figure>
   );
 }
@@ -269,6 +302,16 @@ const comparisons = {
     clearText: "with RMSNorm off",
     setText: "with RMSNorm on",
     rank: "the sixth-largest gap among the switches",
+  },
+  finalState: {
+    ...fullSweep(finalStateNorm),
+    Figure: NormalizedFinalState,
+    heading: "Final-state RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the seventh-largest gap among the switches",
   },
 };
 

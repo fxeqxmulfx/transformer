@@ -132,7 +132,7 @@ private theorem witnessLogits (on : Bool) (q : Token97) :
     simp [axis]
   have hsize := size_pos
   have hlast := block_axis right (3 / 4) (2 * size) on (by positivity)
-  unfold projectedLogits
+  unfold projectedLogits projectedLastState
   simp only [normAt_false, hin, layers, List.foldl_append, idle_prefix, List.foldl_cons,
     List.foldl_nil, double_state, hlast, tiedReadout]
   by_cases h0 : q = 0

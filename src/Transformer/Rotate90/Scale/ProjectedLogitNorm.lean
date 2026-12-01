@@ -163,7 +163,7 @@ private theorem witnessLogits (q : Fin 97) :
     funext i
     unfold tiedInput rotate90
     split <;> norm_num [witnessRows]
-  unfold projectedLogits
+  unfold projectedLogits projectedLastState
   simp only [normAt_false, hin, layers, idle_stack, tiedReadout]
   by_cases hq : q = 0
   · simp only [witnessRows, ite_eq_left hq]

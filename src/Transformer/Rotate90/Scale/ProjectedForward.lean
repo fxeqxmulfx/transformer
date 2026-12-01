@@ -71,6 +71,14 @@ noncomputable def projectedBlock (eps gain : ℝ) (sites : ProjectedSites)
   let write := projectedWrite eps gain sites w x
   normAt eps sites.afterAddition (fun i => normAt eps sites.skip x i + write i)
 
+/-- The state at the end of the projected stack, before the head's RMSNorm. -/
+noncomputable def projectedLastState [Fintype K] (eps gain : ℝ)
+    (sites : ProjectedSites) (layers : List (ProjectedLayer (Channels K) H))
+    (E : V → Channels K → ℝ) (a b : V) : Channels K → ℝ :=
+  let rows := fun q => normAt eps sites.embeddingRows (E q)
+  let input := normAt eps sites.operandSum (tiedInput rows a b)
+  layers.foldl (fun x w => projectedBlock eps gain sites w x) input
+
 /-- The logits in the projected grid, including the tied operand rows,
 quarter-turn, all ReLU blocks and the tied vocabulary readout. The scale
 switch supplies either `1 / sqrt (2 * depth)` or `1` as the gain. -/
@@ -78,8 +86,7 @@ noncomputable def projectedLogits [Fintype K] [Fintype V] (eps gain : ℝ)
     (sites : ProjectedSites) (layers : List (ProjectedLayer (Channels K) H))
     (E : V → Channels K → ℝ) (a b : V) : V → ℝ :=
   let rows := fun q => normAt eps sites.embeddingRows (E q)
-  let input := normAt eps sites.operandSum (tiedInput rows a b)
-  let last := layers.foldl (fun x w => projectedBlock eps gain sites w x) input
+  let last := projectedLastState eps gain sites layers E a b
   normAt eps sites.logits (tiedReadout rows (normAt eps sites.finalState last))
 
 /-- Multiply every entry of the layer's Down matrix by the same gain. -/
@@ -120,7 +127,7 @@ theorem projectedLogits_scaleDown [Fintype K] [Fintype V] (eps gain : ℝ)
     | cons w layers ih =>
         simp only [List.map_cons, List.foldl_cons]
         rw [projectedBlock_scaleDown eps gain sites h, ih]
-  simp only [projectedLogits, hfold]
+  simp only [projectedLogits, projectedLastState, hfold]
 
 private theorem meanSquare_rmsNorm {eps : ℝ} (heps : 0 < eps) (write : C → ℝ) :
     meanSquare (rmsNorm eps write) = meanSquare write / (eps + meanSquare write) := by

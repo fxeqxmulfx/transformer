@@ -5,6 +5,7 @@ import leanSkip from "../../../../src/Transformer/Rotate90/Scale/ProjectedSkip.l
 import leanPostNorm from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNorm.lean?url&no-inline";
 import leanPostNormWitness from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNormWitness.lean?url&no-inline";
 import leanLogits from "../../../../src/Transformer/Rotate90/Scale/ProjectedLogitNorm.lean?url&no-inline";
+import leanFinalState from "../../../../src/Transformer/Rotate90/Scale/ProjectedFinalNorm.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -12,7 +13,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 17,
+  minutes: 19,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -140,6 +141,21 @@ export const normalizationOrder: Article = {
         "More paired runs reach perfect accuracy with logit RMSNorm off at every tested depth. We leave this switch off.",
       ],
       sources: [{ label: "Lean proof", href: leanLogits }],
+    },
+    {
+      title: "Step 7. Should we normalize the final state?",
+      paragraphs: [
+        "Take three class embedding rows, (1, 0), (½, 0) and (0, 0). The tied readout takes their dot products with the final state. Both (2, 0) and (2, 2) give the scores 2, 1 and 0. Can the second coordinate affect those scores if we normalize the state first?",
+        "Call the state h and let d = √(RMS(h)² + ε), with ε = 10⁻⁵. With final-state RMSNorm on, the readout takes the dot product of h/d with each class row. This divides every raw score by d. For (2, 0), d is about 1.414. For (2, 2), d is about 2. Slide the second coordinate in the figure and watch the raw scores stay fixed while the normalized scores move.",
+        "For the training comparison, flip only bit 64. The two runs in each pair share their depth, seed and all other switches. We count every pair in the full sweep.",
+      ],
+      residualComparison: "finalState",
+      closingParagraphs: [
+        "At a fixed input and weights, the final-state divisor is positive and shared by every class. Thus every score comparison and every tie is preserved. The second coordinate in the example changes the divisor despite contributing nothing to the dot products. Softmax can give the winning answer a different probability.",
+        "What if the logits also pass through their own RMSNorm? Keep that setting fixed and let m be the mean of the squares of the raw scores zⱼ. With final-state RMSNorm off, each output score is zⱼ/√(ε + m). With it on, the logits enter the second RMSNorm as zⱼ/d, with mean square m/d². The two divisors multiply to d√(ε + m/d²) = √(εd² + m). The output is therefore zⱼ/√(εd² + m). Both denominators are positive, so this case also preserves the ordering. The final-state divisor persists in the epsilon term.",
+        "More paired runs reach perfect accuracy with final-state RMSNorm on at every tested depth. We choose to enable this switch.",
+      ],
+      sources: [{ label: "Lean proof", href: leanFinalState }],
     },
   ],
 };
