@@ -4,6 +4,7 @@ import type { Article, Topic } from "./articles.ts";
 import { articlesFor } from "./core.ts";
 import type { Filter, Message, State } from "./core.ts";
 import { ResidualFigure } from "./Figure.tsx";
+import { MaskGrid } from "./MaskGrid.tsx";
 import type { Store } from "./store.ts";
 
 type Send = (message: Message) => void;
@@ -164,6 +165,7 @@ function Reader({ article, state, send }: { article: Article; state: State; send
           {section.table && <ReaderTable table={section.table} />}
           {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
           {section.figure && <ResidualFigure demo={state.demo} send={send} />}
+          {section.maskGrid && <MaskGrid />}
         </section>
       ))}
     </article>
