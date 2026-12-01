@@ -18,8 +18,7 @@ const number = new Intl.NumberFormat("en");
 const lossNumber = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
 type Metric = "correct" | "loss";
 
-function sampleAt(samples: readonly CurveSample[], update: number) {
-  if (update > (samples.at(-1)?.step ?? -1)) return undefined;
+function sampleAtOrBefore(samples: readonly CurveSample[], update: number) {
   for (let index = samples.length - 1; index >= 0; index--) {
     if (samples[index].step <= update) return samples[index];
   }
@@ -107,7 +106,7 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
         drawLine(curve, updateLimit);
         context.globalAlpha = 1;
         drawLine(curve, update);
-        const visible = sampleAt(curve, update);
+        const visible = sampleAtOrBefore(curve, update);
         const value = visible && valueAt(visible);
         if (visible && value !== undefined) {
           context.beginPath();
@@ -189,7 +188,8 @@ export function TrainingCurves() {
       <div className="analysis-series">
         {study.masks.map((mask, index) => {
           const curve = curves?.[index];
-          const point = curve && sampleAt(curve, update);
+          const point = curve && sampleAtOrBefore(curve, update);
+          const last = curve?.at(-1);
           const perfect = curve?.find((sample) => sample.correct === heldOutCount);
           return (
             <div className="analysis-series-row" key={mask}>
@@ -198,7 +198,9 @@ export function TrainingCurves() {
                 <small>
                   {point ? `${number.format(point.correct)} / ${number.format(heldOutCount)} · loss ${point.loss === undefined ? "inf" : lossNumber.format(point.loss)}` : "Current observation · inf"}
                   <br />First 100% · {perfect ? number.format(perfect.step) : "inf"}
-                  <br />Last observation · {curve.length ? number.format(curve[curve.length - 1].step) : "inf"}
+                  <br />{last && update > last.step
+                    ? `Last recorded at update ${number.format(last.step)}`
+                    : `Last observation · ${last ? number.format(last.step) : "inf"}`}
                 </small>
               )}
             </div>
