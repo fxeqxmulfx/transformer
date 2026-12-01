@@ -223,7 +223,7 @@ function MaskResults({ depth, mask }: { depth: SweepDepth; mask: number }) {
 }
 
 export function MaskGrid() {
-  const [depth, setDepth] = useState<SweepDepth>(128);
+  const [depth, setDepth] = useState<SweepDepth>(64);
   const [bits, setBits] = useState(capriNormMask);
   const weights = 2 * width * width;
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
