@@ -962,6 +962,25 @@ The grid ends with a report, which `capri-embedding-report DIRECTORY` prints aga
 the bits of its mask, or if a mask has no partner. Per depth and mode it counts the masks that reach at least
 99% and exactly 100%, and names the masks that reach 100% first.
 
+After seeds 11, 17 and 23 finish this width-32 ReLU grid at all three
+depths, export those nine cells to SQLite:
+
+```sh
+cd experiments/rotate90_analytic
+./export_embedding_grid_db.sh
+sqlite3 -header -column runs/capri-projected-embedding-grid-x1.sqlite3 \
+    'SELECT seed, depth, COUNT(*) AS masks, COUNT(first100) AS perfect
+     FROM sweeps JOIN masks ON masks.sweep_id = sweeps.id
+     GROUP BY seed, depth ORDER BY seed, depth;'
+```
+
+The exporter reopens each completed grid with the release binary in a
+temporary directory with CUDA hidden. It compares the regenerated
+protocols and summaries byte for byte. The database stores the binary's
+SHA-256, each cell's protocol, every mask's result and every saved
+evaluation. An optional output path creates the database under a
+different name.
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
