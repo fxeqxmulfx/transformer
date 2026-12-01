@@ -6,6 +6,8 @@ import leanPostNorm from "../../../../src/Transformer/Rotate90/Scale/ProjectedPo
 import leanPostNormWitness from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNormWitness.lean?url&no-inline";
 import leanLogits from "../../../../src/Transformer/Rotate90/Scale/ProjectedLogitNorm.lean?url&no-inline";
 import leanFinalState from "../../../../src/Transformer/Rotate90/Scale/ProjectedFinalNorm.lean?url&no-inline";
+import leanEmbeddingRows from "../../../../src/Transformer/Rotate90/Scale/ProjectedEmbeddingNorm.lean?url&no-inline";
+import leanFirstEight from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstEight.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -13,7 +15,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 19,
+  minutes: 21,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -156,6 +158,24 @@ export const normalizationOrder: Article = {
         "More runs reach perfect accuracy with bit 64 set across the full sweep. For mask 675, setting that bit alone gives mask 739. By 1,000 updates, 675 reaches 100% in eight of the nine matched runs and 739 in three. We keep bit 64 clear to retain mask 675.",
       ],
       sources: [{ label: "Lean proof", href: leanFinalState }],
+    },
+    {
+      title: "Step 8. Should we normalize the shared embedding rows?",
+      paragraphs: [
+        "Take the input 0 / 1. Give token 0 the embedding (2, 0), token 1 the zero row, and token 2 the row (3, 3). All other rows are zero. Suppose the residual blocks write zero, so the state arriving at the readout is (2, 0). Token 0 scores 4 and token 2 scores 6. Which token wins if we normalize each row whenever we read it?",
+        "Write Ē[t] for the row E[t] divided by √(RMS(E[t])² + ε), with ε = 10⁻⁵. One switch handles all three reads. The model uses Ē[a] for the numerator and quarter-turns Ē[b] for the denominator. Before any optional normalization of the operand sum, the input is Ē[a] + JĒ[b], where J is the quarter-turn. At the readout, the score of candidate q uses Ē[q].",
+        "For the paired runs we flip bits 1, 2 and 128 together. The depth, seed and every other switch are shared within a pair. We count every pair in the full sweep.",
+      ],
+      residualComparison: "embeddingRows",
+      closingParagraphs: [
+        "At a fixed hidden state h, the score of class q becomes ⟨h, E[q]⟩/√(RMS(E[q])² + ε). In words, divide the raw dot product by the divisor of that candidate's row. These divisors can differ across classes.",
+        "In the example, the state with the switch on still points along the first axis because the denominator row is zero. The normalized first coordinates of tokens 0 and 2 are 2/√(2 + ε) and 3/√(9 + ε). Squaring and cross-multiplying compares 4(9 + ε) with 9(2 + ε). The first is larger because 18 > 5ε. Both scores multiply these coordinates by the same positive component of the state, so token 0 now wins.",
+        "The full sweep gives more perfect runs with the switch off. Mask 675 has all three row bits set. Clearing them alone gives mask 544. By 1,000 updates, 675 reaches 100% in eight of the nine matched runs and 544 in three. We keep the switch on to retain mask 675.",
+      ],
+      sources: [
+        { label: "Lean proof of the embedding-row effect", href: leanEmbeddingRows },
+        { label: "Lean proof for steps 1–8 and mask 675", href: leanFirstEight },
+      ],
     },
   ],
 };

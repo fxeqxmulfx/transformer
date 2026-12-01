@@ -10,6 +10,7 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.ProjectedFirstEight
 public import Transformer.Rotate90.Scale.ProjectedFinalNorm
 public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 public import Transformer.Rotate90.Scale.ProjectedFirstSix
@@ -114,6 +115,9 @@ The joint steps 1–6 give an additive trajectory with total local squared
 RMS below one half and tied logits at either final-state setting.
 The step-7 choice retains mask 675 and gives the tied readout of the
 additive final state directly.
+Step 8 keeps that mask and normalizes the two operand rows and every
+candidate row. The additive trajectory keeps its local RMS budget, while
+each class score has its own row divisor.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

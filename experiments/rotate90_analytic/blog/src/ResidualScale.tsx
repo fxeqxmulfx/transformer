@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, finalStateNorm, logitsNorm, noResidualGain,
+  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm, noResidualGain,
   postAdditionNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -221,6 +221,27 @@ function NormalizedFinalState() {
   );
 }
 
+function NormalizedEmbeddingRows() {
+  const [second, setSecond] = useState(3);
+  const numeratorDivisor = Math.sqrt(2 + epsilon);
+  const candidateDivisor = Math.sqrt((9 + second ** 2) / 2 + epsilon);
+  const hiddenFirst = 2 / numeratorDivisor;
+  const raw = [4, 0, 6];
+  const normalized = [hiddenFirst ** 2, 0, hiddenFirst * 3 / candidateDivisor];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Can normalizing the rows change the winner?</figcaption>
+      <label className="analysis-slider">Candidate row E[2] · (3, {second.toFixed(2)})
+        <input type="range" min="0" max="5" step=".05" value={second}
+          onChange={(event) => setSecond(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">The operand rows are E[0] = (2, 0) and E[1] = (0, 0).</p>
+      <LogitComparisonTable raw={raw} normalized={normalized} label="Embedding-row RMSNorm readout comparison" />
+    </figure>
+  );
+}
+
 type Cell = ReturnType<typeof compareMaskBit>[number];
 
 function count(cells: readonly Cell[]) {
@@ -312,6 +333,16 @@ const comparisons = {
     clearText: "with RMSNorm off",
     setText: "with RMSNorm on",
     rank: "the seventh-largest gap among the switches",
+  },
+  embeddingRows: {
+    ...fullSweep(embeddingNormBits),
+    Figure: NormalizedEmbeddingRows,
+    heading: "Embedding-row RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the eighth-largest gap among the switches",
   },
 };
 
