@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   afterResidualGain, combinedInputNorm, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm,
   noResidualGain,
-  postAdditionNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeResidualNormOrder,
+  postAdditionNorm, preReluNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeResidualNormOrder,
   sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -623,6 +623,77 @@ function OperandSumOutcomes() {
   );
 }
 
+function PreReluFigure() {
+  const [multiplier, setMultiplier] = useState(1);
+  const input = [2 * multiplier, -multiplier];
+  const inputRms = Math.hypot(...input) / Math.sqrt(2);
+  const divisor = Math.sqrt(inputRms * inputRms + epsilon);
+  const scale = 1 / Math.sqrt(2 * exampleDepth);
+  const columns = [1, divisor].map((factor) => {
+    const before = input.map((value) => value / factor);
+    const after = before.map((value) => Math.max(value, 0));
+    const afterRms = Math.hypot(...after) / Math.sqrt(2);
+    return { before, after, updateRms: scale * normalizedRms(afterRms) };
+  });
+  const formatVector = (vector: readonly number[]) => `(${vector.map((value) => value.toFixed(2)).join(", ")})`;
+  const stages = [
+    { label: "ReLU input", values: columns.map(({ before }) => formatVector(before)) },
+    { label: "ReLU output", values: columns.map(({ after }) => formatVector(after)) },
+    { label: "Update RMS at addition", values: columns.map(({ updateRms }) => updateRms.toFixed(4)) },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>From ReLU to the residual addition</figcaption>
+      <label className="analysis-slider">Up output multiplier · {multiplier.toFixed(2)}×
+        <input type="range" min=".01" max="4" step=".01" value={multiplier} onChange={(event) => setMultiplier(Number(event.target.value))} />
+      </label>
+      <table className="article-table readout-table" aria-label="ReLU inputs, outputs, and residual update RMS">
+        <thead>
+          <tr>
+            <th scope="col">Stage</th>
+            <th scope="col">RMSNorm off</th>
+            <th scope="col">RMSNorm on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stages.map(({ label, values }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {values.map((value, column) => <td key={column}>{value}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="residual-rms-explanation">
+        The two columns differ in the size of the ReLU output. The later RMSNorm brings both update sizes close together.
+      </p>
+      <p className="analysis-note">
+        The example uses ReLU, an identity Down, then RMSNorm and scale at depth {exampleDepth}.
+        Try a very small Up output to see where ε matters.
+      </p>
+    </figure>
+  );
+}
+
+function PreReluOutcomes() {
+  const cells = compareMaskBit(preReluNorm, {
+    on: downOutputNorm | embeddingNormBits,
+    off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm | logitsNorm | finalStateNorm | combinedInputNorm,
+  });
+  return (
+    <>
+      <PreReluFigure />
+      <NormToggleResults
+        change={`only bit ${preReluNorm} changes`}
+        site="pre-ReLU"
+        cells={cells}
+        note="Each choice leads in three depth and seed settings, and three are tied. The overall count favors leaving the norm off."
+      />
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-norm-order": ResidualNormOrder,
   "embedding-outcomes": EmbeddingOutcomes,
@@ -632,6 +703,7 @@ export const normalizationFigures = {
   "logits-norm-outcomes": LogitsNormOutcomes,
   "final-state-outcomes": FinalStateOutcomes,
   "operand-sum-outcomes": OperandSumOutcomes,
+  "pre-relu-outcomes": PreReluOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;

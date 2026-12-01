@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 10,
+  minutes: 11,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -103,6 +103,14 @@ export const normalizationOrder: Article = {
         "At the input these two vectors are the normalized reads E[a] and J E[b]. The next switch applies RMSNorm once more, to their sum before the first block. Move the angle toward 180° and see what each setting sends into the stack.",
       ],
       normalizationFigure: "operand-sum-outcomes",
+    },
+    {
+      title: "Should we normalize before ReLU?",
+      paragraphs: [
+        "Suppose Up produces (2, −1). ReLU sends the positive coordinate through and sets the negative one to zero. Which coordinate survives if we first divide both by their RMSNorm divisor?",
+        "The divisor is positive, so the same coordinate survives with a different size. Down is linear and passes that common rescaling along. Follow it to the RMSNorm after Down that we kept earlier.",
+      ],
+      normalizationFigure: "pre-relu-outcomes",
     },
   ],
 };

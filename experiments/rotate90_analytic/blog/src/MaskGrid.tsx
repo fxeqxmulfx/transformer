@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   afterResidualGain, combinedInputNorm, downOutputNorm, embeddingNormBits, finalStateNorm, heldOutCount, logitsNorm, maskResult, noResidualGain,
-  postAdditionNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths,
+  postAdditionNorm, preReluNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -92,7 +92,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
           <div className="mask-lane">
             {norm(ffnInputNorm, "FFN input")}
             <Operation dimensions={projection}>Up projection</Operation>
-            {norm(16, "Before ReLU")}
+            {norm(preReluNorm, "Before ReLU")}
             <Operation dimensions={channels}>ReLU</Operation>
             {norm(32, "After ReLU")}
             <Operation dimensions={projection}>Down projection</Operation>
