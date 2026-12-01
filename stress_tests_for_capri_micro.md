@@ -1,8 +1,9 @@
 # Stress tests for capri-micro
 
 Flat Spectrum PT6 studies 48 arithmetic cases from the GPT catalog on their
-original half-table splits. The tables below include all 45 cases that depend
-on both inputs and list the three constant controls separately.
+original half-table splits. The catalog includes all 45 cases that depend on
+both inputs, the three constant controls, and a separate mod-2 multiplication
+case with nonunique minima.
 [GPT arithmetic cases](stress_tests_for_gpt.md#arithmetic-functions-40-cases) ·
 [GPT division cases](stress_tests_for_gpt.md#modular-and-powered-division-14-cases) ·
 [Flat Spectrum PT6](review/flat_spectrum.md#pt6-the-same-half-against-m)
@@ -16,10 +17,10 @@ exact recovery in that code.
 
 ## Half-table test
 
-Use the original SplitMix64(1) training cells and score every remaining cell.
-The full mod-97 tables use 4,704 training cells and 4,705 held-out cells.
-Division excludes `b = 0` and uses 136, 4,656, or 18,528 cells per half for
-`p = 17`, `97`, or `193`, respectively.
+For the GPT cases, use the original SplitMix64(1) training cells and score
+every remaining cell. The full mod-97 tables use 4,704 training cells and
+4,705 held-out cells. Division excludes `b = 0` and uses 136, 4,656, or 18,528
+cells per half for `p = 17`, `97`, or `193`, respectively.
 [Native data and split verification](experiments/convex_stress_arithmetic_data/README.md)
 
 Given the answer function `f(a,b)` and a fixed injective code `φ`, minimize the
@@ -31,8 +32,8 @@ minimization and use the same training cells.
 [Flat Spectrum setup](review/flat_spectrum.md#setting) ·
 [How the code changes recovery](review/flat_spectrum.md#the-readout-decides-proven)
 
-- **100%** means the exact encoded table is the unique minimizer, so all
-  held-out labels decode correctly.
+- **100%** in the `ψ` and `χ` columns means the exact encoded table is the
+  unique minimizer, so all held-out labels decode correctly.
 - **Miss** means the exact encoded table is outside the set of minimizers.
   Different complex values can still decode to the same label. The entry
   predicts a miss at exact kernel recovery. Held-out label accuracy remains
@@ -96,6 +97,28 @@ Every kernel marked **100%** under `χ` has both ranks equal to one.
 | `power-division-p193-k3` | 64 | 53.25 | Miss | 100% |
 | `power-division-p193-k5` | 192 | 192 | Miss | 100% |
 
+## Mod-2 multiplication with nonunique minima
+
+| Case | Code | `r` | `r_eff` | Held-out accuracy | Minimizers |
+| --- | --- | ---: | ---: | --- | --- |
+| `arithmetic-mul-p2-nonunique` | `φ(0) = 1`, `φ(1) = 9` | 2 | 25/21 ≈ 1.19 | 100% for every minimum | Infinitely many |
+
+Take `f(a,b) = ab mod 2` for `a,b ∈ {0,1}`. Train on `(0,0) → 0` and
+`(1,1) → 1`. Hold out `(0,1) → 0` and `(1,0) → 0`. Decode each completed
+entry to its nearest code value in the complex plane.
+
+The target encoded table is `K = [[1,1],[1,9]]`. It is positive definite,
+with determinant 8, nuclear norm 10, and squared Frobenius norm 84. Thus
+`r = 2` and `r_eff = 100/84 = 25/21` for this code.
+
+Every feasible matrix has trace 10, which lower-bounds the nuclear norm.
+Equality holds precisely for positive semidefinite matrices. With the given
+diagonal, these are `X = [[1,z],[conj(z),9]]` with `|z| ≤ 3`. The target is
+the minimum with `z = 1`. For any hidden entry `w` of any minimum,
+`|w − 9|² − |w − 1|² = 80 − 16 Re(w) ≥ 32`. Both hidden entries therefore
+decode to `0` for every minimum.
+[Flat Spectrum nuclear-norm dual bound](review/flat_spectrum.md#rank-above-one-added)
+
 ## Constant controls
 
 These cases take two input tokens and always return `1`, including at a zero
@@ -156,7 +179,7 @@ They are `arithmetic-random`, the four swapped intervals
 [Historical freeze and recovered tables](experiments/convex_stress_arithmetic_data/README.md)
 
 The existing capri-micro mask-675 study uses its own seed-dependent split
-for `arithmetic-div` and evaluates class logits. The completion verdicts above
-use the GPT masks and fixed complex codes.
+for `arithmetic-div` and evaluates class logits. The GPT completion verdicts
+above use the GPT masks and fixed complex codes.
 [capri-norm configuration](experiments/rotate90_analytic/README.md#normalization-across-the-projected-ffn) ·
 [capri-micro split](experiments/rotate90_analytic/src/data.rs)
