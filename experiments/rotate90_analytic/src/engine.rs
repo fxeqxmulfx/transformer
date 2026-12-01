@@ -83,7 +83,7 @@ impl Engine {
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
         } else if let Arm::CapriProjectedStack(_, hidden, _) = arm {
-            projected::initial(seed, arm.depth(), hidden)
+            projected::initial(seed, arm.depth(), hidden, 1)
         } else if matches!(arm, Arm::Capri64Stack(..)) {
             Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?
         } else {

@@ -19,9 +19,9 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
         .collect::<Vec<_>>();
     let slots = masks.len();
     let scale = (2.0 * DEPTH as f32).sqrt().recip();
-    let initial = projected_initial(11, DEPTH, HIDDEN);
-    let packed = Layout::pack_projected(&initial);
-    assert_eq!(Layout::unpack_projected(packed.clone()), initial);
+    let initial = projected_initial(11, DEPTH, HIDDEN, 1);
+    let packed = Layout::Projected64.pack(&initial);
+    assert_eq!(Layout::Projected64.unpack(packed.clone()), initial);
     let heldout = rows(HALF, 8);
     for count in [48, 288, 488, 512] {
         let mut stacks = Stacks::new(Cuda::new()?, slots, DEPTH, scale, Layout::Projected64)?;
@@ -65,7 +65,7 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
                 .map(f64::from)
                 .collect::<Vec<_>>();
             let gradient = &gradients[slot * length..][..length];
-            let actual = Layout::unpack_projected(gradient.to_vec());
+            let actual = Layout::Projected64.unpack(gradient.to_vec());
             let error = relative(&actual, &expected);
             assert!(
                 error < 5e-3,
@@ -178,11 +178,11 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
         Placement::CLASS | Placement::LOGITS,
         base | Placement::LOGITS,
     ];
-    let mut initial = projected_initial(11, depth, 64);
+    let mut initial = projected_initial(11, depth, 64, 1);
     for w in &mut initial[..crate::data::P * 32] {
         *w *= 1e20;
     }
-    let packed = Layout::pack_projected(&initial);
+    let packed = Layout::Projected64.pack(&initial);
     let slots = masks.len();
     let mut stacks = Stacks::new(Cuda::new()?, slots, depth, scale, Layout::Projected64)?;
     stacks.params.write(&packed.repeat(slots))?;
@@ -195,7 +195,7 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
     let length = packed.len();
     let mut worst = 0.0f64;
     for (slot, &mask) in masks.iter().enumerate() {
-        let got = Layout::unpack_projected(gradients[slot * length..][..length].to_vec());
+        let got = Layout::Projected64.unpack(gradients[slot * length..][..length].to_vec());
         let plain = Projected::new(Placement(mask), &initial, depth);
         let want = plain.gradient(&batch, f64::from(scale));
         assert!(
@@ -212,7 +212,8 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
 }
 
 /// The time of each kernel of a column of the grid, over a set of slots that fills the GPU. The
-/// masks are spread evenly over the ones of the grid. `DEPTH`, `SILU` and `COUNT` choose the case.
+/// masks are spread evenly over the ones of the grid. `DEPTH`, `WIDTH` (96 is SwiGLU's), `SILU` and
+/// `COUNT` choose the case.
 #[test]
 #[ignore = "profile; requires NVIDIA CUDA"]
 fn gpu_projected_grid_profile() -> Result<()> {
@@ -221,13 +222,17 @@ fn gpu_projected_grid_profile() -> Result<()> {
     };
     let (depth, count) = (read("DEPTH", 256), read("COUNT", 512));
     let (wanted, rounds) = (read("SLOTS", 128), read("ROUNDS", 5));
-    let layout = Layout::Projected64;
+    let layout = Layout::projected(read("WIDTH", 128)).unwrap();
     let slots = super::super::run::slots_that_fit(wanted, depth, layout, 16);
     let silu = read("SILU", 0) == 1;
-    let grid = crate::sweep::projected_grid_masks(if silu { Placement::SILU } else { 0 });
+    let grid = crate::sweep::projected_grid_masks(match layout {
+        Layout::SwiGlu96 => Placement::SWIGLU,
+        _ if silu => Placement::SILU,
+        _ => 0,
+    });
     let masks: Vec<u16> = (0..slots).map(|i| grid[i * grid.len() / slots]).collect();
-    let (mut stacks, weights, _) = super::kernels::projected_stacks(&masks, depth)?;
-    let packed = Layout::pack_projected(&weights).repeat(slots);
+    let (mut stacks, weights, _) = super::kernels::projected_stacks(layout, &masks, depth)?;
+    let packed = layout.pack(&weights).repeat(slots);
     let (schedule, _) = schedule_of(&stacks.cuda, count)?;
     let names = ["phase 1", "phase 2", "words", "tables", "score", "finish"];
     let marks = (0..=names.len())
@@ -238,17 +243,9 @@ fn gpu_projected_grid_profile() -> Result<()> {
         stacks.params.write(&packed)?;
         stacks.refresh()?;
         marks[0].record()?;
-        if silu {
-            stacks.projected_phase::<false, 1, true>(&schedule, 0)?;
-        } else {
-            stacks.projected_phase::<false, 1, false>(&schedule, 0)?;
-        }
+        stacks.projected_half::<false, 1>(&schedule, 0)?;
         marks[1].record()?;
-        if silu {
-            stacks.projected_phase::<false, 2, true>(&schedule, 0)?;
-        } else {
-            stacks.projected_phase::<false, 2, false>(&schedule, 0)?;
-        }
+        stacks.projected_half::<false, 2>(&schedule, 0)?;
         marks[2].record()?;
         stacks.update_words::<false, false>(&schedule, 0)?;
         marks[3].record()?;
@@ -266,7 +263,8 @@ fn gpu_projected_grid_profile() -> Result<()> {
             }
         }
     }
-    let mut line = format!("depth {depth}, {slots} slots, {count} rows:");
+    let width = layout.inner() * 32;
+    let mut line = format!("width {width}, depth {depth}, {slots} slots, {count} rows:");
     for (name, time) in names.iter().zip(&mut times) {
         time.sort_by(f64::total_cmp);
         line.push_str(&format!(" {name} {:.2}", time[time.len() / 2]));

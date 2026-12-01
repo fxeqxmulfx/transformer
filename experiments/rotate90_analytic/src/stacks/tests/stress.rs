@@ -2,7 +2,7 @@
 //! batch that leaves warps without rows or with some, masks that take every pair of paths, and the
 //! same bits in every run. What a kernel has on the bits it reads is compared with the plain Rust
 //! functions, and the products with the FP64 stacks.
-use super::kernels::{covering_masks, projected_stacks};
+use super::kernels::{PROJECTED, covering_masks, masks_in, projected_stacks};
 use super::*;
 use crate::activations::Activation;
 use crate::stacks::plain::Gradient;
@@ -121,13 +121,17 @@ fn assert_bf16_words(got: u32, want: u32, name: &str) {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_tile_fragments() -> Result<()> {
-    let masks = masks_of(15);
-    let (mut stacks, _, _) = projected_stacks(&masks, 2)?;
+    PROJECTED.into_iter().try_for_each(stress_tile_fragments)
+}
+
+fn stress_tile_fragments(layout: Layout) -> Result<()> {
+    let masks = masks_in(layout, &masks_of(15));
+    let (mut stacks, _, _) = projected_stacks(layout, &masks, 2)?;
     let packed = hostile(77, stacks.length * masks.len());
     stacks.params.write(&packed)?;
     stacks.refresh()?;
     let fragments = stacks.fragments.read()?;
-    let per_slot = 2 * 4 * gpu::LAYER_WORDS;
+    let per_slot = 2 * layout.tiles() * gpu::LAYER_WORDS;
     for slot in 0..masks.len() {
         let layers = &packed[slot * stacks.length + P * W..][..stacks.length - P * W];
         let want = reference::tile_fragments(layers);
@@ -139,7 +143,7 @@ fn gpu_stress_tile_fragments() -> Result<()> {
             assert_bf16_words(got, want, &format!("slot {slot} word {i}"));
         }
     }
-    println!("tile_fragments: hostile weights");
+    println!("tile_fragments, {} tiles: hostile weights", layout.tiles());
     Ok(())
 }
 
@@ -161,11 +165,15 @@ fn state_bits(stacks: &Stacks) -> Result<Vec<Vec<u32>>> {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_the_same_bits_in_every_run() -> Result<()> {
-    let masks = masks_of(15);
+    PROJECTED.into_iter().try_for_each(stress_the_same_bits)
+}
+
+fn stress_the_same_bits(layout: Layout) -> Result<()> {
+    let masks = masks_in(layout, &masks_of(15));
     for count in [48, 256, 260, 512] {
         let mut first: Option<Vec<Vec<u32>>> = None;
         for run in 0..6 {
-            let (stacks, _, _) = projected_stacks(&masks, 2)?;
+            let (stacks, _, _) = projected_stacks(layout, &masks, 2)?;
             let (schedule, _) = schedule_of(&stacks.cuda, count)?;
             stacks.score(&schedule, 0, true)?;
             stacks.step::<true>(&schedule, 0)?;
@@ -177,12 +185,12 @@ fn gpu_stress_the_same_bits_in_every_run() -> Result<()> {
             }
         }
         // Alone in a slot, a mask has the bits that it has with the rest.
-        let (all, _, _) = projected_stacks(&masks, 2)?;
+        let (all, _, _) = projected_stacks(layout, &masks, 2)?;
         let (schedule, _) = schedule_of(&all.cuda, count)?;
         all.step::<true>(&schedule, 0)?;
         let together = all.params.read()?;
         for slot in [0, masks.len() / 2, masks.len() - 1] {
-            let (one, _, _) = projected_stacks(&masks[slot..=slot], 2)?;
+            let (one, _, _) = projected_stacks(layout, &masks[slot..=slot], 2)?;
             let (schedule, _) = schedule_of(&one.cuda, count)?;
             one.step::<true>(&schedule, 0)?;
             assert_eq!(
@@ -192,7 +200,10 @@ fn gpu_stress_the_same_bits_in_every_run() -> Result<()> {
             );
         }
     }
-    println!("train_projected: the same bits in every run and beside others");
+    println!(
+        "train_projected, {} tiles: the same bits in every run and beside others",
+        layout.tiles()
+    );
     Ok(())
 }
 
@@ -387,7 +398,11 @@ impl Report {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_train_projected() -> Result<()> {
-    let masks = masks_of(15);
+    PROJECTED.into_iter().try_for_each(stress_train_projected)
+}
+
+fn stress_train_projected(layout: Layout) -> Result<()> {
+    let masks = masks_in(layout, &masks_of(15));
     let depth = 2;
     let (mut worst, mut worst_row, mut turned) = (0.0f64, 0.0f64, 0);
     for (round, (e, matrices)) in [(1.0f32, 1.0f32), (1e-4, 1.0), (1.0, 4.0), (30.0, 0.2)]
@@ -395,14 +410,14 @@ fn gpu_stress_train_projected() -> Result<()> {
         .enumerate()
     {
         for &count in COUNTS.iter().skip(round % 2).step_by(2) {
-            let (mut stacks, weights, scale) = projected_stacks(&masks, depth)?;
+            let (mut stacks, weights, scale) = projected_stacks(layout, &masks, depth)?;
             let weights = scaled(&weights, e, matrices);
             stacks
                 .params
-                .write(&Layout::pack_projected(&weights).repeat(masks.len()))?;
+                .write(&layout.pack(&weights).repeat(masks.len()))?;
             stacks.refresh()?;
             let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
-            let fresh = Layout::pack_projected(&weights);
+            let fresh = layout.pack(&weights);
             stacks.train_projected::<true>(&schedule, 0)?;
             let gradients = stacks.gradients.read()?;
             let key_words = stacks.keys.read()?;
@@ -439,7 +454,7 @@ fn gpu_stress_train_projected() -> Result<()> {
                                     &plain,
                                     batch,
                                     scale,
-                                    &Layout::unpack_projected(of_slot)[P * W..],
+                                    &layout.unpack(of_slot)[P * W..],
                                     &keys,
                                     &draws[slot * gpu::BATCH_ROWS * W..][..count * W],
                                 )
@@ -466,7 +481,8 @@ fn gpu_stress_train_projected() -> Result<()> {
     }
     println!("rows with a turn {turned}, worst row {worst_row:.2} of its bound");
     println!(
-        "train_projected: worst relative error of the gradient {worst:.1e} over {} masks and {} batch sizes",
+        "train_projected, {} tiles: worst relative error of the gradient {worst:.1e} over {} masks and {} batch sizes",
+        layout.tiles(),
         masks.len(),
         COUNTS.len()
     );
@@ -527,15 +543,19 @@ fn gpu_stress_train_square() -> Result<()> {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_scores() -> Result<()> {
-    let masks = masks_of(15);
+    PROJECTED.into_iter().try_for_each(stress_scores)
+}
+
+fn stress_scores(layout: Layout) -> Result<()> {
+    let masks = masks_in(layout, &masks_of(15));
     let depth = 2;
     let mut worst = 0.0f64;
     for (e, matrices) in [(1.0f32, 1.0f32), (1e-3, 1.0), (1.0, 4.0), (4.0, 0.2)] {
-        let (mut stacks, base, scale) = projected_stacks(&masks, depth)?;
+        let (mut stacks, base, scale) = projected_stacks(layout, &masks, depth)?;
         let weights = scaled(&base, e, matrices);
         stacks
             .params
-            .write(&Layout::pack_projected(&weights).repeat(masks.len()))?;
+            .write(&layout.pack(&weights).repeat(masks.len()))?;
         stacks.refresh()?;
         let (schedule, _) = schedule_of(&stacks.cuda, 48)?;
         stacks.score(&schedule, 0, true)?;
@@ -562,7 +582,7 @@ fn gpu_stress_scores() -> Result<()> {
             }
         }
     }
-    println!("score, projected: worst error of 32 losses {worst:.1e}");
+    println!("score, {} tiles: worst error of 32 losses {worst:.1e}", layout.tiles());
     Ok(())
 }
 

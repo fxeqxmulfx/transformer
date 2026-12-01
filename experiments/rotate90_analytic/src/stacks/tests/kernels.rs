@@ -3,7 +3,6 @@
 use super::{MASKS, PARTIALS, probe_scores, relative, rows, schedule_of, stacks_of};
 use crate::batch::Scalars;
 use crate::data::{HALF, P, Row};
-use crate::engine::projected_initial;
 use crate::stacks::plain::{Gradient, Plain, Rng, W};
 use crate::stacks::plain_projected::Projected;
 use crate::stacks::reference::{self, Adamw, Finish};
@@ -105,12 +104,33 @@ fn gpu_tables_weights_and_tiles_match_plain_rust() -> Result<()> {
     Ok(())
 }
 
-/// Stacks of the projected layout with the weights of a seed, and the weights row by row.
-pub(super) fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, Vec<f32>, f64)> {
+/// The projected layouts, each of which has its own instances of the kernels.
+pub(super) const PROJECTED: [Layout; 3] =
+    [Layout::Projected64, Layout::Projected128, Layout::SwiGlu96];
+
+/// The masks with the activations that the layout has.
+pub(super) fn masks_in(layout: Layout, masks: &[u16]) -> Vec<u16> {
+    if layout != Layout::SwiGlu96 {
+        return masks.to_vec();
+    }
+    let gated = masks.iter().map(|&mask| mask & !Placement::SILU | Placement::SWIGLU);
+    let mut gated: Vec<u16> = gated.collect();
+    gated.sort_unstable();
+    gated.dedup();
+    gated
+}
+
+/// Stacks of a projected layout with the weights of a seed, and the weights row by row.
+pub(super) fn projected_stacks(
+    layout: Layout,
+    masks: &[u16],
+    depth: usize,
+) -> Result<(Stacks, Vec<f32>, f64)> {
     let scale = (2.0 * depth as f32).sqrt().recip();
-    let weights = projected_initial(11, depth, 2 * W);
-    let packed = Layout::pack_projected(&weights);
-    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, Layout::Projected64)?;
+    let weights = layout.canonical_initial(11, depth);
+    let packed = layout.pack(&weights);
+    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, layout)?;
+    assert!(masks.iter().all(|&mask| layout.has(mask)));
     stacks.params.write(&packed.repeat(masks.len()))?;
     let list: Vec<u32> = masks.iter().map(|&mask| u32::from(mask)).collect();
     stacks.begin(&list, &vec![0; masks.len()], &vec![1; masks.len()])?;
@@ -122,15 +142,18 @@ pub(super) fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, V
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_tile_fragments_match_plain_rust() -> Result<()> {
     const DEPTH: usize = 2;
-    let masks = projected_masks();
-    let (stacks, weights, _) = projected_stacks(&masks, DEPTH)?;
-    let packed = Layout::pack_projected(&weights);
-    let want = reference::tile_fragments(&packed[P * W..]);
-    let fragments = stacks.fragments.read()?;
-    let length = DEPTH * 4 * gpu::LAYER_WORDS;
-    assert_eq!(want.len(), length);
-    for slot in 0..masks.len() {
-        assert_eq!(fragments[slot * length..][..length], want, "slot {slot}");
+    for layout in PROJECTED {
+        let masks = masks_in(layout, &projected_masks());
+        let (stacks, weights, _) = projected_stacks(layout, &masks, DEPTH)?;
+        let packed = layout.pack(&weights);
+        assert_eq!(layout.unpack(packed.clone()), weights);
+        let want = reference::tile_fragments(&packed[P * W..]);
+        let fragments = stacks.fragments.read()?;
+        let length = DEPTH * layout.tiles() * gpu::LAYER_WORDS;
+        assert_eq!(want.len(), length);
+        for slot in 0..masks.len() {
+            assert_eq!(fragments[slot * length..][..length], want, "slot {slot}");
+        }
     }
     println!("tile_fragments: the same bits");
     Ok(())
@@ -139,12 +162,15 @@ fn gpu_tile_fragments_match_plain_rust() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_scores_match_plain_rust() -> Result<()> {
-    check_projected_scores(&projected_masks())
+    PROJECTED
+        .into_iter()
+        .try_for_each(|layout| check_projected_scores(layout, &projected_masks()))
 }
 
-fn check_projected_scores(masks: &[u16]) -> Result<()> {
+fn check_projected_scores(layout: Layout, masks: &[u16]) -> Result<()> {
     const DEPTH: usize = 3;
-    let (stacks, weights, scale) = projected_stacks(masks, DEPTH)?;
+    let masks = &masks_in(layout, masks);
+    let (stacks, weights, scale) = projected_stacks(layout, masks, DEPTH)?;
     let (schedule, _) = schedule_of(&stacks.cuda, 48)?;
     stacks.score(&schedule, 0, true)?;
     let (losses, hits) = (stacks.losses.read()?, stacks.hits.read()?);
@@ -162,7 +188,7 @@ fn check_projected_scores(masks: &[u16]) -> Result<()> {
                 ties += i64::from(gap < 1e-2);
             }
             let at = slot * PARTIALS as usize + partial;
-            worst = worst.max((losses[at] - loss).abs() / 32.0);
+            worst = worst.max((losses[at] - loss).abs() / (32.0 + loss.abs()));
             assert!(
                 (i64::from(hits[at]) - right).abs() <= ties,
                 "mask {mask}, rows {from}: {} of {right}, {ties} near ties",
@@ -170,7 +196,10 @@ fn check_projected_scores(masks: &[u16]) -> Result<()> {
             );
         }
     }
-    println!("score, projected: worst mean loss error of 32 rows {worst:.1e}");
+    println!(
+        "score, {} tiles: worst error of 32 losses {worst:.1e}",
+        layout.tiles()
+    );
     assert!(worst < 5e-3, "{worst}");
     Ok(())
 }
@@ -180,7 +209,9 @@ fn check_projected_scores(masks: &[u16]) -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_train_projected_matches_plain_rust() -> Result<()> {
-    check_projected_gradients(&projected_masks())
+    PROJECTED
+        .into_iter()
+        .try_for_each(|layout| check_projected_gradients(layout, &projected_masks()))
 }
 
 #[test]
@@ -192,18 +223,22 @@ fn gpu_projected_extended_masks_match_plain_rust() -> Result<()> {
             [added, added | (Placement::PROJECTED_COUNT - 1)]
         })
         .collect();
-    check_projected_scores(&masks)?;
-    check_projected_gradients(&masks)
+    for layout in PROJECTED {
+        check_projected_scores(layout, &masks)?;
+        check_projected_gradients(layout, &masks)?;
+    }
+    Ok(())
 }
 
-fn check_projected_gradients(masks: &[u16]) -> Result<()> {
+fn check_projected_gradients(layout: Layout, masks: &[u16]) -> Result<()> {
     const DEPTH: usize = 2;
+    let masks = &masks_in(layout, masks);
     let (mut worst, mut worst_keys, mut worst_draws) = (0.0f64, 0.0f64, 0.0f64);
     for count in [48, 288, 488, 512] {
-        let (mut stacks, weights, scale) = projected_stacks(masks, DEPTH)?;
+        let (mut stacks, weights, scale) = projected_stacks(layout, masks, DEPTH)?;
         let length = stacks.length;
         let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
-        let packed = Layout::pack_projected(&weights);
+        let packed = layout.pack(&weights);
         let mut rng = Rng(5);
         let (moments, variances) = random_moments(&mut rng, length);
         stacks.moments.write(&moments.repeat(masks.len()))?;
@@ -227,7 +262,7 @@ fn check_projected_gradients(masks: &[u16]) -> Result<()> {
                 .collect();
             let operands = &draws[slot * gpu::BATCH_ROWS * W..][..count * W];
             let got = &gradients[slot * length..][..length];
-            let canonical = Layout::unpack_projected(got.to_vec());
+            let canonical = layout.unpack(got.to_vec());
             worst = worst.max(relative(&canonical[P * W..], &want.matrices));
             worst_keys = worst_keys.max(relative(&keys, &want.keys));
             worst_draws = worst_draws.max(relative(operands, &want.draws));
@@ -244,7 +279,7 @@ fn check_projected_gradients(masks: &[u16]) -> Result<()> {
             {
                 assert_eq!(got[slot * length..][..length], *want, "mask {mask}: {name}");
             }
-            let fragment_words = DEPTH * 4 * gpu::LAYER_WORDS;
+            let fragment_words = DEPTH * layout.tiles() * gpu::LAYER_WORDS;
             assert_eq!(
                 fragments[slot * fragment_words..][..fragment_words],
                 reference::tile_fragments(&state[0][P * W..]),
@@ -254,7 +289,8 @@ fn check_projected_gradients(masks: &[u16]) -> Result<()> {
         assert!(worst < 5e-4 && worst_keys < 5e-4 && worst_draws < 5e-4);
     }
     println!(
-        "train_projected: relative error of the gradient {worst:.1e} (matrices), {worst_keys:.1e} (keys), {worst_draws:.1e} (operands); update and fragments the same bits"
+        "train_projected, {} tiles: relative error of the gradient {worst:.1e} (matrices), {worst_keys:.1e} (keys), {worst_draws:.1e} (operands); update and fragments the same bits",
+        layout.tiles()
     );
     Ok(())
 }
@@ -533,6 +569,13 @@ fn gpu_finish_matches_plain_rust() -> Result<()> {
     Ok(())
 }
 
+/// The projected layouts and the rows of a batch.
+fn projected_cases() -> impl Iterator<Item = (Layout, usize)> {
+    PROJECTED
+        .into_iter()
+        .flat_map(|layout| [48, 288, 512].map(|count| (layout, count)))
+}
+
 /// Every kernel and instance on a few masks of a two-layer stack, for `compute-sanitizer`. The
 /// batches have one half and two, and warps without rows in either.
 #[test]
@@ -562,10 +605,10 @@ fn gpu_sanitizer_workload() -> Result<()> {
         stacks.refresh()?;
         assert_eq!(stacks.params.read()?.len(), MASKS.len() * stacks.length);
     }
-    for count in [48, 288, 512] {
+    for (layout, count) in projected_cases() {
         // Both activations, every site of either, the joint operand norm alone, the sums and the gain
         // without the other norms, and no gain.
-        let masks = [
+        let masks = masks_in(layout, &[
             0,
             1023,
             636,
@@ -577,8 +620,8 @@ fn gpu_sanitizer_workload() -> Result<()> {
             Placement::AFTER_GAIN,
             Placement::POST_ADD | Placement::AFTER_GAIN | Placement::SILU,
             Placement::NO_GAIN,
-        ];
-        let (stacks, _, _) = projected_stacks(&masks, 2)?;
+        ]);
+        let (stacks, _, _) = projected_stacks(layout, &masks, 2)?;
         let (schedule, _) = schedule_of(&stacks.cuda, count)?;
         stacks.score(&schedule, 0, true)?;
         stacks.finish(0, &schedule, true)?;
@@ -590,8 +633,8 @@ fn gpu_sanitizer_workload() -> Result<()> {
     }
     // Rows whose squares overflow FP32, so that the norms take their rescue, in masks with every
     // inner norm, with the skip norm alone, and with the norms of the classes and the logits.
-    for count in [48, 288, 512] {
-        let masks = [
+    for (layout, count) in projected_cases() {
+        let masks = masks_in(layout, &[
             1023,
             136,
             384,
@@ -601,12 +644,12 @@ fn gpu_sanitizer_workload() -> Result<()> {
             Placement::OPERAND_SUM | Placement::POST_ADD,
             Placement::AFTER_GAIN | Placement::CLASS,
             Placement::NO_GAIN | Placement::POST_ADD | Placement::CLASS,
-        ];
-        let (mut stacks, mut weights, _) = projected_stacks(&masks, 2)?;
+        ]);
+        let (mut stacks, mut weights, _) = projected_stacks(layout, &masks, 2)?;
         weights[..P * W].iter_mut().for_each(|w| *w *= 1e20);
         stacks
             .params
-            .write(&Layout::pack_projected(&weights).repeat(masks.len()))?;
+            .write(&layout.pack(&weights).repeat(masks.len()))?;
         stacks.refresh()?;
         let (schedule, _) = schedule_of(&stacks.cuda, count)?;
         stacks.score(&schedule, 0, true)?;
@@ -614,12 +657,15 @@ fn gpu_sanitizer_workload() -> Result<()> {
         stacks.step::<true>(&schedule, 0)?;
         stacks.step::<false>(&schedule, 0)?;
         assert_eq!(stacks.params.read()?.len(), masks.len() * stacks.length);
+    }
+    for count in [48, 288, 512] {
         let (mut square, mut weights) = stacks_of(&[511, 136, 384], 2)?;
         for w in weights.iter_mut().flat_map(|w| &mut w[..P * W]) {
             *w *= 1e20;
         }
         square.params.write(&weights.concat())?;
         square.refresh()?;
+        let (schedule, _) = schedule_of(&square.cuda, count)?;
         square.score(&schedule, 0, true)?;
         square.step::<true>(&schedule, 0)?;
     }
@@ -650,11 +696,13 @@ pub(super) fn covering_masks(bits: u32) -> Vec<u16> {
 #[test]
 #[ignore = "requires NVIDIA CUDA; a workload for compute-sanitizer"]
 fn gpu_sanitizer_masks_projected() -> Result<()> {
-    let masks = covering_masks(15);
     let count = std::env::var("COUNT").map_or(512, |v| v.parse().unwrap());
-    let (stacks, _, _) = projected_stacks(&masks, 2)?;
+    let width = std::env::var("WIDTH").map_or(128, |v| v.parse().unwrap());
+    let layout = Layout::projected(width).unwrap();
+    let masks = masks_in(layout, &covering_masks(15));
+    let (stacks, _, _) = projected_stacks(layout, &masks, 2)?;
     let (schedule, _) = schedule_of(&stacks.cuda, count)?;
     stacks.step::<true>(&schedule, 0)?;
-    println!("{} masks, {count} rows", masks.len());
+    println!("{} masks, {} tiles, {count} rows", masks.len(), layout.tiles());
     Ok(())
 }

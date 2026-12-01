@@ -871,8 +871,8 @@ for depth in 256 128 512; do
 done
 ```
 
-The extended width-64 grid adds three independent RMSNorm sites and a choice
-of activation.
+The extended grid adds three independent RMSNorm sites, a choice of activation
+and a switch of the residual gain.
 
 | Bit value | Choice when enabled |
 | ---: | --- |
@@ -880,21 +880,32 @@ of activation.
 | 2048 | Normalize `E[a] + J(E[b])` once before the stack |
 | 4096 | Use SiLU in every layer |
 | 8192 | Normalize the branch after multiplying it by the residual gain |
+| 16384 | Add the branch without the residual gain `1/sqrt(2*depth)` |
+| 32768 | Use SwiGLU in every layer |
+
+SwiGLU is `(SiLU(x G) * (x U)) D`, with a gate `G` and a value `U` of 32 by 96 and a `D` of
+96 by 32, without biases. Its 9,216 weights per layer are 1.125 times the 8,192 of a
+pointwise layer of width 128. Bit 16 normalizes both Up outputs, `x G` and `x U`, each by its
+own RMS, and bit 32 the product of the two after the activation. A mask has at most one of
+bits 4096 and 32768. The initialization is He normal, with variance 2 / fan-in in each
+matrix.
 
 The previous skip switch continues to normalize only the skip operand before
 addition. Bit 8192 adds `RMSNorm(gain * write)` to that operand, where
 `write` includes the norm selected by bit 512. The original projected
 command with no mask IDs still sweeps its
-1,024 ReLU masks. At width 64 it also accepts explicit expanded IDs from 0
-through 16,383. Bits 16 and 32 then refer to the sites before and after the
-selected activation.
+1,024 ReLU masks. At widths 64 and 128 it also accepts explicit expanded IDs
+of ReLU and SiLU, from 0 through 32,767, and at width 96 those of SwiGLU, from 32,768
+through 65,535. Bits 16 and 32 then refer to the sites before and after the
+selected activation. Width 128 ran in the single-model engine before; its runs are not
+mixed with those after.
 
 The grid takes the raw operand rows and tests the joint input norm after
 their sum. It runs all 2,048 settings of the remaining 11 normalization
-sites for each pair of depth (128, 256, 512) and activation (ReLU, SiLU),
-for 12,288 configurations at the given seed. The default budget is 1,000
-updates per mask. The six output directories are restartable and use the
-residual gain for their own depth.
+sites, with and without the residual gain, for each pair of depth (128, 256, 512) and
+activation (ReLU and SiLU at FFN width 128, SwiGLU at 96), for 36,864 configurations
+at the given seed. The default budget is 1,000 updates per mask. The nine output
+directories are restartable and use the residual gain for their own depth.
 The grid saves learning curves and results. Use the explicit mask command
 to save a best-weight checkpoint for a selected configuration.
 The budget is a screening endpoint and defines which runs can reach 100%

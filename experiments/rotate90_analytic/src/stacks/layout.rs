@@ -1,17 +1,68 @@
 use super::gpu::{E, W};
+use crate::Placement;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layout {
     Square,
+    /// Up and Down with 64 or 128 inner columns, in tiles of 32.
     Projected64,
+    Projected128,
+    /// The gate, the value and Down of SwiGLU with 96 inner columns.
+    SwiGlu96,
 }
 
 impl Layout {
+    /// The projected layout that the fused kernels have for an FFN width.
+    pub(crate) const fn projected(ffn_width: usize) -> Option<Self> {
+        match ffn_width {
+            64 => Some(Self::Projected64),
+            128 => Some(Self::Projected128),
+            96 => Some(Self::SwiGlu96),
+            _ => None,
+        }
+    }
+
+    /// Tiles of the inner columns of a projected layer.
+    pub(super) const fn inner(self) -> usize {
+        match self {
+            Self::Square => 0,
+            Self::Projected64 => 2,
+            Self::Projected128 => 4,
+            Self::SwiGlu96 => 3,
+        }
+    }
+
+    /// Up matrices of a projected layer.
+    pub(super) const fn ups(self) -> usize {
+        match self {
+            Self::SwiGlu96 => 2,
+            _ => 1,
+        }
+    }
+
     pub(super) const fn tiles(self) -> usize {
         match self {
             Self::Square => 1,
-            Self::Projected64 => 4,
+            _ => (self.ups() + 1) * self.inner(),
         }
+    }
+
+    /// Whether the kernels of the layout train the mask.
+    pub(crate) const fn has(self, mask: u16) -> bool {
+        let swiglu = mask & Placement::SWIGLU != 0;
+        match self {
+            Self::SwiGlu96 => swiglu && mask & Placement::SILU == 0,
+            _ => !swiglu,
+        }
+    }
+
+    /// The weights of every mask before any update, in the order of the kernels.
+    pub(super) fn initial(self, seed: u32, depth: usize) -> Vec<f32> {
+        self.pack(&self.canonical_initial(seed, depth))
+    }
+
+    pub(super) fn canonical_initial(self, seed: u32, depth: usize) -> Vec<f32> {
+        crate::engine::projected_initial(seed, depth, W * self.inner(), self.ups())
     }
 
     pub(super) const fn parameters(self, depth: usize) -> usize {
@@ -21,7 +72,7 @@ impl Layout {
     pub(crate) const fn score_every(self) -> u32 {
         match self {
             Self::Square => 1,
-            Self::Projected64 => 10,
+            _ => 10,
         }
     }
 
@@ -36,40 +87,48 @@ impl Layout {
         column * W + 8 * lane + 2 * block + odd
     }
 
-    /// Convert the canonical row-major Up and Down to four W32 tiles, two of the columns of Up and
-    /// two of the rows of Down, in the order in which the kernels read them.
-    pub(super) fn pack_projected(weights: &[f32]) -> Vec<f32> {
+    /// Convert the canonical row-major matrices to W32 tiles, of the columns of each Up and then of
+    /// the rows of Down, in the order in which the kernels read them.
+    pub(super) fn pack(self, weights: &[f32]) -> Vec<f32> {
         let mut packed = weights.to_vec();
+        let layer = self.tiles() * W * W;
         for (to, from) in packed[E..]
-            .chunks_exact_mut(4 * W * W)
-            .zip(weights[E..].chunks_exact(4 * W * W))
+            .chunks_exact_mut(layer)
+            .zip(weights[E..].chunks_exact(layer))
         {
-            Self::each_place(|canonical, place| to[place] = from[canonical]);
+            self.each_place(|canonical, place| to[place] = from[canonical]);
         }
         packed
     }
 
-    pub(super) fn unpack_projected(weights: Vec<f32>) -> Vec<f32> {
+    pub(super) fn unpack(self, weights: Vec<f32>) -> Vec<f32> {
         let mut canonical = weights.clone();
+        let layer = self.tiles() * W * W;
         for (to, from) in canonical[E..]
-            .chunks_exact_mut(4 * W * W)
-            .zip(weights[E..].chunks_exact(4 * W * W))
+            .chunks_exact_mut(layer)
+            .zip(weights[E..].chunks_exact(layer))
         {
-            Self::each_place(|canonical, place| to[canonical] = from[place]);
+            self.each_place(|canonical, place| to[canonical] = from[place]);
         }
         canonical
     }
 
     /// The index of every weight of a projected layer in the canonical order and in the tiles.
-    fn each_place(mut visit: impl FnMut(usize, usize)) {
-        for tile in 0..2 {
+    fn each_place(self, mut visit: impl FnMut(usize, usize)) {
+        let (ups, inner) = (self.ups(), self.inner());
+        for tile in 0..inner {
             for channel in 0..W {
                 for column in 0..W {
                     let place = Self::tile_place(channel, column);
-                    visit(channel * 2 * W + tile * W + column, tile * W * W + place);
+                    for up in 0..ups {
+                        visit(
+                            (up * W + channel) * inner * W + tile * W + column,
+                            (up * inner + tile) * W * W + place,
+                        );
+                    }
                     visit(
-                        (2 * W + tile * W + channel) * W + column,
-                        (2 + tile) * W * W + place,
+                        (ups * inner * W + tile * W + channel) * W + column,
+                        (ups * inner + tile) * W * W + place,
                     );
                 }
             }

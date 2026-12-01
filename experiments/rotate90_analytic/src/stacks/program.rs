@@ -21,6 +21,7 @@ pub mod kernels {
     const USE_SILU: u32 = 1 << 12;
     const AFTER_GAIN: u32 = 1 << 13;
     const NO_GAIN: u32 = 1 << 14;
+    const USE_SWIGLU: u32 = 1 << 15;
     /// Set in a mask once its slot has finished.
     pub const DONE: u32 = 1 << 31;
 
@@ -897,12 +898,14 @@ pub mod kernels {
         selp.f32(gain, 1.0, scale, off);
     }
 
-    /// Whether the mask has the other activation than the instance: the slot is the other's.
-    fn other_activation<const SILU_ON: bool>(other: pred, mask: u32) {
+    /// Whether the mask has another activation than the instance: the slot is another instance's.
+    fn other_activation<const SILU_ON: bool, const UPS: usize>(other: pred, mask: u32) {
         let b: u32;
-        and.b32(b, mask, USE_SILU);
-        if SILU_ON {
-            setp.eq.u32(other, b, 0);
+        and.b32(b, mask, USE_SILU | USE_SWIGLU);
+        if UPS == 2 {
+            setp.ne.u32(other, b, USE_SWIGLU);
+        } else if SILU_ON {
+            setp.ne.u32(other, b, USE_SILU);
         } else {
             setp.ne.u32(other, b, 0);
         }
@@ -921,83 +924,129 @@ pub mod kernels {
         or.pred(skip, over, off_grid);
     }
 
-    /// The reciprocal RMS over the 64 columns of SiLU of an inner row.
-    fn silu_norm_pair(inv: [f32; 4], x: [f32; 32], y: [f32; 32]) {
+    /// The reciprocal RMS of the lane's four rows over `N` columns, of which a lane has eight in each
+    /// of `N / 32` tiles. The rows whose squares overflow FP32, where the reciprocal root of infinity
+    /// is 0, are summed again at 2^-70 of their size, which every finite row fits.
+    fn tiles_norm<const N: usize>(inv: [f32; 4], x: [f32; N]) {
+        let peer: f32;
         for r in 0..4 {
-            let (sum, peer): (f32, f32);
+            mul.rn.f32(inv[r], x[8 * r], x[8 * r]);
+            for k in 0..N / 32 {
+                for m in 0..8 {
+                    if 8 * k + m > 0 {
+                        let i = 32 * k + 8 * r + m;
+                        fma.rn.f32(inv[r], x[i], x[i], inv[r]);
+                    }
+                }
+            }
+        }
+        for b in 0..2 {
+            for r in 0..4 {
+                shfl.sync.bfly.b32(peer, inv[r], 1 << b, 31, ALL);
+                add.rn.f32(inv[r], inv[r], peer);
+            }
+        }
+        for r in 0..4 {
+            fma.rn.f32(inv[r], inv[r], 1.0 / (N as f32), 0.00001);
+            rsqrt.approx.ftz.f32(inv[r], inv[r]);
+        }
+        let lost: [pred; 4];
+        let (some, any): (pred, pred);
+        for r in 0..4 {
+            setp.eq.f32(lost[r], inv[r], 0.0);
+        }
+        or.pred(some, lost[0], lost[1]);
+        or.pred(some, some, lost[2]);
+        or.pred(some, some, lost[3]);
+        vote.sync.any.pred(any, some, ALL);
+        if !any {
+            bra.uni(rows_fit);
+        }
+        for r in 0..4 {
+            let sum: f32;
             mov.f32(sum, 0.0);
-            for m in 0..8 {
-                let (u, v): (f32, f32);
-                activated::<true>(u, x[8 * r + m]);
-                activated::<true>(v, y[8 * r + m]);
-                fma.rn.f32(sum, u, u, sum);
-                fma.rn.f32(sum, v, v, sum);
+            for k in 0..N / 32 {
+                for m in 0..8 {
+                    let u: f32;
+                    mul.rn.f32(u, x[32 * k + 8 * r + m], 8.470329472543003e-22);
+                    fma.rn.f32(sum, u, u, sum);
+                }
             }
             for b in 0..2 {
                 shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
                 add.rn.f32(sum, sum, peer);
             }
-            fma.rn.f32(sum, sum, 1.0 / 64.0, 0.00001);
-            rsqrt.approx.f32(inv[r], sum);
+            small_inverse::<N>(sum, sum);
+            selp.f32(inv[r], sum, inv[r], lost[r]);
         }
-        let mean: f32;
-        mov.f32(mean, 1.0 / 64.0);
-        rescue_rows::<true, { SILU }>(inv, x, y, mean);
+        label(rows_fit);
     }
 
-    /// The reciprocal RMS over the 64 rectified columns of an inner row.
-    fn relu_norm_pair(inv: [f32; 4], x: [f32; 32], y: [f32; 32]) {
+    /// The reciprocal RMS over `N` columns from the sum of their squares at 2^-70 of their size.
+    fn small_inverse<const N: usize>(inv: f32, sum: f32) {
+        mul.rn.f32(inv, sum, 1.0 / (N as f32));
+        rsqrt.approx.ftz.f32(inv, inv);
+        mul.rn.f32(inv, inv, 8.470329472543003e-22);
+    }
+
+    fn scale_tiles<const N: usize>(x: [f32; N], scale: [f32; 4]) {
+        for k in 0..N / 32 {
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 32 * k + 8 * r + m;
+                    mul.rn.f32(x[i], x[i], scale[r]);
+                }
+            }
+        }
+    }
+
+    /// The adjoint of the norm of the lane's four rows, whose normalized rows are `y`.
+    fn rows_adjoint(g: [f32; 32], y: [f32; 32], inv: [f32; 4]) {
+        let dot: [f32; 4];
+        zero_dots(dot);
+        add_dots(dot, y, g);
+        dots_over::<32>(dot);
         for r in 0..4 {
-            let (sum, peer): (f32, f32);
-            mov.f32(sum, 0.0);
             for m in 0..8 {
-                let (u, v): (f32, f32);
-                max.f32(u, x[8 * r + m], 0.0);
-                max.f32(v, y[8 * r + m], 0.0);
-                fma.rn.f32(sum, u, u, sum);
-                fma.rn.f32(sum, v, v, sum);
+                let i = 8 * r + m;
+                fma.rn.f32(g[i], y[i], dot[r], g[i]);
+                mul.rn.f32(g[i], g[i], inv[r]);
             }
-            for b in 0..2 {
-                shfl.sync.bfly.b32(peer, sum, 1 << b, 31, ALL);
-                add.rn.f32(sum, sum, peer);
-            }
-            fma.rn.f32(sum, sum, 1.0 / 64.0, 0.00001);
-            rsqrt.approx.f32(inv[r], sum);
         }
-        let mean: f32;
-        mov.f32(mean, 1.0 / 64.0);
-        rescue_rows::<true, { RELU }>(inv, x, y, mean);
     }
 
-    /// The two Up tiles, normalized over all 64 columns if the mask has it.
-    fn projected_up(
-        left: [f32; 32],
-        right: [f32; 32],
-        pre_scale: [f32; 4],
-        x: [f32; 32],
-        input_scale: [f32; 4],
-        layer: u64,
-        pre_on: pred,
-        zero: f32,
-    ) {
-        let (a, b): ([bf16x2; 16], [bf16x2; 16]);
-        let second: u64;
-        add.u64(second, layer, 4 * LAYER_WORDS);
-        fragments(a, x, input_scale);
-        blocks(b, layer);
-        products::<false>(left, a, b, zero);
-        blocks(b, second);
-        products::<false>(right, a, b, zero);
+    fn zero_rows(x: [f32; 32]) {
+        for j in 0..32 {
+            mov.f32(x[j], 0.0);
+        }
+    }
+
+    fn zero_dots(dot: [f32; 4]) {
         for r in 0..4 {
-            mov.f32(pre_scale[r], 1.0);
+            mov.f32(dot[r], 0.0);
         }
-        if !pre_on {
-            bra.uni(raw_up);
+    }
+
+    fn add_dots(dot: [f32; 4], y: [f32; 32], g: [f32; 32]) {
+        for r in 0..4 {
+            for m in 0..8 {
+                fma.rn.f32(dot[r], y[8 * r + m], g[8 * r + m], dot[r]);
+            }
         }
-        quad_norm_pair(pre_scale, left, right);
-        scale_rows(left, pre_scale);
-        scale_rows(right, pre_scale);
-        label(raw_up);
+    }
+
+    /// The negative mean over `N` columns of the rows that the dots of the quad are parts of.
+    fn dots_over<const N: usize>(dot: [f32; 4]) {
+        let peer: f32;
+        for b in 0..2 {
+            for r in 0..4 {
+                shfl.sync.bfly.b32(peer, dot[r], 1 << b, 31, ALL);
+                add.rn.f32(dot[r], dot[r], peer);
+            }
+        }
+        for r in 0..4 {
+            mul.rn.f32(dot[r], dot[r], -1.0 / (N as f32));
+        }
     }
 
     /// The sigmoid at the preactivation. The reciprocal's argument is at least 1, and an exponential
@@ -1021,81 +1070,151 @@ pub mod kernels {
         }
     }
 
-    fn activate_rows<const SILU_ON: bool>(x: [f32; 32]) {
-        for j in 0..32 {
-            activated::<SILU_ON>(x[j], x[j]);
-        }
+    /// The product of the rows and a tile of a layer's matrices.
+    fn tile_rows<const TILE: usize>(p: [f32; 32], a: [bf16x2; 16], layer: u64, zero: f32) {
+        let b: [bf16x2; 16];
+        let at: u64;
+        add.u64(at, layer, 4 * LAYER_WORDS * TILE);
+        blocks(b, at);
+        products::<false>(p, a, b, zero);
     }
 
-    /// The reciprocal RMS over the 64 activated columns of an inner row, if the mask has it.
-    fn activation_norm<const SILU_ON: bool>(
-        inv: [f32; 4],
-        x: [f32; 32],
-        y: [f32; 32],
-        on: pred,
-    ) {
-        for r in 0..4 {
-            mov.f32(inv[r], 1.0);
-        }
-        if !on {
-            bra.uni(done);
-        }
-        if SILU_ON {
-            silu_norm_pair(inv, x, y);
-        } else {
-            relu_norm_pair(inv, x, y);
-        }
-        label(done);
-    }
-
-    fn projected_fragments<const SILU_ON: bool>(
+    /// The products of `H` tiles from `FIRST`.
+    fn matrix_rows<const FIRST: usize, const H: usize>(
+        y: [f32; 32 * H],
         a: [bf16x2; 16],
-        x: [f32; 32],
-        scale: [f32; 4],
+        layer: u64,
+        zero: f32,
     ) {
-        for s in 0..2 {
-            for kb in 0..2 {
-                for i in 0..4 {
-                    let r = 2 * s + i % 2;
-                    let m = 4 * kb + 2 * (i / 2);
-                    let (lo, hi): (f32, f32);
-                    activated::<SILU_ON>(lo, x[8 * r + m]);
-                    activated::<SILU_ON>(hi, x[8 * r + m + 1]);
-                    mul.rn.f32(lo, lo, scale[r]);
-                    mul.rn.f32(hi, hi, scale[r]);
-                    cvt.rn.bf16x2.f32(a[8 * s + 4 * kb + i], hi, lo);
-                }
+        for k in 0..H {
+            let p: [f32; 32];
+            tile_rows::<{ FIRST + k }>(p, a, layer, zero);
+            for j in 0..32 {
+                mov.f32(y[32 * k + j], p[j]);
             }
         }
     }
 
-    fn down_fragments<const KIND: u32>(a: [bf16x2; 16], x: [f32; 32], scale: [f32; 4]) {
-        if KIND == LINEAR {
-            fragments(a, x, scale);
-        } else {
-            projected_fragments::<{ KIND == SILU }>(a, x, scale);
+    /// The inner columns `y` of the rows whose fragments are `a`, after their activation, and the
+    /// scale of the norm after it. `pre_scale` has the scales of the norms of the Up outputs. With two
+    /// Up matrices, a gate and then a value, `y` is the SiLU of the gate by the value.
+    fn inner<const SILU_ON: bool, const UPS: usize, const H: usize>(
+        y: [f32; 32 * H],
+        act_scale: [f32; 4],
+        pre_scale: [f32; 4 * UPS],
+        a: [bf16x2; 16],
+        layer: u64,
+        pre_on: pred,
+        branch_on: pred,
+        zero: f32,
+    ) {
+        for i in 0..4 * UPS {
+            mov.f32(pre_scale[i], 1.0);
         }
+        matrix_rows::<0, H>(y, a, layer, zero);
+        if !pre_on {
+            bra.uni(raw);
+        }
+        let s: [f32; 4];
+        tiles_norm::<{ 32 * H }>(s, y);
+        scale_tiles::<{ 32 * H }>(y, s);
+        for r in 0..4 {
+            mov.f32(pre_scale[r], s[r]);
+        }
+        label(raw);
+        for j in 0..32 * H {
+            activated::<SILU_ON>(y[j], y[j]);
+        }
+        if UPS == 2 {
+            value_rows::<H>(y, pre_scale, a, layer, pre_on, zero);
+        }
+        for r in 0..4 {
+            mov.f32(act_scale[r], 1.0);
+        }
+        if !branch_on {
+            bra.uni(raw_branch);
+        }
+        tiles_norm::<{ 32 * H }>(act_scale, y);
+        label(raw_branch);
     }
 
-    /// The Down product of the rows, under the activation `KIND`.
-    fn projected_down<const KIND: u32>(
+    /// Multiply the activated gate by the value, whose norm is known only after its last tile, so the
+    /// products take its scale after it. Its sum of squares is also taken at 2^-70 of its size, for the
+    /// rows that overflow FP32.
+    fn value_rows<const H: usize>(
+        y: [f32; 32 * H],
+        pre_scale: [f32; 8],
+        a: [bf16x2; 16],
+        layer: u64,
+        pre_on: pred,
+        zero: f32,
+    ) {
+        let (sum, small): ([f32; 4], [f32; 4]);
+        zero_dots(sum);
+        zero_dots(small);
+        for k in 0..H {
+            let v: [f32; 32];
+            tile_rows::<{ H + k }>(v, a, layer, zero);
+            for j in 0..32 {
+                mul.rn.f32(y[32 * k + j], y[32 * k + j], v[j]);
+            }
+            if !pre_on {
+                bra.uni(no_sum);
+            }
+            add_dots(sum, v, v);
+            for j in 0..32 {
+                mul.rn.f32(v[j], v[j], 8.470329472543003e-22);
+            }
+            add_dots(small, v, v);
+            label(no_sum);
+        }
+        if !pre_on {
+            bra.uni(done);
+        }
+        for r in 0..4 {
+            let (peer, inv): (f32, f32);
+            let lost: pred;
+            for b in 0..2 {
+                shfl.sync.bfly.b32(peer, sum[r], 1 << b, 31, ALL);
+                add.rn.f32(sum[r], sum[r], peer);
+                shfl.sync.bfly.b32(peer, small[r], 1 << b, 31, ALL);
+                add.rn.f32(small[r], small[r], peer);
+            }
+            fma.rn.f32(sum[r], sum[r], 1.0 / ((32 * H) as f32), 0.00001);
+            rsqrt.approx.ftz.f32(inv, sum[r]);
+            setp.eq.f32(lost, inv, 0.0);
+            small_inverse::<{ 32 * H }>(small[r], small[r]);
+            selp.f32(sum[r], small[r], inv, lost);
+            mov.f32(pre_scale[4 + r], sum[r]);
+        }
+        scale_tiles::<{ 32 * H }>(y, sum);
+        label(done);
+    }
+
+    /// The Down product of the inner rows.
+    fn down_rows<const UPS: usize, const H: usize>(
         write: [f32; 32],
-        left: [f32; 32],
-        right: [f32; 32],
-        activation_scale: [f32; 4],
+        y: [f32; 32 * H],
+        scale: [f32; 4],
         layer: u64,
         zero: f32,
     ) {
-        let (a, b): ([bf16x2; 16], [bf16x2; 16]);
-        let tile: u64;
-        add.u64(tile, layer, 2 * 4 * LAYER_WORDS);
-        down_fragments::<{ KIND }>(a, left, activation_scale);
-        blocks(b, tile);
-        products::<false>(write, a, b, zero);
-        add.u64(tile, tile, 4 * LAYER_WORDS);
-        down_fragments::<{ KIND }>(a, right, activation_scale);
-        blocks(b, tile);
-        products::<true>(write, a, b, zero);
+        for k in 0..H {
+            let (a, b): ([bf16x2; 16], [bf16x2; 16]);
+            let p: [f32; 32];
+            let at: u64;
+            for j in 0..32 {
+                mov.f32(p[j], y[32 * k + j]);
+            }
+            fragments(a, p, scale);
+            add.u64(at, layer, 4 * LAYER_WORDS * (UPS * H + k));
+            blocks(b, at);
+            if k == 0 {
+                products::<false>(write, a, b, zero);
+            } else {
+                products::<true>(write, a, b, zero);
+            }
+        }
     }
 
     fn projected_residual(
@@ -1110,34 +1229,48 @@ pub mod kernels {
         }
     }
 
-    fn normalize_scaled_write(
-        added: [f32; 32],
-        inv: [f32; 4],
-        write: [f32; 32],
-        scale: f32,
-        channel_mean: f32,
-    ) {
-        for j in 0..32 {
-            mul.rn.f32(added[j], scale, write[j]);
-        }
-        quad_norm(inv, added, channel_mean);
-        scale_rows(added, inv);
-    }
-
-    fn normalize_rows(x: [f32; 32], on: pred, channel_mean: f32) {
+    /// The norm of the rows, if it is on.
+    fn normalize_rows(x: [f32; 32], on: pred) {
         if !on {
             bra.uni(done);
         }
         let inv: [f32; 4];
-        quad_norm(inv, x, channel_mean);
+        tiles_norm::<32>(inv, x);
         scale_rows(x, inv);
         label(done);
     }
 
-    fn projected_forward<const SILU_ON: bool>(
+    /// The RMS once if either input path uses it, and then each path's scale.
+    fn input_scales(
+        inv: [f32; 4],
+        nscale: [f32; 4],
+        xscale: [f32; 4],
+        x: [f32; 32],
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
+    ) {
+        for r in 0..4 {
+            mov.f32(nscale[r], 1.0);
+            mov.f32(xscale[r], 1.0);
+            mov.f32(inv[r], 1.0);
+        }
+        if !x_on {
+            bra.uni(raw);
+        }
+        tiles_norm::<32>(inv, x);
+        for r in 0..4 {
+            selp.f32(nscale[r], inv[r], 1.0, ffn);
+            selp.f32(xscale[r], inv[r], 1.0, skip);
+        }
+        label(raw);
+    }
+
+    /// A projected layer: its inner columns, the write with its norms and the gain, and the residual.
+    fn projected_forward<const SILU_ON: bool, const UPS: usize, const H: usize>(
         x: [f32; 32],
         layer: u64,
-        scale: f32,
+        gain: f32,
         x_on: pred,
         ffn: pred,
         skip: pred,
@@ -1147,65 +1280,46 @@ pub mod kernels {
         gain_on: pred,
         post_on: pred,
         zero: f32,
-        channel_mean: f32,
     ) {
-        let (left, right, write): ([f32; 32], [f32; 32], [f32; 32]);
-        let (input_scale, pre_scale, activation_scale, down_scale): (
-            [f32; 4],
-            [f32; 4],
-            [f32; 4],
-            [f32; 4],
-        );
-        let (inv, skip_scale): ([f32; 4], [f32; 4]);
-        input_norms(
-            inv,
-            input_scale,
-            skip_scale,
-            x,
-            x_on,
-            ffn,
-            skip,
-            channel_mean,
-        );
-        projected_up(left, right, pre_scale, x, input_scale, layer, pre_on, zero);
-        activate_rows::<SILU_ON>(left);
-        activate_rows::<SILU_ON>(right);
-        for r in 0..4 {
-            mov.f32(activation_scale[r], 1.0);
+        let (write, skip_scale): ([f32; 32], [f32; 4]);
+        if true {
+            let y: [f32; 32 * H];
+            let (inv, input_scale, act_scale): ([f32; 4], [f32; 4], [f32; 4]);
+            let pre_scale: [f32; 4 * UPS];
+            let a: [bf16x2; 16];
+            input_scales(inv, input_scale, skip_scale, x, x_on, ffn, skip);
+            fragments(a, x, input_scale);
+            inner::<SILU_ON, UPS, H>(
+                y, act_scale, pre_scale, a, layer, pre_on, branch_on, zero,
+            );
+            down_rows::<UPS, H>(write, y, act_scale, layer, zero);
         }
-        if !branch_on {
-            bra.uni(raw_branch);
-        }
-        quad_norm_pair(activation_scale, left, right);
-        label(raw_branch);
-        projected_down::<{ LINEAR }>(write, left, right, activation_scale, layer, zero);
-        if !down_on {
-            bra.uni(raw_down);
-        }
-        quad_norm(down_scale, write, channel_mean);
-        scale_rows(write, down_scale);
-        label(raw_down);
+        normalize_rows(write, down_on);
         if !gain_on {
             bra.uni(raw_gain);
         }
-        let (added, gain_scale, one): ([f32; 32], [f32; 4], f32);
-        normalize_scaled_write(added, gain_scale, write, scale, channel_mean);
+        let one: f32;
         mov.f32(one, 1.0);
-        projected_residual(x, added, skip_scale, one);
+        for j in 0..32 {
+            mul.rn.f32(write[j], gain, write[j]);
+        }
+        let added: [f32; 4];
+        tiles_norm::<32>(added, write);
+        scale_rows(write, added);
+        projected_residual(x, write, skip_scale, one);
         bra.uni(sum);
         label(raw_gain);
-        projected_residual(x, write, skip_scale, scale);
+        projected_residual(x, write, skip_scale, gain);
         label(sum);
-        normalize_rows(x, post_on, channel_mean);
+        normalize_rows(x, post_on);
     }
 
-    /// Add up the two floats of 64 bits that the lanes of a quad hold in shared memory.
     /// Log-sum-exp, the reciprocal norms and the scores of a block of 128 equations.
     /// At most 168 registers: an SM then holds three blocks, where one register more leaves two.
     #[reqntid(128)]
     #[maxnreg(168)]
-    #[instances((false, 1, false), (true, 1, false), (false, 4, false), (false, 4, true))]
-    pub unsafe extern "ptx-kernel" fn score<const PROBE: bool, const TILES: usize, const SILU_ON: bool>(
+    #[instances((false, false, 1, 0), (true, false, 1, 0), (false, false, 1, 2), (false, true, 1, 2), (false, false, 1, 4), (false, true, 1, 4), (false, true, 2, 3))]
+    pub unsafe extern "ptx-kernel" fn score<const PROBE: bool, const SILU_ON: bool, const UPS: usize, const H: usize>(
         losses: *mut f64,
         hits: *mut u32,
         row_losses: *mut f32,
@@ -1264,8 +1378,8 @@ pub mod kernels {
         if stop {
             ret();
         }
-        if TILES == 4 {
-            other_activation::<SILU_ON>(stop, mask);
+        if H > 0 {
+            other_activation::<SILU_ON, UPS>(stop, mask);
             if stop {
                 ret();
             }
@@ -1312,7 +1426,9 @@ pub mod kernels {
         mad.wide.u32(key_at, lane, 16, key_at);
         let sd: u32;
         mul.lo.u32(sd, slot, depth);
-        mul.lo.u32(sd, sd, TILES);
+        if H > 0 {
+            mul.lo.u32(sd, sd, (UPS + 1) * H);
+        }
         mad.wide.u32(layer_at, sd, 4 * LAYER_WORDS, frags);
         mad.wide.u32(layer_at, lane, 16, layer_at);
         let (x, pre): ([f32; 32], [f32; 32]);
@@ -1321,11 +1437,11 @@ pub mod kernels {
         mov.f32(zero, 0.0);
         embed(x, num_at, den_at, tok);
         let (gain_on, post_on, sum_on): (pred, pred, pred);
-        if TILES == 4 {
+        if H > 0 {
             flag::<{ AFTER_GAIN }>(gain_on, mask);
             flag::<{ POST_ADD }>(post_on, mask);
             flag::<{ OPERAND_SUM }>(sum_on, mask);
-            normalize_rows(x, sum_on, channel_mean);
+            normalize_rows(x, sum_on);
         }
         let gain: f32;
         residual_gain(gain, scale, mask);
@@ -1337,8 +1453,8 @@ pub mod kernels {
         let down_on: pred;
         flag::<{ DOWN_OUTPUT }>(down_on, mask);
         label(layers);
-        if TILES == 4 {
-            projected_forward::<SILU_ON>(
+        if H > 0 {
+            projected_forward::<SILU_ON, UPS, H>(
                 x,
                 layer_at,
                 gain,
@@ -1351,7 +1467,6 @@ pub mod kernels {
                 gain_on,
                 post_on,
                 zero,
-                channel_mean,
             );
         } else {
             blocks(b, layer_at);
@@ -1411,7 +1526,11 @@ pub mod kernels {
                 }
             }
         }
-        add.u64(layer_at, layer_at, TILES * 4 * LAYER_WORDS);
+        if H > 0 {
+            add.u64(layer_at, layer_at, (UPS + 1) * H * 4 * LAYER_WORDS);
+        } else {
+            add.u64(layer_at, layer_at, 4 * LAYER_WORDS);
+        }
         sub.u32(left, left, 1);
         setp.ne.u32(more, left, 0);
         if more {
@@ -1949,13 +2068,11 @@ pub mod kernels {
         bar.sync(0);
     }
 
-    /// The shared memory of a block of `train_projected`: the exchange buffers of its warps, of
-    /// the gradient at a matrix's columns and then of the rows that it multiplies, and a layer's
-    /// four matrices and their gradients.
+    /// The shared memory of a block of `train_projected`: two exchange buffers of its warps, the first
+    /// of the gradient at a matrix's columns and the second of the rows that it multiplies, and the
+    /// layer's matrices, of which the last two of nine share a place.
     const ROWS_AT: usize = 4096 * TRAIN_WARPS;
-    const LAYER_AT: usize = ROWS_AT + 4096 * TRAIN_WARPS;
-    const SUMS_AT: usize = LAYER_AT + 4 * 4 * W * W;
-    pub const PROJECTED_SHARED: usize = SUMS_AT + 4 * 4 * W * W;
+    pub const LAYER_AT: usize = ROWS_AT + 4096 * TRAIN_WARPS;
 
     /// The exchange buffer of a thread's warp, and the thread's place in the warp: its group of
     /// rows and of channels.
@@ -2021,12 +2138,10 @@ pub mod kernels {
         }
     }
 
-    /// Add to `dn`, the lane's four rows by eight channels, the products of the rows in an
-    /// exchange buffer and the transpose of a layer's matrix `TILE`, and with `PAIR` those of the
-    /// next matrix to `other`.
-    fn back_product<const TILE: usize, const PAIR: bool>(
-        dn: [f32; 32],
-        other: [f32; 32],
+    /// The products of the rows in the first exchange buffer and the transposes of `COUNT` of the
+    /// layer's matrices from `TILE`, added to `dn`: the lane's four rows by eight channels of each.
+    fn back_products<const TILE: usize, const COUNT: usize>(
+        dn: [f32; 32 * COUNT],
         idle: pred,
         t: u32,
         base: u32,
@@ -2047,28 +2162,28 @@ pub mod kernels {
         }
         label(columns);
         for e in 0..8 {
-            let (d, a, b): ([f32; 4], [f32; 8], [f32; 8]);
+            let (d, a): ([f32; 4], [f32; 8 * COUNT]);
             ld.shared
                 .v4
                 .f32((d[0], d[1], d[2], d[3]), [at[e] + 128 * e]);
-            for q in 0..2 {
-                let k = LAYER_AT + 4 * W * W * TILE + 128 * e + 16 * q;
-                ld.shared.v4.f32(
-                    (a[4 * q], a[4 * q + 1], a[4 * q + 2], a[4 * q + 3]),
-                    [k_at + k],
-                );
-                if PAIR {
+            for k in 0..COUNT {
+                for q in 0..2 {
+                    let i = 8 * k + 4 * q;
                     ld.shared.v4.f32(
-                        (b[4 * q], b[4 * q + 1], b[4 * q + 2], b[4 * q + 3]),
-                        [k_at + k + 4 * W * W],
+                        (a[i], a[i + 1], a[i + 2], a[i + 3]),
+                        [k_at
+                            + LAYER_AT
+                            + 4 * W * W * (TILE + k - 3 * ((TILE + k) / 8))
+                            + 128 * e
+                            + 16 * q],
                     );
                 }
             }
-            for r in 0..4 {
-                for m in 0..8 {
-                    fma.rn.f32(dn[8 * r + m], d[r], a[m], dn[8 * r + m]);
-                    if PAIR {
-                        fma.rn.f32(other[8 * r + m], d[r], b[m], other[8 * r + m]);
+            for k in 0..COUNT {
+                for r in 0..4 {
+                    for m in 0..8 {
+                        let i = 32 * k + 8 * r + m;
+                        fma.rn.f32(dn[i], d[r], a[8 * k + m], dn[i]);
                     }
                 }
             }
@@ -2145,12 +2260,40 @@ pub mod kernels {
         label(no_rows);
     }
 
-    /// Put a warp's gradient of a layer's matrix `TILE` in the buffer of its rows, which the warp
-    /// is done with, and add up the eight warps' in the order of the weights. The sum is added to
-    /// the one of the first half of the batch if this is the second.
-    fn store_tile_gradient<const TILE: usize>(acc: [f32; 32], second: pred, t: u32, base: u32) {
-        let (v, sum): ([f32; 4], [f32; 4]);
+    /// Put a warp's gradient of a layer's matrix `TILE` in its exchange buffer at `AT`, which the warp
+    /// is done with, and add up the eight warps' in the order of the weights. The sum goes to the
+    /// slot's `sums` in global memory, with the one of the first half of the batch if this is the
+    /// second. A `SWAP` that is not 0 puts that matrix in its place in shared memory between the
+    /// barriers, when no warp reads the one that it replaces.
+    fn store_tile_gradient<const AT: usize, const TILE: usize, const SWAP: usize>(
+        acc: [f32; 32],
+        sums: u64,
+        weights: u64,
+        second: pred,
+        t: u32,
+        base: u32,
+    ) {
+        let (v, sum, prior, incoming): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
         let (at, from): (u32, u32);
+        let own: u64;
+        mad.wide.u32(own, t, 16, sums);
+        for e in 0..4 {
+            mov.f32(prior[e], 0.0);
+        }
+        if second {
+            ld.global.v4.f32(
+                (prior[0], prior[1], prior[2], prior[3]),
+                [own + 4 * W * W * TILE],
+            );
+        }
+        if SWAP > 0 {
+            let other: u64;
+            mad.wide.u32(other, t, 16, weights);
+            ld.global.v4.f32(
+                (incoming[0], incoming[1], incoming[2], incoming[3]),
+                [other + 4 * W * W * SWAP],
+            );
+        }
         bar.warp.sync(ALL);
         if true {
             let (r0, c): (u32, u32);
@@ -2162,7 +2305,7 @@ pub mod kernels {
             for q in 0..2 {
                 let i = 8 * e + 4 * q;
                 st.shared.v4.f32(
-                    [at + ROWS_AT + 1024 * e + 16 * q],
+                    [at + AT + 1024 * e + 16 * q],
                     (acc[i], acc[i + 1], acc[i + 2], acc[i + 3]),
                 );
             }
@@ -2171,72 +2314,29 @@ pub mod kernels {
         mad.lo.u32(from, t, 16, base);
         ld.shared
             .v4
-            .f32((sum[0], sum[1], sum[2], sum[3]), [from + ROWS_AT]);
+            .f32((sum[0], sum[1], sum[2], sum[3]), [from + AT]);
         for w in 1..TRAIN_WARPS {
             ld.shared
                 .v4
-                .f32((v[0], v[1], v[2], v[3]), [from + ROWS_AT + 4096 * w]);
+                .f32((v[0], v[1], v[2], v[3]), [from + AT + 4096 * w]);
             for e in 0..4 {
                 add.rn.f32(sum[e], sum[e], v[e]);
             }
         }
-        bar.sync(0);
-        for e in 0..4 {
-            mov.f32(v[e], 0.0);
-        }
-        if second {
-            ld.shared.v4.f32(
-                (v[0], v[1], v[2], v[3]),
-                [from + SUMS_AT + 4 * W * W * TILE],
+        if SWAP > 0 {
+            st.shared.v4.f32(
+                [from + LAYER_AT + 4 * W * W * (SWAP - 3 * (SWAP / 8))],
+                (incoming[0], incoming[1], incoming[2], incoming[3]),
             );
         }
+        bar.sync(0);
         for e in 0..4 {
-            add.rn.f32(sum[e], sum[e], v[e]);
+            add.rn.f32(sum[e], sum[e], prior[e]);
         }
-        st.shared.v4.f32(
-            [from + SUMS_AT + 4 * W * W * TILE],
+        st.global.v4.f32(
+            [own + 4 * W * W * TILE],
             (sum[0], sum[1], sum[2], sum[3]),
         );
-    }
-
-    /// The adjoint of the RMSNorm over the 64 rectified columns, whose normalized rows are the
-    /// positive part of `left` and `right` by `inv`.
-    fn relu_adjoint_pair(
-        dleft: [f32; 32],
-        dright: [f32; 32],
-        left: [f32; 32],
-        right: [f32; 32],
-        inv: [f32; 4],
-    ) {
-        for r in 0..4 {
-            let (dot, peer): (f32, f32);
-            mov.f32(dot, 0.0);
-            for m in 0..8 {
-                let i = 8 * r + m;
-                let (u, v): (f32, f32);
-                max.f32(u, left[i], 0.0);
-                max.f32(v, right[i], 0.0);
-                fma.rn.f32(dot, u, dleft[i], dot);
-                fma.rn.f32(dot, v, dright[i], dot);
-            }
-            for b in 0..2 {
-                shfl.sync.bfly.b32(peer, dot, 1 << b, 31, ALL);
-                add.rn.f32(dot, dot, peer);
-            }
-            mul.rn.f32(dot, dot, inv[r]);
-            mul.rn.f32(dot, dot, inv[r]);
-            mul.rn.f32(dot, dot, -1.0 / 64.0);
-            for m in 0..8 {
-                let i = 8 * r + m;
-                let (u, v): (f32, f32);
-                max.f32(u, left[i], 0.0);
-                max.f32(v, right[i], 0.0);
-                fma.rn.f32(dleft[i], u, dot, dleft[i]);
-                fma.rn.f32(dright[i], v, dot, dright[i]);
-                mul.rn.f32(dleft[i], dleft[i], inv[r]);
-                mul.rn.f32(dright[i], dright[i], inv[r]);
-            }
-        }
     }
 
     /// The place of a thread's rows in the gradients at the operands of a half of the batch.
@@ -2262,18 +2362,6 @@ pub mod kernels {
                 st.global.v2.f32(
                     [at + 4 * W * off + 32 * i],
                     (g[8 * r + 2 * i], g[8 * r + 2 * i + 1]),
-                );
-            }
-        }
-    }
-
-    fn get_draws(g: [f32; 32], at: u64) {
-        for r in 0..4 {
-            let off = 16 * (r / 2) + 8 * (r % 2);
-            for i in 0..4 {
-                ld.global.v2.f32(
-                    (g[8 * r + 2 * i], g[8 * r + 2 * i + 1]),
-                    [at + 4 * W * off + 32 * i],
                 );
             }
         }
@@ -2309,6 +2397,18 @@ pub mod kernels {
         }
     }
 
+    fn store_rows(at: u64, x: [f32; 32]) {
+        for r in 0..4 {
+            for q in 0..2 {
+                let i = 8 * r + 4 * q;
+                st.global.v4.f32(
+                    [at + 512 * (2 * r + q)],
+                    (x[i], x[i + 1], x[i + 2], x[i + 3]),
+                );
+            }
+        }
+    }
+
     /// The place of a thread's four rows in the saved rows of a layer.
     fn saved_place(at: u64, rows: u64, t: u32) {
         let (warp, lane): (u32, u32);
@@ -2328,127 +2428,327 @@ pub mod kernels {
         setp.ge.u32(idle, row, count);
     }
 
-    fn put_projected_activations<const SILU_ON: bool>(
-        x: [f32; 32], scale: [f32; 4], t: u32, base: u32,
+    /// A tile of the Up output again, after its norm.
+    fn tile_again<const TILE: usize, const UP: usize, const N: usize>(
+        p: [f32; 32],
+        a: [bf16x2; 16],
+        layer: u64,
+        pre_scale: [f32; N],
+        zero: f32,
     ) {
-        let y: [f32; 32];
-        for j in 0..32 {
-            activated::<SILU_ON>(y[j], x[j]);
-        }
-        put_lines::<{ ROWS_AT }, true>(y, scale, t, base);
-    }
-
-    /// The dots of the gradients and the normalized SiLU rows, for the adjoint of their norm.
-    fn silu_dots(
-        dots: [f32; 4], dleft: [f32; 32], dright: [f32; 32], left: [f32; 32], right: [f32; 32],
-        inv: [f32; 4],
-    ) {
+        tile_rows::<TILE>(p, a, layer, zero);
         for r in 0..4 {
-            let peer: f32;
-            mov.f32(dots[r], 0.0);
             for m in 0..8 {
-                let i = 8 * r + m;
-                let (u, v): (f32, f32);
-                activated::<true>(u, left[i]);
-                activated::<true>(v, right[i]);
-                mul.rn.f32(u, u, inv[r]);
-                mul.rn.f32(v, v, inv[r]);
-                fma.rn.f32(dots[r], u, dleft[i], dots[r]);
-                fma.rn.f32(dots[r], v, dright[i], dots[r]);
+                mul.rn.f32(p[8 * r + m], p[8 * r + m], pre_scale[4 * UP + r]);
             }
-            for b in 0..2 {
-                shfl.sync.bfly.b32(peer, dots[r], 1 << b, 31, ALL);
-                add.rn.f32(dots[r], dots[r], peer);
-            }
-            mul.rn.f32(dots[r], dots[r], -1.0 / 64.0);
         }
     }
 
-    /// The gradient at a preactivation `x` from the one at its SiLU, with `NORMED` through the norm
-    /// that `inv` and the row's dot have.
-    fn silu_adjoint<const NORMED: bool>(d: f32, x: f32, inv: f32, dot: f32) {
-        let (s, y, rest): (f32, f32, f32);
-        silu_gate(s, x);
-        mul.rn.f32(y, x, s);
+    /// The gradient before the norm after the activation, if `NORMED`, at the activated value `y`.
+    fn branch_adjoint<const NORMED: bool>(d: f32, y: f32, inv: f32, dot: f32) {
         if NORMED {
             let unit: f32;
             mul.rn.f32(unit, y, inv);
             fma.rn.f32(d, unit, dot, d);
             mul.rn.f32(d, d, inv);
         }
-        sub.rn.f32(rest, 1.0, s);
-        fma.rn.f32(y, y, rest, s);
-        mul.rn.f32(d, d, y);
     }
 
-    fn projected_activation_adjoint<const SILU_ON: bool>(
-        dleft: [f32; 32], dright: [f32; 32], left: [f32; 32], right: [f32; 32],
-        inv: [f32; 4], branch_on: pred,
-    ) {
+    /// The gradient at a preactivation `x` from the one at its activation, with `NORMED` through the
+    /// norm after it, that `inv` and the row's dot have.
+    fn value_adjoint<const SILU_ON: bool, const NORMED: bool>(d: f32, x: f32, inv: f32, dot: f32) {
         if SILU_ON {
-            let dots: [f32; 4];
-            if !branch_on {
-                bra.uni(raw_silu);
-            }
-            silu_dots(dots, dleft, dright, left, right, inv);
-            for r in 0..4 {
-                for m in 0..8 {
-                    let i = 8 * r + m;
-                    silu_adjoint::<true>(dleft[i], left[i], inv[r], dots[r]);
-                    silu_adjoint::<true>(dright[i], right[i], inv[r], dots[r]);
-                }
-            }
-            bra.uni(done);
-            label(raw_silu);
-            for r in 0..4 {
-                for m in 0..8 {
-                    let i = 8 * r + m;
-                    silu_adjoint::<false>(dleft[i], left[i], inv[r], inv[r]);
-                    silu_adjoint::<false>(dright[i], right[i], inv[r], inv[r]);
-                }
-            }
-            label(done);
+            let (s, y, rest): (f32, f32, f32);
+            silu_gate(s, x);
+            mul.rn.f32(y, x, s);
+            branch_adjoint::<NORMED>(d, y, inv, dot);
+            sub.rn.f32(rest, 1.0, s);
+            fma.rn.f32(y, y, rest, s);
+            mul.rn.f32(d, d, y);
         } else {
-            if !branch_on {
-                bra.uni(raw_relu);
-            }
-            relu_adjoint_pair(dleft, dright, left, right, inv);
-            label(raw_relu);
-            for j in 0..32 {
-                let (pos_left, pos_right): (pred, pred);
-                setp.gt.f32(pos_left, left[j], 0.0);
-                setp.gt.f32(pos_right, right[j], 0.0);
-                selp.f32(dleft[j], dleft[j], 0.0, pos_left);
-                selp.f32(dright[j], dright[j], 0.0, pos_right);
-            }
+            let y: f32;
+            let pos: pred;
+            max.f32(y, x, 0.0);
+            branch_adjoint::<NORMED>(d, y, inv, dot);
+            setp.gt.f32(pos, x, 0.0);
+            selp.f32(d, d, 0.0, pos);
         }
     }
 
-    fn post_residual_adjoint(
-        g: [f32; 32],
-        x: [f32; 32],
-        write: [f32; 32],
-        skip_scale: [f32; 4],
-        scale: f32,
-        channel_mean: f32,
+    /// From the gradients at the inner columns to the ones at the Up output: through the norm after
+    /// the activation, the activation and the norm before it. The Up output is computed again for
+    /// each, a tile at a time.
+    fn pointwise_adjoint<const SILU_ON: bool, const H: usize>(
+        dy: [f32; 32 * H],
+        a: [bf16x2; 16],
+        layer: u64,
+        pre_scale: [f32; 4],
+        act_scale: [f32; 4],
+        pre_on: pred,
+        branch_on: pred,
+        zero: f32,
     ) {
-        let inv: [f32; 4];
-        projected_residual(x, write, skip_scale, scale);
-        quad_norm(inv, x, channel_mean);
-        scale_rows(x, inv);
-        adjoint(g, x, inv, channel_mean);
+        let (dots, pre_dots): ([f32; 4], [f32; 4]);
+        zero_dots(dots);
+        zero_dots(pre_dots);
+        if !branch_on {
+            bra.uni(no_branch);
+        }
+        for k in 0..H {
+            let p: [f32; 32];
+            tile_again::<{ k }, 0, 4>(p, a, layer, pre_scale, zero);
+            for r in 0..4 {
+                for m in 0..8 {
+                    let y: f32;
+                    activated::<SILU_ON>(y, p[8 * r + m]);
+                    mul.rn.f32(y, y, act_scale[r]);
+                    fma.rn.f32(dots[r], y, dy[32 * k + 8 * r + m], dots[r]);
+                }
+            }
+        }
+        dots_over::<{ 32 * H }>(dots);
+        label(no_branch);
+        for k in 0..H {
+            let p: [f32; 32];
+            tile_again::<{ k }, 0, 4>(p, a, layer, pre_scale, zero);
+            if !branch_on {
+                bra.uni(raw);
+            }
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    value_adjoint::<SILU_ON, true>(dy[32 * k + i], p[i], act_scale[r], dots[r]);
+                }
+            }
+            bra.uni(activated_tile);
+            label(raw);
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    value_adjoint::<SILU_ON, false>(dy[32 * k + i], p[i], act_scale[r], dots[r]);
+                }
+            }
+            label(activated_tile);
+            if !pre_on {
+                bra.uni(no_pre);
+            }
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    fma.rn.f32(pre_dots[r], p[i], dy[32 * k + i], pre_dots[r]);
+                }
+            }
+            label(no_pre);
+        }
+        if !pre_on {
+            bra.uni(done);
+        }
+        dots_over::<{ 32 * H }>(pre_dots);
+        for k in 0..H {
+            let p: [f32; 32];
+            tile_again::<{ k }, 0, 4>(p, a, layer, pre_scale, zero);
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    fma.rn.f32(dy[32 * k + i], p[i], pre_dots[r], dy[32 * k + i]);
+                    mul.rn.f32(dy[32 * k + i], dy[32 * k + i], pre_scale[r]);
+                }
+            }
+        }
+        label(done);
     }
 
-    /// Recompute the inner activations, then backpropagate through both rectangular projections.
-    /// `rows` and `layer` are the saved rows and the fragments of the layer, and `base` the shared
-    /// memory of the block. The gradients of the matrices are left there, and added to what it has
-    /// of them if this is the second half of the batch.
-    fn projected_backward<const SILU_ON: bool>(
+    /// The gradients at a tile of the gate and of the value from the one `d` at their product, without
+    /// the norms before: of the value in `d`, and of the gate in `g`, which has the gate's tile.
+    fn gated_tile(d: [f32; 32], g: [f32; 32], v: [f32; 32]) {
+        for j in 0..32 {
+            let (s, y, rest): (f32, f32, f32);
+            silu_gate(s, g[j]);
+            mul.rn.f32(y, g[j], s);
+            sub.rn.f32(rest, 1.0, s);
+            fma.rn.f32(rest, y, rest, s);
+            mul.rn.f32(g[j], d[j], v[j]);
+            mul.rn.f32(g[j], g[j], rest);
+            mul.rn.f32(d[j], d[j], y);
+        }
+    }
+
+    /// The gradient at the rows `g` after the layer becomes the one at the output of Down, `dwrite`,
+    /// and, if the sum is normalized, the one before that norm. The branch's rows are computed again
+    /// if a norm follows Down.
+    fn write_adjoint<const UPS: usize, const H: usize>(
+        dwrite: [f32; 32],
         g: [f32; 32],
-        rows: u64,
+        held: u64,
+        y: [f32; 32 * H],
+        act_scale: [f32; 4],
+        skip_scale: [f32; 4],
+        saved: u64,
         layer: u64,
-        second: pred,
+        gain: f32,
+        down_on: pred,
+        gain_on: pred,
+        post_on: pred,
+        idle: pred,
+        zero: f32,
+    ) {
+        let (write, down_scale): ([f32; 32], [f32; 4]);
+        let recompute: pred;
+        or.pred(recompute, down_on, post_on);
+        or.pred(recompute, recompute, gain_on);
+        if recompute {
+            bra.uni(norms);
+        }
+        load_rows_of(g, held, idle);
+        for j in 0..32 {
+            mul.rn.f32(dwrite[j], g[j], gain);
+        }
+        bra.uni(done);
+        label(norms);
+        down_rows::<UPS, H>(write, y, act_scale, layer, zero);
+        load_rows_of(g, held, idle);
+        for r in 0..4 {
+            mov.f32(down_scale[r], 1.0);
+        }
+        if !down_on {
+            bra.uni(raw_down);
+        }
+        tiles_norm::<32>(down_scale, write);
+        scale_rows(write, down_scale);
+        label(raw_down);
+        if !gain_on {
+            bra.uni(raw_gain);
+        }
+        let (added, gain_scale): ([f32; 32], [f32; 4]);
+        for j in 0..32 {
+            mul.rn.f32(added[j], gain, write[j]);
+        }
+        tiles_norm::<32>(gain_scale, added);
+        scale_rows(added, gain_scale);
+        if !post_on {
+            bra.uni(gain_adjoint);
+        }
+        let one: f32;
+        mov.f32(one, 1.0);
+        sum_adjoint(g, added, skip_scale, one, saved, idle);
+        label(gain_adjoint);
+        for j in 0..32 {
+            mov.f32(dwrite[j], g[j]);
+        }
+        rows_adjoint(dwrite, added, gain_scale);
+        bra.uni(gained);
+        label(raw_gain);
+        if !post_on {
+            bra.uni(raw_sum);
+        }
+        sum_adjoint(g, write, skip_scale, gain, saved, idle);
+        label(raw_sum);
+        for j in 0..32 {
+            mov.f32(dwrite[j], g[j]);
+        }
+        label(gained);
+        for j in 0..32 {
+            mul.rn.f32(dwrite[j], dwrite[j], gain);
+        }
+        if !down_on {
+            bra.uni(done);
+        }
+        rows_adjoint(dwrite, write, down_scale);
+        label(done);
+    }
+
+    /// The adjoint of the norm of the residual sum, from the layer's saved rows and what it adds.
+    fn sum_adjoint(
+        g: [f32; 32],
+        added: [f32; 32],
+        skip_scale: [f32; 4],
         scale: f32,
+        saved: u64,
+        idle: pred,
+    ) {
+        let (x, inv): ([f32; 32], [f32; 4]);
+        load_rows_of(x, saved, idle);
+        projected_residual(x, added, skip_scale, scale);
+        tiles_norm::<32>(inv, x);
+        scale_rows(x, inv);
+        rows_adjoint(g, x, inv);
+    }
+
+    /// Add the raw input gradients and the adjoint of the shared normalized input. `x` has the rows
+    /// that Up takes: the normalized ones if `ffn` is on.
+    fn scaled_input_adjoint(
+        g: [f32; 32],
+        x: [f32; 32],
+        dn: [f32; 32],
+        inv: [f32; 4],
+        x_on: pred,
+        ffn: pred,
+        skip: pred,
+    ) {
+        if !x_on {
+            bra.uni(raw);
+        }
+        let w: [f32; 32];
+        for r in 0..4 {
+            let left: f32;
+            selp.f32(left, 1.0, inv[r], ffn);
+            for m in 0..8 {
+                let i = 8 * r + m;
+                let (from_ffn, from_skip): (f32, f32);
+                selp.f32(from_ffn, dn[i], 0.0, ffn);
+                selp.f32(from_skip, g[i], 0.0, skip);
+                add.rn.f32(w[i], from_ffn, from_skip);
+                mul.rn.f32(x[i], x[i], left);
+            }
+        }
+        rows_adjoint(w, x, inv);
+        for i in 0..32 {
+            let (from_ffn, from_skip): (f32, f32);
+            selp.f32(from_ffn, 0.0, dn[i], ffn);
+            selp.f32(from_skip, 0.0, g[i], skip);
+            add.rn.f32(from_ffn, from_ffn, from_skip);
+            add.rn.f32(g[i], w[i], from_ffn);
+        }
+        bra.uni(done);
+        label(raw);
+        for i in 0..32 {
+            add.rn.f32(g[i], g[i], dn[i]);
+        }
+        label(done);
+    }
+
+    /// The gradients of an Up matrix tile, whose gradient at its columns is `d`, and what it gives to
+    /// the rows. The rows of the batch are in the second exchange buffer.
+    fn up_gradient<const TILE: usize, const SWAP: usize>(
+        d: [f32; 32],
+        dn: [f32; 32],
+        sums: u64,
+        weights: u64,
+        second: pred,
+        idle: pred,
+        t: u32,
+        base: u32,
+    ) {
+        let (acc, scale): ([f32; 32], [f32; 4]);
+        put_lines::<0, false>(d, scale, t, base);
+        bar.warp.sync(ALL);
+        weight_gradient(acc, idle, t, base);
+        back_products::<TILE, 1>(dn, idle, t, base);
+        store_tile_gradient::<0, TILE, SWAP>(acc, sums, weights, second, t, base);
+    }
+
+    /// Back through a layer with a half of the batch: the gradient at the rows after it, in `held`,
+    /// becomes the one at the rows before it, which are in `rows`. The inner columns are computed
+    /// again. `layer` has the fragments, and `weights` and `sums` the layer's matrices and their
+    /// gradients.
+    fn projected_backward<const SILU_ON: bool, const UPS: usize, const H: usize>(
+        rows: u64,
+        held: u64,
+        layer: u64,
+        sums: u64,
+        weights: u64,
+        second: pred,
+        gain: f32,
         x_on: pred,
         ffn: pred,
         skip: pred,
@@ -2461,146 +2761,231 @@ pub mod kernels {
         zero: f32,
         t: u32,
         base: u32,
-        channel_mean: f32,
     ) {
-        let (left, right): ([f32; 32], [f32; 32]);
-        let (inv, input_scale, pre_scale, activation_scale): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
-        let (saved, fragments_at): (u64, u64);
+        let (saved, own_held, fragments_at): (u64, u64, u64);
         saved_place(saved, rows, t);
+        saved_place(own_held, held, t);
         if true {
             let lane: u32;
             and.b32(lane, t, 31);
             mad.wide.u32(fragments_at, lane, 16, layer);
         }
+        let (inv, input_scale, act_scale): ([f32; 4], [f32; 4], [f32; 4]);
+        let pre_scale: [f32; 4 * UPS];
+        note("the inner columns, the gradient at the output of Down, and the gradients of Down");
         if true {
-            let (x, skip_scale): ([f32; 32], [f32; 4]);
+            let y: [f32; 32 * H];
+            let skip_scale: [f32; 4];
+            if true {
+                let (x, a): ([f32; 32], [bf16x2; 16]);
+                load_rows_of(x, saved, idle);
+                input_scales(inv, input_scale, skip_scale, x, x_on, ffn, skip);
+                fragments(a, x, input_scale);
+                inner::<SILU_ON, UPS, H>(
+                    y, act_scale, pre_scale, a, fragments_at, pre_on, branch_on, zero,
+                );
+            }
+            if true {
+                let (g, dwrite): ([f32; 32], [f32; 32]);
+                write_adjoint::<UPS, H>(
+                    dwrite,
+                    g,
+                    own_held,
+                    y,
+                    act_scale,
+                    skip_scale,
+                    saved,
+                    fragments_at,
+                    gain,
+                    down_on,
+                    gain_on,
+                    post_on,
+                    idle,
+                    zero,
+                );
+                if !post_on {
+                    bra.uni(kept);
+                }
+                if idle {
+                    bra.uni(kept);
+                }
+                store_rows(own_held, g);
+                label(kept);
+                put_lines::<0, false>(dwrite, act_scale, t, base);
+            }
+            for k in 0..H {
+                let (p, acc): ([f32; 32], [f32; 32]);
+                for j in 0..32 {
+                    mov.f32(p[j], y[32 * k + j]);
+                }
+                put_lines::<{ ROWS_AT }, true>(p, act_scale, t, base);
+                bar.warp.sync(ALL);
+                weight_gradient(acc, idle, t, base);
+                store_tile_gradient::<{ ROWS_AT }, { UPS * H + k }, 0>(
+                    acc, sums, weights, second, t, base,
+                );
+            }
+        }
+        note("the gradient at the inner columns, and the rows of Up in the second buffer");
+        let (dy, dn): ([f32; 32 * H], [f32; 32]);
+        let a: [bf16x2; 16];
+        if true {
+            let x: [f32; 32];
             load_rows_of(x, saved, idle);
-            input_norms(
-                inv,
-                input_scale,
-                skip_scale,
-                x,
-                x_on,
-                ffn,
-                skip,
-                channel_mean,
+            put_lines::<{ ROWS_AT }, true>(x, input_scale, t, base);
+            fragments(a, x, input_scale);
+        }
+        for j in 0..32 * H {
+            mov.f32(dy[j], 0.0);
+        }
+        back_products::<{ UPS * H }, H>(dy, idle, t, base);
+        bar.warp.sync(ALL);
+        if UPS == 1 {
+            pointwise_adjoint::<SILU_ON, H>(
+                dy, a, fragments_at, pre_scale, act_scale, pre_on, branch_on, zero,
             );
-            projected_up(left, right, pre_scale, x, input_scale, fragments_at, pre_on, zero);
-            activation_norm::<SILU_ON>(activation_scale, left, right, branch_on);
-            let dwrite: [f32; 32];
-            for j in 0..32 {
-                mul.rn.f32(dwrite[j], g[j], scale);
+            zero_rows(dn);
+            for k in 0..H {
+                let d: [f32; 32];
+                for j in 0..32 {
+                    mov.f32(d[j], dy[32 * k + j]);
+                }
+                up_gradient::<{ k }, 0>(d, dn, sums, weights, second, idle, t, base);
             }
-            let (write, down_scale): ([f32; 32], [f32; 4]);
-            let recompute: pred;
-            or.pred(recompute, down_on, post_on);
-            or.pred(recompute, recompute, gain_on);
-            if !recompute {
-                bra.uni(no_write);
-            }
-            if SILU_ON {
-                projected_down::<{ SILU }>(write, left, right, activation_scale, fragments_at, zero);
-            } else {
-                projected_down::<{ RELU }>(write, left, right, activation_scale, fragments_at, zero);
-            }
-            for r in 0..4 {
-                mov.f32(down_scale[r], 1.0);
-            }
-            if !down_on {
-                bra.uni(raw_down);
-            }
-            quad_norm(down_scale, write, channel_mean);
-            scale_rows(write, down_scale);
-            label(raw_down);
-            if !gain_on {
-                bra.uni(raw_gain);
-            }
-            let (added, gain_scale): ([f32; 32], [f32; 4]);
-            normalize_scaled_write(added, gain_scale, write, scale, channel_mean);
-            if !post_on {
-                bra.uni(gain_adjoint);
-            }
-            let one: f32;
-            mov.f32(one, 1.0);
-            post_residual_adjoint(g, x, added, skip_scale, one, channel_mean);
-            label(gain_adjoint);
-            for j in 0..32 {
-                mov.f32(dwrite[j], g[j]);
-            }
-            adjoint(dwrite, added, gain_scale, channel_mean);
-            for j in 0..32 {
-                mul.rn.f32(dwrite[j], dwrite[j], scale);
-            }
-            bra.uni(branch_done);
-            label(raw_gain);
-            if !post_on {
-                bra.uni(branch_done);
-            }
-            post_residual_adjoint(g, x, write, skip_scale, scale, channel_mean);
-            for j in 0..32 {
-                mul.rn.f32(dwrite[j], g[j], scale);
-            }
-            label(branch_done);
-            if !down_on {
-                bra.uni(no_write);
-            }
-            adjoint(dwrite, write, down_scale, channel_mean);
-            label(no_write);
-            put_lines::<0, false>(dwrite, activation_scale, t, base);
+        } else {
+            gated_backward::<H>(
+                dy, dn, a, fragments_at, pre_scale, act_scale, sums, weights, second, pre_on,
+                branch_on, idle, zero, t, base,
+            );
         }
-        // The weight-gradient contraction uses the normalized rows, while the
-        // gradient at their input uses the unrounded projection matrix.
-        let acc: [f32; 32];
-        put_projected_activations::<SILU_ON>(left, activation_scale, t, base);
-        bar.warp.sync(ALL);
-        weight_gradient(acc, idle, t, base);
-        store_tile_gradient::<2>(acc, second, t, base);
-        put_projected_activations::<SILU_ON>(right, activation_scale, t, base);
-        bar.warp.sync(ALL);
-        weight_gradient(acc, idle, t, base);
-        store_tile_gradient::<3>(acc, second, t, base);
-        note("the rows of the left half wait in the buffer of the rows");
-        put_lines::<{ ROWS_AT }, false>(left, activation_scale, t, base);
-        let (dleft, dright): ([f32; 32], [f32; 32]);
-        for j in 0..32 {
-            mov.f32(dleft[j], 0.0);
-            mov.f32(dright[j], 0.0);
-        }
-        back_product::<2, true>(dleft, dright, idle, t, base);
-        let kept: [f32; 32];
-        get_lines::<{ ROWS_AT }>(kept, t, base);
-        projected_activation_adjoint::<SILU_ON>(
-            dleft, dright, kept, right, activation_scale, branch_on,
-        );
-        if !pre_on {
-            bra.uni(raw_up);
-        }
-        adjoint_pair(dleft, dright, kept, right, pre_scale);
-        label(raw_up);
-        let (x, dn): ([f32; 32], [f32; 32]);
-        load_rows_of(x, saved, idle);
-        for j in 0..32 {
-            mov.f32(dn[j], 0.0);
-        }
-        bar.warp.sync(ALL);
-        put_lines::<0, false>(dleft, activation_scale, t, base);
-        put_lines::<{ ROWS_AT }, true>(x, input_scale, t, base);
-        bar.warp.sync(ALL);
-        weight_gradient(acc, idle, t, base);
-        store_tile_gradient::<0>(acc, second, t, base);
-        back_product::<0, false>(dn, dn, idle, t, base);
-        bar.warp.sync(ALL);
-        put_lines::<0, false>(dright, activation_scale, t, base);
-        put_lines::<{ ROWS_AT }, true>(x, input_scale, t, base);
-        bar.warp.sync(ALL);
-        back_product::<1, false>(dn, dn, idle, t, base);
-        weight_gradient(acc, idle, t, base);
-        store_tile_gradient::<1>(acc, second, t, base);
         if idle {
             bra.uni(no_input);
         }
-        input_adjoint(g, x, dn, inv, x_on, ffn, skip, channel_mean);
+        let (g, x): ([f32; 32], [f32; 32]);
+        load_rows_of(g, own_held, idle);
+        get_lines::<{ ROWS_AT }>(x, t, base);
+        scaled_input_adjoint(g, x, dn, inv, x_on, ffn, skip);
+        store_rows(own_held, g);
         label(no_input);
+    }
+
+    /// The same of SwiGLU from the gradient at its inner columns: the gate's tiles and the value's are
+    /// computed again for each step that takes them. The last tile of the value takes the place of the
+    /// last one of Down in shared memory, and gives it back.
+    fn gated_backward<const H: usize>(
+        dy: [f32; 32 * H],
+        dn: [f32; 32],
+        a: [bf16x2; 16],
+        layer: u64,
+        pre_scale: [f32; 8],
+        act_scale: [f32; 4],
+        sums: u64,
+        weights: u64,
+        second: pred,
+        pre_on: pred,
+        branch_on: pred,
+        idle: pred,
+        zero: f32,
+        t: u32,
+        base: u32,
+    ) {
+        let (gate_dots, value_dots): ([f32; 4], [f32; 4]);
+        if !branch_on {
+            bra.uni(no_branch);
+        }
+        let dots: [f32; 4];
+        zero_dots(dots);
+        for k in 0..H {
+            let (g, v): ([f32; 32], [f32; 32]);
+            tile_again::<{ k }, 0, 8>(g, a, layer, pre_scale, zero);
+            tile_again::<{ H + k }, 1, 8>(v, a, layer, pre_scale, zero);
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    let y: f32;
+                    activated::<true>(y, g[i]);
+                    mul.rn.f32(y, y, v[i]);
+                    mul.rn.f32(y, y, act_scale[r]);
+                    fma.rn.f32(dots[r], y, dy[32 * k + i], dots[r]);
+                }
+            }
+        }
+        dots_over::<{ 32 * H }>(dots);
+        for k in 0..H {
+            let (g, v): ([f32; 32], [f32; 32]);
+            tile_again::<{ k }, 0, 8>(g, a, layer, pre_scale, zero);
+            tile_again::<{ H + k }, 1, 8>(v, a, layer, pre_scale, zero);
+            for r in 0..4 {
+                for m in 0..8 {
+                    let i = 8 * r + m;
+                    let y: f32;
+                    activated::<true>(y, g[i]);
+                    mul.rn.f32(y, y, v[i]);
+                    branch_adjoint::<true>(dy[32 * k + i], y, act_scale[r], dots[r]);
+                }
+            }
+        }
+        label(no_branch);
+        zero_dots(gate_dots);
+        zero_dots(value_dots);
+        if !pre_on {
+            bra.uni(no_pre);
+        }
+        for k in 0..H {
+            let (d, g, v, gate): ([f32; 32], [f32; 32], [f32; 32], [f32; 32]);
+            tile_again::<{ k }, 0, 8>(g, a, layer, pre_scale, zero);
+            tile_again::<{ H + k }, 1, 8>(v, a, layer, pre_scale, zero);
+            for j in 0..32 {
+                mov.f32(d[j], dy[32 * k + j]);
+                mov.f32(gate[j], g[j]);
+            }
+            gated_tile(d, g, v);
+            add_dots(gate_dots, gate, g);
+            add_dots(value_dots, v, d);
+        }
+        dots_over::<{ 32 * H }>(gate_dots);
+        dots_over::<{ 32 * H }>(value_dots);
+        label(no_pre);
+        zero_rows(dn);
+        for k in 0..H {
+            let d: [f32; 32];
+            for j in 0..32 {
+                mov.f32(d[j], dy[32 * k + j]);
+            }
+            let g: [f32; 32];
+            if true {
+                let (v, gate): ([f32; 32], [f32; 32]);
+                tile_again::<{ k }, 0, 8>(g, a, layer, pre_scale, zero);
+                tile_again::<{ H + k }, 1, 8>(v, a, layer, pre_scale, zero);
+                for j in 0..32 {
+                    mov.f32(gate[j], g[j]);
+                }
+                gated_tile(d, g, v);
+                if !pre_on {
+                    bra.uni(raw);
+                }
+                for r in 0..4 {
+                    for m in 0..8 {
+                        let i = 8 * r + m;
+                        fma.rn.f32(g[i], gate[i], gate_dots[r], g[i]);
+                        mul.rn.f32(g[i], g[i], pre_scale[r]);
+                        fma.rn.f32(d[i], v[i], value_dots[r], d[i]);
+                        mul.rn.f32(d[i], d[i], pre_scale[4 + r]);
+                    }
+                }
+                label(raw);
+            }
+            if k == 0 {
+                up_gradient::<0, 5>(g, dn, sums, weights, second, idle, t, base);
+            } else {
+                up_gradient::<{ k }, 0>(g, dn, sums, weights, second, idle, t, base);
+            }
+            if k == H - 1 {
+                up_gradient::<{ H + k }, 8>(d, dn, sums, weights, second, idle, t, base);
+            } else {
+                up_gradient::<{ H + k }, 0>(d, dn, sums, weights, second, idle, t, base);
+            }
+        }
     }
 
     /// The gradient `g` of the mean cross-entropy at the last layer's rows `x`, and at the class
@@ -3251,7 +3636,7 @@ pub mod kernels {
     /// Apply the input sum's adjoint before distributing its gradient to the two operand tables.
     fn operand_sum_adjoint(
         g: [f32; 32], num: u64, den: u64, tokens: u64, warp: u32, r0: u32,
-        half: u32, count: u32, sum_on: pred, channel_mean: f32,
+        half: u32, count: u32, sum_on: pred,
     ) {
         let idle: pred;
         warp_idle(idle, warp, half, count);
@@ -3272,21 +3657,35 @@ pub mod kernels {
         let x: [f32; 32];
         let inv: [f32; 4];
         embed(x, num, den, tok);
-        quad_norm(inv, x, channel_mean);
+        tiles_norm::<32>(inv, x);
         scale_rows(x, inv);
-        adjoint(g, x, inv, channel_mean);
+        rows_adjoint(g, x, inv);
         label(done);
     }
 
     /// One update of the projected matrices of every slot: forward, backward and AdamW of a batch,
-    /// and the BF16 fragments of the new matrices. A block has a slot, and takes its batch in two
-    /// halves of 256 rows, one after the other. It keeps a layer's matrices in shared memory while
-    /// it goes back through it, so that they can be updated in place before the next.
+    /// and the BF16 fragments of the new matrices. A layer has `UPS` Up matrices of `H` tiles of 32
+    /// columns, and a Down of as many. A block has a slot, and takes its batch in two halves of 256
+    /// rows, one after the other. It keeps a layer's matrices in shared memory while it goes back
+    /// through it, and their gradients in `sums`, so that they can be updated in place before the next.
     ///
+    /// The gradient at the rows between two layers is in `held`, which phase 1 leaves for phase 2.
     /// `dkeys` and `draws` are as `train` leaves them, for `update_words`.
     #[reqntid(TRAIN_THREADS)]
-    #[instances((false, 1, false), (false, 2, false), (true, 2, false), (false, 1, true), (false, 2, true), (true, 2, true))]
-    pub unsafe extern "ptx-kernel" fn train_projected<const PROBE: bool, const PHASE: u32, const SILU_ON: bool>(
+    #[instances(
+        (false, 1, false, 1, 2), (false, 2, false, 1, 2), (true, 2, false, 1, 2),
+        (false, 1, true, 1, 2), (false, 2, true, 1, 2), (true, 2, true, 1, 2),
+        (false, 1, false, 1, 4), (false, 2, false, 1, 4), (true, 2, false, 1, 4),
+        (false, 1, true, 1, 4), (false, 2, true, 1, 4), (true, 2, true, 1, 4),
+        (false, 1, true, 2, 3), (false, 2, true, 2, 3), (true, 2, true, 2, 3)
+    )]
+    pub unsafe extern "ptx-kernel" fn train_projected<
+        const PROBE: bool,
+        const PHASE: u32,
+        const SILU_ON: bool,
+        const UPS: usize,
+        const H: usize,
+    >(
         params: *mut f32,
         moments: *mut f32,
         variances: *mut f32,
@@ -3295,6 +3694,8 @@ pub mod kernels {
         dkeys: *mut f32,
         draws: *mut f32,
         xs: *mut f32,
+        held: *mut f32,
+        sums: *mut f32,
         tables: *const f32,
         keys: *const u32,
         kt: *const f32,
@@ -3340,7 +3741,7 @@ pub mod kernels {
         if stop {
             ret();
         }
-        other_activation::<SILU_ON>(stop, mask);
+        other_activation::<SILU_ON, UPS>(stop, mask);
         if stop {
             ret();
         }
@@ -3372,7 +3773,8 @@ pub mod kernels {
         residual_gain(gain, scale, mask);
 
         note("what the kernel reads and writes, and its buffers in shared memory");
-        let (num_at, den_at, key_at, kt0, layer0, rows0, draws0, half_rows, from_slot): (
+        let (num_at, den_at, key_at, kt0, layer0, rows0, draws0, half_rows, from_slot, held0): (
+            u64,
             u64,
             u64,
             u64,
@@ -3392,10 +3794,11 @@ pub mod kernels {
         mad.wide.u32(kt0, slot, 4 * 128 * 32, kt);
         mad.wide.u32(kt0, c, 32, kt0);
         mul.lo.u32(matrices, slot, depth);
-        mad.wide.u32(layer0, matrices, 4 * 4 * LAYER_WORDS, frags);
+        mad.wide.u32(layer0, matrices, (UPS + 1) * H * 4 * LAYER_WORDS, frags);
         mad.wide.u32(rows0, matrices, 2 * 8 * X_BYTES, xs);
         mul.wide.u32(half_rows, depth, 8 * X_BYTES);
         mad.wide.u32(draws0, slot, 4 * BATCH_ROWS * W, draws);
+        mad.wide.u32(held0, slot, 2 * 8 * X_BYTES, held);
         mov.u32(base, buffers);
 
         note("the halves of the batch: the layers, which save the rows they start from");
@@ -3433,18 +3836,10 @@ pub mod kernels {
             if idle {
                 bra.uni(layers_done);
             }
-            normalize_rows(x, sum_on, channel_mean);
+            normalize_rows(x, sum_on);
             label(layers);
-            for r in 0..4 {
-                for q in 0..2 {
-                    let i = 8 * r + 4 * q;
-                    st.global.v4.f32(
-                        [x_at + 512 * (2 * r + q)],
-                        (x[i], x[i + 1], x[i + 2], x[i + 3]),
-                    );
-                }
-            }
-            projected_forward::<SILU_ON>(
+            store_rows(x_at, x);
+            projected_forward::<SILU_ON, UPS, H>(
                 x,
                 layer_at,
                 gain,
@@ -3457,10 +3852,9 @@ pub mod kernels {
                 gain_on,
                 post_on,
                 zero,
-                channel_mean,
             );
             add.u64(x_at, x_at, 8 * X_BYTES);
-            add.u64(layer_at, layer_at, 4 * 4 * LAYER_WORDS);
+            add.u64(layer_at, layer_at, (UPS + 1) * H * 4 * LAYER_WORDS);
             sub.u32(left, left, 1);
             setp.ne.u32(more, left, 0);
             if more {
@@ -3507,9 +3901,10 @@ pub mod kernels {
                 b0,
                 channel_mean,
             );
-            let at: u64;
-            draw_place(at, draws0, half, t);
-            put_draws(at, g);
+            let (at, of_half): (u64, u64);
+            mad.wide.u32(of_half, half, 8 * X_BYTES, held0);
+            saved_place(at, of_half, t);
+            store_rows(at, g);
         }
         add.u64(rows0, rows0, half_rows);
         add.u32(half, half, 1);
@@ -3524,17 +3919,7 @@ pub mod kernels {
         label(skip_forward);
         mad.wide.u32(rows0, matrices, 2 * 8 * X_BYTES, xs);
 
-        note("back through the layers, the halves of the batch in turn in each");
-        let (g, waiting): ([f32; 32], [f32; 32]);
-        if true {
-            let (at, first, other): (u64, u32, u32);
-            mov.u32(first, 0);
-            mov.u32(other, 1);
-            draw_place(at, draws0, first, t);
-            get_draws(g, at);
-            draw_place(at, draws0, other, t);
-            get_draws(waiting, at);
-        }
+        note("back through the layers, a half of the batch at a time in each");
         let (rate, decay, bc1, root, speed, shrink): (f32, f32, f32, f32, f32, f32);
         mad.wide.u32(p, bi, 16, scalars);
         ld.global.v4.f32((rate, decay, bc1, root), [p]);
@@ -3542,106 +3927,91 @@ pub mod kernels {
         mul.rn.f32(shrink, rate, decay);
         sub.rn.f32(shrink, 1.0, shrink);
         note("the layer's rows, fragments and weights, at the first thread");
-        let (rows_at, layer_at, tile_at, m_at, v_at, g_at, last): (
+        let (rows_at, layer_at, tile_at, m_at, v_at, g_at, sums0): (
             u64,
             u64,
             u64,
             u64,
             u64,
             u64,
-            u32,
+            u64,
         );
+        let last: u32;
         sub.u32(last, depth, 1);
         mad.wide.u32(rows_at, last, 8 * X_BYTES, rows0);
-        mad.wide.u32(layer_at, last, 4 * 4 * LAYER_WORDS, layer0);
+        mad.wide.u32(layer_at, last, (UPS + 1) * H * 4 * LAYER_WORDS, layer0);
         mul.wide.u32(from_slot, slot, params_bytes);
         add.u64(from_slot, from_slot, 4 * E);
-        mad.wide.u32(from_slot, last, 4 * 4 * W * W, from_slot);
+        mad.wide.u32(from_slot, last, (UPS + 1) * H * 4 * W * W, from_slot);
         add.u64(tile_at, params, from_slot);
         add.u64(m_at, moments, from_slot);
         add.u64(v_at, variances, from_slot);
         add.u64(g_at, gradients, from_slot);
-        mov.u32(half, 0);
+        mad.wide.u32(sums0, slot, (UPS + 1) * H * 4 * W * W, sums);
         mov.u32(left, depth);
         label(layers_back);
+        note("the matrices of the layer, the last of nine in the place of the sixth");
         if true {
             let (from, to): (u64, u32);
             mad.wide.u32(from, t, 16, tile_at);
             mad.lo.u32(to, t, 16, base);
-            for q in 0..4 {
+            for q in 0..(UPS + 1) * H - (UPS + 1) * H / 9 {
                 let w: [f32; 4];
-                ld.global
-                    .v4
-                    .f32((w[0], w[1], w[2], w[3]), [from + 4 * W * W * q]);
+                ld.global.v4.f32(
+                    (w[0], w[1], w[2], w[3]),
+                    [from + 4 * W * W * (q + 3 * ((UPS + 1) * H / 9) * ((q + 3) / 8 - (q + 2) / 8))],
+                );
                 st.shared
                     .v4
                     .f32([to + LAYER_AT + 4 * W * W * q], (w[0], w[1], w[2], w[3]));
             }
         }
-        let step: u32;
-        mov.u32(step, 0);
+        mov.u32(half, 0);
         label(halves_back);
-        let (rows, second, idle): (u64, pred, pred);
+        let (rows, half_held, second, idle): (u64, u64, pred, pred);
         setp.ne.u32(second, half, 0);
         mov.u64(rows, rows_at);
         if second {
             add.u64(rows, rows, half_rows);
         }
-        setp.ne.u32(second, step, 0);
+        mad.wide.u32(half_held, half, 8 * X_BYTES, held0);
         warp_idle(idle, warp, half, count);
-        projected_backward::<SILU_ON>(
-            g,
-            rows,
-            layer_at,
-            second,
-            gain,
-            x_on,
-            ffn,
-            skip,
-            pre_on,
-            branch_on,
-            down_on,
-            gain_on,
-            post_on,
-            idle,
-            zero,
-            t,
-            base,
-            channel_mean,
+        projected_backward::<SILU_ON, UPS, H>(
+            rows, half_held, layer_at, sums0, tile_at, second, gain, x_on, ffn, skip, pre_on,
+            branch_on, down_on, gain_on, post_on, idle, zero, t, base,
         );
-        note("the halves take turns at being first, so they change places once per layer");
-        if !two {
-            bra.uni(layer_done);
-        }
-        add.u32(step, step, 1);
-        setp.eq.u32(more, step, 2);
+        add.u32(half, half, 1);
+        setp.eq.u32(more, half, 1);
+        and.pred(more, more, two);
         if more {
-            bra.uni(layer_done);
+            bra.uni(halves_back);
         }
-        for j in 0..32 {
-            let keep: f32;
-            mov.f32(keep, g[j]);
-            mov.f32(g[j], waiting[j]);
-            mov.f32(waiting[j], keep);
-        }
-        xor.b32(half, half, 1);
-        bra.uni(halves_back);
-        label(layer_done);
 
-        note("the weights of the layer, four tiles of sixteen weights per thread");
+        note("the weights of the layer, a tile of four weights per thread at a time");
         if true {
-            let (value, m, v, grad): ([f32; 16], [f32; 16], [f32; 16], [f32; 16]);
-            let (own, own_tile, own_m, own_v, own_fragment): (u32, u64, u64, u64, u64);
-            mad.lo.u32(own, t, 16, base);
+            let (own_tile, own_m, own_v, own_sum, own_fragment, own_g): (
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+                u64,
+            );
+            let tiles_left: u32;
             mad.wide.u32(own_tile, t, 16, tile_at);
             mad.wide.u32(own_m, t, 16, m_at);
             mad.wide.u32(own_v, t, 16, v_at);
+            mad.wide.u32(own_sum, t, 16, sums0);
             mad.wide.u32(own_fragment, t, 8, layer_at);
-            for q in 0..4 {
+            mad.wide.u32(own_g, t, 16, g_at);
+            mov.u32(tiles_left, (UPS + 1) * H / (2 + UPS / 2));
+            label(tiles);
+            let (value, m, v, grad): ([f32; 12], [f32; 12], [f32; 12], [f32; 12]);
+            for q in 0..2 + UPS / 2 {
                 let i = 4 * q;
-                ld.shared.v4.f32(
+                ld.global.v4.f32(
                     (value[i], value[i + 1], value[i + 2], value[i + 3]),
-                    [own + LAYER_AT + 4 * W * W * q],
+                    [own_tile + 4 * W * W * q],
                 );
                 ld.global.v4.f32(
                     (m[i], m[i + 1], m[i + 2], m[i + 3]),
@@ -3651,29 +4021,24 @@ pub mod kernels {
                     (v[i], v[i + 1], v[i + 2], v[i + 3]),
                     [own_v + 4 * W * W * q],
                 );
-                ld.shared.v4.f32(
+                ld.global.v4.f32(
                     (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
-                    [own + SUMS_AT + 4 * W * W * q],
+                    [own_sum + 4 * W * W * q],
                 );
-            }
-            if PROBE {
-                let own_g: u64;
-                mad.wide.u32(own_g, t, 16, g_at);
-                for q in 0..4 {
-                    let i = 4 * q;
+                if PROBE {
                     st.global.v4.f32(
                         [own_g + 4 * W * W * q],
                         (grad[i], grad[i + 1], grad[i + 2], grad[i + 3]),
                     );
                 }
             }
-            for j in 0..16 {
+            for j in 0..4 * (2 + UPS / 2) {
                 adamw(
                     value[j], m[j], v[j], grad[j], speed, shrink, root, first_mix, beta2,
                     second_mix, epsilon,
                 );
             }
-            for q in 0..4 {
+            for q in 0..2 + UPS / 2 {
                 let i = 4 * q;
                 let w: [bf16x2; 2];
                 st.global.v4.f32(
@@ -3697,33 +4062,51 @@ pub mod kernels {
                     .v2
                     .b32([own_fragment + 4 * LAYER_WORDS * q], (w[0], w[1]));
             }
+            add.u64(own_tile, own_tile, (2 + UPS / 2) * 4 * W * W);
+            add.u64(own_m, own_m, (2 + UPS / 2) * 4 * W * W);
+            add.u64(own_v, own_v, (2 + UPS / 2) * 4 * W * W);
+            add.u64(own_sum, own_sum, (2 + UPS / 2) * 4 * W * W);
+            add.u64(own_g, own_g, (2 + UPS / 2) * 4 * W * W);
+            add.u64(own_fragment, own_fragment, (2 + UPS / 2) * 4 * LAYER_WORDS);
+            sub.u32(tiles_left, tiles_left, 1);
+            setp.ne.u32(more, tiles_left, 0);
+            if more {
+                bra.uni(tiles);
+            }
         }
         sub.u64(rows_at, rows_at, 8 * X_BYTES);
-        sub.u64(layer_at, layer_at, 4 * 4 * LAYER_WORDS);
-        sub.u64(tile_at, tile_at, 4 * 4 * W * W);
-        sub.u64(m_at, m_at, 4 * 4 * W * W);
-        sub.u64(v_at, v_at, 4 * 4 * W * W);
-        sub.u64(g_at, g_at, 4 * 4 * W * W);
+        sub.u64(layer_at, layer_at, (UPS + 1) * H * 4 * LAYER_WORDS);
+        sub.u64(tile_at, tile_at, (UPS + 1) * H * 4 * W * W);
+        sub.u64(m_at, m_at, (UPS + 1) * H * 4 * W * W);
+        sub.u64(v_at, v_at, (UPS + 1) * H * 4 * W * W);
+        sub.u64(g_at, g_at, (UPS + 1) * H * 4 * W * W);
         sub.u32(left, left, 1);
         setp.ne.u32(more, left, 0);
         if more {
             bra.uni(layers_back);
         }
+
+        note("the gradients at the operands, which the halves hold");
+        mov.u32(half, 0);
+        label(operands);
         if true {
-            let (at, other): (u64, u32);
-            let batch: u64;
+            let (at, batch, of_half): (u64, u64, u64);
+            let g: [f32; 32];
+            let no_row: pred;
             mad.wide.u32(batch, bi, 4 * BATCH_ROWS, tokens);
-            operand_sum_adjoint(g, num_at, den_at, batch, warp, r0, half, count, sum_on, channel_mean);
+            mad.wide.u32(of_half, half, 8 * X_BYTES, held0);
+            saved_place(at, of_half, t);
+            warp_idle(no_row, warp, half, count);
+            load_rows_of(g, at, no_row);
+            operand_sum_adjoint(g, num_at, den_at, batch, warp, r0, half, count, sum_on);
             draw_place(at, draws0, half, t);
             put_draws(at, g);
-            if !two {
-                bra.uni(first_only);
-            }
-            xor.b32(other, half, 1);
-            operand_sum_adjoint(waiting, num_at, den_at, batch, warp, r0, other, count, sum_on, channel_mean);
-            draw_place(at, draws0, other, t);
-            put_draws(at, waiting);
-            label(first_only);
+        }
+        add.u32(half, half, 1);
+        setp.eq.u32(more, half, 1);
+        and.pred(more, more, two);
+        if more {
+            bra.uni(operands);
         }
     }
 

@@ -37,7 +37,7 @@ fn gpu_trace_of_a_mask() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let weights = Layout::pack_projected(&crate::engine::projected_initial(11, DEPTH, 64));
+    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1));
     stacks.restart(0, &weights)?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -61,11 +61,11 @@ fn gpu_trace_of_a_mask() -> Result<()> {
                 stacks.finish(column, &schedule, false)?;
             }
             if let Some(before) = before {
-                let gradients = Layout::unpack_projected(stacks.gradients.read()?);
-                let after = Layout::unpack_projected(stacks.params.read()?);
+                let gradients = Layout::Projected64.unpack(stacks.gradients.read()?);
+                let after = Layout::Projected64.unpack(stacks.params.read()?);
                 let (e, matrices) = (P * W, DEPTH * 4 * W * W);
                 assert_eq!(after.len(), e + matrices);
-                let before = Layout::unpack_projected(before);
+                let before = Layout::Projected64.unpack(before);
                 let plain = Projected::new(Placement(mask), &before, DEPTH);
                 let batch = &batches[step as usize - 1];
                 let traces: Vec<_> = batch
@@ -153,7 +153,7 @@ fn gpu_silent_zero_gradients() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let weights = Layout::pack_projected(&crate::engine::projected_initial(11, DEPTH, 64));
+    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1));
     let masks: Vec<u32> = (0..count).map(|i| u32::from(first) + i as u32).collect();
     for slot in 0..count {
         stacks.restart(slot, &weights)?;
@@ -268,7 +268,7 @@ fn fp64_continuation() -> Result<()> {
     )?;
     stacks.restart(
         0,
-        &Layout::pack_projected(&crate::engine::projected_initial(11, DEPTH, 64)),
+        &Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1)),
     )?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -281,7 +281,7 @@ fn fp64_continuation() -> Result<()> {
         base += CHUNK.min(from - base);
     }
     let read = |buffer: &kernite_cuda::Buffer<f32>| -> Result<Vec<f32>> {
-        Ok(Layout::unpack_projected(buffer.read()?))
+        Ok(Layout::Projected64.unpack(buffer.read()?))
     };
     let mut weights: Vec<f64> = read(&stacks.params)?.into_iter().map(f64::from).collect();
     let mut m: Vec<f64> = read(&stacks.moments)?.into_iter().map(f64::from).collect();
@@ -368,7 +368,7 @@ fn gpu_layer_gradients_against_fp64() -> Result<()> {
     )?;
     stacks.restart(
         0,
-        &Layout::pack_projected(&crate::engine::projected_initial(11, DEPTH, 64)),
+        &Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1)),
     )?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -380,9 +380,9 @@ fn gpu_layer_gradients_against_fp64() -> Result<()> {
         for column in 0..CHUNK {
             let step = base + column + 1;
             if step >= from {
-                let before = Layout::unpack_projected(stacks.params.read()?);
+                let before = Layout::Projected64.unpack(stacks.params.read()?);
                 stacks.step::<true>(&schedule, column)?;
-                let got = Layout::unpack_projected(stacks.gradients.read()?);
+                let got = Layout::Projected64.unpack(stacks.gradients.read()?);
                 let batch = &batches[step as usize - 1];
                 for (name, plain) in [
                     (
@@ -460,7 +460,7 @@ fn gpu_rows_of_small_loss() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let initial = Layout::pack_projected(&crate::engine::projected_initial(11, depth, 64));
+    let initial = Layout::Projected64.pack(&crate::engine::projected_initial(11, depth, 64, 1));
     stacks.restart(0, &initial)?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -476,9 +476,9 @@ fn gpu_rows_of_small_loss() -> Result<()> {
                 stacks.step::<false>(&schedule, column)?;
                 continue;
             }
-            let before = Layout::unpack_projected(stacks.params.read()?);
+            let before = Layout::Projected64.unpack(stacks.params.read()?);
             stacks.step::<true>(&schedule, column)?;
-            let got = Layout::unpack_projected(stacks.gradients.read()?);
+            let got = Layout::Projected64.unpack(stacks.gradients.read()?);
             let batch = &batches[step as usize - 1];
             let plain = Projected::new(Placement(mask), &before, depth);
             let (want, want_e) = plain.gradient_on_threads(batch, f64::from(scale), threads);

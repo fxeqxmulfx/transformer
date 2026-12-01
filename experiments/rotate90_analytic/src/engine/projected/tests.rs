@@ -6,7 +6,7 @@ use kernite_cuda::bf16;
 fn projected_weights_keep_the_original_embedding_table() -> Result<()> {
     let base = Initialization::EMBEDDING_HE.weights(11, WIDTH, 0)?;
     for hidden in [64, 128, 256] {
-        let weights = initial(11, 2, hidden);
+        let weights = initial(11, 2, hidden, 1);
         assert_eq!(weights.len(), parameters(2, hidden));
         assert_eq!(&weights[..base.len()], base.as_slice());
     }

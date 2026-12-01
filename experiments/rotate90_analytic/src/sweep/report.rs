@@ -155,9 +155,11 @@ pub(super) fn projected_columns(masks: &[u16]) -> &'static [(&'static str, u16)]
         ("silu", Placement::SILU),
         ("after_gain", Placement::AFTER_GAIN),
         ("no_gain", Placement::NO_GAIN),
+        ("swiglu", Placement::SWIGLU),
     ];
     // The three sites from `POST_ADD` came together.
     let count = match masks.iter().fold(0, |all, mask| all | mask) {
+        all if all >= Placement::SWIGLU => 7,
         all if all >= Placement::NO_GAIN => 6,
         all if all >= Placement::AFTER_GAIN => 5,
         all if all >= Placement::POST_ADD => 4,

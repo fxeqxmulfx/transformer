@@ -36,11 +36,14 @@ fn projected_grid_pairs_activations_with_joint_input_only() {
     let silu = depth::projected_grid_masks(Placement::SILU);
     assert_eq!(relu.len(), 4096);
     assert_eq!(silu.len(), relu.len());
+    let swiglu = depth::projected_grid_masks(Placement::SWIGLU);
+    assert_eq!(swiglu.len(), relu.len());
     assert!(relu.windows(2).all(|pair| pair[0] < pair[1]));
     let input = Placement::NUMERATOR | Placement::DENOMINATOR;
-    for (&r, &s) in relu.iter().zip(&silu) {
-        assert_eq!(r & (input | Placement::SILU), 0);
+    for ((&r, &s), &g) in relu.iter().zip(&silu).zip(&swiglu) {
+        assert_eq!(r & (input | Placement::SILU | Placement::SWIGLU), 0);
         assert_eq!(s, r | Placement::SILU);
+        assert_eq!(g, r | Placement::SWIGLU);
     }
     for bit in [Placement::OPERAND_SUM, Placement::AFTER_GAIN, Placement::NO_GAIN] {
         assert_eq!(relu.iter().filter(|&&mask| mask & bit != 0).count(), 2048);
@@ -52,7 +55,7 @@ fn projected_grid_pairs_activations_with_joint_input_only() {
 fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
     let dir = test_directory()?;
     for depth in [128, 256, 512] {
-        for activation in [0, Placement::SILU] {
+        for (activation, width) in [(0, 128), (Placement::SILU, 128), (Placement::SWIGLU, 96)] {
             let masks = [
                 activation,
                 activation | Placement::POST_ADD,
@@ -63,25 +66,26 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
             ];
             let run = dir.join(format!("d{depth}-a{activation}"));
             let train = || {
-                depth::run_projected(depth.try_into()?, 11, 2, &run, 64, &masks, true, false)
+                depth::run_projected(depth.try_into()?, 11, 2, &run, width, &masks, true, false)
             };
             train()?;
             let summary = fs::read_to_string(run.join("summary.csv"))?;
-            assert!(
-                summary
-                    .lines()
-                    .next()
-                    .unwrap()
-                    .ends_with(",post_add,operand_sum,silu,after_gain,no_gain")
-            );
+            let columns = if activation == Placement::SWIGLU {
+                ",post_add,operand_sum,silu,after_gain,no_gain,swiglu"
+            } else {
+                ",post_add,operand_sum,silu,after_gain,no_gain"
+            };
+            assert!(summary.lines().next().unwrap().ends_with(columns));
             assert_eq!(summary.lines().count(), 1 + masks.len());
             assert!(fs::read_to_string(run.join("protocol.txt"))?.contains("save_checkpoints=false"));
             for mask in masks {
                 let case = run.join(format!("case-{mask:03}"));
                 assert!(!case.join("best.f32").exists());
                 let stats = report::read_stack_result(&case, 2, None, true, 10)?;
-                // A stack without the gain may leave FP32 in its first updates.
-                assert!(stats.step == 2 || (mask & Placement::NO_GAIN != 0 && stats.nonfinite_at.is_some()));
+                // A stack without the gain, or of SwiGLU, whose gate and value multiply, may leave FP32
+                // in its first updates.
+                let wild = mask & (Placement::NO_GAIN | Placement::SWIGLU) != 0;
+                assert!(stats.step == 2 || (wild && stats.nonfinite_at.is_some()));
             }
             train()?;
             assert_eq!(fs::read_to_string(run.join("summary.csv"))?, summary);

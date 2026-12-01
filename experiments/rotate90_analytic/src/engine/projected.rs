@@ -13,23 +13,24 @@ pub(crate) fn parameters(depth: usize, hidden: usize) -> usize {
     WIDTH * (P + 2 * depth * hidden)
 }
 
-pub(crate) fn initial(seed: u32, depth: usize, hidden: usize) -> Vec<f32> {
+/// He normal initialization of `ups` Up matrices and Down in every layer.
+pub(crate) fn initial(seed: u32, depth: usize, hidden: usize, ups: usize) -> Vec<f32> {
     let projection = WIDTH * hidden;
     let mut weights = initial_with_ffn(
         seed,
         WIDTH,
         depth,
-        2 * projection,
+        (ups + 1) * projection,
         (2.0 / WIDTH as f64).sqrt(),
     );
-    debug_assert_eq!(weights.len(), parameters(depth, hidden));
+    debug_assert_eq!(weights.len(), WIDTH * (P + (ups + 1) * depth * hidden));
     let (embedding, blocks) = weights.split_at_mut(P * WIDTH);
     for weight in embedding {
         *weight = (f64::from(*weight) * SQRT_2) as f32;
     }
     let down_scale = (WIDTH as f64 / hidden as f64).sqrt();
-    for block in blocks.chunks_exact_mut(2 * projection) {
-        for weight in &mut block[projection..] {
+    for block in blocks.chunks_exact_mut((ups + 1) * projection) {
+        for weight in &mut block[ups * projection..] {
             *weight = (f64::from(*weight) * down_scale) as f32;
         }
     }

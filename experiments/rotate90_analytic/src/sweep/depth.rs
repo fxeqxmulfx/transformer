@@ -33,10 +33,10 @@ pub fn run_depth(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Re
     run_queue(depth, seed, cap, directory, 0..Placement::COUNT)
 }
 
-fn validate_masks(masks: &mut [u16], count: u16) -> Result<()> {
+fn validate_masks(masks: &mut [u16], count: u32) -> Result<()> {
     masks.sort_unstable();
     if masks.is_empty()
-        || masks.last().is_some_and(|&mask| mask >= count)
+        || masks.last().is_some_and(|&mask| u32::from(mask) >= count)
         || masks.windows(2).any(|pair| pair[0] == pair[1])
     {
         return Err(format!("expected distinct mask IDs in 0..{count}").into());
@@ -53,7 +53,7 @@ pub fn run_depth_masks(
     scale_depth: NonZeroU16,
     mut masks: Vec<u16>,
 ) -> Result<()> {
-    validate_masks(&mut masks, Placement::COUNT)?;
+    validate_masks(&mut masks, Placement::COUNT.into())?;
     run(
         depth,
         seed,
@@ -154,15 +154,18 @@ pub(crate) fn run_projected_norms(
     ffn_width: usize,
     mut masks: Vec<u16>,
 ) -> Result<()> {
+    let layout = stacks::Layout::projected(ffn_width);
     if masks.is_empty() {
-        masks.extend(0..Placement::PROJECTED_COUNT);
+        let activation = match layout {
+            Some(stacks::Layout::SwiGlu96) => Placement::SWIGLU,
+            _ => 0,
+        };
+        masks.extend((0..Placement::PROJECTED_COUNT).map(|mask| mask | activation));
     }
-    let limit = if ffn_width == 64 {
-        Placement::PROJECTED_EXTENDED_COUNT
-    } else {
-        Placement::PROJECTED_COUNT
-    };
-    validate_masks(&mut masks, limit)?;
+    validate_masks(&mut masks, match layout {
+        Some(_) => 1 << 16,
+        None => Placement::PROJECTED_COUNT.into(),
+    })?;
     run_projected(
         depth,
         seed,
@@ -170,20 +173,28 @@ pub(crate) fn run_projected_norms(
         directory,
         ffn_width,
         &masks,
-        ffn_width == 64,
+        layout.is_some(),
         true,
     )
 }
 
+/// The inner columns of the pointwise activations, four times the width, and of SwiGLU, whose gate
+/// and value make it as large with three.
+const GRID: [(&str, u16, usize); 3] = [
+    ("relu", 0, 128),
+    ("silu", Placement::SILU, 128),
+    ("swiglu", Placement::SWIGLU, 96),
+];
+
 pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) -> Result<()> {
     for depth in [128, 256, 512] {
-        for (name, activation) in [("relu", 0), ("silu", Placement::SILU)] {
+        for (name, activation, ffn_width) in GRID {
             run_projected(
                 depth.try_into()?,
                 seed,
                 cap,
                 &directory.join(format!("d{depth}-{name}")),
-                64,
+                ffn_width,
                 &projected_grid_masks(activation),
                 true,
                 false,
@@ -193,9 +204,14 @@ pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) ->
     Ok(())
 }
 
+/// The masks of the grid that have the activation: the joint norm of the operands in place of their
+/// own two, every other site, and the gain.
 pub(crate) fn projected_grid_masks(activation: u16) -> Vec<u16> {
-    let fixed = Placement::NUMERATOR | Placement::DENOMINATOR | Placement::SILU;
-    (0..Placement::PROJECTED_EXTENDED_COUNT)
+    let fixed = Placement::NUMERATOR
+        | Placement::DENOMINATOR
+        | Placement::SILU
+        | Placement::SWIGLU;
+    (0..=u16::MAX)
         .filter(|&mask| mask & fixed == activation)
         .collect()
 }
@@ -210,21 +226,28 @@ pub(super) fn run_projected(
     fused: bool,
     save_checkpoints: bool,
 ) -> Result<()> {
-    if !matches!(ffn_width, 64 | 128 | 256) {
-        return Err("expected a projected FFN width of 64, 128 or 256".into());
+    if !matches!(ffn_width, 64 | 96 | 128 | 256) {
+        return Err("expected a projected FFN width of 64, 128 or 256, or 96 for SwiGLU".into());
     }
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
     let columns = report::projected_columns(masks);
-    let layout = stacks::Layout::Projected64;
-    let (version, score_every, forward) = if fused {
+    let layout = stacks::Layout::projected(ffn_width);
+    if fused && !masks.iter().all(|&mask| layout.is_some_and(|layout| layout.has(mask))) {
+        return Err(
+            "FFN width 96 is of the SwiGLU masks, which have no SiLU bit, and the other widths of the rest".into(),
+        );
+    }
+    let layout = layout.filter(|_| fused);
+    let (version, score_every, forward) = if let Some(layout) = layout {
         (
             match columns.len() {
                 1 => "rotate90-capri-projected-fused-v3",
                 4 => "rotate90-capri-projected-fused-v4",
                 5 => "rotate90-capri-projected-fused-v5",
-                _ => "rotate90-capri-projected-fused-v6",
+                6 => "rotate90-capri-projected-fused-v6",
+                _ => "rotate90-capri-projected-fused-v7",
             },
             layout.score_every(),
             "tensor-core-bf16",
@@ -257,7 +280,7 @@ pub(super) fn run_projected(
         &protocol,
         masks.iter().copied(),
         |pending, cases| {
-            if fused {
+            if let Some(layout) = layout {
                 let shape = stacks::Shape {
                     layout,
                     initialization: Initialization::EMBEDDING_HE,
