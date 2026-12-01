@@ -31,6 +31,40 @@ fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
+    let dir = test_directory()?;
+    for depth in [128, 256, 512] {
+        for activation in [0, Placement::SILU] {
+            let masks = [
+                activation,
+                activation | Placement::POST_ADD,
+                activation | Placement::OPERAND_SUM,
+                activation | Placement::POST_ADD | Placement::OPERAND_SUM,
+            ];
+            let run = dir.join(format!("d{depth}-a{activation}"));
+            let train = || {
+                depth::run_projected(depth.try_into()?, 11, 2, &run, 64, &masks, true, false)
+            };
+            train()?;
+            let summary = fs::read_to_string(run.join("summary.csv"))?;
+            assert!(summary.lines().next().unwrap().ends_with(",post_add,operand_sum,silu"));
+            assert_eq!(summary.lines().count(), 1 + masks.len());
+            assert!(fs::read_to_string(run.join("protocol.txt"))?.contains("save_checkpoints=false"));
+            for mask in masks {
+                let case = run.join(format!("case-{mask:03}"));
+                assert!(!case.join("best.f32").exists());
+                assert_eq!(report::read_stack_result(&case, 2, None, true, 10)?.step, 2);
+            }
+            train()?;
+            assert_eq!(fs::read_to_string(run.join("summary.csv"))?, summary);
+        }
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn reset_clears_the_selected_idle_queue_and_recovers_from_interruption() -> Result<()> {
     let dir = test_directory()?;
     reset(11, 3000, &dir)?;
@@ -142,10 +176,14 @@ fn full_budget_curve_can_continue_after_the_first_perfect_score() -> Result<()> 
         format!("{}\n2,{HALF},1,{HALF},1,1\n", report::STATS_HEADER),
     )?;
 
-    let complete = report::read_stack_result(&dir, 2, parameters, false, 1);
-    let early_stop = report::read_stack_result(&dir, 2, parameters, true, 1);
-    let unfinished = report::read_stack_result(&dir, 3, parameters, false, 1);
-    let wrong_width = report::read_stack_result(&dir, 2, Width::FULL.parameters(layers), false, 1);
+    let complete = report::read_stack_result(&dir, 2, Some(parameters), false, 1);
+    let early_stop = report::read_stack_result(&dir, 2, Some(parameters), true, 1);
+    let unfinished = report::read_stack_result(&dir, 3, Some(parameters), false, 1);
+    let wrong_width = report::read_stack_result(&dir, 2, Some(Width::FULL.parameters(layers)), false, 1);
+    assert!(report::read_stack_result(&dir, 2, None, false, 1).is_err());
+    fs::remove_file(dir.join("best.f32"))?;
+    assert_eq!(report::read_stack_result(&dir, 2, None, false, 1)?.step, 2);
+    assert!(report::read_stack_result(&dir, 2, Some(parameters), false, 1).is_err());
     fs::remove_dir_all(dir)?;
     let stats = complete?;
     assert_eq!((stats.step, stats.first100), (2, Some(1)));
@@ -378,7 +416,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
     let case = dir.join("case-068");
     let saved_curve = fs::read(case.join("curve.csv"))?;
     let parameters = Width::FULL.parameters(usize::from(layers.get()));
-    let stats = report::read_stack_result(&case, CAP, parameters, true, 1)?;
+    let stats = report::read_stack_result(&case, CAP, Some(parameters), true, 1)?;
     assert_eq!(stats.step, CAP);
     // The forward pass of the sweep is in BF16, which is not quite what the FP32 engine scores.
     let fp32 = fp32_score(layers, 68, &case.join("best.f32"))?;
@@ -413,7 +451,7 @@ fn gpu_depth_queue_resumes_and_keeps_completed_cases() -> Result<()> {
         report::read_stack_result(
             &deeper.join("case-511"),
             1,
-            Width::FULL.parameters(usize::from(layers.get())),
+            Some(Width::FULL.parameters(usize::from(layers.get()))),
             true,
             1,
         )?
@@ -459,7 +497,7 @@ fn gpu_depth_queue_stops_masks_that_are_right_everywhere() -> Result<()> {
     for mask in 6..14 {
         let case = dir.join(format!("case-{mask:03}"));
         let parameters = Width::FULL.parameters(usize::from(layers.get()));
-        let stats = report::read_stack_result(&case, CAP, parameters, true, 1)?;
+        let stats = report::read_stack_result(&case, CAP, Some(parameters), true, 1)?;
         let lines = fs::read_to_string(case.join("curve.csv"))?.lines().count();
         match stats.first100 {
             Some(step) => {

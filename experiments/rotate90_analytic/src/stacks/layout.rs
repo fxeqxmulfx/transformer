@@ -4,13 +4,14 @@ use super::gpu::{E, W};
 pub(crate) enum Layout {
     Square,
     Projected64,
+    Projected64Extended,
 }
 
 impl Layout {
     pub(super) const fn tiles(self) -> usize {
         match self {
             Self::Square => 1,
-            Self::Projected64 => 4,
+            Self::Projected64 | Self::Projected64Extended => 4,
         }
     }
 
@@ -21,7 +22,7 @@ impl Layout {
     pub(crate) const fn score_every(self) -> u32 {
         match self {
             Self::Square => 1,
-            Self::Projected64 => 10,
+            Self::Projected64 | Self::Projected64Extended => 10,
         }
     }
 

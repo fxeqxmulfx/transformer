@@ -76,7 +76,7 @@ pub(super) fn probe_scores(stacks: &Stacks, equations: &[Row]) -> Result<(Vec<f3
     row_losses.zero()?;
     row_hits.zero()?;
     unsafe {
-        stacks.kernels.score::<true, 1>(
+        stacks.kernels.score::<true, 1, false>(
             Grid::new(slots as u32 * PER_SLOT, gpu::SCORE_ROWS as u32),
             stacks.losses.ptr(),
             stacks.hits.ptr(),

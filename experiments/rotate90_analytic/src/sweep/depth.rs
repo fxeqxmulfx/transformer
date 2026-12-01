@@ -142,6 +142,7 @@ pub(crate) fn run_capri_mini(
         ffn_width,
         &[Placement::ROTATE90_W32_HIDDEN_NORM.0],
         false,
+        true,
     )
 }
 
@@ -156,7 +157,12 @@ pub(crate) fn run_projected_norms(
     if masks.is_empty() {
         masks.extend(0..Placement::PROJECTED_COUNT);
     }
-    validate_masks(&mut masks, Placement::PROJECTED_COUNT)?;
+    let limit = if ffn_width == 64 {
+        Placement::PROJECTED_EXTENDED_COUNT
+    } else {
+        Placement::PROJECTED_COUNT
+    };
+    validate_masks(&mut masks, limit)?;
     run_projected(
         depth,
         seed,
@@ -165,10 +171,32 @@ pub(crate) fn run_projected_norms(
         ffn_width,
         &masks,
         ffn_width == 64,
+        true,
     )
 }
 
-fn run_projected(
+pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) -> Result<()> {
+    for depth in [128, 256, 512] {
+        for (activation, masks) in [
+            ("relu", 0..Placement::SILU),
+            ("silu", Placement::SILU..Placement::PROJECTED_EXTENDED_COUNT),
+        ] {
+            run_projected(
+                depth.try_into()?,
+                seed,
+                cap,
+                &directory.join(format!("d{depth}-{activation}")),
+                64,
+                &masks.collect::<Vec<_>>(),
+                true,
+                false,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn run_projected(
     depth: NonZeroU16,
     seed: u32,
     cap: u32,
@@ -176,6 +204,7 @@ fn run_projected(
     ffn_width: usize,
     masks: &[u16],
     fused: bool,
+    save_checkpoints: bool,
 ) -> Result<()> {
     if !matches!(ffn_width, 64 | 128 | 256) {
         return Err("expected a projected FFN width of 64, 128 or 256".into());
@@ -183,19 +212,32 @@ fn run_projected(
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
+    let extended = masks
+        .last()
+        .is_some_and(|&mask| mask >= Placement::PROJECTED_COUNT);
+    let layout = if extended {
+        stacks::Layout::Projected64Extended
+    } else {
+        stacks::Layout::Projected64
+    };
     let (version, score_every, forward) = if fused {
         (
-            "rotate90-capri-projected-fused-v3",
-            stacks::Layout::Projected64.score_every(),
+            if extended {
+                "rotate90-capri-projected-fused-v4"
+            } else {
+                "rotate90-capri-projected-fused-v3"
+            },
+            layout.score_every(),
             "tensor-core-bf16",
         )
     } else {
         ("rotate90-capri-projected-v2", 10, "bf16-operands-fp32-gemm")
     };
     let protocol = format!(
-        "{version}\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={score_every}\n{optimizer}forward={forward}\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\nmasks={masks:?}\n",
+        "{version}\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={score_every}\n{optimizer}forward={forward}\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\n{checkpoints}masks={masks:?}\n",
         Initialization::EMBEDDING_HE.0,
         optimizer = optimizer_record(OPTIMIZER),
+        checkpoints = if save_checkpoints { "" } else { "save_checkpoints=false\n" },
     );
     run_selected(
         wave::Output {
@@ -206,6 +248,8 @@ fn run_projected(
             depth: Some(depth),
             width: Width::FULL,
             projected_width: Some(ffn_width),
+            extended_projected: extended,
+            save_checkpoints,
             total: masks.len().try_into()?,
             optimizer: report::adamw_description(OPTIMIZER),
             completed: Vec::new(),
@@ -216,7 +260,7 @@ fn run_projected(
         |pending, cases| {
             if fused {
                 let shape = stacks::Shape {
-                    layout: stacks::Layout::Projected64,
+                    layout,
                     initialization: Initialization::EMBEDDING_HE,
                     ..stacks::Shape::at_depth(usize::from(depth.get()))
                 };
@@ -346,6 +390,8 @@ pub(crate) fn run_sgd(
                 depth: Some(depth),
                 width: Width::W64,
                 projected_width: None,
+                extended_projected: false,
+                save_checkpoints: true,
                 total: 1,
                 optimizer: sgd_description(learning_rate),
                 completed: Vec::new(),
@@ -533,6 +579,8 @@ fn run(
             depth: Some(depth),
             width: shape.width,
             projected_width: None,
+            extended_projected: false,
+            save_checkpoints: true,
             total,
             optimizer: match shape.update {
                 Update::AdamW(_) => report::adamw_description(optimizer),
@@ -657,6 +705,10 @@ impl Recorder<'_, '_> {
 }
 
 impl Cases for Recorder<'_, '_> {
+    fn save_checkpoints(&self) -> bool {
+        self.output.save_checkpoints
+    }
+
     fn observe(
         &mut self,
         mask: Placement,

@@ -871,6 +871,37 @@ for depth in 256 128 512; do
 done
 ```
 
+The extended width-64 grid adds two independent RMSNorm sites and a choice
+of activation.
+
+| Bit value | Choice when enabled |
+| ---: | --- |
+| 1024 | Normalize the full sum after every residual addition |
+| 2048 | Normalize `E[a] + J(E[b])` once before the stack |
+| 4096 | Use SiLU in every layer |
+
+The previous skip switch continues to normalize only the skip operand before
+addition. The original projected command with no mask IDs still sweeps its
+1,024 ReLU masks. At width 64 it also accepts explicit expanded IDs from 0
+through 8,191. Bits 16 and 32 then refer to the sites before and after the
+selected activation.
+
+The grid command runs all 4,096 normalization masks for each pair of depth
+(128, 256, 512) and activation (ReLU, SiLU), for 24,576 configurations at the
+given seed. The default budget is 1,000 updates per mask. The six output
+directories are restartable and use the residual gain for their own depth.
+The grid saves learning curves and results. Use the explicit mask command
+to save a best-weight checkpoint for a selected configuration.
+The budget is a screening endpoint and defines which runs can reach 100%
+in this grid.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+target/release/rotate90-analytic capri-projected-norms-grid 11 \
+    runs/capri-projected-norms-grid-s11-cap1000
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'

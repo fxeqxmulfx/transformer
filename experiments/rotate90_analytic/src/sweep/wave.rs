@@ -72,6 +72,8 @@ pub(super) struct Output<'a> {
     pub depth: Option<std::num::NonZeroU16>,
     pub width: Width,
     pub projected_width: Option<usize>,
+    pub extended_projected: bool,
+    pub save_checkpoints: bool,
     pub total: u16,
     pub optimizer: String,
     pub completed: Vec<(Placement, Stats)>,
@@ -92,6 +94,7 @@ impl Output<'_> {
             &self.completed,
             self.depth,
             self.projected_width.is_some(),
+            self.extended_projected,
         )?;
         report::progress(self, running)
     }

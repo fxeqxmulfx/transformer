@@ -16,7 +16,7 @@ struct Layer {
     x: Vec<f64>,
     inv_x: f64,
     n: Vec<f64>,
-    /// The inner columns after the norm before the ReLU, and after the ReLU and the branch norm.
+    /// The inner columns before and after the activation, including the optional norms.
     pre: Vec<f64>,
     inv_pre: f64,
     act: Vec<f64>,
@@ -24,6 +24,7 @@ struct Layer {
     /// The output of Down after its norm.
     write: Vec<f64>,
     inv_write: f64,
+    post: Option<(Vec<f64>, f64)>,
 }
 
 /// The row factors of the products: of Up, of Down, and of the class rows.
@@ -133,6 +134,10 @@ impl<'a> Projected<'a> {
         f64::from(self.matrices[layer * LAYER + W * H + column * W + channel])
     }
 
+    fn embedding(&self, row: Row) -> (Vec<f64>, f64) {
+        norm(&self.words.embedding(row), self.on(Placement::OPERAND_SUM))
+    }
+
     fn layer(&self, layer: usize, x: &[f64], scale: f64) -> (Layer, Vec<f64>) {
         let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
         let (normalized, inv_x) = norm(x, ffn || skip);
@@ -148,8 +153,12 @@ impl<'a> Projected<'a> {
             })
             .collect();
         let (pre, inv_pre) = norm(&pre, self.on(Placement::PRE_RELU));
-        let rectified: Vec<f64> = pre.iter().map(|v| v.max(0.0)).collect();
-        let (act, inv_act) = norm(&rectified, self.on(Placement::BRANCH));
+        let activated: Vec<f64> = if self.on(Placement::SILU) {
+            pre.iter().map(|&x| x / (1.0 + (-x).exp())).collect()
+        } else {
+            pre.iter().map(|v| v.max(0.0)).collect()
+        };
+        let (act, inv_act) = norm(&activated, self.on(Placement::BRANCH));
         let write: Vec<f64> = (0..W)
             .map(|o| {
                 (0..H)
@@ -162,11 +171,18 @@ impl<'a> Projected<'a> {
             .collect();
         let (write, inv_write) = norm(&write, self.on(Placement::DOWN_OUTPUT));
         let skipped = if skip { &normalized } else { x };
-        let next = skipped
+        let mut next: Vec<_> = skipped
             .iter()
             .zip(&write)
             .map(|(s, w)| s + scale * w)
             .collect();
+        let post = if self.on(Placement::POST_ADD) {
+            let (normalized, inverse) = norm(&next, true);
+            next = normalized.clone();
+            Some((normalized, inverse))
+        } else {
+            None
+        };
         let kept = Layer {
             x: x.to_vec(),
             inv_x,
@@ -177,13 +193,14 @@ impl<'a> Projected<'a> {
             inv_act,
             write,
             inv_write,
+            post,
         };
         (kept, next)
     }
 
     /// Loss, whether the equation is right, and the gap between its two highest scores.
     pub fn score(&self, row: Row, scale: f64) -> (f64, bool, f64) {
-        let mut x = self.words.embedding(row);
+        let mut x = self.embedding(row).0;
         for layer in 0..self.depth {
             x = self.layer(layer, &x, scale).1;
         }
@@ -201,7 +218,8 @@ impl<'a> Projected<'a> {
             loss: 0.0,
         };
         for &row in rows {
-            let mut x = self.words.embedding(row);
+            let (input, inverse) = self.embedding(row);
+            let mut x = input.clone();
             let mut layers = Vec::new();
             for layer in 0..self.depth {
                 let (kept, next) = self.layer(layer, &x, scale);
@@ -214,6 +232,9 @@ impl<'a> Projected<'a> {
                     .readout(&head, row[2] as usize, rows.len(), &mut gradient.keys);
             gradient.loss += loss;
             for (layer, kept) in layers.iter().enumerate().rev() {
+                if let Some((normalized, inverse)) = &kept.post {
+                    g = adjoint(&g, normalized, *inverse, true);
+                }
                 let matrices = &mut gradient.matrices[layer * LAYER..][..LAYER];
                 let d: Vec<f64> = g.iter().map(|v| v * scale).collect();
                 let dwrite = adjoint(
@@ -230,8 +251,11 @@ impl<'a> Projected<'a> {
                     }
                 }
                 let mut d = adjoint(&dact, &kept.act, kept.inv_act, self.on(Placement::BRANCH));
-                for (d, pre) in d.iter_mut().zip(&kept.pre) {
-                    if *pre <= 0.0 {
+                for (d, &x) in d.iter_mut().zip(&kept.pre) {
+                    if self.on(Placement::SILU) {
+                        let p = 1.0 / (1.0 + (-x).exp());
+                        *d *= p * (1.0 + x * (1.0 - p));
+                    } else if x <= 0.0 {
                         *d = 0.0;
                     }
                 }
@@ -245,7 +269,9 @@ impl<'a> Projected<'a> {
                 }
                 g = self.words.input_adjoint(&g, &dn, &kept.x, kept.inv_x);
             }
-            gradient.draws.extend(g);
+            gradient
+                .draws
+                .extend(adjoint(&g, &input, inverse, self.on(Placement::OPERAND_SUM)));
         }
         gradient
     }
@@ -256,7 +282,7 @@ impl Projected<'_> {
     /// widest of the kernel's intermediate values, and the loss. Nothing is rounded but the factors.
     pub fn trace(&self, row: Row, scale: f64) -> (Vec<f64>, f64, f64) {
         let top = |v: &[f64]| v.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-        let mut x = self.words.embedding(row);
+        let mut x = self.embedding(row).0;
         let mut sizes = vec![top(&x)];
         let mut widest = 0.0f64;
         for layer in 0..self.depth {
@@ -337,7 +363,7 @@ impl Projected<'_> {
                 }
             }
         };
-        let mut x = self.words.embedding(row);
+        let mut x = self.embedding(row).0;
         for layer in 0..self.depth {
             let (kept, next) = self.layer(layer, &x, scale);
             take(layer, Kind::Normalized, &kept.n);
@@ -354,7 +380,7 @@ impl Projected<'_> {
     /// The largest sum of magnitudes that makes a score of the row, which is what an error of FP32
     /// in a score is a fraction of, and the gradient of the row is as far off as a score is.
     pub fn score_size(&self, row: Row, scale: f64) -> f64 {
-        let mut x = self.words.embedding(row);
+        let mut x = self.embedding(row).0;
         for layer in 0..self.depth {
             x = self.layer(layer, &x, scale).1;
         }

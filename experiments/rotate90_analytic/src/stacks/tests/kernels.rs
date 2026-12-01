@@ -110,7 +110,12 @@ pub(super) fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, V
     let scale = (2.0 * depth as f32).sqrt().recip();
     let weights = projected_initial(11, depth, 2 * W);
     let packed = Layout::pack_projected(&weights);
-    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, Layout::Projected64)?;
+    let layout = if masks.iter().any(|&mask| mask >= Placement::PROJECTED_COUNT) {
+        Layout::Projected64Extended
+    } else {
+        Layout::Projected64
+    };
+    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, layout)?;
     stacks.params.write(&packed.repeat(masks.len()))?;
     let list: Vec<u32> = masks.iter().map(|&mask| u32::from(mask)).collect();
     stacks.begin(&list, &vec![0; masks.len()], &vec![1; masks.len()])?;
@@ -139,9 +144,12 @@ fn gpu_tile_fragments_match_plain_rust() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_scores_match_plain_rust() -> Result<()> {
+    check_projected_scores(&projected_masks())
+}
+
+fn check_projected_scores(masks: &[u16]) -> Result<()> {
     const DEPTH: usize = 3;
-    let masks = projected_masks();
-    let (stacks, weights, scale) = projected_stacks(&masks, DEPTH)?;
+    let (stacks, weights, scale) = projected_stacks(masks, DEPTH)?;
     let (schedule, _) = schedule_of(&stacks.cuda, 48)?;
     stacks.score(&schedule, 0, true)?;
     let (losses, hits) = (stacks.losses.read()?, stacks.hits.read()?);
@@ -177,11 +185,27 @@ fn gpu_projected_scores_match_plain_rust() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_train_projected_matches_plain_rust() -> Result<()> {
+    check_projected_gradients(&projected_masks())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_projected_extended_masks_match_plain_rust() -> Result<()> {
+    let masks: Vec<_> = (0..8)
+        .flat_map(|choice| {
+            let added = choice * Placement::POST_ADD;
+            [added, added | (Placement::PROJECTED_COUNT - 1)]
+        })
+        .collect();
+    check_projected_scores(&masks)?;
+    check_projected_gradients(&masks)
+}
+
+fn check_projected_gradients(masks: &[u16]) -> Result<()> {
     const DEPTH: usize = 2;
-    let masks = projected_masks();
     let (mut worst, mut worst_keys, mut worst_draws) = (0.0f64, 0.0f64, 0.0f64);
     for count in [48, 288, 488, 512] {
-        let (mut stacks, weights, scale) = projected_stacks(&masks, DEPTH)?;
+        let (mut stacks, weights, scale) = projected_stacks(masks, DEPTH)?;
         let length = stacks.length;
         let (schedule, batch) = schedule_of(&stacks.cuda, count)?;
         let packed = Layout::pack_projected(&weights);

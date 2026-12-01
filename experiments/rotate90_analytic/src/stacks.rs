@@ -196,12 +196,12 @@ impl Stacks {
             class_tiles: cuda.alloc(slots * 128 * gpu::W)?,
             matrix_tiles: cuda.alloc(match layout {
                 Layout::Square => slots * matrices * gpu::W * gpu::W,
-                Layout::Projected64 => 4,
+                Layout::Projected64 | Layout::Projected64Extended => 4,
             })?,
             fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
             grads: cuda.alloc(match layout {
                 Layout::Square => 2 * slots * length,
-                Layout::Projected64 => 4,
+                Layout::Projected64 | Layout::Projected64Extended => 4,
             })?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
             draws: cuda.alloc(slots * gpu::BATCH_ROWS * gpu::W)?,
@@ -299,7 +299,7 @@ impl Stacks {
                         matrices,
                     )?;
                 }
-                Layout::Projected64 => self.kernels.tile_fragments(
+                Layout::Projected64 | Layout::Projected64Extended => self.kernels.tile_fragments(
                     grid,
                     self.fragments.ptr(),
                     self.params.ptr(),
@@ -337,7 +337,7 @@ impl Stacks {
                 self.update::<PROBE>(schedule, column)?;
                 self.refresh()
             }
-            Layout::Projected64 => {
+            Layout::Projected64 | Layout::Projected64Extended => {
                 self.train_projected::<PROBE>(schedule, column)?;
                 self.update_words::<PROBE, false>(schedule, column)?;
                 self.refresh_words()
@@ -348,11 +348,16 @@ impl Stacks {
     /// Forward, and then backward and AdamW of the projected matrices for the batches of this
     /// column. They are two kernels, which hand the rows and their gradients over in global memory.
     fn train_projected<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
-        self.projected_phase::<false, 1>(schedule, column)?;
-        self.projected_phase::<PROBE, 2>(schedule, column)
+        if self.layout == Layout::Projected64Extended {
+            self.projected_phase::<false, 1, true>(schedule, column)?;
+            self.projected_phase::<PROBE, 2, true>(schedule, column)
+        } else {
+            self.projected_phase::<false, 1, false>(schedule, column)?;
+            self.projected_phase::<PROBE, 2, false>(schedule, column)
+        }
     }
 
-    fn projected_phase<const PROBE: bool, const PHASE: u32>(
+    fn projected_phase<const PROBE: bool, const PHASE: u32, const EXTENDED: bool>(
         &self,
         schedule: &Schedule,
         column: u32,
@@ -364,7 +369,7 @@ impl Stacks {
             .with_shared(gpu::PROJECTED_SHARED as u32);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
-            self.kernels.train_projected::<PROBE, PHASE>(
+            self.kernels.train_projected::<PROBE, PHASE, EXTENDED>(
                 grid,
                 self.params.ptr(),
                 self.moments.ptr(),
@@ -511,12 +516,13 @@ impl Stacks {
     /// fresh before their first update.
     fn score(&self, schedule: &Schedule, column: u32, init: bool) -> Result<()> {
         match self.layout {
-            Layout::Square => self.score_layout::<1>(schedule, column, init),
-            Layout::Projected64 => self.score_layout::<4>(schedule, column, init),
+            Layout::Square => self.score_layout::<1, false>(schedule, column, init),
+            Layout::Projected64 => self.score_layout::<4, false>(schedule, column, init),
+            Layout::Projected64Extended => self.score_layout::<4, true>(schedule, column, init),
         }
     }
 
-    fn score_layout<const TILES: usize>(
+    fn score_layout<const TILES: usize, const EXTENDED: bool>(
         &self,
         schedule: &Schedule,
         column: u32,
@@ -526,7 +532,7 @@ impl Stacks {
         // The probing pointers are not read by the instances that score runs do.
         let none = kernite_cuda::Ptr::new(0);
         unsafe {
-            self.kernels.score::<false, TILES>(
+            self.kernels.score::<false, TILES, EXTENDED>(
                 grid,
                 self.losses.ptr(),
                 self.hits.ptr(),

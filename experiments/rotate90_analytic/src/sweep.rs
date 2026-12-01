@@ -13,7 +13,8 @@ mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
 pub(crate) use depth::{
-    run_activation, run_adamw, run_capri_mini, run_initialization, run_projected_norms, run_sgd,
+    run_activation, run_adamw, run_capri_mini, run_initialization, run_projected_norms,
+    run_projected_norms_grid, run_sgd,
 };
 pub use depth::{run_depth, run_depth_masks};
 pub(crate) use report::Stats;
@@ -36,8 +37,12 @@ impl Placement {
     pub const LOGITS: u16 = 1 << 8;
     /// Extra site available in the projected FFN, outside the nine-bit square sweep.
     pub const DOWN_OUTPUT: u16 = 1 << 9;
-    /// The projected sweep can select any of the ten independent sites.
+    /// The original ten-site projected sweep remains the default.
     pub const PROJECTED_COUNT: u16 = Self::DOWN_OUTPUT << 1;
+    pub const POST_ADD: u16 = 1 << 10;
+    pub const OPERAND_SUM: u16 = 1 << 11;
+    pub const SILU: u16 = 1 << 12;
+    pub const PROJECTED_EXTENDED_COUNT: u16 = Self::SILU << 1;
     pub const COUNT: u16 = 1 << 9;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
@@ -70,12 +75,15 @@ impl Placement {
             (Self::DENOMINATOR, "E[b]"),
             (Self::FFN_INPUT, "FFN input"),
             (Self::SKIP, "skip"),
-            (Self::PRE_RELU, "before ReLU"),
-            (Self::BRANCH, "after ReLU"),
+            (Self::PRE_RELU, if self.has(Self::SILU) { "before SiLU" } else { "before ReLU" }),
+            (Self::BRANCH, if self.has(Self::SILU) { "after SiLU" } else { "after ReLU" }),
             (Self::HIDDEN, "h"),
             (Self::CLASS, "E[q]"),
             (Self::LOGITS, "logits"),
             (Self::DOWN_OUTPUT, "after Down"),
+            (Self::POST_ADD, "after residual sum"),
+            (Self::OPERAND_SUM, "combined operand embedding"),
+            (Self::SILU, "SiLU"),
         ];
         let enabled: Vec<_> = sites
             .iter()
@@ -149,6 +157,8 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             depth: None,
             width: Width::FULL,
             projected_width: None,
+            extended_projected: false,
+            save_checkpoints: true,
             total: Placement::COUNT,
             optimizer: report::adamw_description(OPTIMIZER),
             completed: Vec::new(),
@@ -181,7 +191,7 @@ fn load_queue(
                 Some(depth) => report::read_stack_result(
                     &path,
                     output.cap,
-                    output.stack_parameters(depth),
+                    output.save_checkpoints.then(|| output.stack_parameters(depth)),
                     stop_at_perfect,
                     output.score_every,
                 )?,

@@ -57,13 +57,13 @@ impl Stats {
 }
 
 pub(super) fn read_result(path: &Path, cap: u32) -> Result<Stats> {
-    read_curve(path, cap, 4 * 4128, None, true, 1)
+    read_curve(path, cap, Some(4 * 4128), None, true, 1)
 }
 
 pub(super) fn read_stack_result(
     path: &Path,
     cap: u32,
-    parameters: usize,
+    parameters: Option<usize>,
     stop_at_perfect: bool,
     score_every: u32,
 ) -> Result<Stats> {
@@ -73,11 +73,11 @@ pub(super) fn read_stack_result(
     } else {
         None
     };
-    let weight_bytes = parameters * size_of::<f32>();
+    let weight_bytes = parameters.map(|n| (n * size_of::<f32>()) as u64);
     read_curve(
         path,
         cap,
-        weight_bytes as u64,
+        weight_bytes,
         nonfinite_at,
         stop_at_perfect,
         score_every,
@@ -87,7 +87,7 @@ pub(super) fn read_stack_result(
 fn read_curve(
     path: &Path,
     cap: u32,
-    weight_bytes: u64,
+    weight_bytes: Option<u64>,
     nonfinite_at: Option<u32>,
     stop_at_perfect: bool,
     score_every: u32,
@@ -131,8 +131,8 @@ fn read_curve(
         None => scored && (stats.step == cap || perfect_stop),
     };
     let weights = path.join("best.f32");
-    let valid_weights = if scored {
-        fs::metadata(&weights)?.len() == weight_bytes
+    let valid_weights = if let Some(expected) = weight_bytes.filter(|_| scored) {
+        fs::metadata(&weights)?.len() == expected
     } else {
         !weights.try_exists()?
     };
@@ -151,6 +151,7 @@ pub(super) fn summary(
     completed: &[(Placement, Stats)],
     depth: Option<NonZeroU16>,
     projected: bool,
+    extended: bool,
 ) -> Result<()> {
     let mut text = format!(
         "mask,numerator,denominator,ffn_input,skip,pre_relu,branch,hidden,class,logits,{STATS_HEADER}"
@@ -160,6 +161,9 @@ pub(super) fn summary(
     }
     if projected {
         text.push_str(",down_output");
+    }
+    if extended {
+        text.push_str(",post_add,operand_sum,silu");
     }
     text.push('\n');
     for &(mask, stats) in completed {
@@ -177,6 +181,11 @@ pub(super) fn summary(
         if projected {
             write!(text, ",{}", u8::from(mask.has(Placement::DOWN_OUTPUT)))?;
         }
+        if extended {
+            for bit in [Placement::POST_ADD, Placement::OPERAND_SUM, Placement::SILU] {
+                write!(text, ",{}", u8::from(mask.has(bit)))?;
+            }
+        }
         text.push('\n');
     }
     atomic_write(&directory.join("summary.csv"), text.as_bytes())
@@ -191,6 +200,8 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         depth,
         width,
         projected_width,
+        extended_projected: _,
+        save_checkpoints: _,
         total,
         optimizer,
         completed,
