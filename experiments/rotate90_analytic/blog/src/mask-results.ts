@@ -20,12 +20,6 @@ export const afterResidualGain = 8192;
 export const noResidualGain = 16384;
 export type SweepDepth = (typeof sweepDepths)[number];
 
-export const residualNormOrders = [
-  { bits: 0, label: "Neither" },
-  { bits: downOutputNorm, label: "Before scale only" },
-  { bits: afterResidualGain, label: "After scale only" },
-  { bits: downOutputNorm | afterResidualGain, label: "Both" },
-] as const;
 
 interface MaskResult {
   readonly firstPerfect: number | undefined;
@@ -79,38 +73,4 @@ export function compareMaskBit(bit: number, fixed: { on: number; off: number }) 
     }
     return counts;
   }));
-}
-
-export function summarizeResidualNormOrder() {
-  const orders = residualNormOrders.map((order) => ({ ...order, runs: 0, reached100: 0 }));
-  const normBits = downOutputNorm | afterResidualGain;
-  let onlyBefore = 0;
-  let onlyNeither = 0;
-  let onlyWithoutSecond = 0;
-  let onlyWithSecond = 0;
-
-  for (const group of results.values()) {
-    for (const mask of group.keys()) {
-      if (mask & normBits) continue;
-      const runs = orders.map((order) => group.get(mask | order.bits));
-      for (const [index, run] of runs.entries()) {
-        if (!run) continue;
-        orders[index].runs++;
-        orders[index].reached100 += Number(run.firstPerfect !== undefined);
-      }
-      const [neither, before, , both] = runs;
-      const beforePerfect = before?.firstPerfect !== undefined;
-      if (neither && before) {
-        const neitherPerfect = neither.firstPerfect !== undefined;
-        onlyBefore += Number(beforePerfect && !neitherPerfect);
-        onlyNeither += Number(neitherPerfect && !beforePerfect);
-      }
-      if (before && both) {
-        const bothPerfect = both.firstPerfect !== undefined;
-        onlyWithoutSecond += Number(beforePerfect && !bothPerfect);
-        onlyWithSecond += Number(bothPerfect && !beforePerfect);
-      }
-    }
-  }
-  return { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond };
 }

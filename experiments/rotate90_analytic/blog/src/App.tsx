@@ -5,7 +5,7 @@ import { articlesFor, routeToHash } from "./core.ts";
 import type { Message, State } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
-import { normalizationFigures } from "./NormalizationFigures.tsx";
+import { ResidualScale } from "./ResidualScale.tsx";
 import type { Store } from "./store.ts";
 
 type Send = (message: Message) => void;
@@ -114,7 +114,6 @@ function Reader({ article, send }: { article: Article; send: Send }) {
       </header>
       {article.sections.map((section) => {
         const related = section.relatedArticle && findArticle(section.relatedArticle);
-        const NormalizationFigure = section.normalizationFigure && normalizationFigures[section.normalizationFigure];
         return (
           <section className="reader-section" key={section.title}>
             <h2>{section.title}</h2>
@@ -127,7 +126,7 @@ function Reader({ article, send }: { article: Article; send: Send }) {
             {section.table && <ReaderTable table={section.table} />}
             {section.maskGrid && <MaskGrid />}
             {section.divisionTable && <DivisionTable />}
-            {NormalizationFigure && <NormalizationFigure />}
+            {section.residualScale && <ResidualScale />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
           </section>

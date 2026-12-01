@@ -1,6 +1,5 @@
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
-import type { NormalizationFigure } from "./NormalizationFigures.tsx";
 
 export const topics = {
   experiments: "Experiments",
@@ -20,7 +19,7 @@ export interface Article {
     readonly title: string;
     readonly paragraphs: readonly string[];
     readonly closingParagraphs?: readonly string[];
-    readonly normalizationFigure?: NormalizationFigure;
+    readonly residualScale?: boolean;
     readonly maskGrid?: boolean;
     readonly divisionTable?: boolean;
     readonly relatedArticle?: string;

@@ -10,6 +10,7 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.ProjectedModel
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
@@ -87,7 +88,10 @@ rank-r spectral bridge preserves labels even when feature recovery is nonunique.
 
 `Scale` unrolls the normalized ReLU stack and transfers a residual-energy
 budget from depth 256 to any finite stack with positive response energy.
-It also gives the sharp uniform local-write budget for mask 28.
+It also gives the sharp uniform local-write budget for mask 28. For the
+projected ReLU grid, the scale changes the predicted class at fixed weights
+in a depth-32 example. With raw Down outputs, rescaling each Down matrix
+preserves the complete logits when the scale switch is turned off.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
