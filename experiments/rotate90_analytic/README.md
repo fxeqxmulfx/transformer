@@ -1257,6 +1257,55 @@ run_cells runs/capri-projected-first-ten-seeds37-53-cap10000 643 659 675 691
 run_cells runs/capri-projected-first-nine-seeds37-53-cap10000 2691 2707 2723 2739
 ```
 
+**The last two masks on twenty more seeds.** Mask 675 leaves bit 16 clear
+and mask 691 enables RMSNorm immediately before ReLU. We chose twenty
+new seeds before running either mask. Each seed is shared by both masks
+at each of depths 32, 64 and 128, giving 60 new matched pairs. We used the
+original binary and optimizer at FFN width 32. We evaluate every ten
+updates and stop at the first measured 100% or at 10,000 updates.
+
+At a common hidden state, let `u` be the raw Up output and `a = ReLU(u)`.
+Both paths can use the raw Down projection of `a` and one RMSNorm with an
+effective epsilon. It is `eps * (eps + meanSquare(a))` for 675 and
+`eps * (eps * (eps + meanSquare(u)) + meanSquare(a))` for 691. Their
+difference is `eps² * (eps + meanSquare(u) - 1)`. The two full forward
+passes start at the same operand sum and evaluate this expression on
+their own states in each layer.
+[Exact block and logit equations in Lean](../../src/Transformer/Rotate90/Scale/ProjectedPreReluNorm.lean)
+
+Each mask reaches 100% in 53 of 60 runs on the added seeds and 81 of 90
+on all thirty seeds. The added seeds include five pairs where only
+675 succeeds and five where only 691 succeeds.
+
+| Depth | Added seeds 675 (out of 20) | Added seeds 691 (out of 20) | All seeds 675 (out of 30) | All seeds 691 (out of 30) |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 18 | 19 | 28 | 29 |
+| 64 | 19 | 19 | 28 | 28 |
+| 128 | 16 | 15 | 25 | 24 |
+| All | 53 / 60 | 53 / 60 | 81 / 90 | 81 / 90 |
+
+Among the 48 added pairs in which both masks reach 100%, 691 gets there
+first in 26 and 675 in 22. Across all seeds, both reach it in 74 pairs.
+Mask 691 is earlier in 43 and 675 in 31.
+
+Run the following in Bash from `experiments/rotate90_analytic`. Pair the
+`first100` entries in each summary by depth and seed.
+
+```sh
+set -euo pipefail
+out=runs/capri-projected-first-eleven-seeds59-151-cap10000
+db=runs/capri-projected-embedding-grid-x1.sqlite3
+bin=target/release/rotate90-analytic
+seeds=(59 61 67 71 73 79 83 89 97 101 103 107 109 113 127 131 137 139 149 151)
+read -r binary_hash _ < <(sha256sum "$bin")
+test "$binary_hash" = "$(sqlite3 -readonly "$db" 'SELECT binary_sha256 FROM build_info;')"
+for depth in 32 64 128; do
+    for seed in "${seeds[@]}"; do
+        "$bin" capri-projected-norms "$depth" "$seed" 10000 "$out/s${seed}-d${depth}" 32 675 691
+    done
+done
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
