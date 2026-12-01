@@ -161,7 +161,7 @@ cases have constant target 1, including for `a = 0`, and are controls.
 ## Synthetic algorithms and control: 38 cases
 
 These use the source generators and scorers from the Lean transformer lab's
-[synthetic suite](../../lean_projects/transformer/experiments/synthetic_amsgradw/experiment.py),
+synthetic suite (`fb8d3dc51:experiments/synthetic_amsgradw/experiment.py`),
 but train the historical public GPT described above. The standard suite draws
 128 training, 32 validation and 64 test examples before the novel-input
 selection. Most cases train on problem lengths 8–16 and have 32- and 64-length
@@ -227,7 +227,7 @@ not an ordinary deterministic generalization task.
 
 ## Basis depth, recall, parity and languages: 14 cases
 
-The underlying [Basis specification](../../lean_projects/transformer/python/src/lab/domain/basis.py)
+The underlying Basis specification (`fb8d3dc51:python/src/lab/domain/basis.py`)
 uses 20,000 train, 512 validation and 512 test rows, except the explicitly
 noisy parity case. Depth tasks label every prefix for membership in `Eₖ`: after
 neutral symbols are removed, the string consists of `k` alternating blocks
@@ -265,7 +265,7 @@ are not supplied or supervised. Each case declares 2,048 unique training
 inputs, 1,024 held-out inputs, and 1,024 separate inputs for a test with twice
 as many composition steps (`1 + 4l` input tokens, up from `1 + 2l`).
 See the [chain adapter](research/current_grokking/adapters.py) and
-[source specification](../../lean_projects/transformer/python/src/lab/domain/modular_composition.py).
+source specification (`fb8d3dc51:python/src/lab/domain/modular_composition.py`).
 
 | Case | Task | History | Tier |
 | --- | --- | --- | --- |
