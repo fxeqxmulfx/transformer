@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 5,
+  minutes: 6,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -61,6 +61,14 @@ export const normalizationOrder: Article = {
         "With the skip RMSNorm off, the incoming state goes straight to the addition. With it on, the same state arrives with an RMS near 1. Try a state with an RMS below 1 and see which way the skip RMS moves.",
       ],
       normalizationFigure: "skip-norm-outcomes",
+    },
+    {
+      title: "What if we normalize the sum?",
+      paragraphs: [
+        "Keep the skip path as it is. Suppose the incoming state has an RMS of 2 and the update has an RMS of about 0.0625. If they point in the same direction, the sum has an RMS of about 2.0625. What will the next block receive if we normalize that sum?",
+        "This time, RMSNorm resizes both contributions together. Try making the update point the opposite way. Watch what happens to the sum and then to its normalized version.",
+      ],
+      normalizationFigure: "post-addition-outcomes",
     },
   ],
 };

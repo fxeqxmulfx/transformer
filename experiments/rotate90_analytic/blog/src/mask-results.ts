@@ -9,6 +9,7 @@ export const sweepCap = 1_000;
 export const embeddingNormBits = 1 | 2 | 128;
 export const skipNorm = 8;
 export const downOutputNorm = 512;
+export const postAdditionNorm = 1024;
 export const afterResidualGain = 8192;
 export const noResidualGain = 16384;
 export type SweepDepth = (typeof sweepDepths)[number];

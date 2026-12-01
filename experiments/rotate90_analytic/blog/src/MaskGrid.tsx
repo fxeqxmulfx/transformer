@@ -1,6 +1,9 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, maskResult, noResidualGain, reportedSeeds, skipNorm, sweepCap, sweepDepths } from "./mask-results.ts";
+import {
+  afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, maskResult, noResidualGain,
+  postAdditionNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths,
+} from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 // Mask bits and sweep axes are defined in src/sweep.rs and src/sweep/depth.rs.
@@ -9,7 +12,6 @@ const classCount = 97;
 const format = new Intl.NumberFormat("en");
 const ffnInputNorm = 4;
 const finalStateNorm = 64;
-const postAdditionNorm = 1024;
 const combinedInputNorm = 2048;
 const preservedByPreset = embeddingNormBits | noResidualGain;
 const blockLayouts = [

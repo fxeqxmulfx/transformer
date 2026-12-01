@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, reportedSeeds, residualNormOrders,
+  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, postAdditionNorm, reportedSeeds, residualNormOrders,
   skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -13,6 +13,10 @@ const runsPerMask = sweepDepths.length * reportedSeeds.length;
 function normalizedRms(rms: number) {
   return rms / Math.sqrt(rms * rms + epsilon);
 }
+
+const exampleDownRms = 2;
+const exampleDepth = 128;
+const exampleUpdateRms = normalizedRms(exampleDownRms) / Math.sqrt(2 * exampleDepth);
 
 function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" }) {
   const [rms, setRms] = useState(2);
@@ -297,17 +301,27 @@ function ScaleOutcomes() {
   );
 }
 
+function RmsBars({ values, maximum }: { values: readonly { label: string; value: number }[]; maximum: number }) {
+  return (
+    <div className="analysis-bars">
+      {values.map(({ label, value }) => (
+        <div className="analysis-bar" key={label}>
+          <span>{label}</span><strong>{value.toFixed(4)}</strong>
+          <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value / maximum}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SkipRmsFigure() {
   const [skipRms, setSkipRms] = useState(2);
-  const downRms = 2;
-  const depth = 128;
   const normalizedSkip = normalizedRms(skipRms);
-  const update = normalizedRms(downRms) / Math.sqrt(2 * depth);
   const barMax = Math.max(1, skipRms);
   const inputs = [
     { label: "Skip path · RMSNorm off", value: skipRms },
     { label: "Skip path · RMSNorm on", value: normalizedSkip },
-    { label: "Update path", value: update },
+    { label: "Update path", value: exampleUpdateRms },
   ];
 
   return (
@@ -316,52 +330,107 @@ function SkipRmsFigure() {
       <label className="analysis-slider">Incoming state RMS · {skipRms.toFixed(2)}
         <input type="range" min=".25" max="4" step=".01" value={skipRms} onChange={(event) => setSkipRms(Number(event.target.value))} />
       </label>
-      <div className="analysis-bars">
-        {inputs.map(({ label, value }) => (
-          <div className="analysis-bar" key={label}>
-            <span>{label}</span><strong>{value.toFixed(4)}</strong>
-            <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value / barMax}%` }} /></div>
-          </div>
-        ))}
-      </div>
+      <RmsBars values={inputs} maximum={barMax} />
       <p className="residual-rms-explanation">
-        The update RMS is <strong>{percent.format(update / skipRms)}</strong> of the skip RMS with the skip norm off
-        and <strong>{percent.format(update / normalizedSkip)}</strong> with it on.
+        The update RMS is <strong>{percent.format(exampleUpdateRms / skipRms)}</strong> of the skip RMS with the skip norm off
+        and <strong>{percent.format(exampleUpdateRms / normalizedSkip)}</strong> with it on.
       </p>
       <p className="analysis-note">
-        The update uses a fixed Down output RMS of {downRms} at depth {depth}. All bars use the same RMS range,
+        The update uses a fixed Down output RMS of {exampleDownRms} at depth {exampleDepth}. All bars use the same RMS range,
         from 0 to {format.format(barMax)}.
       </p>
     </figure>
   );
 }
 
-function SkipNormOutcomes() {
-  const cells = compareMaskBit(skipNorm, { on: downOutputNorm, off: afterResidualGain | noResidualGain });
+function PostAdditionRmsFigure() {
+  const [skipRms, setSkipRms] = useState(2);
+  const [cosine, setCosine] = useState(1);
+  const sumRms = Math.sqrt(skipRms ** 2 + exampleUpdateRms ** 2 + 2 * skipRms * exampleUpdateRms * cosine);
+  const barMax = Math.max(1, skipRms, sumRms);
+  const states = [
+    { label: "Incoming state", value: skipRms },
+    { label: "After addition · RMSNorm off", value: sumRms },
+    { label: "After addition · RMSNorm on", value: normalizedRms(sumRms) },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>RMS passed to the next block</figcaption>
+      <div className="analysis-controls">
+        <label className="analysis-slider">Incoming state RMS · {skipRms.toFixed(2)}
+          <input type="range" min=".25" max="4" step=".01" value={skipRms} onChange={(event) => setSkipRms(Number(event.target.value))} />
+        </label>
+        <label>Update direction
+          <select value={cosine} onChange={(event) => setCosine(Number(event.target.value))}>
+            <option value={1}>Same direction</option>
+            <option value={0}>Perpendicular</option>
+            <option value={-1}>Opposite direction</option>
+          </select>
+        </label>
+      </div>
+      <RmsBars values={states} maximum={barMax} />
+      <p className="residual-rms-explanation">
+        RMSNorm after addition multiplies every coordinate of the sum by <strong>{(1 / Math.sqrt(sumRms ** 2 + epsilon)).toFixed(4)}</strong>.
+      </p>
+      <p className="analysis-note">
+        At depth {exampleDepth}, the update has RMS {exampleUpdateRms.toFixed(4)}. Its direction is relative to the incoming state.
+        All bars use the same RMS range, from 0 to {barMax.toFixed(4)}.
+      </p>
+    </figure>
+  );
+}
+
+function NormToggleResults({ bit, site, cells }: {
+  bit: number;
+  site: string;
+  cells: readonly MaskComparisonCell[];
+}) {
   const { pairs, onlyClear: onlyOff, onlySet: onlyOn, both } = sumMaskComparisons(cells);
   const wins = cells.filter((cell) => cell.onlyClear > cell.onlySet).length;
 
   return (
     <>
-      <SkipRmsFigure />
       <p>
-        Does the skip norm help training? Start with the remaining {format.format(2 * pairs / runsPerMask)} masks.
-        Match the runs at each depth and seed so that only bit {skipNorm} changes.
+        Does {site} RMSNorm help training? Start with the remaining {format.format(2 * pairs / runsPerMask)} masks.
+        Match the runs at each depth and seed so that only bit {bit} changes.
       </p>
       <p>
-        With the skip norm off, <strong>{format.format(onlyOff + both)} of {format.format(pairs)}</strong> runs reached 100%.
+        With the norm off, <strong>{format.format(onlyOff + both)} of {format.format(pairs)}</strong> runs reached 100%.
         With it on, <strong>{format.format(onlyOn + both)} of {format.format(pairs)}</strong> did.
         Turning it off produced more perfect runs in {wins} of {cells.length} seed and depth settings.
       </p>
-      <MaskComparisonTable cells={cells} label="Skip RMSNorm results by depth" clearLabel="RMSNorm off" setLabel="RMSNorm on" />
+      <MaskComparisonTable cells={cells} label={`${site} RMSNorm results by depth`} clearLabel="RMSNorm off" setLabel="RMSNorm on" />
       <p>
-        In {format.format(onlyOff)} matched pairs, only the run with the skip norm off reached 100%.
+        In {format.format(onlyOff)} matched pairs, only the run with the norm off reached 100%.
         In {format.format(onlyOn)} pairs, only the run with it on reached 100%, and both runs reached it in {format.format(both)} pairs.
       </p>
       <p>
-        Leave the skip norm off. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
+        Leave this norm off. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
         {format.format(pairs)} runs.
       </p>
+    </>
+  );
+}
+
+function SkipNormOutcomes() {
+  const cells = compareMaskBit(skipNorm, { on: downOutputNorm, off: afterResidualGain | noResidualGain });
+  return (
+    <>
+      <SkipRmsFigure />
+      <NormToggleResults bit={skipNorm} site="skip-path" cells={cells} />
+    </>
+  );
+}
+
+function PostAdditionOutcomes() {
+  const cells = compareMaskBit(postAdditionNorm, {
+    on: downOutputNorm, off: afterResidualGain | noResidualGain | skipNorm,
+  });
+  return (
+    <>
+      <PostAdditionRmsFigure />
+      <NormToggleResults bit={postAdditionNorm} site="post-addition" cells={cells} />
     </>
   );
 }
@@ -372,6 +441,7 @@ export const normalizationFigures = {
   "embedding-outcomes": EmbeddingOutcomes,
   "scale-outcomes": ScaleOutcomes,
   "skip-norm-outcomes": SkipNormOutcomes,
+  "post-addition-outcomes": PostAdditionOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;
