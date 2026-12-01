@@ -1,6 +1,7 @@
 import type { Article } from "./articles.ts";
 import leanProof from "../../../../src/Transformer/Rotate90/Scale/ProjectedModel.lean?url&no-inline";
 import leanForward from "../../../../src/Transformer/Rotate90/Scale/ProjectedForward.lean?url&no-inline";
+import leanSkip from "../../../../src/Transformer/Rotate90/Scale/ProjectedSkip.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -8,7 +9,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 10,
+  minutes: 12,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -84,6 +85,22 @@ export const normalizationOrder: Article = {
         "The two models in the example differ only at Down's RMSNorm. Across the paired training runs, enabling this switch yields more perfect runs at each depth. We choose to enable it.",
       ],
       source: { label: "Lean proof", href: leanProof },
+    },
+    {
+      title: "Step 4. Should we normalize the skip path?",
+      paragraphs: [
+        "Imagine an incoming state with RMS 2 and an FFN write with RMS 0.25. The state forks into the skip and FFN paths. If we apply RMSNorm on the skip path, which number at the addition changes? Try the figure at RMS 2 and then at 0.25.",
+        "Call the incoming state x and the write w. Let r be the RMS of x and d = √(r² + ε), with ε = 10⁻⁵. With skip RMSNorm off, the sum is x + w. With it on, the sum is x/d + w. Subtract the two sums and we get (1/d − 1)x. The skip RMS moves from 2 to about 1 in the example. For the same block input, the FFN write stays at 0.25.",
+        "For the training comparison, flip only bit 8. Each pair shares its depth, seed and all other switches. The result counts every pair in the sweep.",
+      ],
+      residualComparison: "skip",
+      closingParagraphs: [
+        "Does rescaling the skip alone ever change the predicted token? Take a width-32 model with 32 blocks, unit gain and ε = 10⁻⁵. Keep every other RMSNorm switch off. Let p = √(32(1 − ε)). Give token 0 the vector p e₁ and token 2 the vector p e₂ along the first two axes. Every other row is zero. The input 0 / 1 starts at p e₁. Its squared RMS is p²/32 = 1 − ε, so the skip divisor is exactly 1. The first 30 blocks write zero and both settings carry the same state through them.",
+        "The penultimate block writes p e₁, so the last block starts at 2p e₁ in both settings. Choose its FFN weights to write (3/2)p e₂. With the skip norm off, the tied readout scores token 0 at 2p² and token 2 at (3/2)p². Token 0 wins.",
+        "With the skip norm on, its divisor in that last block is √(ε + 4p²/32) = √(4 − 3ε), which is greater than 4/3. So the score of token 0 drops below (3/2)p², while token 2 still scores (3/2)p². All other tokens score zero. The model now predicts token 2 at the same weights.",
+        "More paired runs reach perfect accuracy with this switch off at every tested depth. We leave the skip RMSNorm off.",
+      ],
+      source: { label: "Lean proof", href: leanSkip },
     },
   ],
 };
