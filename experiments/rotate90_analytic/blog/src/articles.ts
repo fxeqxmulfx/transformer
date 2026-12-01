@@ -1,3 +1,5 @@
+import { normalizationOrder } from "./normalization-order.ts";
+
 export const topics = {
   experiments: "Experiments",
   methods: "Methods",
@@ -13,14 +15,21 @@ export interface Article {
   readonly topic: Topic;
   readonly date: string;
   readonly minutes: number;
-  readonly figure?: boolean;
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly string[];
+    readonly figure?: boolean;
+    readonly table?: {
+      readonly caption: string;
+      readonly headings: readonly string[];
+      readonly rows: readonly (readonly string[])[];
+    };
+    readonly source?: { readonly label: string; readonly href: string };
   }[];
 }
 
 export const articles: readonly Article[] = [
+  normalizationOrder,
   {
     id: "where-rmsnorm-changes-the-outcome",
     title: "Where RMSNorm changes the outcome",
@@ -28,10 +37,10 @@ export const articles: readonly Article[] = [
     topic: "experiments",
     date: "2026-12-01",
     minutes: 3,
-    figure: true,
     sections: [
       {
         title: "Change one switch at a time",
+        figure: true,
         paragraphs: [
           "Rotate90 predicts the result of modular division. The sweep fixed the model at 256 layers and an FFN width of 64. Every mask used seed 11, the same train and held-out split, and a budget of 10,000 updates.",
           "The ten switches placed RMSNorm at different points in the model. At fixed weights and activations, the switch after Down changes the magnitude of the residual addition. The figure isolates that change by doubling a projection with a fixed input.",
@@ -53,10 +62,10 @@ export const articles: readonly Article[] = [
     topic: "methods",
     date: "2026-12-01",
     minutes: 2,
-    figure: true,
     sections: [
       {
         title: "Hold the input fixed",
+        figure: true,
         paragraphs: [
           "Start with an activation whose Down projection has RMS 1. Doubling the Down matrix doubles the projected vector in real arithmetic. The direction is unchanged.",
           "At depth 256, the residual gain is 1/√512. Without the normalization switch, the RMS of the addition therefore rises from roughly 0.044 to 0.088.",

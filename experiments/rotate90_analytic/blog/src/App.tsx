@@ -122,6 +122,27 @@ function Journal({ state, send }: { state: State; send: Send }) {
   );
 }
 
+function ReaderTable({ table }: { table: NonNullable<Article["sections"][number]["table"]> }) {
+  return (
+    <div className="table-scroll" role="region" aria-label={table.caption} tabIndex={0}>
+      <table className="article-table">
+        <caption>{table.caption}</caption>
+        <thead>
+          <tr>{table.headings.map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr>
+        </thead>
+        <tbody>
+          {table.rows.map(([label, ...values], index) => (
+            <tr key={index}>
+              <th scope="row">{label}</th>
+              {values.map((value, column) => <td key={column}>{value}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Reader({ article, state, send }: { article: Article; state: State; send: Send }) {
   return (
     <article className="reader">
@@ -136,11 +157,13 @@ function Reader({ article, state, send }: { article: Article; state: State; send
           <Bookmark article={article} saved={state.saved.includes(article.id)} send={send} />
         </div>
       </header>
-      {article.sections.map((section, index) => (
+      {article.sections.map((section) => (
         <section className="reader-section" key={section.title}>
           <h2>{section.title}</h2>
           {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-          {index === 0 && article.figure && <ResidualFigure demo={state.demo} send={send} />}
+          {section.table && <ReaderTable table={section.table} />}
+          {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
+          {section.figure && <ResidualFigure demo={state.demo} send={send} />}
         </section>
       ))}
     </article>
