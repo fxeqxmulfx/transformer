@@ -1,7 +1,8 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, logitsNorm, noResidualGain, postAdditionNorm, reportedSeeds, residualNormOrders,
-  skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
+  afterResidualGain, compareMaskBit, downOutputNorm, finalStateNorm, logitsNorm, noResidualGain,
+  postAdditionNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder,
+  sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -475,6 +476,64 @@ function LogitsNormOutcomes() {
   );
 }
 
+function FinalStateReadout() {
+  const [multiplier, setMultiplier] = useState(1);
+  const [x, y] = [2 * multiplier, 0];
+  const rms = Math.hypot(x, y) / Math.sqrt(2);
+  const divisor = Math.sqrt(rms * rms + epsilon);
+  const measurements = [
+    { label: "Final state RMS", value: rms },
+    { label: "Class A score", value: 2 * x },
+    { label: "Class B score", value: x + y },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>From the final state to class scores</figcaption>
+      <label className="analysis-slider">Final state multiplier · {multiplier.toFixed(2)}×
+        <input type="range" min=".25" max="4" step=".05" value={multiplier} onChange={(event) => setMultiplier(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">
+        The final state is <strong>h = ({x.toFixed(2)}, {y})</strong>.
+        RMSNorm divides both coordinates by <strong>{divisor.toFixed(4)}</strong>.
+      </p>
+      <table className="article-table readout-table" aria-label="Final state RMS and class scores">
+        <thead>
+          <tr>
+            <th scope="col">Readout</th>
+            <th scope="col">RMSNorm off</th>
+            <th scope="col">RMSNorm on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {measurements.map(({ label, value }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td>{value.toFixed(4)}</td>
+              <td>{(value / divisor).toFixed(4)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="analysis-note">
+        Both columns predict A. As h grows, the scores grow in the first column and stay nearly constant in the second.
+      </p>
+    </figure>
+  );
+}
+
+function FinalStateOutcomes() {
+  const cells = compareMaskBit(finalStateNorm, {
+    on: downOutputNorm, off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm | logitsNorm,
+  });
+  return (
+    <>
+      <FinalStateReadout />
+      <NormToggleResults bit={finalStateNorm} site="final-state" cells={cells} />
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-norm-order": ResidualNormOrder,
   "embedding-outcomes": EmbeddingOutcomes,
@@ -482,6 +541,7 @@ export const normalizationFigures = {
   "skip-norm-outcomes": SkipNormOutcomes,
   "post-addition-outcomes": PostAdditionOutcomes,
   "logits-norm-outcomes": LogitsNormOutcomes,
+  "final-state-outcomes": FinalStateOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;

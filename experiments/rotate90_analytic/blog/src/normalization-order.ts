@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 7,
+  minutes: 8,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -78,6 +78,14 @@ export const normalizationOrder: Article = {
         "Softmax turns scores into probabilities by exponentiating them and dividing by the sum of those exponentials. Try changing the size of all three scores together. What happens to the probability of the correct class in each column?",
       ],
       normalizationFigure: "logits-norm-outcomes",
+    },
+    {
+      title: "Should we normalize the final state?",
+      paragraphs: [
+        "Suppose the final state is h = (2, 0), and the class rows for A and B are (2, 0) and (1, 1). The dot products give scores of 4 and 2. What happens to these scores if we normalize h before taking the dot products?",
+        "Every class uses the same h. Dividing h by one positive number also divides all its scores by that number. Keep the class rows fixed and change the size of h. Which column's scores grow with it?",
+      ],
+      normalizationFigure: "final-state-outcomes",
     },
   ],
 };
