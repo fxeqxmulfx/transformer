@@ -16,7 +16,7 @@ AdamW successes cannot separate optimizer effects from architecture changes.
 | Runtime | Python3.15 / Torch2.15, FP32 CUDA fullgraph max-autotune, math SDPA |
 | Stop | First99% exact validation sequences; initial100,000-update continuation boundary |
 
-The model definition is unchanged from `fb8d3dc51:experiments/basis/experiment.py` at
+The model definition is unchanged from `experiments/basis/experiment.py` at
 bd63e509. The original supervised-position readout is retained. `BasisControl`
 changes only the stopping/reporting contract: retain the current complete state,
 without best-state restore, and keep final test sealed until learning closes.
