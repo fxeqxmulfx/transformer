@@ -21,8 +21,8 @@ function numberFrom(value: string | undefined) {
   return value && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
-function resultKey(depth: number, seed: number, mask: number) {
-  return `${depth}/${seed}/${mask}`;
+function resultKey(depth: number, width: number, seed: number, mask: number) {
+  return `${depth}/${width}/${seed}/${mask}`;
 }
 
 function collectResults() {
@@ -36,9 +36,10 @@ function collectResults() {
       return [name, value];
     }));
     const depth = numberFrom(fields.get("depth"));
+    const width = numberFrom(fields.get("ffn_width"));
     const seed = numberFrom(fields.get("seed"));
     const cap = numberFrom(fields.get("cap"));
-    if (!depth || !seed || !cap || fields.get("ffn_width") !== "64") continue;
+    if (!depth || !width || !seed || !cap) continue;
 
     const source = path.includes("joint-input-grid") ? "Expanded sweep"
       : path.includes("projected-norms-74") ? "Replay" : "Original sweep";
@@ -53,7 +54,7 @@ function collectResults() {
       const mask = numberFrom(cells[maskColumn]);
       const peakCorrect = numberFrom(cells[peakColumn]);
       if (mask === undefined || peakCorrect === undefined) continue;
-      const key = resultKey(depth, seed, mask);
+      const key = resultKey(depth, width, seed, mask);
       const previous = results.get(key);
       if (previous && (source !== "Expanded sweep" || (previous.source === source && previous.cap >= cap))) continue;
       results.set(key, {
@@ -70,6 +71,6 @@ function collectResults() {
 
 const results = collectResults();
 
-export function maskResult(depth: number, seed: number, mask: number) {
-  return results.get(resultKey(depth, seed, mask));
+export function maskResult(depth: number, width: number, seed: number, mask: number) {
+  return results.get(resultKey(depth, width, seed, mask));
 }

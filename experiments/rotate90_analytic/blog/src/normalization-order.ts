@@ -18,7 +18,7 @@ export const normalizationOrder: Article = {
     {
       title: "Explore the normalization graph",
       paragraphs: [
-        "Choose the depth in the residual block, click the activation to cycle through ReLU, SiLU, and SwiGLU, and toggle RMSNorm nodes. The same mask applies throughout the stack. The expanded sweep covers ReLU and SiLU.",
+        "Set the depth, cycle through ReLU, SiLU, and SwiGLU, and toggle RMSNorm or residual scaling directly on the graph. The same mask applies throughout the stack. For SwiGLU, bit 16 applies a separate RMSNorm to each of the gate and value outputs. The saved ReLU/SiLU sweep uses width 64 and residual scaling.",
       ],
       maskGrid: true,
     },
