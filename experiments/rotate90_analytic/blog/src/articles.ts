@@ -1,5 +1,6 @@
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
+import type { ResidualComparisonKind } from "./ResidualScale.tsx";
 
 export const topics = {
   experiments: "Experiments",
@@ -19,7 +20,7 @@ export interface Article {
     readonly title: string;
     readonly paragraphs: readonly string[];
     readonly closingParagraphs?: readonly string[];
-    readonly residualScale?: boolean;
+    readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
     readonly divisionTable?: boolean;
     readonly relatedArticle?: string;

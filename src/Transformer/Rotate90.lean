@@ -92,6 +92,8 @@ It also gives the sharp uniform local-write budget for mask 28. For the
 projected ReLU grid, the scale changes the predicted class at fixed weights
 in a depth-32 example. With raw Down outputs, rescaling each Down matrix
 preserves the complete logits when the scale switch is turned off.
+Post-scale RMSNorm bounds the squared RMS of each local write below one,
+and toggling it can also change the predicted class at fixed weights.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

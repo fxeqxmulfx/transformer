@@ -1,22 +1,53 @@
 import { useState } from "react";
-import { compareMaskBit, noResidualGain, sweepDepths } from "./mask-results.ts";
+import { afterResidualGain, compareMaskBit, noResidualGain, sweepDepths } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 const number = new Intl.NumberFormat("en");
+const maximumRms = 4;
 
-function UpdateSize() {
+function UpdateSizeTable({ input, rows, outputLabel }: {
+  input: number;
+  rows: readonly (readonly [string, number])[];
+  outputLabel: string;
+}) {
+  return (
+    <>
+      <table className="article-table residual-rms-table" aria-label={outputLabel}>
+        <thead>
+          <tr><th scope="col">Setting</th><th scope="col">Input RMS</th><th scope="col">{outputLabel}</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, output]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {[input, output].map((value, column) => (
+                <td key={column} className={column === 1 ? "residual-rms-highlighted" : undefined}>
+                  <strong>{value.toFixed(4)}</strong>
+                  <div className="analysis-bar-track" aria-hidden="true">
+                    <div style={{ width: `${100 * value / maximumRms}%` }} />
+                  </div>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="analysis-note">All bars use the same RMS range, from 0 to {maximumRms}.</p>
+    </>
+  );
+}
+
+function ScaledUpdate() {
   const [rms, setRms] = useState(2);
   const [depth, setDepth] = useState<SweepDepth>(128);
   const gain = 1 / Math.sqrt(2 * depth);
-  const rows = [["With scale", gain * rms], ["Without scale", rms]] as const;
-  const maximum = 4;
 
   return (
     <figure className="analysis-figure">
       <figcaption>How much does the multiplier shrink the update?</figcaption>
       <div className="analysis-controls">
         <label className="analysis-slider">RMS entering scale · {rms.toFixed(2)}
-          <input type="range" min="0" max={maximum} step=".01" value={rms}
+          <input type="range" min="0" max={maximumRms} step=".01" value={rms}
             onChange={(event) => setRms(Number(event.target.value))} />
         </label>
         <label>Depth
@@ -25,27 +56,24 @@ function UpdateSize() {
           </select>
         </label>
       </div>
-      <table className="article-table residual-rms-table" aria-label="RMS before and after the multiplier">
-        <thead>
-          <tr><th scope="col">Setting</th><th scope="col">Before multiplier</th><th scope="col">After multiplier</th></tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, output]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              {[rms, output].map((value, column) => (
-                <td key={column} className={column === 1 ? "residual-rms-highlighted" : undefined}>
-                  <strong>{value.toFixed(4)}</strong>
-                  <div className="analysis-bar-track" aria-hidden="true">
-                    <div style={{ width: `${100 * value / maximum}%` }} />
-                  </div>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="analysis-note">All bars use the same RMS range, from 0 to {maximum}.</p>
+      <UpdateSizeTable input={rms} rows={[["With scale", gain * rms], ["Without scale", rms]]}
+        outputLabel="RMS after multiplier" />
+    </figure>
+  );
+}
+
+function NormalizedUpdate() {
+  const [rms, setRms] = useState(0.125);
+  const normalized = rms / Math.sqrt(rms ** 2 + 1e-5);
+  return (
+    <figure className="analysis-figure">
+      <figcaption>How large is the update at the addition?</figcaption>
+      <label className="analysis-slider">RMS entering post-scale RMSNorm · {rms.toFixed(3)}
+        <input type="range" min="0" max={maximumRms} step=".001" value={rms}
+          onChange={(event) => setRms(Number(event.target.value))} />
+      </label>
+      <UpdateSizeTable input={rms} rows={[["RMSNorm off", rms], ["RMSNorm on", normalized]]}
+        outputLabel="RMS at addition" />
     </figure>
   );
 }
@@ -53,60 +81,81 @@ function UpdateSize() {
 type Cell = ReturnType<typeof compareMaskBit>[number];
 
 function count(cells: readonly Cell[]) {
-  const totals = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
+  const totals = { pairs: 0, onlyClear: 0, onlySet: 0, both: 0 };
   for (const cell of cells) {
     totals.pairs += cell.pairs;
-    totals.onlyScaled += cell.onlyClear;
-    totals.onlyUnscaled += cell.onlySet;
+    totals.onlyClear += cell.onlyClear;
+    totals.onlySet += cell.onlySet;
     totals.both += cell.both;
   }
   return totals;
 }
 
-const compared = compareMaskBit(noResidualGain, { on: 0, off: 0 });
-const totals = count(compared);
-const byDepth = sweepDepths.map((depth) => ({
-  label: depth,
-  ...count(compared.filter((cell) => cell.depth === depth)),
-}));
-function PerfectRuns() {
-  return (
-    <div className="table-scroll" role="region" aria-label="Residual scaling results by depth" tabIndex={0}>
-      <table className="article-table">
-        <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
-        <thead>
-          <tr>
-            <th scope="col">Depth</th><th scope="col">Pairs</th>
-            <th scope="col">With scale</th><th scope="col">Without scale</th>
-          </tr>
-        </thead>
-        <tbody>
-          {byDepth.map(({ label, pairs, onlyScaled, onlyUnscaled, both }) => (
-            <tr key={label}>
-              <th scope="row">{label}</th><td>{number.format(pairs)}</td>
-              <td>{number.format(onlyScaled + both)}</td><td>{number.format(onlyUnscaled + both)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+function fullSweep(bit: number) {
+  const cells = compareMaskBit(bit, { on: 0, off: 0 });
+  return {
+    totals: count(cells),
+    byDepth: sweepDepths.map((depth) => ({ depth, ...count(cells.filter((cell) => cell.depth === depth)) })),
+  };
 }
 
-export function ResidualScale() {
+const comparisons = {
+  scale: {
+    ...fullSweep(noResidualGain),
+    heading: "Residual scaling results by depth",
+    clear: "With scale",
+    set: "Without scale",
+    clearText: "with scale",
+    setText: "without scale",
+    rank: "the largest gap among the switches",
+  },
+  afterScale: {
+    ...fullSweep(afterResidualGain),
+    heading: "Post-scale RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the second-largest gap among the switches",
+  },
+};
+
+export type ResidualComparisonKind = keyof typeof comparisons;
+
+export function ResidualComparison({ kind }: { kind: ResidualComparisonKind }) {
+  const { heading, byDepth, totals, clear, set, clearText, setText, rank } = comparisons[kind];
+
   return (
     <>
-      <UpdateSize />
+      {kind === "scale" ? <ScaledUpdate /> : <NormalizedUpdate />}
       <p>
-        In the full width-32 ReLU sweep, <strong>{number.format(totals.onlyScaled + totals.both)}</strong> scaled
-        runs reached 100%, compared with <strong>{number.format(totals.onlyUnscaled + totals.both)}</strong> unscaled
-        runs across {number.format(totals.pairs)} pairs. That is {number.format(totals.onlyScaled - totals.onlyUnscaled)} more
-        perfect runs, the largest gap among the switches.
+        Across {number.format(totals.pairs)} pairs in the full width-32 ReLU sweep,{" "}
+        <strong>{number.format(totals.onlyClear + totals.both)}</strong> runs {clearText} reached 100%, compared with{" "}
+        <strong>{number.format(totals.onlySet + totals.both)}</strong> {setText}.
+        The difference is {number.format(totals.onlyClear - totals.onlySet)} perfect runs, {rank}.
       </p>
-      <PerfectRuns />
+      <div className="table-scroll" role="region" aria-label={heading} tabIndex={0}>
+        <table className="article-table">
+          <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
+          <thead>
+            <tr>
+              <th scope="col">Depth</th><th scope="col">Pairs</th>
+              <th scope="col">{clear}</th><th scope="col">{set}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {byDepth.map(({ depth, pairs, onlyClear, onlySet, both }) => (
+              <tr key={depth}>
+                <th scope="row">{depth}</th><td>{number.format(pairs)}</td>
+                <td>{number.format(onlyClear + both)}</td><td>{number.format(onlySet + both)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p>
-        Only the scaled run reached 100% in {number.format(totals.onlyScaled)} pairs, only the unscaled run
-        reached it in {number.format(totals.onlyUnscaled)}, and both did in {number.format(totals.both)}.
+        Only the run {clearText} reached 100% in {number.format(totals.onlyClear)} pairs, only the run{" "}
+        {setText} reached it in {number.format(totals.onlySet)} pairs, and both did in {number.format(totals.both)}.
       </p>
     </>
   );

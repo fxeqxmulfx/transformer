@@ -5,7 +5,7 @@ import { articlesFor, routeToHash } from "./core.ts";
 import type { Message, State } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
-import { ResidualScale } from "./ResidualScale.tsx";
+import { ResidualComparison } from "./ResidualScale.tsx";
 import type { Store } from "./store.ts";
 
 type Send = (message: Message) => void;
@@ -126,7 +126,7 @@ function Reader({ article, send }: { article: Article; send: Send }) {
             {section.table && <ReaderTable table={section.table} />}
             {section.maskGrid && <MaskGrid />}
             {section.divisionTable && <DivisionTable />}
-            {section.residualScale && <ResidualScale />}
+            {section.residualComparison && <ResidualComparison kind={section.residualComparison} />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
           </section>
