@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { findArticle, topics } from "./articles.ts";
-import type { Article } from "./articles.ts";
+import type { Article, Topic } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
 import type { Message, State } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
@@ -68,6 +68,8 @@ function ArticleCard({ article, saved, send }: { article: Article; saved: boolea
   );
 }
 
+const journalFilters = ["all", ...(Object.keys(topics) as Topic[])] as const;
+
 function Journal({ state, send }: { state: State; send: Send }) {
   if (state.route.page !== "journal") return null;
   const filter = state.route.filter;
@@ -75,8 +77,19 @@ function Journal({ state, send }: { state: State; send: Send }) {
   return (
     <section className="journal" aria-labelledby="notes-heading">
       <header className="journal-head">
-        <h1 id="notes-heading">{filter === "all" ? "Notes" : topics[filter]}</h1>
-        {filter !== "all" && <a className="return-link" href={routeToHash({ page: "journal", filter: "all" })}>All notes</a>}
+        <h1 id="notes-heading">Notes</h1>
+        <div className="journal-filters" role="group" aria-label="Filter by topic">
+          {journalFilters.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={filter === option}
+              onClick={() => send({ type: "show-journal", filter: option })}
+            >
+              {option === "all" ? "All notes" : topics[option]}
+            </button>
+          ))}
+        </div>
       </header>
       <ul className="journal-list" role="list">
         {notes.map((article) => (
