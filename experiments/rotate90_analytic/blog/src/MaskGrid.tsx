@@ -1,11 +1,11 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { heldOutCount, maskResult, reportedSeeds } from "./mask-results.ts";
 
 // Mask bits and sweep axes are defined in src/sweep.rs and src/sweep/depth.rs.
 const depths = [128, 256, 512] as const;
 const residualWidth = 32;
-const pointwiseWidths = [64, 128] as const;
+const pointwiseWidth = 128;
 const gatedWidth = 96;
 const activations = [
   { name: "ReLU", bit: 0 },
@@ -13,12 +13,65 @@ const activations = [
   { name: "SwiGLU", bit: null },
 ] as const;
 type Depth = (typeof depths)[number];
-type PointwiseWidth = (typeof pointwiseWidths)[number];
 type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
-const masksPerPair = 2 ** 11;
-const sweepActivations = activations.filter((activation) => activation.bit !== null);
-const totalConfigurations = masksPerPair * depths.length * sweepActivations.length;
+
+function ActivationTabs({ activation, select, children }: {
+  activation: Activation;
+  select: (activation: Activation) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + activations.length - 1) % activations.length; break;
+      case "ArrowRight": next = (index + 1) % activations.length; break;
+      case "Home": next = 0; break;
+      case "End": next = activations.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    select(activations[next]);
+    tabs.current[next]?.focus();
+  }
+
+  return (
+    <div className="mask-sheets">
+      <div className="mask-tabs" role="tablist" aria-label="FFN activation">
+        {activations.map((option, index) => (
+          <button
+            key={option.name}
+            ref={(node) => { tabs.current[index] = node; }}
+            type="button"
+            role="tab"
+            id={`${id}-${option.name}-tab`}
+            aria-controls={`${id}-${option.name}-panel`}
+            aria-selected={activation === option}
+            tabIndex={activation === option ? 0 : -1}
+            onClick={() => select(option)}
+            onKeyDown={(event) => handleKey(event, index)}
+          >
+            {option.name}
+          </button>
+        ))}
+      </div>
+      {activations.map((option) => (
+        <div
+          key={option.name}
+          id={`${id}-${option.name}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${id}-${option.name}-tab`}
+          hidden={activation !== option}
+        >
+          {activation === option && children}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Operation({ children }: { children: ReactNode }) {
   return <div className="mask-node mask-operation">{children}</div>;
@@ -28,19 +81,15 @@ function GraphPair({ split = false, children }: { split?: boolean; children: Rea
   return <div className={split ? "mask-fork mask-fork-split" : "mask-fork"}>{children}</div>;
 }
 
-function ModelGraph({ bits, depth, width, activation, gainEnabled, toggle, setDepth, setWidth, switchActivation, toggleGain }: {
+function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, toggleGain }: {
   bits: number;
   depth: Depth;
-  width: number;
   activation: Activation;
   gainEnabled: boolean;
   toggle: (bit: number) => void;
   setDepth: (depth: Depth) => void;
-  setWidth: (width: PointwiseWidth) => void;
-  switchActivation: (activation: Activation) => void;
   toggleGain: () => void;
 }) {
-  const nextActivation = activations[(activations.indexOf(activation) + 1) % activations.length];
   const gated = activation.name === "SwiGLU";
   const norm = (bit: number, label: string, switchedBits = bit) => (
     <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(switchedBits)}>
@@ -99,24 +148,11 @@ function ModelGraph({ bits, depth, width, activation, gainEnabled, toggle, setDe
               </div>
             ) : (
               <>
-                <div className="mask-node mask-up">
-                  <span>Up projection</span>
-                  <div className="mask-choices" role="group" aria-label="FFN width">
-                    {pointwiseWidths.map((columns) => (
-                      <button key={columns} type="button" aria-pressed={width === columns} onClick={() => setWidth(columns)}>
-                        {columns}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <Operation>Up projection</Operation>
                 {norm(16, "Before activation")}
               </>
             )}
-            <button className="mask-node mask-activation" type="button" onClick={() => switchActivation(nextActivation)}>
-              <strong>{activation.name}</strong>
-              {gated && <span>SiLU(gate) × value</span>}
-              <small>Switch to {nextActivation.name}</small>
-            </button>
+            <Operation>{gated ? "SiLU(gate) × value" : activation.name}</Operation>
             {norm(32, gated ? "After gate × up" : "After activation")}
             <Operation>Down projection</Operation>
             {norm(512, "After Down, before gain")}
@@ -204,7 +240,6 @@ function TrainingSetup() {
 export function MaskGrid() {
   const [depth, setDepth] = useState<Depth>(256);
   const [activation, setActivation] = useState<Activation>(activations[0]);
-  const [pointwiseWidth, setPointwiseWidth] = useState<PointwiseWidth>(128);
   const [gainEnabled, setGainEnabled] = useState(true);
   const [bits, setBits] = useState(676);
   const gated = activation.bit === null;
@@ -227,21 +262,17 @@ export function MaskGrid() {
         <MaskResults depth={depth} width={width} mask={gainEnabled ? mask : undefined} />
         <TrainingSetup />
       </div>
-      <ModelGraph
-        bits={bits}
-        depth={depth}
-        width={width}
-        activation={activation}
-        gainEnabled={gainEnabled}
-        toggle={toggle}
-        setDepth={setDepth}
-        setWidth={setPointwiseWidth}
-        switchActivation={setActivation}
-        toggleGain={() => setGainEnabled((enabled) => !enabled)}
-      />
-      <p className="mask-summary">
-        Expanded ReLU/SiLU sweep · {format.format(masksPerPair)} masks per depth and activation · {format.format(totalConfigurations)} configurations · FFN width 64
-      </p>
+      <ActivationTabs activation={activation} select={setActivation}>
+        <ModelGraph
+          bits={bits}
+          depth={depth}
+          activation={activation}
+          gainEnabled={gainEnabled}
+          toggle={toggle}
+          setDepth={setDepth}
+          toggleGain={() => setGainEnabled((enabled) => !enabled)}
+        />
+      </ActivationTabs>
     </div>
   );
 }

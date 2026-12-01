@@ -12,7 +12,7 @@ interface MaskResult {
 }
 
 const records = import.meta.glob<string>([
-  "../../runs/capri-projected-norms-1024-d256-h64-s11-cap10000/{protocol.txt,summary.csv}",
+  "../../runs/capri-projected-norms-1024-d*-h*-s*-cap*/{protocol.txt,summary.csv}",
   "../../runs/projected-norms-74/d*-s*/{protocol.txt,summary.csv}",
   "../../runs/capri-projected-joint-input-grid-s*-cap*/d*-*/{protocol.txt,summary.csv}",
 ], { eager: true, import: "default", query: "?raw" });

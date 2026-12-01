@@ -18,7 +18,7 @@ export const normalizationOrder: Article = {
     {
       title: "Explore the normalization graph",
       paragraphs: [
-        "Set the depth, cycle through ReLU, SiLU, and SwiGLU, and toggle RMSNorm or residual scaling directly on the graph. The same mask applies throughout the stack. For SwiGLU, bit 16 applies a separate RMSNorm to each of the gate and value outputs. The saved ReLU/SiLU sweep uses width 64 and residual scaling.",
+        "Open the ReLU, SiLU, or SwiGLU tab, then set the depth and toggle RMSNorm or residual scaling on the graph. ReLU and SiLU use 128 FFN channels (×4). SwiGLU uses 96 (×3), and bit 16 applies a separate RMSNorm to each of the gate and value outputs. The same mask applies throughout the stack.",
       ],
       maskGrid: true,
     },
