@@ -6,6 +6,9 @@ This native inventory reconciles all 165 catalog cases with the original plan,
 the historical GPT snapshot and the existing 35-task manifest. It identifies
 130 additional cases. No model is trained or evaluated by this inventory.
 
+`catalog.md` is the frozen catalog whose hash `protocol.json` pins: the text of
+`stress_tests_for_gpt.md` at `34c38642f`. The live document has changed since.
+
 As of 2026-11-16, the independently verified
 [`convex_stress_bounded_compare`](../convex_stress_bounded_compare/README.md)
 adds nineteen cases, including three constant controls, with all 686 artifacts
@@ -94,7 +97,7 @@ status and none belongs to the first cohort.
 ```sh
 export CARGO_TARGET_DIR=/run/media/misha/storage/transformer-runs/build/shared-roles
 export CARGO_BUILD_JOBS=2
-export STRESS_REFERENCE_ROOT=/home/misha/python_projects/diff-gpt
+export STRESS_REFERENCE_ROOT=/home/misha/python_projects/gpt
 cargo fmt --manifest-path experiments/convex_stress_catalog/Cargo.toml --check
 prlimit --as=68719476736:68719476736 -- cargo test --offline --locked \
   --manifest-path experiments/convex_stress_catalog/Cargo.toml
@@ -102,7 +105,7 @@ prlimit --as=68719476736:68719476736 -- cargo clippy --offline --locked \
   --manifest-path experiments/convex_stress_catalog/Cargo.toml --all-targets -- -D warnings
 prlimit --as=68719476736:68719476736 -- cargo run --release --offline --locked \
   --manifest-path experiments/convex_stress_catalog/Cargo.toml -- \
-  stress_tests_for_gpt.md "$STRESS_REFERENCE_ROOT/research/current_grokking/plan.json" \
+  experiments/convex_stress_catalog/catalog.md "$STRESS_REFERENCE_ROOT/research/current_grokking/plan.json" \
   experiments/convex_stress/suite.json \
   "$STRESS_REFERENCE_ROOT/research/current_grokking/results/progress_snapshot.json" \
   FRESH_INVENTORY.json

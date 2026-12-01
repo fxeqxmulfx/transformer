@@ -5,7 +5,10 @@ fn inputs() -> Result<(String, Value, Value, Value)> {
     let reference = std::env::var("STRESS_REFERENCE_ROOT")?;
     let reference = Path::new(&reference).join("research/current_grokking");
     Ok((
-        checked_text("catalog", &repo.join("stress_tests_for_gpt.md"))?,
+        checked_text(
+            "catalog",
+            &repo.join("experiments/convex_stress_catalog/catalog.md"),
+        )?,
         serde_json::from_str(&checked_text("plan", &reference.join("plan.json"))?)?,
         serde_json::from_str(&checked_text(
             "existing35",

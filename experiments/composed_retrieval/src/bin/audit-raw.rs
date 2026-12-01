@@ -153,8 +153,11 @@ fn main() -> Result<()> {
     let (workspace, storage, output) =
         (Path::new(workspace), Path::new(storage), Path::new(output));
     guard::admit(1 << 30, workspace, storage)?;
-    let text = catalog::checked_text("catalog", &workspace.join("stress_tests_for_gpt.md"))
-        .map_err(|e| e.to_string())?;
+    let text = catalog::checked_text(
+        "catalog",
+        &workspace.join("experiments/convex_stress_catalog/catalog.md"),
+    )
+    .map_err(|e| e.to_string())?;
     let inventory = catalog::catalog_rows(&text).map_err(|e| e.to_string())?;
     let definition: Value = serde_json::from_str(catalog::PROTOCOL)?;
     let controls = definition["controls"]
