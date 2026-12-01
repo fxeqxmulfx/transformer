@@ -200,22 +200,6 @@ function MaskResults({ depth, mask }: { depth: SweepDepth; mask: number }) {
   );
 }
 
-function TrainingSetup() {
-  return (
-    <details className="mask-training">
-      <summary>AdamW Fast · He normal</summary>
-      <dl>
-        <dt>Optimizer</dt>
-        <dd>Peak LR 0.1 · β₁ 0.9 · β₂ 0.98 · ε 10⁻⁸</dd>
-        <dd>Weight decay 10⁻⁴ for embeddings and FFN</dd>
-        <dd>10 linear warmup updates, then constant LR</dd>
-        <dt>Initialization</dt>
-        <dd>He normal on the tied embedding table and all FFN projections. Variance 2/fan-in, with fan-in 32 for embeddings.</dd>
-      </dl>
-    </details>
-  );
-}
-
 export function MaskGrid() {
   const [depth, setDepth] = useState<SweepDepth>(128);
   const [bits, setBits] = useState(852);
@@ -223,28 +207,25 @@ export function MaskGrid() {
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
 
   return (
-    <>
-      <TrainingSetup />
-      <div className="mask-grid" role="region" aria-label="Projected normalization grid">
-        <div className="mask-selection">
-          <output className="mask-id">
-            <span>Mask ID</span><strong>{bits}</strong>
-            <small>
-              {depth} layers · ReLU<br />
-              FFN {width} (×1) · {format.format(weights)} weights per layer
-              {Boolean(bits & noResidualGain) && <><br />Residual scaling off</>}
-            </small>
-          </output>
-          <NormPresets bits={bits} select={setBits} />
-          <MaskResults depth={depth} mask={bits} />
-        </div>
-        <ModelGraph
-          bits={bits}
-          depth={depth}
-          toggle={toggle}
-          setDepth={setDepth}
-        />
+    <div className="mask-grid" role="region" aria-label="Projected normalization grid">
+      <div className="mask-selection">
+        <output className="mask-id">
+          <span>Mask ID</span><strong>{bits}</strong>
+          <small>
+            {depth} layers · ReLU<br />
+            FFN {width} (×1) · {format.format(weights)} weights per layer
+            {Boolean(bits & noResidualGain) && <><br />Residual scaling off</>}
+          </small>
+        </output>
+        <NormPresets bits={bits} select={setBits} />
+        <MaskResults depth={depth} mask={bits} />
       </div>
-    </>
+      <ModelGraph
+        bits={bits}
+        depth={depth}
+        toggle={toggle}
+        setDepth={setDepth}
+      />
+    </div>
   );
 }

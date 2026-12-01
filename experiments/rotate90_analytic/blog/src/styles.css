@@ -307,19 +307,6 @@ h1, h2, h3, p, figure { margin: 0; }
 .mask-results small { grid-column: 1 / -1; }
 .mask-results small, .mask-results p { color: var(--muted); }
 .mask-results p { font-size: .72rem; }
-.mask-training {
-  margin-top: 1rem;
-  padding: .7rem .85rem;
-  border: 1px solid var(--line);
-  border-radius: .45rem;
-  background: var(--panel);
-  font-size: .84rem;
-}
-.mask-training summary { color: var(--accent); font-weight: 650; cursor: pointer; }
-.mask-training dl { margin: .45rem 0 0; line-height: 1.4; }
-.mask-training dt { margin-top: .35rem; font-weight: 650; }
-.mask-training dd { margin: 0; color: var(--muted); }
-
 .mask-graph {
   --wire: #668792;
   display: grid;

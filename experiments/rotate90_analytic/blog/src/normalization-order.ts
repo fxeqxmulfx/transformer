@@ -17,6 +17,20 @@ export const normalizationOrder: Article = {
       relatedArticle: "modular-division-mod-97",
     },
     {
+      title: "Optimizer settings",
+      paragraphs: [
+        "What stays fixed when you move a normalization switch? Every mask uses AdamW Fast. The learning rate rises linearly to 0.1 over the first ten updates, then stays at 0.1.",
+        "AdamW tracks the gradients with a moving average using β₁ = 0.9 and their squares with another using β₂ = 0.98. The optimizer uses ε = 10⁻⁸ and applies weight decay of 10⁻⁴ to the shared embedding table and both FFN matrices.",
+      ],
+    },
+    {
+      title: "Initialization",
+      paragraphs: [
+        "How large are the weights before the first update? Up and Down each mix 32 input channels. Their entries start as zero-mean Gaussian draws with variance 2/32 = 1/16. The shared embedding table starts with the same variance.",
+        "This is He normal initialization. The denominator is the fan-in, the number of inputs each output mixes. We use 32 for the embedding table as well. At a given depth, masks with the same seed start from the same weights.",
+      ],
+    },
+    {
       title: "Follow one update through the graph",
       paragraphs: [
         "Choose Post-Norm in the Block column at the right. Follow the two paths into Residual addition. If we wanted to resize the update on the left path while the skip path carries its old values, where would a normalization node go? Try the Peri-Norm button in the same column and see which nodes light up.",
