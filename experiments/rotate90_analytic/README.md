@@ -1180,6 +1180,83 @@ for depth in 32 64 128; do
 done
 ```
 
+**Five more seeds for the four masks retained by steps 1–10.** With the
+operand-sum switch fixed off, the remaining choices are RMSNorm before
+and after ReLU. The original five seeds gave a gap of two perfect runs
+for each switch at 10,000 updates. We chose seeds 37, 41, 43, 47 and 53
+for all four [retained masks](../../src/Transformer/Rotate90/Scale/ProjectedFirstTen.lean).
+The 60 added runs use the original binary and optimizer at FFN width 32
+and depths 32, 64 and 128. We evaluate every ten updates and stop each
+run at the first measured 100% or at 10,000 updates.
+
+The five added seeds reach 100% in 53 of 60 runs. For both sites, the
+on setting has one more perfect run on the added seeds. Across all ten
+seeds, the largest gap is three runs for the normalization after ReLU.
+
+| RMSNorm site | Bit | Added seeds off / on (out of 30 each) | All seeds off / on (out of 60 each) |
+| --- | ---: | ---: | ---: |
+| Before ReLU | 16 | 26 / 27 | 55 / 54 |
+| After ReLU | 32 | 26 / 27 | 53 / 56 |
+
+| Mask | Added seeds reaching 100% (out of 15) | All seeds reaching 100% (out of 30) |
+| ---: | ---: | ---: |
+| 643 | 13 | 27 |
+| 659 | 13 | 26 |
+| 675 | 13 | 28 |
+| 691 | 14 | 28 |
+
+Masks 675 and 691 differ only at bit 16. Both reach 100% in 28 runs
+across all ten seeds. On the five added seeds there are 12 pairs where
+both reach 100%. Mask 691 is earlier in eleven and 675 is earlier in
+one.
+
+**The operand-sum check on the same ten seeds.** Before fixing step 10,
+four other masks have bit 2048 set. They differ from 643, 659, 675 and
+691 only by that bit. We ran all four on the same five added seeds
+at each depth, giving 60 additional runs and 120 matched pairs for
+the operand-sum comparison across all ten seeds.
+
+The five added seeds give 53 perfect runs with the bit off and 47 with
+it on, out of 60 per setting. Across all ten seeds the counts are 109
+and 99 out of 120. In 19 pairs only the off setting reaches 100% and
+in nine only the on setting does.
+
+| Depth | Operand-sum norm off (out of 40) | Operand-sum norm on (out of 40) |
+| ---: | ---: | ---: |
+| 32 | 40 | 36 |
+| 64 | 35 | 32 |
+| 128 | 34 | 31 |
+
+Mask 675 reaches 100% in 28 of 30 runs and its partner 2723 in 27 of
+30. On the five added seeds alone the counts are 13 and 14 out of 15.
+The pooled comparison over the four mask pairs favors clearing bit
+2048 at the 10,000-update cutoff.
+
+Run both groups in Bash from `experiments/rotate90_analytic`. Match
+each `first100` with the other setting at the same depth and seed.
+
+```sh
+set -euo pipefail
+db=runs/capri-projected-embedding-grid-x1.sqlite3
+bin=target/release/rotate90-analytic
+read -r binary_hash _ < <(sha256sum "$bin")
+test "$binary_hash" = "$(sqlite3 -readonly "$db" 'SELECT binary_sha256 FROM build_info;')"
+
+run_cells() {
+    local out=$1 depth seed
+    shift
+    for depth in 32 64 128; do
+        for seed in 37 41 43 47 53; do
+            "$bin" capri-projected-norms "$depth" "$seed" 10000 \
+                "$out/s${seed}-d${depth}" 32 "$@"
+        done
+    done
+}
+
+run_cells runs/capri-projected-first-ten-seeds37-53-cap10000 643 659 675 691
+run_cells runs/capri-projected-first-nine-seeds37-53-cap10000 2691 2707 2723 2739
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
