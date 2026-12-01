@@ -4,7 +4,7 @@ This is a task-by-task guide to the original 165-case grokking and generalizatio
 sweep. It includes the tasks outside the later 35-task short/long benchmark,
 negative controls, forecasting and language tasks, and cases that were never
 completed. The case IDs below are the exact names in
-[`research/current_grokking/plan.json`](research/current_grokking/plan.json).
+[`research/current_grokking/plan.json`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/plan.json).
 
 The original sweep used the then-current public GPT at commit
 `01f18f86787511279fe52fe41883495fce0e3105`, with ordinary AdamW. Each run trained
@@ -12,7 +12,7 @@ a fresh model on one task. This is a historical benchmark specification: it
 does **not** establish that the current
 Rust/Kernite main model has passed all 165 cases. The current model and its
 separate 35-task results are documented in
-[`research/main_model/README.txt`](research/main_model/README.txt).
+[`research/main_model/README.txt`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/main_model/README.txt).
 
 ## How to read this catalog
 
@@ -60,7 +60,7 @@ separate 35-task results are documented in
 | Fashion-MNIST | 64/2/4 | 64 | 0.001 | 30,000 | 90% classification accuracy |
 | Tiny Shakespeare | 64/4/4 | 32 | 0.001 | 10,000 | Validation cross-entropy at most 1.63 |
 
-The historical [progress snapshot](research/current_grokking/results/progress_snapshot.csv)
+The historical [progress snapshot](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/results/progress_snapshot.csv)
 records one planned seed per case: 48 cases reached their own declared target,
 78 exhausted their budget, 29 were pending, nine were skipped at the user's
 request, and one was stopped. Of the 48 target crossings, 40 retained their
@@ -72,7 +72,7 @@ The later selection retained 35 nonconstant tasks with a recorded seed-1
 held-out 99% crossing within five minutes, including setup. The short tier has
 25 tasks at or below one minute; the long tier has ten tasks over one and up to
 five minutes. The thresholds selected the tasks; they are not time limits for
-new runs. The [historical qualifying list](research/current_grokking/results/historical_99_within_five_minutes_seed1.csv)
+new runs. The [historical qualifying list](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/results/historical_99_within_five_minutes_seed1.csv)
 also contains three constant-output power-zero controls, excluded from those 35.
 
 ## Arithmetic functions: 40 cases
@@ -84,7 +84,7 @@ pairs for the full 97² tables, or 4,656 each for division. Division excludes
 `b = 0`; the other operations include it. Reductions are
 modulo 97 except where integer operations are explicitly named. In the table,
 `r = (a + b) mod p` and `c = (a³ + ab) mod p`. The
-[arithmetic registry](../../rust_projects/grokking/experiments/training/src/training/domain/tasks.py)
+[arithmetic registry](https://github.com/fxeqxmulfx/grokking/blob/9022f188c035bdbfaf4e35be8dea8579abd4a831/experiments/training/src/training/domain/tasks.py)
 defines the exact fixed permutations, random tables and sets.
 
 For the set-membership rows, `I₀ = {0, …, (p−3)/2}` and `Iⱼ` exchanges `j`
@@ -264,7 +264,7 @@ The input is `[z₀, b₀, c₀, …]`. For each step, compute
 are not supplied or supervised. Each case declares 2,048 unique training
 inputs, 1,024 held-out inputs, and 1,024 separate inputs for a test with twice
 as many composition steps (`1 + 4l` input tokens, up from `1 + 2l`).
-See the [chain adapter](research/current_grokking/adapters.py) and
+See the [chain adapter](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/adapters.py) and
 source specification (`fb8d3dc51:python/src/lab/domain/modular_composition.py`).
 
 | Case | Task | History | Tier |
@@ -294,8 +294,8 @@ The `n` component is the number of loads, `l` is the number of computed rows,
 and `w` is the number of overwrites. The adapter fixes complete contexts before
 training. Dividend/divisor cases are operand-copying controls; they do not by
 themselves demonstrate division. The random-label case is a negative control.
-See [`mqar_div97.py`](src/diff_gpt/application/grokking/mqar_div97.py) and its
-[copy-shortcut audit](src/diff_gpt/application/grokking/mqar_div97_copy_audit.py).
+See [`mqar_div97.py`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/src/diff_gpt/application/grokking/mqar_div97.py) and its
+[copy-shortcut audit](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/src/diff_gpt/application/grokking/mqar_div97_copy_audit.py).
 
 There are 32 possible keys. Division cases partition the operand equations;
 copy controls partition entire memory maps and query both operands independently,
@@ -330,7 +330,7 @@ are listed below. These are independent equations, not time-series recurrences.
 
 The previous short-context differenced-division studies did not establish
 successful generalization. See the codec and masks in
-[`div97.py`](src/diff_gpt/application/grokking/div97.py).
+[`div97.py`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/src/diff_gpt/application/grokking/div97.py).
 
 ## Temporal field recurrences: seven cases
 
@@ -355,8 +355,8 @@ uses the field readout; the MASH variants use native argmax.
 | `recurrence-fibonacci-k2-c2-lgt` | Fibonacci recurrence, second differences, context 2, LGT codec and field readout. | budget | — |
 
 The long-context division result must be interpreted alongside the
-[period-copy audit](src/diff_gpt/application/grokking/recurrence_period_probe.py).
-The [recurrence adapter](research/current_grokking/adapters.py) uses the public
+[period-copy audit](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/src/diff_gpt/application/grokking/recurrence_period_probe.py).
+The [recurrence adapter](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/adapters.py) uses the public
 encode/decode implementation and records the orbit split.
 
 ## Weather equations, series, and noisy anchors: 22 cases
@@ -378,7 +378,7 @@ can read earlier true columns of that row. Separate free-running forecasts for
 chronological real datasets generate those columns and later rows, comparing
 up to eight eligible test origins with persistence and seasonal-naive forecasts.
 Those auxiliary forecast errors are not the declared pass criterion. See the
-[forecast evaluator](research/current_grokking/forecast.py).
+[forecast evaluator](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/forecast.py).
 
 For a case with a known or estimated floor, the reported skill is
 `(baseline CE − model CE) / (baseline CE − floor CE)` when defined. For real
@@ -423,9 +423,9 @@ accuracy 0.99 with argmax readout for division and field readout for Fibonacci.
 Noise selection is fixed for each data seed; a replacement can coincidentally
 equal the original answer. Held-out answers remain clean. Series task
 definitions and defaults are in
-[`series_data.py`](src/diff_gpt/application/grokking/series_data.py), and the
+[`series_data.py`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/src/diff_gpt/application/grokking/series_data.py), and the
 historical scorer and train-only codec handling are in the
-[series adapter](research/current_grokking/adapters.py).
+[series adapter](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/adapters.py).
 
 ## Full-GPT mechanism probes: six cases
 
@@ -448,7 +448,7 @@ benchmark's criterion for the selected numeric probes.
 | `gpt-probe-key-value-binding` | Recall one independently queried value from two bindings over 32 possible keys/values; 2,048 train and 512 each validation/test, target 99% exact accuracy. | passed | short |
 
 The exact generation grids, teacher definitions, and error penalties are in
-[`probes.py`](research/current_grokking/probes.py). For the branch probes,
+[`probes.py`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/probes.py). For the branch probes,
 `RMSε(u) = sqrt(mean(u²) + 2⁻²³)`. The conditional coefficient vector is
 `(0.25, 0.5, 0.75, 0.25)` when `x[0]` is negative and
 `(0.75, 0.25, 0.5, 0.75)` when it is positive. Numeric probe success does not
@@ -464,7 +464,7 @@ by itself reproduce a query-only or gate-only optimization result.
 Fashion is a trained GPT classifier, not the earlier fixed-random-feature
 double-descent experiment. Shakespeare is an LM quality check, not by itself
 a delayed-grokking benchmark. Both data adapters are in
-[`probes.py`](research/current_grokking/probes.py).
+[`probes.py`](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/probes.py).
 
 ## Additional long-context recall test
 
@@ -532,16 +532,16 @@ plus three exact NV11 checkpoints under the same model identifier.
 The report gives registered extensions their own tier counts.
 [Default Phasor and reproduction commands](experiments/phasor_value_transport/README.md)
 
-- [Frozen 165-case plan](research/current_grokking/plan.json): exact IDs, task
+- [Frozen 165-case plan](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/plan.json): exact IDs, task
   parameters, model sizes, budgets, targets and the recorded user-requested skips.
-- [Original sweep README](research/current_grokking/README.md) and
-  [task inventory](research/grokking_task_inventory.json): provenance,
+- [Original sweep README](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/README.md) and
+  [task inventory](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/grokking_task_inventory.json): provenance,
   historical task sources, controls and limitations.
-- [Per-case progress and metrics](research/current_grokking/results/progress_snapshot.csv)
-  and [provenance audit](research/current_grokking/results/progress_provenance_audit.json):
+- [Per-case progress and metrics](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/results/progress_snapshot.csv)
+  and [provenance audit](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/current_grokking/results/progress_provenance_audit.json):
   the retained snapshot, including pending, skipped and stopped cases.
-- [Current main model](research/main_model/model.json) and its
-  [35-task manifest](research/complex_geometry_suite/suite.json): the later,
+- [Current main model](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/main_model/model.json) and its
+  [35-task manifest](https://github.com/fxeqxmulfx/diff-gpt/blob/868df0237233d10c2f4fda603e91290ce6ecf94e/research/complex_geometry_suite/suite.json): the later,
   selected Rust/Kernite model and its separate benchmark protocol.
 
 The original plan and adapters are historical evidence. New transformer
