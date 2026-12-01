@@ -5,7 +5,7 @@ after [`mod97_stability`](../mod97_stability): does GPTMini under AdamW
 grok x / y mod 193 and stay generalized, and what do sparsemax attention
 weights or an annealed rate change? The historical table records the
 2026-10-02 `adamw_stability` protocols. Step 5 of the current
-[experiment plan](../../EXPERIMENT_PLAN.md) adds fresh lab controls and the
+experiment plan (`fb8d3dc51:EXPERIMENT_PLAN.md`) adds fresh lab controls and the
 best starting-scale attempt from the basis, QKNorm-one. Its question is
 whether this attempt generalizes here while retaining sparse attention.
 
@@ -161,7 +161,7 @@ failed; after it confirmed, `base` failed in six episodes, and each
 recovered within 1,250 updates. Sparsemax fits every training equation, but
 memorizes for 206,000 updates and never generalizes: its held-out accuracy
 peaks at 35.48%, at update 299,500. The project's
-[experiment plan](../../EXPERIMENT_PLAN.md) takes up that gap.
+experiment plan (`fb8d3dc51:EXPERIMENT_PLAN.md`) takes up that gap.
 
 Each label links the result note of its archived run, which links its
 measurements in the [baselines](../archive/synthetic_trainers/baselines).
@@ -173,7 +173,7 @@ the same 1,201 evaluations but for their times. `cosine` never ran: the
 schedule pair, `base` afresh and then `cosine`, was stopped on 2026-10-03
 by the user's decision, with the constant case at update 288,000 and the
 cosine case not started
-([`EXPERIMENT_PLAN.md`](../../EXPERIMENT_PLAN.md#abandoned-schedule-pair)).
+(`fb8d3dc51:EXPERIMENT_PLAN.md`).
 
 The fixed-checkpoint CPU inspection has been independently checked and
 archived in [sparsemax-final-review](../archive/synthetic_trainers/protocols/adamw_stability_20261002/sparsemax-final-review/README.md).

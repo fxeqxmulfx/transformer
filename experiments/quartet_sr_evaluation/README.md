@@ -73,4 +73,4 @@ The script checks the FP4 SR moment at `0.75`, zero and underflowing groups,
 FP8 representability and non-clipping of the corrected scales, and the
 MS-EDEN `101/102` witness before printing the results. The output is stored
 in [`quartet_sr_evaluation.json`](quartet_sr_evaluation.json). The script
-needs only NumPy and predates the [lab](../../python/README.md).
+needs only NumPy and predates the lab (`fb8d3dc51:python/README.md`).

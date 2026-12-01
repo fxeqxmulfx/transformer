@@ -20,8 +20,8 @@ parent's own choices and certificate policy remain preserved. Held-out metrics
 cannot enter the score selector, and the two initializer policies are never
 selected against each other. The other31 tasks keep their earlier choices.
 
-The theory is unchanged: `review/convex/moments.md`, CM5–CM8 and CM29, and
-`review/convex_depth.md`, CD5–CD9, distinguish convex prediction-space CE and
+The theory is unchanged: `fb8d3dc51:review/convex/moments.md`, CM5–CM8 and CM29, and
+`fb8d3dc51:review/convex_depth.md`, CD5–CD9, distinguish convex prediction-space CE and
 fixed-feature heads from discrete proposal discovery. Fixed nonlinear paths
 supply inputs to a convex head. This endpoint
 comparison is not a new joint optimizer or a proof of unconditional recovery.

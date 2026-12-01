@@ -4,12 +4,12 @@ Does coupling the entries through an operator-norm bound repair held-out pair
 predictions where the earlier channel reached a numerical empirical optimum?
 This pilot tests three unchanged failures from the 35-task GPT stress suite.
 It is a standalone matrix model, not the compact transformer drop-in described
-in the older `EXPERIMENT_PLAN.md`, and not a completed all-task replacement.
+in the older `fb8d3dc51:EXPERIMENT_PLAN.md`, and not a completed all-task replacement.
 
 Lean came first: `SpectralBall/Basic.lean` proves convexity of the constraints
 and ordinary probe cross-entropy; `SpectralBall/Recovery.lean` proves every
 constrained binary CE minimum recovers XE15's unseen sign. See
-`review/convex/channels.md`, SB1–SB2. This repairs that counterexample by changing
+`fb8d3dc51:review/convex/channels.md`, SB1–SB2. This repairs that counterexample by changing
 the constraint, and leaves XE15's claim about nuclear-norm training intact.
 
 The learned coordinates are a complex matrix indexed by the last two tokens.

@@ -63,7 +63,7 @@ production binary byte-identical. Evidence is retained on storage under
 Source references are the task318 frozen catalog/plan and synthetic generator
 files, authenticated by `reference-sources.sha256`. The catalog commit
 `5a37c515639f23037d191b0659a5a0853984328d` belongs to `python_projects/diff-gpt`.
-The task318 snapshot omitted `python/src/lab/domain/generative.py`; that file
+The task318 snapshot omitted `fb8d3dc51:python/src/lab/domain/generative.py`; that file
 matches Lean repository commit `0953b6a3bb62e55a03835e822ca21296cf104ec2` and the
 reviewed337 data freeze byte-for-byte. It is included in this reference manifest.
 Python files are reference text only and are never executed.

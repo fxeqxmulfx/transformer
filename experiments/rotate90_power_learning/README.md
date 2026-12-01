@@ -53,7 +53,7 @@ for W16/D1 P97/K2, 100%/99.98% for W64/D4 P193/K2, and 11.78%/11.79% for
 W16/D1 P193/K3. Both columns concern heldout examples, not training accuracy.
 
 **Theory comparison and correction.** The
-[revised note](../../review/flat_spectrum.md#powered-division-and-the-current-rotate90-model-2026-10-31)
+revised note (`fb8d3dc51:review/flat_spectrum.md`)
 keeps the proved completion theorems and corrects their application to training.
 
 | Claim or prediction | Finding |
@@ -67,7 +67,7 @@ keeps the proved completion theorems and corrects their application to training.
 The feature-code separation, positive-margin and low-rank-score arguments are
 now formalized in `Transformer.Grokking.FlatSpectrum.FeatureCodes`. The frequency-gcd
 formula and the actual-readout norm bound remain mathematical arguments in the note.
-The further [actual-network construction](../../review/actual_network/sequence_models.md#actual-network-expressivity-for-every-exponent)
+The further actual-network construction (`fb8d3dc51:review/actual_network/sequence_models.md`)
 is formalized in `Transformer.Rotate90.Power`: for every prime and natural K,
 width 16 with hidden size 43 has weights that classify the entire valid table,
 including zero numerators and K=0. This holds at every positive finite depth,
@@ -112,7 +112,7 @@ illustrating that fixed seeds do not imply bitwise-identical long CUDA paths.
 Full-table K3 fitting ends at 100%, 99.9785% and 99.9865% for P17/97/193.
 
 **Protocol and validation.** The current `grok-simple.py` source is pinned by
-SHA256 in [the source fixture](../../python/tests/fixtures/peri_rotary_source.json).
+SHA256 in the source fixture (`fb8d3dc51:python/tests/fixtures/peri_rotary_source.json`).
 It uses tied E, Peri-RMSNorm SwiGLU, no biases or norm gains, H=(8W+1)//3,
 and the source initializer. The older `rotate90_analytic` forward is different.
 CPU source-fixture weights/logits match exactly; independent forward/gradient,
@@ -163,8 +163,8 @@ Reproduce a Schedule-Free case from the repository root:
 ./run.py report experiments/rotate90_power_learning
 ```
 
-From `python/`, rebuild analyses with `uv run --locked python` on
-`../experiments/rotate90_power_learning/summarize.py`, `audit.py` and `theory.py`.
+From `fb8d3dc51:python/`, rebuild analyses with `uv run --locked python` on
+`fb8d3dc51:experiments/rotate90_power_learning/summarize.py`, `audit.py` and `theory.py`.
 If a new CPU/CUDA discrepancy appears, `replay_roundoff.py` checks the original
 compiled device before another audit. Both hypothesis specifications are retained.
 
@@ -172,7 +172,7 @@ The 175 recorded runs contain 174 distinct canonical specifications. The origina
 `w16d1-p193-k1` case and the later sweep's `narrow-lr003-wd1` repeat the same
 AdamW specification and seed; both completed checkpoints and outcomes are
 retained (42.01% versus 41.28% heldout). They are not independent seed evidence.
-`python/tests/fixtures/historical_repeated_runs.json` pins this historical pair's
+`fb8d3dc51:python/tests/fixtures/historical_repeated_runs.json` pins this historical pair's
 labels and exact specification fingerprint. The experiment regression test
 rejects every undeclared duplicate, and rejects changes to this declared pair,
 without changing historical definitions or deleting either measured run.

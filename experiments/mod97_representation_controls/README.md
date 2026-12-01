@@ -153,7 +153,7 @@ certify an attained minimum or a stationary point.
 
 ## Jacobian access diagnostic
 
-Board task #75 adds [access.py](access.py) for all twelve scalar-output
+Board task #75 adds `fb8d3dc51:experiments/mod97_representation_controls/access.py` for all twelve scalar-output
 controls. At the original random initialization and final checkpoint it
 computes every prediction derivative with respect to every parameter on
 the complete table. The calculation uses four CPU threads and float64,
@@ -248,7 +248,7 @@ feature changes, and behavior outside the fitted sample. They do not prove
 an exact rank restriction, a whole-grid frozen interpolation result, or the
 optimizer's attraction to a generalizing Rotate90 solution. Decay also changes
 the final geometry, so its effect cannot be inferred from the initial kernel.
-The [Lean control and source review](../../review/mod97_tangent.md) formalizes
+The Lean control and source review (`fb8d3dc51:review/mod97_tangent.md`) formalizes
 the quadratic GD recurrence and a finite-budget eigenmode floor, with an
 attainable zero-loss witness. It supplies no AdamW or changing-feature bridge.
 
@@ -278,10 +278,10 @@ workspace; the new trajectories at `runs/` belong to the fresh cohort above.
 When a checkpoint is available, the normal run command resumes from it and
 rewinds later observations, rather than resuming at an unsaved observation.
 
-At that stop, the [analyzer](analyze.py) had been committed and syntax-checked
+At that stop, the analyzer (`fb8d3dc51:experiments/mod97_representation_controls/analyze.py`) had been committed and syntax-checked
 but the full-grid audit remained unexecuted. The completed fresh cohort above
 now passes that audit with its own recorded sources and runtime. Run it from
-`python/` with `uv run --locked python ../experiments/mod97_representation_controls/analyze.py`
+`fb8d3dc51:python/` with `uv run --locked python experiments/mod97_representation_controls/analyze.py`
 to replay the retained fresh checkpoints.
 
 The full Python suite previously passed 339 tests in 804.625 seconds, with
@@ -303,4 +303,4 @@ Protocol source: `/home/misha/rust_projects/grokking_abmod` at
 `f49969393a7482490d45483d8a4fd3046b1adede`, ported into `LabDivision` at
 `c59d4426`. The scalar MLP and finite lookup construction extend the lab's
 regression model at `897e80be`; the readout and loss interventions are
-specified by M9.3 of [the research task](../../landscape_grokking_plan.md).
+specified by M9.3 of the research task (`fb8d3dc51:landscape_grokking_plan.md`).

@@ -35,7 +35,7 @@ end. The locked lab implementation is unchanged from `c59d4426`.
 ```
 
 After completion, export the same checkpoint controls and full curves from
-`python/`:
+`fb8d3dc51:python/`:
 
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/analyze.py ../experiments/rotate90_swiglu_stability

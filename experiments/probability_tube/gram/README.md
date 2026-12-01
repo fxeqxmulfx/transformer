@@ -1,7 +1,7 @@
 # Query-weighted CE covariance
 
 This library evaluates QG1–QG3 in
-[`review/actual_network/dynamics.md`](../../../review/actual_network/dynamics.md#query-weighted-feature-covariance).
+`fb8d3dc51:review/actual_network/dynamics.md`.
 The Lean modules `GradientEvidence/CEGram` prove the actual unused-class partial
 CE coefficient, its finite-motion transport and the varying-batch momentum
 condition. This changes the coefficient used for analysis; it does not change

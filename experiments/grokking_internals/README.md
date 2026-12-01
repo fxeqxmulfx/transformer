@@ -154,8 +154,8 @@ Seven new tests cover opposing answers aligned by a shared signal, signed
 cancellation, cross-component dot terms, the actual supervision mask,
 unused/tied parameters, failure cleanup and unchanged next AdamW updates
 on CPU/CUDA. The full suite passes **256 tests in 942.386 seconds**.
-Reproduce from `python/` with `uv run --locked python
-../experiments/grokking_internals/compare_objectives.py`; rerunning fills
+Reproduce from `fb8d3dc51:python/` with `uv run --locked python
+experiments/grokking_internals/compare_objectives.py`; rerunning fills
 newly available pinned snapshots without changing the recipe.
 
 ## Exact certificates for current answers
@@ -236,9 +236,9 @@ noninterference. The full suite passes **266 tests in 911.148 seconds**.
 [Pinned results](geometry_certificate_results.json),
 [all preserved results](geometry_all_results.json) and
 [the figure](geometry_certificates.svg) retain the protocol and hashes.
-Reproduce from `python/` with `uv run --locked python
-../experiments/grokking_internals/compare_geometry.py`, then
-`uv run --locked python ../experiments/grokking_internals/compare_geometry_all.py`.
+Reproduce from `fb8d3dc51:python/` with `uv run --locked python
+experiments/grokking_internals/compare_geometry.py`, then
+`uv run --locked python experiments/grokking_internals/compare_geometry_all.py`.
 For the figure use `uv run --locked --with matplotlib==3.10.8 python
 ../experiments/grokking_internals/plot_geometry.py`.
 
@@ -258,11 +258,11 @@ here. Liu et al., arXiv:2205.10343v2, discuss an effective representation
 theory; Žunkovič/Ilievski, arXiv:2210.15435v1, analyze solvable phase
 transition models. Their assumptions are not transferred to GPTMini.
 These measurements belong to the route list of
-[grokking_lean_plan.md](../../grokking_lean_plan.md), closed on 2026-10-08;
-the active plan is [grokking_plan.md](../../grokking_plan.md).
+`fb8d3dc51:grokking_lean_plan.md`, closed on 2026-10-08;
+the active plan is `fb8d3dc51:grokking_plan.md`.
 
-From `python/`, reproduce the snapshot with `uv run --locked python
-../experiments/grokking_internals/summarize.py`, and figures with
+From `fb8d3dc51:python/`, reproduce the snapshot with `uv run --locked python
+experiments/grokking_internals/summarize.py`, and figures with
 `uv run --locked --with matplotlib==3.10.8 python
 ../experiments/grokking_internals/plot.py`. Run `archive.py` and `observe.py`
 as long-lived read-only workers to retain and measure future checkpoints.
@@ -288,7 +288,7 @@ or supplied to training. The analysis enumerates all eight heads and all
 
 `pair_interactions.py` defines the observation and `compare_interactions.py`
 reads the same pinned steps as the objective-components study. Run from
-`python/` with `uv run --locked python ../experiments/grokking_internals/compare_interactions.py`.
+`fb8d3dc51:python/` with `uv run --locked python experiments/grokking_internals/compare_interactions.py`.
 SHA-256 identities pin source, task rows and each actual checkpoint. Modes,
 RNG, weights, buffers and gradients are retained; temporary hooks are
 removed even on failure. Missing weights are recorded, not reconstructed.
@@ -428,8 +428,8 @@ reference weights remain explicit. Ten new controls check loss-induced
 false interactions, row-offset and scale invariance, endpoint blindness,
 nonlinear stage separation, and preservation of weights, gradients, modes,
 RNG and hooks, including failure cleanup. The complete suite passes
-**285 tests in 888.098 seconds**. Reproduce from `python/` with
-`uv run --locked python ../experiments/grokking_internals/compare_output_interactions.py`.
+**285 tests in 888.098 seconds**. Reproduce from `fb8d3dc51:python/` with
+`uv run --locked python experiments/grokking_internals/compare_output_interactions.py`.
 
 ## Archived momentum and the next stochastic direction
 
@@ -513,8 +513,8 @@ inputs into exact certificates. Eight new controls check an independent
 full-batch gradient oracle, weighted tails, a separately restored native
 EagerStepper, zero-quotient scopes, noninterference and failure cleanup,
 invalid clocks/variance/registration, and the reachable scalar momentum
-counterexample. Reproduce from `python/` with
-`uv run --locked python ../experiments/grokking_internals/compare_momentum.py`.
+counterexample. Reproduce from `fb8d3dc51:python/` with
+`uv run --locked python experiments/grokking_internals/compare_momentum.py`.
 The full `./run.py test` passes **293 tests in 904.206 seconds**;
 experiment check, Lean build/audit, generated index and forbidden checks
 pass. No training implementation or earlier observer/result is modified.
@@ -595,8 +595,8 @@ source file, next minibatch and frozen momentum-data hash. Seven new controls
 check analytic CE/HVP values, weighted feature means, independent central
 loss differences, opposite finite CE behavior with equal initial data,
 native GPTMini endpoint agreement, noninterference/failure cleanup and
-invalid states/directions. Reproduce from `python/` with
-`uv run --locked python ../experiments/grokking_internals/compare_curvature.py`,
+invalid states/directions. Reproduce from `fb8d3dc51:python/` with
+`uv run --locked python experiments/grokking_internals/compare_curvature.py`,
 and plot with `uv run --locked --with matplotlib==3.10.8 python
 ../experiments/grokking_internals/plot_curvature.py`.
 The full `./run.py test` passes **300 tests in 915.584 seconds**;
@@ -685,8 +685,8 @@ independent retained/fresh native EagerStepper updates, preservation of the
 supplied state and its next update, failure cleanup, invalid registration
 and clocks, negative variance rejection, and first-moment erasure reversing
 the reachable scalar-quadratic momentum counterexample at the observed rate.
-Reproduce from `python/` with `uv run --locked python
-../experiments/grokking_internals/compare_moment_resets.py`; plot with
+Reproduce from `fb8d3dc51:python/` with `uv run --locked python
+experiments/grokking_internals/compare_moment_resets.py`; plot with
 `uv run --locked --with matplotlib==3.10.8 python
 ../experiments/grokking_internals/plot_moment_resets.py`.
 The full `./run.py test` passes **307 tests in 943.004 seconds**;

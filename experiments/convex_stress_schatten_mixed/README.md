@@ -16,7 +16,7 @@ from the same kind of split. Every task below is multiplication with a per-cell 
 | `arithmetic-quadratic` | `a² + ab + b²` | `a²` | `b²` |
 | `arithmetic-quadratic-linear` | `a² + ab + b² + a` | `a² + a` | `b²` |
 
-CM121 in `review/convex/moments.md`: the shift `c ↦ c + u(a) + v(b)` of each cell's classes
+CM121 in `fb8d3dc51:review/convex/moments.md`: the shift `c ↦ c + u(a) + v(b)` of each cell's classes
 maps the product of simplexes onto itself and sends each moment `M_f` to
 `diag(ψ(f u)) M_f diag(ψ(f v))`, so it preserves every operator and nuclear budget, and it maps
 observed CE to observed CE with shifted labels. The uniform start and the uniform mixture are

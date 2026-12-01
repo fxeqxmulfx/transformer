@@ -3,7 +3,7 @@
 Does the basis GPTMini need QKNorm when its learned per-head gain is retained?
 The user asked this on 2026-10-05 while the pinned mod-193 confirmation runs
 were already training. This CPU study continues H2 from
-[EXPERIMENT_PLAN.md](../../EXPERIMENT_PLAN.md), alongside those unchanged runs.
+`fb8d3dc51:EXPERIMENT_PLAN.md`, alongside those unchanged runs.
 
 Step 4's ScaledDot intervention removed both query/key L2 normalization and
 the learned head gain, and started with much smaller scores. It matched 12

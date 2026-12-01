@@ -3,14 +3,14 @@
 A perceptron that reads x and y as two real numbers and answers with one
 can represent x / y mod 97 exactly. Two hidden layers of width
 2p + 1 = 195 suffice: `lookup` in
-[`python/tests/test_regression.py`](../../python/tests/test_regression.py)
+`fb8d3dc51:python/tests/test_regression.py`
 builds such weights under ReLU and under GELU, and the test checks that
 every row is answered. Yet gradient descent from a random start does not
 find such weights. Why not?
 
 A perceptron's loss has a Lipschitz gradient on bounded sets only, so the
 landscape theorems that ask for a global Lipschitz constant do not apply to
-it. M8 of [`landscape_plan.md`](../../landscape_plan.md) asks instead for a
+it. M8 of `fb8d3dc51:landscape_plan.md` asks instead for a
 condition that a run of gradient descent with step η can check along its
 own orbit x_k:
 

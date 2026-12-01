@@ -2,7 +2,7 @@
 
 Does the compact causal stack proved in Lean learn all six Basis recipes
 under ordinary AdamW within the original GPTMini's measured training FLOPs?
-This is stages 3 and 4 of [the active cycle](../../plan.md). All eighteen
+This is stages 3 and 4 of the active cycle (`fb8d3dc51:plan.md`). All eighteen
 softmax references have passed; matched convex comparisons and repairs continue.
 
 | Arm | Embedding/attention | Training objective | Budget |

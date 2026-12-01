@@ -1,7 +1,10 @@
 # Experiments
 
 New experiments and diagnostics use Rust/Kernite under the 2026-11-07 user
-override in `AGENTS.md`. The Python commands below describe the historical lab.
+override in `AGENTS.md`. The Python lab, its experiment sources, `review/` and the
+root plans were deleted on 2026-12-02. A path written `fb8d3dc51:path` is in Git
+history: `git show fb8d3dc51:path`. The Python files that the READMEs name without
+a path, and their `./run.py` and `uv run` commands, also need that commit.
 
 On 2026-11-15, the user requested keeping code and summaries while deleting old
 generated experiment outputs. Inactive runs and build caches have been removed.
@@ -14,12 +17,8 @@ retained describe the historical review state; fresh raw replay now requires
 regenerating those runs. Active comparisons and required test fixtures remain.
 
 A folder per experiment, and its `README.md` says what the runs ask, how
-they differ, and what their archived runs found. A folder with an
-`experiment.py` is written in the language of the
-[lab](../python/README.md): it composes a model and the conditions of its
-benchmark runs, and `./run.py check|show|run|report|profile
-experiments/<name>` reads it. Its runs train into `runs/<label>/` beside
-it, which git ignores.
+they differ, and what their archived runs found. Runs train into
+`runs/<label>/` beside the sources, which git ignores.
 
 | Experiment | Runs | What it asks |
 | --- | ---: | --- |

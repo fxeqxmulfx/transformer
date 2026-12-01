@@ -155,8 +155,8 @@ the full-model query-gradient repair and reject a disabled conditioner.
 
 The unchanged frozen cohort scripts, source hashes and complete optimizer/sampler
 states are recorded by [protocol.json](protocol.json) and the local `runs/` directory.
-Explicit CPU replay, from `python/`, uses `uv run --locked python
-../experiments/residual_generalization/analyze.py`. Endpoint audits use
-`uv run --locked python ../review/residual_transformer_diagnostics.py`.
+Explicit CPU replay, from `fb8d3dc51:python/`, uses `uv run --locked python
+experiments/residual_generalization/analyze.py`. Endpoint audits use
+`uv run --locked python review/residual_transformer_diagnostics.py`.
 The latter requires the frozen engine source. Plot exports use system Matplotlib;
 training and all numerical replays use the locked Python 3.15/Torch 2.15 runtime.

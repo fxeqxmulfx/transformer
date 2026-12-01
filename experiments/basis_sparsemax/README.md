@@ -2,7 +2,7 @@
 
 Where does sparsemax attention fail where softmax passes the calibrated
 [basis](../basis/README.md), and is a failure removed by a neighboring rate?
-This is steps 0 to 4 of [EXPERIMENT_PLAN.md](../../EXPERIMENT_PLAN.md).
+This is steps 0 to 4 of `fb8d3dc51:EXPERIMENT_PLAN.md`.
 The main arms change only the attention weights. Both keep QKNorm, XSA, the
 basis's recipes, splits, seeds and thread counts. Hard parity is the easy
 parity run, as in the basis.

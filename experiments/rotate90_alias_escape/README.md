@@ -86,7 +86,7 @@ the hypothesis SHA256 is
 ./run.py report experiments/rotate90_alias_escape
 ```
 
-Replay the portable diagnostics from `python/` (after training):
+Replay the portable diagnostics from `fb8d3dc51:python/` (after training):
 
 ```sh
 uv run --locked python ../experiments/rotate90_alias_escape/analyze.py gradients

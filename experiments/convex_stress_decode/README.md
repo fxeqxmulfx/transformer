@@ -2,7 +2,7 @@
 
 Can a learned many-to-one decoder recover tasks whose output classes do not
 admit an injective phase code? Lean CM15 (`b73b3e3f`,
-[`review/convex/moments.md`](../../review/convex/moments.md)) comes first: fixed
+`fb8d3dc51:review/convex/moments.md`) comes first: fixed
 decoding is linear, preserves probability rows and convex ordinary
 cross-entropy, and the hull over all decoders remains convex. The spectral
 bounds apply to latent moments. They need not hold for decoded output moments.
@@ -175,4 +175,4 @@ compare each returned seal with `ROOT/CELL.replay.json`, then regenerate
 absolute canonical root, one process at a time, with
 `prlimit --as=68719476736:68719476736 --` and single-thread BLAS. This follow-up
 does not establish a full-suite pass or a transformer comparison; the complete
-35-task comparison is reported separately in `EXPERIMENT_PLAN.md`.
+35-task comparison is reported separately in `fb8d3dc51:EXPERIMENT_PLAN.md`.

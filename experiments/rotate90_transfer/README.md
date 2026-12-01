@@ -85,7 +85,7 @@ acceleration and persistent generalization remains the next dynamics gap.
 `results.json` contains every run and all 120 diagnostic probes, including
 checkpoint/batch hashes, source hashes, optimizer terms, remainders and the
 frozen forecast outcomes. `curves.csv` retains every recorded train/heldout
-point. Reproduce the analysis from `python/` with:
+point. Reproduce the analysis from `fb8d3dc51:python/` with:
 
 ```
 uv run --locked python ../experiments/rotate90_transfer/analyze.py
@@ -132,7 +132,7 @@ The setup was frozen in `daab04d6`, before executing any of the declared
 counterfactuals. All 45 checkpoint controls completed; `memory_results.json`
 retains every role, all 450 path points, all source checks, checkpoint hashes,
 script/declaration hashes and the runtime. The source training setup remains
-`d47112d5`. Reproduce from `python/`:
+`d47112d5`. Reproduce from `fb8d3dc51:python/`:
 
 ```
 uv run --locked python ../experiments/rotate90_transfer/memory.py

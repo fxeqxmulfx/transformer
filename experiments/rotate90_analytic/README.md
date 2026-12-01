@@ -2,7 +2,7 @@
 
 Does replacing the published model's ReLU with SiLU or a near-budget SwiGLU
 branch improve generalization on the same modular division task? This is
-M9.3 of [the Landscape research plan](../../landscape_grokking_plan.md).
+M9.3 of the Landscape research plan (`fb8d3dc51:landscape_grokking_plan.md`).
 
 The source is `grokking_abmod/web/own-channel/python/rotate90.py` and
 `README.md` at `f49969393a7482490d45483d8a4fd3046b1adede`, the W128 Fast
@@ -146,7 +146,7 @@ Runtime was recorded during concurrent CPU regression testing; the
 comparisons here use update counts.
 
 To regenerate the portable artifacts from the retained runs, run this from
-`python/` with the recorded lab implementation and PyTorch runtime:
+`fb8d3dc51:python/` with the recorded lab implementation and PyTorch runtime:
 
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/analyze.py
@@ -3895,7 +3895,7 @@ for each threshold. [Recorded curves](curves.csv)
 
 ## Constructive product witness
 
-The separate [expressivity script](expressivity.py) constructs a checkpoint
+The separate expressivity script (`fb8d3dc51:experiments/rotate90_analytic/expressivity.py`) constructs a checkpoint
 of the unchanged width-128, H=43 SwiGLU model using a faithful multiplicative
 character, a constant feature and an explicit zero-residue feature. Nine
 products, realized by 18 individual channels in opposed pairs, cancel
@@ -3919,7 +3919,7 @@ This certificate establishes existence of a bounded low-width solution,
 not attraction from the random initialization, and is not used to initialize
 any learning run. Its single character differs from the multi-character
 geometry of the trained networks measured above. The
-[statement review](../../review/rotate90_products.md) gives the formulas.
+statement review (`fb8d3dc51:review/rotate90_products.md`) gives the formulas.
 
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/expressivity.py

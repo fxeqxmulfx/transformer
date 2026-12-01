@@ -4,8 +4,8 @@ Task345 prepares the eight remaining Basis cases from the original165-case
 catalog. This is a Rust data port; no model is fitted and no accuracy is added.
 The frozen diff-gpt plan/adapters at5a37c515 and the Basis/domain references at
 07a39ac2 specify the distributions. Python files are read as references only;
-`reference-sources.sha256` binds the exact tracked sources, all unchanged from
-that Basis reference commit. Source files, dependency closure and executable
+`reference-sources.sha256` binds the exact sources, all unchanged from that Basis
+reference commit and checked at fb8d3dc51. Source files, dependency closure and executable
 are frozen before complete inventories are prepared.
 
 | Cases | Original pools and behavior | Available historical evidence |

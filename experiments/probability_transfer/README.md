@@ -1,7 +1,7 @@
 # Probability transfer from training states
 
 Can training confidence and unlabeled query geometry bound held-out
-probabilities? The [Lean extension](../../review/actual_network/transport.md#probability-transfer)
+probabilities? The Lean extension (`fb8d3dc51:review/actual_network/transport.md`)
 proves a conditional probability floor and loss ceiling. On the plain-product
 checkpoints, the Euclidean penalty is too conservative to explain most of the
 observed generalization: the sufficient condition for target probability above

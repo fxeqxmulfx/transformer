@@ -50,7 +50,7 @@ from four prompt tokens, uses a smaller vocabulary and a different seeded
 split. Architecture searches keep their own data fixed; cross-architecture
 results must state these differences.
 
-From `python/`, validate or run using the locked environment:
+From `fb8d3dc51:python/`, validate or run using the locked environment:
 
 ```sh
 uv run --locked ../run.py check experiments/mod97_size_search

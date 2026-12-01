@@ -35,7 +35,7 @@ Python3.15, Torch2.15 and `torch.compile(mode="max-autotune", fullgraph=True,
 dynamic=False)` are required. CUDA optimizer steps remain eager.
 
 The model ports `diff_gpt/domain/model` at b98c665b, pinned by
-`review/sequence_model_source.json`: exact geometric RoPE, parameter-free
+`fb8d3dc51:review/sequence_model_source.json`: exact geometric RoPE, parameter-free
 embedding/final and Peri-RMSNorm, per-head Q/K RMSNorm, causal softmax, XSA
 including the explicit first-position zero, SwiGLU, and tied embedding.
 All four heads use RoPE in every block. The source initialization is
@@ -105,7 +105,7 @@ to launch the diagnostic worker; inspect the `steady_updates` frame rather
 than attributing compilation to ordinary updates. The sampled-versus-plain
 wall-time difference estimates profiler overhead. Python stack samples do
 not measure GPU kernels; the PyTorch CUDA trace supplies that measurement.
-Run from `python/`, substituting the fixed `wide` or `deep` case:
+Run from `fb8d3dc51:python/`, substituting the fixed `wide` or `deep` case:
 
 ```sh
 uv run --locked python ../experiments/modular_composition/profile_updates.py wide plain
@@ -221,7 +221,7 @@ The exact algebra and full-depth prefix equalities are proved in Lean's
 `SequenceModel.Attention.CenteredXSA`, `ConstantTokens`, and `ConstantPrefixes`.
 The proof's clipping guard matters; it is not a floating-point error bound or
 a learning guarantee. The source fix is diff_gpt commit `5b84da8`. To reproduce
-its CPU diagnostic from this repository's `python/` directory:
+its CPU diagnostic from this repository's `fb8d3dc51:python/` directory:
 
 ```sh
 PYTHONPATH=/home/misha/python_projects/gpt/src CUDA_VISIBLE_DEVICES='' \

@@ -6,8 +6,8 @@ per-task goal by freezing the next two original cases. It does not construct
 or score a model. The reviewed four-case100% result at `3fde00b5`, original35
 comparisons and pending signed-kernel tasks317/319 remain unchanged.
 
-The source definitions are `TypedDyck` in `python/src/lab/domain/tasks.py`,
-the synthetic suite in `experiments/synthetic_amsgradw/experiment.py`, and
+The source definitions are `TypedDyck` in `fb8d3dc51:python/src/lab/domain/tasks.py`,
+the synthetic suite in `fb8d3dc51:experiments/synthetic_amsgradw/experiment.py`, and
 `benchmarks/synthetic/prefixes.py` in task318's preserved snapshot. Eight
 reference hashes are pinned in `reference-sources.sha256`; all match that
 snapshot. Python remains read-only reference material and is never executed.
@@ -56,7 +56,9 @@ cargo fmt --manifest-path experiments/convex_stress_typed_data/Cargo.toml --chec
 prlimit --as=68719476736:68719476736 -- cargo test --release --offline --locked --manifest-path experiments/convex_stress_typed_data/Cargo.toml
 prlimit --as=68719476736:68719476736 -- cargo clippy --offline --locked --manifest-path experiments/convex_stress_typed_data/Cargo.toml --all-targets -- -D warnings
 prlimit --as=68719476736:68719476736 -- cargo build --release --offline --locked --manifest-path experiments/convex_stress_typed_data/Cargo.toml
-sha256sum -c experiments/convex_stress_typed_data/reference-sources.sha256
+while read -r digest source; do
+  test "$(git show "fb8d3dc51:$source" | sha256sum | cut -d " " -f 1)" = "$digest" || echo "changed: $source"
+done < experiments/convex_stress_typed_data/reference-sources.sha256
 experiments/convex_stress_typed_data/freeze.sh FRESH_FREEZE "$CARGO_TARGET_DIR/release/convex-stress-typed-data"
 prlimit --as=68719476736:68719476736 -- FRESH_FREEZE/convex-stress-typed-data prepare FROZEN_HISTORY TASK324_REPORT FRESH_INVENTORY.json
 ```

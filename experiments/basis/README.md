@@ -4,7 +4,7 @@ Does a transformer of width 64 and two layers pass three tasks that ask
 different things of a transformer, depth, recall and parity, in an easy
 mode, while their hard mode takes one of width 128 and six layers; how fast
 do the runs go, and at what batch size and rate? `basis(model, mode, seed)`
-of the lab ([`basis.py`](../../python/src/lab/domain/basis.py)) is a
+of the lab (`fb8d3dc51:python/src/lab/domain/basis.py`) is a
 model's three runs of a mode. Here they run on both models from three
 seeds, beside the runs that set the recipes: sweeps of batch size and rate,
 studies of E_2 at length 128, of recall's rate, schedule and rows, and of

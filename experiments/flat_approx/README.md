@@ -51,7 +51,7 @@ probes themselves also have substantial error (mean held-out squared error
 network learns or show that every spectral certificate would fail.
 
 The user's follow-up prompted an additional Lean extension:
-[answer equivalence](../../review/flat_spectrum.md#answer-equivalence). Cubic
+answer equivalence (`fb8d3dc51:review/flat_spectrum.md`). Cubic
 answers identify sums `s`, `35s`, and `61s`; full additive-character coordinates
 distinguish them. The new fiber-readout theorem proves that errors balanced
 inside answer fibers leave all scores unchanged, and bounds the combined

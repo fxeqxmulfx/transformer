@@ -120,5 +120,5 @@ zero vacuous claims and zero placeholders.
 
 Use `./run.py check experiments/convex_binding` and
 `./run.py report experiments/convex_binding` to inspect the study. With
-the local runs present, regenerate the analysis from `python/` using
-`uv run --locked python ../experiments/convex_binding/analyze.py`.
+the local runs present, regenerate the analysis from `fb8d3dc51:python/` using
+`uv run --locked python experiments/convex_binding/analyze.py`.

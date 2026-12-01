@@ -45,7 +45,7 @@ until all learning closes and never chooses an architecture or stopping step.
 Two seeds on two primes cannot establish general language-model superiority. The previous native-RMS fixed-scale runs are historical context,
 not the controls for this corrected-RMS cohort.
 
-`python/tests/references/gpt_df1e9f7` contains the independent frozen actual
+`fb8d3dc51:python/tests/references/gpt_df1e9f7` contains the independent frozen actual
 GPT source. Its manifest pins the original files and import-only local
 rewrite. Tests compare the lab baseline's parameters, logits and every
 gradient to it, including the clipped-XSA regime. Nonzero candidate gates

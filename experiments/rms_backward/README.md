@@ -104,7 +104,7 @@ running concurrently, so this is an indicative cost, not an isolated throughput
 claim. `profile/exploratory.json` records every sample and source hashes;
 `profile/gpt.py` records the measurement. With the GPT source on PYTHONPATH,
 run it through `uv run --locked python ../experiments/rms_backward/profile/gpt.py`
-from `python/`. The script compares normalization implementations in disposable
+from `fb8d3dc51:python/`. The script compares normalization implementations in disposable
 model copies and does not expose a production architecture flag.
 
 Validation: the complete lab suite passed 475 tests (three skips), and the

@@ -118,8 +118,8 @@ and observer source hashes. Internal snapshots start at update 30,000;
 earlier internal activations were not recorded. Future fresh runs collect
 internals directly during their ordinary diagnostic forward.
 
-Reproduce the archive table from `python/` with
-`uv run --locked python ../experiments/grokking_progress/archived.py`.
+Reproduce the archive table from `fb8d3dc51:python/` with
+`uv run --locked python experiments/grokking_progress/archived.py`.
 
 ## Fresh evidence and full-budget controls
 
@@ -176,7 +176,7 @@ All four budgets complete 150,000 updates. The additional answer/EOS
 gradient decomposition and its pinned
 checkpoint results are in [grokking_internals](../grokking_internals/README.md).
 
-From `python/`, use `uv run --locked python
-../experiments/grokking_progress/summarize.py` to refresh the snapshot and
+From `fb8d3dc51:python/`, use `uv run --locked python
+experiments/grokking_progress/summarize.py` to refresh the snapshot and
 `uv run --locked --with matplotlib==3.10.8 python
-../experiments/grokking_progress/plot.py` to regenerate figures.
+experiments/grokking_progress/plot.py` to regenerate figures.
