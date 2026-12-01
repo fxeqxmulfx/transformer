@@ -34,8 +34,6 @@ export interface Article {
 
 export const articles: readonly Article[] = [normalizationOrder, modularDivision];
 
-export const featured = articles[0];
-
 export function findArticle(id: string) {
   return articles.find((article) => article.id === id);
 }

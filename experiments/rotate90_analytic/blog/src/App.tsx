@@ -1,8 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { featured, findArticle, topics } from "./articles.ts";
-import type { Article, Topic } from "./articles.ts";
+import { findArticle, topics } from "./articles.ts";
+import type { Article } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
-import type { Filter, Message, State } from "./core.ts";
+import type { Message, State } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
 import { ResidualFigure } from "./Figure.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
@@ -68,59 +68,35 @@ function ArticleCard({ article, saved, send }: { article: Article; saved: boolea
   );
 }
 
-const filters: readonly Filter[] = ["all", ...(Object.keys(topics) as Topic[])];
-
 function Journal({ state, send }: { state: State; send: Send }) {
   if (state.route.page !== "journal") return null;
   const filter = state.route.filter;
-  const notes = articlesFor(state.route, state.saved).filter((note) => filter !== "all" || note.id !== featured.id);
+  const notes = articlesFor(state.route, state.saved);
   return (
-    <>
-      <section className="intro">
-        <h1>How models learn</h1>
-        <p>A research journal on model behavior and the tools used to study it.</p>
-      </section>
-      {filter === "all" && (
-        <section className="feature" aria-label="Featured note">
-          <div className="feature-copy">
-            <span className="topic">{topics[featured.topic]}</span>
-            <h2>{featured.title}</h2>
-            <p className="feature-lead">{featured.lead}</p>
-            <Byline article={featured} />
-            <button
-              type="button"
-              className="primary"
-              onClick={() => send({ type: "open-article", id: featured.id })}
+    <section className="journal" aria-labelledby="notes-heading">
+      <header className="journal-head">
+        <h1 id="notes-heading">{filter === "all" ? "Notes" : topics[filter]}</h1>
+        {filter !== "all" && <a className="return-link" href={routeToHash({ page: "journal", filter: "all" })}>All notes</a>}
+      </header>
+      <ul className="journal-list" role="list">
+        {notes.map((article) => (
+          <li className="journal-row" key={article.id}>
+            <a className="journal-entry" href={routeToHash({ page: "article", id: article.id })}>
+              <span className="journal-title">{article.title}</span>
+              <span className="journal-preview">{article.lead}</span>
+            </a>
+            <a
+              className="journal-tag"
+              href={routeToHash({ page: "journal", filter: article.topic })}
+              aria-current={filter === article.topic ? "page" : undefined}
             >
-              Read the study
-            </button>
-          </div>
-          <ResidualFigure demo={state.demo} send={send} />
-        </section>
-      )}
-      <section className="archive" aria-labelledby="notes-heading">
-        <div className="archive-head">
-          <h2 id="notes-heading">Notes</h2>
-          <div className="filters" role="group" aria-label="Filter notes">
-            {filters.map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={filter === option}
-                onClick={() => send({ type: "show-journal", filter: option })}
-              >
-                {option === "all" ? "All notes" : topics[option]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="note-grid">
-          {notes.map((article) => (
-            <ArticleCard key={article.id} article={article} saved={state.saved.includes(article.id)} send={send} />
-          ))}
-        </div>
-      </section>
-    </>
+              {topics[article.topic]}
+            </a>
+            <Bookmark article={article} saved={state.saved.includes(article.id)} send={send} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
