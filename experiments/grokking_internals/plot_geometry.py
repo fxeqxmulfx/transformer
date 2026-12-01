@@ -1,7 +1,7 @@
 """Plot the complete observed cleanup certificate study without forecasts.
 
-From python/: uv run --locked --with matplotlib==3.10.8 python
-../experiments/grokking_internals/plot_geometry.py. All inputs are immutable
+From the root: uv run --no-project --with matplotlib==3.10.8 python
+experiments/grokking_internals/plot_geometry.py. All inputs are immutable
 geometry_all_results.json measurements. Lines join available weights only;
 the reference's absent early archive is left as a visible gap.
 """

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Search for local minimizers of the phase energy V_full above n²/8.
 
-`landscape_plan.md`, M3.4b.  `V_full(ψ) = Σ_{x, y} (1 - cos(ψ_x - ψ_y - ψ_{x-y}))`
+`fb8d3dc51:landscape_plan.md`, M3.4b.  `V_full(ψ) = Σ_{x, y} (1 - cos(ψ_x - ψ_y - ψ_{x-y}))`
 over all pairs of `ℤ/n` (`Transformer.Landscape.PhaseModel.divisionEnergy` of the full
 table).  Its zeros are the phases `ψ_x = 2πjx/n` of the characters up to
 periods, and `Landscape.PhaseModel.Landscape` proves that for `n ≥ 4` every local
@@ -19,7 +19,7 @@ rational and mixed points, so every start but the uniform ones is moved by
 gradient and least Hessian eigenvalue.  The Newton critical points
 are reported too: the lowest energy, and how many have no negative eigenvalue.
 
-Run inside `python/`:  uv run --locked python ../scripts/phase_minima.py
+Run with NumPy:  python3 scripts/phase_minima.py
 """
 
 from __future__ import annotations

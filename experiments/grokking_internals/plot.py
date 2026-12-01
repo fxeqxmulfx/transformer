@@ -1,7 +1,7 @@
 """Scientific plots of all six measurements from the committed snapshot.
 
-From python/: uv run --locked --with matplotlib==3.10.8 python
-../experiments/grokking_internals/plot.py. Curves are measured checkpoint
+From the root: uv run --no-project --with matplotlib==3.10.8 python
+experiments/grokking_internals/plot.py. Curves are measured checkpoint
 values, not fitted forecasts. No missing historical activations are filled.
 """
 
