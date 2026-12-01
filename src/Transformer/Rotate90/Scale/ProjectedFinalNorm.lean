@@ -31,7 +31,9 @@ private theorem normAt_order {I : Type*} [Fintype I] {eps : ℝ} (heps : 0 < eps
     change (v q / d < v r / d ↔ v q < v r) ∧ (v q / d = v r / d ↔ v q = v r)
     exact ⟨div_lt_div_iff_of_pos_right hd, div_left_inj₀ hd.ne'⟩
 
-private theorem rmsNorm_div {I : Type*} [Fintype I] (eps : ℝ) (v : I → ℝ)
+/-- A positive input divisor changes the effective epsilon of RMSNorm.
+This is the denominator identity used in the final-state comparison. -/
+theorem rmsNorm_div {I : Type*} [Fintype I] (eps : ℝ) (v : I → ℝ)
     {d : ℝ} (hd : 0 < d) :
     rmsNorm eps (fun i => v i / d) = rmsNorm (eps * d ^ 2) v := by
   have hscale : (fun i => v i / d) = fun i => (1 / d) * v i := by
@@ -50,6 +52,10 @@ private theorem rmsNorm_div {I : Type*} [Fintype I] (eps : ℝ) (v : I → ℝ)
   funext i
   unfold rmsNorm
   rw [hmean, div_div, ← hsqrt]
+
+example (v : Fin 32 → ℝ) :
+    rmsNorm (1 / 100000) (fun i => v i / 2) = rmsNorm ((1 / 100000) * 2 ^ 2) v :=
+  rmsNorm_div (1 / 100000) v (by norm_num)
 
 variable {K H V : Type*} [Fintype K] [Fintype H] [Fintype V]
 

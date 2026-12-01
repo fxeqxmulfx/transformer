@@ -22,6 +22,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstTen
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
 public import Transformer.Rotate90.Scale.ProjectedModel
 public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
+public import Transformer.Rotate90.Scale.ProjectedPreReluNorm
 public import Transformer.Rotate90.Scale.ProjectedSkip
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
@@ -132,6 +133,9 @@ mask 675 from the direct sum of its normalized operand reads after rotation.
 Post-ReLU RMSNorm scales the activations entering Down and can change the
 prediction with Down-output RMSNorm enabled. The joint steps 1–11 admit
 only masks 675 and 691, which differ at the pre-ReLU normalization.
+Both pre-ReLU paths have exact forward equations. At a common Up vector
+the pre-ReLU switch changes the effective write epsilon by epsilon
+squared times the pre-ReLU radicand minus one.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
