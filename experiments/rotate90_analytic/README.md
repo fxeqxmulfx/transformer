@@ -1020,6 +1020,107 @@ bin=target/release/rotate90-analytic
 gnuplot -c plot_projected_three_masks.gp
 ```
 
+**The 32 masks retained by steps 1–7 through 10,000 updates.** Does
+normalizing the shared embedding rows help even when we give the raw rows
+more time? The
+[mask condition for steps 1–7](../../src/Transformer/Rotate90/Scale/ProjectedFirstSeven.lean)
+leaves five switches free. We pair each mask with the mask that differs
+only in bits 1, 2 and 128. Each side has 16 masks and 144 runs across
+depths 32, 64 and 128 and seeds 11, 17 and 23, with FFN width 32 throughout.
+
+The original grid recorded 126 first hits at 100% by update 1,000. The
+extension above recorded two more for the masks in these pairs. We kept
+those first-hit times and replayed the other 160 cases from initialization
+on the RTX 3050 using the binary SHA-256 recorded in the grid database.
+Each run stops at the first measured 100% or at 10,000 updates, with an
+evaluation every ten updates.
+
+The 162 extended curves match the original held-out scores and losses
+through update 1,000. At that cutoff the normalized rows give 30 more
+perfect runs. By update 10,000 the lead is five.
+
+| Update budget | Raw rows (out of 144) | Normalized rows (out of 144) |
+| ---: | ---: | ---: |
+| 1,000 | 48 | 78 |
+| 2,000 | 85 | 113 |
+| 5,000 | 110 | 122 |
+| 10,000 | 118 | 123 |
+
+In 102 pairs both runs reach 100%. The normalized run gets there first
+in 67 pairs, the raw run in 34, and one pair ties. Another 21 pairs
+reach 100% only with normalized rows and 16 only with raw rows. Neither
+run reaches it in the last five pairs.
+
+| Raw mask | Normalized mask | Raw hits by 10,000 (out of 9) | Normalized hits by 10,000 (out of 9) |
+| ---: | ---: | ---: | ---: |
+| 512 | 643 | 7 | 8 |
+| 516 | 647 | 9 | 8 |
+| 528 | 659 | 9 | 8 |
+| 532 | 663 | 9 | 8 |
+| 544 | 675 | 8 | 9 |
+| 548 | 679 | 8 | 8 |
+| 560 | 691 | 7 | 8 |
+| 564 | 695 | 7 | 7 |
+| 2560 | 2691 | 8 | 8 |
+| 2564 | 2695 | 8 | 7 |
+| 2576 | 2707 | 4 | 7 |
+| 2580 | 2711 | 6 | 6 |
+| 2592 | 2723 | 7 | 9 |
+| 2596 | 2727 | 7 | 8 |
+| 2608 | 2739 | 8 | 8 |
+| 2612 | 2743 | 6 | 6 |
+
+For the pair 544 and 675, the raw mask catches up in five more runs
+after update 1,000. The last of those is the depth-128 run with seed 17,
+which reaches 100% at update 7,500 with raw rows and 600 with normalized
+rows. At depth 128 with seed 23, mask 544 peaks at 4,648 of 4,656 correct
+by the cap, while mask 675 reaches 100% at update 1,700.
+
+With the grid database and the earlier 2,000-update extension available,
+run the following in Bash from `experiments/rotate90_analytic`. The Rust
+runner saves each group's curves and summary in the corresponding
+directory under `runs/`.
+
+```sh
+set -euo pipefail
+raw=runs/capri-projected-first-seven-raw-cap10000
+normalized=runs/capri-projected-first-eight-cap10000
+db=runs/capri-projected-embedding-grid-x1.sqlite3
+bin=target/release/rotate90-analytic
+read -r binary_hash _ < <(sha256sum "$bin")
+test "$binary_hash" = "$(sqlite3 -readonly "$db" 'SELECT binary_sha256 FROM build_info;')"
+
+replay() {
+    local out=$1 row_bits=$2 handled_separately=$3
+    local depth seed mask_ids
+    local -a masks
+    mkdir -p "$out"
+    sqlite3 -readonly -separator $'\t' "$db" "
+        SELECT depth, seed, group_concat(mask, ' ' ORDER BY mask)
+        FROM sweeps JOIN masks ON masks.sweep_id = sweeps.id
+        WHERE (mask & (16384 | 8192 | 512 | 8 | 1024 | 256 | 64)) = 512
+          AND (mask & 131) = $row_bits AND (mask & (4096 | 32768)) = 0
+          AND first100 IS NULL AND nonfinite_at IS NULL
+          $handled_separately
+        GROUP BY depth, seed ORDER BY depth, seed;" > "$out/replay-plan.tsv"
+    while IFS=$'\t' read -r depth seed mask_ids; do
+        read -ra masks <<< "$mask_ids"
+        "$bin" capri-projected-norms "$depth" "$seed" 10000 \
+            "$out/s${seed}-d${depth}" 32 "${masks[@]}"
+    done < "$out/replay-plan.tsv"
+}
+
+replay "$normalized" 131 'AND NOT (depth = 128 AND ((mask = 663 AND seed IN (11, 23))
+                                                OR (mask = 675 AND seed = 23)))'
+"$bin" capri-projected-norms 128 11 10000 "$normalized/s11-d128-case-663" 32 663
+replay "$raw" 0 ''
+```
+
+For each budget, count a run if its `first100` is at most that budget.
+Use the original grid for its 126 completed runs, the earlier extension
+for depth 128 and seed 23 with masks 663 and 675, and the new
+`summary.csv` files for the other 160 runs.
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
