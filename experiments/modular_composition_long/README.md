@@ -107,7 +107,7 @@ that rank-one availability predicts a short learning time, or that an early
 memorization plateau establishes permanent failure. The flat mixed tasks
 have not supplied a successful heldout counterexample; their finite failures
 do not prove impossibility. See the updated falsification ledger and
-`fb8d3dc51:review/flat_spectrum.md` for the precise remaining gaps.
+`review/flat_spectrum.md` for the precise remaining gaps.
 
 
 Final replay audit: CPU evaluation differs by one heldout answer for each

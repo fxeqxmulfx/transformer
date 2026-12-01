@@ -251,7 +251,7 @@ reported as a CPU replay and differs slightly in rounding.
 
 ## Conditional-gain diagnosis
 
-Task161's diagnostic review (`fb8d3dc51:review/basis_gain_transfer.md`) reads all eight
+Task161's [diagnostic review](../../review/basis_gain_transfer.md) reads all eight
 depth endpoints, training/validation rows and original parameter-gradient norms.
 One slow hard-depth seed has no saturated endpoint gates; the other has10.76%
 at length128. Removing conditioning from the learned endpoints hurts transfer,

@@ -11,10 +11,9 @@ fetches missing ones; read them there, not on the web). Experiments are in
 - Invoke Lean directly with `LAKE_ARTIFACT_CACHE=false`: `lake build`,
   `lake env lean scripts/Axioms.lean`, and the applicable Lean checks.
 - This instruction supersedes the `./run.py` requirements below. The Python lab,
-  the optimizer package, `review/` and the root plans were deleted on 2026-12-02
-  and remain in Git history up to `fb8d3dc51`; the Python sources that import them
-  no longer run and remain reference material. Keep `INDEX.md` generated; use or
-  port a native generator when regeneration is next needed.
+  the optimizer package, the root plans and the Python sources that need them were
+  deleted on 2026-12-02 and remain in Git history up to `fb8d3dc51`. Keep `INDEX.md`
+  generated; use or port a native generator when regeneration is next needed.
 
 ## Always
 
@@ -133,8 +132,7 @@ fetches missing ones; read them there, not on the web). Experiments are in
 - Strict lint is optional by the user's later instruction on 2026-10-19 and
   does not run in `verify`. `./run.py lint` retains the manual command
   `lake --wfail lint --builtin-lint --linters=linter.all --code-quality`.
-  Its previous failures remain recorded in Git history:
-  `git show fb8d3dc51:review/dependency_update.md`.
+  Its previous failures remain recorded in `review/dependency_update.md`.
 - `./run.py kernel` (`lake check`) is optional while the existing 39 unfinished
   statements remain. The user explicitly retained them on 2026-10-19; do not
   remove them or present them as proved to obtain a green kernel check.

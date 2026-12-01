@@ -144,6 +144,6 @@ work should compare optional learned gates with the successful ordinary/fixed-
 scale transformer controls under a newly authorized long-run budget; these small
 regressions do not establish which generalizes sooner on modular division.
 
-The complete review is `fb8d3dc51:review/residual_gradient_paths.md`.
+The complete review is [review/residual_gradient_paths.md](../../review/residual_gradient_paths.md).
 Full CPU validation passed 468 lab tests (13 skips) and 104 optimizer tests
 (14 skips); all six focused tests pass after strengthening compiled continuation.

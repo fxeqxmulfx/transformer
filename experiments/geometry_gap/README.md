@@ -178,8 +178,8 @@ outcomes are read for scoring. The second pass checks the emitted files
 against direct FP64 and recorded GPU margins, without calling the basis
 constructor. Its runtime is charged to the same 1800-second postprocessing
 cap. The signed-transport bound in
-`fb8d3dc51:review/actual_network/transport.md` and OG3 in
-`fb8d3dc51:review/actual_network/dynamics.md` already apply
+[`review/actual_network/transport.md`](../../review/actual_network/transport.md) and OG3 in
+[`review/actual_network/dynamics.md`](../../review/actual_network/dynamics.md) already apply
 to an arbitrary computed basis with its residual and defect terms retained.
 
 To regenerate the complete paired summary and actual-motion diagnostic

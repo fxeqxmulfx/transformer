@@ -79,7 +79,7 @@ Two tests of the trainer were added after the runs. `hidden_units_at_zero_pass_n
 holds both models to the source's derivative 0 of the ReLU at 0, where the loss has a kink.
 `run_splits_label_every_residue` checks that in each of the three splits every residue is the
 answer of a training equation: where a split fails that, the held-out accuracy of a run does
-not tend to 1 (`fb8d3dc51:review/grok_division_convergence.md`, section 2). Both are in `src/tests.rs`,
+not tend to 1 (`review/grok_division_convergence.md`, section 2). Both are in `src/tests.rs`,
 which the trainer's source fingerprint does not cover.
 
 A run resumes from its last checkpoint when the command is repeated, on any number of

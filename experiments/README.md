@@ -1,10 +1,10 @@
 # Experiments
 
 New experiments and diagnostics use Rust/Kernite under the 2026-11-07 user
-override in `AGENTS.md`. The Python lab, its experiment sources, `review/` and the
-root plans were deleted on 2026-12-02. A path written `fb8d3dc51:path` is in Git
-history: `git show fb8d3dc51:path`. The Python files that the READMEs name without
-a path, and their `./run.py` and `uv run` commands, also need that commit.
+override in `AGENTS.md`. The Python lab, its experiment sources and the root plans
+were deleted on 2026-12-02. A path written `fb8d3dc51:path` is in Git history:
+`git show fb8d3dc51:path`. The Python files that the READMEs name without a path,
+and their `./run.py` and `uv run` commands, also need that commit.
 
 On 2026-11-15, the user requested keeping code and summaries while deleting old
 generated experiment outputs. Inactive runs and build caches have been removed.

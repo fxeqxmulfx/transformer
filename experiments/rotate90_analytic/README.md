@@ -3919,7 +3919,7 @@ This certificate establishes existence of a bounded low-width solution,
 not attraction from the random initialization, and is not used to initialize
 any learning run. Its single character differs from the multi-character
 geometry of the trained networks measured above. The
-statement review (`fb8d3dc51:review/rotate90_products.md`) gives the formulas.
+[statement review](../../review/rotate90_products.md) gives the formulas.
 
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/expressivity.py

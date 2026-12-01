@@ -30,7 +30,7 @@ while IFS= read -r package; do
     fi
 done < "$freeze/package-paths.txt" > "$freeze/source-paths.unsorted"
 git ls-files -- experiments/convex_stress experiments/convex_stress_catalog \
-    AGENTS.md experiments/README.md \
+    AGENTS.md experiments/README.md review/flat_spectrum.md \
     >> "$freeze/source-paths.unsorted"
 git ls-files -- src/Transformer/Grokking/Convex/ConvexDepth/LatentPrograms \
     src/Transformer/Grokking/Convex/ConvexDepth/LatentPrograms.lean \

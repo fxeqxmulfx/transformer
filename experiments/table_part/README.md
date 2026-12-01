@@ -1,6 +1,6 @@
 # What a part of a table determines
 
-Source: `fb8d3dc51:review/flat_spectrum.md`, section *What a part of the table determines*, PT1 to PT7.
+Source: `review/flat_spectrum.md`, section *What a part of the table determines*, PT1 to PT7.
 Theorem A says that M returns a flat kernel from no proper `Ω`. That leaves open whether `Ω` still
 holds the table. This experiment checks the answer inside the class of NV1,
 

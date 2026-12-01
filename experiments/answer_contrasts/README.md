@@ -43,7 +43,7 @@ information about the exact sum is absent from the model.
 
 ## What is proved and what remains missing
 
-The Lean extension (`fb8d3dc51:review/flat_spectrum.md`)
+The [Lean extension](../../review/flat_spectrum.md#combined-answer-contrasts)
 proves that pooling preserves mass, contracts absolute error, and commutes with
 linear prediction and the chosen mass correction. Fiber-balanced errors and
 common score offsets disappear. For a zero-total-mass error `e` and contrast

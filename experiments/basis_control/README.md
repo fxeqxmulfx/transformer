@@ -93,4 +93,4 @@ opposes less than0.008% of fresh predicted descent in each stalled endpoint,
 rejecting the declared common-cancellation mechanism there. The
 [derivation](analysis/schedule_free_directions.md),
 [six-state measurements](analysis/schedule_free_directions.json) and
-limitations (`fb8d3dc51:review/schedule_free_directions.md`) are retained.
+[limitations](../../review/schedule_free_directions.md) are retained.

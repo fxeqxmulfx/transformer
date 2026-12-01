@@ -248,7 +248,7 @@ feature changes, and behavior outside the fitted sample. They do not prove
 an exact rank restriction, a whole-grid frozen interpolation result, or the
 optimizer's attraction to a generalizing Rotate90 solution. Decay also changes
 the final geometry, so its effect cannot be inferred from the initial kernel.
-The Lean control and source review (`fb8d3dc51:review/mod97_tangent.md`) formalizes
+The [Lean control and source review](../../review/mod97_tangent.md) formalizes
 the quadratic GD recurrence and a finite-budget eigenmode floor, with an
 attainable zero-loss witness. It supplies no AdamW or changing-feature bridge.
 

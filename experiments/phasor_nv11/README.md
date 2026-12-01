@@ -5,7 +5,7 @@ On the original half split, fitting one class shift per first operand gives all 
 answers. The saved weights run through DiffGPT's existing `complex-phase-score-lerope` forward
 pass with its tied embedding, width 128, four heads, 171 complex FFN units and four layers.
 The input is the original two-token sequence `[a, b]`. The prediction is the largest of the
-97 ordinary logits at the second token. NV11 and E1 (`fb8d3dc51:review/flat_spectrum.md`)
+97 ordinary logits at the second token. [NV11 and E1](../../review/flat_spectrum.md#nv11-what-no-single-feature-carries)
 
 ## What is fitted
 
@@ -28,7 +28,7 @@ Multiplication labels are used only for scoring the control. The estimate is wri
 the first operand's embedding. The network then multiplies phases internally, so its tied
 logits, including the own-token residual, are evaluated afresh after fitting. The second
 fit learns the coupling as well and can handle simultaneous row and column shifts.
-CM121 symmetry (`fb8d3dc51:review/convex/moments.md`) and [PT6 completion](../table_part/README.md)
+[CM121 symmetry](../../review/convex/moments.md#cm121-a-class-shift-in-every-cell-is-a-symmetry-of-the-budget-sets) and [PT6 completion](../table_part/README.md)
 
 ## How the weights compute a logit
 

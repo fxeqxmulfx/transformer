@@ -9,6 +9,9 @@
     audit                         axioms of every Transformer.* declaration; `rests` must be 0
     index                         regenerate INDEX.md from src/ and the build
     forbidden                     search src/ for native_decide, axioms and disabled linters
+    backend-certificates          export captured binary outputs to checked Lean proof sources
+    model-trace-certificates      check all trace premises and export ordinary Lean proofs
+    model-trace-refined           check separate local allowances and export refined proofs
     optimizer-parity              check optimizer recurrence examples with Lean's kernel
     verify                        build, audit, index, forbidden and optimizer-parity
     papers [--dry-run]            fetch every cited arXiv paper missing from papers/
@@ -64,6 +67,19 @@ def forbidden(_):
     print("src/ has no native_decide, axiom or disabled linter")
 
 
+def backend_certificates(_):
+    execute([sys.executable, "review/backend_contract_lean.py"])
+
+
+def model_trace_certificates(_):
+    execute([sys.executable, "review/model_trace_arithmetic.py"])
+    execute([sys.executable, "review/model_trace_lean.py"])
+
+
+def model_trace_refined(_):
+    execute([sys.executable, "review/model_trace_refined.py"])
+
+
 def optimizer_parity(_):
     execute(["lake", "build", "Transformer.ScheduleFree.SectionD_Optimistic",
              "Transformer.ScheduleFree.Section4_AdamW", "Transformer.ScheduleFree.AdamW",
@@ -103,6 +119,9 @@ def main():
     for task in (lean, kernel, lint, audit, index, forbidden, verify, clean):
         tasks.add_parser(task.__name__).set_defaults(handler=task)
     tasks.add_parser("optimizer-parity").set_defaults(handler=optimizer_parity)
+    tasks.add_parser("backend-certificates").set_defaults(handler=backend_certificates)
+    tasks.add_parser("model-trace-certificates").set_defaults(handler=model_trace_certificates)
+    tasks.add_parser("model-trace-refined").set_defaults(handler=model_trace_refined)
     command = tasks.add_parser("papers")
     command.add_argument("--dry-run", action="store_true")
     command.set_defaults(handler=papers)

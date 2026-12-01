@@ -4,7 +4,7 @@ Does replacing scaled probability logits with a calibrated probability readout
 improve the existing convex channel on the original 35 stress tasks?
 
 Lean comes first at `281fb852`: CCa1–CCa2 in
-`fb8d3dc51:review/convex_causal.md` and
+[`review/convex_causal.md`](../../review/convex_causal.md) and
 `ConvexCausal/{Basic,Mixture,Compatibility}.lean`. For a probability row Q,
 the new logits are `log((1-epsilon) Q + epsilon/V)`. Their ordinary softmax CE
 is exactly the negative log of the smoothed target probability and is convex

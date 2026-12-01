@@ -35,7 +35,7 @@ Python3.15, Torch2.15 and `torch.compile(mode="max-autotune", fullgraph=True,
 dynamic=False)` are required. CUDA optimizer steps remain eager.
 
 The model ports `diff_gpt/domain/model` at b98c665b, pinned by
-`fb8d3dc51:review/sequence_model_source.json`: exact geometric RoPE, parameter-free
+`review/sequence_model_source.json`: exact geometric RoPE, parameter-free
 embedding/final and Peri-RMSNorm, per-head Q/K RMSNorm, causal softmax, XSA
 including the explicit first-position zero, SwiGLU, and tied embedding.
 All four heads use RoPE in every block. The source initialization is

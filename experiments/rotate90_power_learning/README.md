@@ -53,7 +53,7 @@ for W16/D1 P97/K2, 100%/99.98% for W64/D4 P193/K2, and 11.78%/11.79% for
 W16/D1 P193/K3. Both columns concern heldout examples, not training accuracy.
 
 **Theory comparison and correction.** The
-revised note (`fb8d3dc51:review/flat_spectrum.md`)
+[revised note](../../review/flat_spectrum.md#powered-division-and-the-current-rotate90-model-2026-10-31)
 keeps the proved completion theorems and corrects their application to training.
 
 | Claim or prediction | Finding |
@@ -67,7 +67,7 @@ keeps the proved completion theorems and corrects their application to training.
 The feature-code separation, positive-margin and low-rank-score arguments are
 now formalized in `Transformer.Grokking.FlatSpectrum.FeatureCodes`. The frequency-gcd
 formula and the actual-readout norm bound remain mathematical arguments in the note.
-The further actual-network construction (`fb8d3dc51:review/actual_network/sequence_models.md`)
+The further [actual-network construction](../../review/actual_network/sequence_models.md#actual-network-expressivity-for-every-exponent)
 is formalized in `Transformer.Rotate90.Power`: for every prime and natural K,
 width 16 with hidden size 43 has weights that classify the entire valid table,
 including zero numerators and K=0. This holds at every positive finite depth,

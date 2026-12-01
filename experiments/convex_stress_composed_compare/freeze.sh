@@ -19,7 +19,7 @@ git ls-files -- experiments/convex_stress_bounded_latent experiments/convex_stre
     scripts/PackedRecordAxioms.lean \
     scripts/Axioms.lean scripts/native_index lakefile.toml lake-manifest.json \
     lean-toolchain INDEX.md AGENTS.md experiments/README.md \
-    > "$freeze/source-paths.txt"
+    review/flat_spectrum.md > "$freeze/source-paths.txt"
 while IFS= read -r path; do
     mkdir -p "$freeze/source/$(dirname "$path")"
     cp "$path" "$freeze/source/$path"
