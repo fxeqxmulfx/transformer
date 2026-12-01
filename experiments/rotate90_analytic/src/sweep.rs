@@ -6,6 +6,7 @@ use std::{fs, path::Path};
 
 mod depth;
 mod embeddings;
+mod progress;
 mod report;
 mod reset;
 mod reuse;
@@ -191,8 +192,10 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
         return Ok(());
     }
     let mut trainer = Trainer::new(seed, cap, wave::SIZE.min(pending.len()), OPTIMIZER)?;
+    let mut progress = progress::Progress::single(output.total.into(), cap);
+    progress.begin(output.completed.len());
     for masks in pending.chunks(wave::SIZE) {
-        wave::train(&mut trainer, masks, &mut output)?;
+        wave::train(&mut trainer, masks, &mut output, &mut progress)?;
     }
     Ok(())
 }

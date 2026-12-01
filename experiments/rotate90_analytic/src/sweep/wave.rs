@@ -1,5 +1,5 @@
 //! A wave of masks that train in lock step, and the cases that it finishes.
-use super::{OPTIMIZER, Placement, atomic_write, report, report::Stats};
+use super::{OPTIMIZER, Placement, atomic_write, progress::Progress, report, report::Stats};
 use crate::Result;
 use crate::cohort::{CHUNK, Trainer};
 use crate::data::HALF;
@@ -101,9 +101,16 @@ impl Output<'_> {
         report::progress(self, running)
     }
 
-    /// Write the cases that have stopped since the last call, and the report.
-    fn settle(&mut self, trainer: &mut Trainer, cases: &mut [Case]) -> Result<()> {
+    /// Write the cases that have stopped since the last call, `updates` ago, and the report.
+    fn settle(
+        &mut self,
+        trainer: &mut Trainer,
+        cases: &mut [Case],
+        progress: &mut Progress,
+        updates: u32,
+    ) -> Result<()> {
         if cases.iter().any(|case| case.state == State::Stopped) {
+            progress.clear();
             let training = trainer.training_half()?;
             for (slot, case) in cases.iter_mut().enumerate() {
                 if case.state == State::Stopped {
@@ -127,7 +134,10 @@ impl Output<'_> {
             .filter(|case| case.state == State::Running)
             .map(|case| (case.mask, case.stats))
             .collect();
-        self.report(Some(&running))
+        self.report(Some(&running))?;
+        let steps = running.iter().map(|(_, stats)| stats.step);
+        progress.chunk(updates, self.completed.len(), steps);
+        Ok(())
     }
 
     /// Write a case, with the weights of its best update, and then name it as finished.
@@ -162,8 +172,14 @@ impl Output<'_> {
 
 /// Train masks together from the seed's weights, and write each case as it stops. A mask whose
 /// loss is not finite fails the wave once the other masks have stopped.
-pub(super) fn train(trainer: &mut Trainer, masks: &[Placement], output: &mut Output) -> Result<()> {
+pub(super) fn train(
+    trainer: &mut Trainer,
+    masks: &[Placement],
+    output: &mut Output,
+    progress: &mut Progress,
+) -> Result<()> {
     let cap = output.cap;
+    progress.clear();
     println!(
         "{} masks from {} to {} on {}, seed {}, lr {}, embedding decay {}, other weight decay {}",
         masks.len(),
@@ -182,8 +198,9 @@ pub(super) fn train(trainer: &mut Trainer, masks: &[Placement], output: &mut Out
         case.observe(0, cap, scores.get(slot, 0), None)?;
     }
     let mut step = 0;
+    let mut updates = 0;
     loop {
-        output.settle(trainer, &mut cases)?;
+        output.settle(trainer, &mut cases, progress, updates)?;
         if cases.iter().all(|case| case.state != State::Running) {
             break;
         }
@@ -200,9 +217,11 @@ pub(super) fn train(trainer: &mut Trainer, masks: &[Placement], output: &mut Out
                 }
             }
         }
+        updates = last - step;
         step = last;
         if step.is_multiple_of(500) {
             let running = cases.iter().filter(|case| case.state == State::Running);
+            progress.clear();
             println!(
                 "Update {step}: {} masks are still training",
                 running.count()

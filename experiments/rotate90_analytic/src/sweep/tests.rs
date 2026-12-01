@@ -109,7 +109,7 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
             let run = dir.join(format!("d{depth}-a{activation}"));
             let train = || {
                 let depth = depth.try_into()?;
-                depth::run_projected(depth, 11, 2, &run, width, &masks, true, false, None)
+                depth::run_projected(depth, 11, 2, &run, width, &masks, true, false, None, None)
             };
             train()?;
             let summary = fs::read_to_string(run.join("summary.csv"))?;

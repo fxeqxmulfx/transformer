@@ -407,7 +407,7 @@ impl Cases for Record {
         Ok(())
     }
 
-    fn chunk(&mut self) -> Result<()> {
+    fn chunk(&mut self, _updates: u32) -> Result<()> {
         self.chunks += 1;
         Ok(())
     }

@@ -33,8 +33,9 @@ pub(crate) trait Cases {
     fn nonfinite(&mut self, mask: Placement, step: u32) -> Result<()>;
     /// A mask has stopped. `best` is the weights of its best step, if one of its steps has a loss.
     fn finished(&mut self, mask: Placement, best: Option<Vec<f32>>) -> Result<()>;
-    /// The masks have trained a chunk of updates, which `observe` has been told all of.
-    fn chunk(&mut self) -> Result<()>;
+    /// The masks have trained a chunk of `updates` together, which `observe` has been told all of.
+    /// There is one of no updates when the GPU is set up and training begins.
+    fn chunk(&mut self, updates: u32) -> Result<()>;
     /// Inspect the current weights at a chunk boundary or the final finite update.
     #[cfg(test)]
     fn checkpoint(
@@ -215,6 +216,7 @@ pub(super) fn run_from(
         optimizer.learning_rate,
         optimizer.weight_decay
     );
+    cases.chunk(0)?;
     let begin = stacks.cuda.timed_event()?;
     let marks: Vec<Event<Timed>> = (0..=CHUNK)
         .map(|_| Ok(stacks.cuda.timed_event()?))
@@ -343,6 +345,6 @@ pub(super) fn run_from(
                 busy.base = (base + columns).min(cap);
             }
         }
-        cases.chunk()?;
+        cases.chunk(columns)?;
     }
 }

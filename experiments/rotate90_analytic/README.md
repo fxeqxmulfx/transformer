@@ -654,6 +654,23 @@ its case is then written from what the host has kept. The results are those of
 masks trained one at a time. The GPU tests compare the curve, the statistics
 and the saved weights bit for bit.
 
+In a terminal, this sweep, the depth sweeps and the projected grid keep a progress
+bar below their messages, redrawn after every chunk of updates. Output to a
+file or a pipe has no bar.
+
+```text
+[██████░░░░░░░░░░░░░░░░░░░░░░░░] 22.3%, about 1m 18s left, 1s elapsed, 2560/4096 masks of d8-relu-h32 (cell 1/2)
+```
+
+The bar is the share of the mask-updates that need no more training. A stopped
+mask counts for its whole budget. The elapsed time is of this launch, and the
+cases that an earlier one finished count as done but not toward the rate. The
+time left is an estimate. It assumes the rate since the GPU began to train,
+which includes how often masks stopped early, and is at least what the longest
+running mask needs. The grid prices the cells that have not begun by their
+number of weights, at the rate of the cell in training, so the estimate shifts
+when a cell with another activation or FFN width begins.
+
 Ctrl+C interrupts the sweep. The same launch command keeps completed cases
 and starts the masks of the interrupted wave that had not stopped again at
 update zero. A writer lock protects the queue. Updated reports and completed

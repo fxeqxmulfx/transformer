@@ -75,7 +75,7 @@ impl Cases for Capture {
         Ok(())
     }
 
-    fn chunk(&mut self) -> Result<()> {
+    fn chunk(&mut self, _updates: u32) -> Result<()> {
         Ok(())
     }
 

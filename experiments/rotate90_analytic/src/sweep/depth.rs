@@ -1,7 +1,9 @@
 //! Restartable queue of all nine-bit masks for a W32 residual stack. Many masks train together on
 //! the GPU (see `stacks`), and each is written as a case of the queue when it stops.
 use super::{
-    OPTIMIZER, Placement, Stats, atomic_write, embeddings, load_queue, report, reuse, wave, writer_lock,
+    OPTIMIZER, Placement, Stats, atomic_write, embeddings, load_queue,
+    progress::{Cell, Progress},
+    report, reuse, wave, writer_lock,
 };
 use crate::{
     AdamW, Arm, Result,
@@ -146,6 +148,7 @@ pub(crate) fn run_capri_mini(
         false,
         true,
         None,
+        None,
     )
 }
 
@@ -178,6 +181,7 @@ pub(crate) fn run_projected_norms(
         &masks,
         layout.is_some(),
         true,
+        None,
         None,
     )
 }
@@ -252,6 +256,13 @@ pub(crate) fn run_projected_norms_grid(
     {
         return Err(format!("{} does not exist", source.display()).into());
     }
+    // Another grid may not have this cell.
+    let source = |cell: &str| {
+        let source = grid.reuse.as_ref()?.join(cell);
+        source.join("protocol.txt").exists().then_some(source)
+    };
+    let mut runs = Vec::new();
+    let mut cells = Vec::new();
     for &depth in &grid.depths {
         for &(name, activation, ffn_width) in &grid.cells {
             let cell = if GRID.contains(&(name, activation, ffn_width)) {
@@ -259,21 +270,39 @@ pub(crate) fn run_projected_norms_grid(
             } else {
                 format!("d{depth}-{name}-h{ffn_width}")
             };
-            // Another grid may not have this cell.
-            let source = grid.reuse.as_ref().map(|reuse| reuse.join(&cell));
-            let source = source.filter(|source| source.join("protocol.txt").exists());
-            run_projected(
-                depth,
-                seed,
-                cap,
-                &directory.join(cell),
-                ffn_width,
-                &projected_grid_masks(activation),
-                true,
-                false,
-                source.as_deref(),
-            )?;
+            let layout = stacks::Layout::projected(ffn_width).ok_or("expected a projected FFN width")?;
+            let masks = projected_grid_masks(activation);
+            let (own, reused) = (directory.join(&cell), source(&cell));
+            let finished = masks.iter().filter(|mask| {
+                let case = format!("case-{mask:03}");
+                own.join(&case).exists() || reused.as_ref().is_some_and(|from| from.join(&case).exists())
+            });
+            cells.push(Cell {
+                name: cell,
+                // The time of an update is about proportional to the weights.
+                cost: layout.parameters(usize::from(depth.get())) as f64,
+                finished: finished.count(),
+                masks: masks.len(),
+            });
+            runs.push((depth, ffn_width, masks));
         }
+    }
+    let names: Vec<_> = cells.iter().map(|cell| cell.name.clone()).collect();
+    let mut progress = Progress::new(cells, cap);
+    for (at, ((depth, ffn_width, masks), cell)) in runs.into_iter().zip(names).enumerate() {
+        progress.enter(at);
+        run_projected(
+            depth,
+            seed,
+            cap,
+            &directory.join(&cell),
+            ffn_width,
+            &masks,
+            true,
+            false,
+            source(&cell).as_deref(),
+            Some(&mut progress),
+        )?;
     }
     println!("{}", embeddings::report(directory)?);
     Ok(())
@@ -298,6 +327,7 @@ pub(super) fn run_projected(
     fused: bool,
     save_checkpoints: bool,
     reuse: Option<&Path>,
+    progress: Option<&mut Progress>,
 ) -> Result<()> {
     if !matches!(ffn_width, 32 | 64 | 96 | 128 | 256) {
         return Err("expected a projected FFN width of 32, 64, 128 or 256, or 96 for SwiGLU".into());
@@ -355,6 +385,7 @@ pub(super) fn run_projected(
         true,
         &protocol,
         masks.iter().copied(),
+        progress,
         |pending, cases| {
             if let Some(layout) = layout {
                 let shape = stacks::Shape {
@@ -497,6 +528,7 @@ pub(crate) fn run_sgd(
             true,
             &protocol,
             [mask],
+            None,
             |pending, recorder| {
                 if let Some(&mask) = pending.first() {
                     train_dense(
@@ -594,7 +626,7 @@ fn train_dense(
             break;
         }
         if step.is_multiple_of(100) {
-            cases.chunk()?;
+            cases.chunk(step.min(100))?;
         }
     }
     cases.finished(mask, best)
@@ -689,6 +721,7 @@ fn run(
         shape.update.stop_at_perfect(),
         &protocol,
         queue,
+        None,
         |pending, recorder| {
             stacks::run(
                 shape,
@@ -731,18 +764,34 @@ fn run_selected(
     stop_at_perfect: bool,
     protocol: &str,
     queue: impl IntoIterator<Item = u16>,
+    progress: Option<&mut Progress>,
     train: impl FnOnce(Vec<Placement>, &mut Recorder<'_, '_>) -> Result<()>,
 ) -> Result<()> {
     let directory = output.directory;
     let _lock = open(directory, protocol)?;
     let (pending, mut output) = load_queue(queue, stop_at_perfect, output)?;
+    let mut single;
+    let progress = match progress {
+        Some(progress) => progress,
+        None => {
+            single = Progress::single(output.total.into(), output.cap);
+            &mut single
+        }
+    };
+    progress.begin(output.completed.len());
+    let idle = pending.is_empty();
     let mut recorder = Recorder {
         active: directory.join("active"),
         output: &mut output,
         cases: BTreeMap::new(),
+        progress,
     };
     train(pending, &mut recorder)?;
-    recorder.output.report(None)
+    recorder.output.report(None)?;
+    if !idle {
+        recorder.show(0);
+    }
+    Ok(())
 }
 
 /// What a directory of results of this sweep was trained with. The forward pass is in BF16 on the
@@ -784,6 +833,7 @@ struct Recorder<'o, 'd> {
     /// Where a case is written before it is named as finished.
     active: PathBuf,
     cases: BTreeMap<u16, Running>,
+    progress: &'o mut Progress,
 }
 
 impl Recorder<'_, '_> {
@@ -791,6 +841,12 @@ impl Recorder<'_, '_> {
         self.cases
             .entry(mask.0)
             .or_insert_with(|| Running::new(mask))
+    }
+
+    /// Show the progress, where the running masks have taken `updates` since the last time.
+    fn show(&mut self, updates: u32) {
+        let steps = self.cases.values().map(|case| case.stats.step);
+        self.progress.chunk(updates, self.output.completed.len(), steps);
     }
 
     /// Write a case, and name it as finished.
@@ -836,6 +892,7 @@ impl Cases for Recorder<'_, '_> {
     }
 
     fn nonfinite(&mut self, mask: Placement, step: u32) -> Result<()> {
+        self.progress.clear();
         println!("Mask {} stopped at nonfinite loss on update {step}", mask.0);
         self.case(mask).stats.nonfinite_at = Some(step);
         Ok(())
@@ -847,6 +904,7 @@ impl Cases for Recorder<'_, '_> {
             .remove(&mask.0)
             .unwrap_or_else(|| Running::new(mask));
         let stats = case.stats;
+        self.progress.clear();
         println!(
             "Mask {} finished at update {}: peak {}/{HALF} on update {}, first 99% {:?}, first 100% {:?}",
             mask.0, stats.step, stats.best_correct, stats.best_step, stats.first99, stats.first100
@@ -854,12 +912,14 @@ impl Cases for Recorder<'_, '_> {
         self.write(&case, best)
     }
 
-    fn chunk(&mut self) -> Result<()> {
+    fn chunk(&mut self, updates: u32) -> Result<()> {
         let running: Vec<_> = self
             .cases
             .values()
             .map(|case| (case.mask, case.stats))
             .collect();
-        self.output.report(Some(&running))
+        self.output.report(Some(&running))?;
+        self.show(updates);
+        Ok(())
     }
 }
