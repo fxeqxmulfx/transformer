@@ -72,7 +72,7 @@ pub(super) struct Output<'a> {
     pub depth: Option<std::num::NonZeroU16>,
     pub width: Width,
     pub projected_width: Option<usize>,
-    pub extended_projected: bool,
+    pub projected_columns: &'static [(&'static str, u16)],
     pub save_checkpoints: bool,
     pub total: u16,
     pub optimizer: String,
@@ -93,8 +93,7 @@ impl Output<'_> {
             self.directory,
             &self.completed,
             self.depth,
-            self.projected_width.is_some(),
-            self.extended_projected,
+            self.projected_columns,
         )?;
         report::progress(self, running)
     }

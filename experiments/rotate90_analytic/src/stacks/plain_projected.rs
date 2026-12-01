@@ -24,6 +24,7 @@ struct Layer {
     /// The output of Down after its norm.
     write: Vec<f64>,
     inv_write: f64,
+    gain: Option<(Vec<f64>, f64)>,
     post: Option<(Vec<f64>, f64)>,
 }
 
@@ -170,11 +171,20 @@ impl<'a> Projected<'a> {
             })
             .collect();
         let (write, inv_write) = norm(&write, self.on(Placement::DOWN_OUTPUT));
+        let gain = self.on(Placement::AFTER_GAIN).then(|| {
+            let scaled: Vec<_> = write.iter().map(|w| scale * w).collect();
+            norm(&scaled, true)
+        });
+        let (added, multiplier) = if let Some((normalized, _)) = &gain {
+            (normalized, 1.0)
+        } else {
+            (&write, scale)
+        };
         let skipped = if skip { &normalized } else { x };
         let mut next: Vec<_> = skipped
             .iter()
-            .zip(&write)
-            .map(|(s, w)| s + scale * w)
+            .zip(added)
+            .map(|(s, w)| s + multiplier * w)
             .collect();
         let post = if self.on(Placement::POST_ADD) {
             let (normalized, inverse) = norm(&next, true);
@@ -193,6 +203,7 @@ impl<'a> Projected<'a> {
             inv_act,
             write,
             inv_write,
+            gain,
             post,
         };
         (kept, next)
@@ -236,7 +247,14 @@ impl<'a> Projected<'a> {
                     g = adjoint(&g, normalized, *inverse, true);
                 }
                 let matrices = &mut gradient.matrices[layer * LAYER..][..LAYER];
-                let d: Vec<f64> = g.iter().map(|v| v * scale).collect();
+                let mut d = if let Some((normalized, inverse)) = &kept.gain {
+                    adjoint(&g, normalized, *inverse, true)
+                } else {
+                    g.clone()
+                };
+                for value in &mut d {
+                    *value *= scale;
+                }
                 let dwrite = adjoint(
                     &d,
                     &kept.write,

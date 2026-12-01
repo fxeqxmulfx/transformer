@@ -42,7 +42,8 @@ impl Placement {
     pub const POST_ADD: u16 = 1 << 10;
     pub const OPERAND_SUM: u16 = 1 << 11;
     pub const SILU: u16 = 1 << 12;
-    pub const PROJECTED_EXTENDED_COUNT: u16 = Self::SILU << 1;
+    pub const AFTER_GAIN: u16 = 1 << 13;
+    pub const PROJECTED_EXTENDED_COUNT: u16 = Self::AFTER_GAIN << 1;
     pub const COUNT: u16 = 1 << 9;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
@@ -84,6 +85,7 @@ impl Placement {
             (Self::POST_ADD, "after residual sum"),
             (Self::OPERAND_SUM, "combined operand embedding"),
             (Self::SILU, "SiLU"),
+            (Self::AFTER_GAIN, "after residual gain"),
         ];
         let enabled: Vec<_> = sites
             .iter()
@@ -157,7 +159,7 @@ fn run_queue(seed: u32, cap: u32, directory: &Path, queue: std::ops::Range<u16>)
             depth: None,
             width: Width::FULL,
             projected_width: None,
-            extended_projected: false,
+            projected_columns: &[],
             save_checkpoints: true,
             total: Placement::COUNT,
             optimizer: report::adamw_description(OPTIMIZER),

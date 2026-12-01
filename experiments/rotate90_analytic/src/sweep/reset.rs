@@ -83,7 +83,7 @@ pub(super) fn clear(directory: &Path, seed: u32, cap: u32) -> Result<()> {
         depth: None,
         width: Width::FULL,
         projected_width: None,
-        extended_projected: false,
+        projected_columns: &[],
         save_checkpoints: true,
         total: Placement::COUNT,
         optimizer: super::report::adamw_description(OPTIMIZER),

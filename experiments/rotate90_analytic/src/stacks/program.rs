@@ -19,6 +19,7 @@ pub mod kernels {
     const POST_ADD: u32 = 1 << 10;
     const OPERAND_SUM: u32 = 1 << 11;
     const USE_SILU: u32 = 1 << 12;
+    const AFTER_GAIN: u32 = 1 << 13;
     /// Set in a mask once its slot has finished.
     pub const DONE: u32 = 1 << 31;
 
@@ -1052,6 +1053,20 @@ pub mod kernels {
         }
     }
 
+    fn normalize_scaled_write(
+        added: [f32; 32],
+        inv: [f32; 4],
+        write: [f32; 32],
+        scale: f32,
+        channel_mean: f32,
+    ) {
+        for j in 0..32 {
+            mul.rn.f32(added[j], scale, write[j]);
+        }
+        quad_norm(inv, added, channel_mean);
+        scale_rows(added, inv);
+    }
+
     fn normalize_rows(x: [f32; 32], on: pred, channel_mean: f32) {
         if !on {
             bra.uni(done);
@@ -1072,6 +1087,7 @@ pub mod kernels {
         pre_on: pred,
         branch_on: pred,
         down_on: pred,
+        gain_on: pred,
         post_on: pred,
         silu: pred,
         zero: f32,
@@ -1115,7 +1131,19 @@ pub mod kernels {
         quad_norm(down_scale, write, channel_mean);
         scale_rows(write, down_scale);
         label(raw_down);
+        if EXTENDED {
+            if !gain_on {
+                bra.uni(raw_gain);
+            }
+            let (added, gain_scale, one): ([f32; 32], [f32; 4], f32);
+            normalize_scaled_write(added, gain_scale, write, scale, channel_mean);
+            mov.f32(one, 1.0);
+            projected_residual(x, added, skip_scale, one);
+            bra.uni(sum);
+            label(raw_gain);
+        }
         projected_residual(x, write, skip_scale, scale);
+        label(sum);
         if EXTENDED {
             normalize_rows(x, post_on, channel_mean);
         }
@@ -1234,8 +1262,9 @@ pub mod kernels {
         let (zero, left): (f32, u32);
         mov.f32(zero, 0.0);
         embed(x, num_at, den_at, tok);
-        let (post_on, sum_on, silu): (pred, pred, pred);
+        let (gain_on, post_on, sum_on, silu): (pred, pred, pred, pred);
         if EXTENDED {
+            flag::<{ AFTER_GAIN }>(gain_on, mask);
             flag::<{ POST_ADD }>(post_on, mask);
             flag::<{ OPERAND_SUM }>(sum_on, mask);
             flag::<{ USE_SILU }>(silu, mask);
@@ -1260,6 +1289,7 @@ pub mod kernels {
                 pre_on,
                 branch_on,
                 down_on,
+                gain_on,
                 post_on,
                 silu,
                 zero,
@@ -2304,6 +2334,21 @@ pub mod kernels {
         label(done);
     }
 
+    fn post_residual_adjoint(
+        g: [f32; 32],
+        x: [f32; 32],
+        write: [f32; 32],
+        skip_scale: [f32; 4],
+        scale: f32,
+        channel_mean: f32,
+    ) {
+        let inv: [f32; 4];
+        projected_residual(x, write, skip_scale, scale);
+        quad_norm(inv, x, channel_mean);
+        scale_rows(x, inv);
+        adjoint(g, x, inv, channel_mean);
+    }
+
     /// Recompute the inner activations, then backpropagate through both rectangular projections.
     /// `rows` and `layer` are the saved rows and the fragments of the layer, and `base` the shared
     /// memory of the block. The gradients of the matrices are left there, and added to what it has
@@ -2320,6 +2365,7 @@ pub mod kernels {
         pre_on: pred,
         branch_on: pred,
         down_on: pred,
+        gain_on: pred,
         post_on: pred,
         silu: pred,
         idle: pred,
@@ -2371,6 +2417,7 @@ pub mod kernels {
             let recompute: pred;
             if EXTENDED {
                 or.pred(recompute, down_on, post_on);
+                or.pred(recompute, recompute, gain_on);
             } else {
                 or.pred(recompute, down_on, down_on);
             }
@@ -2388,18 +2435,35 @@ pub mod kernels {
             scale_rows(write, down_scale);
             label(raw_down);
             if EXTENDED {
-                if !post_on {
-                    bra.uni(no_post_adjoint);
+                if !gain_on {
+                    bra.uni(raw_gain);
                 }
-                let post_scale: [f32; 4];
-                projected_residual(x, write, skip_scale, scale);
-                quad_norm(post_scale, x, channel_mean);
-                scale_rows(x, post_scale);
-                adjoint(g, x, post_scale, channel_mean);
+                let (added, gain_scale): ([f32; 32], [f32; 4]);
+                normalize_scaled_write(added, gain_scale, write, scale, channel_mean);
+                if !post_on {
+                    bra.uni(gain_adjoint);
+                }
+                let one: f32;
+                mov.f32(one, 1.0);
+                post_residual_adjoint(g, x, added, skip_scale, one, channel_mean);
+                label(gain_adjoint);
+                for j in 0..32 {
+                    mov.f32(dwrite[j], g[j]);
+                }
+                adjoint(dwrite, added, gain_scale, channel_mean);
+                for j in 0..32 {
+                    mul.rn.f32(dwrite[j], dwrite[j], scale);
+                }
+                bra.uni(branch_done);
+                label(raw_gain);
+                if !post_on {
+                    bra.uni(branch_done);
+                }
+                post_residual_adjoint(g, x, write, skip_scale, scale, channel_mean);
                 for j in 0..32 {
                     mul.rn.f32(dwrite[j], g[j], scale);
                 }
-                label(no_post_adjoint);
+                label(branch_done);
             }
             if !down_on {
                 bra.uni(no_write);
@@ -3220,8 +3284,9 @@ pub mod kernels {
         flag::<{ DOWN_OUTPUT }>(down_on, mask);
         flag::<{ HIDDEN }>(hidden_on, mask);
         flag::<{ LOGITS }>(logits_on, mask);
-        let (post_on, sum_on, silu): (pred, pred, pred);
+        let (gain_on, post_on, sum_on, silu): (pred, pred, pred, pred);
         if EXTENDED {
+            flag::<{ AFTER_GAIN }>(gain_on, mask);
             flag::<{ POST_ADD }>(post_on, mask);
             flag::<{ OPERAND_SUM }>(sum_on, mask);
             flag::<{ USE_SILU }>(silu, mask);
@@ -3312,6 +3377,7 @@ pub mod kernels {
                 pre_on,
                 branch_on,
                 down_on,
+                gain_on,
                 post_on,
                 silu,
                 zero,
@@ -3459,6 +3525,7 @@ pub mod kernels {
             pre_on,
             branch_on,
             down_on,
+            gain_on,
             post_on,
             silu,
             idle,

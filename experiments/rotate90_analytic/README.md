@@ -871,7 +871,7 @@ for depth in 256 128 512; do
 done
 ```
 
-The extended width-64 grid adds two independent RMSNorm sites and a choice
+The extended width-64 grid adds three independent RMSNorm sites and a choice
 of activation.
 
 | Bit value | Choice when enabled |
@@ -879,17 +879,22 @@ of activation.
 | 1024 | Normalize the full sum after every residual addition |
 | 2048 | Normalize `E[a] + J(E[b])` once before the stack |
 | 4096 | Use SiLU in every layer |
+| 8192 | Normalize the branch after multiplying it by the residual gain |
 
 The previous skip switch continues to normalize only the skip operand before
-addition. The original projected command with no mask IDs still sweeps its
+addition. Bit 8192 adds `RMSNorm(gain * write)` to that operand, where
+`write` includes the norm selected by bit 512. The original projected
+command with no mask IDs still sweeps its
 1,024 ReLU masks. At width 64 it also accepts explicit expanded IDs from 0
-through 8,191. Bits 16 and 32 then refer to the sites before and after the
+through 16,383. Bits 16 and 32 then refer to the sites before and after the
 selected activation.
 
-The grid command runs all 4,096 normalization masks for each pair of depth
-(128, 256, 512) and activation (ReLU, SiLU), for 24,576 configurations at the
-given seed. The default budget is 1,000 updates per mask. The six output
-directories are restartable and use the residual gain for their own depth.
+The grid takes the raw operand rows and tests the joint input norm after
+their sum. It runs all 2,048 settings of the remaining 11 normalization
+sites for each pair of depth (128, 256, 512) and activation (ReLU, SiLU),
+for 12,288 configurations at the given seed. The default budget is 1,000
+updates per mask. The six output directories are restartable and use the
+residual gain for their own depth.
 The grid saves learning curves and results. Use the explicit mask command
 to save a best-weight checkpoint for a selected configuration.
 The budget is a screening endpoint and defines which runs can reach 100%
@@ -899,7 +904,7 @@ in this grid.
 cd experiments/rotate90_analytic
 cargo build --release --locked
 target/release/rotate90-analytic capri-projected-norms-grid 11 \
-    runs/capri-projected-norms-grid-s11-cap1000
+    runs/capri-projected-joint-input-grid-s11-cap1000
 ```
 
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.

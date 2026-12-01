@@ -177,23 +177,27 @@ pub(crate) fn run_projected_norms(
 
 pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) -> Result<()> {
     for depth in [128, 256, 512] {
-        for (activation, masks) in [
-            ("relu", 0..Placement::SILU),
-            ("silu", Placement::SILU..Placement::PROJECTED_EXTENDED_COUNT),
-        ] {
+        for (name, activation) in [("relu", 0), ("silu", Placement::SILU)] {
             run_projected(
                 depth.try_into()?,
                 seed,
                 cap,
-                &directory.join(format!("d{depth}-{activation}")),
+                &directory.join(format!("d{depth}-{name}")),
                 64,
-                &masks.collect::<Vec<_>>(),
+                &projected_grid_masks(activation),
                 true,
                 false,
             )?;
         }
     }
     Ok(())
+}
+
+pub(super) fn projected_grid_masks(activation: u16) -> Vec<u16> {
+    let fixed = Placement::NUMERATOR | Placement::DENOMINATOR | Placement::SILU;
+    (0..Placement::PROJECTED_EXTENDED_COUNT)
+        .filter(|&mask| mask & fixed == activation)
+        .collect()
 }
 
 pub(super) fn run_projected(
@@ -215,6 +219,7 @@ pub(super) fn run_projected(
     let extended = masks
         .last()
         .is_some_and(|&mask| mask >= Placement::PROJECTED_COUNT);
+    let after_gain = masks.iter().any(|&mask| Placement(mask).has(Placement::AFTER_GAIN));
     let layout = if extended {
         stacks::Layout::Projected64Extended
     } else {
@@ -222,7 +227,9 @@ pub(super) fn run_projected(
     };
     let (version, score_every, forward) = if fused {
         (
-            if extended {
+            if after_gain {
+                "rotate90-capri-projected-fused-v5"
+            } else if extended {
                 "rotate90-capri-projected-fused-v4"
             } else {
                 "rotate90-capri-projected-fused-v3"
@@ -248,7 +255,7 @@ pub(super) fn run_projected(
             depth: Some(depth),
             width: Width::FULL,
             projected_width: Some(ffn_width),
-            extended_projected: extended,
+            projected_columns: report::projected_columns(extended, after_gain),
             save_checkpoints,
             total: masks.len().try_into()?,
             optimizer: report::adamw_description(OPTIMIZER),
@@ -390,7 +397,7 @@ pub(crate) fn run_sgd(
                 depth: Some(depth),
                 width: Width::W64,
                 projected_width: None,
-                extended_projected: false,
+                projected_columns: &[],
                 save_checkpoints: true,
                 total: 1,
                 optimizer: sgd_description(learning_rate),
@@ -579,7 +586,7 @@ fn run(
             depth: Some(depth),
             width: shape.width,
             projected_width: None,
-            extended_projected: false,
+            projected_columns: &[],
             save_checkpoints: true,
             total,
             optimizer: match shape.update {

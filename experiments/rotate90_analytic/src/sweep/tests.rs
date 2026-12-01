@@ -31,6 +31,23 @@ fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
 }
 
 #[test]
+fn projected_grid_pairs_activations_with_joint_input_only() {
+    let relu = depth::projected_grid_masks(0);
+    let silu = depth::projected_grid_masks(Placement::SILU);
+    assert_eq!(relu.len(), 2048);
+    assert_eq!(silu.len(), relu.len());
+    assert!(relu.windows(2).all(|pair| pair[0] < pair[1]));
+    let input = Placement::NUMERATOR | Placement::DENOMINATOR;
+    for (&r, &s) in relu.iter().zip(&silu) {
+        assert_eq!(r & (input | Placement::SILU), 0);
+        assert_eq!(s, r | Placement::SILU);
+    }
+    for bit in [Placement::OPERAND_SUM, Placement::AFTER_GAIN] {
+        assert_eq!(relu.iter().filter(|&&mask| mask & bit != 0).count(), 1024);
+    }
+}
+
+#[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
     let dir = test_directory()?;
@@ -40,7 +57,8 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
                 activation,
                 activation | Placement::POST_ADD,
                 activation | Placement::OPERAND_SUM,
-                activation | Placement::POST_ADD | Placement::OPERAND_SUM,
+                activation | Placement::AFTER_GAIN,
+                activation | Placement::POST_ADD | Placement::OPERAND_SUM | Placement::AFTER_GAIN,
             ];
             let run = dir.join(format!("d{depth}-a{activation}"));
             let train = || {
@@ -48,7 +66,13 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
             };
             train()?;
             let summary = fs::read_to_string(run.join("summary.csv"))?;
-            assert!(summary.lines().next().unwrap().ends_with(",post_add,operand_sum,silu"));
+            assert!(
+                summary
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .ends_with(",post_add,operand_sum,silu,after_gain")
+            );
             assert_eq!(summary.lines().count(), 1 + masks.len());
             assert!(fs::read_to_string(run.join("protocol.txt"))?.contains("save_checkpoints=false"));
             for mask in masks {

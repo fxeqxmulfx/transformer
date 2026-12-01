@@ -146,12 +146,28 @@ fn read_curve(
     Ok(stats)
 }
 
+pub(super) fn projected_columns(extended: bool, after_gain: bool) -> &'static [(&'static str, u16)] {
+    const COLUMNS: &[(&str, u16)] = &[
+        ("down_output", Placement::DOWN_OUTPUT),
+        ("post_add", Placement::POST_ADD),
+        ("operand_sum", Placement::OPERAND_SUM),
+        ("silu", Placement::SILU),
+        ("after_gain", Placement::AFTER_GAIN),
+    ];
+    if after_gain {
+        COLUMNS
+    } else if extended {
+        &COLUMNS[..COLUMNS.len() - 1]
+    } else {
+        &COLUMNS[..1]
+    }
+}
+
 pub(super) fn summary(
     directory: &Path,
     completed: &[(Placement, Stats)],
     depth: Option<NonZeroU16>,
-    projected: bool,
-    extended: bool,
+    projected_columns: &[(&str, u16)],
 ) -> Result<()> {
     let mut text = format!(
         "mask,numerator,denominator,ffn_input,skip,pre_relu,branch,hidden,class,logits,{STATS_HEADER}"
@@ -159,11 +175,8 @@ pub(super) fn summary(
     if depth.is_some() {
         text.push_str(",nonfinite_at");
     }
-    if projected {
-        text.push_str(",down_output");
-    }
-    if extended {
-        text.push_str(",post_add,operand_sum,silu");
+    for &(column, _) in projected_columns {
+        write!(text, ",{column}")?;
     }
     text.push('\n');
     for &(mask, stats) in completed {
@@ -178,13 +191,8 @@ pub(super) fn summary(
                 write!(text, "{step}")?;
             }
         }
-        if projected {
-            write!(text, ",{}", u8::from(mask.has(Placement::DOWN_OUTPUT)))?;
-        }
-        if extended {
-            for bit in [Placement::POST_ADD, Placement::OPERAND_SUM, Placement::SILU] {
-                write!(text, ",{}", u8::from(mask.has(bit)))?;
-            }
+        for &(_, bit) in projected_columns {
+            write!(text, ",{}", u8::from(mask.has(bit)))?;
         }
         text.push('\n');
     }
@@ -200,7 +208,7 @@ pub(super) fn progress(output: &Output<'_>, running: Option<&[(Placement, Stats)
         depth,
         width,
         projected_width,
-        extended_projected: _,
+        projected_columns: _,
         save_checkpoints: _,
         total,
         optimizer,

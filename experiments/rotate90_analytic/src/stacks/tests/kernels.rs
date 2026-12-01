@@ -191,7 +191,7 @@ fn gpu_train_projected_matches_plain_rust() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_extended_masks_match_plain_rust() -> Result<()> {
-    let masks: Vec<_> = (0..8)
+    let masks: Vec<_> = (0..16)
         .flat_map(|choice| {
             let added = choice * Placement::POST_ADD;
             [added, added | (Placement::PROJECTED_COUNT - 1)]
