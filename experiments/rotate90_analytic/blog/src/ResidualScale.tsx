@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   afterResidualGain, combinedInputNorm, compareMaskBit, downOutputNorm, embeddingNormBits, ffnInputNorm,
-  finalStateNorm, logitsNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
+  finalStateNorm, logitsNorm, noResidualGain, postAdditionNorm, postReluNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -11,6 +11,10 @@ const epsilon = 1e-5;
 
 function normalizedRms(rms: number) {
   return rms / Math.sqrt(rms ** 2 + epsilon);
+}
+
+function normalizeCoordinate(value: number) {
+  return value / Math.sqrt(epsilon + value ** 2 / 32);
 }
 
 function DepthControl({ depth, onChange }: { depth: SweepDepth; onChange: (depth: SweepDepth) => void }) {
@@ -283,7 +287,6 @@ function NormalizedFfnInput() {
 
 function NormalizedOperandSum() {
   const [amplitude, setAmplitude] = useState(0.5);
-  const normalizeCoordinate = (value: number) => value / Math.sqrt(epsilon + value ** 2 / 32);
   const scores = (input: number): readonly [number, number] =>
     [amplitude * input, amplitude * normalizeCoordinate(input) / 8];
 
@@ -296,6 +299,23 @@ function NormalizedOperandSum() {
       </label>
       <TwoClassLogits off={scores(amplitude)} on={scores(normalizeCoordinate(amplitude))}
         label="Operand-sum RMSNorm readout comparison" />
+    </figure>
+  );
+}
+
+function NormalizedAfterRelu() {
+  const [downWeight, setDownWeight] = useState(0.01);
+  const off = normalizeCoordinate(downWeight / 2) / 16;
+  const on = normalizeCoordinate(downWeight * normalizeCoordinate(0.5)) / 16;
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Which class wins with the activation RMSNorm on?</figcaption>
+      <label className="analysis-slider">Down weight · {downWeight.toFixed(3)}
+        <input type="range" min="0" max="0.04" step=".001" value={downWeight}
+          onChange={(event) => setDownWeight(Number(event.target.value))} />
+      </label>
+      <TwoClassLogits off={[0.25, off]} on={[0.25, on]} label="Post-ReLU RMSNorm readout comparison" />
     </figure>
   );
 }
@@ -416,6 +436,16 @@ const comparisons = {
     ...fullSweep(combinedInputNorm),
     Figure: NormalizedOperandSum,
     heading: "Operand-sum RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: undefined,
+  },
+  afterRelu: {
+    ...fullSweep(postReluNorm),
+    Figure: NormalizedAfterRelu,
+    heading: "Post-ReLU RMSNorm results by depth",
     clear: "RMSNorm off",
     set: "RMSNorm on",
     clearText: "with RMSNorm off",

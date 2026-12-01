@@ -10,8 +10,10 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.ProjectedAfterReluNorm
 public import Transformer.Rotate90.Scale.ProjectedFfnInputNorm
 public import Transformer.Rotate90.Scale.ProjectedFirstEight
+public import Transformer.Rotate90.Scale.ProjectedFirstEleven
 public import Transformer.Rotate90.Scale.ProjectedFinalNorm
 public import Transformer.Rotate90.Scale.ProjectedFirstNine
 public import Transformer.Rotate90.Scale.ProjectedFirstSeven
@@ -127,6 +129,9 @@ incoming residual state directly and with the same depth-scaled write budget.
 Operand-sum RMSNorm changes the initial state and can change the
 prediction with Down-output RMSNorm held on. The joint steps 1–10 start
 mask 675 from the direct sum of its normalized operand reads after rotation.
+Post-ReLU RMSNorm scales the activations entering Down and can change the
+prediction with Down-output RMSNorm enabled. The joint steps 1–11 admit
+only masks 675 and 691, which differ at the pre-ReLU normalization.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

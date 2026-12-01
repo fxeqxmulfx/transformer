@@ -12,6 +12,8 @@ import leanFfnInput from "../../../../src/Transformer/Rotate90/Scale/ProjectedFf
 import leanFirstNine from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstNine.lean?url&no-inline";
 import leanOperandSum from "../../../../src/Transformer/Rotate90/Scale/ProjectedOperandSumNorm.lean?url&no-inline";
 import leanFirstTen from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstTen.lean?url&no-inline";
+import leanAfterRelu from "../../../../src/Transformer/Rotate90/Scale/ProjectedAfterReluNorm.lean?url&no-inline";
+import leanFirstEleven from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstEleven.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -19,7 +21,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 26,
+  minutes: 28,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -240,6 +242,35 @@ export const normalizationOrder: Article = {
       sources: [
         { label: "Lean proof of the operand-sum effect", href: leanOperandSum },
         { label: "Lean proof for steps 1–10 and the four retained masks", href: leanFirstTen },
+      ],
+    },
+    {
+      title: "Step 11. Should we normalize the output of ReLU?",
+      paragraphs: [
+        "Suppose ReLU leaves just one active coordinate, with value ½. A Down weight of 1/100 sends 0.005 to the second coordinate of the residual stream. We already have an RMSNorm after Down. If we add another one before Down, can the prediction change?",
+        "Call the ReLU output a and the raw Down write w = Da, where D is the Down projection. Bit 32 sends a/d to Down, with d = √(RMS(a)² + ε) and ε = 10⁻⁵. Down is linear, so its raw write becomes w/d. The same positive divisor applies to every activation and the zero coordinates stay zero.",
+        "We flip just bit 32 in each training pair. On the four masks compatible with steps 1–10, three depths and ten seeds give 60 pairs at the 10,000-update cutoff.",
+      ],
+      table: {
+        caption: "Runs reaching 100% by 10,000 updates with steps 1–10 fixed",
+        headings: ["Depth", "Pairs", "Post-ReLU RMSNorm off", "Post-ReLU RMSNorm on"],
+        rows: [
+          ["32", "20", "20", "20"],
+          ["64", "20", "17", "18"],
+          ["128", "20", "16", "18"],
+          ["All", "60", "53", "56"],
+        ],
+      },
+      residualComparison: "afterRelu",
+      closingParagraphs: [
+        "With Down RMSNorm on, the write before scale is w/√(ε + RMS(w)²) if bit 32 is off. With the bit on, the write entering that RMSNorm is w/d and its squared RMS is RMS(w)²/d². Multiplying the two denominators gives √(εd² + RMS(w)²). The factor d therefore changes the epsilon term, which matters when the write is small.",
+        "Take input 0 / 1 in a width-32, depth-32 model with tied rows (½, 0, …) and (0, ½, …) for classes 0 and 2, and zero for the other rows. Let 31 blocks add nothing and the last Up copy the first coordinate to the one active unit. Keep the depth gain 1/8 and Down-output RMSNorm, and hold the other normalization sites off. The skip gives class 0 a score of ¼ in both settings.",
+        "For a single nonzero coordinate y ≥ 0, its value after RMSNorm is R(y) = y/√(ε + y²/32). Squaring the comparison with 4 gives R(y) > 4 exactly when y² > 32ε. With bit 32 off, Down writes 0.005 before its own RMSNorm, and 0.005² < 32ε. The second coordinate after scale is below ½ and class 0 wins. With bit 32 on, the activation becomes R(½) > 4, so the raw Down write is above 0.04. Its square exceeds 32ε, and the scaled, normalized second coordinate exceeds ½. Class 2 now wins.",
+        "The longer runs favor turning on bit 32 at both settings of pre-ReLU RMSNorm. With pre-ReLU RMSNorm off, mask 643 gives 27 perfect runs and 675 gives 28. With it on, mask 659 gives 26 and 691 gives 28. We enable bit 32. The two masks that pass all eleven steps are 675 and 691, which differ at bit 16 before ReLU.",
+      ],
+      sources: [
+        { label: "Lean proof of the post-ReLU effect", href: leanAfterRelu },
+        { label: "Lean proof for steps 1–11 and the two retained masks", href: leanFirstEleven },
       ],
     },
   ],
