@@ -11,6 +11,7 @@ public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.ProjectedModel
+public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
 public import Transformer.Rotate90.Scale.ProjectedSkip
 public import Transformer.Rotate90.Scale.Sharp
 public import Transformer.Rotate90.SiLU.FirstHit
@@ -99,6 +100,8 @@ RMSNorm directly after Down bounds the local RMS before and after scale
 and can change the predicted class even with unit residual gain.
 Skip RMSNorm modifies only the skip operand at a common input and can
 change the predicted class in a width-32 projected model.
+Post-addition RMSNorm preserves logit order in the otherwise unnormalized
+ReLU stack, and can change the prediction with FFN-input RMSNorm held on.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

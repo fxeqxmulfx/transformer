@@ -29,7 +29,7 @@ export interface Article {
       readonly headings: readonly string[];
       readonly rows: readonly (readonly string[])[];
     };
-    readonly source?: { readonly label: string; readonly href: string };
+    readonly sources?: readonly { readonly label: string; readonly href: string }[];
   }[];
 }
 

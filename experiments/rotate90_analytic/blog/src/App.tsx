@@ -128,7 +128,9 @@ function Reader({ article, send }: { article: Article; send: Send }) {
             {section.divisionTable && <DivisionTable />}
             {section.residualComparison && <ResidualComparison kind={section.residualComparison} />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
+            {section.sources?.map(({ label, href }) => (
+              <p className="article-source" key={href}><a href={href}>{label}</a></p>
+            ))}
           </section>
         );
       })}

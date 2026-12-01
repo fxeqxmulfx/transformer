@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, skipNorm, sweepDepths } from "./mask-results.ts";
+import {
+  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
+} from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 const number = new Intl.NumberFormat("en");
@@ -72,19 +74,40 @@ function ScaledUpdate() {
   );
 }
 
-function NormalizedAdditionOperand({ operand }: { operand: "write" | "skip" }) {
-  const skip = operand === "skip";
-  const [rms, setRms] = useState(skip ? 2 : 0.125);
+const additionOperands = {
+  write: {
+    inputRms: 0.125,
+    caption: "How large is the update at the addition?",
+    input: "RMS entering post-scale RMSNorm",
+    output: "RMS at addition",
+  },
+  skip: {
+    inputRms: 2,
+    caption: "How large is the skip at the addition?",
+    input: "Incoming state RMS",
+    output: "Skip RMS at addition",
+  },
+  sum: {
+    inputRms: 2,
+    caption: "What RMS does the next block receive?",
+    input: "Residual sum RMS",
+    output: "State RMS after addition",
+  },
+};
+
+function NormalizedAdditionOperand({ operand }: { operand: keyof typeof additionOperands }) {
+  const { inputRms, caption, input, output } = additionOperands[operand];
+  const [rms, setRms] = useState(inputRms);
   return (
     <figure className="analysis-figure">
-      <figcaption>{skip ? "How large is the skip at the addition?" : "How large is the update at the addition?"}</figcaption>
-      <label className="analysis-slider">{skip ? "Incoming state RMS" : "RMS entering post-scale RMSNorm"} · {rms.toFixed(3)}
+      <figcaption>{caption}</figcaption>
+      <label className="analysis-slider">{input} · {rms.toFixed(3)}
         <input type="range" min="0" max={maximumRms} step=".001" value={rms}
           onChange={(event) => setRms(Number(event.target.value))} />
       </label>
       <UpdateSizeTable input={rms} rows={[["RMSNorm off", rms], ["RMSNorm on", normalizedRms(rms)]]}
-        outputLabel={skip ? "Skip RMS at addition" : "RMS at addition"} />
-      {skip && <p className="analysis-note">The FFN write has RMS 0.25 in both cases.</p>}
+        outputLabel={output} />
+      {operand === "skip" && <p className="analysis-note">The FFN write has RMS 0.25 in both cases.</p>}
     </figure>
   );
 }
@@ -170,6 +193,16 @@ const comparisons = {
     clearText: "with RMSNorm off",
     setText: "with RMSNorm on",
     rank: "the fourth-largest gap among the switches",
+  },
+  afterAddition: {
+    ...fullSweep(postAdditionNorm),
+    Figure: () => <NormalizedAdditionOperand operand="sum" />,
+    heading: "Post-addition RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the fifth-largest gap among the switches",
   },
 };
 

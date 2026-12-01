@@ -2,6 +2,8 @@ import type { Article } from "./articles.ts";
 import leanProof from "../../../../src/Transformer/Rotate90/Scale/ProjectedModel.lean?url&no-inline";
 import leanForward from "../../../../src/Transformer/Rotate90/Scale/ProjectedForward.lean?url&no-inline";
 import leanSkip from "../../../../src/Transformer/Rotate90/Scale/ProjectedSkip.lean?url&no-inline";
+import leanPostNorm from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNorm.lean?url&no-inline";
+import leanPostNormWitness from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNormWitness.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -9,7 +11,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 12,
+  minutes: 15,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -54,7 +56,7 @@ export const normalizationOrder: Article = {
         "Now suppose we can change the weights. For any fixed mask whose Down output goes straight into the multiplier, call the row entering Down h and its matrix D. The scaled write is g(hD) = h(gD). With scale off, multiplying every Down matrix by g therefore gives the same update at the first block. Both models enter the next block in the same state, so the same argument applies there. It carries all the way to the tied readout, even if the mask applies more operations after the multiplier.",
         "The gain is positive, so dividing every Down matrix by g reverses the change of weights. In exact real arithmetic these masks can represent the same functions either way, even though a single set of weights can predict different answers. The paired runs start from the same weights and reach 100% more often with scale on, so we keep it on.",
       ],
-      source: { label: "Lean proof", href: leanForward },
+      sources: [{ label: "Lean proof", href: leanForward }],
     },
     {
       title: "Step 2. Should we normalize after scale?",
@@ -69,7 +71,7 @@ export const normalizationOrder: Article = {
         "With the node on, only one of the 32 coordinates in the write is nonzero, so its squared RMS is (¼)²/32 = 1/512. RMSNorm divides that write by √(1/512 + 10⁻⁵). The tied readout gives token 2 a score of (¼)/√(1/512 + 10⁻⁵) ≈ 5.64. The skip still gives token 0 a score of 1, and all other scores are zero. Token 2 now wins.",
         "For any input to a block, the normalized write's squared RMS is below 1 because ε is positive. The example shows why a cap on the write's RMS can still let a small write overtake the skip at readout. In the full sweep, more paired runs reached 100% with this RMSNorm off. We leave it off.",
       ],
-      source: { label: "Lean proof", href: leanProof },
+      sources: [{ label: "Lean proof", href: leanProof }],
     },
     {
       title: "Step 3. Should we normalize the Down output?",
@@ -84,7 +86,7 @@ export const normalizationOrder: Article = {
         "Let the first 31 blocks write zero. In the last block, Up copies the first coordinate, ReLU passes it through, and Down writes ½e₂. The tied readout scores token 0 at 1 and token 2 at ½ when Down's RMSNorm is off. With it on, the write's squared RMS before normalization is (½)²/32 = 1/128. Token 2 now scores (½)/√(1/128 + 10⁻⁵) ≈ 5.65. Token 0 still scores 1, and every other token scores zero. The prediction changes from token 0 to token 2.",
         "The two models in the example differ only at Down's RMSNorm. Across the paired training runs, enabling this switch yields more perfect runs at each depth. We choose to enable it.",
       ],
-      source: { label: "Lean proof", href: leanProof },
+      sources: [{ label: "Lean proof", href: leanProof }],
     },
     {
       title: "Step 4. Should we normalize the skip path?",
@@ -100,7 +102,27 @@ export const normalizationOrder: Article = {
         "With the skip norm on, its divisor in that last block is √(ε + 4p²/32) = √(4 − 3ε), which is greater than 4/3. So the score of token 0 drops below (3/2)p², while token 2 still scores (3/2)p². All other tokens score zero. The model now predicts token 2 at the same weights.",
         "More paired runs reach perfect accuracy with this switch off at every tested depth. We leave the skip RMSNorm off.",
       ],
-      source: { label: "Lean proof", href: leanSkip },
+      sources: [{ label: "Lean proof", href: leanSkip }],
+    },
+    {
+      title: "Step 5. Should we normalize the residual sum?",
+      paragraphs: [
+        "The skip brings (2, 0) and the FFN writes (0, 1). The residual addition gives (2, 1). Now put RMSNorm just after that addition. Can the second coordinate become larger than the first?",
+        "Let u be the sum and r its RMS. The switch replaces u by u/√(r² + ε), with ε = 10⁻⁵. Both coordinates share the same positive divisor, so the first coordinate is still twice the second. The next block sees a new RMS, r/√(r² + ε). Try the figure with a sum below RMS 1 and then above it.",
+        "For the training comparison, flip only bit 1024. Each pair shares its depth, seed and all other switches. We count every pair in the full sweep.",
+      ],
+      residualComparison: "afterAddition",
+      closingParagraphs: [
+        "Does preserving direction in one block preserve the model's answer? Suppose every other RMSNorm switch is off. If you multiply the input of a block by a positive number, its linear projections, ReLU and residual addition all pass that factor through. So if the two models enter a block with states that are positive multiples of one another, they leave it that way too. They start at the same state, so this holds all the way to the tied readout. All logits for the input are multiplied by one positive factor and their order stays the same.",
+        "For a different example, hold FFN-input RMSNorm on in both models. The only other RMSNorm site in play is the switch after addition. Take 32 channels, 32 blocks and unit gain. Let p = √(32(1 − ε)). Give token 0 the embedding p e₁, token 2 the embedding p e₂ along the second coordinate, and every other token the zero row. For input 0 / 1, the state starts at p e₁ and has squared RMS 1 − ε. The first 30 blocks write zero, so this state stays fixed with either setting.",
+        "Choose the penultimate block to copy the first coordinate back into the same coordinate through its FFN. Its input RMSNorm has divisor 1, so the block's residual sum is 2p e₁. The last block receives a e₁, where a = 2p with the switch off and a = 2p/√(4 − 3ε) with it on.",
+        "In the last block, let the FFN write (3/2)(a/d)e₂, where d = √(ε + a²/32) is the divisor at the FFN input. The ratio of token 2's score to token 0's score is (3/2)/d. With the switch off, d = √(4 − 3ε) > 3/2 and token 0 wins. With it on, the incoming state has RMS below 1, so d < √(1 + ε) < 3/2 and token 2 wins. The last post-addition RMSNorm multiplies both scores by the same positive factor and keeps their order.",
+        "The paired sweep gives fewer perfect runs with post-addition RMSNorm on at every tested depth. We leave this switch off.",
+      ],
+      sources: [
+        { label: "Lean proof of logit order", href: leanPostNorm },
+        { label: "Lean proof of the prediction change", href: leanPostNormWitness },
+      ],
     },
   ],
 };
