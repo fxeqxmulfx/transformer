@@ -155,7 +155,8 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "At a fixed input and weights, the final-state divisor is positive and shared by every class. Thus every score comparison and every tie is preserved. The second coordinate in the example changes the divisor despite contributing nothing to the dot products. Softmax can give the winning answer a different probability.",
         "What if the logits also pass through their own RMSNorm? Keep that setting fixed and let m be the mean of the squares of the raw scores zⱼ. With final-state RMSNorm off, each output score is zⱼ/√(ε + m). With it on, the logits enter the second RMSNorm as zⱼ/d, with mean square m/d². The two divisors multiply to d√(ε + m/d²) = √(εd² + m). The output is therefore zⱼ/√(εd² + m). Both denominators are positive, so this case also preserves the ordering. The final-state divisor persists in the epsilon term.",
-        "More runs reach perfect accuracy with bit 64 set across the full sweep. For mask 675, setting that bit alone gives mask 739. By 1,000 updates, 675 reaches 100% in eight of the nine matched runs and 739 in three. We keep bit 64 clear to retain mask 675.",
+        "At 1,000 updates, more runs reach 100% with final-state RMSNorm on across the full sweep. In the matched pair with mask 675, turning on bit 64 gives mask 739. Mask 675 reaches 100% in eight of nine runs and 739 in three. That makes the choice hard to settle from the short sweep.",
+        "For the follow-up we keep the 64 ReLU masks compatible with steps 1–6 and raise the budget to 10,000 updates. That gives 32 mask pairs, with only bit 64 changing within each pair. The first 32 masks tested at the longer budget have bit 64 clear.",
       ],
       sources: [{ label: "Lean proof", href: leanFinalState }],
     },
