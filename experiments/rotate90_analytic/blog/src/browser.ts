@@ -9,16 +9,9 @@ function titleFor(route: Route) {
 }
 
 export function startBrowser(host: Window) {
-  function replaceArticleHash(route: Route) {
-    if (route.page !== "article") return;
-    const hash = routeToHash(route);
-    if (host.location.hash !== hash) host.history.replaceState(null, "", hash);
-  }
-
   const initial = initialState(host.location.hash);
   const store = createStore(initial);
   let readingLocation = false;
-  replaceArticleHash(initial.route);
   host.document.title = titleFor(initial.route);
 
   store.subscribe(({ route }, previous) => {
@@ -35,7 +28,6 @@ export function startBrowser(host: Window) {
     readingLocation = true;
     try {
       store.send({ type: "location-changed", hash: host.location.hash });
-      replaceArticleHash(store.getState().route);
     } finally {
       readingLocation = false;
     }
