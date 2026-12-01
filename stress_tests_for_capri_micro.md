@@ -11,79 +11,80 @@ column means every minimum decodes all held-out labels correctly.
 [Original splits](experiments/convex_stress_arithmetic_data/README.md) ·
 [Flat Spectrum PT6](review/flat_spectrum.md#pt6-the-same-half-against-m)
 
-The capri-micro column records observed attainment of 100% held-out accuracy
-for hidden width 128, depth 16, and FFN width 512. **Unmeasured** means no
-matching run is recorded. The saved mask-675 division runs use hidden width 32.
-[Saved capri-micro runs](experiments/rotate90_analytic/README.md#normalization-across-the-projected-ffn)
+The capri-micro columns record first attainment of each held-out accuracy
+threshold for W128/D16/FFN×4 (FFN width 512). **Unmeasured** means no matching
+run is recorded. Division uses the 400-epoch baseline on seed-specific halves
+with 4,656 held-out pairs per seed. Epochs are listed in seed order 11, 17, 23.
+The local record is `experiments/rotate90_analytic/runs/capri-micro-w128-d16-ffn512/baseline.csv`.
 
-| Case | Exact / effective rank | Nuclear-norm recovery (additive) | Nuclear-norm recovery (other encoding) | capri-micro W128–D16–FFN×4 |
-| --- | ---: | --- | --- | --- |
-| `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured |
-| `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured |
-| `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | Unmeasured |
-| `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | Unmeasured |
-| `arithmetic-add` | 1 / 1 | 100% | — | Unmeasured |
-| `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | Unmeasured |
-| `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | Unmeasured |
-| `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured |
-| `arithmetic-cube-plus` | 1 / 1 | 100% | — | Unmeasured |
-| `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | Unmeasured |
-| `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured |
-| `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured |
-| `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | Unmeasured |
-| `arithmetic-half-sum` | 1 / 1 | 100% | — | Unmeasured |
-| `arithmetic-max` | 97 / 3.20 | Kernel miss | — | Unmeasured |
-| `arithmetic-mixed` | 48 / 30.14 | Kernel miss | — | Unmeasured |
-| `arithmetic-mul` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured |
-| `arithmetic-parity-cubic` | 97 / 96.90 | Kernel miss | — | Unmeasured |
-| `arithmetic-parity-cubic-blind` | 97 / 53.64 | Kernel miss | — | Unmeasured |
-| `arithmetic-perm-add` | 96 / 72.68 | Kernel miss | — | Unmeasured |
-| `arithmetic-quadratic` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-quadratic-linear` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-random` | 97 / 70.16 | Kernel miss | — | Unmeasured |
-| `arithmetic-square-product` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-square-sum` | 1 / 1 | 100% | — | Unmeasured |
-| `arithmetic-square-times` | 49 / 48.92 | Kernel miss | `χ` 100% | Unmeasured |
-| `arithmetic-sub` | 1 / 1 | 100% | — | Unmeasured |
-| `arithmetic-sum-cube` | 97 / 67.87 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-interval` | 97 / 1.26 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-interval-12` | 97 / 1.57 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-interval-2` | 97 / 1.39 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-interval-4` | 97 / 1.48 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-interval-8` | 97 / 1.56 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow12` | 97 / 84.89 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow16` | 97 / 84.93 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow24` | 97 / 64.64 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow32` | 97 / 94.36 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow4` | 97 / 77.22 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow48` | 97 / 2.65 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow6` | 97 / 82.98 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | Unmeasured |
-| `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured |
-| `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | Unmeasured |
-| `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured |
-| `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p17-k0` | 1 / 1 | 100% | — | Unmeasured |
-| `power-division-p17-k2` | 8 / 6.67 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p97-k0` | 1 / 1 | 100% | — | Unmeasured |
-| `power-division-p97-k2` | 48 / 39.71 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p193-k0` | 1 / 1 | 100% | — | Unmeasured |
-| `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | Unmeasured |
-| `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured |
-| `arithmetic-mul-p2-nonunique` | 2 / 25⁄21 | — | `φ(0)=1, φ(1)=9`. Train on the diagonal of `ab mod 2`. 100% at every minimum (infinitely many). | Unmeasured |
-| `two-block-equality` | 2 / 2 | — | Identity encoding of `[⌊a/2⌋ = ⌊b/2⌋]` on `{0,1,2,3}`². Train on the diagonal and `(0,1), (2,3), (0,2), (1,3)`. 100% at the unique minimum. | Unmeasured |
+| Case | Exact / effective rank | Nuclear-norm recovery (additive) | Nuclear-norm recovery (other encoding) | capri-micro 95% | capri-micro 99% | capri-micro 100% |
+| --- | ---: | --- | --- | --- | --- | --- |
+| `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 74, 60, 51 | 3/3 at epochs 122, 97, 93 | 0/3 by epoch 400 (best 4,654/4,656) |
+| `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-add` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | Unmeasured | Unmeasured | Unmeasured |
+| `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cube-plus` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured | Unmeasured | Unmeasured |
+| `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-half-sum` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-max` | 97 / 3.20 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-mixed` | 48 / 30.14 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-mul` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-parity-cubic` | 97 / 96.90 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-parity-cubic-blind` | 97 / 53.64 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-perm-add` | 96 / 72.68 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-quadratic` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-quadratic-linear` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-random` | 97 / 70.16 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-square-product` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-square-sum` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-square-times` | 49 / 48.92 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sub` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-cube` | 97 / 67.87 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-interval` | 97 / 1.26 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-interval-12` | 97 / 1.57 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-interval-2` | 97 / 1.39 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-interval-4` | 97 / 1.48 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-interval-8` | 97 / 1.56 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow12` | 97 / 84.89 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow16` | 97 / 84.93 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow24` | 97 / 64.64 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow32` | 97 / 94.36 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow4` | 97 / 77.22 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow48` | 97 / 2.65 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow6` | 97 / 82.98 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p17-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p17-k2` | 8 / 6.67 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p97-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p97-k2` | 48 / 39.71 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p193-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-mul-p2-nonunique` | 2 / 25⁄21 | — | `φ(0)=1, φ(1)=9`. Train on the diagonal of `ab mod 2`. 100% at every minimum (infinitely many). | Unmeasured | Unmeasured | Unmeasured |
+| `two-block-equality` | 2 / 2 | — | Identity encoding of `[⌊a/2⌋ = ⌊b/2⌋]` on `{0,1,2,3}`². Train on the diagonal and `(0,1), (2,3), (0,2), (1,3)`. 100% at the unique minimum. | Unmeasured | Unmeasured | Unmeasured |
 
 The two rank-two proofs and the original rank checks are in
 `git show d3f57a650:stress_tests_for_capri_micro.md`. The five additional
