@@ -232,7 +232,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .residual-rms-table :is(th, td) { padding: .55rem clamp(.35rem, 1.5vw, .72rem); vertical-align: middle; }
 .residual-rms-table td { width: 30%; }
 .residual-rms-table .analysis-bar-track { height: .4rem; margin-top: .25rem; }
-.residual-rms-restored { background: #ebf0e8; color: var(--accent); }
+.residual-rms-highlighted { background: #ebf0e8; color: var(--accent); }
 .residual-rms-explanation { font-size: .9rem; line-height: 1.55; }
 .analysis-curve { display: block; width: 100%; height: clamp(12rem, 30vw, 16.5rem); }
 .analysis-series { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }

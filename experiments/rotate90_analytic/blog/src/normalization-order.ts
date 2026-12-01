@@ -40,8 +40,8 @@ export const normalizationOrder: Article = {
     {
       title: "Does residual scaling help?",
       paragraphs: [
-        "At depth 128, the scale switch shrinks the output of the down projection by a factor of 16 before the residual addition. With the switch off, the multiplier is 1. Which setting would you choose if the block repeats 128 times?",
-        "The multiplier is 1/√(2L), where L is the number of blocks. Each pair uses the same normalization sites, depth, and seed. We flip only the scale switch and ask whether the run gets all 4,656 held-out equations right within 1,000 updates.",
+        "Give the down projection an output with an RMS of 2. At depth 128, scale multiplies it by 1/16 before the residual addition. How large would the same update be at the addition with scale off?",
+        "The multiplier is 1/√(2L), where L is the number of blocks. Change the depth and watch what happens to both rows for the same Down output.",
       ],
       normalizationFigure: "scale-outcomes",
     },

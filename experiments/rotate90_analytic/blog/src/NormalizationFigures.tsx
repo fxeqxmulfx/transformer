@@ -9,22 +9,31 @@ const epsilon = 1e-5;
 const format = new Intl.NumberFormat("en");
 const percent = new Intl.NumberFormat("en", { style: "percent", minimumFractionDigits: 2 });
 
-function ResidualBudget() {
+function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" }) {
   const [rms, setRms] = useState(2);
   const [depth, setDepth] = useState<SweepDepth>(128);
   const multiplier = 1 / Math.sqrt(2 * depth);
+  const scaled = multiplier * rms;
+  const showScale = comparison === "scale";
+  const barMax = showScale ? Math.max(1, rms) : 1;
   const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
   const normalizedThenScaled = multiplier * normalizedRms(rms);
   const renormalized = normalizedRms(normalizedThenScaled);
-  const writes = residualNormOrders.map(({ bits, label }) => {
-    const afterScale = bits & downOutputNorm ? normalizedThenScaled : multiplier * rms;
-    const atAddition = bits & afterResidualGain ? normalizedRms(afterScale) : afterScale;
-    return { bits, label, afterScale, atAddition };
-  });
+  const writes = showScale
+    ? [
+      { label: "With scale", firstStage: rms, atAddition: scaled, highlightAddition: true },
+      { label: "Without scale", firstStage: rms, atAddition: rms, highlightAddition: false },
+    ]
+    : residualNormOrders.map(({ bits, label }) => {
+      const firstStage = bits & downOutputNorm ? normalizedThenScaled : scaled;
+      const atAddition = bits & afterResidualGain ? normalizedRms(firstStage) : firstStage;
+      const highlightAddition = bits === (downOutputNorm | afterResidualGain);
+      return { label, firstStage, atAddition, highlightAddition };
+    });
 
   return (
     <figure className="analysis-figure">
-      <figcaption>What happens between scale and the addition?</figcaption>
+      <figcaption>{showScale ? "What does scale do to the update?" : "What happens between scale and the addition?"}</figcaption>
       <div className="analysis-controls">
         <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
           <input type="range" min="0" max="8" step=".01" value={rms} onChange={(event) => setRms(Number(event.target.value))} />
@@ -36,34 +45,46 @@ function ResidualBudget() {
       <table className="article-table residual-rms-table" aria-label="Update RMS through the residual branch">
         <thead>
           <tr>
-            <th scope="col">RMSNorm placement</th>
-            <th scope="col">After scale</th>
+            <th scope="col">{showScale ? "Residual scaling" : "RMSNorm placement"}</th>
+            <th scope="col">{showScale ? "Leaving Down" : "After scale"}</th>
             <th scope="col">At addition</th>
           </tr>
         </thead>
         <tbody>
-          {writes.map(({ bits, label, afterScale, atAddition }) => (
-            <tr key={bits}>
+          {writes.map(({ label, firstStage, atAddition, highlightAddition }) => (
+            <tr key={label}>
               <th scope="row">{label}</th>
-              {[afterScale, atAddition].map((value, column) => (
-                <td key={column} className={bits === (downOutputNorm | afterResidualGain) && column === 1 ? "residual-rms-restored" : undefined}>
+              {[firstStage, atAddition].map((value, column) => (
+                <td key={column} className={highlightAddition && column === 1 ? "residual-rms-highlighted" : undefined}>
                   <strong>{value.toFixed(4)}</strong>
-                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${value * 100}%` }} /></div>
+                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value / barMax}%` }} /></div>
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="residual-rms-explanation">
-        <strong>Before scale only</strong> and <strong>Both</strong> reach the same RMS just after scale.
-        {normalizedThenScaled === 0 ? " A zero update stays at zero." : (
-          <> In <strong>Both</strong>, the second RMSNorm reverses most of the shrinkage from scale. It raises the
-            RMS from {normalizedThenScaled.toFixed(4)} to <strong>{renormalized.toFixed(4)}</strong>, which is{" "}
-            <strong>{(renormalized / normalizedThenScaled).toFixed(1)}×</strong> the RMS of the before-only update at the addition.</>
-        )}
+      {showScale ? (
+        <p className="residual-rms-explanation">
+          Scale multiplies the update RMS by <strong>{multiplier.toFixed(4)}</strong>.
+          Quadrupling the depth halves the multiplier.
+        </p>
+      ) : (
+        <p className="residual-rms-explanation">
+          <strong>Before scale only</strong> and <strong>Both</strong> reach the same RMS just after scale.
+          {normalizedThenScaled === 0 ? " A zero update stays at zero." : (
+            <> In <strong>Both</strong>, the second RMSNorm reverses most of the shrinkage from scale. It raises the
+              RMS from {normalizedThenScaled.toFixed(4)} to <strong>{renormalized.toFixed(4)}</strong>, which is{" "}
+              <strong>{(renormalized / normalizedThenScaled).toFixed(1)}×</strong> the RMS of the before-only update at the addition.</>
+          )}
+        </p>
+      )}
+      <p className="analysis-note">
+        {showScale
+          ? "Both RMSNorm sites around scale are off for this example."
+          : "The calculation uses the same Down output in all four rows and ε = 10⁻⁵."}
+        {" "}All bars use the same RMS range, from 0 to {format.format(barMax)}.
       </p>
-      <p className="analysis-note">The calculation uses the same Down output in all four rows and ε = 10⁻⁵. Each bar runs from 0 to 1.</p>
     </figure>
   );
 }
@@ -73,7 +94,7 @@ function ResidualNormOrder() {
 
   return (
     <>
-      <ResidualBudget />
+      <ResidualRmsFigure comparison="norm-order" />
       <p>
         Which placement trains best? Keep scale on and try the four settings of the two switches in the graph,
         bits {downOutputNorm} and {afterResidualGain}. Each row in the table pools the same set of other
@@ -208,6 +229,11 @@ function ScaleOutcomes() {
 
   return (
     <>
+      <ResidualRmsFigure comparison="scale" />
+      <p>
+        How often does each setting reach 100%? Each pair uses the same normalization sites, depth, and seed.
+        We flip the scale switch and check whether the run gets all 4,656 held-out equations right within 1,000 updates.
+      </p>
       <p>
         Across all depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
         with scale reached 100%, compared with <strong>{format.format(unscaled)} of {format.format(total.pairs)}</strong> without scale.
