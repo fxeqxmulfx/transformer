@@ -16,6 +16,7 @@ public import Transformer.Rotate90.Scale.ProjectedFinalNorm
 public import Transformer.Rotate90.Scale.ProjectedFirstNine
 public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 public import Transformer.Rotate90.Scale.ProjectedFirstSix
+public import Transformer.Rotate90.Scale.ProjectedFirstTen
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
 public import Transformer.Rotate90.Scale.ProjectedModel
 public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
@@ -123,6 +124,9 @@ each class score has its own row divisor.
 FFN-input RMSNorm can change the predicted class at fixed weights.
 The joint steps 1–9 retain mask 675 with each Up projection reading the
 incoming residual state directly and with the same depth-scaled write budget.
+Operand-sum RMSNorm changes the initial state and can change the
+prediction with Down-output RMSNorm held on. The joint steps 1–10 start
+mask 675 from the direct sum of its normalized operand reads after rotation.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

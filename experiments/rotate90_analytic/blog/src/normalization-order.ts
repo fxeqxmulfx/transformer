@@ -10,6 +10,8 @@ import leanEmbeddingRows from "../../../../src/Transformer/Rotate90/Scale/Projec
 import leanFirstEight from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstEight.lean?url&no-inline";
 import leanFfnInput from "../../../../src/Transformer/Rotate90/Scale/ProjectedFfnInputNorm.lean?url&no-inline";
 import leanFirstNine from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstNine.lean?url&no-inline";
+import leanOperandSum from "../../../../src/Transformer/Rotate90/Scale/ProjectedOperandSumNorm.lean?url&no-inline";
+import leanFirstTen from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstTen.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -17,7 +19,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 23,
+  minutes: 25,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -199,6 +201,25 @@ export const normalizationOrder: Article = {
       sources: [
         { label: "Lean proof of the FFN-input effect", href: leanFfnInput },
         { label: "Lean proof for steps 1–9 and mask 675", href: leanFirstNine },
+      ],
+    },
+    {
+      title: "Step 10. Should we normalize the sum of the operand rows?",
+      paragraphs: [
+        "Take the input 0 / 1 in a width-32 model. Give token 0 the row (½, 0, …), token 2 the row (0, ½, …), and every other token the zero row. The first 31 blocks add nothing. In the last block, Up copies the positive first coordinate to one ReLU unit, and Down copies that unit to the second coordinate. Keep Down-output RMSNorm on, use the depth-32 gain 1/8, and leave the other normalization sites off apart from the switch we are testing. Which class wins if we normalize the starting state as well?",
+        "In general, write u = Ẽ[a] + JẼ[b], where Ẽ is the table as read and J quarter-turns the denominator row. Bit 2048 acts once on this sum. With the bit off the stack starts at u. With it on, the stack starts at u/√(RMS(u)² + ε), with ε = 10⁻⁵. This state supplies both paths of the first block.",
+        "For each training pair, flip only bit 2048 and match the depth, seed and every other switch. The table below counts every pair in the full sweep through 1,000 updates.",
+      ],
+      residualComparison: "operandSum",
+      closingParagraphs: [
+        "In the example, let R(s) = s/√(ε + s²/32). This is the first coordinate after RMSNorm when the only nonzero coordinate has value s. For input 0 / 1 the denominator row is zero. The stack starts at (s, 0, …), where s is ½ with the switch off and R(½) with it on. The last block's skip keeps s and its normalized Down write adds R(s)/8 on the second coordinate. The tied logits of classes 0 and 2 are half of these coordinates.",
+        "For s ≥ 0, R(s) < 8 because ε + s²/32 exceeds (s/8)². Also R(½) > 4 because ε + 1/128 < 1/64. With the switch off, the write R(½)/8 is larger than ½, so class 2 wins. With the switch on, the first coordinate exceeds 4 and the write on the second coordinate is below 1. Class 0 wins.",
+        "We tested the eight masks compatible with steps 1–9 at three depths and five seeds, with a budget of 10,000 updates. Of the 60 matched runs per setting, 56 reached 100% with the switch off and 52 with it on. This is the largest gap among the three remaining switches at that budget. For the two new seeds alone the counts are 23 and 20 out of 24.",
+        "The direct pair is mask 675 with the bit clear and mask 2723 with the bit set. On the two new seeds, 675 reaches 100% in all six runs and 2723 in four. In three of the four pairs where both reach 100%, 2723 gets there first. We select by how often each setting reaches 100% within the budget and leave bit 2048 off.",
+      ],
+      sources: [
+        { label: "Lean proof of the operand-sum effect", href: leanOperandSum },
+        { label: "Lean proof for steps 1–10 and mask 675", href: leanFirstTen },
       ],
     },
   ],

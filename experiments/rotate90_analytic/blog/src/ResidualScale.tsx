@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, logitsNorm,
-  noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
+  afterResidualGain, combinedInputNorm, compareMaskBit, downOutputNorm, embeddingNormBits, ffnInputNorm,
+  finalStateNorm, logitsNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -242,6 +242,27 @@ function NormalizedEmbeddingRows() {
   );
 }
 
+function TwoClassLogits({ off, on, label }: {
+  off: readonly [number, number];
+  on: readonly [number, number];
+  label: string;
+}) {
+  return (
+    <table className="article-table" aria-label={label}>
+      <thead>
+        <tr><th scope="col">Class</th><th scope="col">Logit with RMSNorm off</th><th scope="col">Logit with RMSNorm on</th></tr>
+      </thead>
+      <tbody>
+        {[0, 2].map((answer, index) => (
+          <tr key={answer}>
+            <th scope="row">{answer}</th><td>{off[index].toFixed(3)}</td><td>{on[index].toFixed(3)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function NormalizedFfnInput() {
   const [downWeight, setDownWeight] = useState(0.5);
   const divisor = Math.sqrt(4 / 32 + epsilon);
@@ -254,15 +275,27 @@ function NormalizedFfnInput() {
         <input type="range" min="0" max="1.5" step=".05" value={downWeight}
           onChange={(event) => setDownWeight(Number(event.target.value))} />
       </label>
-      <table className="article-table" aria-label="FFN-input RMSNorm readout comparison">
-        <thead>
-          <tr><th scope="col">Class</th><th scope="col">Logit with RMSNorm off</th><th scope="col">Logit with RMSNorm on</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">0</th><td>4.000</td><td>4.000</td></tr>
-          <tr><th scope="row">2</th><td>{secondScore.toFixed(3)}</td><td>{(secondScore / divisor).toFixed(3)}</td></tr>
-        </tbody>
-      </table>
+      <TwoClassLogits off={[4, secondScore]} on={[4, secondScore / divisor]}
+        label="FFN-input RMSNorm readout comparison" />
+    </figure>
+  );
+}
+
+function NormalizedOperandSum() {
+  const [amplitude, setAmplitude] = useState(0.5);
+  const normalizeCoordinate = (value: number) => value / Math.sqrt(epsilon + value ** 2 / 32);
+  const scores = (input: number): readonly [number, number] =>
+    [amplitude * input, amplitude * normalizeCoordinate(input) / 8];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Which class wins when the starting state is normalized?</figcaption>
+      <label className="analysis-slider">Amplitude of rows 0 and 2 · {amplitude.toFixed(2)}
+        <input type="range" min="0.05" max="1.5" step=".05" value={amplitude}
+          onChange={(event) => setAmplitude(Number(event.target.value))} />
+      </label>
+      <TwoClassLogits off={scores(amplitude)} on={scores(normalizeCoordinate(amplitude))}
+        label="Operand-sum RMSNorm readout comparison" />
     </figure>
   );
 }
@@ -379,6 +412,16 @@ const comparisons = {
     setText: "with RMSNorm on",
     rank: "the ninth-largest gap among the switches",
   },
+  operandSum: {
+    ...fullSweep(combinedInputNorm),
+    Figure: NormalizedOperandSum,
+    heading: "Operand-sum RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: undefined,
+  },
 };
 
 export type ResidualComparisonKind = keyof typeof comparisons;
@@ -393,7 +436,7 @@ export function ResidualComparison({ kind }: { kind: ResidualComparisonKind }) {
         Across {number.format(totals.pairs)} pairs in the full width-32 ReLU sweep,{" "}
         <strong>{number.format(totals.onlyClear + totals.both)}</strong> runs {clearText} reached 100%, compared with{" "}
         <strong>{number.format(totals.onlySet + totals.both)}</strong> {setText}.
-        The difference is {number.format(Math.abs(totals.onlyClear - totals.onlySet))} perfect runs, {rank}.
+        The difference is {number.format(Math.abs(totals.onlyClear - totals.onlySet))} perfect runs{rank ? `, ${rank}` : ""}.
       </p>
       <div className="table-scroll" role="region" aria-label={heading} tabIndex={0}>
         <table className="article-table">
