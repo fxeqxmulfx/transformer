@@ -3,7 +3,7 @@ import type { Article } from "./articles.ts";
 export const modularDivision: Article = {
   id: "modular-division-mod-97",
   title: "a / b mod 97 = q",
-  lead: "A table of 9,312 solutions, its algebraic structure, and the half of the table Rotate90 learns from.",
+  lead: "Explore 9,312 solutions and the patterns of division modulo 97.",
   topic: "methods",
   date: "2026-12-01",
   minutes: 4,
@@ -29,13 +29,6 @@ export const modularDivision: Article = {
         "In any column, multiplication by b⁻¹ permutes all 97 residues. In any nonzero row, taking inverses and then multiplying by a permutes the 96 nonzero residues. The zero row is constant. Each label q therefore occurs 96 times in the full table, once in every column.",
         "For any nonzero residue t, multiplying both inputs by t preserves the answer: q(ta, tb) = q(a, b), with both products reduced modulo 97. Every pair giving a particular answer q has the form (bq mod 97, b). The table stores the values of one deterministic rule on all valid input pairs.",
       ],
-    },
-    {
-      title: "Train on half the table",
-      paragraphs: [
-        "Rotate90 shuffles all 9,312 input pairs using the experiment seed. It takes the first 4,656 cells for training and reserves the remaining 4,656 for evaluation. Held-out accuracy is the fraction of those reserved cells whose predicted q matches the table.",
-      ],
-      relatedArticle: "normalization-order-matters",
     },
   ],
 };
