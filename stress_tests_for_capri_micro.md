@@ -2,8 +2,8 @@
 
 Flat Spectrum PT6 studies 48 arithmetic cases from the GPT catalog on their
 original half-table splits. The catalog includes all 45 cases that depend on
-both inputs, the three constant controls, and a separate mod-2 multiplication
-case with nonunique minima.
+both inputs, the three constant controls, and two rank-two examples with
+fixed half-table splits.
 [GPT arithmetic cases](stress_tests_for_gpt.md#arithmetic-functions-40-cases) ·
 [GPT division cases](stress_tests_for_gpt.md#modular-and-powered-division-14-cases) ·
 [Flat Spectrum PT6](review/flat_spectrum.md#pt6-the-same-half-against-m)
@@ -40,8 +40,8 @@ minimization and use the same training cells.
   an empirical question for the chosen decoder and for capri-micro training.
 - **—** means no completion verdict is given for that code.
 
-The rank columns describe `K[a,b] = ψ(f(a,b))` over the entire valid table.
-`r` is its exact complex rank. The effective rank `r_eff` is
+For GPT cases the rank columns describe `K[a,b] = ψ(f(a,b))` over the entire
+valid table. `r` is its exact complex rank. The effective rank `r_eff` is
 `(‖K‖_* / ‖K‖_F)²`, where `‖K‖_F` is the Frobenius norm. Equal nonzero
 singular values give `r_eff = r`. Decimals are rounded to two places.
 Every kernel marked **100%** under `χ` has both ranks equal to one.
@@ -118,6 +118,32 @@ the minimum with `z = 1`. For any hidden entry `w` of any minimum,
 `|w − 9|² − |w − 1|² = 80 − 16 Re(w) ≥ 32`. Both hidden entries therefore
 decode to `0` for every minimum.
 [Flat Spectrum nuclear-norm dual bound](review/flat_spectrum.md#rank-above-one-added)
+
+## Two-block equality with a unique rank-two minimum
+
+| Case | Code | `r` | `r_eff` | Held-out accuracy | Minimizers |
+| --- | --- | ---: | ---: | --- | --- |
+| `two-block-equality` | `φ(0) = 0`, `φ(1) = 1` | 2 | 2 | 100% | Unique |
+
+Take `a,b ∈ {0,1,2,3}` and return `1` if `⌊a/2⌋ = ⌊b/2⌋`, or `0` otherwise.
+Train on the four diagonal cells and on `(0,1)`, `(2,3)`, `(0,2)`, and
+`(1,3)`. The first six training labels are `1` and the last two are `0`.
+Hold out the other eight cells and decode each completed entry to its
+nearest code value.
+
+The target kernel has two `2 × 2` blocks of ones on the diagonal and zeros
+between them. Its singular values are `2, 2, 0, 0`, so `r = r_eff = 2`.
+Every feasible matrix has trace 4 and nuclear norm at least 4. The target
+attains 4, and equality forces a positive semidefinite matrix. Each minimum
+is therefore the Gram matrix of four unit vectors. The observed ones at
+`(0,1)` and `(2,3)` identify the two vectors within each block. The observed
+zeros make the two resulting vectors orthogonal. These inner products fix
+every entry and give the target kernel as the unique minimum.
+[Flat Spectrum nuclear-norm dual bound](review/flat_spectrum.md#rank-above-one-added)
+
+Any sequence of feasible completions whose nuclear norms tend to 4 converges
+to this kernel. The sequence is bounded, and continuity makes every
+accumulation point a minimizer.
 
 ## Constant controls
 
