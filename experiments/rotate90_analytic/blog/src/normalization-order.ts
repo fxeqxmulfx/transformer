@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Move one normalization switch in a residual network and follow what changes, from a single update to a table of modular-division answers.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 7,
+  minutes: 10,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -24,7 +24,7 @@ export const normalizationOrder: Article = {
       maskGrid: true,
       closingParagraphs: [
         "In Peri-Norm, the norms sit before Up and after Down in the feed-forward network, the FFN. The skip path carries the original 32 channels to the addition. Post-Norm places the norm after those two paths meet. The mask is the number that records the enabled switches, and the same switches apply in every block.",
-        "Follow Up and Down to see where the width changes. ReLU and SiLU expand to 128 channels, four times the residual width. SwiGLU uses 96, three times the residual width. In that branch, the two nodes marked 16 use the same switch and normalize the gate and value outputs separately.",
+        "Follow Up and Down to see where the width changes. ReLU and SiLU expand to 128 channels, four times the residual width. SwiGLU uses 96, three times the residual width. In that branch, the two nodes marked 16 use the same switch and normalize the gate and value outputs separately. The saved experiments below used a 64-channel ReLU FFN. The graph shows inf for configurations without a matching run.",
       ],
     },
     {
@@ -63,16 +63,38 @@ export const normalizationOrder: Article = {
         caption: "Rotate90 at depth 256, seed 11",
         headings: ["Layout", "Mask", "Peak correct", "First 100%"],
         rows: [
-          ["Pre-Norm block only", "4", "114 / 4,656", "Cap"],
+          ["Pre-Norm block only", "4", "114 / 4,656", "inf"],
           ["Pre-Norm + final state", "68", "4,656 / 4,656", "8,990"],
-          ["Peri-Norm block only", "516", "4,652 / 4,656", "Cap"],
+          ["Peri-Norm block only", "516", "4,652 / 4,656", "inf"],
           ["Peri-Norm + final state", "580", "4,656 / 4,656", "2,700"],
           ["After Down only", "512", "4,656 / 4,656", "740"],
         ],
       },
       closingParagraphs: [
-        "The last four errors were gone at the evaluation after update 2,700 with mask 580. The same final-state norm took the Pre-Norm layout from a best score of 114 to a perfect evaluation at update 8,990. A single norm after Down reached a perfect score at update 740. The table shows the first perfect evaluation we observed, at ten-update intervals. Cap means the run reached the 10,000-update limit.",
-        "Those numbers tell us what happened on one shuffled table. Would the same masks work on a different half?",
+        "All four errors were gone at the evaluation after update 2,700 with mask 580. The same final-state norm took the Pre-Norm layout from a best score of 114 to a perfect evaluation at update 8,990. A single norm after Down reached a perfect score at update 740. The table shows the first perfect evaluation at ten-update intervals. An inf entry means the experiment recorded no perfect evaluation within its budget.",
+        "Why would changing the scale of the last hidden state change what the model learns?",
+      ],
+    },
+    {
+      title: "The answer stays put while confidence moves",
+      paragraphs: [
+        "Imagine three answers A, B, and C with scores 2, 1, and 0. B is the right answer. Double all three scores. Which answer wins now, and how sure will the model be? Move the multiplier to see both quantities.",
+      ],
+      normalizationFigure: "readout-scale",
+      closingParagraphs: [
+        "A stays on top. The softmax turns each score into a probability by exponentiating the scores and dividing by their sum. Larger score gaps give more probability to A. The loss is minus the log of the probability on B, so greater confidence in A makes the mistake cost more.",
+        "In exact arithmetic with fixed weights, the final RMSNorm divides the hidden state by one positive number, which divides all its dot-product scores by that same number. Their ranking stays fixed for that input. Their probabilities change, so the loss sends a different gradient back through the network. This calculation explains how the readout norm can alter learning even when the immediate prediction stays the same.",
+      ],
+    },
+    {
+      title: "When did the gap open?",
+      paragraphs: [
+        "Start at update 0 on the two Peri-Norm runs. Both get 47 held-out cells right. If the final norm mattered only near the finish, the traces would stay close through the first thousand updates. Drag the cursor or replay the saved observations to check.",
+      ],
+      normalizationFigure: "training-curves",
+      closingParagraphs: [
+        "By update 1,000, the run with the final norm has 4,132 cells right. The block-only run has 923. Switch to the Pre-Norm pair and view Loss. At update 410, mask 4 has loss about 125.56, and mask 68 has loss about 2.54. Both pairs share the same seed and model width.",
+        "Accuracy counts the cells whose top score is right. Loss also sees the distribution of scores, including confident errors. The saved curves show how the divergence develops. The readout calculation above isolates a possible mechanism at fixed weights. How repeatable is the difference on other splits?",
       ],
     },
     {
@@ -95,14 +117,15 @@ export const normalizationOrder: Article = {
       ],
     },
     {
-      title: "Double Down while holding its input fixed",
+      title: "Why does the order change the size of a write?",
       paragraphs: [
-        "Suppose the Down projection produces a write with RMS 1. If we double every weight in Down and hold its input fixed, the write has RMS 2. What will reach the residual state if we put a norm between Down and the multiplier? Select Residual in the figure and switch from 1× Down to 2× Down.",
+        "Take a write with RMS 1 at depth 256. Scaling by 1/√512 alone gives about 0.044. What happens if we normalize that smaller write? Compare the last two bars, then change the depth to see how each write responds.",
       ],
-      figure: true,
+      normalizationFigure: "residual-budget",
       closingParagraphs: [
-        "Follow the two bars. With the norm off, the write grows from 0.044 to 0.088 after scaling by 1/√512. With the norm on, RMSNorm divides the larger write by almost 2, which brings its RMS close to 1 before the multiplier. The green bar stays near 0.044. These are fixed-activation calculations at depth 256. Turning scaling off in the graph replaces the multiplier by 1.",
-        "That gives us a reason to try the norm after Down. Training can change the weights and activations themselves. How much of the difference will survive a full run?",
+        "Scale first, then RMSNorm. The small write of size 0.044 is divided by almost 0.044, bringing it close to size 1. Normalize first, then scale. The norm brings the write close to 1 and the multiplier shrinks it to about 0.044. Bit 512 normalizes before scaling. Bit 8192 normalizes afterward.",
+        "Now change the depth from 256 to 512 while keeping the raw write at RMS 1. When RMSNorm comes first, each write has RMS at most 1/√(2 × L) for L blocks, and the squared write sizes add up to at most 1/2. With scaling first, the final norm makes the individual writes close to unit size, so the displayed total grows with depth in this example. These are sums of individual squared sizes. The size of the final residual state also depends on how the writes align.",
+        "The bars hold the raw write fixed. Training changes the weights that produce it. Look at the replay to see what happens when we move one norm and let each model learn.",
       ],
     },
     {
@@ -114,14 +137,25 @@ export const normalizationOrder: Article = {
         caption: "Updates to the first perfect score with one norm",
         headings: ["Depth", "Seed", "Before ReLU · 16", "After Down · 512"],
         rows: [
-          ["128", "17", "Cap · 4,654 correct", "2,820"],
-          ["128", "23", "Cap · 4,654 correct", "1,200"],
+          ["128", "17", "inf · 4,654 correct", "2,820"],
+          ["128", "23", "inf · 4,654 correct", "1,200"],
           ["256", "17", "1,270", "2,080"],
-          ["256", "23", "Cap · 4,651 correct", "790"],
+          ["256", "23", "inf · 4,651 correct", "790"],
         ],
       },
       closingParagraphs: [
         "At depth 256 on seed 17, the before-ReLU norm gets there first, after 1,270 updates. The after-Down norm reaches a perfect score in all four settings. The other three runs of mask 16 use the whole budget and come within five cells of a perfect score.",
+      ],
+    },
+    {
+      title: "Hold the other nine switches fixed",
+      paragraphs: [
+        "Every mask from 0 to 511 has a partner exactly 512 higher. That extra bit turns on RMSNorm after Down. In the original seed-11 sweep, each pair used the same split, initialization, and batch order. Count the pairs in which each choice reaches a perfect score. Then split the same pairs by whether the logits themselves are normalized.",
+      ],
+      normalizationFigure: "paired-outcomes",
+      closingParagraphs: [
+        "Of the 512 pairs, 125 solve only with the norm after Down, one solves only without it, 21 solve either way, and 365 miss a perfect score in both runs. With logit normalization off, 102 of 256 pairs solve only with the Down norm. With it on, that count is 23 of 256.",
+        "The fixed-write calculation shows which multiplier survives when we move a norm. The paired counts show how much the training outcome depends on another normalization site in this sweep. Next, move a norm across ReLU while leaving the Down norm in both partners.",
       ],
     },
     {
@@ -137,7 +171,7 @@ export const normalizationOrder: Article = {
           ["128", "17", "650", "550"],
           ["128", "23", "1,010", "700"],
           ["256", "17", "920", "1,290"],
-          ["256", "23", "1,150", "Cap · 4,655 correct"],
+          ["256", "23", "1,150", "inf · 4,655 correct"],
         ],
       },
       closingParagraphs: [

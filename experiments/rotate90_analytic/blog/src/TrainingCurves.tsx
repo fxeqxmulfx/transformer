@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState } from "react";
+import { heldOutCount } from "./mask-results.ts";
+import { loadCurve } from "./normalization-data.ts";
+import type { CurveSample } from "./normalization-data.ts";
+
+const comparisons = [
+  { name: "Peri-Norm and the final norm", masks: [516, 580], labels: ["Peri-Norm", "Peri-Norm + final"] },
+  { name: "Pre-Norm and the final norm", masks: [4, 68], labels: ["Pre-Norm", "Pre-Norm + final"] },
+  { name: "One norm before ReLU or after Down", masks: [16, 512], labels: ["Before ReLU", "After Down"] },
+  { name: "Move a norm through ReLU", masks: [656, 672], labels: ["Before ReLU", "After ReLU"] },
+] as const;
+const depths = [128, 256, 512];
+const seeds = [11, 17, 23];
+const colors = ["#7552a4", "#237052"];
+const updateLimit = 10_000;
+const replayDuration = 7_000;
+const number = new Intl.NumberFormat("en");
+const lossNumber = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
+type Metric = "correct" | "loss";
+
+function sampleAt(samples: readonly CurveSample[], update: number) {
+  if (update > (samples.at(-1)?.step ?? -1)) return undefined;
+  for (let index = samples.length - 1; index >= 0; index--) {
+    if (samples[index].step <= update) return samples[index];
+  }
+  return undefined;
+}
+
+function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][]; metric: Metric; update: number }) {
+  const element = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = element.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+
+    function draw() {
+      if (!canvas || !context) return;
+      const { width, height } = canvas.getBoundingClientRect();
+      if (width <= 55 || height <= 55) return;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelWidth = Math.round(width * ratio);
+      const pixelHeight = Math.round(height * ratio);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width, height);
+      const left = 44, right = width - 14, top = 13, bottom = height - 25;
+      const losses = curves.flatMap((curve) => curve.flatMap((point) => point.loss === undefined ? [] : [Math.log10(Math.max(point.loss, 1e-6))]));
+      const lower = metric === "loss" ? Math.floor(Math.min(-2, ...losses)) : 0;
+      const upper = metric === "loss" ? Math.ceil(Math.max(1, ...losses)) : 1;
+      const tick = metric === "loss" ? Math.ceil((upper - lower) / 5) : .25;
+      const x = (step: number) => left + step * (right - left) / updateLimit;
+      const y = (value: number) => bottom - (value - lower) * (bottom - top) / (upper - lower);
+      const valueAt = (sample: CurveSample) => metric === "correct" ? sample.correct / heldOutCount
+        : sample.loss === undefined ? undefined : Math.log10(Math.max(sample.loss, 1e-6));
+
+      context.font = "11px system-ui";
+      context.fillStyle = "#51605d";
+      context.strokeStyle = "#d5ddd5";
+      context.lineWidth = 1;
+      context.textAlign = "right";
+      context.textBaseline = "middle";
+      for (let value = lower; value <= upper; value += tick) {
+        const line = y(value);
+        const lossTick = value < -2 || value > 3 ? `1e${value}` : number.format(10 ** value);
+        context.fillText(metric === "loss" ? lossTick : `${value * 100}%`, left - 6, line);
+        context.beginPath();
+        context.moveTo(left, line);
+        context.lineTo(right, line);
+        context.stroke();
+      }
+      context.textAlign = "center";
+      for (let step = 0; step <= updateLimit; step += 2500) {
+        context.fillText(step === 0 ? "0" : `${step / 1000}k`, x(step), bottom + 14);
+      }
+      context.strokeStyle = "#7b9187";
+      context.setLineDash([3, 3]);
+      context.beginPath();
+      context.moveTo(x(update), top);
+      context.lineTo(x(update), bottom);
+      context.stroke();
+      context.setLineDash([]);
+      function drawLine(curve: readonly CurveSample[], through: number) {
+        if (!context) return;
+        context.beginPath();
+        let connected = false;
+        for (const sample of curve) {
+          if (sample.step > through) break;
+          const value = valueAt(sample);
+          if (value === undefined) {
+            connected = false;
+            continue;
+          }
+          if (connected) context.lineTo(x(sample.step), y(value));
+          else context.moveTo(x(sample.step), y(value));
+          connected = true;
+        }
+        context.stroke();
+      }
+      for (const [index, curve] of curves.entries()) {
+        context.strokeStyle = colors[index];
+        context.fillStyle = colors[index];
+        context.lineWidth = 1.7;
+        context.globalAlpha = .25;
+        drawLine(curve, updateLimit);
+        context.globalAlpha = 1;
+        drawLine(curve, update);
+        const visible = sampleAt(curve, update);
+        const value = visible && valueAt(visible);
+        if (visible && value !== undefined) {
+          context.beginPath();
+          context.arc(x(visible.step), y(value), 3.5, 0, 2 * Math.PI);
+          context.fill();
+        }
+      }
+    }
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    draw();
+    return () => observer.disconnect();
+  }, [curves, metric, update]);
+
+  return <canvas className="analysis-curve" ref={element} role="img" aria-label={metric === "loss" ? "Held-out loss by update, logarithmic scale" : "Held-out accuracy by update"} />;
+}
+
+export function TrainingCurves() {
+  const [comparison, setComparison] = useState(0);
+  const [depth, setDepth] = useState(256);
+  const [seed, setSeed] = useState(11);
+  const [metric, setMetric] = useState<Metric>("correct");
+  const [update, setUpdate] = useState(1000);
+  const [playing, setPlaying] = useState(false);
+  const [loaded, setLoaded] = useState<{ key: string; curves: CurveSample[][] }>();
+  const study = comparisons[comparison];
+  const key = `${comparison}/${depth}/${seed}`;
+  const curves = loaded?.key === key ? loaded.curves : undefined;
+  useEffect(() => {
+    let current = true;
+    void Promise.all(study.masks.map((mask) => loadCurve(depth, seed, mask).catch(() => []))).then((values) => {
+      if (current) setLoaded({ key, curves: values });
+    });
+    return () => { current = false; };
+  }, [study, depth, seed, key]);
+  useEffect(() => {
+    if (!playing) return;
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      const fraction = (performance.now() - started) / replayDuration;
+      const next = Math.min(updateLimit, Math.floor(fraction * updateLimit / 10) * 10);
+      setUpdate(next);
+      if (next === updateLimit) setPlaying(false);
+    }, 70);
+    return () => window.clearInterval(timer);
+  }, [playing]);
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Saved training curves · FFN width 64 · held-out split</figcaption>
+      <div className="analysis-controls">
+        <label>Comparison <select value={comparison} onChange={(event) => setComparison(Number(event.target.value))}>
+          {comparisons.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
+        </select></label>
+        <label>Depth <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
+          {depths.map((value) => <option key={value}>{value}</option>)}
+        </select></label>
+        <label>Seed <select value={seed} onChange={(event) => setSeed(Number(event.target.value))}>
+          {seeds.map((value) => <option key={value}>{value}</option>)}
+        </select></label>
+      </div>
+      <div className="analysis-controls" role="group" aria-label="Plot metric">
+        <button type="button" aria-pressed={metric === "correct"} onClick={() => setMetric("correct")}>Accuracy</button>
+        <button type="button" aria-pressed={metric === "loss"} onClick={() => setMetric("loss")}>Loss (log scale)</button>
+      </div>
+      <CurvePlot curves={curves ?? []} metric={metric} update={update} />
+      <div className="analysis-controls">
+        <label className="analysis-slider">Updates shown · {number.format(update)}
+          <input type="range" min="0" max={updateLimit} step="10" value={update} onChange={(event) => {
+            setPlaying(false);
+            setUpdate(Number(event.target.value));
+          }} />
+        </label>
+        <button type="button" disabled={!curves?.some((curve) => curve.length)} onClick={() => {
+          if (playing) setPlaying(false);
+          else { setUpdate(0); setPlaying(true); }
+        }}>{playing ? "Pause" : "Replay"}</button>
+      </div>
+      <div className="analysis-series">
+        {study.masks.map((mask, index) => {
+          const curve = curves?.[index];
+          const point = curve && sampleAt(curve, update);
+          const perfect = curve?.find((sample) => sample.correct === heldOutCount);
+          return (
+            <div className="analysis-series-row" key={mask}>
+              <strong><i style={{ backgroundColor: colors[index] }} />{study.labels[index]} · {mask}</strong>
+              {curve === undefined ? <small>Loading observations</small> : (
+                <small>
+                  {point ? `${number.format(point.correct)} / ${number.format(heldOutCount)} · loss ${point.loss === undefined ? "inf" : lossNumber.format(point.loss)}` : "Current observation · inf"}
+                  <br />First 100% · {perfect ? number.format(perfect.step) : "inf"}
+                  <br />Last observation · {curve.length ? number.format(curve[curve.length - 1].step) : "inf"}
+                </small>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="analysis-note">Faint lines show later saved evaluations. <code>inf</code> marks a missing observation or a perfect score that was never recorded.</p>
+    </figure>
+  );
+}

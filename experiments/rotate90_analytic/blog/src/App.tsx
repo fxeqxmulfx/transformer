@@ -4,8 +4,8 @@ import type { Article, Topic } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
 import type { Message, State } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
-import { ResidualFigure } from "./Figure.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
+import { normalizationFigures } from "./NormalizationFigures.tsx";
 import type { Store } from "./store.ts";
 
 type Send = (message: Message) => void;
@@ -101,7 +101,7 @@ function ReaderTable({ table }: { table: NonNullable<Article["sections"][number]
   );
 }
 
-function Reader({ article, state, send }: { article: Article; state: State; send: Send }) {
+function Reader({ article, send }: { article: Article; send: Send }) {
   return (
     <article className="reader">
       <header className="reader-head">
@@ -114,6 +114,7 @@ function Reader({ article, state, send }: { article: Article; state: State; send
       </header>
       {article.sections.map((section) => {
         const related = section.relatedArticle && findArticle(section.relatedArticle);
+        const NormalizationFigure = section.normalizationFigure && normalizationFigures[section.normalizationFigure];
         return (
           <section className="reader-section" key={section.title}>
             <h2>{section.title}</h2>
@@ -124,9 +125,9 @@ function Reader({ article, state, send }: { article: Article; state: State; send
               </p>
             )}
             {section.table && <ReaderTable table={section.table} />}
-            {section.figure && <ResidualFigure demo={state.demo} send={send} />}
             {section.maskGrid && <MaskGrid />}
             {section.divisionTable && <DivisionTable />}
+            {NormalizationFigure && <NormalizationFigure />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
           </section>
@@ -172,7 +173,7 @@ export function App({ store }: { store: Store }) {
       </header>
       <main className="site-shell main-content" ref={main} tabIndex={-1}>
         {page === "journal" && <Journal state={state} send={send} />}
-        {article && <Reader article={article} state={state} send={send} />}
+        {article && <Reader article={article} send={send} />}
       </main>
       <footer className="site-footer">
         <div className="site-shell footer-line">

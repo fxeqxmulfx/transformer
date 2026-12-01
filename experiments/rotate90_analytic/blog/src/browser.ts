@@ -9,27 +9,17 @@ function titleFor(route: Route) {
 }
 
 export function startBrowser(host: Window) {
-  let previous = initialState(host.location.hash);
-  const store = createStore(previous);
-  let timer: number | undefined;
-  host.document.title = titleFor(previous.route);
+  const initial = initialState(host.location.hash);
+  const store = createStore(initial);
+  host.document.title = titleFor(initial.route);
 
   store.subscribe((state, message) => {
-    if (state.route !== previous.route) {
-      const hash = routeToHash(state.route);
-      if (message.type !== "location-changed" && host.location.hash !== hash) {
-        host.history.pushState(null, "", hash);
-      }
-      host.document.title = titleFor(state.route);
-      host.scrollTo(0, 0);
+    const hash = routeToHash(state.route);
+    if (message.type !== "location-changed" && host.location.hash !== hash) {
+      host.history.pushState(null, "", hash);
     }
-    if (state.demo !== previous.demo) {
-      host.clearTimeout(timer);
-      if (state.demo.playing) {
-        timer = host.setTimeout(() => store.send({ type: "tick-demo" }), 950);
-      }
-    }
-    previous = state;
+    host.document.title = titleFor(state.route);
+    host.scrollTo(0, 0);
   });
 
   const syncLocation = () => store.send({ type: "location-changed", hash: host.location.hash });

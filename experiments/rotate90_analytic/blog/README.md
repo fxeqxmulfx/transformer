@@ -13,7 +13,7 @@ npm run dev
 ## State and effects
 
 ```text
-button, browser history or timer
+button or browser history
                 │ typed Message
                 ▼
              store.send
@@ -25,13 +25,13 @@ button, browser history or timer
         React      history
 ```
 
-- `src/core.ts` contains the state, messages and pure transition. Its figure calculation uses a fixed illustrative activation and the depth-256 gain from the Rotate90 experiment.
+- `src/core.ts` contains the navigation state, messages and pure transition.
 - `src/store.ts` publishes a snapshot when a transition changes it. A consumer can subscribe without importing React or a browser API.
-- `src/browser.ts` adapts the address bar and replay timer. Timer ticks and browser navigation enter through the same message path as button clicks.
-- React reads snapshots through `useSyncExternalStore`. The canvas and CSS interpolate between the selected figure stages. Each figure advances by explicit controls or by replay.
+- `src/browser.ts` adapts the address bar. Browser navigation enters through the same message path as button clicks.
+- React reads navigation snapshots through `useSyncExternalStore`. Article figures keep their controls local to each figure.
 - Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
 
-The normalization graph reads the local projected sweep and replay `summary.csv`
-and `protocol.txt` files under `../runs` when Vite builds the site. Rebuild to
-include newly saved summaries. Missing scores display as `inf`, so the blog also
-builds without experiment artifacts.
+The normalization article reads the local projected sweep and replay `summary.csv`,
+`protocol.txt`, and selected `curve.csv` files under `../runs` when Vite builds the
+site. Rebuild to include newly saved observations. Missing values display as `inf`,
+so the blog also builds without experiment artifacts.
