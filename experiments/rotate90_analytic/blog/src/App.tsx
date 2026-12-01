@@ -255,9 +255,6 @@ export function App({ store }: { store: Store }) {
           <button type="button" className="wordmark" onClick={() => send({ type: "show-journal" })}>
             <Wordmark />
           </button>
-          <button type="button" onClick={() => send({ type: "open-article", id: "an-event-driven-blog" })}>
-            How this site works
-          </button>
         </div>
       </footer>
     </>
