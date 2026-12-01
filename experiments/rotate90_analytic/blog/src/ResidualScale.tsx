@@ -1,9 +1,23 @@
 import { useState } from "react";
-import { afterResidualGain, compareMaskBit, noResidualGain, sweepDepths } from "./mask-results.ts";
+import { afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, sweepDepths } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 const number = new Intl.NumberFormat("en");
 const maximumRms = 4;
+
+function normalizedRms(rms: number) {
+  return rms / Math.sqrt(rms ** 2 + 1e-5);
+}
+
+function DepthControl({ depth, onChange }: { depth: SweepDepth; onChange: (depth: SweepDepth) => void }) {
+  return (
+    <label>Depth
+      <select value={depth} onChange={(event) => onChange(sweepDepths[event.target.selectedIndex])}>
+        {sweepDepths.map((value) => <option key={value} value={value}>{value}</option>)}
+      </select>
+    </label>
+  );
+}
 
 function UpdateSizeTable({ input, rows, outputLabel }: {
   input: number;
@@ -50,11 +64,7 @@ function ScaledUpdate() {
           <input type="range" min="0" max={maximumRms} step=".01" value={rms}
             onChange={(event) => setRms(Number(event.target.value))} />
         </label>
-        <label>Depth
-          <select value={depth} onChange={(event) => setDepth(sweepDepths[event.target.selectedIndex])}>
-            {sweepDepths.map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>
+        <DepthControl depth={depth} onChange={setDepth} />
       </div>
       <UpdateSizeTable input={rms} rows={[["With scale", gain * rms], ["Without scale", rms]]}
         outputLabel="RMS after multiplier" />
@@ -64,7 +74,6 @@ function ScaledUpdate() {
 
 function NormalizedUpdate() {
   const [rms, setRms] = useState(0.125);
-  const normalized = rms / Math.sqrt(rms ** 2 + 1e-5);
   return (
     <figure className="analysis-figure">
       <figcaption>How large is the update at the addition?</figcaption>
@@ -72,8 +81,28 @@ function NormalizedUpdate() {
         <input type="range" min="0" max={maximumRms} step=".001" value={rms}
           onChange={(event) => setRms(Number(event.target.value))} />
       </label>
-      <UpdateSizeTable input={rms} rows={[["RMSNorm off", rms], ["RMSNorm on", normalized]]}
+      <UpdateSizeTable input={rms} rows={[["RMSNorm off", rms], ["RMSNorm on", normalizedRms(rms)]]}
         outputLabel="RMS at addition" />
+    </figure>
+  );
+}
+
+function NormalizedDownOutput() {
+  const [rms, setRms] = useState(2);
+  const [depth, setDepth] = useState<SweepDepth>(128);
+  const gain = 1 / Math.sqrt(2 * depth);
+  return (
+    <figure className="analysis-figure">
+      <figcaption>How large is the update just after scale?</figcaption>
+      <div className="analysis-controls">
+        <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
+          <input type="range" min="0" max={maximumRms} step=".01" value={rms}
+            onChange={(event) => setRms(Number(event.target.value))} />
+        </label>
+        <DepthControl depth={depth} onChange={setDepth} />
+      </div>
+      <UpdateSizeTable input={rms} rows={[["RMSNorm off", gain * rms], ["RMSNorm on", gain * normalizedRms(rms)]]}
+        outputLabel="RMS after scale" />
     </figure>
   );
 }
@@ -102,6 +131,7 @@ function fullSweep(bit: number) {
 const comparisons = {
   scale: {
     ...fullSweep(noResidualGain),
+    Figure: ScaledUpdate,
     heading: "Residual scaling results by depth",
     clear: "With scale",
     set: "Without scale",
@@ -111,6 +141,7 @@ const comparisons = {
   },
   afterScale: {
     ...fullSweep(afterResidualGain),
+    Figure: NormalizedUpdate,
     heading: "Post-scale RMSNorm results by depth",
     clear: "RMSNorm off",
     set: "RMSNorm on",
@@ -118,21 +149,31 @@ const comparisons = {
     setText: "with RMSNorm on",
     rank: "the second-largest gap among the switches",
   },
+  beforeScale: {
+    ...fullSweep(downOutputNorm),
+    Figure: NormalizedDownOutput,
+    heading: "Down output RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the third-largest gap among the switches",
+  },
 };
 
 export type ResidualComparisonKind = keyof typeof comparisons;
 
 export function ResidualComparison({ kind }: { kind: ResidualComparisonKind }) {
-  const { heading, byDepth, totals, clear, set, clearText, setText, rank } = comparisons[kind];
+  const { Figure, heading, byDepth, totals, clear, set, clearText, setText, rank } = comparisons[kind];
 
   return (
     <>
-      {kind === "scale" ? <ScaledUpdate /> : <NormalizedUpdate />}
+      <Figure />
       <p>
         Across {number.format(totals.pairs)} pairs in the full width-32 ReLU sweep,{" "}
         <strong>{number.format(totals.onlyClear + totals.both)}</strong> runs {clearText} reached 100%, compared with{" "}
         <strong>{number.format(totals.onlySet + totals.both)}</strong> {setText}.
-        The difference is {number.format(totals.onlyClear - totals.onlySet)} perfect runs, {rank}.
+        The difference is {number.format(Math.abs(totals.onlyClear - totals.onlySet))} perfect runs, {rank}.
       </p>
       <div className="table-scroll" role="region" aria-label={heading} tabIndex={0}>
         <table className="article-table">

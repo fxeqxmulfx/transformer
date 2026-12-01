@@ -94,6 +94,8 @@ in a depth-32 example. With raw Down outputs, rescaling each Down matrix
 preserves the complete logits when the scale switch is turned off.
 Post-scale RMSNorm bounds the squared RMS of each local write below one,
 and toggling it can also change the predicted class at fixed weights.
+RMSNorm directly after Down bounds the local RMS before and after scale
+and can change the predicted class even with unit residual gain.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

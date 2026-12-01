@@ -5,10 +5,10 @@ import leanForward from "../../../../src/Transformer/Rotate90/Scale/ProjectedFor
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
   title: "Normalization order and residual scaling",
-  lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
+  lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 8,
+  minutes: 10,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -58,15 +58,30 @@ export const normalizationOrder: Article = {
     {
       title: "Step 2. Should we normalize after scale?",
       paragraphs: [
-        "At depth 128, scale turns an update with RMS 2 into one with RMS 0.125. Suppose we now send it through RMSNorm before adding it to the skip path. How much of that shrinkage reaches the sum? Try the figure at 0.125, then try a write with RMS 2.",
+        "Suppose a write has an RMS of 0.125 just after the scale node. If we apply RMSNorm before adding it to the skip path, how large is the write at the sum? Try the figure at 0.125, then try a write with RMS 2.",
         "Call the RMS entering this node r. RMSNorm divides every coordinate by the same positive number, √(r² + ε), with ε = 10⁻⁵. So the new RMS is r/√(r² + ε), and its square is r²/(r² + ε). The update keeps its direction. At r = 0.125 the result is about 0.9997, while at r = 2 it comes down to about 1.",
         "For the training comparison, flip only bit 8192. Each pair shares the depth, seed and all other switches. The full sweep includes pairs with scale on and pairs with scale off.",
       ],
       residualComparison: "afterScale",
       closingParagraphs: [
-        "Can that change the model's answer? Return to the depth-32 example from Step 1. Keep scale at 1/8 and keep the same weights. The skip carries e₁, and the write arriving at the new node is ¼e₂. With the node off, token 0 scores 1 and token 2 scores ¼.",
+        "Can that change the model's answer? Take a width-32, depth-32 model with gain 1/8 and a tied embedding table. Token 0 has the first coordinate vector e₁, token 2 has the second coordinate vector e₂, and every other row is zero. The input 0 / 1 starts at e₁. Let the first 31 blocks write zero and let the last block write 2e₂ before scale. The skip carries e₁ and the scaled write is ¼e₂. With RMSNorm after scale off, token 0 scores 1 and token 2 scores ¼.",
         "With the node on, only one of the 32 coordinates in the write is nonzero, so its squared RMS is (¼)²/32 = 1/512. RMSNorm divides that write by √(1/512 + 10⁻⁵). The tied readout gives token 2 a score of (¼)/√(1/512 + 10⁻⁵) ≈ 5.64. The skip still gives token 0 a score of 1, and all other scores are zero. Token 2 now wins.",
         "For any input to a block, the normalized write's squared RMS is below 1 because ε is positive. The example shows why a cap on the write's RMS can still let a small write overtake the skip at readout. In the full sweep, more paired runs reached 100% with this RMSNorm off. We leave it off.",
+      ],
+      source: { label: "Lean proof", href: leanProof },
+    },
+    {
+      title: "Step 3. Should we normalize the Down output?",
+      paragraphs: [
+        "Suppose Down returns an update with RMS 2. Set the multiplier to 1/16 for both branches. If we send the update straight to scale, its RMS becomes 0.125. What if we apply RMSNorm first? Try the same comparison with a Down output whose RMS is 0.25.",
+        "Let r be the RMS leaving Down and g the fixed multiplier. With RMSNorm off, the RMS just after scale is gr. With it on, RMSNorm first divides by √(r² + ε), where ε = 10⁻⁵. The RMS just after scale is gr/√(r² + ε), and its square is g²r²/(r² + ε). For any positive g and ε, that RMS stays below g. In the example with r = 2, it is about 0.0625.",
+        "To compare training runs, flip only bit 512. Each pair shares the depth, seed and all other settings. We use every pair in the sweep, including both settings of the scale switch.",
+      ],
+      residualComparison: "beforeScale",
+      closingParagraphs: [
+        "Could this switch change the model's answer at fixed weights? Use a width-32, depth-32 model with the multiplier fixed at 1. For the input 0 / 1, give token 0 the unit vector e₁, token 1 the zero vector, and token 2 the unit vector e₂. The two unit vectors point along the first and second coordinates. All other embedding rows are zero, so the initial state is e₁.",
+        "Let the first 31 blocks write zero. In the last block, Up copies the first coordinate, ReLU passes it through, and Down writes ½e₂. The tied readout scores token 0 at 1 and token 2 at ½ when Down's RMSNorm is off. With it on, the write's squared RMS before normalization is (½)²/32 = 1/128. Token 2 now scores (½)/√(1/128 + 10⁻⁵) ≈ 5.65. Token 0 still scores 1, and every other token scores zero. The prediction changes from token 0 to token 2.",
+        "The two models in the example differ only at Down's RMSNorm. Across the paired training runs, enabling this switch yields more perfect runs at each depth. We choose to enable it.",
       ],
       source: { label: "Lean proof", href: leanProof },
     },
