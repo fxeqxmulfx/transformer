@@ -21,7 +21,6 @@ venv/
 *.egg-info/
 dist/
 .ruff_cache/
-/optimizers/profiles/
 
 # ── Editors / OS ─────────────────────────────────────────────────────────
 .vscode/
@@ -54,8 +53,3 @@ dist/
 /experiments/*/data
 # The modules that scripts/CapriNanoGridModules.lean writes.
 /scripts/CapriNanoGrid/Run/
-/python/runs
-/python/results/
-# The GPTMini benchmark project moved to legacy/gpt_mini (2c81c3f0); what is
-# left here is its caches and a link to its runs.
-/python/src/infrastructure/
