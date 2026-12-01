@@ -77,6 +77,8 @@ export function summarizeResidualNormOrder() {
   const scaleAndNormBits = noResidualGain | downOutputNorm | afterResidualGain;
   let onlyBefore = 0;
   let onlyNeither = 0;
+  let onlyWithoutSecond = 0;
+  let onlyWithSecond = 0;
 
   for (const group of results.values()) {
     for (const mask of group.keys()) {
@@ -87,16 +89,21 @@ export function summarizeResidualNormOrder() {
         orders[index].runs++;
         orders[index].reached100 += Number(run.firstPerfect !== undefined);
       }
-      const [neither, before] = runs;
+      const [neither, before, , both] = runs;
+      const beforePerfect = before?.firstPerfect !== undefined;
       if (neither && before) {
         const neitherPerfect = neither.firstPerfect !== undefined;
-        const beforePerfect = before.firstPerfect !== undefined;
         onlyBefore += Number(beforePerfect && !neitherPerfect);
         onlyNeither += Number(neitherPerfect && !beforePerfect);
       }
+      if (before && both) {
+        const bothPerfect = both.firstPerfect !== undefined;
+        onlyWithoutSecond += Number(beforePerfect && !bothPerfect);
+        onlyWithSecond += Number(bothPerfect && !beforePerfect);
+      }
     }
   }
-  return { orders, onlyBefore, onlyNeither };
+  return { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond };
 }
 
 export function summarizeEmbeddingMode(depth: SweepDepth, seed: number, normalized: boolean) {

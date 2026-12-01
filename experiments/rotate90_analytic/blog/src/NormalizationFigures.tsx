@@ -14,14 +14,17 @@ function ResidualBudget() {
   const [depth, setDepth] = useState<SweepDepth>(128);
   const multiplier = 1 / Math.sqrt(2 * depth);
   const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
+  const normalizedThenScaled = multiplier * normalizedRms(rms);
+  const renormalized = normalizedRms(normalizedThenScaled);
   const writes = residualNormOrders.map(({ bits, label }) => {
-    const scaled = multiplier * (bits & downOutputNorm ? normalizedRms(rms) : rms);
-    return { label, value: bits & afterResidualGain ? normalizedRms(scaled) : scaled };
+    const afterScale = bits & downOutputNorm ? normalizedThenScaled : multiplier * rms;
+    const atAddition = bits & afterResidualGain ? normalizedRms(afterScale) : afterScale;
+    return { bits, label, afterScale, atAddition };
   });
 
   return (
     <figure className="analysis-figure">
-      <figcaption>Update RMS at the residual addition</figcaption>
+      <figcaption>What happens between scale and the addition?</figcaption>
       <div className="analysis-controls">
         <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
           <input type="range" min="0" max="8" step=".01" value={rms} onChange={(event) => setRms(Number(event.target.value))} />
@@ -30,29 +33,47 @@ function ResidualBudget() {
           {sweepDepths.map((value) => <option key={value} value={value}>{value}</option>)}
         </select></label>
       </div>
-      <div className="analysis-bars">
-        {writes.map(({ label, value }) => (
-          <div className="analysis-bar" key={label}>
-            <span>{label}</span><strong>{value.toFixed(4)}</strong>
-            <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${value * 100}%` }} /></div>
-          </div>
-        ))}
-      </div>
-      <p className="analysis-note">Calculated for the same Down output in all four cases, with ε = 10⁻⁵. Each bar runs from 0 to 1.</p>
+      <table className="article-table residual-rms-table" aria-label="Update RMS through the residual branch">
+        <thead>
+          <tr>
+            <th scope="col">RMSNorm placement</th>
+            <th scope="col">After scale</th>
+            <th scope="col">At addition</th>
+          </tr>
+        </thead>
+        <tbody>
+          {writes.map(({ bits, label, afterScale, atAddition }) => (
+            <tr key={bits}>
+              <th scope="row">{label}</th>
+              {[afterScale, atAddition].map((value, column) => (
+                <td key={column} className={bits === (downOutputNorm | afterResidualGain) && column === 1 ? "residual-rms-restored" : undefined}>
+                  <strong>{value.toFixed(4)}</strong>
+                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${value * 100}%` }} /></div>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="residual-rms-explanation">
+        <strong>Before scale only</strong> and <strong>Both</strong> reach the same RMS just after scale.
+        {normalizedThenScaled === 0 ? " A zero update stays at zero." : (
+          <> In <strong>Both</strong>, the second RMSNorm reverses most of the shrinkage from scale. It raises the
+            RMS from {normalizedThenScaled.toFixed(4)} to <strong>{renormalized.toFixed(4)}</strong>, which is{" "}
+            <strong>{(renormalized / normalizedThenScaled).toFixed(1)}×</strong> the RMS of the before-only update at the addition.</>
+        )}
+      </p>
+      <p className="analysis-note">The calculation uses the same Down output in all four rows and ε = 10⁻⁵. Each bar runs from 0 to 1.</p>
     </figure>
   );
 }
 
 function ResidualNormOrder() {
-  const { orders, onlyBefore, onlyNeither } = summarizeResidualNormOrder();
+  const { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond } = summarizeResidualNormOrder();
 
   return (
     <>
       <ResidualBudget />
-      <p>
-        Move the slider close to zero. When the scaled update is small enough for ε to matter, the two rows with RMSNorm
-        after scale can diverge. With both norms on, the first one can still enlarge a small update before scale.
-      </p>
       <p>
         Which placement trains best? Keep scale on and try the four settings of the two switches in the graph,
         bits {downOutputNorm} and {afterResidualGain}. Each row in the table pools the same set of other
@@ -79,6 +100,12 @@ function ResidualNormOrder() {
           </tbody>
         </table>
       </div>
+      <p>
+        Start with RMSNorm before scale and flip only the second RMSNorm.
+        In <strong>{format.format(onlyWithoutSecond)}</strong> matched pairs, only the run with the second norm off reached 100%.
+        In <strong>{format.format(onlyWithSecond)}</strong> pairs, only the run with it on reached 100%.
+        The diagram shows how this switch changes the size of a fixed update. During training, that update can vary across layers and examples.
+      </p>
       <p>
         With the after-scale norm off, we can compare pairs that differ only in the before-scale switch.
         In <strong>{format.format(onlyBefore)}</strong> pairs, only the run with that norm reached 100%.
