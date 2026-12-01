@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedForward
 /-!
 # RMSNorm of the combined operand input
 
-Source: step 10 of “Normalization order and residual scaling” and
+Source: step 10 of “Normalization order and residual scaling matter” and
 `Projected::embedding` in
 `experiments/rotate90_analytic/src/stacks/plain_projected.rs`.
 The exact-real model toggles only the normalization after the operand

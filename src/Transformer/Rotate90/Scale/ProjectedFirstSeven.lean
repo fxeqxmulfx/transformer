@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstSix
 /-!
 # The joint forward pass selected by steps 1–7
 
-Source: steps 1–7 of “Normalization order and residual scaling” in
+Source: steps 1–7 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 Step 7 carries mask 675 forward with bit 64 clear. The mask encoding is
 from `src/stacks/program.rs` and `projected_grid_masks` in `src/sweep/depth.rs`

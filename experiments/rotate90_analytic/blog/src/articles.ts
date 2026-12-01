@@ -38,5 +38,6 @@ export interface Article {
 export const articles: readonly Article[] = [normalizationOrder, modularDivision];
 
 export function findArticle(id: string) {
+  if (id === "normalization-order-matters") return normalizationOrder;
   return articles.find((article) => article.id === id);
 }

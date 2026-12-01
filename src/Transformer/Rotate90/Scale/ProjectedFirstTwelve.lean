@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedPreReluNorm
 /-!
 # The joint forward pass selected by steps 1–12
 
-Source: step 12 of “Normalization order and residual scaling” in
+Source: step 12 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 Clearing bit 16 selects mask 675 after the first eleven choices.
 The statements describe the exact-real forward pass for that mask.

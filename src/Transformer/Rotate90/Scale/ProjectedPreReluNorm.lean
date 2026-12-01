@@ -6,7 +6,7 @@ public import Transformer.Rotate90.Scale.ProjectedFinalNorm
 /-!
 # Both pre-ReLU paths after steps 1–11
 
-Source: the two retained masks in “Normalization order and residual scaling”,
+Source: the two retained masks in “Normalization order and residual scaling matter”,
 and the `PRE_RELU`, `BRANCH` and `DOWN_OUTPUT` placements in
 `experiments/rotate90_analytic/src/stacks/plain_projected.rs`.
 The exact-real forward passes use the same weights and normalized operand

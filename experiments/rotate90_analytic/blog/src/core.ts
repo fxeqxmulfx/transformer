@@ -85,7 +85,10 @@ export function routeFromHash(hash: string): Route {
   const match = /^#\/(notes|topic)\/([a-z0-9-]+)$/.exec(hash);
   if (!match) return journal;
   const [, kind, name] = match;
-  if (kind === "notes" && findArticle(name)) return { page: "article", id: name };
+  if (kind === "notes") {
+    const article = findArticle(name);
+    if (article) return { page: "article", id: article.id };
+  }
   if (kind === "topic" && Object.hasOwn(topics, name)) {
     return { page: "journal", filter: name as Topic };
   }

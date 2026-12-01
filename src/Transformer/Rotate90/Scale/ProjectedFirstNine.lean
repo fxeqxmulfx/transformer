@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstEight
 /-!
 # The joint forward pass selected by steps 1–9
 
-Source: “Normalization order and residual scaling” in
+Source: “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`, step 9.
 Bit 4 in the native projected ReLU grid selects RMSNorm before Up.
 Step 9 clears it in mask 675. The forward equations are over the reals.

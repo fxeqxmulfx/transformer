@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedForward
 /-!
 # RMSNorm between ReLU and Down
 
-Source: step 11 of “Normalization order and residual scaling” and the
+Source: step 11 of “Normalization order and residual scaling matter” and the
 `BRANCH` placement in
 `experiments/rotate90_analytic/src/stacks/plain_projected.rs`.
 The exact-real example toggles only bit 32 and keeps Down RMSNorm on.

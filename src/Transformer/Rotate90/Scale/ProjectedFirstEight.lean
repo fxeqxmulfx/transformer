@@ -6,7 +6,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 /-!
 # The joint forward pass selected by steps 1–8
 
-Source: “Normalization order and residual scaling” in
+Source: “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 Step 8 retains mask 675 by enabling its shared embedding-row RMSNorm.
 The native ReLU mask and its depth gain use the same encoding as steps 1–7.

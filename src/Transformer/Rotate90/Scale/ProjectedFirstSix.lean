@@ -6,7 +6,7 @@ public import Transformer.Rotate90.Scale.ProjectedForward
 /-!
 # The joint forward pass selected by steps 1–6
 
-Source: steps 1–6 of “Normalization order and residual scaling” in
+Source: steps 1–6 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 The switches and depth gain are those of the projected ReLU implementation
 in `src/stacks/program.rs` and `Shape::at_depth` in `src/stacks/run.rs`

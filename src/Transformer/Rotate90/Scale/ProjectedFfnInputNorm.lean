@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedForward
 /-!
 # RMSNorm at the input to the projected FFN
 
-Source: step 9 of “Normalization order and residual scaling” and the
+Source: step 9 of “Normalization order and residual scaling matter” and the
 FFN input and skip operands in
 `experiments/rotate90_analytic/src/stacks/plain_projected.rs`.
 The exact-real example toggles only bit 4 and uses the grid's width 32,

@@ -7,7 +7,7 @@ import Mathlib.Data.Nat.Bitwise
 /-!
 # The joint forward pass selected by steps 1–10
 
-Source: step 10 of “Normalization order and residual scaling” in
+Source: step 10 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 The native mask retains the normalized individual rows and clears bit
 2048, the RMSNorm of their sum after the denominator quarter-turn.
@@ -61,7 +61,7 @@ theorem projectedFirstTen_forward {K V : Type*} [Fintype K] [Fintype V]
 def firstTenGridMask (mask : ℕ) : Prop :=
   firstNineGridMask mask ∧ mask &&& 2048 = 0
 
-/-- Steps 1–10 of “Normalization order and residual scaling” leave just the
+/-- Steps 1–10 of “Normalization order and residual scaling matter” leave just the
 two RMSNorm bits on either side of ReLU. The native mask therefore has
 exactly four possible values. -/
 theorem firstTenGridMask_iff (mask : ℕ) :

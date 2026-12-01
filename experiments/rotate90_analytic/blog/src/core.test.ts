@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { startBrowser } from "./browser.ts";
 import { articlesFor, initialState, routeFromHash, routeToHash, transition } from "./core.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain, preReluNorm, sweepCap } from "./mask-results.ts";
 import { createStore } from "./store.ts";
 
-const normalization = "#/notes/normalization-order-matters";
+const normalizationId = "normalization-order-and-residual-scaling-matter";
+const normalization = "#/notes/" + normalizationId;
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
@@ -19,8 +21,28 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     expect(articlesFor("all")).toHaveLength(2);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual(["normalization-order-matters"]);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual(["modular-division-mod-97"]);
+  });
+
+  it.each([true, false])("updates the previous article address (on startup: %s)", (onStartup) => {
+    const previousHash = "#/notes/normalization-order-matters";
+    const host = Object.assign(new EventTarget(), {
+      location: { hash: onStartup ? previousHash : division },
+      history: { replaceState: vi.fn(), pushState: vi.fn() },
+      document: { title: "" },
+      scrollTo: vi.fn(),
+    });
+    const store = startBrowser(host as unknown as Window);
+    if (!onStartup) {
+      host.location.hash = previousHash;
+      host.dispatchEvent(new Event("hashchange"));
+    }
+
+    expect(store.getState().route).toEqual({ page: "article", id: normalizationId });
+    expect(host.history.replaceState).toHaveBeenCalledExactlyOnceWith(null, "", normalization);
+    expect(host.history.pushState).not.toHaveBeenCalled();
+    expect(host.document.title).toBe("Normalization order and residual scaling matter | Field Notes");
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {

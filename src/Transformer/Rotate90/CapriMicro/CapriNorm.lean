@@ -6,7 +6,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstTwelve
 /-!
 # capri-norm, the selected capri-micro model for division modulo 97
 
-Source: step 12 of “Normalization order and residual scaling” in
+Source: step 12 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 Mask 675 uses the projected Capri weight layout and initializer.
 The normalized operand rows enter a single ordered pass through the

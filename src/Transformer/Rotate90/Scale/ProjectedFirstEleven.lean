@@ -5,7 +5,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstTen
 /-!
 # The joint forward pass selected by steps 1–11
 
-Source: step 11 of “Normalization order and residual scaling” in
+Source: step 11 of “Normalization order and residual scaling matter” in
 `experiments/rotate90_analytic/blog/src/normalization-order.ts`.
 Bit 32 normalizes the ReLU activations before Down. The native masks
 have the same residual gain and may still differ at bit 16 before ReLU.

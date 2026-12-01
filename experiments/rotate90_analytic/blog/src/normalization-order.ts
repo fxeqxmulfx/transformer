@@ -19,8 +19,8 @@ import leanFirstTwelve from "../../../../src/Transformer/Rotate90/Scale/Projecte
 import leanCapriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
-  id: "normalization-order-matters",
-  title: "Normalization order and residual scaling",
+  id: "normalization-order-and-residual-scaling-matter",
+  title: "Normalization order and residual scaling matter",
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
