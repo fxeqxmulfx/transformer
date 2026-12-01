@@ -153,7 +153,7 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "At a fixed input and weights, the final-state divisor is positive and shared by every class. Thus every score comparison and every tie is preserved. The second coordinate in the example changes the divisor despite contributing nothing to the dot products. Softmax can give the winning answer a different probability.",
         "What if the logits also pass through their own RMSNorm? Keep that setting fixed and let m be the mean of the squares of the raw scores zⱼ. With final-state RMSNorm off, each output score is zⱼ/√(ε + m). With it on, the logits enter the second RMSNorm as zⱼ/d, with mean square m/d². The two divisors multiply to d√(ε + m/d²) = √(εd² + m). The output is therefore zⱼ/√(εd² + m). Both denominators are positive, so this case also preserves the ordering. The final-state divisor persists in the epsilon term.",
-        "More paired runs reach perfect accuracy with final-state RMSNorm on at every tested depth. We choose to enable this switch.",
+        "More runs reach perfect accuracy with bit 64 set across the full sweep. For mask 675, setting that bit alone gives mask 739. By 1,000 updates, 675 reaches 100% in eight of the nine matched runs and 739 in three. We keep bit 64 clear to retain mask 675.",
       ],
       sources: [{ label: "Lean proof", href: leanFinalState }],
     },
