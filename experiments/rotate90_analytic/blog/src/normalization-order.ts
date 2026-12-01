@@ -3,29 +3,36 @@ import type { Article } from "./articles.ts";
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
   title: "Normalization order and residual scaling",
-  lead: "Pre-Norm, Post-Norm, and Peri-Norm put the same operation in different places. A 74-mask replay shows what moving that operation can change at 128 and 256 layers.",
+  lead: "Move one normalization switch in a residual network and follow what changes, from a single update to a table of modular-division answers.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 4,
+  minutes: 7,
   sections: [
     {
-      title: "The task and training data",
+      title: "Can the model fill the blank cells?",
       paragraphs: [
-        "Rotate90 predicts q in a / b mod 97 = q. Each seed shuffles the 9,312 cells of the solution table. Training uses exactly 50% of the cells (4,656), and the remaining 4,656 are held out for evaluation.",
+        "Cover the answer to 1 / 2 mod 97. What number could you double to get a remainder of 1? Forty-nine works because 2 × 49 is 98, one past 97.",
+        "Now hide half of the 9,312 answers in that table. Can a network fill in the rest? Rotate90 learns from exactly 50% of the cells, 4,656 examples, then predicts the answers for the 4,656 held-out cells. The seed determines how the table is shuffled before the split.",
       ],
       relatedArticle: "modular-division-mod-97",
     },
     {
-      title: "Explore the normalization graph",
+      title: "Follow one update through the graph",
       paragraphs: [
-        "Select the ReLU, SiLU, or SwiGLU node in the FFN branch. ReLU and SiLU use 128 FFN channels (×4). SwiGLU uses 96 (×3), and bit 16 applies a separate RMSNorm to each of the gate and value outputs. Set the depth and toggle RMSNorm or residual scaling on the graph. The same mask applies throughout the stack.",
+        "Choose Post-Norm in the Block column at the right. Follow the two paths into Residual addition. If we wanted to resize the update on the left path while the skip path carries its old values, where would a normalization node go? Try the Peri-Norm button in the same column and see which nodes light up.",
       ],
       maskGrid: true,
+      closingParagraphs: [
+        "In Peri-Norm, the norms sit before Up and after Down in the feed-forward network, the FFN. The skip path carries the original 32 channels to the addition. Post-Norm places the norm after those two paths meet. The mask is the number that records the enabled switches, and the same switches apply in every block.",
+        "Follow Up and Down to see where the width changes. ReLU and SiLU expand to 128 channels, four times the residual width. SwiGLU uses 96, three times the residual width. In that branch, the two nodes marked 16 use the same switch and normalize the gate and value outputs separately.",
+      ],
     },
     {
-      title: "Three common arrangements",
+      title: "Where does the normalization act?",
       paragraphs: [
-        "A residual layer adds a learned update to its input. Write x for the state, F for the feed-forward network, N for normalization, and α for the multiplier on the update. Where should N go? The names below describe placement. The experiments use parameter-free RMSNorm for N.",
+        "Imagine the state is (3, 3). The square root of the mean of its squared entries is 3. That number is its root mean square, or RMS. Divide both entries by 3 to get (1, 1). In the experiment this rescaling is called RMSNorm. We omitted the small positive ε for the hand calculation. Adding ε to the mean square keeps the divisor positive even for an all-zero vector. The experiment fixes the scale of RMSNorm at 1.",
+        "Call the original state x, the normalization N, and the FFN F. The FFN produces a write, which we multiply by α before adding it to the skip path. In Pre-Norm, F sees (1, 1) in our example while the skip still carries (3, 3). Read x + α F(N(x)) from the inside out. Normalize the FFN input, compute the write, multiply it by α, and add it to the original state.",
+        "Where would N have to move to rescale the entire sum? Post-Norm puts it outside the addition. Peri-Norm keeps the norm on the FFN input and adds one to the FFN output before α scales it.",
       ],
       table: {
         caption: "Normalization sites inside a residual block",
@@ -39,19 +46,18 @@ export const normalizationOrder: Article = {
       source: { label: "Kim et al., Peri-LN, §3 and Figure 2", href: "https://arxiv.org/abs/2502.02732" },
     },
     {
-      title: "Peri-Norm across the stack",
+      title: "What happens before the first block and after the last?",
       paragraphs: [
-        "Kim et al. define Peri-LN around each attention or MLP sublayer in §3.3. They also normalize the final hidden state and make the initial embedding norm optional. In the Rotate90 graph, the initial norm acts once on the sum of the numerator embedding and the rotated denominator embedding.",
-        "The Peri-Norm presets apply the two FFN norms (516), add the final hidden-state norm (580), or add both the final and optional combined-input norms (2628). Appendix G.5 compares Peri-LN with and without that initial norm. The paper also studies QK normalization in the attention sublayer in Appendix G.7 and Appendix H.",
-        "The graph offers the same three choices for Pre-Norm and Post-Norm. For Post-Norm, the final-state option adds a separate RMSNorm before scoring, after the last block's post-addition RMSNorm.",
+        "Press 516 and then 580 in the Peri-Norm row. Where does the new light appear? It sits in Readout, where the last hidden state meets the class embeddings. The norms around the FFN stay in place.",
+        "Kim et al. put norms on either side of each attention or MLP module and a final norm after the stack. Their recipe also allows an initial norm. In Rotate90 it would rescale the sum of the numerator embedding and the rotated denominator embedding once, before the first block. Mask 2628 lights that node too. Appendix G.5 tests this initial placement, and Appendices G.7 and H examine query and key normalization in attention.",
+        "Try the final-state option on Post-Norm. The graph lights the node after every residual addition and the separate node before scoring. The positions tell you how often each norm is applied.",
       ],
       source: { label: "Kim et al., Peri-LN, §3.3 and Appendices G.5, G.7 and H", href: "https://arxiv.org/pdf/2502.02732v3#page=4" },
     },
     {
-      title: "How the familiar layouts fared",
+      title: "Four cells short of a perfect score",
       paragraphs: [
-        "At 256 layers and seed 11, the Pre-Norm block on its own got just 114 of 4,656 held-out equations right. The Peri-Norm block came close, with four equations still wrong at its best checkpoint. A single norm after Down reached a perfect score at update 740.",
-        "The normalization before scoring also mattered. Adding it took both block layouts to 100%, at 8,990 updates for the Pre-Norm analogue and 2,700 for the Peri-Norm analogue. The skip switch applies N to x before the addition. The expanded grid adds the Post-Norm switch after the full sum.",
+        "At depth 256 with seed 11, mask 516 got 4,652 of 4,656 held-out cells right at its best checkpoint. Suppose you can add one norm right where the model compares each answer to its hidden state. What becomes of those last four errors? Find 516 and 580 in the table.",
       ],
       table: {
         caption: "Rotate90 at depth 256, seed 11",
@@ -64,13 +70,17 @@ export const normalizationOrder: Article = {
           ["After Down only", "512", "4,656 / 4,656", "740"],
         ],
       },
+      closingParagraphs: [
+        "The last four errors were gone at the evaluation after update 2,700 with mask 580. The same final-state norm took the Pre-Norm layout from a best score of 114 to a perfect evaluation at update 8,990. A single norm after Down reached a perfect score at update 740. The table shows the first perfect evaluation we observed, at ten-update intervals. Cap means the run reached the 10,000-update limit.",
+        "Those numbers tell us what happened on one shuffled table. Would the same masks work on a different half?",
+      ],
     },
     {
-      title: "Replaying the sweep at two depths",
+      title: "Shuffle the table again",
       paragraphs: [
-        "Each residual block applies Up, ReLU, and Down with a residual width of 32 and an inner width of 64. The original sweep evaluated all 1,024 combinations of ten RMSNorm switches. We selected 74 masks that reached 100% at depth 256 on seed 11 and used the same norm setting for both operand embeddings.",
-        "We replayed those 74 masks at depths 128 and 256 with two fresh seeds, 17 and 23. Within a seed the configurations share the data split and minibatch order. The residual gain is 1/√(2 × depth), so this compares the two depth settings with their corresponding gains. All runs used Fast AdamW and stopped at the first perfect held-out evaluation or at 10,000 updates. We scored every ten updates.",
-        "The replay uses the original ten RMSNorm sites and applies the same mask in every layer.",
+        "Pick two new seeds, 17 and 23. Each one gives the masks a fresh split and a common order of training batches. How many of the masks that solved the first table would you expect to solve both new ones?",
+        "We took 74 masks from the 1,024 combinations in the original sweep. Each had reached 100% at depth 256 with seed 11 and used a matching norm setting on both operand embeddings. In these runs, Up takes 32 channels to 64, ReLU acts on those 64, and Down returns to 32. Each of the ten switches keeps its setting throughout the stack.",
+        "We ran the 74 masks at depths 128 and 256 with each new seed. For a stack of L blocks, the multiplier α is 1/√(2 × L), so a deeper stack adds a smaller fraction of each write. The runs used Fast AdamW, checked the held-out cells every ten updates, and stopped at the first perfect check or 10,000 updates.",
       ],
       table: {
         caption: "Perfect scores among the 74 selected masks",
@@ -80,12 +90,25 @@ export const normalizationOrder: Article = {
           ["256", "39 / 74", "38 / 74", "30 / 74"],
         ],
       },
+      closingParagraphs: [
+        "On both new seeds together, 35 of the 74 masks solved every held-out cell at depth 128, and 30 did so at depth 256. To see what a single switch can do inside one of those runs, follow a write as it leaves Down.",
+      ],
+    },
+    {
+      title: "Double Down while holding its input fixed",
+      paragraphs: [
+        "Suppose the Down projection produces a write with RMS 1. If we double every weight in Down and hold its input fixed, the write has RMS 2. What will reach the residual state if we put a norm between Down and the multiplier? Select Residual in the figure and switch from 1× Down to 2× Down.",
+      ],
+      figure: true,
+      closingParagraphs: [
+        "Follow the two bars. With the norm off, the write grows from 0.044 to 0.088 after scaling by 1/√512. With the norm on, RMSNorm divides the larger write by almost 2, which brings its RMS close to 1 before the multiplier. The green bar stays near 0.044. These are fixed-activation calculations at depth 256. Turning scaling off in the graph replaces the multiplier by 1.",
+        "That gives us a reason to try the norm after Down. Training can change the weights and activations themselves. How much of the difference will survive a full run?",
+      ],
     },
     {
       title: "Move one norm across Down",
       paragraphs: [
-        "Mask 16 puts its only norm just before ReLU. Mask 512 moves that one norm to the output of Down. Holding an activation fixed and doubling Down doubles the magnitude of the first mask’s update. For the second mask, RMSNorm absorbs almost all of the doubling before the update is scaled and added to the state. The interactive figure uses the depth-256 gain and shows both paths.",
-        "Across the four replays, the after-Down mask reached 100% every time. The pre-ReLU mask reached 100% once, and it got there faster in that run. The three capped runs came within five held-out equations of a perfect score.",
+        "Run the two models with one norm each in the same four settings. Mask 16 puts it just before ReLU. Mask 512 puts it after Down. Find the setting where both reach 100%. Which one gets there first?",
       ],
       table: {
         caption: "Updates to the first perfect score with one norm",
@@ -97,13 +120,15 @@ export const normalizationOrder: Article = {
           ["256", "23", "Cap · 4,651 correct", "790"],
         ],
       },
-      figure: true,
+      closingParagraphs: [
+        "At depth 256 on seed 17, the before-ReLU norm gets there first, after 1,270 updates. The after-Down norm reaches a perfect score in all four settings. The other three runs of mask 16 use the whole budget and come within five cells of a perfect score.",
+      ],
     },
     {
-      title: "The preferred side of ReLU can change",
+      title: "Can a norm slide through ReLU?",
       paragraphs: [
-        "Masks 656 and 672 both normalize the class embeddings and the output of Down. They place their remaining norm on opposite sides of ReLU. Moving it after ReLU sped up both 128-layer runs. At 256 layers, the move slowed seed 17 and left one equation wrong on seed 23.",
-        "With fixed weights, exact arithmetic, and zero epsilon, the two ReLU placements differ by a positive multiplier that the norm after Down cancels for nonzero writes. Training uses nonzero epsilon and BF16 forward operands. The replay measures the resulting trajectories, and their order varies with depth and seed.",
+        "Take the two coordinates (−3, 4). ReLU keeps the 4 and sends −3 to zero. What changes if you divide by a positive RMS before that step? The first coordinate still goes to zero, and the second one is rescaled. Normalizing after ReLU also gives a vector pointing along the second coordinate. The two lengths can differ.",
+        "For a nonzero write, fix the weights and use exact arithmetic with ε set to zero. The two placements differ by a positive multiplier. Down carries that multiplier into its output, and its own RMSNorm cancels it. Training uses a positive ε and BF16 forward operands. Look at mask 656, which normalizes before ReLU, and mask 672, which normalizes after it. Both still normalize the class embeddings and the Down output.",
       ],
       table: {
         caption: "Updates to the first perfect score with the same class and Down norms",
@@ -115,12 +140,15 @@ export const normalizationOrder: Article = {
           ["256", "23", "1,150", "Cap · 4,655 correct"],
         ],
       },
+      closingParagraphs: [
+        "Putting the norm after ReLU speeds up both 128-layer runs. At 256 layers it slows seed 17, and one cell stays wrong at the best evaluation on seed 23. The fixed-weight calculation describes one write. The table follows the models as the weights change over thousands of batches.",
+      ],
     },
     {
-      title: "Which placements repeat?",
+      title: "Which mask would you try on a fresh split?",
       paragraphs: [
-        "Twenty-two masks solved every held-out equation in all four replays. Mask 676 had the fastest worst case, reaching 100% in 710–770 updates. It normalizes the FFN input, activations after ReLU, the output of Down, and the class embeddings.",
-        "The 128-layer setting produced more perfect scores on both new seeds. Seed 17 also had nine masks that reached 100% only at depth 256, and seed 23 had seven. The placement comparisons changed which runs reached 100% even with the norm count held fixed. These results describe the 74 masks selected from the original sweep.",
+        "Which mask finishes quickly on all four replays? Of the 74 selected masks, 22 solved every held-out cell in all four runs. Mask 676 was quickest when judged by its slowest run, finishing in 710–770 updates. Find its four sites on the graph. They are the FFN input, the activations after ReLU, the output of Down, and the class embeddings.",
+        "Depth 128 produced more perfect runs on each seed. Still, nine masks on seed 17 and seven on seed 23 reached 100% only at depth 256. If you had one more run, which of the four norms in 676 would you move first, and which path through the graph would that change?",
       ],
     },
   ],

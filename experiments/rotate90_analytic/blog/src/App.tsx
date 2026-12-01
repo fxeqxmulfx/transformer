@@ -171,10 +171,11 @@ function Reader({ article, state, send }: { article: Article; state: State; send
               </p>
             )}
             {section.table && <ReaderTable table={section.table} />}
-            {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
             {section.figure && <ResidualFigure demo={state.demo} send={send} />}
             {section.maskGrid && <MaskGrid />}
             {section.divisionTable && <DivisionTable />}
+            {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+            {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
           </section>
         );
       })}

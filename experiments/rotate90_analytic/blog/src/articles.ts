@@ -18,6 +18,7 @@ export interface Article {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly string[];
+    readonly closingParagraphs?: readonly string[];
     readonly figure?: boolean;
     readonly maskGrid?: boolean;
     readonly divisionTable?: boolean;
