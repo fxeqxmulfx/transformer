@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 9,
+  minutes: 10,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -95,6 +95,14 @@ export const normalizationOrder: Article = {
         "Change the length of E[a]. The quarter-turn J leaves the denominator's RMS the same, so the first two rows in the figure show the sizes entering the operand sum. The last rows show how those same embeddings score when we hold h fixed.",
       ],
       normalizationFigure: "embedding-outcomes",
+    },
+    {
+      title: "Should we normalize the operand sum?",
+      paragraphs: [
+        "Take two vectors whose RMS is exactly 1. When they point in the same direction, their sum has RMS 2. How small can the sum get if you turn one vector?",
+        "At the input these two vectors are the normalized reads E[a] and J E[b]. The next switch applies RMSNorm once more, to their sum before the first block. Move the angle toward 180° and see what each setting sends into the stack.",
+      ],
+      normalizationFigure: "operand-sum-outcomes",
     },
   ],
 };

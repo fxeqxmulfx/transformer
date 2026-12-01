@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm, noResidualGain,
+  afterResidualGain, combinedInputNorm, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm,
+  noResidualGain,
   postAdditionNorm, reportedSeeds, residualNormOrders, skipNorm, summarizeResidualNormOrder,
   sweepDepths,
 } from "./mask-results.ts";
@@ -577,6 +578,51 @@ function EmbeddingOutcomes() {
   );
 }
 
+function OperandSumFigure() {
+  const [angle, setAngle] = useState(0);
+  const sumRms = Math.sqrt(2 + 2 * Math.cos(angle * Math.PI / 180));
+  const inputs = [
+    { label: "Sum · RMSNorm off", value: sumRms },
+    { label: "Sum · RMSNorm on", value: normalizedRms(sumRms) },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>RMS entering the first block</figcaption>
+      <label className="analysis-slider">Angle between the operand reads · {angle}°
+        <input type="range" min="0" max="180" step="1" value={angle} onChange={(event) => setAngle(Number(event.target.value))} />
+      </label>
+      <RmsBars values={inputs} maximum={2} />
+      <p className="residual-rms-explanation">
+        With the norm on, the stack receives an input near RMS 1 over most angles. Near 180°, the two reads almost cancel.
+        At exactly 180°, both settings send a zero vector into the stack.
+      </p>
+      <p className="analysis-note">
+        The angle is between E[a] and the rotated read J E[b]. Both operand reads have RMS 1 in the example.
+        The bars share an RMS range from 0 to 2.
+      </p>
+    </figure>
+  );
+}
+
+function OperandSumOutcomes() {
+  const cells = compareMaskBit(combinedInputNorm, {
+    on: downOutputNorm | embeddingNormBits,
+    off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm | logitsNorm | finalStateNorm,
+  });
+  return (
+    <>
+      <OperandSumFigure />
+      <NormToggleResults
+        change={`only bit ${combinedInputNorm} changes`}
+        site="operand-sum"
+        cells={cells}
+        note="Depth 32 slightly favors normalizing the sum. The advantage of leaving the norm off comes from depths 64 and 128."
+      />
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-norm-order": ResidualNormOrder,
   "embedding-outcomes": EmbeddingOutcomes,
@@ -585,6 +631,7 @@ export const normalizationFigures = {
   "post-addition-outcomes": PostAdditionOutcomes,
   "logits-norm-outcomes": LogitsNormOutcomes,
   "final-state-outcomes": FinalStateOutcomes,
+  "operand-sum-outcomes": OperandSumOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;
