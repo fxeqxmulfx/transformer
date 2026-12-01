@@ -1,31 +1,33 @@
 import { useState } from "react";
-import { afterResidualGain, compareScale, reportedSeeds, summarizeEmbeddingMode, sweepDepths } from "./mask-results.ts";
+import {
+  afterResidualGain, compareScale, downOutputNorm, reportedSeeds, residualNormOrders,
+  summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
+} from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 const epsilon = 1e-5;
 const format = new Intl.NumberFormat("en");
+const percent = new Intl.NumberFormat("en", { style: "percent", minimumFractionDigits: 2 });
 
 function ResidualBudget() {
-  const [rms, setRms] = useState(1);
+  const [rms, setRms] = useState(2);
   const [depth, setDepth] = useState<SweepDepth>(128);
   const multiplier = 1 / Math.sqrt(2 * depth);
-  const scaled = multiplier * rms;
   const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
-  const writes = [
-    { label: "Scaling only", value: scaled },
-    { label: "RMSNorm → scale", value: multiplier * normalizedRms(rms) },
-    { label: "Scale → RMSNorm", value: normalizedRms(scaled) },
-  ];
+  const writes = residualNormOrders.map(({ bits, label }) => {
+    const scaled = multiplier * (bits & downOutputNorm ? normalizedRms(rms) : rms);
+    return { label, value: bits & afterResidualGain ? normalizedRms(scaled) : scaled };
+  });
 
   return (
     <figure className="analysis-figure">
-      <figcaption>What reaches the residual addition?</figcaption>
+      <figcaption>Update RMS at the residual addition</figcaption>
       <div className="analysis-controls">
         <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
           <input type="range" min="0" max="8" step=".01" value={rms} onChange={(event) => setRms(Number(event.target.value))} />
         </label>
         <label>Depth <select value={depth} onChange={(event) => setDepth(sweepDepths[event.target.selectedIndex])}>
-          {sweepDepths.map((value) => <option key={value}>{value}</option>)}
+          {sweepDepths.map((value) => <option key={value} value={value}>{value}</option>)}
         </select></label>
       </div>
       <div className="analysis-bars">
@@ -33,12 +35,56 @@ function ResidualBudget() {
           <div className="analysis-bar" key={label}>
             <span>{label}</span><strong>{value.toFixed(4)}</strong>
             <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${value * 100}%` }} /></div>
-            <small>Depth × squared write RMS · {(depth * value * value).toFixed(3)}</small>
           </div>
         ))}
       </div>
-      <p className="analysis-note">Fixed-write calculation with ε = 10⁻⁵ and a multiplier of {multiplier.toFixed(4)}. The bars all run from 0 to 1. The squared totals assume this write size in each block.</p>
+      <p className="analysis-note">Calculated for the same Down output in all four cases, with ε = 10⁻⁵. Each bar runs from 0 to 1.</p>
     </figure>
+  );
+}
+
+function ResidualNormOrder() {
+  const { orders, onlyBefore, onlyNeither } = summarizeResidualNormOrder();
+
+  return (
+    <>
+      <ResidualBudget />
+      <p>
+        Move the slider close to zero. When the scaled update is small enough for ε to matter, the two rows with RMSNorm
+        after scale can diverge. With both norms on, the first one can still enlarge a small update before scale.
+      </p>
+      <p>
+        Which placement trains best? Keep scale on and try the four settings of the two switches in the graph,
+        bits {downOutputNorm} and {afterResidualGain}. Each row in the table pools the same set of other
+        normalization settings, depths, and seeds.
+      </p>
+      <div className="table-scroll" role="region" aria-label="RMSNorm placements with scale on" tabIndex={0}>
+        <table className="article-table">
+          <caption>Runs reaching 100% held-out accuracy within 1,000 updates, with scale on</caption>
+          <thead>
+            <tr>
+              <th scope="col">RMSNorm placement</th>
+              <th scope="col">Reached 100%</th>
+              <th scope="col">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map(({ bits, label, runs, reached100 }) => (
+              <tr key={bits}>
+                <th scope="row">{label}</th>
+                <td>{format.format(reached100)} / {format.format(runs)}</td>
+                <td>{runs > 0 ? percent.format(reached100 / runs) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        With the after-scale norm off, we can compare pairs that differ only in the before-scale switch.
+        In <strong>{format.format(onlyBefore)}</strong> pairs, only the run with that norm reached 100%.
+        In <strong>{format.format(onlyNeither)}</strong> pairs, only the run without it did.
+      </p>
+    </>
   );
 }
 
@@ -170,17 +216,16 @@ function ScaleOutcomes() {
         Only the unscaled run reached it in {format.format(total.onlyUnscaled)} pairs, and both reached it in {format.format(total.both)}.
       </p>
       <p>
-        Now turn on RMSNorm after scaling, bit {afterResidualGain}. That norm divides by a quantity that also shrinks when we scale the write.
-        When the scaled write's mean square is much larger than ε, the two factors nearly cancel.
-        With this bit on, {format.format(afterNorm.onlyScaled + afterNorm.both)} scaled runs and{" "}
+        With RMSNorm after scale on, {format.format(afterNorm.onlyScaled + afterNorm.both)} scaled runs and{" "}
         {format.format(afterNorm.onlyUnscaled + afterNorm.both)} unscaled runs reached 100%.
+        What changes if we move that RMSNorm to the other side of the multiplier?
       </p>
     </>
   );
 }
 
 export const normalizationFigures = {
-  "residual-budget": ResidualBudget,
+  "residual-norm-order": ResidualNormOrder,
   "readout-scale": ReadoutScale,
   "embedding-outcomes": EmbeddingOutcomes,
   "scale-outcomes": ScaleOutcomes,

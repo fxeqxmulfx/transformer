@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Move one normalization switch in a residual network and follow what changes, from a single update to a table of modular-division answers.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 3,
+  minutes: 4,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -44,6 +44,15 @@ export const normalizationOrder: Article = {
         "The multiplier is 1/√(2L), where L is the number of blocks. Each pair uses the same normalization sites, depth, and seed. We flip only the scale switch and ask whether the run gets all 4,656 held-out equations right within 1,000 updates.",
       ],
       normalizationFigure: "scale-outcomes",
+    },
+    {
+      title: "RMSNorm before and after scale",
+      paragraphs: [
+        "Take an update leaving Down with an RMS of 2. At depth 128, scale multiplies it by 1/16, so its RMS at the addition is 0.125. Put RMSNorm on either side of that multiplier. Which placement leaves the smaller update?",
+        "RMSNorm divides each coordinate by √(r² + ε), the square root of the vector's mean squared coordinate value plus a small positive constant. Here r is the root mean square and ε is the constant.",
+        "Before scale, RMSNorm takes 2 to almost 1, which the multiplier reduces to about 0.0625. After scale, RMSNorm raises 0.125 to almost 1. With both switches on, the second RMSNorm brings the update back up to almost 1.",
+      ],
+      normalizationFigure: "residual-norm-order",
     },
   ],
 };

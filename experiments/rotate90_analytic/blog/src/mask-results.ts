@@ -7,9 +7,17 @@ export const sweepDepths = [32, 64, 128] as const;
 export const heldOutCount = 4656;
 export const sweepCap = 1_000;
 export const embeddingNormBits = 1 | 2 | 128;
+export const downOutputNorm = 512;
 export const afterResidualGain = 8192;
 export const noResidualGain = 16384;
 export type SweepDepth = (typeof sweepDepths)[number];
+
+export const residualNormOrders = [
+  { bits: 0, label: "Neither" },
+  { bits: downOutputNorm, label: "Before scale only" },
+  { bits: afterResidualGain, label: "After scale only" },
+  { bits: downOutputNorm | afterResidualGain, label: "Both" },
+] as const;
 
 interface MaskResult {
   readonly first99: number | undefined;
@@ -62,6 +70,33 @@ export function compareScale(depth: SweepDepth, seed: number, onlyNormAfterScale
     counts.both += Number(scaledPerfect && unscaledPerfect);
   }
   return counts;
+}
+
+export function summarizeResidualNormOrder() {
+  const orders = residualNormOrders.map((order) => ({ ...order, runs: 0, reached100: 0 }));
+  const scaleAndNormBits = noResidualGain | downOutputNorm | afterResidualGain;
+  let onlyBefore = 0;
+  let onlyNeither = 0;
+
+  for (const group of results.values()) {
+    for (const mask of group.keys()) {
+      if (mask & scaleAndNormBits) continue;
+      const runs = orders.map((order) => group.get(mask | order.bits));
+      for (const [index, run] of runs.entries()) {
+        if (!run) continue;
+        orders[index].runs++;
+        orders[index].reached100 += Number(run.firstPerfect !== undefined);
+      }
+      const [neither, before] = runs;
+      if (neither && before) {
+        const neitherPerfect = neither.firstPerfect !== undefined;
+        const beforePerfect = before.firstPerfect !== undefined;
+        onlyBefore += Number(beforePerfect && !neitherPerfect);
+        onlyNeither += Number(neitherPerfect && !beforePerfect);
+      }
+    }
+  }
+  return { orders, onlyBefore, onlyNeither };
 }
 
 export function summarizeEmbeddingMode(depth: SweepDepth, seed: number, normalized: boolean) {
