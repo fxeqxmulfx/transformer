@@ -33,6 +33,17 @@ pub fn run_depth(depth: NonZeroU16, seed: u32, cap: u32, directory: &Path) -> Re
     run_queue(depth, seed, cap, directory, 0..Placement::COUNT)
 }
 
+fn validate_masks(masks: &mut [u16], count: u16) -> Result<()> {
+    masks.sort_unstable();
+    if masks.is_empty()
+        || masks.last().is_some_and(|&mask| mask >= count)
+        || masks.windows(2).any(|pair| pair[0] == pair[1])
+    {
+        return Err(format!("expected distinct mask IDs in 0..{count}").into());
+    }
+    Ok(())
+}
+
 /// Train a fixed selection with a multiplier that can be varied independently of layer count.
 pub fn run_depth_masks(
     depth: NonZeroU16,
@@ -42,13 +53,7 @@ pub fn run_depth_masks(
     scale_depth: NonZeroU16,
     mut masks: Vec<u16>,
 ) -> Result<()> {
-    masks.sort_unstable();
-    if masks.is_empty()
-        || masks.last().is_some_and(|&mask| mask >= Placement::COUNT)
-        || masks.windows(2).any(|pair| pair[0] == pair[1])
-    {
-        return Err("expected distinct mask IDs in 0..512".into());
-    }
+    validate_masks(&mut masks, Placement::COUNT)?;
     run(
         depth,
         seed,
@@ -146,8 +151,12 @@ pub(crate) fn run_projected_norms(
     cap: u32,
     directory: &Path,
     ffn_width: usize,
+    mut masks: Vec<u16>,
 ) -> Result<()> {
-    let masks: Vec<_> = (0..Placement::PROJECTED_COUNT).collect();
+    if masks.is_empty() {
+        masks.extend(0..Placement::PROJECTED_COUNT);
+    }
+    validate_masks(&mut masks, Placement::PROJECTED_COUNT)?;
     run_projected(
         depth,
         seed,

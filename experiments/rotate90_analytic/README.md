@@ -847,6 +847,30 @@ target/release/rotate90-analytic capri-projected-norms 256 11 10000 \
     runs/capri-projected-norms-1024-d256-h64-s11-cap10000 64
 ```
 
+The seed and depth replay uses the 74 masks from this sweep that reached
+100% held-out accuracy with both operand norms enabled or both disabled.
+It keeps the FFN width and update budget and uses the residual gain
+`1/sqrt(2*depth)` at each depth. The optional mask IDs after the width
+restrict the queue. With no IDs, the command still runs all 1,024 masks.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+masks=(
+    16 20 68 71 116 144 148 199 208 243 512 515 523 528 532 535 539 544
+    560 563 564 567 575 576 579 580 583 588 592 595 604 607 612 615 620
+    627 631 636 640 644 656 660 672 676 679 688 691 692 704 707 708 711
+    720 727 736 740 743 752 755 756 776 779 796 811 828 843 895 907 912
+    920 940 943 963 983
+)
+for depth in 256 128 512; do
+    for seed in 17 23; do
+        target/release/rotate90-analytic capri-projected-norms "$depth" "$seed" 10000 \
+            "runs/projected-norms-74/d${depth}-s${seed}" 64 "${masks[@]}" || exit
+    done
+done
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'

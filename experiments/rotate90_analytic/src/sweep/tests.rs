@@ -15,7 +15,7 @@ fn test_directory() -> Result<std::path::PathBuf> {
 fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
     let dir = test_directory()?;
     let depth = NonZeroU16::MIN;
-    run_projected_norms(depth, 11, 1, &dir, 64)?;
+    run_projected_norms(depth, 11, 1, &dir, 64, Vec::new())?;
     let summary = fs::read_to_string(dir.join("summary.csv"))?;
     let mut lines = summary.lines();
     assert!(lines.next().unwrap().ends_with(",down_output"));
@@ -24,7 +24,7 @@ fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     assert_eq!(masks, (0..1024).collect::<Vec<_>>());
     assert!(fs::read_to_string(dir.join("report.md"))?.contains("Completed 1024/1024"));
-    run_projected_norms(depth, 11, 1, &dir, 64)?;
+    run_projected_norms(depth, 11, 1, &dir, 64, Vec::new())?;
     assert_eq!(fs::read_to_string(dir.join("summary.csv"))?, summary);
     fs::remove_dir_all(dir)?;
     Ok(())
