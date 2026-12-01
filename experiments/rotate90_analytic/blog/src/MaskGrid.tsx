@@ -134,23 +134,31 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
   );
 }
 
-function NormPresets({ bits, select, toggleEmbedding }: {
+function NormPresets({ bits, select, toggle }: {
   bits: number;
   select: (bits: number) => void;
-  toggleEmbedding: () => void;
+  toggle: (bit: number) => void;
 }) {
   return (
     <table className="mask-presets">
       <caption>
-        <div className="mask-preset-heading">
-          <span>RMSNorm presets</span>
+        <span>RMSNorm presets</span>
+        <div className="mask-preset-controls">
           <button
             type="button"
             aria-pressed={(bits & embeddingNormBits) === embeddingNormBits}
             aria-description="Toggles RMSNorm for the numerator, denominator, and class embedding rows."
-            onClick={toggleEmbedding}
+            onClick={() => toggle(embeddingNormBits)}
           >
             Normalize E
+          </button>
+          <button
+            type="button"
+            aria-pressed={!(bits & noResidualGain)}
+            aria-description="Toggles the depth-dependent residual gain."
+            onClick={() => toggle(noResidualGain)}
+          >
+            Scale
           </button>
         </div>
       </caption>
@@ -240,7 +248,7 @@ export function MaskGrid() {
         >
           capri-norm
         </button>
-        <NormPresets bits={bits} select={setBits} toggleEmbedding={() => toggle(embeddingNormBits)} />
+        <NormPresets bits={bits} select={setBits} toggle={toggle} />
         <MaskResults depth={depth} mask={bits} />
       </div>
       <ModelGraph
