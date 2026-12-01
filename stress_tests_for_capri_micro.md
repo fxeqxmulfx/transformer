@@ -1,11 +1,12 @@
 # Stress tests for capri-micro
 
-Each case uses half of a two-input table as observations. The GPT cases use
-their original SplitMix64(1) split. The ranks use the additive encoding
-`ψ(y) = exp(2πiy/p)` except in the two cases with a custom encoding. Each kernel
-encoded with `χ` has rank one. **100%** in a nuclear-norm column
-means every minimum decodes all held-out labels correctly. **Kernel miss**
-means the exact encoded table has nuclear norm above the minimum.
+Each case uses half of a two-input table as observations. The GPT cases and
+the additional mod-97 polynomials use the original SplitMix64(1) masks unless
+another split is specified. Ranks refer to the additive encoding
+`ψ(y) = exp(2πiy/p)` unless the row gives another encoding. Each kernel encoded
+with the multiplicative character `χ` has rank one. **100%** in a nuclear-norm
+column means every minimum decodes all held-out labels correctly.
+**Kernel miss** means the exact encoded table has nuclear norm above the minimum.
 [GPT case definitions](stress_tests_for_gpt.md#arithmetic-functions-40-cases) ·
 [Original splits](experiments/convex_stress_arithmetic_data/README.md) ·
 [Flat Spectrum PT6](review/flat_spectrum.md#pt6-the-same-half-against-m)
@@ -18,13 +19,22 @@ matching run is recorded. The saved mask-675 division runs use hidden width 32.
 | Case | Exact / effective rank | Nuclear-norm recovery (additive) | Nuclear-norm recovery (other encoding) | capri-micro W128–D16–FFN×4 |
 | --- | ---: | --- | --- | --- |
 | `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured |
+| `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured |
 | `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | Unmeasured |
 | `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | Unmeasured |
 | `arithmetic-add` | 1 / 1 | 100% | — | Unmeasured |
+| `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | Unmeasured |
+| `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | Unmeasured |
 | `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured |
 | `arithmetic-cube-plus` | 1 / 1 | 100% | — | Unmeasured |
 | `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | Unmeasured |
 | `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | Unmeasured |
+| `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured |
+| `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured |
+| `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
+| `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
+| `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
+| `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured |
 | `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | Unmeasured |
 | `arithmetic-half-sum` | 1 / 1 | 100% | — | Unmeasured |
 | `arithmetic-max` | 97 / 3.20 | Kernel miss | — | Unmeasured |
@@ -56,6 +66,7 @@ matching run is recorded. The saved mask-675 division runs use hidden width 32.
 | `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | Unmeasured |
 | `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | Unmeasured |
 | `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | Unmeasured |
+| `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured |
 | `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | Unmeasured |
 | `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured |
 | `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured |
@@ -79,3 +90,11 @@ The two rank-two proofs and the original rank checks are in
 sum indicators use PT6's unseen anti-diagonal criterion. The random table has
 effective rank above 48.99, exceeding the necessary bound `4704/97`.
 [Seen-share bound](review/flat_spectrum.md#rank-above-one-added)
+
+The additional polynomial kernels multiply each row of the Fourier matrix by
+a unit phase. The mod-4 masks use Theorem D's two-diagonal criterion.
+[Polynomial kernels](review/flat_spectrum.md#proposition-2-exact) ·
+[Two-diagonal criterion](review/flat_spectrum.md#theorem-d-proven) ·
+[Fourier and indicator ranks](review/flat_spectrum.md#lean-status) ·
+[Real Fourier experiment](review/flat_spectrum.md#torch-check) ·
+[Division code separation](review/flat_spectrum.md#rank-one-features-and-a-separating-answer-code)
