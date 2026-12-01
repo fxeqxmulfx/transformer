@@ -168,10 +168,14 @@ function sumScaleCounts(cells: readonly ScaleCounts[]) {
   return totals;
 }
 
+const scaleSeeds = ["all", ...reportedSeeds] as const;
+
 function ScaleOutcomes() {
+  const [selectedSeed, setSelectedSeed] = useState<(typeof scaleSeeds)[number]>("all");
   const cells = sweepDepths.flatMap((depth) => reportedSeeds.map((seed) => ({
-    depth, ...compareScale(depth, seed),
+    depth, seed, ...compareScale(depth, seed),
   })));
+  const displayedCells = selectedSeed === "all" ? cells : cells.filter((cell) => cell.seed === selectedSeed);
   const total = sumScaleCounts(cells);
   const afterNorm = sumScaleCounts(sweepDepths.flatMap((depth) =>
     reportedSeeds.map((seed) => compareScale(depth, seed, true))));
@@ -182,14 +186,23 @@ function ScaleOutcomes() {
   return (
     <>
       <p>
-        Across all depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
+        Across all seeds and depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
         with scale reached 100%, compared with <strong>{format.format(unscaled)} of {format.format(total.pairs)}</strong> without scale.
         {unscaled > 0 && <> That is {(scaled / unscaled).toFixed(1)} times as often with scale.</>}
         {" "}Scaling produced more perfect runs in {wins} of {cells.length} seed and depth settings.
       </p>
       <div className="table-scroll" role="region" aria-label="Residual scaling results by depth" tabIndex={0}>
+        <div className="analysis-controls scale-seeds" role="group" aria-label="Seed for scaling results">
+          {scaleSeeds.map((seed) => (
+            <button key={seed} type="button" aria-pressed={selectedSeed === seed} onClick={() => setSelectedSeed(seed)}>
+              {seed === "all" ? "All seeds" : `Seed ${seed}`}
+            </button>
+          ))}
+        </div>
         <table className="article-table">
-          <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
+          <caption aria-live="polite">
+            Runs reaching 100% held-out accuracy within 1,000 updates · {selectedSeed === "all" ? "all seeds" : `seed ${selectedSeed}`}
+          </caption>
           <thead>
             <tr>
               <th scope="col">Depth</th>
@@ -199,7 +212,7 @@ function ScaleOutcomes() {
           </thead>
           <tbody>
             {sweepDepths.map((depth) => {
-              const { onlyScaled, onlyUnscaled, both } = sumScaleCounts(cells.filter((cell) => cell.depth === depth));
+              const { onlyScaled, onlyUnscaled, both } = sumScaleCounts(displayedCells.filter((cell) => cell.depth === depth));
               return (
                 <tr key={depth}>
                   <th scope="row">{depth}</th>

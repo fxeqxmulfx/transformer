@@ -221,6 +221,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .analysis-controls select { width: 100%; min-width: 0; }
 .analysis-controls button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .analysis-controls button:disabled { color: var(--muted); cursor: default; opacity: .7; }
+.scale-seeds { margin-bottom: .75rem; }
 .analysis-bars { display: grid; gap: .7rem; }
 .analysis-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; font-size: .86rem; }
 .analysis-bar strong { color: var(--accent); font-variant-numeric: tabular-nums; }
