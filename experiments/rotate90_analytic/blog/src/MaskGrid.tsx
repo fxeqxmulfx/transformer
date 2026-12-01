@@ -15,6 +15,14 @@ const activations = [
 type Depth = (typeof depths)[number];
 type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
+const ffnInputNorm = 4;
+const downOutputNorm = 512;
+const postAdditionNorm = 1024;
+const normPresets = [
+  { name: "Pre-Norm", bits: ffnInputNorm },
+  { name: "Post-Norm", bits: postAdditionNorm },
+  { name: "Peri-Norm", bits: ffnInputNorm | downOutputNorm },
+] as const;
 
 function Operation({ children }: { children: ReactNode }) {
   return <div className="mask-node mask-operation">{children}</div>;
@@ -76,7 +84,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         </div>
         <GraphPair split>
           <div className="mask-lane">
-            {norm(4, "FFN input")}
+            {norm(ffnInputNorm, "FFN input")}
             {gated ? (
               <div className="mask-gates" role="group" aria-label="Gate and value projections">
                 <GraphPair split>
@@ -112,7 +120,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
             {gated && <Operation>SiLU(gate) × value</Operation>}
             {norm(32, gated ? "After gate × value" : "After activation")}
             <Operation>Down projection</Operation>
-            {norm(512, "After Down, before scaling")}
+            {norm(downOutputNorm, "After Down, before scaling")}
             <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={gainEnabled} onClick={toggleGain}>
               <span>Scale by 1/√(2 × {depth})</span>
               <span className="mask-node-control"><i aria-hidden="true" /></span>
@@ -125,7 +133,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         </GraphPair>
         <div className="mask-chain">
           <Operation>Residual addition</Operation>
-          {norm(1024, "After residual addition")}
+          {norm(postAdditionNorm, "After residual addition")}
         </div>
       </section>
       <section className="mask-stage" aria-label="Readout">
@@ -216,6 +224,13 @@ export function MaskGrid() {
             {!gainEnabled && <><br />Residual scaling off</>}
           </small>
         </output>
+        <div className="mask-presets" role="group" aria-label="Normalization presets">
+          {normPresets.map((preset) => (
+            <button key={preset.name} type="button" aria-pressed={bits === preset.bits} onClick={() => setBits(preset.bits)}>
+              {preset.name}
+            </button>
+          ))}
+        </div>
         <MaskResults depth={depth} width={width} mask={gainEnabled ? mask : undefined} />
         <TrainingSetup />
       </div>
