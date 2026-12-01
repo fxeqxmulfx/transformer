@@ -30,3 +30,8 @@ button, browser history or timer
 - `src/browser.ts` adapts the address bar, local storage and the replay timer. Timer ticks and browser navigation enter through the same message path as button clicks.
 - React reads snapshots through `useSyncExternalStore`. The canvas and CSS interpolate between the selected figure stages. Each figure advances by explicit controls or by replay.
 - Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
+
+The normalization graph reads the local projected sweep and replay `summary.csv`
+and `protocol.txt` files under `../runs` when Vite builds the site. Rebuild to
+include newly saved summaries. Missing scores display as `inf`, so the blog also
+builds without experiment artifacts.

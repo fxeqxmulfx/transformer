@@ -103,7 +103,7 @@ export const normalizationOrder: Article = {
     {
       title: "Explore the expanded sweep",
       paragraphs: [
-        "The expanded grid adds RMSNorm on the combined input E[a] + J(E[b]), after the residual sum, and on the scaled FFN write. Choose a depth and an activation, then toggle RMSNorm sites to see the corresponding mask ID. The same mask applies throughout the stack.",
+        "The expanded grid adds RMSNorm on the combined input E[a] + J(E[b]), after the residual sum, and on the scaled FFN write. Toggle an RMSNorm node to see its effect on the mask ID and look up the saved runs for that configuration. The same mask applies throughout the stack.",
       ],
       maskGrid: true,
     },
