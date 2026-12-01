@@ -110,12 +110,7 @@ pub(super) fn projected_stacks(masks: &[u16], depth: usize) -> Result<(Stacks, V
     let scale = (2.0 * depth as f32).sqrt().recip();
     let weights = projected_initial(11, depth, 2 * W);
     let packed = Layout::pack_projected(&weights);
-    let layout = if masks.iter().any(|&mask| mask >= Placement::PROJECTED_COUNT) {
-        Layout::Projected64Extended
-    } else {
-        Layout::Projected64
-    };
-    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, layout)?;
+    let mut stacks = Stacks::new(Cuda::new()?, masks.len(), depth, scale, Layout::Projected64)?;
     stacks.params.write(&packed.repeat(masks.len()))?;
     let list: Vec<u32> = masks.iter().map(|&mask| u32::from(mask)).collect();
     stacks.begin(&list, &vec![0; masks.len()], &vec![1; masks.len()])?;

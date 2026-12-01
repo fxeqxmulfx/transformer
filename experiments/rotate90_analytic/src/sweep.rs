@@ -12,6 +12,8 @@ mod tests;
 mod wave;
 #[cfg(test)]
 pub(crate) use depth::run_depth_mask_at_scale;
+#[cfg(test)]
+pub(crate) use depth::projected_grid_masks;
 pub(crate) use depth::{
     run_activation, run_adamw, run_capri_mini, run_initialization, run_projected_norms,
     run_projected_norms_grid, run_sgd,

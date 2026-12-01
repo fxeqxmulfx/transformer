@@ -193,7 +193,7 @@ pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) ->
     Ok(())
 }
 
-pub(super) fn projected_grid_masks(activation: u16) -> Vec<u16> {
+pub(crate) fn projected_grid_masks(activation: u16) -> Vec<u16> {
     let fixed = Placement::NUMERATOR | Placement::DENOMINATOR | Placement::SILU;
     (0..Placement::PROJECTED_EXTENDED_COUNT)
         .filter(|&mask| mask & fixed == activation)
@@ -220,11 +220,7 @@ pub(super) fn run_projected(
         .last()
         .is_some_and(|&mask| mask >= Placement::PROJECTED_COUNT);
     let after_gain = masks.iter().any(|&mask| Placement(mask).has(Placement::AFTER_GAIN));
-    let layout = if extended {
-        stacks::Layout::Projected64Extended
-    } else {
-        stacks::Layout::Projected64
-    };
+    let layout = stacks::Layout::Projected64;
     let (version, score_every, forward) = if fused {
         (
             if after_gain {

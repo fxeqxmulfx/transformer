@@ -210,3 +210,67 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
     assert!(worst < 2e-3, "{worst}");
     Ok(())
 }
+
+/// The time of each kernel of a column of the grid, over a set of slots that fills the GPU. The
+/// masks are spread evenly over the ones of the grid. `DEPTH`, `SILU` and `COUNT` choose the case.
+#[test]
+#[ignore = "profile; requires NVIDIA CUDA"]
+fn gpu_projected_grid_profile() -> Result<()> {
+    let read = |name: &str, default: usize| {
+        std::env::var(name).map_or(default, |v| v.parse().unwrap())
+    };
+    let (depth, count) = (read("DEPTH", 256), read("COUNT", 512));
+    let (wanted, rounds) = (read("SLOTS", 128), read("ROUNDS", 5));
+    let layout = Layout::Projected64;
+    let slots = super::super::run::slots_that_fit(wanted, depth, layout, 16);
+    let silu = read("SILU", 0) == 1;
+    let grid = crate::sweep::projected_grid_masks(if silu { Placement::SILU } else { 0 });
+    let masks: Vec<u16> = (0..slots).map(|i| grid[i * grid.len() / slots]).collect();
+    let (mut stacks, weights, _) = super::kernels::projected_stacks(&masks, depth)?;
+    let packed = Layout::pack_projected(&weights).repeat(slots);
+    let (schedule, _) = schedule_of(&stacks.cuda, count)?;
+    let names = ["phase 1", "phase 2", "words", "tables", "score", "finish"];
+    let marks = (0..=names.len())
+        .map(|_| Ok(stacks.cuda.timed_event()?))
+        .collect::<Result<Vec<_>>>()?;
+    let mut times = vec![Vec::new(); names.len()];
+    for round in 0..rounds + 1 {
+        stacks.params.write(&packed)?;
+        stacks.refresh()?;
+        marks[0].record()?;
+        if silu {
+            stacks.projected_phase::<false, 1, true>(&schedule, 0)?;
+        } else {
+            stacks.projected_phase::<false, 1, false>(&schedule, 0)?;
+        }
+        marks[1].record()?;
+        if silu {
+            stacks.projected_phase::<false, 2, true>(&schedule, 0)?;
+        } else {
+            stacks.projected_phase::<false, 2, false>(&schedule, 0)?;
+        }
+        marks[2].record()?;
+        stacks.update_words::<false, false>(&schedule, 0)?;
+        marks[3].record()?;
+        stacks.refresh_words()?;
+        marks[4].record()?;
+        stacks.score(&schedule, 0, true)?;
+        marks[5].record()?;
+        stacks.finish(0, &schedule, true)?;
+        marks[6].record()?;
+        stacks.cuda.sync()?;
+        for (time, pair) in times.iter_mut().zip(marks.windows(2)) {
+            let took = pair[1].duration_since(&pair[0])?.as_secs_f64() * 1e3;
+            if round > 0 {
+                time.push(took);
+            }
+        }
+    }
+    let mut line = format!("depth {depth}, {slots} slots, {count} rows:");
+    for (name, time) in names.iter().zip(&mut times) {
+        time.sort_by(f64::total_cmp);
+        line.push_str(&format!(" {name} {:.2}", time[time.len() / 2]));
+    }
+    println!("{line} ms");
+    Ok(())
+}

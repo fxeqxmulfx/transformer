@@ -69,7 +69,7 @@ pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout, sms: u
         // the weights, their moments, the best ones and two gradients, and the matrices in FP32
         Layout::Square => 6 * length + matrices * w * w,
         // the gradients are in shared memory
-        Layout::Projected64 | Layout::Projected64Extended => 4 * length,
+        Layout::Projected64 => 4 * length,
     } + 2 * 3 * P * w // the operand tables, the keys and the sums of the keys' gradients
         + gpu::BATCH_ROWS * w // the gradients at the operands
         + 128 * w // the keys in FP32
@@ -80,7 +80,7 @@ pub(super) fn slots_that_fit(wanted: usize, depth: usize, layout: Layout, sms: u
     match layout {
         Layout::Square => wanted.min(fits).max(1),
         // A slot is a block that fills an SM, so a last round of few blocks costs a whole one.
-        Layout::Projected64 | Layout::Projected64Extended => {
+        Layout::Projected64 => {
             let whole = fits / sms * sms;
             wanted.min(if whole > 0 { whole } else { fits }).max(1)
         }
@@ -146,7 +146,7 @@ pub(crate) fn run(
                     .weights(weight_seed, shape.width.get(), shape.depth)?;
             shape.width.pad(weights, shape.depth)
         }
-        Layout::Projected64 | Layout::Projected64Extended => Layout::pack_projected(&crate::engine::projected_initial(
+        Layout::Projected64 => Layout::pack_projected(&crate::engine::projected_initial(
             weight_seed,
             shape.depth,
             64,
@@ -204,11 +204,11 @@ pub(super) fn run_from(
     drop(batches);
     let width = match shape.layout {
         Layout::Square => shape.width.get().to_string(),
-        Layout::Projected64 | Layout::Projected64Extended => "32 with FFN width 64".to_owned(),
+        Layout::Projected64 => "32 with FFN width 64".to_owned(),
     };
     let parameters = match shape.layout {
         Layout::Square => shape.width.parameters(depth),
-        Layout::Projected64 | Layout::Projected64Extended => shape.layout.parameters(depth),
+        Layout::Projected64 => shape.layout.parameters(depth),
     };
     println!(
         "Depth {depth}, width {}, FFN multiplier {scale}: {} masks on {}, {slots} at a time, {} weights each, lr {}, decay {}",
@@ -338,7 +338,7 @@ pub(super) fn run_from(
                 let best = (busy.scored && cases.save_checkpoints())
                     .then(|| match shape.layout {
                         Layout::Square => shape.width.compact(stacks.best(slot)?, depth),
-                        Layout::Projected64 | Layout::Projected64Extended => {
+                        Layout::Projected64 => {
                             Ok(Layout::unpack_projected(stacks.best(slot)?))
                         }
                     })

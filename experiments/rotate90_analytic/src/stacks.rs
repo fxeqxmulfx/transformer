@@ -141,6 +141,8 @@ pub(crate) struct Stacks {
     best_correct: Buffer<u32>,
     /// A mask of each slot, and the mark of a slot that has finished.
     masks: Buffer<u32>,
+    /// Whether a slot has a mask of ReLU, and of SiLU. The projected layout has kernels of each.
+    present: [bool; 2],
     /// Updates that a slot had before the chunk, and the slots to score before any update.
     bases: Buffer<u32>,
     fresh: Buffer<u32>,
@@ -189,6 +191,7 @@ impl Stacks {
             best: cuda.alloc(slots * length)?,
             best_correct: cuda.alloc(slots)?,
             masks: cuda.upload(&vec![gpu::DONE; slots])?,
+            present: [false; 2],
             bases: cuda.alloc(slots)?,
             fresh: cuda.alloc(slots)?,
             tables: cuda.alloc(slots * gpu::TABLE)?,
@@ -196,12 +199,12 @@ impl Stacks {
             class_tiles: cuda.alloc(slots * 128 * gpu::W)?,
             matrix_tiles: cuda.alloc(match layout {
                 Layout::Square => slots * matrices * gpu::W * gpu::W,
-                Layout::Projected64 | Layout::Projected64Extended => 4,
+                Layout::Projected64 => 4,
             })?,
             fragments: cuda.alloc(slots * matrices * gpu::LAYER_WORDS)?,
             grads: cuda.alloc(match layout {
                 Layout::Square => 2 * slots * length,
-                Layout::Projected64 | Layout::Projected64Extended => 4,
+                Layout::Projected64 => 4,
             })?,
             dkeys: cuda.alloc(2 * slots * P * gpu::W)?,
             draws: cuda.alloc(slots * gpu::BATCH_ROWS * gpu::W)?,
@@ -270,6 +273,11 @@ impl Stacks {
     /// Put the mask of each slot, the updates it has had, and whether it is to be scored before
     /// its first.
     fn begin(&mut self, masks: &[u32], bases: &[u32], fresh: &[u32]) -> Result<()> {
+        self.present = [false, true].map(|silu| {
+            masks.iter().any(|&mask| {
+                mask & gpu::DONE == 0 && (mask & u32::from(Placement::SILU) != 0) == silu
+            })
+        });
         self.masks.write(masks)?;
         self.bases.write(bases)?;
         self.fresh.write(fresh)?;
@@ -299,7 +307,7 @@ impl Stacks {
                         matrices,
                     )?;
                 }
-                Layout::Projected64 | Layout::Projected64Extended => self.kernels.tile_fragments(
+                Layout::Projected64 => self.kernels.tile_fragments(
                     grid,
                     self.fragments.ptr(),
                     self.params.ptr(),
@@ -337,7 +345,7 @@ impl Stacks {
                 self.update::<PROBE>(schedule, column)?;
                 self.refresh()
             }
-            Layout::Projected64 | Layout::Projected64Extended => {
+            Layout::Projected64 => {
                 self.train_projected::<PROBE>(schedule, column)?;
                 self.update_words::<PROBE, false>(schedule, column)?;
                 self.refresh_words()
@@ -348,16 +356,22 @@ impl Stacks {
     /// Forward, and then backward and AdamW of the projected matrices for the batches of this
     /// column. They are two kernels, which hand the rows and their gradients over in global memory.
     fn train_projected<const PROBE: bool>(&self, schedule: &Schedule, column: u32) -> Result<()> {
-        if self.layout == Layout::Projected64Extended {
-            self.projected_phase::<false, 1, true>(schedule, column)?;
-            self.projected_phase::<PROBE, 2, true>(schedule, column)
-        } else {
+        if self.present[0] {
             self.projected_phase::<false, 1, false>(schedule, column)?;
-            self.projected_phase::<PROBE, 2, false>(schedule, column)
+            self.projected_phase::<PROBE, 2, false>(schedule, column)?;
         }
+        if self.present[1] {
+            self.projected_phase::<false, 1, true>(schedule, column)?;
+            self.projected_phase::<PROBE, 2, true>(schedule, column)?;
+        }
+        Ok(())
     }
 
-    fn projected_phase<const PROBE: bool, const PHASE: u32, const EXTENDED: bool>(
+    fn projected_phase<
+        const PROBE: bool,
+        const PHASE: u32,
+        const SILU: bool,
+    >(
         &self,
         schedule: &Schedule,
         column: u32,
@@ -369,7 +383,7 @@ impl Stacks {
             .with_shared(gpu::PROJECTED_SHARED as u32);
         let [first_mix, beta2, second_mix] = schedule.moments;
         unsafe {
-            self.kernels.train_projected::<PROBE, PHASE, EXTENDED>(
+            self.kernels.train_projected::<PROBE, PHASE, SILU>(
                 grid,
                 self.params.ptr(),
                 self.moments.ptr(),
@@ -517,12 +531,19 @@ impl Stacks {
     fn score(&self, schedule: &Schedule, column: u32, init: bool) -> Result<()> {
         match self.layout {
             Layout::Square => self.score_layout::<1, false>(schedule, column, init),
-            Layout::Projected64 => self.score_layout::<4, false>(schedule, column, init),
-            Layout::Projected64Extended => self.score_layout::<4, true>(schedule, column, init),
+            Layout::Projected64 => {
+                if self.present[0] {
+                    self.score_layout::<4, false>(schedule, column, init)?;
+                }
+                if self.present[1] {
+                    self.score_layout::<4, true>(schedule, column, init)?;
+                }
+                Ok(())
+            }
         }
     }
 
-    fn score_layout<const TILES: usize, const EXTENDED: bool>(
+    fn score_layout<const TILES: usize, const SILU: bool>(
         &self,
         schedule: &Schedule,
         column: u32,
@@ -532,7 +553,7 @@ impl Stacks {
         // The probing pointers are not read by the instances that score runs do.
         let none = kernite_cuda::Ptr::new(0);
         unsafe {
-            self.kernels.score::<false, TILES, EXTENDED>(
+            self.kernels.score::<false, TILES, SILU>(
                 grid,
                 self.losses.ptr(),
                 self.hits.ptr(),
