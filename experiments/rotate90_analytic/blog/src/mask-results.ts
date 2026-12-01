@@ -14,6 +14,7 @@ export const postReluNorm = 32;
 export const finalStateNorm = 64;
 export const logitsNorm = 256;
 export const downOutputNorm = 512;
+export const capriNormMask = embeddingNormBits | postReluNorm | downOutputNorm;
 export const postAdditionNorm = 1024;
 export const combinedInputNorm = 2048;
 export const afterResidualGain = 8192;

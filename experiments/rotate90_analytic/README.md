@@ -1286,7 +1286,19 @@ on all thirty seeds. The added seeds include five pairs where only
 
 Among the 48 added pairs in which both masks reach 100%, 691 gets there
 first in 26 and 675 in 22. Across all seeds, both reach it in 74 pairs.
-Mask 691 is earlier in 43 and 675 in 31.
+Mask 691 is earlier in 43 and 675 in 31. Across those same 74 pairs, the
+mean counts are 1,123.1 updates for 675 and 1,123.6 for 691. Seven pairs
+succeed only with each mask and two with neither.
+
+**Step 12 selects capri-norm.** The two masks have the same overall
+attainment rate and nearly the same mean update count on shared
+successes. Clearing bit 16 skips the extra Up reduction and rescaling
+in the CUDA forward pass and the extra normalization-gradient reduction
+and Up recomputation in the backward pass. We select mask 675 on
+per-update work. In this configuration, capri-micro traverses each
+projected ReLU layer once in order.
+[CUDA implementation](src/stacks/program.rs) ·
+[Lean model](../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean)
 
 Run the following in Bash from `experiments/rotate90_analytic`. Pair the
 `first100` entries in each summary by depth and seed.

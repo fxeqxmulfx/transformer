@@ -14,20 +14,24 @@ import leanOperandSum from "../../../../src/Transformer/Rotate90/Scale/Projected
 import leanFirstTen from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstTen.lean?url&no-inline";
 import leanAfterRelu from "../../../../src/Transformer/Rotate90/Scale/ProjectedAfterReluNorm.lean?url&no-inline";
 import leanFirstEleven from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstEleven.lean?url&no-inline";
+import leanPreRelu from "../../../../src/Transformer/Rotate90/Scale/ProjectedPreReluNorm.lean?url&no-inline";
+import leanFirstTwelve from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstTwelve.lean?url&no-inline";
+import leanCapriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
   title: "Normalization order and residual scaling",
-  lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
+  lead: "capri-norm is mask 675 of capri-micro. Follow one update through the model and see how twelve choices about normalization and scale led to this configuration.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 28,
+  minutes: 30,
   sections: [
     {
-      title: "Can the model fill the blank cells?",
+      title: "Can capri-norm fill the blank cells?",
       paragraphs: [
         "Cover the answer to 1 / 2 mod 97. What number could you double to get a remainder of 1? Forty-nine works because 2 × 49 is 98, one past 97.",
-        "Now hide half of the 9,312 answers in that table. Can a network fill in the rest? Rotate90 learns from exactly 50% of the cells, 4,656 examples, then predicts the answers for the 4,656 held-out cells. The seed determines how the table is shuffled before the split.",
+        "Now hide half of the 9,312 answers in that table. Can a network fill in the rest? We train capri-micro on 4,656 examples and ask it to predict the other 4,656. The seed determines how the table is shuffled before the split.",
+        "capri-micro is a width-32 ReLU model. It adds the numerator's embedding to a quarter-turn of the denominator's embedding and passes the result through each block once, in order. In capri-norm, the model normalizes the shared embedding rows it reads, the activations just after ReLU, and the output of Down. Each block scales that output before adding it to the state.",
       ],
       relatedArticle: "modular-division-mod-97",
     },
@@ -48,8 +52,8 @@ export const normalizationOrder: Article = {
     {
       title: "Follow one update through the graph",
       paragraphs: [
-        "Choose Post-Norm in the Block column at the right. Follow the two paths into Residual addition. If we wanted to resize the update on the left path while the skip path carries its old values, where would a normalization node go? Try the Peri-Norm button in the same column and see which nodes light up.",
-        "Each mask is one set of switches. We test each mask at three depths and with three seeds, giving nine runs per mask. For each switch we start with the full sweep and pair runs that differ only in that switch.",
+        "The graph opens on capri-norm, mask 675. Follow the two paths into Residual addition. The branch on the left normalizes after ReLU and after Down, then scales the update. The skip carries the state straight to the addition. Toggle Before ReLU to see mask 691, or use the capri-norm button to return to 675.",
+        "Each mask is one set of switches. The results beside the graph come from the original sweep of three seeds at each of three depths, capped at 1,000 updates. We pair runs that differ only in the switch under study. The later steps follow the retained masks for as many as 10,000 updates.",
       ],
       maskGrid: true,
     },
@@ -271,6 +275,40 @@ export const normalizationOrder: Article = {
       sources: [
         { label: "Lean proof of the post-ReLU effect", href: leanAfterRelu },
         { label: "Lean proof for steps 1–11 and the two retained masks", href: leanFirstEleven },
+      ],
+    },
+    {
+      title: "Step 12. What does one more RMSNorm buy?",
+      paragraphs: [
+        "Mask 675 and mask 691 both solve every held-out problem in 81 of 90 runs. If the two reach the finish at about the same rate, what does each update cost?",
+        "We tested the two masks on the same thirty seeds at depths 32, 64 and 128, including twenty seeds added for this comparison. Each pair starts from the same weights and sees the same split. The single switch is bit 16, the RMSNorm between Up and ReLU. We check held-out accuracy every ten updates through update 10,000.",
+      ],
+      table: {
+        caption: "Matched runs through 10,000 updates",
+        headings: ["Measure", "675 · Before ReLU off", "691 · Before ReLU on"],
+        rows: [
+          ["100% at depth 32", "28 / 30", "29 / 30"],
+          ["100% at depth 64", "28 / 30", "28 / 30"],
+          ["100% at depth 128", "25 / 30", "24 / 30"],
+          ["100% on twenty added seeds", "53 / 60", "53 / 60"],
+          ["100% across all runs", "81 / 90", "81 / 90"],
+          ["Reached 100% first among 74 pairs that both solved", "31", "43"],
+          ["Mean updates in those same 74 pairs", "1,123.1", "1,123.6"],
+        ],
+      },
+      closingParagraphs: [
+        "Seven pairs succeed only with 675, seven only with 691, and two with neither. Among the 74 pairs with two successes, 691 finishes earlier more often. Each pair contributes one race win. The mean also accounts for the size of the lead, and those leads nearly offset over the 74 pairs. The runs give the same overall attainment rate and effectively the same mean update count on their shared successes.",
+        "Could the first normalization disappear from the equations? At a common incoming state x, call the raw Up output u and its rectified vector a = ReLU(u). Take one channel where u is 2. Dividing by a positive number before ReLU divides that channel's activation by the same number. A negative channel still becomes zero. For the whole vector, ReLU(u/d) = a/d, where the pre-ReLU RMSNorm uses d = √(ε + RMS(u)²).",
+        "The next RMSNorm acts on either a or a/d. Read its denominator as the square root of the activation's mean square plus ε. Applied to a/d, it gives a/√(RMS(a)² + εd²). So Down receives a divided by one positive number in either path. Since Down is linear, that divisor factors out of its output too.",
+        "Now call the raw projection w = Down(a), and let g = 1/√(2L) be the residual gain at depth L. If the vector entering Down was a divided by s, the following RMSNorm gives w/√(RMS(w)² + εs²). The block adds g times that vector to x. In this expression the effective epsilon is εs². For 675 it is ε₆₇₅ = ε(ε + RMS(a)²). For 691 it is ε₆₉₁ = ε(ε(ε + RMS(u)²) + RMS(a)²).",
+        "Subtract the two epsilons and the RMS(a)² terms cancel. What remains is ε₆₉₁ − ε₆₇₅ = ε²(ε + RMS(u)² − 1). The effective epsilon can move in either direction depending on the raw Up vector. Each layer reads its own incoming state, so this calculation compares the two block rules at a common input.",
+        "What does clearing bit 16 save? In the CUDA forward pass, 675 skips the extra sum-of-squares reduction and rescaling of the Up output. In the backward pass it also skips the extra normalization-gradient reduction and the recomputation of the Up tiles for that gradient. It executes the two dense projections and both later branch normalizations. With the observed attainment rates and mean update counts, we choose the path with less work per update.",
+        "Clearing bit 16 leaves one mask after all twelve steps. We call it capri-norm. Every block reads the state it was given and adds its own scaled write once. The final state goes straight to the tied readout, which takes its dot product with each normalized candidate row.",
+      ],
+      sources: [
+        { label: "Lean equations for the two pre-ReLU paths", href: leanPreRelu },
+        { label: "Lean proof for steps 1–12", href: leanFirstTwelve },
+        { label: "Lean forward pass of capri-norm", href: leanCapriNorm },
       ],
     },
   ],

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import {
-  afterResidualGain, combinedInputNorm, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, heldOutCount,
+  afterResidualGain, capriNormMask, combinedInputNorm, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, heldOutCount,
   logitsNorm, maskResult, noResidualGain, postAdditionNorm, postReluNorm, preReluNorm, reportedSeeds, skipNorm,
   sweepCap, sweepDepths,
 } from "./mask-results.ts";
@@ -76,7 +76,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
           {norm(combinedInputNorm, "Combined input")}
         </div>
       </section>
-      <section className="mask-stage" aria-label={`Residual block, repeated ${depth} times`}>
+      <section className="mask-stage" aria-label={`Sequence of ${depth} residual blocks`}>
         <div className="mask-stage-head">
           <h3>Residual block</h3>
           <div className="mask-choices" role="group" aria-label="Depth in layers">
@@ -200,7 +200,7 @@ function MaskResults({ depth, mask }: { depth: SweepDepth; mask: number }) {
 
 export function MaskGrid() {
   const [depth, setDepth] = useState<SweepDepth>(128);
-  const [bits, setBits] = useState(852);
+  const [bits, setBits] = useState(capriNormMask);
   const weights = 2 * width * width;
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
 
@@ -210,11 +210,20 @@ export function MaskGrid() {
         <output className="mask-id">
           <span>Mask ID</span><strong>{bits}</strong>
           <small>
-            {depth} layers · ReLU<br />
+            capri-micro · {depth} layers · ReLU<br />
             FFN {width} (×1) · {format.format(weights)} weights per layer
             {Boolean(bits & noResidualGain) && <><br />Residual scaling off</>}
           </small>
         </output>
+        <button
+          className="mask-capri-norm"
+          type="button"
+          aria-label={`capri-norm, mask ${capriNormMask}`}
+          aria-pressed={bits === capriNormMask}
+          onClick={() => setBits(capriNormMask)}
+        >
+          capri-norm
+        </button>
         <NormPresets bits={bits} select={setBits} />
         <MaskResults depth={depth} mask={bits} />
       </div>

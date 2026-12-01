@@ -19,6 +19,7 @@ public import Transformer.Rotate90.Scale.ProjectedFirstNine
 public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 public import Transformer.Rotate90.Scale.ProjectedFirstSix
 public import Transformer.Rotate90.Scale.ProjectedFirstTen
+public import Transformer.Rotate90.Scale.ProjectedFirstTwelve
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
 public import Transformer.Rotate90.Scale.ProjectedModel
 public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
@@ -40,6 +41,7 @@ public import Transformer.Rotate90.CapriMini.BatchGradientBounds
 public import Transformer.Rotate90.CapriMini.VarianceBounds
 public import Transformer.Rotate90.CapriMini.RMSBounds
 public import Transformer.Rotate90.CapriMini.SoftmaxBounds
+public import Transformer.Rotate90.CapriMicro.CapriNorm
 public import Transformer.Rotate90.CapriNano
 
 /-!
@@ -136,6 +138,9 @@ only masks 675 and 691, which differ at the pre-ReLU normalization.
 Both pre-ReLU paths have exact forward equations. At a common Up vector
 the pre-ReLU switch changes the effective write epsilon by epsilon
 squared times the pre-ReLU radicand minus one.
+Step 12 clears the pre-ReLU bit and leaves mask 675 as the unique setting.
+`CapriMicro.CapriNorm` instantiates that mask on the projected weights,
+with one ordered pass through the blocks and the normalized tied readout.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
