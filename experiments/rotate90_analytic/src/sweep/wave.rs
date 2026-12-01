@@ -83,7 +83,10 @@ impl Output<'_> {
     pub fn stack_parameters(&self, depth: std::num::NonZeroU16) -> usize {
         let depth = usize::from(depth.get());
         match self.projected_width {
-            Some(hidden) => crate::engine::projected_parameters(depth, hidden),
+            Some(hidden) => crate::stacks::Layout::projected(hidden).map_or_else(
+                || crate::engine::projected_parameters(depth, hidden),
+                |layout| layout.parameters(depth),
+            ),
             None => self.width.parameters(depth),
         }
     }

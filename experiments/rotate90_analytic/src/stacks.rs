@@ -381,6 +381,7 @@ impl Stacks {
     ) -> Result<()> {
         match self.layout {
             Layout::Square => unreachable!(),
+            Layout::Projected32 => self.pointwise_phase::<PROBE, PHASE, 1>(schedule, column),
             Layout::Projected64 => self.pointwise_phase::<PROBE, PHASE, 2>(schedule, column),
             Layout::Projected128 => self.pointwise_phase::<PROBE, PHASE, 4>(schedule, column),
             Layout::SwiGlu96 => {
@@ -571,6 +572,7 @@ impl Stacks {
     fn score(&self, schedule: &Schedule, column: u32, init: bool) -> Result<()> {
         match self.layout {
             Layout::Square => self.score_layout::<false, 1, 0>(schedule, column, init),
+            Layout::Projected32 => self.score_pointwise::<1>(schedule, column, init),
             Layout::Projected64 => self.score_pointwise::<2>(schedule, column, init),
             Layout::Projected128 => self.score_pointwise::<4>(schedule, column, init),
             Layout::SwiGlu96 => self.score_layout::<true, 2, 3>(schedule, column, init),

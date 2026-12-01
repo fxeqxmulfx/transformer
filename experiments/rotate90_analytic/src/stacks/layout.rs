@@ -4,7 +4,8 @@ use crate::Placement;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layout {
     Square,
-    /// Up and Down with 64 or 128 inner columns, in tiles of 32.
+    /// Up and Down with 32, 64 or 128 inner columns, in tiles of 32.
+    Projected32,
     Projected64,
     Projected128,
     /// The gate, the value and Down of SwiGLU with 96 inner columns.
@@ -15,6 +16,7 @@ impl Layout {
     /// The projected layout that the fused kernels have for an FFN width.
     pub(crate) const fn projected(ffn_width: usize) -> Option<Self> {
         match ffn_width {
+            32 => Some(Self::Projected32),
             64 => Some(Self::Projected64),
             128 => Some(Self::Projected128),
             96 => Some(Self::SwiGlu96),
@@ -26,6 +28,7 @@ impl Layout {
     pub(super) const fn inner(self) -> usize {
         match self {
             Self::Square => 0,
+            Self::Projected32 => 1,
             Self::Projected64 => 2,
             Self::Projected128 => 4,
             Self::SwiGlu96 => 3,
@@ -65,7 +68,7 @@ impl Layout {
         crate::engine::projected_initial(seed, depth, W * self.inner(), self.ups())
     }
 
-    pub(super) const fn parameters(self, depth: usize) -> usize {
+    pub(crate) const fn parameters(self, depth: usize) -> usize {
         E + depth * self.tiles() * W * W
     }
 

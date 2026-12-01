@@ -31,6 +31,31 @@ fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
 }
 
 #[test]
+fn projected_grid_options_choose_depths_activations_and_width() {
+    let grid = |args: &str| {
+        let args: Vec<String> = args.split_whitespace().map(str::to_owned).collect();
+        depth::ProjectedGrid::from_args(&args)
+    };
+    let whole = grid("").unwrap();
+    assert_eq!(whole, grid("--depths 128,256,512 --activations relu,silu,swiglu").unwrap());
+    let small = grid("--depths 32,64,128 --activations relu --ffn-width 32").unwrap();
+    assert_ne!(small, whole);
+    assert_eq!(small, grid("--ffn-width 32 --activations relu --depths 32,64,128").unwrap());
+    for wrong in [
+        "--depths",
+        "--depths 0",
+        "--widths 32",
+        "--activations tanh",
+        "--ffn-width 32",
+        "--activations relu --ffn-width 96",
+        "--activations swiglu --ffn-width 128",
+        "--activations relu --ffn-width 256",
+    ] {
+        assert!(grid(wrong).is_err(), "{wrong}");
+    }
+}
+
+#[test]
 fn projected_grid_pairs_activations_with_joint_input_only() {
     let relu = depth::projected_grid_masks(0);
     let silu = depth::projected_grid_masks(Placement::SILU);

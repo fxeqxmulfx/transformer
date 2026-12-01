@@ -105,8 +105,12 @@ fn gpu_tables_weights_and_tiles_match_plain_rust() -> Result<()> {
 }
 
 /// The projected layouts, each of which has its own instances of the kernels.
-pub(super) const PROJECTED: [Layout; 3] =
-    [Layout::Projected64, Layout::Projected128, Layout::SwiGlu96];
+pub(super) const PROJECTED: [Layout; 4] = [
+    Layout::Projected32,
+    Layout::Projected64,
+    Layout::Projected128,
+    Layout::SwiGlu96,
+];
 
 /// The masks with the activations that the layout has.
 pub(super) fn masks_in(layout: Layout, masks: &[u16]) -> Vec<u16> {

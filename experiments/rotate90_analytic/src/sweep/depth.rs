@@ -186,14 +186,70 @@ const GRID: [(&str, u16, usize); 3] = [
     ("swiglu", Placement::SWIGLU, 96),
 ];
 
-pub(crate) fn run_projected_norms_grid(seed: u32, cap: u32, directory: &Path) -> Result<()> {
-    for depth in [128, 256, 512] {
-        for (name, activation, ffn_width) in GRID {
+/// The depths of the grid and, for each activation, its name, its bit and its FFN width.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ProjectedGrid {
+    depths: Vec<NonZeroU16>,
+    cells: Vec<(&'static str, u16, usize)>,
+}
+
+impl ProjectedGrid {
+    /// The whole grid, or the part of it that the options choose: `--depths D,D`,
+    /// `--activations NAME,NAME` and `--ffn-width WIDTH`.
+    pub(crate) fn from_args(args: &[String]) -> Result<Self> {
+        let mut depths = [128, 256, 512].map(|depth| NonZeroU16::new(depth).unwrap()).to_vec();
+        let mut cells = GRID.to_vec();
+        let mut width = None;
+        for pair in args.chunks(2) {
+            let [option, value] = pair else {
+                return Err("expected a value after the last option of the grid".into());
+            };
+            match option.as_str() {
+                "--depths" => {
+                    depths = value.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+                }
+                "--activations" => {
+                    cells = value
+                        .split(',')
+                        .map(|name| {
+                            let cell = GRID.into_iter().find(|cell| cell.0 == name);
+                            cell.ok_or_else(|| "expected the activations relu, silu or swiglu".into())
+                        })
+                        .collect::<Result<_>>()?;
+                }
+                "--ffn-width" => width = Some(value.parse()?),
+                _ => return Err("expected --depths, --activations or --ffn-width".into()),
+            }
+        }
+        for (_, activation, ffn_width) in &mut cells {
+            *ffn_width = width.unwrap_or(*ffn_width);
+            let layout = stacks::Layout::projected(*ffn_width);
+            if !layout.is_some_and(|layout| layout.has(*activation)) {
+                return Err("expected FFN width 32, 64 or 128 of relu and silu, or 96 of swiglu".into());
+            }
+        }
+        Ok(Self { depths, cells })
+    }
+}
+
+pub(crate) fn run_projected_norms_grid(
+    seed: u32,
+    cap: u32,
+    directory: &Path,
+    grid: &ProjectedGrid,
+) -> Result<()> {
+    for &depth in &grid.depths {
+        for &(name, activation, ffn_width) in &grid.cells {
+            let cell = if GRID.contains(&(name, activation, ffn_width)) {
+                format!("d{depth}-{name}")
+            } else {
+                format!("d{depth}-{name}-h{ffn_width}")
+            };
             run_projected(
-                depth.try_into()?,
+                depth,
                 seed,
                 cap,
-                &directory.join(format!("d{depth}-{name}")),
+                &directory.join(cell),
                 ffn_width,
                 &projected_grid_masks(activation),
                 true,
@@ -226,8 +282,8 @@ pub(super) fn run_projected(
     fused: bool,
     save_checkpoints: bool,
 ) -> Result<()> {
-    if !matches!(ffn_width, 64 | 96 | 128 | 256) {
-        return Err("expected a projected FFN width of 64, 128 or 256, or 96 for SwiGLU".into());
+    if !matches!(ffn_width, 32 | 64 | 96 | 128 | 256) {
+        return Err("expected a projected FFN width of 32, 64, 128 or 256, or 96 for SwiGLU".into());
     }
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());

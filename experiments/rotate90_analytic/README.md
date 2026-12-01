@@ -894,7 +894,7 @@ The previous skip switch continues to normalize only the skip operand before
 addition. Bit 8192 adds `RMSNorm(gain * write)` to that operand, where
 `write` includes the norm selected by bit 512. The original projected
 command with no mask IDs still sweeps its
-1,024 ReLU masks. At widths 64 and 128 it also accepts explicit expanded IDs
+1,024 ReLU masks. At widths 32, 64 and 128 it also accepts explicit expanded IDs
 of ReLU and SiLU, from 0 through 32,767, and at width 96 those of SwiGLU, from 32,768
 through 65,535. Bits 16 and 32 then refer to the sites before and after the
 selected activation. Width 128 ran in the single-model engine before; its runs are not
@@ -918,6 +918,18 @@ target/release/rotate90-analytic capri-projected-norms-grid 11 \
     runs/capri-projected-joint-input-grid-s11-cap1000
 ```
 
+`--depths`, `--activations` and `--ffn-width` choose a part of the grid, or pointwise layers of
+width 32 or 64. A cell at another width than the grid's has it in its directory, as in `d32-relu-h32`.
+This is ReLU at FFN width 32 (x1), depths 32, 64 and 128, three seeds, 36,864 runs:
+
+```sh
+for seed in 11 17 23; do
+    target/release/rotate90-analytic capri-projected-norms-grid "$seed" \
+        "runs/capri-projected-joint-input-grid-x1-s${seed}-cap1000" 1000 \
+        --depths 32,64,128 --activations relu --ffn-width 32 || exit
+done
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
@@ -925,8 +937,8 @@ gradients in global memory. The second
 goes back through the layers once. In each layer it takes the halves in turn and updates the layer's
 weights, moments and BF16 fragments before it goes to the layer below. The weights
 are in the order of the tensor-core tiles, so the fragments are an element-wise
-conversion. A layer's four matrices and the sums of their gradients stay in shared
-memory. A warp without rows skips the loops over them and goes through the same
+conversion. A layer's matrices stay in shared memory, and the sums of their gradients are in global
+memory. The kernels are instances of the activation and the number of tiles of 32 inner columns. A warp without rows skips the loops over them and goes through the same
 barriers as the others. `update_words`, the tables and `score` (every tenth update)
 are separate kernels. The number of slots is a multiple of the GPU's
 multiprocessors: 64 for the command above.
@@ -972,6 +984,28 @@ four warps with their own barriers (55 ms against 48 ms). One slot's block takes
 latency of a block's eight warps, not by the memory. The GPU draws 84 to 86 W at
 1,890 MHz under it, with the software power limit active.
 
+These are numbers of the kernels before they became instances of the activation and the width.
+Medians of five rounds of the current ones (`gpu_projected_grid_profile`, masks spread over the grid, clock unpinned), in
+ms per column of a full batch; `score` runs on every tenth update. The time per mask and update is
+computed for an epoch of nine full batches and one of 48 rows, and leaves out the start, the reports
+and the last waves:
+
+| FFN | Depth | Slots | Phase 1 | Phase 2 | `score` | Per mask and update |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ReLU 32 | 32 | 128 | 2.3 | 8.7 | 6.2 | 0.09 |
+| ReLU 32 | 64 | 128 | 4.1 | 17.5 | 11.9 | 0.17 |
+| ReLU 32 | 128 | 128 | 7.5 | 34.8 | 24.4 | 0.33 |
+| ReLU 64 | 256 | 64 | 8.8 | 58.6 | 41.7 | 1.06 |
+| SiLU 64 | 256 | 64 | 8.6 | 58.6 | 44.8 | 1.09 |
+| ReLU 128 | 256 | 32 | 5.2 | 83.6 | 48.9 | 2.79 |
+| SiLU 128 | 256 | 32 | 5.6 | 103.2 | 55.1 | 3.39 |
+| SwiGLU 96 | 256 | 32 | 7.2 | 110.9 | 75.9 | 3.73 |
+
+The columns of the widths 96 and 128 are of the same kernels in a session before. Those of the width 64, and all
+three widths' batches of 48 rows, are of kernels earlier than the last changes. At these rates the x1 command above takes 40 minutes per seed if every
+mask reaches the cap of 1,000, and the whole grid of 36,864 configurations 39 hours per seed, where
+the depths 128 and 512 are taken to cost in proportion to the depth. Neither was run to the cap.
+
 **Correctness.** Every kernel of `src/stacks`, `src/dense` and `src/lookup` has a plain
 Rust function in the tests that shares no code with it (`src/stacks/reference.rs`,
 `plain.rs`, `plain_projected.rs`, `src/dense/tests.rs` and `src/lookup/tests.rs`;
@@ -984,9 +1018,9 @@ in their own tests. The errors that the tests print:
 | `tables` | FP64 norms | 6e-8 relative; keys same BF16 |
 | `gate` | FP64 and central differences | 2e-5 bound |
 | `score`, one tile | FP64 stack | 0.025, worst loss of a row |
-| `score`, four tiles | FP64 stack | 1.6e-3, worst mean loss of 32 rows |
+| `score`, projected | FP64 stack | 2.4e-4, worst sum of 32 losses, of 32 plus the sum |
 | `train` | FP64 stack | 2.5e-4 relative, gradients |
-| `train_projected` | FP64 stack | 6e-5 relative, gradients, with the BF16 turns explained; AdamW and fragments same bits |
+| `train_projected` | FP64 stack | 1e-4 relative, gradients, with the BF16 turns explained; AdamW and fragments same bits |
 | `update_words` | FP64 and AdamW in FP32 | 9e-8 relative, gradients; AdamW and SGD same bits |
 | `update_matrices`, `finish` | same operations in Rust | same bits |
 | `round_bf16`, `half_readout`, `gain_residual`, `scaled_residual`, `relu`, `sgd` | same operations in Rust | same bits |
@@ -1059,8 +1093,11 @@ cargo test --release --locked -- --ignored --nocapture stress
 `round_bf16`, `half_readout` and `relu` take all 2^32 numbers, and `silu` every finite one,
 at 3.7e-6 relative forward and back (156 s). Where a gradient of `train_projected` differs from
 FP64 by more than 2e-5, the row has to be the FP64 row with at most four of its BF16 factors on the
-other side of the turn of their rounding, and the kernel's class rows are checked to be such turns. 112
-masks, 18 sizes of batch and four scales of the weights hold it, with 698 such rows. The tests
+other side of the turn of their rounding, and the kernel's class rows are checked to be such turns. The
+64 best ways to turn are followed at a time, and at most four more turns may bring the sums over the batch to 1e-4,
+since a factor of the last layer can be in the sums and in no row's. The search stops at the bound, so that
+its worst errors are near it. 242 masks (212 of SwiGLU), 18 sizes of batch and four scales of the
+weights hold it, with 1,863 such rows at FFN width 32, 2,453 at 64, 3,791 at 128 and 3,982 of SwiGLU. The tests
 fail when the rescue of a norm is taken away (in `tables`, `cohort` and `deep`), when the softmax
 is `p - 1` again and when one shuffle of its sum is removed.
 
@@ -1088,10 +1125,10 @@ compute-sanitizer --tool racecheck --racecheck-report all <test binary> \
 Its cost follows the layers, not the masks: one slot at depth 256 takes racecheck 48 s for
 one update, against 0.3 s natively, and the layers all run the same barriers. So
 `gpu_sanitizer_masks_projected` has two layers, the fewest that show what a layer leaves for
-the next, and 112 masks: every one and two of the ten sites, on and off. A batch of 512 rows
-takes racecheck 8 s for all of them. `COUNT` picks the rows; 48, 288 and 512 have one half
-and two, with idle warps. The four tools report no error, leak or hazard at the three
-counts.
+the next, and 242 masks (212 of SwiGLU): every one and two of the fifteen sites, on and off. A batch of 512 rows
+takes racecheck 21 to 32 s for all of them at the widths 64 to 128. `COUNT` picks the rows; 48, 288 and 512 have one half
+and two, with idle warps. `WIDTH` picks the FFN, 32, 64, 128, or 96 of SwiGLU. The four tools report no error, leak or
+hazard at the four widths and three counts.
 
 **The trajectories changed.** The sum of a batch's gradient is in another order, so
 a mask does not follow the earlier engine's trajectory bit by bit. From weights that

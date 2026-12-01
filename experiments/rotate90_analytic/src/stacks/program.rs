@@ -1318,7 +1318,7 @@ pub mod kernels {
     /// At most 168 registers: an SM then holds three blocks, where one register more leaves two.
     #[reqntid(128)]
     #[maxnreg(168)]
-    #[instances((false, false, 1, 0), (true, false, 1, 0), (false, false, 1, 2), (false, true, 1, 2), (false, false, 1, 4), (false, true, 1, 4), (false, true, 2, 3))]
+    #[instances((false, false, 1, 0), (true, false, 1, 0), (false, false, 1, 1), (false, true, 1, 1), (false, false, 1, 2), (false, true, 1, 2), (false, false, 1, 4), (false, true, 1, 4), (false, true, 2, 3))]
     pub unsafe extern "ptx-kernel" fn score<const PROBE: bool, const SILU_ON: bool, const UPS: usize, const H: usize>(
         losses: *mut f64,
         hits: *mut u32,
@@ -3673,6 +3673,8 @@ pub mod kernels {
     /// `dkeys` and `draws` are as `train` leaves them, for `update_words`.
     #[reqntid(TRAIN_THREADS)]
     #[instances(
+        (false, 1, false, 1, 1), (false, 2, false, 1, 1), (true, 2, false, 1, 1),
+        (false, 1, true, 1, 1), (false, 2, true, 1, 1), (true, 2, true, 1, 1),
         (false, 1, false, 1, 2), (false, 2, false, 1, 2), (true, 2, false, 1, 2),
         (false, 1, true, 1, 2), (false, 2, true, 1, 2), (true, 2, true, 1, 2),
         (false, 1, false, 1, 4), (false, 2, false, 1, 4), (true, 2, false, 1, 4),
