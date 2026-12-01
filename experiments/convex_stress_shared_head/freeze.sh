@@ -18,15 +18,16 @@ jq -r '.packages[] | select(.source == null) | .manifest_path | sub("/Cargo.toml
 while IFS= read -r package; do
     git ls-files -- "${package#"$work/"}"
     if [[ -f "$package/reference-sources.sha256" ]]; then
-        sha256sum -c "$package/reference-sources.sha256" >> "$freeze/reference-source-check.log"
+        # The reference sources were deleted after fb8d3dc51; their hashes are checked there.
         while read -r digest source; do
             test "${#digest}" -eq 64
-            git ls-files --error-unmatch "$source"
+            test "$(git show "fb8d3dc51:$source" | sha256sum | cut -d " " -f 1)" = "$digest"
+            printf "%s: OK\n" "fb8d3dc51:$source" >> "$freeze/reference-source-check.log"
         done < "$package/reference-sources.sha256"
     fi
 done < "$freeze/package-paths.txt" > "$freeze/source-paths.unsorted"
 git ls-files -- experiments/convex_stress experiments/convex_stress_catalog \
-    AGENTS.md EXPERIMENT_PLAN.md experiments/README.md review/flat_spectrum.md \
+    AGENTS.md experiments/README.md \
     >> "$freeze/source-paths.unsorted"
 git ls-files -- src/Transformer/Grokking/Convex/ConvexDepth/ContextInterpolation \
     src/Transformer/Grokking/Convex/ConvexDepth/SignedContext \

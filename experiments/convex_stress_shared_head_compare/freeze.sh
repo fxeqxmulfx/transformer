@@ -18,7 +18,7 @@ jq -r '.packages[] | select(.source == null) | .manifest_path | sub("/Cargo.toml
 while IFS= read -r package; do git ls-files -- "${package#"$work/"}"; done \
     < "$freeze/package-paths.txt" > "$freeze/source-paths.unsorted"
 git ls-files -- experiments/convex_stress experiments/convex_stress_catalog \
-    AGENTS.md EXPERIMENT_PLAN.md experiments/README.md review/flat_spectrum.md \
+    AGENTS.md experiments/README.md \
     scripts/SharedHeadAxioms.lean scripts/SharedHeadFallbackAxioms.lean \
     src/Transformer/Grokking/Convex/ConvexDepth \
     >> "$freeze/source-paths.unsorted"

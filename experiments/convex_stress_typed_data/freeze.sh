@@ -18,12 +18,13 @@ jq -r '.packages[] | select(.source == null) | .manifest_path | sub("/Cargo.toml
 while IFS= read -r package; do git ls-files -- "${package#"$work/"}"; done \
     < "$freeze/package-paths.txt" > "$freeze/source-paths.unsorted"
 git ls-files -- experiments/convex_stress experiments/convex_stress_catalog \
-    AGENTS.md EXPERIMENT_PLAN.md experiments/README.md review/flat_spectrum.md \
+    AGENTS.md experiments/README.md \
     >> "$freeze/source-paths.unsorted"
-sha256sum -c experiments/convex_stress_typed_data/reference-sources.sha256 > "$freeze/reference-source-check.log"
+# The reference sources were deleted after fb8d3dc51; their hashes are checked there.
 while read -r digest source; do
     test "${#digest}" -eq 64
-    git ls-files --error-unmatch "$source" >> "$freeze/source-paths.unsorted"
+    test "$(git show "fb8d3dc51:$source" | sha256sum | cut -d " " -f 1)" = "$digest"
+    printf "%s: OK\n" "fb8d3dc51:$source" >> "$freeze/reference-source-check.log"
 done < experiments/convex_stress_typed_data/reference-sources.sha256
 # Cargo's dependency file additionally covers the exact compiled include graph.
 test -f "$binary.d"

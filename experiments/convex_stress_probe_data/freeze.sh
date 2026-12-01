@@ -25,9 +25,8 @@ jq -r '.packages[] | select(.source == null) | .manifest_path | sub("/Cargo.toml
 while IFS= read -r package; do
   git ls-files -- "${package#"$work/"}"
 done < "$freeze/package-paths.txt" > "$freeze/unsorted-paths.txt"
-git ls-files -- AGENTS.md EXPERIMENT_PLAN.md experiments/README.md review/flat_spectrum.md \
+git ls-files -- AGENTS.md experiments/README.md \
   experiments/convex_stress/suite.json \
-  python/src/lab/infrastructure/benchmarks/synthetic/{generation.py,training.py,records.py,rows.py} \
   >> "$freeze/unsorted-paths.txt"
 read -r -a dependencies < "$binary.d"
 for dependency in "${dependencies[@]:1}"; do

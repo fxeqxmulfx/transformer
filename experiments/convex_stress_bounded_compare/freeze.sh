@@ -14,8 +14,8 @@ git rev-parse HEAD > "$freeze/producer.commit"
 git ls-files -- experiments/convex_stress_bounded_latent experiments/convex_stress_pair_latents \
     experiments/convex_stress_bounded_compare src scripts/BoundedLatentAxioms.lean \
     scripts/Axioms.lean scripts/native_index lakefile.toml lake-manifest.json \
-    lean-toolchain INDEX.md AGENTS.md EXPERIMENT_PLAN.md experiments/README.md \
-    review/flat_spectrum.md > "$freeze/source-paths.txt"
+    lean-toolchain INDEX.md AGENTS.md experiments/README.md \
+    > "$freeze/source-paths.txt"
 while IFS= read -r path; do
     mkdir -p "$freeze/source/$(dirname "$path")"
     cp "$path" "$freeze/source/$path"
