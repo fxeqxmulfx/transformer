@@ -84,7 +84,7 @@ impl Output<'_> {
         let depth = usize::from(depth.get());
         match self.projected_width {
             Some(hidden) => crate::stacks::Layout::projected(hidden).map_or_else(
-                || crate::engine::projected_parameters(depth, hidden),
+                || crate::engine::projected_parameters(32, depth, hidden),
                 |layout| layout.parameters(depth),
             ),
             None => self.width.parameters(depth),

@@ -10,7 +10,15 @@ enum Schedule {
     WarmupConstant,
     FlatCosine,
     Cosine,
-    WsdPolish { prefix: u32, ratio: f64 },
+    WsdPolish {
+        prefix: u32,
+        ratio: f64,
+    },
+    /// A linear warmup of the given updates, then a constant rate or a cosine to zero at the budget.
+    Timed {
+        warmup: u32,
+        cosine: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -42,7 +50,13 @@ impl AdamWPlan {
             "warmup-constant" => Schedule::WarmupConstant,
             "flat-cosine" => Schedule::FlatCosine,
             "cosine" => Schedule::Cosine,
-            _ => Self::parse_polish(schedule)?,
+            _ => match schedule.split_once(':') {
+                Some((kind @ ("hold" | "anneal"), warmup)) => Schedule::Timed {
+                    warmup: warmup.parse()?,
+                    cosine: kind == "anneal",
+                },
+                _ => Self::parse_polish(schedule)?,
+            },
         };
         if !(0.0..1.0).contains(&beta1) || !(0.0..1.0).contains(&beta2) {
             return Err("AdamW betas must be finite and in [0, 1)".into());
@@ -63,7 +77,7 @@ impl AdamWPlan {
             .strip_prefix("wsd-polish:")
             .and_then(|arguments| arguments.split_once(':'))
         else {
-            return Err("expected wsd, constant, warmup-constant, flat-cosine, cosine or wsd-polish:PREFIX:RATIO".into());
+            return Err("expected wsd, constant, warmup-constant, flat-cosine, cosine, wsd-polish:PREFIX:RATIO, hold:WARMUP or anneal:WARMUP".into());
         };
         let prefix = prefix.parse()?;
         let ratio = ratio.parse()?;
@@ -89,6 +103,8 @@ impl AdamWPlan {
             Schedule::FlatCosine => "flat-cosine",
             Schedule::Cosine => "cosine",
             Schedule::WsdPolish { .. } => "wsd-polish",
+            Schedule::Timed { cosine: false, .. } => "hold",
+            Schedule::Timed { cosine: true, .. } => "anneal",
         }
     }
 
@@ -96,6 +112,7 @@ impl AdamWPlan {
         match self.schedule {
             Schedule::Fast => 10,
             Schedule::Constant | Schedule::FlatCosine => 0,
+            Schedule::Timed { warmup, .. } => warmup,
             Schedule::WsdPolish { prefix, .. } => (prefix / 50).max(1),
             _ => (budget / 50).max(1),
         }
@@ -107,6 +124,10 @@ impl AdamWPlan {
             Schedule::Wsd | Schedule::FlatCosine => budget - budget / 5,
             Schedule::WsdPolish { prefix, .. } => prefix - prefix / 5,
             Schedule::Cosine => self.warmup(budget),
+            Schedule::Timed {
+                warmup,
+                cosine: true,
+            } => warmup,
             _ => budget,
         }
     }
@@ -180,6 +201,23 @@ mod tests {
         assert_eq!(flat_cosine.rate(0.1, 2400, 3000), 0.1);
         assert!(flat_cosine.rate(0.1, 2401, 3000) < 0.1);
         assert_eq!(flat_cosine.rate(0.1, 3000, 3000), 0.0);
+        Ok(())
+    }
+
+    #[test]
+    fn timed_schedules_warm_up_over_the_given_updates() -> Result<()> {
+        let hold = AdamWPlan::trial("hold:4", 0.9, 0.98, 1e-8)?;
+        let rates: Vec<_> = (1..=6).map(|step| hold.rate(1.0, step, 6)).collect();
+        assert_eq!(rates, [0.25, 0.5, 0.75, 1.0, 1.0, 1.0]);
+        let at_once = AdamWPlan::trial("hold:0", 0.9, 0.98, 1e-8)?;
+        assert_eq!(at_once.rate(1.0, 1, 6), 1.0);
+        let anneal = AdamWPlan::trial("anneal:4", 0.9, 0.98, 1e-8)?;
+        assert_eq!(anneal.rate(1.0, 2, 24), 0.5);
+        assert_eq!(anneal.rate(1.0, 4, 24), 1.0);
+        assert!((anneal.rate(1.0, 14, 24) - 0.5).abs() < 1e-14);
+        assert_eq!(anneal.rate(1.0, 24, 24), 0.0);
+        assert!(AdamWPlan::trial("hold:", 0.9, 0.98, 1e-8).is_err());
+        assert!(AdamWPlan::trial("rest:4", 0.9, 0.98, 1e-8).is_err());
         Ok(())
     }
 

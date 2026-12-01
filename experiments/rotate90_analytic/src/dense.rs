@@ -77,6 +77,53 @@ pub mod kernels {
         write(params, i, param);
     }
 
+    /// `ops::adamw` of the pinned grokking commit with its moments and epsilon as arguments, in the
+    /// order of the fused stacks. `speed` is the rate over the bias correction of the first moment,
+    /// `shrink` is one minus the rate times the decay, `root` the square root of the bias correction
+    /// of the second moment, and `first_mix` and `second_mix` are one minus beta1 and beta2.
+    pub unsafe extern "ptx-kernel" fn adamw(
+        params: *mut f32,
+        moments: *mut f32,
+        variances: *mut f32,
+        grad: *const f32,
+        count: u32,
+        speed: f32,
+        shrink: f32,
+        root: f32,
+        first_mix: f32,
+        beta2: f32,
+        second_mix: f32,
+        epsilon: f32,
+    ) {
+        let i: u32;
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        let (p, m, v, g, z): (f32, f32, f32, f32, f32);
+        read(p, params, i);
+        read(m, moments, i);
+        read(v, variances, i);
+        read(g, grad, i);
+        sub.rn.f32(z, g, m);
+        fma.rn.f32(m, first_mix, z, m);
+        mul.rn.f32(z, g, g);
+        mul.rn.f32(v, v, beta2);
+        fma.rn.f32(v, second_mix, z, v);
+        write(moments, i, m);
+        write(variances, i, v);
+        sqrt.rn.f32(z, v);
+        div.rn.f32(z, z, root);
+        add.rn.f32(z, z, epsilon);
+        mul.rn.f32(m, m, speed);
+        div.rn.f32(m, m, z);
+        mul.rn.f32(p, p, shrink);
+        sub.rn.f32(p, p, m);
+        write(params, i, p);
+    }
+
     /// Argand's `real_readout` on the real sum already computed by the interleaved dot product.
     pub unsafe extern "ptx-kernel" fn half_readout(dst: *mut f32, src: *const f32, count: u32) {
         let i: u32;
@@ -174,7 +221,7 @@ pub mod kernels {
     }
 
     /// One warp per row. Backward computes inv * (g - y * mean(y*g)).
-    #[instances((11, false), (11, true), (22, false), (22, true), (32, false), (32, true), (64, false), (64, true), (97, false), (97, true), (128, false), (128, true), (256, false), (256, true))]
+    #[instances((11, false), (11, true), (22, false), (22, true), (32, false), (32, true), (64, false), (64, true), (97, false), (97, true), (128, false), (128, true), (256, false), (256, true), (512, false), (512, true))]
     pub unsafe extern "ptx-kernel" fn norm<const WIDTH: usize, const BACK: bool>(
         dst: *mut f32,
         src: *const f32,

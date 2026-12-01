@@ -2,7 +2,7 @@
 //! number decides the result, and millions of hostile ones where several do. Counts around the sizes
 //! of a warp and a block, and guards around all memory.
 use super::kernels::Kernels;
-use super::tests::{elements, warps};
+use super::tests::{adam, elements, warps};
 use crate::Result;
 use crate::stress::{Guarded, Rng, assert_all, finite, hostile, rows_of, same};
 use kernite_cuda::{Cuda, Grid, bf16};
@@ -259,6 +259,58 @@ fn relu(x: f32) -> f32 {
     x.max(0.0)
 }
 
+/// AdamW on hostile weights, moments and gradients, with settings at the ends of their ranges.
+#[test]
+#[ignore = "stress; requires NVIDIA CUDA"]
+fn gpu_stress_adamw() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let kernels = Kernels::load(&cuda)?;
+    let settings = [
+        adam(1, 0.1, 1e-4, 0.9, 0.98, 1e-8),
+        adam(1, 0.01, 1.0, 0.0, 0.9, 1e-3),
+        adam(400, 1e-5, 10.0, 0.99, 0.9999, 1e-10),
+        adam(3, 0.0, 0.0, 0.5, 0.5, 1e-4),
+    ];
+    for (seed, n) in COUNTS.into_iter().chain([1 << 20]).enumerate() {
+        let seed = seed as u64;
+        let [p, m, v, g] = [0, 100, 200, 300].map(|offset| hostile(seed + offset, n));
+        let gradient = Guarded::of(&cuda, &g)?;
+        for (at, settings) in settings.into_iter().enumerate() {
+            let state = [
+                Guarded::of(&cuda, &p)?,
+                Guarded::of(&cuda, &m)?,
+                Guarded::of(&cuda, &v)?,
+            ];
+            unsafe {
+                kernels.adamw(
+                    elements(n),
+                    state[0].ptr(),
+                    state[1].ptr(),
+                    state[2].ptr(),
+                    gradient.ptr(),
+                    n as u32,
+                    settings.speed,
+                    settings.shrink,
+                    settings.root,
+                    settings.first_mix,
+                    settings.beta2,
+                    settings.second_mix,
+                    settings.epsilon,
+                )?;
+            }
+            for (part, buffer) in state.iter().enumerate() {
+                let name = format!("adamw part {part}, settings {at}, {n}");
+                assert_all(&name, &buffer.floats(&name)?, &|i| {
+                    settings.plain(p[i], m[i], v[i], g[i])[part]
+                });
+            }
+            gradient.bits("adamw gradient")?;
+        }
+    }
+    println!("adamw: the same bits on hostile numbers of every size");
+    Ok(())
+}
+
 /// The gains: the product of a row with its partial sum, and the sum of the partials.
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
@@ -419,7 +471,7 @@ fn gpu_stress_norms_of_every_magnitude() -> Result<()> {
             )*
         };
     }
-    widths!(11, 22, 32, 64, 97, 128, 256);
+    widths!(11, 22, 32, 64, 97, 128, 256, 512);
     Ok(())
 }
 

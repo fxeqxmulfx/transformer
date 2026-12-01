@@ -37,7 +37,7 @@ fn gpu_trace_of_a_mask() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1));
+    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, 32, DEPTH, 64, 1));
     stacks.restart(0, &weights)?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -153,7 +153,7 @@ fn gpu_silent_zero_gradients() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1));
+    let weights = Layout::Projected64.pack(&crate::engine::projected_initial(11, 32, DEPTH, 64, 1));
     let masks: Vec<u32> = (0..count).map(|i| u32::from(first) + i as u32).collect();
     for slot in 0..count {
         stacks.restart(slot, &weights)?;
@@ -268,7 +268,7 @@ fn fp64_continuation() -> Result<()> {
     )?;
     stacks.restart(
         0,
-        &Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1)),
+        &Layout::Projected64.pack(&crate::engine::projected_initial(11, 32, DEPTH, 64, 1)),
     )?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -368,7 +368,7 @@ fn gpu_layer_gradients_against_fp64() -> Result<()> {
     )?;
     stacks.restart(
         0,
-        &Layout::Projected64.pack(&crate::engine::projected_initial(11, DEPTH, 64, 1)),
+        &Layout::Projected64.pack(&crate::engine::projected_initial(11, 32, DEPTH, 64, 1)),
     )?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;
@@ -460,7 +460,7 @@ fn gpu_rows_of_small_loss() -> Result<()> {
         AdamW::ABMOD32_FAST,
         Update::AdamW(AdamWPlan::FAST),
     )?;
-    let initial = Layout::Projected64.pack(&crate::engine::projected_initial(11, depth, 64, 1));
+    let initial = Layout::Projected64.pack(&crate::engine::projected_initial(11, 32, depth, 64, 1));
     stacks.restart(0, &initial)?;
     stacks.begin(&[u32::from(mask)], &[0], &[1])?;
     stacks.refresh()?;

@@ -19,7 +19,7 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
         .collect::<Vec<_>>();
     let slots = masks.len();
     let scale = (2.0 * DEPTH as f32).sqrt().recip();
-    let initial = projected_initial(11, DEPTH, HIDDEN, 1);
+    let initial = projected_initial(11, 32, DEPTH, HIDDEN, 1);
     let packed = Layout::Projected64.pack(&initial);
     assert_eq!(Layout::Projected64.unpack(packed.clone()), initial);
     let heldout = rows(HALF, 8);
@@ -46,7 +46,15 @@ fn gpu_fused_projected_masks_match_the_layer_engine() -> Result<()> {
         };
         for (slot, &mask) in masks.iter().enumerate() {
             let mut engine =
-                Engine::new(Arm::CapriProjectedStack(depth, HIDDEN, Placement(mask)), 11)?;
+                Engine::new(
+                    Arm::CapriProjectedStack {
+                        depth,
+                        width: 32,
+                        hidden: HIDDEN,
+                        mask: Placement(mask),
+                    },
+                    11,
+                )?;
             let (expected_hits, expected_loss) = engine.score_in_batches(&heldout)?;
             let actual_hits = hits[slot * partials..][..partials].iter().sum::<u32>() as usize;
             let actual_loss =
@@ -178,7 +186,7 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
         Placement::CLASS | Placement::LOGITS,
         base | Placement::LOGITS,
     ];
-    let mut initial = projected_initial(11, depth, 64, 1);
+    let mut initial = projected_initial(11, 32, depth, 64, 1);
     for w in &mut initial[..crate::data::P * 32] {
         *w *= 1e20;
     }

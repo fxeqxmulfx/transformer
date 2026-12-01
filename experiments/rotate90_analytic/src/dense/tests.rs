@@ -326,9 +326,116 @@ fn gpu_norms_match_plain_rust() -> Result<()> {
             )),*]
         };
     }
-    for (width, forward, back) in widths!(11, 22, 32, 64, 97, 128, 256) {
+    for (width, forward, back) in widths!(11, 22, 32, 64, 97, 128, 256, 512) {
         println!("norm {width}: error {forward:.1e}, backward {back:.1e}");
         assert!(forward < 2e-6 && back < 1e-5, "{width}: {forward} {back}");
     }
+    Ok(())
+}
+
+/// The constants of one AdamW update, in the order of the kernel.
+#[derive(Clone, Copy)]
+pub(super) struct Adam {
+    pub speed: f32,
+    pub shrink: f32,
+    pub root: f32,
+    pub first_mix: f32,
+    pub beta2: f32,
+    pub second_mix: f32,
+    pub epsilon: f32,
+}
+
+impl Adam {
+    /// The parameter, the moment and the variance after an update of one weight.
+    pub fn plain(self, p: f32, m: f32, v: f32, g: f32) -> [f32; 3] {
+        let m = self.first_mix.mul_add(g - m, m);
+        let v = self.second_mix.mul_add(g * g, v * self.beta2);
+        let z = v.sqrt() / self.root + self.epsilon;
+        [p * self.shrink - m * self.speed / z, m, v]
+    }
+}
+
+/// Constants of the update `step` of the given settings, as `Engine::update_with_plan` takes them.
+pub(super) fn adam(step: i32, rate: f32, decay: f32, beta1: f64, beta2: f64, epsilon: f32) -> Adam {
+    Adam {
+        speed: rate / (1.0 - beta1.powi(step)) as f32,
+        shrink: 1.0 - rate * decay,
+        root: (1.0 - beta2.powi(step)).sqrt() as f32,
+        first_mix: (1.0 - beta1) as f32,
+        beta2: beta2 as f32,
+        second_mix: (1.0 - beta2) as f32,
+        epsilon,
+    }
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_adamw_matches_plain_rust_and_the_pinned_kernel() -> Result<()> {
+    const N: usize = 1000;
+    let cuda = Cuda::new()?;
+    let kernels = Kernels::load(&cuda)?;
+    let pinned = crate::ops::kernels::Kernels::load(&cuda)?;
+    let (p, m, g) = (values(N, 10), units(N, 11), units(N, 12));
+    let v: Vec<f32> = values(N, 13).into_iter().map(f32::abs).collect();
+    let count = N as u32 - 1;
+    let gradient = cuda.upload(&g)?;
+    for (step, rate, decay, beta1, beta2, epsilon) in [
+        (1, 0.1, 0.0001, 0.9, 0.98, 1e-8),
+        (7, 0.01, 1.0, 0.8, 0.95, 1e-4),
+        (300, 0.003, 3.0, 0.0, 0.999, 1e-6),
+    ] {
+        let settings = adam(step, rate, decay, beta1, beta2, epsilon);
+        let state = [cuda.upload(&p)?, cuda.upload(&m)?, cuda.upload(&v)?];
+        unsafe {
+            kernels.adamw(
+                elements(N),
+                state[0].ptr(),
+                state[1].ptr(),
+                state[2].ptr(),
+                gradient.ptr(),
+                count,
+                settings.speed,
+                settings.shrink,
+                settings.root,
+                settings.first_mix,
+                settings.beta2,
+                settings.second_mix,
+                settings.epsilon,
+            )?;
+        }
+        let got = [state[0].read()?, state[1].read()?, state[2].read()?];
+        for i in 0..N - 1 {
+            let want = settings.plain(p[i], m[i], v[i], g[i]);
+            for (got, want) in got.iter().zip(want) {
+                assert_eq!(got[i].to_bits(), want.to_bits(), "adamw at {i}");
+            }
+        }
+        assert_eq!(
+            [got[0][N - 1], got[1][N - 1], got[2][N - 1]],
+            [p[N - 1], m[N - 1], v[N - 1]],
+            "adamw wrote past its count"
+        );
+        if (beta1, beta2, epsilon) == (0.9, 0.98, 1e-8) {
+            let state = [cuda.upload(&p)?, cuda.upload(&m)?, cuda.upload(&v)?];
+            unsafe {
+                pinned.adamw(
+                    elements(N),
+                    state[0].ptr(),
+                    state[1].ptr(),
+                    state[2].ptr(),
+                    gradient.ptr(),
+                    count,
+                    rate,
+                    decay,
+                    (1.0 - beta1.powi(step)) as f32,
+                    settings.root,
+                )?;
+            }
+            for (got, pinned) in got.iter().zip(&state) {
+                assert_eq!(*got, pinned.read()?, "the pinned kernel differs");
+            }
+        }
+    }
+    println!("adamw: the same bits, and those of ops::adamw");
     Ok(())
 }

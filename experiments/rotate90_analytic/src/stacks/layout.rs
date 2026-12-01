@@ -65,7 +65,7 @@ impl Layout {
     }
 
     pub(super) fn canonical_initial(self, seed: u32, depth: usize) -> Vec<f32> {
-        crate::engine::projected_initial(seed, depth, W * self.inner(), self.ups())
+        crate::engine::projected_initial(seed, W, depth, W * self.inner(), self.ups())
     }
 
     pub(crate) const fn parameters(self, depth: usize) -> usize {

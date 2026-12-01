@@ -41,9 +41,10 @@ impl Stack {
                 arm.stack_scale(),
                 Some(activation),
             )?)))
-        } else if let Arm::CapriProjectedStack(_, hidden, mask) = arm {
+        } else if let Arm::CapriProjectedStack { hidden, mask, .. } = arm {
             Ok(Some(Self::Projected(ProjectedStack::new(
                 cuda,
+                arm.width(),
                 arm.depth(),
                 hidden,
                 arm.stack_scale(),

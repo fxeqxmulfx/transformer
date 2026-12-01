@@ -1549,6 +1549,57 @@ the earlier (Fisher's exact test: p = 0.17); at 90% it is 9 and 3 (p = 0.05, the
 threshold chosen after the fact). A single run of a mask says little about its mean
 outcome, and runs of the two engines should not be mixed in a comparison.
 
+#### capri-micro at W128 × D16, FFN ×4
+
+Can AdamW bring capri-norm to 100% of the held-out divisions in few epochs once it is
+four times wider? The model is mask 675 with residual width 128, 16 layers and FFN width
+512, 2,109,568 weights. Its initialization, split, minibatches and BF16 forward products
+are those of the projected engine above. An epoch is nine batches of 512 and one of 48.
+All 4,656 held-out equations are scored before the first update and after every epoch,
+and a run stops at the first epoch without a mistake or at its budget.
+
+```sh
+cd experiments/rotate90_analytic
+cargo build --release --locked
+target/release/rotate90-analytic capri-micro 128 16 512 \
+    runs/capri-micro-w128-d16-ffn512/fixed-betas.csv 11,17,23 \
+    hold:40,400,0.01,0.1,0.1,0.9,0.98,1e-8
+```
+
+A trial is `SCHEDULE,EPOCHS,LR,WD,EMBEDDING_WD,BETA1,BETA2,EPSILON`. `hold:N` warms the
+rate up linearly over `N` updates and then holds it; `anneal:N` decays it by a cosine to
+zero at the last update. The table gets a row per trial and seed with the first epochs
+at 99% and 100%, the best epoch and its count, and the whole held-out curve. A rerun
+skips the rows it has. `--race` leaves a trial at its first seed without a perfect epoch,
+`--whole` trains through the budget, and `--random=SEED,COUNT,EPOCHS` samples
+log-uniform trials in place of the listed ones. The AdamW kernel takes both moments and
+epsilon as arguments and gives the bits of the pinned `ops::adamw` at 0.9, 0.98 and 1e-8.
+compute-sanitizer 2026.4 (memcheck, synccheck, initcheck and racecheck) reports no error,
+leak or hazard in it, in the norm of 512 columns or in a two-layer pass of the engine at
+W128 with FFN width 512.
+
+No setting reached 100% within 400 epochs on seeds 11, 17 and 23. The cells give the
+first epoch at 99% and the most correct held-out equations, for seeds 11, 17 and 23.
+Each run takes about 36 s on the RTX 3050 Laptop GPU.
+
+| AdamW | Warmup updates | First 99% | Best of 4,656 |
+| --- | ---: | --- | --- |
+| lr 0.1, wd 1e-4, betas 0.9 and 0.98 | 10 | 122, 97, 93 | 4,649, 4,650, 4,654 |
+| lr 0.01, wd 0.1, betas 0.9 and 0.98 | 40 (1%) | 98, 96, 119 | 4,636, 4,633, 4,634 |
+| lr 0.001, wd 0.1, betas 0.9 and 0.98 | 40 (1%) | — | 99, 91, 95 |
+
+Epsilon is 1e-8, and both decays apply to the embeddings and the FFN alike. At lr 0.01
+the held-out count stays at or below 111 for 20 epochs and passes 88% by epoch 60 on all
+three seeds. From epoch 150 it moves between 4,395 and 4,636 at the constant rate. It falls
+below 99% in 228 of 302, 263 of 304 and 231 of 281 of the epochs after its first 99%.
+At lr 0.001 it stays between 77 and 99 for all 400 epochs. The stress tests take
+lr 0.01 as their default.
+[Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
+
+A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300
+trials (`--random=1,300,40`). None reached 100%. The best, `anneal:2` with lr 0.022,
+wd 1.4 and betas 0.956 and 0.979, first reached 99% at epoch 39 and ended at 4,612.
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.

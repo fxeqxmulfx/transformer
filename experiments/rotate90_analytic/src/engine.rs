@@ -1,3 +1,5 @@
+use crate::adamw_plan::AdamWPlan;
+use crate::batch::Scalars;
 use crate::data::{self, BATCH, P, PARAMETERS, Row};
 use crate::deep::Scorer;
 use crate::initialization::Initialization;
@@ -72,18 +74,18 @@ impl Engine {
         let cuda = Cuda::new()?;
         let width = arm.width();
         let ffn_width = match arm {
-            Arm::CapriProjectedStack(_, hidden, _) => hidden,
+            Arm::CapriProjectedStack { hidden, .. } => hidden,
             _ => width,
         };
         let scratch_width = ffn_width.max(P);
-        let round_operands = matches!(arm, Arm::Capri64Stack(..) | Arm::CapriProjectedStack(..));
+        let round_operands = matches!(arm, Arm::Capri64Stack(..) | Arm::CapriProjectedStack { .. });
         let channels = || cuda.alloc(BATCH * width);
         let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
             product::initial(seed, arm.depth())
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
-        } else if let Arm::CapriProjectedStack(_, hidden, _) = arm {
-            projected::initial(seed, arm.depth(), hidden, 1)
+        } else if let Arm::CapriProjectedStack { hidden, .. } = arm {
+            projected::initial(seed, width, arm.depth(), hidden, 1)
         } else if matches!(arm, Arm::Capri64Stack(..)) {
             Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?
         } else {
@@ -262,6 +264,7 @@ impl Engine {
                 64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows)?,
                 128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows)?,
                 256 => self.dense.norm::<256, BACK>(launch, dst, x, grad, rows)?,
+                512 => self.dense.norm::<512, BACK>(launch, dst, x, grad, rows)?,
                 _ => unreachable!("unsupported engine width"),
             };
         }
@@ -651,6 +654,49 @@ impl Engine {
         let entries = P * self.arm.width();
         update_group(0, entries, optimizer.embedding_decay)?;
         update_group(entries, count - entries, optimizer.weight_decay)
+    }
+
+    /// One AdamW update of a `budget` with the rate, moments and epsilon of `plan`.
+    pub(crate) fn update_with_plan(
+        &self,
+        step: u32,
+        budget: u32,
+        optimizer: AdamW,
+        plan: AdamWPlan,
+    ) -> Result<()> {
+        let scalars = Scalars::with_plan(step, budget, optimizer, plan);
+        let entries = P * self.arm.width();
+        for (start, count, decay) in [
+            (0, entries, optimizer.embedding_decay),
+            (entries, self.params.len() - entries, optimizer.weight_decay),
+        ] {
+            unsafe {
+                self.dense.adamw(
+                    grid(count),
+                    self.params.at(start).unwrap(),
+                    self.moments.at(start).unwrap(),
+                    self.variances.at(start).unwrap(),
+                    self.gradients.at(start).unwrap(),
+                    count as u32,
+                    scalars.rate / scalars.bc1,
+                    1.0 - scalars.rate * decay,
+                    scalars.bc2root,
+                    (1.0 - plan.beta1) as f32,
+                    plan.beta2 as f32,
+                    (1.0 - plan.beta2) as f32,
+                    plan.epsilon,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Start again from `weights`, without moments.
+    pub(crate) fn restart(&mut self, weights: &[f32]) -> Result<()> {
+        self.params.write(weights)?;
+        self.moments.zero()?;
+        self.variances.zero()?;
+        Ok(())
     }
 
     pub(crate) fn update_sgd(&self, rate: f32) -> Result<()> {

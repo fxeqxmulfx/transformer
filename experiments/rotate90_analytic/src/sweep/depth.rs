@@ -396,7 +396,12 @@ pub(super) fn run_projected(
                 return stacks::run(shape, seed, cap, OPTIMIZER, pending.into(), TOGETHER, cases);
             }
             for mask in pending {
-                let arm = Arm::CapriProjectedStack(depth, ffn_width, mask);
+                let arm = Arm::CapriProjectedStack {
+                    depth,
+                    width: 32,
+                    hidden: ffn_width,
+                    mask,
+                };
                 train_dense(arm, seed, cap, score_every, mask, cases, |gpu, step| {
                     gpu.update(step, OPTIMIZER)
                 })?;
