@@ -165,6 +165,15 @@ experiments in `experiments/`. `./run.py` runs every task.
   Only an explicit `./run.py references --rebuild` needs the pinned Git history;
   never regenerate references from the implementation under test.
 
+## Field Notes site architecture
+
+- Keep navigation and interactive article state in the shared Zustand store
+  under `experiments/rotate90_analytic/blog`. Put state transitions in the
+  pure `src/core.ts` reducer.
+- Views subscribe to the slices they display. A button or input only sends a
+  typed message to the core. Keep state in the store and perform browser,
+  timing, and loading effects outside the reducer.
+
 ## Writing style for the book: like 3Blue1Brown
 
 All text in the book — chapters, sidebars, figure captions, explanations of code — is written in the manner of 3Blue1Brown, Grant Sanderson's channel. The rules below are derived from the advice Grant gives to explainers and from the text versions of 3Blue1Brown lessons; links at the end.

@@ -1,22 +1,15 @@
+import { createStore as createZustandStore } from "zustand/vanilla";
 import { transition } from "./core.ts";
 import type { Message, State } from "./core.ts";
 
-type Subscriber = (state: State, message: Message) => void;
-
 export function createStore(initial: State) {
-  let current = initial;
-  const subscribers = new Set<Subscriber>();
+  const { getState, getInitialState, setState, subscribe } = createZustandStore<State>(() => initial);
   return {
-    getSnapshot: () => current,
-    subscribe(listener: Subscriber) {
-      subscribers.add(listener);
-      return () => { subscribers.delete(listener); };
-    },
+    getState,
+    getInitialState,
+    subscribe,
     send(message: Message) {
-      const next = transition(current, message);
-      if (next === current) return;
-      current = next;
-      for (const listener of [...subscribers]) listener(next, message);
+      setState((state) => transition(state, message), true);
     },
   };
 }

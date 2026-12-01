@@ -1,6 +1,6 @@
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
-import type { ResidualComparisonKind } from "./ResidualScale.tsx";
+import type { ResidualComparisonKind } from "./core.ts";
 
 export const topics = {
   experiments: "Experiments",

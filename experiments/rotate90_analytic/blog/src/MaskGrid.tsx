@@ -1,5 +1,8 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
+import { useStore } from "zustand";
+import { maskForLayout } from "./core.ts";
+import type { Send } from "./core.ts";
+import type { Store } from "./store.ts";
 import {
   afterResidualGain, capriNormMask, combinedInputNorm, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, heldOutCount,
   logitsNorm, maskResult, noResidualGain, postAdditionNorm, postReluNorm, preReluNorm, reportedSeeds, skipNorm,
@@ -11,7 +14,6 @@ import type { SweepDepth } from "./mask-results.ts";
 const width = 32;
 const classCount = 97;
 const format = new Intl.NumberFormat("en");
-const preservedByPreset = embeddingNormBits | noResidualGain;
 const blockLayouts = [
   { name: "Pre-Norm", bits: ffnInputNorm },
   { name: "Post-Norm", bits: postAdditionNorm },
@@ -35,11 +37,10 @@ function GraphPair({ split = false, children }: { split?: boolean; children: Rea
   return <div className={split ? "mask-fork mask-fork-split" : "mask-fork"}>{children}</div>;
 }
 
-function ModelGraph({ bits, depth, toggle, setDepth }: {
+function ModelGraph({ bits, depth, send }: {
   bits: number;
   depth: SweepDepth;
-  toggle: (bit: number) => void;
-  setDepth: (depth: SweepDepth) => void;
+  send: Send;
 }) {
   const channels = `${width} channels`;
   const projection = `${width} → ${width}`;
@@ -49,7 +50,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
       type="button"
       aria-pressed={Boolean(bits & bit)}
       aria-description={switchedBits === embeddingNormBits ? "Toggles RMSNorm for all three embedding reads." : undefined}
-      onClick={() => toggle(switchedBits)}
+      onClick={() => send({ type: "toggle-mask-bit", bits: switchedBits })}
     >
       <span>RMSNorm <small>{label}</small></span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
@@ -82,7 +83,8 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
           <div className="mask-choices" role="group" aria-label="Depth in layers">
             <span aria-hidden="true">×</span>
             {sweepDepths.map((layers) => (
-              <button key={layers} type="button" aria-pressed={depth === layers} onClick={() => setDepth(layers)}>
+              <button key={layers} type="button" aria-pressed={depth === layers}
+                onClick={() => send({ type: "set-mask-depth", depth: layers })}>
                 {layers}
               </button>
             ))}
@@ -97,7 +99,8 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
             {norm(postReluNorm, "After ReLU")}
             <Operation dimensions={projection}>Down projection</Operation>
             {norm(downOutputNorm, "After Down, before scaling")}
-            <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!(bits & noResidualGain)} onClick={() => toggle(noResidualGain)}>
+            <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!(bits & noResidualGain)}
+              onClick={() => send({ type: "toggle-mask-bit", bits: noResidualGain })}>
               <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{channels}</small></span>
               <span className="mask-node-control"><code>{noResidualGain} off</code><i aria-hidden="true" /></span>
             </button>
@@ -134,11 +137,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
   );
 }
 
-function NormPresets({ bits, select, toggle }: {
-  bits: number;
-  select: (bits: number) => void;
-  toggle: (bit: number) => void;
-}) {
+function NormPresets({ bits, send }: { bits: number; send: Send }) {
   return (
     <table className="mask-presets">
       <caption>
@@ -148,7 +147,7 @@ function NormPresets({ bits, select, toggle }: {
             type="button"
             aria-pressed={(bits & embeddingNormBits) === embeddingNormBits}
             aria-description="Toggles RMSNorm for the numerator, denominator, and class embedding rows."
-            onClick={() => toggle(embeddingNormBits)}
+            onClick={() => send({ type: "toggle-mask-bit", bits: embeddingNormBits })}
           >
             Normalize E
           </button>
@@ -156,7 +155,7 @@ function NormPresets({ bits, select, toggle }: {
             type="button"
             aria-pressed={!(bits & noResidualGain)}
             aria-description="Toggles the depth-dependent residual gain."
-            onClick={() => toggle(noResidualGain)}
+            onClick={() => send({ type: "toggle-mask-bit", bits: noResidualGain })}
           >
             Scale
           </button>
@@ -173,14 +172,15 @@ function NormPresets({ bits, select, toggle }: {
           <tr key={layout.name}>
             <th scope="row">{layout.name}</th>
             {stackNorms.map((stack) => {
-              const preset = (bits & preservedByPreset) | layout.bits | stack.bits;
+              const layoutBits = layout.bits | stack.bits;
+              const preset = maskForLayout(bits, layoutBits);
               return (
                 <td key={stack.name}>
                   <button
                     type="button"
                     aria-label={`${layout.name} ${stack.name}, mask ${preset}`}
                     aria-pressed={bits === preset}
-                    onClick={() => select(preset)}
+                    onClick={() => send({ type: "select-mask-layout", layout: layoutBits })}
                   >
                     {preset}
                   </button>
@@ -222,11 +222,10 @@ function MaskResults({ depth, mask }: { depth: SweepDepth; mask: number }) {
   );
 }
 
-export function MaskGrid() {
-  const [depth, setDepth] = useState<SweepDepth>(64);
-  const [bits, setBits] = useState(capriNormMask);
+export function MaskGrid({ store }: { store: Store }) {
+  const { bits, depth } = useStore(store, (state) => state.maskGrid);
+  const { send } = store;
   const weights = 2 * width * width;
-  const toggle = (bit: number) => setBits((previous) => previous ^ bit);
 
   return (
     <div className="mask-grid" role="region" aria-label="Projected normalization grid">
@@ -244,19 +243,14 @@ export function MaskGrid() {
           type="button"
           aria-label={`capri-norm, mask ${capriNormMask}`}
           aria-pressed={bits === capriNormMask}
-          onClick={() => setBits(capriNormMask)}
+          onClick={() => send({ type: "reset-mask" })}
         >
           capri-norm
         </button>
-        <NormPresets bits={bits} select={setBits} toggle={toggle} />
+        <NormPresets bits={bits} send={send} />
         <MaskResults depth={depth} mask={bits} />
       </div>
-      <ModelGraph
-        bits={bits}
-        depth={depth}
-        toggle={toggle}
-        setDepth={setDepth}
-      />
+      <ModelGraph bits={bits} depth={depth} send={send} />
     </div>
   );
 }

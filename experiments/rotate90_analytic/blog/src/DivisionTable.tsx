@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useStore } from "zustand";
+import type { Store } from "./store.ts";
 
 const modulus = 97;
 const windowSize = 7;
@@ -15,9 +16,9 @@ function windowAround(values: readonly number[], value: number) {
   return values.slice(first, first + windowSize);
 }
 
-export function DivisionTable() {
-  const [a, setNumerator] = useState(1);
-  const [b, setDenominator] = useState(2);
+export function DivisionTable({ store }: { store: Store }) {
+  const { numerator: a, denominator: b } = useStore(store, (state) => state.division);
+  const { send } = store;
   const q = quotient(a, b);
   const previous = a > 0 ? quotient(a - 1, b) : undefined;
   const next = a < modulus - 1 ? quotient(a + 1, b) : undefined;
@@ -29,13 +30,17 @@ export function DivisionTable() {
       <div className="division-controls">
         <label>
           Numerator a
-          <select value={a} onChange={(event) => setNumerator(Number(event.currentTarget.value))}>
+          <select value={a} onChange={(event) => send({
+            type: "set-division", operands: { numerator: Number(event.currentTarget.value) },
+          })}>
             {numerators.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
         <label>
           Denominator b
-          <select value={b} onChange={(event) => setDenominator(Number(event.currentTarget.value))}>
+          <select value={b} onChange={(event) => send({
+            type: "set-division", operands: { denominator: Number(event.currentTarget.value) },
+          })}>
             {denominators.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
@@ -62,7 +67,7 @@ export function DivisionTable() {
                     type="button"
                     aria-label={`${row} divided by ${col} equals ${quotient(row, col)} modulo 97`}
                     aria-pressed={row === a && col === b}
-                    onClick={() => { setNumerator(row); setDenominator(col); }}
+                    onClick={() => send({ type: "set-division", operands: { numerator: row, denominator: col } })}
                   >
                     {quotient(row, col)}
                   </button>

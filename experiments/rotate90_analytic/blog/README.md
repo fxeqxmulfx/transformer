@@ -26,9 +26,9 @@ button or browser history
 ```
 
 - `src/core.ts` contains the navigation state, messages and pure transition.
-- `src/store.ts` publishes a snapshot when a transition changes it. A consumer can subscribe without importing React or a browser API.
+- `src/store.ts` applies transitions through a vanilla Zustand store. A consumer can subscribe without importing React or a browser API.
 - `src/browser.ts` adapts the address bar. Browser navigation enters through the same message path as button clicks.
-- React reads navigation snapshots through `useSyncExternalStore`. Article figures keep their controls local to each figure.
+- React views and article figures subscribe to their own slices of the same Zustand store. Each control sends a typed message to the core.
 - Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
 
 The mask graph and scale comparison read the versioned

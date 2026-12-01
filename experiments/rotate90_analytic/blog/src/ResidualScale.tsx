@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useStore } from "zustand";
+import type { ResidualComparisonKind } from "./core.ts";
+import type { Store } from "./store.ts";
 import {
   afterResidualGain, combinedInputNorm, compareMaskBit, downOutputNorm, embeddingNormBits, ffnInputNorm,
   finalStateNorm, logitsNorm, noResidualGain, postAdditionNorm, postReluNorm, skipNorm, sweepDepths,
@@ -8,6 +10,11 @@ import type { SweepDepth } from "./mask-results.ts";
 const number = new Intl.NumberFormat("en");
 const maximumRms = 4;
 const epsilon = 1e-5;
+
+interface ValueControl {
+  value: number;
+  onChange: (value: number) => void;
+}
 
 function normalizedRms(rms: number) {
   return rms / Math.sqrt(rms ** 2 + epsilon);
@@ -59,9 +66,8 @@ function UpdateSizeTable({ input, rows, outputLabel }: {
   );
 }
 
-function ScaledUpdate() {
-  const [rms, setRms] = useState(2);
-  const [depth, setDepth] = useState<SweepDepth>(128);
+function ScaledUpdate({ value: rms, onChange, store }: ValueControl & { store: Store }) {
+  const depth = useStore(store, (state) => state.comparisonDepths.scale);
   const gain = 1 / Math.sqrt(2 * depth);
 
   return (
@@ -70,9 +76,10 @@ function ScaledUpdate() {
       <div className="analysis-controls">
         <label className="analysis-slider">RMS entering scale · {rms.toFixed(2)}
           <input type="range" min="0" max={maximumRms} step=".01" value={rms}
-            onChange={(event) => setRms(Number(event.target.value))} />
+            onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
         </label>
-        <DepthControl depth={depth} onChange={setDepth} />
+        <DepthControl depth={depth}
+          onChange={(depth) => store.send({ type: "set-comparison-depth", kind: "scale", depth })} />
       </div>
       <UpdateSizeTable input={rms} rows={[["With scale", gain * rms], ["Without scale", rms]]}
         outputLabel="RMS after multiplier" />
@@ -82,34 +89,32 @@ function ScaledUpdate() {
 
 const additionOperands = {
   write: {
-    inputRms: 0.125,
     caption: "How large is the update at the addition?",
     input: "RMS entering post-scale RMSNorm",
     output: "RMS at addition",
   },
   skip: {
-    inputRms: 2,
     caption: "How large is the skip at the addition?",
     input: "Incoming state RMS",
     output: "Skip RMS at addition",
   },
   sum: {
-    inputRms: 2,
     caption: "What RMS does the next block receive?",
     input: "Residual sum RMS",
     output: "State RMS after addition",
   },
 };
 
-function NormalizedAdditionOperand({ operand }: { operand: keyof typeof additionOperands }) {
-  const { inputRms, caption, input, output } = additionOperands[operand];
-  const [rms, setRms] = useState(inputRms);
+function NormalizedAdditionOperand({ operand, value: rms, onChange }: ValueControl & {
+  operand: keyof typeof additionOperands;
+}) {
+  const { caption, input, output } = additionOperands[operand];
   return (
     <figure className="analysis-figure">
       <figcaption>{caption}</figcaption>
       <label className="analysis-slider">{input} · {rms.toFixed(3)}
         <input type="range" min="0" max={maximumRms} step=".001" value={rms}
-          onChange={(event) => setRms(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <UpdateSizeTable input={rms} rows={[["RMSNorm off", rms], ["RMSNorm on", normalizedRms(rms)]]}
         outputLabel={output} />
@@ -118,9 +123,8 @@ function NormalizedAdditionOperand({ operand }: { operand: keyof typeof addition
   );
 }
 
-function NormalizedDownOutput() {
-  const [rms, setRms] = useState(2);
-  const [depth, setDepth] = useState<SweepDepth>(128);
+function NormalizedDownOutput({ value: rms, onChange, store }: ValueControl & { store: Store }) {
+  const depth = useStore(store, (state) => state.comparisonDepths.beforeScale);
   const gain = 1 / Math.sqrt(2 * depth);
   return (
     <figure className="analysis-figure">
@@ -128,9 +132,10 @@ function NormalizedDownOutput() {
       <div className="analysis-controls">
         <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
           <input type="range" min="0" max={maximumRms} step=".01" value={rms}
-            onChange={(event) => setRms(Number(event.target.value))} />
+            onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
         </label>
-        <DepthControl depth={depth} onChange={setDepth} />
+        <DepthControl depth={depth}
+          onChange={(depth) => store.send({ type: "set-comparison-depth", kind: "beforeScale", depth })} />
       </div>
       <UpdateSizeTable input={rms} rows={[["RMSNorm off", gain * rms], ["RMSNorm on", gain * normalizedRms(rms)]]}
         outputLabel="RMS after scale" />
@@ -184,8 +189,7 @@ function LogitComparisonTable({ raw, normalized, label }: {
   );
 }
 
-function NormalizedLogits() {
-  const [multiplier, setMultiplier] = useState(1);
+function NormalizedLogits({ value: multiplier, onChange }: ValueControl) {
   const raw = [2 * multiplier, multiplier, 0];
   const meanSquare = raw.reduce((sum, score) => sum + score ** 2, 0) / raw.length;
   const divisor = Math.sqrt(meanSquare + epsilon);
@@ -195,7 +199,7 @@ function NormalizedLogits() {
       <figcaption>How does logit RMSNorm change three answer probabilities?</figcaption>
       <label className="analysis-slider">Raw score multiplier · {multiplier.toFixed(2)}
         <input type="range" min="0" max="4" step=".05" value={multiplier}
-          onChange={(event) => setMultiplier(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <p className="analysis-note">RMSNorm divisor · {divisor.toFixed(4)}</p>
       <LogitComparisonTable raw={raw} normalized={raw.map((score) => score / divisor)}
@@ -204,8 +208,7 @@ function NormalizedLogits() {
   );
 }
 
-function NormalizedFinalState() {
-  const [second, setSecond] = useState(0);
+function NormalizedFinalState({ value: second, onChange }: ValueControl) {
   const raw = [2, 1, 0];
   const divisor = Math.sqrt((4 + second ** 2) / 2 + epsilon);
 
@@ -214,7 +217,7 @@ function NormalizedFinalState() {
       <figcaption>Can a hidden coordinate change the logits without entering a class dot product?</figcaption>
       <label className="analysis-slider">Final state (2, {second.toFixed(2)})
         <input type="range" min="0" max="4" step=".05" value={second}
-          onChange={(event) => setSecond(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <p className="analysis-note">
         Final-state RMSNorm divisor · {divisor.toFixed(4)}. Logit RMSNorm is off in this example.
@@ -225,8 +228,7 @@ function NormalizedFinalState() {
   );
 }
 
-function NormalizedEmbeddingRows() {
-  const [second, setSecond] = useState(3);
+function NormalizedEmbeddingRows({ value: second, onChange }: ValueControl) {
   const numeratorDivisor = Math.sqrt(2 + epsilon);
   const candidateDivisor = Math.sqrt((9 + second ** 2) / 2 + epsilon);
   const hiddenFirst = 2 / numeratorDivisor;
@@ -238,7 +240,7 @@ function NormalizedEmbeddingRows() {
       <figcaption>Can normalizing the rows change the winner?</figcaption>
       <label className="analysis-slider">Candidate row E[2] · (3, {second.toFixed(2)})
         <input type="range" min="0" max="5" step=".05" value={second}
-          onChange={(event) => setSecond(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <p className="analysis-note">The operand rows are E[0] = (2, 0) and E[1] = (0, 0).</p>
       <LogitComparisonTable raw={raw} normalized={normalized} label="Embedding-row RMSNorm readout comparison" />
@@ -267,8 +269,7 @@ function TwoClassLogits({ off, on, label }: {
   );
 }
 
-function NormalizedFfnInput() {
-  const [downWeight, setDownWeight] = useState(0.5);
+function NormalizedFfnInput({ value: downWeight, onChange }: ValueControl) {
   const divisor = Math.sqrt(4 / 32 + epsilon);
   const secondScore = 4 * downWeight;
 
@@ -277,7 +278,7 @@ function NormalizedFfnInput() {
       <figcaption>Can moving the second coordinate change the winner?</figcaption>
       <label className="analysis-slider">Down weight to the second coordinate · {downWeight.toFixed(2)}
         <input type="range" min="0" max="1.5" step=".05" value={downWeight}
-          onChange={(event) => setDownWeight(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <TwoClassLogits off={[4, secondScore]} on={[4, secondScore / divisor]}
         label="FFN-input RMSNorm readout comparison" />
@@ -285,8 +286,7 @@ function NormalizedFfnInput() {
   );
 }
 
-function NormalizedOperandSum() {
-  const [amplitude, setAmplitude] = useState(0.5);
+function NormalizedOperandSum({ value: amplitude, onChange }: ValueControl) {
   const scores = (input: number): readonly [number, number] =>
     [amplitude * input, amplitude * normalizeCoordinate(input) / 8];
 
@@ -295,7 +295,7 @@ function NormalizedOperandSum() {
       <figcaption>Which class wins when the starting state is normalized?</figcaption>
       <label className="analysis-slider">Amplitude of rows 0 and 2 · {amplitude.toFixed(2)}
         <input type="range" min="0.05" max="1.5" step=".05" value={amplitude}
-          onChange={(event) => setAmplitude(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <TwoClassLogits off={scores(amplitude)} on={scores(normalizeCoordinate(amplitude))}
         label="Operand-sum RMSNorm readout comparison" />
@@ -303,8 +303,7 @@ function NormalizedOperandSum() {
   );
 }
 
-function NormalizedAfterRelu() {
-  const [downWeight, setDownWeight] = useState(0.01);
+function NormalizedAfterRelu({ value: downWeight, onChange }: ValueControl) {
   const off = normalizeCoordinate(downWeight / 2) / 16;
   const on = normalizeCoordinate(downWeight * normalizeCoordinate(0.5)) / 16;
 
@@ -313,7 +312,7 @@ function NormalizedAfterRelu() {
       <figcaption>Which class wins with the activation RMSNorm on?</figcaption>
       <label className="analysis-slider">Down weight · {downWeight.toFixed(3)}
         <input type="range" min="0" max="0.04" step=".001" value={downWeight}
-          onChange={(event) => setDownWeight(Number(event.target.value))} />
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
       <TwoClassLogits off={[0.25, off]} on={[0.25, on]} label="Post-ReLU RMSNorm readout comparison" />
     </figure>
@@ -354,7 +353,7 @@ const comparisons = {
   },
   afterScale: {
     ...fullSweep(afterResidualGain),
-    Figure: () => <NormalizedAdditionOperand operand="write" />,
+    Figure: (control: ValueControl) => <NormalizedAdditionOperand operand="write" {...control} />,
     heading: "Post-scale RMSNorm results by depth",
     clear: "RMSNorm off",
     set: "RMSNorm on",
@@ -374,7 +373,7 @@ const comparisons = {
   },
   skip: {
     ...fullSweep(skipNorm),
-    Figure: () => <NormalizedAdditionOperand operand="skip" />,
+    Figure: (control: ValueControl) => <NormalizedAdditionOperand operand="skip" {...control} />,
     heading: "Skip RMSNorm results by depth",
     clear: "RMSNorm off",
     set: "RMSNorm on",
@@ -384,7 +383,7 @@ const comparisons = {
   },
   afterAddition: {
     ...fullSweep(postAdditionNorm),
-    Figure: () => <NormalizedAdditionOperand operand="sum" />,
+    Figure: (control: ValueControl) => <NormalizedAdditionOperand operand="sum" {...control} />,
     heading: "Post-addition RMSNorm results by depth",
     clear: "RMSNorm off",
     set: "RMSNorm on",
@@ -454,14 +453,14 @@ const comparisons = {
   },
 };
 
-export type ResidualComparisonKind = keyof typeof comparisons;
-
-export function ResidualComparison({ kind }: { kind: ResidualComparisonKind }) {
+export function ResidualComparison({ kind, store }: { kind: ResidualComparisonKind; store: Store }) {
+  const value = useStore(store, (state) => state.comparisonValues[kind]);
   const { Figure, heading, byDepth, totals, clear, set, clearText, setText, rank } = comparisons[kind];
 
   return (
     <>
-      <Figure />
+      <Figure value={value} store={store}
+        onChange={(value) => store.send({ type: "set-comparison-value", kind, value })} />
       <p>
         Across {number.format(totals.pairs)} pairs in the full width-32 ReLU sweep,{" "}
         <strong>{number.format(totals.onlyClear + totals.both)}</strong> runs {clearText} reached 100%, compared with{" "}

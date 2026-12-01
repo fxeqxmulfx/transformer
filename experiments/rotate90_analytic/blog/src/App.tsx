@@ -1,14 +1,13 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
+import { useStore } from "zustand";
 import { findArticle, topics } from "./articles.ts";
 import type { Article, Topic } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
-import type { Message, State } from "./core.ts";
+import type { Filter, Send } from "./core.ts";
 import { DivisionTable } from "./DivisionTable.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
 import { ResidualComparison } from "./ResidualScale.tsx";
 import type { Store } from "./store.ts";
-
-type Send = (message: Message) => void;
 
 function Wordmark() {
   return (
@@ -33,9 +32,7 @@ function Byline({ article }: { article: Article }) {
 
 const journalFilters = ["all", ...(Object.keys(topics) as Topic[])] as const;
 
-function Journal({ state, send }: { state: State; send: Send }) {
-  if (state.route.page !== "journal") return null;
-  const filter = state.route.filter;
+function Journal({ filter, send }: { filter: Filter; send: Send }) {
   const notes = articlesFor(filter);
   return (
     <section className="journal" aria-labelledby="notes-heading">
@@ -96,7 +93,8 @@ function ReaderTable({ table }: { table: NonNullable<Article["sections"][number]
   );
 }
 
-function Reader({ article, send }: { article: Article; send: Send }) {
+function Reader({ article, store }: { article: Article; store: Store }) {
+  const { send } = store;
   return (
     <article className="reader">
       <header className="reader-head">
@@ -119,9 +117,9 @@ function Reader({ article, send }: { article: Article; send: Send }) {
               </p>
             )}
             {section.table && <ReaderTable table={section.table} />}
-            {section.maskGrid && <MaskGrid />}
-            {section.divisionTable && <DivisionTable />}
-            {section.residualComparison && <ResidualComparison kind={section.residualComparison} />}
+            {section.maskGrid && <MaskGrid store={store} />}
+            {section.divisionTable && <DivisionTable store={store} />}
+            {section.residualComparison && <ResidualComparison kind={section.residualComparison} store={store} />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             {section.sources?.map(({ label, href }) => (
               <p className="article-source" key={href}><a href={href}>{label}</a></p>
@@ -134,10 +132,10 @@ function Reader({ article, send }: { article: Article; send: Send }) {
 }
 
 export function App({ store }: { store: Store }) {
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const route = useStore(store, (state) => state.route);
   const { send } = store;
-  const article = state.route.page === "article" ? findArticle(state.route.id) : undefined;
-  const page = state.route.page;
+  const article = route.page === "article" ? findArticle(route.id) : undefined;
+  const page = route.page;
   const articleId = article?.id;
   const main = useRef<HTMLElement>(null);
   const previousPage = useRef({ page, articleId });
@@ -168,8 +166,8 @@ export function App({ store }: { store: Store }) {
         </div>
       </header>
       <main className="site-shell main-content" ref={main} tabIndex={-1}>
-        {page === "journal" && <Journal state={state} send={send} />}
-        {article && <Reader article={article} send={send} />}
+        {route.page === "journal" && <Journal filter={route.filter} send={send} />}
+        {article && <Reader article={article} store={store} />}
       </main>
       <footer className="site-footer">
         <div className="site-shell footer-line">

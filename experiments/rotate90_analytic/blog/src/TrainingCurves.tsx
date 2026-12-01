@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useStore } from "zustand";
+import type { CurveMetric } from "./core.ts";
 import { heldOutCount, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
-import type { SweepDepth } from "./mask-results.ts";
 import { loadCurve } from "./normalization-data.ts";
 import type { CurveSample } from "./normalization-data.ts";
+import type { Store } from "./store.ts";
 
 const comparisons = [
   { name: "Peri-Norm and the final norm", masks: [516, 580], labels: ["Peri-Norm", "Peri-Norm + final"] },
@@ -15,7 +17,6 @@ const colors = ["#7552a4", "#237052"];
 const replayDuration = 7_000;
 const number = new Intl.NumberFormat("en");
 const lossNumber = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
-type Metric = "correct" | "loss";
 
 function sampleAtOrBefore(samples: readonly CurveSample[], update: number) {
   for (let index = samples.length - 1; index >= 0; index--) {
@@ -24,7 +25,7 @@ function sampleAtOrBefore(samples: readonly CurveSample[], update: number) {
   return undefined;
 }
 
-function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][]; metric: Metric; update: number }) {
+function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][]; metric: CurveMetric; update: number }) {
   const element = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = element.current;
@@ -123,66 +124,64 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
   return <canvas className="analysis-curve" ref={element} role="img" aria-label={metric === "loss" ? "Held-out loss by update, logarithmic scale" : "Held-out accuracy by update"} />;
 }
 
-export function TrainingCurves() {
-  const [comparison, setComparison] = useState(0);
-  const [depth, setDepth] = useState<SweepDepth>(64);
-  const [seed, setSeed] = useState<number>(11);
-  const [metric, setMetric] = useState<Metric>("correct");
-  const [update, setUpdate] = useState(sweepCap);
-  const [playing, setPlaying] = useState(false);
-  const [loaded, setLoaded] = useState<{ key: string; curves: CurveSample[][] }>();
+export function TrainingCurves({ store }: { store: Store }) {
+  const { comparison, depth, seed, metric, update, playing, loaded } = useStore(store, (state) => state.training);
+  const { send } = store;
   const study = comparisons[comparison];
   const key = `${comparison}/${depth}/${seed}`;
   const curves = loaded?.key === key ? loaded.curves : undefined;
   useEffect(() => {
     let current = true;
     void Promise.all(study.masks.map((mask) => loadCurve(depth, seed, mask).catch(() => []))).then((values) => {
-      if (current) setLoaded({ key, curves: values });
+      if (current) send({ type: "training-curves-loaded", key, curves: values });
     });
     return () => { current = false; };
-  }, [study, depth, seed, key]);
+  }, [study, depth, seed, key, send]);
   useEffect(() => {
     if (!playing) return;
     const started = performance.now();
     const timer = window.setInterval(() => {
       const fraction = (performance.now() - started) / replayDuration;
       const next = Math.min(sweepCap, Math.floor(fraction * sweepCap / 10) * 10);
-      setUpdate(next);
-      if (next === sweepCap) setPlaying(false);
+      send({ type: "advance-training-curve", update: next });
     }, 70);
     return () => window.clearInterval(timer);
-  }, [playing]);
+  }, [playing, send]);
 
   return (
     <figure className="analysis-figure">
       <figcaption>Held-out training curves · ReLU · FFN width 32</figcaption>
       <div className="analysis-controls">
-        <label>Comparison <select value={comparison} onChange={(event) => setComparison(Number(event.target.value))}>
+        <label>Comparison <select value={comparison} onChange={(event) => send({
+          type: "select-training-curve", selection: { comparison: Number(event.currentTarget.value) },
+        })}>
           {comparisons.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
         </select></label>
-        <label>Depth <select value={depth} onChange={(event) => setDepth(sweepDepths[event.target.selectedIndex])}>
+        <label>Depth <select value={depth} onChange={(event) => send({
+          type: "select-training-curve", selection: { depth: sweepDepths[event.currentTarget.selectedIndex] },
+        })}>
           {sweepDepths.map((value) => <option key={value}>{value}</option>)}
         </select></label>
-        <label>Seed <select value={seed} onChange={(event) => setSeed(Number(event.target.value))}>
+        <label>Seed <select value={seed} onChange={(event) => send({
+          type: "select-training-curve", selection: { seed: Number(event.currentTarget.value) },
+        })}>
           {reportedSeeds.map((value) => <option key={value}>{value}</option>)}
         </select></label>
       </div>
       <div className="analysis-controls" role="group" aria-label="Plot metric">
-        <button type="button" aria-pressed={metric === "correct"} onClick={() => setMetric("correct")}>Accuracy</button>
-        <button type="button" aria-pressed={metric === "loss"} onClick={() => setMetric("loss")}>Loss (log scale)</button>
+        <button type="button" aria-pressed={metric === "correct"}
+          onClick={() => send({ type: "set-curve-metric", metric: "correct" })}>Accuracy</button>
+        <button type="button" aria-pressed={metric === "loss"}
+          onClick={() => send({ type: "set-curve-metric", metric: "loss" })}>Loss (log scale)</button>
       </div>
       <CurvePlot curves={curves ?? []} metric={metric} update={update} />
       <div className="analysis-controls">
         <label className="analysis-slider">Updates shown · {number.format(update)}
-          <input type="range" min="0" max={sweepCap} step="10" value={update} onChange={(event) => {
-            setPlaying(false);
-            setUpdate(Number(event.target.value));
-          }} />
+          <input type="range" min="0" max={sweepCap} step="10" value={update}
+            onChange={(event) => send({ type: "seek-training-curve", update: event.currentTarget.valueAsNumber })} />
         </label>
-        <button type="button" disabled={!curves?.some((curve) => curve.length)} onClick={() => {
-          if (playing) setPlaying(false);
-          else { setUpdate(0); setPlaying(true); }
-        }}>{playing ? "Pause" : "Replay"}</button>
+        <button type="button" disabled={!curves?.some((curve) => curve.length)}
+          onClick={() => send({ type: "toggle-curve-playback" })}>{playing ? "Pause" : "Replay"}</button>
       </div>
       <div className="analysis-series">
         {study.masks.map((mask, index) => {

@@ -11,18 +11,27 @@ function titleFor(route: Route) {
 export function startBrowser(host: Window) {
   const initial = initialState(host.location.hash);
   const store = createStore(initial);
+  let readingLocation = false;
   host.document.title = titleFor(initial.route);
 
-  store.subscribe((state, message) => {
-    const hash = routeToHash(state.route);
-    if (message.type !== "location-changed" && host.location.hash !== hash) {
+  store.subscribe(({ route }, previous) => {
+    if (route === previous.route) return;
+    const hash = routeToHash(route);
+    if (!readingLocation && host.location.hash !== hash) {
       host.history.pushState(null, "", hash);
     }
-    host.document.title = titleFor(state.route);
+    host.document.title = titleFor(route);
     host.scrollTo(0, 0);
   });
 
-  const syncLocation = () => store.send({ type: "location-changed", hash: host.location.hash });
+  const syncLocation = () => {
+    readingLocation = true;
+    try {
+      store.send({ type: "location-changed", hash: host.location.hash });
+    } finally {
+      readingLocation = false;
+    }
+  };
   host.addEventListener("popstate", syncLocation);
   host.addEventListener("hashchange", syncLocation);
   return store;
