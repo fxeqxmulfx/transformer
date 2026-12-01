@@ -1300,6 +1300,25 @@ projected ReLU layer once in order.
 [CUDA implementation](src/stacks/program.rs) ·
 [Lean model](../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean)
 
+The real-arithmetic forward bound at residual width `n` and depth `L`
+is `|logit| ≤ n (2 + L g)`, where `g = 1 / sqrt(2 L)`. The two normalized
+operand rows contribute at most `2 sqrt(n)` to the hidden-state norm.
+Each residual write can add at most `g sqrt(n)`. At width 32 and depth
+128, this gives `|logit| ≤ 320` for every class and all weights.
+[Forward bounds in Lean](../../src/Transformer/Rotate90/CapriMicro/ForwardBounds.lean)
+
+For the real backward pass, let `U` and `D` be a layer’s Up and Down
+matrices. Let `r_relu` and `r_down` be the RMSNorm divisors evaluated at
+that layer’s ReLU output and Down output. The layer can amplify the state
+cotangent by at most `1 + g ‖U‖_F ‖D‖_F / (r_relu r_down)`. The
+factors multiply in reverse layer order. Each matrix gradient uses only
+the factors above its layer, and each tied embedding row receives the
+readout gradient plus one contribution for each operand position that
+reads it. The cross-entropy cotangent on the logits has Euclidean norm
+at most `sqrt(2)`.
+[Layer bounds in Lean](../../src/Transformer/Rotate90/CapriMicro/StackAdjoint.lean) ·
+[Tied embedding and loss bounds in Lean](../../src/Transformer/Rotate90/CapriMicro/RowAdjoint.lean)
+
 Run the following in Bash from `experiments/rotate90_analytic`. Pair the
 `first100` entries in each summary by depth and seed.
 

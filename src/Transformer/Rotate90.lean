@@ -41,7 +41,7 @@ public import Transformer.Rotate90.CapriMini.BatchGradientBounds
 public import Transformer.Rotate90.CapriMini.VarianceBounds
 public import Transformer.Rotate90.CapriMini.RMSBounds
 public import Transformer.Rotate90.CapriMini.SoftmaxBounds
-public import Transformer.Rotate90.CapriMicro.CapriNorm
+public import Transformer.Rotate90.CapriMicro.RowAdjoint
 public import Transformer.Rotate90.CapriNano
 
 /-!
@@ -141,6 +141,8 @@ squared times the pre-ReLU radicand minus one.
 Step 12 clears the pre-ReLU bit and leaves mask 675 as the unique setting.
 `CapriMicro.CapriNorm` instantiates that mask on the projected weights,
 with one ordered pass through the blocks and the normalized tied readout.
+Its forward bounds cover hidden states and logits. Its backward bounds
+cover input cotangents, each projected matrix and the raw tied embedding rows.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
