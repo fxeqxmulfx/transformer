@@ -16,12 +16,18 @@ type Depth = (typeof depths)[number];
 type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
 const ffnInputNorm = 4;
+const finalStateNorm = 64;
 const downOutputNorm = 512;
 const postAdditionNorm = 1024;
+const combinedInputNorm = 2048;
+const periBlockNorm = ffnInputNorm | downOutputNorm;
+const periFinalNorm = periBlockNorm | finalStateNorm;
 const normPresets = [
   { name: "Pre-Norm", bits: ffnInputNorm },
   { name: "Post-Norm", bits: postAdditionNorm },
-  { name: "Peri-Norm", bits: ffnInputNorm | downOutputNorm },
+  { name: "Peri block", bits: periBlockNorm },
+  { name: "Peri + final", bits: periFinalNorm },
+  { name: "Peri + input + final", bits: periFinalNorm | combinedInputNorm },
 ] as const;
 
 function Operation({ children }: { children: ReactNode }) {
@@ -67,7 +73,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         </GraphPair>
         <div className="mask-chain">
           <Operation>Add operands</Operation>
-          {norm(2048, "Combined input")}
+          {norm(combinedInputNorm, "Combined input")}
         </div>
       </section>
       <section className="mask-stage" aria-label={`Residual block, repeated ${depth} times`}>
@@ -141,7 +147,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         <GraphPair>
           <div className="mask-lane">
             <Operation>Final state</Operation>
-            {norm(64, "Final hidden state")}
+            {norm(finalStateNorm, "Final hidden state")}
           </div>
           <div className="mask-lane">
             <Operation>Class embeddings E[q]</Operation>

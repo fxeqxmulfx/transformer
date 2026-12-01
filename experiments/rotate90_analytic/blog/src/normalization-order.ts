@@ -28,7 +28,7 @@ export const normalizationOrder: Article = {
         "A residual layer adds a learned update to its input. Write x for the state, F for the feed-forward network, N for normalization, and α for the multiplier on the update. Where should N go? The names below describe placement. The experiments use parameter-free RMSNorm for N.",
       ],
       table: {
-        caption: "What each arrangement normalizes",
+        caption: "Normalization sites inside a residual block",
         headings: ["Layout", "Next state", "Normalized quantity"],
         rows: [
           ["Pre-Norm", "x + α F(N(x))", "The input to the learned branch"],
@@ -39,10 +39,18 @@ export const normalizationOrder: Article = {
       source: { label: "Kim et al., Peri-LN, §3 and Figure 2", href: "https://arxiv.org/abs/2502.02732" },
     },
     {
+      title: "Peri-Norm across the stack",
+      paragraphs: [
+        "Kim et al. define Peri-LN around each attention or MLP sublayer in §3.3. They also normalize the final hidden state and make the initial embedding norm optional. In the Rotate90 graph, the initial norm acts once on the sum of the numerator embedding and the rotated denominator embedding.",
+        "Peri block (516) applies the two FFN norms. Peri + final (580) also normalizes the final hidden state. Peri + input + final (2628) adds the optional norm on the combined input. Appendix G.5 compares Peri-LN with and without that initial norm. The paper also studies QK normalization in the attention sublayer in Appendix G.7 and Appendix H.",
+      ],
+      source: { label: "Kim et al., Peri-LN, §3.3 and Appendices G.5, G.7 and H", href: "https://arxiv.org/pdf/2502.02732v3#page=4" },
+    },
+    {
       title: "How the familiar layouts fared",
       paragraphs: [
         "At 256 layers and seed 11, the Pre-Norm block on its own got just 114 of 4,656 held-out equations right. The Peri-Norm block came close, with four equations still wrong at its best checkpoint. A single norm after Down reached a perfect score at update 740.",
-        "The normalization before scoring also mattered. Adding it took both block layouts to 100%, at 8,990 updates for the Pre-Norm analogue and 2,700 for the Peri-Norm analogue. Kim et al. include a final-state norm in their Peri-Norm recipe. The skip switch applies N to x before the addition. The expanded grid adds the Post-Norm switch after the full sum.",
+        "The normalization before scoring also mattered. Adding it took both block layouts to 100%, at 8,990 updates for the Pre-Norm analogue and 2,700 for the Peri-Norm analogue. The skip switch applies N to x before the addition. The expanded grid adds the Post-Norm switch after the full sum.",
       ],
       table: {
         caption: "Rotate90 at depth 256, seed 11",
