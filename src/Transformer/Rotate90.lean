@@ -10,8 +10,10 @@ public import Transformer.Rotate90.Memory
 public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
+public import Transformer.Rotate90.Scale.ProjectedFfnInputNorm
 public import Transformer.Rotate90.Scale.ProjectedFirstEight
 public import Transformer.Rotate90.Scale.ProjectedFinalNorm
+public import Transformer.Rotate90.Scale.ProjectedFirstNine
 public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 public import Transformer.Rotate90.Scale.ProjectedFirstSix
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
@@ -118,6 +120,9 @@ additive final state directly.
 Step 8 keeps that mask and normalizes the two operand rows and every
 candidate row. The additive trajectory keeps its local RMS budget, while
 each class score has its own row divisor.
+FFN-input RMSNorm can change the predicted class at fixed weights.
+The joint steps 1–9 retain mask 675 with each Up projection reading the
+incoming residual state directly and with the same depth-scaled write budget.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

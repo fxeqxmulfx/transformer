@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, finalStateNorm, logitsNorm, noResidualGain,
-  postAdditionNorm, skipNorm, sweepDepths,
+  afterResidualGain, compareMaskBit, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, logitsNorm,
+  noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -242,6 +242,31 @@ function NormalizedEmbeddingRows() {
   );
 }
 
+function NormalizedFfnInput() {
+  const [downWeight, setDownWeight] = useState(0.5);
+  const divisor = Math.sqrt(4 / 32 + epsilon);
+  const secondScore = 4 * downWeight;
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>Can moving the second coordinate change the winner?</figcaption>
+      <label className="analysis-slider">Down weight to the second coordinate · {downWeight.toFixed(2)}
+        <input type="range" min="0" max="1.5" step=".05" value={downWeight}
+          onChange={(event) => setDownWeight(Number(event.target.value))} />
+      </label>
+      <table className="article-table" aria-label="FFN-input RMSNorm readout comparison">
+        <thead>
+          <tr><th scope="col">Class</th><th scope="col">Logit with RMSNorm off</th><th scope="col">Logit with RMSNorm on</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">0</th><td>4.000</td><td>4.000</td></tr>
+          <tr><th scope="row">2</th><td>{secondScore.toFixed(3)}</td><td>{(secondScore / divisor).toFixed(3)}</td></tr>
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+
 type Cell = ReturnType<typeof compareMaskBit>[number];
 
 function count(cells: readonly Cell[]) {
@@ -343,6 +368,16 @@ const comparisons = {
     clearText: "with RMSNorm off",
     setText: "with RMSNorm on",
     rank: "the eighth-largest gap among the switches",
+  },
+  ffnInput: {
+    ...fullSweep(ffnInputNorm),
+    Figure: NormalizedFfnInput,
+    heading: "FFN-input RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the ninth-largest gap among the switches",
   },
 };
 

@@ -8,6 +8,8 @@ import leanLogits from "../../../../src/Transformer/Rotate90/Scale/ProjectedLogi
 import leanFinalState from "../../../../src/Transformer/Rotate90/Scale/ProjectedFinalNorm.lean?url&no-inline";
 import leanEmbeddingRows from "../../../../src/Transformer/Rotate90/Scale/ProjectedEmbeddingNorm.lean?url&no-inline";
 import leanFirstEight from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstEight.lean?url&no-inline";
+import leanFfnInput from "../../../../src/Transformer/Rotate90/Scale/ProjectedFfnInputNorm.lean?url&no-inline";
+import leanFirstNine from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstNine.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -15,7 +17,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 21,
+  minutes: 23,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -178,6 +180,25 @@ export const normalizationOrder: Article = {
       sources: [
         { label: "Lean proof of the embedding-row effect", href: leanEmbeddingRows },
         { label: "Lean proof for steps 1–8 and mask 675", href: leanFirstEight },
+      ],
+    },
+    {
+      title: "Step 9. Should we normalize the input to Up?",
+      paragraphs: [
+        "Take a width-32 state whose only nonzero coordinate is the first, with value 2. Up reads that coordinate into one ReLU unit. Down writes half of the result to the second coordinate. The skip carries the incoming state, so the block ends at (2, 1, 0, …). What happens to the second coordinate if we normalize the state before Up?",
+        "Call the incoming state x and write d = √(RMS(x)² + ε), with ε = 10⁻⁵. Bit 4 sends x/d to Up. Hold the other normalizations off and use unit residual gain. In the example d = √(4/32 + ε), about 0.354. The ReLU unit is still active and Down now writes 1/d, about 2.828, to the second coordinate. The first coordinate stays at 2.",
+        "For the training comparison, flip only bit 4. Depth, seed and the other switches match within each pair. The first comparison uses the full sweep through 1,000 updates.",
+      ],
+      residualComparison: "ffnInput",
+      closingParagraphs: [
+        "Let U and D denote Up and Down. With both normalization sites next to ReLU off, the raw branch is w = D ReLU(Ux). Up is linear, so U(x/d) gives (Ux)/d. Because d is positive, ReLU(z/d) = ReLU(z)/d for every coordinate z. Down is linear as well, giving w/d. With unit gain and the other sites off, the two residual sums are x + w and x + w/d.",
+        "To see a change in prediction, take the input 0 / 1 with row 0 equal to (2, 0, …), row 2 equal to (0, 2, …), and every other row zero. The first 31 blocks add nothing and the last block is the one above. The tied logits for classes 0 and 2 are 4 and 2 with the switch off. With it on they are 4 and 2/d. Since d² = 4/32 + ε < 1/4 and d is positive, d < 1/2. So 2/d > 4 and class 2 now wins.",
+        "At 10,000 updates, the 16 masks compatible with steps 1–8 give 65 perfect runs out of 72 with bit 4 clear and 58 with it set. Normalization just before ReLU gives the same split. The full-sweep gap for that switch is 10 runs, so the input switch ranks first among the remaining choices.",
+        "We leave FFN-input RMSNorm off. Mask 675 reaches 100% in nine of nine runs by 10,000 updates. Mask 679, which adds only bit 4, reaches it in eight.",
+      ],
+      sources: [
+        { label: "Lean proof of the FFN-input effect", href: leanFfnInput },
+        { label: "Lean proof for steps 1–9 and mask 675", href: leanFirstNine },
       ],
     },
   ],
