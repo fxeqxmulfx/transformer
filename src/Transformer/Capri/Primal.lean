@@ -90,14 +90,11 @@ attribute [local simp] Prod.fst_sum
 @[local simp] private theorem ffnWrite_value (w : Weights s Jet) (l : Layer s)
     (n : Row s Jet) (i : Channel s) :
     (ffnWrite jetOps w l n i).1 = ffnWrite realOps (values w) l (values n) i := by
-  cases h : s.ffnWidth with
-  | none => simp [ffnWrite, h]
-  | some _ =>
-    simp only [ffnWrite, h, project_value]
-    congr 1
-    funext j
-    change (jetOps.relu _).1 = _
-    simp
+  simp only [ffnWrite, project_value]
+  congr 1
+  funext j
+  change (jetOps.relu _).1 = _
+  simp
 
 private theorem block_value (mode : Position) (w : Weights s Jet) (l : Layer s)
     (x : Stream s Jet) :

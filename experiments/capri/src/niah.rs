@@ -1,7 +1,7 @@
 //! Token-level adaptation of the multi-key retrieval sweep in arXiv:2607.10134, §5.2.
 use crate::{
     Result,
-    engine::{Engine, Position, Shape},
+    engine::{Engine, Position, SQUARE_FFN_BUILD, Shape},
     random::Random,
 };
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ const VOCAB: usize = VALUE_START as usize + BANK;
 const MASK: u32 = u32::MAX;
 const MULTI_QUERY_SLOTS: usize = 8;
 const MIDDLE_REPLAY: &str = "additive-v1";
-const FFN: &str = "square-relu-he";
+const FFN: &str = "projected-relu-he";
 
 #[derive(Clone, Copy)]
 struct Queries {
@@ -537,6 +537,11 @@ pub fn query_swap(out: &Path) -> Result<()> {
     }
     if record.get("ffn").is_none() {
         return Err("replay this expanded-FFN Capri NIAH checkpoint with build 7f938a90".into());
+    }
+    if record["ffn"] == "square-relu-he" {
+        return Err(
+            format!("replay this Capri NIAH checkpoint with build {SQUARE_FFN_BUILD}").into(),
+        );
     }
     if record["ffn"] != FFN {
         return Err("NIAH checkpoint uses a different Capri FFN".into());

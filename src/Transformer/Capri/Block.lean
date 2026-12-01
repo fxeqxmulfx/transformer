@@ -126,17 +126,12 @@ theorem attention_noPe_reindex (w : Weights s) (l : Layer s) (t : ℕ)
 def addWrite (op : Ops A) (γ : ℝ) (x y : Row s A) : Row s A :=
   fun j => x j + op.mul (op.constant γ) (y j)
 
-/-- The projected FFN from capri-mini uses RMSNorm and ReLU on the inner
-coordinates. The square FFN writes its activated row directly. -/
+/-- Capri's FFN uses RMSNorm and ReLU on the inner coordinates between
+the up and down projections. -/
 noncomputable def ffnWrite (op : Ops A) (w : Weights s A) (l : Layer s) (n : Row s A) :
     Row s A :=
-  match s.ffnWidth with
-  | none =>
-    let z := rms op rowEps (project op n (fun i j => w (.matrix l 4 i j)))
-    fun j => op.relu (z j)
-  | some _ =>
-    let z := rms op rowEps (project op n (fun i j => w (.ffnUp l i j)))
-    project op (fun j => op.relu (z j)) (fun i j => w (.ffnDown l i j))
+  let z := rms op rowEps (project op n (fun i j => w (.ffnUp l i j)))
+  project op (fun j => op.relu (z j)) (fun i j => w (.ffnDown l i j))
 
 /-- Mask 92 shares the normalized post-attention row with the FFN skip. -/
 noncomputable def blockRow (op : Ops A) (mode : Position) (w : Weights s A) (l : Layer s)

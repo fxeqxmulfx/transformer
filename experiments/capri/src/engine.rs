@@ -23,10 +23,11 @@ pub use yarn::{AxialYarn, Yarn};
 type F = Buffer<f32>;
 type P = Ptr<f32>;
 
-pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92";
-const LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92-additive-replay3";
-pub const CONFIGURABLE_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-configurable-v1";
+pub const MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-configurable-v1";
 pub const DEFAULT_MIDDLE_PASSES: usize = 3;
+pub const SQUARE_FFN_BUILD: &str = "3b290dddc";
+const SQUARE_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92";
+const SQUARE_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms92-additive-replay3";
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
@@ -67,23 +68,15 @@ pub struct Shape {
     pub layers: usize,
     pub max_batch: usize,
     pub max_length: usize,
+    /// The inner width defaults to the residual width.
     pub ffn_width: Option<NonZeroUsize>,
     pub middle_passes: usize,
 }
 
 impl Shape {
-    pub fn model(self) -> &'static str {
-        if self.ffn_width.is_some() || self.middle_passes != DEFAULT_MIDDLE_PASSES {
-            CONFIGURABLE_MODEL
-        } else if self.layers >= 3 {
-            LOOP_MODEL
-        } else {
-            MODEL
-        }
-    }
-
     pub fn checkpoint_build(self, model: &str) -> Option<&'static str> {
         match model {
+            SQUARE_MODEL | SQUARE_LOOP_MODEL => Some(SQUARE_FFN_BUILD),
             GATED_LOOP_MODEL => Some("be286aa2"),
             EXPANDED_MODEL if self.layers >= 3 => Some("a81faf46"),
             EXPANDED_MODEL | EXPANDED_LOOP_MODEL => Some("7f938a90"),
@@ -138,7 +131,7 @@ impl Shape {
     fn head_width(self) -> usize {
         self.width / self.heads
     }
-    fn inner_width(self) -> usize {
+    pub fn inner_width(self) -> usize {
         self.ffn_width.map_or(self.width, NonZeroUsize::get)
     }
     fn attention_size(self) -> usize {
@@ -157,7 +150,7 @@ struct BlockWeights {
     qkv: usize,
     output: usize,
     up: usize,
-    down: Option<usize>,
+    down: usize,
     score_scales: usize,
     relative: Option<relative::Weights>,
 }
@@ -212,10 +205,9 @@ impl Parameters {
         let projection = w
             .checked_mul(shape.inner_width())
             .ok_or("FFN dimensions overflow")?;
-        let matrices = if shape.ffn_width.is_some() { 2 } else { 1 };
         let per_block = square
             .checked_mul(4)
-            .and_then(|n| n.checked_add(projection.checked_mul(matrices)?))
+            .and_then(|n| n.checked_add(projection.checked_mul(2)?))
             .ok_or("weight dimensions overflow")?;
         let scale_start = per_block
             .checked_mul(shape.layers)
@@ -242,8 +234,9 @@ impl Parameters {
         };
         let mut layout = Vec::with_capacity(shape.layers);
         let mut rng = Random::new(seed);
-        // Capri-mini uses He normal for the tied table and each FFN projection.
+        // He normal for the tied table and both FFN projections.
         let he = (2.0 / w as f64).sqrt();
+        let down_he = (2.0 / shape.inner_width() as f64).sqrt();
         let mut values = Vec::with_capacity(count);
         values.extend((0..e).map(|_| rng.gauss(0.0, he) as f32));
         values.resize(init, 0.0);
@@ -254,16 +247,13 @@ impl Parameters {
                 qkv: start,
                 output: start + 3 * square,
                 up,
-                down: shape.ffn_width.map(|_| up + projection),
+                down: up + projection,
                 score_scales: scale_start + l * shape.heads,
                 relative: None,
             });
             values.extend((0..4 * square).map(|_| rng.gauss(0.0, 0.02) as f32));
             values.extend((0..projection).map(|_| rng.gauss(0.0, he) as f32));
-            if let Some(hidden) = shape.ffn_width {
-                let down_he = (2.0 / hidden.get() as f64).sqrt();
-                values.extend((0..projection).map(|_| rng.gauss(0.0, down_he) as f32));
-            }
+            values.extend((0..projection).map(|_| rng.gauss(0.0, down_he) as f32));
         }
         values.resize(shared_count, 1.0);
         if position == Position::InklingBias {
@@ -313,7 +303,7 @@ struct Work {
     midpoint: F,
     matrix_input: F,
     preactivation: F,
-    ffn_activation: Option<F>,
+    ffn_activation: F,
     qkv: F,
 }
 
@@ -341,10 +331,7 @@ impl Work {
             midpoint: cuda.alloc(plane)?,
             matrix_input: cuda.alloc(plane)?,
             preactivation: cuda.alloc(inner_plane)?,
-            ffn_activation: shape
-                .ffn_width
-                .map(|_| cuda.alloc(inner_plane))
-                .transpose()?,
+            ffn_activation: cuda.alloc(inner_plane)?,
             qkv: cuda.alloc(3 * plane)?,
         })
     }
@@ -751,19 +738,13 @@ impl Engine {
             let input = self.application_input(step, shape)?;
             let weights = self.blocks[step.layer];
             self.activate(input, weights, shape)?;
-            let activated = self.activations.activated.ptr();
-            let write = if let Some(offset) = weights.down {
-                let write = self.work.branch.ptr();
-                self.mm(
-                    write,
-                    activated,
-                    self.parameters.value(offset),
-                    (rows, c.inner_width(), w),
-                )?;
-                write
-            } else {
-                activated
-            };
+            let write = self.work.branch.ptr();
+            self.mm(
+                write,
+                self.activations.activated.ptr(),
+                self.parameters.value(weights.down),
+                (rows, c.inner_width(), w),
+            )?;
             x = self.execution.output(i);
             unsafe {
                 self.norm.residual::<false>(
@@ -961,17 +942,14 @@ impl Engine {
                     count,
                 )?;
             }
-            let mut activation_gradient = branch;
-            if let Some(offset) = weights.down {
-                activation_gradient = work.ffn_activation.as_ref().unwrap().ptr();
-                self.linear_backward(
-                    activation_gradient,
-                    branch,
-                    a.activated.ptr(),
-                    (offset, step.accumulate),
-                    (rows, inner, w),
-                )?;
-            }
+            let activation_gradient = work.ffn_activation.ptr();
+            self.linear_backward(
+                activation_gradient,
+                branch,
+                a.activated.ptr(),
+                (weights.down, step.accumulate),
+                (rows, inner, w),
+            )?;
             unsafe {
                 self.norm.rms::<true, true>(
                     warp,

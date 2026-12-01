@@ -1,10 +1,9 @@
 # Capri
 
 Capri is a real causal decoder with one residual stream and a tied
-vocabulary table. The feed-forward branch uses mask-92 ReLU and He
-initialization from [capri-mini](../rotate90_analytic/README.md#capri-mini).
-The projected variant has an independent inner width. The middle-layer
-pass count is a separate hyperparameter for both FFN variants.
+vocabulary table. The projected feed-forward branch uses mask-92 ReLU
+and He initialization from [capri-mini](../rotate90_analytic/README.md#capri-mini).
+The inner width and middle-layer pass count are independent hyperparameters.
 This experiment trains the decoder on the frozen GPT stress tasks.
 
 ## Lean specification
@@ -108,24 +107,19 @@ block(layer, x):
     a = CausalSSMax(LeRoPE(QKNorm(x @ Wq, x @ Wk)), x @ Wv, s) @ Wo
     x = x + gain * a
     n = RMSNorm(x)
-    if projected:
-        z = ReLU(RMSNorm(n @ Up))
-        write = z @ Down
-    else:
-        write = ReLU(RMSNorm(n @ Wffn))
-    return n + gain * write
+    z = ReLU(RMSNorm(n @ Up))
+    return n + gain * (z @ Down)
 
 x = run_stack(E[tokens])
 logits = RMSNorm(x) @ E.T
 ```
 
 The mask shares `n` between the FFN input and skip. RMSNorm uses
-`sqrt(mean(x²) + 1e-5)` over the row it normalizes. The projected branch
+`sqrt(mean(x²) + 1e-5)` over the row it normalizes. The FFN
 normalizes its `H`-wide preactivation and projects the activation back
 to the residual width `D`. It stores `Up [D,H]` followed by `Down [H,D]`
-for each layer. The square branch stores one `D × D` matrix.
-The independent Gaussian initialization uses variance `2/D` for the
-tied table, `Up` and the square matrix, and `2/H` for `Down`.
+for each layer. The independent Gaussian initialization uses variance
+`2/D` for the tied table and `Up`, and `2/H` for `Down`.
 The attention projections use Gaussian standard deviation 0.02.
 
 ## Middle-layer loop
@@ -184,12 +178,11 @@ target/release/capri train suite-boolean-and-shift 0 1000 "$out/seed0"
 target/release/capri replay "$out/seed0"
 ```
 
-`train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]]`
+`train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]]`
 uses the case's residual width, head count and batch size. The suffix
-overrides stored depth, selects the projected FFN with positive inner
-width `FFN_WIDTH`, and sets the positive total pass count. Use `square`
-to select the original FFN with a custom pass count. The defaults are
-the case's depth, the square FFN and three passes. The
+overrides stored depth, sets a positive FFN inner width, and sets the
+positive total pass count. The defaults are the case's depth, its
+residual width for the FFN inner width, and three passes. The
 pinned attention kernels support head widths 16, 32 and 128. At width
 16 they process adjacent heads in pairs. The trainer shuffles the
 training split each epoch and uses masked cross-entropy. AdamW follows
@@ -201,7 +194,7 @@ updates and the rate holds through `T - floor(T/5)`. The final
 FP32 weights and scores at the requested final update.
 `replay` verifies the checkpoint digest, restores the saved FFN width
 and pass count, and recomputes the split scores in a separate process.
-Earlier square checkpoints without these fields use the training defaults.
+Replay checkpoints from the single-matrix FFN with build `3b290dddc`.
 Use build `1d667c70`
 to replay inverse-width checkpoints made before the learned scales.
 Use `a81faf46` for checkpoints with three or more layers made before the
@@ -321,7 +314,7 @@ shared weights and the additive connection to the previous pass.
 All eight SSMax scales in the two-layer run moved from 1 into the
 range 1.0134–1.0425.
 
-With the square FFN, He initialization, AdamW WSD and additive loop,
+In the earlier square-FFN run with He initialization, AdamW WSD and additive loop,
 three stored layers execute five block applications. Seed 0 reaches
 128/128 train, 7/7 novel validation and 64/64 test in 1,000 updates.
 Independent checkpoint replay reproduces the scores.
@@ -330,7 +323,8 @@ On an RTX 3050 Laptop GPU with 4 GiB, the square-FFN model completes
 two updates and an independent replay at 64 and 256 stored layers,
 with 188 and 764 block applications respectively. At `1d667c70`,
 recomputing activations produced byte-identical weights to retaining
-them on the two-layer training run and the 64-layer check.
+them on the two-layer training run and the 64-layer check. Use build
+`3b290dddc` for these square-FFN commands.
 
 ```sh
 target/release/capri train suite-boolean-and-shift 0 1000 "$out/depth-3" 3
@@ -377,8 +371,8 @@ prompts are answered correctly. There are 16 possible values and all
 The validation curve uses 32 separately sampled pairs and scores them
 every 50 updates.
 
-The decoder has one stored layer, width 32, one head, the square mask-92
-FFN and the same AdamW WSD schedule in all arms. NoPE sets every rotary
+The recorded runs used one stored layer, width 32, one head, the square
+mask-92 FFN and the same AdamW WSD schedule in all arms. NoPE sets every rotary
 band to the identity. At the final query, its Q/K normalization, SSMax
 and FFN receive the same query and the same multiset of visible rows
 under a swap. Lean proves that permuting those rows preserves the
@@ -467,7 +461,7 @@ exchanging the entire lanes preserves the visibility graph, each row's
 SSMax gain and the query. The row functions are shared across positions,
 so the query output is unchanged by the swap at any depth.
 
-The RTX 3050 Laptop runs use width 32, one head, 32 prompts per
+The recorded RTX 3050 Laptop runs used width 32, one head, 32 prompts per
 minibatch, the square FFN and 2,000 updates with AdamW WSD. The
 residual gain counts stored layers. The two configurations execute
 four block applications through three stored layers with two middle
@@ -1071,8 +1065,8 @@ partitions the 120 possible unordered pairs into training (0–4),
 validation (5) and test (6–7). Each of the 30 held-out symbol pairs is
 tested with four fresh filler sequences at every length.
 
-The one-layer, width-32, single-head model trains at length 8 with
-AdamW WSD and batch size 16. It uses Capri's dense causal SSMax
+The one-layer, width-32, single-head model trained at length 8 with
+AdamW WSD and batch size 16. It used Capri's dense causal SSMax
 attention and square FFN. The same weights and test prompts are
 evaluated three ways at lengths 8, 16, 32, 64 and 128. The naive arm
 keeps the learned frequencies and the existing SSMax scale. The
@@ -1182,7 +1176,7 @@ what this pilot can say about the effect of learned frequencies.
 
 ### Paired check of learned frequencies
 
-The current square-FFN model also ran the original single-query grid
+The earlier square-FFN model also ran the original single-query grid
 at context 66, seed 42 and 3,000 updates. RoPE, p-RoPE and LeRoPE scored
 49, 53 and 63 of 1,760 queries, respectively.
 

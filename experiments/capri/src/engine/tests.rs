@@ -11,12 +11,12 @@ fn rms(x: &mut [f64], epsilon: f64) {
     }
 }
 
-fn linear(x: &[f64], weights: &[f32], out: usize) -> Vec<f64> {
+fn linear(x: &[f64], weights: &[impl Copy + Into<f64>], out: usize) -> Vec<f64> {
     (0..out)
         .map(|j| {
             x.iter()
                 .zip(weights.chunks_exact(out))
-                .map(|(v, w)| v * f64::from(w[j]))
+                .map(|(v, w)| v * Into::<f64>::into(w[j]))
                 .sum()
         })
         .collect()
@@ -175,13 +175,18 @@ fn check_axial_yarn<const D: usize>(scale: [usize; D], points: [Point<D>; 4]) ->
     Ok(())
 }
 
-fn reference(engine: &Engine, weights: &[f32], tokens: &[u32], length: usize) -> Vec<f64> {
+fn reference(
+    engine: &Engine,
+    weights: &[impl Copy + Into<f64>],
+    tokens: &[u32],
+    length: usize,
+) -> Vec<f64> {
     reference_with_geometry::<2>(engine, weights, tokens, length, None, None)
 }
 
 fn reference_with_geometry<const D: usize>(
     engine: &Engine,
-    weights: &[f32],
+    weights: &[impl Copy + Into<f64>],
     tokens: &[u32],
     length: usize,
     visibility: Option<&[Vec<usize>]>,
@@ -201,7 +206,7 @@ fn reference_with_geometry<const D: usize>(
                 weights[id as usize * width..][..width]
                     .iter()
                     .copied()
-                    .map(f64::from)
+                    .map(Into::<f64>::into)
                     .collect()
             })
             .collect();
@@ -225,7 +230,7 @@ fn reference_with_geometry<const D: usize>(
                         let columns = c.heads * relative::CHANNELS;
                         let mut projected = linear(row, &weights[r.projection..], columns);
                         for (value, &scale) in projected.iter_mut().zip(&weights[r.scales..]) {
-                            *value *= f64::from(scale);
+                            *value *= Into::<f64>::into(scale);
                         }
                         projected
                             .as_chunks::<{ relative::CHANNELS }>()
@@ -256,7 +261,7 @@ fn reference_with_geometry<const D: usize>(
                             0.0
                         } else {
                             10_000_f64.powf(-2.0 * b as f64 / d as f64)
-                                * f64::from(weights[alpha + b]).exp()
+                                * Into::<f64>::into(weights[alpha + b]).exp()
                         };
                         let coordinate =
                             points.map_or(t as f64, |points| f64::from(points[t][b % D]));
@@ -273,7 +278,7 @@ fn reference_with_geometry<const D: usize>(
                 for h in 0..c.heads {
                     let at = h * d;
                     let q = &qkv[t][at..at + d];
-                    let s = f64::from(weights[p.score_scales + h]);
+                    let s: f64 = weights[p.score_scales + h].into();
                     let gain = s * (keys.len() as f64).ln() / (d as f64).sqrt();
                     let scores: Vec<_> = keys
                         .iter()
@@ -305,10 +310,7 @@ fn reference_with_geometry<const D: usize>(
                 let mut pre = linear(row, &weights[p.up..], c.inner_width());
                 rms(&mut pre, 1e-5);
                 pre.iter_mut().for_each(|value| *value = value.max(0.0));
-                let write = match p.down {
-                    Some(down) => linear(&pre, &weights[down..], width),
-                    None => pre,
-                };
+                let write = linear(&pre, &weights[p.down..], width);
                 for (value, branch) in row.iter_mut().zip(write) {
                     *value += scale * branch;
                 }
@@ -320,7 +322,7 @@ fn reference_with_geometry<const D: usize>(
             logits.extend(weights[..c.vocab * width].chunks_exact(width).map(|word| {
                 row.iter()
                     .zip(word)
-                    .map(|(h, e)| h * f64::from(*e))
+                    .map(|(h, e)| h * Into::<f64>::into(*e))
                     .sum::<f64>()
             }));
         }
@@ -677,22 +679,19 @@ fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result
     engine.forward(&tokens, &labels, 2, 4)?;
     engine.backward(batch)?;
     let gradient = engine.parameters.gradient.read()?;
-    let mut ranges = vec![
+    let projection = shape.width * shape.inner_width();
+    let block = engine.blocks[1];
+    let ranges = [
         ("prelude", engine.blocks[0].qkv..engine.blocks[1].qkv),
         ("shared core", engine.blocks[1].qkv..engine.blocks[3].qkv),
         (
             "shared score scales",
             engine.blocks[1].score_scales..engine.blocks[3].score_scales,
         ),
+        ("shared FFN up", block.up..block.down),
+        ("shared FFN down", block.down..block.down + projection),
     ];
-    if let Some(hidden) = ffn_width {
-        let projection = shape.width * hidden.get();
-        let block = engine.blocks[1];
-        let down = block.down.unwrap();
-        ranges.push(("shared FFN up", block.up..down));
-        ranges.push(("shared FFN down", down..down + projection));
-    }
-    let delta = 0.00001_f32;
+    let delta = 1e-6;
     for (name, range) in ranges {
         let mut direction = vec![0.0; weights.len()];
         direction[range]
@@ -703,11 +702,11 @@ fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result
             .zip(&direction)
             .map(|(&g, &d)| f64::from(g) * f64::from(d))
             .sum();
-        let loss = |sign| {
+        let loss = |sign: f64| {
             let perturbed: Vec<_> = weights
                 .iter()
                 .zip(&direction)
-                .map(|(&x, &d)| x + sign * delta * d)
+                .map(|(&x, &d)| f64::from(x) + sign * delta * f64::from(d))
                 .collect();
             mean_ce(
                 &reference(&engine, &perturbed, &tokens, 4),
@@ -715,7 +714,7 @@ fn check_replay(ffn_width: Option<NonZeroUsize>, middle_passes: usize) -> Result
                 shape.vocab,
             )
         };
-        let finite = (loss(1.0) - loss(-1.0)) / f64::from(2.0 * delta);
+        let finite = (loss(1.0) - loss(-1.0)) / (2.0 * delta);
         println!("{name}: analytic={exact:.8}, finite difference={finite:.8}");
         assert!(exact.abs() > 1e-5);
         assert!((exact - finite).abs() < 4e-5 + 0.015 * finite.abs());
@@ -797,7 +796,7 @@ fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
         vocab: 7,
         max_batch: 1,
         max_length: 2,
-        ffn_width: None,
+        ffn_width: NonZeroUsize::new(23),
         middle_passes: DEFAULT_MIDDLE_PASSES,
     };
     let mut engine = Engine::new(shape, 43)?;
@@ -805,23 +804,29 @@ fn he_initialization_and_wsd_adamw_match_scalar_references() -> Result<()> {
     let block = engine.blocks[0];
     let mut rng = Random::new(43);
     let he = (2.0 / shape.width as f64).sqrt();
+    let down_he = (2.0 / shape.inner_width() as f64).sqrt();
     for (offset, &value) in initial.iter().enumerate() {
-        let expected = if offset < engine.parameters.alpha
-            || (block.up..block.score_scales).contains(&offset)
-        {
-            rng.gauss(0.0, he) as f32
-        } else if offset >= block.score_scales {
-            1.0
-        } else if offset < block.qkv {
-            0.0
-        } else {
-            rng.gauss(0.0, 0.02) as f32
-        };
+        let expected =
+            if offset < engine.parameters.alpha || (block.up..block.down).contains(&offset) {
+                rng.gauss(0.0, he) as f32
+            } else if offset >= block.score_scales {
+                1.0
+            } else if offset >= block.down {
+                rng.gauss(0.0, down_he) as f32
+            } else if offset < block.qkv {
+                0.0
+            } else {
+                rng.gauss(0.0, 0.02) as f32
+            };
         assert_eq!(value, expected);
     }
     assert_eq!(
         initial.len(),
-        shape.vocab * shape.width + shape.width / 2 + 5 * shape.width.pow(2) + shape.heads
+        shape.vocab * shape.width
+            + shape.head_width() / 2
+            + 4 * shape.width.pow(2)
+            + 2 * shape.width * shape.inner_width()
+            + shape.heads
     );
 
     let gradient: Vec<_> = (0..initial.len())
@@ -892,7 +897,7 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
     }
     engine.backward(batch)?;
     let gradient = engine.parameters.gradient.read()?;
-    let mut rng = Random::new(91);
+    let mut rng = Random::new(17);
     for (name, range, delta) in [
         ("input embedding", 0..engine.parameters.alpha, 2e-5),
         ("relative projection", c.projection..c.scales, 2e-4),
@@ -912,11 +917,11 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
             .zip(&direction)
             .map(|(&g, &d)| f64::from(g) * f64::from(d))
             .sum();
-        let loss = |sign: f32| {
+        let loss = |sign: f64| {
             let weights: Vec<_> = weights
                 .iter()
                 .zip(&direction)
-                .map(|(&w, &d)| w + sign * delta * d)
+                .map(|(&w, &d)| f64::from(w) + sign * delta * f64::from(d))
                 .collect();
             mean_ce(
                 &reference(&engine, &weights, &tokens, 12),
@@ -924,7 +929,7 @@ fn inkling_position_bias_and_shared_gradients_match_the_scalar_reference() -> Re
                 shape.vocab,
             )
         };
-        let expected = (loss(1.0) - loss(-1.0)) / f64::from(2.0 * delta);
+        let expected = (loss(1.0) - loss(-1.0)) / (2.0 * delta);
         assert!(expected.abs() > 1e-5, "{name}: {expected}");
         assert!(
             (observed - expected).abs() < 1e-7 + 0.001 * expected.abs(),

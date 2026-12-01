@@ -1,7 +1,7 @@
 //! Train and evaluate Capri on native stress and retrieval tasks.
 use arithmetic::{hash, reference as arithmetic_data};
 use data::Task;
-use engine::{CONFIGURABLE_MODEL, DEFAULT_MIDDLE_PASSES, Engine, Shape};
+use engine::{DEFAULT_MIDDLE_PASSES, Engine, MODEL, SQUARE_FFN_BUILD, Shape};
 use random::Random;
 use serde_json::{Value, json};
 use std::{env, fs, num::NonZeroUsize, path::Path};
@@ -128,9 +128,9 @@ fn train(
         .flat_map(f32::to_le_bytes)
         .collect();
     let record = json!({
-        "model": shape.model(), "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
+        "model": MODEL, "suite_sha256": hash(arithmetic::ORIGINAL35.as_bytes()),
         "case": case, "seed": seed, "steps": steps, "layers": shape.layers, "gpu": engine.gpu(),
-        "ffn_width": shape.ffn_width, "middle_passes": shape.middle_passes,
+        "ffn_width": shape.inner_width(), "middle_passes": shape.middle_passes,
         "executed_layers": shape.depth(),
         "optimizer": "adamw-wsd", "peak_lr": training::PEAK_RATE,
         "weights_sha256": hash(&weights), "primary": task.selection, "splits": splits,
@@ -157,20 +157,15 @@ fn replay(out: &Path) -> Result<()> {
     if let Some(build) = shape.checkpoint_build(model) {
         return Err(format!("replay this Capri checkpoint with build {build}").into());
     }
-    if model == CONFIGURABLE_MODEL
-        && (record.get("ffn_width").is_none() || record.get("middle_passes").is_none())
-    {
-        return Err("missing configurable Capri checkpoint dimensions".into());
-    }
-    if let Some(width) = record.get("ffn_width") {
-        shape.ffn_width = serde_json::from_value(width.clone())?;
-    }
-    if let Some(passes) = record.get("middle_passes") {
-        shape.middle_passes = serde_json::from_value(passes.clone())?;
-    }
-    if model != shape.model() || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes()) {
+    if model != MODEL || record["suite_sha256"] != hash(arithmetic::ORIGINAL35.as_bytes()) {
         return Err("checkpoint belongs to another model or suite".into());
     }
+    let width = record.get("ffn_width").ok_or("missing Capri FFN width")?;
+    if width.is_null() {
+        return Err(format!("replay this Capri checkpoint with build {SQUARE_FFN_BUILD}").into());
+    }
+    shape.ffn_width = Some(serde_json::from_value(width.clone())?);
+    shape.middle_passes = serde_json::from_value(record["middle_passes"].clone())?;
     let bytes = fs::read(out.join("weights.f32"))?;
     let (words, tail) = bytes.as_chunks::<4>();
     if !tail.is_empty() || record["weights_sha256"] != hash(&bytes) {
@@ -190,8 +185,8 @@ fn replay(out: &Path) -> Result<()> {
     }
     println!(
         "{}",
-        json!({"model": shape.model(), "case": case, "steps": record["steps"], "layers": layers,
-            "ffn_width": shape.ffn_width, "middle_passes": shape.middle_passes,
+        json!({"model": MODEL, "case": case, "steps": record["steps"], "layers": layers,
+            "ffn_width": shape.inner_width(), "middle_passes": shape.middle_passes,
             "executed_layers": shape.depth(), "splits": splits})
     );
     Ok(())
@@ -208,8 +203,7 @@ fn main() -> Result<()> {
                 steps.parse()?,
                 Path::new(out),
                 rest.first().map(|n| n.parse()).transpose()?,
-                rest.get(1).filter(|width| width.as_str() != "square")
-                    .map(|width| width.parse()).transpose()?,
+                rest.get(1).map(|width| width.parse()).transpose()?,
                 rest.get(2).map(|n| n.parse()).transpose()?.unwrap_or(DEFAULT_MIDDLE_PASSES),
             )
         }
@@ -278,6 +272,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH|square [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
+        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
     }
 }

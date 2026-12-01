@@ -29,7 +29,7 @@ noncomputable def coordinateLaw (i : Coordinate s) : Measure ℝ :=
   let other : ℝ≥0 := 1 / 2500
   match i with
   | .embedding .. => gaussianReal 0 he
-  | .matrix _ role .. => gaussianReal 0 (if role.val = 4 then he else other)
+  | .matrix .. => gaussianReal 0 other
   | .ffnUp .. => gaussianReal 0 he
   | .ffnDown .. => gaussianReal 0 (2 / (s.projectedWidth : ℝ≥0))
   | .scoreScale .. | .relativeScale .. => Measure.dirac 1
@@ -55,17 +55,16 @@ example :
     (initializationLaw tinyTrain).map (Function.eval (.frequency 0)) = Measure.dirac 0 := by
   rw [initialization_marginal, coordinateLaw]
 
-/-- Only the coordinates of the selected position and FFN modes
-participate in an optimizer step. -/
+/-- Relative and frequency coordinates participate in an optimizer step
+when enabled by the position mode. -/
 def Coordinate.active (mode : Position) (i : Coordinate s) : Bool :=
   match i with
   | .frequency .. => mode.learnsFrequency
   | .relativeProjection .. | .relativeScale .. | .distance .. => decide (mode = .inklingBias)
-  | .matrix _ role .. => decide (role.val < 4) || s.ffnWidth.isNone
-  | .embedding .. | .ffnUp .. | .ffnDown .. | .scoreScale .. => true
+  | .embedding .. | .matrix .. | .ffnUp .. | .ffnDown .. | .scoreScale .. => true
 
-example : Coordinate.active .capri (.matrix (s := tinyTrain) 0 4 (0, 0, 0) (0, 0, 0)) =
-    false := by decide
+example : Coordinate.active .capri (.ffnDown (s := tinyTrain) 0 ⟨0, by decide⟩ (0, 0, 0)) =
+    true := by decide
 
 /-- One-based update rate. The decoder uses peak 0.001 with the same
 warmup and cosine endpoint as the capri-mini WSD profile. -/

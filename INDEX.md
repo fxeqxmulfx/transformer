@@ -7115,7 +7115,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`firstVideo`](src/Transformer/Capri/AxialND.lean#L133) | def |  |
 | [`firstSite`](src/Transformer/Capri/AxialND.lean#L134) | def |  |
 
-**[Transformer.Capri.Block](src/Transformer/Capri/Block.lean)** — 161 lines
+**[Transformer.Capri.Block](src/Transformer/Capri/Block.lean)** — 156 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7128,9 +7128,9 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`attention_noPe_reindex`](src/Transformer/Capri/Block.lean#L98) | theorem | proved |
 | [`addWrite`](src/Transformer/Capri/Block.lean#L126) | def |  |
 | [`ffnWrite`](src/Transformer/Capri/Block.lean#L131) | def |  |
-| [`blockRow`](src/Transformer/Capri/Block.lean#L142) | def |  |
-| [`blockRow_noPe_reindex`](src/Transformer/Capri/Block.lean#L150) | theorem | proved |
-| [`block`](src/Transformer/Capri/Block.lean#L157) | def |  |
+| [`blockRow`](src/Transformer/Capri/Block.lean#L137) | def |  |
+| [`blockRow_noPe_reindex`](src/Transformer/Capri/Block.lean#L145) | theorem | proved |
+| [`block`](src/Transformer/Capri/Block.lean#L152) | def |  |
 
 **[Transformer.Capri.Choice](src/Transformer/Capri/Choice.lean)** — 162 lines
 
@@ -7155,44 +7155,44 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`two`](src/Transformer/Capri/Choice.lean#L141) | def |  |
 | [`one`](src/Transformer/Capri/Choice.lean#L142) | def |  |
 
-**[Transformer.Capri.Defs](src/Transformer/Capri/Defs.lean)** — 167 lines
+**[Transformer.Capri.Defs](src/Transformer/Capri/Defs.lean)** — 168 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`Shape`](src/Transformer/Capri/Defs.lean#L21) | structure |  |
-| [`Shape.headWidth`](src/Transformer/Capri/Defs.lean#L29) | def |  |
-| [`Shape.width`](src/Transformer/Capri/Defs.lean#L30) | def |  |
-| [`Shape.projectedWidth`](src/Transformer/Capri/Defs.lean#L31) | def |  |
-| [`Token`](src/Transformer/Capri/Defs.lean#L33) | abbrev |  |
-| [`Head`](src/Transformer/Capri/Defs.lean#L34) | abbrev |  |
-| [`Band`](src/Transformer/Capri/Defs.lean#L35) | abbrev |  |
-| [`Layer`](src/Transformer/Capri/Defs.lean#L36) | abbrev |  |
-| [`HeadChannel`](src/Transformer/Capri/Defs.lean#L37) | abbrev |  |
-| [`Channel`](src/Transformer/Capri/Defs.lean#L38) | abbrev |  |
-| [`Inner`](src/Transformer/Capri/Defs.lean#L39) | abbrev |  |
-| [`Row`](src/Transformer/Capri/Defs.lean#L40) | abbrev |  |
-| [`Stream`](src/Transformer/Capri/Defs.lean#L41) | abbrev |  |
-| [`RelativeChannel`](src/Transformer/Capri/Defs.lean#L44) | abbrev |  |
-| [`Shape.extent`](src/Transformer/Capri/Defs.lean#L45) | def |  |
-| [`MatrixRole`](src/Transformer/Capri/Defs.lean#L48) | abbrev |  |
-| [`Weights`](src/Transformer/Capri/Defs.lean#L65) | abbrev |  |
-| [`GridPoint`](src/Transformer/Capri/Defs.lean#L68) | abbrev |  |
-| [`AxialPoint`](src/Transformer/Capri/Defs.lean#L70) | abbrev |  |
-| [`axialBandAxis`](src/Transformer/Capri/Defs.lean#L73) | def |  |
-| [`bandAxis`](src/Transformer/Capri/Defs.lean#L77) | def |  |
-| [`Position.learnsFrequency`](src/Transformer/Capri/Defs.lean#L85) | def |  |
-| [`Position.clipsFrequency`](src/Transformer/Capri/Defs.lean#L90) | def |  |
-| [`Position.bandCoordinate`](src/Transformer/Capri/Defs.lean#L95) | def |  |
-| [`Ops`](src/Transformer/Capri/Defs.lean#L107) | structure |  |
-| [`realOps`](src/Transformer/Capri/Defs.lean#L119) | def |  |
-| [`rowEps`](src/Transformer/Capri/Defs.lean#L132) | def |  |
-| [`qkEps`](src/Transformer/Capri/Defs.lean#L133) | def |  |
-| [`gain`](src/Transformer/Capri/Defs.lean#L136) | def |  |
-| [`dot`](src/Transformer/Capri/Defs.lean#L141) | def |  |
-| [`project`](src/Transformer/Capri/Defs.lean#L144) | def |  |
-| [`rms`](src/Transformer/Capri/Defs.lean#L147) | def |  |
-| [`baseFrequency`](src/Transformer/Capri/Defs.lean#L154) | def |  |
-| [`frequency`](src/Transformer/Capri/Defs.lean#L157) | def |  |
+| [`Shape.headWidth`](src/Transformer/Capri/Defs.lean#L30) | def |  |
+| [`Shape.width`](src/Transformer/Capri/Defs.lean#L31) | def |  |
+| [`Shape.projectedWidth`](src/Transformer/Capri/Defs.lean#L32) | def |  |
+| [`Token`](src/Transformer/Capri/Defs.lean#L34) | abbrev |  |
+| [`Head`](src/Transformer/Capri/Defs.lean#L35) | abbrev |  |
+| [`Band`](src/Transformer/Capri/Defs.lean#L36) | abbrev |  |
+| [`Layer`](src/Transformer/Capri/Defs.lean#L37) | abbrev |  |
+| [`HeadChannel`](src/Transformer/Capri/Defs.lean#L38) | abbrev |  |
+| [`Channel`](src/Transformer/Capri/Defs.lean#L39) | abbrev |  |
+| [`Inner`](src/Transformer/Capri/Defs.lean#L40) | abbrev |  |
+| [`Row`](src/Transformer/Capri/Defs.lean#L41) | abbrev |  |
+| [`Stream`](src/Transformer/Capri/Defs.lean#L42) | abbrev |  |
+| [`RelativeChannel`](src/Transformer/Capri/Defs.lean#L45) | abbrev |  |
+| [`Shape.extent`](src/Transformer/Capri/Defs.lean#L46) | def |  |
+| [`MatrixRole`](src/Transformer/Capri/Defs.lean#L49) | abbrev |  |
+| [`Weights`](src/Transformer/Capri/Defs.lean#L66) | abbrev |  |
+| [`GridPoint`](src/Transformer/Capri/Defs.lean#L69) | abbrev |  |
+| [`AxialPoint`](src/Transformer/Capri/Defs.lean#L71) | abbrev |  |
+| [`axialBandAxis`](src/Transformer/Capri/Defs.lean#L74) | def |  |
+| [`bandAxis`](src/Transformer/Capri/Defs.lean#L78) | def |  |
+| [`Position.learnsFrequency`](src/Transformer/Capri/Defs.lean#L86) | def |  |
+| [`Position.clipsFrequency`](src/Transformer/Capri/Defs.lean#L91) | def |  |
+| [`Position.bandCoordinate`](src/Transformer/Capri/Defs.lean#L96) | def |  |
+| [`Ops`](src/Transformer/Capri/Defs.lean#L108) | structure |  |
+| [`realOps`](src/Transformer/Capri/Defs.lean#L120) | def |  |
+| [`rowEps`](src/Transformer/Capri/Defs.lean#L133) | def |  |
+| [`qkEps`](src/Transformer/Capri/Defs.lean#L134) | def |  |
+| [`gain`](src/Transformer/Capri/Defs.lean#L137) | def |  |
+| [`dot`](src/Transformer/Capri/Defs.lean#L142) | def |  |
+| [`project`](src/Transformer/Capri/Defs.lean#L145) | def |  |
+| [`rms`](src/Transformer/Capri/Defs.lean#L148) | def |  |
+| [`baseFrequency`](src/Transformer/Capri/Defs.lean#L155) | def |  |
+| [`frequency`](src/Transformer/Capri/Defs.lean#L158) | def |  |
 
 **[Transformer.Capri.Forward](src/Transformer/Capri/Forward.lean)** — 163 lines
 
@@ -7278,7 +7278,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`planMixed`](src/Transformer/Capri/NDInput.lean#L126) | def |  |
 | [`toy`](src/Transformer/Capri/NDInput.lean#L132) | def |  |
 
-**[Transformer.Capri.Primal](src/Transformer/Capri/Primal.lean)** — 207 lines
+**[Transformer.Capri.Primal](src/Transformer/Capri/Primal.lean)** — 204 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7294,18 +7294,18 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`addWrite_value`](src/Transformer/Capri/Primal.lean#L82) | theorem | proved |
 | [`addWrite_values`](src/Transformer/Capri/Primal.lean#L86) | theorem | proved |
 | [`ffnWrite_value`](src/Transformer/Capri/Primal.lean#L90) | theorem | proved |
-| [`block_value`](src/Transformer/Capri/Primal.lean#L102) | theorem | proved |
-| [`message_value`](src/Transformer/Capri/Primal.lean#L115) | theorem | proved |
-| [`middle_value`](src/Transformer/Capri/Primal.lean#L121) | theorem | proved |
-| [`replay_value`](src/Transformer/Capri/Primal.lean#L133) | theorem | proved |
-| [`hiddenRows_value`](src/Transformer/Capri/Primal.lean#L150) | theorem | proved |
-| [`summaryRow_value`](src/Transformer/Capri/Primal.lean#L164) | theorem | proved |
-| [`logitsRows_value`](src/Transformer/Capri/Primal.lean#L172) | theorem | proved |
-| [`logits_value`](src/Transformer/Capri/Primal.lean#L181) | theorem | proved |
-| [`exampleLoss_value`](src/Transformer/Capri/Primal.lean#L186) | theorem | proved |
-| [`objective_value`](src/Transformer/Capri/Primal.lean#L196) | theorem | proved |
+| [`block_value`](src/Transformer/Capri/Primal.lean#L99) | theorem | proved |
+| [`message_value`](src/Transformer/Capri/Primal.lean#L112) | theorem | proved |
+| [`middle_value`](src/Transformer/Capri/Primal.lean#L118) | theorem | proved |
+| [`replay_value`](src/Transformer/Capri/Primal.lean#L130) | theorem | proved |
+| [`hiddenRows_value`](src/Transformer/Capri/Primal.lean#L147) | theorem | proved |
+| [`summaryRow_value`](src/Transformer/Capri/Primal.lean#L161) | theorem | proved |
+| [`logitsRows_value`](src/Transformer/Capri/Primal.lean#L169) | theorem | proved |
+| [`logits_value`](src/Transformer/Capri/Primal.lean#L178) | theorem | proved |
+| [`exampleLoss_value`](src/Transformer/Capri/Primal.lean#L183) | theorem | proved |
+| [`objective_value`](src/Transformer/Capri/Primal.lean#L193) | theorem | proved |
 
-**[Transformer.Capri.Training](src/Transformer/Capri/Training.lean)** — 154 lines
+**[Transformer.Capri.Training](src/Transformer/Capri/Training.lean)** — 153 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7314,17 +7314,17 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`initialization_marginal`](src/Transformer/Capri/Training.lean#L47) | theorem | proved |
 | [`tinyTrain`](src/Transformer/Capri/Training.lean#L52) | def |  |
 | [`Coordinate.active`](src/Transformer/Capri/Training.lean#L60) | def |  |
-| [`rate`](src/Transformer/Capri/Training.lean#L72) | def |  |
-| [`TrainState`](src/Transformer/Capri/Training.lean#L75) | structure |  |
-| [`TrainState.weights`](src/Transformer/Capri/Training.lean#L79) | def |  |
-| [`seedState`](src/Transformer/Capri/Training.lean#L82) | def |  |
-| [`clipGradient`](src/Transformer/Capri/Training.lean#L87) | def |  |
-| [`weightDecay`](src/Transformer/Capri/Training.lean#L93) | def |  |
-| [`applyGradient`](src/Transformer/Capri/Training.lean#L99) | def |  |
-| [`step`](src/Transformer/Capri/Training.lean#L110) | def |  |
-| [`step_inactive`](src/Transformer/Capri/Training.lean#L119) | theorem | proved |
-| [`oneTarget`](src/Transformer/Capri/Training.lean#L129) | def |  |
-| [`train`](src/Transformer/Capri/Training.lean#L145) | def |  |
+| [`rate`](src/Transformer/Capri/Training.lean#L71) | def |  |
+| [`TrainState`](src/Transformer/Capri/Training.lean#L74) | structure |  |
+| [`TrainState.weights`](src/Transformer/Capri/Training.lean#L78) | def |  |
+| [`seedState`](src/Transformer/Capri/Training.lean#L81) | def |  |
+| [`clipGradient`](src/Transformer/Capri/Training.lean#L86) | def |  |
+| [`weightDecay`](src/Transformer/Capri/Training.lean#L92) | def |  |
+| [`applyGradient`](src/Transformer/Capri/Training.lean#L98) | def |  |
+| [`step`](src/Transformer/Capri/Training.lean#L109) | def |  |
+| [`step_inactive`](src/Transformer/Capri/Training.lean#L118) | theorem | proved |
+| [`oneTarget`](src/Transformer/Capri/Training.lean#L128) | def |  |
+| [`train`](src/Transformer/Capri/Training.lean#L144) | def |  |
 
 **[Transformer.Capri.VolumeChoice](src/Transformer/Capri/VolumeChoice.lean)** — 133 lines
 
