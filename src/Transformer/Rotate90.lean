@@ -11,6 +11,7 @@ public import Transformer.Rotate90.Forcing
 public import Transformer.Rotate90.ComplexProduct
 public import Transformer.Rotate90.Scale.Energy
 public import Transformer.Rotate90.Scale.ProjectedFinalNorm
+public import Transformer.Rotate90.Scale.ProjectedFirstSeven
 public import Transformer.Rotate90.Scale.ProjectedFirstSix
 public import Transformer.Rotate90.Scale.ProjectedLogitNorm
 public import Transformer.Rotate90.Scale.ProjectedModel
@@ -111,6 +112,8 @@ Final-state RMSNorm preserves logit order and ties, with a divisor that
 can depend on hidden coordinates invisible to the tied readout.
 The joint steps 1–6 give an additive trajectory with total local squared
 RMS below one half and tied logits at either final-state setting.
+The step-7 choice retains mask 675 and gives the tied readout of the
+additive final state directly.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
