@@ -74,7 +74,7 @@ export function compareScale(depth: SweepDepth, seed: number, onlyNormAfterScale
 
 export function summarizeResidualNormOrder() {
   const orders = residualNormOrders.map((order) => ({ ...order, runs: 0, reached100: 0 }));
-  const scaleAndNormBits = noResidualGain | downOutputNorm | afterResidualGain;
+  const normBits = downOutputNorm | afterResidualGain;
   let onlyBefore = 0;
   let onlyNeither = 0;
   let onlyWithoutSecond = 0;
@@ -82,7 +82,7 @@ export function summarizeResidualNormOrder() {
 
   for (const group of results.values()) {
     for (const mask of group.keys()) {
-      if (mask & scaleAndNormBits) continue;
+      if (mask & normBits) continue;
       const runs = orders.map((order) => group.get(mask | order.bits));
       for (const [index, run] of runs.entries()) {
         if (!run) continue;

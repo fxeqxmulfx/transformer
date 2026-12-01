@@ -82,7 +82,7 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
       <p className="analysis-note">
         {showScale
           ? "Both RMSNorm sites around scale are off for this example."
-          : "The calculation uses the same Down output in all four rows and ε = 10⁻⁵."}
+          : "The calculation keeps scale on and uses the same Down output in all four rows, with ε = 10⁻⁵."}
         {" "}All bars use the same RMS range, from 0 to {format.format(barMax)}.
       </p>
     </figure>
@@ -91,18 +91,19 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
 
 function ResidualNormOrder() {
   const { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond } = summarizeResidualNormOrder();
+  const runCount = orders.reduce((total, order) => total + order.runs, 0);
 
   return (
     <>
       <ResidualRmsFigure comparison="norm-order" />
       <p>
-        Which placement trains best? Keep scale on and try the four settings of the two switches in the graph,
-        bits {downOutputNorm} and {afterResidualGain}. Each row in the table pools the same set of other
-        normalization settings, depths, and seeds.
+        Which placement trains best? The two switches are bits {downOutputNorm} and {afterResidualGain} in the graph.
+        The table uses all {format.format(runCount)} runs, with scale on and off. Each row covers the same
+        set of other normalization settings, depths, and seeds.
       </p>
-      <div className="table-scroll" role="region" aria-label="RMSNorm placements with scale on" tabIndex={0}>
+      <div className="table-scroll" role="region" aria-label="RMSNorm placement results" tabIndex={0}>
         <table className="article-table">
-          <caption>Runs reaching 100% held-out accuracy within 1,000 updates, with scale on</caption>
+          <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
           <thead>
             <tr>
               <th scope="col">RMSNorm placement</th>
@@ -122,7 +123,8 @@ function ResidualNormOrder() {
         </table>
       </div>
       <p>
-        Start with RMSNorm before scale and flip only the second RMSNorm.
+        Start with RMSNorm before scale. Match runs by depth, seed, and all other switches, including scale.
+        Then flip only the second RMSNorm.
         In <strong>{format.format(onlyWithoutSecond)}</strong> matched pairs, only the run with the second norm off reached 100%.
         In <strong>{format.format(onlyWithSecond)}</strong> pairs, only the run with it on reached 100%.
         The diagram shows how this switch changes the size of a fixed update. During training, that update can vary across layers and examples.
@@ -271,7 +273,6 @@ function ScaleOutcomes() {
       <p>
         With RMSNorm after scale on, {format.format(afterNorm.onlyScaled + afterNorm.both)} scaled runs and{" "}
         {format.format(afterNorm.onlyUnscaled + afterNorm.both)} unscaled runs reached 100%.
-        What changes if we move that RMSNorm to the other side of the multiplier?
       </p>
     </>
   );

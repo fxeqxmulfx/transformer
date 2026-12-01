@@ -38,20 +38,20 @@ export const normalizationOrder: Article = {
       maskGrid: true,
     },
     {
-      title: "Does residual scaling help?",
-      paragraphs: [
-        "Give the down projection an output with an RMS of 2. At depth 128, scale multiplies it by 1/16 before the residual addition. How large would the same update be at the addition with scale off?",
-        "The multiplier is 1/√(2L), where L is the number of blocks. Change the depth and watch what happens to both rows for the same Down output.",
-      ],
-      normalizationFigure: "scale-outcomes",
-    },
-    {
       title: "RMSNorm before and after scale",
       paragraphs: [
         "Take an update leaving Down with an RMS of 2. Put RMSNorm before scale so the RMS starts near 1. At depth 128, the multiplier is 1/16, which takes it down to about 0.0625. What reaches the residual addition if we turn on a second RMSNorm right after that?",
         "RMSNorm divides each coordinate by √(r² + ε), where r is the update's root mean square and ε is a small positive constant. When r² is much larger than ε, the divisor is close to r, so the output RMS is close to 1.",
       ],
       normalizationFigure: "residual-norm-order",
+    },
+    {
+      title: "Does residual scaling help?",
+      paragraphs: [
+        "Return to the Down output with an RMS of 2. At depth 128, scale multiplies it by 1/16 before the residual addition. With both RMSNorm switches off, how large is the update at the addition when we turn scale off too?",
+        "The multiplier is 1/√(2L), where L is the number of blocks. Change the depth and watch what happens to both rows for the same Down output.",
+      ],
+      normalizationFigure: "scale-outcomes",
     },
   ],
 };
