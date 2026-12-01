@@ -517,7 +517,7 @@ useful accuracy bounds when mean cross-entropy calibration is conservative.
 The next comparison separates new base optimization from the effect of stored
 Schedule-Free averaging history. This is an extension of the actual-network
 learning-transfer account, not a change to the flat-spectrum matrix theorem.
-The source is `optimizers/src/lean_optim/schedule_free_adamw.py`, `step`, `train`
+The source is `fb8d3dc51:optimizers/src/lean_optim/schedule_free_adamw.py`, `step`, `train`
 and `eval`, with default averaging powers 0 and 2. Write x for the evaluation
 weights, y for the query, z for the base, W for the stored averaging total and
 M for the stored maximum learning rate. The source relation is

@@ -518,7 +518,7 @@ experiments or perplexity predictions:
 | 128 | 1.485203 | 2.419147 | 1.403729 | 1.218699 |
 
 The Python lab ports these results as `YaRN` and `extend_context` (see
-`python/README.md`). The current row's top-two visible logits supply the gap;
+`fb8d3dc51:python/README.md`). The current row's top-two visible logits supply the gap;
 there is no fitted-temperature constant or manually supplied gap. This is a
 derived variant, with the winner-concentration objective and numerical guards
 explicit. It is not paper YaRN's empirical temperature or an automatic quality

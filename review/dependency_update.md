@@ -1,7 +1,7 @@
 # Dependency and verification review
 
 The maintenance requested on 2026-10-19 precedes the active research cycle in
-`landscape_grokking_plan.md`. The full build, axiom audit, index and Python
+`fb8d3dc51:landscape_grokking_plan.md`. The full build, axiom audit, index and Python
 suite passed. Strict lint has not passed; its reproducible configuration
 blocker is recorded below. The user subsequently instructed that lint be
 disabled on 2026-10-19, superseding the earlier mandatory-lint instruction.
@@ -218,7 +218,7 @@ arithmetic is shared. Different optimizer operation orders are compared on
 40 shared gradient updates in both float32 and float64, within 64 machine
 epsilons, instead of using a backend-specific tolerance for a diverging
 training trajectory. Details are in
-`python/tests/fixtures/README.md`.
+`fb8d3dc51:python/tests/fixtures/README.md`.
 
 ## Retained proof debt and relevance to the research goal
 

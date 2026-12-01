@@ -2,8 +2,8 @@
 
 Tasks #75 and #76 of M9.4 connect an exploratory derivative measurement to
 an exact-real statement about its explicitly frozen prediction model.
-The source is `landscape_grokking_plan.md`, Mechanisms to test, and
-`experiments/mod97_representation_controls/access.py`. This is intermediate
+The source is `fb8d3dc51:landscape_grokking_plan.md`, Mechanisms to test, and
+`fb8d3dc51:experiments/mod97_representation_controls/access.py`. This is intermediate
 progress toward the actual-network attraction question.
 
 ## Statement and source comparison

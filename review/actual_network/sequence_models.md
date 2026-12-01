@@ -1411,7 +1411,7 @@ refine what attention must accomplish; they neither assume nor establish an
 optimizer convergence theorem. The source-model experiments are intended to
 find counterexamples to current learning interpretations. The frozen early
 screen, subsequent profiling and bounded long-grokking phase are tracked in
-`EXPERIMENT_PLAN.md`, tasks#138/#140--#143. A finite plateau is not permanent
+`fb8d3dc51:EXPERIMENT_PLAN.md`, tasks#138/#140--#143. A finite plateau is not permanent
 failure, and a transformer succeeding at a flat task would invalidate an
 impossibility inference, not the exact nuclear-norm completion theorem.
 

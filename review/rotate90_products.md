@@ -24,7 +24,7 @@ per product, not two pairs per product.
 
 ## Checked character construction
 
-The script `experiments/rotate90_analytic/expressivity.py` chooses primitive
+The script `fb8d3dc51:experiments/rotate90_analytic/expressivity.py` chooses primitive
 root 5 modulo 97 and the faithful character
 `chi(5^k) = (cos(2 pi k/96), sin(2 pi k/96))`. In zero-based coordinates,
 E has a constant `c=0.1` at coordinate 0. Nonzero rows have the character
