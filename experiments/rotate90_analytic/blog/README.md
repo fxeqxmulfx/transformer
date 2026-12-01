@@ -9,6 +9,7 @@ npm run dev
 
 `npm run build` type-checks the app and produces a static site in `dist/`.
 `npm run preview` serves the production build locally.
+`npm test` checks the core transitions and store subscriptions with Vitest.
 
 ## State and effects
 
