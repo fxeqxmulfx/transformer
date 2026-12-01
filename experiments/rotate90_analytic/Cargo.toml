@@ -11,8 +11,8 @@ publish = false
 name = "rotate90_analytic"
 
 [dependencies]
-kernite-cuda = "=0.8.0"
-kernite-macros = "=0.8.0"
+kernite-cuda = "=0.8.1"
+kernite-macros = "=0.8.1"
 
 [dev-dependencies]
 sha2 = "=0.11.1"

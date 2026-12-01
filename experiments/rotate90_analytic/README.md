@@ -588,7 +588,7 @@ another terminal.
 ./experiments/rotate90_analytic/sweep.sh watch
 ```
 
-The script builds the Rust release binary with Kernite 0.8.0 and runs it on
+The script builds the Rust release binary with Kernite 0.8.1 and runs it on
 CUDA. The build uses the local `grokking` checkout described above.
 Set `SWEEP_DIR` for a different output directory. The default is
 `experiments/rotate90_analytic/runs/w32-rms-seed11-cap3000-wd0.0001`.
