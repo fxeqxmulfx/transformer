@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { heldOutCount } from "./mask-results.ts";
+import { heldOutCount, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
+import type { SweepDepth } from "./mask-results.ts";
 import { loadCurve } from "./normalization-data.ts";
 import type { CurveSample } from "./normalization-data.ts";
 
@@ -7,12 +8,10 @@ const comparisons = [
   { name: "Peri-Norm and the final norm", masks: [516, 580], labels: ["Peri-Norm", "Peri-Norm + final"] },
   { name: "Pre-Norm and the final norm", masks: [4, 68], labels: ["Pre-Norm", "Pre-Norm + final"] },
   { name: "One norm before ReLU or after Down", masks: [16, 512], labels: ["Before ReLU", "After Down"] },
-  { name: "Move a norm through ReLU", masks: [656, 672], labels: ["Before ReLU", "After ReLU"] },
+  { name: "Move a norm through ReLU", masks: [528, 544], labels: ["Before ReLU", "After ReLU"] },
+  { name: "Normalize the input sum", masks: [784, 2832], labels: ["Raw sum", "Normalized sum"] },
 ] as const;
-const depths = [128, 256, 512];
-const seeds = [11, 17, 23];
 const colors = ["#7552a4", "#237052"];
-const updateLimit = 10_000;
 const replayDuration = 7_000;
 const number = new Intl.NumberFormat("en");
 const lossNumber = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
@@ -50,7 +49,7 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
       const lower = metric === "loss" ? Math.floor(Math.min(-2, ...losses)) : 0;
       const upper = metric === "loss" ? Math.ceil(Math.max(1, ...losses)) : 1;
       const tick = metric === "loss" ? Math.ceil((upper - lower) / 5) : .25;
-      const x = (step: number) => left + step * (right - left) / updateLimit;
+      const x = (step: number) => left + step * (right - left) / sweepCap;
       const y = (value: number) => bottom - (value - lower) * (bottom - top) / (upper - lower);
       const valueAt = (sample: CurveSample) => metric === "correct" ? sample.correct / heldOutCount
         : sample.loss === undefined ? undefined : Math.log10(Math.max(sample.loss, 1e-6));
@@ -71,8 +70,8 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
         context.stroke();
       }
       context.textAlign = "center";
-      for (let step = 0; step <= updateLimit; step += 2500) {
-        context.fillText(step === 0 ? "0" : `${step / 1000}k`, x(step), bottom + 14);
+      for (let step = 0; step <= sweepCap; step += 250) {
+        context.fillText(number.format(step), x(step), bottom + 14);
       }
       context.strokeStyle = "#7b9187";
       context.setLineDash([3, 3]);
@@ -103,7 +102,7 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
         context.fillStyle = colors[index];
         context.lineWidth = 1.7;
         context.globalAlpha = .25;
-        drawLine(curve, updateLimit);
+        drawLine(curve, sweepCap);
         context.globalAlpha = 1;
         drawLine(curve, update);
         const visible = sampleAtOrBefore(curve, update);
@@ -126,10 +125,10 @@ function CurvePlot({ curves, metric, update }: { curves: readonly CurveSample[][
 
 export function TrainingCurves() {
   const [comparison, setComparison] = useState(0);
-  const [depth, setDepth] = useState(256);
-  const [seed, setSeed] = useState(11);
+  const [depth, setDepth] = useState<SweepDepth>(64);
+  const [seed, setSeed] = useState<number>(11);
   const [metric, setMetric] = useState<Metric>("correct");
-  const [update, setUpdate] = useState(1000);
+  const [update, setUpdate] = useState(sweepCap);
   const [playing, setPlaying] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; curves: CurveSample[][] }>();
   const study = comparisons[comparison];
@@ -147,25 +146,25 @@ export function TrainingCurves() {
     const started = performance.now();
     const timer = window.setInterval(() => {
       const fraction = (performance.now() - started) / replayDuration;
-      const next = Math.min(updateLimit, Math.floor(fraction * updateLimit / 10) * 10);
+      const next = Math.min(sweepCap, Math.floor(fraction * sweepCap / 10) * 10);
       setUpdate(next);
-      if (next === updateLimit) setPlaying(false);
+      if (next === sweepCap) setPlaying(false);
     }, 70);
     return () => window.clearInterval(timer);
   }, [playing]);
 
   return (
     <figure className="analysis-figure">
-      <figcaption>Saved training curves · FFN width 64 · held-out split</figcaption>
+      <figcaption>Held-out training curves · ReLU · FFN width 32</figcaption>
       <div className="analysis-controls">
         <label>Comparison <select value={comparison} onChange={(event) => setComparison(Number(event.target.value))}>
           {comparisons.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
         </select></label>
-        <label>Depth <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
-          {depths.map((value) => <option key={value}>{value}</option>)}
+        <label>Depth <select value={depth} onChange={(event) => setDepth(sweepDepths[event.target.selectedIndex])}>
+          {sweepDepths.map((value) => <option key={value}>{value}</option>)}
         </select></label>
         <label>Seed <select value={seed} onChange={(event) => setSeed(Number(event.target.value))}>
-          {seeds.map((value) => <option key={value}>{value}</option>)}
+          {reportedSeeds.map((value) => <option key={value}>{value}</option>)}
         </select></label>
       </div>
       <div className="analysis-controls" role="group" aria-label="Plot metric">
@@ -175,7 +174,7 @@ export function TrainingCurves() {
       <CurvePlot curves={curves ?? []} metric={metric} update={update} />
       <div className="analysis-controls">
         <label className="analysis-slider">Updates shown · {number.format(update)}
-          <input type="range" min="0" max={updateLimit} step="10" value={update} onChange={(event) => {
+          <input type="range" min="0" max={sweepCap} step="10" value={update} onChange={(event) => {
             setPlaying(false);
             setUpdate(Number(event.target.value));
           }} />
@@ -194,20 +193,20 @@ export function TrainingCurves() {
           return (
             <div className="analysis-series-row" key={mask}>
               <strong><i style={{ backgroundColor: colors[index] }} />{study.labels[index]} · {mask}</strong>
-              {curve === undefined ? <small>Loading observations</small> : (
+              {curve === undefined ? <small>Loading observations</small> : !last ? <small>No saved curve</small> : (
                 <small>
                   {point ? `${number.format(point.correct)} / ${number.format(heldOutCount)} · loss ${point.loss === undefined ? "inf" : lossNumber.format(point.loss)}` : "Current observation · inf"}
                   <br />First 100% · {perfect ? number.format(perfect.step) : "inf"}
-                  <br />{last && update > last.step
+                  <br />{update > last.step
                     ? `Last recorded at update ${number.format(last.step)}`
-                    : `Last observation · ${last ? number.format(last.step) : "inf"}`}
+                    : `Last observation · ${number.format(last.step)}`}
                 </small>
               )}
             </div>
           );
         })}
       </div>
-      <p className="analysis-note">Faint lines show later saved evaluations. <code>inf</code> marks a missing observation or a perfect score that was never recorded.</p>
+      <p className="analysis-note">Faint lines show later saved evaluations. <code>inf</code> means the saved curve contains no perfect evaluation.</p>
     </figure>
   );
 }

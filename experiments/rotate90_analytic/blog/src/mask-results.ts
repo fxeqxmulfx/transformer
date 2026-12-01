@@ -1,52 +1,42 @@
 /// <reference types="vite/client" />
 
 export const reportedSeeds = [11, 17, 23] as const;
+export const sweepDepths = [32, 64, 128] as const;
 export const heldOutCount = 4656;
+export const sweepCap = 1_000;
+export const embeddingNormBits = 1 | 2 | 128;
+export type SweepDepth = (typeof sweepDepths)[number];
 
 interface MaskResult {
+  readonly first99: number | undefined;
   readonly firstPerfect: number | undefined;
   readonly peakCorrect: number;
-  readonly cap: number;
   readonly nonfiniteAt: number | undefined;
-  readonly source: "Original sweep" | "Replay" | "Expanded sweep";
 }
 
-const records = import.meta.glob<string>([
-  "../../runs/capri-projected-norms-1024-d*-h*-s*-cap*/{protocol.txt,summary.csv}",
-  "../../runs/projected-norms-74/d*-s*/{protocol.txt,summary.csv}",
-  "../../runs/capri-projected-joint-input-grid-s*-cap*/d*-*/{protocol.txt,summary.csv}",
+const summaries = import.meta.glob<string>([
+  "../../runs/capri-projected-joint-input-grid-x1-s*-cap1000/d{32,64,128}-relu-h32/summary.csv",
+  "../../runs/capri-projected-embedding-grid-x1-s*-cap1000/d{32,64,128}-relu-h32/summary.csv",
 ], { eager: true, import: "default", query: "?raw" });
 
 function numberFrom(value: string | undefined) {
   return value && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
-function resultKey(depth: number, width: number, seed: number, mask: number) {
-  return `${depth}/${width}/${seed}/${mask}`;
-}
-
 function collectResults() {
-  const results = new Map<string, MaskResult>();
-  for (const [path, text] of Object.entries(records)) {
-    if (!path.endsWith("/summary.csv")) continue;
-    const protocol = records[path.replace(/summary\.csv$/, "protocol.txt")];
-    if (!protocol) continue;
-    const fields = new Map(protocol.trim().split(/\r?\n/).slice(1).map((line) => {
-      const [name, value] = line.split("=", 2);
-      return [name, value];
-    }));
-    const depth = numberFrom(fields.get("depth"));
-    const width = numberFrom(fields.get("ffn_width"));
-    const seed = numberFrom(fields.get("seed"));
-    const cap = numberFrom(fields.get("cap"));
-    if (!depth || !width || !seed || !cap) continue;
-
-    const source = path.includes("joint-input-grid") ? "Expanded sweep"
-      : path.includes("projected-norms-74") ? "Replay" : "Original sweep";
+  const groups = new Map<string, Map<number, MaskResult>>();
+  for (const [path, text] of Object.entries(summaries)) {
+    const location = /-s(\d+)-cap1000\/d(\d+)-relu-h32\/summary\.csv$/.exec(path);
+    if (!location) continue;
+    const [, seed, depth] = location;
+    const key = `${depth}/${seed}`;
+    const group = groups.get(key) ?? new Map<number, MaskResult>();
+    groups.set(key, group);
     const [header, ...rows] = text.trim().split(/\r?\n/);
     const columns = header.split(",");
     const maskColumn = columns.indexOf("mask");
     const peakColumn = columns.indexOf("best_correct");
+    const first99Column = columns.indexOf("first99");
     const perfectColumn = columns.indexOf("first100");
     const nonfiniteColumn = columns.indexOf("nonfinite_at");
     for (const row of rows) {
@@ -54,23 +44,41 @@ function collectResults() {
       const mask = numberFrom(cells[maskColumn]);
       const peakCorrect = numberFrom(cells[peakColumn]);
       if (mask === undefined || peakCorrect === undefined) continue;
-      const key = resultKey(depth, width, seed, mask);
-      const previous = results.get(key);
-      if (previous && (source !== "Expanded sweep" || (previous.source === source && previous.cap >= cap))) continue;
-      results.set(key, {
+      const embeddingBits = mask & embeddingNormBits;
+      if (embeddingBits !== 0 && embeddingBits !== embeddingNormBits) continue;
+      group.set(mask, {
+        first99: numberFrom(cells[first99Column]),
         firstPerfect: numberFrom(cells[perfectColumn]),
         peakCorrect,
-        cap,
         nonfiniteAt: numberFrom(cells[nonfiniteColumn]),
-        source,
       });
     }
   }
-  return results;
+  return groups;
 }
 
 const results = collectResults();
 
-export function maskResult(depth: number, width: number, seed: number, mask: number) {
-  return results.get(resultKey(depth, width, seed, mask));
+export function maskResult(depth: SweepDepth, seed: number, mask: number) {
+  return results.get(`${depth}/${seed}`)?.get(mask);
+}
+
+export function summarizeEmbeddingMode(depth: SweepDepth, seed: number, normalized: boolean) {
+  const groups = results.get(`${depth}/${seed}`);
+  let completed = 0;
+  let reached99 = 0;
+  let reached100 = 0;
+  let fastest: { step: number; masks: number[] } | undefined;
+  for (const [mask, result] of groups ?? []) {
+    if (Boolean(mask & embeddingNormBits) !== normalized) continue;
+    completed++;
+    if (result.first99 !== undefined) reached99++;
+    const step = result.firstPerfect;
+    if (step === undefined) continue;
+    reached100++;
+    if (!fastest || step < fastest.step) fastest = { step, masks: [mask] };
+    else if (step === fastest.step) fastest.masks.push(mask);
+  }
+  fastest?.masks.sort((a, b) => a - b);
+  return { completed, reached99, reached100, fastest };
 }

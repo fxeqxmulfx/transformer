@@ -31,7 +31,9 @@ button or browser history
 - React reads navigation snapshots through `useSyncExternalStore`. Article figures keep their controls local to each figure.
 - Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
 
-The normalization article reads the local projected sweep and replay `summary.csv`,
-`protocol.txt`, and selected `curve.csv` files under `../runs` when Vite builds the
-site. Rebuild to include newly saved observations. Missing values display as `inf`,
-so the blog also builds without experiment artifacts.
+The normalization article reads local ReLU runs with FFN width 32 and a
+1,000-update cap. The original summaries and selected curves come from
+`../runs/capri-projected-joint-input-grid-x1-s*-cap1000/d*-relu-h32/`.
+Save summary CSVs from the matched embedding comparison under
+`../runs/capri-projected-embedding-grid-x1-s*-cap1000/d*-relu-h32/`.
+Rebuild to include newly saved observations. Missing results display as a dash.

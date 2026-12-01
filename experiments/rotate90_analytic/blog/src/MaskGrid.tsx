@@ -1,26 +1,19 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { heldOutCount, maskResult, reportedSeeds } from "./mask-results.ts";
+import { embeddingNormBits, heldOutCount, maskResult, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
+import type { SweepDepth } from "./mask-results.ts";
 
 // Mask bits and sweep axes are defined in src/sweep.rs and src/sweep/depth.rs.
-const depths = [128, 256, 512] as const;
-const residualWidth = 32;
+const width = 32;
 const classCount = 97;
-const pointwiseWidth = 128;
-const gatedWidth = 96;
-const activations = [
-  { name: "ReLU", bit: 0, width: pointwiseWidth },
-  { name: "SiLU", bit: 4096, width: pointwiseWidth },
-  { name: "SwiGLU", bit: null, width: gatedWidth },
-] as const;
-type Depth = (typeof depths)[number];
-type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
 const ffnInputNorm = 4;
 const finalStateNorm = 64;
 const downOutputNorm = 512;
 const postAdditionNorm = 1024;
 const combinedInputNorm = 2048;
+const noResidualGain = 16384;
+const preservedByPreset = embeddingNormBits | noResidualGain;
 const blockLayouts = [
   { name: "Pre-Norm", bits: ffnInputNorm },
   { name: "Post-Norm", bits: postAdditionNorm },
@@ -44,21 +37,18 @@ function GraphPair({ split = false, children }: { split?: boolean; children: Rea
   return <div className={split ? "mask-fork mask-fork-split" : "mask-fork"}>{children}</div>;
 }
 
-function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, setActivation, toggleGain }: {
+function ModelGraph({ bits, depth, toggle, setDepth }: {
   bits: number;
-  depth: Depth;
-  activation: Activation;
-  gainEnabled: boolean;
+  depth: SweepDepth;
   toggle: (bit: number) => void;
-  setDepth: (depth: Depth) => void;
-  setActivation: (activation: Activation) => void;
-  toggleGain: () => void;
+  setDepth: (depth: SweepDepth) => void;
 }) {
-  const gated = activation.name === "SwiGLU";
-  const residualChannels = `${residualWidth} channels`;
-  const upDimensions = `${residualWidth} → ${activation.width}`;
-  const norm = (bit: number, label: string, switchedBits = bit) => (
-    <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(switchedBits)}>
+  const channels = `${width} channels`;
+  const projection = `${width} → ${width}`;
+  const normalizeEmbeddings = Boolean(bits & embeddingNormBits);
+  const embedding = (index: string) => normalizeEmbeddings ? `RMSNorm(E[${index}])` : `E[${index}]`;
+  const norm = (bit: number, label: string) => (
+    <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(bit)}>
       <span>RMSNorm <small>{label}</small></span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
@@ -67,20 +57,25 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
   return (
     <div className="mask-graph" role="group" aria-label="Model data flow">
       <section className="mask-stage" aria-label="Model input">
-        <div className="mask-stage-head"><h3>Model input</h3></div>
+        <div className="mask-stage-head">
+          <h3>Model input</h3>
+          <div className="mask-choices">
+            <button type="button" aria-pressed={normalizeEmbeddings} onClick={() => toggle(embeddingNormBits)}>
+              Normalize all embedding rows
+            </button>
+          </div>
+        </div>
         <GraphPair>
           <div className="mask-lane">
-            <Operation dimensions={residualChannels}>Numerator E[a]</Operation>
-            {norm(1, "Numerator embedding", 3)}
+            <Operation dimensions={channels}>Numerator {embedding("a")}</Operation>
           </div>
           <div className="mask-lane">
-            <Operation dimensions={residualChannels}>Denominator E[b]</Operation>
-            {norm(2, "Denominator embedding", 3)}
-            <Operation dimensions={residualChannels}>Rotate by J</Operation>
+            <Operation dimensions={channels}>Denominator {embedding("b")}</Operation>
+            <Operation dimensions={channels}>Rotate by J</Operation>
           </div>
         </GraphPair>
         <div className="mask-chain">
-          <Operation dimensions={residualChannels}>Add operands</Operation>
+          <Operation dimensions={channels}>Add operands</Operation>
           {norm(combinedInputNorm, "Combined input")}
         </div>
       </section>
@@ -89,7 +84,7 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
           <h3>Residual block</h3>
           <div className="mask-choices" role="group" aria-label="Depth in layers">
             <span aria-hidden="true">×</span>
-            {depths.map((layers) => (
+            {sweepDepths.map((layers) => (
               <button key={layers} type="button" aria-pressed={depth === layers} onClick={() => setDepth(layers)}>
                 {layers}
               </button>
@@ -99,55 +94,24 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         <GraphPair split>
           <div className="mask-lane">
             {norm(ffnInputNorm, "FFN input")}
-            {gated ? (
-              <div className="mask-gates" role="group" aria-label="Gate and value projections">
-                <GraphPair split>
-                  <div className="mask-lane">
-                    <Operation dimensions={upDimensions}>Gate G</Operation>
-                    {norm(16, "Gate output")}
-                  </div>
-                  <div className="mask-lane">
-                    <Operation dimensions={upDimensions}>Value U</Operation>
-                    {norm(16, "Value output")}
-                  </div>
-                </GraphPair>
-              </div>
-            ) : (
-              <>
-                <Operation dimensions={upDimensions}>Up projection</Operation>
-                {norm(16, "Before activation")}
-              </>
-            )}
-            <div className="mask-activations" role="group" aria-label="FFN activation">
-              {activations.map((option) => (
-                <button
-                  className="mask-node"
-                  key={option.name}
-                  type="button"
-                  aria-label={`${option.name}, ${option.width} channels`}
-                  aria-pressed={activation === option}
-                  onClick={() => setActivation(option)}
-                >
-                  <span>{option.name}</span><small className="mask-dimensions">{option.width}</small>
-                </button>
-              ))}
-            </div>
-            {gated && <Operation dimensions={`${activation.width} channels`}>SiLU(gate) × value</Operation>}
-            {norm(32, gated ? "After gate × value" : "After activation")}
-            <Operation dimensions={`${activation.width} → ${residualWidth}`}>Down projection</Operation>
+            <Operation dimensions={projection}>Up projection</Operation>
+            {norm(16, "Before ReLU")}
+            <Operation dimensions={channels}>ReLU</Operation>
+            {norm(32, "After ReLU")}
+            <Operation dimensions={projection}>Down projection</Operation>
             {norm(downOutputNorm, "After Down, before scaling")}
-            <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={gainEnabled} onClick={toggleGain}>
-              <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{residualChannels}</small></span>
+            <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!(bits & noResidualGain)} onClick={() => toggle(noResidualGain)}>
+              <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{channels}</small></span>
               <span className="mask-node-control"><i aria-hidden="true" /></span>
             </button>
             {norm(8192, "After residual scaling")}
           </div>
           <div className="mask-lane">
-            {norm(8, `Skip before addition · ${residualWidth}`)}
+            {norm(8, `Skip before addition · ${width}`)}
           </div>
         </GraphPair>
         <div className="mask-chain">
-          <Operation dimensions={residualChannels}>Residual addition</Operation>
+          <Operation dimensions={channels}>Residual addition</Operation>
           {norm(postAdditionNorm, "After residual addition")}
         </div>
       </section>
@@ -155,12 +119,11 @@ function ModelGraph({ bits, depth, activation, gainEnabled, toggle, setDepth, se
         <div className="mask-stage-head"><h3>Readout</h3></div>
         <GraphPair>
           <div className="mask-lane">
-            <Operation dimensions={residualChannels}>Final state</Operation>
+            <Operation dimensions={channels}>Final state</Operation>
             {norm(finalStateNorm, "Final hidden state")}
           </div>
           <div className="mask-lane">
-            <Operation dimensions={`${classCount} × ${residualWidth}`}>Class embeddings E[q]</Operation>
-            {norm(128, "Class embeddings")}
+            <Operation dimensions={`${classCount} × ${width}`}>Class embeddings {embedding("q")}</Operation>
           </div>
         </GraphPair>
         <div className="mask-chain">
@@ -188,7 +151,7 @@ function NormPresets({ bits, select }: { bits: number; select: (bits: number) =>
           <tr key={layout.name}>
             <th scope="row">{layout.name}</th>
             {stackNorms.map((stack) => {
-              const preset = layout.bits | stack.bits;
+              const preset = (bits & preservedByPreset) | layout.bits | stack.bits;
               return (
                 <td key={stack.name}>
                   <button
@@ -209,22 +172,22 @@ function NormPresets({ bits, select }: { bits: number; select: (bits: number) =>
   );
 }
 
-function MaskResults({ depth, width, mask }: { depth: number; width: number; mask: number | undefined }) {
+function MaskResults({ depth, mask }: { depth: SweepDepth; mask: number }) {
   return (
     <div className="mask-results" aria-live="polite" aria-atomic="true">
       <h3>Updates to 100%</h3>
       <ul>
         {reportedSeeds.map((seed) => {
-          const result = mask === undefined ? undefined : maskResult(depth, width, seed, mask);
+          const result = maskResult(depth, seed, mask);
           const firstPerfect = result?.firstPerfect;
           return (
             <li key={seed}>
               <span>Seed {seed}</span>
-              <strong>{firstPerfect === undefined ? "inf" : format.format(firstPerfect)}</strong>
+              <strong>{result ? firstPerfect === undefined ? "inf" : format.format(firstPerfect) : "—"}</strong>
               {result ? (
                 <small>
                   Peak {format.format(result.peakCorrect)}/{format.format(heldOutCount)}<br />
-                  {result.source} · cap {format.format(result.cap)}
+                  Cap {format.format(sweepCap)}
                   {result.nonfiniteAt !== undefined && <><br />Nonfinite at {format.format(result.nonfiniteAt)}</>}
                 </small>
               ) : <small>No recorded run</small>}
@@ -232,7 +195,7 @@ function MaskResults({ depth, width, mask }: { depth: number; width: number; mas
           );
         })}
       </ul>
-      <p><code>inf</code> means no recorded perfect score.</p>
+      <p><code>inf</code> means the run ended without a perfect score.</p>
     </div>
   );
 }
@@ -254,14 +217,9 @@ function TrainingSetup() {
 }
 
 export function MaskGrid() {
-  const [depth, setDepth] = useState<Depth>(256);
-  const [activation, setActivation] = useState<Activation>(activations[0]);
-  const [gainEnabled, setGainEnabled] = useState(true);
-  const [bits, setBits] = useState(676);
-  const gated = activation.bit === null;
-  const width = activation.width;
-  const weights = (gated ? 3 : 2) * residualWidth * width;
-  const mask = gated ? undefined : bits | activation.bit;
+  const [depth, setDepth] = useState<SweepDepth>(128);
+  const [bits, setBits] = useState(852);
+  const weights = 2 * width * width;
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
 
   return (
@@ -270,25 +228,21 @@ export function MaskGrid() {
       <div className="mask-grid" role="region" aria-label="Projected normalization grid">
         <div className="mask-selection">
           <output className="mask-id">
-            <span>{mask === undefined ? "RMSNorm mask" : "Mask ID"}</span><strong>{mask ?? bits}</strong>
+            <span>Mask ID</span><strong>{bits}</strong>
             <small>
-              {depth} layers · {activation.name}<br />
-              FFN {width} (×{width / residualWidth}) · {format.format(weights)} weights per layer
-              {!gainEnabled && <><br />Residual scaling off</>}
+              {depth} layers · ReLU<br />
+              FFN {width} (×1) · {format.format(weights)} weights per layer
+              {Boolean(bits & noResidualGain) && <><br />Residual scaling off</>}
             </small>
           </output>
           <NormPresets bits={bits} select={setBits} />
-          <MaskResults depth={depth} width={width} mask={gainEnabled ? mask : undefined} />
+          <MaskResults depth={depth} mask={bits} />
         </div>
         <ModelGraph
           bits={bits}
           depth={depth}
-          activation={activation}
-          gainEnabled={gainEnabled}
           toggle={toggle}
           setDepth={setDepth}
-          setActivation={setActivation}
-          toggleGain={() => setGainEnabled((enabled) => !enabled)}
         />
       </div>
     </>

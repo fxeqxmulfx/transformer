@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { comparePostDownPairs, pairedOutcomes } from "./normalization-data.ts";
-import type { LogitNorm } from "./normalization-data.ts";
+import { summarizeEmbeddingMode, sweepDepths } from "./mask-results.ts";
+import type { SweepDepth } from "./mask-results.ts";
 import { TrainingCurves } from "./TrainingCurves.tsx";
 
 const epsilon = 1e-5;
+const format = new Intl.NumberFormat("en");
 
 function ResidualBudget() {
   const [rms, setRms] = useState(1);
-  const [depth, setDepth] = useState(256);
+  const [depth, setDepth] = useState<SweepDepth>(128);
   const multiplier = 1 / Math.sqrt(2 * depth);
   const scaled = multiplier * rms;
   const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
@@ -24,8 +25,8 @@ function ResidualBudget() {
         <label className="analysis-slider">RMS leaving Down · {rms.toFixed(2)}
           <input type="range" min="0" max="8" step=".01" value={rms} onChange={(event) => setRms(Number(event.target.value))} />
         </label>
-        <label>Depth <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
-          {[128, 256, 512].map((value) => <option key={value}>{value}</option>)}
+        <label>Depth <select value={depth} onChange={(event) => setDepth(sweepDepths[event.target.selectedIndex])}>
+          {sweepDepths.map((value) => <option key={value}>{value}</option>)}
         </select></label>
       </div>
       <div className="analysis-bars">
@@ -69,50 +70,50 @@ function ReadoutScale() {
   );
 }
 
-const subsets = [
-  { value: "all", label: "All pairs" },
-  { value: "off", label: "Logit norm off" },
-  { value: "on", label: "Logit norm on" },
+const embeddingModes = [
+  { normalized: false, label: "Raw rows" },
+  { normalized: true, label: "RMSNorm on all rows" },
 ] as const;
-const outcomeColors = ["#cad4ca", "#8967a8", "#368366", "#a3cb9e"];
 
-function PairedOutcomes() {
-  const [subset, setSubset] = useState<LogitNorm>("all");
-  const outcomes = comparePostDownPairs(subset);
-  const total = outcomes ? Object.values(outcomes.count).reduce((sum, count) => sum + count, 0) + outcomes.missing : 0;
-
+function EmbeddingOutcomes() {
   return (
-    <figure className="analysis-figure">
-      <figcaption>Pairs that differ only at the output of Down</figcaption>
-      <div className="analysis-controls" role="group" aria-label="Control for logit normalization">
-        {subsets.map(({ value, label }) => (
-          <button type="button" key={value} aria-pressed={subset === value} onClick={() => setSubset(value)}>{label}</button>
-        ))}
-      </div>
-      {outcomes && (
-        <div className="analysis-stacked" aria-hidden="true">
-          {pairedOutcomes.map((label, index) => (
-            <span key={label} style={{ width: `${100 * outcomes.count[label] / total}%`, backgroundColor: outcomeColors[index] }} />
-          ))}
-        </div>
-      )}
-      <div className="analysis-series">
-        {pairedOutcomes.map((label, index) => (
-          <div key={label} className="analysis-series-row">
-            <strong><i style={{ backgroundColor: outcomeColors[index] }} />{label}</strong>
-            <small>{outcomes ? outcomes.count[label] : "inf"}</small>
-          </div>
-        ))}
-      </div>
-      <p className="analysis-note">Perfect held-out score by update 10,000 · depth 256 · FFN width 64 · seed 11{outcomes?.missing ? " · Missing pairs inf" : ""}</p>
-    </figure>
+    <div className="table-scroll" role="region" aria-label="Embedding normalization sweep results" tabIndex={0}>
+      <table className="article-table">
+        <caption>Embedding normalization sweep · seed 11 · cap 1,000 updates</caption>
+        <thead>
+          <tr>
+            <th scope="col">Depth</th>
+            <th scope="col">Embedding mode</th>
+            <th scope="col">Completed</th>
+            <th scope="col">≥99%</th>
+            <th scope="col">100%</th>
+            <th scope="col">Fastest to 100%</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sweepDepths.flatMap((depth) => embeddingModes.map(({ normalized, label }) => {
+            const { completed, reached99, reached100, fastest } = summarizeEmbeddingMode(depth, 11, normalized);
+            return (
+              <tr key={`${depth}/${label}`}>
+                <th scope="row">{depth}</th>
+                <td>{label}</td>
+                <td>{format.format(completed)} / 2,048</td>
+                <td>{completed ? format.format(reached99) : "—"}</td>
+                <td>{completed ? format.format(reached100) : "—"}</td>
+                <td>{fastest ? `${fastest.masks.join(", ")} · ${format.format(fastest.step)} updates` : "—"}</td>
+              </tr>
+            );
+          }))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 export const normalizationFigures = {
   "residual-budget": ResidualBudget,
   "readout-scale": ReadoutScale,
-  "paired-outcomes": PairedOutcomes,
+  "embedding-outcomes": EmbeddingOutcomes,
   "training-curves": TrainingCurves,
 };
 
