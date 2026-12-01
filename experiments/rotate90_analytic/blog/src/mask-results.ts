@@ -1,10 +1,14 @@
 /// <reference types="vite/client" />
 
+import snapshot from "./embedding-grid.csv?raw";
+
 export const reportedSeeds = [11, 17, 23] as const;
 export const sweepDepths = [32, 64, 128] as const;
 export const heldOutCount = 4656;
 export const sweepCap = 1_000;
 export const embeddingNormBits = 1 | 2 | 128;
+export const afterResidualGain = 8192;
+export const noResidualGain = 16384;
 export type SweepDepth = (typeof sweepDepths)[number];
 
 interface MaskResult {
@@ -14,45 +18,24 @@ interface MaskResult {
   readonly nonfiniteAt: number | undefined;
 }
 
-const summaries = import.meta.glob<string>([
-  "../../runs/capri-projected-joint-input-grid-x1-s*-cap1000/d{32,64,128}-relu-h32/summary.csv",
-  "../../runs/capri-projected-embedding-grid-x1-s*-cap1000/d{32,64,128}-relu-h32/summary.csv",
-], { eager: true, import: "default", query: "?raw" });
-
 function numberFrom(value: string | undefined) {
   return value && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
 function collectResults() {
   const groups = new Map<string, Map<number, MaskResult>>();
-  for (const [path, text] of Object.entries(summaries)) {
-    const location = /-s(\d+)-cap1000\/d(\d+)-relu-h32\/summary\.csv$/.exec(path);
-    if (!location) continue;
-    const [, seed, depth] = location;
+  const [, ...rows] = snapshot.trimEnd().split(/\r?\n/);
+  for (const row of rows) {
+    const [seed, depth, mask, peak, first99, firstPerfect, nonfiniteAt] = row.split(",");
     const key = `${depth}/${seed}`;
     const group = groups.get(key) ?? new Map<number, MaskResult>();
     groups.set(key, group);
-    const [header, ...rows] = text.trim().split(/\r?\n/);
-    const columns = header.split(",");
-    const maskColumn = columns.indexOf("mask");
-    const peakColumn = columns.indexOf("best_correct");
-    const first99Column = columns.indexOf("first99");
-    const perfectColumn = columns.indexOf("first100");
-    const nonfiniteColumn = columns.indexOf("nonfinite_at");
-    for (const row of rows) {
-      const cells = row.split(",");
-      const mask = numberFrom(cells[maskColumn]);
-      const peakCorrect = numberFrom(cells[peakColumn]);
-      if (mask === undefined || peakCorrect === undefined) continue;
-      const embeddingBits = mask & embeddingNormBits;
-      if (embeddingBits !== 0 && embeddingBits !== embeddingNormBits) continue;
-      group.set(mask, {
-        first99: numberFrom(cells[first99Column]),
-        firstPerfect: numberFrom(cells[perfectColumn]),
-        peakCorrect,
-        nonfiniteAt: numberFrom(cells[nonfiniteColumn]),
-      });
-    }
+    group.set(Number(mask), {
+      first99: numberFrom(first99),
+      firstPerfect: numberFrom(firstPerfect),
+      peakCorrect: Number(peak),
+      nonfiniteAt: numberFrom(nonfiniteAt),
+    });
   }
   return groups;
 }
@@ -61,6 +44,24 @@ const results = collectResults();
 
 export function maskResult(depth: SweepDepth, seed: number, mask: number) {
   return results.get(`${depth}/${seed}`)?.get(mask);
+}
+
+export function compareScale(depth: SweepDepth, seed: number, onlyNormAfterScale = false) {
+  const group = results.get(`${depth}/${seed}`);
+  const counts = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
+  if (!group) return counts;
+  for (const [mask, result] of group) {
+    if ((mask & noResidualGain) !== 0 || (onlyNormAfterScale && !(mask & afterResidualGain))) continue;
+    const unscaled = group.get(mask | noResidualGain);
+    if (!unscaled) continue;
+    const scaledPerfect = result.firstPerfect !== undefined;
+    const unscaledPerfect = unscaled.firstPerfect !== undefined;
+    counts.pairs++;
+    counts.onlyScaled += Number(scaledPerfect && !unscaledPerfect);
+    counts.onlyUnscaled += Number(unscaledPerfect && !scaledPerfect);
+    counts.both += Number(scaledPerfect && unscaledPerfect);
+  }
+  return counts;
 }
 
 export function summarizeEmbeddingMode(depth: SweepDepth, seed: number, normalized: boolean) {

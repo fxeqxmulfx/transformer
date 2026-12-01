@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { embeddingNormBits, heldOutCount, maskResult, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
+import { afterResidualGain, embeddingNormBits, heldOutCount, maskResult, noResidualGain, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 // Mask bits and sweep axes are defined in src/sweep.rs and src/sweep/depth.rs.
@@ -12,7 +12,6 @@ const finalStateNorm = 64;
 const downOutputNorm = 512;
 const postAdditionNorm = 1024;
 const combinedInputNorm = 2048;
-const noResidualGain = 16384;
 const preservedByPreset = embeddingNormBits | noResidualGain;
 const blockLayouts = [
   { name: "Pre-Norm", bits: ffnInputNorm },
@@ -101,9 +100,9 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
             {norm(downOutputNorm, "After Down, before scaling")}
             <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!(bits & noResidualGain)} onClick={() => toggle(noResidualGain)}>
               <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{channels}</small></span>
-              <span className="mask-node-control"><i aria-hidden="true" /></span>
+              <span className="mask-node-control"><code>{noResidualGain} off</code><i aria-hidden="true" /></span>
             </button>
-            {norm(8192, "After residual scaling")}
+            {norm(afterResidualGain, "After residual scaling")}
           </div>
           <div className="mask-lane">
             {norm(8, `Skip before addition · ${width}`)}

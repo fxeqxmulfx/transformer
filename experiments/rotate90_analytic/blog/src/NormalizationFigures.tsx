@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { summarizeEmbeddingMode, sweepDepths } from "./mask-results.ts";
+import { afterResidualGain, compareScale, reportedSeeds, summarizeEmbeddingMode, sweepDepths } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
-import { TrainingCurves } from "./TrainingCurves.tsx";
 
 const epsilon = 1e-5;
 const format = new Intl.NumberFormat("en");
@@ -110,11 +109,81 @@ function EmbeddingOutcomes() {
   );
 }
 
+type ScaleCounts = ReturnType<typeof compareScale>;
+
+function sumScaleCounts(cells: readonly ScaleCounts[]) {
+  const totals = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
+  for (const cell of cells) {
+    totals.pairs += cell.pairs;
+    totals.onlyScaled += cell.onlyScaled;
+    totals.onlyUnscaled += cell.onlyUnscaled;
+    totals.both += cell.both;
+  }
+  return totals;
+}
+
+function ScaleOutcomes() {
+  const cells = sweepDepths.flatMap((depth) => reportedSeeds.map((seed) => ({
+    depth, ...compareScale(depth, seed),
+  })));
+  const total = sumScaleCounts(cells);
+  const afterNorm = sumScaleCounts(sweepDepths.flatMap((depth) =>
+    reportedSeeds.map((seed) => compareScale(depth, seed, true))));
+  const scaled = total.onlyScaled + total.both;
+  const unscaled = total.onlyUnscaled + total.both;
+  const wins = cells.filter((cell) => cell.onlyScaled > cell.onlyUnscaled).length;
+
+  return (
+    <>
+      <p>
+        Across all depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
+        with scale reached 100%, compared with <strong>{format.format(unscaled)} of {format.format(total.pairs)}</strong> without scale.
+        {unscaled > 0 && <> That is {(scaled / unscaled).toFixed(1)} times as often with scale.</>}
+        {" "}Scaling produced more perfect runs in {wins} of {cells.length} seed and depth settings.
+      </p>
+      <div className="table-scroll" role="region" aria-label="Residual scaling results by depth" tabIndex={0}>
+        <table className="article-table">
+          <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
+          <thead>
+            <tr>
+              <th scope="col">Depth</th>
+              <th scope="col">With scale</th>
+              <th scope="col">Without scale</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sweepDepths.map((depth) => {
+              const { onlyScaled, onlyUnscaled, both } = sumScaleCounts(cells.filter((cell) => cell.depth === depth));
+              return (
+                <tr key={depth}>
+                  <th scope="row">{depth}</th>
+                  <td>{format.format(onlyScaled + both)}</td>
+                  <td>{format.format(onlyUnscaled + both)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        In {format.format(total.onlyScaled)} matched pairs, only the scaled run reached 100%.
+        Only the unscaled run reached it in {format.format(total.onlyUnscaled)} pairs, and both reached it in {format.format(total.both)}.
+      </p>
+      <p>
+        Now turn on RMSNorm after scaling, bit {afterResidualGain}. That norm divides by a quantity that also shrinks when we scale the write.
+        When the scaled write's mean square is much larger than ε, the two factors nearly cancel.
+        With this bit on, {format.format(afterNorm.onlyScaled + afterNorm.both)} scaled runs and{" "}
+        {format.format(afterNorm.onlyUnscaled + afterNorm.both)} unscaled runs reached 100%.
+      </p>
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-budget": ResidualBudget,
   "readout-scale": ReadoutScale,
   "embedding-outcomes": EmbeddingOutcomes,
-  "training-curves": TrainingCurves,
+  "scale-outcomes": ScaleOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;

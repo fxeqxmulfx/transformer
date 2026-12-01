@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Move one normalization switch in a residual network and follow what changes, from a single update to a table of modular-division answers.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 2,
+  minutes: 3,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -36,6 +36,14 @@ export const normalizationOrder: Article = {
         "Choose Post-Norm in the Block column at the right. Follow the two paths into Residual addition. If we wanted to resize the update on the left path while the skip path carries its old values, where would a normalization node go? Try the Peri-Norm button in the same column and see which nodes light up.",
       ],
       maskGrid: true,
+    },
+    {
+      title: "Does residual scaling help?",
+      paragraphs: [
+        "At depth 128, the scale switch shrinks the output of the down projection by a factor of 16 before the residual addition. With the switch off, the multiplier is 1. Which setting would you choose if the block repeats 128 times?",
+        "The multiplier is 1/√(2L), where L is the number of blocks. Each pair uses the same normalization sites, depth, and seed. We flip only the scale switch and ask whether the run gets all 4,656 held-out equations right within 1,000 updates.",
+      ],
+      normalizationFigure: "scale-outcomes",
     },
   ],
 };

@@ -31,9 +31,13 @@ button or browser history
 - React reads navigation snapshots through `useSyncExternalStore`. Article figures keep their controls local to each figure.
 - Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
 
-The normalization article reads local ReLU runs with FFN width 32 and a
-1,000-update cap. The original summaries and selected curves come from
-`../runs/capri-projected-joint-input-grid-x1-s*-cap1000/d*-relu-h32/`.
-Save summary CSVs from the matched embedding comparison under
-`../runs/capri-projected-embedding-grid-x1-s*-cap1000/d*-relu-h32/`.
-Rebuild to include newly saved observations. Missing results display as a dash.
+The mask graph and scale comparison read the versioned
+`src/embedding-grid.csv` snapshot. It contains all 36,864 mask summaries
+from the completed width-32 ReLU sweep, with a 1,000-update cap. The
+production build is a static frontend and can be hosted on GitHub Pages.
+
+To refresh the snapshot explicitly, run `./snapshot-embedding-grid.sh`
+with SQLite installed and the exported database in `../runs/`. The
+script also accepts a database path as its first argument. Commit the
+updated CSV with the frontend so both the build and the deployed page
+have their data in a fresh checkout.
