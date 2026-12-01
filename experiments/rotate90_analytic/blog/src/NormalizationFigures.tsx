@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareScale, downOutputNorm, reportedSeeds, residualNormOrders,
+  afterResidualGain, compareScaleWithBeforeNorm, downOutputNorm, reportedSeeds, residualNormOrders,
   summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -8,6 +8,7 @@ import type { SweepDepth } from "./mask-results.ts";
 const epsilon = 1e-5;
 const format = new Intl.NumberFormat("en");
 const percent = new Intl.NumberFormat("en", { style: "percent", minimumFractionDigits: 2 });
+const runsPerMask = sweepDepths.length * reportedSeeds.length;
 
 function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" }) {
   const [rms, setRms] = useState(2);
@@ -15,14 +16,14 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
   const multiplier = 1 / Math.sqrt(2 * depth);
   const scaled = multiplier * rms;
   const showScale = comparison === "scale";
-  const barMax = showScale ? Math.max(1, rms) : 1;
   const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
-  const normalizedThenScaled = multiplier * normalizedRms(rms);
+  const normalized = normalizedRms(rms);
+  const normalizedThenScaled = multiplier * normalized;
   const renormalized = normalizedRms(normalizedThenScaled);
   const writes = showScale
     ? [
-      { label: "With scale", firstStage: rms, atAddition: scaled, highlightAddition: true },
-      { label: "Without scale", firstStage: rms, atAddition: rms, highlightAddition: false },
+      { label: "With scale", firstStage: normalized, atAddition: normalizedThenScaled, highlightAddition: true },
+      { label: "Without scale", firstStage: normalized, atAddition: normalized, highlightAddition: false },
     ]
     : residualNormOrders.map(({ bits, label }) => {
       const firstStage = bits & downOutputNorm ? normalizedThenScaled : scaled;
@@ -46,7 +47,7 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
         <thead>
           <tr>
             <th scope="col">{showScale ? "Residual scaling" : "RMSNorm placement"}</th>
-            <th scope="col">{showScale ? "Leaving Down" : "After scale"}</th>
+            <th scope="col">{showScale ? "After RMSNorm" : "After scale"}</th>
             <th scope="col">At addition</th>
           </tr>
         </thead>
@@ -57,7 +58,7 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
               {[firstStage, atAddition].map((value, column) => (
                 <td key={column} className={highlightAddition && column === 1 ? "residual-rms-highlighted" : undefined}>
                   <strong>{value.toFixed(4)}</strong>
-                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value / barMax}%` }} /></div>
+                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value}%` }} /></div>
                 </td>
               ))}
             </tr>
@@ -81,9 +82,9 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
       )}
       <p className="analysis-note">
         {showScale
-          ? "Both RMSNorm sites around scale are off for this example."
+          ? "This example uses RMSNorm before scale, with ε = 10⁻⁵."
           : "The calculation keeps scale on and uses the same Down output in all four rows, with ε = 10⁻⁵."}
-        {" "}All bars use the same RMS range, from 0 to {format.format(barMax)}.
+        {" "}All bars use the same RMS range, from 0 to 1.
       </p>
     </figure>
   );
@@ -92,14 +93,16 @@ function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" 
 function ResidualNormOrder() {
   const { orders, onlyBefore, onlyNeither, onlyWithoutSecond, onlyWithSecond } = summarizeResidualNormOrder();
   const runCount = orders.reduce((total, order) => total + order.runs, 0);
+  const beforeOnlyRuns = orders.find((order) => order.bits === downOutputNorm)?.runs ?? 0;
 
   return (
     <>
       <ResidualRmsFigure comparison="norm-order" />
       <p>
-        Which placement trains best? The two switches are bits {downOutputNorm} and {afterResidualGain} in the graph.
-        The table uses all {format.format(runCount)} runs, with scale on and off. Each row covers the same
-        set of other normalization settings, depths, and seeds.
+        Start with <strong>{format.format(runCount / runsPerMask)} masks</strong> and {format.format(runCount)} runs.
+        Which setting of the two RMSNorm switches should we carry forward? They are bits {downOutputNorm} and{" "}
+        {afterResidualGain} in the graph. Each row covers the same other normalization settings, depths, and seeds,
+        with scale both on and off.
       </p>
       <div className="table-scroll" role="region" aria-label="RMSNorm placement results" tabIndex={0}>
         <table className="article-table">
@@ -133,6 +136,11 @@ function ResidualNormOrder() {
         With the after-scale norm off, we can compare pairs that differ only in the before-scale switch.
         In <strong>{format.format(onlyBefore)}</strong> pairs, only the run with that norm reached 100%.
         In <strong>{format.format(onlyNeither)}</strong> pairs, only the run without it did.
+      </p>
+      <p>
+        Keep the most successful placement, RMSNorm before scale only. That leaves{" "}
+        <strong>{format.format(beforeOnlyRuns / runsPerMask)} masks</strong> and {format.format(beforeOnlyRuns)} runs.
+        The remaining masks include both scale settings.
       </p>
     </>
   );
@@ -205,7 +213,7 @@ function EmbeddingOutcomes() {
   );
 }
 
-type ScaleCounts = ReturnType<typeof compareScale>;
+type ScaleCounts = ReturnType<typeof compareScaleWithBeforeNorm>;
 
 function sumScaleCounts(cells: readonly ScaleCounts[]) {
   const totals = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
@@ -220,11 +228,9 @@ function sumScaleCounts(cells: readonly ScaleCounts[]) {
 
 function ScaleOutcomes() {
   const cells = sweepDepths.flatMap((depth) => reportedSeeds.map((seed) => ({
-    depth, ...compareScale(depth, seed),
+    depth, ...compareScaleWithBeforeNorm(depth, seed),
   })));
   const total = sumScaleCounts(cells);
-  const afterNorm = sumScaleCounts(sweepDepths.flatMap((depth) =>
-    reportedSeeds.map((seed) => compareScale(depth, seed, true))));
   const scaled = total.onlyScaled + total.both;
   const unscaled = total.onlyUnscaled + total.both;
   const wins = cells.filter((cell) => cell.onlyScaled > cell.onlyUnscaled).length;
@@ -233,8 +239,9 @@ function ScaleOutcomes() {
     <>
       <ResidualRmsFigure comparison="scale" />
       <p>
-        How often does each setting reach 100%? Each pair uses the same normalization sites, depth, and seed.
-        We flip the scale switch and check whether the run gets all 4,656 held-out equations right within 1,000 updates.
+        How often does each setting reach 100%? Pair up the masks that kept RMSNorm before scale only.
+        Each pair uses the same normalization sites, depth, and seed. Flip the scale switch and check whether the
+        run gets all 4,656 held-out equations right within 1,000 updates.
       </p>
       <p>
         Across all depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
@@ -271,8 +278,8 @@ function ScaleOutcomes() {
         Only the unscaled run reached it in {format.format(total.onlyUnscaled)} pairs, and both reached it in {format.format(total.both)}.
       </p>
       <p>
-        With RMSNorm after scale on, {format.format(afterNorm.onlyScaled + afterNorm.both)} scaled runs and{" "}
-        {format.format(afterNorm.onlyUnscaled + afterNorm.both)} unscaled runs reached 100%.
+        Keep scale on. That leaves <strong>{format.format(total.pairs / runsPerMask)} masks</strong> and{" "}
+        {format.format(total.pairs)} runs to compare as we turn to the other switches in the graph.
       </p>
     </>
   );

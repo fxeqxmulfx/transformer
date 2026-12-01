@@ -3,7 +3,7 @@ import type { Article } from "./articles.ts";
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
   title: "Normalization order and residual scaling",
-  lead: "Move one normalization switch in a residual network and follow what changes, from a single update to a table of modular-division answers.",
+  lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
   minutes: 4,
@@ -34,6 +34,7 @@ export const normalizationOrder: Article = {
       title: "Follow one update through the graph",
       paragraphs: [
         "Choose Post-Norm in the Block column at the right. Follow the two paths into Residual addition. If we wanted to resize the update on the left path while the skip path carries its old values, where would a normalization node go? Try the Peri-Norm button in the same column and see which nodes light up.",
+        "Each mask is one set of switches. We test each mask at three depths and with three seeds, giving nine runs per mask. We'll use those runs to narrow the choices before moving to the next switch.",
       ],
       maskGrid: true,
     },
@@ -48,7 +49,7 @@ export const normalizationOrder: Article = {
     {
       title: "Does residual scaling help?",
       paragraphs: [
-        "Return to the Down output with an RMS of 2. At depth 128, scale multiplies it by 1/16 before the residual addition. With both RMSNorm switches off, how large is the update at the addition when we turn scale off too?",
+        "Keep the placement we just chose. An update leaving Down with an RMS of 2 is brought close to 1 by the first RMSNorm. At depth 128, scale then multiplies it by 1/16. What reaches the addition if we switch that multiplier off?",
         "The multiplier is 1/√(2L), where L is the number of blocks. Change the depth and watch what happens to both rows for the same Down output.",
       ],
       normalizationFigure: "scale-outcomes",

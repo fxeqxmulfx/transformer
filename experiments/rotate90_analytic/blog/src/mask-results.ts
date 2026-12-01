@@ -54,12 +54,13 @@ export function maskResult(depth: SweepDepth, seed: number, mask: number) {
   return results.get(`${depth}/${seed}`)?.get(mask);
 }
 
-export function compareScale(depth: SweepDepth, seed: number, onlyNormAfterScale = false) {
+export function compareScaleWithBeforeNorm(depth: SweepDepth, seed: number) {
   const group = results.get(`${depth}/${seed}`);
   const counts = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
+  const comparedBits = downOutputNorm | afterResidualGain | noResidualGain;
   if (!group) return counts;
   for (const [mask, result] of group) {
-    if ((mask & noResidualGain) !== 0 || (onlyNormAfterScale && !(mask & afterResidualGain))) continue;
+    if ((mask & comparedBits) !== downOutputNorm) continue;
     const unscaled = group.get(mask | noResidualGain);
     if (!unscaled) continue;
     const scaledPerfect = result.firstPerfect !== undefined;
