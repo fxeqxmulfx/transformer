@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 4,
+  minutes: 5,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -53,6 +53,14 @@ export const normalizationOrder: Article = {
         "The multiplier is 1/√(2L), where L is the number of blocks. Change the depth and watch what happens to both rows for the same Down output.",
       ],
       normalizationFigure: "scale-outcomes",
+    },
+    {
+      title: "Should the skip path be normalized?",
+      paragraphs: [
+        "Take a layer whose incoming state and Down output both have an RMS of 2. With the choices we've kept, the update reaches the addition with an RMS near 0.0625 at depth 128. What happens if we normalize the other input to that sum?",
+        "With the skip RMSNorm off, the incoming state goes straight to the addition. With it on, the same state arrives with an RMS near 1. Try a state with an RMS below 1 and see which way the skip RMS moves.",
+      ],
+      normalizationFigure: "skip-norm-outcomes",
     },
   ],
 };

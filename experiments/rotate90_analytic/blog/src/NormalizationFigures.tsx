@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareScaleWithBeforeNorm, downOutputNorm, reportedSeeds, residualNormOrders,
-  summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
+  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, reportedSeeds, residualNormOrders,
+  skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -10,13 +10,16 @@ const format = new Intl.NumberFormat("en");
 const percent = new Intl.NumberFormat("en", { style: "percent", minimumFractionDigits: 2 });
 const runsPerMask = sweepDepths.length * reportedSeeds.length;
 
+function normalizedRms(rms: number) {
+  return rms / Math.sqrt(rms * rms + epsilon);
+}
+
 function ResidualRmsFigure({ comparison }: { comparison: "scale" | "norm-order" }) {
   const [rms, setRms] = useState(2);
   const [depth, setDepth] = useState<SweepDepth>(128);
   const multiplier = 1 / Math.sqrt(2 * depth);
   const scaled = multiplier * rms;
   const showScale = comparison === "scale";
-  const normalizedRms = (size: number) => size / Math.sqrt(size * size + epsilon);
   const normalized = normalizedRms(rms);
   const normalizedThenScaled = multiplier * normalized;
   const renormalized = normalizedRms(normalizedThenScaled);
@@ -213,27 +216,59 @@ function EmbeddingOutcomes() {
   );
 }
 
-type ScaleCounts = ReturnType<typeof compareScaleWithBeforeNorm>;
+type MaskComparisonCell = ReturnType<typeof compareMaskBit>[number];
 
-function sumScaleCounts(cells: readonly ScaleCounts[]) {
-  const totals = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
+function sumMaskComparisons(cells: readonly MaskComparisonCell[]) {
+  const totals = { pairs: 0, onlyClear: 0, onlySet: 0, both: 0 };
   for (const cell of cells) {
     totals.pairs += cell.pairs;
-    totals.onlyScaled += cell.onlyScaled;
-    totals.onlyUnscaled += cell.onlyUnscaled;
+    totals.onlyClear += cell.onlyClear;
+    totals.onlySet += cell.onlySet;
     totals.both += cell.both;
   }
   return totals;
 }
 
+function MaskComparisonTable({ cells, label, clearLabel, setLabel }: {
+  cells: readonly MaskComparisonCell[];
+  label: string;
+  clearLabel: string;
+  setLabel: string;
+}) {
+  return (
+    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <table className="article-table">
+        <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
+        <thead>
+          <tr>
+            <th scope="col">Depth</th>
+            <th scope="col">{clearLabel}</th>
+            <th scope="col">{setLabel}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sweepDepths.map((depth) => {
+            const { onlyClear, onlySet, both } = sumMaskComparisons(cells.filter((cell) => cell.depth === depth));
+            return (
+              <tr key={depth}>
+                <th scope="row">{depth}</th>
+                <td>{format.format(onlyClear + both)}</td>
+                <td>{format.format(onlySet + both)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function ScaleOutcomes() {
-  const cells = sweepDepths.flatMap((depth) => reportedSeeds.map((seed) => ({
-    depth, ...compareScaleWithBeforeNorm(depth, seed),
-  })));
-  const total = sumScaleCounts(cells);
-  const scaled = total.onlyScaled + total.both;
-  const unscaled = total.onlyUnscaled + total.both;
-  const wins = cells.filter((cell) => cell.onlyScaled > cell.onlyUnscaled).length;
+  const cells = compareMaskBit(noResidualGain, { on: downOutputNorm, off: afterResidualGain });
+  const { pairs, onlyClear: onlyScaled, onlySet: onlyUnscaled, both } = sumMaskComparisons(cells);
+  const scaled = onlyScaled + both;
+  const unscaled = onlyUnscaled + both;
+  const wins = cells.filter((cell) => cell.onlyClear > cell.onlySet).length;
 
   return (
     <>
@@ -244,42 +279,88 @@ function ScaleOutcomes() {
         run gets all 4,656 held-out equations right within 1,000 updates.
       </p>
       <p>
-        Across all depths, <strong>{format.format(scaled)} of {format.format(total.pairs)}</strong> runs
-        with scale reached 100%, compared with <strong>{format.format(unscaled)} of {format.format(total.pairs)}</strong> without scale.
+        Across all depths, <strong>{format.format(scaled)} of {format.format(pairs)}</strong> runs
+        with scale reached 100%, compared with <strong>{format.format(unscaled)} of {format.format(pairs)}</strong> without scale.
         {unscaled > 0 && <> That is {(scaled / unscaled).toFixed(1)} times as often with scale.</>}
         {" "}Scaling produced more perfect runs in {wins} of {cells.length} seed and depth settings.
       </p>
-      <div className="table-scroll" role="region" aria-label="Residual scaling results by depth" tabIndex={0}>
-        <table className="article-table">
-          <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
-          <thead>
-            <tr>
-              <th scope="col">Depth</th>
-              <th scope="col">With scale</th>
-              <th scope="col">Without scale</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sweepDepths.map((depth) => {
-              const { onlyScaled, onlyUnscaled, both } = sumScaleCounts(cells.filter((cell) => cell.depth === depth));
-              return (
-                <tr key={depth}>
-                  <th scope="row">{depth}</th>
-                  <td>{format.format(onlyScaled + both)}</td>
-                  <td>{format.format(onlyUnscaled + both)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <MaskComparisonTable cells={cells} label="Residual scaling results by depth" clearLabel="With scale" setLabel="Without scale" />
       <p>
-        In {format.format(total.onlyScaled)} matched pairs, only the scaled run reached 100%.
-        Only the unscaled run reached it in {format.format(total.onlyUnscaled)} pairs, and both reached it in {format.format(total.both)}.
+        In {format.format(onlyScaled)} matched pairs, only the scaled run reached 100%.
+        Only the unscaled run reached it in {format.format(onlyUnscaled)} pairs, and both reached it in {format.format(both)}.
       </p>
       <p>
-        Keep scale on. That leaves <strong>{format.format(total.pairs / runsPerMask)} masks</strong> and{" "}
-        {format.format(total.pairs)} runs to compare as we turn to the other switches in the graph.
+        Keep scale on. That leaves <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
+        {format.format(pairs)} runs. The next switch sits on the other input to the residual addition.
+      </p>
+    </>
+  );
+}
+
+function SkipRmsFigure() {
+  const [skipRms, setSkipRms] = useState(2);
+  const downRms = 2;
+  const depth = 128;
+  const normalizedSkip = normalizedRms(skipRms);
+  const update = normalizedRms(downRms) / Math.sqrt(2 * depth);
+  const barMax = Math.max(1, skipRms);
+  const inputs = [
+    { label: "Skip path · RMSNorm off", value: skipRms },
+    { label: "Skip path · RMSNorm on", value: normalizedSkip },
+    { label: "Update path", value: update },
+  ];
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>RMS entering the residual addition</figcaption>
+      <label className="analysis-slider">Incoming state RMS · {skipRms.toFixed(2)}
+        <input type="range" min=".25" max="4" step=".01" value={skipRms} onChange={(event) => setSkipRms(Number(event.target.value))} />
+      </label>
+      <div className="analysis-bars">
+        {inputs.map(({ label, value }) => (
+          <div className="analysis-bar" key={label}>
+            <span>{label}</span><strong>{value.toFixed(4)}</strong>
+            <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * value / barMax}%` }} /></div>
+          </div>
+        ))}
+      </div>
+      <p className="residual-rms-explanation">
+        The update RMS is <strong>{percent.format(update / skipRms)}</strong> of the skip RMS with the skip norm off
+        and <strong>{percent.format(update / normalizedSkip)}</strong> with it on.
+      </p>
+      <p className="analysis-note">
+        The update uses a fixed Down output RMS of {downRms} at depth {depth}. All bars use the same RMS range,
+        from 0 to {format.format(barMax)}.
+      </p>
+    </figure>
+  );
+}
+
+function SkipNormOutcomes() {
+  const cells = compareMaskBit(skipNorm, { on: downOutputNorm, off: afterResidualGain | noResidualGain });
+  const { pairs, onlyClear: onlyOff, onlySet: onlyOn, both } = sumMaskComparisons(cells);
+  const wins = cells.filter((cell) => cell.onlyClear > cell.onlySet).length;
+
+  return (
+    <>
+      <SkipRmsFigure />
+      <p>
+        Does the skip norm help training? Start with the remaining {format.format(2 * pairs / runsPerMask)} masks.
+        Match the runs at each depth and seed so that only bit {skipNorm} changes.
+      </p>
+      <p>
+        With the skip norm off, <strong>{format.format(onlyOff + both)} of {format.format(pairs)}</strong> runs reached 100%.
+        With it on, <strong>{format.format(onlyOn + both)} of {format.format(pairs)}</strong> did.
+        Turning it off produced more perfect runs in {wins} of {cells.length} seed and depth settings.
+      </p>
+      <MaskComparisonTable cells={cells} label="Skip RMSNorm results by depth" clearLabel="RMSNorm off" setLabel="RMSNorm on" />
+      <p>
+        In {format.format(onlyOff)} matched pairs, only the run with the skip norm off reached 100%.
+        In {format.format(onlyOn)} pairs, only the run with it on reached 100%, and both runs reached it in {format.format(both)} pairs.
+      </p>
+      <p>
+        Leave the skip norm off. That takes us to <strong>{format.format(pairs / runsPerMask)} masks</strong> and{" "}
+        {format.format(pairs)} runs.
       </p>
     </>
   );
@@ -290,6 +371,7 @@ export const normalizationFigures = {
   "readout-scale": ReadoutScale,
   "embedding-outcomes": EmbeddingOutcomes,
   "scale-outcomes": ScaleOutcomes,
+  "skip-norm-outcomes": SkipNormOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;

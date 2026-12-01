@@ -7,6 +7,7 @@ export const sweepDepths = [32, 64, 128] as const;
 export const heldOutCount = 4656;
 export const sweepCap = 1_000;
 export const embeddingNormBits = 1 | 2 | 128;
+export const skipNorm = 8;
 export const downOutputNorm = 512;
 export const afterResidualGain = 8192;
 export const noResidualGain = 16384;
@@ -54,23 +55,25 @@ export function maskResult(depth: SweepDepth, seed: number, mask: number) {
   return results.get(`${depth}/${seed}`)?.get(mask);
 }
 
-export function compareScaleWithBeforeNorm(depth: SweepDepth, seed: number) {
-  const group = results.get(`${depth}/${seed}`);
-  const counts = { pairs: 0, onlyScaled: 0, onlyUnscaled: 0, both: 0 };
-  const comparedBits = downOutputNorm | afterResidualGain | noResidualGain;
-  if (!group) return counts;
-  for (const [mask, result] of group) {
-    if ((mask & comparedBits) !== downOutputNorm) continue;
-    const unscaled = group.get(mask | noResidualGain);
-    if (!unscaled) continue;
-    const scaledPerfect = result.firstPerfect !== undefined;
-    const unscaledPerfect = unscaled.firstPerfect !== undefined;
-    counts.pairs++;
-    counts.onlyScaled += Number(scaledPerfect && !unscaledPerfect);
-    counts.onlyUnscaled += Number(unscaledPerfect && !scaledPerfect);
-    counts.both += Number(scaledPerfect && unscaledPerfect);
-  }
-  return counts;
+export function compareMaskBit(bit: number, fixed: { on: number; off: number }) {
+  const comparedBits = fixed.on | fixed.off | bit;
+  return sweepDepths.flatMap((depth) => reportedSeeds.map((seed) => {
+    const group = results.get(`${depth}/${seed}`);
+    const counts = { depth, pairs: 0, onlyClear: 0, onlySet: 0, both: 0 };
+    if (!group) return counts;
+    for (const [mask, result] of group) {
+      if ((mask & comparedBits) !== fixed.on) continue;
+      const withBit = group.get(mask | bit);
+      if (!withBit) continue;
+      const clearPerfect = result.firstPerfect !== undefined;
+      const setPerfect = withBit.firstPerfect !== undefined;
+      counts.pairs++;
+      counts.onlyClear += Number(clearPerfect && !setPerfect);
+      counts.onlySet += Number(setPerfect && !clearPerfect);
+      counts.both += Number(clearPerfect && setPerfect);
+    }
+    return counts;
+  }));
 }
 
 export function summarizeResidualNormOrder() {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, maskResult, noResidualGain, reportedSeeds, sweepCap, sweepDepths } from "./mask-results.ts";
+import { afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, maskResult, noResidualGain, reportedSeeds, skipNorm, sweepCap, sweepDepths } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 // Mask bits and sweep axes are defined in src/sweep.rs and src/sweep/depth.rs.
@@ -104,7 +104,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
             {norm(afterResidualGain, "After residual scaling")}
           </div>
           <div className="mask-lane">
-            {norm(8, `Skip before addition · ${width}`)}
+            {norm(skipNorm, `Skip before addition · ${width}`)}
           </div>
         </GraphPair>
         <div className="mask-chain">
