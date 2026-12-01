@@ -171,7 +171,9 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "At a fixed hidden state h, the score of class q becomes ⟨h, E[q]⟩/√(RMS(E[q])² + ε). In words, divide the raw dot product by the divisor of that candidate's row. These divisors can differ across classes.",
         "In the example, the state with the switch on still points along the first axis because the denominator row is zero. The normalized first coordinates of tokens 0 and 2 are 2/√(2 + ε) and 3/√(9 + ε). Squaring and cross-multiplying compares 4(9 + ε) with 9(2 + ε). The first is larger because 18 > 5ε. Both scores multiply these coordinates by the same positive component of the state, so token 0 now wins.",
-        "The full sweep gives more perfect runs with the switch off. Mask 675 has all three row bits set. Clearing them alone gives mask 544. By 1,000 updates, 675 reaches 100% in eight of the nine matched runs and 544 in three. We keep the switch on to retain mask 675.",
+        "Across the full sweep through 1,000 updates, more runs reached 100% with raw rows. For the longer comparison we took the 32 masks compatible with steps 1–7. The 16 mask pairs, tested at three depths and three seeds, give 144 pairs of runs.",
+        "In this set, normalized rows reach 100% in 78 runs by update 1,000 and in 123 by update 10,000. The raw rows go from 48 to 118. In the 102 pairs where both runs reach 100%, the normalized run gets there first in 67 pairs, the raw run in 34, and one pair ties.",
+        "We turn on shared embedding-row RMSNorm for step 8. Mask 675 reaches 100% in all nine runs by the extended cutoff. Its raw-row match, mask 544, reaches it in eight.",
       ],
       sources: [
         { label: "Lean proof of the embedding-row effect", href: leanEmbeddingRows },
