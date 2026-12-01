@@ -1,14 +1,15 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
+  afterResidualGain, compareMaskBit, downOutputNorm, logitsNorm, noResidualGain, postAdditionNorm, skipNorm, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
 const number = new Intl.NumberFormat("en");
 const maximumRms = 4;
+const epsilon = 1e-5;
 
 function normalizedRms(rms: number) {
-  return rms / Math.sqrt(rms ** 2 + 1e-5);
+  return rms / Math.sqrt(rms ** 2 + epsilon);
 }
 
 function DepthControl({ depth, onChange }: { depth: SweepDepth; onChange: (depth: SweepDepth) => void }) {
@@ -132,6 +133,61 @@ function NormalizedDownOutput() {
   );
 }
 
+function classProbabilities(scores: readonly number[]) {
+  const peak = Math.max(...scores);
+  const weights = scores.map((score) => Math.exp(score - peak));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => weight / total);
+}
+
+function NormalizedLogits() {
+  const [multiplier, setMultiplier] = useState(1);
+  const raw = [2 * multiplier, multiplier, 0];
+  const meanSquare = raw.reduce((sum, score) => sum + score ** 2, 0) / raw.length;
+  const divisor = Math.sqrt(meanSquare + epsilon);
+  const normalized = raw.map((score) => score / divisor);
+  const probability = classProbabilities(raw);
+  const normalizedProbability = classProbabilities(normalized);
+
+  return (
+    <figure className="analysis-figure">
+      <figcaption>How does logit RMSNorm change three answer probabilities?</figcaption>
+      <label className="analysis-slider">Raw score multiplier · {multiplier.toFixed(2)}
+        <input type="range" min="0" max="4" step=".05" value={multiplier}
+          onChange={(event) => setMultiplier(Number(event.target.value))} />
+      </label>
+      <p className="analysis-note">RMSNorm divisor · {divisor.toFixed(4)}</p>
+      <div className="table-scroll" role="region" aria-label="Three-class softmax comparison" tabIndex={0}>
+        <table className="article-table">
+          <thead>
+            <tr>
+              <th scope="col">Answer</th><th scope="col">Raw logit</th><th scope="col">Normalized logit</th>
+              <th scope="col">Probability off</th><th scope="col">Probability on</th>
+            </tr>
+          </thead>
+          <tbody>
+            {raw.map((score, i) => (
+              <tr key={i}>
+                <th scope="row">{i === 0 ? "0 (target)" : i}</th>
+                <td>{score.toFixed(3)}</td><td>{normalized[i].toFixed(3)}</td>
+                <td>{(100 * probability[i]).toFixed(2)}%</td>
+                <td>{(100 * normalizedProbability[i]).toFixed(2)}%</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={3}>Target cross-entropy</th>
+              <td>{(-Math.log(probability[0])).toFixed(4)}</td>
+              <td>{(-Math.log(normalizedProbability[0])).toFixed(4)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </figure>
+  );
+}
+
 type Cell = ReturnType<typeof compareMaskBit>[number];
 
 function count(cells: readonly Cell[]) {
@@ -203,6 +259,16 @@ const comparisons = {
     clearText: "with RMSNorm off",
     setText: "with RMSNorm on",
     rank: "the fifth-largest gap among the switches",
+  },
+  logits: {
+    ...fullSweep(logitsNorm),
+    Figure: NormalizedLogits,
+    heading: "Logit RMSNorm results by depth",
+    clear: "RMSNorm off",
+    set: "RMSNorm on",
+    clearText: "with RMSNorm off",
+    setText: "with RMSNorm on",
+    rank: "the sixth-largest gap among the switches",
   },
 };
 

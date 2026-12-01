@@ -4,6 +4,7 @@ import leanForward from "../../../../src/Transformer/Rotate90/Scale/ProjectedFor
 import leanSkip from "../../../../src/Transformer/Rotate90/Scale/ProjectedSkip.lean?url&no-inline";
 import leanPostNorm from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNorm.lean?url&no-inline";
 import leanPostNormWitness from "../../../../src/Transformer/Rotate90/Scale/ProjectedPostNormWitness.lean?url&no-inline";
+import leanLogits from "../../../../src/Transformer/Rotate90/Scale/ProjectedLogitNorm.lean?url&no-inline";
 
 export const normalizationOrder: Article = {
   id: "normalization-order-matters",
@@ -11,7 +12,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 15,
+  minutes: 17,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -123,6 +124,22 @@ export const normalizationOrder: Article = {
         { label: "Lean proof of logit order", href: leanPostNorm },
         { label: "Lean proof of the prediction change", href: leanPostNormWitness },
       ],
+    },
+    {
+      title: "Step 6. Should we normalize the logits?",
+      paragraphs: [
+        "Suppose three answers have scores 2, 1 and 0, and the first answer is correct. If we divide all three scores by 1.29, the same answer still wins. What happens to the probability that softmax assigns to it?",
+        "Write zⱼ for the score of answer j. These scores are the logits. RMSNorm replaces each zⱼ by zⱼ/d, where d = √(r² + ε), r is the RMS of the whole score vector and ε = 10⁻⁵. Since d is positive, every comparison and every tie is preserved. Softmax instead gives each answer a weight e^(zⱼ/d) and divides by the sum of these weights. In the three-answer example, the winning probability falls from about 66.5% to 59.8%.",
+        "For the training comparison, flip only bit 256. Every pair shares its depth, seed and all other switches. The count includes all pairs of the full sweep.",
+      ],
+      residualComparison: "logits",
+      closingParagraphs: [
+        "Take the ratio of the probabilities of two answers i and j. Their shared softmax denominator cancels, leaving P(i)/P(j) = e^((zᵢ − zⱼ)/d) with RMSNorm on. With it off, the divisor is 1. This gives the same ordering but changes how far apart the probabilities are. Try scaling down all three raw scores in the figure until d is below 1 and watch the effect reverse.",
+        "For a correct target t, the cross-entropy is −ln P(t). Divide all the exponentials in the normalizer by the target's exponential and this becomes ln Σⱼ e^((zⱼ − zₜ)/d). If the target already has a largest logit, every gap zⱼ − zₜ is nonpositive. A larger d brings each negative gap closer to zero. Each such exponential grows, so the loss strictly increases whenever at least one competitor has a lower logit.",
+        "The same effect occurs with all 97 classes. Consider a width-32 model with 32 zero-write blocks. Give token 0 the embedding 4e₁ along the first coordinate and every other token the zero row. With all other RMSNorm switches off, the input 0 / 1 reaches the tied readout as 4e₁. Token 0 scores 16 and the other 96 scores are zero. The divisor √(256/97 + ε) exceeds 1. At the same weights, token 0 wins either way and its loss is higher with normalization.",
+        "More paired runs reach perfect accuracy with logit RMSNorm off at every tested depth. We leave this switch off.",
+      ],
+      sources: [{ label: "Lean proof", href: leanLogits }],
     },
   ],
 };
