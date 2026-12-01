@@ -180,6 +180,10 @@ export function App({ store }: { store: Store }) {
           <button type="button" className="wordmark" onClick={() => send({ type: "show-journal" })}>
             <Wordmark />
           </button>
+          <div className="footer-links">
+            <a href="https://github.com/fxeqxmulfx">Mikhail Borisov</a>
+            <a href="https://github.com/fxeqxmulfx/transformer">GitHub repository</a>
+          </div>
         </div>
       </footer>
     </>
