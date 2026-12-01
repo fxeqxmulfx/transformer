@@ -279,6 +279,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .mask-id small { grid-column: 1 / -1; font-size: .75rem; }
 .mask-presets { width: 100%; table-layout: fixed; border-spacing: .2rem; font-size: .75rem; }
 .mask-presets caption { padding-bottom: .2rem; text-align: left; font-size: .84rem; font-weight: 650; }
+.mask-preset-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .mask-presets th, .mask-presets td { padding: 0; }
 .mask-presets th:first-child { width: 32%; text-align: left; white-space: nowrap; }
 .mask-presets thead { color: var(--muted); font-size: .7rem; }
@@ -301,6 +302,7 @@ h1, h2, h3, p, figure { margin: 0; }
   background: var(--accent);
   color: #fff;
 }
+.mask-preset-heading button { width: auto; padding-inline: .55rem; white-space: nowrap; }
 .mask-results { font-size: .8rem; }
 .mask-results h3 { font-size: .84rem; font-weight: 650; }
 .mask-results ul { list-style: none; margin: .25rem 0 .45rem; padding: 0; }
