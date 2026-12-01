@@ -186,7 +186,7 @@ fn gpu_train_projected_matches_plain_rust() -> Result<()> {
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_extended_masks_match_plain_rust() -> Result<()> {
-    let masks: Vec<_> = (0..16)
+    let masks: Vec<_> = (0..32)
         .flat_map(|choice| {
             let added = choice * Placement::POST_ADD;
             [added, added | (Placement::PROJECTED_COUNT - 1)]
@@ -563,7 +563,21 @@ fn gpu_sanitizer_workload() -> Result<()> {
         assert_eq!(stacks.params.read()?.len(), MASKS.len() * stacks.length);
     }
     for count in [48, 288, 512] {
-        let masks = [0, 1023, 636];
+        // Both activations, every site of either, the joint operand norm alone, the sums and the gain
+        // without the other norms, and no gain.
+        let masks = [
+            0,
+            1023,
+            636,
+            Placement::SILU,
+            Placement::PROJECTED_EXTENDED_COUNT - 1,
+            Placement::PROJECTED_EXTENDED_COUNT - 1 - Placement::SILU,
+            Placement::OPERAND_SUM,
+            Placement::POST_ADD,
+            Placement::AFTER_GAIN,
+            Placement::POST_ADD | Placement::AFTER_GAIN | Placement::SILU,
+            Placement::NO_GAIN,
+        ];
         let (stacks, _, _) = projected_stacks(&masks, 2)?;
         let (schedule, _) = schedule_of(&stacks.cuda, count)?;
         stacks.score(&schedule, 0, true)?;
@@ -577,7 +591,17 @@ fn gpu_sanitizer_workload() -> Result<()> {
     // Rows whose squares overflow FP32, so that the norms take their rescue, in masks with every
     // inner norm, with the skip norm alone, and with the norms of the classes and the logits.
     for count in [48, 288, 512] {
-        let masks = [1023, 136, 384];
+        let masks = [
+            1023,
+            136,
+            384,
+            Placement::PROJECTED_EXTENDED_COUNT - 1,
+            Placement::PROJECTED_EXTENDED_COUNT - 1 - Placement::SILU,
+            Placement::SILU | Placement::BRANCH,
+            Placement::OPERAND_SUM | Placement::POST_ADD,
+            Placement::AFTER_GAIN | Placement::CLASS,
+            Placement::NO_GAIN | Placement::POST_ADD | Placement::CLASS,
+        ];
         let (mut stacks, mut weights, _) = projected_stacks(&masks, 2)?;
         weights[..P * W].iter_mut().for_each(|w| *w *= 1e20);
         stacks
@@ -626,7 +650,7 @@ pub(super) fn covering_masks(bits: u32) -> Vec<u16> {
 #[test]
 #[ignore = "requires NVIDIA CUDA; a workload for compute-sanitizer"]
 fn gpu_sanitizer_masks_projected() -> Result<()> {
-    let masks = covering_masks(10);
+    let masks = covering_masks(15);
     let count = std::env::var("COUNT").map_or(512, |v| v.parse().unwrap());
     let (stacks, _, _) = projected_stacks(&masks, 2)?;
     let (schedule, _) = schedule_of(&stacks.cuda, count)?;

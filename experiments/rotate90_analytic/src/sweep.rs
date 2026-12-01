@@ -45,7 +45,12 @@ impl Placement {
     pub const OPERAND_SUM: u16 = 1 << 11;
     pub const SILU: u16 = 1 << 12;
     pub const AFTER_GAIN: u16 = 1 << 13;
-    pub const PROJECTED_EXTENDED_COUNT: u16 = Self::AFTER_GAIN << 1;
+    /// Adds the write of the FFN without the residual gain.
+    pub const NO_GAIN: u16 = 1 << 14;
+    pub const PROJECTED_EXTENDED_COUNT: u16 = Self::NO_GAIN << 1;
+    /// SwiGLU in every layer, `(SiLU(x G) * (x U)) D`, which no mask has with `SILU`. The site before
+    /// the activation is two sites: each Up output has its own norm.
+    pub const SWIGLU: u16 = 1 << 15;
     pub const COUNT: u16 = 1 << 9;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
@@ -73,13 +78,20 @@ impl Placement {
     }
 
     fn names(self) -> String {
+        let (before, after) = if self.has(Self::SWIGLU) {
+            ("gate and value", "after SwiGLU")
+        } else if self.has(Self::SILU) {
+            ("before SiLU", "after SiLU")
+        } else {
+            ("before ReLU", "after ReLU")
+        };
         let sites = [
             (Self::NUMERATOR, "E[a]"),
             (Self::DENOMINATOR, "E[b]"),
             (Self::FFN_INPUT, "FFN input"),
             (Self::SKIP, "skip"),
-            (Self::PRE_RELU, if self.has(Self::SILU) { "before SiLU" } else { "before ReLU" }),
-            (Self::BRANCH, if self.has(Self::SILU) { "after SiLU" } else { "after ReLU" }),
+            (Self::PRE_RELU, before),
+            (Self::BRANCH, after),
             (Self::HIDDEN, "h"),
             (Self::CLASS, "E[q]"),
             (Self::LOGITS, "logits"),
@@ -88,6 +100,8 @@ impl Placement {
             (Self::OPERAND_SUM, "combined operand embedding"),
             (Self::SILU, "SiLU"),
             (Self::AFTER_GAIN, "after residual gain"),
+            (Self::NO_GAIN, "no residual gain"),
+            (Self::SWIGLU, "SwiGLU"),
         ];
         let enabled: Vec<_> = sites
             .iter()

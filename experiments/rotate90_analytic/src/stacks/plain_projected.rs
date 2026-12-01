@@ -1,4 +1,4 @@
-//! A projected stack in plain Rust FP64: `score` with four tiles and the gradients of
+//! A projected stack in plain Rust FP64: `score` of the projected layouts and the gradients of
 //! `train_projected`. The factors of every product of the forward pass are rounded to BF16, and
 //! the backward pass takes them unrounded. It shares no code with the kernels.
 use super::plain::{Gradient, Plain, W, adjoint, factor, norm};
@@ -6,19 +6,16 @@ use crate::Placement;
 use crate::data::{P, Row};
 use kernite_cuda::bf16;
 
-/// Columns between the projections.
-const H: usize = 2 * W;
-/// Weights of a layer: Up, 32 by 64, and Down, 64 by 32, row by row.
-const LAYER: usize = 2 * W * H;
-
 /// What a layer keeps for its backward pass.
 struct Layer {
     x: Vec<f64>,
     inv_x: f64,
     n: Vec<f64>,
-    /// The inner columns before and after the activation, including the optional norms.
+    /// The inner columns before and after the activation, including the optional norms. The columns
+    /// before it are the gate's in SwiGLU, which has the value's as well.
     pre: Vec<f64>,
     inv_pre: f64,
+    value: Option<(Vec<f64>, f64)>,
     act: Vec<f64>,
     inv_act: f64,
     /// The output of Down after its norm.
@@ -47,7 +44,10 @@ pub(super) struct Turn {
 /// The weights of a mask, with the matrices row by row.
 pub(super) struct Projected<'a> {
     words: Plain<'a>,
+    /// Up, 32 by `hidden`, which is the gate and then the value in SwiGLU, and Down, `hidden` by 32,
+    /// of every layer.
     matrices: &'a [f32],
+    hidden: usize,
     depth: usize,
     exact: bool,
     /// Factors that are rounded to the other side of them.
@@ -58,11 +58,14 @@ pub(super) struct Projected<'a> {
 
 impl<'a> Projected<'a> {
     pub fn new(mask: Placement, weights: &'a [f32], depth: usize) -> Self {
-        assert_eq!(weights.len(), P * W + depth * LAYER);
         let (words, matrices) = weights.split_at(P * W);
+        let projections = if mask.has(Placement::SWIGLU) { 3 } else { 2 };
+        let hidden = matrices.len() / (depth * projections * W);
+        assert_eq!(matrices.len(), depth * projections * W * hidden);
         Self {
             words: Plain::new(mask, words, 0),
             matrices,
+            hidden,
             depth,
             exact: false,
             turns: Vec::new(),
@@ -127,42 +130,76 @@ impl<'a> Projected<'a> {
         self.words.mask.has(site)
     }
 
-    fn up(&self, layer: usize, channel: usize, column: usize) -> f64 {
-        f64::from(self.matrices[layer * LAYER + channel * H + column])
+    /// Up matrices of a layer.
+    fn ups(&self) -> usize {
+        if self.on(Placement::SWIGLU) { 2 } else { 1 }
+    }
+
+    /// Weights of a layer.
+    fn layer_weights(&self) -> usize {
+        (self.ups() + 1) * W * self.hidden
+    }
+
+    /// The place of a weight in its layer.
+    fn up_place(&self, which: usize, channel: usize, column: usize) -> usize {
+        (which * W + channel) * self.hidden + column
+    }
+
+    fn down_place(&self, column: usize, channel: usize) -> usize {
+        self.ups() * W * self.hidden + column * W + channel
+    }
+
+    fn up(&self, layer: usize, which: usize, channel: usize, column: usize) -> f64 {
+        let place = self.up_place(which, channel, column);
+        f64::from(self.matrices[layer * self.layer_weights() + place])
     }
 
     fn down(&self, layer: usize, column: usize, channel: usize) -> f64 {
-        f64::from(self.matrices[layer * LAYER + W * H + column * W + channel])
+        let place = self.down_place(column, channel);
+        f64::from(self.matrices[layer * self.layer_weights() + place])
+    }
+
+    /// The inner columns of an Up matrix, after their norm, and the inverse of it.
+    fn inner(&self, layer: usize, which: usize, n: &[f64]) -> (Vec<f64>, f64) {
+        let columns: Vec<f64> = (0..self.hidden)
+            .map(|j| {
+                (0..W)
+                    .map(|k| {
+                        self.at(layer, Kind::Normalized, k, n[k])
+                            * self.factor(self.up(layer, which, k, j))
+                    })
+                    .sum()
+            })
+            .collect();
+        norm(&columns, self.on(Placement::PRE_RELU))
     }
 
     fn embedding(&self, row: Row) -> (Vec<f64>, f64) {
         norm(&self.words.embedding(row), self.on(Placement::OPERAND_SUM))
     }
 
+    /// The multiplier of the write of the FFN.
+    fn gain(&self, scale: f64) -> f64 {
+        if self.on(Placement::NO_GAIN) { 1.0 } else { scale }
+    }
+
     fn layer(&self, layer: usize, x: &[f64], scale: f64) -> (Layer, Vec<f64>) {
+        let scale = self.gain(scale);
         let (ffn, skip) = (self.on(Placement::FFN_INPUT), self.on(Placement::SKIP));
         let (normalized, inv_x) = norm(x, ffn || skip);
         let n = if ffn { normalized.clone() } else { x.to_vec() };
-        let pre: Vec<f64> = (0..H)
-            .map(|j| {
-                (0..W)
-                    .map(|k| {
-                        self.at(layer, Kind::Normalized, k, n[k])
-                            * self.factor(self.up(layer, k, j))
-                    })
-                    .sum()
-            })
-            .collect();
-        let (pre, inv_pre) = norm(&pre, self.on(Placement::PRE_RELU));
-        let activated: Vec<f64> = if self.on(Placement::SILU) {
-            pre.iter().map(|&x| x / (1.0 + (-x).exp())).collect()
-        } else {
-            pre.iter().map(|v| v.max(0.0)).collect()
+        let (pre, inv_pre) = self.inner(layer, 0, &n);
+        let value = self.on(Placement::SWIGLU).then(|| self.inner(layer, 1, &n));
+        let silu = |x: f64| x / (1.0 + (-x).exp());
+        let activated: Vec<f64> = match &value {
+            Some((value, _)) => pre.iter().zip(value).map(|(&x, v)| silu(x) * v).collect(),
+            None if self.on(Placement::SILU) => pre.iter().map(|&x| silu(x)).collect(),
+            None => pre.iter().map(|v| v.max(0.0)).collect(),
         };
         let (act, inv_act) = norm(&activated, self.on(Placement::BRANCH));
         let write: Vec<f64> = (0..W)
             .map(|o| {
-                (0..H)
+                (0..self.hidden)
                     .map(|i| {
                         self.at(layer, Kind::Rectified, i, act[i])
                             * self.factor(self.down(layer, i, o))
@@ -199,6 +236,7 @@ impl<'a> Projected<'a> {
             n,
             pre,
             inv_pre,
+            value,
             act,
             inv_act,
             write,
@@ -222,7 +260,7 @@ impl<'a> Projected<'a> {
     /// the rows of E that the keys are, and at the sum of the operands of each row.
     pub fn gradient(&self, rows: &[Row], scale: f64) -> Gradient {
         let mut gradient = Gradient {
-            matrices: vec![0.0; self.depth * LAYER],
+            matrices: vec![0.0; self.depth * self.layer_weights()],
             keys: vec![0.0; P * W],
             draws: Vec::with_capacity(rows.len() * W),
             scale: Vec::new(),
@@ -246,14 +284,15 @@ impl<'a> Projected<'a> {
                 if let Some((normalized, inverse)) = &kept.post {
                     g = adjoint(&g, normalized, *inverse, true);
                 }
-                let matrices = &mut gradient.matrices[layer * LAYER..][..LAYER];
+                let weights = self.layer_weights();
+                let matrices = &mut gradient.matrices[layer * weights..][..weights];
                 let mut d = if let Some((normalized, inverse)) = &kept.gain {
                     adjoint(&g, normalized, *inverse, true)
                 } else {
                     g.clone()
                 };
                 for value in &mut d {
-                    *value *= scale;
+                    *value *= self.gain(scale);
                 }
                 let dwrite = adjoint(
                     &d,
@@ -261,16 +300,34 @@ impl<'a> Projected<'a> {
                     kept.inv_write,
                     self.on(Placement::DOWN_OUTPUT),
                 );
-                let mut dact = vec![0.0; H];
-                for i in 0..H {
+                let mut dact = vec![0.0; self.hidden];
+                for i in 0..self.hidden {
                     for o in 0..W {
                         dact[i] += dwrite[o] * self.down(layer, i, o);
-                        matrices[W * H + i * W + o] += kept.act[i] * dwrite[o];
+                        matrices[self.down_place(i, o)] += kept.act[i] * dwrite[o];
                     }
                 }
                 let mut d = adjoint(&dact, &kept.act, kept.inv_act, self.on(Placement::BRANCH));
+                // The gradients at the outputs of the Up matrices.
+                let mut dvalue = None;
+                if let Some((value, inverse)) = &kept.value {
+                    let at_value: Vec<f64> = d
+                        .iter()
+                        .zip(&kept.pre)
+                        .map(|(d, &x)| d * x / (1.0 + (-x).exp()))
+                        .collect();
+                    dvalue = Some(adjoint(
+                        &at_value,
+                        value,
+                        *inverse,
+                        self.on(Placement::PRE_RELU),
+                    ));
+                    for (d, v) in d.iter_mut().zip(value) {
+                        *d *= v;
+                    }
+                }
                 for (d, &x) in d.iter_mut().zip(&kept.pre) {
-                    if self.on(Placement::SILU) {
+                    if self.on(Placement::SILU) || self.on(Placement::SWIGLU) {
                         let p = 1.0 / (1.0 + (-x).exp());
                         *d *= p * (1.0 + x * (1.0 - p));
                     } else if x <= 0.0 {
@@ -279,10 +336,12 @@ impl<'a> Projected<'a> {
                 }
                 let dpre = adjoint(&d, &kept.pre, kept.inv_pre, self.on(Placement::PRE_RELU));
                 let mut dn = vec![0.0; W];
-                for k in 0..W {
-                    for j in 0..H {
-                        dn[k] += dpre[j] * self.up(layer, k, j);
-                        matrices[k * H + j] += kept.n[k] * dpre[j];
+                for (which, dinner) in [Some(dpre), dvalue].into_iter().flatten().enumerate() {
+                    for k in 0..W {
+                        for j in 0..self.hidden {
+                            dn[k] += dinner[j] * self.up(layer, which, k, j);
+                            matrices[self.up_place(which, k, j)] += kept.n[k] * dinner[j];
+                        }
                     }
                 }
                 g = self.words.input_adjoint(&g, &dn, &kept.x, kept.inv_x);
@@ -339,7 +398,7 @@ impl Projected<'_> {
             tasks.into_iter().map(|t| t.join().unwrap()).collect()
         });
         let mut total = Gradient {
-            matrices: vec![0.0; self.depth * LAYER],
+            matrices: vec![0.0; self.depth * self.layer_weights()],
             keys: vec![0.0; P * W],
             draws: Vec::new(),
             scale: Vec::new(),
@@ -413,4 +472,59 @@ impl Projected<'_> {
             .flat_map(|q| norm(&self.words.word(q), self.on(Placement::CLASS)).0)
             .collect()
     }
+}
+
+/// The FP64 gradients against central differences of the FP64 loss, with factors that nothing rounds,
+/// for every activation, each site alone, all of them, and all but one.
+#[test]
+fn projected_gradient_matches_central_differences() {
+    const DEPTH: usize = 2;
+    const HIDDEN: usize = 12;
+    let rows = super::plain::rows(4, 3);
+    let scale = 0.5;
+    let sites: Vec<u16> = (0..15)
+        .map(|bit| 1 << bit)
+        .filter(|&bit| bit != Placement::SILU)
+        .collect();
+    let all: u16 = sites.iter().sum();
+    let mut rng = super::plain::Rng(21);
+    let mut worst = 0.0f64;
+    for activation in [0, Placement::SILU, Placement::SWIGLU] {
+        let projections = if activation == Placement::SWIGLU { 3 } else { 2 };
+        let length = P * W + DEPTH * projections * W * HIDDEN;
+        let weights: Vec<f32> = (0..length)
+            .map(|_| ((rng.next() >> 40) as f32 / 8_388_608.0 - 1.0) * 0.6)
+            .collect();
+        let masks = sites
+            .iter()
+            .flat_map(|site| [*site, all - site])
+            .chain([0, all]);
+        for mask in masks.map(|mask| Placement(mask | activation)) {
+            let plain = Projected::new(mask, &weights, DEPTH).exact();
+            let gradient = plain.gradient(&rows, scale);
+            let mut got = plain.words.e_gradient(&rows, &gradient);
+            got.extend(&gradient.matrices);
+            let size = got.iter().fold(0.0f64, |m, g| m.max(g.abs()));
+            let loss = |weights: &[f32]| {
+                let plain = Projected::new(mask, weights, DEPTH).exact();
+                rows.iter().map(|&row| plain.score(row, scale).0).sum::<f64>() / rows.len() as f64
+            };
+            // Words of the batch, and weights of every matrix of every layer.
+            let word = (rows[0][0] as usize) * W + 5;
+            let matrices = (0..DEPTH * projections).map(|m| P * W + m * W * HIDDEN);
+            for place in [word].into_iter().chain(matrices.map(|at| at + 37)) {
+                let mut moved = weights.clone();
+                let step = 1.0 / 4096.0;
+                moved[place] = weights[place] + step;
+                let (above, up) = (loss(&moved), f64::from(moved[place]));
+                moved[place] = weights[place] - step;
+                let (below, down) = (loss(&moved), f64::from(moved[place]));
+                let want = (above - below) / (up - down);
+                let error = (got[place] - want).abs() / size.max(1e-9);
+                worst = worst.max(error);
+                assert!(error < 1e-3, "mask {}, weight {place}: {} {want}", mask.0, got[place]);
+            }
+        }
+    }
+    println!("central differences: worst {worst:.1e} of the largest gradient");
 }

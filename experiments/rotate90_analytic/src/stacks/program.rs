@@ -20,6 +20,7 @@ pub mod kernels {
     const OPERAND_SUM: u32 = 1 << 11;
     const USE_SILU: u32 = 1 << 12;
     const AFTER_GAIN: u32 = 1 << 13;
+    const NO_GAIN: u32 = 1 << 14;
     /// Set in a mask once its slot has finished.
     pub const DONE: u32 = 1 << 31;
 
@@ -889,6 +890,13 @@ pub mod kernels {
         setp.ne.u32(p, b, 0);
     }
 
+    /// The multiplier of the FFN write: the residual gain, or 1 in a mask without it.
+    fn residual_gain(gain: f32, scale: f32, mask: u32) {
+        let off: pred;
+        flag::<{ NO_GAIN }>(off, mask);
+        selp.f32(gain, 1.0, scale, off);
+    }
+
     /// Whether the mask has the other activation than the instance: the slot is the other's.
     fn other_activation<const SILU_ON: bool>(other: pred, mask: u32) {
         let b: u32;
@@ -1319,6 +1327,8 @@ pub mod kernels {
             flag::<{ OPERAND_SUM }>(sum_on, mask);
             normalize_rows(x, sum_on, channel_mean);
         }
+        let gain: f32;
+        residual_gain(gain, scale, mask);
 
         note("the layers: the norm, the product, ReLU, the norms, the residual");
         let more: pred;
@@ -1331,7 +1341,7 @@ pub mod kernels {
             projected_forward::<SILU_ON>(
                 x,
                 layer_at,
-                scale,
+                gain,
                 x_on,
                 ffn,
                 skip,
@@ -3358,6 +3368,8 @@ pub mod kernels {
         flag::<{ AFTER_GAIN }>(gain_on, mask);
         flag::<{ POST_ADD }>(post_on, mask);
         flag::<{ OPERAND_SUM }>(sum_on, mask);
+        let gain: f32;
+        residual_gain(gain, scale, mask);
 
         note("what the kernel reads and writes, and its buffers in shared memory");
         let (num_at, den_at, key_at, kt0, layer0, rows0, draws0, half_rows, from_slot): (
@@ -3435,7 +3447,7 @@ pub mod kernels {
             projected_forward::<SILU_ON>(
                 x,
                 layer_at,
-                scale,
+                gain,
                 x_on,
                 ffn,
                 skip,
@@ -3582,7 +3594,7 @@ pub mod kernels {
             rows,
             layer_at,
             second,
-            scale,
+            gain,
             x_on,
             ffn,
             skip,

@@ -5,6 +5,7 @@
 use super::kernels::{covering_masks, projected_stacks};
 use super::*;
 use crate::activations::Activation;
+use crate::stacks::plain::Gradient;
 use crate::stacks::plain_projected::Projected;
 use crate::stacks::reference;
 use crate::stress::{Guarded, Rng as Draw, finite, hostile, rows_of, same};
@@ -120,7 +121,7 @@ fn assert_bf16_words(got: u32, want: u32, name: &str) {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_tile_fragments() -> Result<()> {
-    let masks = masks_of(10);
+    let masks = masks_of(15);
     let (mut stacks, _, _) = projected_stacks(&masks, 2)?;
     let packed = hostile(77, stacks.length * masks.len());
     stacks.params.write(&packed)?;
@@ -160,7 +161,7 @@ fn state_bits(stacks: &Stacks) -> Result<Vec<Vec<u32>>> {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_the_same_bits_in_every_run() -> Result<()> {
-    let masks = masks_of(10);
+    let masks = masks_of(15);
     for count in [48, 256, 260, 512] {
         let mut first: Option<Vec<Vec<u32>>> = None;
         for run in 0..6 {
@@ -249,6 +250,10 @@ const SCORE: f64 = 4.0 * f32::EPSILON as f64;
 const FLOOR: f64 = 1e-30;
 /// How near a factor is to where its rounding turns, as a part of the RMS of the factors beside it.
 const TURN: f64 = 1e-4;
+/// What the sums over the batch may be off by.
+const SUMS: f64 = 1e-4;
+/// As many ways to turn factors of a row are followed.
+const WAYS: usize = 64;
 /// As many turns may explain a row.
 const TURNS: usize = 4;
 
@@ -278,31 +283,34 @@ impl Report {
             }
             let share = 1.0 / batch.len() as f64;
             let alone = plain().gradient(&[row], scale);
-            // A turn at a time, the one that leaves the least, as long as it leaves less.
-            let near = plain().turns(row, scale, TURN);
-            let mut taken = Vec::new();
-            let mut best = (straight, plain().gradient(&[row], scale));
-            while best.0 > allowed && taken.len() < TURNS {
-                let next = near
-                    .iter()
-                    .filter(|turn| !taken.contains(*turn))
-                    .map(|&turn| {
-                        let mut all = taken.clone();
-                        all.push(turn);
-                        let other = plain().turned(&all).gradient(&[row], scale);
-                        let draws: Vec<f64> = other.draws.iter().map(|v| v * share).collect();
-                        (relative(got, &draws), turn, other)
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
-                match next {
-                    Some((error, turn, other)) if error < best.0 => {
-                        taken.push(turn);
-                        best = (error, other);
-                    }
-                    _ => break,
+            // A turn at a time after each of the ways that leave the least. A factor may be near the number
+            // where it turns only once another has turned.
+            let mut ways = vec![(straight, Vec::new())];
+            for _ in 0..TURNS {
+                if ways[0].0 <= allowed {
+                    break;
                 }
+                let mut longer: Vec<_> = ways
+                    .iter()
+                    .flat_map(|(_, taken)| {
+                        let near = plain().turned(taken).turns(row, scale, TURN);
+                        let more = near.into_iter().filter(|turn| !taken.contains(turn));
+                        more.map(|turn| {
+                            let all: Vec<_> = taken.iter().copied().chain([turn]).collect();
+                            let other = plain().turned(&all).gradient(&[row], scale);
+                            let draws: Vec<f64> = other.draws.iter().map(|v| v * share).collect();
+                            (relative(got, &draws), all)
+                        })
+                        .collect::<Vec<_>>()
+                    })
+                    .collect();
+                longer.extend(ways);
+                longer.sort_by(|a, b| a.0.total_cmp(&b.0));
+                longer.truncate(WAYS);
+                ways = longer;
             }
-            let (error, other) = best;
+            let (error, taken) = ways.swap_remove(0);
+            let other = plain().turned(&taken).gradient(&[row], scale);
             if error <= allowed {
                 turned += 1;
                 largest = largest.max(error / allowed);
@@ -318,9 +326,54 @@ impl Report {
                 unexplained.push((r, error));
             }
         }
-        let error = relative(matrices, &want.matrices)
-            .max(relative(keys, &want.keys))
-            .max(relative(operands, &want.draws));
+        let off = |want: &Gradient| {
+            relative(matrices, &want.matrices)
+                .max(relative(keys, &want.keys))
+                .max(relative(operands, &want.draws))
+        };
+        // Where the scores are near 0, the gradient at the last hidden state does not depend on it, so a
+        // factor of the last layer that turns is in the sums and in no row's draws. One more turn at a
+        // time, of any row, that leaves the sums the nearest.
+        let mut error = off(&want);
+        for _ in 0..TURNS {
+            if error <= SUMS {
+                break;
+            }
+            let share = 1.0 / batch.len() as f64;
+            let mut best: Option<(f64, Gradient)> = None;
+            for (r, &row) in batch.iter().enumerate() {
+                let alone = plain().gradient(&[row], scale);
+                for turn in plain().turns(row, scale, TURN) {
+                    let other = plain().turned(&[turn]).gradient(&[row], scale);
+                    let mut moved = Gradient {
+                        matrices: want.matrices.clone(),
+                        keys: want.keys.clone(),
+                        draws: want.draws.clone(),
+                        scale: Vec::new(),
+                        loss: want.loss,
+                    };
+                    let swap = |all: &mut [f64], from: &[f64], to: &[f64]| {
+                        for ((all, from), to) in all.iter_mut().zip(from).zip(to) {
+                            *all += (to - from) * share;
+                        }
+                    };
+                    swap(&mut moved.matrices, &alone.matrices, &other.matrices);
+                    swap(&mut moved.keys, &alone.keys, &other.keys);
+                    swap(&mut moved.draws[r * W..][..W], &alone.draws, &other.draws);
+                    let error = off(&moved);
+                    if best.as_ref().is_none_or(|(least, _)| error < *least) {
+                        best = Some((error, moved));
+                    }
+                }
+            }
+            match best {
+                Some((less, moved)) if less < error => {
+                    turned += 1;
+                    (error, want) = (less, moved);
+                }
+                _ => break,
+            }
+        }
         Self {
             turned,
             row: largest,
@@ -334,7 +387,7 @@ impl Report {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_train_projected() -> Result<()> {
-    let masks = masks_of(10);
+    let masks = masks_of(15);
     let depth = 2;
     let (mut worst, mut worst_row, mut turned) = (0.0f64, 0.0f64, 0);
     for (round, (e, matrices)) in [(1.0f32, 1.0f32), (1e-4, 1.0), (1.0, 4.0), (30.0, 0.2)]
@@ -402,7 +455,7 @@ fn gpu_stress_train_projected() -> Result<()> {
                 worst = worst.max(report.error);
                 worst_row = worst_row.max(report.row);
                 assert!(
-                    report.unexplained.is_empty() && report.error < 1e-4,
+                    report.unexplained.is_empty() && report.error <= SUMS,
                     "mask {} at E {e}, matrices {matrices}, {count} rows: {:.1e}, rows {:?}",
                     masks[slot],
                     report.error,
@@ -474,7 +527,7 @@ fn gpu_stress_train_square() -> Result<()> {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_scores() -> Result<()> {
-    let masks = masks_of(10);
+    let masks = masks_of(15);
     let depth = 2;
     let mut worst = 0.0f64;
     for (e, matrices) in [(1.0f32, 1.0f32), (1e-3, 1.0), (1.0, 4.0), (4.0, 0.2)] {
@@ -867,3 +920,5 @@ fn gpu_stress_square_scores() -> Result<()> {
     println!("score, square: worst error of 32 losses {worst:.1e}");
     Ok(())
 }
+
+

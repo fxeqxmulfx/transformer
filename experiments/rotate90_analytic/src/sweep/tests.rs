@@ -34,7 +34,7 @@ fn gpu_projected_sweep_enumerates_every_mask() -> Result<()> {
 fn projected_grid_pairs_activations_with_joint_input_only() {
     let relu = depth::projected_grid_masks(0);
     let silu = depth::projected_grid_masks(Placement::SILU);
-    assert_eq!(relu.len(), 2048);
+    assert_eq!(relu.len(), 4096);
     assert_eq!(silu.len(), relu.len());
     assert!(relu.windows(2).all(|pair| pair[0] < pair[1]));
     let input = Placement::NUMERATOR | Placement::DENOMINATOR;
@@ -42,8 +42,8 @@ fn projected_grid_pairs_activations_with_joint_input_only() {
         assert_eq!(r & (input | Placement::SILU), 0);
         assert_eq!(s, r | Placement::SILU);
     }
-    for bit in [Placement::OPERAND_SUM, Placement::AFTER_GAIN] {
-        assert_eq!(relu.iter().filter(|&&mask| mask & bit != 0).count(), 1024);
+    for bit in [Placement::OPERAND_SUM, Placement::AFTER_GAIN, Placement::NO_GAIN] {
+        assert_eq!(relu.iter().filter(|&&mask| mask & bit != 0).count(), 2048);
     }
 }
 
@@ -59,6 +59,7 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
                 activation | Placement::OPERAND_SUM,
                 activation | Placement::AFTER_GAIN,
                 activation | Placement::POST_ADD | Placement::OPERAND_SUM | Placement::AFTER_GAIN,
+                activation | Placement::NO_GAIN,
             ];
             let run = dir.join(format!("d{depth}-a{activation}"));
             let train = || {
@@ -71,14 +72,16 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
                     .lines()
                     .next()
                     .unwrap()
-                    .ends_with(",post_add,operand_sum,silu,after_gain")
+                    .ends_with(",post_add,operand_sum,silu,after_gain,no_gain")
             );
             assert_eq!(summary.lines().count(), 1 + masks.len());
             assert!(fs::read_to_string(run.join("protocol.txt"))?.contains("save_checkpoints=false"));
             for mask in masks {
                 let case = run.join(format!("case-{mask:03}"));
                 assert!(!case.join("best.f32").exists());
-                assert_eq!(report::read_stack_result(&case, 2, None, true, 10)?.step, 2);
+                let stats = report::read_stack_result(&case, 2, None, true, 10)?;
+                // A stack without the gain may leave FP32 in its first updates.
+                assert!(stats.step == 2 || (mask & Placement::NO_GAIN != 0 && stats.nonfinite_at.is_some()));
             }
             train()?;
             assert_eq!(fs::read_to_string(run.join("summary.csv"))?, summary);
@@ -514,11 +517,11 @@ fn gpu_depth_mask_selection_binds_scale_and_masks() -> Result<()> {
 fn gpu_depth_queue_stops_masks_that_are_right_everywhere() -> Result<()> {
     let dir = test_directory()?;
     let layers: NonZeroU16 = 1u16.try_into()?;
-    const CAP: u32 = 400;
-    // Masks 12 and 6 answer everything before update 400 with the current kernels.
-    depth::run_queue(layers, 11, CAP, &dir, 6..14)?;
+    const CAP: u32 = 600;
+    // Mask 68 answers everything at update 535 with the current kernels.
+    depth::run_queue(layers, 11, CAP, &dir, 64..72)?;
     let mut early = 0;
-    for mask in 6..14 {
+    for mask in 64..72 {
         let case = dir.join(format!("case-{mask:03}"));
         let parameters = Width::FULL.parameters(usize::from(layers.get()));
         let stats = report::read_stack_result(&case, CAP, Some(parameters), true, 1)?;

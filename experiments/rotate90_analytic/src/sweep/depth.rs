@@ -216,19 +216,15 @@ pub(super) fn run_projected(
     if !(1..=i32::MAX as u32).contains(&cap) {
         return Err("expected a positive update budget within the AdamW exponent range".into());
     }
-    let extended = masks
-        .last()
-        .is_some_and(|&mask| mask >= Placement::PROJECTED_COUNT);
-    let after_gain = masks.iter().any(|&mask| Placement(mask).has(Placement::AFTER_GAIN));
+    let columns = report::projected_columns(masks);
     let layout = stacks::Layout::Projected64;
     let (version, score_every, forward) = if fused {
         (
-            if after_gain {
-                "rotate90-capri-projected-fused-v5"
-            } else if extended {
-                "rotate90-capri-projected-fused-v4"
-            } else {
-                "rotate90-capri-projected-fused-v3"
+            match columns.len() {
+                1 => "rotate90-capri-projected-fused-v3",
+                4 => "rotate90-capri-projected-fused-v4",
+                5 => "rotate90-capri-projected-fused-v5",
+                _ => "rotate90-capri-projected-fused-v6",
             },
             layout.score_every(),
             "tensor-core-bf16",
@@ -251,7 +247,7 @@ pub(super) fn run_projected(
             depth: Some(depth),
             width: Width::FULL,
             projected_width: Some(ffn_width),
-            projected_columns: report::projected_columns(extended, after_gain),
+            projected_columns: columns,
             save_checkpoints,
             total: masks.len().try_into()?,
             optimizer: report::adamw_description(OPTIMIZER),

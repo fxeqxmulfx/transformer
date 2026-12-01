@@ -146,21 +146,24 @@ fn read_curve(
     Ok(stats)
 }
 
-pub(super) fn projected_columns(extended: bool, after_gain: bool) -> &'static [(&'static str, u16)] {
+/// The columns of a projected sweep beyond the nine-bit sites, up to the last bit that a mask has.
+pub(super) fn projected_columns(masks: &[u16]) -> &'static [(&'static str, u16)] {
     const COLUMNS: &[(&str, u16)] = &[
         ("down_output", Placement::DOWN_OUTPUT),
         ("post_add", Placement::POST_ADD),
         ("operand_sum", Placement::OPERAND_SUM),
         ("silu", Placement::SILU),
         ("after_gain", Placement::AFTER_GAIN),
+        ("no_gain", Placement::NO_GAIN),
     ];
-    if after_gain {
-        COLUMNS
-    } else if extended {
-        &COLUMNS[..COLUMNS.len() - 1]
-    } else {
-        &COLUMNS[..1]
-    }
+    // The three sites from `POST_ADD` came together.
+    let count = match masks.iter().fold(0, |all, mask| all | mask) {
+        all if all >= Placement::NO_GAIN => 6,
+        all if all >= Placement::AFTER_GAIN => 5,
+        all if all >= Placement::POST_ADD => 4,
+        _ => 1,
+    };
+    &COLUMNS[..count]
 }
 
 pub(super) fn summary(
