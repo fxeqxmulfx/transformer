@@ -2,6 +2,7 @@ module
 
 public import Transformer.Rotate90.Scale.ProjectedFirstNine
 public import Transformer.Rotate90.Scale.ProjectedOperandSumNorm
+import Mathlib.Data.Nat.Bitwise
 
 /-!
 # The joint forward pass selected by steps 1–10
@@ -59,6 +60,34 @@ theorem projectedFirstTen_forward {K V : Type*} [Fintype K] [Fintype V]
 /-- An admissible first-nine mask with the native operand-sum bit clear. -/
 def firstTenGridMask (mask : ℕ) : Prop :=
   firstNineGridMask mask ∧ mask &&& 2048 = 0
+
+/-- Steps 1–10 of “Normalization order and residual scaling” leave just the
+two RMSNorm bits on either side of ReLU. The native mask therefore has
+exactly four possible values. -/
+theorem firstTenGridMask_iff (mask : ℕ) :
+    firstTenGridMask mask ↔ mask = 643 ∨ mask = 659 ∨ mask = 675 ∨ mask = 691 := by
+  constructor
+  · rintro ⟨⟨⟨⟨hbound, hrelu, _, hseven⟩, hrows⟩, hffn⟩, hsum⟩
+    have hlayout : (65535 : ℕ) =
+        (4096 ||| 32768) ||| firstSevenBitMask ||| 131 ||| 4 ||| 2048 ||| 16 ||| 32 := by
+      decide
+    have hform : mask = 643 ||| (mask &&& 16) ||| (mask &&& 32) := by
+      calc
+        mask = mask &&& 65535 := (Nat.and_two_pow_sub_one_of_lt_two_pow (n := 16) hbound).symm
+        _ = _ := by
+          simp only [hlayout, Nat.and_or_distrib_left, hrelu, hseven, hrows, hffn, hsum]
+          rfl
+    have h16 : mask &&& 16 = (mask.testBit 4).toNat * 16 := Nat.and_two_pow mask 4
+    have h32 : mask &&& 32 = (mask.testBit 5).toNat * 32 := Nat.and_two_pow mask 5
+    rw [h16, h32] at hform
+    cases h4 : mask.testBit 4 <;> cases h5 : mask.testBit 5 <;> simp only [h4, h5] at hform
+    · exact Or.inl (hform.trans (by decide))
+    · exact Or.inr (Or.inr (Or.inl (hform.trans (by decide))))
+    · exact Or.inr (Or.inl (hform.trans (by decide)))
+    · exact Or.inr (Or.inr (Or.inr (hform.trans (by decide))))
+  · rintro (rfl | rfl | rfl | rfl) <;>
+      unfold firstTenGridMask firstNineGridMask firstEightGridMask firstSevenGridMask <;>
+      decide
 
 /-- Decode all ten selected settings in a retained ReLU mask. -/
 theorem firstTenGridMask_settings (depth : ℕ+) {mask : ℕ} (hm : firstTenGridMask mask) :

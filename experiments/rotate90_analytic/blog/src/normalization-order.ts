@@ -19,7 +19,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one residual update through Rotate90 and compare each switch across the full modular-division sweep.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 25,
+  minutes: 26,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -78,6 +78,7 @@ export const normalizationOrder: Article = {
         "Can that change the model's answer? Take a width-32, depth-32 model with gain 1/8 and a tied embedding table. Token 0 has the first coordinate vector e₁, token 2 has the second coordinate vector e₂, and every other row is zero. The input 0 / 1 starts at e₁. Let the first 31 blocks write zero and let the last block write 2e₂ before scale. The skip carries e₁ and the scaled write is ¼e₂. With RMSNorm after scale off, token 0 scores 1 and token 2 scores ¼.",
         "With the node on, only one of the 32 coordinates in the write is nonzero, so its squared RMS is (¼)²/32 = 1/512. RMSNorm divides that write by √(1/512 + 10⁻⁵). The tied readout gives token 2 a score of (¼)/√(1/512 + 10⁻⁵) ≈ 5.64. The skip still gives token 0 a score of 1, and all other scores are zero. Token 2 now wins.",
         "For any input to a block, the normalized write's squared RMS is below 1 because ε is positive. The example shows why a cap on the write's RMS can still let a small write overtake the skip at readout. In the full sweep, more paired runs reached 100% with this RMSNorm off. We leave it off.",
+        "Within the same sweep, the pairs with depth scaling give 732 perfect runs with this RMSNorm off and 53 with it on. The pairs with unit gain give 51 and 66. Each pair still changes only the normalization after scale.",
       ],
       sources: [{ label: "Lean proof", href: leanProof }],
     },
@@ -159,8 +160,8 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "At a fixed input and weights, the final-state divisor is positive and shared by every class. Thus every score comparison and every tie is preserved. The second coordinate in the example changes the divisor despite contributing nothing to the dot products. Softmax can give the winning answer a different probability.",
         "What if the logits also pass through their own RMSNorm? Keep that setting fixed and let m be the mean of the squares of the raw scores zⱼ. With final-state RMSNorm off, each output score is zⱼ/√(ε + m). With it on, the logits enter the second RMSNorm as zⱼ/d, with mean square m/d². The two divisors multiply to d√(ε + m/d²) = √(εd² + m). The output is therefore zⱼ/√(εd² + m). Both denominators are positive, so this case also preserves the ordering. The final-state divisor persists in the epsilon term.",
-        "At 1,000 updates, more runs reach 100% with final-state RMSNorm on across the full sweep. In the matched pair with mask 675, turning on bit 64 gives mask 739. Mask 675 reaches 100% in eight of nine runs and 739 in three. That makes the choice hard to settle from the short sweep.",
-        "For the follow-up we keep the 64 ReLU masks compatible with steps 1–6 and raise the budget to 10,000 updates. That gives 32 mask pairs, with only bit 64 changing within each pair. The first 32 masks tested at the longer budget have bit 64 clear.",
+        "At 1,000 updates, more runs reach 100% with final-state RMSNorm on across the full sweep. This is the first step where we choose a setting after fixing the preceding steps. Among the 64 ReLU masks compatible with steps 1–6, the off setting gives 126 perfect runs and the on setting gives 76, out of 288 per setting.",
+        "The off setting leads at each depth. The counts with the switch off and on are 63 and 31 at depth 32, 44 and 27 at depth 64, and 19 and 18 at depth 128. Mask 675 reaches 100% in eight of nine runs and its partner 739 in three. We leave bit 64 clear. The 10,000-update follow-up reported here covers the 32 masks with that bit clear.",
       ],
       sources: [{ label: "Lean proof", href: leanFinalState }],
     },
@@ -169,15 +170,23 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Take the input 0 / 1. Give token 0 the embedding (2, 0), token 1 the zero row, and token 2 the row (3, 3). All other rows are zero. Suppose the residual blocks write zero, so the state arriving at the readout is (2, 0). Token 0 scores 4 and token 2 scores 6. Which token wins if we normalize each row whenever we read it?",
         "Write Ē[t] for the row E[t] divided by √(RMS(E[t])² + ε), with ε = 10⁻⁵. One switch handles all three reads. The model uses Ē[a] for the numerator and quarter-turns Ē[b] for the denominator. Before any optional normalization of the operand sum, the input is Ē[a] + JĒ[b], where J is the quarter-turn. At the readout, the score of candidate q uses Ē[q].",
-        "For the paired runs we flip bits 1, 2 and 128 together. The depth, seed and every other switch are shared within a pair. We count every pair in the full sweep.",
+        "For the paired runs we flip bits 1, 2 and 128 together. The depth, seed and every other switch are shared within a pair. Holding steps 1–6 fixed lets us see how the row comparison changes when we switch final-state RMSNorm.",
       ],
+      table: {
+        caption: "Runs reaching 100% by 1,000 updates with steps 1–6 fixed",
+        headings: ["Final-state RMSNorm", "Raw rows (out of 144)", "Normalized rows (out of 144)"],
+        rows: [
+          ["Off", "48", "78"],
+          ["On", "45", "31"],
+        ],
+      },
       residualComparison: "embeddingRows",
       closingParagraphs: [
         "At a fixed hidden state h, the score of class q becomes ⟨h, E[q]⟩/√(RMS(E[q])² + ε). In words, divide the raw dot product by the divisor of that candidate's row. These divisors can differ across classes.",
         "In the example, the state with the switch on still points along the first axis because the denominator row is zero. The normalized first coordinates of tokens 0 and 2 are 2/√(2 + ε) and 3/√(9 + ε). Squaring and cross-multiplying compares 4(9 + ε) with 9(2 + ε). The first is larger because 18 > 5ε. Both scores multiply these coordinates by the same positive component of the state, so token 0 now wins.",
-        "Across the full sweep through 1,000 updates, more runs reached 100% with raw rows. For the longer comparison we took the 32 masks compatible with steps 1–7. The 16 mask pairs, tested at three depths and three seeds, give 144 pairs of runs.",
-        "In this set, normalized rows reach 100% in 78 runs by update 1,000 and in 123 by update 10,000. The raw rows go from 48 to 118. In the 102 pairs where both runs reach 100%, the normalized run gets there first in 67 pairs, the raw run in 34, and one pair ties.",
-        "We turn on shared embedding-row RMSNorm for step 8. Mask 675 reaches 100% in all nine runs by the extended cutoff. Its raw-row match, mask 544, reaches it in eight.",
+        "The row choice depends on step 7. At 1,000 updates, normalized rows lead with final-state RMSNorm off and raw rows lead with it on. The 10,000-update comparison uses the 32 masks with final-state RMSNorm off.",
+        "At the longer cutoff, normalized rows give 123 perfect runs and raw rows give 118. In the 102 pairs where both runs reach 100%, the normalized run gets there first in 67 pairs, the raw run in 34, and one pair ties.",
+        "With the selected final-state setting, we turn on shared embedding-row RMSNorm. Mask 675 reaches 100% in all nine runs by the extended cutoff. Its raw-row match, mask 544, reaches it in eight.",
       ],
       sources: [
         { label: "Lean proof of the embedding-row effect", href: leanEmbeddingRows },
@@ -196,7 +205,8 @@ export const normalizationOrder: Article = {
         "Let U and D denote Up and Down. With both normalization sites next to ReLU off, the raw branch is w = D ReLU(Ux). Up is linear, so U(x/d) gives (Ux)/d. Because d is positive, ReLU(z/d) = ReLU(z)/d for every coordinate z. Down is linear as well, giving w/d. With unit gain and the other sites off, the two residual sums are x + w and x + w/d.",
         "To see a change in prediction, take the input 0 / 1 with row 0 equal to (2, 0, …), row 2 equal to (0, 2, …), and every other row zero. The first 31 blocks add nothing and the last block is the one above. The tied logits for classes 0 and 2 are 4 and 2 with the switch off. With it on they are 4 and 2/d. Since d² = 4/32 + ε < 1/4 and d is positive, d < 1/2. So 2/d > 4 and class 2 now wins.",
         "At 10,000 updates, the 16 masks compatible with steps 1–8 give 65 perfect runs out of 72 with bit 4 clear and 58 with it set. Normalization just before ReLU gives the same split. The full-sweep gap for that switch is 10 runs, so the input switch ranks first among the remaining choices.",
-        "We leave FFN-input RMSNorm off. Mask 675 reaches 100% in nine of nine runs by 10,000 updates. Mask 679, which adds only bit 4, reaches it in eight.",
+        "With the normalized rows selected in step 8, the off and on counts are 23 and 23 at depth 32, 22 and 20 at depth 64, and 20 and 15 at depth 128. With raw rows and steps 1–7 fixed, the pooled counts are 58 off and 60 on.",
+        "We leave FFN-input RMSNorm off with the selected row setting. On the three original seeds, mask 675 reaches 100% in nine of nine runs by 10,000 updates. Mask 679, which adds only bit 4, reaches it in eight.",
       ],
       sources: [
         { label: "Lean proof of the FFN-input effect", href: leanFfnInput },
@@ -208,18 +218,28 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Take the input 0 / 1 in a width-32 model. Give token 0 the row (½, 0, …), token 2 the row (0, ½, …), and every other token the zero row. The first 31 blocks add nothing. In the last block, Up copies the positive first coordinate to one ReLU unit, and Down copies that unit to the second coordinate. Keep Down-output RMSNorm on, use the depth-32 gain 1/8, and leave the other normalization sites off apart from the switch we are testing. Which class wins if we normalize the starting state as well?",
         "In general, write u = Ẽ[a] + JẼ[b], where Ẽ is the table as read and J quarter-turns the denominator row. Bit 2048 acts once on this sum. With the bit off the stack starts at u. With it on, the stack starts at u/√(RMS(u)² + ε), with ε = 10⁻⁵. This state supplies both paths of the first block.",
-        "For each training pair, flip only bit 2048 and match the depth, seed and every other switch. The table below counts every pair in the full sweep through 1,000 updates.",
+        "For each training pair, flip only bit 2048 and match the depth, seed and every other switch. The eight masks compatible with steps 1–9 were tested on ten seeds at each depth, giving 120 pairs at the 10,000-update cutoff.",
       ],
+      table: {
+        caption: "Runs reaching 100% by 10,000 updates with steps 1–9 fixed",
+        headings: ["Depth", "Pairs", "Operand-sum RMSNorm off", "Operand-sum RMSNorm on"],
+        rows: [
+          ["32", "40", "40", "36"],
+          ["64", "40", "35", "32"],
+          ["128", "40", "34", "31"],
+          ["All", "120", "109", "99"],
+        ],
+      },
       residualComparison: "operandSum",
       closingParagraphs: [
         "In the example, let R(s) = s/√(ε + s²/32). This is the first coordinate after RMSNorm when the only nonzero coordinate has value s. For input 0 / 1 the denominator row is zero. The stack starts at (s, 0, …), where s is ½ with the switch off and R(½) with it on. The last block's skip keeps s and its normalized Down write adds R(s)/8 on the second coordinate. The tied logits of classes 0 and 2 are half of these coordinates.",
         "For s ≥ 0, R(s) < 8 because ε + s²/32 exceeds (s/8)². Also R(½) > 4 because ε + 1/128 < 1/64. With the switch off, the write R(½)/8 is larger than ½, so class 2 wins. With the switch on, the first coordinate exceeds 4 and the write on the second coordinate is below 1. Class 0 wins.",
-        "We tested the eight masks compatible with steps 1–9 at three depths and five seeds, with a budget of 10,000 updates. Of the 60 matched runs per setting, 56 reached 100% with the switch off and 52 with it on. This is the largest gap among the three remaining switches at that budget. For the two new seeds alone the counts are 23 and 20 out of 24.",
-        "The direct pair is mask 675 with the bit clear and mask 2723 with the bit set. On the two new seeds, 675 reaches 100% in all six runs and 2723 in four. In three of the four pairs where both reach 100%, 2723 gets there first. We select by how often each setting reaches 100% within the budget and leave bit 2048 off.",
+        "The off setting leads at every depth. For the five added seeds alone it gives 53 perfect runs and the on setting gives 47. In the direct pair, mask 675 reaches 100% in 28 of 30 runs and mask 2723 in 27. On the added seeds alone those counts are 13 and 14. The result over all four mask pairs supports leaving bit 2048 off.",
+        "After steps 1–10, the fixed bits that are set add up to 643 = 512 + 128 + 2 + 1. Bits 16 and 32 on either side of ReLU are still free. Adding either, both, or neither to 643 gives exactly the four masks 643, 659, 675 and 691.",
       ],
       sources: [
         { label: "Lean proof of the operand-sum effect", href: leanOperandSum },
-        { label: "Lean proof for steps 1–10 and mask 675", href: leanFirstTen },
+        { label: "Lean proof for steps 1–10 and the four retained masks", href: leanFirstTen },
       ],
     },
   ],
