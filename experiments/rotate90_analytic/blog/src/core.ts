@@ -4,8 +4,7 @@ import type { Topic } from "./articles.ts";
 export type Filter = Topic | "all";
 export type Route =
   | { readonly page: "journal"; readonly filter: Filter }
-  | { readonly page: "article"; readonly id: string }
-  | { readonly page: "saved" };
+  | { readonly page: "article"; readonly id: string };
 
 export const stages = ["input", "projection", "residual"] as const;
 export type Stage = (typeof stages)[number];
@@ -18,16 +17,12 @@ export interface Demo {
 
 export interface State {
   readonly route: Route;
-  readonly saved: readonly string[];
   readonly demo: Demo;
 }
 
 export type Message =
   | { type: "show-journal"; filter?: Filter }
-  | { type: "open-article"; id: string }
-  | { type: "show-saved" }
   | { type: "location-changed"; hash: string }
-  | { type: "toggle-bookmark"; id: string }
   | { type: "set-scale"; scale: Demo["scale"] }
   | { type: "show-stage"; stage: Stage }
   | { type: "play-demo" }
@@ -37,7 +32,6 @@ export type Message =
 const journal: Route = { page: "journal", filter: "all" };
 
 export function routeFromHash(hash: string): Route {
-  if (hash === "#/saved") return { page: "saved" };
   const match = /^#\/(notes|topic)\/([a-z0-9-]+)$/.exec(hash);
   if (!match) return journal;
   const [, kind, name] = match;
@@ -54,23 +48,12 @@ export function routeToHash(route: Route): string {
       return route.filter === "all" ? "#/" : "#/topic/" + route.filter;
     case "article":
       return "#/notes/" + route.id;
-    case "saved":
-      return "#/saved";
   }
 }
 
-export function initialState(hash: string, saved: unknown): State {
-  const bookmarks: string[] = [];
-  if (Array.isArray(saved)) {
-    for (const item of saved) {
-      if (typeof item === "string" && findArticle(item) && !bookmarks.includes(item)) {
-        bookmarks.push(item);
-      }
-    }
-  }
+export function initialState(hash: string): State {
   return {
     route: routeFromHash(hash),
-    saved: bookmarks,
     demo: { scale: 1, stage: "residual", playing: false },
   };
 }
@@ -89,22 +72,8 @@ export function transition(state: State, message: Message): State {
   switch (message.type) {
     case "show-journal":
       return navigate(state, { page: "journal", filter: message.filter ?? "all" });
-    case "show-saved":
-      return navigate(state, { page: "saved" });
-    case "open-article":
-      return findArticle(message.id)
-        ? navigate(state, { page: "article", id: message.id })
-        : state;
     case "location-changed":
       return navigate(state, routeFromHash(message.hash));
-    case "toggle-bookmark":
-      if (!findArticle(message.id)) return state;
-      return {
-        ...state,
-        saved: state.saved.includes(message.id)
-          ? state.saved.filter((id) => id !== message.id)
-          : [...state.saved, message.id],
-      };
     case "set-scale":
       return message.scale === demo.scale ? state : {
         ...state,
@@ -127,10 +96,8 @@ export function transition(state: State, message: Message): State {
   }
 }
 
-export function articlesFor(route: Route, saved: readonly string[]) {
-  if (route.page === "saved") return articles.filter((article) => saved.includes(article.id));
-  if (route.page !== "journal" || route.filter === "all") return articles;
-  return articles.filter((article) => article.topic === route.filter);
+export function articlesFor(filter: Filter) {
+  return filter === "all" ? articles : articles.filter((article) => article.topic === filter);
 }
 
 const gain = 1 / Math.sqrt(512);

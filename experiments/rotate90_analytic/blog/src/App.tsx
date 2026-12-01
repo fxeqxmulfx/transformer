@@ -26,20 +26,6 @@ function Wordmark() {
   );
 }
 
-function Bookmark({ article, saved, send }: { article: Article; saved: boolean; send: Send }) {
-  return (
-    <button
-      className="bookmark"
-      type="button"
-      aria-label={"Bookmark " + article.title}
-      aria-pressed={saved}
-      onClick={() => send({ type: "toggle-bookmark", id: article.id })}
-    >
-      <span className="bookmark-icon" aria-hidden="true" />
-    </button>
-  );
-}
-
 function Byline({ article }: { article: Article }) {
   return (
     <p className="byline">
@@ -50,30 +36,12 @@ function Byline({ article }: { article: Article }) {
   );
 }
 
-function ArticleCard({ article, saved, send }: { article: Article; saved: boolean; send: Send }) {
-  return (
-    <article className="note-card">
-      <div className="note-card-top">
-        <span className="topic">{topics[article.topic]}</span>
-        <Bookmark article={article} saved={saved} send={send} />
-      </div>
-      <h3>
-        <button type="button" className="note-title" onClick={() => send({ type: "open-article", id: article.id })}>
-          {article.title}
-        </button>
-      </h3>
-      <p className="note-lead">{article.lead}</p>
-      <Byline article={article} />
-    </article>
-  );
-}
-
 const journalFilters = ["all", ...(Object.keys(topics) as Topic[])] as const;
 
 function Journal({ state, send }: { state: State; send: Send }) {
   if (state.route.page !== "journal") return null;
   const filter = state.route.filter;
-  const notes = articlesFor(state.route, state.saved);
+  const notes = articlesFor(filter);
   return (
     <section className="journal" aria-labelledby="notes-heading">
       <header className="journal-head">
@@ -105,7 +73,6 @@ function Journal({ state, send }: { state: State; send: Send }) {
             >
               {topics[article.topic]}
             </a>
-            <Bookmark article={article} saved={state.saved.includes(article.id)} send={send} />
           </li>
         ))}
       </ul>
@@ -143,10 +110,7 @@ function Reader({ article, state, send }: { article: Article; state: State; send
         </button>
         <h1>{article.title}</h1>
         <p className="reader-lead">{article.lead}</p>
-        <div className="reader-meta">
-          <Byline article={article} />
-          <Bookmark article={article} saved={state.saved.includes(article.id)} send={send} />
-        </div>
+        <Byline article={article} />
       </header>
       {article.sections.map((section) => {
         const related = section.relatedArticle && findArticle(section.relatedArticle);
@@ -169,27 +133,6 @@ function Reader({ article, state, send }: { article: Article; state: State; send
         );
       })}
     </article>
-  );
-}
-
-function Saved({ state, send }: { state: State; send: Send }) {
-  const notes = articlesFor(state.route, state.saved);
-  return (
-    <section className="saved-page">
-      <h1>Saved notes</h1>
-      {notes.length ? (
-        <div className="note-grid">
-          {notes.map((article) => <ArticleCard key={article.id} article={article} saved send={send} />)}
-        </div>
-      ) : (
-        <div className="empty">
-          <p>Bookmark a note to keep it here.</p>
-          <button className="primary" type="button" onClick={() => send({ type: "show-journal" })}>
-            Browse the journal
-          </button>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -224,21 +167,12 @@ export function App({ store }: { store: Store }) {
             >
               Journal
             </button>
-            <button
-              type="button"
-              aria-current={page === "saved" ? "page" : undefined}
-              onClick={() => send({ type: "show-saved" })}
-            >
-              Saved
-              {state.saved.length > 0 && <span className="saved-count">{state.saved.length}</span>}
-            </button>
           </nav>
         </div>
       </header>
       <main className="site-shell main-content" ref={main} tabIndex={-1}>
         {page === "journal" && <Journal state={state} send={send} />}
         {article && <Reader article={article} state={state} send={send} />}
-        {page === "saved" && <Saved state={state} send={send} />}
       </main>
       <footer className="site-footer">
         <div className="site-shell footer-line">

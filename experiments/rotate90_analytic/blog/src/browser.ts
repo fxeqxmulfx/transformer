@@ -3,23 +3,13 @@ import { initialState, routeToHash } from "./core.ts";
 import type { Route } from "./core.ts";
 import { createStore } from "./store.ts";
 
-const savedKey = "rotate90-field-notes:saved";
-
-function loadSaved(host: Window): unknown {
-  try {
-    return JSON.parse(host.localStorage.getItem(savedKey) ?? "[]") as unknown;
-  } catch {
-    return [];
-  }
-}
-
 function titleFor(route: Route) {
   if (route.page === "article") return findArticle(route.id)?.title + " | Field Notes";
-  return route.page === "saved" ? "Saved notes | Field Notes" : "Field Notes";
+  return "Field Notes";
 }
 
 export function startBrowser(host: Window) {
-  let previous = initialState(host.location.hash, loadSaved(host));
+  let previous = initialState(host.location.hash);
   const store = createStore(previous);
   let timer: number | undefined;
   host.document.title = titleFor(previous.route);
@@ -32,13 +22,6 @@ export function startBrowser(host: Window) {
       }
       host.document.title = titleFor(state.route);
       host.scrollTo(0, 0);
-    }
-    if (state.saved !== previous.saved) {
-      try {
-        host.localStorage.setItem(savedKey, JSON.stringify(state.saved));
-      } catch {
-        // Session state remains available if storage is disabled.
-      }
     }
     if (state.demo !== previous.demo) {
       host.clearTimeout(timer);
