@@ -30,6 +30,7 @@ export const normalizationOrder: Article = {
       title: "TL;DR",
       paragraphs: [
         "capri-norm is mask 675 of capri-micro, a width-32 ReLU model for division modulo 97. It normalizes the shared embedding rows, the activations after ReLU, and the output of Down. Each block adds its write with a scale of 1/√(2L) at depth L.",
+        "Within 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs across three seeds and depths 32, 64, and 128. On the same seed and depth pairs, the best of the twelve preset variants for each layout reached 2 of 9 for Pre-Norm, 0 of 9 for Post-Norm, and 5 of 9 for Peri-Norm.",
         "Masks 675 and 691 each reached 100% held-out accuracy in 81 of 90 runs within 10,000 updates. In the 74 pairs where both succeeded, they averaged 1,123.1 and 1,123.6 updates, respectively. We chose 675 because disabling RMSNorm before ReLU saves work in both CUDA passes. Lean verifies the forward equations and proves that the sum of squared RMS values of the residual writes is below ½.",
       ],
       sources: [{ label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm }],
