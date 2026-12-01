@@ -981,6 +981,45 @@ SHA-256, each cell's protocol, every mask's result and every saved
 evaluation. An optional output path creates the database under a
 different name.
 
+**Another 1,000 updates for masks 663, 675 and 2624.** How many of the runs
+still short of 100% at update 1,000 get there by update 2,000? The grid saved
+the curves without optimizer state. We replayed those nine runs from
+initialization on the RTX 3050 with the binary identified by
+`build_info.binary_sha256` in the grid database. Every recorded held-out
+score and loss through update 1,000 matched the original curve. The 18 runs
+that already reached 100% keep their original results. Each replay stops at
+the first recorded perfect score or at update 2,000.
+
+| Mask | Reached 100% by 1,000 | Reached 100% by 2,000 | Mean peak accuracy by 2,000 | Mean updates to 99% (hits) | Mean updates to 100% (hits) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 663 | 7/9 | 8/9 | 95.41% | 532.5 (8/9) | 676.3 (8/9) |
+| 675 | 8/9 | 9/9 | 100.00% | 660.0 (9/9) | 785.6 (9/9) |
+| 2624 | 3/9 | 6/9 | 99.99% | 574.4 (9/9) | 980.0 (6/9) |
+
+At depth 128 with seed 23, mask 675's peak rose from 2,309 correct answers
+at update 990 to 4,656 at update 1,700. It first recorded 99% at update
+1,280. Mask 663 reached 100% with that same depth and seed at update 1,260.
+Its depth-128 run with seed 11 peaked at 2,734 correct (58.72%) at update
+1,180. All three of mask 2624's remaining runs reached a peak of 4,655
+correct (99.98%). The threshold times in the table average only the runs
+that reached the corresponding threshold.
+
+With the three width-32 ReLU grids above available, run this from
+`experiments/rotate90_analytic`:
+
+```sh
+cargo build --release --locked
+out=runs/capri-projected-three-mask-cap2000
+bin=target/release/rotate90-analytic
+"$bin" capri-projected-norms 32 11 2000 "$out/s11-d32" 32 2624
+"$bin" capri-projected-norms 128 11 2000 "$out/s11-d128" 32 663 2624
+"$bin" capri-projected-norms 32 17 2000 "$out/s17-d32" 32 2624
+"$bin" capri-projected-norms 64 17 2000 "$out/s17-d64" 32 2624
+"$bin" capri-projected-norms 64 23 2000 "$out/s23-d64" 32 2624
+"$bin" capri-projected-norms 128 23 2000 "$out/s23-d128" 32 663 675 2624
+gnuplot -c plot_projected_three_masks.gp
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
