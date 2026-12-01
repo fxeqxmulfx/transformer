@@ -22,7 +22,7 @@ translations span `E`, every orbit has such a limit point
 has the same for gradient flows, and `AnalyticLevelLandscape` the forms
 without `hloj` for analytic `f`.
 
-Source: item M6.3 of `landscape_plan.md`, the theorems of `Landscape` with
+Source: item M6.3 of `fb8d3dc51:landscape_plan.md`, the theorems of `Landscape` with
 their hypotheses asked only below `c`.
 -/
 

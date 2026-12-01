@@ -22,7 +22,7 @@ flow of `V` on every slice `{(r_i u_i)_i : u ∈ (𝕊^{d-1})^n}`, `r_i > 0`:
 
 The fields of `USA` and `SA` are tangent, so both flows are the slices of their
 radial extensions (`usa_iff_radialField`, `usa_of_radialField`, and the same for
-`SA`): the bridge M5.3 of `landscape_plan.md`, in the vector space `(ℝ^d)^n`.
+`SA`): the bridge M5.3 of `fb8d3dc51:landscape_plan.md`, in the vector space `(ℝ^d)^n`.
 `Perspective.SphereRadialGradient` writes the extension of `USA` as
 `n⁻¹ ‖x_i‖² ∇_i(𝖤_β ∘ normalize)`; `Perspective.SphereNull` matches the null sets.
 

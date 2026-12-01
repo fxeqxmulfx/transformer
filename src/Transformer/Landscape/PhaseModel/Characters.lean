@@ -22,7 +22,7 @@ Each theorem is that of `Landscape.PhaseModel.Abelian` at `G = Fin n` for the
 character `cyclicChar n j`, whose phases are `2πjx/n` up to periods
 (`characterPhase_sub_mem_periods`); for `n = 0` there is only one vector.
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

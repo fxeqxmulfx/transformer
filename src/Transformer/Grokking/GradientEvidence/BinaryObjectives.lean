@@ -12,7 +12,7 @@ Source objective: Power et al.'s `openai/grok` at commit
 3d64b1d8c1d595dd8ebdb7771998823f1b14c7b3, as ported to
 `lab.infrastructure.benchmarks.modular.ModularTask` at 43d4d66. Training
 averages answer and EOS cross-entropies. The separate observations in
-`experiments/grokking_internals/objective_components.py` retain that loss.
+`fb8d3dc51:experiments/grokking_internals/objective_components.py` retain that loss.
 
 Deviation for this mathematical counterexample: two classes and two
 independent real readout parameters. The answer logit is `u`; the common

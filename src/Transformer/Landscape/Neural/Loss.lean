@@ -5,7 +5,7 @@ public import Transformer.Landscape.Neural.Basic
 /-!
 # Finite classification and regression losses
 
-Sources: `landscape_grokking_plan.md`, Model and protocol and Mechanisms to
+Sources: `fb8d3dc51:landscape_grokking_plan.md`, Model and protocol and Mechanisms to
 test; the Rotate90 lab uses mean cross-entropy while its scalar control uses
 mean squared error. The class sum includes all answers, including zero.
 

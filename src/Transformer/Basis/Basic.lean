@@ -7,7 +7,7 @@ public import Mathlib.Tactic
 /-!
 # Basis tasks on lists of integer tokens
 
-New interface for python/src/lab/domain/basis.py and the raw-input oracles
+New interface for fb8d3dc51:python/src/lab/domain/basis.py and the raw-input oracles
 in infrastructure/benchmarks/synthetic/, at commit cbafbe9. An oracle reads
 an input prefix and its wrapper appends exactly one answer token. Depth
 and recall use this wrapper at their supervised prefix positions; parity

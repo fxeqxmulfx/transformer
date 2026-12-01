@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.TensorParityCertificate
 /-!
 # Rationally checkable actual learned parity logit gaps
 
-Source: plan.md §4 and the actual finite-row tensor parity certificate at
+Source: fb8d3dc51:plan.md §4 and the actual finite-row tensor parity certificate at
 9b86323. The conditions below compare raw unrestricted learned logits,
 not numerical exp/softmax estimates or assumed correct output logits.
 They are finite differences of the actual initial, nine needed transition,

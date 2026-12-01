@@ -8,7 +8,7 @@ public import Transformer.Causal.SectionB_PeakTemperature
 # `τ_β ∫ |f_β'''|₊ < 4` for `β ≥ 1`
 
 Polyanskiy, Rigollet, Yao — arXiv:2507.22857v1, Appendix A: `corollary:tau2`
-and `lemma:beta1`; `landscape_plan.md`, M3.1e.
+and `lemma:beta1`; `fb8d3dc51:landscape_plan.md`, M3.1e.
 
 * `τ_β_star_two_lt_inv_sqrt` is `corollary:tau2`: `τ_β < 1/√β` for every
   `β > 0`, where `τ_β = τ_β_star 2 β = arccos((√(1 + 4β²) - 1)/(2β))`. It is
@@ -27,7 +27,7 @@ and the limit `√x τ_x → 1`. It notes that the corollary also appears as
 Lemma 4 of arXiv:2411.04990v2 (`lemma:interaction` (3), for `β ≥ 1`), which
 `Causal.interactionPeak_lt_scale` proves for every `β > 0` from
 `cos u ≤ 1 - u²/2 + u⁴/24` at `u = 1/√β`. Here it is that theorem.
-`landscape_plan.md` (M3.1e) allows this replacement, so `lemma:tau1` is not
+`fb8d3dc51:landscape_plan.md` (M3.1e) allows this replacement, so `lemma:tau1` is not
 formalized.
 
 For `β ∈ [1, 2)` the source also needs `√β τ_β < √2 τ_2 < 0.96`, from

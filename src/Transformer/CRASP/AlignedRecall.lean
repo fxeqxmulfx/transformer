@@ -11,7 +11,7 @@ public import Transformer.Zoology.Section3_MQAR
 # Aligned recall over a finite vocabulary is counting at depth 1
 
 In no paper: the remark behind the lab's choice of a recall vocabulary larger
-than either model's width (`python/src/lab/domain/basis.py`).
+than either model's width (`fb8d3dc51:python/src/lab/domain/basis.py`).
 
 Zoology's MQAR (arXiv:2312.04927v1, Appendix `sec: intro-general-ar`, Setup;
 `Transformer.Zoology.MQARInstance`) asks at each row `i` for the value `v_j`

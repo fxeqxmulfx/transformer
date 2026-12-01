@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.TensorBasisStackTraining
 /-!
 # Fixed linear gain on every free tensor potential
 
-Source: plan.md §4 and experiments/basis_tensor's first equal-FLOP
+Source: fb8d3dc51:plan.md §4 and experiments/basis_tensor's first equal-FLOP
 easy-depth failure on 2026-10-07: the real complete NLL falls but the
 model still predicts only reject after 659 ordinary AdamW updates.
 This candidate changes coordinates, not the model class or optimizer:

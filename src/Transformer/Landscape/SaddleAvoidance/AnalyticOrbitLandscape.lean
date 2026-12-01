@@ -22,7 +22,7 @@ Its Hessian `3x² - 1` is unbounded, yet for `η = 1/10` gradient descent maps
 `[-3/2, 3/2]` into itself, and there the Hessian is at most `23/4`. So almost every
 start in `[-3/2, 3/2]` converges to one of the global minimizers `±1`.
 
-Source: item M8.3 of `landscape_plan.md`.
+Source: item M8.3 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

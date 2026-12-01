@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.TensorLossCertificate
 /-!
 # Finite row certificates at arbitrary learned parameters
 
-Source: plan.md §4, MarkovTeacher.referencePath_probability's genuine
+Source: fb8d3dc51:plan.md §4, MarkovTeacher.referencePath_probability's genuine
 chronological product, MarkovConfidence's true channel contraction, and
 MixedHeads' actual normalized learned branch. Local conditions below
 read the learned initial, transition, value and branch probabilities;

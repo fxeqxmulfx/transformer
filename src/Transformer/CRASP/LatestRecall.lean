@@ -6,7 +6,7 @@ public import Transformer.CRASP.SecondLast
 /-!
 # Recall of the latest value needs positions
 
-In no paper: the hard recall of the lab's basis (`python/src/lab/domain/basis.py`)
+In no paper: the hard recall of the lab's basis (`fb8d3dc51:python/src/lab/domain/basis.py`)
 rebinds keys and answers a query with the value its key was bound to last
 (`LatestAnswer`), which Zoology's Setup leaves open
 (`Zoology.unrestricted_mqar_ambiguous`). No future-masked rounded transformer
@@ -62,7 +62,7 @@ theorem RTfr.accepts_comap_bos (T : RTfr (Option σ) p s d k) (g : τ → σ) (w
 
 /-- The value bound last to the query of row `i`: an earlier row `j` binds the
 query to `v`, and no row between binds the query again. The lab's recall
-settles a rebinding so (`python/src/lab/domain/tasks.py`, `MQAR` with
+settles a rebinding so (`fb8d3dc51:python/src/lab/domain/tasks.py`, `MQAR` with
 `overwrites`); Zoology's `PriorAnswer` accepts any earlier binding. -/
 def LatestAnswer {n : ℕ} (x : Zoology.MQARInstance n c) (i : Fin n) (v : Fin c) : Prop :=
   ∃ j : Fin n, j < i ∧ x.key j = x.query i ∧ x.value j = v ∧

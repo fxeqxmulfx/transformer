@@ -5,7 +5,7 @@ public import Transformer.Landscape.Neural.SiLU
 /-!
 # The tied Rotate90 classifier with a full SwiGLU branch
 
-Source: `landscape_grokking_plan.md`, Activation comparisons, and the browser
+Source: `fb8d3dc51:landscape_grokking_plan.md`, Activation comparisons, and the browser
 model recorded under Model and protocol. The original one-matrix ReLU branch
 is replaced by `(SiLU(r G) * (r U)) D`. E remains shared by both operands and
 the readout, and the residual and two positive-epsilon RMSNorms remain.

@@ -8,7 +8,7 @@ public import Transformer.Grokking.AdamW.LossDirection
 Source: native PyTorch 2.14.1 AdamW first-step equations at lab commit
 43d4d66. Comparison: the exact zero first coordinate in the centered
 effective quotient of Liu et al., arXiv:2205.10343v2, eq:l_eff, and the
-CPU float64 sanity check recorded in grokking_lean_plan.md on 2026-10-08.
+CPU float64 sanity check recorded in fb8d3dc51:grokking_lean_plan.md on 2026-10-08.
 
 An approximate gradient is supplied as a real input perturbation. Derive
 the difference between the actual two native coordinate updates; no
@@ -140,7 +140,7 @@ example : (9 / 10 : ℝ) ≠ 1 ∧ (49 / 50 : ℝ) ≠ 1 ∧
 
 /-- Quantified coordinate effect of the supplied float64-check error
 `-2^-31` at the experiment's hyperparameters. Source: native AdamW
-at 43d4d66 and the 2026-10-08 sanity check in grokking_lean_plan.md.
+at 43d4d66 and the 2026-10-08 sanity check in fb8d3dc51:grokking_lean_plan.md.
 This verifies the effect of that rational input, not its autograd origin. -/
 theorem native_nearzero_coordinate_error :
     (1 / 25000 : ℝ) < zeroGradientUpdateError (9 / 10) (49 / 50)

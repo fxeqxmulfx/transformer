@@ -22,7 +22,7 @@ for `d = 0` and `0` otherwise (`sum_exp_characterPhase`), and
 `Σ_j e^{i(2πjb/n + 2πjc/n - 2πja/n)}` is `n` for `a = b + c` and `0`
 otherwise (`sum_exp_characterPhase_add_sub`).
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

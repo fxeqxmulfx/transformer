@@ -27,7 +27,7 @@ inequality is asked only below `c`; there is no global Lipschitz constant of `‚à
 no hypothesis of a limit point and no compact sublevel set. `AnalyticOrbitLandscape`
 has the forms for analytic `f`, with neither the ≈Åojasiewicz hypothesis nor a level.
 
-Source: item M8.3 of `landscape_plan.md`.
+Source: item M8.3 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

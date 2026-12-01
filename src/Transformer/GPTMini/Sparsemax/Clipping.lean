@@ -138,7 +138,7 @@ theorem clipped_self_route_counterexample (cfg : Config) :
   norm_num
 
 /-- The unconditional implementation-level H4 claim is false: a strict
-self route need not be erased. Source: `EXPERIMENT_PLAN.md`, H4, compared
+self route need not be erased. Source: `fb8d3dc51:EXPERIMENT_PLAN.md`, H4, compared
 with Algorithm 1 of arXiv:2603.09078v1, §2, and lab commit `73f8a0b`.
 The concrete norm counterexample above supplies the competing scores. -/
 theorem clipped_self_route_not_erased (cfg : Config) :

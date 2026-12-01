@@ -8,8 +8,8 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 /-!
 # The actual quadratic objective of the frozen-Jacobian control
 
-Source: `landscape_grokking_plan.md`, M9.4 and Mechanisms to test;
-`experiments/mod97_representation_controls/access.py`, `linearized_path`.
+Source: `fb8d3dc51:landscape_grokking_plan.md`, M9.4 and Mechanisms to test;
+`fb8d3dc51:experiments/mod97_representation_controls/access.py`, `linearized_path`.
 `J` is a fixed prediction derivative and `r` the initial prediction residual.
 Every parameter displacement remains an argument. The objective is half the
 squared Euclidean residual divided by the example count `n`. The proofs

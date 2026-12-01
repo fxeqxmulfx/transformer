@@ -21,7 +21,7 @@ a period (`mem_periods_of_forall_half_lt_cos`).
 Both theorems are those of `Landscape.PhaseModel.Abelian.Basin` at `G = Fin n`, with
 `|G| = n`; for `n = 0` every vector is a period.
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

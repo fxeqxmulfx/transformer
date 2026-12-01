@@ -18,7 +18,7 @@ surely converge to a global minimizer from the starts below `c` that have a
 limit point up to translations leaving `f` invariant; when the translations
 span `E`, from all starts below `c` (the forms with `_of_span_eq_top`).
 
-Source: item M6.3 of `landscape_plan.md`.
+Source: item M6.3 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

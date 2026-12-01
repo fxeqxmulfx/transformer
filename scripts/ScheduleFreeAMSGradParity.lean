@@ -5,7 +5,7 @@ import Transformer.MagnitudeDirection.SectionA_TrainingQuadratic
 # Kernel-checked checkpoints for the two new Schedule-Free AMSGrad variants
 
 These use the actual recurrences, with explicit expected values also frozen
-in `optimizers/tests/test_schedule_free_amsgrad.py`. They check the local
+in `fb8d3dc51:optimizers/tests/test_schedule_free_amsgrad.py`. They check the local
 composition of arXiv:2405.15682v4 §4.4, arXiv:1904.03590v4 Algorithm 1 and
 arXiv:2606.25971v2 Appendix A Algorithm 2. They are finite recurrence checks;
 the general invariants and query chain rule are proved in the source modules.

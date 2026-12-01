@@ -3,7 +3,7 @@ import Transformer.ScheduleFree.Section4_AdamW
 
 /-!
 Kernel-checked wrapper invariants and rational checkpoints. The same values
-are written independently in optimizers/tests/test_schedule_free_muon.py.
+are written independently in fb8d3dc51:optimizers/tests/test_schedule_free_muon.py.
 General wrapper sources: arXiv:2405.15682v4, §§2–2.1; native Muon source:
 arXiv:2502.16982, §§2.1–2.2. This script asserts no convergence of the composition.
 -/

@@ -3261,7 +3261,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.Basis.Encoding](src/Transformer/Basis/Encoding.lean)** — 15 lines, aggregator
 
-**[Transformer.Basis.Parity](src/Transformer/Basis/Parity.lean)** — 166 lines
+**[Transformer.Basis.Parity](src/Transformer/Basis/Parity.lean)** — 167 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -3271,21 +3271,21 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`parityLabel`](src/Transformer/Basis/Parity.lean#L45) | def |  |
 | [`parityNext`](src/Transformer/Basis/Parity.lean#L50) | def |  |
 | [`parityFunction`](src/Transformer/Basis/Parity.lean#L63) | def |  |
-| [`ParityPrefix`](src/Transformer/Basis/Parity.lean#L67) | def |  |
-| [`parityBody_tokens`](src/Transformer/Basis/Parity.lean#L73) | theorem | proved |
-| [`parityLabel_odd_iff`](src/Transformer/Basis/Parity.lean#L83) | theorem | proved |
-| [`parityFunction_prompt`](src/Transformer/Basis/Parity.lean#L94) | theorem | proved |
-| [`parityFunction_answer`](src/Transformer/Basis/Parity.lean#L103) | theorem | proved |
-| [`parityFunction_twice`](src/Transformer/Basis/Parity.lean#L113) | theorem | proved |
-| [`parityFunction_length`](src/Transformer/Basis/Parity.lean#L122) | theorem | proved |
-| [`parityPrompt_length`](src/Transformer/Basis/Parity.lean#L127) | theorem | proved |
-| [`parity_odd_example`](src/Transformer/Basis/Parity.lean#L133) | theorem | proved |
-| [`parity_even_example`](src/Transformer/Basis/Parity.lean#L139) | theorem | proved |
-| [`parity_invalid_example`](src/Transformer/Basis/Parity.lean#L144) | theorem | proved |
-| [`parity_empty_problem`](src/Transformer/Basis/Parity.lean#L148) | theorem | proved |
-| [`parity_wrong_answer`](src/Transformer/Basis/Parity.lean#L152) | theorem | proved |
-| [`parityPrefix_prompt_example`](src/Transformer/Basis/Parity.lean#L156) | theorem | proved |
-| [`parityPrefix_answer_example`](src/Transformer/Basis/Parity.lean#L162) | theorem | proved |
+| [`ParityPrefix`](src/Transformer/Basis/Parity.lean#L68) | def |  |
+| [`parityBody_tokens`](src/Transformer/Basis/Parity.lean#L74) | theorem | proved |
+| [`parityLabel_odd_iff`](src/Transformer/Basis/Parity.lean#L84) | theorem | proved |
+| [`parityFunction_prompt`](src/Transformer/Basis/Parity.lean#L95) | theorem | proved |
+| [`parityFunction_answer`](src/Transformer/Basis/Parity.lean#L104) | theorem | proved |
+| [`parityFunction_twice`](src/Transformer/Basis/Parity.lean#L114) | theorem | proved |
+| [`parityFunction_length`](src/Transformer/Basis/Parity.lean#L123) | theorem | proved |
+| [`parityPrompt_length`](src/Transformer/Basis/Parity.lean#L128) | theorem | proved |
+| [`parity_odd_example`](src/Transformer/Basis/Parity.lean#L134) | theorem | proved |
+| [`parity_even_example`](src/Transformer/Basis/Parity.lean#L140) | theorem | proved |
+| [`parity_invalid_example`](src/Transformer/Basis/Parity.lean#L145) | theorem | proved |
+| [`parity_empty_problem`](src/Transformer/Basis/Parity.lean#L149) | theorem | proved |
+| [`parity_wrong_answer`](src/Transformer/Basis/Parity.lean#L153) | theorem | proved |
+| [`parityPrefix_prompt_example`](src/Transformer/Basis/Parity.lean#L157) | theorem | proved |
+| [`parityPrefix_answer_example`](src/Transformer/Basis/Parity.lean#L163) | theorem | proved |
 
 **[Transformer.Basis.Recall](src/Transformer/Basis/Recall.lean)** — 200 lines
 
@@ -3403,24 +3403,24 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`parity_requires_bits`](src/Transformer/Basis/Requirements.lean#L140) | theorem | proved |
 | [`recall_not_bag_solver`](src/Transformer/Basis/Requirements.lean#L152) | theorem | proved |
 
-**[Transformer.Basis.Tasks](src/Transformer/Basis/Tasks.lean)** — 161 lines
+**[Transformer.Basis.Tasks](src/Transformer/Basis/Tasks.lean)** — 165 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`vocabularySize`](src/Transformer/Basis/Tasks.lean#L42) | def |  |
-| [`contextSize`](src/Transformer/Basis/Tasks.lean#L49) | def |  |
-| [`taskNext`](src/Transformer/Basis/Tasks.lean#L56) | def |  |
-| [`taskFunction`](src/Transformer/Basis/Tasks.lean#L63) | def |  |
-| [`TaskPrefix`](src/Transformer/Basis/Tasks.lean#L67) | def |  |
-| [`SolvesTask`](src/Transformer/Basis/Tasks.lean#L75) | def |  |
-| [`taskFunction_length`](src/Transformer/Basis/Tasks.lean#L80) | theorem | proved |
-| [`taskFunction_prefix`](src/Transformer/Basis/Tasks.lean#L85) | theorem | proved |
-| [`parity_modes_same`](src/Transformer/Basis/Tasks.lean#L90) | theorem | proved |
-| [`solvesTask_extend_iff`](src/Transformer/Basis/Tasks.lean#L95) | theorem | proved |
-| [`solvesTask_parity_twice`](src/Transformer/Basis/Tasks.lean#L106) | theorem | proved |
-| [`depth_modes_incompatible`](src/Transformer/Basis/Tasks.lean#L136) | theorem | proved |
-| [`easyRecall_prefix`](src/Transformer/Basis/Tasks.lean#L150) | theorem | proved |
-| [`hardRecall_prefix`](src/Transformer/Basis/Tasks.lean#L156) | theorem | proved |
+| [`vocabularySize`](src/Transformer/Basis/Tasks.lean#L43) | def |  |
+| [`contextSize`](src/Transformer/Basis/Tasks.lean#L50) | def |  |
+| [`taskNext`](src/Transformer/Basis/Tasks.lean#L57) | def |  |
+| [`taskFunction`](src/Transformer/Basis/Tasks.lean#L64) | def |  |
+| [`TaskPrefix`](src/Transformer/Basis/Tasks.lean#L68) | def |  |
+| [`SolvesTask`](src/Transformer/Basis/Tasks.lean#L76) | def |  |
+| [`taskFunction_length`](src/Transformer/Basis/Tasks.lean#L81) | theorem | proved |
+| [`taskFunction_prefix`](src/Transformer/Basis/Tasks.lean#L86) | theorem | proved |
+| [`parity_modes_same`](src/Transformer/Basis/Tasks.lean#L92) | theorem | proved |
+| [`solvesTask_extend_iff`](src/Transformer/Basis/Tasks.lean#L97) | theorem | proved |
+| [`solvesTask_parity_twice`](src/Transformer/Basis/Tasks.lean#L108) | theorem | proved |
+| [`depth_modes_incompatible`](src/Transformer/Basis/Tasks.lean#L138) | theorem | proved |
+| [`easyRecall_prefix`](src/Transformer/Basis/Tasks.lean#L153) | theorem | proved |
+| [`hardRecall_prefix`](src/Transformer/Basis/Tasks.lean#L160) | theorem | proved |
 
 ### `Transformer.Basis.Encoding`
 

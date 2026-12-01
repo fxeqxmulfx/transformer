@@ -5,7 +5,7 @@ public import Transformer.Basis.Encoding.Recall
 /-!
 # The entire Basis input domain fits the actual model interface
 
-Source: the task vocabulary/context sizes in domain/basis.py at cbafbe9.
+Source: the task vocabulary/context sizes in python/src/lab/domain/basis.py at cbafbe9.
 For every validated supervised prefix, successful nonempty encoding and
 the final-row context bound are proved from the independent raw grammar.
 They are not extra correctness assumptions supplied by the user or by
@@ -116,7 +116,7 @@ example : TaskPrefix .hard .depth [1, 9, 10, 9, 10] :=
   ⟨[some false, some true, some false, some true], by decide, by decide, rfl⟩
 
 /-- Both recall recipes fit the real 548-token vocabulary and 64-token context.
-Source: domain/basis.py's 256-key/256-value MQAR recipes. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py's 256-key/256-value MQAR recipes. -/
 theorem recall_inputs (mode : Mode) (tokens : Tokens) (h : TaskPrefix mode .recall tokens) :
     ∃ (head : Fin 548) (tail : List (Fin 548)),
       encodeTokens 548 tokens = some (head :: tail) ∧ tail.length + 1 ≤ 64 :=

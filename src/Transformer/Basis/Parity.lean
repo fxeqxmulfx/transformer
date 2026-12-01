@@ -63,7 +63,8 @@ Source: the new Basis continuation convention; the full answer needs two calls. 
 def parityFunction : Tokens → Tokens := extend parityNext
 
 /-- Basis supervises the prompt and its correct one-token answer continuation.
-Source: domain/basis.py's 1..16-bit task, bounded by the model's raw-token context. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py's 1..16-bit task, bounded by the model's raw-token
+context. -/
 def ParityPrefix (bound : ℕ) (tokens : Tokens) : Prop :=
   ∃ bits : List Bool, 1 ≤ bits.length ∧ bits.length ≤ 16 ∧ tokens.length ≤ bound ∧
     (tokens = parityPrompt bits ∨ tokens = parityPrompt bits ++ [parityLabel bits])

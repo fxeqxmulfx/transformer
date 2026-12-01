@@ -21,7 +21,7 @@ Each theorem is that of `Landscape.PhaseModel.Abelian.Coordinates` at `G = Fin n
 with `|G| = n`; those using subtraction in `Fin n` need `n ≠ 0`, the
 statements without `NeZero n` being empty for `n = 0`.
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

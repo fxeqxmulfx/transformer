@@ -8,7 +8,7 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 /-!
 # Analytic activations and positive-epsilon RMS normalization
 
-Sources: `landscape_grokking_plan.md`, Activation comparisons and Model and
+Sources: `fb8d3dc51:landscape_grokking_plan.md`, Activation comparisons and Model and
 protocol; `grokking_abmod/web/own-channel/README.md`, Architecture and
 initialization, revision f49969393a7482490d45483d8a4fd3046b1adede.
 
@@ -32,7 +32,7 @@ Activation comparisons. It has no additional trainable parameter. -/
 noncomputable def silu (t : ℝ) : ℝ := t / (1 + Real.exp (-t))
 
 /-- One SwiGLU coordinate, with independent gate and value inputs; see
-Activation comparisons in `landscape_grokking_plan.md`. -/
+Activation comparisons in `fb8d3dc51:landscape_grokking_plan.md`. -/
 noncomputable def swiglu (gate value : ℝ) : ℝ := silu gate * value
 
 /-- Mean square over the channel index, as in the lab's RMSNorm formula.

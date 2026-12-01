@@ -3,7 +3,7 @@ import Transformer.ScheduleFree.AdamW
 /-!
 # Published Schedule-Free AdamW 1.4.1 checkpoints
 
-The same rational values appear in optimizers/tests/test_schedule_free_adamw.py.
+The same rational values appear in fb8d3dc51:optimizers/tests/test_schedule_free_adamw.py.
 They exercise the actual optimized Lean recurrence, bias-corrected variance,
 warmup, old-query decay, evaluation recovery and maximum-rate averaging.
 The Python suite also compares directly with the hash-pinned published source.

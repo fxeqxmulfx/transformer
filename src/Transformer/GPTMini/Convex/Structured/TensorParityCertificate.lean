@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.ParitySemanticRows
 /-!
 # Finite learned parity checks certify the entire actual tensor model
 
-Source: plan.md §4, true mixed-joint margin and the actual full tensor-stack
+Source: fb8d3dc51:plan.md §4, true mixed-joint margin and the actual full tensor-stack
 complete-loss/inference coupling. All weights are arbitrary unrestricted
 parameters. The needed finite rows imply correctness for every valid raw
 input, rather than supplying correct output logits or an encoder premise.

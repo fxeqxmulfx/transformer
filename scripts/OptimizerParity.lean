@@ -13,10 +13,10 @@ import Transformer.Optimization.Basic
 # Optimizer recurrence checkpoints
 
 These rational specializations of the actual source definitions are checked
-by Lean's kernel. `optimizers/tests/test_lean_cases.py` uses the same inputs
+by Lean's kernel. `fb8d3dc51:optimizers/tests/test_lean_cases.py` uses the same inputs
 and outputs. Expected values are written explicitly, not exported from the
 Python implementation. The full nonrational/matrix recurrences are audited
-in optimizers/LEAN_CORRESPONDENCE.md and tested numerically there.
+in optimizers/LEAN_CORRESPONDENCE.md (deleted) and tested numerically there.
 -/
 
 open Transformer

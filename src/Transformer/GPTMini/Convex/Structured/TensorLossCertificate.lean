@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.TensorGain
 /-!
 # Complete loss certifies actual semantic predictions
 
-Source: plan.md §4's falling-loss/incorrect-depth control, MixedHeads'
+Source: fb8d3dc51:plan.md §4's falling-loss/incorrect-depth control, MixedHeads'
 true 11*p-10 whole-vocabulary margin, and TensorBasisStackTraining's
 actual full-stack NLL/probability coupling. This is a sufficient property
 of arbitrary actual weights, not only the finite capacity witness.

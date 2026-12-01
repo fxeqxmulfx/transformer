@@ -7,7 +7,7 @@ public import Transformer.GPTMini.RoPE
 # Arbitrary channel-pair rotations and positional phases
 
 Source: `review/actual_network/sequence_models.md`, *General positional models*, G2;
-`python/src/lab/infrastructure/nn/positions.py`, `rotate`. Angles are arbitrary
+`fb8d3dc51:python/src/lab/infrastructure/nn/positions.py`, `rotate`. Angles are arbitrary
 real functions of channel pair. RoPE chooses angle `position * frequency`;
 no particular frequency grid or quarter-turn is built into the theory.
 Adjacent pairs and GPTMini's split-half layout are related explicitly below.

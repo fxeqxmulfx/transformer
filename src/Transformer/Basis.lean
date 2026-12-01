@@ -21,8 +21,8 @@ no-scratchpad parity. Each total function preserves its input and appends
 one answer; two calls generate parity's answer and EOS. SolvesTask states
 agreement on the supervised grammar within the actual context cap.
 
-Source: domain/basis.py and infrastructure/benchmarks/synthetic/ at cbafbe9.
-The real model adapter and prediction certificates are exported by
+Source: python/src/lab/domain/basis.py and infrastructure/benchmarks/synthetic/ at
+cbafbe9. The real model adapter and prediction certificates are exported by
 Transformer.GPTMini.TokenInterface. Necessary answer distinctions cover
 depth order, raw MQAR binding/overwrites and parity bits. Every supervised
 prefix is proved to be nonempty, encodable and within its actual context.

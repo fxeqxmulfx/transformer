@@ -5,9 +5,9 @@ public import Transformer.Landscape.Neural.Residual
 /-!
 # The actual two-hidden-layer SiLU perceptron
 
-Source: `python/src/lab/infrastructure/nn/mlp.py`, `MLP.__init__` and
-`MLP.forward`; M9.3 of `landscape_grokking_plan.md` and the matched controls
-in `experiments/mod97_representation_controls/experiment.py`.
+Source: `fb8d3dc51:python/src/lab/infrastructure/nn/mlp.py`, `MLP.__init__` and
+`MLP.forward`; M9.3 of `fb8d3dc51:landscape_grokking_plan.md` and the matched controls
+in `fb8d3dc51:experiments/mod97_representation_controls/experiment.py`.
 
 Every matrix entry and every bias is a separate Euclidean coordinate.
 Both hidden affine maps are followed by SiLU; the final map is affine.

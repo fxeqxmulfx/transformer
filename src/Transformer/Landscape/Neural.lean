@@ -31,7 +31,7 @@ parameters while retaining both normalizations, skip and shared readout.
 `Tangent` derives the exact quadratic gradient and normalized prediction
 kernel used by the frozen-Jacobian GD diagnostic, separately from AdamW.
 Sources and the remaining bridge to the Rotate90 lab are recorded in
-`landscape_grokking_plan.md`.
+`fb8d3dc51:landscape_grokking_plan.md`.
 -/
 
 @[expose] public section

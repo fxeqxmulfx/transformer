@@ -17,7 +17,7 @@ the level `n²/8`, with the periods as translations, every orbit having a
 limit point up to periods in the cube. In particular a convergent orbit ends
 at a character (`ae_tendsto_characterPhase`).
 
-Source: item M6.4 of `landscape_plan.md`.
+Source: item M6.4 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

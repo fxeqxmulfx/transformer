@@ -18,7 +18,7 @@ strict saddle (`ae_exists_tendsto_gradientFlow_isMinOn_of_lt`). When the
 translations span `E`, neither the limit point nor bounds on `∇f` are
 needed (`ae_exists_tendsto_gradientFlow_isMinOn_of_lt_of_span_eq_top`).
 
-Source: item M6.3 of `landscape_plan.md`, the theorems of `FlowLandscape`
+Source: item M6.3 of `fb8d3dc51:landscape_plan.md`, the theorems of `FlowLandscape`
 with their hypotheses asked only below `c`.
 -/
 

@@ -10,7 +10,7 @@ public import Mathlib.Analysis.Calculus.Gradient.Basic
 /-!
 # First attainment of 100% by Rotate90 Dense with Peri-RMSNorm, SiLU and AdamW
 
-The W128 Fast SiLU run in `experiments/rotate90_analytic/experiment.py` uses
+The W128 Fast SiLU run in `fb8d3dc51:experiments/rotate90_analytic/experiment.py` uses
 the split, initialization and sampler of `third_party/rotate90/reference.py`
 (grokking_abmod f4996939). A UInt32 seed selects three SplitMix64 streams.
 The split shuffles the numerator-major table once. Each epoch shuffles the

@@ -25,7 +25,7 @@ For the second, a solution in `U` converging to `z ∈ U` stays in the compact s
 of its arc up to some time and a closed ball around `z` inside `U`, so in one of the
 countably many compact sets of `exists_isCompact_cover`.
 
-This is item M6.7 of `landscape_plan.md`: the cutoff of
+This is item M6.7 of `fb8d3dc51:landscape_plan.md`: the cutoff of
 `Perspective.ae_not_tendsto_of_cutoff`, for a general metric. The plan takes an open
 `R` with compact closure in `U` and limits in `R`, the case `K = closure R` of the
 first theorem; the second is its form for a countable cover of `U`. The source is

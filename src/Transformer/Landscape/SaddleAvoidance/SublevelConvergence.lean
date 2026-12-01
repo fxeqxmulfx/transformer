@@ -27,7 +27,7 @@ local minimizer (`exists_pos_ae_sublevel_exists_tendsto_isLocalMin`). For analyt
 the inequality holds everywhere
 (`exists_pos_ae_sublevel_exists_tendsto_isLocalMin_of_analyticOnNhd`).
 
-This is item M6.6 of `landscape_plan.md`: the first part of `prop:rates` of
+This is item M6.6 of `fb8d3dc51:landscape_plan.md`: the first part of `prop:rates` of
 arXiv:1602.04915, as in `ae_exists_tendsto_isLocalMin`, with a compact sublevel set in
 place of the global Lipschitz constant and of the bounded orbits.
 -/

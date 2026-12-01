@@ -19,7 +19,7 @@ Each theorem is that of `Landscape.PhaseModel.Abelian.Fourier` at `G = Fin n`: t
 character `cyclicChar n j` has the values `e^{2πijx/n}`, and the sums over
 the characters are sums over `j < n` (`bijective_cyclicChar`).
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

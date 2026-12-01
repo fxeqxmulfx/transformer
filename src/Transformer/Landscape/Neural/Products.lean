@@ -5,8 +5,8 @@ public import Transformer.Landscape.Neural.SwiGLU
 /-!
 # Exact products from paired SwiGLU gates
 
-Source: M9.4b of `landscape_grokking_plan.md`; the explicit division witness
-in `experiments/rotate90_analytic/expressivity.py`. The actual gated model is
+Source: M9.4b of `fb8d3dc51:landscape_grokking_plan.md`; the explicit division witness
+in `fb8d3dc51:experiments/rotate90_analytic/expressivity.py`. The actual gated model is
 defined in `Neural.SwiGLU`, from the browser architecture with its branch
 replaced by `(SiLU(r G) * (r U)) D`.
 

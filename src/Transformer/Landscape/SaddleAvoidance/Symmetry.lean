@@ -30,7 +30,7 @@ Lebesgue measure. In `E` a proper subspace is null
 (`MeasureTheory.Measure.addHaar_submodule`), so a bridge to `E` also needs the
 subspace to attract.
 
-Source: item M6.10 of `landscape_plan.md`.
+Source: item M6.10 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

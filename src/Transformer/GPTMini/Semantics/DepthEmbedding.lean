@@ -7,7 +7,7 @@ public import Transformer.Basis.Tasks
 # Actual token-local depth embedding in the original model widths
 
 Source: Basis AlternatingBlocks/vocabulary at cbafbe9 and GPTMini at
-f11b6e2, as ported in experiments/basis/experiment.py. Easy uses the
+f11b6e2, as ported in fb8d3dc51:experiments/basis/experiment.py. Easy uses the
 64-wide two-layer model; hard uses the 128-wide six-layer model. Both
 retain four heads, the original four-times-width FFN and RoPE theta 10000.
 The context is 128, including Basis's held-out depth-length evaluation.
@@ -30,7 +30,7 @@ namespace Transformer.GPTMini.Semantics
 open Transformer.Basis
 
 /-- The original small/easy and large/hard depth dimensions, with the actual OOD context.
-Source: experiments/basis/experiment.py and Basis.contextSize depth. -/
+Source: fb8d3dc51:experiments/basis/experiment.py and Basis.contextSize depth. -/
 noncomputable abbrev depthConfig (mode : Mode) : Config where
   vocab_size := 36
   n_layers := if mode = .easy then 2 else 6

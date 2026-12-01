@@ -25,7 +25,7 @@ Each theorem is that of `Landscape.PhaseModel.Abelian.Landscape` at `G = Fin n`,
 character `χ` found there being `cyclicChar n j` for some `j < n`
 (`bijective_cyclicChar`).
 
-Source: item M6.8 of `landscape_plan.md`.
+Source: item M6.8 of `fb8d3dc51:landscape_plan.md`.
 -/
 
 @[expose] public section

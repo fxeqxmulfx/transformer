@@ -27,10 +27,10 @@ structure RecallSpec where
   pairs : ℕ
   rewrites : Bool
 
-/-- The actual easy recall recipe; Source: domain/basis.py at cbafbe9. -/
+/-- The actual easy recall recipe; Source: python/src/lab/domain/basis.py at cbafbe9. -/
 def easyRecall : RecallSpec := ⟨256, 8, false⟩
 
-/-- The actual hard recall recipe; Source: domain/basis.py at cbafbe9. -/
+/-- The actual hard recall recipe; Source: python/src/lab/domain/basis.py at cbafbe9. -/
 def hardRecall : RecallSpec := ⟨256, 16, true⟩
 
 /-- The benchmark's key interval; Source: MQAR.targets and vocabulary.py. -/

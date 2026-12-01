@@ -8,7 +8,7 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 
 Source: `grokking_abmod/web/own-channel/README.md`, Architecture and
 initialization, revision f49969393a7482490d45483d8a4fd3046b1adede; the
-matching equations are in `landscape_grokking_plan.md`, Model and protocol.
+matching equations are in `fb8d3dc51:landscape_grokking_plan.md`, Model and protocol.
 
 Channels are indexed by a pair number and a coordinate in `Fin 2`, so the
 quarter-turn is exactly the lab's adjacent-coordinate operation. The same

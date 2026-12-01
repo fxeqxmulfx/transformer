@@ -8,7 +8,7 @@ public import Transformer.Landscape.SaddleAvoidance.LocalInequality
 
 Source: `grokking_abmod/web/own-channel/README.md`, Architecture and
 initialization, revision f49969393a7482490d45483d8a4fd3046b1adede; the exact
-formula is recorded in `landscape_grokking_plan.md`, Model and protocol.
+formula is recorded in `fb8d3dc51:landscape_grokking_plan.md`, Model and protocol.
 
 The measured dense baseline replaces ReLU with SiLU. The 100% first-attainment
 problem normalizes each embedding row for both lookup and readout, the rotated

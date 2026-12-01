@@ -25,7 +25,7 @@ measurable or not. Hence:
   vector is Lebesgue-null exactly when its trace on `(𝕊^{d-1})^n` is `P`-null
   (`volume_eq_zero_iff_measure`).
 
-This is the measure half of the bridge M5.3 of `landscape_plan.md`: an "almost
+This is the measure half of the bridge M5.3 of `fb8d3dc51:landscape_plan.md`: an "almost
 every initial configuration" on `(𝕊^{d-1})^n` is an "almost every initial
 point" of `(ℝ^d)^n`, where `Perspective.SphereRadial` puts the flows.
 

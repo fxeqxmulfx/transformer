@@ -7,8 +7,8 @@ public import Transformer.Basis.Parity
 /-!
 # The Basis suite in one raw-token function interface
 
-Source: domain/basis.py, experiments/basis/experiment.py and the raw
-synthetic generators at cbafbe9. Each task/mode gives a total List Int to
+Source: python/src/lab/domain/basis.py, experiments/basis/experiment.py and the
+raw synthetic generators at cbafbe9. Each task/mode gives a total List Int to
 List Int function. Correctness of a candidate function is agreement at
 every supervised prefix within the actual context limit. This is stronger
 than the benchmark's sampled 99 percent sequence-accuracy stopping rule.
@@ -24,13 +24,14 @@ are not required to assign incompatible easy/hard depth labels.
 
 namespace Transformer.Basis
 
-/-- The two recipes; Source: domain/basis.py's MODES. -/
+/-- The two recipes; Source: fb8d3dc51:python/src/lab/domain/basis.py's MODES. -/
 inductive Mode where
   | easy
   | hard
   deriving DecidableEq
 
-/-- The three Basis tasks; Source: domain/basis.py's TASKS, including recall = MQAR. -/
+/-- The three Basis tasks; Source: fb8d3dc51:python/src/lab/domain/basis.py's TASKS, including
+recall = MQAR. -/
 inductive Task where
   | depth
   | recall
@@ -52,7 +53,7 @@ def contextSize : Task → ℕ
   | .parity => 19
 
 /-- Raw next answers use the exact Basis easy/hard parameters.
-Source: domain/basis.py; parity is shared between modes. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py; parity is shared between modes. -/
 def taskNext (mode : Mode) : Task → Tokens → ℤ
   | .depth => depthNext (if mode = .easy then 2 else 4)
   | .recall => recallNext (if mode = .easy then easyRecall else hardRecall)
@@ -86,7 +87,8 @@ theorem taskFunction_prefix (mode : Mode) (task : Task) (tokens : Tokens) :
     (taskFunction mode task tokens).take tokens.length = tokens := extend_prefix _ _
 
 /-- Parity is the same function in both modes, including its second EOS prediction.
-Source: domain/basis.py shares the PARITY recipe rather than constructing a harder variant. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py shares the PARITY recipe rather than constructing a
+harder variant. -/
 theorem parity_modes_same : taskFunction .easy .parity = taskFunction .hard .parity := by
   rfl
 
@@ -146,13 +148,15 @@ theorem depth_modes_incompatible (f : Tokens → Tokens) :
   contradiction
 
 /-- Easy mode really selects eight raw writes and 256 keys, not a two-record control.
-Source: domain/basis.py; the fixed table below witnesses the actual supervised grammar. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py; the fixed table below witnesses the actual
+supervised grammar. -/
 theorem easyRecall_prefix : TaskPrefix .easy .recall
     [1, 36, 292, 37, 293, 38, 294, 39, 295, 40, 296, 41, 297, 42, 298, 43, 299, 36] := by
   exact ⟨by decide, 292, by decide⟩
 
 /-- Hard mode's raw sixteen writes include eight changed-value overwrites of eight keys.
-Source: domain/basis.py and MQAR.sample/check; the last value of key 36 is 300. -/
+Source: fb8d3dc51:python/src/lab/domain/basis.py and MQAR.sample/check; the last value of key 36
+is 300. -/
 theorem hardRecall_prefix : TaskPrefix .hard .recall
     [1, 36, 292, 37, 293, 38, 294, 39, 295, 40, 296, 41, 297, 42, 298, 43, 299,
       36, 300, 37, 301, 38, 302, 39, 303, 40, 304, 41, 305, 42, 306, 43, 307, 36] := by

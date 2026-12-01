@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.ParityDataList
 /-!
 # Only the nine transitions required by the true parity grammar
 
-Source: plan.md §4 and ParityReference's complete raw counted semantics.
+Source: fb8d3dc51:plan.md §4 and ParityReference's complete raw counted semantics.
 The finite conditions read actual unrestricted learned softmax rows:
 BOS at start zero, four bit/phase cases, two SEP/phase cases, and the
 two correct answer/completion cases. Rows for invalid tokens/phases

@@ -23,7 +23,7 @@ of `y ↦ y/‖y‖`, `hasFDerivAt_normalize`). So the radial extensions of
   (`radialField_saField_eq`), the weight of the metric `e:scalarproduct`.
 
 `USA` and `SA` are the slices `‖x_i‖ = r_i` of these flows (`usa_iff_gradient`,
-`sa_iff_gradient`): M5.3 of `landscape_plan.md`, with the factors `n⁻¹`, `Z_i⁻¹`.
+`sa_iff_gradient`): M5.3 of `fb8d3dc51:landscape_plan.md`, with the factors `n⁻¹`, `Z_i⁻¹`.
 
 Source: arXiv:2312.10794v5, §3.3, `rem: particle.gf` (`e:dynonX`: `USA` is `n`
 times the round gradient of `𝖤_β`, there normalized by `n⁻²`), and §3.4

@@ -24,7 +24,7 @@ namespace Transformer.GPTMini.Semantics
 open scoped BigOperators
 
 /-- The original small Basis recall model, retaining width/layers/heads/FFN and its actual vocabulary/context.
-Source: domain/basis.py and MQAR.context/vocab at cbafbe9. -/
+Source: python/src/lab/domain/basis.py and MQAR.context/vocab at cbafbe9. -/
 abbrev recallConfig : Config where
   vocab_size := 548
   n_layers := 2

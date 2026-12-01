@@ -6,7 +6,7 @@ public import Mathlib.Algebra.Order.Ring.Pow
 /-!
 # Exact spectral speed limits for the frozen prediction control
 
-Source: `landscape_grokking_plan.md`, M9.4, and `access.py`'s
+Source: `fb8d3dc51:landscape_grokking_plan.md`, M9.4, and `access.py`'s
 `linearized_path`. A genuine GD orbit of the quadratic from `Basic`
 multiplies an eigenmode of the normalized kernel by `1 - eta * lambda`
 at every update. A unit eigenvector supplies a lower bound on the whole

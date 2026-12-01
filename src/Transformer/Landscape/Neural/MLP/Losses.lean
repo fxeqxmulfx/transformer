@@ -6,8 +6,8 @@ public import Transformer.Landscape.SaddleAvoidance.LocalInequality
 /-!
 # The actual perceptron's regression and classification objectives
 
-Sources: M9.2c and M9.3 of `landscape_grokking_plan.md`;
-`python/src/lab/infrastructure/benchmarks/paired.py`, `row_losses`.
+Sources: M9.2c and M9.3 of `fb8d3dc51:landscape_grokking_plan.md`;
+`fb8d3dc51:python/src/lab/infrastructure/benchmarks/paired.py`, `row_losses`.
 
 Half squared error sums the output coordinates and averages the equations.
 A singleton answer index is the scalar objective; one-hot vector targets

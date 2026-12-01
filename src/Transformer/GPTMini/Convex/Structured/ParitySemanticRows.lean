@@ -5,7 +5,7 @@ public import Transformer.GPTMini.Convex.Structured.ParityRows
 /-!
 # Finite learned rows derive actual raw parity path confidence
 
-Source: Basis.Parity §no-scratchpad grammar and plan.md §4. The finite
+Source: Basis.Parity §no-scratchpad grammar and fb8d3dc51:plan.md §4. The finite
 predicate checks the actual learned initial state, nine needed transition
 rows, fifteen needed value rows and learned state-branch probability.
 It leaves every other row and all binding parameters unrestricted.
