@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import {
-  afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, maskResult, noResidualGain,
+  afterResidualGain, downOutputNorm, embeddingNormBits, heldOutCount, logitsNorm, maskResult, noResidualGain,
   postAdditionNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -128,7 +128,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
         </GraphPair>
         <div className="mask-chain">
           <Operation dimensions={`${classCount} logits`}>Dot product</Operation>
-          {norm(256, "Logits")}
+          {norm(logitsNorm, "Logits")}
           <Operation dimensions={`One class, 0–${classCount - 1}`}>Argmax</Operation>
         </div>
       </section>

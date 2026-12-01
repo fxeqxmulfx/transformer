@@ -229,9 +229,9 @@ h1, h2, h3, p, figure { margin: 0; }
 .analysis-bar-track > div { height: 100%; background: #368366; }
 .analysis-bar small { grid-column: 1 / -1; color: var(--muted); }
 .analysis-note { color: var(--muted); font-size: .8rem; line-height: 1.4; }
-.residual-rms-table :is(th, td) { padding: .55rem clamp(.35rem, 1.5vw, .72rem); vertical-align: middle; }
-.residual-rms-table td { width: 30%; }
-.residual-rms-table .analysis-bar-track { height: .4rem; margin-top: .25rem; }
+:is(.residual-rms-table, .readout-table) :is(th, td) { padding: .55rem clamp(.35rem, 1.5vw, .72rem); vertical-align: middle; }
+:is(.residual-rms-table, .readout-table) td { width: 30%; }
+:is(.residual-rms-table, .readout-table) .analysis-bar-track { height: .4rem; margin-top: .25rem; }
 .residual-rms-highlighted { background: #ebf0e8; color: var(--accent); }
 .residual-rms-explanation { font-size: .9rem; line-height: 1.55; }
 .analysis-curve { display: block; width: 100%; height: clamp(12rem, 30vw, 16.5rem); }

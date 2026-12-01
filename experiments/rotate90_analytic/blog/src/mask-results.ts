@@ -8,6 +8,7 @@ export const heldOutCount = 4656;
 export const sweepCap = 1_000;
 export const embeddingNormBits = 1 | 2 | 128;
 export const skipNorm = 8;
+export const logitsNorm = 256;
 export const downOutputNorm = 512;
 export const postAdditionNorm = 1024;
 export const afterResidualGain = 8192;

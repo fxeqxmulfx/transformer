@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 6,
+  minutes: 7,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -69,6 +69,15 @@ export const normalizationOrder: Article = {
         "This time, RMSNorm resizes both contributions together. Try making the update point the opposite way. Watch what happens to the sum and then to its normalized version.",
       ],
       normalizationFigure: "post-addition-outcomes",
+    },
+    {
+      title: "Should we normalize the logits?",
+      paragraphs: [
+        "Suppose three classes get scores of 2, 1, and 0. The first class wins, even though the middle one is correct. Divide all three scores by the same positive number. Which class wins now? What happens to the probability of the middle class?",
+        "These scores are called logits. In the experiment, the readout takes the dot product of the final state with each of the 97 class embeddings E[q]. RMSNorm on the logits divides the resulting score vector by one shared number. With the embedding switch on, each of E[a], E[b], and E[q] is normalized when it is read, using that row's own RMS.",
+        "Softmax turns scores into probabilities by exponentiating them and dividing by the sum of those exponentials. Try changing the size of all three scores together. What happens to the probability of the correct class in each column?",
+      ],
+      normalizationFigure: "logits-norm-outcomes",
     },
   ],
 };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  afterResidualGain, compareMaskBit, downOutputNorm, noResidualGain, postAdditionNorm, reportedSeeds, residualNormOrders,
+  afterResidualGain, compareMaskBit, downOutputNorm, logitsNorm, noResidualGain, postAdditionNorm, reportedSeeds, residualNormOrders,
   skipNorm, summarizeEmbeddingMode, summarizeResidualNormOrder, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
@@ -156,9 +156,14 @@ function ResidualNormOrder() {
 function ReadoutScale() {
   const [scale, setScale] = useState(1);
   const scores = [2 * scale, scale, 0];
-  const exponentials = scores.map((value) => Math.exp(value - scores[0]));
-  const total = exponentials.reduce((sum, value) => sum + value, 0);
-  const probabilities = exponentials.map((value) => value / total);
+  const meanSquare = scores.reduce((sum, score) => sum + score * score, 0) / scores.length;
+  const rmsDivisor = Math.sqrt(meanSquare + epsilon);
+  const probabilities = [1, rmsDivisor].map((divisor) => {
+    const weights = scores.map((score) => Math.exp((score - scores[0]) / divisor));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    return weights.map((weight) => weight / total);
+  });
+  const classes = ["A · predicted", "B · correct", "C"];
 
   return (
     <figure className="analysis-figure">
@@ -166,16 +171,39 @@ function ReadoutScale() {
       <label className="analysis-slider">Score multiplier · {scale.toFixed(2)}×
         <input type="range" min=".25" max="4" step=".05" value={scale} onChange={(event) => setScale(Number(event.target.value))} />
       </label>
-      <div className="analysis-bars">
-        {probabilities.map((probability, index) => (
-          <div className="analysis-bar" key={index}>
-            <span>{["A", "B · correct answer", "C"][index]} · score {scores[index].toFixed(2)}</span>
-            <strong>{(probability * 100).toFixed(1)}%</strong>
-            <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${probability * 100}%` }} /></div>
-          </div>
-        ))}
-      </div>
-      <p className="analysis-note">Predicted class A · loss on class B {(-Math.log(probabilities[1])).toFixed(3)}</p>
+      <p className="analysis-note">
+        The raw scores are <strong>{scores.map((score) => score.toFixed(2)).join(", ")}</strong>.
+        RMSNorm divides all three by <strong>{rmsDivisor.toFixed(3)}</strong>.
+      </p>
+      <table className="article-table readout-table" aria-label="Softmax probabilities and loss">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col">RMSNorm off</th>
+            <th scope="col">RMSNorm on</th>
+          </tr>
+        </thead>
+        <tbody>
+          {classes.map((label, index) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {probabilities.map((setting, column) => (
+                <td key={column}>
+                  <strong>{percent.format(setting[index])}</strong>
+                  <div className="analysis-bar-track" aria-hidden="true"><div style={{ width: `${100 * setting[index]}%` }} /></div>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Loss on B</th>
+            {probabilities.map((setting, column) => <td key={column}>{(-Math.log(setting[1])).toFixed(3)}</td>)}
+          </tr>
+        </tfoot>
+      </table>
+      <p className="analysis-note">Both columns predict A. The loss is −log p(B), the negative logarithm of the probability assigned to the correct class.</p>
     </figure>
   );
 }
@@ -435,13 +463,25 @@ function PostAdditionOutcomes() {
   );
 }
 
+function LogitsNormOutcomes() {
+  const cells = compareMaskBit(logitsNorm, {
+    on: downOutputNorm, off: afterResidualGain | noResidualGain | skipNorm | postAdditionNorm,
+  });
+  return (
+    <>
+      <ReadoutScale />
+      <NormToggleResults bit={logitsNorm} site="logit" cells={cells} />
+    </>
+  );
+}
+
 export const normalizationFigures = {
   "residual-norm-order": ResidualNormOrder,
-  "readout-scale": ReadoutScale,
   "embedding-outcomes": EmbeddingOutcomes,
   "scale-outcomes": ScaleOutcomes,
   "skip-norm-outcomes": SkipNormOutcomes,
   "post-addition-outcomes": PostAdditionOutcomes,
+  "logits-norm-outcomes": LogitsNormOutcomes,
 };
 
 export type NormalizationFigure = keyof typeof normalizationFigures;
