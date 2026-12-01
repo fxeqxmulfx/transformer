@@ -1,0 +1,55 @@
+name: Publish Field Notes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/field-notes.yml'
+      - 'experiments/rotate90_analytic/blog/**'
+      - 'src/Transformer/Rotate90/Scale/**'
+      - 'src/Transformer/Rotate90/CapriMicro/**'
+  workflow_dispatch:
+
+concurrency:
+  group: github-pages
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: experiments/rotate90_analytic/blog
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/rotate90_analytic/blog
+            src/Transformer/Rotate90/Scale
+            src/Transformer/Rotate90/CapriMicro
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: experiments/rotate90_analytic/blog/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: experiments/rotate90_analytic/blog/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
