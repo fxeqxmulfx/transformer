@@ -18,7 +18,7 @@ export const normalizationOrder: Article = {
     {
       title: "Explore the normalization graph",
       paragraphs: [
-        "Choose the depth in the residual block, click the activation to switch between ReLU and SiLU, and toggle RMSNorm nodes. The mask and saved results update together. The same mask applies throughout the stack.",
+        "Choose the depth in the residual block, click the activation to cycle through ReLU, SiLU, and SwiGLU, and toggle RMSNorm nodes. The same mask applies throughout the stack. The expanded sweep covers ReLU and SiLU.",
       ],
       maskGrid: true,
     },

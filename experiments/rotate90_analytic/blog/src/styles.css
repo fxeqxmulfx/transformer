@@ -528,6 +528,9 @@ h1, h2, h3, p, figure { margin: 0; }
 .mask-activation { flex-direction: column; gap: .12rem; border-color: #a8edbd; color: #dcf9df; }
 .mask-activation small { color: #b4c5ce; font-size: .7rem; }
 .mask-activation:hover { background: #305647; }
+.mask-projections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 0; }
+.mask-projections span { padding-inline: .2rem; }
+.mask-projections span + span { border-left: 1px solid #597384; }
 .mask-graph button:focus-visible { outline-color: #d9ffde; outline-offset: 2px; }
 .mask-summary { grid-column: 1 / -1; color: var(--muted); font-size: .82rem; line-height: 1.45; }
 

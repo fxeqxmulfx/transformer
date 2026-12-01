@@ -7,12 +7,14 @@ const depths = [128, 256, 512] as const;
 const activations = [
   { name: "ReLU", bit: 0 },
   { name: "SiLU", bit: 4096 },
+  { name: "SwiGLU", bit: null },
 ] as const;
 type Depth = (typeof depths)[number];
 type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
 const masksPerPair = 2 ** 11;
-const totalConfigurations = masksPerPair * depths.length * activations.length;
+const sweepActivations = activations.filter((activation) => activation.bit !== null);
+const totalConfigurations = masksPerPair * depths.length * sweepActivations.length;
 
 function Operation({ children }: { children: ReactNode }) {
   return <div className="mask-node mask-operation">{children}</div>;
@@ -28,9 +30,10 @@ function ModelGraph({ bits, depth, activation, toggle, setDepth, switchActivatio
   activation: Activation;
   toggle: (bit: number) => void;
   setDepth: (depth: Depth) => void;
-  switchActivation: () => void;
+  switchActivation: (activation: Activation) => void;
 }) {
-  const nextActivation = activation.bit ? activations[0] : activations[1];
+  const nextActivation = activations[(activations.indexOf(activation) + 1) % activations.length];
+  const gated = activation.name === "SwiGLU";
   const norm = (bit: number, label: string, switchedBits = bit) => (
     <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(switchedBits)}>
       <span>RMSNorm <small>{label}</small></span>
@@ -73,12 +76,16 @@ function ModelGraph({ bits, depth, activation, toggle, setDepth, switchActivatio
         <GraphPair split>
           <div className="mask-lane">
             {norm(4, "FFN input")}
-            <Operation>Up projection</Operation>
-            {norm(16, "Before activation")}
-            <button className="mask-node mask-activation" type="button" onClick={switchActivation}>
-              <strong>{activation.name}</strong><small>Switch to {nextActivation.name}</small>
+            {gated ? (
+              <div className="mask-node mask-projections"><span>Gate G</span><span>Up U</span></div>
+            ) : <Operation>Up projection</Operation>}
+            {norm(16, gated ? "Gate and up inputs" : "Before activation")}
+            <button className="mask-node mask-activation" type="button" onClick={() => switchActivation(nextActivation)}>
+              <strong>{activation.name}</strong>
+              {gated && <span>SiLU(gate) × up</span>}
+              <small>Switch to {nextActivation.name}</small>
             </button>
-            {norm(32, "After activation")}
+            {norm(32, gated ? "After gate × up" : "After activation")}
             <Operation>Down projection</Operation>
             {norm(512, "After Down, before gain")}
             <Operation>Scale by 1/√(2 × {depth})</Operation>
@@ -115,13 +122,13 @@ function ModelGraph({ bits, depth, activation, toggle, setDepth, switchActivatio
   );
 }
 
-function MaskResults({ depth, mask }: { depth: number; mask: number }) {
+function MaskResults({ depth, mask }: { depth: number; mask: number | undefined }) {
   return (
     <div className="mask-results" aria-live="polite" aria-atomic="true">
       <h3>Updates to 100%</h3>
       <ul>
         {reportedSeeds.map((seed) => {
-          const result = maskResult(depth, seed, mask);
+          const result = mask === undefined ? undefined : maskResult(depth, seed, mask);
           const firstPerfect = result?.firstPerfect;
           return (
             <li key={seed}>
@@ -147,14 +154,14 @@ export function MaskGrid() {
   const [depth, setDepth] = useState<Depth>(256);
   const [activation, setActivation] = useState<Activation>(activations[0]);
   const [bits, setBits] = useState(676);
-  const mask = bits | activation.bit;
+  const mask = activation.bit === null ? undefined : bits | activation.bit;
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
 
   return (
     <div className="mask-grid" role="region" aria-label="Projected normalization grid">
       <div className="mask-selection">
         <output className="mask-id">
-          <span>Mask ID</span><strong>{mask}</strong>
+          <span>{mask === undefined ? "RMSNorm mask" : "Mask ID"}</span><strong>{mask ?? bits}</strong>
           <small>{depth} layers · {activation.name}</small>
         </output>
         <MaskResults depth={depth} mask={mask} />
@@ -165,10 +172,10 @@ export function MaskGrid() {
         activation={activation}
         toggle={toggle}
         setDepth={setDepth}
-        switchActivation={() => setActivation((current) => current.bit ? activations[0] : activations[1])}
+        switchActivation={setActivation}
       />
       <p className="mask-summary">
-        {format.format(masksPerPair)} masks per depth and activation · {format.format(totalConfigurations)} configurations · FFN width 64
+        Expanded ReLU/SiLU sweep · {format.format(masksPerPair)} masks per depth and activation · {format.format(totalConfigurations)} configurations · FFN width 64
       </p>
     </div>
   );
