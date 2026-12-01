@@ -1,3 +1,4 @@
+import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 
 export const topics = {
@@ -20,6 +21,8 @@ export interface Article {
     readonly paragraphs: readonly string[];
     readonly figure?: boolean;
     readonly maskGrid?: boolean;
+    readonly divisionTable?: boolean;
+    readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;
       readonly headings: readonly string[];
@@ -31,6 +34,7 @@ export interface Article {
 
 export const articles: readonly Article[] = [
   normalizationOrder,
+  modularDivision,
   {
     id: "where-rmsnorm-changes-the-outcome",
     title: "Where RMSNorm changes the outcome",

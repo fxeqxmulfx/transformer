@@ -1,8 +1,9 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { featured, findArticle, topics } from "./articles.ts";
 import type { Article, Topic } from "./articles.ts";
-import { articlesFor } from "./core.ts";
+import { articlesFor, routeToHash } from "./core.ts";
 import type { Filter, Message, State } from "./core.ts";
+import { DivisionTable } from "./DivisionTable.tsx";
 import { ResidualFigure } from "./Figure.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
 import type { Store } from "./store.ts";
@@ -158,16 +159,25 @@ function Reader({ article, state, send }: { article: Article; state: State; send
           <Bookmark article={article} saved={state.saved.includes(article.id)} send={send} />
         </div>
       </header>
-      {article.sections.map((section) => (
-        <section className="reader-section" key={section.title}>
-          <h2>{section.title}</h2>
-          {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-          {section.table && <ReaderTable table={section.table} />}
-          {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
-          {section.figure && <ResidualFigure demo={state.demo} send={send} />}
-          {section.maskGrid && <MaskGrid />}
-        </section>
-      ))}
+      {article.sections.map((section) => {
+        const related = section.relatedArticle && findArticle(section.relatedArticle);
+        return (
+          <section className="reader-section" key={section.title}>
+            <h2>{section.title}</h2>
+            {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+            {related && (
+              <p className="article-source">
+                <a href={routeToHash({ page: "article", id: related.id })}>{related.title}</a>
+              </p>
+            )}
+            {section.table && <ReaderTable table={section.table} />}
+            {section.source && <p className="article-source"><a href={section.source.href}>{section.source.label}</a></p>}
+            {section.figure && <ResidualFigure demo={state.demo} send={send} />}
+            {section.maskGrid && <MaskGrid />}
+            {section.divisionTable && <DivisionTable />}
+          </section>
+        );
+      })}
     </article>
   );
 }

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { heldOutCount, maskResult, reportedSeeds } from "./mask-results.ts";
 
@@ -8,6 +8,8 @@ const activations = [
   { name: "ReLU", bit: 0 },
   { name: "SiLU", bit: 4096 },
 ] as const;
+type Depth = (typeof depths)[number];
+type Activation = (typeof activations)[number];
 const format = new Intl.NumberFormat("en");
 const masksPerPair = 2 ** 11;
 const totalConfigurations = masksPerPair * depths.length * activations.length;
@@ -20,34 +22,34 @@ function GraphPair({ split = false, children }: { split?: boolean; children: Rea
   return <div className={split ? "mask-fork mask-fork-split" : "mask-fork"}>{children}</div>;
 }
 
-function ModelGraph({ bits, depth, activation, toggle }: {
+function ModelGraph({ bits, depth, activation, toggle, setDepth, switchActivation }: {
   bits: number;
-  depth: number;
-  activation: string;
+  depth: Depth;
+  activation: Activation;
   toggle: (bit: number) => void;
+  setDepth: (depth: Depth) => void;
+  switchActivation: () => void;
 }) {
-  const norm = (bit: number, label: string) => (
-    <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(bit)}>
+  const nextActivation = activation.bit ? activations[0] : activations[1];
+  const norm = (bit: number, label: string, switchedBits = bit) => (
+    <button className="mask-node mask-norm" type="button" aria-pressed={Boolean(bits & bit)} onClick={() => toggle(switchedBits)}>
       <span>RMSNorm <small>{label}</small></span>
-      <code>{bit}</code>
+      <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
-  );
-  const fixedNorm = (bit: number) => (
-    <div className="mask-node mask-norm mask-fixed"><span>RMSNorm <small>Fixed off</small></span><code>{bit}</code></div>
   );
 
   return (
     <div className="mask-graph" role="group" aria-label="Model data flow">
       <section className="mask-stage" aria-label="Model input">
-        <h3>Model input</h3>
+        <div className="mask-stage-head"><h3>Model input</h3></div>
         <GraphPair>
           <div className="mask-lane">
             <Operation>Numerator E[a]</Operation>
-            {fixedNorm(1)}
+            {norm(1, "Numerator embedding", 3)}
           </div>
           <div className="mask-lane">
             <Operation>Denominator E[b]</Operation>
-            {fixedNorm(2)}
+            {norm(2, "Denominator embedding", 3)}
             <Operation>Rotate by J</Operation>
           </div>
         </GraphPair>
@@ -57,13 +59,25 @@ function ModelGraph({ bits, depth, activation, toggle }: {
         </div>
       </section>
       <section className="mask-stage" aria-label={`Residual block, repeated ${depth} times`}>
-        <h3>Residual block <span>× {depth}</span></h3>
+        <div className="mask-stage-head">
+          <h3>Residual block</h3>
+          <div className="mask-depths" role="group" aria-label="Depth in layers">
+            <span aria-hidden="true">×</span>
+            {depths.map((layers) => (
+              <button key={layers} type="button" aria-pressed={depth === layers} onClick={() => setDepth(layers)}>
+                {layers}
+              </button>
+            ))}
+          </div>
+        </div>
         <GraphPair split>
           <div className="mask-lane">
             {norm(4, "FFN input")}
             <Operation>Up projection</Operation>
             {norm(16, "Before activation")}
-            <Operation>{activation}</Operation>
+            <button className="mask-node mask-activation" type="button" onClick={switchActivation}>
+              <strong>{activation.name}</strong><small>Switch to {nextActivation.name}</small>
+            </button>
             {norm(32, "After activation")}
             <Operation>Down projection</Operation>
             {norm(512, "After Down, before gain")}
@@ -80,7 +94,7 @@ function ModelGraph({ bits, depth, activation, toggle }: {
         </div>
       </section>
       <section className="mask-stage" aria-label="Readout">
-        <h3>Readout</h3>
+        <div className="mask-stage-head"><h3>Readout</h3></div>
         <GraphPair>
           <div className="mask-lane">
             <Operation>Final state</Operation>
@@ -130,9 +144,8 @@ function MaskResults({ depth, mask }: { depth: number; mask: number }) {
 }
 
 export function MaskGrid() {
-  const id = useId();
-  const [depth, setDepth] = useState<(typeof depths)[number]>(256);
-  const [activation, setActivation] = useState<(typeof activations)[number]>(activations[0]);
+  const [depth, setDepth] = useState<Depth>(256);
+  const [activation, setActivation] = useState<Activation>(activations[0]);
   const [bits, setBits] = useState(676);
   const mask = bits | activation.bit;
   const toggle = (bit: number) => setBits((previous) => previous ^ bit);
@@ -140,35 +153,20 @@ export function MaskGrid() {
   return (
     <div className="mask-grid" role="region" aria-label="Projected normalization grid">
       <div className="mask-selection">
-        <div className="mask-toolbar">
-          <fieldset className="mask-axis">
-            <legend>Depth</legend>
-            {depths.map((layers) => (
-              <label key={layers}>
-                <input type="radio" name={`${id}-depth`} checked={depth === layers} onChange={() => setDepth(layers)} />
-                <span>{layers}</span>
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="mask-axis">
-            <legend>Activation</legend>
-            {activations.map((option) => (
-              <label key={option.name}>
-                <input
-                  type="radio"
-                  name={`${id}-activation`}
-                  checked={activation === option}
-                  onChange={() => setActivation(option)}
-                />
-                <span>{option.name}{option.bit > 0 && <code>+{option.bit}</code>}</span>
-              </label>
-            ))}
-          </fieldset>
-          <output className="mask-id"><span>Mask ID</span><strong>{mask}</strong></output>
-        </div>
+        <output className="mask-id">
+          <span>Mask ID</span><strong>{mask}</strong>
+          <small>{depth} layers · {activation.name}</small>
+        </output>
         <MaskResults depth={depth} mask={mask} />
       </div>
-      <ModelGraph bits={bits} depth={depth} activation={activation.name} toggle={toggle} />
+      <ModelGraph
+        bits={bits}
+        depth={depth}
+        activation={activation}
+        toggle={toggle}
+        setDepth={setDepth}
+        switchActivation={() => setActivation((current) => current.bit ? activations[0] : activations[1])}
+      />
       <p className="mask-summary">
         {format.format(masksPerPair)} masks per depth and activation · {format.format(totalConfigurations)} configurations · FFN width 64
       </p>

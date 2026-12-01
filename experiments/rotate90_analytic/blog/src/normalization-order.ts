@@ -9,6 +9,20 @@ export const normalizationOrder: Article = {
   minutes: 4,
   sections: [
     {
+      title: "The task and training data",
+      paragraphs: [
+        "Rotate90 predicts q in a / b mod 97 = q. Each seed shuffles the 9,312 cells of the solution table. Training uses exactly 50% of the cells (4,656), and the remaining 4,656 are held out for evaluation.",
+      ],
+      relatedArticle: "modular-division-mod-97",
+    },
+    {
+      title: "Explore the normalization graph",
+      paragraphs: [
+        "Choose the depth in the residual block, click the activation to switch between ReLU and SiLU, and toggle RMSNorm nodes. The mask and saved results update together. The same mask applies throughout the stack.",
+      ],
+      maskGrid: true,
+    },
+    {
       title: "Three common arrangements",
       paragraphs: [
         "A residual layer adds a learned update to its input. Write x for the state, F for the feed-forward network, N for normalization, and α for the multiplier on the update. Where should N go? The names below describe placement. The experiments use parameter-free RMSNorm for N.",
@@ -28,7 +42,7 @@ export const normalizationOrder: Article = {
       title: "How the familiar layouts fared",
       paragraphs: [
         "At 256 layers and seed 11, the Pre-Norm block on its own got just 114 of 4,656 held-out equations right. The Peri-Norm block came close, with four equations still wrong at its best checkpoint. A single norm after Down reached a perfect score at update 740.",
-        "The normalization before scoring also mattered. Adding it took both block layouts to 100%, at 8,990 updates for the Pre-Norm analogue and 2,700 for the Peri-Norm analogue. Kim et al. include a final-state norm in their Peri-Norm recipe. In the original sweep, the skip switch applies N to x before the addition. The expanded grid below adds the Post-Norm switch after the full sum.",
+        "The normalization before scoring also mattered. Adding it took both block layouts to 100%, at 8,990 updates for the Pre-Norm analogue and 2,700 for the Peri-Norm analogue. Kim et al. include a final-state norm in their Peri-Norm recipe. The skip switch applies N to x before the addition. The expanded grid adds the Post-Norm switch after the full sum.",
       ],
       table: {
         caption: "Rotate90 at depth 256, seed 11",
@@ -45,7 +59,7 @@ export const normalizationOrder: Article = {
     {
       title: "Replaying the sweep at two depths",
       paragraphs: [
-        "We trained a residual network to predict a ÷ b modulo 97. Each block applies Up, ReLU, and Down with a residual width of 32 and an inner width of 64. The original sweep evaluated all 1,024 combinations of ten RMSNorm switches. We selected 74 masks that reached 100% at depth 256 on seed 11 and used the same norm setting for both operand embeddings.",
+        "Each residual block applies Up, ReLU, and Down with a residual width of 32 and an inner width of 64. The original sweep evaluated all 1,024 combinations of ten RMSNorm switches. We selected 74 masks that reached 100% at depth 256 on seed 11 and used the same norm setting for both operand embeddings.",
         "We replayed those 74 masks at depths 128 and 256 with two fresh seeds, 17 and 23. Within a seed the configurations share the data split and minibatch order. The residual gain is 1/√(2 × depth), so this compares the two depth settings with their corresponding gains. All runs used Fast AdamW and stopped at the first perfect held-out evaluation or at 10,000 updates. We scored every ten updates.",
         "The replay uses the original ten RMSNorm sites and applies the same mask in every layer.",
       ],
@@ -99,13 +113,6 @@ export const normalizationOrder: Article = {
         "Twenty-two masks solved every held-out equation in all four replays. Mask 676 had the fastest worst case, reaching 100% in 710–770 updates. It normalizes the FFN input, activations after ReLU, the output of Down, and the class embeddings.",
         "The 128-layer setting produced more perfect scores on both new seeds. Seed 17 also had nine masks that reached 100% only at depth 256, and seed 23 had seven. The placement comparisons changed which runs reached 100% even with the norm count held fixed. These results describe the 74 masks selected from the original sweep.",
       ],
-    },
-    {
-      title: "Explore the expanded sweep",
-      paragraphs: [
-        "The expanded grid adds RMSNorm on the combined input E[a] + J(E[b]), after the residual sum, and on the scaled FFN write. Toggle an RMSNorm node to see its effect on the mask ID and look up the saved runs for that configuration. The same mask applies throughout the stack.",
-      ],
-      maskGrid: true,
     },
   ],
 };
