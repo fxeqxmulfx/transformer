@@ -41,10 +41,13 @@ fn projected_grid_options_choose_depths_activations_and_width() {
     let small = grid("--depths 32,64,128 --activations relu --ffn-width 32").unwrap();
     assert_ne!(small, whole);
     assert_eq!(small, grid("--ffn-width 32 --activations relu --depths 32,64,128").unwrap());
+    let reusing = grid("--depths 32,64,128 --activations relu --ffn-width 32 --reuse old").unwrap();
+    assert_ne!(small, reusing);
     for wrong in [
         "--depths",
         "--depths 0",
         "--widths 32",
+        "--reuse",
         "--activations tanh",
         "--ffn-width 32",
         "--activations relu --ffn-width 96",
@@ -56,7 +59,7 @@ fn projected_grid_options_choose_depths_activations_and_width() {
 }
 
 #[test]
-fn projected_grid_pairs_activations_with_joint_input_only() {
+fn projected_grid_pairs_raw_and_normalized_embeddings() {
     let relu = depth::projected_grid_masks(0);
     let silu = depth::projected_grid_masks(Placement::SILU);
     assert_eq!(relu.len(), 4096);
@@ -64,14 +67,26 @@ fn projected_grid_pairs_activations_with_joint_input_only() {
     let swiglu = depth::projected_grid_masks(Placement::SWIGLU);
     assert_eq!(swiglu.len(), relu.len());
     assert!(relu.windows(2).all(|pair| pair[0] < pair[1]));
-    let input = Placement::NUMERATOR | Placement::DENOMINATOR;
     for ((&r, &s), &g) in relu.iter().zip(&silu).zip(&swiglu) {
-        assert_eq!(r & (input | Placement::SILU | Placement::SWIGLU), 0);
+        assert_eq!(r & (Placement::SILU | Placement::SWIGLU), 0);
         assert_eq!(s, r | Placement::SILU);
         assert_eq!(g, r | Placement::SWIGLU);
+        // One switch: all three embedding rows or none.
+        let on = [Placement::NUMERATOR, Placement::DENOMINATOR, Placement::CLASS]
+            .map(|bit| Placement(r).has(bit));
+        assert!(on == [false; 3] || on == [true; 3], "mask {r}");
+        // Its partner differs in the switch only.
+        assert!(relu.binary_search(&(r ^ Placement::EMBEDDINGS)).is_ok(), "mask {r}");
     }
-    for bit in [Placement::OPERAND_SUM, Placement::AFTER_GAIN, Placement::NO_GAIN] {
-        assert_eq!(relu.iter().filter(|&&mask| mask & bit != 0).count(), 2048);
+    // The switch, and each of the others on its own, is on in half of the grid.
+    for bit in [
+        Placement::EMBEDDINGS,
+        Placement::OPERAND_SUM,
+        Placement::AFTER_GAIN,
+        Placement::NO_GAIN,
+    ] {
+        let on = relu.iter().filter(|&&mask| mask & bit != 0).count();
+        assert_eq!(on, 2048, "bit {bit}");
     }
 }
 
@@ -83,15 +98,18 @@ fn gpu_projected_grid_sample_resumes_without_checkpoints() -> Result<()> {
         for (activation, width) in [(0, 128), (Placement::SILU, 128), (Placement::SWIGLU, 96)] {
             let masks = [
                 activation,
+                activation | Placement::EMBEDDINGS,
                 activation | Placement::POST_ADD,
                 activation | Placement::OPERAND_SUM,
+                activation | Placement::EMBEDDINGS | Placement::OPERAND_SUM,
                 activation | Placement::AFTER_GAIN,
                 activation | Placement::POST_ADD | Placement::OPERAND_SUM | Placement::AFTER_GAIN,
                 activation | Placement::NO_GAIN,
             ];
             let run = dir.join(format!("d{depth}-a{activation}"));
             let train = || {
-                depth::run_projected(depth.try_into()?, 11, 2, &run, width, &masks, true, false)
+                let depth = depth.try_into()?;
+                depth::run_projected(depth, 11, 2, &run, width, &masks, true, false, None)
             };
             train()?;
             let summary = fs::read_to_string(run.join("summary.csv"))?;

@@ -398,11 +398,31 @@ impl Report {
 #[test]
 #[ignore = "stress; requires NVIDIA CUDA"]
 fn gpu_stress_train_projected() -> Result<()> {
-    PROJECTED.into_iter().try_for_each(stress_train_projected)
+    PROJECTED
+        .into_iter()
+        .try_for_each(|layout| stress_train_projected(layout, &masks_of(15)))
 }
 
-fn stress_train_projected(layout: Layout) -> Result<()> {
-    let masks = masks_in(layout, &masks_of(15));
+/// The same for the switch of the grid: the three embedding norms alone, with every other site, and
+/// where they or they and one more are the only ones off.
+#[test]
+#[ignore = "stress; requires NVIDIA CUDA"]
+fn gpu_stress_train_projected_embedding_switch() -> Result<()> {
+    let full = Placement::PROJECTED_EXTENDED_COUNT - 1;
+    let mut masks: Vec<u16> = (0..15)
+        .map(|bit| 1 << bit | Placement::EMBEDDINGS)
+        .flat_map(|mask| [mask, full ^ mask])
+        .chain([Placement::EMBEDDINGS, full ^ Placement::EMBEDDINGS])
+        .collect();
+    masks.sort_unstable();
+    masks.dedup();
+    PROJECTED
+        .into_iter()
+        .try_for_each(|layout| stress_train_projected(layout, &masks))
+}
+
+fn stress_train_projected(layout: Layout, masks: &[u16]) -> Result<()> {
+    let masks = masks_in(layout, masks);
     let depth = 2;
     let (mut worst, mut worst_row, mut turned) = (0.0f64, 0.0f64, 0);
     for (round, (e, matrices)) in [(1.0f32, 1.0f32), (1e-4, 1.0), (1.0, 4.0), (30.0, 0.2)]

@@ -900,12 +900,22 @@ through 65,535. Bits 16 and 32 then refer to the sites before and after the
 selected activation. Width 128 ran in the single-model engine before; its runs are not
 mixed with those after.
 
-The grid takes the raw operand rows and tests the joint input norm after
-their sum. It runs all 2,048 settings of the remaining 11 normalization
-sites, with and without the residual gain, for each pair of depth (128, 256, 512) and
+One switch of the grid normalizes the rows of the embedding table wherever they are read:
+bits 1, 2 and 128 (131 together, RMSNorm of each row of `E[a]`, of `E[b]` before the quarter-turn, and of
+`E[q]`) are on together or off together. The norm of `E[a] + J(E[b])`, bit 2048, is a switch of its own.
+The grid runs all 2,048 settings of the other ten normalization sites (that one among them) and the
+residual gain with the embeddings raw and normalized, which are 2,048 pairs of masks
+`m` and `m + 131`, for each pair of depth (128, 256, 512) and
 activation (ReLU and SiLU at FFN width 128, SwiGLU at 96), for 36,864 configurations
 at the given seed. The default budget is 1,000 updates per mask. The nine output
 directories are restartable and use the residual gain for their own depth.
+
+The grid used to keep bits 1 and 2 off and had bit 128 as a switch of its own. Its masks without
+bit 128 are the raw half of this one, and `--reuse DIRECTORY` copies the finished ones into the new
+directory, whose `protocol.txt` has to have the same settings apart from the list of masks. A copied case has
+a `source.txt`. The masks with bit 128 alone are not part of the grid any more. A directory of the earlier
+grid is refused as an output, because its masks are others.
+
 The grid saves learning curves and results. Use the explicit mask command
 to save a best-weight checkpoint for a selected configuration.
 The budget is a screening endpoint and defines which runs can reach 100%
@@ -920,15 +930,20 @@ target/release/rotate90-analytic capri-projected-norms-grid 11 \
 
 `--depths`, `--activations` and `--ffn-width` choose a part of the grid, or pointwise layers of
 width 32 or 64. A cell at another width than the grid's has it in its directory, as in `d32-relu-h32`.
-This is ReLU at FFN width 32 (x1), depths 32, 64 and 128, three seeds, 36,864 runs:
+This is ReLU at FFN width 32 (x1), depths 32, 64 and 128, with the raw half of the first
+seed from the earlier grid:
 
 ```sh
-for seed in 11 17 23; do
-    target/release/rotate90-analytic capri-projected-norms-grid "$seed" \
-        "runs/capri-projected-joint-input-grid-x1-s${seed}-cap1000" 1000 \
-        --depths 32,64,128 --activations relu --ffn-width 32 || exit
-done
+target/release/rotate90-analytic capri-projected-norms-grid 11 \
+    runs/capri-projected-embedding-grid-x1-s11-cap1000 1000 \
+    --depths 32,64,128 --activations relu --ffn-width 32 \
+    --reuse runs/capri-projected-joint-input-grid-x1-s11-cap1000
 ```
+
+The grid ends with a report, which `capri-embedding-report DIRECTORY` prints again. It reads the cells'
+`summary.csv` and fails if the columns `numerator`, `denominator` and `class` differ in a row, if they are not
+the bits of its mask, or if a mask has no partner. Per depth and mode it counts the masks that reach at least
+99% and exactly 100%, and names the masks that reach 100% first.
 
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
@@ -1002,7 +1017,7 @@ and the last waves:
 | SwiGLU 96 | 256 | 32 | 7.2 | 110.9 | 75.9 | 3.73 |
 
 The columns of the widths 96 and 128 are of the same kernels in a session before. Those of the width 64, and all
-three widths' batches of 48 rows, are of kernels earlier than the last changes. At these rates the x1 command above takes 40 minutes per seed if every
+three widths' batches of 48 rows, are of kernels earlier than the last changes. At these rates the x1 command above, without `--reuse`, takes 40 minutes per seed if every
 mask reaches the cap of 1,000, and the whole grid of 36,864 configurations 39 hours per seed, where
 the depths 128 and 512 are taken to cost in proportion to the depth. Neither was run to the cap.
 

@@ -5,8 +5,10 @@ use crate::{AdamW, Result};
 use std::{fs, path::Path};
 
 mod depth;
+mod embeddings;
 mod report;
 mod reset;
+mod reuse;
 #[cfg(test)]
 mod tests;
 mod wave;
@@ -19,6 +21,7 @@ pub(crate) use depth::{
     ProjectedGrid, run_projected_norms_grid, run_sgd,
 };
 pub use depth::{run_depth, run_depth_masks};
+pub(crate) use embeddings::report as embedding_report;
 pub(crate) use report::Stats;
 pub use reset::reset;
 
@@ -52,6 +55,8 @@ impl Placement {
     /// the activation is two sites: each Up output has its own norm.
     pub const SWIGLU: u16 = 1 << 15;
     pub const COUNT: u16 = 1 << 9;
+    /// The one switch of the grid for the norms of the embedding rows, `E[a]`, `E[b]` and `E[q]`.
+    pub const EMBEDDINGS: u16 = Self::NUMERATOR | Self::DENOMINATOR | Self::CLASS;
 
     /// Mask 28 normalizes the FFN input, skip, and pre-ReLU activations.
     pub const ROTATE90_W32: Self = Self(Self::FFN_INPUT | Self::SKIP | Self::PRE_RELU);

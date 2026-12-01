@@ -1,6 +1,8 @@
 //! Restartable queue of all nine-bit masks for a W32 residual stack. Many masks train together on
 //! the GPU (see `stacks`), and each is written as a case of the queue when it stops.
-use super::{OPTIMIZER, Placement, Stats, atomic_write, load_queue, report, wave, writer_lock};
+use super::{
+    OPTIMIZER, Placement, Stats, atomic_write, embeddings, load_queue, report, reuse, wave, writer_lock,
+};
 use crate::{
     AdamW, Arm, Result,
     activations::Activation,
@@ -143,6 +145,7 @@ pub(crate) fn run_capri_mini(
         &[Placement::ROTATE90_W32_HIDDEN_NORM.0],
         false,
         true,
+        None,
     )
 }
 
@@ -175,6 +178,7 @@ pub(crate) fn run_projected_norms(
         &masks,
         layout.is_some(),
         true,
+        None,
     )
 }
 
@@ -191,15 +195,19 @@ const GRID: [(&str, u16, usize); 3] = [
 pub(crate) struct ProjectedGrid {
     depths: Vec<NonZeroU16>,
     cells: Vec<(&'static str, u16, usize)>,
+    /// The directory of another grid, whose finished cases this one takes.
+    reuse: Option<PathBuf>,
 }
 
 impl ProjectedGrid {
     /// The whole grid, or the part of it that the options choose: `--depths D,D`,
-    /// `--activations NAME,NAME` and `--ffn-width WIDTH`.
+    /// `--activations NAME,NAME` and `--ffn-width WIDTH`. `--reuse DIRECTORY` takes the finished
+    /// cases of another grid with the same settings.
     pub(crate) fn from_args(args: &[String]) -> Result<Self> {
         let mut depths = [128, 256, 512].map(|depth| NonZeroU16::new(depth).unwrap()).to_vec();
         let mut cells = GRID.to_vec();
         let mut width = None;
+        let mut reuse = None;
         for pair in args.chunks(2) {
             let [option, value] = pair else {
                 return Err("expected a value after the last option of the grid".into());
@@ -218,7 +226,8 @@ impl ProjectedGrid {
                         .collect::<Result<_>>()?;
                 }
                 "--ffn-width" => width = Some(value.parse()?),
-                _ => return Err("expected --depths, --activations or --ffn-width".into()),
+                "--reuse" => reuse = Some(PathBuf::from(value)),
+                _ => return Err("expected --depths, --activations, --ffn-width or --reuse".into()),
             }
         }
         for (_, activation, ffn_width) in &mut cells {
@@ -228,7 +237,7 @@ impl ProjectedGrid {
                 return Err("expected FFN width 32, 64 or 128 of relu and silu, or 96 of swiglu".into());
             }
         }
-        Ok(Self { depths, cells })
+        Ok(Self { depths, cells, reuse })
     }
 }
 
@@ -238,6 +247,11 @@ pub(crate) fn run_projected_norms_grid(
     directory: &Path,
     grid: &ProjectedGrid,
 ) -> Result<()> {
+    if let Some(source) = &grid.reuse
+        && !source.try_exists()?
+    {
+        return Err(format!("{} does not exist", source.display()).into());
+    }
     for &depth in &grid.depths {
         for &(name, activation, ffn_width) in &grid.cells {
             let cell = if GRID.contains(&(name, activation, ffn_width)) {
@@ -245,6 +259,9 @@ pub(crate) fn run_projected_norms_grid(
             } else {
                 format!("d{depth}-{name}-h{ffn_width}")
             };
+            // Another grid may not have this cell.
+            let source = grid.reuse.as_ref().map(|reuse| reuse.join(&cell));
+            let source = source.filter(|source| source.join("protocol.txt").exists());
             run_projected(
                 depth,
                 seed,
@@ -254,21 +271,20 @@ pub(crate) fn run_projected_norms_grid(
                 &projected_grid_masks(activation),
                 true,
                 false,
+                source.as_deref(),
             )?;
         }
     }
+    println!("{}", embeddings::report(directory)?);
     Ok(())
 }
 
-/// The masks of the grid that have the activation: the joint norm of the operands in place of their
-/// own two, every other site, and the gain.
+/// The masks of the grid that have the activation: the embedding rows normalized in all three places
+/// or in none, the joint norm of the operands, every other site, and the gain.
 pub(crate) fn projected_grid_masks(activation: u16) -> Vec<u16> {
-    let fixed = Placement::NUMERATOR
-        | Placement::DENOMINATOR
-        | Placement::SILU
-        | Placement::SWIGLU;
     (0..=u16::MAX)
-        .filter(|&mask| mask & fixed == activation)
+        .filter(|&mask| mask & (Placement::SILU | Placement::SWIGLU) == activation)
+        .filter(|&mask| matches!(mask & Placement::EMBEDDINGS, 0 | Placement::EMBEDDINGS))
         .collect()
 }
 
@@ -281,6 +297,7 @@ pub(super) fn run_projected(
     masks: &[u16],
     fused: bool,
     save_checkpoints: bool,
+    reuse: Option<&Path>,
 ) -> Result<()> {
     if !matches!(ffn_width, 32 | 64 | 96 | 128 | 256) {
         return Err("expected a projected FFN width of 32, 64, 128 or 256, or 96 for SwiGLU".into());
@@ -317,6 +334,9 @@ pub(super) fn run_projected(
         optimizer = optimizer_record(OPTIMIZER),
         checkpoints = if save_checkpoints { "" } else { "save_checkpoints=false\n" },
     );
+    if let Some(source) = reuse {
+        take_cases(source, directory, &protocol, masks)?;
+    }
     run_selected(
         wave::Output {
             directory,
@@ -683,16 +703,10 @@ fn run(
     )
 }
 
-fn run_selected(
-    output: wave::Output<'_>,
-    stop_at_perfect: bool,
-    protocol: &str,
-    queue: impl IntoIterator<Item = u16>,
-    train: impl FnOnce(Vec<Placement>, &mut Recorder<'_, '_>) -> Result<()>,
-) -> Result<()> {
-    let directory = output.directory;
+/// Lock the directory of a sweep, whose protocol has to be this one.
+fn open(directory: &Path, protocol: &str) -> Result<fs::File> {
     fs::create_dir_all(directory)?;
-    let _lock = writer_lock(directory)?;
+    let lock = writer_lock(directory)?;
     let manifest = directory.join("protocol.txt");
     if manifest.try_exists()? {
         if fs::read_to_string(&manifest)? != protocol {
@@ -701,6 +715,26 @@ fn run_selected(
     } else {
         atomic_write(&manifest, protocol.as_bytes())?;
     }
+    Ok(lock)
+}
+
+/// Take the finished cases of another grid before the directory is read.
+fn take_cases(source: &Path, directory: &Path, protocol: &str, masks: &[u16]) -> Result<()> {
+    let _lock = open(directory, protocol)?;
+    let count = reuse::take(source, directory, protocol, masks)?;
+    println!("{count} finished cases of {} reused", source.display());
+    Ok(())
+}
+
+fn run_selected(
+    output: wave::Output<'_>,
+    stop_at_perfect: bool,
+    protocol: &str,
+    queue: impl IntoIterator<Item = u16>,
+    train: impl FnOnce(Vec<Placement>, &mut Recorder<'_, '_>) -> Result<()>,
+) -> Result<()> {
+    let directory = output.directory;
+    let _lock = open(directory, protocol)?;
     let (pending, mut output) = load_queue(queue, stop_at_perfect, output)?;
     let mut recorder = Recorder {
         active: directory.join("active"),
