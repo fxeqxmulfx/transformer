@@ -6,7 +6,7 @@ export const normalizationOrder: Article = {
   lead: "Follow one update through a residual network, then use the modular-division sweep to fix one choice at a time.",
   topic: "experiments",
   date: "2026-12-01",
-  minutes: 11,
+  minutes: 12,
   sections: [
     {
       title: "Can the model fill the blank cells?",
@@ -111,6 +111,14 @@ export const normalizationOrder: Article = {
         "The divisor is positive, so the same coordinate survives with a different size. Down is linear and passes that common rescaling along. Follow it to the RMSNorm after Down that we kept earlier.",
       ],
       normalizationFigure: "pre-relu-outcomes",
+    },
+    {
+      title: "Should we normalize the FFN input?",
+      paragraphs: [
+        "Suppose the state entering a block has RMS 2. One copy goes toward Up and another goes straight toward the addition. If we normalize the FFN input, which path carries the original size into the sum?",
+        "This switch resizes the copy that goes to Up. The skip path carries the original state in both columns. Change the incoming RMS and follow the two paths to the addition.",
+      ],
+      normalizationFigure: "ffn-input-outcomes",
     },
   ],
 };

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import {
-  afterResidualGain, combinedInputNorm, downOutputNorm, embeddingNormBits, finalStateNorm, heldOutCount, logitsNorm, maskResult, noResidualGain,
-  postAdditionNorm, preReluNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths,
+  afterResidualGain, combinedInputNorm, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, heldOutCount,
+  logitsNorm, maskResult, noResidualGain, postAdditionNorm, postReluNorm, preReluNorm, reportedSeeds, skipNorm,
+  sweepCap, sweepDepths,
 } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 
@@ -10,7 +11,6 @@ import type { SweepDepth } from "./mask-results.ts";
 const width = 32;
 const classCount = 97;
 const format = new Intl.NumberFormat("en");
-const ffnInputNorm = 4;
 const preservedByPreset = embeddingNormBits | noResidualGain;
 const blockLayouts = [
   { name: "Pre-Norm", bits: ffnInputNorm },
@@ -94,7 +94,7 @@ function ModelGraph({ bits, depth, toggle, setDepth }: {
             <Operation dimensions={projection}>Up projection</Operation>
             {norm(preReluNorm, "Before ReLU")}
             <Operation dimensions={channels}>ReLU</Operation>
-            {norm(32, "After ReLU")}
+            {norm(postReluNorm, "After ReLU")}
             <Operation dimensions={projection}>Down projection</Operation>
             {norm(downOutputNorm, "After Down, before scaling")}
             <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!(bits & noResidualGain)} onClick={() => toggle(noResidualGain)}>
