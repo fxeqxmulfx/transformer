@@ -64,9 +64,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-square-sum` | 1 / 1 | 100% | — | 3/3 at epochs 391, 427, 280 | 1/3 at epochs —, —, 941 | 0/3 by epoch 1,000 (best 4,665/4,705) |
 | `arithmetic-square-times` | 49 / 48.92 | Kernel miss | `χ` 100% | 3/3 at epochs 49, 62, 55 | 3/3 at epochs 88, 111, 86 | 0/3 by epoch 1,000 (best 4,704/4,705) |
 | `arithmetic-sub` | 1 / 1 | 100% | — | 3/3 at epochs 75, 62, 63 | 3/3 at epochs 112, 123, 110 | 0/3 by epoch 1,000 (best 4,698/4,705) |
-| `arithmetic-sum-cube` | 97 / 67.87 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-interval` | 97 / 1.26 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-interval-12` | 97 / 1.57 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-cube` | 97 / 67.87 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,958/4,705) | 0/3 by epoch 1,000 (best 3,958/4,705) | 0/3 by epoch 1,000 (best 3,958/4,705) |
+| `arithmetic-sum-interval` | 97 / 1.26 | Kernel miss | — | 3/3 at epochs 43, 40, 23 | 0/3 by epoch 1,000 (best 4,547/4,705) | 0/3 by epoch 1,000 (best 4,547/4,705) |
+| `arithmetic-sum-interval-12` | 97 / 1.57 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,086/4,705) | 0/3 by epoch 1,000 (best 3,086/4,705) | 0/3 by epoch 1,000 (best 3,086/4,705) |
 | `arithmetic-sum-interval-2` | 97 / 1.39 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-interval-4` | 97 / 1.48 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-interval-8` | 97 / 1.56 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
