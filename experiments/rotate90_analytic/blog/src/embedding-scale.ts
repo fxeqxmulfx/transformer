@@ -92,7 +92,7 @@ export const embeddingScale: Article = {
       paragraphs: [
         "So far the table looked special, because a lookup has no fan-in. You might reasonably ask whether the √2 on Up and Down is any different. Look at what Capri-norm does right after each of them.",
         "Up feeds ReLU, and ReLU lets a positive factor straight through: ReLU(2·(−3, 1)) = (0, 2) = 2·ReLU(−3, 1). Right after ReLU comes an RMSNorm, which removes the factor just as it removed the √2 from the rows. Down feeds an RMSNorm of its own. So with ε = 0, Lean proves that the logits ignore a positive factor on the table, another on every Up and another on every Down.",
-        "Every step of the last section then applies to every weight. The capri-micro initializer is √2 times a draw with the same seeds and variance 1/fan-in: 1/width for the table and for Up, 1/(FFN width) for Down. So the whole run is √2 times a run from that draw, with the shared learning rate divided by √2 and the shared decay and Adam ε multiplied by √2. No group of weights needs settings of its own.",
+        "Every step of the last section then applies to every weight. The Capri-micro initializer is √2 times a draw with the same seeds and variance 1/fan-in: 1/width for the table and for Up, 1/(FFN width) for Down. So the whole run is √2 times a run from that draw, with the shared learning rate divided by √2 and the shared decay and Adam ε multiplied by √2. No group of weights needs settings of its own.",
         "That also settles the factor 2 that He normal meant for Down. In Capri-norm an RMSNorm stands between ReLU and Down, so there is no shrunken signal for the factor to make up for. On every matrix, the √2 sets a speed.",
       ],
       sources: [
