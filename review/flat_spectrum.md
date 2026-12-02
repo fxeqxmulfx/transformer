@@ -2979,6 +2979,23 @@ update; which of the points of statement 1 a run reaches, and what replaces M fo
 real network (normalizations, SiLU, attention), to which statement 1 applies as to every
 model with a continuous gradient, and for which nothing about M is proved.
 
+Variable rates give a balance over windows even when the minibatch gradients keep changing.
+Write `ηₜ` for the learning rate, `dₜ` for the adaptive direction computed with the two actual
+buffers and bias corrections, and `λ` for the decay. Over updates `s,…,s+k−1`, the sum of
+`ηₜ(λ pₜ + dₜ)` is exactly `pₛ − pₛ₊ₖ`. If the parameters in that window lie within `r` of
+`θ` and the rates have positive total `S`, the rate-weighted mean of `dₜ` differs from
+`−λθ` by at most `2r/S + |λ|r`. Thus a convergent run must satisfy the balance uniformly
+on late windows with `S ≥ 1`. With infinite total learning rate such windows exist in every
+tail. The balance concerns the adaptive directions of the minibatches in their actual order.
+[Lean window estimate](../src/Transformer/Grokking/AdamW/WindowBalance.lean)
+
+If the actual gradients converge to a common value `g` as well, positive decoupled decay
+forces the parameter itself to converge to `−g/(λ (|g|+ε))`. This holds for nonnegative
+rates with infinite sum and `ηₜλ ≤ 1`, including rates that tend to zero. The estimate
+still requires a common gradient limit. For reshuffled minibatches that keep giving
+different gradients near a given parameter, the window balance gives a necessary condition.
+[Lean convergence theorem](../src/Transformer/Grokking/AdamW/ScheduledConvergence.lean)
+
 ### WD14. Exceptional starts: a run does not raise the rank of its stack
 
 WD10 leaves an exceptional null set of starts at the widths `min(m, n) ≤ k < m + n`, and
