@@ -6,7 +6,7 @@ export const modularDivision: Article = {
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T09:09:00Z",
+  updatedAt: "2026-12-02T09:16:00Z",
   minutes: 5,
   sections: [
     {
@@ -49,27 +49,31 @@ export const modularDivision: Article = {
       title: "Why does column 2 zigzag?",
       paragraphs: [
         "Read the first four entries in column 2. They are 0, 49, 1, 50. Can you predict the fifth?",
-        "Each step adds 49 and keeps the remainder. After 50 comes 2, since 50 + 49 is 99, two past 97. Each column has its own fixed step modulo 97, the inverse of its denominator.",
-        "Now picture those entries as ordinary integer heights. At row 1 you come in with a rise of 49 and go out with a fall of 48. Subtract the incoming change from the outgoing change and you get −48 − 49 = −97. This change in slope is called the second difference. You can also get it by adding the neighboring heights and subtracting twice the middle height, as in 0 + 1 − 2 × 49.",
+        "Add 49 to a candidate and its double increases by 2 × 49 = 98. Since 98 is one past 97, the doubled remainder advances by 1 modulo 97. So to move down one row, add 49 to the current answer and keep its remainder modulo 97. Each column has its own step, the inverse of its denominator.",
+        "Picture the displayed answers as ordinary integer heights. If adding 49 stays below 97, the height rises by 49. If the sum reaches 97 or more, subtract 97 to wrap around. The change in height is then 49 − 97 = −48. So after 50 comes 2, since 50 + 49 = 99.",
+        "At row 1 you come in with a rise of 49 and go out with a fall of 48. Subtract the incoming change from the outgoing change and you get −48 − 49 = −97. This change in slope is called the second difference. You can also get it by adding the neighboring heights and subtracting twice the middle height, as in 0 + 1 − 2 × 49.",
         "What happens at row 2? Use the neighboring heights on either side of 1 and compare your answer with the one under 49.",
       ],
       table: {
-        caption: "Column 2, comparing the second differences at rows 1 and 2",
-        headings: ["Row a", "0", "1", "2", "3"],
+        caption: "Second differences in column 2. Row 0 has no preceding row. Row 4 supplies the last neighbor.",
+        headings: ["Row a", "0", "1", "2", "3", "4"],
         rows: [
-          ["a / 2 mod 97", "0", "49", "1", "50"],
-          ["Second difference", "—", "−97", "+97", "—"],
+          ["a / 2 mod 97", "0", "49", "1", "50", "2"],
+          ["Second difference", "—", "−97", "+97", "−97", "…"],
         ],
       },
       closingParagraphs: [
-        "At row 2 the incoming change is −48 and the outgoing change is +49, so the second difference is +97. For these ordinary integer heights, a discretely convex column would have only nonnegative second differences. A discretely concave column would have only nonpositive ones. Column 2 has both signs, which rules out both properties for its displayed heights.",
+        "At row 2 the incoming change is −48 and the outgoing change is +49, so the second difference is +97. At row 3, the neighbors are 1 and 2, giving 1 + 2 − 2 × 50 = −97.",
+        "For these ordinary integer heights, a discretely convex column would have only nonnegative second differences. A discretely concave column would have only nonpositive ones. Column 2 has both signs, which rules out both properties for its displayed heights.",
       ],
     },
     {
       title: "Follow all the cells that say 49",
       paragraphs: [
         "Start again at row 1, column 2. Now double both coordinates to get row 2, column 4. What happens to the answer? Four times 49 is 196, which is 2 past twice 97. The cell still says 49.",
-        "There is one such cell in every column. If you want the answer q in column b, choose the row a given by a ≡ bq (mod 97). In other words, multiply b by the answer you want and use the remainder as the row number. There are 96 columns, so every answer occurs exactly 96 times. You can also multiply both coordinates by any nonzero residue and keep the answer, since you multiply both sides of the congruence by the same number.",
+        "Now try doubling (48, 96), where 96 × 49 leaves remainder 48. The doubled coordinates are (96, 192). Since 192 leaves remainder 95, we land at (96, 95), where 95 × 49 leaves remainder 96. Both cells say 49.",
+        "To scale a cell, multiply both coordinates by the same nonzero residue and take their remainders modulo 97. The new column stays nonzero because 97 is prime. Both sides of a ≡ bq (mod 97) have been multiplied by the same number, so the quotient stays q.",
+        "There is one cell for a given answer in every column. If you want the answer q in column b, multiply b by q and use the remainder as the row number. There are 96 columns, so every answer occurs exactly 96 times.",
         "You can also read across. Every nonzero row contains each nonzero answer once, since taking the inverse of each denominator and then multiplying by the row number permutes the nonzero residues. Row 0 contains only zeros.",
         "Follow the 49s across all 96 columns. How does their path compare with the 1s, which lie on the diagonal where row and column agree? Pick a column to see which two rows carry the marks.",
       ],

@@ -92,6 +92,14 @@ export function DivisionTrace({ store }: { store: Store }) {
   return (
     <figure className="analysis-figure division-trace">
       <figcaption>Where 49 and 1 appear</figcaption>
+      <ul className="division-trace-key" aria-label="Plot key">
+        {traces.map(({ q }) => (
+          <li key={q}>
+            <span className="division-trace-point" data-quotient={q} aria-hidden="true" />
+            Quotient {q}
+          </li>
+        ))}
+      </ul>
       <div className="division-trace-plot" aria-hidden="true">
         <span className="division-trace-row-axis">Row a</span>
         <div className="division-trace-grid">
@@ -127,13 +135,16 @@ export function DivisionTrace({ store }: { store: Store }) {
             {denominators.map((column) => <option key={column} value={column}>{column}</option>)}
           </select>
         </label>
-        <output aria-live="polite" className="division-trace-readout">
-          {traces.map(({ q, rows }) => (
-            <span key={q}>
-              <i className="division-trace-point" data-quotient={q} aria-hidden="true" />
-              <span><strong>Row {rows[b - 1]}</strong> · {rows[b - 1]} ≡ {b} × {q} (mod 97)</span>
-            </span>
-          ))}
+        <output aria-live="polite" aria-atomic="true" className="division-trace-readout">
+          {traces.map(({ q, rows }) => {
+            const a = rows[b - 1];
+            return (
+              <span key={q}>
+                <span><strong>Quotient {q}</strong> · Row {a}</span>{" "}
+                <span>{a} ≡ {b} × {q} (mod 97)</span>
+              </span>
+            );
+          })}
         </output>
       </div>
     </figure>

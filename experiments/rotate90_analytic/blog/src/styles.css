@@ -182,6 +182,18 @@ h1, h2, h3, p, figure { margin: 0; }
 .division-table button:focus-visible { outline-offset: -2px; }
 .division-table button:hover { border-color: #8ca98f; }
 .division-table button[aria-pressed="true"] { background: var(--accent); color: white; font-weight: 650; }
+.division-trace-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .3rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .83rem;
+}
+.division-trace-key li { display: flex; align-items: center; gap: .4rem; }
+.division-trace-key .division-trace-point { width: .7rem; flex: none; }
 .division-trace-plot {
   width: min(100%, 32rem);
   justify-self: center;
@@ -242,9 +254,8 @@ h1, h2, h3, p, figure { margin: 0; }
   z-index: 3;
 }
 .division-trace-controls { align-items: center; }
-.division-trace-readout { display: grid; gap: .1rem; font-size: .83rem; font-variant-numeric: tabular-nums; }
-.division-trace-readout > span { display: flex; align-items: center; gap: .45rem; }
-.division-trace-readout .division-trace-point { width: .55rem; }
+.division-trace-readout { display: grid; gap: .25rem; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.division-trace-readout > span { display: flex; flex-wrap: wrap; gap: .05rem .55rem; }
 
 .analysis-figure {
   display: grid;
@@ -558,7 +569,7 @@ h1, h2, h3, p, figure { margin: 0; }
   .site-shell { width: calc(100% - 2rem); }
   .journal-row { grid-template-columns: minmax(0, 1fr); }
   .journal-tag { justify-self: start; }
-  .table-scroll .article-table :is(th, td) { padding-inline: .5rem; }
+  .table-scroll .article-table :is(th, td) { padding-inline: min(2vw, .5rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
