@@ -18,32 +18,50 @@ import leanPreRelu from "../../../../src/Transformer/Rotate90/Scale/ProjectedPre
 import leanFirstTwelve from "../../../../src/Transformer/Rotate90/Scale/ProjectedFirstTwelve.lean?url&no-inline";
 import leanCapriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
 
+const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/b703b8f1a72b30f92c43ae3bcef797df4ae5bbb7/experiments/rotate90_analytic";
+
 export const normalizationOrder: Article = {
   id: "normalization-order-and-residual-scaling-matter",
   title: "Normalization order and residual scaling matter",
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-01T21:17:25Z",
+  updatedAt: "2026-12-02T09:42:00Z",
   minutes: 30,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "capri-norm is mask 675 of capri-micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
-        "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. On the same three seeds and depths 32, 64, and 128, the best of twelve variants per layout scored 2 of 9 for Pre-Norm, 0 of 9 for Post-Norm, and 5 of 9 for Peri-Norm.",
-        "The finalists, 675 and 691, each reached 100% in 81 of 90 runs by 10,000 updates. In the 74 pairs where both succeeded, they averaged 1,123.1 and 1,123.6 updates. We kept 675 because skipping RMSNorm before ReLU saves work in both CUDA passes. Lean verifies the forward equations and bounds the sum of squared RMS values of the writes below ½.",
+        "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. Each variant ran at depths 32, 64 and 128 with seeds 11, 17 and 23, with held-out evaluation every ten updates. The sweep used BF16 tensor-core products in the forward pass and FP32 products in the backward pass.",
+        "Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We picked the best variant for each layout by counting perfect runs on those same nine seed and depth combinations. The best counts were 2 of 9 for Pre-Norm, 0 of 9 for Post-Norm, and 5 of 9 for Peri-Norm.",
+        "Masks 675 and 691 each reached 100% in 81 of 90 runs by 10,000 updates. The lower mean on shared successes went to 691 on the first ten seeds and to 675 on the twenty added seeds. We kept 675 because skipping RMSNorm before ReLU saves work in both CUDA passes. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
       ],
-      sources: [{ label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm }],
+      sources: [
+        { label: "Original screening protocol and commands", href: experimentSource + "/README.md#normalization-across-the-projected-ffn" },
+        { label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm },
+      ],
     },
     {
       title: "Can capri-norm fill the blank cells?",
       paragraphs: [
         "What's 1 / 2 mod 97? Find a number you can double to get a remainder of 1. Forty-nine works because 2 × 49 is 98, one past 97.",
         "Now hide half the answers in the division table. Can the model fill them in? A seed shuffles the table and splits it into two halves of 4,656 examples each. The model trains on one half and we check its answers on the other.",
-        "To start, capri-micro adds the numerator's embedding to a quarter-turn of the denominator's embedding. That sum passes through each block once, in order. Each block reads the current state and adds a write of its own.",
       ],
       relatedArticle: "modular-division-mod-97",
+    },
+    {
+      title: "What does one forward pass look like?",
+      paragraphs: [
+        "For a small example, use two channels and one block with normalization and depth scaling off. For the input 1 / 2, look up row E[1] = (4, 1) for the numerator and row E[2] = (2, 1) for the denominator. Before reading on, try a quarter-turn of the denominator row. What do you get when you add it to the numerator row?",
+        "A quarter-turn sends (u, v) to (−v, u). In capri-micro it acts on each adjacent pair of channels. Our denominator becomes (−1, 2), so the block starts at (4, 1) + (−1, 2) = (3, 3).",
+        "Let the Up projection copy the first coordinate into one unit. ReLU takes the larger of that 3 and zero, leaving 3. Let Down put it in the second coordinate to give the residual write (0, 3). The block adds its write to the state, giving (3, 6).",
+        "Set E[49] = (0, 4) and the remaining 94 rows to zero. To score a candidate, multiply the corresponding coordinates of its row and the final state, then add the products. This dot product uses the same table we read for the operands, so it's called a tied readout. Against (3, 6), row 49 scores 3 × 0 + 6 × 4 = 24. Rows 1 and 2 score 18 and 12, and the rest score zero. The model predicts 49.",
+        "How large was the write (0, 3)? Square the coordinates to get 0 and 9, average them to get 4.5, and take the square root to get about 2.12. That's the root mean square, or RMS. We'll use it to track the size of a write as it moves through the switches.",
+      ],
+      sources: [
+        { label: "Quarter-turn and operand sum in the Rust reference", href: experimentSource + "/src/stacks/plain.rs#L164-L177" },
+      ],
     },
     {
       title: "Optimizer settings",
@@ -63,6 +81,7 @@ export const normalizationOrder: Article = {
       title: "Follow one update through the graph",
       paragraphs: [
         "The graph opens on capri-norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The capri-norm button takes you back to 675.",
+        "In the preset table, Pre-Norm normalizes the FFN input. Post-Norm normalizes the state after residual addition. Peri-Norm normalizes both the FFN input and the Down output before scaling.",
         "A mask records which switches are on. The results beside the graph come from the original sweep, with three seeds at each of three depths and a cap of 1,000 updates. To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
       ],
       maskGrid: true,
@@ -70,18 +89,23 @@ export const normalizationOrder: Article = {
     {
       title: "Step 1. Should we scale the residual update?",
       paragraphs: [
-        "Imagine a write whose root mean square (RMS) is 2. At depth 128, Scale multiplies it by 1/16, so its RMS falls to 0.125. Turn Scale off and it stays at 2. What would you get with 32 blocks?",
-        "At depth L, divide by the square root of twice the number of blocks. That's 1/√(2L) as a multiplier, or 1/8 at depth 32. The switch is bit 16384.",
+        "Imagine a write whose RMS is 2. At depth 128, Scale multiplies it by 1/16, so its RMS falls to 0.125. Turn Scale off and it stays at 2. What would you get with 32 blocks?",
+        "At depth L, divide by the square root of twice the number of blocks. That's 1/√(2L) as a multiplier, or 1/8 at depth 32. Setting bit 16384 disables depth scaling and uses a multiplier of 1. Clearing the bit turns depth scaling back on.",
       ],
       residualComparison: "scale",
       closingParagraphs: [
-        "Can scale change the answer at fixed weights? Take 32 blocks with RMSNorm off. Give token 0 the unit vector e₁ along the first axis, token 2 the unit vector e₂ along the second, and every other token a zero row. For input 0 / 1, the state starts at e₁.",
+        "In capri-norm, RMSNorm after Down brings the RMS below 1 before scaling. After multiplying by 1/√(2L), each write has squared RMS below 1/(2L). Add that squared size for each of the L individual writes and the total is below 1/2. Lean proves this bound for the real-arithmetic forward pass.",
+        "Can scale change the answer at fixed weights? Take 32 channels and 32 blocks with RMSNorm off. Give token 0 the unit vector e₁ along the first axis, token 2 the unit vector e₂ along the second, and every other token a zero row. For input 0 / 1, the state starts at e₁.",
         "The first 31 blocks write zero. In the last, Up copies the 1, ReLU passes it through, and Down writes 2e₂. With multiplier g, the final state is e₁ + 2g e₂.",
-        "To score a token, take the dot product with its row from the same embedding table. That's the tied readout. Token 0 scores 1 and token 2 scores 2g. With g = 1/8, token 0 wins. With g = 1, token 2 wins.",
+        "The tied readout gives token 0 a score of 1 and token 2 a score of 2g. With g = 1/8, token 0 wins. With g = 1, token 2 wins.",
         "Now let the weights change. When Down feeds directly into scale, multiplying its output by g is the same as multiplying its matrix by g. In symbols, g(hD) = h(gD), where h is the row entering Down and D is its matrix. With scale off, use gD in each block to recover the same state at every layer. Dividing those matrices by positive g reverses the change, so the two settings can represent the same functions in exact arithmetic.",
         "The paired runs start from shared weights. More reach 100% with scale on, so we keep it on.",
       ],
-      sources: [{ label: "Lean proof", href: leanForward }],
+      sources: [
+        { label: "Lean proof of the capri-norm forward bound", href: leanCapriNorm },
+        { label: "Lean proof of the fixed-weight prediction change", href: leanProof },
+        { label: "Lean proof of the change-of-weights equivalence", href: leanForward },
+      ],
     },
     {
       title: "Step 2. Should we normalize after scale?",
@@ -180,7 +204,7 @@ export const normalizationOrder: Article = {
     {
       title: "Step 8. Should we normalize the shared embedding rows?",
       paragraphs: [
-        "Give token 0 the row (2, 0), token 2 the row (3, 3), and all other tokens zero. For input 0 / 1, let every block write zero. The state (2, 0) gives scores 4 and 6 for tokens 0 and 2. Which token wins if you normalize each row when you read it?",
+        "In a two-channel example, give token 0 the row (2, 0), token 2 the row (3, 3), and all other tokens zero. For input 0 / 1, let every block write zero. The state (2, 0) gives scores 4 and 6 for tokens 0 and 2. Which token wins if you normalize each row when you read it?",
         "Write Ē[t] for E[t] divided by its own RMSNorm divisor. One switch flips bits 1, 2 and 128 together. The operand sum becomes Ē[a] + JĒ[b], with J the quarter-turn. The readout takes a dot product with Ē[q] for each candidate q.",
         "Fix steps 1–6 and compare the row settings with the final-state norm both on and off.",
       ],
@@ -196,11 +220,12 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "At a fixed state h, the raw dot product ⟨h, E[q]⟩ is divided by √(RMS(E[q])² + ε). Each candidate now has its own divisor.",
         "The denominator row in the example is zero, so the state still points along the first axis. Tokens 0 and 2 have normalized first coordinates 2/√(2 + ε) and 3/√(9 + ε). The first is larger, since squaring and cross-multiplying gives 4(9 + ε) > 9(2 + ε). The state multiplies both by the same positive number. Token 0 now wins.",
+        "With the default row (3, 3), the target probability falls from 9.87% to 6.94% even as token 0 becomes the winner. The two positive logits get smaller, and each of the 95 zero logits still contributes e⁰ = 1 to the softmax denominator. The linked Lean witness proves the change in predicted class in a separate 32-channel, 32-block example.",
         "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. In the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties.",
         "We enable the shared row norms. At the longer cutoff, mask 675 reaches 100% in all nine runs. Its raw-row partner, mask 544, reaches it in eight.",
       ],
       sources: [
-        { label: "Lean proof of the embedding-row effect", href: leanEmbeddingRows },
+        { label: "Lean embedding-row prediction witness (32 channels)", href: leanEmbeddingRows },
         { label: "Lean proof for steps 1–8 and mask 675", href: leanFirstEight },
       ],
     },
@@ -286,6 +311,7 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Both masks solve every held-out problem in 81 of 90 runs. With the same number of perfect runs, what does each update cost?",
         "We tested thirty seeds at each of depths 32, 64 and 128, including twenty new seeds. The masks differ at bit 16, between Up and ReLU. We check held-out accuracy every ten updates, up to 10,000.",
+        "We match runs at the same seed and depth. Each mean uses the updates to the first recorded 100% and includes only pairs where both masks reached 100% by the cutoff.",
       ],
       table: {
         caption: "Matched runs through 10,000 updates",
@@ -297,19 +323,22 @@ export const normalizationOrder: Article = {
           ["100% on twenty added seeds", "53 / 60", "53 / 60"],
           ["100% across all runs", "81 / 90", "81 / 90"],
           ["Reached 100% first among 74 pairs that both solved", "31", "43"],
-          ["Mean updates in those same 74 pairs", "1,123.1", "1,123.6"],
+          ["Mean updates · first ten seeds (26 shared successes)", "1,280.4", "915.0"],
+          ["Mean updates · twenty added seeds (48 shared successes)", "1,037.9", "1,236.7"],
+          ["Mean updates · all thirty seeds (74 shared successes)", "1,123.1", "1,123.6"],
         ],
       },
       closingParagraphs: [
-        "Seven pairs reach 100% only with 675, seven only with 691, and two with neither. In the other 74 pairs, 691 finishes first more often. The size of those leads matters for the mean, and the leads in either direction nearly cancel.",
+        "Seven pairs reach 100% only with 675, seven only with 691, and two with neither. In the other 74 pairs, 691 finishes first more often. Its mean is lower on the first ten seeds, while 675 has the lower mean on the twenty added seeds. The pooled means are nearly equal.",
         "Could RMSNorm before ReLU disappear from the equations? Try dividing (−3, 2) by 2 before ReLU. You get (0, 1), just as if you'd divided after ReLU. For an Up output u and its activations a = ReLU(u), this gives ReLU(u/d) = a/d with the positive divisor d = √(ε + RMS(u)²).",
         "The next norm receives a or a/d. For a/d, its divisor is √(ε + RMS(a)²/d²). Multiply numerator and denominator by d to get a/√(RMS(a)² + εd²). Down therefore receives a/s in either mask. For 675, s² = RMS(a)² + ε. For 691, s² = RMS(a)² + εd².",
         "Write w = Down(a). Down sends w/s into its own RMSNorm, which gives w/√(RMS(w)² + εs²). The block scales this vector by g = 1/√(2L) at depth L and adds it to the incoming state x. In this equation the branch's RMSNorms act as one norm on w with an effective epsilon of εs².",
         "Subtract those effective epsilons at the same input x. The terms with RMS(a)² cancel, leaving ε₆₉₁ − ε₆₇₅ = ε²(ε + RMS(u)² − 1). The sign can go either way, depending on the size of the Up output.",
-        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. With the same number of perfect runs and nearly equal mean update counts on shared successes, we choose the mask with less work per update.",
+        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. With the overall success counts tied and the timing advantage switching by cohort, we choose the mask with less work per update.",
         "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's capri-norm, mask 675.",
       ],
       sources: [
+        { label: "Finalist follow-up protocol and commands", href: experimentSource + "/README.md#L1260-L1340" },
         { label: "Lean equations for the two pre-ReLU paths", href: leanPreRelu },
         { label: "Lean proof for steps 1–12", href: leanFirstTwelve },
         { label: "Lean forward pass of capri-norm", href: leanCapriNorm },

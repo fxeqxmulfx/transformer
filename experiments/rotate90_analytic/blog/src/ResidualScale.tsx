@@ -150,10 +150,11 @@ function classProbabilities(scores: readonly number[]) {
   return weights.map((weight) => weight / total);
 }
 
-function LogitComparisonTable({ raw, normalized, label }: {
+function LogitComparisonTable({ raw, normalized, label, visibleClasses = raw.length }: {
   raw: readonly number[];
   normalized: readonly number[];
   label: string;
+  visibleClasses?: number;
 }) {
   const probability = classProbabilities(raw);
   const normalizedProbability = classProbabilities(normalized);
@@ -168,7 +169,7 @@ function LogitComparisonTable({ raw, normalized, label }: {
           </tr>
         </thead>
         <tbody>
-          {raw.map((score, i) => (
+          {raw.slice(0, visibleClasses).map((score, i) => (
             <tr key={i}>
               <th scope="row">{i === 0 ? "0 (target)" : i}</th>
               <td>{score.toFixed(3)}</td><td>{normalized[i].toFixed(3)}</td>
@@ -232,8 +233,9 @@ function NormalizedEmbeddingRows({ value: second, onChange }: ValueControl) {
   const numeratorDivisor = Math.sqrt(2 + epsilon);
   const candidateDivisor = Math.sqrt((9 + second ** 2) / 2 + epsilon);
   const hiddenFirst = 2 / numeratorDivisor;
-  const raw = [4, 0, 6];
-  const normalized = [hiddenFirst ** 2, 0, hiddenFirst * 3 / candidateDivisor];
+  const otherLogits = Array<number>(94).fill(0);
+  const raw = [4, 0, 6, ...otherLogits];
+  const normalized = [hiddenFirst ** 2, 0, hiddenFirst * 3 / candidateDivisor, ...otherLogits];
 
   return (
     <figure className="analysis-figure">
@@ -242,8 +244,9 @@ function NormalizedEmbeddingRows({ value: second, onChange }: ValueControl) {
         <input type="range" min="0" max="5" step=".05" value={second}
           onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
       </label>
-      <p className="analysis-note">The operand rows are E[0] = (2, 0) and E[1] = (0, 0).</p>
-      <LogitComparisonTable raw={raw} normalized={normalized} label="Embedding-row RMSNorm readout comparison" />
+      <p className="analysis-note">The operand rows are E[0] = (2, 0) and E[1] = (0, 0). Softmax includes all 97 classes. Classes 3–96 have zero logits and each has the same probability as class 1.</p>
+      <LogitComparisonTable raw={raw} normalized={normalized} visibleClasses={3}
+        label="Embedding-row RMSNorm with 97-class softmax" />
     </figure>
   );
 }
