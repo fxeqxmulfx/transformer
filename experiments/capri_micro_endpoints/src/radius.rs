@@ -213,6 +213,24 @@ pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]
     (out, worst)
 }
 
+/// For each layer, the largest over the batch of `1/σ` of the activation and of the `Down`
+/// product, the operator norms of `Up` and `Down`, and the largest residual stream norm.
+pub fn scales(w: &[f64], batch: &[(usize, usize, usize)]) -> Vec<(f64, f64, f64, f64, f64)> {
+    let (width, hidden) = (SHAPE.width, SHAPE.hidden);
+    let r = normalized(SHAPE, w);
+    let traces: Vec<Trace> = batch.iter().map(|&(a, b, _)| forward(w, &r, a, b)).collect();
+    (0..SHAPE.depth)
+        .map(|l| {
+            let t = traces.iter().map(|tr| 1.0 / tr.ts[l]).fold(0f64, f64::max);
+            let tau = traces.iter().map(|tr| 1.0 / tr.taus[l]).fold(0f64, f64::max);
+            let x = traces.iter().map(|tr| l2(&tr.xs[l])).fold(0f64, f64::max);
+            let up = opnorm(&w[SHAPE.up(l)..SHAPE.down(l)], width, hidden);
+            let down = opnorm(&w[SHAPE.down(l)..SHAPE.down(l) + width * hidden], hidden, width);
+            (t, tau, up, down, x)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,22 +266,4 @@ mod tests {
         }
         eprintln!("largest share of a bound reached: {worst:.3e}");
     }
-}
-
-/// For each layer, the largest over the batch of `1/σ` of the activation and of the `Down`
-/// product, the operator norms of `Up` and `Down`, and the largest residual stream norm.
-pub fn scales(w: &[f64], batch: &[(usize, usize, usize)]) -> Vec<(f64, f64, f64, f64, f64)> {
-    let (width, hidden) = (SHAPE.width, SHAPE.hidden);
-    let r = normalized(SHAPE, w);
-    let traces: Vec<Trace> = batch.iter().map(|&(a, b, _)| forward(w, &r, a, b)).collect();
-    (0..SHAPE.depth)
-        .map(|l| {
-            let t = traces.iter().map(|tr| 1.0 / tr.ts[l]).fold(0f64, f64::max);
-            let tau = traces.iter().map(|tr| 1.0 / tr.taus[l]).fold(0f64, f64::max);
-            let x = traces.iter().map(|tr| l2(&tr.xs[l])).fold(0f64, f64::max);
-            let up = opnorm(&w[SHAPE.up(l)..SHAPE.down(l)], width, hidden);
-            let down = opnorm(&w[SHAPE.down(l)..SHAPE.down(l) + width * hidden], hidden, width);
-            (t, tau, up, down, x)
-        })
-        .collect()
 }
