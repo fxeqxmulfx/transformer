@@ -471,7 +471,7 @@ fn gpu_stress_norms_of_every_magnitude() -> Result<()> {
             )*
         };
     }
-    widths!(11, 16, 22, 24, 32, 64, 97, 128, 256, 512);
+    widths!(8, 11, 16, 22, 24, 32, 64, 97, 128, 256, 512);
     Ok(())
 }
 

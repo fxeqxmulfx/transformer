@@ -326,7 +326,7 @@ fn gpu_norms_match_plain_rust() -> Result<()> {
             )),*]
         };
     }
-    for (width, forward, back) in widths!(11, 16, 22, 24, 32, 64, 97, 128, 256, 512) {
+    for (width, forward, back) in widths!(8, 11, 16, 22, 24, 32, 64, 97, 128, 256, 512) {
         println!("norm {width}: error {forward:.1e}, backward {back:.1e}");
         assert!(forward < 2e-6 && back < 1e-5, "{width}: {forward} {back}");
     }

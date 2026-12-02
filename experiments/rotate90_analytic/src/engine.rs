@@ -282,6 +282,7 @@ impl Engine {
             let launch = warps(rows);
             let rows = rows as u32;
             match width {
+                8 => self.dense.norm::<8, BACK>(launch, dst, x, grad, rows)?,
                 16 => self.dense.norm::<16, BACK>(launch, dst, x, grad, rows)?,
                 24 => self.dense.norm::<24, BACK>(launch, dst, x, grad, rows)?,
                 32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows)?,

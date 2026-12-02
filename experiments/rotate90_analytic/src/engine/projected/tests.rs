@@ -118,6 +118,8 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         .chain([
             (32, 128, baseline),
             (32, 256, baseline),
+            (8, 8, CAPRI_NORM),
+            (8, 16, CAPRI_NORM),
             (16, 16, CAPRI_NORM),
             (24, 24, CAPRI_NORM),
             (32, 16, CAPRI_NORM),

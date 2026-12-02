@@ -85,7 +85,7 @@ fn gpu_embed_and_its_adjoint_match_plain_rust() -> Result<()> {
     tokens[5] = [42, 42];
     tokens[6] = [42, 42];
     let tokens_gpu = cuda.upload(tokens.as_flattened())?;
-    for width in [2usize, 24, 32, 64] {
+    for width in [2usize, 8, 24, 32, 64] {
         let (numerator, denominator) = (random(P * width, 1), random(P * width, 2));
         let (n_gpu, d_gpu) = (cuda.upload(&numerator)?, cuda.upload(&denominator)?);
         let count = BATCH * width;
