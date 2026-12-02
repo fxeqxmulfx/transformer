@@ -53,6 +53,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionLossBounds
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWZero
 public import Transformer.Rotate90.CapriMicro.DivisionLossDrift
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWFanIn
+public import Transformer.Rotate90.CapriMicro.DivisionAdamWFrozen
 public import Transformer.Rotate90.CapriMicro.EmbeddingScale
 public import Transformer.Rotate90.CapriMicro.EmbeddingScaleTraining
 public import Transformer.Rotate90.CapriMicro.WeightScale

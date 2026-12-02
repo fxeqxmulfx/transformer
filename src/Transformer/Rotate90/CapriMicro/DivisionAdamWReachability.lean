@@ -19,7 +19,8 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Set
 open scoped Topology
 
-private theorem continuation_eq_of_rates {r r' : ℕ → ℝ} (n : ℕ)
+/-- Rates at and beyond the completed prefix cannot change its state. -/
+theorem divisionAdamWContinuation_eq_of_rates {r r' : ℕ → ℝ} (n : ℕ)
     (h : ∀ t < n, r t = r' t) :
     divisionAdamWContinuation r n = divisionAdamWContinuation r' n := by
   induction n with
@@ -52,7 +53,7 @@ theorem division_adamW_geometric_after {rates : ℕ → ℝ} {n : ℕ} {s : Divi
     (scheduledRun_tail extension t).symm.trans (hfull (2000 + t))
   have hanchor : state n = s := by
     apply Option.some.inj
-    rw [← hstates n, continuation_eq_of_rates n (fun t ht => ite_eq_left ht), hs]
+    rw [← hstates n, divisionAdamWContinuation_eq_of_rates n (fun t ht => ite_eq_left ht), hs]
   have htail (t : ℕ) : extension (n + t) = tail t := by simp [extension]
   have hrate (t : ℕ) : rate (2000 + t) = extension t := by simp [rate, divisionAdamWExtendedRate]
   have hpos (t : ℕ) : 0 < tail t := by dsimp [tail]; positivity

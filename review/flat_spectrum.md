@@ -5643,6 +5643,22 @@ tends to a point within that region. Conversely, any continuation whose
 limit is in that region reaches it after finitely many updates.
 [Lean continuation result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWReachability.lean)
 
+At zero continuation rate the sampler and the two moments keep advancing
+at the weights from update 2,000. After `n` updates the two inherited
+buffers contribute `0.9ⁿ m₀` and `0.98ⁿ v₀`. The other terms are the
+exponential averages of the newly scheduled minibatch gradients and
+their squares, evaluated at those fixed weights. Bias correction uses
+the retained clock. The next step has weights `w₀ − η (0.01 w₀ + dₙ)`,
+where `dₙ` uses those moments and the next scheduled minibatch. At
+`η = 100` the direct old-weight term cancels.
+
+If this affine ray enters the strict region, local continuity of the
+native gradients of the first `n + 1` batches at `w₀` lets us replace
+the zero rates with positive ones and then append a convergent tail.
+This condition concerns one fixed network, including its ReLU gates.
+Finding a ray that meets the three bounds for seed 17 remains open.
+[Lean frozen-moment criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFrozen.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
