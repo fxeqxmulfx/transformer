@@ -73,6 +73,26 @@ def headerK : Reader (Nat × Nat × Nat × Nat × Expr) := do
     l1 (colsOf b e (transpose r)), l1 rho, l1 sources]
   return (e, f, b, count, shared)
 
+/-- A norm certificate as `Cert::words` in `certify.rs` writes it: `s` and `k'` from one word,
+then a bit stream of the entry width `B` in 6 bits and the upper triangle of `W 2^-g` in `B`
+bits each, two's complement, with `g = k' − 6 − ⌈log₂ s⌉` or 0. Gives `s`, `k'` and the digits
+of `W`, row by row. -/
+def certRaw (e : Nat) : Reader (Nat × Nat × List (List Nat)) := do
+  let w0 ← next
+  let (s, k) := (w0 % 2 ^ 57, w0 / 2 ^ 57)
+  let g := k - 6 - (Nat.log2 (s - 1) + 1)
+  let first ← next
+  let width := first % 64
+  let rest ← many ((6 + 136 * width + 63) / 64 - 1)
+  let stream := (first :: rest).foldr (fun w acc => w + acc * 2 ^ 64) 0
+  let entry (t : Nat) : Int :=
+    let raw := (stream >>> (6 + width * t)) % 2 ^ width
+    if raw ≥ 2 ^ (width - 1) then (raw : Int) - 2 ^ width else raw
+  -- The upper triangle row by row: entry `(i, j)`, `i ≤ j`, is number `16 i − i (i − 1) / 2 + j − i`.
+  let w := (List.range 16).map fun i => (List.range 16).map fun j =>
+    if j < i then 2 ^ e else (entry (16 * i - i * (i - 1) / 2 + j - i) * 2 ^ g + 2 ^ e).toNat
+  return (s, k, w)
+
 /-- One row. -/
 def rowD (b e : Nat) : Reader Expr := do
   let (a, b', nx) := (← next, ← next, ← next)
@@ -89,8 +109,7 @@ def rowD (b e : Nat) : Reader Expr := do
     let n ← next
     let mut certs := #[]
     for _ in [0:n] do
-      let (s, k) := (← next, ← next)
-      let w ← rows 16 16
+      let (s, k, w) ← certRaw e
       certs := certs.push (app ``Cert.mk [natE s, natE k, l1 (w.map (pack b))])
     let nb ← next
     let bounds ← many nb

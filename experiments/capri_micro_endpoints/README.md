@@ -329,8 +329,8 @@ The bound would pay only with cheaper kernel arithmetic for both parts:
 
 The next finding tries both.
 
-**With Kronecker products and norm certificates, the kernel checks the bound in 0.21
-CPU-hours per update, 43 times less.** The second version of the program, `Kron.lean` to
+**With Kronecker products and norm certificates, the kernel checks the bound in 0.20
+CPU-hours per update, 44 times less.** The second version of the program, `Kron.lean` to
 `KronRow.lean` in `scripts/CapriMicroBound`, computes the same bound with three changes of
 arithmetic:
 - A matrix is one number: its 256 digits in slots of 128 bits, row by row. A product `A X` is
@@ -351,25 +351,26 @@ with `R̄ = R − 1pᵀR`, the program bounds each row of `R̄ fx` and multiplie
 The contributions to the normalized rows are summed by source. They are multiplied by
 `nx p_q` and `|res_q|` once at the end.
 
-`CERTIFIED_EXPORT=1` writes the rows with their certificates. Each row has 189 norm
-certificates and 1,067 row bounds, 0.43 MB; the update's 512 rows take 223 MB. `jacobian.rs`
+`CERTIFIED_EXPORT=1` writes the rows with their certificates: 189 norm certificates and 1,067
+row bounds for each row, stored as the next finding describes. `jacobian.rs`
 computes the 8 + 97 contributions with the certified norms, and the kernel checks them within
 1/64 or `2⁻¹⁶`, as before. The kernel's matrices differ from those of `jacobian.rs` by its own
 rounding, which the margins of the certificates cover. The first row of update 2 fails if one
 of these changes:
 - a claim;
 - a certificate's `s`, by 0.1%;
-- one digit of `W`;
+- a high bit of the first entry of `W`; a low bit passes, since the change stays within the
+  tolerance;
 - a row bound, by 1%.
 
-All 512 rows of update 1,001 pass. In 16 parallel processes they took 746 s of kernel time,
-0.21 CPU-hours, against 32,429 s for the first version:
-- 1.24 to 1.68 s per row;
+All 512 rows of update 1,001 pass. In 16 parallel processes they took 736 s of kernel time,
+0.20 CPU-hours, against 32,429 s for the first version:
+- 1.22 to 1.75 s per row;
 - a peak of 2.0 GB per process;
 - rows 0 to 3 alone took 1.26 to 1.47 s, so running in parallel made the rows about 10%
   slower.
 
-Each process also spends about two minutes reading the 223 MB file in Lean's interpreter. That
+Each process also spends about 110 s reading and decoding the file in Lean's interpreter. That
 is not kernel time, and it is not counted, as before.
 
 Row 0 alone takes 1.44 s. The shares of the certificates and of the row bounds come from
@@ -390,22 +391,49 @@ A certificate costs 90 times less than a first-version norm bound (199 ms), and 
 3.3 times less (3.3 ms). A product now takes about 75 of the kernel's arithmetic operations
 and a certificate about 220, on numbers of up to 33 kbit, at 10 to 14 µs each on average.
 
-Over 2,550 updates the bound would cost 480 to 530 CPU-hours: 0.19 per update at the speed of
-a row alone, 0.21 in parallel. That assumes update 1,001 is typical; its matrices have the
+Over 2,550 updates the bound would cost 480 to 520 CPU-hours: 0.19 per update at the speed of
+a row alone, 0.20 in parallel. That assumes update 1,001 is typical; its matrices have the
 same sizes as every other update's. With the rest of the certificate at 16,200 bits, 210 to
-420 CPU-hours, the total comes to 690 to 950. That is about the old bound's 700 to 1,500, at
+420 CPU-hours, the total comes to 690 to 940. That is about the old bound's 700 to 1,500, at
 a quarter of its precision; the bound's own checks are now half of the cost or more.
 
-The certificates add data: 0.57 TB over the run as written, about as much as the rest of the
-certificate. `W` is triangular and needs only the digits that keep it within its tolerance, so
-the data could shrink by half or more. These are extrapolations, not measurements. The
-program still leaves out the bookkeeping that soundness needs, as the first version does:
-radii for its own rounding, and the direction of rounding in the products.
+These are extrapolations, not measurements. The program still leaves out the bookkeeping that
+soundness needs, as the first version does: radii for its own rounding, and the direction of
+rounding in the products.
 
 Certified norms leave the bound where it was. With `CERTIFIED=1` the replay reaches 15,540.1
 bits at update 2,550, against 15,538.3 with the repeated squarings: 6.09 per update either
 way. So the squarings already came within about the certificates' margin, `2⁻¹⁰`, of the
 largest singular values, and the margins cost 1.8 bits over the run.
+
+**Stored compactly, a norm certificate takes 5.3 times less room, and the update's data 3.7
+times less: 61 MB, 154 GB over the run.** Written as 64-bit digits, the certificates made the
+update's file 223 MB, 0.57 TB over 2,550 updates, about as much as the rest of the
+certificate. Two facts about `W` cut it down:
+- It is upper triangular, so only 136 of its 256 entries need storing.
+- Its entries need only as many digits as keep the check within its tolerance. `certify.rs`
+  rounds them to multiples of `2^g`, with `g = k' − 6 − ⌈log₂ s⌉`. That moves each entry of
+  `WᵀW` by at most `2^(g−1)` times the sum of the 1-norms of two columns of `W`, each at most
+  `4s`, plus `2^(2g+2)`. Both terms are at most `2^(k'−4)`, so the total stays within an
+  eighth of the tolerance `2^k'`.
+
+The entries then need about 22 bits, which `Cert::words` packs into a bit stream after one
+word holding `s` and `k'`. The elaborator unpacks them into the same digits as before, so the
+kernel's work is unchanged.
+
+A certificate takes 48.6 words on average instead of 258. Against the matrices of
+`jacobian.rs`, the largest residual among the update's 96,768 certificates uses 2.6% of its
+tolerance. The kernel's own rounding fits in the rest: all 512 rows pass again, with the times
+above.
+
+The update's file is now 60.6 MB, 118 KB per row:
+- norm certificates, 62%;
+- the Jacobians of each layer's two normalizations and their exact curvatures, 28%;
+- row bounds, 7%.
+
+These matrices are functions of the row's forward and backward passes, which a
+certificate replaying the run computes anyway. Computing them in the kernel instead of reading
+them would remove that share too, at a kernel cost not measured here.
 
 ## Reproduce
 

@@ -208,6 +208,9 @@ struct Certs {
     norms: Vec<Vec<Cert>>,
     rows: Vec<Vec<u64>>,
     rbar: Vec<u64>,
+    /// The largest residual of a certificate for the digits of these matrices, as a share of its
+    /// tolerance; the rest is room for the kernel's own rounding.
+    worst: f64,
 }
 
 /// One row's contributions: the radii of the gradients of the matrices, and of the cotangents
@@ -224,6 +227,7 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     // each layer `fx` and `fn`, then the last `fx`, then from the last layer `bd` and `bu`, then
     // the last `bx`.
     let mut slotted: Vec<Vec<(usize, Cert)>> = (0..sources).map(|_| vec![]).collect();
+    let mut worst = 0f64;
     let mut norm = |m: &Mat, src: usize, slot: usize| -> f64 {
         if !cx.certify {
             return m.norm();
@@ -231,6 +235,7 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
         assert_eq!(m.r, m.c);
         let c = certify::certify(&m.a, m.r);
         let v = c.value();
+        worst = worst.max(certify::residual_share(&m.a, &c));
         slotted[src].push((slot, c));
         v
     };
@@ -420,6 +425,7 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
             v.into_iter().map(|(_, c)| c).collect()
         })
         .collect();
+    certs.worst = worst;
     let matrices: Vec<f64> = (0..2 * depth)
         .map(|k| {
             let coef = if k % 2 == 0 { &coef_up[k / 2] } else { &coef_down[k / 2] };
@@ -530,7 +536,7 @@ pub fn export(
 /// (`scripts/CapriMicroBound/Kron.lean`), with certified norms. The words as in `export`, except:
 /// per layer only `Up`, `Down` and the radii; after `R` only `ρ`. Each row has its
 /// inputs as in `export`, then the row bounds of `R̄`, then for each source its norm
-/// certificates (count, then `s`, `k` and the 256 digits of `W` for each) and its row bounds of
+/// certificates (count, then the words of each, `Cert::words`) and its row bounds of
 /// `R̄ fx` (count, then the bounds), then the 8 + 97 contributions computed with all of these.
 pub fn export_certified(
     w: &[f64],
@@ -560,8 +566,10 @@ pub fn export_certified(
     }
     matrix(&mut out, &Mat::from(VOCAB, SHAPE.width, &cx.r));
     cx.rho.iter().for_each(|&x| unsigned(&mut out, x));
+    let (mut cert_count, mut cert_words, mut worst) = (0, 0, 0f64);
     for &row in &batch[..count] {
         let (matrices, rows, _, inputs) = row_bound(&cx, row);
+        worst = worst.max(inputs.certs.worst);
         out.extend([row.0 as u64, row.1 as u64]);
         unsigned(&mut out, inputs.nx);
         inputs.p.iter().for_each(|&x| signed(&mut out, x));
@@ -575,17 +583,20 @@ pub fn export_certified(
         for (norms, bounds) in inputs.certs.norms.iter().zip(&inputs.certs.rows) {
             out.push(norms.len() as u64);
             for c in norms {
-                out.extend([c.s, c.k as u64]);
-                out.extend(c.w.iter().map(|&d| {
-                    assert!(d.unsigned_abs() < 1 << e, "{d} does not fit");
-                    (d + (1i64 << e)) as u64
-                }));
+                let words = c.words();
+                cert_words += words.len();
+                out.extend(words);
             }
+            cert_count += norms.len();
             out.push(bounds.len() as u64);
             out.extend(bounds);
         }
         matrices.iter().chain(&rows).for_each(|&x| unsigned(&mut out, x));
     }
+    eprintln!(
+        "{} words, {cert_count} norm certificates in {cert_words} words, largest residual {worst:.4} of its tolerance",
+        out.len()
+    );
     std::fs::write(path, out.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())
 }
 

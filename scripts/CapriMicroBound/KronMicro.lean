@@ -50,13 +50,22 @@ def runMicro (path : String) : CoreM Unit := do
   IO.println s!"16x16 product with its rows: {us chain 100} each"
   -- The first source's first certificate is that of its first `fx`, the identity.
   let src0 := cur.pos + 3 + 97 + 97 + 4 * 1044 + 97
-  let (cert, _) := (do let (s, k) := (← next, ← next); return (s, k, ← CapriMicroBound.rows 16 16)).run ⟨ws, src0 + 1⟩
+  let ((cert, certCount, certWords, boundCount, rowWords), _) := (do
+      let mut (first, nc, words, nb) := (none, 0, 0, 97)
+      for _ in [0:19] do
+        let n ← next
+        for _ in [0:n] do
+          let start := (← get).pos
+          let c ← certRaw e
+          if first.isNone then first := some c
+          words := words + (← get).pos - start
+        let m ← next
+        let _ ← many m
+        (nc, nb) := (nc + n, nb + m)
+      let _ ← many 105
+      return (first.getD (0, 0, []), nc, words, nb, (← get).pos - cur.pos)).run ⟨ws, src0⟩
   let (sv, kv, w) := cert
-  let (pos, certCount, boundCount) := (List.range 19).foldl (fun (pos, nc, nb) _ =>
-    let n := ws[pos]!
-    let m := ws[pos + 1 + 258 * n]!
-    (pos + 2 + 258 * n + m, nc + n, nb + m)) (src0, 0, 97)
-  IO.println s!"row 0: {certCount} certificates, {boundCount} row bounds (to word {pos})"
+  IO.println s!"row 0: {certCount} certificates in {certWords} words, {boundCount} row bounds, {rowWords} words in all"
   let certE := app ``certK [c, mkApp (mkConst ``Mat.rows) eye, l1 (w.map (pack b)), natE sv, natE kv]
   let mut total := 0
   let mut empty := 0
