@@ -213,6 +213,49 @@ and the fan-in initializer for the table and both FFN projections.
 Every middle replay adds the previous pass's raw residual at the same
 position, scaled by `1 / sqrt(2 * layers)`.
 
+### Attention normalization on division modulo 97
+
+Where does RMSNorm help when a separate attention write is added to the
+Capri-Norm FFN? The division grid crosses three switches. A mask sets
+any combination of the following bits.
+
+| Bit | RMSNorm location |
+| --- | --- |
+| 1 | On the input to the Q, K and V projections, with the skip unchanged |
+| 2 | On the output of the attention projection, before the depth gain |
+| 4 | On the sum of the attention write and the skip, before the FFN |
+
+The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
+and no replay. Q/K RMSNorm, SSMax and 1D LeRoPE are enabled in all arms.
+The two-token input is `[a, b]`. Only the final token predicts the quotient.
+Each seed (11, 17, 23) shuffles the 9,312 divisions and splits them evenly.
+The train split, held-out split, minibatch order and initial weights are
+paired across all masks at each depth and seed. The split uses Capri's
+native random stream. An epoch consumes nine batches of 512 and one of 48.
+
+The attention extension of [Capri-Initialization](../../src/Transformer/CapriInitialization/Law.lean)
+draws every Q, K, V and output-projection weight independently from a
+centered Gaussian with variance `1 / width`. The SSMax scales start at
+one and the LeRoPE log-frequency offsets at zero. Mask zero is the
+control with this same initialization and all three new sites disabled.
+
+The FP32 runs use AdamW with betas 0.9 and 0.98, epsilon `1e-8`, weight
+decay `1e-4` and ten updates of linear warmup to a constant rate.
+LeRoPE offsets are clipped as a group and have zero weight decay.
+The default peak rate is 0.01. Score all 4,656 held-out divisions at
+initialization, every ten updates, and at the budget if needed. Stop on
+100% held-out accuracy or a nonfinite loss or frequency gradient.
+The run directory contains the curve and a JSON summary per case, with
+the best accuracy, first perfect step and stopping reason.
+
+From the repository root, run the entire 72-case grid in a fresh directory.
+
+```bash
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms 1000 0.01
+```
+
+### Retrieval and replay ablations
+
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
 width 32, one head, three stored layers and three middle passes.
 Every comparison uses seeds 11, 17 and 23, with identical shared

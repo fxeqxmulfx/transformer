@@ -264,7 +264,15 @@ fn reference_with_geometry<const D: usize>(
             });
             let mut qkv: Vec<_> = x
                 .iter()
-                .map(|row| linear(row, &weights[p.qkv..], 3 * width))
+                .map(|row| {
+                    if engine.attention_norms.input.is_some() {
+                        let mut row = row.clone();
+                        rms(&mut row, 1e-5);
+                        linear(&row, &weights[p.qkv..], 3 * width)
+                    } else {
+                        linear(row, &weights[p.qkv..], 3 * width)
+                    }
+                })
                 .collect();
             for (t, row) in qkv.iter_mut().enumerate() {
                 for q_or_k in row[..2 * width].chunks_exact_mut(d) {
@@ -325,11 +333,14 @@ fn reference_with_geometry<const D: usize>(
                         }
                     }
                 }
-                let att = linear(&attended, &weights[p.output..], width);
+                let mut att = linear(&attended, &weights[p.output..], width);
+                if engine.attention_norms.write.is_some() {
+                    rms(&mut att, 1e-5);
+                }
                 for (value, branch) in row.iter_mut().zip(att) {
                     *value += scale * branch;
                 }
-                if !milli {
+                if !milli || engine.attention_norms.sum.is_some() {
                     rms(row, 1e-5);
                 }
                 let mut pre = linear(row, &weights[p.up..], c.inner_width());
@@ -385,16 +396,34 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
         4,
     ];
     let mask = [vec![0], vec![0, 1], vec![1, 2], vec![0, 2, 3]];
-    for (position, qk_norm, ssmax, visibility) in [
-        (Position::LeRope, true, true, Some(mask.as_slice())),
-        (Position::LeRope, true, true, None),
-        (Position::LeRope, false, true, None),
-        (Position::LeRope, true, false, None),
-        (Position::LeRope, true, false, Some(mask.as_slice())),
-        (Position::Absolute, true, true, None),
-    ] {
-        let mut engine = Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?;
+    let cases = [
+        (Position::LeRope, true, true, Some(mask.as_slice()), None),
+        (Position::LeRope, true, true, None, None),
+        (Position::LeRope, false, true, None, None),
+        (Position::LeRope, true, false, None, None),
+        (Position::LeRope, true, false, Some(mask.as_slice()), None),
+        (Position::Absolute, true, true, None, None),
+    ]
+    .into_iter()
+    .chain((0..8).map(|bits| (Position::LeRope, true, true, None, Some(bits))));
+    let mut shared_initialization = None;
+    for (position, qk_norm, ssmax, visibility, norms) in cases {
+        let mut engine = if let Some(bits) = norms {
+            let shape = Shape {
+                middle_passes: 1,
+                ..shape
+            };
+            Engine::milli_attention_norms(shape, 43, bits)?
+        } else {
+            Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?
+        };
         let weights = engine.weights()?;
+        if norms.is_some() {
+            assert_eq!(
+                &weights,
+                shared_initialization.get_or_insert_with(|| weights.clone())
+            );
+        }
         let batch = engine.forward_batch(&tokens, &labels, 2, 4, RotaryContext::<2>::Linear)?;
         let reference =
             |w: &[f64]| reference_with_geometry::<2>(&engine, w, &tokens, 4, visibility, None);
@@ -426,7 +455,7 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
             .sum();
         assert!(
             (actual - expected).abs() < 5e-4 * (1.0 + expected.abs()),
-            "qk_norm={qk_norm}, ssmax={ssmax}: {actual} versus {expected}"
+            "qk_norm={qk_norm}, ssmax={ssmax}, norms={norms:?}: {actual} versus {expected}"
         );
     }
     Ok(())

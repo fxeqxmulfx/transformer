@@ -76,8 +76,9 @@ pub mod device {
         store(dw, i, sum);
     }
 
-    // The pinned real decoder's AdamW update with capri-mini WSD's beta2.
-    pub unsafe extern "ptx-kernel" fn adamw(
+    // The division grid uses the Rotate90 Fast second moment.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn adamw<const FAST: bool>(
         weights: *mut f32,
         first: *mut f32,
         second: *mut f32,
@@ -103,8 +104,13 @@ pub mod device {
         sub.rn.f32(scratch, g, m);
         fma.rn.f32(m, 0.1, scratch, m);
         mul.rn.f32(scratch, g, g);
-        mul.rn.f32(v, v, 0.95);
-        fma.rn.f32(v, 0.05, scratch, v);
+        if FAST {
+            mul.rn.f32(v, v, 0.98);
+            fma.rn.f32(v, 0.02, scratch, v);
+        } else {
+            mul.rn.f32(v, v, 0.95);
+            fma.rn.f32(v, 0.05, scratch, v);
+        }
         store(first, i, m);
         store(second, i, v);
         sqrt.rn.f32(scratch, v);

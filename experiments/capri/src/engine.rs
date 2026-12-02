@@ -5,6 +5,7 @@ mod conditioned;
 pub(crate) mod diffcapri;
 pub(crate) mod image_tiles;
 mod kernels;
+pub(crate) mod milli_division;
 pub(crate) mod milli_probe;
 mod relative;
 mod schedule;
@@ -196,6 +197,7 @@ impl Parameters {
         seed: u32,
         position: Position,
         milli: bool,
+        attention_fan_in: bool,
     ) -> Result<(Self, Vec<BlockWeights>)> {
         let w = shape.width;
         let e = shape
@@ -246,6 +248,7 @@ impl Parameters {
         let variance_gain = if milli { 1.0 } else { 2.0 };
         let row_std = (variance_gain / w as f64).sqrt();
         let down_std = (variance_gain / shape.inner_width() as f64).sqrt();
+        let attention_std = if attention_fan_in { row_std } else { 0.02 };
         let mut values = Vec::with_capacity(count);
         values.extend((0..e).map(|_| rng.gauss(0.0, row_std) as f32));
         values.resize(init, 0.0);
@@ -260,7 +263,7 @@ impl Parameters {
                 score_scales: scale_start + l * shape.heads,
                 relative: None,
             });
-            values.extend((0..4 * square).map(|_| rng.gauss(0.0, 0.02) as f32));
+            values.extend((0..4 * square).map(|_| rng.gauss(0.0, attention_std) as f32));
             values.extend((0..projection).map(|_| rng.gauss(0.0, row_std) as f32));
             values.extend((0..projection).map(|_| rng.gauss(0.0, down_std) as f32));
         }
@@ -356,6 +359,13 @@ struct MilliTable {
     gradient: F,
 }
 
+#[derive(Default)]
+struct AttentionNorms {
+    input: Option<F>,
+    write: Option<F>,
+    sum: Option<F>,
+}
+
 pub struct Engine {
     pub config: Shape,
     pub logits: F,
@@ -365,6 +375,7 @@ pub struct Engine {
     milli: Option<MilliTable>,
     position: Position,
     attention: Attention,
+    attention_norms: AttentionNorms,
     relative: Option<relative::Relative>,
     activations: Activations,
     blocks: Vec<BlockWeights>,
@@ -399,7 +410,7 @@ impl Engine {
         position: Position,
         visible: Option<&[Vec<usize>]>,
     ) -> Result<Self> {
-        Self::build(shape, seed, position, visible, None)
+        Self::build(shape, seed, position, visible, None, false)
     }
 
     pub fn milli(
@@ -413,7 +424,39 @@ impl Engine {
         if position == Position::InklingBias {
             return Err("Capri-Milli uses rotary attention".into());
         }
-        Self::build(shape, seed, position, visible, Some((qk_norm, ssmax)))
+        Self::build(
+            shape,
+            seed,
+            position,
+            visible,
+            Some((qk_norm, ssmax)),
+            false,
+        )
+    }
+
+    fn milli_attention_norms(shape: Shape, seed: u32, mask: u8) -> Result<Self> {
+        if mask > 7 {
+            return Err("expected attention norm mask 0 through 7".into());
+        }
+        let mut engine = Self::build(
+            shape,
+            seed,
+            Position::LeRope,
+            None,
+            Some((true, true)),
+            true,
+        )?;
+        let norm_buffer = |bit| {
+            (mask & bit != 0)
+                .then(|| engine.cuda.alloc(shape.rows() * shape.width))
+                .transpose()
+        };
+        engine.attention_norms = AttentionNorms {
+            input: norm_buffer(1)?,
+            write: norm_buffer(2)?,
+            sum: norm_buffer(4)?,
+        };
+        Ok(engine)
     }
 
     fn build(
@@ -422,6 +465,7 @@ impl Engine {
         position: Position,
         visible: Option<&[Vec<usize>]>,
         milli: Option<(bool, bool)>,
+        attention_fan_in: bool,
     ) -> Result<Self> {
         shape.validate()?;
         let cuda = Cuda::new()?;
@@ -429,7 +473,14 @@ impl Engine {
         let logits = rows * shape.vocab;
         let execution =
             Execution::new(&cuda, shape.layers, shape.middle_passes, rows * shape.width)?;
-        let (parameters, blocks) = Parameters::new(&cuda, shape, seed, position, milli.is_some())?;
+        let (parameters, blocks) = Parameters::new(
+            &cuda,
+            shape,
+            seed,
+            position,
+            milli.is_some(),
+            attention_fan_in,
+        )?;
         let (qk_norm, ssmax) = milli.unwrap_or((true, true));
         Ok(Self {
             config: shape,
@@ -446,6 +497,7 @@ impl Engine {
             },
             position,
             attention: Attention::new(&cuda, &shape, position, visible, qk_norm, ssmax)?,
+            attention_norms: AttentionNorms::default(),
             relative: (position == Position::InklingBias)
                 .then(|| relative::Relative::new(&cuda, shape))
                 .transpose()?,
@@ -665,9 +717,22 @@ impl Engine {
         let warp = Grid::new(rows as u32, 32);
         let a = &self.activations;
         let branch = self.work.branch.ptr();
+        let norms = &self.attention_norms;
+        let inverse = (w as f32).recip();
+        let attention_input = if let Some(input) = &norms.input {
+            let normalized = input.ptr();
+            // SAFETY: the input and destination cover the active rows.
+            unsafe {
+                self.norm
+                    .rms::<false, false, false>(warp, normalized, x, x, w as u32, inverse)?;
+            }
+            normalized
+        } else {
+            x
+        };
         self.mm(
             a.attention.qkv.ptr(),
-            x,
+            attention_input,
             self.parameters.value(p.qkv),
             (rows, w, 3 * w),
         )?;
@@ -683,22 +748,44 @@ impl Engine {
             self.parameters.value(p.score_scales),
             bias,
         )?;
+        let attention_write = norms.write.as_ref().map_or(branch, F::ptr);
         self.mm(
-            branch,
+            attention_write,
             a.attention.output.ptr(),
             self.parameters.value(p.output),
             (rows, w, w),
         )?;
         // SAFETY: each operation writes distinct full rows, in the same stream.
         unsafe {
+            if norms.write.is_some() {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    branch,
+                    attention_write,
+                    attention_write,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+            let sum = norms.sum.as_ref().map_or_else(|| a.midpoint.ptr(), F::ptr);
             self.norm.residual::<false>(
                 grid(rows * w),
-                a.midpoint.ptr(),
+                sum,
                 x,
                 branch,
                 self.scale,
                 (rows * w) as u32,
             )?;
+            if norms.sum.is_some() {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    a.midpoint.ptr(),
+                    sum,
+                    sum,
+                    w as u32,
+                    inverse,
+                )?;
+            }
             if self.milli.is_none() {
                 self.norm.rms::<false, false, false>(
                     warp,
@@ -1130,7 +1217,16 @@ impl Engine {
             unsafe {
                 self.ops
                     .add(elementwise, matrix_input, matrix_input, incoming, count)?;
-                if self.milli.is_some() {
+                if let Some(sum) = &self.attention_norms.sum {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        midpoint,
+                        sum.ptr(),
+                        matrix_input,
+                        w as u32,
+                        inverse,
+                    )?;
+                } else if self.milli.is_some() {
                     self.copy_plane(midpoint, matrix_input, count)?;
                 } else {
                     self.norm.rms::<true, false, false>(
@@ -1151,9 +1247,25 @@ impl Engine {
                     count,
                 )?;
             }
+            let attention_gradient = if let Some(write) = &self.attention_norms.write {
+                // SAFETY: the saved raw write and both gradient buffers cover every row.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        write.ptr(),
+                        branch,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+                upstream
+            } else {
+                branch
+            };
             self.linear_backward(
                 matrix_input,
-                branch,
+                attention_gradient,
                 a.attention.output.ptr(),
                 (weights.output, step.accumulate),
                 (rows, w, w),
@@ -1172,13 +1284,32 @@ impl Engine {
                 },
             )?;
             self.finish_gradient(weights.score_scales, c.heads, step.accumulate)?;
+            let input_norm = self.attention_norms.input.as_ref();
+            let qkv_gradient = if input_norm.is_some() {
+                branch
+            } else {
+                upstream
+            };
             self.linear_backward(
-                upstream,
+                qkv_gradient,
                 work.qkv.ptr(),
-                x,
+                input_norm.map_or(x, F::ptr),
                 (weights.qkv, step.accumulate),
                 (rows, w, 3 * w),
             )?;
+            if input_norm.is_some() {
+                // SAFETY: the original input and both gradient buffers cover every row.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        x,
+                        qkv_gradient,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+            }
             if let Some((relative, weights)) = self.relative.as_ref().zip(weights.relative) {
                 let dx = relative.backward(
                     self,
@@ -1322,6 +1453,15 @@ impl Engine {
     }
 
     fn adamw(&mut self, step: u32, rate: f32) -> Result<()> {
+        if self.adamw_with_profile::<false>(step, rate)? {
+            Ok(())
+        } else {
+            Err(format!("nonfinite frequency gradient at update {step}").into())
+        }
+    }
+
+    /// Return false before modifying the weights if the frequency gradient is nonfinite.
+    fn adamw_with_profile<const FAST: bool>(&mut self, step: u32, rate: f32) -> Result<bool> {
         let alpha = self.frequency_offsets();
         if self.position == Position::LeRope {
             // LeRoPE §3.1 uses a separate clipping group without weight decay.
@@ -1333,7 +1473,7 @@ impl Engine {
                 .sum::<f64>()
                 .sqrt();
             if !norm.is_finite() {
-                return Err(format!("nonfinite frequency gradient at update {step}").into());
+                return Ok(false);
             }
             if norm > 1.0 {
                 gradient.iter_mut().for_each(|g| *g /= norm as f32);
@@ -1343,11 +1483,12 @@ impl Engine {
         let p = &self.parameters;
         let count = p.values.len();
         let correction1 = (1.0 - training::BETA1.powf(f64::from(step))) as f32;
-        let correction2 = (1.0 - training::BETA2.powf(f64::from(step))).sqrt() as f32;
+        let beta2 = if FAST { 0.98 } else { training::BETA2 };
+        let correction2 = (1.0 - beta2.powf(f64::from(step))).sqrt() as f32;
         let update = |range: std::ops::Range<usize>, decay| -> Result<()> {
             // SAFETY: the parameter, gradient and moment slices have equal length.
             unsafe {
-                self.norm.adamw(
+                self.norm.adamw::<FAST>(
                     grid(range.len()),
                     p.value(range.start),
                     p.first.at(range.start).unwrap(),
@@ -1363,14 +1504,15 @@ impl Engine {
             Ok(())
         };
         if self.position == Position::Capri {
-            return update(0..count, training::DECAY);
+            update(0..count, training::DECAY)?;
+            return Ok(true);
         }
         update(0..alpha.start, training::DECAY)?;
         update(alpha.end..count, training::DECAY)?;
         if self.position == Position::LeRope {
             update(alpha, 0.0)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn mean_loss(&self, labels: &[u32]) -> Result<f64> {
