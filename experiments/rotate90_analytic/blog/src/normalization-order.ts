@@ -26,7 +26,7 @@ export const normalizationOrder: Article = {
   lead: "Capri-Norm is mask 675 of Capri-Micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T13:06:00Z",
+  updatedAt: "2026-12-02T15:13:03Z",
   minutes: 38,
   sections: [
     {
@@ -67,6 +67,9 @@ export const normalizationOrder: Article = {
         "Every mask trains with AdamW Fast. Its learning rate rises linearly to 0.1 over the first ten updates and then stays there.",
         "AdamW uses β₁ = 0.9 for the moving average of gradients and β₂ = 0.98 for the average of squared gradients. It uses ε = 10⁻⁸ and weight decay of 10⁻⁴ on the shared embeddings and both projection matrices.",
       ],
+      sources: [
+        { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization (AdamW)", href: "https://arxiv.org/abs/1711.05101" },
+      ],
     },
     {
       title: "Initialization",
@@ -75,6 +78,9 @@ export const normalizationOrder: Article = {
         "The embedding table is looked up rather than multiplied, so no count of inputs applies to it. Each entry is a centered Gaussian draw with standard deviation 1/√width, multiplied by √2. At width 32 that is √2/√32 = 1/4, variance 2/32. At a given depth, masks with the same seed start from the same weights.",
       ],
       relatedArticle: "capri-norm-embedding-scale",
+      sources: [
+        { label: "He et al., Delving Deep into Rectifiers", href: "https://arxiv.org/abs/1502.01852" },
+      ],
     },
     {
       title: "Follow one update through the graph",
@@ -90,6 +96,8 @@ export const normalizationOrder: Article = {
       ],
       maskGrid: true,
       sources: [
+        { label: "Xiong et al., On Layer Normalization in the Transformer Architecture (Pre-LN and Post-LN)", href: "https://arxiv.org/abs/2002.04745" },
+        { label: "Kim et al., Peri-LN: Revisiting Normalization Layer in the Transformer Architecture", href: "https://proceedings.mlr.press/v267/kim25u.html" },
         { label: "Width-32 ReLU sweep protocol", href: experimentSource + "/README.md#L950-L975" },
         { label: "Evaluation and stopping logic in Rust", href: experimentSource + "/src/stacks/run.rs#L304-L332" },
         { label: "Sweep to SQLite export script", href: experimentSource + "/export_embedding_grid_db.sh" },
@@ -132,7 +140,10 @@ export const normalizationOrder: Article = {
         "Turn on RMSNorm after Scale. The write has one nonzero coordinate, so its squared RMS is (¼)²/32 = 1/512. Token 2's score becomes (¼)/√(1/512 + 10⁻⁵), about 5.64. The skip still gives token 0 a score of 1. Token 2 now wins even though the write's RMS is below 1.",
         "With depth scaling, the sweep gives 732 perfect runs with this RMSNorm off and 53 with it on. With unit gain, the counts are 51 and 66. The full sweep favors leaving the switch off.",
       ],
-      sources: [{ label: "Lean proof", href: leanProof }],
+      sources: [
+        { label: "Zhang and Sennrich, Root Mean Square Layer Normalization", href: "https://arxiv.org/abs/1910.07467" },
+        { label: "Lean proof", href: leanProof },
+      ],
     },
     {
       title: "Step 3. Should we normalize the Down output?",

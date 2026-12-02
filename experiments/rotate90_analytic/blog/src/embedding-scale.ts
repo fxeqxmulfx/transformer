@@ -16,7 +16,7 @@ export const embeddingScale: Article = {
   lead: "Capri-Micro draws its embedding table with standard deviation √2/√width. Capri-Norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-02T15:00:51Z",
+  updatedAt: "2026-12-02T15:13:03Z",
   minutes: 15,
   sections: [
     {
@@ -43,6 +43,7 @@ export const embeddingScale: Article = {
         "In the code the table is drawn with standard deviation 1/√width and then multiplied by √2. Can we just leave the √2 out?",
       ],
       sources: [
+        { label: "He et al., Delving Deep into Rectifiers", href: "https://arxiv.org/abs/1502.01852" },
         { label: "Rust draw: the table at standard deviation 1/√width", href: experimentSource + "/src/data.rs#L42" },
         { label: "Rust initializer: FFN variances and the √2 on the table", href: experimentSource + "/src/engine/projected.rs#L40-L61" },
       ],
@@ -59,6 +60,7 @@ export const embeddingScale: Article = {
         "Capri-Norm normalizes the rows wherever it reads them: for the two operands and for the tied readout that scores all 97 answers. So with ε = 0, Lean shows the logits don’t depend on the scale of the table at all.",
       ],
       sources: [
+        { label: "Zhang and Sennrich, Root Mean Square Layer Normalization", href: "https://arxiv.org/abs/1910.07467" },
         { label: "Lean: rmsNorm_mul, rows_sqrtTwo and sqrtTwo_factor_bounds", href: leanEmbeddingScale },
         { label: "Lean: capriLogits_zero_embeddingScale", href: leanEmbeddingTraining },
       ],
@@ -85,6 +87,7 @@ export const embeddingScale: Article = {
         "Lean proves one AdamW step on a coordinate √2 times larger, with a gradient √2 times smaller, and then whole runs by induction. It also proves the gradient rule for every loss that ignores the table’s scale. The loss may change at every step, so the equality holds for any minibatch order.",
       ],
       sources: [
+        { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization (AdamW)", href: "https://arxiv.org/abs/1711.05101" },
         { label: "Lean: scalarNativeStep_rescale and coordinateRun_rescale", href: leanRescaling },
         { label: "Lean: partialDeriv_scale and coordinateRun_invariant", href: leanInvariantGradient },
         { label: "Lean: adamW_initialWeights", href: leanEmbeddingTraining },
