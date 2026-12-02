@@ -7,8 +7,9 @@ public import Transformer.Rotate90.Defs
 # Strict margins at zero and one Capri block
 
 Source: `review/flat_spectrum.md`, *From the joint code to Capri Micro*, stage 2.
-The zero-block control uses addition mod four. The one-block conjecture uses
-the exact mask-675 model and the vocabulary of the mod-97 division stress test.
+The zero-block obstruction and the one-block conjecture use the vocabulary of
+the mod-97 division stress test. Addition mod four gives another example of
+the obstruction for additive scores.
 -/
 
 @[expose] public section
@@ -51,7 +52,8 @@ example : ¬ HasMargin (fun a b : Fin 4 => a + b)
 
 /-- With no blocks, the tied input `r_a + J r_b` meets the normalized row `r_q`
 in a row term plus a column term. -/
-theorem zeroBlock_logits {pairs : ℕ+} (embedding : Fin 4 → Channel pairs → ℝ) (a b q : Fin 4) :
+theorem zeroBlock_logits {V : Type*} [Fintype V] {pairs : ℕ+}
+    (embedding : V → Channel pairs → ℝ) (a b q : V) :
     projectedLogits epsilon (residualGain 1) firstTwelveSites
         ([] : List (ProjectedLayer (Channel pairs) (Fin 1))) embedding a b q =
       (∑ i, rmsNorm epsilon (embedding a) i * rmsNorm epsilon (embedding q) i) +
@@ -70,6 +72,47 @@ theorem zeroBlock_modFour_noPositiveMargin {pairs : ℕ+}
         ([] : List (ProjectedLayer (Channel pairs) (Fin 1))) embedding) margin := by
   rintro ⟨margin, hpos, h⟩
   exact not_hasMargin_of_additive _ _ _ (zeroBlock_logits embedding) hpos h
+
+section Division
+
+local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
+
+/-- **Zero-block Capri cannot strictly classify division modulo 97**
+(`review/flat_spectrum.md`, stage 2, and the `arithmetic-div` stress case).
+On the two operands `1` and `96`, the diagonal has answer `1` and the
+crossed pairs have answer `96`. The additive contrast has equal sums on
+these two matchings. -/
+theorem zeroBlock_division97_noPositiveMargin {pairs : ℕ+}
+    (embedding : Token → Channel pairs → ℝ) :
+    let logits := projectedLogits epsilon (residualGain 1) firstTwelveSites
+      ([] : List (ProjectedLayer (Channel pairs) (Fin 1))) embedding
+    ¬ ∃ margin > 0,
+      ∀ (a b : Token), b ≠ 0 →
+        ∀ q : Token, q ≠ division97Label a b →
+          margin ≤ logits a b (division97Label a b) - logits a b q := by
+  have hlabels :
+      division97Label 1 1 = 1 ∧ division97Label 96 96 = 1 ∧
+        division97Label 1 96 = 96 ∧ division97Label 96 1 = 96 := by
+    change (1 : ZMod 97) / 1 = 1 ∧ (96 : ZMod 97) / 96 = 1 ∧
+      (1 : ZMod 97) / 96 = 96 ∧ (96 : ZMod 97) / 1 = 96
+    exact ⟨(div_eq_iff (by decide)).2 (by decide), (div_eq_iff (by decide)).2 (by decide),
+      (div_eq_iff (by decide)).2 (by decide), (div_eq_iff (by decide)).2 (by decide)⟩
+  obtain ⟨h11, h9696, h196, h961⟩ := hlabels
+  dsimp only
+  rintro ⟨margin, hpos, h⟩
+  have diagonalOne := h 1 1 (by decide) 96 (by rw [h11]; decide)
+  have diagonalNinetySix := h 96 96 (by decide) 96 (by rw [h9696]; decide)
+  have crossedOne := h 1 96 (by decide) 1 (by rw [h196]; decide)
+  have crossedNinetySix := h 96 1 (by decide) 1 (by rw [h961]; decide)
+  simp only [h11, h9696, h196, h961,
+    zeroBlock_logits] at diagonalOne diagonalNinetySix crossedOne crossedNinetySix
+  linarith
+
+example :=
+  zeroBlock_division97_noPositiveMargin (pairs := 1)
+    (fun q i => if i.2 = 0 then (q.val : ℝ) else 1)
+
+end Division
 
 /-- **One exact mask-675 block can strictly classify division modulo 97**
 (`review/flat_spectrum.md`, stage 2, and the `arithmetic-div` stress case).

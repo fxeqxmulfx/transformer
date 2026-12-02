@@ -5488,11 +5488,14 @@ code and the backbone are fixed only when comparing competitors at a limit.
    The proposed limit theorem gives a nuclear minimum for `U Vᴴ` in the
    loss translated by the limiting offset `C vᴴ`. The free initial stack
    has full row rank.
-2. **Check the zero-block control and construct one block for division.** On the full
-   addition table over `Fin 4`, zero blocks leave each score as a sum of
-   a row term and a column term. The cells with two different labels are
-   two permutation graphs, so the sum of their score contrast is the same
-   on both graphs. Strict classification would give opposite signs.
+2. **Check zero and one block on division mod 97.** With zero blocks each
+   score is a sum of a row term and a column term. Use just the two
+   operand values `1` and `96 = −1 mod 97`. The two diagonal pairs have
+   quotient `1` and the two crossed pairs have quotient `96`. Both matchings
+   use each row and column once, so the sum of the score contrast between
+   classes `1` and `96` is equal on the two matchings. A positive margin
+   would force opposite signs. These four pairs rule out a positive margin
+   on the full division table.
    The one-block conjecture uses width 128, FFN width 512 and the exact
    mask-675 sites with the depth-one gain. It asks for a uniform positive
    margin on all 9,312 equations of division modulo 97, including zero
