@@ -6123,6 +6123,41 @@ conditions remains open for the seeded continuations.
 [Lean state conversion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWDecayCoordinates.lean)
 [Lean weight-limit equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionDecayAverage.lean)
 
+#### The periodic sampler and a necessary AdamW limit equation
+
+After update 2,000 the sampler state consists of a 64-bit SplitMix word,
+the current permutation of the training positions, and the batch index
+in the ten-batch epoch. The next such state and batch are deterministic
+for the retained split. A repeated state therefore repeats all later
+batches. The argument applies to each seed's own sampler and gives a
+positive period (p) without enumerating the cycle.
+
+Freeze the batch gradients at a candidate limit (w). Over a full cycle
+the raw moment with coefficient (eta) maps an incoming value (x)
+to (eta^p x + b), where (b) is the outgoing value with an incoming
+moment of zero. The periodic initial value is (b/(1-eta^p)). Use
+this formula for both the first moment and the moment of the squared
+gradients. If the actual weights converge to (w) and the recurring
+batch gradients are continuous there, the two retained buffers approach
+these periodic values at the corresponding batch phases. Bias correction
+tends to one as the actual clock increases.
+
+For any positive constant effective rate, write (d_r(w)) for the
+adaptive direction on phase (r) of these two periodic moment streams.
+The actual direction average along complete cycles converges to
+(overline{d}(w)=p^{-1}sum_{r<p}d_r(w)). The moving-coordinate weight
+identity then forces
+[
+  w/100+overline{d}(w)=0
+]
+coordinatewise. This applies in particular to the native schedule
+(100/(t+501)) and retains the short batches in the averaging. The
+balance equation is necessary under the stated continuity and
+convergence hypotheses. Attraction from either seed's boundary
+state and its spectral and held-out bounds remain open.
+[Lean sampler cycle](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
+[Lean native limit equation](../src/Transformer/Rotate90/CapriMicro/DivisionCycleLimits.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

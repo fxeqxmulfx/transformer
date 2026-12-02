@@ -40,7 +40,8 @@ noncomputable def divisionMomentDivisor (s : ScalarState) : ℝ :=
   (1 - (9 / 10 : ℝ) ^ s.clock) *
     (Real.sqrt (s.variance / (1 - (98 / 100 : ℝ) ^ s.clock)) + 1 / 100000000)
 
-private theorem continuation_optimizer {seed : UInt32} {rate : ℕ → ℝ}
+/-- Insert the gradient of the actual next batch into the retained coordinate state. -/
+theorem divisionContinuation_optimizer {seed : UInt32} {rate : ℕ → ℝ}
     {state : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
     (t : ℕ) (i : Coordinate 8 16 4) :
@@ -61,7 +62,7 @@ private theorem continuation_weight_sub {seed : UInt32} {rate : ℕ → ℝ}
       -(rate t * ((state t).weights i / 100 +
         ((state (t + 1)).optimizer i).moment / divisionMomentDivisor ((state (t + 1)).optimizer i))) := by
   unfold DivisionAdamWState.weights
-  rw [continuation_optimizer hpath t i]
+  rw [divisionContinuation_optimizer hpath t i]
   simp only [scalarNativeStep, nextBufferDirection, divisionMomentDivisor, div_div]
   ring
 
@@ -116,7 +117,7 @@ theorem divisionAdamW_compensatedEpoch_displacement {seed : UInt32} {rate : ℕ 
   let D (j : ℕ) := divisionMomentDivisor ((s (j + 1)).optimizer i)
   have hm (j : ℕ) (_ : j < 10) :
       m (j + 1) = (9 / 10) * m j + (1 - 9 / 10) * g j := by
-    have he := congrArg ScalarState.moment (continuation_optimizer hpath (10 * epoch + j) i)
+    have he := congrArg ScalarState.moment (divisionContinuation_optimizer hpath (10 * epoch + j) i)
     simpa only [m, s, g, Nat.add_assoc, scalarNativeStep] using he
   have hstep (j : ℕ) (hj : j < 10) :
       w (j + 1) - w j =
