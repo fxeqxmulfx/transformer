@@ -6135,6 +6135,14 @@ probability `1 - M`, so the logit gap is positive if `3 M + A < 2`. This
 test can succeed when `M` exceeds one half.
 [Lean probe bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeMargin.lean)
 
+Once a checkpoint meets the strict spectral budgets and the signed
+recovery bounds, the same affine supports work throughout a neighborhood
+of its weights. There are finitely many hidden comparisons, so one
+neighborhood suffices for all of them. For either seed, a sufficiently
+small positive geometric tail has its limit in that neighborhood and
+retains both budgets and the positive native margin.
+[Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay

@@ -76,11 +76,10 @@ example (w : Weights 8 16 4) (cell : Token × Fin 96) :=
   division_softmax_gap_ge_affine_probe 1 w cell 0 1 (by decide) 0 0 (-1)
     (by intro q; split_ifs <;> simp)
 
-/-- The signed recovery condition in the rank-one certificate
-supplies a common strictly positive native held-out logit margin. -/
-theorem division_heldoutMargin_of_affine_recovery (χ : MulChar (ZMod 97) ℂ)
-    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4)
-    (h : ∀ cell : Token × Fin 96, cell ∉ observed →
+/-- The affine supports and signed errors of the rank-one recovery certificate. -/
+def HasDivisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) : Prop :=
+    ∀ cell : Token × Fin 96, cell ∉ observed →
       let correct := division97Label cell.1 (divisionDenominator cell.2)
       ∀ wrong : Token, wrong ≠ correct →
         ∃ (direction : ℂ) (nonzeroScale offset : ℝ),
@@ -93,7 +92,13 @@ theorem division_heldoutMargin_of_affine_recovery (χ : MulChar (ZMod 97) ℂ)
               nonzeroScale * (divisionTargetFeature 1 cell.1 cell.2 -
                 divisionFeature 1 w cell.1 cell.2).re <
             (star direction * divisionTargetFeature χ cell.1 cell.2).re +
-              nonzeroScale * (divisionTargetFeature 1 cell.1 cell.2).re + offset) :
+              nonzeroScale * (divisionTargetFeature 1 cell.1 cell.2).re + offset
+
+/-- The signed recovery condition in the rank-one certificate
+supplies a common strictly positive native held-out logit margin. -/
+theorem division_heldoutMargin_of_affine_recovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4)
+    (h : HasDivisionAffineRecovery χ observed w) :
     ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin := by
   apply division_heldoutMargin_of_pos_gaps observed w
   intro cell hc wrong hwrong
