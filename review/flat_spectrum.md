@@ -5668,6 +5668,27 @@ Neither a suitable ray nor the nonzero-preactivation condition for a
 frozen wait has been established at the exact seed-17 endpoint.
 [Lean preactivation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
 
+The specified phase probe exists. The residue 5 has order 96, and
+sending its powers to the corresponding 96th roots of unity defines
+the injective character with `χ(5) = exp(2πi/96)`. The ideal feature
+table has nuclear norm 96, with a zero numerator row and unit moduli
+everywhere else.
+[Lean character construction](../src/Transformer/Rotate90/CapriMicro/DivisionCharacter.lean)
+
+If the observed mask contains a matching `M` from all 96 columns
+to distinct nonzero numerators, put the ideal phases on that matching.
+The resulting rectangular matrix has orthonormal columns, so its
+real pairing lower-bounds the nuclear norm of every completion of
+the learned features. Writing `L(a,b)` for the row cross-entropy, the
+nuclear excess is at most
+`√(384 Σ_full L(a,b)²) + 2 Σ_M L(a,b)`.
+A value strictly below one also implies the strict training code
+budget and a positive held-out margin. Applied to the affine ray
+at update 2,001, this gives a sufficient scalar inequality in the
+first continuation rate. The matching condition and inequality
+remain to be established for the actual seed-17 run.
+[Lean scalar criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingLoss.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
