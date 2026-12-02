@@ -4,7 +4,7 @@ public import Transformer.Grokking.FlatSpectrum.TablePart.E6Shuffle
 public import Transformer.Landscape.Neural.SiLU
 public import Transformer.Landscape.Neural.AdamW
 public import Transformer.Grokking.Protocol.Decision
-public import Mathlib.Algebra.Field.ZMod
+public import Transformer.Rotate90.Defs
 public import Mathlib.Analysis.Calculus.Gradient.Basic
 
 /-!
@@ -34,9 +34,9 @@ local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
 def operands (slot : Fin 9312) : Row :=
   (⟨slot.val / 96, by omega⟩, ⟨slot.val % 96 + 1, by omega⟩)
 
-/-- The answer token represents field division, including the zero numerator. -/
+/-- The shared division label on the numerator-denominator row. -/
 def quotient (row : Row) : Fin 97 :=
-  (row.1.val : ZMod 97) / (row.2.val : ZMod 97)
+  division97Label row.1 row.2
 
 example : operands 0 = (0, 1) ∧ operands 9311 = (96, 96) := by decide
 example : quotient (0, 96) = 0 ∧ quotient (1, 2) = 49 := by

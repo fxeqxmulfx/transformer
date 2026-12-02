@@ -69326,28 +69326,29 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.Rotate90.ComplexProduct](src/Transformer/Rotate90/ComplexProduct.lean)** — 46 lines, aggregator
 
-**[Transformer.Rotate90.Defs](src/Transformer/Rotate90/Defs.lean)** — 154 lines
+**[Transformer.Rotate90.Defs](src/Transformer/Rotate90/Defs.lean)** — 165 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`input`](src/Transformer/Rotate90/Defs.lean#L32) | def |  |
-| [`branch`](src/Transformer/Rotate90/Defs.lean#L36) | def |  |
-| [`state`](src/Transformer/Rotate90/Defs.lean#L41) | def |  |
-| [`logit`](src/Transformer/Rotate90/Defs.lean#L45) | def |  |
-| [`readout_rmsNorm`](src/Transformer/Rotate90/Defs.lean#L49) | theorem | proved |
-| [`readout_mul`](src/Transformer/Rotate90/Defs.lean#L56) | theorem | proved |
-| [`PairIndex`](src/Transformer/Rotate90/Defs.lean#L66) | abbrev |  |
-| [`pack`](src/Transformer/Rotate90/Defs.lean#L69) | def |  |
-| [`width`](src/Transformer/Rotate90/Defs.lean#L74) | def |  |
-| [`inputScale`](src/Transformer/Rotate90/Defs.lean#L77) | def |  |
-| [`branchScale`](src/Transformer/Rotate90/Defs.lean#L80) | def |  |
-| [`width_pos`](src/Transformer/Rotate90/Defs.lean#L85) | theorem | proved |
-| [`inputScale_pos`](src/Transformer/Rotate90/Defs.lean#L91) | theorem | proved |
-| [`branchScale_pos`](src/Transformer/Rotate90/Defs.lean#L97) | theorem | proved |
-| [`meanSquare_mul`](src/Transformer/Rotate90/Defs.lean#L104) | theorem | proved |
-| [`rmsNorm_of_sum_sq`](src/Transformer/Rotate90/Defs.lean#L110) | theorem | proved |
-| [`rmsNorm_twice_of_sum_sq`](src/Transformer/Rotate90/Defs.lean#L117) | theorem | proved |
-| [`sum_sq_pack`](src/Transformer/Rotate90/Defs.lean#L127) | theorem | proved |
+| [`division97Label`](src/Transformer/Rotate90/Defs.lean#L33) | def |  |
+| [`input`](src/Transformer/Rotate90/Defs.lean#L43) | def |  |
+| [`branch`](src/Transformer/Rotate90/Defs.lean#L47) | def |  |
+| [`state`](src/Transformer/Rotate90/Defs.lean#L52) | def |  |
+| [`logit`](src/Transformer/Rotate90/Defs.lean#L56) | def |  |
+| [`readout_rmsNorm`](src/Transformer/Rotate90/Defs.lean#L60) | theorem | proved |
+| [`readout_mul`](src/Transformer/Rotate90/Defs.lean#L67) | theorem | proved |
+| [`PairIndex`](src/Transformer/Rotate90/Defs.lean#L77) | abbrev |  |
+| [`pack`](src/Transformer/Rotate90/Defs.lean#L80) | def |  |
+| [`width`](src/Transformer/Rotate90/Defs.lean#L85) | def |  |
+| [`inputScale`](src/Transformer/Rotate90/Defs.lean#L88) | def |  |
+| [`branchScale`](src/Transformer/Rotate90/Defs.lean#L91) | def |  |
+| [`width_pos`](src/Transformer/Rotate90/Defs.lean#L96) | theorem | proved |
+| [`inputScale_pos`](src/Transformer/Rotate90/Defs.lean#L102) | theorem | proved |
+| [`branchScale_pos`](src/Transformer/Rotate90/Defs.lean#L108) | theorem | proved |
+| [`meanSquare_mul`](src/Transformer/Rotate90/Defs.lean#L115) | theorem | proved |
+| [`rmsNorm_of_sum_sq`](src/Transformer/Rotate90/Defs.lean#L121) | theorem | proved |
+| [`rmsNorm_twice_of_sum_sq`](src/Transformer/Rotate90/Defs.lean#L128) | theorem | proved |
+| [`sum_sq_pack`](src/Transformer/Rotate90/Defs.lean#L138) | theorem | proved |
 
 **[Transformer.Rotate90.Division](src/Transformer/Rotate90/Division.lean)** — 153 lines
 

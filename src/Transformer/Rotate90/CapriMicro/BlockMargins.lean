@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.CapriNorm
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Defs
 
 /-!
 # Strict margins at zero and one Capri block
@@ -78,8 +78,8 @@ all numerators, all nonzero denominators, and all competing classes. -/
 theorem oneBlock_division97_positiveMargin :
     ∃ (w : Weights 64 512 1) (margin : ℝ), 0 < margin ∧
       ∀ (a b : Token), b ≠ 0 →
-        ∀ q : Token, q ≠ SiLU.quotient (a, b) →
-          margin ≤ CapriNorm.logits w a b (SiLU.quotient (a, b)) - CapriNorm.logits w a b q := by
+        ∀ q : Token, q ≠ division97Label a b →
+          margin ≤ CapriNorm.logits w a b (division97Label a b) - CapriNorm.logits w a b q := by
   sorry
 
 /-- A two-channel embedding in the zero-block experiment has no positive margin. -/

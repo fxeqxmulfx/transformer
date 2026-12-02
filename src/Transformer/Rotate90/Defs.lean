@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Landscape.Neural.Products
+public import Mathlib.Algebra.Field.ZMod
 
 /-!
 # The current Rotate90 forward pass
@@ -23,6 +24,16 @@ open scoped BigOperators
 namespace Transformer.Rotate90
 
 open Landscape.Neural
+
+section DivisionLabel
+
+local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
+
+/-- The class index for field division modulo 97 on a pair with nonzero denominator. -/
+def division97Label (a b : Fin 97) : Fin 97 :=
+  (a.val : ZMod 97) / (b.val : ZMod 97)
+
+end DivisionLabel
 
 section Model
 
