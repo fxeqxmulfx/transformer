@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionCenteredContinuation
+public import Transformer.Rotate90.CapriMicro.DivisionCharacter
 
 /-!
 # An explicit separation between the phase and squared-loss criteria
@@ -19,15 +20,6 @@ namespace Transformer.Rotate90.CapriMicro
 open Finset Matrix Grokking.FlatSpectrum
 open CapriMini (softmaxValue)
 open Landscape.Neural (crossEntropy)
-
-private theorem division_character_sum_zero (χ : MulChar (ZMod 97) ℂ) (hχ : χ ≠ 1) :
-    ∑ q : Token, χ (q.val : ZMod 97) = 0 := by
-  let e : Token ≃ ZMod 97 :=
-    { toFun := fun q => (q.val : ZMod 97)
-      invFun := fun z => ⟨z.val, ZMod.val_lt z⟩
-      left_inv := fun q => Fin.ext (ZMod.val_natCast_of_lt q.isLt)
-      right_inv := ZMod.natCast_zmod_val }
-  exact (Fintype.sum_equiv e _ χ (fun _ => rfl)).trans (MulChar.sum_eq_zero_of_ne_one hχ)
 
 /-- A full table of logits can pass the centered phase criterion with
 positive margins while failing the previous full squared-loss bound.

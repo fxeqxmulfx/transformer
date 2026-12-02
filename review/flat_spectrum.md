@@ -6363,6 +6363,52 @@ the competitor coefficient. Recovery is therefore equivalent to
 comparison hulls.
 [Lean scalar recovery tests](../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean)
 
+#### Necessary logit contrasts for phase concentration
+
+Suppose the correct answer has phase one after rotation. A competitor at
+phase `i` subtracts its probability from the real phase alignment relative
+to placing that mass on the correct answer. A competitor at phase `-1`
+subtracts twice its probability. For a general label `j`, the multiplier is
+`d_j = 1 - Re(conj(χ(correct)) χ(j))` on nonzero labels. The multipliers sum
+to 96 by character orthogonality. For the signed test, set `d_0 = 0` so that
+the phase deficit `M - A` equals `Σ_j d_j p_j`, where `p` is the native
+softmax.
+
+The affine coefficient `L` is one at the correct answer code and at most
+zero at every other code, so `L ≤ p_correct`. The signed test gives
+`M - L < 2 L` and the definition of `L` gives
+`M - A = (1 - c)(M - L)`. Divide by `p_correct` and write both probabilities
+as softmax values. The partition function cancels, leaving
+`Σ_j d_j exp(z_j - z_correct) < 2(1 - c)`.
+Jensen's inequality now forces the phase-weighted mean of
+`z_correct - z_j` to exceed `log(96 / (2(1 - c)))`, which is greater than
+10. This condition applies to each held-out nonzero answer in either seed.
+The zero-answer comparisons use their existing hulls.
+[Lean held-out gap bound](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryLogitGap.lean)
+
+In mask 675, the same weighted mean is the inner product of the hidden
+state with a single vector `v`. Take the correct tied readout row and
+subtract the phase-weighted centroid of the competitors to obtain `v`.
+The four normalized residual writes can displace the operand sum by at
+most `16 / sqrt(8)` in Euclidean norm. Hence the tied rows must allow
+`10 < <r_a + J r_b, v> + (16 / sqrt(8)) ‖v‖` at every such input, with
+`J` the fixed quarter turn. The inequality depends on the tied rows and
+the fixed residual scale.
+[Lean tied-readout bound](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryReadoutBound.lean)
+
+The training budget counts phase error directly. Include the zero
+competitor with weight one, and the total weight is now 97. Write
+`H = log(Σ_j exp(z_j)) - (Σ_j d_j z_j)/97` for the log partition minus
+the weighted mean logit. Jensen's inequality gives
+`97 exp(-H) ≤ 1 - A`, and `1 - A` is at most the code error in complex
+norm. Squaring, summing over any nonempty subset of `N` observed nonzero
+answers, and applying Jensen once more gives
+`mean(H) ≥ log(97² N)/2` under the unit squared code-error budget.
+The bound is necessary for the limiting weights in both tasks. Showing
+that the exact seeded continuation reaches the required region still
+requires a bound on the AdamW trajectory.
+[Lean training-budget bound](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingLogitGap.lean)
+
 #### Weighted rank-one references on the two division splits
 
 The nonzero block of either exact mask supports a rank-one reference with

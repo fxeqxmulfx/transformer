@@ -115,4 +115,14 @@ theorem exists_divisionCharacter : ∃ χ : MulChar (ZMod 97) ℂ,
     push_cast
     ring
 
+/-- The nontrivial phase codes sum to zero across the 97 division tokens. -/
+theorem division_character_sum_zero (χ : MulChar (ZMod 97) ℂ) (hχ : χ ≠ 1) :
+    ∑ q : Fin 97, χ (q.val : ZMod 97) = 0 := by
+  let e : Fin 97 ≃ ZMod 97 :=
+    { toFun := fun q => (q.val : ZMod 97)
+      invFun := fun z => ⟨z.val, ZMod.val_lt z⟩
+      left_inv := fun q => Fin.ext (ZMod.val_natCast_of_lt q.isLt)
+      right_inv := ZMod.natCast_zmod_val }
+  exact (Fintype.sum_equiv e _ χ (fun _ => rfl)).trans (MulChar.sum_eq_zero_of_ne_one hχ)
+
 end Transformer.Rotate90.CapriMicro

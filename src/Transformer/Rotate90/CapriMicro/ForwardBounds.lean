@@ -59,6 +59,33 @@ theorem fold_l2_le (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → 
           add_le_add_right (block_l2_le gain w x)
             (blocks.length * (|gain| * Real.sqrt (Fintype.card C : ℝ)))
 
+/-- The displacement from the operand sum is bounded by the total
+length available to the residual writes. -/
+theorem fold_displacement_l2_le (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → ℝ) :
+    l2 (fun i => (blocks.foldl (fun v w =>
+      projectedBlock epsilon gain firstTwelveSites w v) x) i - x i) ≤
+      blocks.length * (|gain| * Real.sqrt (Fintype.card C : ℝ)) := by
+  induction blocks generalizing x with
+  | nil => simp [l2_eq]
+  | cons w blocks ih =>
+    rw [List.foldl_cons, List.length_cons, Nat.cast_add, Nat.cast_one, add_mul, one_mul]
+    let y := projectedBlock epsilon gain firstTwelveSites w x
+    let z := blocks.foldl (fun v block => projectedBlock epsilon gain firstTwelveSites block v) y
+    have he : (fun i => z i - x i) = fun i => (z i - y i) + (y i - x i) := by
+      funext i
+      ring
+    have hw : l2 (fun i => y i - x i) ≤ |gain| * Real.sqrt (Fintype.card C : ℝ) := by
+      dsimp only [y]
+      rw [projectedBlock_firstTwelve_eq]
+      change l2 (fun i => x i + gain * rmsNorm epsilon
+        (dense w.down (downInput w x)) i - x i) ≤ _
+      simp only [add_sub_cancel_left, l2_scale]
+      exact mul_le_mul_of_nonneg_left
+        (normalized_l2_lt (dense w.down (downInput w x))).le (abs_nonneg gain)
+    change l2 (fun i => z i - x i) ≤ _
+    rw [he]
+    exact (l2_add_le _ _).trans (add_le_add (ih y) hw)
+
 variable {pairs ffnWidth depth : ℕ+}
 
 theorem gain_nonneg (depth : ℕ+) : 0 ≤ residualGain depth := by
@@ -87,6 +114,17 @@ theorem hidden_l2_le (w : Weights pairs ffnWidth depth) (a b : Token) :
       change l2 (tiedInput (rows w) a b) ≤ _ at ht
       convert add_le_add_right ht ((depth : ℕ) *
         (residualGain depth * Real.sqrt (Fintype.card (Channel pairs) : ℝ))) using 1 <;> ring
+
+/-- At mask 675 the hidden state can move away from the tied operand sum
+only by the total contribution of the normalized residual writes. -/
+theorem hidden_displacement_l2_le (w : Weights pairs ffnWidth depth) (a b : Token) :
+    l2 (fun i => hidden w a b i - tiedInput (rows w) a b i) ≤
+      (depth : ℕ) * (residualGain depth * Real.sqrt (Fintype.card (Channel pairs) : ℝ)) := by
+  have h := fold_displacement_l2_le (residualGain depth) (layers w) (tiedInput (rows w) a b)
+  rwa [layers_length, abs_of_nonneg (gain_nonneg depth)] at h
+
+example (w : Weights 8 16 4) (a b : Token) :=
+  hidden_displacement_l2_le w a b
 
 /-- A weight-independent interval for each of the 97 mask-675 logits.
 It retains the width and depth of the selected residual stack. -/

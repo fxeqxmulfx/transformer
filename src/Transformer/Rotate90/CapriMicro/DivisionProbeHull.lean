@@ -42,6 +42,22 @@ theorem divisionProbeLinear_apply (d : ℂ) (s : ℝ) (x : ℂ × ℝ) :
   simp only [Complex.star_def, Complex.mul_re, Complex.conj_re, Complex.conj_im]
   ring
 
+/-- The native probes are the softmax-weighted average of the answer codes. -/
+theorem divisionProbePair_eq_sum (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+    (cell : Token × Fin 96) :
+    divisionProbePair χ w cell = ∑ q,
+      softmaxValue (CapriNorm.logits w cell.1 (divisionDenominator cell.2)) q • divisionProbeCode χ q := by
+  let logits := CapriNorm.logits w cell.1 (divisionDenominator cell.2)
+  let p := softmaxValue logits
+  apply Prod.ext
+  · rw [Prod.fst_sum]
+    rfl
+  · rw [Prod.snd_sum]
+    change (∑ q : Token, p q • (1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re =
+      ∑ q : Token, p q * ((1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re
+    rw [← Complex.coe_reAddGroupHom, map_sum]
+    simp only [Complex.coe_reAddGroupHom, Complex.real_smul, Complex.re_ofReal_mul]
+
 /-- The native probes lie in the convex hull of the answer codes. -/
 theorem divisionProbePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
     (cell : Token × Fin 96) :
@@ -52,16 +68,7 @@ theorem divisionProbePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weigh
   have hp (q : Token) : 0 ≤ p q := (div_pos (Real.exp_pos _) hden).le
   have hsum : ∑ q, p q = 1 := by
     simp only [p, softmaxValue, ← Finset.sum_div, div_self hden.ne']
-  have he : divisionProbePair χ w cell = ∑ q, p q • divisionProbeCode χ q := by
-    apply Prod.ext
-    · rw [Prod.fst_sum]
-      rfl
-    · rw [Prod.snd_sum]
-      change (∑ q : Token, p q • (1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re =
-        ∑ q : Token, p q * ((1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re
-      rw [← Complex.coe_reAddGroupHom, map_sum]
-      simp only [Complex.coe_reAddGroupHom, Complex.real_smul, Complex.re_ofReal_mul]
-  rw [he]
+  rw [divisionProbePair_eq_sum]
   exact (convex_convexHull ℝ _).sum_mem (fun q _ => hp q) hsum
     (fun q _ => subset_convexHull ℝ _ (mem_range_self q))
 
