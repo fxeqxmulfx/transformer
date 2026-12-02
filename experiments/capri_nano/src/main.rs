@@ -2,6 +2,7 @@ mod big;
 mod cert;
 mod data;
 mod discovery;
+mod edge;
 mod grid;
 mod harmonics;
 mod kernels;
@@ -126,6 +127,11 @@ fn main() -> Outcome {
             growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);
             Ok(())
         }
+        Some("edge") => {
+            let c = &configs(&args)[0];
+            edge::report(c, list(&args, "until", "467")[0], list(&args, "lanczos", "40")[0], &list(&args, "rows", "0"));
+            Ok(())
+        }
         Some("sensitivity") => {
             sensitivity::report(&configs(&args)[0], &list(&args, "at", "2,10,50,150,250,300,350,420,466"));
             Ok(())
@@ -210,7 +216,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano sweep|search|fast|growth|radius|sensitivity|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano sweep|search|fast|growth|radius|sensitivity|edge|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

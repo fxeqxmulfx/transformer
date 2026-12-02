@@ -18,7 +18,7 @@ committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
 | `fast from=1 to=1500 depth=2,3,4,6,8 cap=600` | binary64 runs of the bare Fast profile, split seed = training seed | 70 of 7,495 are perfect before update 600. By `updates² × (weights + 1000)` seed 421 with depth 4 is the cheapest: first perfect at update 467, margin 0.0263. Next is seed 392 with depth 8 (384 updates, 11,296 weights). |
 | `fast from=1500 to=6000 depth=3,4 cap=480` | the same for more seeds at two depths | none of 9,000 is perfect before update 480 |
 | `search` | random profiles (width, depth, schedule, peak, β, decay) | shorter runs exist, such as 317 updates at W32 × 6, but not with the Fast profile |
-| `growth`, `radius` | divergence of two binary64 runs; first-order growth of a provable radius | the runs drift apart by `2^14.4` to update 460; the radius grows by 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix |
+| `growth`, `radius`, `edge` | divergence of two binary64 runs; first-order growth of a provable radius; the least growth of any bound made update by update | the runs drift apart by `2^14.4` to update 460; the radius grows by 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix. Knowing the batch spectrum exactly at each update would still cost 332 bits, and assembling it from the rows 3.9 bits per update |
 | `cert p=8200 until=520` | the grid trajectory and its certificate | first perfect at update 467 with margin 0.0263, as in binary64 |
 | `wrong` | one wrong held-out row of each earlier state | 467 rows |
 
@@ -689,9 +689,60 @@ are. A per-coordinate bound built from absolute values does not:
 It bounds each layer coordinate's gradient error by `r_n |t_j| + |n_i| r_t`, over
 the rows where unit `j` is active, and still needs 15.94 bits per update, against
 16.19. A per-update bound that the kernel can afford is therefore limited by
-products of per-row norms. With per-row bounds as tight as the rows' exact Hessians it would still need about
-9 bits per update; only the exact one-step Jacobian, 1 to 2 bits, comes near
-the dynamics.
+products of per-row norms. With per-row bounds as tight as the rows' exact Hessians and
+each coordinate's own denominator, it would still need about 3.9 bits per update
+(next section).
+
+### What a bound made update by update can reach
+
+A bound that follows the contraction must see that an AdamW update damps most
+directions instead of amplifying them. `edge` asks how far a bound can get that
+way, update by update. Linearize the update around the run, with the update's
+denominators `D` held fixed and the response of `√v` left out. Scale the weight
+error to `z = D^{1/2}δw` and the momentum error to `μ = ηk₁D^{−1/2}δm`. In each
+eigendirection of `cS`, `S = D^{−1/2}GD^{−1/2}` and `c = ηk₁(1 − β₁)`, the pair
+`(z, μ)` is multiplied by `[[1 − x, −β₁], [x, β₁]]`, where `x` is the eigenvalue.
+For `0 < x < 2(1 + β₁) = 3.8` the pair shrinks by `√β₁` at each update, except
+within 0.003 of either end. A small negative `x` makes it grow by about `1 + |x|/(1 − β₁)`:
+momentum multiplies negative curvature by ten.
+
+A bound for one update must certify at least the worst growth that its
+information allows. It can certify no less than one, since flat directions keep
+their errors. Lanczos on Hessian-vector products gives the ends of the batch
+spectrum at every update. At eight updates, power iteration gives the mean over
+the 512 rows of `‖cS_r‖`, the top end that a bound assembled row by row can
+certify, even if it knew each row's Hessian exactly.
+
+| Information at each update | Bits to update 467 | Bits per update |
+| --- | ---: | ---: |
+| Exact ends of the batch spectrum: spectral radius | 159 | 0.34 |
+| The same, with one norm `P ⊗ I` for all directions | 242 | 0.52 |
+| The same, with the move to the next update's `D` and `ηk₁` | 332 | 0.71 |
+| Top end from the rows, exact for each row (mean of 8 updates) | about 1,810 | 3.88 |
+| The radius bound of `cert` | 7,561 | 16.19 |
+| Two binary64 runs `10⁻¹⁴` apart (the dynamics) | 14.4 | 0.03 |
+
+The batch is not at its edge of stability. After update 1, `cλ_max` stays between
+0.19 and 3.03, below 3.8, so the spectral-radius floor comes entirely from the
+negative end, −0.008 to −2.7. One norm for every direction costs more once the
+top end nears 3.8. After update 250 it exceeds the negative end's spectral radius
+at 214 of 217 updates (126 bits against 51). The rows' top end is 9 to 25 times
+the batch's (4.1 against 0.38 at update 50, 33.8 against 2.9 at update 420),
+which puts it above 3.8 at every sampled update. A bound for one
+update therefore needs the batch's spectrum, not the rows'. With it, Capri-Nano would need
+about 330 bits instead of 7,561. The remaining factor of 23 to the dynamics
+lies between updates: negative-curvature directions turn away before they grow.
+A bound for one update cannot use that.
+
+No certificate of the batch spectrum is known that the kernel can afford. Matrix-vector
+products give Ritz values inside the spectrum, never an upper bound. A Gram or
+factorization certificate needs thousands of Hessian-vector products for each
+update, against the one gradient that the kernel now checks.
+
+Central differences of norm `10⁻⁵` crossed ReLU kinks at 24 updates and inflated
+their ends up to `−689` and `+301`. Norms `10⁻⁶` and `10⁻⁷` agree to 0.1 bits
+except at update 409, where `10⁻⁶` crossed a kink; `edge` uses `10⁻⁷` (`EDGE_STEP`
+overrides it). The per-row norms do not change between `10⁻⁵` and `10⁻⁷`.
 
 The kernel's cost was measured on update 0, built alone with 8 threads
 (`CHUNK_ROWS` overrides the rows in a chunk):
@@ -747,5 +798,7 @@ C="d=32 depth=4 seed=421 budget=20000 schedule=fast peak=0.1 b2=0.98 wd=1e-4 wde
 ./target/release/capri-nano radius $C every=50
 ./target/release/capri-nano radius $C every=50 pairing=coordinate
 ./target/release/capri-nano sensitivity $C at=10,50,150,250,300,350,420,466 > runs/sensitivity.csv
+./target/release/capri-nano edge $C until=467 lanczos=40 rows=2,10,50,150,250,300,350,420 > runs/edge.csv
+./target/release/capri-nano edge $C until=467 lanczos=40 rows=2,10,50,150,250,300,350,420 > runs/edge.csv
 CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=1 dir=runs/prof-8200-c128
 ```

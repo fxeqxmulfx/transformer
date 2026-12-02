@@ -71,9 +71,10 @@ fn hessian(r: &Run, w: &[f64], rows: &[Row]) -> Vec<f64> {
     out
 }
 
-/// The mean over the rows of the batch of the spectral norm of each row's Hessian, by power
-/// iteration on central-difference Hessian-vector products of the row's gradient.
-fn row_mean(r: &Run, w: &[f64], rows: &[Row]) -> f64 {
+/// The mean over the rows of the batch of the spectral norm of `diag(scale) H_r diag(scale)`,
+/// `H_r` each row's Hessian, by power iteration on central-difference Hessian-vector products
+/// of the row's gradient, each perturbing the weights by a vector of norm `step`.
+pub fn row_mean(r: &Run, w: &[f64], rows: &[Row], scale: &[f64], step: f64) -> f64 {
     let n = w.len();
     let next = AtomicUsize::new(0);
     let total = std::sync::Mutex::new(0.0);
@@ -97,12 +98,12 @@ fn row_mean(r: &Run, w: &[f64], rows: &[Row]) -> f64 {
                     for _ in 0..30 {
                         let nv = v.iter().map(|a| a * a).sum::<f64>().sqrt();
                         v.iter_mut().for_each(|a| *a /= nv);
-                        let h = 1e-5;
-                        (0..n).for_each(|i| x[i] = w[i] + h * v[i]);
+                        let h = step / (0..n).map(|i| (scale[i] * v[i]).powi(2)).sum::<f64>().sqrt();
+                        (0..n).for_each(|i| x[i] = w[i] + h * scale[i] * v[i]);
                         mean_gradient(r, &x, row, &mut scratch, &mut up);
-                        (0..n).for_each(|i| x[i] = w[i] - h * v[i]);
+                        (0..n).for_each(|i| x[i] = w[i] - h * scale[i] * v[i]);
                         mean_gradient(r, &x, row, &mut scratch, &mut down);
-                        (0..n).for_each(|i| v[i] = (up[i] - down[i]) / (2.0 * h));
+                        (0..n).for_each(|i| v[i] = scale[i] * (up[i] - down[i]) / (2.0 * h));
                         sigma = v.iter().map(|a| a * a).sum::<f64>().sqrt();
                     }
                     mine += sigma;
@@ -164,7 +165,7 @@ pub fn report(c: &Cfg, at: &[usize]) {
         let den: Vec<f64> = u1.iter().map(|x| k2.sqrt() * x + eps).collect();
         let wd = |i: usize| if i < P * c.d { cfg.wde } else { cfg.wdf };
         let sigma = top(n, |x| times(&hess, n, x), |y| times_transpose(&hess, n, y));
-        let rows_sigma = row_mean(&r, &w, &rows);
+        let rows_sigma = row_mean(&r, &w, &rows, &vec![1.0; n], 1e-5);
         // The grouped factor: the error of a group's gradient over the group's least denominator.
         let mut least = vec![f64::MAX; P + c.depth];
         (0..n).for_each(|i| least[groups(i)] = least[groups(i)].min(den[i]));
