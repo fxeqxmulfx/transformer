@@ -12,6 +12,9 @@ full-table theorem. These modules import the original certificate.
 
 def run : System.FilePath := "scripts" / "CapriNanoGrid" / "Run"
 
+/-- The certificate's data. -/
+def data : System.FilePath := "experiments" / "capri_nano" / "runs" / "cert"
+
 /-- A module with imports from the run. -/
 def write (name : String) (imports : List String) (commands : List String) (extra : List String := []) : IO Unit := do
   let heads := ["import CapriNanoGrid"] ++ extra.map (fun m => s!"import {m}") ++ imports.map (fun m => s!"import CapriNanoGrid.Run.{m}")
@@ -58,9 +61,13 @@ def main (args : List String) : IO Unit := do
   if args.drop 1 == ["--full-table"] then return ← fullTable t
   write "Orders" [] [s!"capri_orders {(t - 1) / 10 + 1}"]
   write "Start" ["Orders", "S0"] ["capri_start"]
-  for k in [0:t + 1] do write s!"S{k}" [] [s!"capri_state {k}"]
+  -- A state whose digits the certificate does not store is computed from the one before it.
+  for k in [0:t] do write s!"G{k}" [] [s!"capri_grads {k}"]
+  for k in [0:t + 1] do
+    let stored ← (data / s!"state_{k}.bin").pathExists
+    write s!"S{k}" (if stored then [] else [s!"G{k - 1}", s!"S{k - 1}"]) [s!"capri_state {k}"]
   for k in [0:t] do
-    write s!"Step{k}" ["Orders", s!"S{k}", s!"S{k + 1}"] [s!"capri_step {k}", s!"capri_wrong {k}"]
+    write s!"Step{k}" ["Orders", s!"G{k}", s!"S{k}", s!"S{k + 1}"] [s!"capri_step {k}", s!"capri_wrong {k}"]
   write "Net" ["Orders", s!"S{t}"] [s!"capri_net {t}"]
   for j in [0:parts] do write s!"Held{j}" ["Net"] [s!"capri_held {t} {size} {parts} {j}"]
   write "Final" ("Start" :: (List.range t).map (fun k => s!"Step{k}") ++ (List.range parts).map fun j => s!"Held{j}")

@@ -143,7 +143,8 @@ fn main() -> Outcome {
         Some("cert") => {
             let p: usize = list(&args, "p", "0")[0];
             let dir = list::<String>(&args, "dir", "runs/cert")[0].clone();
-            cert::run(list(&args, "seed", "421")[0], &dir, (p > 0).then_some(p), list(&args, "until", "467")[0])
+            let until = list(&args, "until", "467")[0];
+            cert::run(list(&args, "seed", "421")[0], &dir, (p > 0).then_some(p), until, list(&args, "every", "1")[0])
         }
         Some("wrong") => cert::wrong(list(&args, "seed", "421")[0], &list::<String>(&args, "dir", "runs/cert")[0]),
         Some("harmonics") => harmonics::run(

@@ -760,6 +760,48 @@ sampling profile (`perf`) of the 10-row build puts 34% of the time in GMP, 19% i
 the kernel's expression caches, including 3.9% hashing large literals, 12% in
 memory management and 6% in the interpreter running the generator's commands.
 
+Most of that memory goes to the rows' forward and backward passes, not to the gradient
+sums. A probe declaration that runs only the first rows of update 0's first chunk
+(`rowsK` with a continuation that ignores them) shows this, set against the whole chunk
+check. The table gives the growth of peak memory and kernel time for each further row,
+built alone on one thread:
+
+| Precision | Check | Memory per row | Time per row |
+| ---: | --- | ---: | ---: |
+| 1,000 | rows only | 0.052 GB | 0.25 s |
+| 1,000 | whole chunk | 0.069 GB | 0.33 s |
+| 8,200 | rows only | 0.227 GB | 0.88 s |
+| 8,200 | whole chunk | 0.281 GB | 1.06 s |
+
+A row's memory is about 39 MB plus 30 MB for every 1,000 bits; at 8,200 bits 81% of it
+is in the forward and backward passes. With 128-row chunks, update 0 at 8,200 bits peaks at
+39.9 GB on one thread as on eight, so the peak belongs to one declaration and not to
+the threads. A full step file carries one gradient of `97·32 + 4·32·32 = 7,200` digits
+for each chunk, about 7.4 MB at 8,200 bits. The precision of those digits cannot be
+cut much: the state's radii stay within `2^64` grid units, so only the last 64 or so of
+each digit's 8,210 bits fall inside its radius.
+
+### States computed in the kernel (written, not yet checked)
+
+Each state also costs 22 MB at 8,200 bits: the digits of the weights, the first moments
+and the roots of the second moments. Every one of them is a function of the state before,
+the chunks' gradients and the update's constants, which `momentK` and `weightK` already
+check. `cert every=K` therefore writes the digits only after a multiple of `K` updates, and
+for every state a skeleton `skel_t.bin` of 90 KB: the radii, the gain and bounds, and the
+weights in binary64 for `wrong`. In Lean, `CapriNanoGrid.Next.nextS` defines each other
+state as a term the kernel evaluates on demand, from the state before it. A row's update
+check computes that row back to the last checkpoint and nothing else. The checks of the
+packed net compute the whole state once, in one declaration. Since `updateK` verifies every
+digit, the computed states need no proof. The elaborator computes the same digits
+(`CapriNanoGrid.Replay`) for the literal of the packed net, whose table rows are now literal
+too, so that the chunk checks never touch a computed state.
+
+With `every=10`, twelve updates at 8,200 bits with 128-row chunks keep 368 MiB instead of
+the 598 MiB of storing every state, and the object file of a computed state is 38 KB
+against a literal of 22 MB. The loader builds, but the kernel has not yet checked an update with a computed
+state: that build was interrupted. Until it runs, `every` defaults to 1, which stores every
+state as before.
+
 Lake's artifact cache keys a module by its text and imports, not by the files in
 `runs/cert` that its commands read. After new data it can restore object files of
 the old data; a generated module must change its text, or the cache must be
@@ -799,6 +841,6 @@ C="d=32 depth=4 seed=421 budget=20000 schedule=fast peak=0.1 b2=0.98 wd=1e-4 wde
 ./target/release/capri-nano radius $C every=50 pairing=coordinate
 ./target/release/capri-nano sensitivity $C at=10,50,150,250,300,350,420,466 > runs/sensitivity.csv
 ./target/release/capri-nano edge $C until=467 lanczos=40 rows=2,10,50,150,250,300,350,420 > runs/edge.csv
-./target/release/capri-nano edge $C until=467 lanczos=40 rows=2,10,50,150,250,300,350,420 > runs/edge.csv
 CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=1 dir=runs/prof-8200-c128
+CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=12 every=10 dir=runs/ck-8200
 ```

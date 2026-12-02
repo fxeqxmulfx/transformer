@@ -382,9 +382,8 @@ fn update(
     Ok((Arc::try_unwrap(u).ok().expect("the update is shared"), new, hints))
 }
 
-/// The state's digits, radii and bounds.
-fn write_state(path: &str, g: &Grid, s: &State, net: &Net) -> std::io::Result<()> {
-    let mut o = Out::new(path)?;
+/// The state's digits, radii and bounds: the digits only if `full`.
+fn write_head(o: &mut Out, g: &Grid, s: &State, net: &Net, full: bool) -> std::io::Result<()> {
     o.num(s.p as u128)?;
     o.big(&g.gain)?;
     o.num(g.gain_up)?;
@@ -399,11 +398,43 @@ fn write_state(path: &str, g: &Grid, s: &State, net: &Net) -> std::io::Result<()
         if k >= P {
             o.num(net.layers[k - P].op)?;
         }
-        o.mat(&x.w)?;
-        o.mat(&x.m)?;
-        o.mat(&x.x)?;
+        if full {
+            o.mat(&x.w)?;
+            o.mat(&x.m)?;
+            o.mat(&x.x)?;
+        }
     }
+    Ok(())
+}
+
+/// The state's digits, radii and bounds.
+fn write_state(path: &str, g: &Grid, s: &State, net: &Net) -> std::io::Result<()> {
+    let mut o = Out::new(path)?;
+    write_head(&mut o, g, s, net, true)?;
     o.0.flush()
+}
+
+/// The state without its digits, which the kernel computes from the state before it, and its
+/// weights in binary64 for `wrong`.
+fn write_skel(path: &str, g: &Grid, s: &State, net: &Net) -> std::io::Result<()> {
+    let mut o = Out::new(path)?;
+    write_head(&mut o, g, s, net, false)?;
+    weights(s).iter().try_for_each(|w| o.num(w.to_bits().into()))?;
+    o.0.flush()
+}
+
+/// The binary64 weights of the state after `t` updates in `dir`.
+fn read_weights(dir: &str, t: usize) -> std::io::Result<Vec<f64>> {
+    let path = format!("{dir}/skel_{t}.bin");
+    if !std::path::Path::new(&path).exists() {
+        return Ok(weights(&read_state(&format!("{dir}/state_{t}.bin"), t)?));
+    }
+    let mut i = In::new(&path)?;
+    (0..7).for_each(|_| {
+        i.big();
+    });
+    (0..P + DEPTH).for_each(|k| (0..if k < P { 3 } else { 4 }).for_each(|_| _ = i.num()));
+    Ok((0..P * D + DEPTH * D * D).map(|_| f64::from_bits(i.num() as u64)).collect())
 }
 
 pub fn read_state(path: &str, t: usize) -> std::io::Result<State> {
@@ -498,7 +529,8 @@ pub(crate) fn moments(s: &State) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// Write the certificates of the updates from the state in `dir`, or from the initial digits at precision `p`.
-pub fn run(seed: u32, dir: &str, p: Option<usize>, until: usize) -> Result<(), Fail> {
+/// The digits of a state are written after a multiple of `every` updates; the kernel computes the others.
+pub fn run(seed: u32, dir: &str, p: Option<usize>, until: usize, every: usize) -> Result<(), Fail> {
     std::fs::create_dir_all(dir)?;
     let mut sampler = Sampler::new(seed, HALF);
     let (train, heldout) = split(seed);
@@ -513,13 +545,16 @@ pub fn run(seed: u32, dir: &str, p: Option<usize>, until: usize) -> Result<(), F
     (0..s.t).for_each(|_| {
         sampler.next();
     });
+    if s.t == 0 || p.is_some() {
+        let g = Grid::new(s.p);
+        let n = net(&g, &s);
+        write_state(&format!("{dir}/state_{}.bin", s.t), &g, &s, &n)?;
+        write_skel(&format!("{dir}/skel_{}.bin", s.t), &g, &s, &n)?;
+    }
     loop {
         let start = std::time::Instant::now();
         let g = Arc::new(Grid::new(s.p));
         let n = Arc::new(net(&g, &s));
-        if s.t == 0 || p.is_some() {
-            write_state(&format!("{dir}/state_{}.bin", s.t), &g, &s, &n)?;
-        }
         if s.t >= until {
             break;
         }
@@ -548,7 +583,11 @@ pub fn run(seed: u32, dir: &str, p: Option<usize>, until: usize) -> Result<(), F
         let (u, new, hints) = update(&old, u, sums)?;
         write_step(&format!("{dir}/step_{}.bin", old.t), &u, &hints, &chunks)?;
         let g = Grid::new(new.p);
-        write_state(&format!("{dir}/state_{t}.bin"), &g, &new, &net(&g, &new))?;
+        let n = net(&g, &new);
+        if t % every == 0 {
+            write_state(&format!("{dir}/state_{t}.bin"), &g, &new, &n)?;
+        }
+        write_skel(&format!("{dir}/skel_{t}.bin"), &g, &new, &n)?;
         let (ok, margin) = model.score(&weights(&new), &heldout, &mut scratch);
         let top = new.groups.iter().map(|g| g.rw).max().unwrap() as f64;
         let least = new.groups.iter().map(|g| g.rm.min(g.rs).min(g.rw)).min().unwrap() as f64;
@@ -575,9 +614,9 @@ pub fn wrong(seed: u32, dir: &str) -> Result<(), Fail> {
     let model = Model::new(D, DEPTH);
     let mut scratch = model.scratch();
     let mut out = std::fs::File::create(format!("{dir}/wrong.txt"))?;
-    let exists = |t: usize| std::path::Path::new(&format!("{dir}/state_{t}.bin")).exists();
+    let exists = |t: usize| std::path::Path::new(&format!("{dir}/skel_{t}.bin")).exists();
     for t in (0..).take_while(|t| exists(t + 1)) {
-        let w = weights(&read_state(&format!("{dir}/state_{t}.bin"), t)?);
+        let w = read_weights(dir, t)?;
         let (mut worst, mut index) = (f64::MAX, 0);
         let mut i = 0;
         model.gaps(&w, &heldout, &mut scratch, |g| {
