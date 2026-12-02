@@ -58,9 +58,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-parity-cubic-blind` | 97 / 53.64 | Kernel miss | — | 0/3 by epoch 1,000 (best 142/4,705) | 0/3 by epoch 1,000 (best 142/4,705) | 0/3 by epoch 1,000 (best 142/4,705) |
 | `arithmetic-perm-add` | 96 / 72.68 | Kernel miss | — | 3/3 at epochs 225, 187, 184 | 3/3 at epochs 930, 416, 553 | 0/3 by epoch 1,000 (best 4,687/4,705) |
 | `arithmetic-quadratic` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 78/4,705) | 0/3 by epoch 1,000 (best 78/4,705) | 0/3 by epoch 1,000 (best 78/4,705) |
-| `arithmetic-quadratic-linear` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-random` | 97 / 70.16 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-square-product` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-quadratic-linear` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 123/4,705) | 0/3 by epoch 1,000 (best 123/4,705) | 0/3 by epoch 1,000 (best 123/4,705) |
+| `arithmetic-random` | 97 / 70.16 | Kernel miss | — | 0/3 by epoch 1,000 (best 74/4,705) | 0/3 by epoch 1,000 (best 74/4,705) | 0/3 by epoch 1,000 (best 74/4,705) |
+| `arithmetic-square-product` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) |
 | `arithmetic-square-sum` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-square-times` | 49 / 48.92 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sub` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
