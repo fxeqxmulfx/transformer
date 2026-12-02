@@ -162,3 +162,25 @@ fn full_recount_rejects_saved_labels_even_after_their_hash_is_replaced() -> Resu
     fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn additional_polynomials_use_the_catalog_mask() -> Result<()> {
+    let add = inventory::cases()?
+        .into_iter()
+        .find(|row| row["case"]["name"] == "arithmetic-add")
+        .ok_or("arithmetic-add")?;
+    let add = dataset::build_catalog(&add)?;
+    let pairs = |rows: &[[u32; 3]]| rows.iter().map(|r| [r[0], r[1]]).collect::<Vec<_>>();
+    for (name, f) in export::POLYNOMIALS {
+        let (train, heldout) = export::polynomial(f);
+        assert_eq!(pairs(&train), pairs(&add.training.rows), "{name}");
+        assert_eq!(pairs(&heldout), pairs(&add.validation), "{name}");
+    }
+    // 3⁴ + 3·5 = 96, 3⁵ + 15 = 258 = 64 mod 97, 27 + 9 + 15 = 51, 2 + 3 + 36 + 81 + 15 = 137 = 40.
+    let at = |f: export::Polynomial| f(3, 5) % 97;
+    let values: Vec<_> = export::POLYNOMIALS.iter().map(|&(_, f)| at(f)).collect();
+    assert_eq!(values, [96, 64, 51, 40]);
+    let text = export::render(97, &[[1, 2, 3]], &[[4, 5, 6]])?;
+    assert_eq!(text, "vocabulary 97\ntrain 1 2 3\nheldout 4 5 6\n");
+    Ok(())
+}

@@ -8,6 +8,11 @@ in Rust. All twelve additional train and validation tensor hashes match
 the historical records, and the other 48 datasets match the frozen port
 row for row. Run `cargo +stable test --offline --locked` in this directory
 to check the complete catalog and the historical freeze.
+`cargo +stable run --release --offline --locked -- export NEW_DIRECTORY` writes each case
+as `NAME.rows` for native trainers: a line `vocabulary P`, then `train a b answer` or
+`heldout a b answer` for each row in the original order. It adds the four extra mod-97
+polynomials of the capri-micro stress tests, `a⁴ + ab`, `a⁵ + ab`, `a³ + a² + ab` and
+`2 + a + 4a² + a⁴ + ab`, on the same SplitMix64(1) mask.
 [Original task generators](https://github.com/fxeqxmulfx/grokking/blob/308912f2d6b736e4a061e72be8c32c0e72ac687a/experiments/training/src/training/domain/tasks.py)
 
 ## Task348 data freeze

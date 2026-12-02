@@ -11,6 +11,7 @@ pub fn hash(bytes: &[u8]) -> String {
     text
 }
 pub mod dataset;
+pub mod export;
 pub mod inventory;
 pub mod oracle;
 mod registry;
