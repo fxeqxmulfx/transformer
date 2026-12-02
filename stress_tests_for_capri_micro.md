@@ -45,10 +45,10 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) |
 | `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured | Unmeasured | Unmeasured |
-| `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 104/4,705) | 0/3 by epoch 1,000 (best 104/4,705) | 0/3 by epoch 1,000 (best 104/4,705) |
+| `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) |
+| `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) |
+| `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) |
 | `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-half-sum` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-max` | 97 / 3.20 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
