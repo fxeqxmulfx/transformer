@@ -17,11 +17,16 @@ run is recorded. The default AdamW has learning rate 0.05, weight decay 0.01 on
 every weight, betas 0.9 and 0.98 and epsilon 1e-8. The rate rises linearly over the
 first 1% of updates, stays constant, and falls by a cosine to zero over the last 10%.
 Division trains 1,000 epochs, 10,000 updates with 100 of warmup and 1,000 of cooldown
-(`wsd:100:1000`), on seed-specific halves with 4,656 held-out pairs per seed. Epochs
-are listed in seed order 11, 17, 23. The earlier baseline, learning rate 0.1 and weight
+(`wsd:100:1000`), on seed-specific halves with 4,656 held-out pairs per seed. Every
+other case trains 1,000 epochs on its fixed half, the same for all three seeds, with
+its own vocabulary as the tokens and classes. Its epoch is one pass over that half in
+batches of 512, and the warmup and cooldown keep their shares of its updates: one update
+an epoch below 513 training rows, 37 at p = 193. Epochs are listed in seed order 11,
+17, 23, with — for a seed that never reached the threshold; a 100% cell names the best
+count of each such seed. The earlier baseline, learning rate 0.1 and weight
 decay 1e-4 with 10 warmup updates, reached 95% at epochs 74, 60, 51 and 99% at 122,
 97, 93, and missed 100% with at best 4,654 of 4,656 in 400 epochs.
-The local records are `tune-lr-wd.csv` and `baseline.csv` in
+The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 `experiments/rotate90_analytic/runs/capri-micro-w128-d16-ffn512/`.
 [capri-micro runner](experiments/rotate90_analytic/README.md#capri-micro-at-w128--d16-ffn-4)
 
@@ -29,11 +34,11 @@ The local records are `tune-lr-wd.csv` and `baseline.csv` in
 | --- | ---: | --- | --- | --- | --- | --- |
 | `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 65, 67, 69 | 3/3 at epochs 87, 92, 114 | 2/3 at epochs 521, —, 519 (seed 17 best 4,647/4,656) |
 | `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-add` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
-| `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | Unmeasured | Unmeasured | Unmeasured |
-| `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | 3/3 at epochs 115, 259, 263 | 1/3 at epochs —, —, 921 | 0/3 by epoch 1,000 (best 4,669/4,705) |
+| `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | 2/3 at epochs 203, —, 607 | 0/3 by epoch 1,000 (best 4,561/4,705) | 0/3 by epoch 1,000 (best 4,561/4,705) |
+| `arithmetic-add` | 1 / 1 | 100% | — | 3/3 at epochs 53, 53, 60 | 3/3 at epochs 116, 111, 118 | 0/3 by epoch 1,000 (best 4,700/4,705) |
+| `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) |
+| `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) |
 | `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-cube-plus` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
