@@ -14,7 +14,7 @@ export const embeddingScale: Article = {
   lead: "Capri-micro draws its embedding table with standard deviation √2/√width. Capri-norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-02T12:43:00Z",
+  updatedAt: "2026-12-02T12:52:00Z",
   minutes: 14,
   sections: [
     {
@@ -128,8 +128,8 @@ export const embeddingScale: Article = {
         ],
       },
       closingParagraphs: [
-        "Changing the learning rate by one part in a million moved the median at depth 4 from 112 to 87.5 in one direction and to 154 in the other. The runs without the √2 land inside the spread of three runs that differ by nothing that matters, at both depths. These runs can’t see the √2. They cover only depths 4 and 8 at a peak learning rate of 0.05 and 300 epochs. Capri-norm itself was screened at depths 32 to 128 with AdamW Fast at 0.1, where we haven’t made this comparison. And the resolution is coarse: at depth 4 the three copies already span medians from 87.5 to 154, so a smaller effect would not show.",
-        "Why so noisy? Compare the held-out counts seed by seed. The two learning-rate copies first score differently from the √2 run after 1 to 7 epochs. The run without the √2 first scores differently after 0 to 4. Equal counts can hide different answers, so the runs may part even earlier. In two seeds at each depth the run without the √2 differs before any training at all: the halved ε and the rounding of the √2 already flip an answer. Everywhere else, training amplifies a tiny difference until the runs stop tracking each other, so on the GPU the equivalence can hold only in distribution, never run by run. That answers the ε question in practice: whatever drift ε adds, the runs separate within a few epochs anyway.",
+        "Changing the learning rate by one part in a million moved the median at depth 4 from 112 to 87.5 in one direction and to 154 in the other. The runs without the √2 land inside the spread of three runs that differ by nothing that matters, at both depths. These runs can’t see the √2. They cover only depths 4 and 8 at a peak learning rate of 0.05 and 300 epochs. Capri-norm itself was screened at depths 32 to 128 with a learning rate that rises to 0.1 over ten updates and then stays there, and we haven’t made this comparison there. And the resolution is coarse: at depth 4 the three copies already span medians from 87.5 to 154, so a smaller effect would not show.",
+        "Why so noisy? Compare the held-out counts seed by seed. The two learning-rate copies first score differently from the √2 run after 1 to 7 epochs. The run without the √2 first scores differently after 0 to 4. Equal counts can hide different answers, so the runs may part even earlier. In two seeds at each depth the run without the √2 differs before any training at all. The two runs don’t normalize alike: rows scaled by √2 and normalized with ε behave like unscaled rows normalized with ε/2, so the run that keeps the √2 in effect has half the ε. That and the rounding of the √2 already flip an answer. Everywhere else, training amplifies a tiny difference until the runs stop tracking each other, so on the GPU the equivalence can hold only in distribution, never run by run. That answers the ε question in practice: whatever drift ε adds, the runs separate within a few epochs anyway.",
         "Even the exact equivalent behaves this way. Divide every initial weight by √2, divide the learning rate by √2, and multiply the decay and Adam ε by √2. On seeds 11, 17 and 23 at both depths, those curves leave the √2 run’s after 1 to 7 epochs, just like the copies, and all six runs reach 100%.",
       ],
       sources: [
