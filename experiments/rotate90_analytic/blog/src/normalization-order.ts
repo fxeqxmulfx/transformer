@@ -26,8 +26,8 @@ export const normalizationOrder: Article = {
   lead: "Capri-norm is mask 675 of Capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T12:43:00Z",
-  minutes: 35,
+  updatedAt: "2026-12-02T12:52:00Z",
+  minutes: 36,
   sections: [
     {
       title: "TL;DR",
@@ -242,7 +242,7 @@ export const normalizationOrder: Article = {
         "The denominator row in the example is zero, so the state still points along the first axis. Tokens 0 and 2 have normalized first coordinates 2/√(2 + ε) and 3/√(9 + ε). The first is larger, since squaring and cross-multiplying gives 4(9 + ε) > 9(2 + ε). The state multiplies both by the same positive number. Token 0 now wins.",
         "With the default row (3, 3), the target probability falls from 9.87% to 6.94% even as token 0 becomes the winner. The two positive logits get smaller, and each of the 95 zero logits still contributes e⁰ = 1 to the softmax denominator. The linked Lean witness proves the change in predicted class in a separate 32-channel, 32-block example.",
         "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. The figure beside this step counts the whole sweep, and there raw rows lead, 479 to 423. Is that just chance? Count only the pairs of runs that differ in this switch alone and in which exactly one run reaches 100%. If the switch did nothing, each such pair would be a coin flip. In the sweep, 381 pairs succeed only with raw rows and 325 only with normalized ones. A fair coin gives a split at least that uneven, in either direction, with probability 0.038.",
-        "Now the pool that decides this step, with steps 1–7 fixed. There normalized rows win 49 pairs to 19, a split with probability 0.0004. With the final-state norm on instead, raw rows lead 34 to 20, probability 0.076. So this reversal isn’t chance, unlike the ones we’ll meet in steps 9 and 11. Whether normalizing the rows helps depends on what else is switched on, and the sweep’s total mixes all of those settings.",
+        "Now the pool that decides this step, with steps 1–7 fixed. There normalized rows win 49 pairs to 19, a split with probability 0.0004. With the final-state norm on instead, raw rows lead 34 to 20. Could one coin have produced both splits? If the row switch acted the same way whatever the final-state norm, the two pools would split in about the same proportion. They don’t: normalized rows take 49 of 68 one-sided pairs in one pool and 20 of 54 in the other. How often would chance put proportions that far apart? Keep the size of each pool fixed, deal the 69 pairs that favor normalized rows at random among all 122, and count how often the two pools come out at least this lopsided. This count is called Fisher’s exact test, and it gives 0.0001. Leave the pool out, and the rest of the sweep favors raw rows on its own, 362 to 276, probability 0.0008. So this reversal isn’t chance, unlike the ones we’ll meet in steps 9 and 11. Whether normalizing the rows helps depends on what else is switched on, and the sweep’s total mixes all of those settings.",
         "At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. That is a split of 21 pairs to 16, which chance explains easily. The difference is speed: in the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties. A fair coin splits the 101 untied pairs that unevenly with probability 0.0013.",
         "We enable the shared row norms. At the longer cutoff, mask 675 reaches 100% in all nine runs. Its raw-row partner, mask 544, reaches it in eight.",
       ],
@@ -378,7 +378,7 @@ export const normalizationOrder: Article = {
         "Only the pairs where exactly one setting reaches 100% tell the settings apart. Step 10’s decision seeds have twelve such pairs: eight for off and four for on. If the switch did nothing, each pair would be a coin flip. Twelve flips split 8 to 4 or more unevenly, in either direction, with probability 0.39. This count of one-sided pairs is called a sign test, and that probability is its two-sided p-value.",
       ],
       table: {
-        caption: "Pairs in which exactly one setting reached 100%, and the probability of a split at least this uneven if the switch did nothing. Rows from step 9 on use 10,000 updates.",
+        caption: "Pairs in which exactly one setting reached 100%, and the probability of a split at least this uneven if the switch did nothing. Rows that name no update count use 10,000.",
         headings: ["Comparison", "Only off reached 100%", "Only on reached 100%", "Probability"],
         rows: [
           ["Step 7, final state (bit 64), 1,000 updates", "84", "34", "5·10⁻⁶"],
@@ -398,8 +398,8 @@ export const normalizationOrder: Article = {
         "So Capri-norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all, the seeds we ran don’t answer.",
       ],
       sources: [
-        { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/f580200e0e92b916ebb6767418ff4c1c8deb6828/experiments/rotate90_analytic/README.md#L1303-L1343" },
-        { label: "paired_splits.sh", href: "https://github.com/fxeqxmulfx/transformer/blob/f580200e0e92b916ebb6767418ff4c1c8deb6828/experiments/rotate90_analytic/paired_splits.sh" },
+        { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/feb8d129d5ed6546f98b34aa20110c23a555959a/experiments/rotate90_analytic/README.md#L1303-L1346" },
+        { label: "paired_splits.sh", href: "https://github.com/fxeqxmulfx/transformer/blob/feb8d129d5ed6546f98b34aa20110c23a555959a/experiments/rotate90_analytic/paired_splits.sh" },
       ],
     },
   ],
