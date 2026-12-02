@@ -251,7 +251,7 @@ export function MaskGrid({ store }: { store: Store }) {
         <output className="mask-id">
           <span>Mask ID</span><strong>{bits}</strong>
           <small>
-            Capri-micro · {depth} layers · ReLU<br />
+            Capri-Micro · {depth} layers · ReLU<br />
             FFN {width} (×1) · {format.format(weights)} weights per layer
             {Boolean(bits & noResidualGain) && <><br />Residual scaling off</>}
           </small>
@@ -259,11 +259,11 @@ export function MaskGrid({ store }: { store: Store }) {
         <button
           className="mask-capri-norm"
           type="button"
-          aria-label={`Capri-norm, mask ${capriNormMask}`}
+          aria-label={`Capri-Norm, mask ${capriNormMask}`}
           aria-pressed={bits === capriNormMask}
           onClick={() => send({ type: "reset-mask" })}
         >
-          Capri-norm
+          Capri-Norm
         </button>
         <NormPresets bits={bits} send={send} />
         <MaskResults depth={depth} mask={bits} />

@@ -23,7 +23,7 @@ const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/b703b8f
 export const normalizationOrder: Article = {
   id: "normalization-order-and-residual-scaling-matter",
   title: "Normalization order and residual scaling matter",
-  lead: "Capri-norm is mask 675 of Capri-micro. Where should we normalize a residual update, and how large should we let it be?",
+  lead: "Capri-Norm is mask 675 of Capri-Micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
   updatedAt: "2026-12-02T12:52:00Z",
@@ -32,16 +32,16 @@ export const normalizationOrder: Article = {
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-norm is mask 675 of Capri-micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
-        "By 1,000 updates, Capri-norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5. These are the same nine runs that picked each winner: Capri-norm out of 4,096 masks, and each preset’s best out of its twelve variants. So the comparison flatters every winner, and Capri-norm, picked from far more candidates, most of all. On twenty fresh seeds Capri-norm reached 100% in 53 of 60 runs by 10,000 updates, but no preset was rerun on them.",
+        "Capri-Norm is mask 675 of Capri-Micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
+        "By 1,000 updates, Capri-Norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5. These are the same nine runs that picked each winner: Capri-Norm out of 4,096 masks, and each preset’s best out of its twelve variants. So the comparison flatters every winner, and Capri-Norm, picked from far more candidates, most of all. On twenty fresh seeds Capri-Norm reached 100% in 53 of 60 runs by 10,000 updates, but no preset was rerun on them.",
         "Masks 675 and 691 differ only in RMSNorm before ReLU. Each reached 100% in 81 of 90 runs by 10,000 updates. On runs both solved, 691 needed fewer updates on average on the ten seeds of the earlier steps, and 675 on twenty fresh seeds. Pooled, the two means differ by half an update. We kept 675 because skipping that RMSNorm leaves fewer operations in both CUDA passes. We counted the operations but didn’t time the two masks. None of the choices from step 9 on clears chance. If a switch did nothing, a split at least as uneven as the ones that decided steps 9–11 would turn up with probability 0.065 to 0.55. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
       ],
       sources: [
-        { label: "Lean proof of the Capri-norm forward pass", href: leanCapriNorm },
+        { label: "Lean proof of the Capri-Norm forward pass", href: leanCapriNorm },
       ],
     },
     {
-      title: "Can Capri-norm fill the blank cells?",
+      title: "Can Capri-Norm fill the blank cells?",
       paragraphs: [
         "What's 1 / 2 mod 97? Find a number you can double to get a remainder of 1. Forty-nine works because 2 × 49 is 98, one past 97.",
         "Now hide half the answers in the division table. Can the model fill them in? A seed shuffles the table and splits it into two halves of 4,656 examples each. The model trains on one half and we check its answers on the other.",
@@ -52,7 +52,7 @@ export const normalizationOrder: Article = {
       title: "What does one forward pass look like?",
       paragraphs: [
         "For a small example, use two channels and one block with normalization and depth scaling off. For the input 1 / 2, look up row E[1] = (4, 1) for the numerator and row E[2] = (2, 1) for the denominator. Before reading on, try a quarter-turn of the denominator row. What do you get when you add it to the numerator row?",
-        "A quarter-turn sends (u, v) to (−v, u). In Capri-micro it acts on each adjacent pair of channels. Our denominator becomes (−1, 2), so the block starts at (4, 1) + (−1, 2) = (3, 3).",
+        "A quarter-turn sends (u, v) to (−v, u). In Capri-Micro it acts on each adjacent pair of channels. Our denominator becomes (−1, 2), so the block starts at (4, 1) + (−1, 2) = (3, 3).",
         "Let the Up projection copy the first coordinate into one unit. ReLU takes the larger of that 3 and zero, leaving 3. Let Down put it in the second coordinate to give the residual write (0, 3). The block adds its write to the state, giving (3, 6).",
         "Set E[49] = (0, 4) and the remaining 94 rows to zero. To score a candidate, multiply the corresponding coordinates of its row and the final state, then add the products. This dot product uses the same table we read for the operands, so it's called a tied readout. Against (3, 6), row 49 scores 3 × 0 + 6 × 4 = 24. Rows 1 and 2 score 18 and 12, and the rest score zero. The model predicts 49.",
         "How large was the write (0, 3)? Square the coordinates to get 0 and 9, average them to get 4.5, and take the square root to get about 2.12. That's the root mean square, or RMS. We'll use it to track the size of a write as it moves through the switches.",
@@ -79,7 +79,7 @@ export const normalizationOrder: Article = {
     {
       title: "Follow one update through the graph",
       paragraphs: [
-        "The graph opens on Capri-norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The Capri-norm button takes you back to 675.",
+        "The graph opens on Capri-Norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The Capri-Norm button takes you back to 675.",
         "In the preset table, Pre-Norm normalizes the FFN input. Post-Norm normalizes the state after residual addition. Peri-Norm normalizes both the FFN input and the Down output before scaling.",
         "A mask records which switches are on. Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We chose each layout’s best variant by its count of perfect runs on the nine seed and depth combinations used in the TL;DR.",
         "The results beside the graph use a 36,864-row CSV snapshot of the width-32 ReLU sweep. The snapshot query reads the SQLite export and keeps one row per mask, seed, and depth. There are 4,096 masks for each of the nine seed and depth combinations.",
@@ -105,7 +105,7 @@ export const normalizationOrder: Article = {
       ],
       residualComparison: "scale",
       closingParagraphs: [
-        "In Capri-norm, RMSNorm after Down brings the RMS below 1 before scaling. After multiplying by 1/√(2L), each write has squared RMS below 1/(2L). Add that squared size for each of the L individual writes and the total is below 1/2. Lean proves this bound for the real-arithmetic forward pass.",
+        "In Capri-Norm, RMSNorm after Down brings the RMS below 1 before scaling. After multiplying by 1/√(2L), each write has squared RMS below 1/(2L). Add that squared size for each of the L individual writes and the total is below 1/2. Lean proves this bound for the real-arithmetic forward pass.",
         "Can scale change the answer at fixed weights? Take 32 channels and 32 blocks with RMSNorm off. Give token 0 the unit vector e₁ along the first axis, token 2 the unit vector e₂ along the second, and every other token a zero row. For input 0 / 1, the state starts at e₁.",
         "The first 31 blocks write zero. In the last, Up copies the 1, ReLU passes it through, and Down writes 2e₂. With multiplier g, the final state is e₁ + 2g e₂.",
         "The tied readout gives token 0 a score of 1 and token 2 a score of 2g. With g = 1/8, token 0 wins. With g = 1, token 2 wins.",
@@ -113,7 +113,7 @@ export const normalizationOrder: Article = {
         "The paired runs start from shared weights. More reach 100% with scale on, so we keep it on.",
       ],
       sources: [
-        { label: "Lean proof of the Capri-norm forward bound", href: leanCapriNorm },
+        { label: "Lean proof of the Capri-Norm forward bound", href: leanCapriNorm },
         { label: "Lean proof of the fixed-weight prediction change", href: leanProof },
         { label: "Lean proof of the change-of-weights equivalence", href: leanForward },
       ],
@@ -362,13 +362,13 @@ export const normalizationOrder: Article = {
         "Write w = Down(a). Down sends w/s into its own RMSNorm, which gives w/√(RMS(w)² + εs²). The block scales this vector by g = 1/√(2L) at depth L and adds it to the incoming state x. In this equation the branch's RMSNorms act as one norm on w with an effective epsilon of εs².",
         "Subtract those effective epsilons at the same input x. The terms with RMS(a)² cancel, leaving ε₆₉₁ − ε₆₇₅ = ε²(ε + RMS(u)² − 1). The sign can go either way, depending on the size of the Up output.",
         "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. We counted these operations in the kernels but did not time the two masks, so we can’t say how much faster 675 runs. One measure leans toward 691: among the 74 pairs both masks solved, 691 got there first in 43 and 675 in 31. A fair coin gives a split at least that uneven with probability 0.20, so we don’t count it as an effect. With the overall success counts tied and each mask having the lower mean number of updates in one cohort, we choose 675 because it does less work per update.",
-        "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's Capri-norm, mask 675.",
+        "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's Capri-Norm, mask 675.",
       ],
       sources: [
         { label: "Finalist follow-up protocol and commands", href: experimentSource + "/README.md#L1260-L1340" },
         { label: "Lean equations for the two pre-ReLU paths", href: leanPreRelu },
         { label: "Lean proof for steps 1–12", href: leanFirstTwelve },
-        { label: "Lean forward pass of Capri-norm", href: leanCapriNorm },
+        { label: "Lean forward pass of Capri-Norm", href: leanCapriNorm },
       ],
     },
     {
@@ -395,7 +395,7 @@ export const normalizationOrder: Article = {
       },
       closingParagraphs: [
         "Steps 7 and 8 clear chance easily. If those switches did nothing, splits like theirs would turn up about five times in a million and four times in ten thousand. Step 8’s pool stops separating on success by 10,000 updates, but its lead in speed holds. From step 9 on, no probability falls below 0.05, the usual line, and the splits that decided steps 10 and 11 sit far above it. Steps 9–11 are tie-breaks: the rule picked a side, and these runs would have allowed the other. Step 12 was a tie by its success count, and its one leaning measure, 43 to 31 for 691 on who finished first, has probability 0.20.",
-        "So Capri-norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all, the seeds we ran don’t answer.",
+        "So Capri-Norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all, the seeds we ran don’t answer.",
       ],
       sources: [
         { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/feb8d129d5ed6546f98b34aa20110c23a555959a/experiments/rotate90_analytic/README.md#L1303-L1346" },

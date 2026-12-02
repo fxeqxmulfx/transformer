@@ -3,17 +3,17 @@ module
 public import Transformer.Rotate90.CapriMicro.WeightScale
 
 /-!
-# Training Capri-norm from rescaled weights
+# Training Capri-Norm from rescaled weights
 
-Source: “Can we drop the √2 from Capri-norm’s embeddings?” in
-`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the Capri-micro
+Source: “Can we drop the √2 from Capri-Norm’s embeddings?” in
+`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the Capri-Micro
 initializer `CapriMini.Projected.initialWeights`.
 
-With epsilon zero, Capri-norm's logits ignore positive factors on the table, on Up and on Down
+With epsilon zero, Capri-Norm's logits ignore positive factors on the table, on Up and on Down
 (`capriLogits_zero_blockScale`). AdamW from weights scaled by such factors is the scaled AdamW
 run from the original weights, each coordinate's learning rate divided by its factor and its
 decay and epsilon multiplied by it (`adamW_blockScale`). With one factor `c` for every weight,
-the shared settings suffice (`adamW_uniformScale`). The Capri-micro initializer is `√2` times
+the shared settings suffice (`adamW_uniformScale`). The Capri-Micro initializer is `√2` times
 the draw with variance `1 / width` for the table and Up and `1 / ffnWidth` for Down, the
 fan-in of each matrix (`initialWeights_eq_sqrtTwo_fanIn`), so its run is `√2` times that
 draw's run with the shared learning rate divided by `√2` and the shared decay and epsilon
@@ -71,12 +71,12 @@ noncomputable def fanInVariance : Coordinate pairs ffnWidth depth → ℝ
   | .inl _ | .inr (_, .inl _) => 1 / (CapriMini.Paired.width pairs : ℝ)
   | .inr (_, .inr _) => 1 / ((ffnWidth : ℕ) : ℝ)
 
-/-- The Capri-micro draws, seeds and offsets with variance `fanInVariance`. -/
+/-- The Capri-Micro draws, seeds and offsets with variance `fanInVariance`. -/
 noncomputable def fanInWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
     Weights pairs ffnWidth depth := fun i =>
   Reference.normalEntry (Reference.weightSeed seed) (coordinateOffset i) (fanInVariance i)
 
-/-- The Capri-micro initializer is `√2` times the fan-in draw. -/
+/-- The Capri-Micro initializer is `√2` times the fan-in draw. -/
 theorem initialWeights_eq_sqrtTwo_fanIn (seed : UInt32) :
     initialWeights pairs ffnWidth depth seed =
       fun j => Real.sqrt 2 * fanInWeights pairs ffnWidth depth seed j := by
@@ -90,7 +90,7 @@ theorem initialWeights_eq_sqrtTwo_fanIn (seed : UInt32) :
   ring
 
 open scoped Classical in
-/-- The Capri-micro initializer trains, with epsilon zero, as `√2` times the fan-in draw whose
+/-- The Capri-Micro initializer trains, with epsilon zero, as `√2` times the fan-in draw whose
 shared learning rate is divided by `√2` and whose shared decay and epsilon are multiplied by
 `√2`. -/
 theorem adamW_initialWeights_fanIn (seed : UInt32)

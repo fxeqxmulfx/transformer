@@ -3,18 +3,18 @@ module
 public import Transformer.Rotate90.CapriMicro.EmbeddingScale
 
 /-!
-# Training Capri-norm from a rescaled embedding table
+# Training Capri-Norm from a rescaled embedding table
 
-Source: “Can we drop the √2 from Capri-norm’s embeddings?” in
+Source: “Can we drop the √2 from Capri-Norm’s embeddings?” in
 `experiments/rotate90_analytic/blog/src/embedding-scale.ts`.
 
-`capriLogits eps` is the Capri-norm forward pass with epsilon `eps` in every RMSNorm. At
+`capriLogits eps` is the Capri-Norm forward pass with epsilon `eps` in every RMSNorm. At
 the model's epsilon it is `CapriNorm.logits` (`capriLogits_epsilon`). At `eps = 0` it
 ignores any positive scale of the table (`capriLogits_zero_embeddingScale`), so every loss
 of those logits does, whatever the minibatch of each step. AdamW from a table `c` times
 larger is then exactly `c` times AdamW from the original table whose table coordinates use
 learning rate `rate / c`, decay `c * decay` and epsilon `c * eps`; the FFN coordinates keep
-their settings and their trajectories (`adamW_embeddingScale`). For the Capri-micro
+their settings and their trajectories (`adamW_embeddingScale`). For the Capri-Micro
 initializer, `c = √2` against the table of variance `1 / width` (`adamW_initialWeights`).
 The equality is exact only with RMSNorm epsilon zero; at `10⁻⁵` the rows differ by the
 factor of `rows_sqrtTwo`.
@@ -43,18 +43,18 @@ theorem projectedLogits_zero_mul {K V H : Type*} [Fintype K] [Fintype V] [Fintyp
 
 variable {pairs ffnWidth depth : ℕ+}
 
-/-- The Capri-norm forward pass with epsilon `eps` in every RMSNorm. -/
+/-- The Capri-Norm forward pass with epsilon `eps` in every RMSNorm. -/
 noncomputable def capriLogits (eps : ℝ) (w : Weights pairs ffnWidth depth) (a b : Token) :
     Token → ℝ :=
   projectedLogits eps (CapriMini.residualGain depth) firstTwelveSites (CapriNorm.layers w)
     (embedding w) a b
 
-/-- At the model's epsilon this is Capri-norm's forward pass. -/
+/-- At the model's epsilon this is Capri-Norm's forward pass. -/
 theorem capriLogits_epsilon (w : Weights pairs ffnWidth depth) :
     capriLogits CapriMini.epsilon w = CapriNorm.logits w :=
   rfl
 
-/-- With epsilon zero, Capri-norm's logits ignore a positive scale of the table. -/
+/-- With epsilon zero, Capri-Norm's logits ignore a positive scale of the table. -/
 theorem capriLogits_zero_embeddingScale {c : ℝ} (hc : 0 < c)
     (w : Weights pairs ffnWidth depth) :
     capriLogits 0 (fun j => embeddingScale c j * w j) = capriLogits 0 w := by
@@ -63,7 +63,7 @@ theorem capriLogits_zero_embeddingScale {c : ℝ} (hc : 0 < c)
   exact projectedLogits_zero_mul hc _ (by decide) _ _ a b
 
 open scoped Classical in
-/-- AdamW on losses of the epsilon-zero Capri-norm logits from a table `c > 0` times
+/-- AdamW on losses of the epsilon-zero Capri-Norm logits from a table `c > 0` times
 larger is `c` times AdamW from the original table with the table's learning rate divided
 by `c` and its decay and epsilon multiplied by `c`. -/
 theorem adamW_embeddingScale {c : ℝ} (hc : 0 < c)
@@ -80,7 +80,7 @@ theorem adamW_embeddingScale {c : ℝ} (hc : 0 < c)
     (fun n w => by rw [capriLogits_zero_embeddingScale hc]) b1 b2 eps decay rate start t i
 
 open scoped Classical in
-/-- The Capri-micro initializer trains, with epsilon zero, as `√2` times the table of
+/-- The Capri-Micro initializer trains, with epsilon zero, as `√2` times the table of
 variance `1 / width` whose learning rate is divided by `√2` and whose decay and epsilon are
 multiplied by `√2`. -/
 theorem adamW_initialWeights (seed : UInt32)

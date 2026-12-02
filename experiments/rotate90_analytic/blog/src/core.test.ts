@@ -37,7 +37,7 @@ describe("navigation", () => {
 });
 
 describe("normalization graph", () => {
-  it("starts at capri-norm, toggles a site, and resets the mask at the chosen depth", () => {
+  it("starts at Capri-Norm, toggles a site, and resets the mask at the chosen depth", () => {
     const initial = initialState(normalization);
     expect(initial.maskGrid).toEqual({ bits: 675, depth: 64 });
     const toggled = transition(initial, { type: "toggle-mask-bit", bits: preReluNorm });
