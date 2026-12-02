@@ -49,6 +49,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionNuclearGap
 public import Transformer.Rotate90.CapriMicro.DivisionAdamW
 public import Transformer.Rotate90.CapriMicro.EmbeddingScale
 public import Transformer.Rotate90.CapriMicro.EmbeddingScaleTraining
+public import Transformer.Rotate90.CapriMicro.WeightScale
+public import Transformer.Rotate90.CapriMicro.WeightScaleTraining
 public import Transformer.Rotate90.CapriNano
 
 /-!
@@ -152,7 +154,9 @@ Its forward bounds cover hidden states and logits. Its backward bounds
 cover input cotangents, each projected matrix and the raw tied embedding rows.
 `CapriMicro.EmbeddingScale` shows that the √2 of its table initializer only changes
 RMSNorm's epsilon in the forward pass, and with epsilon zero only the table's AdamW
-learning rate, decay and epsilon.
+learning rate, decay and epsilon. `CapriMicro.WeightScale` extends this to Up and
+Down: with epsilon zero the logits ignore positive factors on every matrix, so the
+initializer's √2 on all weights is a factor on the shared AdamW settings.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied
