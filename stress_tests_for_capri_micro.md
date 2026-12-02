@@ -23,7 +23,9 @@ its own vocabulary as the tokens and classes. Its epoch is one pass over that ha
 batches of 512, and the warmup and cooldown keep their shares of its updates: one update
 an epoch below 513 training rows, 37 at p = 193. Epochs are listed in seed order 11,
 17, 23, with — for a seed that never reached the threshold; a 100% cell names the best
-count of each such seed. The earlier baseline, learning rate 0.1 and weight
+count of each such seed. The rows that change only the encoding of a case's answer have
+no run of their own: capri-micro learns its own readout, so they repeat that case.
+The earlier baseline, learning rate 0.1 and weight
 decay 1e-4 with 10 warmup updates, reached 95% at epochs 74, 60, 51 and 99% at 122,
 97, 93, and missed 100% with at best 4,654 of 4,656 in 400 epochs.
 The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
@@ -33,7 +35,7 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | Case | Exact / effective rank | Nuclear-norm recovery (additive) | Nuclear-norm recovery (other encoding) | capri-micro 95% | capri-micro 99% | capri-micro 100% |
 | --- | ---: | --- | --- | --- | --- | --- |
 | `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 65, 67, 69 | 3/3 at epochs 87, 92, 114 | 2/3 at epochs 521, —, 519 (seed 17 best 4,647/4,656) |
-| `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | As `arithmetic-div` | As `arithmetic-div` | As `arithmetic-div` |
 | `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | 3/3 at epochs 115, 259, 263 | 1/3 at epochs —, —, 921 | 0/3 by epoch 1,000 (best 4,669/4,705) |
 | `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | 2/3 at epochs 203, —, 607 | 0/3 by epoch 1,000 (best 4,561/4,705) | 0/3 by epoch 1,000 (best 4,561/4,705) |
 | `arithmetic-add` | 1 / 1 | 100% | — | 3/3 at epochs 53, 53, 60 | 3/3 at epochs 116, 111, 118 | 0/3 by epoch 1,000 (best 4,700/4,705) |
@@ -43,8 +45,8 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-cube-plus` | 1 / 1 | 100% | — | 3/3 at epochs 120, 80, 90 | 3/3 at epochs 453, 302, 369 | 0/3 by epoch 1,000 (best 4,680/4,705) |
 | `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | 0/3 by epoch 1,000 (best 66/4,705) | 0/3 by epoch 1,000 (best 66/4,705) | 0/3 by epoch 1,000 (best 66/4,705) |
 | `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) |
-| `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | As `arithmetic-cubic-product` | As `arithmetic-cubic-product` | As `arithmetic-cubic-product` |
+| `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | As `arithmetic-cubic-product` | As `arithmetic-cubic-product` | As `arithmetic-cubic-product` |
 | `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 104/4,705) | 0/3 by epoch 1,000 (best 104/4,705) | 0/3 by epoch 1,000 (best 104/4,705) |
 | `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) |
 | `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) |
@@ -80,7 +82,7 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | 0/3 by epoch 1,000 (best 819/4,705) | 0/3 by epoch 1,000 (best 819/4,705) | 0/3 by epoch 1,000 (best 819/4,705) |
 | `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,495/4,705) | 0/3 by epoch 1,000 (best 2,495/4,705) | 0/3 by epoch 1,000 (best 2,495/4,705) |
 | `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | 3/3 at epochs 321, 403, 237 | 0/3 by epoch 1,000 (best 4,605/4,705) | 0/3 by epoch 1,000 (best 4,605/4,705) |
-| `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | As `arithmetic-sum-square` | As `arithmetic-sum-square` | As `arithmetic-sum-square` |
 | `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,387/4,705) | 0/3 by epoch 1,000 (best 2,387/4,705) | 0/3 by epoch 1,000 (best 2,387/4,705) |
 | `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) |
 | `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | 3/3 at epochs 44, 30, 38 | 3/3 at epochs 67, 44, 58 | 3/3 at epochs 963, 972, 974 |
@@ -93,9 +95,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | 3/3 at epochs 33, 103, 31 | 3/3 at epochs 72, 606, 58 | 0/3 by epoch 1,000 (best 4,655/4,656) |
 | `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 88, 114, 122 | 3/3 at epochs 234, 180, 207 | 0/3 by epoch 1,000 (best 4,655/4,656) |
 | `power-division-p193-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
-| `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | 3/3 at epochs 38, 37, 38 | 3/3 at epochs 44, 42, 39 | 0/3 by epoch 1,000 (best 18,527/18,528) |
+| `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | 3/3 at epochs 20, 23, 18 | 3/3 at epochs 30, 36, 36 | 1/3 at epochs —, 960, — (seed 11 best 18,522/18,528, seed 23 best 18,527/18,528) |
+| `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | 3/3 at epochs 35, 26, 27 | 3/3 at epochs 52, 60, 43 | 2/3 at epochs —, 967, 980 (seed 11 best 18,525/18,528) |
 | `arithmetic-mul-p2-nonunique` | 2 / 25⁄21 | — | `φ(0)=1, φ(1)=9`. Train on the diagonal of `ab mod 2`. 100% at every minimum (infinitely many). | Unmeasured | Unmeasured | Unmeasured |
 | `two-block-equality` | 2 / 2 | — | Identity encoding of `[⌊a/2⌋ = ⌊b/2⌋]` on `{0,1,2,3}`². Train on the diagonal and `(0,1), (2,3), (0,2), (1,3)`. 100% at the unique minimum. | Unmeasured | Unmeasured | Unmeasured |
 
