@@ -69889,25 +69889,25 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`isOpen_divisionStrictBounds`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean#L121) | theorem | proved |
 | [`division_adamW_limit_mem_of_open`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean#L154) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMicro.DivisionAdamWTrajectory](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean)** — 253 lines
+**[Transformer.Rotate90.CapriMicro.DivisionAdamWTrajectory](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean)** — 257 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`divisionAdamWExtendedRate`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L27) | def |  |
 | [`scheduledRun`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L31) | def |  |
-| [`initial_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L35) | theorem | proved |
-| [`step_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L44) | theorem | proved |
-| [`scheduledRun_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L50) | theorem | proved |
-| [`scheduledRun_prefix`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L58) | theorem | proved |
-| [`divisionAdamW_prefix_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L69) | theorem | proved |
-| [`scheduledRun_tail`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L76) | theorem | proved |
-| [`initial_optimizer`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L84) | theorem | proved |
-| [`step_optimizer`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L92) | theorem | proved |
-| [`scheduledRun_step`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L113) | theorem | proved |
-| [`scheduledRun_table`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L119) | theorem | proved |
-| [`scheduledRun_scalarHistory`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L128) | theorem | proved |
-| [`scheduledRun_dist_from`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L146) | theorem | proved |
-| [`division_adamW_geometric_continuation`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L201) | theorem | proved |
+| [`initial_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L37) | theorem | proved |
+| [`step_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L46) | theorem | proved |
+| [`scheduledRun_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L52) | theorem | proved |
+| [`scheduledRun_prefix`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L60) | theorem | proved |
+| [`divisionAdamW_prefix_total`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L71) | theorem | proved |
+| [`scheduledRun_tail`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L78) | theorem | proved |
+| [`initial_optimizer`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L87) | theorem | proved |
+| [`step_optimizer`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L96) | theorem | proved |
+| [`scheduledRun_step`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L117) | theorem | proved |
+| [`scheduledRun_table`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L123) | theorem | proved |
+| [`scheduledRun_scalarHistory`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L132) | theorem | proved |
+| [`scheduledRun_dist_from`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L150) | theorem | proved |
+| [`division_adamW_geometric_continuation`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean#L205) | theorem | proved |
 
 **[Transformer.Rotate90.CapriMicro.DivisionAdamWZero](src/Transformer/Rotate90/CapriMicro/DivisionAdamWZero.lean)** — 191 lines
 

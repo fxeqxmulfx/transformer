@@ -147,25 +147,25 @@ theorem isOpen_divisionStrictBounds (observed : Finset (Token × Fin 96))
   filter_upwards [hspec, hmarginEvent] with w hs hm
   exact ⟨hs.1, hs.2, margin / 2, by positivity, hm⟩
 
-/-- A neighborhood of the seed-17 endpoint contains a limit of a positive
+/-- A neighborhood of a seeded endpoint contains a limit of a positive
 geometric continuation of that same run, including its sampler and optimizer
 state. Applying this to `divisionStrictBounds` transfers all three strict
 criteria at update 2000 to a single limit. -/
-theorem division_adamW_limit_mem_of_open {S : Set (Weights 8 16 4)} (hS : IsOpen S)
-    {s : DivisionAdamWState} (hs : divisionAdamWRun 2000 = some s) (hmem : s.weights ∈ S) :
+theorem division_adamW_limit_mem_of_open {seed : UInt32} {S : Set (Weights 8 16 4)} (hS : IsOpen S)
+    {s : DivisionAdamWState} (hs : divisionAdamWRun 2000 seed = some s) (hmem : s.weights ∈ S) :
     ∃ (amplitude : ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
       let tail (t : ℕ) := amplitude * (1 / 2 : ℝ) ^ t
-      (∀ t, divisionAdamWContinuation tail t = some (state t)) ∧
+      (∀ t, divisionAdamWContinuation tail t seed = some (state t)) ∧
       (∀ t, (state t).table = s.table) ∧
       (∀ t, 0 < tail t) ∧ Tendsto tail atTop (𝓝 0) ∧
       Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧ w ∈ S := by
   obtain ⟨radius, hradius, hball⟩ := Metric.isOpen_iff.mp hS s.weights hmem
-  let C := max ‖initialWeights 8 16 4 17‖ (170 : ℝ) / 100 + 17 / 10
+  let C := max ‖initialWeights 8 16 4 seed‖ (170 : ℝ) / 100 + 17 / 10
   have hC : 0 < C := by dsimp only [C]; positivity
   let amplitude := min 1 (radius / (4 * C))
   have ha : 0 < amplitude := lt_min (by norm_num) (by positivity)
   obtain ⟨state, w, hrun, htable, hpos, hrate, hw, hdist⟩ :=
-    division_adamW_geometric_continuation ha (min_le_left _ _)
+    division_adamW_geometric_continuation ha (min_le_left _ _) seed
   have h₀ : state 0 = s := Option.some.inj ((hrun 0).symm.trans hs)
   have hcap : amplitude * (4 * C) ≤ radius :=
     (le_div_iff₀ (by positivity)).mp (min_le_right _ _)

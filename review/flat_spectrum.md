@@ -5623,6 +5623,11 @@ Every continuation has a limit within `2c (B/100 + 1.7)` of the weights at
 update 2,000. This estimate uses both retained buffers and the same clock.
 [Lean trajectory bound](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean)
 
+The convergence argument also applies to seed 11 with its own initialized
+weights, split and minibatch order. It preserves that run’s moments and
+clock through the same update-2,000 boundary, and supplies a convergent
+positive-rate tail with arbitrarily small total weight displacement.
+
 The two strict unit budgets and positive held-out margin define an open
 set of weights. For the nuclear budget, translate each completion by the
 change in the observed features, zero elsewhere, and use the triangle
