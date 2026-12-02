@@ -39,10 +39,10 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-add` | 1 / 1 | 100% | — | 3/3 at epochs 53, 53, 60 | 3/3 at epochs 116, 111, 118 | 0/3 by epoch 1,000 (best 4,700/4,705) |
 | `a + b mod 4`, offsets 0 and 1 | 1 / 1 | 100%. The two observed diagonals `b − a ∈ {0,1} mod 4` give a unique minimum. | — | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) |
 | `a + b mod 4`, offsets 0 and 2 | 1 / 1 | The two observed diagonals `b − a ∈ {0,2} mod 4` allow minima that decode different held-out labels. | — | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) | 0/3 by epoch 1,000 (best 2/8) |
-| `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-cube-plus` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-affine-product` | 97 / 97 | Kernel miss | `χ` 100% | 3/3 at epochs 197, 188, 167 | 1/3 at epochs 980, —, — | 0/3 by epoch 1,000 (best 4,661/4,705) |
+| `arithmetic-cube-plus` | 1 / 1 | 100% | — | 3/3 at epochs 120, 80, 90 | 3/3 at epochs 453, 302, 369 | 0/3 by epoch 1,000 (best 4,680/4,705) |
+| `arithmetic-cubic-mixed` | 49 / 48.92 | Kernel miss | — | 0/3 by epoch 1,000 (best 66/4,705) | 0/3 by epoch 1,000 (best 66/4,705) | 0/3 by epoch 1,000 (best 66/4,705) |
+| `arithmetic-cubic-product` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) |
 | `arithmetic-cubic-product` with real Fourier channels | 49 / 49 (cos), 48 / 48 (sin) | — | Completing the cosine and sine channels gave 48.5% decoded accuracy in the numerical half-table test in Flat Spectrum. | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-cubic-product` with class indicators | 49 / 31.01 (class 0), 58–69 / 53.86–65.06 (nonzero classes) | — | Each kernel `[f=c]` has a hidden 1 in a row `a ≠ 0` on the GPT half split. Every minimum fills those cells with 0. | Unmeasured | Unmeasured | Unmeasured |
 | `a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
