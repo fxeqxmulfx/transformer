@@ -7,24 +7,23 @@ const normalizationId = "normalization-order-and-residual-scaling-matter";
 const normalization = "#/notes/" + normalizationId;
 const embeddingId = "capri-norm-embedding-scale";
 const embedding = "#/notes/" + embeddingId;
-const milliId = "capri-milli-attention-ablations";
-const milli = "#/notes/" + milliId;
+const milli = "#/notes/capri-milli-attention-ablations";
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division, milli])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
 
-  it.each(["", "#/notes/unknown", "#/topic/unknown"])(
+  it.each(["", "#/notes/unknown", "#/topic/unknown", milli])(
     "opens the journal for %j",
     (hash) => expect(routeFromHash(hash)).toEqual({ page: "journal", filter: "all" }),
   );
 
   it("filters the catalog by topic", () => {
-    expect(articlesFor("all")).toHaveLength(4);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, normalizationId]);
+    expect(articlesFor("all")).toHaveLength(3);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 
@@ -61,14 +60,14 @@ describe("normalization graph", () => {
 
 describe("article figures", () => {
   it("switches the Capri-Milli replay budget and restores it on a new article visit", () => {
-    const store = createStore(initialState(milli));
+    const store = createStore(initialState(normalization));
     expect(store.getState().milliPasses).toBe(3);
     store.send({ type: "set-milli-passes", passes: 1 });
     expect(store.getState().milliPasses).toBe(1);
-    store.send({ type: "location-changed", hash: milli });
-    expect(store.getState().milliPasses).toBe(1);
     store.send({ type: "location-changed", hash: normalization });
-    store.send({ type: "location-changed", hash: milli });
+    expect(store.getState().milliPasses).toBe(1);
+    store.send({ type: "location-changed", hash: division });
+    store.send({ type: "location-changed", hash: normalization });
     expect(store.getState().milliPasses).toBe(3);
   });
 
