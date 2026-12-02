@@ -5749,6 +5749,33 @@ suffices for the strict limit. No rate satisfying that numerical
 inequality has been established for seed 17.
 [Lean finite-step criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSquaredRateBound.lean)
 
+The squared-loss threshold charges a change in every phase magnitude
+even when the entire table has one common scale. Let `X` be the softmax
+character expectation and `K` the ideal division table. Take `ρ` to be
+the mean of the 96 magnitudes `|X(r(b),b)|` on an observed matching.
+Using the actual phase of each matched entry in the matching contraction
+gives `‖Y‖_S1 ≥ 96ρ` for every completion `Y`. The reference `ρ K` has
+nuclear norm `96ρ`, and the rank of the residual is at most 96. Thus
+`‖X‖_S1 ≤ ‖Y‖_S1 + √(96 ‖X − ρ K‖_F²)`. The reference may have different
+observed entries from `X`.
+
+If `‖X − ρ K‖_F² < 1/96` and `|ρ − 1| ≤ 1/100`, the training code
+error is below `2/96 + 2·4656/100² < 1`. A held-out row-loss cap below
+`log 2` then supplies the positive margin. At a positive first
+continuation rate these estimates suffice for the same geometric limit.
+[Lean centered criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCenteredContinuation.lean)
+
+For an explicit table of logits, give the correct class score `log 9604`
+and the other 96 classes score zero. The probabilities are a uniform
+background of `1/9700` per class plus `99/100` on the correct class.
+The nontrivial multiplicative character sums to zero against the
+background, so `X = (99/100) K`. Its centered residual vanishes and
+every logit margin is positive. Its full squared cross-entropy is
+above `9/10`, since each row has loss at least `96/9700`. This is an
+example at the level of logit tables. The centered bounds at a rate
+reached from the exact seed-17 weights remain open.
+[Lean logit example](../src/Transformer/Rotate90/CapriMicro/DivisionCenteredExample.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with

@@ -77,6 +77,14 @@ on one observed matching of the nonzero numerators. -/
 noncomputable def divisionMatchingLossBound (r : Fin 96 ↪ Token) (w : Weights 8 16 4) : ℝ :=
   √(384 * divisionTotalSquaredRowLoss w) + 2 * ∑ b, divisionRowLoss w (r b) b
 
+/-- The 96 denominator columns bound the rank in the nuclear-to-Frobenius estimate. -/
+theorem division_nuclearNorm_le_sqrt_frobenius (E : Matrix Token (Fin 96) ℂ) :
+    nuclearNorm E ≤ √(96 * frobeniusSq E) := by
+  have hr : (E.rank : ℝ) ≤ 96 := by
+    exact_mod_cast (by simpa only [Fintype.card_fin] using E.rank_le_card_width : E.rank ≤ 96)
+  exact Real.le_sqrt_of_sq_le ((nuclearNorm_sq_le_rank_mul_frobeniusSq E).trans
+    (mul_le_mul_of_nonneg_right hr (frobeniusSq_nonneg E)))
+
 private theorem nuclearNorm_feature_residual_le (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4) :
     nuclearNorm (divisionFeature χ w - divisionTargetFeature χ) ≤
       √(384 * divisionTotalSquaredRowLoss w) := by
@@ -84,14 +92,8 @@ private theorem nuclearNorm_feature_residual_le (χ : MulChar (ZMod 97) ℂ) (w 
   have hF : frobeniusSq E ≤ 4 * divisionTotalSquaredRowLoss w := by
     simpa only [E, divisionTotalSquaredRowLoss, frobeniusSq, Matrix.sub_apply, Fintype.sum_prod_type]
       using divisionFeature_sqError_le_loss Finset.univ χ w
-  have hr : (E.rank : ℝ) ≤ 96 := by
-    exact_mod_cast (by simpa only [Fintype.card_fin] using E.rank_le_card_width : E.rank ≤ 96)
-  apply Real.le_sqrt_of_sq_le
-  calc
-    _ ≤ E.rank * frobeniusSq E := nuclearNorm_sq_le_rank_mul_frobeniusSq E
-    _ ≤ 96 * (4 * divisionTotalSquaredRowLoss w) :=
-      mul_le_mul hr hF (frobeniusSq_nonneg E) (by norm_num)
-    _ = _ := by ring
+  refine (division_nuclearNorm_le_sqrt_frobenius E).trans (Real.sqrt_le_sqrt ?_)
+  linarith only [hF]
 
 /-- A single matching supplies a lower bound valid for all completions
 of the trained observations. Its phases are taken from the ideal table. -/
