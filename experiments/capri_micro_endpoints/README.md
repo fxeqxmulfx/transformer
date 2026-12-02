@@ -146,6 +146,14 @@ code error of any scored step was 132.7 (η = 3, λ = 10⁻⁶).
 | η 1, 1.5, 4 and the other η 2 | at most 3,945 | −1.49 | 1,825.4 |
 | η ≥ 3 with λ ≥ 10⁻³, η 10 with λ 10⁻⁴ | at most 1,198 | −1.61 | 4,014.3 |
 
+
+**The seed-11 run barely amplifies errors.** `growth 11 anneal:40,400,0.02,0.03 1e-14 100`
+runs it twice, the second time with every weight moved by `±10⁻¹⁴`. The weights are at most
+`2^14.0` times as far apart, near update 1,900, and `2^12.4` at update 4,000. A certified
+replay needs that many bits for the dynamics, not the 16 bits for each update that the
+capri-nano radius bound spends (see “What the precision of the certificate pays for” in
+`experiments/capri_nano/README.md`).
+
 **Certification is out of reach here.** A Lean proof or refutation of either AdamW statement
 needs a certified exact-real replay of at least 2,550 updates. The capri-nano certificate of
 467 updates (`experiments/capri_nano`) started from 8,200 fractional bits, kept 63 GB of data
@@ -167,6 +175,7 @@ WORKERS=20 cargo run --release -- search runs/search/w16-d4-ffn16-short.csv 11,1
   $(for e in "5 50" "10 100" "20 200" "40 400"; do set -- $e; for lr in 0.02 0.05 0.1 0.2; do
       for wd in 0.01 0.03; do echo anneal:$1,$2,$lr,$wd; done; done; done)
 THREADS=4 cargo run --release -- gd runs/gd-eta3-wd0.000001 3 0.000001 60000 2000
+THREADS=8 cargo run --release -- growth 11 anneal:40,400,0.02,0.03 1e-14 100 > runs/growth-s11.csv
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

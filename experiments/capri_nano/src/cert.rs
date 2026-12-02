@@ -228,6 +228,9 @@ pub struct Chunk {
 }
 
 fn chunk_rows(p: usize) -> usize {
+    if let Some(rows) = std::env::var("CHUNK_ROWS").ok().and_then(|v| v.parse().ok()) {
+        return rows;
+    }
     (90000 / p).clamp(4, 32)
 }
 

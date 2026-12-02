@@ -168,6 +168,41 @@ fn adamw(out: &str, seed: u32, trial: &search::Trial) -> Result<()> {
     Ok(())
 }
 
+/// Two runs of a seed and trial, the second with every weight moved by `±delta` in turn; print the
+/// largest coordinate distance of the weights every `every` updates.
+fn growth(seed: u32, trial: &search::Trial, delta: f64, every: usize) -> Result<()> {
+    let (train, _) = data::split(seed);
+    let rows = triples(&train);
+    let mut sampler = Sampler::new(seed, train.len());
+    let first = data::initial(seed);
+    let second: Vec<f64> =
+        first.iter().enumerate().map(|(k, x)| if k % 2 == 0 { x + delta } else { x - delta }).collect();
+    let mut runs = [
+        (first.clone(), vec![0.0; first.len()], vec![0.0; first.len()]),
+        (second, vec![0.0; first.len()], vec![0.0; first.len()]),
+    ];
+    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, 1e-8, trial.wd);
+    println!("update,distance,log2_growth");
+    for step in 1..=10 * trial.epochs {
+        let batch: Vec<_> = sampler.next().iter().map(|&i| rows[i]).collect();
+        let rate = trial.rate(step);
+        let (f1, f2) = (1.0 - b1.powi(step as i32), 1.0 - b2.powi(step as i32));
+        for (w, m, v) in runs.iter_mut() {
+            let (_, g) = model::gradient(w, &batch, threads(), false);
+            for k in 0..w.len() {
+                m[k] = b1 * m[k] + (1.0 - b1) * g[k];
+                v[k] = b2 * v[k] + (1.0 - b2) * g[k] * g[k];
+                w[k] = (1.0 - rate * decay) * w[k] - rate * (m[k] / f1) / ((v[k] / f2).sqrt() + eps);
+            }
+        }
+        if step % every == 0 {
+            let d = runs[0].0.iter().zip(&runs[1].0).fold(0f64, |a, (x, y)| a.max((x - y).abs()));
+            println!("{step},{d:.3e},{:.2}", (d / delta).log2());
+        }
+    }
+    Ok(())
+}
+
 /// Full-batch gradient descent from the seed-17 draw: constant-rate steps on the mean loss of the
 /// observed half plus decay, as `DivisionNuclearGap.lean` stated it until 2026-12-02.
 fn gd(out: &str, eta: f64, decay: f64, steps: usize, every: usize) -> Result<()> {
@@ -243,6 +278,10 @@ fn main() -> Result<()> {
             let trial = search::Trial::parse(arg(3)?)?;
             adamw(arg(1)?, seed, &trial)
         }
+        Some("growth") => {
+            let trial = search::Trial::parse(arg(2)?)?;
+            growth(arg(1)?.parse()?, &trial, arg(3)?.parse()?, arg(4)?.parse()?)
+        }
         Some("gd") => gd(arg(1)?, arg(2)?.parse()?, arg(3)?.parse()?, arg(4)?.parse()?, arg(5)?.parse()?),
         Some("excess") => {
             let iterations = arg(1)?.parse()?;
@@ -255,7 +294,7 @@ fn main() -> Result<()> {
             let workers = std::env::var("WORKERS").ok().and_then(|t| t.parse().ok()).unwrap_or(20);
             search::search(arg(1)?, &seeds, &trials, workers)
         }
-        _ => Err("usage: adamw OUT SEED TRIAL | gd OUT ETA DECAY STEPS EVERY | excess ITERATIONS RHO WEIGHTS... | search TABLE SEEDS TRIAL...".into()),
+        _ => Err("usage: adamw OUT SEED TRIAL | growth SEED TRIAL DELTA EVERY | gd OUT ETA DECAY STEPS EVERY | excess ITERATIONS RHO WEIGHTS... | search TABLE SEEDS TRIAL...".into()),
     }
 }
 

@@ -10,6 +10,7 @@ mod model;
 mod radius;
 mod rows;
 mod search;
+mod sensitivity;
 mod train;
 
 use kernite_cpu::{SPIN, launch};
@@ -125,8 +126,12 @@ fn main() -> Outcome {
             growth(&configs(&args)[0], list(&args, "delta", "1e-14")[0], list(&args, "every", "50")[0]);
             Ok(())
         }
+        Some("sensitivity") => {
+            sensitivity::report(&configs(&args)[0], &list(&args, "at", "2,10,50,150,250,300,350,420,466"));
+            Ok(())
+        }
         Some("radius") => {
-            radius::report(&configs(&args)[0], list(&args, "every", "25")[0]);
+            radius::report(&configs(&args)[0], list(&args, "every", "25")[0], list::<String>(&args, "pairing", "group")[0] == "coordinate");
             Ok(())
         }
         Some("cert") => {
@@ -205,7 +210,7 @@ fn main() -> Outcome {
         }
         Some("fast") => search::fast(&args),
         _ => Err(
-            "usage: capri-nano sweep|search|fast|growth|radius|cert|wrong|harmonics|mechanism|discovery key=value..."
+            "usage: capri-nano sweep|search|fast|growth|radius|sensitivity|cert|wrong|harmonics|mechanism|discovery key=value..."
                 .into(),
         ),
     }

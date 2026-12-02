@@ -39,17 +39,23 @@ pub struct Radii {
     pub w: Vec<f64>,
     pub m: Vec<f64>,
     pub s: Vec<f64>,
+    /// Per-coordinate radii of `m` and `√v`, when the update pairs each coordinate with its own
+    /// denominator; empty for the radii of `cert`.
+    pub pm: Vec<f64>,
+    pub ps: Vec<f64>,
 }
 
 pub struct Report {
     pub log2: f64,
     pub dmin: f64,
     pub forward: f64,
+    /// The Euclidean norm of the mean-gradient radii over that of the weight radii.
+    pub lipschitz: f64,
 }
 
 impl Radii {
     pub fn new(blocks: usize) -> Self {
-        Radii { w: vec![1.0; blocks], m: vec![0.0; blocks], s: vec![0.0; blocks] }
+        Radii { w: vec![1.0; blocks], m: vec![0.0; blocks], s: vec![0.0; blocks], pm: vec![], ps: vec![] }
     }
     /// Advance the radii over the update `r` is about to make, then make it.
     pub fn step(&mut self, r: &mut Run) -> Report {
@@ -68,6 +74,9 @@ impl Radii {
             }
         }
         let mut g = vec![0.0; P + depth];
+        let coordinate = !self.pm.is_empty();
+        // The layers' per-coordinate gradient radii: rn |tv_j| + |n_i| rt [y_j > 0] for each row.
+        let mut rho = vec![0.0; if coordinate { w.len() } else { 0 }];
         let mut worst_forward = 0f64;
         let s = r.trace();
         for (k, rw) in rows.iter().enumerate() {
@@ -118,6 +127,15 @@ impl Radii {
                 let mut tv: Vec<f64> = (0..d).map(|j| if y[j] > 0.0 { gain * u[j] } else { 0.0 }).collect();
                 let rt = back(y, &mut tv, ib, rys[l], rps[l], gain * ru);
                 g[P + l] += rns[l] * l2(&tv) + l2(n) * rt;
+                if coordinate {
+                    let base = P * d + l * d * d;
+                    for i in 0..d {
+                        for j in 0..d {
+                            rho[base + i * d + j] +=
+                                rns[l] * tv[j].abs() + if y[j] > 0.0 { n[i].abs() * rt } else { 0.0 };
+                        }
+                    }
+                }
                 let m = &w[P * d + l * d * d..];
                 for i in 0..d {
                     u[i] += (0..d).map(|j| m[i * d + j] * tv[j]).sum::<f64>();
@@ -129,9 +147,48 @@ impl Radii {
             g[b] += ru;
         }
         let k = 1.0 / rows.len() as f64;
+        let lipschitz =
+            (g.iter().map(|x| (x * k).powi(2)).sum::<f64>() / self.w.iter().map(|x| x * x).sum::<f64>()).sqrt();
         let (lr, c1, c2, cfg) = r.last();
         let mut dmin_all = f64::MAX;
         let before = self.w.iter().fold(0f64, |a, &b| a.max(b));
+        if coordinate {
+            for b in 0..P + depth {
+                let (range, wd) = if b < P {
+                    (b * d..(b + 1) * d, cfg.wde)
+                } else {
+                    (P * d + (b - P) * d * d..P * d + (b - P + 1) * d * d, cfg.wdf)
+                };
+                let mut sum = 0.0;
+                for i in range {
+                    let rg = if b < P { g[b] } else { rho[i] } * k;
+                    self.pm[i] = cfg.b1 * self.pm[i] + (1.0 - cfg.b1) * rg;
+                    self.ps[i] = (cfg.b2 * self.ps[i] * self.ps[i] + (1.0 - cfg.b2) * rg * rg).sqrt();
+                    let den = (r.v[i] / c2).sqrt() + cfg.eps;
+                    dmin_all = dmin_all.min(den);
+                    let dir = (r.m[i] / c1).abs() / den;
+                    sum += (lr * (self.pm[i] / c1 + dir * self.ps[i] / c2.sqrt()) / den).powi(2);
+                }
+                self.w[b] = (1.0 - lr * wd) * self.w[b] + sum.sqrt();
+            }
+            if std::env::var("BINDING").is_ok() {
+                let (arg, _) =
+                    self.w.iter().enumerate().fold((0, 0f64), |(i, m), (j, &v)| if v > m { (j, v) } else { (i, m) });
+                let table = self.w[..P].iter().fold(0f64, |a, &b| a.max(b));
+                let layers: Vec<String> = self.w[P..].iter().map(|v| format!("{:.1}", (v / table).log2())).collect();
+                eprintln!(
+                    "t={} binding={} layers/table log2 {:?}",
+                    r.t,
+                    if arg < P { "table".to_string() } else { format!("layer{}", arg - P) },
+                    layers
+                );
+            }
+            let after = self.w.iter().fold(0f64, |a, &b| a.max(b));
+            for v in self.w.iter_mut().chain(&mut self.pm).chain(&mut self.ps) {
+                *v /= after;
+            }
+            return Report { log2: (after / before).log2(), dmin: dmin_all, forward: worst_forward, lipschitz };
+        }
         for b in 0..P + depth {
             let (range, wd) = if b < P {
                 (b * d..(b + 1) * d, cfg.wde)
@@ -155,13 +212,17 @@ impl Radii {
         for v in self.w.iter_mut().chain(&mut self.m).chain(&mut self.s) {
             *v /= after;
         }
-        Report { log2: (after / before).log2(), dmin: dmin_all, forward: worst_forward }
+        Report { log2: (after / before).log2(), dmin: dmin_all, forward: worst_forward, lipschitz }
     }
 }
 
-pub fn report(c: &Cfg, every: usize) {
+pub fn report(c: &Cfg, every: usize, coordinate: bool) {
     let mut r = Run::new(c);
     let mut radii = Radii::new(P + c.depth);
+    if coordinate {
+        let n = crate::model::Model::new(c.d, c.depth).size();
+        (radii.pm, radii.ps) = (vec![0.0; n], vec![0.0; n]);
+    }
     let mut total = 0.0;
     let mut loss = 9.0;
     for t in 1..=c.budget {
@@ -170,8 +231,11 @@ pub fn report(c: &Cfg, every: usize) {
         loss = 0.8 * loss + 0.2 * r.loss;
         if t % every == 0 || t < 6 {
             println!(
-                "t={t} log2 growth={:.2} total={total:.1} min denominator={:.2e} forward={:.1} loss={loss:.3}",
-                rep.log2, rep.dmin, rep.forward
+                "t={t} log2 growth={:.2} total={total:.1} min denominator={:.2e} forward={:.1} log2 lipschitz={:.2} loss={loss:.3}",
+                rep.log2,
+                rep.dmin,
+                rep.forward,
+                rep.lipschitz.log2()
             );
         }
         if loss < 1.0 && r.perfect() {

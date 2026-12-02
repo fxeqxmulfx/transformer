@@ -18,7 +18,7 @@ committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
 | `fast from=1 to=1500 depth=2,3,4,6,8 cap=600` | binary64 runs of the bare Fast profile, split seed = training seed | 70 of 7,495 are perfect before update 600. By `updates² × (weights + 1000)` seed 421 with depth 4 is the cheapest: first perfect at update 467, margin 0.0263. Next is seed 392 with depth 8 (384 updates, 11,296 weights). |
 | `fast from=1500 to=6000 depth=3,4 cap=480` | the same for more seeds at two depths | none of 9,000 is perfect before update 480 |
 | `search` | random profiles (width, depth, schedule, peak, β, decay) | shorter runs exist, such as 317 updates at W32 × 6, but not with the Fast profile |
-| `growth`, `radius` | divergence of two binary64 runs; first-order growth of a provable radius | 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix |
+| `growth`, `radius` | divergence of two binary64 runs; first-order growth of a provable radius | the runs drift apart by `2^14.4` to update 460; the radius grows by 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix |
 | `cert p=8200 until=520` | the grid trajectory and its certificate | first perfect at update 467 with margin 0.0263, as in binary64 |
 | `wrong` | one wrong held-out row of each earlier state | 467 rows |
 
@@ -649,6 +649,71 @@ ported checker sources, and build logs are in
 argument selects those archive namespaces. The corresponding checker
 imports must use the original grid namespace as well.
 
+## What the precision of the certificate pays for
+
+`cert` starts at 8,200 fractional bits because its radius bound grows by 16.2 bits
+for each update. The run itself barely amplifies errors. Two binary64 runs whose
+weights start `10⁻¹⁴` apart (`growth delta=1e-14`) are `2^14.4` times as far apart
+at update 460, and reach `10⁻³` only at update 1,240. Nearly all of the 7,561 bits
+are slack in the bound, not sensitivity of the dynamics.
+
+`sensitivity at=…` takes the batch Hessian `G` of an update by central differences
+and compares the factors by which one update can amplify a weight error. `radius`
+prints the effective Lipschitz constant of the bound's gradient radii, the norm of
+the mean-gradient radii over that of the weight radii. All entries are base-2
+logarithms; the bound's growth is its bits per update.
+
+| Update | `σ(G)` | Mean of the rows' `σ(H_r)` | Bound's Lipschitz | Least denominator | Grouped, exact `G` | Paired, exact `G` | Exact Jacobian of `w` | Bound's growth |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | −0.77 | 1.19 | 7.57 | −12.23 | 4.82 | −0.71 | 0.33 | 12.13 |
+| 150 | −1.07 | | 8.73 | −13.25 | 5.54 | −0.39 | 0.50 | 14.46 |
+| 250 | −0.81 | 2.33 | 12.42 | −13.65 | 6.19 | 1.52 | 1.20 | 18.33 |
+| 300 | −0.29 | | 11.98 | −14.38 | 7.44 | 1.46 | 1.19 | 17.86 |
+| 350 | −0.13 | | 12.64 | −14.85 | 8.07 | 1.71 | 1.40 | 18.74 |
+| 420 | 0.03 | 3.49 | | −15.68 | 9.07 | 2.06 | 1.64 | |
+
+“Grouped” is the update factor `ηk₁(1 − β₁)σ(G)/d_min` of `cert::drop`, with each
+group's least AdamW denominator `d_min` but the exact `G`. “Paired” divides each
+coordinate by its own denominator, `σ(ηk₁(1 − β₁)D⁻¹G)`. The bound loses about
+2 to 3.5 bits per update to the triangle inequality over the 512 rows, mean
+`σ(H_r)` against `σ(G)`. It loses 6 to 10 more inside each row's
+forward and backward bound, its Lipschitz constant against the mean `σ(H_r)`. The
+least denominators, near `2^−14`, cost the rest. Layer 0's radius sets the
+growth at almost every update, with the table one to three bits behind
+(`BINDING=1`). At update 466 the central differences cross a kink (symmetry error
+1.2), so that update is left out.
+
+The exact Hessian pairs well, because its rows are small where the denominators
+are. A per-coordinate bound built from absolute values does not:
+`radius pairing=coordinate` keeps one radius of `m` and `√v` for each coordinate.
+It bounds each layer coordinate's gradient error by `r_n |t_j| + |n_i| r_t`, over
+the rows where unit `j` is active, and still needs 15.94 bits per update, against
+16.19. A per-update bound that the kernel can afford is therefore limited by
+products of per-row norms. With per-row bounds as tight as the rows' exact Hessians it would still need about
+9 bits per update; only the exact one-step Jacobian, 1 to 2 bits, comes near
+the dynamics.
+
+The kernel's cost was measured on update 0, built alone with 8 threads
+(`CHUNK_ROWS` overrides the rows in a chunk):
+
+| Precision | Rows in a chunk | Kernel CPU time | Peak memory | `step_0.bin` | `Step0.olean` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 32 | 175 s | 6.1 GB | 15 MB | 34 MB |
+| 8,200 | 10 | 601 s | 7.8 GB | 387 MB | 466 MB |
+| 8,200 | 128 | 513 s | 39.9 GB | 30 MB | 64 MB |
+
+At 8,200 bits the chunks' gradients are 95% of the data. Larger chunks shrink the
+data and the object files, but the kernel's caches hold every reduced term of a
+declaration: about 0.27 GB more memory for each further row at 8,200 bits. A
+sampling profile (`perf`) of the 10-row build puts 34% of the time in GMP, 19% in
+the kernel's expression caches, including 3.9% hashing large literals, 12% in
+memory management and 6% in the interpreter running the generator's commands.
+
+Lake's artifact cache keys a module by its text and imports, not by the files in
+`runs/cert` that its commands read. After new data it can restore object files of
+the old data; a generated module must change its text, or the cache must be
+bypassed, before a rebuild.
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
@@ -670,4 +735,17 @@ systemd-run --user --scope -p MemoryMax=100G env LEAN_NUM_THREADS=22 lake build 
 ```
 
 The modules are not a default target. Lake does not track the files in `runs/cert`:
-after new data, remove `.lake/build/lib/lean/CapriNanoGrid/Run`.
+after new data, remove `.lake/build/lib/lean/CapriNanoGrid/Run` and change the text of the
+generated modules, since the artifact cache restores object files by text and imports.
+
+The measurements of the precision section, from this folder (`sensitivity` takes
+about 100 s for each update on 56 threads):
+
+```sh
+C="d=32 depth=4 seed=421 budget=20000 schedule=fast peak=0.1 b2=0.98 wd=1e-4 wde=1e-4"
+./target/release/capri-nano growth $C delta=1e-14 every=10
+./target/release/capri-nano radius $C every=50
+./target/release/capri-nano radius $C every=50 pairing=coordinate
+./target/release/capri-nano sensitivity $C at=10,50,150,250,300,350,420,466 > runs/sensitivity.csv
+CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=1 dir=runs/prof-8200-c128
+```
