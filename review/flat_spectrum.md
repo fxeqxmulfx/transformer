@@ -5670,6 +5670,19 @@ The loss and logit increments in this bound still need estimates on
 the trajectory.
 [Lean finite-window bound](../src/Transformer/Rotate90/CapriMicro/DivisionLossDrift.lean)
 
+Capri-Initialization expresses the same exact trajectory in fan-in units.
+Using the same Gaussian draws, the reference weights are `√2` times the
+fan-in weights. In the fan-in units, halve the RMS epsilon, divide the
+learning rates by `√2`, and multiply the AdamW epsilon and decay by `√2`.
+The native row gradient in the reference units is the fan-in gradient
+divided by `√2`. The first and second moments in the reference units are
+then the fan-in moments divided by `√2` and `2`, respectively. The batch
+order and clock are shared. The proof covers the native ReLU convention
+at zero, every scheduled update and any continuation from update 2,000.
+All logits agree at corresponding checkpoints, so the two spectral
+budgets and the held-out margin are identical in both units.
+[Lean trajectory equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
