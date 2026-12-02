@@ -1,7 +1,8 @@
 //! AdamW for capri-micro, the capri-norm stack of mask 675, at any residual and FFN width of the
 //! layer-by-layer engine. A trial is a setting of AdamW and a budget of epochs. Each of its seeds
-//! trains from its own weights, on its own split and minibatches, scores all the held-out
-//! equations after every epoch, and stops at the first epoch without a mistake.
+//! trains from its own weights and minibatches, on its own division split or on the fixed split of
+//! a task, scores all the held-out equations after every epoch, and stops at the first epoch
+//! without a mistake.
 use crate::adamw_plan::AdamWPlan;
 use crate::data::{BATCH, HALF, Sampler, Split};
 use crate::engine::{Engine, projected_initial, projected_parameters};
@@ -13,8 +14,9 @@ use std::io::{BufWriter, Write};
 use std::num::NonZeroU16;
 use std::path::Path;
 use std::time::Instant;
+pub(crate) use task::Task;
 
-/// Nine batches of 512 and one of 48.
+/// The updates of a division epoch: nine batches of 512 and one of 48.
 pub(crate) const UPDATES: u32 = HALF.div_ceil(BATCH) as u32;
 /// The model that step 12 of the normalization order selects.
 pub(crate) const CAPRI_NORM: Placement = Placement(675);
@@ -138,6 +140,8 @@ pub(crate) fn random_trials(seed: u64, count: usize, epochs: u32) -> Result<Vec<
 pub(crate) struct Outcome {
     /// Correct held-out equations before the first update and after each epoch.
     pub curve: Vec<usize>,
+    /// All the held-out equations.
+    pub heldout: usize,
     pub seconds: f64,
 }
 
@@ -147,7 +151,7 @@ impl Outcome {
     }
     /// The 100% of the held-out equations that the search is for.
     pub fn first100(&self) -> Option<usize> {
-        self.first(HALF)
+        self.first(self.heldout)
     }
     /// The first epoch with the most correct equations.
     fn best(&self) -> (usize, usize) {
@@ -165,7 +169,7 @@ impl Outcome {
         let curve: Vec<_> = self.curve.iter().map(usize::to_string).collect();
         format!(
             "{},{},{best_epoch},{best},{},{:.2},{}",
-            epoch(self.first((HALF * 99).div_ceil(100))),
+            epoch(self.first((self.heldout * 99).div_ceil(100))),
             epoch(self.first100()),
             self.curve.len() - 1,
             self.seconds,
@@ -205,9 +209,15 @@ impl Lab {
         })
     }
 
-    /// Train with `seed` to the first epoch without a held-out mistake, or to the end of the
-    /// budget. `whole` goes on after that epoch.
-    pub fn train(&mut self, trial: &Trial, seed: u32, whole: bool) -> Result<Outcome> {
+    /// Train with `seed` on `task`, or on the division split of `seed`, to the first epoch without a
+    /// held-out mistake or to the end of the budget. `whole` goes on after that epoch.
+    pub fn train(
+        &mut self,
+        trial: &Trial,
+        seed: u32,
+        whole: bool,
+        task: Option<&Task>,
+    ) -> Result<Outcome> {
         let (width, depth, hidden) = (self.width, self.depth, self.hidden);
         let weights = self
             .starts
@@ -215,26 +225,38 @@ impl Lab {
             .or_insert_with(|| projected_initial(seed, width, depth, hidden, 1));
         self.gpu.restart(weights)?;
         let (plan, optimizer) = (trial.plan()?, trial.optimizer());
-        let budget = trial.epochs * UPDATES;
-        let split = Split::new(seed);
-        let mut sampler = Sampler::new(seed);
+        let division;
+        let (train, heldout) = match task {
+            Some(task) => (&task.train, &task.heldout),
+            None => {
+                division = Split::new(seed);
+                (&division.train, &division.heldout)
+            }
+        };
+        let updates = train.len().div_ceil(BATCH) as u32;
+        let budget = trial.epochs * updates;
+        if plan.warmup(budget) > plan.cooldown_start(budget) {
+            return Err("the warmup must end before the cooldown starts".into());
+        }
+        let mut sampler = Sampler::with_rows(seed, train.len());
         let start = Instant::now();
-        let mut curve = vec![self.gpu.batch_score(&split.heldout)?.0];
+        let mut curve = vec![self.gpu.batch_score(heldout)?.0];
         for epoch in 0..trial.epochs {
-            for step in epoch * UPDATES + 1..=(epoch + 1) * UPDATES {
-                let batch: Vec<_> = sampler.next().iter().map(|&i| split.train[i]).collect();
+            for step in epoch * updates + 1..=(epoch + 1) * updates {
+                let batch: Vec<_> = sampler.next().iter().map(|&i| train[i]).collect();
                 self.gpu.forward(&batch)?;
                 self.gpu.backward(batch.len())?;
                 self.gpu.update_with_plan(step, budget, optimizer, plan)?;
             }
-            let (correct, loss) = self.gpu.batch_score(&split.heldout)?;
+            let (correct, loss) = self.gpu.batch_score(heldout)?;
             curve.push(correct);
-            if !loss.is_finite() || (correct == HALF && !whole) {
+            if !loss.is_finite() || (correct == heldout.len() && !whole) {
                 break;
             }
         }
         Ok(Outcome {
             curve,
+            heldout: heldout.len(),
             seconds: start.elapsed().as_secs_f64(),
         })
     }
@@ -263,16 +285,17 @@ fn finished(table: &Path) -> Result<HashSet<(String, u32)>> {
         .collect()
 }
 
-/// Append a row for each trial and seed that the table does not have. `race` leaves a trial at its
-/// first seed without a perfect epoch.
+/// Append a row for each trial and seed that the table does not have, trained on `task` or on
+/// division. `race` leaves a trial at its first seed without a perfect epoch.
 pub(crate) fn run(
     lab: &mut Lab,
     table: &Path,
     seeds: &[u32],
     trials: &[Trial],
-    race: bool,
-    whole: bool,
+    flags: (bool, bool),
+    task: Option<&Task>,
 ) -> Result<()> {
+    let (race, whole) = flags;
     let done = finished(table)?;
     if let Some(directory) = table.parent() {
         std::fs::create_dir_all(directory)?;
@@ -298,7 +321,7 @@ pub(crate) fn run(
             if done.contains(&key) {
                 continue;
             }
-            let outcome = lab.train(trial, seed, whole)?;
+            let outcome = lab.train(trial, seed, whole, task)?;
             writeln!(out, "{},{seed},{}", key.0, outcome.fields())?;
             out.flush()?;
             let (best_epoch, best) = outcome.best();
@@ -316,5 +339,6 @@ pub(crate) fn run(
     Ok(())
 }
 
+mod task;
 #[cfg(test)]
 mod tests;

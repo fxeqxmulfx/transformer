@@ -1573,7 +1573,10 @@ updates. The table gets a row per trial and seed with the first epochs
 at 99% and 100%, the best epoch and its count, and the whole held-out curve. A rerun
 skips the rows it has. `--race` leaves a trial at its first seed without a perfect epoch,
 `--whole` trains through the budget, and `--random=SEED,COUNT,EPOCHS` samples
-log-uniform trials in place of the listed ones. The AdamW kernel takes both moments and
+log-uniform trials in place of the listed ones. `--task=ROWS` trains every seed on the fixed
+split of a file that `convex-stress-arithmetic-data export` writes, in place of its own
+division split; an epoch then covers that training half, and 99% and 100% count its
+held-out half. The AdamW kernel takes both moments and
 epsilon as arguments and gives the bits of the pinned `ops::adamw` at 0.9, 0.98 and 1e-8.
 compute-sanitizer 2026.4 (memcheck, synccheck, initcheck and racecheck) reports no error,
 leak or hazard in it, in the norm of 512 columns or in a two-layer pass of the engine at

@@ -72,7 +72,7 @@ impl Sampler {
     }
 
     pub(crate) fn with_rows(seed: u32, rows: usize) -> Self {
-        assert!((1..=HALF).contains(&rows));
+        assert!(rows > 0);
         Self {
             rng: Random(u64::from(seed) ^ 0x6261746368657303),
             order: (0..rows).collect(),
