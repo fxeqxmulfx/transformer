@@ -5903,10 +5903,30 @@ history bounds `|m/D|` by 1.7. The RMS difference is bounded using
 
 The inherited variance and the first-moment clock correction contribute
 terms proportional to `1/T`. The relative dispersion of the squared
-batch gradients can persist in a long window. The seed-17 checkpoint
-still needs bounds on that dispersion and a direction that reaches the
-code, nuclear and held-out margin thresholds together.
+batch gradients can persist in a long window.
 [Lean normalization estimate](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenNormalization.lean)
+
+Each squared centered batch mean is bounded by the mean of the squared
+centered row gradients in that batch. Across a full epoch, a long-batch
+row has weight `1/512` before dividing by the number of batches. A
+short-batch row gets the additional weight `1/48 − 1/512`. If every
+short-batch frequency is at most `κ/4656`, this bounds the average
+squared deviation of the batch gradients from their training mean `G`
+by `V = ((291 + 29 κ)/320) σ²`. At 970 epochs the Rust sampler gives
+`κ = 24/10`, so `V = 1.126875 σ²`. For any permutations, a row can
+occupy the short batch at most once per epoch, giving the unconditional
+choice `κ = 97` and the bound `V = 9.7 σ²`.
+
+Expanding `g_k² − S = (G² − S) + 2G(g_k − G) + (g_k − G)²`
+and applying Cauchy–Schwarz to the linear term bounds the mean
+absolute deviation by `|G² − S| + 2 |G| √V + V`. This turns the
+normalization budget into a bound in terms of the row gradients and
+retained variance at update 2000, together with the sampler's visit cap.
+For `G ≠ 0`, taking `S = G²` makes the bound depend on the ratio of
+row dispersion to `|G|`. The seed-17 checkpoint still needs estimates
+strong enough to show that a continuation reaches the code, nuclear and
+held-out margin thresholds together.
+[Lean bound from row gradients](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenSquareDispersion.lean)
 
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared

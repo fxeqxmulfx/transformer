@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochGradient
+public import Mathlib.Data.List.FinRange
 
 /-!
 # Short-batch frequencies in the frozen seed-17 sampler
@@ -15,52 +16,25 @@ frozen split gives a probability on the original training positions.
 
 namespace Transformer.Rotate90.CapriMicro
 
-open CapriMini Finset
+open Finset
 
 /-- Positions used by the short batch of a frozen continuation epoch. -/
 noncomputable def divisionFrozenShortPositions (epoch : ℕ) : List (Fin 4656) :=
-  ((divisionAdamWFrozenSample (10 * epoch)).1.order.toArray.extract
-    (9 * batchSize) (9 * batchSize + batchSize)).toList
+  divisionFrozenBatchPositions epoch 9
 
-set_option maxRecDepth 8192 in
 theorem divisionFrozenShortPositions_length (epoch : ℕ) :
-    (divisionFrozenShortPositions epoch).length = 48 := by
-  have h (v : Vector (Fin 4656) 4656) :
-      (v.toArray.extract (9 * batchSize) (9 * batchSize + batchSize)).toList.length = 48 := by
-    rw [Array.length_toList, Array.size_extract, Vector.size_toArray]
-    decide
-  exact h (divisionAdamWFrozenSample (10 * epoch)).1.order
+    (divisionFrozenShortPositions epoch).length = 48 :=
+  divisionFrozenBatchPositions_length epoch 9 (by decide)
 
-/-- A gradient at one position of the source training half, with weights
-fixed to those at update 2,000. -/
-noncomputable def divisionFrozenPositionGradient (position : Fin 4656) : Weights 8 16 4 :=
-  divisionBatchGradient epsilon (divisionAdamWFrozenState 0).weights
-    [(divisionAdamWFrozenState 0).table.get (position.castLE (by decide))]
-
-theorem divisionFrozenTrainingGradient_eq_position_sum (i : Coordinate 8 16 4) :
-    divisionFrozenTrainingGradient i = (∑ position, divisionFrozenPositionGradient position i) / 4656 := by
-  simp only [divisionFrozenTrainingGradient, divisionFrozenPositionGradient, divisionBatchGradient,
-    List.length_cons, List.length_nil, Nat.zero_add, Nat.cast_one,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, div_one,
-    Vector.toList_ofFn, List.map_ofFn, List.sum_ofFn, Function.comp_def, id_eq, List.length_ofFn, Nat.cast_ofNat]
-
-set_option maxRecDepth 8192 in
 /-- The short batch mean is read from those same positions. -/
 theorem divisionFrozenShortGradient_eq_position_sum (epoch : ℕ) (i : Coordinate 8 16 4) :
     divisionAdamWFrozenGradient (10 * epoch + 9) i =
       ((divisionFrozenShortPositions epoch).map fun a => divisionFrozenPositionGradient a i).sum / 48 := by
-  have hb : (divisionAdamWFrozenSample (10 * epoch + 9)).2 =
-      (divisionFrozenShortPositions epoch).map (fun a =>
-        (divisionAdamWFrozenState 0).table.get (a.castLE (by decide))) :=
-    divisionFrozenEpoch_batch_eq epoch 9 (by decide)
-  have hlen : (divisionAdamWFrozenSample (10 * epoch + 9)).2.length = 48 := by
-    simpa using divisionFrozenEpoch_batch_length epoch 9 (by decide)
-  unfold divisionAdamWFrozenGradient divisionBatchGradient
-  rw [hlen, hb]
-  simp only [divisionFrozenPositionGradient,
-    divisionBatchGradient, List.map_map, Function.comp_def, List.map_cons, List.map_nil,
-    List.length_cons, List.length_nil, Nat.zero_add, List.sum_cons, List.sum_nil, add_zero,
-    Nat.cast_one, div_one, Nat.cast_ofNat]
+  have h := divisionFrozenBatchGradient_eq_position_mean epoch 9 (by decide) i
+  change divisionAdamWFrozenGradient (10 * epoch + 9) i =
+    ((divisionFrozenShortPositions epoch).map fun a => divisionFrozenPositionGradient a i).sum /
+      (divisionFrozenShortPositions epoch).length at h
+  simpa only [divisionFrozenShortPositions_length, Nat.cast_ofNat] using h
 
 /-- Exact integer number of appearances in the short batch over the
 first specified number of complete continuation epochs. -/
@@ -110,22 +84,69 @@ theorem divisionFrozenShortFrequency_sum (epochs : ℕ) (hE : 0 < epochs) :
   push_cast
   exact div_self (by positivity)
 
+/-- An integer count cap scales to a frequency cap relative to uniform
+visits. Each epoch contributes 48 occurrences from 4,656 positions. -/
+theorem divisionFrozenShortFrequency_le_of_count (epochs : ℕ) (hE : 0 < epochs) (a : Fin 4656)
+    (count : ℕ) (hcount : divisionFrozenShortCount epochs a ≤ count) :
+    divisionFrozenShortFrequency epochs a ≤ (97 * count / (epochs : ℝ)) / 4656 := by
+  have hE' : (epochs : ℝ) ≠ 0 := by exact_mod_cast hE.ne'
+  calc
+    _ ≤ (count : ℝ) / (48 * epochs) :=
+      div_le_div_of_nonneg_right (by exact_mod_cast hcount) (by positivity)
+    _ = _ := by field_simp [hE']; ring
+
+private theorem divisionFrozenShortPositions_nodup (epoch : ℕ) :
+    (divisionFrozenShortPositions epoch).Nodup := by
+  have hp := (divisionAdamWFrozenSample_order_perm (10 * epoch)).toList
+  have hn : ((Vector.ofFn (id : Fin 4656 → Fin 4656)).toList).Nodup := by
+    rw [Vector.toList_ofFn]
+    exact List.nodup_ofFn_ofInjective Function.injective_id
+  rw [divisionFrozenShortPositions, divisionFrozenBatchPositions, Array.toList_extract,
+    Vector.toList_toArray, List.extract]
+  exact List.Nodup.sublist ((List.take_sublist _ _).trans (List.drop_sublist _ _)) (hp.nodup_iff.mpr hn)
+
+/-- The permutation visits a position at most once per epoch, giving
+a frequency bound for every positive window without inspecting the shuffles. -/
+theorem divisionFrozenShortFrequency_le_permutation (epochs : ℕ) (hE : 0 < epochs) (a : Fin 4656) :
+    divisionFrozenShortFrequency epochs a ≤ (97 : ℝ) / 4656 := by
+  have hcount : divisionFrozenShortCount epochs a ≤ epochs := by
+    unfold divisionFrozenShortCount
+    calc
+      _ ≤ ∑ _ ∈ range epochs, 1 := sum_le_sum fun e _ =>
+        List.nodup_iff_count_le_one.mp (divisionFrozenShortPositions_nodup e) a
+      _ = _ := by simp
+  have hE' : (epochs : ℝ) ≠ 0 := by exact_mod_cast hE.ne'
+  simpa only [mul_div_cancel_right₀ _ hE'] using
+    divisionFrozenShortFrequency_le_of_count epochs hE a epochs hcount
+
 theorem divisionFrozenShortGradient_eq_count_sum (epoch : ℕ) (i : Coordinate 8 16 4) :
     divisionAdamWFrozenGradient (10 * epoch + 9) i =
       (∑ a, ((divisionFrozenShortPositions epoch).count a : ℝ) *
         divisionFrozenPositionGradient a i) / 48 := by
   rw [divisionFrozenShortGradient_eq_position_sum, sum_count_mul_eq_sum_map]
 
-/-- Averaging the actual short-batch gradients is exactly integrating
-the fixed position gradients against the sampler's frequencies. -/
+/-- Averaging a position statistic over the short batches integrates it
+against the sampler's empirical frequencies. -/
+theorem divisionFrozenShortMean_eq_frequency (epochs : ℕ) (f : Fin 4656 → ℝ) :
+    (∑ e ∈ range epochs, ((divisionFrozenShortPositions e).map f).sum / 48) / epochs =
+      ∑ a, divisionFrozenShortFrequency epochs a * f a := by
+  simp only [divisionFrozenShortFrequency, divisionFrozenShortCount, Nat.cast_sum,
+    ← sum_count_mul_eq_sum_map, ← sum_div, div_mul_eq_mul_div, sum_mul, div_div]
+  rw [sum_comm]
+
+/-- The same empirical frequencies average the actual short-batch gradients. -/
 theorem divisionFrozenShortGradient_mean_eq_frequency (epochs : ℕ) (i : Coordinate 8 16 4) :
     (∑ e ∈ range epochs, divisionAdamWFrozenGradient (10 * e + 9) i) / epochs =
       ∑ a, divisionFrozenShortFrequency epochs a * divisionFrozenPositionGradient a i := by
-  simp only [divisionFrozenShortFrequency, divisionFrozenShortCount, Nat.cast_sum,
-    divisionFrozenShortGradient_eq_count_sum, ← sum_div, div_mul_eq_mul_div, sum_mul, div_div]
-  rw [sum_comm]
+  simp only [divisionFrozenShortGradient_eq_position_sum]
+  exact divisionFrozenShortMean_eq_frequency epochs (fun a => divisionFrozenPositionGradient a i)
 
 example : (∑ a, divisionFrozenShortFrequency 1 a) = 1 :=
   divisionFrozenShortFrequency_sum 1 (by decide)
+
+example (a : Fin 4656) := divisionFrozenShortFrequency_le_of_count 1 (by decide) a
+  (divisionFrozenShortCount 1 a) le_rfl
+
+example (a : Fin 4656) := divisionFrozenShortFrequency_le_permutation 1 (by decide) a
 
 end Transformer.Rotate90.CapriMicro

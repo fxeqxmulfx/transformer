@@ -4414,12 +4414,12 @@ For `E` complete epochs, the normalized frequency discrepancy is
 The diagnostic advances the source sampler, with both the shuffle
 state and order retained. It uses no model, weights or gradients.
 
-| Continuation epochs | Positions still absent | Sum of squared counts | `D` |
-| ---: | ---: | ---: | ---: |
-| 1 | 4,608 | 48 | 9.797959 |
-| 10 | 4,202 | 538 | 3.141987 |
-| 97 | 1,688 | 9,356 | 1.004714 |
-| 970 | 0 | 512,602 | 0.317725 |
+| Continuation epochs | Positions still absent | Largest count | Sum of squared counts | `D` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,608 | 1 | 48 | 9.797959 |
+| 10 | 4,202 | 3 | 538 | 3.141987 |
+| 97 | 1,688 | 6 | 9,356 | 1.004714 |
+| 970 | 0 | 24 | 512,602 | 0.317725 |
 
 The count imbalance supplies one term in the frozen AdamW velocity
 bound. For a coordinate with standard deviation `σ` of its row
@@ -4431,6 +4431,15 @@ and the variation in AdamW normalization are separate quantities.
 The counts in the table come from the Rust sampler diagnostic.
 [Lean discrepancy theorem](../../src/Transformer/Rotate90/CapriMicro/DivisionShortBatchDiscrepancy.lean)
 [Lean velocity bound](../../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochAverage.lean)
+
+The largest count also bounds the average squared deviation of batch
+gradients from the overall training gradient. If the largest count is
+`c_max`, set `κ = 97 c_max / E`, the ratio to the uniform count. The
+bound is `((291 + 29 κ)/320) σ²`. At 970 epochs the largest count is
+24 and the uniform count is 10, which gives the factor `1.126875`.
+The bound follows from Cauchy–Schwarz within each actual batch and the
+fact that each epoch visits every row once.
+[Lean batch variance bound](../../src/Transformer/Rotate90/CapriMicro/DivisionFrozenBatchVariance.lean)
 
 From the repository root, use the same immutable random source as
 the experiment's Cargo build:

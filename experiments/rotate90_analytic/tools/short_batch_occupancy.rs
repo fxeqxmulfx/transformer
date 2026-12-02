@@ -20,7 +20,7 @@ fn main() {
     }
 
     let mut counts = vec![0_u64; HALF];
-    println!("epochs,missing,squared_counts,squared_discrepancy");
+    println!("epochs,missing,max_count,squared_counts,squared_discrepancy");
     for epoch in 1..=CHECKPOINT_EPOCHS[CHECKPOINT_EPOCHS.len() - 1] {
         for _ in 1..batches {
             assert_eq!(sampler.next().len(), BATCH);
@@ -36,9 +36,10 @@ fn main() {
             assert_eq!(occurrences, (epoch * short_length) as u64);
             let squared_counts: u64 = counts.iter().map(|&count| count * count).sum();
             let missing = counts.iter().filter(|&&count| count == 0).count();
+            let max_count = counts.iter().copied().max().unwrap();
             let denominator = occurrences * occurrences;
             let numerator = HALF as u64 * squared_counts - denominator;
-            println!("{epoch},{missing},{squared_counts},{numerator}/{denominator}");
+            println!("{epoch},{missing},{max_count},{squared_counts},{numerator}/{denominator}");
         }
     }
 }
