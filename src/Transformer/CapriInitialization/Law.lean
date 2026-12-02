@@ -43,6 +43,31 @@ theorem initialization_marginal (i : Coordinate s) :
   rw [initializationLaw, Measure.pi_map_eval]
   simp
 
+/-- The attention fan-in extension used by the Capri-Milli division ablation.
+Every Q, K, V and output entry has variance `1 / D`. Each head has width
+`D / heads`, but the QKV projections and the joined-head output projection
+each read `D` components. SSMax scales and LeRoPE offsets keep their original
+point masses at one and zero. -/
+noncomputable def attentionFanInCoordinateLaw (i : Coordinate s) : Measure ℝ :=
+  match i with
+  | .matrix .. => gaussianReal 0 (1 / (s.width : ℝ≥0))
+  | i => coordinateLaw i
+
+instance (i : Coordinate s) : IsProbabilityMeasure (attentionFanInCoordinateLaw i) := by
+  cases i <;> unfold attentionFanInCoordinateLaw <;> infer_instance
+
+/-- Independent fan-in draws for all four attention projections and the
+embedding and FFN draws of Capri-Initialization. -/
+noncomputable def attentionFanInLaw (s : Shape) : Measure (Weights s) :=
+  Measure.pi (attentionFanInCoordinateLaw (s := s))
+
+/-- The Capri-Milli division ablation's product draw has the prescribed
+fan-in marginals and deterministic logit scales and frequency offsets. -/
+theorem attentionFanIn_marginal (i : Coordinate s) :
+    (attentionFanInLaw s).map (Function.eval i) = attentionFanInCoordinateLaw i := by
+  rw [attentionFanInLaw, Measure.pi_map_eval]
+  simp
+
 /-- Apply a common scale only to the three groups read through Capri-Norm. -/
 def normScale (c : ℝ) : Coordinate s → ℝ
   | .embedding .. | .ffnUp .. | .ffnDown .. => c
@@ -103,6 +128,17 @@ example : (initializationLaw tiny).map (Function.eval (.scoreScale 0 0)) = Measu
 
 example : (initializationLaw tiny).map (Function.eval (.frequency 0)) = Measure.dirac 0 :=
   initialization_marginal _
+
+example (matrix : Fin 4) :
+    (attentionFanInLaw tiny).map (Function.eval (.matrix 0 matrix (0, 0, 0) (0, 0, 0))) =
+      gaussianReal 0 (1 / 16) :=
+  attentionFanIn_marginal _
+
+example : (attentionFanInLaw tiny).map (Function.eval (.scoreScale 0 0)) = Measure.dirac 1 :=
+  attentionFanIn_marginal _
+
+example : (attentionFanInLaw tiny).map (Function.eval (.frequency 0)) = Measure.dirac 0 :=
+  attentionFanIn_marginal _
 
 example : 0 < normScale 2 (.embedding (s := tiny) 0 (0, 0, 0)) :=
   normScale_pos two_pos _

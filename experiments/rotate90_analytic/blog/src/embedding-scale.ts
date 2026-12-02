@@ -16,7 +16,7 @@ export const embeddingScale: Article = {
   lead: "Capri-Micro draws its embedding table with standard deviation √2/√width. Capri-Norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-02T15:13:03Z",
+  updatedAt: "2026-12-02T15:32:01Z",
   minutes: 15,
   sections: [
     {
@@ -26,7 +26,7 @@ export const embeddingScale: Article = {
         "Capri-Norm reads every row through RMSNorm, which removes the √2 except inside its ε. That ε acts as ε/2. For a row with mean square 1/32, typical at width 32, the normalized row changes by a factor below 1.00008.",
         "Training still sees the √2, as a learning rate. Lean proves, with RMSNorm’s ε set to zero, that AdamW from the √2 table keeps its table weights exactly √2 times those of AdamW from the 1/√width table, if that second run divides the table’s learning rate by √2 and multiplies its decay and Adam ε by √2. The FFN weights of the two runs are identical, and Adam’s two running averages on the table are 1/√2 and 1/2 as large in the √2 run. The table isn’t special: Capri-Norm also normalizes after ReLU and after Down, so the He √2 on those matrices is a learning-rate factor too.",
         "On the GPU the equality can’t hold run by run. Dropping the √2, or changing the learning rate by one part in a million, makes the held-out scores of two runs part within a few epochs. On forty seeds at depths 4 and 8, with peak learning rate 0.05 and 300 epochs, runs without the √2 did as well as three copies of the runs with it, though only differences larger than the copies’ own spread could have shown. So we can drop the √2, as long as we remember it was a learning-rate factor.",
-        "Capri-Initialization makes this choice for Capri-Milli’s table, Up and Down. The attention projections use Capri’s original initialization.",
+        "Capri-Initialization makes this choice for Capri-Milli’s table, Up and Down. The retrieval experiments use Capri’s original attention initialization. The division grid extends the fan-in rule to attention.",
       ],
       sources: [
         { label: "Lean: the table scale inside RMSNorm", href: leanEmbeddingScale },
@@ -168,6 +168,17 @@ export const embeddingScale: Article = {
       sources: [
         { label: "Lean weight law and the He coupling", href: leanCapriInitialization },
         { label: "Lean proofs for Capri-Milli logits and AdamW", href: leanCapriInitializationRescaling },
+      ],
+    },
+    {
+      title: "How many inputs go into one query coordinate?",
+      paragraphs: [
+        "Split a 32-channel state into two attention heads of width 16. Before reading on, how many input channels does the projection combine to produce one query coordinate?",
+        "Thirty-two. Each query coordinate can read the entire state. The same count applies to the key and value projections. At the output, the projection reads both 16-channel heads together, so it has 32 inputs too. The division grid uses independent zero-mean Gaussian weights of variance 1/32 in all four projections. At width D that gives 1/D. SSMax starts with a head scale of one, and the LeRoPE offsets start at zero.",
+        "If the input has RMS one, one such projection produces coordinates whose expected squares are one over initialization draws. Inside attention, the values are mixed across tokens before the output projection. Their size then depends on how the weights of that sum are distributed. This gives us a reason to test the size of the attention write separately from the FFN write.",
+      ],
+      sources: [
+        { label: "Lean: the attention fan-in weight law and its marginals", href: leanCapriInitialization },
       ],
     },
     {
