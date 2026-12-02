@@ -4,15 +4,15 @@ public import Transformer.Rotate90.CapriMicro.CapriNorm
 public import Transformer.Grokking.AdamW.InvariantGradient
 
 /-!
-# The scale of Capri-norm's embedding table
+# The scale of Capri-Norm's embedding table
 
-Source: “Can we drop the √2 from Capri-norm’s embeddings?” in
-`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the capri-micro
+Source: “Can we drop the √2 from Capri-Norm’s embeddings?” in
+`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the Capri-Micro
 initializer `CapriMini.Projected.initialWeights`.
 
 The initializer draws each table entry with variance `2 / width`. That draw is `√2` times
 the draw of variance `1 / width` with the same seed and offset
-(`initialWeights_eq_embeddingScale`). Capri-norm reads the table only through RMSNorm of
+(`initialWeights_eq_embeddingScale`). Capri-Norm reads the table only through RMSNorm of
 its rows, for the operands and for the tied readout. RMSNorm of `c * v` with epsilon `ε`
 is RMSNorm of `v` with epsilon `ε / c²` (`rmsNorm_mul`). At the model's `ε = 10⁻⁵` the
 `√2` multiplies each normalized row by `√(ε + m) / √(ε / 2 + m)`, where `m` is the row's
@@ -67,7 +67,7 @@ def embeddingScale (c : ℝ) : Coordinate pairs ffnWidth depth → ℝ
   | .inl _ => c
   | .inr _ => 1
 
-/-- The capri-micro draw with table variance `1 / width` and the same FFN draws. -/
+/-- The Capri-Micro draw with table variance `1 / width` and the same FFN draws. -/
 noncomputable def unitRowWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
     Weights pairs ffnWidth depth := fun i =>
   match i with
@@ -75,7 +75,7 @@ noncomputable def unitRowWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
       (1 / (CapriMini.Paired.width pairs : ℝ))
   | .inr _ => initialWeights pairs ffnWidth depth seed i
 
-/-- The capri-micro table is `√2` times the table of variance `1 / width`: the same seed,
+/-- The Capri-Micro table is `√2` times the table of variance `1 / width`: the same seed,
 offsets and Box–Muller draws. -/
 theorem initialWeights_eq_embeddingScale (seed : UInt32) :
     initialWeights pairs ffnWidth depth seed =

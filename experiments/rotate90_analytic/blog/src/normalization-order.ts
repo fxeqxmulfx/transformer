@@ -23,25 +23,25 @@ const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/b703b8f
 export const normalizationOrder: Article = {
   id: "normalization-order-and-residual-scaling-matter",
   title: "Normalization order and residual scaling matter",
-  lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
+  lead: "Capri-Norm is mask 675 of Capri-Micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T13:30:00Z",
-  minutes: 30,
+  updatedAt: "2026-12-02T15:13:03Z",
+  minutes: 38,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "capri-norm is mask 675 of capri-micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
-        "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5.",
-        "Masks 675 and 691 differ only in RMSNorm before ReLU. Each reached 100% in 81 of 90 runs by 10,000 updates. On runs both solved, 691 needed fewer updates on average on the ten seeds of the earlier steps, and 675 on twenty fresh seeds. Pooled, the two means differ by half an update. We kept 675 because skipping that RMSNorm leaves fewer operations in both CUDA passes. We counted the operations but didn’t time the two masks. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
+        "Capri-Norm is mask 675 of Capri-Micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
+        "By 1,000 updates, Capri-Norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5. These are the same nine runs that picked each winner: Capri-Norm out of 4,096 masks, and each preset’s best out of its twelve variants. So the comparison flatters every winner, and Capri-Norm, picked from far more candidates, most of all. On twenty fresh seeds Capri-Norm reached 100% in 53 of 60 runs by 10,000 updates, but no preset was rerun on them.",
+        "Masks 675 and 691 differ only in RMSNorm before ReLU. Each reached 100% in 81 of 90 runs by 10,000 updates. On runs both solved, 691 needed fewer updates on average on the ten seeds of the earlier steps, and 675 on twenty fresh seeds. Pooled, the two means differ by half an update. We kept 675 because skipping that RMSNorm leaves fewer operations in both CUDA passes. We counted the operations but didn’t time the two masks. None of the choices from step 9 on clears chance. If a switch did nothing, a split at least as uneven as the ones that decided steps 9–11 would turn up with probability 0.065 to 0.55. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
       ],
       sources: [
-        { label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm },
+        { label: "Lean proof of the Capri-Norm forward pass", href: leanCapriNorm },
       ],
     },
     {
-      title: "Can capri-norm fill the blank cells?",
+      title: "Can Capri-Norm fill the blank cells?",
       paragraphs: [
         "What's 1 / 2 mod 97? Find a number you can double to get a remainder of 1. Forty-nine works because 2 × 49 is 98, one past 97.",
         "Now hide half the answers in the division table. Can the model fill them in? A seed shuffles the table and splits it into two halves of 4,656 examples each. The model trains on one half and we check its answers on the other.",
@@ -52,7 +52,7 @@ export const normalizationOrder: Article = {
       title: "What does one forward pass look like?",
       paragraphs: [
         "For a small example, use two channels and one block with normalization and depth scaling off. For the input 1 / 2, look up row E[1] = (4, 1) for the numerator and row E[2] = (2, 1) for the denominator. Before reading on, try a quarter-turn of the denominator row. What do you get when you add it to the numerator row?",
-        "A quarter-turn sends (u, v) to (−v, u). In capri-micro it acts on each adjacent pair of channels. Our denominator becomes (−1, 2), so the block starts at (4, 1) + (−1, 2) = (3, 3).",
+        "A quarter-turn sends (u, v) to (−v, u). In Capri-Micro it acts on each adjacent pair of channels. Our denominator becomes (−1, 2), so the block starts at (4, 1) + (−1, 2) = (3, 3).",
         "Let the Up projection copy the first coordinate into one unit. ReLU takes the larger of that 3 and zero, leaving 3. Let Down put it in the second coordinate to give the residual write (0, 3). The block adds its write to the state, giving (3, 6).",
         "Set E[49] = (0, 4) and the remaining 94 rows to zero. To score a candidate, multiply the corresponding coordinates of its row and the final state, then add the products. This dot product uses the same table we read for the operands, so it's called a tied readout. Against (3, 6), row 49 scores 3 × 0 + 6 × 4 = 24. Rows 1 and 2 score 18 and 12, and the rest score zero. The model predicts 49.",
         "How large was the write (0, 3)? Square the coordinates to get 0 and 9, average them to get 4.5, and take the square root to get about 2.12. That's the root mean square, or RMS. We'll use it to track the size of a write as it moves through the switches.",
@@ -67,6 +67,9 @@ export const normalizationOrder: Article = {
         "Every mask trains with AdamW Fast. Its learning rate rises linearly to 0.1 over the first ten updates and then stays there.",
         "AdamW uses β₁ = 0.9 for the moving average of gradients and β₂ = 0.98 for the average of squared gradients. It uses ε = 10⁻⁸ and weight decay of 10⁻⁴ on the shared embeddings and both projection matrices.",
       ],
+      sources: [
+        { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization (AdamW)", href: "https://arxiv.org/abs/1711.05101" },
+      ],
     },
     {
       title: "Initialization",
@@ -75,21 +78,26 @@ export const normalizationOrder: Article = {
         "The embedding table is looked up rather than multiplied, so no count of inputs applies to it. Each entry is a centered Gaussian draw with standard deviation 1/√width, multiplied by √2. At width 32 that is √2/√32 = 1/4, variance 2/32. At a given depth, masks with the same seed start from the same weights.",
       ],
       relatedArticle: "capri-norm-embedding-scale",
+      sources: [
+        { label: "He et al., Delving Deep into Rectifiers", href: "https://arxiv.org/abs/1502.01852" },
+      ],
     },
     {
       title: "Follow one update through the graph",
       paragraphs: [
-        "The graph opens on capri-norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The capri-norm button takes you back to 675.",
+        "The graph opens on Capri-Norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The Capri-Norm button takes you back to 675.",
         "In the preset table, Pre-Norm normalizes the FFN input. Post-Norm normalizes the state after residual addition. Peri-Norm normalizes both the FFN input and the Down output before scaling.",
         "A mask records which switches are on. Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We chose each layout’s best variant by its count of perfect runs on the nine seed and depth combinations used in the TL;DR.",
         "The results beside the graph use a 36,864-row CSV snapshot of the width-32 ReLU sweep. The snapshot query reads the SQLite export and keeps one row per mask, seed, and depth. There are 4,096 masks for each of the nine seed and depth combinations.",
         "The sweep used seeds 11, 17 and 23 at depths 32, 64 and 128. It evaluated held-out accuracy every ten updates, up to 1,000. The forward pass used BF16 tensor-core products and the backward pass used FP32 products.",
         "A success is the first recorded evaluation at 100% accuracy on the held-out split used to compare masks. A run stops at that evaluation, at the update cap, or at an evaluation with nonfinite loss. The screening database records 398 runs that stopped on nonfinite loss.",
-        "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
+        "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates. Steps 1–11 each keep the setting with more perfect runs, however small the margin; step 12 finds a tie and decides on cost. The last section asks how many of those margins chance alone could produce.",
         "As fewer masks remain, each new seed costs fewer runs, so we add seeds in three groups, each chosen before its runs. Seeds 29 and 31 join for step 10. Seeds 37, 41, 43, 47 and 53 join for step 11, and with them we have ten seeds. The twenty primes from 59 to 151 join for step 12.",
       ],
       maskGrid: true,
       sources: [
+        { label: "Xiong et al., On Layer Normalization in the Transformer Architecture (Pre-LN and Post-LN)", href: "https://arxiv.org/abs/2002.04745" },
+        { label: "Kim et al., Peri-LN: Revisiting Normalization Layer in the Transformer Architecture", href: "https://proceedings.mlr.press/v267/kim25u.html" },
         { label: "Width-32 ReLU sweep protocol", href: experimentSource + "/README.md#L950-L975" },
         { label: "Evaluation and stopping logic in Rust", href: experimentSource + "/src/stacks/run.rs#L304-L332" },
         { label: "Sweep to SQLite export script", href: experimentSource + "/export_embedding_grid_db.sh" },
@@ -105,7 +113,7 @@ export const normalizationOrder: Article = {
       ],
       residualComparison: "scale",
       closingParagraphs: [
-        "In capri-norm, RMSNorm after Down brings the RMS below 1 before scaling. After multiplying by 1/√(2L), each write has squared RMS below 1/(2L). Add that squared size for each of the L individual writes and the total is below 1/2. Lean proves this bound for the real-arithmetic forward pass.",
+        "In Capri-Norm, RMSNorm after Down brings the RMS below 1 before scaling. After multiplying by 1/√(2L), each write has squared RMS below 1/(2L). Add that squared size for each of the L individual writes and the total is below 1/2. Lean proves this bound for the real-arithmetic forward pass.",
         "Can scale change the answer at fixed weights? Take 32 channels and 32 blocks with RMSNorm off. Give token 0 the unit vector e₁ along the first axis, token 2 the unit vector e₂ along the second, and every other token a zero row. For input 0 / 1, the state starts at e₁.",
         "The first 31 blocks write zero. In the last, Up copies the 1, ReLU passes it through, and Down writes 2e₂. With multiplier g, the final state is e₁ + 2g e₂.",
         "The tied readout gives token 0 a score of 1 and token 2 a score of 2g. With g = 1/8, token 0 wins. With g = 1, token 2 wins.",
@@ -113,7 +121,7 @@ export const normalizationOrder: Article = {
         "The paired runs start from shared weights. More reach 100% with scale on, so we keep it on.",
       ],
       sources: [
-        { label: "Lean proof of the capri-norm forward bound", href: leanCapriNorm },
+        { label: "Lean proof of the Capri-Norm forward bound", href: leanCapriNorm },
         { label: "Lean proof of the fixed-weight prediction change", href: leanProof },
         { label: "Lean proof of the change-of-weights equivalence", href: leanForward },
       ],
@@ -132,7 +140,10 @@ export const normalizationOrder: Article = {
         "Turn on RMSNorm after Scale. The write has one nonzero coordinate, so its squared RMS is (¼)²/32 = 1/512. Token 2's score becomes (¼)/√(1/512 + 10⁻⁵), about 5.64. The skip still gives token 0 a score of 1. Token 2 now wins even though the write's RMS is below 1.",
         "With depth scaling, the sweep gives 732 perfect runs with this RMSNorm off and 53 with it on. With unit gain, the counts are 51 and 66. The full sweep favors leaving the switch off.",
       ],
-      sources: [{ label: "Lean proof", href: leanProof }],
+      sources: [
+        { label: "Zhang and Sennrich, Root Mean Square Layer Normalization", href: "https://arxiv.org/abs/1910.07467" },
+        { label: "Lean proof", href: leanProof },
+      ],
     },
     {
       title: "Step 3. Should we normalize the Down output?",
@@ -241,7 +252,11 @@ export const normalizationOrder: Article = {
         "At a fixed state h, the raw dot product ⟨h, E[q]⟩ is divided by √(RMS(E[q])² + ε). Each candidate now has its own divisor.",
         "The denominator row in the example is zero, so the state still points along the first axis. Tokens 0 and 2 have normalized first coordinates 2/√(2 + ε) and 3/√(9 + ε). The first is larger, since squaring and cross-multiplying gives 4(9 + ε) > 9(2 + ε). The state multiplies both by the same positive number. Token 0 now wins.",
         "With the default row (3, 3), the target probability falls from 9.87% to 6.94% even as token 0 becomes the winner. The two positive logits get smaller, and each of the 95 zero logits still contributes e⁰ = 1 to the softmax denominator. The linked Lean witness proves the change in predicted class in a separate 32-channel, 32-block example.",
-        "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. In the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties.",
+        "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. The figure beside this step counts the whole sweep, and there raw rows lead, 479 to 423. Is that just chance? Count only the pairs of runs that differ in this switch alone and in which exactly one run reaches 100%. If the switch did nothing, each such pair would be a coin flip. In the sweep, 381 pairs succeed only with raw rows and 325 only with normalized ones. A fair coin gives a split at least that uneven, in either direction, with probability 0.038.",
+        "But that test treats every pair as its own coin, and these pairs aren’t independent. All of them come from three seeds at three depths, and the pairs in one of those nine seed-and-depth cells share their initial weights and their data split. The cells really do differ. At seed 17, raw rows win 21 to 5 at depth 128 and lose 19 to 44 at depth 64. If all nine cells tossed one shared coin, cells this different would turn up with probability about 0.0003. So the 0.038 tells us the switch does something. It doesn’t tell us raw rows would lead again on new seeds. For that, the cell is the unit. Raw rows lead in 6 of the 9 cells, and in all three seeds. Take the raw-row lead in each cell and ask whether the nine leads sit further from zero than their own scatter allows. That question is a t-test, and here it gives 0.25: no evidence of a direction, even though every seed agrees. Keep that in mind, because agreement among three seeds is weak evidence on its own. If the direction were a coin toss for each seed, all three would still agree with probability 1/4, so no test that takes the seed as its unit could go below 0.25.",
+        "Now the pool that decides this step, with steps 1–7 fixed. There normalized rows win 49 pairs to 19. Counted by cells, they lead in 6 of the 9, in all three seeds, with a t-test of 0.047. With the final-state norm on instead, raw rows lead 34 pairs to 20, but in only 5 of the 9 cells and 2 of the 3 seeds. Does the row switch really act differently in the two pools? In each cell, take how much more normalized rows gain with the final-state norm off than with it on. That difference is positive in 7 of the 9 cells and in all three seeds, with a t-test of 0.032. Leave the deciding pool out, and the rest of the sweep favors raw rows in 8 of the 9 cells and in all three seeds, with a t-test of 0.065.",
+        "So the row switch isn’t inert. All three seeds agree that normalized rows gain less with the final-state norm on, and in two of them the lead turns around. In seed 17 normalized rows still lead with the final-state norm on, 10 to 7, just by less than the 17 to 6 they have with it off. As the sweep showed, agreement among three seeds is weak evidence, and it is all we have here. Even the t-tests above assume the nine cells are independent, which they aren’t quite: three of them share each seed. Whether normalizing the rows helps depends on what else is switched on, and the sweep’s total mixes all of those settings.",
+        "At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. That is a split of 21 pairs to 16, which chance explains easily. The difference is speed: in the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties. Normalized rows finish first more often in 7 of the 9 cells and in all three seeds, with a t-test of 0.042.",
         "We enable the shared row norms. At the longer cutoff, mask 675 reaches 100% in all nine runs. Its raw-row partner, mask 544, reaches it in eight.",
       ],
       sources: [
@@ -261,7 +276,7 @@ export const normalizationOrder: Article = {
         "Give tokens 0 and 2 the rows (2, 0, …) and (0, 2, …), and every other token zero. Use input 0 / 1, then 31 zero writes and the block above. The scores are 4 and 2 with the switch off, or 4 and 2/d with it on. Since d² < 1/4, we have d < 1/2 and class 2 wins with the switch on.",
         "At 10,000 updates, the 16 masks left by steps 1–8 give the same split for FFN-input and pre-ReLU RMSNorm. For either switch, 65 of 72 runs reach 100% with it off and 58 of 72 with it on.",
         "In the full 1,000-update sweep, the FFN-input switch favors off by 32 perfect runs, and the pre-ReLU switch favors on by 10. We use the larger absolute gap to decide which switch to fix first. That puts FFN-input RMSNorm first.",
-        "You might notice that the pre-ReLU numbers disagree: on leads by 10 in the sweep, off leads by 7 at 10,000 updates. The two counts ask different questions. The sweep pools all 4,096 masks and asks for 100% within 1,000 updates, so it rewards masks that learn fast. The later count keeps only the 16 masks left by steps 1–8 and gives them ten times as long. Step 11 meets a similar reversal. Neither count decides the pre-ReLU switch. It stays open until step 12, where thirty seeds give a tie.",
+        "You might notice that the pre-ReLU numbers disagree: on leads by 10 in the sweep, off leads by 7 at 10,000 updates. Does that call for an explanation? Count the one-sided pairs as in step 8. In the sweep, 270 pairs succeed only with the switch off and 280 only with it on. At 10,000 updates the split is 12 to 5. A fair coin gives splits at least that uneven, in either direction, with probability 0.70 and 0.14. So chance explains both gaps, and neither decides the pre-ReLU switch. It stays open until step 12.",
         "With normalized rows, the off and on counts by depth are 23 and 23 at 32, 22 and 20 at 64, and 20 and 15 at 128. With raw rows and steps 1–7 fixed, the totals are 58 off and 60 on. We leave FFN-input RMSNorm off with the normalized rows. On seeds 11, 17 and 23, 675 reaches 100% in nine of nine runs by 10,000 updates, and 679 with bit 4 on reaches it in eight.",
       ],
       sources: [
@@ -290,7 +305,7 @@ export const normalizationOrder: Article = {
       closingParagraphs: [
         "Give tokens 0 and 2 the rows (½, 0, …) and (0, ½, …), and all other tokens zero rows. Input 0 / 1 gives the sum above. With one nonzero coordinate s, RMSNorm changes it to R(s) = s/√(ε + s²/32). The last block keeps s on the first axis and writes R(s)/8 on the second. The two class scores are half of these coordinates.",
         "For s ≥ 0, R(s) < 8 because ε + s²/32 exceeds (s/8)². With ε = 10⁻⁵ we also have R(½) > 4, since ε + 1/128 < 1/64. Start with s = ½ and the write R(½)/8 exceeds ½. Class 2 wins. Start with s = R(½) and the first coordinate exceeds 4, with a write below 1. Class 0 wins.",
-        "Off leads at every depth, so we leave bit 2048 off. Only after fixing it did we run seeds 37, 41, 43, 47 and 53, first for the four masks left by step 10 and then for their partners with bit 2048 on. Those seeds are a check the decision didn’t see. They give 53 perfect runs off and 47 on. Across all ten seeds the counts are 109 and 99 of 120, with off ahead at every depth: 40 to 36, 35 to 32, and 34 to 31. The check doesn’t hold for every pair, though. On the five new seeds, 675 reaches 100% in 13 runs and its partner 2723 in 14. Across all ten seeds, 675 leads 28 to 27 out of 30.",
+        "Off leads at every depth, so we leave bit 2048 off. That is the rule at work, not a clear effect: 8 pairs succeed only with the switch off and 4 only with it on, a split a fair coin gives with probability 0.39. Only after fixing it did we run seeds 37, 41, 43, 47 and 53, first for the four masks left by step 10 and then for their partners with bit 2048 on. Those seeds are a check the decision didn’t see. They give 53 perfect runs off and 47 on. Across all ten seeds the counts are 109 and 99 of 120, with off ahead at every depth: 40 to 36, 35 to 32, and 34 to 31. The check doesn’t hold for every pair, though. On the five new seeds, 675 reaches 100% in 13 runs and its partner 2723 in 14. Across all ten seeds, 675 leads 28 to 27 out of 30.",
         "The set bits now sum to 643 = 512 + 128 + 2 + 1. The two switches around ReLU add 16, 32, both, or neither. That gives masks 643, 659, 675 and 691.",
       ],
       sources: [
@@ -304,11 +319,11 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "ReLU leaves one active coordinate, with value ½. A Down weight of 1/100 sends 0.005 to the second coordinate. With RMSNorm already after Down, can adding another before Down change the prediction?",
         "Bit 32 divides the activations a by d = √(RMS(a)² + ε). Down is linear, so dividing its input by d divides its raw write w by d too.",
-        "The full 1,000-update sweep favors leaving post-ReLU RMSNorm off, with 453 perfect runs off and 449 on. At the same cutoff, the four masks left by steps 1–10 favor turning it on, with 11 perfect runs off and 12 on across seeds 11, 17 and 23. Filtering the masks changes which setting leads.",
-        "The table follows those four masks through 10,000 updates on all ten seeds, from 11 to 53, at each of three depths. Across these 60 matched pairs, the same setting leads, with 53 perfect runs off and 56 on.",
+        "The full 1,000-update sweep has 453 perfect runs with post-ReLU RMSNorm off and 449 with it on. At the same cutoff, the four masks left by steps 1–10 have 11 off and 12 on across seeds 11, 17 and 23. Both gaps are the size chance produces. In the sweep, 300 pairs succeed only with the switch off and 296 only with it on.",
+        "The table follows those four masks through 10,000 updates on all ten seeds, from 11 to 53, at each of three depths. Across these 60 matched pairs, on leads by three, with 53 perfect runs off and 56 on.",
       ],
       table: {
-        caption: "Runs reaching 100% by 10,000 updates with steps 1–10 fixed",
+        caption: "Runs reaching 100% by 10,000 updates with steps 1–10 fixed, on the ten seeds from 11 to 53",
         headings: ["Depth", "Pairs", "Post-ReLU RMSNorm off", "Post-ReLU RMSNorm on"],
         rows: [
           ["32", "20", "20", "20"],
@@ -323,7 +338,7 @@ export const normalizationOrder: Article = {
         "Give classes 0 and 2 the rows (½, 0, …) and (0, ½, …) in 32 channels, with all other rows zero. On input 0 / 1, let 31 blocks write zero and the last Up copy ½ into one ReLU unit. Use scale 1/8 and Down-output RMSNorm with the other sites off. The skip gives class 0 a score of ¼.",
         "A single coordinate y ≥ 0 becomes R(y) = y/√(ε + y²/32). Squaring shows R(y) > 4 exactly when y² > 32ε. With bit 32 off, Down writes 0.005 and 0.005² < 32ε. After RMSNorm and scale, the second coordinate is below ½. Class 0 wins.",
         "With bit 32 on, the activation becomes R(½) > 4, so Down writes more than 0.04. Its square exceeds 32ε, and the second coordinate after RMSNorm and scale exceeds ½. Class 2 wins.",
-        "At 10,000 updates, the post-ReLU norm raises the perfect-run count from 27 to 28 with the pre-ReLU norm off (643 versus 675), and from 26 to 28 with it on (659 versus 691). We enable bit 32. The two masks left, 675 and 691, differ at bit 16 before ReLU.",
+        "At 10,000 updates, the post-ReLU norm raises the perfect-run count from 27 to 28 with the pre-ReLU norm off (643 versus 675), and from 26 to 28 with it on (659 versus 691). We enable bit 32, but only by the rule: 4 pairs succeed only with it off and 7 only with it on, a split a fair coin gives with probability 0.55. The two masks left, 675 and 691, differ at bit 16 before ReLU.",
       ],
       sources: [
         { label: "Lean proof of the post-ReLU effect", href: leanAfterRelu },
@@ -359,14 +374,45 @@ export const normalizationOrder: Article = {
         "The next norm receives a or a/d. For a/d, its divisor is √(ε + RMS(a)²/d²). Multiply numerator and denominator by d to get a/√(RMS(a)² + εd²). Down therefore receives a/s in either mask. For 675, s² = RMS(a)² + ε. For 691, s² = RMS(a)² + εd².",
         "Write w = Down(a). Down sends w/s into its own RMSNorm, which gives w/√(RMS(w)² + εs²). The block scales this vector by g = 1/√(2L) at depth L and adds it to the incoming state x. In this equation the branch's RMSNorms act as one norm on w with an effective epsilon of εs².",
         "Subtract those effective epsilons at the same input x. The terms with RMS(a)² cancel, leaving ε₆₉₁ − ε₆₇₅ = ε²(ε + RMS(u)² − 1). The sign can go either way, depending on the size of the Up output.",
-        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. We counted these operations in the kernels but did not time the two masks, so we can’t say how much faster 675 runs. With the overall success counts tied and each mask having the lower mean number of updates in one cohort, we choose 675 because it does less work per update.",
-        "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's capri-norm, mask 675.",
+        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. We counted these operations in the kernels but did not time the two masks, so we can’t say how much faster 675 runs. One measure leans toward 691: among the 74 pairs both masks solved, 691 got there first in 43 and 675 in 31. A fair coin gives a split at least that uneven with probability 0.20, so we don’t count it as an effect. With the overall success counts tied and each mask having the lower mean number of updates in one cohort, we choose 675 because it does less work per update.",
+        "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's Capri-Norm, mask 675.",
       ],
       sources: [
         { label: "Finalist follow-up protocol and commands", href: experimentSource + "/README.md#L1260-L1340" },
         { label: "Lean equations for the two pre-ReLU paths", href: leanPreRelu },
         { label: "Lean proof for steps 1–12", href: leanFirstTwelve },
-        { label: "Lean forward pass of capri-norm", href: leanCapriNorm },
+        { label: "Lean forward pass of Capri-Norm", href: leanCapriNorm },
+      ],
+    },
+    {
+      title: "How much do steps 7–12 really decide?",
+      paragraphs: [
+        "Steps 1–11 each kept the setting with more perfect runs, and step 12, a tie, went to cost. Step 10 kept its setting on a margin of 56 to 52. Before reading on, try to guess: if the operand-sum switch did nothing at all, how often would chance alone hand one side a margin like that?",
+        "Only the pairs where exactly one setting reaches 100% tell the settings apart. Step 10’s decision seeds have twelve such pairs: eight for off and four for on. If the switch did nothing, each pair would be a coin flip. Twelve flips split 8 to 4 or more unevenly, in either direction, with probability 0.39. This count of one-sided pairs is called a sign test, and that probability is its two-sided p-value.",
+      ],
+      table: {
+        caption: "Pairs in which exactly one setting reached 100%, and the probability of a split at least this uneven if the switch did nothing at all. The test treats each pair as an independent coin. Rows that name no update count use 10,000.",
+        headings: ["Comparison", "Only off reached 100%", "Only on reached 100%", "Probability"],
+        rows: [
+          ["Step 7, final state (bit 64), 1,000 updates", "84", "34", "5·10⁻⁶"],
+          ["Step 8, embedding rows, final norm off, 1,000 updates", "19", "49", "0.0004"],
+          ["Step 8, the same pool at 10,000 updates", "16", "21", "0.51"],
+          ["Step 9, FFN input (bit 4), seeds 11, 17, 23", "9", "2", "0.065"],
+          ["Step 9, before ReLU (bit 16), left open", "12", "5", "0.14"],
+          ["Step 10, operand sum (bit 2048), seeds 11 to 31", "8", "4", "0.39"],
+          ["Step 10, check on seeds 37 to 53", "11", "5", "0.21"],
+          ["Step 10, all ten seeds", "19", "9", "0.087"],
+          ["Step 11, after ReLU (bit 32), ten seeds", "4", "7", "0.55"],
+          ["Step 12, before ReLU (bit 16), thirty seeds", "7", "7", "1"],
+        ],
+      },
+      closingParagraphs: [
+        "Steps 7 and 8 pass this test easily, which says those switches aren’t inert. Their direction is a different question. All their pairs come from three seeds at three depths, so take each of those nine cells as one unit, as in step 8. Final-state RMSNorm off wins in 8 of them and normalized rows in 6. All three seeds agree on both, which by itself, as step 8’s sweep showed, means little. The t-tests on the cells give 0.019 and 0.047, far from the table’s 5·10⁻⁶ and 0.0004. Step 8’s pool stops separating on success by 10,000 updates, but its lead in speed holds in 7 of the 9 cells. From step 9 on, no probability falls below 0.05, the usual line, and the splits that decided steps 10 and 11 sit far above it. Pairs that share a seed and depth make lopsided splits easier to get by chance, so allowing for that would only weaken these further. Steps 9–11 are tie-breaks: the rule picked a side, and these runs would have allowed the other. Step 12 was a tie by its success count, and its one leaning measure, 43 to 31 for 691 on who finished first, has probability 0.20.",
+        "So Capri-Norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all, the seeds we ran don’t answer.",
+      ],
+      sources: [
+        { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/7b4b30b4955ea8da1b8c031bc778e0036b1e1cdd/experiments/rotate90_analytic/README.md#L1303-L1372" },
+        { label: "paired_splits.sh", href: "https://github.com/fxeqxmulfx/transformer/blob/7b4b30b4955ea8da1b8c031bc778e0036b1e1cdd/experiments/rotate90_analytic/paired_splits.sh" },
       ],
     },
   ],

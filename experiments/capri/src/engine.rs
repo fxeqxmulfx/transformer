@@ -5,10 +5,13 @@ mod conditioned;
 pub(crate) mod diffcapri;
 pub(crate) mod image_tiles;
 mod kernels;
+pub(crate) mod milli_division;
+pub(crate) mod milli_probe;
 mod relative;
 mod schedule;
 mod ssmax;
 pub(crate) mod volume_choice;
+mod weight_gemm;
 mod yarn;
 
 pub use crate::Result;
@@ -31,6 +34,15 @@ const SQUARE_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms9
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
+const MILLI_QUERY_NORM: u16 = 8;
+const MILLI_KEY_NORM: u16 = 16;
+const MILLI_QUERY_INPUT_FLIP: u16 = 512;
+const MILLI_KEY_INPUT_FLIP: u16 = 1024;
+const MILLI_SCORE_NORM_AFTER: u16 = 2048;
+const MILLI_JOINT_QK_NORM: u16 = 4096;
+const MILLI_SCORE_NORM_BEFORE: u16 = 8192;
+const MILLI_ATTENTION_MASK_BITS: u8 = 14;
+const MILLI_ATTENTION_MASKS: u16 = 1 << MILLI_ATTENTION_MASK_BITS;
 
 #[derive(Clone, Copy)]
 enum RotaryContext<'a, const D: usize = 2> {
@@ -47,6 +59,7 @@ pub enum Position {
     Rope,
     PartialRope,
     LeRope,
+    Absolute,
     InklingBias,
 }
 
@@ -56,8 +69,28 @@ impl Position {
     }
 }
 
+/// AdamW's bias corrections at the one-based `step`, as its kernel takes them: the first moment's,
+/// and the square root of the second's.
+fn adamw_corrections<const FAST: bool>(step: u32) -> [f32; 2] {
+    let beta2 = if FAST { 0.98 } else { training::BETA2 };
+    [
+        (1.0 - training::BETA1.powf(f64::from(step))) as f32,
+        (1.0 - beta2.powf(f64::from(step))).sqrt() as f32,
+    ]
+}
+
 pub(super) fn grid(count: usize) -> Grid {
     Grid::new(count.div_ceil(256) as u32, 256)
+}
+
+/// A warp for each of `rows` rows, the RMS kernel's grid: up to 8 rows to a block, as
+/// many as divide `rows`, so that no block holds a row past the input.
+fn warps(rows: usize) -> Grid {
+    let per = [8, 4, 2, 1]
+        .into_iter()
+        .find(|per| rows.is_multiple_of(*per));
+    let per = per.unwrap_or(1);
+    Grid::new((rows / per) as u32, 32 * per as u32)
 }
 
 #[derive(Clone, Copy)]
@@ -184,6 +217,7 @@ struct Parameters {
     first: F,
     second: F,
     alpha: usize,
+    absolute: Option<usize>,
 }
 
 impl Parameters {
@@ -192,6 +226,8 @@ impl Parameters {
         shape: Shape,
         seed: u32,
         position: Position,
+        milli: bool,
+        attention_fan_in: bool,
     ) -> Result<(Self, Vec<BlockWeights>)> {
         let w = shape.width;
         let e = shape
@@ -229,16 +265,22 @@ impl Parameters {
                 .and_then(|size| size.checked_add(shared_count))
                 .filter(|&size| size <= u32::MAX as usize)
                 .ok_or("relative bias parameters exceed the kernel address range")?
+        } else if position == Position::Absolute {
+            shared_count
+                .checked_add(shape.max_length * w)
+                .filter(|&size| size <= u32::MAX as usize)
+                .ok_or("absolute position table exceeds the kernel address range")?
         } else {
             shared_count
         };
         let mut layout = Vec::with_capacity(shape.layers);
         let mut rng = Random::new(seed);
-        // He normal for the tied table and both FFN projections.
-        let he = (2.0 / w as f64).sqrt();
-        let down_he = (2.0 / shape.inner_width() as f64).sqrt();
+        let variance_gain = if milli { 1.0 } else { 2.0 };
+        let row_std = (variance_gain / w as f64).sqrt();
+        let down_std = (variance_gain / shape.inner_width() as f64).sqrt();
+        let attention_std = if attention_fan_in { row_std } else { 0.02 };
         let mut values = Vec::with_capacity(count);
-        values.extend((0..e).map(|_| rng.gauss(0.0, he) as f32));
+        values.extend((0..e).map(|_| rng.gauss(0.0, row_std) as f32));
         values.resize(init, 0.0);
         for l in 0..shape.layers {
             let start = values.len();
@@ -251,9 +293,9 @@ impl Parameters {
                 score_scales: scale_start + l * shape.heads,
                 relative: None,
             });
-            values.extend((0..4 * square).map(|_| rng.gauss(0.0, 0.02) as f32));
-            values.extend((0..projection).map(|_| rng.gauss(0.0, he) as f32));
-            values.extend((0..projection).map(|_| rng.gauss(0.0, down_he) as f32));
+            values.extend((0..4 * square).map(|_| rng.gauss(0.0, attention_std) as f32));
+            values.extend((0..projection).map(|_| rng.gauss(0.0, row_std) as f32));
+            values.extend((0..projection).map(|_| rng.gauss(0.0, down_std) as f32));
         }
         values.resize(shared_count, 1.0);
         if position == Position::InklingBias {
@@ -271,6 +313,10 @@ impl Parameters {
                 });
             }
         }
+        let absolute = (position == Position::Absolute).then_some(shared_count);
+        if absolute.is_some() {
+            values.extend((shared_count..count).map(|_| rng.gauss(0.0, 0.02) as f32));
+        }
         let p = cuda.upload(&values)?;
         values.fill(0.0);
         let first = cuda.upload(&values)?;
@@ -282,6 +328,7 @@ impl Parameters {
                 first,
                 second,
                 alpha: e,
+                absolute,
             },
             layout,
         ))
@@ -337,14 +384,33 @@ impl Work {
     }
 }
 
+struct MilliTable {
+    rows: F,
+    gradient: F,
+}
+
+#[derive(Default)]
+struct AttentionNorms {
+    input: Option<F>,
+    input_parts: u32,
+    split_qkv: Option<(F, F)>,
+    skip: bool,
+    context: Option<F>,
+    write: Option<F>,
+    scaled_write: Option<F>,
+    sum: Option<F>,
+}
+
 pub struct Engine {
     pub config: Shape,
     pub logits: F,
     pub predictions: Buffer<u32>,
     cuda: Cuda,
     parameters: Parameters,
+    milli: Option<MilliTable>,
     position: Position,
     attention: Attention,
+    attention_norms: AttentionNorms,
     relative: Option<relative::Relative>,
     activations: Activations,
     blocks: Vec<BlockWeights>,
@@ -353,6 +419,7 @@ pub struct Engine {
     work: Work,
     ops: base_ops::kernels::Kernels,
     gemm: gemm::kernels::Kernels,
+    weight_gemm: weight_gemm::device::Kernels,
     norm: kernels::device::Kernels,
     loss: stable_loss::kernels::Kernels,
     inputs: Buffer<u32>,
@@ -379,20 +446,136 @@ impl Engine {
         position: Position,
         visible: Option<&[Vec<usize>]>,
     ) -> Result<Self> {
+        Self::build(shape, seed, position, visible, None, false)
+    }
+
+    pub fn milli(
+        shape: Shape,
+        seed: u32,
+        position: Position,
+        visible: Option<&[Vec<usize>]>,
+        qk_norm: bool,
+        ssmax: bool,
+    ) -> Result<Self> {
+        if position == Position::InklingBias {
+            return Err("Capri-Milli uses rotary attention".into());
+        }
+        Self::build(
+            shape,
+            seed,
+            position,
+            visible,
+            Some(([qk_norm; 2], ssmax)),
+            false,
+        )
+    }
+
+    fn milli_attention_norms(shape: Shape, seed: u32, mask: u16) -> Result<Self> {
+        if mask >= MILLI_ATTENTION_MASKS {
+            return Err(format!(
+                "expected attention norm mask 0 through {}",
+                MILLI_ATTENTION_MASKS - 1
+            )
+            .into());
+        }
+        let joint_qk = mask & MILLI_JOINT_QK_NORM != 0;
+        let score_before = mask & MILLI_SCORE_NORM_BEFORE != 0;
+        let score_after = mask & MILLI_SCORE_NORM_AFTER != 0;
+        if joint_qk && mask & (MILLI_QUERY_NORM | MILLI_KEY_NORM) != 0 {
+            return Err("joint Q/K RMSNorm and separate Q/K RMSNorm are alternative modes".into());
+        }
+        if score_before && score_after {
+            return Err("score RMSNorm can be enabled before or after SSMax scaling".into());
+        }
+        let qk_norm = [mask & MILLI_QUERY_NORM != 0, mask & MILLI_KEY_NORM != 0];
+        let mut engine = Self::build(
+            shape,
+            seed,
+            Position::LeRope,
+            None,
+            Some((qk_norm, true)),
+            true,
+        )?;
+        let norm_buffer = |bit| {
+            (mask & bit != 0)
+                .then(|| engine.cuda.alloc(shape.rows() * shape.width))
+                .transpose()
+        };
+        let input_parts = if mask & 1 != 0 { 7 } else { 0 }
+            ^ u32::from(mask & MILLI_QUERY_INPUT_FLIP != 0)
+            ^ (u32::from(mask & MILLI_KEY_INPUT_FLIP != 0) << 1);
+        let skip = mask & 32 != 0;
+        let split_qkv = if input_parts != 0 && input_parts != 7 {
+            let count = 3 * shape.rows() * shape.width;
+            Some((engine.cuda.alloc(count)?, engine.cuda.alloc(count)?))
+        } else {
+            None
+        };
+        engine.attention_norms = AttentionNorms {
+            input: if input_parts != 0 || skip {
+                Some(engine.cuda.alloc(shape.rows() * shape.width)?)
+            } else {
+                None
+            },
+            input_parts,
+            split_qkv,
+            skip,
+            context: norm_buffer(128)?,
+            write: norm_buffer(2)?,
+            scaled_write: norm_buffer(256)?,
+            sum: norm_buffer(4)?,
+        };
+        engine.attention.projected_norm[2] = mask & 64 != 0;
+        if joint_qk {
+            engine.attention.enable_joint_qk(&engine.cuda)?;
+        }
+        if score_before || score_after {
+            engine
+                .attention
+                .enable_score_norm(&engine.cuda, shape, score_before)?;
+        }
+        Ok(engine)
+    }
+
+    fn build(
+        shape: Shape,
+        seed: u32,
+        position: Position,
+        visible: Option<&[Vec<usize>]>,
+        milli: Option<([bool; 2], bool)>,
+        attention_fan_in: bool,
+    ) -> Result<Self> {
         shape.validate()?;
         let cuda = Cuda::new()?;
         let rows = shape.rows();
         let logits = rows * shape.vocab;
         let execution =
             Execution::new(&cuda, shape.layers, shape.middle_passes, rows * shape.width)?;
-        let (parameters, blocks) = Parameters::new(&cuda, shape, seed, position)?;
+        let (parameters, blocks) = Parameters::new(
+            &cuda,
+            shape,
+            seed,
+            position,
+            milli.is_some(),
+            attention_fan_in,
+        )?;
+        let (qk_norm, ssmax) = milli.unwrap_or(([true; 2], true));
         Ok(Self {
             config: shape,
             logits: cuda.alloc(logits)?,
             predictions: cuda.alloc(rows)?,
             parameters,
+            milli: if milli.is_some() {
+                Some(MilliTable {
+                    rows: cuda.alloc(shape.vocab * shape.width)?,
+                    gradient: cuda.alloc(shape.vocab * shape.width)?,
+                })
+            } else {
+                None
+            },
             position,
-            attention: Attention::new(&cuda, &shape, position, visible)?,
+            attention: Attention::new(&cuda, &shape, position, visible, qk_norm, ssmax)?,
+            attention_norms: AttentionNorms::default(),
             relative: (position == Position::InklingBias)
                 .then(|| relative::Relative::new(&cuda, shape))
                 .transpose()?,
@@ -405,6 +588,7 @@ impl Engine {
             work: Work::new(&cuda, shape, position)?,
             ops: base_ops::kernels::Kernels::load(&cuda)?,
             gemm: gemm::kernels::Kernels::load(&cuda)?,
+            weight_gemm: weight_gemm::device::Kernels::load(&cuda)?,
             norm: kernels::device::Kernels::load(&cuda)?,
             loss: stable_loss::kernels::Kernels::load(&cuda)?,
             inputs: cuda.alloc(rows)?,
@@ -494,6 +678,41 @@ impl Engine {
         Ok(())
     }
 
+    /// `out = xᵀ dy` for `x` of `rows` by `input` and `dy` of `rows` by `output`, with the bits
+    /// of `mm` on the transpose. A product that `mm` gives to one block of 128 by 128 is split
+    /// into tiles of 32 by 32 that read `x` as it lies.
+    fn weight_gradient(
+        &self,
+        out: P,
+        x: P,
+        dy: P,
+        (rows, input, output): (usize, usize, usize),
+    ) -> Result<()> {
+        use gemm::kernels::{BM, BN};
+        if input > BM || output > BN {
+            let transpose = self.transpose(x, rows, input)?;
+            return self.mm(out, transpose, dy, (input, rows, output));
+        }
+        use weight_gemm::device::{THREADS, TILE};
+        let launch = Grid::new(
+            (input.div_ceil(TILE) * output.div_ceil(TILE)) as u32,
+            THREADS as u32,
+        );
+        // SAFETY: each operand and destination covers the shape given here.
+        unsafe {
+            self.weight_gemm.sgemm_tn(
+                launch,
+                out,
+                x,
+                dy,
+                input as u32,
+                output as u32,
+                rows as u32,
+            )?;
+        }
+        Ok(())
+    }
+
     fn linear_backward(
         &self,
         dx: P,
@@ -503,13 +722,7 @@ impl Engine {
         dims: (usize, usize, usize),
     ) -> Result<()> {
         let (rows, input, output) = dims;
-        let transpose = self.transpose(x, rows, input)?;
-        self.mm(
-            self.parameter_gradient(offset, accumulate),
-            transpose,
-            dy,
-            (input, rows, output),
-        )?;
+        self.weight_gradient(self.parameter_gradient(offset, accumulate), x, dy, dims)?;
         self.finish_gradient(offset, input * output, accumulate)?;
         let transpose = self.transpose(self.parameters.value(offset), input, output)?;
         self.mm(dx, dy, transpose, (rows, output, input))
@@ -554,23 +767,27 @@ impl Engine {
         let count = batch.rows * width;
         let previous = self.execution.output(message);
         let output = self.replay_input.as_ref().unwrap().ptr();
-        let normalized = self.activations.midpoint.ptr();
-        // SAFETY: each buffer covers the full batch at residual width. The
-        // attention block overwrites midpoint after the addition has read it.
+        // SAFETY: all buffers cover the active residual rows.
         unsafe {
-            self.norm.rms::<false, false>(
-                Grid::new(batch.rows as u32, 32),
-                normalized,
-                previous,
-                previous,
-                width as u32,
-                (width as f32).recip(),
-            )?;
+            let message = if self.milli.is_some() {
+                previous
+            } else {
+                let normalized = self.activations.midpoint.ptr();
+                self.norm.rms::<false, false, false>(
+                    warps(batch.rows),
+                    normalized,
+                    previous,
+                    previous,
+                    width as u32,
+                    (width as f32).recip(),
+                )?;
+                normalized
+            };
             self.norm.residual::<false>(
                 grid(count),
                 output,
                 x,
-                normalized,
+                message,
                 self.scale,
                 count as u32,
             )?;
@@ -578,19 +795,87 @@ impl Engine {
         Ok(output)
     }
 
+    fn ffn_input(&self) -> P {
+        if self.milli.is_some() {
+            self.activations.midpoint.ptr()
+        } else {
+            self.activations.ffn_input.ptr()
+        }
+    }
+
+    fn embedding(&self) -> P {
+        self.milli
+            .as_ref()
+            .map_or(self.parameters.values.ptr(), |table| table.rows.ptr())
+    }
+
+    fn copy_plane(&self, dst: P, src: P, count: u32) -> Result<()> {
+        // SAFETY: the caller supplies distinct buffers covering this plane.
+        unsafe {
+            self.norm
+                .residual::<true>(grid(count as usize), dst, src, src, 1.0, count)?;
+        }
+        Ok(())
+    }
+
+    fn attention_context(&self) -> P {
+        self.attention_norms
+            .context
+            .as_ref()
+            .map_or_else(|| self.activations.attention.output.ptr(), F::ptr)
+    }
+
     fn activate(&self, x: P, p: BlockWeights, batch: Batch) -> Result<()> {
         let rows = batch.rows;
         let w = self.config.width;
         let inner = self.config.inner_width();
-        let warp = Grid::new(rows as u32, 32);
+        let warp = warps(rows);
         let a = &self.activations;
         let branch = self.work.branch.ptr();
+        let norms = &self.attention_norms;
+        let inverse = (w as f32).recip();
+        let normalized_input = if let Some(input) = &norms.input {
+            let normalized = input.ptr();
+            // SAFETY: the input and destination cover the active rows.
+            unsafe {
+                self.norm
+                    .rms::<false, false, false>(warp, normalized, x, x, w as u32, inverse)?;
+            }
+            normalized
+        } else {
+            x
+        };
         self.mm(
             a.attention.qkv.ptr(),
-            x,
+            if norms.input_parts == 7 {
+                normalized_input
+            } else {
+                x
+            },
             self.parameters.value(p.qkv),
             (rows, w, 3 * w),
         )?;
+        if let Some((_, normalized_qkv)) = &norms.split_qkv {
+            let packed = 3 * rows * w;
+            self.mm(
+                normalized_qkv.ptr(),
+                normalized_input,
+                self.parameters.value(p.qkv),
+                (rows, w, 3 * w),
+            )?;
+            // SAFETY: each thread replaces only its own packed QKV element.
+            unsafe {
+                self.norm.qkv_inputs::<false>(
+                    grid(packed),
+                    a.attention.qkv.ptr(),
+                    a.attention.qkv.ptr(),
+                    normalized_qkv.ptr(),
+                    norms.input_parts,
+                    w as u32,
+                    packed as u32,
+                )?;
+            }
+        }
         let bias = self
             .relative
             .as_ref()
@@ -603,39 +888,103 @@ impl Engine {
             self.parameters.value(p.score_scales),
             bias,
         )?;
+        if let Some(context) = &norms.context {
+            let attended = a.attention.output.ptr();
+            // SAFETY: the source and destination cover the attention context rows.
+            unsafe {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    context.ptr(),
+                    attended,
+                    attended,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+        }
+        let attention_write = norms.write.as_ref().map_or(branch, F::ptr);
         self.mm(
-            branch,
-            a.attention.output.ptr(),
+            attention_write,
+            self.attention_context(),
             self.parameters.value(p.output),
             (rows, w, w),
         )?;
         // SAFETY: each operation writes distinct full rows, in the same stream.
         unsafe {
+            if norms.write.is_some() {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    branch,
+                    attention_write,
+                    attention_write,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+            let mut gain = self.scale;
+            if let Some(scaled) = &norms.scaled_write {
+                self.norm.residual::<true>(
+                    grid(rows * w),
+                    scaled.ptr(),
+                    branch,
+                    branch,
+                    gain,
+                    (rows * w) as u32,
+                )?;
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    branch,
+                    scaled.ptr(),
+                    scaled.ptr(),
+                    w as u32,
+                    inverse,
+                )?;
+                gain = 1.0;
+            }
+            let sum = norms.sum.as_ref().map_or_else(|| a.midpoint.ptr(), F::ptr);
             self.norm.residual::<false>(
                 grid(rows * w),
-                a.midpoint.ptr(),
-                x,
+                sum,
+                if norms.skip { normalized_input } else { x },
                 branch,
-                self.scale,
+                gain,
                 (rows * w) as u32,
             )?;
-            self.norm.rms::<false, false>(
-                warp,
-                a.ffn_input.ptr(),
-                a.midpoint.ptr(),
-                a.midpoint.ptr(),
-                w as u32,
-                (w as f32).recip(),
-            )?;
+            if norms.sum.is_some() {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    a.midpoint.ptr(),
+                    sum,
+                    sum,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+            if self.milli.is_none() {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    a.ffn_input.ptr(),
+                    a.midpoint.ptr(),
+                    a.midpoint.ptr(),
+                    w as u32,
+                    (w as f32).recip(),
+                )?;
+            }
         }
         self.mm(
             a.preactivation.ptr(),
-            a.ffn_input.ptr(),
+            self.ffn_input(),
             self.parameters.value(p.up),
             (rows, w, inner),
         )?;
         unsafe {
-            self.norm.rms::<false, true>(
+            let rms = if self.milli.is_some() {
+                kernels::device::Kernels::rms::<false, true, true>
+            } else {
+                kernels::device::Kernels::rms::<false, true, false>
+            };
+            rms(
+                &self.norm,
                 warp,
                 a.activated.ptr(),
                 a.preactivation.ptr(),
@@ -643,6 +992,62 @@ impl Engine {
                 inner as u32,
                 (inner as f32).recip(),
             )?;
+        }
+        Ok(())
+    }
+
+    fn attention_input_backward(
+        &self,
+        x: P,
+        offset: usize,
+        accumulate: bool,
+        rows: usize,
+    ) -> Result<()> {
+        let norms = &self.attention_norms;
+        let work = &self.work;
+        let width = self.config.width;
+        let dims = (rows, width, 3 * width);
+        let upstream = work.upstream.ptr();
+        let branch = work.branch.ptr();
+        let packed = work.qkv.ptr();
+        if norms.input_parts == 0 {
+            return self.linear_backward(upstream, packed, x, (offset, accumulate), dims);
+        }
+        let normalized = norms.input.as_ref().unwrap().ptr();
+        let (normalized_gradient, output) = if let Some((raw_grad, norm_grad)) = &norms.split_qkv {
+            let count = rows * 3 * width;
+            // SAFETY: both outputs cover the packed gradient and are disjoint.
+            unsafe {
+                self.norm.qkv_inputs::<true>(
+                    grid(count),
+                    packed,
+                    raw_grad.ptr(),
+                    norm_grad.ptr(),
+                    norms.input_parts,
+                    width as u32,
+                    count as u32,
+                )?;
+            }
+            self.linear_backward(upstream, raw_grad.ptr(), x, (offset, accumulate), dims)?;
+            self.linear_backward(branch, norm_grad.ptr(), normalized, (offset, true), dims)?;
+            (branch, work.matrix_input.ptr())
+        } else {
+            self.linear_backward(branch, packed, normalized, (offset, accumulate), dims)?;
+            (branch, upstream)
+        };
+        // SAFETY: each buffer covers the active residual rows.
+        unsafe {
+            self.norm.rms::<true, false, false>(
+                warps(rows),
+                output,
+                x,
+                normalized_gradient,
+                width as u32,
+                (width as f32).recip(),
+            )?;
+        }
+        if norms.split_qkv.is_some() {
+            self.add_gradient(upstream, output, rows * width)?;
         }
         Ok(())
     }
@@ -680,10 +1085,6 @@ impl Engine {
         }
         let rows = tokens.len();
         let shape = Batch { rows, length };
-        let w = c.width;
-        let warp = Grid::new(rows as u32, 32);
-        let count = (rows * w) as u32;
-        let inverse_w = (w as f32).recip();
         let normalizer = labels
             .iter()
             .filter(|&&id| (id as usize) < c.vocab)
@@ -714,17 +1115,56 @@ impl Engine {
             }
             _ => self.attention.prepare::<D>(length, frequencies, None)?,
         }
+        self.forward_staged(shape, normalizer, additions)?;
+        Ok(shape)
+    }
+
+    /// The forward pass after the tokens, the labels and the rotary table are on the GPU: kernels
+    /// and copies on the current stream alone, which a graph can capture where `additions` is
+    /// `None`.
+    fn forward_staged(
+        &mut self,
+        shape: Batch,
+        normalizer: f32,
+        additions: Option<&[f32]>,
+    ) -> Result<()> {
+        let c = self.config;
+        let Batch { rows, .. } = shape;
+        let w = c.width;
+        let warp = warps(rows);
+        let count = (rows * w) as u32;
+        let inverse_w = (w as f32).recip();
+        let length = shape.length;
         let mut x = self.embedded.ptr();
         // SAFETY: token indices are validated and every row fits the indicated buffer.
         unsafe {
+            if let Some(table) = &self.milli {
+                self.norm.rms::<false, false, false>(
+                    warps(c.vocab),
+                    table.rows.ptr(),
+                    self.parameters.values.ptr(),
+                    self.parameters.values.ptr(),
+                    w as u32,
+                    inverse_w,
+                )?;
+            }
             self.ops.embed(
                 grid(rows * w),
                 x,
-                self.parameters.values.ptr(),
+                self.embedding(),
                 self.inputs.ptr(),
                 w as u32,
                 count,
             )?;
+            if let Some(absolute) = self.parameters.absolute {
+                self.norm.add_position(
+                    grid(rows * w),
+                    x,
+                    self.parameters.value(absolute),
+                    (length * w) as u32,
+                    count,
+                )?;
+            }
         }
         if let Some(values) = additions {
             self.work
@@ -747,21 +1187,40 @@ impl Engine {
             )?;
             x = self.execution.output(i);
             unsafe {
+                let write = if self.milli.is_some() {
+                    let normalized = self.work.midpoint.ptr();
+                    self.norm.rms::<false, false, false>(
+                        warp, normalized, write, write, w as u32, inverse_w,
+                    )?;
+                    normalized
+                } else {
+                    write
+                };
                 self.norm.residual::<false>(
                     grid(rows * w),
                     x,
-                    self.activations.ffn_input.ptr(),
+                    self.ffn_input(),
                     write,
                     self.scale,
                     count,
                 )?;
             }
         }
-        unsafe {
-            self.norm
-                .rms::<false, false>(warp, self.hidden.ptr(), x, x, w as u32, inverse_w)?;
+        if self.milli.is_some() {
+            self.copy_plane(self.hidden.ptr(), x, count)?;
+        } else {
+            unsafe {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    self.hidden.ptr(),
+                    x,
+                    x,
+                    w as u32,
+                    inverse_w,
+                )?;
+            }
         }
-        let classifier = self.transpose(self.parameters.values.ptr(), c.vocab, w)?;
+        let classifier = self.transpose(self.embedding(), c.vocab, w)?;
         self.mm(
             self.logits.ptr(),
             self.hidden.ptr(),
@@ -781,7 +1240,7 @@ impl Engine {
                 normalizer,
             )?;
         }
-        Ok(shape)
+        Ok(())
     }
 
     pub fn forward(
@@ -856,12 +1315,15 @@ impl Engine {
         length: usize,
         yarn: Yarn,
     ) -> Result<()> {
-        if !self.position.learns_frequencies()
+        if !(self.position.learns_frequencies() || self.position == Position::Rope)
             || !yarn.temperature_coefficient.is_finite()
             || yarn.temperature_coefficient < 0.0
             || !yarn.logit_gain(length).is_finite()
         {
-            return Err("expected LeRoPE and a finite nonnegative YaRN coefficient".into());
+            return Err(
+                "expected full 1D rotary frequencies and a finite nonnegative YaRN coefficient"
+                    .into(),
+            );
         }
         self.forward_batch(
             tokens,
@@ -884,7 +1346,7 @@ impl Engine {
         let inner = c.inner_width();
         let count = (rows * w) as u32;
         let elementwise = grid(rows * w);
-        let warp = Grid::new(rows as u32, 32);
+        let warp = warps(rows);
         let inverse = (w as f32).recip();
         let work = &self.work;
         let a = &self.activations;
@@ -895,15 +1357,13 @@ impl Engine {
         let matrix_input = work.matrix_input.ptr();
         let midpoint = work.midpoint.ptr();
 
+        let table_gradient = self
+            .milli
+            .as_ref()
+            .map_or(p.gradient.ptr(), |table| table.gradient.ptr());
         let dl = self.logit_gradient.ptr();
-        let transposed = self.transpose(dl, rows, c.vocab)?;
-        self.mm(
-            p.gradient.ptr(),
-            transposed,
-            self.hidden.ptr(),
-            (c.vocab, rows, w),
-        )?;
-        self.mm(branch, dl, p.values.ptr(), (rows, c.vocab, w))?;
+        self.weight_gradient(table_gradient, dl, self.hidden.ptr(), (rows, c.vocab, w))?;
+        self.mm(branch, dl, self.embedding(), (rows, c.vocab, w))?;
         if let Some(gradient) = hidden_gradient {
             self.add_gradient(branch, gradient, rows * w)?;
         }
@@ -917,14 +1377,18 @@ impl Engine {
                 count,
                 (c.rows() * w) as u32,
             )?;
-            self.norm.rms::<true, false>(
-                warp,
-                self.execution.gradient(last),
-                self.execution.output(last),
-                branch,
-                w as u32,
-                inverse,
-            )?;
+            if self.milli.is_some() {
+                self.copy_plane(self.execution.gradient(last), branch, count)?;
+            } else {
+                self.norm.rms::<true, false, false>(
+                    warp,
+                    self.execution.gradient(last),
+                    self.execution.output(last),
+                    branch,
+                    w as u32,
+                    inverse,
+                )?;
+            }
         }
         for (level, &step) in self.execution.steps.iter().enumerate().rev() {
             let weights = self.blocks[step.layer];
@@ -942,16 +1406,39 @@ impl Engine {
                     count,
                 )?;
             }
+            let down_gradient = if self.milli.is_some() {
+                self.mm(
+                    midpoint,
+                    a.activated.ptr(),
+                    p.value(weights.down),
+                    (rows, inner, w),
+                )?;
+                // SAFETY: all three buffers cover the active residual rows.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp, upstream, midpoint, branch, w as u32, inverse,
+                    )?;
+                }
+                upstream
+            } else {
+                branch
+            };
             let activation_gradient = work.ffn_activation.ptr();
             self.linear_backward(
                 activation_gradient,
-                branch,
+                down_gradient,
                 a.activated.ptr(),
                 (weights.down, step.accumulate),
                 (rows, inner, w),
             )?;
             unsafe {
-                self.norm.rms::<true, true>(
+                let rms = if self.milli.is_some() {
+                    kernels::device::Kernels::rms::<true, true, true>
+                } else {
+                    kernels::device::Kernels::rms::<true, true, false>
+                };
+                rms(
+                    &self.norm,
                     warp,
                     work.preactivation.ptr(),
                     a.preactivation.ptr(),
@@ -963,41 +1450,99 @@ impl Engine {
             self.linear_backward(
                 matrix_input,
                 work.preactivation.ptr(),
-                a.ffn_input.ptr(),
+                self.ffn_input(),
                 (weights.up, step.accumulate),
                 (rows, w, inner),
             )?;
             unsafe {
                 self.ops
                     .add(elementwise, matrix_input, matrix_input, incoming, count)?;
-                self.norm.rms::<true, false>(
-                    warp,
-                    midpoint,
-                    a.midpoint.ptr(),
-                    matrix_input,
-                    w as u32,
-                    inverse,
-                )?;
+                if let Some(sum) = &self.attention_norms.sum {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        midpoint,
+                        sum.ptr(),
+                        matrix_input,
+                        w as u32,
+                        inverse,
+                    )?;
+                } else if self.milli.is_some() {
+                    self.copy_plane(midpoint, matrix_input, count)?;
+                } else {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        midpoint,
+                        a.midpoint.ptr(),
+                        matrix_input,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+                let attention_sum_grad = if let Some(scaled) = &self.attention_norms.scaled_write {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        scaled.ptr(),
+                        midpoint,
+                        w as u32,
+                        inverse,
+                    )?;
+                    upstream
+                } else {
+                    midpoint
+                };
                 self.norm.residual::<true>(
                     elementwise,
                     branch,
-                    midpoint,
-                    midpoint,
+                    attention_sum_grad,
+                    attention_sum_grad,
                     self.scale,
                     count,
                 )?;
             }
+            let attention_gradient = if let Some(write) = &self.attention_norms.write {
+                // SAFETY: the saved raw write and both gradient buffers cover every row.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        write.ptr(),
+                        branch,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+                upstream
+            } else {
+                branch
+            };
             self.linear_backward(
                 matrix_input,
-                branch,
-                a.attention.output.ptr(),
+                attention_gradient,
+                self.attention_context(),
                 (weights.output, step.accumulate),
                 (rows, w, w),
             )?;
+            let context_gradient = if self.attention_norms.context.is_some() {
+                // SAFETY: the attention output and both gradients cover the active rows.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        a.attention.output.ptr(),
+                        matrix_input,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+                upstream
+            } else {
+                matrix_input
+            };
             self.attention.backward(
                 &a.attention,
                 shape,
-                matrix_input,
+                context_gradient,
                 work.qkv.ptr(),
                 self.position
                     .learns_frequencies()
@@ -1008,13 +1553,7 @@ impl Engine {
                 },
             )?;
             self.finish_gradient(weights.score_scales, c.heads, step.accumulate)?;
-            self.linear_backward(
-                upstream,
-                work.qkv.ptr(),
-                x,
-                (weights.qkv, step.accumulate),
-                (rows, w, 3 * w),
-            )?;
+            self.attention_input_backward(x, weights.qkv, step.accumulate, rows)?;
             if let Some((relative, weights)) = self.relative.as_ref().zip(weights.relative) {
                 let dx = relative.backward(
                     self,
@@ -1026,13 +1565,22 @@ impl Engine {
                 )?;
                 self.add_gradient(upstream, dx, rows * w)?;
             }
-            self.add_gradient(upstream, midpoint, rows * w)?;
+            let skip_gradient = if self.attention_norms.skip {
+                // SAFETY: the input and both gradient buffers cover the active rows.
+                unsafe {
+                    self.norm
+                        .rms::<true, false, false>(warp, branch, x, midpoint, w as u32, inverse)?;
+                }
+                branch
+            } else {
+                midpoint
+            };
+            self.add_gradient(upstream, skip_gradient, rows * w)?;
             if let Some(input) = step.input {
                 self.add_gradient(self.execution.gradient(input), upstream, rows * w)?;
             }
             if let Some(message) = step.message {
                 // SAFETY: upstream and both scratch buffers cover all rows.
-                // The message sees the residual scale followed by the RMS adjoint.
                 unsafe {
                     self.norm.residual::<true>(
                         elementwise,
@@ -1042,29 +1590,57 @@ impl Engine {
                         self.scale,
                         count,
                     )?;
-                    self.norm.rms::<true, false>(
-                        warp,
-                        midpoint,
-                        self.execution.output(message),
-                        branch,
-                        w as u32,
-                        inverse,
-                    )?;
+                    if self.milli.is_none() {
+                        self.norm.rms::<true, false, false>(
+                            warp,
+                            midpoint,
+                            self.execution.output(message),
+                            branch,
+                            w as u32,
+                            inverse,
+                        )?;
+                    }
                 }
-                self.add_gradient(self.execution.gradient(message), midpoint, rows * w)?;
+                let message_gradient = if self.milli.is_some() {
+                    branch
+                } else {
+                    midpoint
+                };
+                self.add_gradient(self.execution.gradient(message), message_gradient, rows * w)?;
             }
         }
         // SAFETY: input-lookup gradients accumulate into the tied embedding gradient.
         unsafe {
             self.ops.embed_bwd(
                 grid(c.vocab * w),
-                p.gradient.ptr(),
+                table_gradient,
                 upstream,
                 self.inputs.ptr(),
                 w as u32,
                 c.vocab as u32,
                 rows as u32,
             )?;
+            if self.milli.is_some() {
+                self.norm.rms::<true, false, false>(
+                    warps(c.vocab),
+                    p.gradient.ptr(),
+                    p.values.ptr(),
+                    table_gradient,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+            if let Some(absolute) = p.absolute {
+                let parameters = c.max_length * w;
+                self.norm.position_backward(
+                    grid(parameters),
+                    p.grad(absolute),
+                    upstream,
+                    (shape.length * w) as u32,
+                    count,
+                    parameters as u32,
+                )?;
+            }
         }
         Ok(())
     }
@@ -1131,6 +1707,15 @@ impl Engine {
     }
 
     fn adamw(&mut self, step: u32, rate: f32) -> Result<()> {
+        if self.adamw_with_profile::<false>(step, rate)? {
+            Ok(())
+        } else {
+            Err(format!("nonfinite frequency gradient at update {step}").into())
+        }
+    }
+
+    /// Return false before modifying the weights if the frequency gradient is nonfinite.
+    fn adamw_with_profile<const FAST: bool>(&mut self, step: u32, rate: f32) -> Result<bool> {
         let alpha = self.frequency_offsets();
         if self.position == Position::LeRope {
             // LeRoPE §3.1 uses a separate clipping group without weight decay.
@@ -1142,7 +1727,7 @@ impl Engine {
                 .sum::<f64>()
                 .sqrt();
             if !norm.is_finite() {
-                return Err(format!("nonfinite frequency gradient at update {step}").into());
+                return Ok(false);
             }
             if norm > 1.0 {
                 gradient.iter_mut().for_each(|g| *g /= norm as f32);
@@ -1151,12 +1736,11 @@ impl Engine {
         }
         let p = &self.parameters;
         let count = p.values.len();
-        let correction1 = (1.0 - training::BETA1.powf(f64::from(step))) as f32;
-        let correction2 = (1.0 - training::BETA2.powf(f64::from(step))).sqrt() as f32;
+        let [correction1, correction2] = adamw_corrections::<FAST>(step);
         let update = |range: std::ops::Range<usize>, decay| -> Result<()> {
             // SAFETY: the parameter, gradient and moment slices have equal length.
             unsafe {
-                self.norm.adamw(
+                self.norm.adamw::<FAST>(
                     grid(range.len()),
                     p.value(range.start),
                     p.first.at(range.start).unwrap(),
@@ -1172,14 +1756,15 @@ impl Engine {
             Ok(())
         };
         if self.position == Position::Capri {
-            return update(0..count, training::DECAY);
+            update(0..count, training::DECAY)?;
+            return Ok(true);
         }
         update(0..alpha.start, training::DECAY)?;
         update(alpha.end..count, training::DECAY)?;
         if self.position == Position::LeRope {
             update(alpha, 0.0)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn mean_loss(&self, labels: &[u32]) -> Result<f64> {

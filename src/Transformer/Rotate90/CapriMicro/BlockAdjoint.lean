@@ -24,9 +24,39 @@ variable {C H : Type*} [Fintype C] [Fintype H]
 noncomputable def downCotangent (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) : C → ℝ :=
   rmsTangent (dense w.down (downInput w x)) (fun i => gain * u i)
 
+/-- Cotangent arriving at ReLU before the strict-positive mask is applied. -/
+noncomputable def reluIncomingCotangent (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) : H → ℝ :=
+  rmsTangent (rectified w x) (denseAdjoint w.down (downCotangent gain w x u))
+
 noncomputable def upCotangent (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) : H → ℝ :=
-  let v := rmsTangent (rectified w x) (denseAdjoint w.down (downCotangent gain w x u))
-  fun j => reluTangent (dense w.up x j) (v j)
+  fun j => reluTangent (dense w.up x j) (reluIncomingCotangent gain w x u j)
+
+/-- At a tied ReLU, the coordinate of its rectified vector is zero.
+The RMS pullback's coupling term then vanishes at that coordinate. -/
+theorem reluIncomingCotangent_eq_of_tie (gain : ℝ) (w : ProjectedLayer C H)
+    (x u : C → ℝ) (j : H) (htie : dense w.up x j = 0) :
+    reluIncomingCotangent gain w x u j =
+      denseAdjoint w.down (downCotangent gain w x u) j / rmsDivisor (rectified w x) := by
+  have hzero : rectified w x j = 0 := by
+    simp only [rectified, htie, max_self]
+  simp only [reluIncomingCotangent, rmsTangent, rmsNorm, rmsDivisor, hzero, zero_div, zero_mul, sub_zero]
+
+/-- At a tie the exact zero-cotangent test is orthogonality of the
+outgoing Down row to the cotangent of the Down map. -/
+theorem reluIncomingCotangent_zero_iff_of_tie (gain : ℝ) (w : ProjectedLayer C H)
+    (x u : C → ℝ) (j : H) (htie : dense w.up x j = 0) :
+    reluIncomingCotangent gain w x u j = 0 ↔
+      denseAdjoint w.down (downCotangent gain w x u) j = 0 := by
+  rw [reluIncomingCotangent_eq_of_tie gain w x u j htie, div_eq_zero_iff]
+  simp only [(rmsDivisor_pos _).ne', or_false]
+
+/-- A tied gate with a zero outgoing Down row has zero incoming cotangent
+for every cotangent supplied by the remaining stack. -/
+theorem reluIncomingCotangent_eq_zero_of_tie_of_down_zero (gain : ℝ) (w : ProjectedLayer C H)
+    (x u : C → ℝ) (j : H) (htie : dense w.up x j = 0) (hdown : ∀ i, w.down j i = 0) :
+    reluIncomingCotangent gain w x u j = 0 := by
+  rw [reluIncomingCotangent_zero_iff_of_tie gain w x u j htie]
+  simp only [denseAdjoint, hdown, zero_mul, Finset.sum_const_zero]
 
 /-- The reverse update on the skip state and both trainable matrices. -/
 structure BlockPullback (C H : Type*) where
@@ -34,13 +64,17 @@ structure BlockPullback (C H : Type*) where
   up : C → H → ℝ
   down : H → C → ℝ
 
-noncomputable def blockPullback (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) :
-    BlockPullback C H :=
-  let gUp := upCotangent gain w x u
+/-- Assemble the three cotangents from the value passed by the ReLU mask. -/
+noncomputable def blockPullbackFromUp (gain : ℝ) (w : ProjectedLayer C H)
+    (x u : C → ℝ) (gUp : H → ℝ) : BlockPullback C H :=
   let gDown := downCotangent gain w x u
   ⟨fun i => u i + denseAdjoint w.up gUp i,
     fun i j => x i * gUp j,
     fun j i => downInput w x j * gDown i⟩
+
+noncomputable def blockPullback (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) :
+    BlockPullback C H :=
+  blockPullbackFromUp gain w x u (upCotangent gain w x u)
 
 /-- Bounds per unit of incoming cotangent, using the two realized divisors. -/
 noncomputable def downFactor (gain : ℝ) (w : ProjectedLayer C H) (x : C → ℝ) : ℝ :=
@@ -116,5 +150,9 @@ theorem blockPullback_bounds (gain : ℝ) (w : ProjectedLayer C H) (x u : C → 
 example (gain : ℝ) (w : ProjectedLayer (Fin 32) (Fin 64)) (x u : Fin 32 → ℝ) :
     l2 (blockPullback gain w x u).input ≤ blockAmplification gain w x * l2 u :=
   (blockPullback_bounds gain w x u).1
+
+example (x u : Fin 1 → ℝ) : reluIncomingCotangent 1
+    (⟨fun _ _ => 0, fun _ _ => 0⟩ : ProjectedLayer (Fin 1) (Fin 1)) x u 0 = 0 :=
+  reluIncomingCotangent_eq_zero_of_tie_of_down_zero 1 _ x u 0 (by simp [dense]) (fun _ => rfl)
 
 end Transformer.Rotate90.CapriMicro.CapriNorm

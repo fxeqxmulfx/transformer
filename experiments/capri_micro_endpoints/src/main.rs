@@ -25,12 +25,12 @@ fn threads() -> usize {
     std::env::var("THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(16)
 }
 
-/// AdamW's `ε`, `10⁻⁸` as in `divisionAdamWStep`; `EPS` overrides it to compare other runs.
+/// AdamW's `ε`, `10⁻⁸` as in `divisionAdamWSeed11Step`; `EPS` overrides it to compare other runs.
 fn adam_eps() -> f64 {
     std::env::var("EPS").ok().and_then(|e| e.parse().ok()).unwrap_or(1e-8)
 }
 
-/// The rate of `divisionAdamWRate` at the one-based update `step`, which the tests compare with
+/// The rate of `divisionAdamWSeed11Rate` at the one-based update `step`, which the tests compare with
 /// the `anneal:40,400,0.02,0.03` trial.
 #[cfg(test)]
 fn adamw_rate(step: usize) -> f64 {
@@ -137,7 +137,7 @@ fn report(log: &mut impl Write, prefix: String, loss: f64, w: &[f64], train: &[R
 }
 
 /// Seeded minibatch AdamW for `10 · EPOCHS` updates of the `anneal` trial; save each epoch from 140
-/// on. Seed 11 with `anneal:40,400,0.02,0.03` is `divisionAdamWRun`.
+/// on. Seed 11 with `anneal:40,400,0.02,0.03` is `divisionAdamWSeed11Run`.
 fn adamw(out: &str, seed: u32, trial: &search::Trial) -> Result<()> {
     let (train, heldout) = data::split(seed);
     let rows = triples(&train);

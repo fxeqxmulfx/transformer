@@ -2979,6 +2979,32 @@ update; which of the points of statement 1 a run reaches, and what replaces M fo
 real network (normalizations, SiLU, attention), to which statement 1 applies as to every
 model with a continuous gradient, and for which nothing about M is proved.
 
+Variable rates give a balance over windows even when the minibatch gradients keep changing.
+Write `ηₜ` for the learning rate, `dₜ` for the adaptive direction computed with the two actual
+buffers and bias corrections, and `λ` for the decay. Over updates `s,…,s+k−1`, the sum of
+`ηₜ(λ pₜ + dₜ)` is exactly `pₛ − pₛ₊ₖ`. If the parameters in that window lie within `r` of
+`θ` and the rates have positive total `S`, the rate-weighted mean of `dₜ` differs from
+`−λθ` by at most `2r/S + |λ|r`. Thus a convergent run must satisfy the balance uniformly
+on late windows with `S ≥ 1`. With infinite total learning rate such windows exist in every
+tail. The balance concerns the adaptive directions of the minibatches in their actual order.
+[Lean window estimate](../src/Transformer/Grokking/AdamW/WindowBalance.lean)
+
+If the actual gradients converge to a common value `g` as well, positive decoupled decay
+forces the parameter itself to converge to `−g/(λ (|g|+ε))`. This holds for nonnegative
+rates with infinite sum and `ηₜλ ≤ 1`, including rates that tend to zero. The estimate
+still requires a common gradient limit. For reshuffled minibatches that keep giving
+different gradients near a given parameter, the window balance gives a necessary condition.
+[Lean convergence theorem](../src/Transformer/Grokking/AdamW/ScheduledConvergence.lean)
+
+In the scalar least-squares quotient readout, the gradient on a minibatch is
+the coordinate error times the batch curvature. The curvature is bounded, so convergence
+to the exact target would send the gradient to zero for every batch stream. The theorem
+above would then send the coordinate itself to zero. Positive decay therefore rules
+out convergence to a nonzero exact target when the rates have infinite sum, even when
+they tend to zero. A classification result for this model would need a margin at its
+learned coordinates.
+[Lean quotient-coordinate obstruction](../src/Transformer/Grokking/FiniteRecovery/PrimeDivision/AdamWReadout.lean)
+
 ### WD14. Exceptional starts: a run does not raise the rank of its stack
 
 WD10 leaves an exceptional null set of starts at the widths `min(m, n) ≤ k < m + n`, and
@@ -5559,12 +5585,16 @@ The Lean statements are in
 [`FactorizedResidual.lean`](../src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)
 and [`DivisionFeature.lean`](../src/Transformer/Rotate90/CapriMicro/DivisionFeature.lean).
 
-#### Minibatch AdamW on the division table
+#### Minibatch AdamW on the same split
 
 The W16/D4/FFN16 mask-675 run at seed 17 first answered all 4,656 held-out
 divisions at epoch 152 on the GPU. Its AdamW trial used the same seed for the
 weights, split and training order. The rate warmed up for 20 updates to 0.2,
-then followed a cosine to zero at update 2,000, with decoupled decay 0.01.
+then followed a cosine to zero at update 2,000. The moments started at zero
+and used betas 0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled
+decay 0.01 on every weight. The saved row in
+`runs/capri-micro-sizes/w16-d4-ffn16-short.csv` has `last_epoch=152`, so that
+record gives no measurement at update 2,000.
 [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
 That result does not survive exact arithmetic. At every epoch from 152
@@ -5595,7 +5625,7 @@ of 48.
    epochs through epoch 400 using the same learning-rate budget.
 2. Follow the seeded sampler and scalar AdamW recurrence in Lean, using
    the mean of the mask-675 cross-entropy gradients in each minibatch.
-   `divisionAdamWRun` retains both moments and the clock across epochs.
+   `divisionAdamWSeed11Run` retains both moments and the clock across epochs.
 3. Certify an endpoint from the initial state. The epoch-255 conjecture
    asks for a strictly positive held-out margin at update 2,550. The
    spectral endpoint conjecture asks for an epoch from 255 through 400 at
@@ -5612,6 +5642,539 @@ numerical evidence supports the epoch-255 conjecture and is against the
 spectral one. Settling either in Lean needs a certified replay of 2,550
 or more exact-real updates.
 [Endpoint replays](../experiments/capri_micro_endpoints/README.md)
+
+The continuation results below concern `divisionAdamWRun`, the `anneal:20,200` schedule
+of the GPU run, with seed 17 unless stated. The seed-11 run of the endpoint conjectures
+above is `divisionAdamWSeed11Run`.
+
+After update 2,000, continue the exact run with rate `c 2⁻ᵗ` at continuation
+step `t`, where `0 < c ≤ 1`. The sampler always supplies the next batch.
+The native direction has absolute value below 1.7 in each weight coordinate.
+The original run and its continuations therefore stay inside the sup-norm
+bound `B = max(‖w₀‖∞, 170)`, where `w₀` is the initialized weight vector.
+Every continuation has a limit within `2c (B/100 + 1.7)` of the weights at
+update 2,000. This estimate uses both retained buffers and the same clock.
+[Lean trajectory bound](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean)
+
+The convergence argument also applies to seed 11 with its own initialized
+weights, split and minibatch order. It preserves that run’s moments and
+clock through the same update-2,000 boundary, and supplies a convergent
+positive-rate tail with arbitrarily small total weight displacement.
+
+The two strict unit budgets and positive held-out margin define an open
+set of weights. For the nuclear budget, translate each completion by the
+change in the observed features, zero elsewhere, and use the triangle
+inequality. The bound applies uniformly to every competitor. A terminal
+point in this open set admits a sufficiently small positive continuation
+whose limit satisfies all three conditions. Establishing the strict
+conditions on update 2,000 is still open. The finite checkpoint conjecture
+allows an earlier epoch and non-strict spectral inequalities.
+[Lean stability result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean)
+
+The geometric tail can start after any finite sequence of positive
+continuation rates beyond update 2,000. At the reached weights `wₙ`,
+the same bound uses `B = max(‖wₙ‖∞, 170)`. Earlier rates may be arbitrarily
+large. The direction estimate uses both moment histories from seed 17,
+so the proof never restarts the optimizer at the new anchor. Once a
+finite continuation reaches the strict region, the geometric tail
+tends to a point within that region. Conversely, any continuation whose
+limit is in that region reaches it after finitely many updates.
+[Lean continuation result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWReachability.lean)
+
+At zero continuation rate the sampler and the two moments keep advancing
+at the weights from update 2,000. After `n` updates the two inherited
+buffers contribute `0.9ⁿ m₀` and `0.98ⁿ v₀`. The other terms are the
+exponential averages of the newly scheduled minibatch gradients and
+their squares, evaluated at those fixed weights. Bias correction uses
+the retained clock. The next step has weights `w₀ − η (0.01 w₀ + dₙ)`,
+where `dₙ` uses those moments and the next scheduled minibatch. At
+`η = 100` the direct old-weight term cancels.
+
+If this affine ray enters the strict region, local continuity of the
+native gradients of the first `n + 1` batches at `w₀` lets us replace
+the zero rates with positive ones and then append a convergent tail.
+[Lean frozen-moment criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFrozen.lean)
+
+It is enough that each Up preactivation of those batches be nonzero at
+`w₀`. The forward states are continuous. Each such ReLU keeps its sign
+near `w₀`, and every native RMS adjoint has a positive divisor. Reversing
+the stack preserves continuity through both operands and the tied
+readout, and averaging gives the actual minibatch gradient.
+For a jump on the very first update, the rate is positive from the
+start and the geometric tail needs only membership in the strict region.
+Neither a suitable ray nor the nonzero-preactivation condition for a
+frozen wait has been established at the exact seed-17 endpoint.
+[Lean preactivation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
+
+The specified phase probe exists. The residue 5 has order 96, and
+sending its powers to the corresponding 96th roots of unity defines
+the injective character with `χ(5) = exp(2πi/96)`. The ideal feature
+table has nuclear norm 96, with a zero numerator row and unit moduli
+everywhere else.
+[Lean character construction](../src/Transformer/Rotate90/CapriMicro/DivisionCharacter.lean)
+
+If the observed mask contains a matching `M` from all 96 columns
+to distinct nonzero numerators, put the ideal phases on that matching.
+The resulting rectangular matrix has orthonormal columns, so its
+real pairing lower-bounds the nuclear norm of every completion of
+the learned features. Writing `L(a,b)` for the row cross-entropy, the
+nuclear excess is at most
+`√(384 Σ_full L(a,b)²) + 2 Σ_M L(a,b)`.
+A value strictly below one also implies the strict training code
+budget and a positive held-out margin. Applied to the affine ray
+at update 2,001, this gives a sufficient scalar inequality in the
+first continuation rate.
+[Lean scalar criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingLoss.lean)
+
+The kernel verifies the matching condition for the exact seed-17
+training split. Pull the selection bits back through the source
+shuffle, then partition the 96 columns into 16 groups of six.
+Each nonzero row and each column have at least 32 neighbors, and
+the union of the neighbors of each triple in one group has size
+at least 64. Sets of at most 32 columns have enough neighbors by
+the column degree bound. Sets of more than 64 meet every nonzero
+row by the row degree bound. Each intermediate set puts three
+columns in one group. Hall's theorem gives the matching, which
+also applies to the retained split at update 2,000.
+[Lean matching theorem](../src/Transformer/Rotate90/CapriMicro/DivisionSeed17Matching.lean)
+
+Cauchy-Schwarz then gives a sufficient criterion free of the choice
+of matching. If a positive first continuation rate produces
+`Σ_full L(a,b)² < 1/1536`, the resulting geometric continuation
+has a limit satisfying the three strict conditions. The rate
+inequality for the actual seed-17 trajectory remains open.
+[Lean squared-loss threshold](../src/Transformer/Rotate90/CapriMicro/DivisionSeed17Loss.lean)
+
+The squared loss on the first-step ray has a right derivative at
+every rate. If a ReLU preactivation vanishes, pass through the
+positive part of the incoming tangent. The two RMS normalizations
+use their symmetric tangents, and the tied table contributes
+through both operands and through the readout. With logits `z`,
+probabilities `p`, correct label `y` and right tangents `z′`,
+the row loss has rate `Σ_q p_q z′_q − z′_y`. Its square has that
+rate multiplied by twice the row loss. The tangents use the
+velocity of the actual retained AdamW update including decay.
+
+Write `F(η)` for the resulting full squared loss. If its right
+derivative is at most `−d` on `[0,h)`, then
+`F(h) ≤ F(0) − d h` even with ReLU crossings. A bound
+`F(0) − d h < 1/1536` with `h > 0` suffices for the strict
+continuation limit. The signed derivative estimate on a usable
+interval remains open for seed 17.
+[Lean right-derivative criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLossRightTangent.lean)
+
+A direct Taylor estimate replaces the bound on all the slopes in
+an interval. Fix a trial rate `h > 0`. Start with the exact state at
+update 2,000 and the velocity from the retained AdamW direction. For
+each scalar in the forward pass, propagate its value at zero, its
+right slope and a bound on the absolute error divided by `t²` for
+`0 < t ≤ h`. If a ReLU has base preactivation `p ≠ 0` and initial
+slope `d`, its affine part costs an extra `d²/(4 |p|)` only when
+it crosses zero before `h`. At `p = 0` the affine part is exact on
+the right. The error already present in the preactivation passes
+through by the Lipschitz bound. Each RMS reciprocal uses a positive
+floor computed from its radicand at zero, its drift and epsilon.
+[Lean logit bound](../src/Transformer/Rotate90/CapriMicro/RateLogitExpansion.lean)
+
+The same data bound the changes in each wrong logit relative to
+the correct logit. The exponential remainder is weighted by the
+initial class probabilities. The correct class contributes zero
+because its relative logit is identically zero. Summing the squared
+row losses gives `F(t) ≤ F(0) + t F′₊(0) + t² C(h)` on `[0,h]`,
+where the formula for `C(h)` uses only the terminal state, the
+first-step direction and `h`. A value below `1/1536` at `t = h`
+suffices for the strict limit. No rate satisfying that numerical
+inequality has been established for seed 17.
+[Lean finite-step criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSquaredRateBound.lean)
+
+The squared-loss threshold charges a change in every phase magnitude
+even when the entire table has one common scale. Let `X` be the softmax
+character expectation and `K` the ideal division table. Take `ρ` to be
+the mean of the 96 magnitudes `|X(r(b),b)|` on an observed matching.
+Using the actual phase of each matched entry in the matching contraction
+gives `‖Y‖_S1 ≥ 96ρ` for every completion `Y`. The reference `ρ K` has
+nuclear norm `96ρ`, and the rank of the residual is at most 96. Thus
+`‖X‖_S1 ≤ ‖Y‖_S1 + √(96 ‖X − ρ K‖_F²)`. The reference may have different
+observed entries from `X`.
+
+If `‖X − ρ K‖_F² < 1/96` and `|ρ − 1| ≤ 1/100`, the training code
+error is below `2/96 + 2·4656/100² < 1`. A held-out row-loss cap below
+`log 2` then supplies the positive margin. At a positive first
+continuation rate these estimates suffice for the same geometric limit.
+[Lean centered criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCenteredContinuation.lean)
+
+For an explicit table of logits, give the correct class score `log 9604`
+and the other 96 classes score zero. The probabilities are a uniform
+background of `1/9700` per class plus `99/100` on the correct class.
+The nontrivial multiplicative character sums to zero against the
+background, so `X = (99/100) K`. Its centered residual vanishes and
+every logit margin is positive. Its full squared cross-entropy is
+above `9/10`, since each row has loss at least `96/9700`. This is an
+example at the level of logit tables. The centered bounds at a rate
+reached from the exact seed-17 weights remain open.
+[Lean logit example](../src/Transformer/Rotate90/CapriMicro/DivisionCenteredExample.lean)
+
+The first-step rate expansion also applies to the complex phase table.
+For one row let `p_q` be the original probabilities, `c_q = χ(q)`,
+`X₀ = Σ_q p_q c_q`, and `d_q` the right slope of the logit for `q`
+relative to the correct class `y`. The linear phase change is
+`V = Σ_q p_q d_q (c_q − X₀)`. The subtraction of the old mean comes
+from renormalizing the probabilities. The correct-class exponential
+change equals one, so the normalization factor stays at least `p_y > 0`.
+If `E_q` bounds the quadratic error of each exponential change up to
+rate `h`, the entrywise phase error at rate `t ∈ [0,h]` is at most
+`t² C`, with
+`C = (Σ_q p_q E_q |c_q − X₀| + |V| Σ_q p_q (|d_q| + h E_q)) / p_y`.
+[Lean phase expansion](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRate.lean)
+
+At the first positive rate `h`, let `P = X₀ + hV` be the predicted
+phase table. Each matched magnitude is at least `|P_ab| − h² C_ab`.
+Their average gives a reference scale `ρ`; every completion costs at
+least `96ρ`. The squared residual is at most
+`Σ_ab (|P_ab − ρ K_ab| + h² C_ab)²`. If this is below `1/96` and
+`|ρ − 1| ≤ 1/100`, the two unit budgets hold strictly. For the margin,
+use the upper Taylor bound on each wrong-minus-correct logit gap.
+A common negative upper bound on the held-out gaps gives the margin
+and the geometric continuation. The estimates use the retained AdamW
+direction and the boundary state. Their validity for any specific
+positive rate of the seed-17 continuation remains open.
+[Lean continuation from the phase prediction](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRay.lean)
+
+Several native batches can contribute to the first-order displacement.
+Choose nonnegative coefficients `α_k` for a finite prefix of length `N`
+and use rate `s(α_k + s)` at step `k`, with `s > 0`. At `s = 0` the
+weights remain at update 2,000 while the sampler, clock and buffers
+advance. Let `v_k` be the weight velocity of that next frozen step,
+including decoupled decay. The actual weights reached at step `N` have
+derivative `Σ_{k<N} α_k v_k` at `s = 0`. Each update is its rate times a
+continuous velocity near the frozen path. Since the rate vanishes at
+zero, only the value of that velocity at zero contributes to first
+order. Later batches need local gradient continuity, for which nonzero
+realized Up preactivations suffice. The first minibatch is always
+evaluated at the same weights. Even a zero coefficient gives a positive
+rate through the quadratic term.
+[Lean prefix tangent](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixTangent.lean)
+
+If the two spectral bounds already hold strictly and every held-out
+correct-minus-competitor gap is nonnegative, it suffices for the joint
+weight tangent to give positive right slopes at the zero gaps. Positive
+gaps persist, and there are finitely many gaps, so a small positive
+`s` gives a common positive margin while preserving both spectral
+budgets. The final forward pass uses its right tangent at ReLU ties
+as well. A geometric tail preserves the whole finite positive prefix.
+The spectral bounds, gate conditions and choice of coefficients for
+the actual seed-17 checkpoint have not been established.
+[Lean prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixMargin.lean)
+
+The reference shuffle preserves the training permutation. At frozen
+weights, summing the ten batch gradients with weights equal to their
+lengths gives exactly the full observed gradient sum. Let `G` denote
+the full training mean on one coordinate, `g_s` the short batch mean,
+`g_l` the mean of the nine long batches, and `m_in, m_out` the first
+moments at the epoch endpoints. Averaging the ten inserted first moments
+gives exactly
+`G + (87/970)(g_s − g_l) + (9/10)(m_in − m_out)`.
+The coefficient `87/970 = 1/10 − 48/4656` comes from weighting the short
+batch by its step count. The first-moment recurrence telescopes with
+`β₁/(1 − β₁) = 9`.
+
+For the actual native velocity, the preconditioned full gradient, the
+two corrections above and the decay are accompanied by the term from
+changing denominators. With reference divisor `D > 0`, this term uses
+the mean of `m_{k+1}(1/D_k − 1/D)`, where `D_k` includes both bias
+corrections, the second moment and epsilon. The average velocity is
+the prefix tangent obtained by giving those ten steps coefficient
+`1/10` and earlier steps coefficient zero.
+[Lean epoch balance](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochBalance.lean)
+
+The batch sizes and betas alone permit even a reversed sign on every
+step. In a scalar gradient stream, let each long batch supply `+1` and
+the short batch supply `−20`. The sample-weighted mean is `76/97 > 0`.
+At parameter zero, one zero-rate insertion of `−20` gives the initial
+first moment `−2`. After up to nine positive batches it is at most
+`1 − 3(9/10)^9 < 0`, and the short batch returns it below `−2`.
+The bias correction and RMS denominator are positive at every step,
+so each native weight velocity is positive at these frozen weights.
+Every nonnegative combination of the velocities is nonnegative as
+well. This is a scalar prescribed-gradient example. The signs and
+correction magnitudes at the exact Capri Micro checkpoint remain open.
+[Lean scalar example](../src/Transformer/Rotate90/CapriMicro/DivisionEpochAlignmentExample.lean)
+
+A window of `E` full epochs keeps a single moment boundary correction,
+`9(m_in − m_out)/(10 E)`. The other raw first-moment correction is
+`(29/320)(mean_short − G)`. At frozen weights, let `p_a` be the relative
+frequency of training position `a` in the short batches in this window.
+Then `mean_short − G = Σ_a (p_a − 1/4656)(g_a − G)` coordinatewise.
+Cauchy–Schwarz bounds its absolute value by `D σ`, where `D` is the
+normalized Euclidean frequency discrepancy and `σ` is the standard
+deviation of the row gradients. Integer counts give the universal
+lower bound `D² ≥ 97/E − 1`. The average actual velocity over the same
+window also has an explicit error term for changes in the denominators.
+[Lean multi-epoch bound](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochAverage.lean)
+
+The source sampler diagnostic after the 2,000 updates gives `D ≈ 1.005`
+for the first 97 continuation epochs and `D ≈ 0.318` for the first 970.
+After those longer 970 epochs, every position has appeared in a short
+batch. These counts identify the sampler contribution. The frozen
+gradient deviation and denominator bounds at the actual seed-17
+checkpoint still need estimates.
+[Reproduction and counts](../experiments/rotate90_analytic/README.md#how-evenly-does-the-short-batch-visit-the-training-half)
+
+The denominator correction can also be estimated without unfolding the
+optimizer's history. In one coordinate, take any positive reference
+mean square `S`, set `R = √S + ε`, and let `g_k` be the frozen batch
+gradient at continuation index `k`. Write `v_t` for the retained second
+moment and `δ_t = v_t − (1 − β₂^(2000+t)) S`. The latter follows the
+second-moment recursion with input `g_k² − S`. Summing its absolute
+values gives `Σ_{t=1}^T |δ_t| ≤ 49 |δ_0| + Σ_{k<T} |g_k² − S|`.
+
+For each step, its contribution to the earlier correction satisfies
+`|m| |1/D − 1/R| = |m/D| |D − R|/R`. The initialized native
+history bounds `|m/D|` by 1.7. The RMS difference is bounded using
+`|√x − √S|/(√S + ε) ≤ |x − S|/S`. Thus the mean correction over
+`T` steps is at most
+
+```text
+(1.7 / T) * ((49 |δ_0| + Σ_{k<T} |g_k² − S|) / ((1 − β₂^2001) S)
+             + 10 β₁^2001).
+```
+
+The inherited variance and the first-moment clock correction contribute
+terms proportional to `1/T`. The relative dispersion of the squared
+batch gradients can persist in a long window.
+[Lean normalization estimate](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenNormalization.lean)
+
+Each squared centered batch mean is bounded by the mean of the squared
+centered row gradients in that batch. Across a full epoch, a long-batch
+row has weight `1/512` before dividing by the number of batches. A
+short-batch row gets the additional weight `1/48 − 1/512`. If every
+short-batch frequency is at most `κ/4656`, this bounds the average
+squared deviation of the batch gradients from their training mean `G`
+by `V = ((291 + 29 κ)/320) σ²`. At 970 epochs the Rust sampler gives
+`κ = 24/10`, so `V = 1.126875 σ²`. For any permutations, a row can
+occupy the short batch at most once per epoch, giving the unconditional
+choice `κ = 97` and the bound `V = 9.7 σ²`.
+
+Expanding `g_k² − S = (G² − S) + 2G(g_k − G) + (g_k − G)²`
+and applying Cauchy–Schwarz to the linear term bounds the mean
+absolute deviation by `|G² − S| + 2 |G| √V + V`. This turns the
+normalization budget into a bound in terms of the row gradients and
+retained variance at update 2000, together with the sampler's visit cap.
+For `G ≠ 0`, taking `S = G²` makes the bound depend on the ratio of
+row dispersion to `|G|`. The seed-17 checkpoint still needs estimates
+strong enough to show that a continuation reaches the code, nuclear and
+held-out margin thresholds together.
+[Lean bound from row gradients](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenSquareDispersion.lean)
+
+The coordinate errors of this approximate weight direction can be
+propagated through the actual mask-675 forward tangent. Each dense
+map and RMSNorm uses the absolute coefficients of its Jacobian at
+the fixed base weights. A strictly negative ReLU input suppresses the
+error. At a tied input the right tangent applies `max(0, d)` to the
+input slope `d`, which changes by at most the input slope error.
+The rotation exchanges the corresponding coordinate bounds for the
+second operand, and the embedding bound also enters the tied readout.
+[Lean forward tangent bounds](../src/Transformer/Rotate90/CapriMicro/RowTangentError.lean)
+
+For one cell with softmax probabilities `p_q` and phase expectation
+`X`, the phase slope is `Σ_q p_q dz_q (χ(q) − X)`, where `dz_q`
+is the right logit slope. Logit error bounds `e_q` therefore give
+the phase slope error bound `Σ_q p_q e_q |χ(q) − X|`.
+For a held-out comparison, the error in the hidden tangent is
+weighted by the difference of the correct and competing readout
+rows. The error in those tied rows also contributes through the
+fixed hidden state.
+[Lean observable tangent bounds](../src/Transformer/Rotate90/CapriMicro/DivisionObservableTangent.lean)
+
+Fix a scale `ρ` within one percent of one and let `K` be the ideal
+phase table. The observed matching supplies the real alignment
+`A(X) = Σ_b Re(conj(K[r(b), b]) X[r(b), b])`, a lower bound on the
+nuclear cost of any completion. If `A(X) ≥ 96ρ` and
+`F(X) = ‖X − ρK‖_F² < 1/96`, the scaled target gives both strict
+unit budgets. The right derivative of `A` is the same alignment
+applied to the phase slope, and that of `F` pairs the phase slope
+with twice the residual `X − ρK`. The corresponding error bounds
+weight each entry's phase slope error by `|K|` on the matching
+and by `2 |X − ρK|` over the full table.
+[Lean spectral slope estimates](../src/Transformer/Rotate90/CapriMicro/DivisionSpectralTangent.lean)
+
+The native prefix criterion starts with nonnegative held-out gaps
+and the weak inequalities `A(X) ≥ 96ρ` and `F(X) ≤ 1/96`.
+At an equality, require an inward reference slope larger in magnitude
+than its error bound. The actual right slopes then point inward, so
+one sufficiently small positive prefix scale gives all three strict
+budgets at the same weights. A small positive summable tail converges
+inside that region. The optimizer tangent also requires local gradient
+continuity for the batches after the first.
+[Lean native continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionPrefixInward.lean)
+
+A ReLU pullback returns the incoming cotangent on the positive side and
+zero on the closed side. Given continuous preactivation and incoming
+cotangent, the pullback can jump only at a tied gate with nonzero
+cotangent and positive preactivations arbitrarily close to the base
+point. At a tied Capri Micro gate, the post-ReLU RMS pullback has no
+coupling term in that coordinate. The cotangent presented to the mask
+is the dot product of the outgoing Down row with the Down cotangent,
+divided by the post-ReLU RMS divisor. Orthogonality makes this zero.
+A zero outgoing Down row is a sufficient structural case.
+[Lean scalar continuity criterion](../src/Transformer/Rotate90/CapriMicro/BlockAdjointContinuity.lean)
+[Lean cotangent identity](../src/Transformer/Rotate90/CapriMicro/BlockAdjoint.lean)
+
+Applying this condition from the last layer to the first yields
+continuity of the native row gradient and of the scheduled batch mean.
+The prefix criterion consequently allows ties with zero incoming
+cotangent or ties that stay closed locally. Under the coupled
+Capri-Initialization rescaling, the true minibatch gradient changes
+by a nonzero constant factor after an invertible linear change of
+weight coordinates. Local continuity is therefore equivalent in the
+two descriptions, with half the original RMS epsilon in the fan-in
+coordinates. For the exact seed-17 checkpoint the starting bounds,
+active slope tests and the gate conditions still need proofs.
+[Lean batch continuity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
+
+For a positive-rate prefix, the closed-gate condition can be checked
+on only the approached side. Let `u_k = Σ_{j<k} α_j V_j` be the
+weight tangent just before the batch at update `k`, with the scheduled
+frozen directions `V_j`. At a tied gate with nonzero incoming
+cotangent, a strictly negative preactivation tangent along `u_k`
+keeps the gate closed for sufficiently small positive scales.
+Continuity of the gradient from that side preserves the retained
+moment limit at the next update. Induction over batches then gives
+the same prefix tangent formula even when continuity in the full
+weight neighborhood is unavailable. The inward criterion uses this
+right tangent. A tied gate with zero preactivation slope can still
+be handled by the neighborhood condition or by the zero-cotangent
+test.
+[Lean right prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRightPrefix.lean)
+
+When a tied gate has a positive preactivation slope, use the limit
+of the gradient from the positive-rate side. The flags for the fixed
+backward branch are the signs of the base preactivations, with ties
+resolved by the preceding tangent. The forward pass is evaluated at
+the usual base weights. Inserting the resulting batch gradient into
+both retained moments gives their right limits, which can differ
+from their values at zero scale. For one tied gate with preactivation
+`x` and unit incoming cotangent, the mask gives a gradient of one
+for every `x > 0`. An initially empty first moment then approaches
+`1/10` even for a quadratic learning rate.
+[Lean directional batch gradient](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalGradient.lean)
+
+The first batch is evaluated at the same starting weights for every
+scale. Each later batch uses the tangent of the preceding updates to
+select its flags and the resulting gradient limit. This defines a
+causal recurrence for both moments and the weight tangent, with the
+original sampler and clock. A tied slope must be nonzero or the gate
+must be locally closed to use this test. The inward criterion applies
+to the resulting tangent when the weak starting bounds and the active
+sign inequalities hold. These premises still need proofs at the
+seed-17 checkpoint.
+[Lean directional prefix recurrence](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalPrefix.lean)
+[Lean directional continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalContinuation.lean)
+
+Three inequalities give sufficient analytic estimates at a checkpoint.
+The squared training code error is at most four times the sum of squared
+row cross-entropies. A held-out row loss bounded by `L`, with
+`0 < L < log 2`, gives a logit margin of at least `−log(exp L − 1)`.
+For the nuclear budget, let `K` be any reference matrix that minimizes
+nuclear norm on its own observed entries. The excess of the learned table
+`X` is bounded by `‖X − K‖_S1 + ‖P_Ω(K − X)‖_S1`. The ideal division
+code factors as the outer product with entries `χ(a)` and `χ(b⁻¹)`.
+Theorem G gives a condition on the mask for using this matrix as the
+reference. Applying the inequalities to seed 17 still requires controlling
+the actual row losses and the difference from the reference on its trajectory.
+[Lean inequalities](../src/Transformer/Rotate90/CapriMicro/DivisionLossBounds.lean)
+
+The native network has an exact suboptimal stationary state. A zero tied
+embedding gives zero hidden states and readout rows, hence all logits tie.
+Both terms entering the embedding pullback vanish, and every layer has
+zero incoming cotangent. Starting at zero weights and zero buffers,
+ordinary AdamW advances the sampler and clock while leaving the weights
+zero for any rate. The positive-margin witness from stage 2 has strictly
+lower cross-entropy on every division row. This rules out global loss
+contraction to a fit for all initial weights. The seed-17 path needs its
+own estimate of directional progress.
+[Lean stationary-state proof](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWZero.lean)
+
+For two consecutive states on a division row, write `p_q` for the
+old softmax probability and `Δ_q` for the change in the score of
+class `q` relative to the correct class. The row loss changes by
+`log(Σ_q p_q exp(Δ_q))`, including steps that cross a ReLU kink.
+If `D = Σ_q p_q exp(Δ_q) − 1` and `L` is the old loss, the squared
+loss increases by at most `2 L D + D²`. Summing this bound over
+the observed split and the last 480 updates of the exact seed-17 run
+gives an upper bound on the terminal squared code error in terms of
+the loss at update 1,520 and the accumulated relative logit changes.
+The loss and logit increments in this bound still need estimates on
+the trajectory.
+[Lean finite-window bound](../src/Transformer/Rotate90/CapriMicro/DivisionLossDrift.lean)
+
+Capri-Initialization expresses the same exact trajectory in fan-in units.
+Using the same Gaussian draws, the reference weights are `√2` times the
+fan-in weights. In the fan-in units, halve the RMS epsilon, divide the
+learning rates by `√2`, and multiply the AdamW epsilon and decay by `√2`.
+The native row gradient in the reference units is the fan-in gradient
+divided by `√2`. The first and second moments in the reference units are
+then the fan-in moments divided by `√2` and `2`, respectively. The batch
+order and clock are shared. The proof covers the native ReLU convention
+at zero, every scheduled update and any continuation from update 2,000.
+All logits agree at corresponding checkpoints, so the two spectral
+budgets and the held-out margin are identical in both units.
+[Lean trajectory equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)
+
+#### Rank-one recovery certificate at an AdamW limit
+
+Can the positive held-out gap be certified by the recovered division code?
+Use the W16/D4/FFN16 model and the same 2,000-update schedule on seeds 11
+and 17. Each seed fixes its own initial weights, split and minibatches.
+Continue each run from its own exact state at update 2,000 and keep the two
+unit budgets from the limit conjecture. The continuation rates may depend
+on the seed.
+Theorem G identifies the ideal phase table on suitable observations. QR3
+suggests controlling the signed error needed by each score contrast.
+
+Use two probes on the network's softmax distribution. The first averages the
+fixed injective character. The second averages the principal character, so its
+value is the probability of a nonzero answer. Each ideal probe table factors
+by numerator and denominator, including the zero numerator. The second probe
+distinguishes zero answers from cancellation among nonzero phases.
+
+For each held-out cell and wrong class, find an affine function of the two
+probes. On every individual answer code its value must be at most one for
+the correct class, minus one for that wrong class, and zero otherwise.
+Averaging over the softmax distribution bounds the function by the actual
+probability gap. The function's decrease from the ideal entries to the
+recovered entries must be smaller than its value on the ideal entries.
+Then the probability gap is positive. Softmax preserves logit
+order, and finiteness gives a common positive logit margin.
+
+The open task is to certify these signed errors at one limit for each seed.
+In the saved short-search trace for seed 11 at the same settings, the model
+gets 1,357 of 4,656 held-out divisions right at epoch 200 and peaks at
+1,380 at epoch 183. The seed-11 conjecture concerns the continuation from
+that schedule's endpoint. The training code error and nuclear excess are
+aggregate budgets. A single missing entry can consume such a budget while
+changing the predicted class, so the certificate asks for separate bounds
+on the held-out contrasts.
+[Lean conjecture](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)
+[Short-search setting and trace location](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
+
+The affine implication is independent of the training trajectory.
+For a zero answer, let `M` be the principal probe, which sums the nonzero
+class probabilities, and let `A` be the real part of the phase probe after
+rotating the wrong class to one. That class contributes its own probability
+to `A`. The rest of the nonzero classes contribute at least minus their total
+probability. Its mass is therefore at most `(M + A) / 2`. The zero class has
+probability `1 - M`, so the logit gap is positive if `3 M + A < 2`. This
+test can succeed when `M` exceeds one half.
+[Lean probe bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeMargin.lean)
+
+Once a checkpoint meets the strict spectral budgets and the signed
+recovery bounds, the same affine supports work throughout a neighborhood
+of its weights. There are finitely many hidden comparisons, so one
+neighborhood suffices for all of them. For either seed, a sufficiently
+small positive geometric tail has its limit in that neighborhood and
+retains both budgets and the positive native margin.
+[Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
 
 ### XE13. Scope
 

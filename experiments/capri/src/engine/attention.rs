@@ -1,11 +1,14 @@
 //! The pinned real causal attention, Q/K normalization and learned RoPE.
 use crate::{
     attention as qk, ordinary_attention, ordinary_forward, ordinary_masked_backward,
-    ordinary_masked_forward, ordinary_relative_forward, rotary,
+    ordinary_masked_forward, ordinary_relative_forward, ordinary_score_backward,
+    ordinary_score_forward, rotary,
 };
 use kernite_cuda::{Buffer, Cuda, Grid};
 
-use super::{Batch, F, P, Point, Position, Result, Shape, axial, grid, relative, ssmax};
+use super::{
+    Batch, F, P, Point, Position, Result, Shape, axial, grid, kernels, relative, ssmax, warps,
+};
 
 pub(super) struct HeadScales {
     pub values: P,
@@ -39,6 +42,8 @@ pub(super) struct Attention {
     forward: ordinary_forward::kernels::Kernels,
     relative_forward: Option<ordinary_relative_forward::kernels::Kernels>,
     masked: Option<MaskedAttention>,
+    score_norm: Option<ScoreNorm>,
+    joint_qk: Option<kernels::device::Kernels>,
     backward: ordinary_attention::kernels::Kernels,
     rotary: rotary::kernels::Kernels,
     scaling: ssmax::device::Kernels,
@@ -56,6 +61,18 @@ pub(super) struct Attention {
     heads: usize,
     head_width: usize,
     position: Position,
+    pub(super) projected_norm: [bool; 3],
+    pub(super) ssmax: bool,
+}
+
+struct ScoreNorm {
+    forward: ordinary_score_forward::kernels::Kernels,
+    backward: ordinary_score_backward::kernels::Kernels,
+    scores: F,
+    inverse: F,
+    before_scale: bool,
+    scale_gradient: F,
+    rows: kernels::device::Kernels,
 }
 
 struct MaskedAttention {
@@ -99,6 +116,8 @@ impl Attention {
         shape: &Shape,
         position: Position,
         visible: Option<&[Vec<usize>]>,
+        qk_norm: [bool; 2],
+        ssmax: bool,
     ) -> Result<Self> {
         if visible.is_some() && position == Position::InklingBias {
             return Err(
@@ -116,6 +135,8 @@ impl Attention {
             masked: visible
                 .map(|rows| MaskedAttention::new(cuda, shape.max_length, rows))
                 .transpose()?,
+            score_norm: None,
+            joint_qk: None,
             backward: ordinary_attention::kernels::Kernels::load(cuda)?,
             rotary: rotary::kernels::Kernels::load(cuda)?,
             scaling: ssmax::device::Kernels::load(cuda)?,
@@ -133,7 +154,58 @@ impl Attention {
             heads: shape.heads,
             head_width: shape.head_width(),
             position,
+            projected_norm: [qk_norm[0], qk_norm[1], false],
+            ssmax,
         })
+    }
+
+    pub fn enable_joint_qk(&mut self, cuda: &Cuda) -> Result<()> {
+        self.joint_qk = Some(kernels::device::Kernels::load(cuda)?);
+        Ok(())
+    }
+
+    pub fn enable_score_norm(
+        &mut self,
+        cuda: &Cuda,
+        shape: Shape,
+        before_scale: bool,
+    ) -> Result<()> {
+        if self.masked.is_some() || self.relative_forward.is_some() {
+            return Err(
+                "score RMSNorm requires ordinary causal attention without relative bias".into(),
+            );
+        }
+        self.score_norm = Some(ScoreNorm {
+            forward: ordinary_score_forward::kernels::Kernels::load(cuda)?,
+            backward: ordinary_score_backward::kernels::Kernels::load(cuda)?,
+            scores: cuda.alloc(shape.attention_size())?,
+            inverse: cuda.alloc(shape.rows() * shape.heads)?,
+            before_scale,
+            scale_gradient: cuda.alloc(shape.rows() * shape.heads)?,
+            rows: kernels::device::Kernels::load(cuda)?,
+        });
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_joint_qk(&self) -> bool {
+        self.joint_qk.is_some()
+    }
+
+    pub(super) fn score_norm_before_scale(&self) -> bool {
+        self.score_norm
+            .as_ref()
+            .is_some_and(|norm| norm.before_scale)
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_score_norm(&self) -> bool {
+        self.score_norm.is_some()
+    }
+
+    fn norm_parts(&self) -> u32 {
+        let [query, key, value] = self.projected_norm;
+        u32::from(query) | (u32::from(key) << 1) | (u32::from(value) << 2)
     }
 
     fn check_visibility(&self, length: usize) -> Result<()> {
@@ -173,7 +245,7 @@ impl Attention {
                 None => rotary::base_tables(length, self.head_width, false),
             };
             let active_bands = match self.position {
-                Position::NoPe => 0,
+                Position::NoPe | Position::Absolute => 0,
                 Position::PartialRope => 3 * bands / 4,
                 _ => bands,
             };
@@ -226,7 +298,12 @@ impl Attention {
         let h = heads as u32;
         let length = batch.length as u32;
         let relative = self.relative_forward.as_ref().zip(bias);
-        let normalized = if relative.is_some() {
+        let norm_parts = self.norm_parts();
+        let projected = norm_parts != 0 || self.joint_qk.is_some();
+        let before_scale = self.score_norm_before_scale();
+        let normalized = if !projected {
+            trace.qkv.ptr()
+        } else if relative.is_some() {
             trace.rotated.ptr()
         } else {
             trace.attention_input.ptr()
@@ -235,13 +312,27 @@ impl Attention {
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    self.qk.norm::<$d>(
-                        launch(3 * total_heads),
-                        normalized,
-                        trace.qkv.ptr(),
-                        h,
-                        (3 * total_heads) as u32,
-                    )?;
+                    if projected {
+                        self.qk.norm::<$d>(
+                            launch(3 * total_heads),
+                            normalized,
+                            trace.qkv.ptr(),
+                            h,
+                            (3 * total_heads) as u32,
+                            norm_parts,
+                        )?;
+                    }
+                    if let Some(joint) = &self.joint_qk {
+                        joint.joint_qk::<false>(
+                            warps(total_heads),
+                            normalized,
+                            trace.qkv.ptr(),
+                            trace.qkv.ptr(),
+                            h,
+                            $d,
+                            (2.0 * $d as f32).recip(),
+                        )?;
+                    }
                     if relative.is_none() {
                         self.qk.rotate::<false>(
                             grid(count),
@@ -254,17 +345,38 @@ impl Attention {
                             count as u32,
                         )?;
                     }
-                    self.scaling.forward(
-                        grid(count),
-                        trace.attention_input.ptr(),
-                        trace.rotated.ptr(),
-                        scales,
-                        row_width,
-                        $d,
-                        root_d,
-                        count as u32,
-                    )?;
-                    if let Some((kernel, bias)) = relative {
+                    let score_input = if before_scale {
+                        trace.rotated.ptr()
+                    } else {
+                        self.scaling.forward(
+                            grid(count),
+                            trace.attention_input.ptr(),
+                            trace.rotated.ptr(),
+                            scales,
+                            row_width,
+                            $d,
+                            root_d,
+                            count as u32,
+                        )?;
+                        trace.attention_input.ptr()
+                    };
+                    if let Some(score_norm) = &self.score_norm {
+                        score_norm.forward.forward::<$d>(
+                            run,
+                            trace.output.ptr(),
+                            trace.probabilities.ptr(),
+                            score_norm.scores.ptr(),
+                            score_norm.inverse.ptr(),
+                            u32::from(before_scale),
+                            scales,
+                            self.logit_gain,
+                            score_input,
+                            h,
+                            length,
+                            total_heads as u32,
+                            u32::from(!self.ssmax),
+                        )?;
+                    } else if let Some((kernel, bias)) = relative {
                         kernel.forward::<$d>(
                             run,
                             trace.output.ptr(),
@@ -285,6 +397,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                             mask.entries.ptr(),
                             mask.counts.ptr(),
                         )?;
@@ -297,6 +410,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                         )?;
                     }
                 }
@@ -335,12 +449,41 @@ impl Attention {
         let length = batch.length as u32;
         let run = Grid::new(total_heads.div_ceil(packed) as u32, 128);
         let norm = Grid::new((total_heads * 3 / (packed / 4)) as u32, 32);
+        let norm_parts = self.norm_parts();
+        let projected = norm_parts != 0 || self.joint_qk.is_some();
+        let before_scale = self.score_norm_before_scale();
+        let score_input = if before_scale {
+            trace.rotated.ptr()
+        } else {
+            trace.attention_input.ptr()
+        };
         // SAFETY: backward uses the same launch layout and buffers as forward, and
         // the shared alpha gradient is initialized by the first reverse layer.
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    if let Some(mask) = &self.masked {
+                    if let Some(score_norm) = &self.score_norm {
+                        score_norm.backward.query_backward::<$d>(
+                            run,
+                            self.rotated_grad.ptr(),
+                            self.score_grad.ptr(),
+                            score_norm.scores.ptr(),
+                            score_norm.inverse.ptr(),
+                            u32::from(before_scale),
+                            scales.values,
+                            score_norm.scale_gradient.ptr(),
+                            self.logit_gain,
+                            self.anchor_grad.ptr(),
+                            self.value_grad.ptr(),
+                            dy,
+                            trace.probabilities.ptr(),
+                            score_input,
+                            h,
+                            length,
+                            total_heads as u32,
+                            u32::from(!self.ssmax),
+                        )?;
+                    } else if let Some(mask) = &self.masked {
                         mask.backward.query_backward::<$d>(
                             run,
                             self.rotated_grad.ptr(),
@@ -353,6 +496,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                             mask.counts.ptr(),
                         )?;
                     } else {
@@ -368,6 +512,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                         )?;
                     }
                     self.qk.key_backward::<$d>(
@@ -377,22 +522,34 @@ impl Attention {
                         self.anchor_grad.ptr(),
                         self.value_grad.ptr(),
                         trace.probabilities.ptr(),
-                        trace.attention_input.ptr(),
+                        score_input,
                         h,
                         length,
                         total_heads as u32,
                     )?;
-                    self.scaling.backward(
-                        Grid::new(h, 32),
-                        scales.gradients,
-                        self.rotated_grad.ptr(),
-                        trace.rotated.ptr(),
-                        scales.values,
-                        row_width,
-                        $d,
-                        root_d,
-                        (batch.rows * width) as u32,
-                    )?;
+                    if let Some(score_norm) =
+                        self.score_norm.as_ref().filter(|norm| norm.before_scale)
+                    {
+                        score_norm.rows.position_backward(
+                            grid(heads),
+                            scales.gradients,
+                            score_norm.scale_gradient.ptr(),
+                            h,
+                            total_heads as u32,
+                            h,
+                        )?;
+                    } else {
+                        self.scaling.backward::<$d>(
+                            Grid::new(h, ssmax::device::THREADS as u32),
+                            scales.gradients,
+                            self.rotated_grad.ptr(),
+                            trace.rotated.ptr(),
+                            scales.values,
+                            row_width,
+                            root_d,
+                            (batch.rows * width) as u32,
+                        )?;
+                    }
                     if let Some((alpha_grad, reset)) = frequency_gradient {
                         self.rotary.frequency_backward(
                             Grid::new($d / 2, 32),
@@ -407,12 +564,17 @@ impl Attention {
                             u32::from(reset),
                         )?;
                     }
+                    let rotate_output = if projected {
+                        self.normalized_grad.ptr()
+                    } else {
+                        dx
+                    };
                     let normalized = if self.relative_forward.is_some() {
                         self.rotated_grad.ptr()
                     } else {
                         self.qk.rotate::<true>(
                             grid(count),
-                            self.normalized_grad.ptr(),
+                            rotate_output,
                             self.rotated_grad.ptr(),
                             self.rope.ptr(),
                             $d,
@@ -420,10 +582,29 @@ impl Attention {
                             length,
                             count as u32,
                         )?;
-                        self.normalized_grad.ptr()
+                        rotate_output
                     };
-                    self.qk
-                        .norm_backward::<$d>(norm, dx, trace.qkv.ptr(), normalized, h)?;
+                    if projected {
+                        self.qk.norm_backward::<$d>(
+                            norm,
+                            dx,
+                            trace.qkv.ptr(),
+                            normalized,
+                            h,
+                            norm_parts,
+                        )?;
+                    }
+                    if let Some(joint) = &self.joint_qk {
+                        joint.joint_qk::<true>(
+                            warps(total_heads),
+                            dx,
+                            trace.qkv.ptr(),
+                            normalized,
+                            h,
+                            $d,
+                            (2.0 * $d as f32).recip(),
+                        )?;
+                    }
                 }
             };
         }

@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/field-notes.yml'
       - 'experiments/rotate90_analytic/blog/**'
+      - 'experiments/capri/README.md'
+      - 'src/Transformer/CapriMilli.lean'
+      - 'src/Transformer/CapriInitialization/**'
       - 'src/Transformer/Rotate90/Scale/**'
       - 'src/Transformer/Rotate90/CapriMicro/**'
       - 'src/Transformer/Grokking/AdamW/**'
@@ -26,11 +29,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            experiments/rotate90_analytic/blog
-            src/Transformer/Rotate90/Scale
-            src/Transformer/Rotate90/CapriMicro
-            src/Transformer/Grokking/AdamW
+            /experiments/rotate90_analytic/blog/
+            /experiments/capri/README.md
+            /src/Transformer/CapriMilli.lean
+            /src/Transformer/CapriInitialization/
+            /src/Transformer/Rotate90/Scale/
+            /src/Transformer/Rotate90/CapriMicro/
+            /src/Transformer/Grokking/AdamW/
       - uses: actions/setup-node@v6
         with:
           node-version: 24

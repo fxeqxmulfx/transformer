@@ -25,6 +25,7 @@ export interface Article {
     readonly closingParagraphs?: readonly string[];
     readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
+    readonly capriMilliGraph?: boolean;
     readonly divisionTable?: boolean;
     readonly divisionProof?: boolean;
     readonly divisionTrace?: boolean;

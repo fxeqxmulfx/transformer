@@ -31,11 +31,12 @@ under `anneal:40,400,0.02,0.03` and removed the full-gradient one.
 `src/data.rs` is the seeded task of `Reference/FirstHit.lean`: the SplitMix64 split, the
 sampler and the Box–Muller initializer of `CapriMini.Projected.initialWeights 8 16 4 seed`
 (variance 2/16 everywhere). `src/model.rs` is the binary64 forward and backward pass of
-`experiments/capri_micro_margin`. `adamw OUT SEED TRIAL` follows `divisionAdamWRun` update by
-update for seed 11 and `anneal:40,400,0.02,0.03`, and the same recurrence for any other seed
-and trial. `gd` runs full-batch gradient descent from the seed-17 draw. The gradient is checked
-against central differences, the rate against `divisionAdamWRate`, and the batches against
-`scheduledBatch` (`cargo test --release`).
+`experiments/capri_micro_margin`. `adamw OUT SEED TRIAL` follows `divisionAdamWSeed11Run` update
+by update for seed 11 and `anneal:40,400,0.02,0.03`, `divisionAdamWRun` for `anneal:20,200` and
+its seed, and the same recurrence for any other seed and trial. `gd` runs full-batch gradient
+descent from the seed-17 draw. The gradient is checked against central differences, the rate
+against `divisionAdamWSeed11Rate`, and the batches against `scheduledBatch`
+(`cargo test --release`).
 
 `src/spectral.rs` computes `X` on all 97 × 96 cells, its singular values by one-sided complex
 Jacobi, and bounds the nuclear excess. ADMM on `min ‖Y‖_* subject to Y = X on Ω` gives a feasible

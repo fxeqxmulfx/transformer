@@ -6,7 +6,7 @@ export const modularDivision: Article = {
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T13:30:00Z",
+  updatedAt: "2026-12-02T11:53:00Z",
   minutes: 5,
   sections: [
     {

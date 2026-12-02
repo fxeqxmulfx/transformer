@@ -198,16 +198,30 @@ fn reference_with_geometry<const D: usize>(
     let bands = d / 2;
     let alpha = engine.parameters.alpha;
     let scale = (2.0 * c.layers as f64).sqrt().recip();
+    let milli = engine.milli.is_some();
+    let table: Vec<_> = weights[..c.vocab * width]
+        .chunks_exact(width)
+        .map(|word| {
+            let mut row: Vec<f64> = word.iter().copied().map(Into::into).collect();
+            if milli {
+                rms(&mut row, 1e-5);
+            }
+            row
+        })
+        .collect();
     let mut logits = Vec::new();
     for tokens in tokens.chunks_exact(length) {
-        let embedding: Vec<Vec<_>> = tokens
+        let embedding: Vec<_> = tokens
             .iter()
-            .map(|&id| {
-                weights[id as usize * width..][..width]
-                    .iter()
-                    .copied()
-                    .map(Into::<f64>::into)
-                    .collect()
+            .enumerate()
+            .map(|(position, &id)| {
+                let mut row = table[id as usize].clone();
+                if let Some(offset) = engine.parameters.absolute {
+                    for (column, entry) in row.iter_mut().enumerate() {
+                        *entry += weights[offset + position * width + column].into();
+                    }
+                }
+                row
             })
             .collect();
         let mut saved: Vec<Vec<Vec<f64>>> = Vec::new();
@@ -217,7 +231,9 @@ fn reference_with_geometry<const D: usize>(
             if let Some(previous) = step.message {
                 for (x, m) in x.iter_mut().zip(&saved[previous]) {
                     let mut m = m.clone();
-                    rms(&mut m, 1e-5);
+                    if !milli {
+                        rms(&mut m, 1e-5);
+                    }
                     for (value, message) in x.iter_mut().zip(m) {
                         *value += scale * message;
                     }
@@ -248,14 +264,49 @@ fn reference_with_geometry<const D: usize>(
             });
             let mut qkv: Vec<_> = x
                 .iter()
-                .map(|row| linear(row, &weights[p.qkv..], 3 * width))
+                .map(|row| {
+                    let mut packed = linear(row, &weights[p.qkv..], 3 * width);
+                    let parts = engine.attention_norms.input_parts;
+                    if parts != 0 {
+                        let mut normalized = row.clone();
+                        rms(&mut normalized, 1e-5);
+                        let alternate = linear(&normalized, &weights[p.qkv..], 3 * width);
+                        for (part, (block, alternative)) in packed
+                            .chunks_exact_mut(width)
+                            .zip(alternate.chunks_exact(width))
+                            .enumerate()
+                        {
+                            if parts & (1 << part) != 0 {
+                                block.copy_from_slice(alternative);
+                            }
+                        }
+                    }
+                    packed
+                })
                 .collect();
             for (t, row) in qkv.iter_mut().enumerate() {
-                for q_or_k in row[..2 * width].chunks_exact_mut(d) {
-                    rms(q_or_k, f64::from(f32::EPSILON));
+                if engine.attention.has_joint_qk() {
+                    let (queries, remaining) = row.split_at_mut(width);
+                    let (keys, _) = remaining.split_at_mut(width);
+                    for (query, key) in queries.chunks_exact_mut(d).zip(keys.chunks_exact_mut(d)) {
+                        let energy = dot(query, query) + dot(key, key);
+                        let divisor = (energy / (2 * d) as f64 + f64::from(f32::EPSILON)).sqrt();
+                        for coordinate in query.iter_mut().chain(key.iter_mut()) {
+                            *coordinate /= divisor;
+                        }
+                    }
+                }
+                for (part, head) in row.chunks_exact_mut(d).enumerate() {
+                    let projection = part / c.heads;
+                    if engine.attention.projected_norm[projection] {
+                        rms(head, f64::from(f32::EPSILON));
+                    }
+                    if projection == 2 {
+                        continue;
+                    }
                     for b in 0..bands {
                         let frequency = if biases.is_some()
-                            || engine.position == Position::NoPe
+                            || matches!(engine.position, Position::NoPe | Position::Absolute)
                             || (engine.position == Position::PartialRope && b >= 3 * bands / 4)
                         {
                             0.0
@@ -266,9 +317,9 @@ fn reference_with_geometry<const D: usize>(
                         let coordinate =
                             points.map_or(t as f64, |points| f64::from(points[t][b % D]));
                         let (sin, cos) = (coordinate * frequency).sin_cos();
-                        let (a, z) = (q_or_k[b], q_or_k[b + bands]);
-                        q_or_k[b] = a * cos - z * sin;
-                        q_or_k[b + bands] = a * sin + z * cos;
+                        let (a, z) = (head[b], head[b + bands]);
+                        head[b] = a * cos - z * sin;
+                        head[b + bands] = a * sin + z * cos;
                     }
                 }
             }
@@ -279,8 +330,15 @@ fn reference_with_geometry<const D: usize>(
                     let at = h * d;
                     let q = &qkv[t][at..at + d];
                     let s: f64 = weights[p.score_scales + h].into();
-                    let gain = s * (keys.len() as f64).ln() / (d as f64).sqrt();
-                    let scores: Vec<_> = keys
+                    let length_gain = if engine.attention.ssmax {
+                        (keys.len() as f64).ln()
+                    } else {
+                        1.0
+                    };
+                    let before_scale = engine.attention.score_norm_before_scale();
+                    let scale = s * length_gain;
+                    let gain = if before_scale { 1.0 } else { scale } / (d as f64).sqrt();
+                    let mut scores: Vec<_> = keys
                         .iter()
                         .map(|&key| {
                             let row = &qkv[key];
@@ -293,6 +351,12 @@ fn reference_with_geometry<const D: usize>(
                             score
                         })
                         .collect();
+                    if engine.attention.has_score_norm() {
+                        rms(&mut scores, 1e-5);
+                    }
+                    if before_scale {
+                        scores.iter_mut().for_each(|score| *score *= scale);
+                    }
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
                     let total = masses.iter().sum::<f64>();
@@ -302,15 +366,38 @@ fn reference_with_geometry<const D: usize>(
                         }
                     }
                 }
-                let att = linear(&attended, &weights[p.output..], width);
-                for (value, branch) in row.iter_mut().zip(att) {
-                    *value += scale * branch;
+                if engine.attention_norms.context.is_some() {
+                    rms(&mut attended, 1e-5);
                 }
-                rms(row, 1e-5);
+                let mut att = linear(&attended, &weights[p.output..], width);
+                if engine.attention_norms.write.is_some() {
+                    rms(&mut att, 1e-5);
+                }
+                if engine.attention_norms.skip {
+                    rms(row, 1e-5);
+                }
+                att.iter_mut().for_each(|value| *value *= scale);
+                if engine.attention_norms.scaled_write.is_some() {
+                    rms(&mut att, 1e-5);
+                }
+                for (value, branch) in row.iter_mut().zip(att) {
+                    *value += branch;
+                }
+                if !milli || engine.attention_norms.sum.is_some() {
+                    rms(row, 1e-5);
+                }
                 let mut pre = linear(row, &weights[p.up..], c.inner_width());
-                rms(&mut pre, 1e-5);
+                if !milli {
+                    rms(&mut pre, 1e-5);
+                }
                 pre.iter_mut().for_each(|value| *value = value.max(0.0));
-                let write = linear(&pre, &weights[p.down..], width);
+                if milli {
+                    rms(&mut pre, 1e-5);
+                }
+                let mut write = linear(&pre, &weights[p.down..], width);
+                if milli {
+                    rms(&mut write, 1e-5);
+                }
                 for (value, branch) in row.iter_mut().zip(write) {
                     *value += scale * branch;
                 }
@@ -318,16 +405,157 @@ fn reference_with_geometry<const D: usize>(
             saved.push(x);
         }
         for mut row in saved.pop().unwrap() {
-            rms(&mut row, 1e-5);
-            logits.extend(weights[..c.vocab * width].chunks_exact(width).map(|word| {
-                row.iter()
-                    .zip(word)
-                    .map(|(h, e)| h * Into::<f64>::into(*e))
-                    .sum::<f64>()
-            }));
+            if !milli {
+                rms(&mut row, 1e-5);
+            }
+            logits.extend(table.iter().map(|word| dot(&row, word)));
         }
     }
     logits
+}
+
+#[test]
+#[ignore = "requires CUDA"]
+fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
+    let shape = Shape {
+        vocab: 7,
+        width: 32,
+        heads: 1,
+        layers: 3,
+        max_batch: 2,
+        max_length: 4,
+        ffn_width: NonZeroUsize::new(48),
+        middle_passes: 3,
+    };
+    let tokens = [0, 2, 1, 3, 1, 4, 0, 3];
+    let labels = [
+        u32::MAX,
+        u32::MAX,
+        u32::MAX,
+        2,
+        u32::MAX,
+        u32::MAX,
+        u32::MAX,
+        4,
+    ];
+    let mask = [vec![0], vec![0, 1], vec![1, 2], vec![0, 2, 3]];
+    let cases = [
+        (Position::LeRope, true, true, Some(mask.as_slice()), None),
+        (Position::LeRope, true, true, None, None),
+        (Position::LeRope, false, true, None, None),
+        (Position::LeRope, true, false, None, None),
+        (Position::LeRope, true, false, Some(mask.as_slice()), None),
+        (Position::Absolute, true, true, None, None),
+    ]
+    .into_iter()
+    .chain(
+        (0..32)
+            .chain([32, 64, 128, 256, 2048, 2048 | 8, 2048 | 16, 2048 | 24])
+            .chain([512, 1024, 1536, 513, 1025, 1537])
+            .chain([4095, 4094, 4095 ^ 24, 4095 ^ 2, 4095 ^ 4])
+            .chain([
+                4096,
+                4096 | 64,
+                4096 | 2048,
+                8192,
+                8192 | 24,
+                8192 | 4096 | 64,
+                (4095 ^ 24 ^ 2048) | 4096 | 8192,
+            ])
+            .map(|bits| (Position::LeRope, true, true, None, Some(bits))),
+    );
+    let mut shared_initialization = None;
+    for (position, qk_norm, ssmax, visibility, norms) in cases {
+        let mut engine = if let Some(bits) = norms {
+            let shape = Shape {
+                middle_passes: 1,
+                ..shape
+            };
+            Engine::milli_attention_norms(shape, 43, bits)?
+        } else {
+            Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?
+        };
+        assert_eq!(
+            engine.attention.projected_norm,
+            norms.map_or([qk_norm, qk_norm, false], |bits| [
+                bits & 8 != 0,
+                bits & 16 != 0,
+                bits & 64 != 0,
+            ]),
+        );
+        if let Some(bits) = norms {
+            let default = bits & 1 != 0;
+            let input = [
+                default != (bits & 512 != 0),
+                default != (bits & 1024 != 0),
+                default,
+            ];
+            assert_eq!(
+                engine.attention_norms.input_parts,
+                input
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, active)| u32::from(active) << i)
+                    .sum::<u32>()
+            );
+            assert_eq!(engine.attention_norms.skip, bits & 32 != 0);
+            assert_eq!(engine.attention_norms.context.is_some(), bits & 128 != 0);
+            assert_eq!(
+                engine.attention_norms.scaled_write.is_some(),
+                bits & 256 != 0
+            );
+            assert_eq!(engine.attention.has_joint_qk(), bits & 4096 != 0);
+            assert_eq!(engine.attention.has_score_norm(), bits & (2048 | 8192) != 0);
+            assert_eq!(engine.attention.score_norm_before_scale(), bits & 8192 != 0);
+        }
+        let mut weights = engine.weights()?;
+        if norms.is_some() {
+            assert_eq!(
+                &weights,
+                shared_initialization.get_or_insert_with(|| weights.clone())
+            );
+        }
+        if norms == Some(8192 | 4096 | 64) {
+            for block in &engine.blocks {
+                weights[block.score_scales] *= -1.0;
+            }
+            engine.parameters.values.write(&weights)?;
+        }
+        let batch = engine.forward_batch(&tokens, &labels, 2, 4, RotaryContext::<2>::Linear)?;
+        let reference =
+            |w: &[f64]| reference_with_geometry::<2>(&engine, w, &tokens, 4, visibility, None);
+        let weights: Vec<_> = weights.into_iter().map(f64::from).collect();
+        for (actual, expected) in engine.logits.read()?.into_iter().zip(reference(&weights)) {
+            assert!(
+                (f64::from(actual) - expected).abs() < 3e-5,
+                "{actual} versus {expected}"
+            );
+        }
+        engine.backward(batch)?;
+        let gradients = engine.parameters.gradient.read()?;
+        let mut rng = Random::new(71);
+        let direction: Vec<_> = weights.iter().map(|_| rng.gauss(0.0, 1.0)).collect();
+        let loss = |delta: f64| {
+            let shifted: Vec<_> = weights
+                .iter()
+                .zip(&direction)
+                .map(|(w, d)| w + delta * d)
+                .collect();
+            mean_ce(&reference(&shifted), &labels, shape.vocab)
+        };
+        let delta = 1e-6;
+        let expected = (loss(delta) - loss(-delta)) / (2.0 * delta);
+        let actual: f64 = gradients
+            .iter()
+            .zip(&direction)
+            .map(|(&g, &v)| f64::from(g) * v)
+            .sum();
+        assert!(
+            (actual - expected).abs() < 5e-4 * (1.0 + expected.abs()),
+            "qk_norm={qk_norm}, ssmax={ssmax}, norms={norms:?}: {actual} versus {expected}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

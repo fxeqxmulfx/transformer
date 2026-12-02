@@ -203,6 +203,227 @@ and `7f938a90` for the earlier expanded FFN with the additive loop or
 with one or two layers. NIAH checkpoints with the expanded FFN also
 require their original build.
 
+## Capri-Milli ablations
+
+When do Q/K normalization, SSMax, learned rotary bands, full YaRN and
+middle-layer replay change the answer? The Rust model follows
+[`Transformer.CapriMilli`](../../src/Transformer/CapriMilli.lean).
+It uses the normalized tied table, RMSNorm after ReLU and after Down,
+and the fan-in initializer for the table and both FFN projections.
+Every middle replay adds the previous pass's raw residual at the same
+position, scaled by `1 / sqrt(2 * layers)`.
+
+### Attention normalization on division modulo 97
+
+Where does RMSNorm help when a separate attention write is added to the
+Capri-Norm FFN? The division grid crosses eight binary switches and two
+three-way choices for the Q/K and score norms.
+
+| Bit | RMSNorm location |
+| --- | --- |
+| 1 | Default input RMSNorm for all three QKV projections |
+| 2 | On the output of the attention projection, before the depth gain |
+| 4 | On the sum of the attention write and the skip, before the FFN |
+| 8 and 16 | Together enable separate RMSNorm for each projected Q and K head before LeRoPE |
+| 32 | On the attention skip before the residual sum |
+| 64 | On each projected value head, before attention mixes the values |
+| 128 | On the weighted value sum, before the output projection |
+| 256 | On the attention write after the depth gain, before the residual sum |
+| 512 and 1024 | Together reverse bit 1 for the Q and K projection inputs |
+| 2048 | Across visible-key scores, after SSMax scaling and before softmax |
+| 4096 | One RMS divisor for the concatenated Q and K projections of each token and head |
+| 8192 | Across visible-key scores before the learned SSMax scale and length multiplier |
+
+The grid ties the Q and K input norms and switches V independently. For
+this part of the mask, 0 leaves all inputs raw, 1536 normalizes Q and K, 1537
+normalizes V, and 1 normalizes all three inputs. The standalone case
+command keeps the historical meanings of bits 512 and 1024 individually.
+The Q/K choices are neither norm, both with separate divisors (24), and
+both with one divisor (4096). The standalone case command still accepts
+historical masks with only bit 8 or only bit 16. The projection outputs
+use epsilon `2^-23` per head. The other sites use epsilon `1e-5`.
+In the before-scaling score mode, RMSNorm reads the dot products divided
+by the square root of the head width. SSMax then multiplies the result
+by the learned scale and the log of the visible prefix length. In the
+after-scaling mode, RMSNorm reads the fully scaled scores.
+The grid uses zero, 2048 or 8192 for the score norm.
+
+The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
+and no replay. SSMax and 1D LeRoPE are enabled in all arms.
+The two-token input is `[a, b]`. Only the final token predicts the quotient.
+Each seed (11, 17, 23) shuffles the 9,312 divisions and splits them evenly.
+The train split, held-out split, minibatch order and initial weights are
+paired across all masks at each depth and seed. The split uses Capri's
+native random stream. An epoch consumes nine batches of 512 and one of 48.
+
+The attention extension of [Capri-Initialization](../../src/Transformer/CapriInitialization/Law.lean)
+draws every Q, K, V and output-projection weight independently from a
+centered Gaussian with variance `1 / width`. The SSMax scales start at
+one and the LeRoPE log-frequency offsets at zero. Mask 24 enables the two
+projection-output norms for Q and K. It is the control from the original
+grid. Mask zero disables every attention RMSNorm in the table.
+
+The FP32 runs use AdamW with betas 0.9 and 0.98, epsilon `1e-8`, weight
+decay `1e-4` and ten updates of linear warmup to a constant rate.
+LeRoPE offsets are clipped as a group and have zero weight decay.
+The default peak rate is 0.01. Score all 4,656 held-out divisions at
+initialization, every ten updates, and at the budget if needed. Stop on
+100% held-out accuracy or a nonfinite loss or frequency gradient.
+The run directory contains the curve and a JSON summary per case, with
+the best accuracy, first perfect step and stopping reason.
+
+Each depth and seed has 2,304 masks. From the repository root, run the
+entire 20,736-case grid in a fresh directory.
+
+```bash
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes 1000 0.01
+```
+
+Reuse a previous run with the same update budget and learning rate while
+it is training or after it finishes. The original 72-case grid always
+normalized Q and K, so its masks 0–7 map to 24–31. In the later grids,
+every retained mask keeps its number. The reuse mode
+takes only the masks shared with the new grid. A five-bit source without
+its own reuse manifest must have published its first result before it can
+be identified.
+
+```bash
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
+```
+
+This reserves the 72 cases from the original grid. It copies completed
+legacy cases at the beginning and end, with the new mask and the original
+binary checksum in each copied summary. Curves and logs are copied verbatim.
+The following command collects newly completed cases during or after training.
+
+```bash
+cd experiments/capri
+target/release/capri milli-division-collect runs/milli-division-qk-score-modes-10k
+```
+
+One process trains four cases at once, each on its own CUDA stream; an
+optional fourth argument sets how many. The deepest cases start first.
+Each case keeps its own weights, batches and kernels. For the original 72
+cases, we verified that the metric columns were bitwise identical at 60
+updates with one, two, four and eight workers. The `seconds` column is wall
+time while the GPU is shared. Those four runs took 143 s, 88 s, 84 s and
+80 s respectively.
+
+A case runs as three captured CUDA graphs: an update of a full batch, an
+update of an epoch's last 48 examples, and the held-out score. The host
+stages ten updates at a time in page-locked memory: their batches, learning
+rates and AdamW corrections. Then it launches them and reads their losses
+and frequency-gradient checks once, in update order. A GPU clock selects
+each update's slot. The LeRoPE clipping group runs on the GPU as the host
+ran it, with an FP64 norm in the same order. So no update waits for the
+host. An ignored test compares the replay with the earlier loop of one update
+at a time. It checks every loss, score and final weight bit for bit for seven
+masks over 25 updates. A second test checks each branch of the clipping
+kernel. Over 25 updates of those masks at depth 32, the frequency gradient
+norm stayed below 0.11, so the grid itself rarely clips.
+
+The grid is bound by its kernels, not by launches. One depth-128 case
+alone keeps the GPU about 85% busy with blocks too few to fill it. With
+several streams, each kernel takes about twice as long. We counted
+completed updates at depth 128 over 40-second windows with 100-update
+cases; the GPU clock was not pinned. The previous loop gave 32.0 updates/s
+with four workers. The replay gave 21.2, 37.7, 37.0 and 33.7 updates/s with
+one, four, eight and sixteen workers. The default stays at four. Over the
+first 45 seconds of an eight-worker grid at 30 updates, all 42 finished
+cases matched separate single-case runs of the previous binary. Curves
+matched, and summaries matched except for `seconds`. Capturing the graphs
+adds about 0.15 s to a depth-32 case and 0.36 s to a depth-128 case.
+
+### Retrieval and replay ablations
+
+The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
+width 32, one head, three stored layers and three middle passes.
+Every comparison uses seeds 11, 17 and 23, with identical shared
+initial draws and minibatch order within each seed and task. The
+optimizer is the AdamW WSD profile above. A pair counts only when
+both orders of its candidate symbols receive the correct answer.
+
+| Test | Comparison | Training and held-out evaluation |
+| --- | --- | --- |
+| Proportional position | Q/K RMSNorm versus raw Q/K, SSMax versus constant-gain softmax, and LeRoPE versus fixed RoPE | Train 4,000 updates at length 8. Compare the same 120 held-out pairs per seed at lengths 8, 16, 32, 64 and 128. Every checkpoint is scored without adaptation, with NTK-by-parts, and with full YaRN. |
+| Fixed relative lag | LeRoPE, fixed RoPE, learned absolute position rows, raw Q/K and constant-gain softmax | For each target lag (1 or 6), train 3,000 updates at length 16 with each other lag 1–15 eligible for the distractor. Test the same 420 near-distractor pairs at lengths 16 and 64, and 240 farther-distractor pairs at length 64. All arms use their base position scheme. |
+| Replay | Three middle passes versus one on the same checkpoint | Train 2,000 updates on the masked binary relay. Test 16 held-out symbol pairs, then shorten the execution schedule. |
+| Large key | Q/K RMSNorm versus raw Q/K with fixed weights | In a one-layer model, choose between a direction-aligned target and a longer, tilted distractor that carries the opposite answer. Randomize placements over 64 pairs at length 8 per seed. |
+| Repeated keys | SSMax versus constant gain matched at length 8 with fixed weights | In a one-layer model, put one correct key among repeated lower-score keys carrying the opposite answer. Test 64 pairs per seed at lengths 8 and 128, applying full YaRN to both arms. |
+
+The two trained retrieval tasks split unordered symbol pairs by
+`(a + b) mod 8`, with residues 0–4 for training, 5 for validation and
+6–7 for test. The absolute-position control adds a learned 32-coordinate
+row to each input token and uses identity rotation. Its position rows
+start independently at standard deviation 0.02. Rows 16–63 receive
+no training gradient. The constant-gain softmax control retains Capri's
+learned per-head scale and replaces `log(visible_keys)` by 1. In the
+fixed-weight probe the control starts at scale `log(8)` to match the
+SSMax logit gap at length 8. There is no optimizer in the two probes.
+
+### Results
+
+Across all seeds the proportional-position task gave 120/120 with
+full YaRN at every length in all four arms. At length 128, full
+Capri-Milli's unadapted scores were 0, 1 and 104 out of 120, and
+NTK-by-parts alone already reached 120 for all three. With temperature
+held off in both arms and the same NTK-by-parts recipe, the constant-gain
+control got 85, 92 and 100 at length 128. With temperature enabled, both
+attention rules got 120. The raw-Q/K arm also matched the full arm
+when both used full YaRN.
+
+The lag-one results below are ordered by seeds 11, 17, 23. A far
+distractor is at one of lags 21, 27, 33, 39, 45, 51, 57, 63.
+
+| Lag-one arm | Length 16, near / 420 | Length 64, near / 420 | Length 64, far / 240 |
+| --- | --- | --- | --- |
+| LeRoPE | 419, 420, 417 | 420, 420, 417 | 218, 240, 239 |
+| Fixed RoPE | 417, 420, 420 | 377, 420, 420 | 209, 228, 213 |
+| Learned absolute positions | 402, 406, 420 | 0, 0, 19 | 5, 3, 13 |
+| Raw Q/K | 419, 420, 420 | 418, 420, 420 | 240, 240, 217 |
+| Constant-gain softmax | 411, 420, 420 | 24, 320, 26 | 12, 181, 16 |
+
+| Lag-six arm | Length 16, near / 420 | Length 64, near / 420 | Length 64, far / 240 |
+| --- | --- | --- | --- |
+| LeRoPE | 420, 420, 416 | 420, 420, 416 | 229, 235, 239 |
+| Fixed RoPE | 420, 420, 420 | 420, 330, 277 | 229, 193, 162 |
+| Learned absolute positions | 420, 420, 406 | 0, 0, 0 | 3, 9, 6 |
+| Raw Q/K | 420, 420, 420 | 295, 420, 420 | 192, 240, 240 |
+| Constant-gain softmax | 420, 420, 420 | 362, 238, 366 | 208, 136, 222 |
+
+LeRoPE won all three lag-one far-distractor comparisons against fixed
+RoPE and won two and tied one at lag six. Validation convergence moved
+in both directions. For example, in the lag-six test at seed 11 the
+perfect validation suffix starts at step 400 for LeRoPE and 1,400 for
+RoPE. At seed 17 the corresponding steps are 2,000 and 1,500.
+The raw-Q/K arm beat the normalized arm at several endpoints and lost
+at others. One large trained gap is lag six with familiar distractors
+at length 64 for seed 11 (420 against 295).
+
+The relay achieved 16/16 with three passes and 0/16 with one in every
+seed. The graph needs four attention edges to move a symbol to the
+query. The schedules execute five and three blocks respectively.
+This compares recurrence with a shorter forward pass through the same
+weights. A distinct five-layer stack could also span those four edges.
+
+In the fixed-weight probes, Q/K normalization gave 64/64 versus 0/64
+for raw dot scores at length 8 in every seed. Both length gains gave
+64/64 at length 8. At length 128, SSMax gave 64/64 and the matched
+constant gain gave 0/64 in every seed, with full YaRN on both arms.
+These probes explain mechanisms under prescribed scores. They establish
+specific failure cases alongside the ties and reversals of the trained arms.
+
+Run the full suite from this directory after preparing the pinned GPT
+checkout. The output directory is new and all JSON and logs stay local.
+The CUDA regression suite also checks the FP32 logits and directional
+gradients against the scalar FP64 implementation, including the absolute
+position parameters.
+
+```sh
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+bash run-milli-ablation.sh runs/milli-reproduction
+```
+
 ## Recursive binary image tiles
 
 The input is a binary `2 × 2` tile and a sequence of three commands.

@@ -119,7 +119,7 @@ private theorem middle_value (mode : Position) (w : Weights s Jet) (pre : Stream
     (m : ℕ → Option (Row s Jet)) :
     (fun t => values (middle jetOps mode w pre m t)) =
       middle realOps mode (values w) (fun t => values (pre t)) (fun t => (m t).map values) := by
-  unfold middle
+  unfold middle middleWith
   generalize middleLayers s = layers
   induction layers generalizing pre with
   | nil => rfl
@@ -148,13 +148,15 @@ private theorem hiddenRows_value (mode : Position) (p : MiddlePasses) (w : Weigh
     (x : Stream s Jet) :
     (fun t => values (hiddenRows jetOps mode p w x t)) =
       hiddenRows realOps mode p (values w) (fun t => values (x t)) := by
-  unfold hiddenRows
+  unfold hiddenRows runStack
   split
   · exact block_value _ _ _ _
   · simp only [block_value]
     congr 1
     split
-    · rw [replay_value, block_value]
+    · have replay := replay_value mode w (block jetOps mode w (firstLayer s) x) ((p : ℕ) - 1)
+      unfold middle at replay
+      rw [replay, block_value]
     · exact block_value _ _ _ _
 
 /-- The primal component of an exported latent equals the real forward row. -/

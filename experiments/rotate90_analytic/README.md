@@ -1300,6 +1300,77 @@ projected ReLU layer once in order.
 [CUDA implementation](src/stacks/program.rs) ·
 [Lean model](../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean)
 
+**How far chance explains steps 7–12.** Steps 1–11 each keep the setting
+with more perfect runs, however small the margin; step 12 finds a tie and
+decides on cost. Only pairs at the same depth and seed in which exactly one
+setting reaches 100% separate the two settings. If a switch did nothing,
+each such pair would be a fair coin. The table gives those pairs and the
+exact two-sided sign-test probability of a split at least as uneven. The
+sweep rows pair all 4,096 masks at 1,000 updates. Steps 7 and 8 pair the
+masks left by steps 1–6 at 1,000 updates, and the other rows pair the
+retained masks at 10,000 updates.
+
+| Comparison | Only off | Only on | p |
+| --- | ---: | ---: | ---: |
+| Sweep, embedding rows (bits 1, 2, 128) | 381 | 325 | 0.038 |
+| Sweep, before ReLU (bit 16) | 270 | 280 | 0.70 |
+| Sweep, after ReLU (bit 32) | 300 | 296 | 0.90 |
+| Step 7, final state (bit 64), 1,000 updates | 84 | 34 | 5·10⁻⁶ |
+| Step 8, embedding rows, final norm off, 1,000 updates | 19 | 49 | 0.0004 |
+| Step 8, embedding rows, final norm on, 1,000 updates | 34 | 20 | 0.076 |
+| Sweep outside the step-8 pool, embedding rows | 362 | 276 | 0.0008 |
+| Step 8, embedding rows, final norm off, 10,000 updates | 16 | 21 | 0.51 |
+| Step 8 pool, first to 100% at 10,000 updates (raw, normalized) | 34 | 67 | 0.0013 |
+| Step 9, FFN input (bit 4), seeds 11/17/23 | 9 | 2 | 0.065 |
+| Step 9, before ReLU (bit 16), seeds 11/17/23 | 12 | 5 | 0.14 |
+| Step 10, operand sum (bit 2048), decision seeds 11–31 | 8 | 4 | 0.39 |
+| Step 10, operand sum, check seeds 37–53 | 11 | 5 | 0.21 |
+| Step 10, operand sum, all ten seeds | 19 | 9 | 0.087 |
+| Step 11, after ReLU (bit 32), ten seeds | 4 | 7 | 0.55 |
+| Step 12, before ReLU (bit 16), thirty seeds | 7 | 7 | 1 |
+
+The sign test asks whether a switch does anything at all. It treats every
+pair as an independent coin, which overstates how well a direction is
+established: every pair at 1,000 updates, and every step-8 pair at 10,000,
+comes from seeds 11, 17 and 23 at three depths, and the pairs of one
+seed-and-depth cell share their initial weights and data split. The cells
+differ more than one shared coin allows. In the sweep's row switch, seed 17
+splits 21–5 for raw rows at depth 128 and 19–44 against them at depth 64,
+and a test that all nine cells share one proportion gives chi-square 28.9
+on 8 degrees of freedom (p = 0.0003). The second table takes each cell as
+one unit: the cells and seeds whose split agrees with the pooled direction,
+and a two-sided one-sample t-test on the nine per-cell differences, which
+itself assumes independent cells. With three seeds, no test with the seed as
+its unit can go below 0.25.
+
+| Comparison | Cells agreeing | Seeds agreeing | t-test on cells |
+| --- | ---: | ---: | ---: |
+| Step 7, final-state norm off | 8 of 9 | 3 of 3 | 0.019 |
+| Step 8 pool, normalized rows | 6 of 9 | 3 of 3 | 0.047 |
+| Step 8, final norm on, raw rows | 5 of 9 | 2 of 3 | 0.27 |
+| Step 8, reversal between the two pools | 7 of 9 | 3 of 3 | 0.032 |
+| Sweep, raw rows | 6 of 9 | 3 of 3 | 0.25 |
+| Sweep outside the step-8 pool, raw rows | 8 of 9 | 3 of 3 | 0.065 |
+| Step 8, first to 100% at 10,000 updates, normalized rows | 7 of 9 | 3 of 3 | 0.042 |
+
+The reversal row takes, in each cell, the raw-row lead with the final norm
+on minus the raw-row lead with it off. Steps 7 and 8 are not inert, and all
+three seeds agree on the direction of step 7, of the step-8 pool, of the
+reversal and of the step-8 speed lead; the pooled Fisher test of the
+reversal (p = 0.0001) overstates it as the sign tests do. At 10,000
+updates the step-8 pool no longer separates on success, and normalized
+rows win on speed instead: of the 101 untied pairs where both reach 100%,
+they finish first in 67. In step 12 the 74 pairs that both solved split 31
+for 675 and 43 for 691 on which got there first, with p = 0.20. No
+decision of steps 9–11 has a sign-test probability below 0.05, and pairs
+sharing a cell would only make those probabilities larger: under this rule
+they are tie-breaks, and the same runs would have allowed the other
+setting. Run from `experiments/rotate90_analytic`:
+
+```sh
+./paired_splits.sh            # or ./paired_splits.sh PATH_TO_RUNS
+```
+
 The real-arithmetic forward bound at residual width `n` and depth `L`
 is `|logit| ≤ n (2 + L g)`, where `g = 1 / sqrt(2 L)`. The two normalized
 operand rows contribute at most `2 sqrt(n)` to the hidden-state norm.
@@ -1871,6 +1942,72 @@ done
 wait
 echo quit | nvidia-cuda-mps-control
 ```
+
+**Dropping the √2 on forty seeds.** `embedding-he` is the capri-micro
+initializer, with table variance `2/32`. `he-normal` draws the same table
+at `1/32`, the √2 dropped, and the same FFN. Both ran at depths 4 and 8 on
+seeds 101–140 with the follow-up's 300-epoch trial. To measure how far a
+negligible change moves a run, two copies of `embedding-he` changed the peak
+learning rate by one part in a million, to `0.05000005` and `0.04999995`.
+Medians count a run that never reached 100% as slower than every other.
+
+| Depth | Arm | Reached 100% | Median first perfect epoch | Median per-seed gap to `embedding-he` |
+| ---: | --- | ---: | ---: | ---: |
+| 4 | `embedding-he` | 38/40 | 112 | — |
+| 4 | `embedding-he`, rate × (1 + 10⁻⁶) | 39/40 | 87.5 | 22.5 |
+| 4 | `embedding-he`, rate × (1 − 10⁻⁶) | 39/40 | 154 | 44.5 |
+| 4 | `he-normal` | 38/40 | 124 | 41 |
+| 8 | `embedding-he` | 39/40 | 80 | — |
+| 8 | `embedding-he`, rate × (1 + 10⁻⁶) | 39/40 | 62 | 15.5 |
+| 8 | `embedding-he`, rate × (1 − 10⁻⁶) | 39/40 | 74.5 | 25.5 |
+| 8 | `he-normal` | 40/40 | 70.5 | 24.5 |
+
+At each depth the `he-normal` median and per-seed gap lie inside the range
+of the three `embedding-he` copies, so these runs detect no effect of the
+√2. The held-out curve of `he-normal` first differs from that of
+`embedding-he` after 0–4 epochs (median 2), and the learning-rate copies
+after 1–7 (median 3 at depth 8, 4 at depth 4). On the GPU the two
+initializations can agree only in distribution, not run by run.
+`seeds-kept-alone` reruns `embedding-he` alone and matches the paired runs
+in every column but wall time.
+
+`xavier-normal` scales the FFN draws of `he-normal` by `1/√2`. With square
+FFNs it is `embedding-he` divided by `√2` in every weight, with the same
+draws. With RMSNorm epsilon zero, in real arithmetic, training it at rate
+`0.05/√2`, decay `0.01·√2` and Adam epsilon `1e-8·√2` is exactly
+`embedding-he` divided by `√2`
+([Lean](../../src/Transformer/Rotate90/CapriMicro/WeightScaleTraining.lean)).
+On seeds 11, 17 and 23 at both depths, all six such runs reached 100%,
+and their curves left those of `embedding-he` after 1–7 epochs, as fast as
+a copy whose rate changed by one part in a million. The decay and epsilon
+below are the `√2` multiples to eight significant digits.
+
+```sh
+bin=target/release/rotate90-analytic
+out=runs/capri-micro-initializations/sqrt2-rerun
+seeds=$(seq -s, 101 140)
+trial() { echo "wsd:100:300,300,$1,$2,$2,0.9,0.98,$3"; }
+for depth in 4 8; do
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" --seeds="$seeds" he-normal embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-kept-alone-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-null-d$depth.csv" \
+        "$(trial 0.05000005 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-null2-d$depth.csv" \
+        "$(trial 0.04999995 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/repro-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" he-normal embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/null-lr-d$depth.csv" \
+        "$(trial 0.05000005 0.01 1e-8)" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/equiv-xavier-d$depth.csv" \
+        "$(trial 0.035355339059327376 0.014142135 1.41421355e-8)" xavier-normal
+done
+```
+
+The curve column starts with the held-out count before training, so its
+entry `k` is the count after `k` epochs; the split epochs above compare
+these entries.
 
 #### Projected FFN at depth three on modular division
 
@@ -4265,4 +4402,55 @@ geometry of the trained networks measured above. The
 
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/expressivity.py
+```
+
+### How evenly does the short batch visit the training half?
+
+The seed-17 sampler makes nine batches of 512 and one of 48 per epoch.
+Starting after the 2,000 scheduled updates, count the occurrences
+`c_a` of each of the 4,656 training positions in the short batches.
+For `E` complete epochs, the normalized frequency discrepancy is
+`D = √(4656 Σ_a (c_a / (48 E) − 1/4656)²)`.
+The diagnostic advances the source sampler, with both the shuffle
+state and order retained. It uses no model, weights or gradients.
+
+| Continuation epochs | Positions still absent | Largest count | Sum of squared counts | `D` |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4,608 | 1 | 48 | 9.797959 |
+| 10 | 4,202 | 3 | 538 | 3.141987 |
+| 97 | 1,688 | 6 | 9,356 | 1.004714 |
+| 970 | 0 | 24 | 512,602 | 0.317725 |
+
+The count imbalance supplies one term in the frozen AdamW velocity
+bound. For a coordinate with standard deviation `σ` of its row
+gradients on the training half, the short-batch contribution to
+the mean first moment is bounded in magnitude by `(29/320) D σ`.
+The value of the sampler coefficient is approximately `0.09105`
+at 97 epochs and `0.02879` at 970 epochs. The actual gradient deviation
+and the variation in AdamW normalization are separate quantities.
+The counts in the table come from the Rust sampler diagnostic.
+[Lean discrepancy theorem](../../src/Transformer/Rotate90/CapriMicro/DivisionShortBatchDiscrepancy.lean)
+[Lean velocity bound](../../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochAverage.lean)
+
+The largest count also bounds the average squared deviation of batch
+gradients from the overall training gradient. If the largest count is
+`c_max`, set `κ = 97 c_max / E`, the ratio to the uniform count. The
+bound is `((291 + 29 κ)/320) σ²`. At 970 epochs the largest count is
+24 and the uniform count is 10, which gives the factor `1.126875`.
+The bound follows from Cauchy–Schwarz within each actual batch and the
+fact that each epoch visits every row once.
+[Lean batch variance bound](../../src/Transformer/Rotate90/CapriMicro/DivisionFrozenBatchVariance.lean)
+
+From the repository root, use the same immutable random source as
+the experiment's Cargo build:
+
+```sh
+sampler_dir=$(mktemp -d)
+git -C "${GROKKING_SOURCE:-$HOME/rust_projects/grokking}" show \
+  a9a2231893f3dc64683bf6e2d8574960b4739d60:experiments/rotate90_complex/src/domain/data.rs \
+  > "$sampler_dir/random.rs"
+printf '#[allow(dead_code)] #[path = "%s"] mod random;\n' "$sampler_dir/random.rs" > "$sampler_dir/import.rs"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
+  experiments/rotate90_analytic/tools/short_batch_occupancy.rs -o "$sampler_dir/occupancy"
+"$sampler_dir/occupancy"
 ```

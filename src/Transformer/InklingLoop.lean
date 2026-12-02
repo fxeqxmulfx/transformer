@@ -20,8 +20,8 @@ def Agree {A : Type*} (t : ℕ) (x y : ℕ → A) : Prop := ∀ i ≤ t, x i = y
 
 /-- One pass with no message followed by `extra` replays of the same core.
 The first argument of the core always contains the original prelude. -/
-def passes {A S M : Type*} (core : (ℕ → A) → (ℕ → Option M) → ℕ → S)
-    (read : (ℕ → S) → ℕ → M) (pre : ℕ → A) : ℕ → ℕ → S
+def passes {I A S M : Type*} (core : (I → A) → (I → Option M) → I → S)
+    (read : (I → S) → I → M) (pre : I → A) : ℕ → I → S
   | 0 => core pre (fun _ => none)
   | n + 1 => core pre (fun t => some (read (passes core read pre n) t))
 
