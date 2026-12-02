@@ -501,6 +501,41 @@ update's file is now 28.9 MB. In row 0's 7,526 words:
 - row bounds, 14%;
 - everything else, 9%.
 
+**Each factor of four in the margin above the norms saves 3.3 words per certificate, but it
+loosens the bound, and the rest of the certificate grows by 6% of the savings at `2^-8` and
+by 40 to 60% at `2^-4`.** `MARGIN_LOG2` sets the margin by which a certified norm exceeds
+the largest singular value: `2^-10` unless set. A wider margin widens the gap between `s²`
+and `σ²`, and the tolerance with it, so `W` can be coarser. It also loosens every norm, so
+the bound grows. Each row below is one export of update 1,001 and one certified replay to
+update 2,550:
+
+| Margin | Words per certificate | Update 1,001 | Over the run | Bound at update 2,550 | Per update |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `2^-10` | 28.1 | 28.9 MB | 74 GB | 15,540.1 bits | 6.09 |
+| `2^-8` | 24.8 | 26.4 MB | 67 GB | 15,550.4 bits | 6.10 |
+| `2^-6` | 21.5 | 23.8 MB | 61 GB | 15,591.6 bits | 6.11 |
+| `2^-4` | 18.0 | 21.1 MB | 54 GB | 15,751.7 bits | 6.18 |
+
+Each factor of four saves about 3.3 words per certificate, 1.6 bits per entry of `W`. The bound,
+by contrast, loosens four to five times more with each step: 10, 52 and 212 bits above the
+current margin. All 512 rows of update 1,001 still pass at `2^-4`, in 736 s; the kernel's work
+does not depend on the margin.
+
+Those bits are not free. The rest of the certificate must carry the bound's precision, and
+by the capri-nano scaling above it grows by roughly 40 to 60 MB of data and 0.04 CPU-hours for
+each bit over the run. Against the certificates' savings:
+
+| Margin | Certificates saved | Rest of the certificate added | Net data | Net CPU-hours |
+| --- | ---: | ---: | ---: | ---: |
+| `2^-8` | 6.5 GB | 0.4 to 0.6 GB | −6 GB | +0.4 |
+| `2^-6` | 13.1 GB | 1.9 to 2.9 GB | −10 to −11 GB | +2.1 |
+| `2^-4` | 19.9 GB | 7.8 to 12.1 GB | −8 to −12 GB | +8.8 |
+
+At best that is 12 GB out of roughly 670 GB, the certificates' 74 GB plus the rest's 0.6 TB.
+Both scalings are extrapolations, so these differences are rough. The margin is not worth
+changing for size alone: the norm certificates are no longer where the data are. The
+default stays `2^-10`.
+
 ## Reproduce
 
 ```sh
@@ -547,6 +582,9 @@ capri_kron "experiments/capri_micro_endpoints/runs/kron-1001.bin" 0 32
 LEAN
 (cd ../.. && LAKE_ARTIFACT_CACHE=false lake build CapriMicroBound.KronMicro &&
   LAKE_ARTIFACT_CACHE=false lake env lean -DElab.async=false experiments/capri_micro_endpoints/runs/KronCheck.lean)
+# The margin trade-off, for m in -8, -6 and -4; the kernel check as above, on the new file.
+MARGIN_LOG2=$m EXPORT=1001:512:runs/kron-1001-m$m.bin CERTIFIED_EXPORT=1 JACOBIAN=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 1001
+MARGIN_LOG2=$m CERTIFIED=1 JACOBIAN=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 > runs/jacobian-certified-m$m.csv
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

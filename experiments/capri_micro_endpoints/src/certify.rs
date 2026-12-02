@@ -12,8 +12,14 @@
 
 /// Fractional bits of the kernel's fixed point.
 pub const F: i32 = 32;
-/// The certified norm exceeds the largest singular value by this share...
-const MARGIN: f64 = 1.0 / 1024.0;
+/// The certified norm exceeds the largest singular value by this share, `2^-10` unless
+/// `MARGIN_LOG2` sets the exponent...
+fn margin() -> f64 {
+    static MARGIN: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *MARGIN.get_or_init(|| {
+        2f64.powi(std::env::var("MARGIN_LOG2").map_or(-10, |v| v.parse().expect("MARGIN_LOG2 is an integer")))
+    })
+}
 /// ...and by at least this much: the kernel's matrices differ from these by its rounding.
 const FLOOR: f64 = 1.0 / 65536.0;
 /// The share of the tolerance that rounding `W` may take, by the exact residual for the generator's
@@ -138,7 +144,7 @@ fn share(d: &[i128], s: u64, k: u32, w: &[i64]) -> f64 {
 
 /// The largest eigenvalue of a symmetric `n × n` matrix, by cyclic Jacobi rotations. They stop
 /// once the off-diagonal entries hold less than `10⁻¹²` of the norm, which moves no eigenvalue
-/// by more than that share, far below `MARGIN`; rounding keeps a tighter test from ever passing.
+/// by more than that share, far below the margin; rounding keeps a tighter test from ever passing.
 pub fn largest_eigenvalue(g: &[f64], n: usize) -> f64 {
     let mut a = g.to_vec();
     for _ in 0..100 {
@@ -199,7 +205,7 @@ fn factor(m: &[f64], n: usize) -> (u64, u32, Vec<f64>) {
     let lam = largest_eigenvalue(&g, n).max(0.0);
     let sigma = lam.sqrt();
     let sc = 2f64.powi(F);
-    let s = ((sigma * (1.0 + MARGIN)).max(sigma + FLOOR) * sc).ceil();
+    let s = ((sigma * (1.0 + margin())).max(sigma + FLOOR) * sc).ceil();
     let gap = (s * s - lam * sc * sc) / 2.0;
     let k = gap.log2().floor() as i32 - 4;
     assert!(k >= 0, "gap {gap}");
@@ -213,6 +219,11 @@ fn factor(m: &[f64], n: usize) -> (u64, u32, Vec<f64>) {
 fn quantize(w: &[f64], g: u32) -> Vec<i64> {
     let unit = 2f64.powi(g as i32);
     w.iter().map(|x| ((x / unit).round() * unit) as i64).collect()
+}
+
+/// The norm `s 2^-f` that `certify` certifies, without rounding `W`.
+pub fn certified_norm(m: &[f64], n: usize) -> f64 {
+    factor(m, n).0 as f64 / 2f64.powi(F)
 }
 
 /// A certificate for the `n × n` matrix `m`, row-major. Its `W` is rounded as coarsely as keeps
@@ -259,7 +270,7 @@ mod tests {
             let mut g = vec![0.0; n * n];
             (0..n * n).for_each(|ij| g[ij] = (0..n).map(|r| m[r * n + ij / n] * m[r * n + ij % n]).sum());
             let sigma = largest_eigenvalue(&g, n).sqrt();
-            assert!(cert.value() >= sigma && cert.value() <= sigma * (1.0 + 2.0 * MARGIN) + 2.0 * FLOOR, "{seed}");
+            assert!(cert.value() >= sigma && cert.value() <= sigma * (1.0 + 2.0 * margin()) + 2.0 * FLOOR, "{seed}");
             // Decode as `KronCommands.certRaw` does.
             let words = cert.words();
             let (s, k) = (words[0] % (1 << 57), (words[0] >> 57) as u32);

@@ -179,6 +179,9 @@ struct Context {
     r_down: Vec<f64>,
     /// Certified norms (`certify.rs`) in place of the repeated squarings of `Mat::norm`.
     certify: bool,
+    /// With `certify`, also the certificates for the kernel (`export_certified`); otherwise only
+    /// the certified norms, which need no rounded `W`.
+    keep_certs: bool,
 }
 
 /// For checking the kernel benchmark in parts (`BOUND_DEBUG`): the readout source's bound, `ζ_q`,
@@ -238,6 +241,9 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
             return m.norm();
         }
         assert_eq!(m.r, m.c);
+        if !cx.keep_certs {
+            return certify::certified_norm(&m.a, m.r);
+        }
         let c = certify::certify(&m.a, m.r);
         let v = c.value();
         worst = worst.max(certify::residual_share(&m.a, &c));
@@ -463,7 +469,7 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
 
 /// The context of the bound: normalized rows, their radii, the matrices and their radii; and the
 /// scales of the table rows.
-fn context(w: &[f64], radius: &[f64], certify: bool) -> (Context, Vec<f64>) {
+fn context(w: &[f64], radius: &[f64], certify: bool, keep_certs: bool) -> (Context, Vec<f64>) {
     let (width, hidden, depth) = (SHAPE.width, SHAPE.hidden, SHAPE.depth);
     let sigma: Vec<f64> = (0..VOCAB).map(|q| rms(&w[q * width..(q + 1) * width])).collect();
     let cx = Context {
@@ -474,6 +480,7 @@ fn context(w: &[f64], radius: &[f64], certify: bool) -> (Context, Vec<f64>) {
         r_down: (0..depth).map(|l| radius[VOCAB + 2 * l + 1]).collect(),
         r: normalized(SHAPE, w),
         certify,
+        keep_certs,
     };
     (cx, sigma)
 }
@@ -493,7 +500,7 @@ pub fn export(
     path: &str,
 ) -> std::io::Result<()> {
     let (e, f, slot) = (56u32, 32u32, 128u64);
-    let (cx, _) = context(w, radius, false);
+    let (cx, _) = context(w, radius, false, false);
     let mut out: Vec<u64> = vec![e as u64, f as u64, slot, count as u64];
     let signed = |out: &mut Vec<u64>, x: f64| {
         let d = (x * 2f64.powi(f as i32)).round() as i128 + (1i128 << e);
@@ -557,7 +564,7 @@ pub fn export_certified(
     path: &str,
 ) -> std::io::Result<()> {
     let (e, f, slot) = (56u32, certify::F as u32, 128u64);
-    let (cx, _) = context(w, radius, true);
+    let (cx, _) = context(w, radius, true, true);
     let mut out: Vec<u64> = vec![e as u64, f as u64, slot, count as u64];
     let signed = |out: &mut Vec<u64>, x: f64| {
         let d = (x * 2f64.powi(f as i32)).round() as i128 + (1i128 << e);
@@ -617,7 +624,7 @@ pub fn export_certified(
 /// `radius[group]`, to first order, from exact block Jacobians.
 pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]) -> Vec<f64> {
     let (width, depth) = (SHAPE.width, SHAPE.depth);
-    let (cx, sigma) = context(w, radius, std::env::var("CERTIFIED").is_ok());
+    let (cx, sigma) = context(w, radius, std::env::var("CERTIFIED").is_ok(), false);
     let next = AtomicUsize::new(0);
     let total = Mutex::new((vec![0.0; 2 * depth], vec![0.0; VOCAB], vec![0.0; VOCAB * width]));
     let threads = std::thread::available_parallelism().map_or(8, |t| t.get());
