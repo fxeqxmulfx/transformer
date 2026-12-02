@@ -5528,63 +5528,90 @@ code and the backbone are fixed only when comparing competitors at a limit.
    margin survives if the absolute change in every correct-versus-wrong
    logit contrast is smaller than that margin. This is a claim about
    deleting the product at fixed backbone weights.
-5. **Test the pure trajectory directly.** Start W16/D4/FFN16 from the
-   seed-17 initializer and use the same seed's SplitMix64 division split.
-   The model and initializer here use real arithmetic.
-   Each step uses all 4,656 observed equations, ordinary cross-entropy,
-   a constant positive step size, and a positive squared-norm penalty.
-   The feature table has 97 rows for numerators and 96 columns for nonzero
-   denominators. Each entry is the expectation under the native softmax of
-   the fixed multiplicative character `χ`, with `χ(5) = exp(2πi/96)` and
-   `χ(0) = 0`. For a nonzero denominator `b`, the target code for `a / b`
-   is `χ(a) / χ(b)`. The character is an evaluation probe.
+5. **Read the trained table in a character.** The feature table has 97
+   rows for numerators and 96 columns for nonzero denominators. Each entry
+   is the expectation under the native softmax of the fixed multiplicative
+   character `χ`, with `χ(5) = exp(2πi/96)` and `χ(0) = 0`. For a nonzero
+   denominator `b`, the target code for `a / b` is `χ(a) / χ(b)`. The
+   character is an evaluation probe.
 
-   One endpoint must have total squared code error at most one on the
-   observed half and nuclear norm at most one above that of every matrix
-   matching its observed features. At the same endpoint the correct
-   native logit must beat every competitor on every held-out equation by
-   a uniform margin `γ > 0`.
+   An endpoint passes when its total squared code error on the observed
+   half is at most one and its nuclear norm is at most one above that of
+   every matrix matching its observed features. At the same endpoint the
+   correct native logit must beat every competitor on every held-out
+   equation by a uniform margin `γ > 0`. Bound the nuclear excess from
+   above with a dual lower bound for the best completion.
 
-   Before attempting the certificate, search experimentally for a passing
-   full-gradient run at W16/D4/FFN16. Test smaller mask-675 shapes with the
-   same seed, split, update and budgets to see how far the parameter count
-   can be reduced. Record the grid and results, the smallest passing count
-   within the grid, and each passing run's step size, decay and step count.
-   Report both spectral errors and the minimum held-out margin at the same
-   checkpoint. Use a dual lower bound for the best completion to bound the
-   nuclear excess from above. The seed-17 AdamW result establishes the
-   experimental reference for the shape. The full-gradient search is open.
+   This stage first asked for the endpoint on a full-gradient run from the
+   seed-17 initializer: all 4,656 observed equations in each step, a
+   constant positive step and a positive squared-norm penalty. Twenty
+   binary64 runs, with steps from 1 to 30 and penalties from `10⁻⁷` to
+   `10⁻²` over 11,000 to 36,000 steps, found no positive held-out margin
+   at any scored step. The best of them answered 4,627 held-out equations,
+   and the least code error was 132.7. At the user's decision of
+   2026-12-02 the full-gradient conjecture was removed. The minibatch
+   AdamW conjecture below keeps the endpoint test.
+   [Endpoint replays](../experiments/capri_micro_endpoints/README.md)
 
 The Lean statements are in
 [`TiedAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/TiedAnswerCode.lean),
 [`BlockMargins.lean`](../src/Transformer/Rotate90/CapriMicro/BlockMargins.lean),
 [`FactorizedResidual.lean`](../src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)
-and [`DivisionNuclearGap.lean`](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean).
+and [`DivisionFeature.lean`](../src/Transformer/Rotate90/CapriMicro/DivisionFeature.lean).
 
-#### Minibatch AdamW on the same split
+#### Minibatch AdamW on the division table
 
 The W16/D4/FFN16 mask-675 run at seed 17 first answered all 4,656 held-out
-divisions at epoch 152. Its AdamW trial uses the same seed for the weights,
-split and training order. The rate warms up for 20 updates to 0.2, then
-follows a cosine to zero at update 2,000. The moments start at zero and use
-betas 0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled decay
-0.01 on every weight. Each epoch has nine batches of 512 and one of 48.
+divisions at epoch 152 on the GPU. Its AdamW trial used the same seed for the
+weights, split and training order. The rate warmed up for 20 updates to 0.2,
+then followed a cosine to zero at update 2,000, with decoupled decay 0.01.
 [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
-1. Reproduce the checkpoint at update 1,520. Measure the total squared
+That result does not survive exact arithmetic. At every epoch from 152
+through 200 the binary64 replay answers at most 2,553 of the 4,656
+training equations and 1,381 of the held-out ones. Its code error lies
+between 3,640 and 3,746, its nuclear excess between 21.9 and 22.9, and its
+least held-out margin is at most −1.97. A serial replay agrees with the
+threaded one to six digits, and changing one initial weight by a factor
+`1 + 2⁻⁴⁰` changes no reported digit. The GPU trainer rounds the factors of
+its matrix products to bfloat16. With that rounding the same seed reaches
+4,607 held-out answers, or 4,655 with binary64 storage.
+
+The size search, rerun in binary64 for this shape over its 32 trials and
+three seeds, finds two runs that answer every held-out division, and
+neither uses seed 17. Seed 11 under `anneal:40,400` with peak rate 0.02 and
+decay 0.03 is first perfect at epoch 255. Seed 23 with peak rate 0.1 and
+decay 0.01 is first perfect at epoch 321. At the user's decision of
+2026-12-02 the conjectures below name the seed-11 run. Seed 11 gives the
+weights, split and training order. The moments start at zero and use betas
+0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled decay 0.03 on
+every weight. The rate warms up for 40 updates to 0.02, then follows a
+cosine to zero at update 4,000. Each epoch has nine batches of 512 and one
+of 48.
+
+1. Reproduce the checkpoint at update 2,550. Measure the total squared
    code error, the nuclear-norm excess over the best completion, and the
    smallest held-out logit margin there. If a bound fails, test subsequent
-   epochs through epoch 200 using the same learning-rate budget.
+   epochs through epoch 400 using the same learning-rate budget.
 2. Follow the seeded sampler and scalar AdamW recurrence in Lean, using
    the mean of the mask-675 cross-entropy gradients in each minibatch.
    `divisionAdamWRun` retains both moments and the clock across epochs.
-3. Certify an endpoint from the initial state. The epoch-152 conjecture
-   asks for a strictly positive held-out margin at update 1,520. The
-   spectral endpoint conjecture asks for an epoch from 152 through 200 at
+3. Certify an endpoint from the initial state. The epoch-255 conjecture
+   asks for a strictly positive held-out margin at update 2,550. The
+   spectral endpoint conjecture asks for an epoch from 255 through 400 at
    which the two unit bounds and a positive held-out margin hold together.
-   Both statements use the exact-real trajectory. A certificate of the
-   original GPU execution also needs bounds on rounding and reductions.
+   Both statements use the exact-real trajectory.
    [Lean statements](../src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean)
+
+In binary64 the seed-11 run has least held-out margin 0.042 at epoch 255.
+Over the next 64 epochs it loses up to 12 held-out answers in 23 of them;
+from epoch 320 through 400 every held-out margin is positive, and the
+least one peaks at 0.55 at epoch 371. Its code error stays above 331 and
+its nuclear excess above 15.8 at every epoch from 255 through 400. The
+numerical evidence supports the epoch-255 conjecture and is against the
+spectral one. Settling either in Lean needs a certified replay of 2,550
+or more exact-real updates.
+[Endpoint replays](../experiments/capri_micro_endpoints/README.md)
 
 ### XE13. Scope
 

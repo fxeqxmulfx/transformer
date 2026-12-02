@@ -1,0 +1,174 @@
+# Capri-micro division endpoints in binary64
+
+## Question
+
+`src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean` states two conjectures about an
+exact-real minibatch AdamW run of W16/D4/FFN16 mask-675 capri-micro (`CapriNorm`) on division
+modulo 97. The spectral conjecture asks for one endpoint that meets three bounds together:
+
+- the total squared code error on the observed half,
+  `Σ_{(a,b) ∈ Ω} |X(a,b) − χ(a/b)|²`, is at most 1, where `X(a,b)` is the softmax expectation of
+  the multiplicative character `χ` with `χ(5) = exp(2πi/96)`;
+- the nuclear norm of `X` exceeds that of the best completion of its observed entries by at
+  most 1;
+- the correct logit beats every other one on every held-out equation by a uniform margin
+  `γ > 0`.
+
+The margin conjecture asks for the third bound alone at one named update.
+
+The statements first named seed 17 under `anneal:20,200` (peak rate 0.2, decay 0.01, 2,000
+updates), whose GPU run first answered every held-out division at epoch 152, and they asked
+for an epoch from 152 through 200. A third statement, `division_fullGradient_nuclearGap` in
+`DivisionNuclearGap.lean`, asked for the three bounds after some number of full-batch gradient
+steps from the seed-17 initializer, with some positive step and decay. Do these runs meet the
+bounds in binary64? If not, which seed and trial of the size search does?
+
+On 2026-12-02, after the findings below, the user retargeted both AdamW statements to seed 11
+under `anneal:40,400,0.02,0.03` and removed the full-gradient one.
+
+## Method
+
+`src/data.rs` is the seeded task of `Reference/FirstHit.lean`: the SplitMix64 split, the
+sampler and the Box–Muller initializer of `CapriMini.Projected.initialWeights 8 16 4 seed`
+(variance 2/16 everywhere). `src/model.rs` is the binary64 forward and backward pass of
+`experiments/capri_micro_margin`. `adamw OUT SEED TRIAL` follows `divisionAdamWRun` update by
+update for seed 11 and `anneal:40,400,0.02,0.03`, and the same recurrence for any other seed
+and trial. `gd` runs full-batch gradient descent from the seed-17 draw. The gradient is checked
+against central differences, the rate against `divisionAdamWRate`, and the batches against
+`scheduledBatch` (`cargo test --release`).
+
+`src/spectral.rs` computes `X` on all 97 × 96 cells, its singular values by one-sided complex
+Jacobi, and bounds the nuclear excess. ADMM on `min ‖Y‖_* subject to Y = X on Ω` gives a feasible
+completion, an upper bound on the minimum, and a multiplier supported on `Ω`. Scaled to operator
+norm at most 1, the multiplier `W` gives the lower bound `Re⟨W, X⟩`, so
+`‖X‖_* − Re⟨W, X⟩` bounds the excess from above. In every run below the two bounds on the
+minimum agree to within 2·10⁻⁴. `excess` scores checkpoints on the split of seed 17, or of
+`SPLIT`.
+
+Three switches emulate the GPU trainer of `experiments/rotate90_analytic`: `START=f32` rounds
+the initial weights to binary32, `STORE=f32` keeps the weights and both AdamW moments in binary32
+after each update, and `FORWARD=bf16` rounds every factor of a matrix product to bfloat16 in the
+training passes. The GPU trainer does this by default, as its forward test
+`engine/projected/tests.rs` states. With bf16, the gradient passes straight through the
+rounding. Every measurement uses the exact forward pass.
+
+`search TABLE SEEDS TRIAL...` reruns the short search of “The smallest capri-micro that
+divides modulo 97” in `experiments/rotate90_analytic/README.md` for this shape in binary64:
+each seed draws its own split, order and weights, every epoch is scored, and a run stops at its
+first epoch without a held-out mistake.
+
+## Runs
+
+Seed-17 AdamW, `anneal:20,200,0.2,0.01`, 2,000 updates, scored after every epoch:
+
+| Run | Initial weights | Products | Stored state | Threads |
+| --- | --- | --- | --- | ---: |
+| `adamw` | binary64 | binary64 | binary64 | 16 |
+| `adamw-serial` | binary64 | binary64 | binary64 | 1 |
+| `adamw-jitter:0`, `adamw-jitter:2000` | entry 0 or 2,000 times `1 + 2⁻⁴⁰` | binary64 | binary64 | 8 |
+| `adamw-f32` | binary32 | binary64 | binary64 | 8 |
+| `adamw-store32` | binary32 | binary64 | binary32 | 16 |
+| `adamw-bf16` | binary32 | bfloat16 factors | binary32 | 8 |
+| `adamw-bf16-f64store` | binary64 | bfloat16 factors | binary64 | 8 |
+
+The binary64 size search, `runs/search/w16-d4-ffn16-short.csv`: seeds 11, 17 and 23 under the
+32 trials `anneal:W,E,LR,WD` of the GPU short search, with `(W, E)` one of `(5, 50)`,
+`(10, 100)`, `(20, 200)`, `(40, 400)`, `LR` one of 0.02, 0.05, 0.1, 0.2 and `WD` 0.01 or 0.03;
+96 runs, single-threaded.
+
+The two passing pairs, replayed in full with 8 threads:
+
+| Run | Seed | Trial | Updates |
+| --- | ---: | --- | ---: |
+| `adamw-s11` | 11 | `anneal:40,400,0.02,0.03` | 4,000 |
+| `adamw-s23` | 23 | `anneal:40,400,0.1,0.01` | 4,000 |
+
+Full-batch gradient descent `w ← w − η (∇L(w) + λ w)` on the mean cross-entropy of the 4,656
+observed equations of seed 17, scored every 1,000 or 2,000 steps:
+
+| Runs | Step η | Decay λ | Steps reached |
+| --- | --- | --- | ---: |
+| `gd-eta{3,10,30}-wd{0.0001,0.001,0.01}` | 3, 10, 30 | 10⁻⁴, 10⁻³, 10⁻² | 11,000–12,000; 30,000 for η 3, λ 10⁻⁴ |
+| `gd-eta{1,2,3}-wd{1e-7,1e-6,1e-5}` | 1, 2, 3 | 10⁻⁷, 10⁻⁶, 10⁻⁵ | 18,000 for η 1 and for η 2, λ 10⁻⁷; 36,000 for the rest |
+| `gd-eta1.5-wd0.000001`, `gd-eta4-wd0.0000001` | 1.5, 4 | 10⁻⁶, 10⁻⁷ | 26,000 |
+
+Short probes of 300 steps at λ = 10⁻³ chose the range of η: η = 1 learns slowly, η = 10 fastest,
+η = 100 and 1,000 do not train. The runs were stopped by hand once their trends were clear.
+
+## Findings
+
+**The seed-17 AdamW run does not learn the task in binary64.** Over all 200 epochs it answers
+at most 2,553 of the 4,656 training equations and 1,381 of the held-out ones. From epoch 152
+through 200 its code error lies between 3,640 and 3,746, its nuclear excess between 21.9 and
+22.9, and its least held-out margin is at most −1.97. The serial run and both jittered runs
+reproduce every reported digit of `adamw`, so this is not a threading or initial-rounding
+accident. Binary32 initial weights or storage change little: at most 1,381 held-out answers.
+
+**The GPU result at epoch 152 depends on bfloat16 products.** With bf16 factors the same seed
+reaches 4,607 held-out answers with binary32 storage and 4,655 with binary64 storage, but never
+4,656 by epoch 200, and its code error stays above 1,430 and 330. The GPU reported 4,656 at epoch
+152; this emulation does not reproduce reduction order, so it does not reach that epoch exactly.
+
+**In binary64 the size search passes on two of its 96 runs, and neither uses seed 17.** Seed 11
+under `anneal:40,400,0.02,0.03` is first perfect at epoch 255; seed 23 under
+`anneal:40,400,0.1,0.01` at epoch 321. Seed 17 peaks at 4,655 held-out answers, under
+`anneal:40,400,0.2,0.01` at epoch 352. No trial of 200 epochs or fewer passes on any seed. The
+GPU search's “Seeds solved: 1” for this shape was seed 17's epoch-152 run.
+
+**The passing runs have a positive margin but fail both unit spectral bounds.** At its first
+perfect epoch:
+
+| Run | Epoch | Least held-out margin | Code error | `‖X‖_*` | Best completion | Excess bound |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| seed 11 | 255 | 0.042 | 385.6 | 121.41 | 101.744 | 19.67 |
+| seed 23 | 321 | 0.010 | 306.6 | 124.56 | 105.637 | 18.92 |
+
+The full seed-11 run, which `DivisionAdamW.lean` now names, loses up to 12 held-out answers in
+23 of epochs 256 through 319. From epoch 320 through 400 every held-out margin is positive, and
+the least one peaks at 0.55 at epoch 371. Over epochs 255 through 400 its code error stays above
+331.8 (least at epoch 384) and its excess bound above 15.80 (least at epoch 370). The binary64
+evidence therefore supports `division_adamW_epoch255_positiveMargin` and is against
+`division_adamW_nuclearGap` by two orders of magnitude in the code error. The seed-23 run's code
+error is least, 287.3, at epoch 379.
+
+**Full-batch gradient descent reached no positive held-out margin at any scored step.** The best run,
+η = 3 with λ = 10⁻⁴, answered 4,627 held-out equations; its margin was never above −0.71.
+Large steps with small decay oscillate: from step 18,000 on, the η = 3 runs with λ from 10⁻⁷
+to 10⁻⁵ swing between 3,093 and 4,600 held-out answers and between 133 and 1,854 in code error.
+Decay λ ≥ 10⁻³ at any step, and η = 10 with λ = 10⁻⁴, stall below 1,200 answers. The least
+code error of any scored step was 132.7 (η = 3, λ = 10⁻⁶).
+
+| Runs | Best held-out answers | Best least margin | Least code error |
+| --- | ---: | ---: | ---: |
+| η 3, λ 10⁻⁷ … 10⁻⁴ | 4,564–4,627 | −0.71 | 132.7 |
+| η 2, λ 10⁻⁶, 10⁻⁵ | 4,329, 4,600 | −0.69 | 965.0 |
+| η 30, λ 10⁻⁴ | 4,444 | −0.92 | 2,063.9 |
+| η 1, 1.5, 4 and the other η 2 | at most 3,945 | −1.49 | 1,825.4 |
+| η ≥ 3 with λ ≥ 10⁻³, η 10 with λ 10⁻⁴ | at most 1,198 | −1.61 | 4,014.3 |
+
+**Certification is out of reach here.** A Lean proof or refutation of either AdamW statement
+needs a certified exact-real replay of at least 2,550 updates. The capri-nano certificate of
+467 updates (`experiments/capri_nano`) started from 8,200 fractional bits, kept 63 GB of data
+and 83 GB of object files, and took 56 CPU-hours to check. Its two binary64 runs diverged by
+16.2 bits per update. If capri-micro's divergence grows at that rate, 2,550 updates need about
+41,000 starting bits, five times as many over five times as many updates, although the model has
+half the weights (3,600 against 7,200). This is an extrapolation, not a measurement.
+
+## Reproduce
+
+```sh
+cargo test --release
+THREADS=8 cargo run --release -- adamw runs/adamw-s11 11 anneal:40,400,0.02,0.03
+SPLIT=11 cargo run --release -- excess 200 1 $(seq -f "runs/adamw-s11/epoch-%03g.txt" 255 400) > runs/adamw-s11-excess.csv
+THREADS=16 cargo run --release -- adamw runs/adamw 17 anneal:20,200,0.2,0.01
+START=f32 STORE=f32 FORWARD=bf16 THREADS=8 cargo run --release -- adamw runs/adamw-bf16 17 anneal:20,200,0.2,0.01
+cargo run --release -- excess 200 1 $(seq -f "runs/adamw/epoch-%03g.txt" 152 200) > runs/adamw-excess.csv
+WORKERS=20 cargo run --release -- search runs/search/w16-d4-ffn16-short.csv 11,17,23 \
+  $(for e in "5 50" "10 100" "20 200" "40 400"; do set -- $e; for lr in 0.02 0.05 0.1 0.2; do
+      for wd in 0.01 0.03; do echo anneal:$1,$2,$lr,$wd; done; done; done)
+THREADS=4 cargo run --release -- gd runs/gd-eta3-wd0.000001 3 0.000001 60000 2000
+```
+
+`adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its
+last weights; `search` writes its table and the weights of each run's first perfect epoch. The
+runs are in `runs/` and are not committed.
