@@ -82,9 +82,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | 3/3 at epochs 321, 403, 237 | 0/3 by epoch 1,000 (best 4,605/4,705) | 0/3 by epoch 1,000 (best 4,605/4,705) |
 | `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,387/4,705) | 0/3 by epoch 1,000 (best 2,387/4,705) | 0/3 by epoch 1,000 (best 2,387/4,705) |
-| `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p17-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) |
+| `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | 3/3 at epochs 44, 30, 38 | 3/3 at epochs 67, 44, 58 | 3/3 at epochs 963, 972, 974 |
+| `power-division-p17-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
 | `power-division-p17-k2` | 8 / 6.67 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
