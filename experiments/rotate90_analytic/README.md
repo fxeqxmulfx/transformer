@@ -1675,6 +1675,86 @@ A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 30
 trials (`--random=1,300,40`). None reached 100%. The best, `anneal:2` with lr 0.022,
 wd 1.4 and betas 0.956 and 0.979, first reached 99% at epoch 39 and ended at 4,612.
 
+#### The smallest capri-micro that divides modulo 97
+
+How few weights and how few epochs does capri-micro need to get all 4,656 held-out
+divisions right? A shape counts as solved when one of seeds 11, 17 and 23 reaches 100%.
+The model, split and minibatches are those of the W128 runs above: batches of 512, ten
+updates an epoch, AdamW with betas 0.9 and 0.98, epsilon 1e-8 and the same decay on every
+weight. Width `W`, depth `D` and FFN width `H` give `97 W + 2 D W H` weights. Shapes whose
+FFN is narrower than the residual are left out.
+
+| Search | Shapes | Trials | Tables in `runs/capri-micro-sizes/` |
+| --- | --- | --- | --- |
+| Default | W32, W64, W128 at D1, 2, 4, 8, 16 with FFN 32 to 512 below 68,640 weights; W32 D32 FFN32; W16 D1 FFN16; W24 D1 FFN24 | `wsd:100:1000`, 1,000 epochs, lr 0.05, wd 0.01 | `wW-dD-ffnH.csv` |
+| Wide | W24/FFN24 and W32/FFN32 at D1 | 112: constant over 1,000 epochs, or a cosine to zero, or a cosine over the last half or fifth, over 100 or 300 epochs; lr 0.01, 0.03, 0.1, 0.3; wd 0.001, 0.01, 0.1, 1 | `*-wide.csv` |
+| Short | 29 shapes from W16/D1/FFN16 to W32/D8/FFN32 | a cosine to zero over 50, 100, 200 or 400 epochs after 1% warmup; lr 0.05, 0.1, 0.2, and 0.02 on the five first shapes; wd 0.01, 0.03 | `*-short.csv` |
+
+Depth buys epochs at little cost in weights. No shape on the front has one layer. The
+fewest epochs at each size, from the short search:
+
+| Shape | Weights | First 100% | Trial | Seeds solved |
+| --- | ---: | ---: | --- | ---: |
+| W16 D4 FFN16 | 3,600 | 152 | `anneal:20,200`, lr 0.2, wd 0.01, seed 17 | 1 |
+| W16 D4 FFN24 | 4,624 | 148 | `anneal:20,200`, lr 0.2, wd 0.01, seed 17 | 2 |
+| W24 D2 FFN24 | 4,632 | 116 | `anneal:20,200`, lr 0.05, wd 0.01, seed 17 | 2 |
+| W16 D8 FFN16 | 5,648 | 40 | `anneal:5,50`, lr 0.2, wd 0.03, seed 17 | 3 |
+| W32 D8 FFN32 | 19,488 | 28 | `anneal:20,200`, lr 0.1, wd 0.01, seed 17 | 3 |
+
+"Seeds solved" counts the seeds that reach 100% under some trial. Each cell is the
+best of up to 32 trials and three seeds, so it says what is reachable, not what one
+setting gives. The fastest runs of W16 D8 FFN16 on seeds 11, 17 and 23 reach 100% at
+epochs 90, 40 and 122. Every other shape of the short search is slower or larger: W32 D4 FFN32,
+11,296 weights, first reaches 100% at epoch 40 too. A wider FFN at the same width and
+depth does not speed it up: W16 D8 reaches 100% at epochs 40, 92 and 57 with FFN 16, 24
+and 32, and W16 D4 at 152, 148, 82 and 135 with FFN 16, 24, 32 and 64.
+
+Below 3,600 weights no shape reached 100%. Within 400 epochs, W16 at D1 or D2 with FFN 16
+to 24 and W16 D1 FFN32 peak between 2,010 and 4,473 correct. W16 D2 FFN32, also 3,600
+weights, peaks at 4,645. The one-layer shapes are slow at every width. With the default
+trial, W32 D1 FFN32 reaches 100% only on seed 11 at epoch 970, in its cooldown, and in the
+short search it peaks at 4,634. The wide search on it and on W24 D1 FFN24, 336 runs each,
+reaches no 100%: the best counts are 4,651 (constant lr 0.3 and wd 0.001) and 4,485. W24 D1
+FFN24 peaks between 3,523 and 4,504 with the default lr and wd over 5,000 epochs (seeds 11,
+17, 23) and 10,000 epochs (seeds 11, 17). W16 D1 FFN16 peaks at 2,652, 1,692 and 2,860 with
+the default trial. The fastest one-layer solve is W32 D1 FFN64, 7,200 weights, at epoch 262.
+
+The default trial, first 100% on seeds 11, 17 and 23, or the best count:
+
+| Shape | Weights | First 100% |
+| --- | ---: | --- |
+| W32 D1 FFN32 | 5,152 | 970, 4,627, 4,583 |
+| W32 D1 FFN64 | 7,200 | 4,653, 360, 661 |
+| W32 D2 FFN32 | 7,200 | 373, 447, 711 |
+| W32 D1 FFN128 | 11,296 | 247, 387, 390 |
+| W32 D2 FFN64 | 11,296 | 90, 141, 286 |
+| W32 D4 FFN32 | 11,296 | 76, 141, 83 |
+| W64 D1 FFN64 | 14,400 | 923, 4,642, 4,638 |
+| W32 D8 FFN32 | 19,488 | 52, 95, 58 |
+| W32 D16 FFN32 | 35,872 | 289, 51, 42 |
+| W64 D4 FFN64 | 38,976 | 48, 65, 57 |
+| W128 D1 FFN128 | 45,184 | 4,623, 4,361, 4,651 |
+| W32 D32 FFN32 | 68,640 | 102, 58, 45 |
+
+The other default shapes are in the tables. W32 D32 FFN32 has 3% of the weights of the
+reference W128 D16 FFN512 and solves all three seeds by epoch 102. The reference solves
+two, at epochs 521 and 519.
+
+Each command below runs from `experiments/rotate90_analytic`. The short search on one shape:
+
+```sh
+cargo build --release --locked
+trials=$(for budget in 50 100 200 400; do for lr in 0.05 0.1 0.2; do for wd in 0.01 0.03; do
+    echo "anneal:$((budget / 10)),$budget,$lr,$wd,$wd,0.9,0.98,1e-8"; done; done; done)
+target/release/rotate90-analytic capri-micro 16 8 16 \
+    runs/capri-micro-sizes/w16-d8-ffn16-short.csv 11,17,23 $trials
+```
+
+The default search passes `wsd:100:1000,1000,0.05,0.01,0.01,0.9,0.98,1e-8` instead. The
+wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` and, for
+budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
+`wsd:U/100:U/2` and `wsd:U/100:U/5`.
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.
