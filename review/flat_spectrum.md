@@ -6199,6 +6199,29 @@ excludes all competing hulls. These are sufficient tests on the probes
 at the same weights used for the two spectral budgets.
 [Lean phase-spacing and deficit bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeSpacing.lean)
 
+#### Adjacent phase competitors
+
+For a nonzero correct label, rotate its phase to one. Its two adjacent
+phases, obtained by multiplying the label by 5 or 39 modulo 97, lie
+on the vertical chord with real coordinate `c = cos(2 pi / 96)`.
+All other nonzero competing phases have real coordinate at most
+`cos(4 pi / 96) ≤ 2c - 1`.
+
+Draw the segment from one to any such distant competitor. It crosses
+the chord at or before its midpoint. The crossing lies in the unit
+disk, so it is in the segment between the adjacent phases. The midpoint
+is therefore a convex combination of those adjacent phases and the
+distant code. Every vector in this construction has principal coordinate
+one.
+
+The midpoint generator for a distant competitor is already in the
+convex hull of the noncorrect codes. Since the two adjacent comparison
+hulls contain that base hull, avoiding them excludes all distant
+nonzero competitors. The exact nonzero-label test requires only the
+two adjacent hulls and the zero competitor's hull. A zero correct label
+still uses its original comparisons.
+[Lean equivalence for the native probes](../src/Transformer/Rotate90/CapriMicro/DivisionNeighborHull.lean)
+
 #### Weighted rank-one references on the two division splits
 
 The nonzero block of either exact mask supports a rank-one reference with

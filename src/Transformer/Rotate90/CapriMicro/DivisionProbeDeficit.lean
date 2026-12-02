@@ -31,18 +31,22 @@ private theorem probeCode_zero (χ : MulChar (ZMod 97) ℂ) :
   change (χ 0, ((1 : MulChar (ZMod 97) ℂ) 0).re) = (0, 0)
   simp only [MulChar.map_zero, Complex.zero_re]
 
-private theorem probeCode_nonzero_snd (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
+/-- A nonzero token contributes one to the principal probe. -/
+theorem divisionProbeCode_nonzero_snd (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     (divisionProbeCode χ q).2 = 1 := by
   let : Fact (Nat.Prime 97) := ⟨by decide⟩
   change ((1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re = 1
   rw [MulChar.one_apply (isUnit_iff_ne_zero.mpr (probeToken_cast_ne_zero hq)), Complex.one_re]
 
+/-- The phase of a nonzero token has unit modulus. -/
+theorem divisionProbeCode_nonzero_norm (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
+    ‖(divisionProbeCode χ q).1‖ = 1 := by
+  let : Fact (Nat.Prime 97) := ⟨by decide⟩
+  exact DirichletCharacter.unit_norm_eq_one χ (Units.mk0 _ (probeToken_cast_ne_zero hq))
+
 private theorem probeCode_self (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     (star (divisionProbeCode χ q).1 * (divisionProbeCode χ q).1).re = 1 := by
-  let : Fact (Nat.Prime 97) := ⟨by decide⟩
-  have hn : ‖(divisionProbeCode χ q).1‖ = 1 :=
-    DirichletCharacter.unit_norm_eq_one χ (Units.mk0 _ (probeToken_cast_ne_zero hq))
-  rw [Complex.star_def, Complex.conj_mul', hn]
+  rw [Complex.star_def, Complex.conj_mul', divisionProbeCode_nonzero_norm χ hq]
   norm_num
 
 /-- With a zero correct answer, a nonzero mass below one half
@@ -58,11 +62,11 @@ theorem division_zero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
     (a := -1 / 2)
     (fun q hq => by
       change f (divisionProbeCode χ q) ≤ _
-      rw [hf, probeCode_nonzero_snd χ hq]
+      rw [hf, divisionProbeCode_nonzero_snd χ hq]
       norm_num)
     (by
       change f (divisionProbeCode χ 0) + f (divisionProbeCode χ wrong) ≤ _
-      rw [hf, hf, probeCode_zero, probeCode_nonzero_snd χ hw]
+      rw [hf, hf, probeCode_zero, divisionProbeCode_nonzero_snd χ hw]
       norm_num)
   intro hx
   have ht : f x ≤ -1 / 2 := hle hx
@@ -83,7 +87,7 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
     x ∉ comparisonHull (divisionProbeCode χ) correct wrong := by
   let u := (divisionProbeCode χ correct).1
   have hu : (star u * u).re = 1 := probeCode_self χ hc
-  have hp := probeCode_nonzero_snd χ hc
+  have hp := divisionProbeCode_nonzero_snd χ hc
   obtain ⟨hD₁, hD₂⟩ := hD
   by_cases hw₀ : wrong = 0
   · subst wrong
@@ -95,7 +99,7 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
       · rw [hz, probeCode_zero, hf]
         simp only [mul_zero, Complex.zero_re, zero_add]
         linarith only [hcap₁]
-      · rw [hf, probeCode_nonzero_snd χ hz, mul_one]
+      · rw [hf, divisionProbeCode_nonzero_snd χ hz, mul_one]
         linarith only [hcap q hz hq]
     have hmid : f (divisionProbeCode χ correct) + f (divisionProbeCode χ 0) ≤ 2 * (1 - cap) := by
       rw [hf, hp, mul_one, probeCode_zero, hf]
@@ -114,7 +118,7 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
       ring
     have hnonzero (q : Token) (hq : q ≠ 0) (hy : q ≠ correct) :
         f (divisionProbeCode χ q) ≤ -(1 - cap) / 2 := by
-      rw [hf, probeCode_nonzero_snd χ hq, mul_one]
+      rw [hf, divisionProbeCode_nonzero_snd χ hq, mul_one]
       linarith only [hcap q hq hy]
     have hother (q : Token) (hq : q ≠ correct) : f (divisionProbeCode χ q) ≤ 0 := by
       by_cases hz : q = 0
@@ -146,7 +150,7 @@ example (χ : MulChar (ZMod 97) ℂ) (correct wrong : Token) (hc : correct ≠ 0
     divisionProbeCode χ correct ∉ comparisonHull (divisionProbeCode χ) correct wrong := by
   apply division_nonzero_avoids_comparisonHull χ correct wrong hc hw hcap₁ hcap
   dsimp only
-  rw [probeCode_nonzero_snd χ hc, probeCode_self χ hc]
+  rw [divisionProbeCode_nonzero_snd χ hc, probeCode_self χ hc]
   constructor <;> linarith only [hcap₁]
 
 end Transformer.Rotate90.CapriMicro

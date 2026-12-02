@@ -26,68 +26,80 @@ theorem divisionPhaseCap_lt_one : divisionPhaseCap < 1 := by
     le_rfl (by linarith [Real.pi_pos]) (by positivity)
   simpa only [Real.cos_zero, divisionPhaseCap] using h
 
-private theorem phase_re_le_cap (χ : MulChar (ZMod 97) ℂ)
+/-- An exponent at least `radius` steps away from both endpoints of
+the cycle has real part bounded by the phase at that radius. -/
+theorem divisionCharacter_re_le_of_exponent (χ : MulChar (ZMod 97) ℂ)
     (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
-    {x : ZMod 97} (hx₀ : x ≠ 0) (hx₁ : x ≠ 1) :
-    (χ x).re ≤ divisionPhaseCap := by
-  obtain ⟨k, hk⟩ := division_nonzero_eq_five_pow hx₀
-  have hkpos : 1 ≤ k.val := by
-    by_contra! h
-    have hkz : k.val = 0 := by omega
-    rw [hkz, pow_zero] at hk
-    exact hx₁ hk.symm
+    {x : ZMod 97} {k radius : ℕ} (hk : (5 : ZMod 97) ^ k = x)
+    (hlo : radius ≤ k) (hhi : k + radius ≤ 96) :
+    (χ x).re ≤ Real.cos ((radius : ℝ) * (2 * Real.pi / 96)) := by
   let θ : ℝ := 2 * Real.pi / 96
-  let t : ℝ := (k.val : ℝ) * θ
+  let t : ℝ := (k : ℝ) * θ
   have hθ : 0 ≤ θ := by dsimp only [θ]; positivity
-  have ht₁ : θ ≤ t := by
-    change θ ≤ (k.val : ℝ) * θ
-    have hkR : (1 : ℝ) ≤ (k.val : ℝ) := by exact_mod_cast hkpos
-    simpa only [one_mul] using mul_le_mul_of_nonneg_right hkR hθ
-  have ht₂ : t ≤ 2 * Real.pi - θ := by
-    have hk' : k.val ≤ 95 := by omega
-    have h := mul_le_mul_of_nonneg_right (by exact_mod_cast hk' : (k.val : ℝ) ≤ 95) hθ
+  have hlow : (radius : ℝ) * θ ≤ t :=
+    mul_le_mul_of_nonneg_right (by exact_mod_cast hlo) hθ
+  have hhigh : t ≤ 2 * Real.pi - (radius : ℝ) * θ := by
+    have hk' : (k : ℝ) + radius ≤ 96 := by exact_mod_cast hhi
+    have h := mul_le_mul_of_nonneg_right hk' hθ
     dsimp only [θ, t] at h ⊢
-    linarith only [h]
-  have hcast : (k.val : ℂ) * ((2 * Real.pi / 96 : ℝ) * Complex.I) = (t : ℂ) * Complex.I := by
+    nlinarith only [h]
+  have hbase : 0 ≤ (radius : ℝ) * θ := mul_nonneg (Nat.cast_nonneg _) hθ
+  have hcast : (k : ℂ) * ((2 * Real.pi / 96 : ℝ) * Complex.I) = (t : ℂ) * Complex.I := by
     dsimp only [t, θ]
     push_cast
     ring
   have hre : (χ x).re = Real.cos t := by
     rw [← hk, map_pow, hfive, ← Complex.exp_natCast_mul, hcast, Complex.exp_ofReal_mul_I_re]
   rw [hre]
-  change Real.cos t ≤ Real.cos θ
+  change Real.cos t ≤ Real.cos ((radius : ℝ) * θ)
   by_cases ht : t ≤ Real.pi
-  · exact Real.cos_le_cos_of_nonneg_of_le_pi hθ ht ht₁
-  · have hflip := Real.cos_le_cos_of_nonneg_of_le_pi (y := 2 * Real.pi - t) hθ (by linarith)
-      (by linarith only [ht₂])
+  · exact Real.cos_le_cos_of_nonneg_of_le_pi hbase ht hlow
+  · have hflip := Real.cos_le_cos_of_nonneg_of_le_pi (y := 2 * Real.pi - t) hbase (by linarith)
+      (by linarith only [hhigh])
     simpa only [Real.cos_two_pi_sub] using hflip
+
+/-- Token indices identify distinct residues modulo 97. -/
+theorem divisionProbeTokenCast_injective : Function.Injective (fun a : Token => (a.val : ZMod 97)) := by
+  intro a b h
+  have hv := congrArg ZMod.val h
+  rw [ZMod.val_natCast_of_lt a.isLt, ZMod.val_natCast_of_lt b.isLt] at hv
+  exact Fin.ext hv
+
+/-- A phase measured relative to a nonzero answer is the character of the quotient. -/
+theorem divisionProbeCode_rotate_eq (χ : MulChar (ZMod 97) ℂ) (correct q : Token) (hc : correct ≠ 0) :
+    star (divisionProbeCode χ correct).1 * (divisionProbeCode χ q).1 =
+      χ ((q.val : ZMod 97) / (correct.val : ZMod 97)) := by
+  let a : ZMod 97 := correct.val
+  let b : ZMod 97 := q.val
+  have ha : a ≠ 0 := fun h => hc (divisionProbeTokenCast_injective h)
+  have hn : ‖χ a‖ = 1 := DirichletCharacter.unit_norm_eq_one χ (Units.mk0 a ha)
+  have hmul : b = a * (b / a) := by rw [mul_comm, div_mul_cancel₀ _ ha]
+  change star (χ a) * χ b = χ (b / a)
+  conv_lhs => rw [hmul, map_mul, ← mul_assoc, Complex.star_def, Complex.conj_mul', hn]
+  norm_num
 
 /-- The prescribed division phase bounds every distinct nonzero alignment by the adjacent pair. -/
 theorem divisionProbeCode_alignment_le_phaseCap (χ : MulChar (ZMod 97) ℂ)
     (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
     (correct q : Token) (hc : correct ≠ 0) (hq : q ≠ 0) (hne : q ≠ correct) :
     (star (divisionProbeCode χ correct).1 * (divisionProbeCode χ q).1).re ≤ divisionPhaseCap := by
-  have hcast : Function.Injective (fun a : Token => (a.val : ZMod 97)) := by
-    intro a b h
-    have hv := congrArg ZMod.val h
-    rw [ZMod.val_natCast_of_lt a.isLt, ZMod.val_natCast_of_lt b.isLt] at hv
-    exact Fin.ext hv
   let a : ZMod 97 := correct.val
   let b : ZMod 97 := q.val
-  have ha : a ≠ 0 := fun h => hc (hcast h)
-  have hb : b ≠ 0 := fun h => hq (hcast h)
-  have hab : b ≠ a := fun h => hne (hcast h)
+  have ha : a ≠ 0 := fun h => hc (divisionProbeTokenCast_injective h)
+  have hb : b ≠ 0 := fun h => hq (divisionProbeTokenCast_injective h)
   have hx₁ : b / a ≠ 1 := by
     intro hh
-    exact hab (by simpa only [one_mul] using (div_eq_iff ha).mp hh)
-  have hn : ‖χ a‖ = 1 := DirichletCharacter.unit_norm_eq_one χ (Units.mk0 a ha)
-  have hmul : b = a * (b / a) := by rw [mul_comm, div_mul_cancel₀ _ ha]
-  have halign : star (χ a) * χ b = χ (b / a) := by
-    conv_lhs => rw [hmul, map_mul, ← mul_assoc, Complex.star_def, Complex.conj_mul', hn]
-    norm_num
-  change (star (χ a) * χ b).re ≤ _
-  rw [halign]
-  exact phase_re_le_cap χ hfive (div_ne_zero hb ha) hx₁
+    exact hne (divisionProbeTokenCast_injective
+      (by simpa only [one_mul] using (div_eq_iff ha).mp hh))
+  rw [divisionProbeCode_rotate_eq χ correct q hc]
+  obtain ⟨k, hk⟩ := division_nonzero_eq_five_pow (div_ne_zero hb ha)
+  have hkpos : 1 ≤ k.val := by
+    by_contra! h
+    have hkz : k.val = 0 := by omega
+    rw [hkz, pow_zero] at hk
+    exact hx₁ hk.symm
+  simpa only [Nat.cast_one, one_mul, divisionPhaseCap] using
+    divisionCharacter_re_le_of_exponent χ hfive hk hkpos (by omega)
 
 example (χ : MulChar (ZMod 97) ℂ)
     (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I)) :
