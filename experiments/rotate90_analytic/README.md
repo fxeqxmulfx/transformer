@@ -1568,7 +1568,8 @@ target/release/rotate90-analytic capri-micro 128 16 512 \
 
 A trial is `SCHEDULE,EPOCHS,LR,WD,EMBEDDING_WD,BETA1,BETA2,EPSILON`. `hold:N` warms the
 rate up linearly over `N` updates and then holds it; `anneal:N` decays it by a cosine to
-zero at the last update. The table gets a row per trial and seed with the first epochs
+zero at the last update, and `wsd:N:M` holds it until a cosine to zero over the last `M`
+updates. The table gets a row per trial and seed with the first epochs
 at 99% and 100%, the best epoch and its count, and the whole held-out curve. A rerun
 skips the rows it has. `--race` leaves a trial at its first seed without a perfect epoch,
 `--whole` trains through the budget, and `--random=SEED,COUNT,EPOCHS` samples

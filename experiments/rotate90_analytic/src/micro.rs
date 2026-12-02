@@ -72,7 +72,10 @@ impl Trial {
         {
             return Err("LR and both decays must be finite and nonnegative".into());
         }
-        trial.plan()?;
+        let (plan, budget) = (trial.plan()?, trial.epochs * UPDATES);
+        if plan.warmup(budget) > plan.cooldown_start(budget) {
+            return Err("the warmup must end before the cooldown starts".into());
+        }
         Ok(trial)
     }
 

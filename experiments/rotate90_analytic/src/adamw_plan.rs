@@ -14,11 +14,22 @@ enum Schedule {
         prefix: u32,
         ratio: f64,
     },
-    /// A linear warmup of the given updates, then a constant rate or a cosine to zero at the budget.
+    /// A linear warmup of the given updates, then a constant rate and the given cooldown.
     Timed {
         warmup: u32,
-        cosine: bool,
+        cooldown: Cooldown,
     },
+}
+
+/// The end of a timed schedule.
+#[derive(Clone, Copy, PartialEq)]
+enum Cooldown {
+    /// The rate stays at its peak.
+    None,
+    /// A cosine to zero at the budget from the end of the warmup.
+    AfterWarmup,
+    /// A cosine to zero at the budget over its last updates.
+    Last(u32),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -51,10 +62,23 @@ impl AdamWPlan {
             "flat-cosine" => Schedule::FlatCosine,
             "cosine" => Schedule::Cosine,
             _ => match schedule.split_once(':') {
-                Some((kind @ ("hold" | "anneal"), warmup)) => Schedule::Timed {
+                Some(("hold", warmup)) => Schedule::Timed {
                     warmup: warmup.parse()?,
-                    cosine: kind == "anneal",
+                    cooldown: Cooldown::None,
                 },
+                Some(("anneal", warmup)) => Schedule::Timed {
+                    warmup: warmup.parse()?,
+                    cooldown: Cooldown::AfterWarmup,
+                },
+                Some(("wsd", times)) => {
+                    let (warmup, cooldown) = times
+                        .split_once(':')
+                        .ok_or("expected wsd:WARMUP:COOLDOWN")?;
+                    Schedule::Timed {
+                        warmup: warmup.parse()?,
+                        cooldown: Cooldown::Last(cooldown.parse()?),
+                    }
+                }
                 _ => Self::parse_polish(schedule)?,
             },
         };
@@ -77,7 +101,7 @@ impl AdamWPlan {
             .strip_prefix("wsd-polish:")
             .and_then(|arguments| arguments.split_once(':'))
         else {
-            return Err("expected wsd, constant, warmup-constant, flat-cosine, cosine, wsd-polish:PREFIX:RATIO, hold:WARMUP or anneal:WARMUP".into());
+            return Err("expected wsd, constant, warmup-constant, flat-cosine, cosine, wsd-polish:PREFIX:RATIO, hold:WARMUP, anneal:WARMUP or wsd:WARMUP:COOLDOWN".into());
         };
         let prefix = prefix.parse()?;
         let ratio = ratio.parse()?;
@@ -103,8 +127,11 @@ impl AdamWPlan {
             Schedule::FlatCosine => "flat-cosine",
             Schedule::Cosine => "cosine",
             Schedule::WsdPolish { .. } => "wsd-polish",
-            Schedule::Timed { cosine: false, .. } => "hold",
-            Schedule::Timed { cosine: true, .. } => "anneal",
+            Schedule::Timed { cooldown, .. } => match cooldown {
+                Cooldown::None => "hold",
+                Cooldown::AfterWarmup => "anneal",
+                Cooldown::Last(_) => "wsd-updates",
+            },
         }
     }
 
@@ -126,8 +153,12 @@ impl AdamWPlan {
             Schedule::Cosine => self.warmup(budget),
             Schedule::Timed {
                 warmup,
-                cosine: true,
+                cooldown: Cooldown::AfterWarmup,
             } => warmup,
+            Schedule::Timed {
+                cooldown: Cooldown::Last(updates),
+                ..
+            } => budget.saturating_sub(updates),
             _ => budget,
         }
     }
@@ -216,6 +247,13 @@ mod tests {
         assert_eq!(anneal.rate(1.0, 4, 24), 1.0);
         assert!((anneal.rate(1.0, 14, 24) - 0.5).abs() < 1e-14);
         assert_eq!(anneal.rate(1.0, 24, 24), 0.0);
+        let wsd = AdamWPlan::trial("wsd:4:10", 0.9, 0.98, 1e-8)?;
+        assert_eq!((wsd.warmup(50), wsd.cooldown_start(50)), (4, 40));
+        assert_eq!(wsd.rate(1.0, 2, 50), 0.5);
+        assert_eq!(wsd.rate(1.0, 40, 50), 1.0);
+        assert!((wsd.rate(1.0, 45, 50) - 0.5).abs() < 1e-14);
+        assert_eq!(wsd.rate(1.0, 50, 50), 0.0);
+        assert!(AdamWPlan::trial("wsd:4", 0.9, 0.98, 1e-8).is_err());
         assert!(AdamWPlan::trial("hold:", 0.9, 0.98, 1e-8).is_err());
         assert!(AdamWPlan::trial("rest:4", 0.9, 0.98, 1e-8).is_err());
         Ok(())

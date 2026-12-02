@@ -5,6 +5,8 @@ fn a_trial_is_the_start_of_its_row() -> Result<()> {
     let text = "anneal:20,30,0.02,0.1,0.01,0.9,0.98,1e-8";
     let trial = Trial::parse(text)?;
     assert_eq!(trial.fields(), text);
+    let text = "wsd:3:60,30,0.01,0.1,0.1,0.9,0.98,1e-8";
+    assert_eq!(Trial::parse(text)?.fields(), text);
     assert_eq!(
         HEADER.split(',').count(),
         text.split(',').count() + 1 + "a,b,c,d,e,f,g".split(',').count()
@@ -15,6 +17,9 @@ fn a_trial_is_the_start_of_its_row() -> Result<()> {
         "anneal:20,30,-1,0.1,0.01,0.9,0.98,1e-8",
         "anneal:20,30,0.02,0.1,0.01,1,0.98,1e-8",
         "other:20,30,0.02,0.1,0.01,0.9,0.98,1e-8",
+        "wsd:200,30,0.02,0.1,0.01,0.9,0.98,1e-8",
+        "wsd:250:60,30,0.02,0.1,0.01,0.9,0.98,1e-8",
+        "wsd:20,30,0.02,0.1,0.01,0.9,0.98,1e-8x",
     ] {
         assert!(Trial::parse(broken).is_err(), "{broken}");
     }
