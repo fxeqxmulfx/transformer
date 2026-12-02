@@ -191,6 +191,7 @@ In one sentence: the reader should feel they could have come up with the idea th
 
 ### Honesty
 
+- **Scientific rigor.** The finished text must meet the standard of mathematical and scientific correctness expected of an article in a Q1 journal. Verify claims, derivations, citations, and reported results, and state the assumptions and limits that affect each conclusion.
 - **Call every simplification a simplification:** "for the sake of simplicity, we will pretend that…", "which is admittedly kind of an arbitrary choice", "we won't go into the details here".
 - **Name the limits of an analogy:** "sort of analogous to neurons in the brain — though by no means identical; it's a lot like the difference between a bird and an airplane".
 - **Present a design idea as a hope to be checked later:** "the hope is that each neuron in the second layer picks up on a little edge". If the check shows something else, say so plainly: often that's the most interesting place in the chapter.
