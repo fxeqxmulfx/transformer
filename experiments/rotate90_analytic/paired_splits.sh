@@ -50,6 +50,7 @@ grid_pairs() {
     grid_pairs "step 7, final state (bit 64)" 64 "AND (off.mask & $steps1to6) = 512"
     grid_pairs "step 8, rows, final norm off" 131 "AND (off.mask & ($steps1to6 | 64)) = 512"
     grid_pairs "step 8, rows, final norm on" 131 "AND (off.mask & ($steps1to6 | 64)) = 576"
+    grid_pairs "sweep outside the step-8 pool, rows" 131 "AND (off.mask & ($steps1to6 | 64)) != 512"
 } > "$cells.grid"
 
 awk -F, -v grid="$cells.grid" '
@@ -60,6 +61,22 @@ function sign(a, b,    n, k, i, c, s, p) {
     for (i = 0; i <= k; i++) { if (i > 0) c = c * (n - i + 1) / i; s += c }
     p = 2 * s / 2 ^ n
     return p > 1 ? 1 : p
+}
+# Two-sided Fisher exact test on the 2 x 2 table (a b / c d): the probability,
+# with all margins fixed, of a table no likelier than the one observed.
+function logfact(n,    i, s) { s = 0; for (i = 2; i <= n; i++) s += log(i); return s }
+function table(a, b, c, d) {
+    return exp(logfact(a + b) + logfact(c + d) + logfact(a + c) + logfact(b + d) \
+        - logfact(a + b + c + d) - logfact(a) - logfact(b) - logfact(c) - logfact(d))
+}
+function fisher(a, b, c, d,    row, col, n, x, lo, hi, observed, p, s) {
+    row = a + b; col = a + c; n = a + b + c + d; observed = table(a, b, c, d); s = 0
+    lo = col - (n - row) > 0 ? col - (n - row) : 0; hi = row < col ? row : col
+    for (x = lo; x <= hi; x++) {
+        p = table(x, row - x, col - x, n - row - col + x)
+        if (p <= observed * (1 + 1e-7)) s += p
+    }
+    return s > 1 ? 1 : s
 }
 function compare(name, offs, bit, seeds,    m, sd, i, j, d, a, b, only_off, only_on) {
     split(offs, m, " "); split(seeds, sd, " "); only_off = 0; only_on = 0
@@ -79,7 +96,10 @@ END {
     while ((getline line < grid) > 0) {
         split(line, f, "|")
         printf "%-44s %4d %4d   p = %.2g\n", f[1], f[2], f[3], sign(f[2], f[3])
+        pool[f[1]] = f[2] " " f[3]
     }
+    split(pool["step 8, rows, final norm off"], x, " "); split(pool["step 8, rows, final norm on"], y, " ")
+    printf "%-54s p = %.2g\n", "step 8, row splits with final norm off vs on (Fisher)", fisher(x[1], x[2], y[1], y[2])
     printf "%-44s %4s %4s\n", "at 10,000 updates", "off", "on"
     compare("step 8, rows, final norm off", "512 516 528 532 544 548 560 564 2560 2564 2576 2580 2592 2596 2608 2612", 131, three)
     compare("step 9, FFN input (bit 4)", "643 659 675 691 2691 2707 2723 2739", 4, three)

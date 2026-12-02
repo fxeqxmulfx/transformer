@@ -1318,6 +1318,7 @@ retained masks at 10,000 updates.
 | Step 7, final state (bit 64), 1,000 updates | 84 | 34 | 5·10⁻⁶ |
 | Step 8, embedding rows, final norm off, 1,000 updates | 19 | 49 | 0.0004 |
 | Step 8, embedding rows, final norm on, 1,000 updates | 34 | 20 | 0.076 |
+| Sweep outside the step-8 pool, embedding rows | 362 | 276 | 0.0008 |
 | Step 8, embedding rows, final norm off, 10,000 updates | 16 | 21 | 0.51 |
 | Step 9, FFN input (bit 4), seeds 11/17/23 | 9 | 2 | 0.065 |
 | Step 9, before ReLU (bit 16), seeds 11/17/23 | 12 | 5 | 0.14 |
@@ -1329,7 +1330,9 @@ retained masks at 10,000 updates.
 
 Steps 7 and 8 clear chance at 1,000 updates. The row switch interacts
 with the final-state norm: normalized rows win with it off and raw rows
-lead with it on, and across the whole sweep raw rows lead. At 10,000
+lead with it on. The two step-8 splits, 19 to 49 and 34 to 20, differ
+with two-sided Fisher exact p = 0.0001, and the sweep outside the
+deciding pool favors raw rows on its own. At 10,000
 updates the step-8 pool no longer separates on success, and normalized
 rows win on speed instead: of the 101 untied pairs where both reach 100%,
 they finish first in 67 (p = 0.0013). In step 12 the 74 pairs that both
