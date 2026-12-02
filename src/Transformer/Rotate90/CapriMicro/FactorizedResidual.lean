@@ -128,18 +128,18 @@ theorem strict_margin_after_residual_removal {C : Type*} (label : C → C → C)
     (hsmall : ∀ a b q, q ≠ label a b →
       |correction a b (label a b) - correction a b q| < margin) :
     ∀ a b q, q ≠ label a b → backbone a b q < backbone a b (label a b) := by
-  sorry
+  intro a b q hq
+  have h1 := hmargin a b q hq
+  have h2 := (abs_lt.mp (hsmall a b q hq)).2
+  linarith
 
-example :
-    let label : Fin 2 → Fin 2 → Fin 2 := fun _ _ => 0
-    let backbone : Fin 2 → Fin 2 → Fin 2 → ℝ := fun _ _ q => if q = 0 then 2 else 0
-    let correction : Fin 2 → Fin 2 → Fin 2 → ℝ := fun _ _ q => if q = 0 then 1 / 2 else 0
-    HasMargin label (fun a b q => backbone a b q + correction a b q) 1 ∧
-      ∀ a b q, q ≠ label a b → |correction a b (label a b) - correction a b q| < 1 := by
-  constructor
-  · intro a b q hq
-    norm_num [hq]
-  · intro a b q hq
-    norm_num [hq]
+/-- A backbone margin of two with a correction of one half: removing the
+correction keeps the label's decision. -/
+example (a b q : Fin 2) (hq : q ≠ 0) :
+    (fun _ _ q => if q = 0 then (2 : ℝ) else 0 : Fin 2 → Fin 2 → Fin 2 → ℝ) a b q <
+      (fun _ _ q => if q = 0 then (2 : ℝ) else 0 : Fin 2 → Fin 2 → Fin 2 → ℝ) a b 0 :=
+  strict_margin_after_residual_removal (fun _ _ => (0 : Fin 2))
+    (fun _ _ q => if q = 0 then 2 else 0) (fun _ _ q => if q = 0 then 1 / 2 else 0)
+    (margin := 1) (fun _ _ q hq => by norm_num [hq]) (fun _ _ q hq => by norm_num [hq]) a b q hq
 
 end Transformer.Rotate90.CapriMicro
