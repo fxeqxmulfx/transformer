@@ -57,6 +57,7 @@ public import Transformer.Grokking.FlatSpectrum.Training.Subsequence
 public import Transformer.Grokking.FlatSpectrum.Training.FactorSign
 public import Transformer.Grokking.FlatSpectrum.Training.NuclearMin
 public import Transformer.Grokking.FlatSpectrum.Training.JointAnswerCode
+public import Transformer.Grokking.FlatSpectrum.Training.TiedAnswerCode
 public import Transformer.Grokking.FlatSpectrum.Training.NuclearMinLimit
 public import Transformer.Grokking.FlatSpectrum.Training.NuclearMinDirection
 public import Transformer.Grokking.FlatSpectrum.Training.NoDecay

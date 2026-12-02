@@ -5475,6 +5475,61 @@ convergence to a certificate for the loss with the limiting code held fixed.
 The trajectory, conjecture and mod-4 check are in
 [`JointAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/JointAnswerCode.lean).
 
+### From the joint code to Capri Micro
+
+Use the mean loss of the whole observed half and a simultaneous full-gradient
+step. Every use of a shared parameter contributes to the same update. The
+code and the backbone are fixed only when comparing competitors at a limit.
+
+1. **Tie the first left column to the code.** Write the product as
+   `X = C vᴴ + U Vᴴ`. The gradient in `C` includes its two uses, with
+   squared-norm coefficients `λ/2` from the factor penalty and `μ/2` from
+   the code penalty. The free factors retain the lifted update of WD4.
+   The proposed limit theorem gives a nuclear minimum for `U Vᴴ` in the
+   loss translated by the limiting offset `C vᴴ`. The free initial stack
+   has full row rank.
+2. **Use the exact tied input with zero and one block.** On the full
+   addition table over `Fin 4`, zero blocks leave each score as a sum of
+   a row term and a column term. The cells with two different labels are
+   two permutation graphs, so the sum of their score contrast is the same
+   on both graphs. Strict classification would give opposite signs.
+   The one-block conjecture uses five adjacent pairs and sixteen ReLU
+   units, the sites of mask 675, and the depth-one gain. A possible
+   construction puts a common coordinate and a small class-specific
+   coordinate in each embedding. The common coordinate supplies thresholds
+   to interpolate the sixteen distinct inputs, and the small coordinates
+   keep the additive score differences below the residual's margin.
+3. **Train the exact Capri Micro backbone with a free product.** Add the
+   real and imaginary parts of `R = U Vᴴ` to one adjacent pair just before
+   the tied readout. Update the backbone and both factors on the same
+   full batch. The shared embedding gets the gradient of this extra
+   readout along with its original three contributions. For small positive
+   steps, full free row rank, and a convergent joint run, the conjecture
+   gives a nuclear minimum for `R` in the loss at the limiting backbone.
+   The finite softmax cotangent and the RMS-normalized readout give a
+   uniform bound for the lifted factor update in WD4. Joint convergence is
+   a premise here because the native ReLU backward uses a kink convention.
+4. **Remove the product under a decision bound.** A positive hybrid
+   margin survives if the absolute change in every correct-versus-wrong
+   logit contrast is smaller than that margin. This is a claim about
+   deleting the product at fixed backbone weights.
+5. **Test the pure trajectory directly.** Run W128/D16/FFN512 at seed 11
+   on the original SplitMix64(1) half of addition mod 97 with ordinary
+   full-batch gradient descent and a positive squared-norm penalty.
+   Form a feature table from the softmax probabilities by taking their
+   expectation of the fixed additive character. The proposed endpoint
+   has at most one unit of total squared code error on the observed
+   cells and at most one unit of nuclear-norm excess over any matrix
+   matching its own observed values. These are explicit initial budgets
+   for the conjecture. The character is an evaluation probe and the
+   training loss uses the original class labels.
+
+The Lean statements are in
+[`TiedAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/TiedAnswerCode.lean),
+[`BlockMargins.lean`](../src/Transformer/Rotate90/CapriMicro/BlockMargins.lean),
+[`FactorizedResidual.lean`](../src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)
+and [`AddNuclearGap.lean`](../src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean).
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
