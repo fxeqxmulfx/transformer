@@ -49,9 +49,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `a⁵ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) | 0/3 by epoch 1,000 (best 110/4,705) |
 | `a³ + a² + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) | 0/3 by epoch 1,000 (best 107/4,705) |
 | `2 + a + 4a² + a⁴ + ab mod 97` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) | 0/3 by epoch 1,000 (best 94/4,705) |
-| `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-half-sum` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-max` | 97 / 3.20 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-floor-product` | 96 / 2.54 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,913/4,705) | 0/3 by epoch 1,000 (best 3,913/4,705) | 0/3 by epoch 1,000 (best 3,913/4,705) |
+| `arithmetic-half-sum` | 1 / 1 | 100% | — | 3/3 at epochs 114, 111, 127 | 3/3 at epochs 202, 210, 229 | 0/3 by epoch 1,000 (best 4,689/4,705) |
+| `arithmetic-max` | 97 / 3.20 | Kernel miss | — | 3/3 at epochs 19, 17, 19 | 0/3 by epoch 1,000 (best 4,616/4,705) | 0/3 by epoch 1,000 (best 4,616/4,705) |
 | `arithmetic-mixed` | 48 / 30.14 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-mul` | 97 / 97 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-parity-cubic` | 97 / 96.90 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
