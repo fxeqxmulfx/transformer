@@ -58,6 +58,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionAdamWFrozen
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWGateContinuity
 public import Transformer.Rotate90.CapriMicro.DivisionMatchingLoss
 public import Transformer.Rotate90.CapriMicro.DivisionSeed17Loss
+public import Transformer.Rotate90.CapriMicro.DivisionMatchingFamilyLoss
 public import Transformer.Rotate90.CapriMicro.DivisionLossRightTangent
 public import Transformer.Rotate90.CapriMicro.DivisionSquaredRateBound
 public import Transformer.Rotate90.CapriMicro.DivisionCenteredExample

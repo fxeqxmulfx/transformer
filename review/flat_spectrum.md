@@ -6143,6 +6143,35 @@ small positive geometric tail has its limit in that neighborhood and
 retains both budgets and the positive native margin.
 [Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
 
+#### Disjoint matchings on the two division splits
+
+In the nonzero part of each exact training mask, group the rows and
+columns into sixteen groups of six. Each vertex has at least twenty-one
+neighbors. Two vertices in the same group on either side have at least
+fifty-eight neighbors between them. Removing five disjoint perfect
+matchings can take away at most five neighbors per vertex and ten per
+pair. The remaining degrees are at least sixteen, and the remaining
+pair unions have size at least forty-eight.
+
+A violation of Hall would give sets of columns and rows with no edge
+between them and with total size above ninety-six. The degree bounds
+force both sets to contain more than sixteen vertices. Each set then
+contains a same-group pair. Each pair excludes at least forty-eight
+vertices from the opposite set, so each set has size at most forty-eight.
+This proves that both splits admit six disjoint matchings. The kernel
+checks the integer masks obtained from the source SplitMix64 streams.
+[Lean split proof](../src/Transformer/Rotate90/CapriMicro/DivisionSeedMatchingFamily.lean)
+
+Write `S_all` for the sum of squared cross-entropies on the full table
+and `S_train` for the same sum on the observed half. One of the six
+matchings has squared loss at most `S_train / 6`. Its observed phases
+give a nuclear-excess bound of `sqrt(384 S_all) + sqrt(64 S_train)`.
+Consequently `S_all < 1 / 800` at update 2,000 suffices for a positive
+geometric continuation with both strict spectral budgets and a positive
+held-out margin. For the signed recovery conjecture, the separate
+two-probe contrast inequalities still need to hold.
+[Lean loss and continuation bounds](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingFamilyLoss.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
