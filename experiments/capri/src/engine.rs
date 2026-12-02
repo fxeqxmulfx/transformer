@@ -11,6 +11,7 @@ mod relative;
 mod schedule;
 mod ssmax;
 pub(crate) mod volume_choice;
+mod weight_gemm;
 mod yarn;
 
 pub use crate::Result;
@@ -384,6 +385,7 @@ pub struct Engine {
     work: Work,
     ops: base_ops::kernels::Kernels,
     gemm: gemm::kernels::Kernels,
+    weight_gemm: weight_gemm::device::Kernels,
     norm: kernels::device::Kernels,
     loss: stable_loss::kernels::Kernels,
     inputs: Buffer<u32>,
@@ -510,6 +512,7 @@ impl Engine {
             work: Work::new(&cuda, shape, position)?,
             ops: base_ops::kernels::Kernels::load(&cuda)?,
             gemm: gemm::kernels::Kernels::load(&cuda)?,
+            weight_gemm: weight_gemm::device::Kernels::load(&cuda)?,
             norm: kernels::device::Kernels::load(&cuda)?,
             loss: stable_loss::kernels::Kernels::load(&cuda)?,
             inputs: cuda.alloc(rows)?,
@@ -599,6 +602,41 @@ impl Engine {
         Ok(())
     }
 
+    /// `out = xᵀ dy` for `x` of `rows` by `input` and `dy` of `rows` by `output`, with the bits
+    /// of `mm` on the transpose. A product that `mm` gives to one block of 128 by 128 is split
+    /// into tiles of 32 by 32 that read `x` as it lies.
+    fn weight_gradient(
+        &self,
+        out: P,
+        x: P,
+        dy: P,
+        (rows, input, output): (usize, usize, usize),
+    ) -> Result<()> {
+        use gemm::kernels::{BM, BN};
+        if input > BM || output > BN {
+            let transpose = self.transpose(x, rows, input)?;
+            return self.mm(out, transpose, dy, (input, rows, output));
+        }
+        use weight_gemm::device::{THREADS, TILE};
+        let launch = Grid::new(
+            (input.div_ceil(TILE) * output.div_ceil(TILE)) as u32,
+            THREADS as u32,
+        );
+        // SAFETY: each operand and destination covers the shape given here.
+        unsafe {
+            self.weight_gemm.sgemm_tn(
+                launch,
+                out,
+                x,
+                dy,
+                input as u32,
+                output as u32,
+                rows as u32,
+            )?;
+        }
+        Ok(())
+    }
+
     fn linear_backward(
         &self,
         dx: P,
@@ -608,13 +646,7 @@ impl Engine {
         dims: (usize, usize, usize),
     ) -> Result<()> {
         let (rows, input, output) = dims;
-        let transpose = self.transpose(x, rows, input)?;
-        self.mm(
-            self.parameter_gradient(offset, accumulate),
-            transpose,
-            dy,
-            (input, rows, output),
-        )?;
+        self.weight_gradient(self.parameter_gradient(offset, accumulate), x, dy, dims)?;
         self.finish_gradient(offset, input * output, accumulate)?;
         let transpose = self.transpose(self.parameters.value(offset), input, output)?;
         self.mm(dx, dy, transpose, (rows, output, input))
@@ -1116,13 +1148,7 @@ impl Engine {
             .as_ref()
             .map_or(p.gradient.ptr(), |table| table.gradient.ptr());
         let dl = self.logit_gradient.ptr();
-        let transposed = self.transpose(dl, rows, c.vocab)?;
-        self.mm(
-            table_gradient,
-            transposed,
-            self.hidden.ptr(),
-            (c.vocab, rows, w),
-        )?;
+        self.weight_gradient(table_gradient, dl, self.hidden.ptr(), (rows, c.vocab, w))?;
         self.mm(branch, dl, self.embedding(), (rows, c.vocab, w))?;
         if let Some(gradient) = hidden_gradient {
             self.add_gradient(branch, gradient, rows * w)?;
