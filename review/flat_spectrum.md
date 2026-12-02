@@ -5646,6 +5646,17 @@ reference. Applying the inequalities to seed 17 still requires controlling
 the actual row losses and the difference from the reference on its trajectory.
 [Lean inequalities](../src/Transformer/Rotate90/CapriMicro/DivisionLossBounds.lean)
 
+The native network has an exact suboptimal stationary state. A zero tied
+embedding gives zero hidden states and readout rows, hence all logits tie.
+Both terms entering the embedding pullback vanish, and every layer has
+zero incoming cotangent. Starting at zero weights and zero buffers,
+ordinary AdamW advances the sampler and clock while leaving the weights
+zero for any rate. The positive-margin witness from stage 2 has strictly
+lower cross-entropy on every division row. This rules out global loss
+contraction to a fit for all initial weights. The seed-17 path needs its
+own estimate of directional progress.
+[Lean stationary-state proof](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWZero.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
