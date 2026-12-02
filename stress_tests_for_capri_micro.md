@@ -12,8 +12,7 @@ column means every minimum decodes all held-out labels correctly.
 [Flat Spectrum PT6](review/flat_spectrum.md#pt6-the-same-half-against-m)
 
 The capri-micro columns record first attainment of each held-out accuracy
-threshold for W128/D16/FFN×4 (FFN width 512). **Unmeasured** means no matching
-run is recorded. The default AdamW has learning rate 0.05, weight decay 0.01 on
+threshold for W128/D16/FFN×4 (FFN width 512). The default AdamW has learning rate 0.05, weight decay 0.01 on
 every weight, betas 0.9 and 0.98 and epsilon 1e-8. The rate rises linearly over the
 first 1% of updates, stays constant, and falls by a cosine to zero over the last 10%.
 Division trains 1,000 epochs, 10,000 updates with 100 of warmup and 1,000 of cooldown
@@ -98,8 +97,8 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | 3/3 at epochs 38, 37, 38 | 3/3 at epochs 44, 42, 39 | 0/3 by epoch 1,000 (best 18,527/18,528) |
 | `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | 3/3 at epochs 20, 23, 18 | 3/3 at epochs 30, 36, 36 | 1/3 at epochs —, 960, — (seed 11 best 18,522/18,528, seed 23 best 18,527/18,528) |
 | `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | 3/3 at epochs 35, 26, 27 | 3/3 at epochs 52, 60, 43 | 2/3 at epochs —, 967, 980 (seed 11 best 18,525/18,528) |
-| `arithmetic-mul-p2-nonunique` | 2 / 25⁄21 | — | `φ(0)=1, φ(1)=9`. Train on the diagonal of `ab mod 2`. 100% at every minimum (infinitely many). | Unmeasured | Unmeasured | Unmeasured |
-| `two-block-equality` | 2 / 2 | — | Identity encoding of `[⌊a/2⌋ = ⌊b/2⌋]` on `{0,1,2,3}`². Train on the diagonal and `(0,1), (2,3), (0,2), (1,3)`. 100% at the unique minimum. | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-mul-p2-nonunique` | 2 / 25⁄21 | — | `φ(0)=1, φ(1)=9`. Train on the diagonal of `ab mod 2`. 100% at every minimum (infinitely many). | 0/3 by epoch 1,000 (best 1/2) | 0/3 by epoch 1,000 (best 1/2) | 0/3 by epoch 1,000 (best 1/2) |
+| `two-block-equality` | 2 / 2 | — | Identity encoding of `[⌊a/2⌋ = ⌊b/2⌋]` on `{0,1,2,3}`². Train on the diagonal and `(0,1), (2,3), (0,2), (1,3)`. 100% at the unique minimum. | 0/3 by epoch 1,000 (best 4/8) | 0/3 by epoch 1,000 (best 4/8) | 0/3 by epoch 1,000 (best 4/8) |
 
 The two rank-two proofs and the original rank checks are in
 `git show d3f57a650:stress_tests_for_capri_micro.md`. The five additional
