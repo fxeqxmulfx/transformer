@@ -242,6 +242,9 @@ fn finished(table: &Path) -> Result<HashSet<(String, u32)>> {
     let Ok(text) = std::fs::read_to_string(table) else {
         return Ok(HashSet::new());
     };
+    if text.is_empty() {
+        return Ok(HashSet::new());
+    }
     let mut lines = text.lines();
     if lines.next() != Some(HEADER) {
         return Err(format!("{} has another header", table.display()).into());
@@ -276,6 +279,7 @@ pub(crate) fn run(
     let mut out = BufWriter::new(file);
     if new {
         writeln!(out, "{HEADER}")?;
+        out.flush()?;
     }
     println!(
         "W{} D{} FFN{}, {} parameters, on {}",

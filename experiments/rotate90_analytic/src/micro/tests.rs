@@ -67,3 +67,18 @@ fn gpu_trials_do_not_depend_on_those_before() -> Result<()> {
     assert_eq!(alone.curve.len(), 3);
     Ok(())
 }
+
+#[test]
+fn an_empty_table_has_no_rows_and_another_header_is_refused() -> Result<()> {
+    let directory = std::env::temp_dir().join(format!("capri-micro-table-{}", std::process::id()));
+    std::fs::create_dir_all(&directory)?;
+    let table = directory.join("table.csv");
+    std::fs::write(&table, "")?;
+    assert!(finished(&table)?.is_empty());
+    std::fs::write(&table, format!("{HEADER}\n"))?;
+    assert!(finished(&table)?.is_empty());
+    std::fs::write(&table, "schedule,epochs\n")?;
+    assert!(finished(&table).is_err());
+    std::fs::remove_dir_all(&directory)?;
+    Ok(())
+}
