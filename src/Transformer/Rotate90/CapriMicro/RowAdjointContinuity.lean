@@ -59,11 +59,12 @@ theorem rowPullbackGatesStable_of_zero_down_at_ties (w : Weights pairs ffnWidth 
   · exact Or.inr (Or.inl (reluIncomingCotangent_eq_zero_of_tie_of_down_zero _ _ _ _ i htie (h j i htie)))
   · exact Or.inl htie
 
-private noncomputable def prefixInput (w : Weights pairs ffnWidth depth) (a b : Token) (k : ℕ) :
+/-- The state after the first `k` blocks of a row's forward pass. -/
+noncomputable def prefixInput (w : Weights pairs ffnWidth depth) (a b : Token) (k : ℕ) :
     Channel pairs → ℝ :=
   stackState (residualGain depth) ((layers w).take k) (tiedInput (rows w) a b)
 
-private theorem continuous_prefixInput (a b : Token) (k : ℕ) :
+theorem continuous_prefixInput (a b : Token) (k : ℕ) :
     Continuous fun w : Weights pairs ffnWidth depth => prefixInput w a b k := by
   let indices : List (Fin (depth : ℕ)) := List.ofFn id
   have h (w : Weights pairs ffnWidth depth) : layers w = indices.map (layer w) := by
@@ -76,7 +77,7 @@ theorem continuous_reluPreactivation (a b : Token) (j : Fin (depth : ℕ)) (i : 
     Continuous fun w : Weights pairs ffnWidth depth => reluPreactivation w a b j i :=
   (continuous_apply i).comp (continuous_dense (continuous_upLayer j) (continuous_prefixInput a b j.val))
 
-private theorem prefixInput_succ (w : Weights pairs ffnWidth depth)
+theorem prefixInput_succ (w : Weights pairs ffnWidth depth)
     (a b : Token) (j : Fin (depth : ℕ)) :
     prefixInput w a b (j.val + 1) =
       projectedBlock epsilon (residualGain depth) firstTwelveSites (layer w j) (prefixInput w a b j.val) := by
@@ -84,17 +85,28 @@ private theorem prefixInput_succ (w : Weights pairs ffnWidth depth)
   simp only [prefixInput, stackState, List.take_succ_eq_append_getElem hj, layers_getElem w j,
     List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-private noncomputable def suffixPullback (w : Weights pairs ffnWidth depth) (a b : Token)
+/-- Reverse the suffix after the first `k` blocks using the actual gates. -/
+noncomputable def suffixPullback (w : Weights pairs ffnWidth depth) (a b : Token)
     (d : Token → ℝ) (k : ℕ) : Channel pairs → ℝ :=
   stackInputPullback (residualGain depth) (terminalCotangent w d) ((layers w).drop k)
     (prefixInput w a b k)
 
-private theorem suffixPullback_succ_eq_layerOutputCotangent (w : Weights pairs ffnWidth depth)
+theorem suffixPullback_succ_eq_layerOutputCotangent (w : Weights pairs ffnWidth depth)
     (a b : Token) (d : Token → ℝ) (j : Fin (depth : ℕ)) :
     suffixPullback w a b d (j.val + 1) = layerOutputCotangent w a b d j := by
   unfold suffixPullback
   rw [prefixInput_succ w a b j]
   rfl
+
+/-- Reversing one more block takes its local pullback of the suffix cotangent. -/
+theorem suffixPullback_eq_block_input (w : Weights pairs ffnWidth depth)
+    (a b : Token) (d : Token → ℝ) (j : Fin (depth : ℕ)) :
+    suffixPullback w a b d j.val =
+      (blockPullback (residualGain depth) (layer w j) (prefixInput w a b j.val)
+        (suffixPullback w a b d (j.val + 1))).input := by
+  have hlt : j.val < (layers w).length := by rw [layers_length]; exact j.isLt
+  rw [suffixPullback, List.drop_eq_getElem_cons hlt, layers_getElem w j, stackInputPullback, suffixPullback]
+  rw [prefixInput_succ w a b j]
 
 private theorem stable_at_block {w : Weights pairs ffnWidth depth} (a b : Token)
     {s : Set (Weights pairs ffnWidth depth)} (d : Token → ℝ) (j : Fin (depth : ℕ))
@@ -116,11 +128,8 @@ private theorem continuousWithinAt_suffix {w : Weights pairs ffnWidth depth} (a 
   · let j : Fin (depth : ℕ) := ⟨n, hn⟩
     have h (v : Weights pairs ffnWidth depth) : suffixPullback v a b (d v) n =
         (blockPullback (residualGain depth) (layer v j) (prefixInput v a b n)
-          (suffixPullback v a b (d v) (n + 1))).input := by
-      have hlt : n < (layers v).length := by rw [layers_length]; exact hn
-      have hget : (layers v)[n]'hlt = layer v j := layers_getElem v j
-      rw [suffixPullback, List.drop_eq_getElem_cons hlt, hget, stackInputPullback, suffixPullback]
-      rw [prefixInput_succ v a b j]
+          (suffixPullback v a b (d v) (n + 1))).input :=
+      suffixPullback_eq_block_input v a b (d v) j
     simp only [h]
     exact (continuousWithinAt_blockPullback_of_stable_relu _ (continuous_upLayer j) (continuous_downLayer j)
       (continuous_prefixInput a b n) ih (stable_at_block a b (d w) j hgate)).1
@@ -170,7 +179,7 @@ private theorem continuousWithinAt_embeddingPullback {w : Weights pairs ffnWidth
       · exact continuousWithinAt_pi.mp hback _
     · exact continuousWithinAt_const
 
-private theorem continuous_rowLossCotangent (a b q : Token) :
+theorem continuous_rowLossCotangent (a b q : Token) :
     Continuous fun w : Weights pairs ffnWidth depth => rowLossCotangent w a b q := by
   have h (c : Token) := Real.continuous_exp.comp
     (continuous_logits (pairs := pairs) (ffnWidth := ffnWidth) (depth := depth) a b c)

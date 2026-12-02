@@ -64,13 +64,17 @@ structure BlockPullback (C H : Type*) where
   up : C → H → ℝ
   down : H → C → ℝ
 
-noncomputable def blockPullback (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) :
-    BlockPullback C H :=
-  let gUp := upCotangent gain w x u
+/-- Assemble the three cotangents from the value passed by the ReLU mask. -/
+noncomputable def blockPullbackFromUp (gain : ℝ) (w : ProjectedLayer C H)
+    (x u : C → ℝ) (gUp : H → ℝ) : BlockPullback C H :=
   let gDown := downCotangent gain w x u
   ⟨fun i => u i + denseAdjoint w.up gUp i,
     fun i j => x i * gUp j,
     fun j i => downInput w x j * gDown i⟩
+
+noncomputable def blockPullback (gain : ℝ) (w : ProjectedLayer C H) (x u : C → ℝ) :
+    BlockPullback C H :=
+  blockPullbackFromUp gain w x u (upCotangent gain w x u)
 
 /-- Bounds per unit of incoming cotangent, using the two realized divisors. -/
 noncomputable def downFactor (gain : ℝ) (w : ProjectedLayer C H) (x : C → ℝ) : ℝ :=

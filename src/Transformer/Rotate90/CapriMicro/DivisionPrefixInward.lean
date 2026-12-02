@@ -21,6 +21,36 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Finset Set Matrix Grokking.FlatSpectrum
 open scoped Topology
 
+/-- Choose one positive prefix scale from the right neighborhood, then
+keep its three strict budgets with a small convergent native tail. -/
+theorem division_adamW_limit_of_eventually_prefix_bounds (χ : MulChar (ZMod 97) ℂ)
+    (hχ : Function.Injective χ) (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
+    (coeff : ℕ → ℝ) (n : ℕ) {path : ℝ → ℕ → DivisionAdamWState}
+    (hpath : ∀ x k, divisionAdamWContinuation (divisionAdamWPrefixRate coeff x) k = some (path x k))
+    (hpos : ∀ x > 0, ∀ k < n, 0 < divisionAdamWPrefixRate coeff x k)
+    (hes : ∀ᶠ x in 𝓝[>] (0 : ℝ), (path x n).weights ∈
+      divisionStrictBounds (divisionObserved (divisionAdamWFrozenState 0).table) χ) :
+    ∃ scale > 0, ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
+      (∀ k < n, rate k = divisionAdamWPrefixRate coeff scale k) ∧
+      (∀ k, 0 < rate k) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ k, divisionAdamWContinuation rate k = some (state k)) ∧
+      Tendsto (fun k => (state k).weights) atTop (𝓝 w) ∧
+      Function.Injective χ ∧ χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I) ∧
+      w ∈ divisionStrictBounds (divisionObserved (state 0).table) χ := by
+  let observed := divisionObserved (divisionAdamWFrozenState 0).table
+  have hp : ∀ᶠ t in 𝓝[>] (0 : ℝ), 0 < t := self_mem_nhdsWithin
+  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
+  obtain ⟨scale, hscale, hmem⟩ := (hp.and hes).exists
+  obtain ⟨rate, state, w, hrate, hrun, _, _, hpRate, hlim, hweights, hstrict⟩ :=
+    division_adamW_limit_mem_of_reached_open (isOpen_divisionStrictBounds observed χ)
+      (hpath scale n) (hpos scale hscale) hmem
+  have hstate₀ : state 0 = divisionAdamWFrozenState 0 :=
+    Option.some.inj ((hrun 0).symm.trans (divisionAdamWFrozenState_spec 0))
+  have hstartTable : (state 0).table = (divisionAdamWFrozenState 0).table :=
+    congrArg DivisionAdamWState.table hstate₀
+  exact ⟨scale, hscale, rate, state, w, hrate, hpRate, hlim, hrun, hweights,
+    hχ, hfive, hstartTable ▸ hstrict⟩
+
 /-- Row-gradient estimates can supply radii for the tangent of the
 native prefix with equal coefficients over full epochs. -/
 theorem abs_divisionAdamWPrefixVelocity_epochs_sub_le (epochs : ℕ) (hE : 0 < epochs)
@@ -110,18 +140,7 @@ theorem division_adamW_limit_of_prefix_inward (χ : MulChar (ZMod 97) ℂ)
     (by simpa only [hzero] using hweak) (by simpa only [hzero] using hg')
     (by simpa only [hzero] using ha) (by simpa only [hzero] using hf)
     (by simpa only [hzero] using ha') (by simpa only [hzero] using hf')
-  have hp' : ∀ᶠ t in 𝓝[>] (0 : ℝ), 0 < t := self_mem_nhdsWithin
-  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
-  obtain ⟨scale, hscale, hmem⟩ := (hp'.and hes).exists
-  obtain ⟨rate, state, w, hrate, hrun, _, _, hpRate, hlim, hweights, hstrict⟩ :=
-    division_adamW_limit_mem_of_reached_open (isOpen_divisionStrictBounds observed χ)
-      (hpath scale n) (hpos scale hscale) hmem
-  have hstate₀ : state 0 = divisionAdamWFrozenState 0 :=
-    Option.some.inj ((hrun 0).symm.trans (divisionAdamWFrozenState_spec 0))
-  have hstartTable : (state 0).table = (divisionAdamWFrozenState 0).table :=
-    congrArg DivisionAdamWState.table hstate₀
-  exact ⟨scale, hscale, rate, state, w, hrate, hpRate, hlim, hrun, hweights,
-    hχ, hfive, hstartTable ▸ hstrict⟩
+  exact division_adamW_limit_of_eventually_prefix_bounds χ hχ hfive coeff n hpath hpos hes
 
 example (i : Coordinate 8 16 4) :=
   abs_divisionAdamWPrefixVelocity_epochs_sub_le 1 (by decide) i (S := 1) zero_lt_one

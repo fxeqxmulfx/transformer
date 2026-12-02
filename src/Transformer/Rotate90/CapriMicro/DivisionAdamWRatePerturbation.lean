@@ -46,18 +46,28 @@ theorem divisionAdamWContinuation_step {rate : ℕ → ℝ} {state : ℕ → Div
     divisionAdamWStepWithRate (rate t) (2000 + t) (state t) = some (state (t + 1)) := by
   simpa only [divisionAdamWContinuation, hs t, Option.bind_some] using hs (t + 1)
 
-theorem continuousWithinAt_divisionBufferDirection {m v g : ℝ → ℝ} {s : Set ℝ}
-    (hm : ContinuousWithinAt m s 0) (hv : ContinuousWithinAt v s 0)
-    (hg : ContinuousWithinAt g s 0) (clock : ℕ) :
-    ContinuousWithinAt (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
-      (m x) (v x) (g x) clock) s 0 := by
+/-- The retained-buffer direction admits limits at a fixed clock,
+including when the one-sided buffer limits differ from their base values. -/
+theorem tendsto_divisionBufferDirection {m v g : ℝ → ℝ} {μ ν γ : ℝ} {F : Filter ℝ}
+    (hm : Tendsto m F (𝓝 μ)) (hv : Tendsto v F (𝓝 ν)) (hg : Tendsto g F (𝓝 γ))
+    (clock : ℕ) :
+    Tendsto (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
+      (m x) (v x) (g x) clock) F
+      (𝓝 (nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000) μ ν γ clock)) := by
   let β₁ : ℝ := 9 / 10
   let β₂ : ℝ := 98 / 100
   have hm' := (hm.const_mul β₁).add (hg.const_mul (1 - β₁))
   have hv' := (hv.const_mul β₂).add ((hg.pow 2).const_mul (1 - β₂))
   unfold nextBufferDirection
-  refine (hm'.div_const _).div ((hv'.div_const _).sqrt.add continuousWithinAt_const) ?_
+  refine (hm'.div_const _).div ((hv'.div_const _).sqrt.add tendsto_const_nhds) ?_
   exact (add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) (by norm_num)).ne'
+
+theorem continuousWithinAt_divisionBufferDirection {m v g : ℝ → ℝ} {s : Set ℝ}
+    (hm : ContinuousWithinAt m s 0) (hv : ContinuousWithinAt v s 0)
+    (hg : ContinuousWithinAt g s 0) (clock : ℕ) :
+    ContinuousWithinAt (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
+      (m x) (v x) (g x) clock) s 0 :=
+  tendsto_divisionBufferDirection hm.tendsto hv.tendsto hg.tendsto clock
 
 theorem continuousAt_divisionBufferDirection {m v g : ℝ → ℝ}
     (hm : ContinuousAt m 0) (hv : ContinuousAt v 0) (hg : ContinuousAt g 0) (clock : ℕ) :

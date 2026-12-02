@@ -6009,6 +6009,30 @@ be handled by the neighborhood condition or by the zero-cotangent
 test.
 [Lean right prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRightPrefix.lean)
 
+When a tied gate has a positive preactivation slope, use the limit
+of the gradient from the positive-rate side. The flags for the fixed
+backward branch are the signs of the base preactivations, with ties
+resolved by the preceding tangent. The forward pass is evaluated at
+the usual base weights. Inserting the resulting batch gradient into
+both retained moments gives their right limits, which can differ
+from their values at zero scale. For one tied gate with preactivation
+`x` and unit incoming cotangent, the mask gives a gradient of one
+for every `x > 0`. An initially empty first moment then approaches
+`1/10` even for a quadratic learning rate.
+[Lean directional batch gradient](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalGradient.lean)
+
+The first batch is evaluated at the same starting weights for every
+scale. Each later batch uses the tangent of the preceding updates to
+select its flags and the resulting gradient limit. This defines a
+causal recurrence for both moments and the weight tangent, with the
+original sampler and clock. A tied slope must be nonzero or the gate
+must be locally closed to use this test. The inward criterion applies
+to the resulting tangent when the weak starting bounds and the active
+sign inequalities hold. These premises still need proofs at the
+seed-17 checkpoint.
+[Lean directional prefix recurrence](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalPrefix.lean)
+[Lean directional continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDirectionalContinuation.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
