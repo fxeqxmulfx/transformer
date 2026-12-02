@@ -1615,8 +1615,37 @@ The longer cooldown ends each seed at its best, unchanged over the last 20 epoch
 With wd 0.01 and the 10% cooldown, the seeds first reach 99% at epochs 109, 193 and
 177 and end at 4,653, 4,651 and 4,646. They stop changing long before the cooldown:
 seed 11 holds 4,653 from epoch 612, seed 17 holds 4,651 from epoch 894 and seed 23
-holds 4,646 from epoch 381. None reaches 100%. The stress tests take this setting
-as their default.
+holds 4,646 from epoch 381. None reaches 100%. The stress tests first took this
+setting as their default.
+
+Which learning rate and weight decay close the last errors with this schedule? A grid of
+lr 0.003 to 0.1 and wd 0.001 to 1, on seed 11 first, gives 100% at lr 0.03 and wd 0.01
+(epoch 494) and at lr 0.1 and wd 0.1, there only in the cooldown (epoch 985). Below lr
+0.01 or above wd 0.1 at lr 0.03 the count stays far from 99%. The settings near the first
+one on all three seeds:
+
+| lr | wd | lr × wd | First 99% | 100% | Best of 4,656 (epoch) | Missed at the best |
+| ---: | ---: | ---: | --- | --- | --- | ---: |
+| 0.05 | 0.01 | 5e-4 | 87, 92, 114 | 521, —, 519 | 4,656, 4,647 (477), 4,656 | 9 |
+| 0.02 | 0.03 | 6e-4 | 77, 117, 165 | 674, —, — | 4,656, 4,655 (771), 4,655 (894) | 2 |
+| 0.03 | 0.015 | 4.5e-4 | 88, 101, 97 | —, —, 876 | 4,654 (578), 4,655 (899), 4,656 | 3 |
+| 0.07 | 0.007 | 4.9e-4 | 121, 95, 93 | —, —, 873 | 4,652 (889), 4,655 (985), 4,656 | 5 |
+| 0.02 | 0.025 | 5e-4 | 95, 134, 122 | —, 446, — | 4,651 (338), 4,656, 4,655 (926) | 6 |
+| 0.03 | 0.01 | 3e-4 | 88, 113, 137 | 494, —, — | 4,656, 4,651 (702), 4,655 (789) | 6 |
+| 0.04 | 0.0125 | 5e-4 | 107, 98, 139 | —, 760, — | 4,653 (874), 4,656, 4,652 (882) | 7 |
+| 0.05 | 0.003 | 1.5e-4 | 88, 117, 122 | — | 4,651, 4,653, 4,652 | 12 |
+| 0.02 | 0.01 | 2e-4 | 141, 114, 137 | — | 4,649, 4,653, 4,652 | 14 |
+| 0.02 | 0.003 | 6e-5 | 109, 166, 178 | — | 4,649, 4,655, 4,647 | 17 |
+| 0.03 | 0.003 | 9e-5 | 106, 149, 110 | — | 4,654, 4,650, 4,643 | 21 |
+| 0.03 | 0.02 | 6e-4 | 118, 105, 128 | — | 4,642, 4,652, 4,649 | 25 |
+| 0.05 | 0.03 | 1.5e-3 | 65, 132, 90 | — | 4,645, 4,650, 4,645 | 28 |
+| 0.03 | 0.03 | 9e-4 | 103, 124, 131 | — | 4,643, 4,645, 4,643 | 37 |
+
+Every weight of capri-norm is scale-invariant, and the products from 3e-4 to 6e-4 miss
+the fewest equations, with one exception at 6e-4. No setting reaches 100% on all three
+seeds; each seed reaches it under some setting, and which one changes from seed to seed.
+lr 0.05 and wd 0.01 reach it on two seeds, near epoch 520, and the stress tests take them
+as their default. Three seeds rank these settings only roughly.
 [Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
 
 A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300

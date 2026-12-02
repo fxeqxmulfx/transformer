@@ -13,7 +13,7 @@ column means every minimum decodes all held-out labels correctly.
 
 The capri-micro columns record first attainment of each held-out accuracy
 threshold for W128/D16/FFN×4 (FFN width 512). **Unmeasured** means no matching
-run is recorded. The default AdamW has learning rate 0.01, weight decay 0.01 on
+run is recorded. The default AdamW has learning rate 0.05, weight decay 0.01 on
 every weight, betas 0.9 and 0.98 and epsilon 1e-8. The rate rises linearly over the
 first 1% of updates, stays constant, and falls by a cosine to zero over the last 10%.
 Division trains 1,000 epochs, 10,000 updates with 100 of warmup and 1,000 of cooldown
@@ -21,13 +21,13 @@ Division trains 1,000 epochs, 10,000 updates with 100 of warmup and 1,000 of coo
 are listed in seed order 11, 17, 23. The earlier baseline, learning rate 0.1 and weight
 decay 1e-4 with 10 warmup updates, reached 95% at epochs 74, 60, 51 and 99% at 122,
 97, 93, and missed 100% with at best 4,654 of 4,656 in 400 epochs.
-The local records are `cooldown.csv` and `baseline.csv` in
+The local records are `tune-lr-wd.csv` and `baseline.csv` in
 `experiments/rotate90_analytic/runs/capri-micro-w128-d16-ffn512/`.
 [capri-micro runner](experiments/rotate90_analytic/README.md#capri-micro-at-w128--d16-ffn-4)
 
 | Case | Exact / effective rank | Nuclear-norm recovery (additive) | Nuclear-norm recovery (other encoding) | capri-micro 95% | capri-micro 99% | capri-micro 100% |
 | --- | ---: | --- | --- | --- | --- | --- |
-| `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 76, 127, 113 | 3/3 at epochs 109, 193, 177 | 0/3 by epoch 1,000 (best 4,653/4,656) |
+| `arithmetic-div` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 65, 67, 69 | 3/3 at epochs 87, 92, 114 | 2/3 at epochs 521, —, 519 (seed 17 best 4,647/4,656) |
 | `arithmetic-div` with `χ³` | 1 / 1 | — | Exact kernel. The code merges nonzero answers in triples, so decoding from it alone is at most 1/3 accurate on uniform nonzero inputs. | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-abs-diff` | 97 / 4.75 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-abs-diff-blind` | 97 / 3.29 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
