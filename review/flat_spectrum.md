@@ -2996,6 +2996,15 @@ still requires a common gradient limit. For reshuffled minibatches that keep giv
 different gradients near a given parameter, the window balance gives a necessary condition.
 [Lean convergence theorem](../src/Transformer/Grokking/AdamW/ScheduledConvergence.lean)
 
+In the scalar least-squares quotient readout, the gradient on a minibatch is
+the coordinate error times the batch curvature. The curvature is bounded, so convergence
+to the exact target would send the gradient to zero for every batch stream. The theorem
+above would then send the coordinate itself to zero. Positive decay therefore rules
+out convergence to a nonzero exact target when the rates have infinite sum, even when
+they tend to zero. A classification result for this model would need a margin at its
+learned coordinates.
+[Lean quotient-coordinate obstruction](../src/Transformer/Grokking/FiniteRecovery/PrimeDivision/AdamWReadout.lean)
+
 ### WD14. Exceptional starts: a run does not raise the rank of its stack
 
 WD10 leaves an exceptional null set of starts at the widths `min(m, n) ≤ k < m + n`, and
