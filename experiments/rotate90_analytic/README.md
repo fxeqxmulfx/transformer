@@ -1595,6 +1595,19 @@ three seeds. From epoch 150 it moves between 4,395 and 4,636 at the constant rat
 below 99% in 228 of 302, 263 of 304 and 231 of 281 of the epochs after its first 99%.
 At lr 0.001 it stays between 77 and 99 for all 400 epochs. The stress tests take
 lr 0.01 as their default.
+
+Does a cosine cooldown at the end close the last errors? At lr 0.01, wd 0.1 and betas
+0.9 and 0.98, 1,000 epochs warm up over 100 updates and end with a cosine to zero over
+the last 20% or 10% of the 10,000 updates (`wsd:100:2000` and `wsd:100:1000`). The two
+are the same through epoch 800 and first reach 99% at epochs 96, 124 and 196. Neither
+reaches 100% on seeds 11, 17 and 23.
+
+| Cooldown | At epoch 800 | At epoch 1000 | Best of 4,656 (epoch) |
+| --- | --- | --- | --- |
+| Last 20% | 4,602, 4,568, 4,550 | 4,652, 4,640, 4,644 | 4,652 (972), 4,640 (967), 4,644 (972) |
+| Last 10% | 4,602, 4,568, 4,550 | 4,642, 4,633, 4,638 | 4,649 (951), 4,633 (524), 4,642 (960) |
+
+The longer cooldown ends each seed at its best, unchanged over the last 20 epochs.
 [Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
 
 A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300
