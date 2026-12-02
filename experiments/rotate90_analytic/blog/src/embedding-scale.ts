@@ -1,41 +1,46 @@
 import type { Article } from "./articles.ts";
 import leanEmbeddingScale from "../../../../src/Transformer/Rotate90/CapriMicro/EmbeddingScale.lean?url&no-inline";
 import leanEmbeddingTraining from "../../../../src/Transformer/Rotate90/CapriMicro/EmbeddingScaleTraining.lean?url&no-inline";
+import leanWeightScale from "../../../../src/Transformer/Rotate90/CapriMicro/WeightScale.lean?url&no-inline";
+import leanWeightScaleTraining from "../../../../src/Transformer/Rotate90/CapriMicro/WeightScaleTraining.lean?url&no-inline";
 import leanRescaling from "../../../../src/Transformer/Grokking/AdamW/Rescaling.lean?url&no-inline";
 import leanInvariantGradient from "../../../../src/Transformer/Grokking/AdamW/InvariantGradient.lean?url&no-inline";
 
-const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/f64c08b6e/experiments/rotate90_analytic";
+const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/fb5986a7039181cdc2eb15f83653e37199cd4e52/experiments/rotate90_analytic";
 
 export const embeddingScale: Article = {
   id: "capri-norm-embedding-scale",
   title: "Can we drop the √2 from Capri-norm’s embeddings?",
   lead: "Capri-micro draws its embedding table with standard deviation √2/√width. Capri-norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
-  createdAt: "2026-12-02T11:45:00Z",
-  updatedAt: "2026-12-02T11:45:00Z",
-  minutes: 9,
+  createdAt: "2026-12-02T11:37:00Z",
+  updatedAt: "2026-12-02T12:32:00Z",
+  minutes: 13,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-micro draws each embedding entry with standard deviation 1/√width and multiplies it by √2. The √2 copies the He normal rule of the FFN, but a table lookup has no fan-in for that rule to use.",
         "Capri-norm reads every row through RMSNorm, which removes the √2 except inside its ε. That ε acts as ε/2. For a row with mean square 1/32, typical at width 32, the normalized row changes by a factor below 1.00008.",
-        "Training still sees the √2. Lean proves, with RMSNorm’s ε set to zero, that AdamW from the √2 table is exactly √2 times AdamW from the 1/√width table whose learning rate is divided by √2 and whose decay and Adam ε are multiplied by √2. So we can drop the √2, as long as we remember it was a learning-rate factor.",
+        "Training still sees the √2, as a learning rate. Lean proves, with RMSNorm’s ε set to zero, that AdamW from the √2 table keeps its table weights exactly √2 times those of AdamW from the 1/√width table, if that second run divides the table’s learning rate by √2 and multiplies its decay and Adam ε by √2. The FFN weights of the two runs are identical, and Adam’s two running averages on the table are 1/√2 and 1/2 as large in the √2 run. The table isn’t special: Capri-norm also normalizes after ReLU and after Down, so the He √2 on those matrices is a learning-rate factor too.",
+        "On the GPU the equality can’t hold run by run. Dropping the √2, or changing the learning rate by one part in a million, makes two runs disagree on held-out answers within a few epochs. On forty seeds at depths 4 and 8, runs without the √2 did as well as three copies of the runs with it. So we can drop the √2, as long as we remember it was a learning-rate factor.",
       ],
       sources: [
         { label: "Lean: the table scale inside RMSNorm", href: leanEmbeddingScale },
         { label: "Lean: training from a rescaled table", href: leanEmbeddingTraining },
+        { label: "Lean: every weight scale is a learning-rate factor", href: leanWeightScaleTraining },
       ],
     },
     {
       title: "Where does the √2 come from?",
       paragraphs: [
-        "Up, the first FFN matrix, mixes all of the state’s channels into each of its outputs. Down mixes all of the FFN’s channels into each of its own. Every output is a sum with one product per input. That number of inputs is called the fan-in. If each weight has variance 1/fan-in, the size of the sum doesn’t grow with the number of terms. He normal initialization uses 2/fan-in, and the extra factor 2 makes up for the half of its inputs that a ReLU zeroes. Capri-micro applies the rule to both matrices: 2/width for Up and 2/(FFN width) for Down.",
+        "Up, the first FFN matrix, mixes all of the state’s channels into each of its outputs. Down mixes all of the FFN’s channels into each of its own. Every output is a sum with one product per input. That number of inputs is called the fan-in. If each weight has variance 1/fan-in, the size of the sum doesn’t grow with the number of terms. He normal initialization uses 2/fan-in. The extra factor 2 is meant for a matrix whose inputs come out of a ReLU, which zeroes about half of them. That fits Down. Up reads the residual state, where no ReLU has zeroed anything, but Capri-micro applies the rule to both matrices: 2/width for Up and 2/(FFN width) for Down.",
         "Capri-micro gives its embedding table variance 2/width too, the variance of Up. Before reading on, try to answer: when the model looks up row 5 of the table, how many inputs does each output mix?",
         "Just one. Write the lookup as a matrix product and the input is a one-hot vector, 96 zeros and a single 1. Each output coordinate is one table entry times 1. The width in 2/width is the length of the row, not a count of inputs, so the argument behind He normal has nothing to say about the table.",
         "In the code the table is drawn with standard deviation 1/√width and then multiplied by √2. Can we just leave the √2 out?",
       ],
       sources: [
+        { label: "Rust draw: the table at standard deviation 1/√width", href: experimentSource + "/src/data.rs#L42" },
         { label: "Rust initializer: FFN variances and the √2 on the table", href: experimentSource + "/src/engine/projected.rs#L40-L61" },
       ],
       relatedArticle: "normalization-order-and-residual-scaling-matter",
@@ -83,18 +88,60 @@ export const embeddingScale: Article = {
       ],
     },
     {
+      title: "The table isn’t the exception",
+      paragraphs: [
+        "So far the table looked special, because a lookup has no fan-in. You might reasonably ask whether the √2 on Up and Down is any different. Look at what Capri-norm does right after each of them.",
+        "Up feeds ReLU, and ReLU lets a positive factor straight through: ReLU(2·(−3, 1)) = (0, 2) = 2·ReLU(−3, 1). Right after ReLU comes an RMSNorm, which removes the factor just as it removed the √2 from the rows. Down feeds an RMSNorm of its own. So with ε = 0, Lean proves that the logits ignore a positive factor on the table, another on every Up and another on every Down.",
+        "Every step of the last section then applies to every weight. The capri-micro initializer is √2 times a draw with the same seeds and variance 1/fan-in: 1/width for the table and for Up, 1/(FFN width) for Down. So the whole run is √2 times a run from that draw, with the shared learning rate divided by √2 and the shared decay and Adam ε multiplied by √2. No group of weights needs settings of its own.",
+        "That also settles the factor 2 that He normal meant for Down. In Capri-norm an RMSNorm stands between ReLU and Down, so there is no shrunken signal for the factor to make up for. On every matrix, the √2 sets a speed.",
+      ],
+      sources: [
+        { label: "Lean: projectedBlock_scaleLayer and capriLogits_zero_blockScale", href: leanWeightScale },
+        { label: "Lean: adamW_uniformScale and adamW_initialWeights_fanIn", href: leanWeightScaleTraining },
+      ],
+    },
+    {
       title: "What the proof leaves out",
       paragraphs: [
-        "The training equality assumes ε = 0 in every RMSNorm. At ε = 0.00001 the two runs start with rows that differ by the factor above, and we have not bounded how far that difference can grow over training.",
-        "The proof works in real arithmetic. The GPU rounds forward products to BF16 and computes the backward pass in FP32, and that rounding is not modeled. Lean also takes gradients as derivatives, which are zero by convention where the loss has a kink. The CUDA backward pass picks its own value at ReLU’s kink, and we haven’t formalized that choice.",
-        "Finally, the trainer uses one learning rate and one Adam ε for every weight, with a separate decay only for the table. Reproducing a √2 run from a 1/√width table would need a table learning rate and a table ε of its own.",
+        "The training equality assumes ε = 0 in every RMSNorm. With ε = 0.00001 the stored rows of the two runs start exactly √2 apart, but their normalized rows differ by the factor above. Worse, the loss is no longer blind to the scale of the weights, so the gradient rule fails a little at every step, not only at the first. Lean doesn’t bound how far that carries the runs apart.",
+        "The proof works in real arithmetic, and the GPU doesn’t. It rounds forward products to BF16 and computes the backward pass and the AdamW update in FP32. Even the starting point isn’t exact: the initializer multiplies each float32 draw by √2 and rounds the product back to float32. Lean also takes gradients as derivatives, which are zero by convention where the loss has a kink. The CUDA backward pass picks its own value at ReLU’s kink, and we haven’t formalized that choice.",
+        "Finally, the trainer uses one learning rate and one Adam ε for every weight, with a separate decay only for the table. That is enough to reproduce a run of the full initializer from the 1/fan-in draw, because the √2 sits on every weight. Dropping the √2 from the table alone while keeping the run would need a table learning rate and a table ε of its own.",
+      ],
+      sources: [
+        { label: "Rust initializer: the √2 rounded to float32", href: experimentSource + "/src/engine/projected.rs#L53-L55" },
+      ],
+    },
+    {
+      title: "What happens on the GPU?",
+      paragraphs: [
+        "Lean leaves two gaps, ε and rounding. How much do they matter? Before reading on, guess: train the same seed twice, with the √2 and without it. How many epochs pass before the two runs disagree on some held-out answer?",
+        "We trained Capri-norm at width 32 with an FFN of width 32 and four or eight blocks, on seeds 101 to 140. Each run had 300 epochs of ten updates, with peak learning rate 0.05, decay 0.01 and Adam ε 10⁻⁸. One arm keeps the √2 and the other drops it, with the same draws. To see how far a change that can’t matter moves a run, two more copies of the √2 arm multiply the learning rate by 1 + 10⁻⁶ and 1 − 10⁻⁶.",
+      ],
+      table: {
+        caption: "Forty seeds per depth. The median counts a run that never reached 100% as slower than every other run.",
+        headings: ["Run", "Depth 4: reached 100%", "Depth 4: median epoch", "Depth 8: reached 100%", "Depth 8: median epoch"],
+        rows: [
+          ["√2 kept", "38 / 40", "112", "39 / 40", "80"],
+          ["√2 kept, learning rate × (1 + 10⁻⁶)", "39 / 40", "87.5", "39 / 40", "62"],
+          ["√2 kept, learning rate × (1 − 10⁻⁶)", "39 / 40", "154", "39 / 40", "74.5"],
+          ["√2 dropped", "38 / 40", "124", "40 / 40", "70.5"],
+        ],
+      },
+      closingParagraphs: [
+        "Changing the learning rate by one part in a million moved the median at depth 4 from 112 to 87.5 in one direction and to 154 in the other. The runs without the √2 land inside the spread of three runs that differ by nothing that matters, at both depths. These runs can’t see the √2.",
+        "Why so noisy? Compare the held-out curves seed by seed. The two learning-rate copies first disagree with the √2 run after 1 to 7 epochs. The run without the √2 first disagrees after 0 to 4. Training amplifies any tiny difference until the runs stop tracking each other, so on the GPU the equivalence can hold only in distribution, never run by run. That answers the ε question in practice: whatever drift ε adds, the runs separate within a few epochs anyway.",
+        "Even the exact equivalent behaves this way. Divide every initial weight by √2, divide the learning rate by √2, and multiply the decay and Adam ε by √2. On seeds 11, 17 and 23 at both depths, those curves leave the √2 run’s after 1 to 7 epochs, just like the copies, and all six runs reach 100%.",
+      ],
+      sources: [
+        { label: "Forty-seed rerun: protocol, results and commands", href: experimentSource + "/README.md#L1906-L1970" },
+        { label: "Lean: adamW_initialWeights_fanIn", href: leanWeightScaleTraining },
       ],
     },
     {
       title: "So can we drop it?",
       paragraphs: [
         "Yes. The √2 was never a statement about how large the signal is, because RMSNorm erases that. It sets how fast the table learns.",
-        "Drop it and keep the shared learning rate of 0.1, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.1 is 0.1·√32 ≈ 0.57 at 1/√32 and 0.40 at √2/√32. For a normalized table, the number we draw at is really a speed, so it deserves to be chosen as one.",
+        "Drop it and keep the initialization sweep’s peak learning rate of 0.05, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.05 is 0.05·√32 ≈ 0.28 at 1/√32 and 0.20 at √2/√32. On forty seeds that difference didn’t show. In Capri-norm every matrix sits in front of an RMSNorm, so every number we draw at is really a speed, and it deserves to be chosen as one.",
       ],
     },
   ],
