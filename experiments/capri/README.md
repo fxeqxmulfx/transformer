@@ -254,6 +254,15 @@ From the repository root, run the entire 72-case grid in a fresh directory.
 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms 1000 0.01
 ```
 
+One process trains four cases at once, each on its own CUDA stream; an
+optional fourth argument sets how many. The deepest cases start first.
+Each case keeps its own weights, batches and kernels, so its curve is
+the same bit for bit as when it runs alone; we checked all 72 at 60
+updates with one, two, four and eight workers. The `seconds` column is
+wall time while the GPU is shared. At 60 updates the grid took 143 s
+with one worker, 88 s with two, 84 s with four and 80 s with eight,
+one run each.
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN

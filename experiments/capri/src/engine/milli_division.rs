@@ -1,11 +1,14 @@
 //! Factorial ablation of the three residual RMSNorm sites in Capri-Milli attention.
 use super::{Engine, Result, RotaryContext, Shape};
 use crate::random::Random;
+use kernite_cuda::{Cuda, Stream};
 use serde_json::json;
 use std::{
     fs::{self, File},
-    io::{BufWriter, Write},
+    io::{self, BufWriter, LineWriter, Write},
     path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
     time::Instant,
 };
 
@@ -13,6 +16,11 @@ const MODULUS: u32 = 97;
 const BATCH: usize = 512;
 const LENGTH: usize = 2;
 type Example = [u32; 3];
+
+/// The grid's depths, seeds and attention norm masks.
+const DEPTHS: [usize; 3] = [32, 64, 128];
+const SEEDS: [u32; 3] = [11, 17, 23];
+const MASKS: u8 = 8;
 
 fn split(seed: u32) -> (Vec<Example>, Vec<Example>) {
     let mut data: Vec<_> = (1..MODULUS)
@@ -44,30 +52,64 @@ impl Batch {
     }
 }
 
-fn evaluate(engine: &mut Engine, held_out: &[Example]) -> Result<(usize, f64)> {
+/// Where a case's kernels run: the null stream, or a worker's stream apart, whose kernels
+/// run beside those of the other workers.
+struct Queue(Option<Stream>);
+
+impl Queue {
+    /// Runs `work` once the work enqueued before it is done. The host's copies in `work`
+    /// wait for the null stream's work alone, and not for that of a stream apart.
+    fn after<R>(&self, work: impl FnOnce() -> Result<R>) -> Result<R> {
+        let Some(stream) = &self.0 else {
+            return work();
+        };
+        stream.sync()?;
+        // SAFETY: a case's kernels reach only the memory of its own engine.
+        unsafe { stream.run(work) }
+    }
+}
+
+fn evaluate(engine: &mut Engine, held_out: &[Example], queue: &Queue) -> Result<(usize, f64)> {
     let mut pack = Batch::default();
     let mut correct = 0;
     let mut loss = 0.0;
     for batch in held_out.chunks(BATCH) {
         pack.pack(batch.iter().copied());
-        engine.forward(&pack.tokens, &pack.labels, pack.size(), LENGTH)?;
-        let predictions = engine
-            .predictions
-            .part(..pack.tokens.len())
-            .unwrap()
-            .read()?;
+        let rows = pack.tokens.len();
+        queue.after(|| engine.forward(&pack.tokens, &pack.labels, pack.size(), LENGTH))?;
+        let predictions = queue.after(|| Ok(engine.predictions.part(..rows).unwrap().read()?))?;
         correct += predictions
             .chunks_exact(LENGTH)
             .zip(batch)
             .filter(|(prediction, row)| prediction[1] == row[2])
             .count();
-        loss += engine
-            .losses(pack.tokens.len())?
+        loss += queue
+            .after(|| engine.losses(rows))?
             .into_iter()
             .map(f64::from)
             .sum::<f64>();
     }
     Ok((correct, loss / held_out.len() as f64))
+}
+
+#[derive(Clone, Copy)]
+struct Case {
+    mask: u8,
+    depth: usize,
+    seed: u32,
+}
+
+impl Case {
+    fn name(self) -> String {
+        format!("d{}-s{}-m{}", self.depth, self.seed, self.mask)
+    }
+}
+
+fn check(budget: u32, peak_rate: f32) -> Result<()> {
+    if budget == 0 || !peak_rate.is_finite() || peak_rate <= 0.0 {
+        return Err("expected a positive budget and learning rate".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn run(
@@ -78,10 +120,86 @@ pub(crate) fn run(
     peak_rate: f32,
     out: &Path,
 ) -> Result<()> {
-    if ![32, 64, 128].contains(&depth) || budget == 0 || !peak_rate.is_finite() || peak_rate <= 0.0
-    {
-        return Err("expected depth 32, 64 or 128 and a positive budget and learning rate".into());
+    if !DEPTHS.contains(&depth) {
+        return Err("expected depth 32, 64 or 128".into());
     }
+    check(budget, peak_rate)?;
+    let case = Case { mask, depth, seed };
+    train(
+        case,
+        (budget, peak_rate),
+        out,
+        &Queue(None),
+        &mut io::stderr(),
+    )
+}
+
+/// Runs the 72 cases of the grid in `out`, `workers` at once, each on a stream apart of its
+/// worker thread. A case's curve and summary go to its directory, and its log beside it.
+/// The deepest cases go first, so that the last to start are the shortest.
+pub(crate) fn run_grid(out: &Path, budget: u32, peak_rate: f32, workers: usize) -> Result<()> {
+    check(budget, peak_rate)?;
+    if workers == 0 {
+        return Err("expected at least one worker".into());
+    }
+    let cases: Vec<_> = DEPTHS
+        .iter()
+        .rev()
+        .flat_map(|&depth| {
+            SEEDS
+                .iter()
+                .flat_map(move |&seed| (0..MASKS).map(move |mask| Case { mask, depth, seed }))
+        })
+        .collect();
+    let next = AtomicUsize::new(0);
+    let failures = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for _ in 0..workers.min(cases.len()) {
+            scope.spawn(|| {
+                let queue = Cuda::new()
+                    .and_then(|cuda| cuda.stream_apart(false))
+                    .map(|stream| Queue(Some(stream)))
+                    .map_err(|e| e.to_string());
+                while let Some(&case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let name = case.name();
+                    println!("{name}");
+                    let log = out.join(format!("{name}.log"));
+                    let trained = File::create(&log).map_err(Into::into).and_then(|file| {
+                        let mut file = LineWriter::new(file);
+                        let trained = match &queue {
+                            Ok(queue) => {
+                                let run = (budget, peak_rate);
+                                train(case, run, &out.join(&name), queue, &mut file)
+                            }
+                            Err(e) => Err(e.clone().into()),
+                        };
+                        if let Err(e) = &trained {
+                            writeln!(file, "Error: {e}")?;
+                        }
+                        trained
+                    });
+                    if trained.is_err() {
+                        failures.fetch_add(1, Ordering::Relaxed);
+                        eprintln!("Failed: {}", log.display());
+                    }
+                }
+            });
+        }
+    });
+    match failures.into_inner() {
+        0 => Ok(()),
+        failed => Err(format!("{failed} runs failed").into()),
+    }
+}
+
+fn train(
+    case: Case,
+    (budget, peak_rate): (u32, f32),
+    out: &Path,
+    queue: &Queue,
+    log: &mut dyn Write,
+) -> Result<()> {
+    let Case { mask, depth, seed } = case;
     let shape = Shape {
         vocab: MODULUS as usize,
         width: 32,
@@ -92,6 +210,9 @@ pub(crate) fn run(
         ffn_width: None,
         middle_passes: 1,
     };
+    // Built on the null stream: `alloc` zeroes a buffer on the current stream without
+    // waiting, and the initial weights are then copied in by the host, which waits for
+    // the null stream's zeros but would not wait for those of a stream apart.
     let mut engine = Engine::milli_attention_norms(shape, seed, mask)?;
     let (train, held_out) = split(seed);
     let mut sampler = Random::words(&[seed, 0x62617463]);
@@ -120,23 +241,25 @@ pub(crate) fn run(
             let end = (start + BATCH).min(order.len());
             pack.pack(order[start..end].iter().map(|&i| train[i]));
             start = end;
-            let batch = engine.forward_batch(
-                &pack.tokens,
-                &pack.labels,
-                pack.size(),
-                LENGTH,
-                RotaryContext::<2>::Linear,
-            )?;
-            let loss = engine.mean_loss(&pack.labels)?;
+            let batch = queue.after(|| {
+                engine.forward_batch(
+                    &pack.tokens,
+                    &pack.labels,
+                    pack.size(),
+                    LENGTH,
+                    RotaryContext::<2>::Linear,
+                )
+            })?;
+            let loss = queue.after(|| engine.mean_loss(&pack.labels))?;
             if !loss.is_finite() {
                 steps = step;
                 status = "nonfinite_train_loss";
                 break;
             }
             batch_loss = Some(loss);
-            engine.backward(batch)?;
+            queue.after(|| engine.backward(batch))?;
             let rate = peak_rate * step.min(10) as f32 / 10.0;
-            if !engine.adamw_with_profile::<true>(step, rate)? {
+            if !queue.after(|| engine.adamw_with_profile::<true>(step, rate))? {
                 steps = step;
                 status = "nonfinite_frequency_gradient";
                 break;
@@ -144,7 +267,7 @@ pub(crate) fn run(
         }
         steps = step;
         if step.is_multiple_of(10) || step == budget {
-            let (correct, loss) = evaluate(&mut engine, &held_out)?;
+            let (correct, loss) = evaluate(&mut engine, &held_out, queue)?;
             if !loss.is_finite() {
                 status = "nonfinite_held_out_loss";
                 break;
@@ -155,10 +278,11 @@ pub(crate) fn run(
             let seconds = started.elapsed().as_secs_f64();
             writeln!(curve, "{step},{batch_loss},{correct},{loss},{seconds:.3}")?;
             curve.flush()?;
-            eprintln!(
+            writeln!(
+                log,
                 "mask {mask}, depth {depth}, seed {seed}, step {step}: {correct}/{} ({seconds:.1}s)",
                 held_out.len()
-            );
+            )?;
             if correct == held_out.len() {
                 status = "perfect";
                 first_perfect = Some(step);
