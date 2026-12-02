@@ -26,7 +26,7 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T11:45:00Z",
+  updatedAt: "2026-12-02T13:30:00Z",
   minutes: 30,
   sections: [
     {
@@ -34,7 +34,7 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "capri-norm is mask 675 of capri-micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
         "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5.",
-        "Masks 675 and 691 each reached 100% in 81 of 90 runs by 10,000 updates. The lower mean on shared successes went to 691 on the first ten seeds and to 675 on the twenty added seeds. We kept 675 because skipping RMSNorm before ReLU saves work in both CUDA passes. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
+        "Masks 675 and 691 differ only in RMSNorm before ReLU. Each reached 100% in 81 of 90 runs by 10,000 updates. On runs both solved, 691 needed fewer updates on average on the ten seeds of the earlier steps, and 675 on twenty fresh seeds. Pooled, the two means differ by half an update. We kept 675 because skipping that RMSNorm leaves fewer operations in both CUDA passes. We counted the operations but didn’t time the two masks. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
       ],
       sources: [
         { label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm },
@@ -86,6 +86,7 @@ export const normalizationOrder: Article = {
         "The sweep used seeds 11, 17 and 23 at depths 32, 64 and 128. It evaluated held-out accuracy every ten updates, up to 1,000. The forward pass used BF16 tensor-core products and the backward pass used FP32 products.",
         "A success is the first recorded evaluation at 100% accuracy on the held-out split used to compare masks. A run stops at that evaluation, at the update cap, or at an evaluation with nonfinite loss. The screening database records 398 runs that stopped on nonfinite loss.",
         "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
+        "As fewer masks remain, each new seed costs fewer runs, so we add seeds in three groups, each chosen before its runs. Seeds 29 and 31 join for step 10. Seeds 37, 41, 43, 47 and 53 join for step 11, and with them we have ten seeds. The twenty primes from 59 to 151 join for step 12.",
       ],
       maskGrid: true,
       sources: [
@@ -260,7 +261,8 @@ export const normalizationOrder: Article = {
         "Give tokens 0 and 2 the rows (2, 0, …) and (0, 2, …), and every other token zero. Use input 0 / 1, then 31 zero writes and the block above. The scores are 4 and 2 with the switch off, or 4 and 2/d with it on. Since d² < 1/4, we have d < 1/2 and class 2 wins with the switch on.",
         "At 10,000 updates, the 16 masks left by steps 1–8 give the same split for FFN-input and pre-ReLU RMSNorm. For either switch, 65 of 72 runs reach 100% with it off and 58 of 72 with it on.",
         "In the full 1,000-update sweep, the FFN-input switch favors off by 32 perfect runs, and the pre-ReLU switch favors on by 10. We use the larger absolute gap to decide which switch to fix first. That puts FFN-input RMSNorm first.",
-        "With normalized rows, the off and on counts by depth are 23 and 23 at 32, 22 and 20 at 64, and 20 and 15 at 128. With raw rows and steps 1–7 fixed, the totals are 58 off and 60 on. We leave FFN-input RMSNorm off with the normalized rows. On the original seeds, 675 reaches 100% in nine of nine runs by 10,000 updates, and 679 with bit 4 on reaches it in eight.",
+        "You might notice that the pre-ReLU numbers disagree: on leads by 10 in the sweep, off leads by 7 at 10,000 updates. The two counts ask different questions. The sweep pools all 4,096 masks and asks for 100% within 1,000 updates, so it rewards masks that learn fast. The later count keeps only the 16 masks left by steps 1–8 and gives them ten times as long. Step 11 meets a similar reversal. Neither count decides the pre-ReLU switch. It stays open until step 12, where thirty seeds give a tie.",
+        "With normalized rows, the off and on counts by depth are 23 and 23 at 32, 22 and 20 at 64, and 20 and 15 at 128. With raw rows and steps 1–7 fixed, the totals are 58 off and 60 on. We leave FFN-input RMSNorm off with the normalized rows. On seeds 11, 17 and 23, 675 reaches 100% in nine of nine runs by 10,000 updates, and 679 with bit 4 on reaches it in eight.",
       ],
       sources: [
         { label: "Lean proof of the FFN-input effect", href: leanFfnInput },
@@ -272,26 +274,27 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Suppose the operand sum is (½, 0, …) in 32 channels. Only the last of 32 blocks writes anything. Up copies the first coordinate through ReLU, then Down copies it into the second coordinate. Keep RMSNorm after Down and scale by 1/8. What changes if we normalize the starting state too?",
         "Bit 2048 acts on the sum of the two operand rows after the denominator's quarter-turn. If the sum is u, the switch sends u/√(RMS(u)² + ε) into both paths of the first block. The other RMSNorm sites are off in our example.",
-        "Ten seeds at each depth give 120 pairs of the eight masks left by steps 1–9.",
+        "Steps 1–9 leave eight masks, four pairs that differ only at bit 2048. On the sweep’s seeds 11, 17 and 23, the off setting reaches 100% by 10,000 updates in 33 of 36 runs and the on setting in 32. Seeds 29 and 31 bring this to five seeds at each depth, or 60 pairs. We fixed the switch on the table below.",
       ],
       table: {
-        caption: "Runs reaching 100% by 10,000 updates with steps 1–9 fixed",
+        caption: "Runs reaching 100% by 10,000 updates with steps 1–9 fixed, on seeds 11, 17, 23, 29 and 31",
         headings: ["Depth", "Pairs", "Operand-sum RMSNorm off", "Operand-sum RMSNorm on"],
         rows: [
-          ["32", "40", "40", "36"],
-          ["64", "40", "35", "32"],
-          ["128", "40", "34", "31"],
-          ["All", "120", "109", "99"],
+          ["32", "20", "20", "18"],
+          ["64", "20", "19", "18"],
+          ["128", "20", "17", "16"],
+          ["All", "60", "56", "52"],
         ],
       },
       residualComparison: "operandSum",
       closingParagraphs: [
         "Give tokens 0 and 2 the rows (½, 0, …) and (0, ½, …), and all other tokens zero rows. Input 0 / 1 gives the sum above. With one nonzero coordinate s, RMSNorm changes it to R(s) = s/√(ε + s²/32). The last block keeps s on the first axis and writes R(s)/8 on the second. The two class scores are half of these coordinates.",
         "For s ≥ 0, R(s) < 8 because ε + s²/32 exceeds (s/8)². With ε = 10⁻⁵ we also have R(½) > 4, since ε + 1/128 < 1/64. Start with s = ½ and the write R(½)/8 exceeds ½. Class 2 wins. Start with s = R(½) and the first coordinate exceeds 4, with a write below 1. Class 0 wins.",
-        "With the five added seeds, the off and on settings give 53 and 47 perfect runs across the four pairs of masks. For 675 and 2723 alone, the counts are 13 and 14 on those seeds, or 28 and 27 out of 30 across all seeds. The comparison across all four mask pairs favors leaving bit 2048 off.",
+        "Off leads at every depth, so we leave bit 2048 off. Only after fixing it did we run seeds 37, 41, 43, 47 and 53, first for the four masks left by step 10 and then for their partners with bit 2048 on. Those seeds are a check the decision didn’t see. They give 53 perfect runs off and 47 on. Across all ten seeds the counts are 109 and 99 of 120, with off ahead at every depth: 40 to 36, 35 to 32, and 34 to 31. The check doesn’t hold for every pair, though. On the five new seeds, 675 reaches 100% in 13 runs and its partner 2723 in 14. Across all ten seeds, 675 leads 28 to 27 out of 30.",
         "The set bits now sum to 643 = 512 + 128 + 2 + 1. The two switches around ReLU add 16, 32, both, or neither. That gives masks 643, 659, 675 and 691.",
       ],
       sources: [
+        { label: "Seed protocol for steps 10 and 11", href: experimentSource + "/README.md#L1124-L1258" },
         { label: "Lean proof of the operand-sum effect", href: leanOperandSum },
         { label: "Lean proof for steps 1–10 and the four retained masks", href: leanFirstTen },
       ],
@@ -301,8 +304,8 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "ReLU leaves one active coordinate, with value ½. A Down weight of 1/100 sends 0.005 to the second coordinate. With RMSNorm already after Down, can adding another before Down change the prediction?",
         "Bit 32 divides the activations a by d = √(RMS(a)² + ε). Down is linear, so dividing its input by d divides its raw write w by d too.",
-        "The full 1,000-update sweep favors leaving post-ReLU RMSNorm off, with 453 perfect runs off and 449 on. At the same cutoff, the four masks left by steps 1–10 favor turning it on, with 11 perfect runs off and 12 on across the original three seeds. Filtering the masks changes which setting leads.",
-        "The table follows those four masks through 10,000 updates on ten seeds at each of three depths. Across these 60 matched pairs, the same setting leads, with 53 perfect runs off and 56 on.",
+        "The full 1,000-update sweep favors leaving post-ReLU RMSNorm off, with 453 perfect runs off and 449 on. At the same cutoff, the four masks left by steps 1–10 favor turning it on, with 11 perfect runs off and 12 on across seeds 11, 17 and 23. Filtering the masks changes which setting leads.",
+        "The table follows those four masks through 10,000 updates on all ten seeds, from 11 to 53, at each of three depths. Across these 60 matched pairs, the same setting leads, with 53 perfect runs off and 56 on.",
       ],
       table: {
         caption: "Runs reaching 100% by 10,000 updates with steps 1–10 fixed",
@@ -331,7 +334,7 @@ export const normalizationOrder: Article = {
       title: "Step 12. What does one more RMSNorm buy?",
       paragraphs: [
         "Both masks solve every held-out problem in 81 of 90 runs. With the same number of perfect runs, what does each update cost?",
-        "We tested thirty seeds at each of depths 32, 64 and 128, including twenty new seeds. The masks differ at bit 16, between Up and ReLU. We check held-out accuracy every ten updates, up to 10,000.",
+        "Before running either mask, we chose twenty new seeds, the primes from 59 to 151. With the ten seeds from steps 10 and 11, that gives thirty seeds at each of depths 32, 64 and 128. The masks differ at bit 16, between Up and ReLU. We check held-out accuracy every ten updates, up to 10,000.",
         "We match runs at the same seed and depth. Each mean uses the updates to success only in pairs where both masks reached 100% by the cutoff.",
       ],
       table: {
@@ -344,19 +347,19 @@ export const normalizationOrder: Article = {
           ["100% on twenty added seeds", "53 / 60", "53 / 60"],
           ["100% across all runs", "81 / 90", "81 / 90"],
           ["Reached 100% first among 74 pairs that both solved", "31", "43"],
-          ["Mean updates · first ten seeds (26 shared successes)", "1,280.4", "915.0"],
+          ["Mean updates · ten earlier seeds (26 shared successes)", "1,280.4", "915.0"],
           ["Mean updates · twenty added seeds (48 shared successes)", "1,037.9", "1,236.7"],
           ["Mean updates · all thirty seeds (74 shared successes)", "1,123.1", "1,123.6"],
         ],
       },
       closingParagraphs: [
-        "Seven pairs reach 100% only with 675, seven only with 691, and two with neither. In pairs where both masks succeed, 691 reaches 100% first in 17 of 26 on the first ten seeds and 26 of 48 on the twenty added seeds.",
-        "The mean number of updates is lower for 691 on the first ten seeds and lower for 675 on the twenty added seeds. The pooled means are nearly equal.",
+        "Seven pairs reach 100% only with 675, seven only with 691, and two with neither. In pairs where both masks succeed, 691 reaches 100% first in 17 of 26 on the ten earlier seeds and 26 of 48 on the twenty added seeds.",
+        "The mean number of updates is lower for 691 on the ten earlier seeds and lower for 675 on the twenty added seeds. The pooled means differ by half an update.",
         "Could RMSNorm before ReLU disappear from the equations? Try dividing (−3, 2) by 2 before ReLU. You get (0, 1), just as if you'd divided after ReLU. For an Up output u and its activations a = ReLU(u), this gives ReLU(u/d) = a/d with the positive divisor d = √(ε + RMS(u)²).",
         "The next norm receives a or a/d. For a/d, its divisor is √(ε + RMS(a)²/d²). Multiply numerator and denominator by d to get a/√(RMS(a)² + εd²). Down therefore receives a/s in either mask. For 675, s² = RMS(a)² + ε. For 691, s² = RMS(a)² + εd².",
         "Write w = Down(a). Down sends w/s into its own RMSNorm, which gives w/√(RMS(w)² + εs²). The block scales this vector by g = 1/√(2L) at depth L and adds it to the incoming state x. In this equation the branch's RMSNorms act as one norm on w with an effective epsilon of εs².",
         "Subtract those effective epsilons at the same input x. The terms with RMS(a)² cancel, leaving ε₆₉₁ − ε₆₇₅ = ε²(ε + RMS(u)² − 1). The sign can go either way, depending on the size of the Up output.",
-        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. With the overall success counts tied and each mask having the lower mean number of updates in one cohort, we choose 675 for its lower work per update.",
+        "In CUDA, 675 skips a sum-of-squares reduction and a rescaling in the forward pass. In the backward pass it skips the extra gradient reduction and the recomputation of Up tiles for that gradient. We counted these operations in the kernels but did not time the two masks, so we can’t say how much faster 675 runs. With the overall success counts tied and each mask having the lower mean number of updates in one cohort, we choose 675 because it does less work per update.",
         "Turning off bit 16 leaves one mask that satisfies all twelve choices. That's capri-norm, mask 675.",
       ],
       sources: [

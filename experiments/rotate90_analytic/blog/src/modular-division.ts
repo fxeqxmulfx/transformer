@@ -6,7 +6,7 @@ export const modularDivision: Article = {
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T10:23:05Z",
+  updatedAt: "2026-12-02T13:30:00Z",
   minutes: 5,
   sections: [
     {
@@ -38,7 +38,7 @@ export const modularDivision: Article = {
       paragraphs: [
         "Pause at column 3. Can two different candidates give the same remainder when you multiply each by 3? Think about the difference between their products.",
         "Call the gap between the candidates d. If their products leave the same remainder, 3d is a multiple of 97. Since 97 = 3 × 32 + 1, multiplying by d and rearranging gives d = 97d − 32(3d). Both terms on the right are multiples of 97, so 97 divides d. A gap between distinct candidates is at least 1 and at most 96, so that cannot happen.",
-        "Euclid’s lemma gives the general version of that step. If a prime divides a product, it divides at least one factor. A collision in column b would make 97 divide bd. Since 97 shares no factor greater than 1 with any denominator b from 1 through 96, it would have to divide d. The same bound on the gap rules that out. The 97 candidates then give 97 different remainders, so each remainder gets exactly one candidate.",
+        "Euclid’s lemma gives the general version of that step. If a prime divides a product, it divides at least one factor. Here the prime is 97. A collision in column b would make 97 divide bd. A denominator b from 1 through 96 is too small to be a multiple of 97, so 97 would have to divide d. The same bound on the gap rules that out. The 97 candidates then give 97 different remainders, so each remainder gets exactly one candidate.",
         "The candidate that lands on 1 is called the multiplicative inverse of b, written b⁻¹. For b = 2, the inverse is 49, since 2 × 49 leaves remainder 1. Now take q = (a · b⁻¹) mod 97. That means multiply a by the inverse of b and keep the remainder. To check it, multiply back by b. The product has the same remainder as a · (b · b⁻¹), and the pair in parentheses leaves remainder 1. What remains is a.",
         "Multiplying by zero always lands on zero. Column 0 would give all 97 candidates to row 0 and zero to every other row. With denominators 1 through 96, the table has 97 rows and 96 columns, or 9,312 cells.",
       ],
@@ -46,7 +46,7 @@ export const modularDivision: Article = {
     {
       title: "Can we count the solutions in JavaScript?",
       paragraphs: [
-        "Start with row 3, column 2. At q = 49, the product 2 × 49 is 98, which leaves remainder 1. At q = 50, the product 2 × 50 is 100, which leaves remainder 3, so count one match. Keep going through q = 96 to count any other matches.",
+        "Start with row 3, column 2: which candidates q make 2q leave remainder 3? Begin at q = 0. Up to q = 48, the product 2q is at most 96, so it is its own remainder, and it is even. None of these gives 3. At q = 49, the product 98 leaves remainder 1. At q = 50, the product 100 leaves remainder 3, so count one match. From q = 51 to q = 96, the remainders are the odd numbers 5, 7, …, 95, so the count stays at one.",
         "The loop does this for each numerator a and denominator b, testing all 97 candidates from q = 0 to q = 96. It counts how many satisfy bq ≡ a (mod 97). The table computes its displayed quotients using inverses. This count just uses multiplication and remainders.",
       ],
       divisionProof: true,
@@ -70,7 +70,7 @@ export const modularDivision: Article = {
       },
       closingParagraphs: [
         "At row 2 the incoming change is −48 and the outgoing change is +49, so the second difference is +97. At row 3, the neighbors are 1 and 2, giving 1 + 2 − 2 × 50 = −97.",
-        "For these ordinary integer heights, a discretely convex column would have only nonnegative second differences. A discretely concave column would have only nonpositive ones. Column 2 has both signs, which rules out both properties for its displayed heights.",
+        "The pattern runs all the way down: from row 1 through row 95, the second differences alternate −97 and +97. Read as ordinary integers, column 2 is a saw blade, not a smooth curve. Yet one rule draws every tooth: add 49 and wrap. Put the 97 remainders around a circle, like hours on a clock, and each step down the column is the same turn of 49 hours. The jagged shape comes only from cutting that circle open at 0.",
       ],
     },
     {
