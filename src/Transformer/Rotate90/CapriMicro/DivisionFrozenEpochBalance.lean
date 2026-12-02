@@ -83,6 +83,34 @@ theorem divisionFrozenEpoch_moment_balance (epoch : ℕ) (i : Coordinate 8 16 4)
 noncomputable def divisionFrozenEpochVelocity (epoch : ℕ) : Weights 8 16 4 := fun i =>
   (∑ j ∈ range 10, divisionAdamWFrozenVelocity (10 * epoch + j) i) / 10
 
+/-- The native average velocity is the decay term, the mean first
+moment divided by a reference divisor, and the adaptive correction. -/
+theorem divisionFrozenWindow_velocity_eq_moment (start count : ℕ) (i : Coordinate 8 16 4)
+    (hcount : 0 < count) (reference : ℝ) :
+    (∑ j ∈ range count, divisionAdamWFrozenVelocity (start + j) i) / (count : ℝ) =
+      -((divisionAdamWFrozenState 0).weights i / 100 +
+        (∑ j ∈ range count, divisionFrozenMoment (start + j + 1) i) / (count : ℝ) / reference +
+        (∑ j ∈ range count, divisionFrozenMoment (start + j + 1) i *
+          ((divisionFrozenDenominator (start + j) i)⁻¹ - reference⁻¹)) / (count : ℝ)) := by
+  let w := (divisionAdamWFrozenState 0).weights i
+  let M (j : ℕ) := divisionFrozenMoment (start + j + 1) i
+  let D (j : ℕ) := divisionFrozenDenominator (start + j) i
+  have hs : (∑ j ∈ range count, divisionAdamWFrozenVelocity (start + j) i) =
+      ∑ j ∈ range count, (-w / 100 - M j / reference - M j * ((D j)⁻¹ - reference⁻¹)) := by
+    apply sum_congr rfl
+    intro j _
+    rw [divisionAdamWFrozenVelocity_eq_moment_div]
+    change -(w / 100 + M j / D j) = _
+    ring
+  rw [hs]
+  simp only [sum_sub_distrib, sum_const, card_range, nsmul_eq_mul, ← sum_div]
+  have hn : (count : ℝ) ≠ 0 := by exact_mod_cast hcount.ne'
+  field_simp [hn]
+  ring
+
+example (i : Coordinate 8 16 4) :=
+  divisionFrozenWindow_velocity_eq_moment 0 10 i (by decide) 1
+
 /-- The mean native direction is a reference-preconditioned full
 gradient plus the exact short-batch, retained-buffer and normalization
 corrections, and the native decoupled decay. -/
@@ -101,17 +129,8 @@ theorem divisionFrozenEpoch_velocity_balance (epoch : ℕ) (i : Coordinate 8 16 
   let D (j : ℕ) := divisionFrozenDenominator (10 * epoch + j) i
   let E := (∑ j ∈ range 10, M j * ((D j)⁻¹ - reference⁻¹)) / 10
   have hv : divisionFrozenEpochVelocity epoch i = -(w / 100 + (∑ j ∈ range 10, M j) / 10 / reference + E) := by
-    unfold divisionFrozenEpochVelocity
-    have hsum : (∑ j ∈ range 10, divisionAdamWFrozenVelocity (10 * epoch + j) i) =
-        ∑ j ∈ range 10, (-w / 100 - M j / reference - M j * ((D j)⁻¹ - reference⁻¹)) := by
-      apply sum_congr rfl
-      intro j _
-      rw [divisionAdamWFrozenVelocity_eq_moment_div]
-      change -(w / 100 + M j / D j) = _
-      ring
-    rw [hsum]
-    simp only [sum_sub_distrib, sum_const, card_range, nsmul_eq_mul, Nat.cast_ofNat, ← sum_div, E]
-    ring
+    simpa only [divisionFrozenEpochVelocity, w, M, D, E, Nat.cast_ofNat] using
+      divisionFrozenWindow_velocity_eq_moment (10 * epoch) 10 i (by decide) reference
   rw [hv]
   have hm : (∑ j ∈ range 10, M j) / 10 = _ := divisionFrozenEpoch_moment_balance epoch i
   rw [hm]

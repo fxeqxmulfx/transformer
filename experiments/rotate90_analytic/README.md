@@ -4403,3 +4403,45 @@ geometry of the trained networks measured above. The
 ```sh
 uv run --locked python ../experiments/rotate90_analytic/expressivity.py
 ```
+
+### How evenly does the short batch visit the training half?
+
+The seed-17 sampler makes nine batches of 512 and one of 48 per epoch.
+Starting after the 2,000 scheduled updates, count the occurrences
+`c_a` of each of the 4,656 training positions in the short batches.
+For `E` complete epochs, the normalized frequency discrepancy is
+`D = √(4656 Σ_a (c_a / (48 E) − 1/4656)²)`.
+The diagnostic advances the source sampler, with both the shuffle
+state and order retained. It uses no model, weights or gradients.
+
+| Continuation epochs | Positions still absent | Sum of squared counts | `D` |
+| ---: | ---: | ---: | ---: |
+| 1 | 4,608 | 48 | 9.797959 |
+| 10 | 4,202 | 538 | 3.141987 |
+| 97 | 1,688 | 9,356 | 1.004714 |
+| 970 | 0 | 512,602 | 0.317725 |
+
+The count imbalance supplies one term in the frozen AdamW velocity
+bound. For a coordinate with standard deviation `σ` of its row
+gradients on the training half, the short-batch contribution to
+the mean first moment is bounded in magnitude by `(29/320) D σ`.
+The value of the sampler coefficient is approximately `0.09105`
+at 97 epochs and `0.02879` at 970 epochs. The actual gradient deviation
+and the variation in AdamW normalization are separate quantities.
+The counts in the table come from the Rust sampler diagnostic.
+[Lean discrepancy theorem](../../src/Transformer/Rotate90/CapriMicro/DivisionShortBatchDiscrepancy.lean)
+[Lean velocity bound](../../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochAverage.lean)
+
+From the repository root, use the same immutable random source as
+the experiment's Cargo build:
+
+```sh
+sampler_dir=$(mktemp -d)
+git -C "${GROKKING_SOURCE:-$HOME/rust_projects/grokking}" show \
+  a9a2231893f3dc64683bf6e2d8574960b4739d60:experiments/rotate90_complex/src/domain/data.rs \
+  > "$sampler_dir/random.rs"
+printf '#[allow(dead_code)] #[path = "%s"] mod random;\n' "$sampler_dir/random.rs" > "$sampler_dir/import.rs"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
+  experiments/rotate90_analytic/tools/short_batch_occupancy.rs -o "$sampler_dir/occupancy"
+"$sampler_dir/occupancy"
+```

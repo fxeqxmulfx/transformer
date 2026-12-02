@@ -5862,6 +5862,26 @@ well. This is a scalar prescribed-gradient example. The signs and
 correction magnitudes at the exact Capri Micro checkpoint remain open.
 [Lean scalar example](../src/Transformer/Rotate90/CapriMicro/DivisionEpochAlignmentExample.lean)
 
+A window of `E` full epochs keeps a single moment boundary correction,
+`9(m_in − m_out)/(10 E)`. The other raw first-moment correction is
+`(29/320)(mean_short − G)`. At frozen weights, let `p_a` be the relative
+frequency of training position `a` in the short batches in this window.
+Then `mean_short − G = Σ_a (p_a − 1/4656)(g_a − G)` coordinatewise.
+Cauchy–Schwarz bounds its absolute value by `D σ`, where `D` is the
+normalized Euclidean frequency discrepancy and `σ` is the standard
+deviation of the row gradients. Integer counts give the universal
+lower bound `D² ≥ 97/E − 1`. The average actual velocity over the same
+window also has an explicit error term for changes in the denominators.
+[Lean multi-epoch bound](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochAverage.lean)
+
+The source sampler diagnostic after the 2,000 updates gives `D ≈ 1.005`
+for the first 97 continuation epochs and `D ≈ 0.318` for the first 970.
+After those longer 970 epochs, every position has appeared in a short
+batch. These counts identify the sampler contribution. The frozen
+gradient deviation and denominator bounds at the actual seed-17
+checkpoint still need estimates.
+[Reproduction and counts](../experiments/rotate90_analytic/README.md#how-evenly-does-the-short-batch-visit-the-training-half)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
