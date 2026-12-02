@@ -162,9 +162,7 @@ and follows the bound's first-order growth along the run. A test moves the weigh
 at random within the radii; no group's gradient moves further than its bound, and the largest
 move reaches 0.5% of it. The bound grows by 17.5 to 20.3 bits per update to update 500, and
 by 23.9 to 26.7 between updates 1,000 and 2,550. That is 65,204 bits to update 2,550, or 25.6 per update, and 99,482 to update
-4,000. Capri-nano's grows by 16.2 per update. The difference is the least AdamW denominator.
-It falls from `3.5·10⁻³` at update 50 to `1.2·10⁻⁷` at update 2,550, near `ε = 10⁻⁸`, as
-the run trains long past zero loss; for capri-nano it stayed between `2^−16` and `2^−11`.
+4,000. Capri-nano's grows by 16.2 per update.
 
 | Update | Bits at this update | Bits so far | Least denominator |
 | ---: | ---: | ---: | ---: |
@@ -174,6 +172,26 @@ the run trains long past zero loss; for capri-nano it stayed between `2^−16` a
 | 2,000 | 24.9 | 50,587 | `2.3·10⁻⁷` |
 | 2,550 | 25.0 | 65,204 | `1.2·10⁻⁷` |
 | 4,000 | 0 (rate 0) | 99,482 | `7.5·10⁻⁸` |
+
+The denominators are not what costs. The least of them falls to `1.2·10⁻⁷` by update 2,550,
+near `ε = 10⁻⁸`, as the run trains long past zero loss, but in groups whose radii do not bind.
+At each of the 51 updates sampled every 50 to 2,550, the binding group is layer 0's `Up`
+(`BINDING=1`). Its least denominator stays between `1.6·10⁻³` and `8.6·10⁻³`. Its gradient
+radius sets the growth: `2^17.7` to `2^20.1` times the weight radius through update 500, and
+`2^23.9` to `2^27.0` from update 1,000 on. In each of the four blocks the per-row bound
+multiplies the operator norms of `Up` and `Down` by the inverse scales of the two
+normalizations and the gain `1/√8`. At updates 250, 1,000, 2,000 and 2,500 the operator norms
+are 2.3 to 4.0 and the inverse scales at most 5.6 and 4.2 (`SCALES=1`). A row's forward
+radius grows through the blocks by up to 1,915 to 6,891 at updates 50, 250 and 500, and by up
+to `8.6·10⁴` to `1.4·10⁶` at updates 1,000, 2,000 and 2,550.
+
+A larger AdamW `ε` would define a different run, and it does not help the bound. With `EPS`
+set, the bound reaches update 2,550 with these totals:
+
+| `ε` | `10⁻⁸` (the statement's) | `10⁻⁷` | `10⁻⁶` | `10⁻⁵` | `10⁻⁴` | `10⁻³` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bits to update 2,550 | 65,204 | 61,279 | 64,246 | 63,276 | 59,822 | 63,687 |
+| Least denominator at 2,550 | `1.2·10⁻⁷` | `1.0·10⁻⁶` | `1.1·10⁻⁶` | `1.1·10⁻⁵` | `1.0·10⁻⁴` | `1.0·10⁻³` |
 
 The capri-nano certificate of 467 updates started from 8,200 fractional bits, kept 63 GB of
 data and 83 GB of object files, and took 56 CPU-hours to check. Scaling its generator to
@@ -197,6 +215,8 @@ WORKERS=20 cargo run --release -- search runs/search/w16-d4-ffn16-short.csv 11,1
 THREADS=4 cargo run --release -- gd runs/gd-eta3-wd0.000001 3 0.000001 60000 2000
 THREADS=8 cargo run --release -- growth 11 anneal:40,400,0.02,0.03 1e-14 100 > runs/growth-s11.csv
 THREADS=8 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 4000 > runs/radius-s11.csv
+BINDING=1 SCALES=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 2> runs/radius-s11-binding.txt
+for e in 1e-7 1e-6 1e-5 1e-4 1e-3; do EPS=$e cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550; done
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

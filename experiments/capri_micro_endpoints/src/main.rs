@@ -22,6 +22,11 @@ fn threads() -> usize {
     std::env::var("THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(16)
 }
 
+/// AdamW's `ε`, `10⁻⁸` as in `divisionAdamWStep`; `EPS` overrides it to compare other runs.
+fn adam_eps() -> f64 {
+    std::env::var("EPS").ok().and_then(|e| e.parse().ok()).unwrap_or(1e-8)
+}
+
 /// The rate of `divisionAdamWRate` at the one-based update `step`, which the tests compare with
 /// the `anneal:40,400,0.02,0.03` trial.
 #[cfg(test)]
@@ -136,7 +141,7 @@ fn adamw(out: &str, seed: u32, trial: &search::Trial) -> Result<()> {
     let mut sampler = Sampler::new(seed, train.len());
     let mut w = start(seed);
     let (mut m, mut v) = (vec![0.0; w.len()], vec![0.0; w.len()]);
-    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, 1e-8, trial.wd);
+    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, adam_eps(), trial.wd);
     // `STORE=f32` keeps the weights and both moments in binary32, as the GPU trainer does.
     let store32 = std::env::var("STORE").as_deref() == Ok("f32");
     std::fs::create_dir_all(out)?;
@@ -182,7 +187,7 @@ fn growth(seed: u32, trial: &search::Trial, delta: f64, every: usize) -> Result<
         (first.clone(), vec![0.0; first.len()], vec![0.0; first.len()]),
         (second, vec![0.0; first.len()], vec![0.0; first.len()]),
     ];
-    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, 1e-8, trial.wd);
+    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, adam_eps(), trial.wd);
     println!("update,distance,log2_growth");
     for step in 1..=10 * trial.epochs {
         let batch: Vec<_> = sampler.next().iter().map(|&i| rows[i]).collect();
@@ -212,14 +217,21 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
     let mut sampler = Sampler::new(seed, train.len());
     let mut w = start(seed);
     let (mut m, mut v) = (vec![0.0; w.len()], vec![0.0; w.len()]);
-    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, 1e-8, trial.wd);
+    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, adam_eps(), trial.wd);
     let n = radius::groups();
     let (mut rw, mut rm, mut rs) = (vec![1.0; n], vec![0.0; n], vec![0.0; n]);
     let mut total = 0.0;
-    println!("update,rate,log2_growth,total,least_denominator,forward");
+    println!("update,rate,log2_growth,total,least_denominator,forward,log2_gradient_radius");
     for step in 1..=until {
         let batch: Vec<_> = sampler.next().iter().map(|&i| rows[i]).collect();
         let (bound, forward) = radius::gradient_radii(&w, &rw, &batch);
+        if std::env::var("SCALES").is_ok() && step % every == 0 {
+            for (l, (t, tau, up, down, x)) in radius::scales(&w, &batch).into_iter().enumerate() {
+                eprintln!(
+                    "{step} layer {l}: max 1/t={t:.1} max 1/tau={tau:.1} op up={up:.2} op down={down:.2} max x={x:.2}"
+                );
+            }
+        }
         let (_, g) = model::gradient(&w, &batch, threads(), false);
         let rate = trial.rate(step);
         let (f1, f2) = (1.0 - b1.powi(step as i32), 1.0 - b2.powi(step as i32));
@@ -243,12 +255,27 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
             rw[b] = (1.0 - rate * decay) * rw[b] + rate * (rm[b] / f1 + dir[b] * rs[b] / f2.sqrt()) / least[b];
         }
         let after = rw.iter().cloned().fold(0f64, f64::max);
+        if std::env::var("BINDING").is_ok() && step % every == 0 {
+            let top = (0..n).fold(0, |i, j| if rw[j] > rw[i] { j } else { i });
+            let name = if top < VOCAB {
+                format!("row {top}")
+            } else {
+                format!("{} {}", if (top - VOCAB).is_multiple_of(2) { "up" } else { "down" }, (top - VOCAB) / 2)
+            };
+            eprintln!(
+                "{step} binding={name} denominator={:.2e} gradient_radius=2^{:.1} least_overall={:.2e}",
+                least[top],
+                (bound[top] / batch.len() as f64).log2(),
+                least.iter().cloned().fold(f64::MAX, f64::min)
+            );
+        }
         rw.iter_mut().chain(&mut rm).chain(&mut rs).for_each(|x| *x /= after);
         let growth = (after / before).log2();
         total += growth;
         if step % every == 0 || step == until {
             let low = least.iter().cloned().fold(f64::MAX, f64::min);
-            println!("{step},{rate:.5},{growth:.2},{total:.1},{low:.2e},{forward:.1}");
+            let radius = bound.iter().fold(0f64, |a, &b| a.max(b)) / batch.len() as f64;
+            println!("{step},{rate:.5},{growth:.2},{total:.1},{low:.2e},{forward:.1},{:.2}", radius.log2());
         }
     }
     println!("total bits={total:.1} per update={:.2}", total / until as f64);
