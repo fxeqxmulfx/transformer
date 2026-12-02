@@ -5707,6 +5707,24 @@ has a limit satisfying the three strict conditions. The rate
 inequality for the actual seed-17 trajectory remains open.
 [Lean squared-loss threshold](../src/Transformer/Rotate90/CapriMicro/DivisionSeed17Loss.lean)
 
+The squared loss on the first-step ray has a right derivative at
+every rate. If a ReLU preactivation vanishes, pass through the
+positive part of the incoming tangent. The two RMS normalizations
+use their symmetric tangents, and the tied table contributes
+through both operands and through the readout. With logits `z`,
+probabilities `p`, correct label `y` and right tangents `z′`,
+the row loss has rate `Σ_q p_q z′_q − z′_y`. Its square has that
+rate multiplied by twice the row loss. The tangents use the
+velocity of the actual retained AdamW update including decay.
+
+Write `F(η)` for the resulting full squared loss. If its right
+derivative is at most `−d` on `[0,h)`, then
+`F(h) ≤ F(0) − d h` even with ReLU crossings. A bound
+`F(0) − d h < 1/1536` with `h > 0` suffices for the strict
+continuation limit. The signed derivative estimate on a usable
+interval remains open for seed 17.
+[Lean right-derivative criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLossRightTangent.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
