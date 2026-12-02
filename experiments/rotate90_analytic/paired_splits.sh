@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Paired splits and exact two-sided sign tests for steps 9-12 of the
+# projected normalization screen. A pair is two runs at the same depth and
+# seed whose masks differ in one switch; only pairs where exactly one run
+# reaches 100% held-out accuracy count. Run from experiments/rotate90_analytic.
+set -euo pipefail
+
+runs=${1:-runs}
+grid="$runs/capri-projected-embedding-grid-x1.sqlite3"
+cells=$(mktemp)
+trap 'rm -f "$cells" "$cells.sweep"' EXIT
+
+# mask,depth,seed,first100 for every 10,000-update run of steps 9-12.
+{
+    awk -F, 'NR > 1 { print $1 "," $2 "," $3 "," $10 }' \
+        "$runs/capri-projected-first-seven-cap10000/verified-results.csv"
+    for group in first-nine-seeds29-31 first-ten-seeds37-53 \
+        first-nine-seeds37-53 first-eleven-seeds59-151; do
+        for summary in "$runs/capri-projected-$group-cap10000"/s*-d*/summary.csv; do
+            cell=$(basename "$(dirname "$summary")")
+            seed=${cell#s}
+            seed=${seed%-d*}
+            awk -F, -v seed="$seed" -v depth="${cell#*-d}" '
+                NR == 1 { for (i = 1; i <= NF; i++) column[$i] = i; next }
+                { print $column["mask"] "," depth "," seed "," $column["first100"] }
+            ' "$summary"
+        done
+    done
+} > "$cells"
+
+# Pairs in the 1,000-update sweep: only-off and only-on counts per switch.
+for bit in 16 32; do
+    sqlite3 -readonly -separator ' ' "$grid" "
+        WITH run AS (
+            SELECT sweeps.seed, sweeps.depth, masks.mask,
+                   (masks.first100 IS NOT NULL AND masks.first100 <= 1000) AS hit
+            FROM masks JOIN sweeps ON masks.sweep_id = sweeps.id
+            WHERE sweeps.activation = 'relu' AND sweeps.ffn_width = 32)
+        SELECT 'sweep bit $bit', sum(off.hit AND NOT on_.hit), sum(on_.hit AND NOT off.hit)
+        FROM run AS off JOIN run AS on_
+          ON on_.seed = off.seed AND on_.depth = off.depth AND on_.mask = off.mask + $bit
+        WHERE (off.mask & $bit) = 0;"
+done | awk '{ print "sweep", $3, $4, $5 }' > "$cells.sweep"
+
+awk -F, -v sweep="$cells.sweep" '
+function hit(v) { return v != "" && v + 0 <= 10000 }
+# Two-sided exact sign test: twice the lower binomial tail, capped at 1.
+function sign(a, b,    n, k, i, c, s, p) {
+    n = a + b; k = a < b ? a : b; c = 1; s = 0
+    for (i = 0; i <= k; i++) { if (i > 0) c = c * (n - i + 1) / i; s += c }
+    p = 2 * s / 2 ^ n
+    return p > 1 ? 1 : p
+}
+function compare(name, offs, bit, seeds,    m, sd, i, j, d, a, b, only_off, only_on) {
+    split(offs, m, " "); split(seeds, sd, " "); only_off = 0; only_on = 0
+    for (i in m) for (j in sd) for (d = 32; d <= 128; d *= 2) {
+        a = m[i] "," d "," sd[j]; b = (m[i] + bit) "," d "," sd[j]
+        if (!(a in first) || !(b in first)) { print "missing run: " a " or " b > "/dev/stderr"; exit 1 }
+        only_off += hit(first[a]) && !hit(first[b])
+        only_on += hit(first[b]) && !hit(first[a])
+    }
+    printf "%-44s %4d %4d   p = %.3f\n", name, only_off, only_on, sign(only_off, only_on)
+}
+{ first[$1 "," $2 "," $3] = $4 }
+END {
+    three = "11 17 23"; five = three " 29 31"; added = "37 41 43 47 53"; ten = five " " added
+    thirty = ten " 59 61 67 71 73 79 83 89 97 101 103 107 109 113 127 131 137 139 149 151"
+    printf "%-44s %4s %4s\n", "comparison", "off", "on"
+    while ((getline line < sweep) > 0) {
+        split(line, f, " ")
+        printf "%-44s %4d %4d   p = %.3f\n", "step 9/11 sweep, bit " f[2] " at 1,000 updates", f[3], f[4], sign(f[3], f[4])
+    }
+    compare("step 9, FFN input (bit 4)", "643 659 675 691 2691 2707 2723 2739", 4, three)
+    compare("step 9, before ReLU (bit 16)", "643 647 675 679 2691 2695 2723 2727", 16, three)
+    compare("step 10, operand sum (bit 2048), seeds 11-31", "643 659 675 691", 2048, five)
+    compare("step 10, operand sum (bit 2048), seeds 37-53", "643 659 675 691", 2048, added)
+    compare("step 10, operand sum (bit 2048), ten seeds", "643 659 675 691", 2048, ten)
+    compare("step 11, after ReLU (bit 32), ten seeds", "643 659", 32, ten)
+    compare("step 12, before ReLU (bit 16), thirty seeds", "675", 16, thirty)
+    split(thirty, sd, " "); first675 = 0; first691 = 0
+    for (j in sd) for (d = 32; d <= 128; d *= 2) {
+        a = first["675," d "," sd[j]]; b = first["691," d "," sd[j]]
+        if (hit(a) && hit(b)) { first675 += a + 0 < b + 0; first691 += b + 0 < a + 0 }
+    }
+    printf "%-44s %4d %4d   p = %.3f\n", "step 12, first to 100% (675, 691)", first675, first691, sign(first675, first691)
+}' "$cells"

@@ -1300,6 +1300,37 @@ projected ReLU layer once in order.
 [CUDA implementation](src/stacks/program.rs) ·
 [Lean model](../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean)
 
+**How far chance explains steps 9–12.** Each step keeps the setting with
+more perfect runs, however small the margin. Only pairs at the same depth
+and seed in which exactly one setting reaches 100% separate the two
+settings. If a switch did nothing, each such pair would be a fair coin.
+The table gives those pairs and the exact two-sided sign-test probability
+of a split at least as uneven. The first two rows pair all 4,096 masks of
+the 1,000-update sweep; the others pair the retained masks at 10,000
+updates.
+
+| Comparison | Only off | Only on | p |
+| --- | ---: | ---: | ---: |
+| Sweep, before ReLU (bit 16) | 270 | 280 | 0.70 |
+| Sweep, after ReLU (bit 32) | 300 | 296 | 0.90 |
+| Step 9, FFN input (bit 4), seeds 11/17/23 | 9 | 2 | 0.065 |
+| Step 9, before ReLU (bit 16), seeds 11/17/23 | 12 | 5 | 0.14 |
+| Step 10, operand sum (bit 2048), decision seeds 11–31 | 8 | 4 | 0.39 |
+| Step 10, operand sum, check seeds 37–53 | 11 | 5 | 0.21 |
+| Step 10, operand sum, all ten seeds | 19 | 9 | 0.087 |
+| Step 11, after ReLU (bit 32), ten seeds | 4 | 7 | 0.55 |
+| Step 12, before ReLU (bit 16), thirty seeds | 7 | 7 | 1 |
+
+In step 12 the 74 pairs that both solved split 31 for 675 and 43 for 691
+on which got there first, with p = 0.20. No decision of steps 9–11 has a
+probability below 0.05: under this rule they are tie-breaks, and the
+same runs would have allowed the other setting. Run from
+`experiments/rotate90_analytic`:
+
+```sh
+./paired_splits.sh            # or ./paired_splits.sh PATH_TO_RUNS
+```
+
 The real-arithmetic forward bound at residual width `n` and depth `L`
 is `|logit| ≤ n (2 + L g)`, where `g = 1 / sqrt(2 L)`. The two normalized
 operand rows contribute at most `2 sqrt(n)` to the hidden-state norm.
