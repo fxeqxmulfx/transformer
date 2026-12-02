@@ -5595,6 +5595,8 @@ split and training order. The rate warms up for 20 updates to 0.2, then
 follows a cosine to zero at update 2,000. The moments start at zero and use
 betas 0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled decay
 0.01 on every weight. Each epoch has nine batches of 512 and one of 48.
+The saved row in `runs/capri-micro-sizes/w16-d4-ffn16-short.csv` has
+`last_epoch=152`, so that record gives no measurement at update 2,000.
 [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
 1. Reproduce the checkpoint at update 1,520. Measure the total squared
@@ -5630,6 +5632,19 @@ whose limit satisfies all three conditions. Establishing the strict
 conditions on update 2,000 is still open. The finite checkpoint conjecture
 allows an earlier epoch and non-strict spectral inequalities.
 [Lean stability result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean)
+
+Three inequalities give sufficient analytic estimates at a checkpoint.
+The squared training code error is at most four times the sum of squared
+row cross-entropies. A held-out row loss bounded by `L`, with
+`0 < L < log 2`, gives a logit margin of at least `−log(exp L − 1)`.
+For the nuclear budget, let `K` be any reference matrix that minimizes
+nuclear norm on its own observed entries. The excess of the learned table
+`X` is bounded by `‖X − K‖_S1 + ‖P_Ω(K − X)‖_S1`. The ideal division
+code factors as the outer product with entries `χ(a)` and `χ(b⁻¹)`.
+Theorem G gives a condition on the mask for using this matrix as the
+reference. Applying the inequalities to seed 17 still requires controlling
+the actual row losses and the difference from the reference on its trajectory.
+[Lean inequalities](../src/Transformer/Rotate90/CapriMicro/DivisionLossBounds.lean)
 
 ### XE13. Scope
 
