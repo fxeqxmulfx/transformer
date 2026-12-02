@@ -5725,6 +5725,30 @@ continuation limit. The signed derivative estimate on a usable
 interval remains open for seed 17.
 [Lean right-derivative criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLossRightTangent.lean)
 
+A direct Taylor estimate replaces the bound on all the slopes in
+an interval. Fix a trial rate `h > 0`. Start with the exact state at
+update 2,000 and the velocity from the retained AdamW direction. For
+each scalar in the forward pass, propagate its value at zero, its
+right slope and a bound on the absolute error divided by `t²` for
+`0 < t ≤ h`. If a ReLU has base preactivation `p ≠ 0` and initial
+slope `d`, its affine part costs an extra `d²/(4 |p|)` only when
+it crosses zero before `h`. At `p = 0` the affine part is exact on
+the right. The error already present in the preactivation passes
+through by the Lipschitz bound. Each RMS reciprocal uses a positive
+floor computed from its radicand at zero, its drift and epsilon.
+[Lean logit bound](../src/Transformer/Rotate90/CapriMicro/RateLogitExpansion.lean)
+
+The same data bound the changes in each wrong logit relative to
+the correct logit. The exponential remainder is weighted by the
+initial class probabilities. The correct class contributes zero
+because its relative logit is identically zero. Summing the squared
+row losses gives `F(t) ≤ F(0) + t F′₊(0) + t² C(h)` on `[0,h]`,
+where the formula for `C(h)` uses only the terminal state, the
+first-step direction and `h`. A value below `1/1536` at `t = h`
+suffices for the strict limit. No rate satisfying that numerical
+inequality has been established for seed 17.
+[Lean finite-step criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSquaredRateBound.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
