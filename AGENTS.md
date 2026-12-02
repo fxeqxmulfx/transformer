@@ -144,6 +144,10 @@ fetches missing ones; read them there, not on the web). Experiments are in
   go to `runs/<label>/` beside the sources (gitignored).
 - README: the question, a table of how the runs differ, what they found.
 
+## Field Notes articles
+
+Every article must include a short, clearly labeled **TL;DR** with its main takeaway.
+
 ## Field Notes site architecture
 
 - Keep navigation and interactive article state in the shared Zustand store
