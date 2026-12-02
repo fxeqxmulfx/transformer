@@ -1654,6 +1654,23 @@ lr 0.05 and wd 0.01 reach it on two seeds, near epoch 520, and the stress tests 
 as their default. Three seeds rank these settings only roughly.
 [Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
 
+The stress tests train every case with this default, one table per case:
+
+```sh
+cd experiments/convex_stress_arithmetic_data
+cargo +stable run --release --offline --locked -- \
+    export ../rotate90_analytic/runs/capri-micro-w128-d16-ffn512/stress-data
+cd ../rotate90_analytic
+cargo build --release --locked
+./capri_micro_stress.sh target/release/rotate90-analytic \
+    runs/capri-micro-w128-d16-ffn512/stress-data runs/capri-micro-w128-d16-ffn512/stress \
+    0.05 0.01 arithmetic-add division-p17 two-block-equality
+```
+
+The script warms up over 1% of a case's updates and cools down over the last 10%, so a
+case of 136 training rows, one update an epoch, runs `wsd:10:100`, and one of 18,528 rows
+runs `wsd:370:3700`.
+
 A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300
 trials (`--random=1,300,40`). None reached 100%. The best, `anneal:2` with lr 0.022,
 wd 1.4 and betas 0.956 and 0.979, first reached 99% at epoch 39 and ended at 4,612.
