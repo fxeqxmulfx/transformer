@@ -12,7 +12,10 @@ to check the complete catalog and the historical freeze.
 as `NAME.rows` for native trainers: a line `vocabulary P`, then `train a b answer` or
 `heldout a b answer` for each row in the original order. It adds the four extra mod-97
 polynomials of the capri-micro stress tests, `a⁴ + ab`, `a⁵ + ab`, `a³ + a² + ab` and
-`2 + a + 4a² + a⁴ + ab`, on the same SplitMix64(1) mask.
+`2 + a + 4a² + a⁴ + ab`, on the same SplitMix64(1) mask, and its four small tables on
+their own observed cells: `a + b mod 4` on the diagonals `b − a ∈ {0,1}` and `{0,2}`,
+`ab mod 2` on its diagonal, and `[⌊a/2⌋ = ⌊b/2⌋]` on the diagonal of `{0,1,2,3}²` and
+`(0,1), (2,3), (0,2), (1,3)`.
 [Original task generators](https://github.com/fxeqxmulfx/grokking/blob/308912f2d6b736e4a061e72be8c32c0e72ac687a/experiments/training/src/training/domain/tasks.py)
 
 ## Task348 data freeze

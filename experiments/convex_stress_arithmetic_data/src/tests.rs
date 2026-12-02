@@ -184,3 +184,27 @@ fn additional_polynomials_use_the_catalog_mask() -> Result<()> {
     assert_eq!(text, "vocabulary 97\ntrain 1 2 3\nheldout 4 5 6\n");
     Ok(())
 }
+
+#[test]
+fn small_tables_observe_the_cells_the_stress_tests_name() {
+    let sizes: Vec<_> = export::SMALL
+        .iter()
+        .map(|table| {
+            let (train, heldout) = export::small(table);
+            (train.len(), heldout.len())
+        })
+        .collect();
+    assert_eq!(sizes, [(8, 8), (8, 8), (2, 2), (8, 8)]);
+    let (train, heldout) = export::small(&export::SMALL[0]);
+    assert!(train.contains(&[3, 0, 3]) && heldout.contains(&[0, 2, 2]));
+    let (train, heldout) = export::small(&export::SMALL[1]);
+    assert!(train.contains(&[1, 3, 0]) && heldout.contains(&[1, 2, 3]));
+    let (train, heldout) = export::small(&export::SMALL[2]);
+    assert_eq!(
+        (train, heldout),
+        (vec![[0, 0, 0], [1, 1, 1]], vec![[0, 1, 0], [1, 0, 0]])
+    );
+    let (train, heldout) = export::small(&export::SMALL[3]);
+    assert!(train.contains(&[0, 1, 1]) && train.contains(&[0, 2, 0]));
+    assert!(heldout.contains(&[1, 0, 1]) && heldout.contains(&[3, 0, 0]));
+}
