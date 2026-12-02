@@ -178,9 +178,27 @@ struct Context {
     r_down: Vec<f64>,
 }
 
+/// For checking the kernel benchmark in parts (`BOUND_DEBUG`): the readout source's bound, `ζ_q`,
+/// the row norms of `SR`, the sources' bounds and their row coefficients `coef_row[q][source]`.
+type Debug = (f64, Vec<f64>, Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
+
+/// What one row of the bound starts from, for the kernel benchmark (`export`): the softmax, the
+/// residuals, the last stream norm, and for each layer the ReLU mask, `J_t`, `gJ_τ`, the two
+/// curvatures and the norms of `x`, `n`, `dd` and `du`.
+/// A layer's ReLU mask, `J_t`, `gJ_τ`, the curvatures of `t` and `τ`, and the norms of `x`, `n`, `dd`, `du`.
+type LayerInputs = (Vec<bool>, [Mat; 4], [f64; 4]);
+
+struct Inputs {
+    p: Vec<f64>,
+    res: Vec<f64>,
+    nx: f64,
+    layers: Vec<LayerInputs>,
+    debug: Debug,
+}
+
 /// One row's contributions: the radii of the gradients of the matrices, and of the cotangents
-/// of the normalized table rows; also the row's cotangents of the normalized rows.
-fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// of the normalized table rows; also the row's cotangents of the normalized rows and its inputs.
+fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f64>, Vec<f64>, Inputs) {
     let (width, hidden, depth, g) = (SHAPE.width, SHAPE.hidden, SHAPE.depth, SHAPE.gain());
     let row = |q: usize| &cx.r[q * width..(q + 1) * width];
     let rot = rotation(width);
@@ -276,6 +294,7 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     let mut bx: Vec<Option<Mat>> = fx.iter().map(|m| m.as_ref().map(|m| k_mat.mul(m))).collect();
     bx[readout] = Some(Mat::eye(width));
     let mut bounds = vec![0.0; sources];
+    let mut inputs: Vec<Option<LayerInputs>> = (0..depth).map(|_| None).collect();
     for l in (0..depth).rev() {
         let ly = &layers[l];
         let dy: Vec<f64> = dx.iter().map(|v| g * v).collect();
@@ -303,6 +322,8 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
             })
             .collect();
         let (nn, ndd, nxl, ndu) = (l2(&ly.n), l2(&dd), l2(&ly.x), l2(&du));
+        inputs[l] =
+            Some((ly.keep.clone(), [ly.jt.clone(), ly.jtau.scale(g), qt.clone(), qtau.clone()], [nxl, nn, ndd, ndu]));
         for src in 0..sources {
             let fwd_n = ly.fn_[src].as_ref().map_or(0.0, |m| m.norm());
             let bwd_d = bd[src].as_ref().map_or(0.0, |m| m.norm());
@@ -354,14 +375,16 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
         gr[a * width + i] += dx[i];
         gr[b * width + i] += rdx[i];
     }
-    (matrices, rows, gr)
+    let res = res.iter().map(|v| v.abs()).collect();
+    let rn = (0..VOCAB).map(|q| l2(&sr_mat.a[q * width..(q + 1) * width])).collect();
+    let debug = (ro_bound, zeta_row, rn, bounds, coef_row);
+    (matrices, rows, gr, Inputs { p, res, nx, layers: inputs.into_iter().map(Option::unwrap).collect(), debug })
 }
 
-/// The radii of each group's summed gradient over `batch` when each group may be off by
-/// `radius[group]`, to first order, from exact block Jacobians.
-pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]) -> Vec<f64> {
+/// The context of the bound: normalized rows, their radii, the matrices and their radii; and the
+/// scales of the table rows.
+fn context(w: &[f64], radius: &[f64]) -> (Context, Vec<f64>) {
     let (width, hidden, depth) = (SHAPE.width, SHAPE.hidden, SHAPE.depth);
-    let r = normalized(SHAPE, w);
     let sigma: Vec<f64> = (0..VOCAB).map(|q| rms(&w[q * width..(q + 1) * width])).collect();
     let cx = Context {
         rho: (0..VOCAB).map(|q| radius[q] / sigma[q]).collect(),
@@ -369,8 +392,80 @@ pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]
         down: (0..depth).map(|l| Mat::from(hidden, width, &w[SHAPE.down(l)..SHAPE.down(l) + width * hidden])).collect(),
         r_up: (0..depth).map(|l| radius[VOCAB + 2 * l]).collect(),
         r_down: (0..depth).map(|l| radius[VOCAB + 2 * l + 1]).collect(),
-        r,
+        r: normalized(SHAPE, w),
     };
+    (cx, sigma)
+}
+
+/// Writes the first `count` rows of `batch` for the kernel benchmark `scripts/CapriMicroBound`,
+/// as little-endian 64-bit words. A signed value `x` is the digit `round(x 2^f) + 2^e`, an
+/// unsigned one `round(x 2^f)`. Header `e, f, slot, count`; per layer `Up`, `Upᵀ`, `Down`,
+/// `Downᵀ` and the two radii; the readout rows `R`, `Rᵀ`, the identity, the rotation and the
+/// radii `ρ`; then per row `a`, `b`, `‖x‖`, the softmax, `|p − e_y|`, per layer the mask,
+/// `J_t`, `gJ_τ`, the two curvatures and four norms; and the row's 8 + 97 contributions. With
+/// `BOUND_DEBUG` set to a path, it also writes row 0's intermediates there (`Debug`).
+pub fn export(
+    w: &[f64],
+    radius: &[f64],
+    batch: &[(usize, usize, usize)],
+    count: usize,
+    path: &str,
+) -> std::io::Result<()> {
+    let (e, f, slot) = (56u32, 32u32, 128u64);
+    let (cx, _) = context(w, radius);
+    let mut out: Vec<u64> = vec![e as u64, f as u64, slot, count as u64];
+    let signed = |out: &mut Vec<u64>, x: f64| {
+        let d = (x * 2f64.powi(f as i32)).round() as i128 + (1i128 << e);
+        assert!(d >= 0 && d < 1i128 << (e + 1), "{x} does not fit");
+        out.push(d as u64);
+    };
+    let unsigned = |out: &mut Vec<u64>, x: f64| {
+        assert!((0.0..2f64.powi(63 - f as i32)).contains(&x), "{x} does not fit");
+        out.push((x * 2f64.powi(f as i32)).round() as u64);
+    };
+    let matrix = |out: &mut Vec<u64>, m: &Mat| m.a.iter().for_each(|&x| signed(out, x));
+    for l in 0..SHAPE.depth {
+        for m in [&cx.up[l], &cx.up[l].t(), &cx.down[l], &cx.down[l].t()] {
+            matrix(&mut out, m);
+        }
+        unsigned(&mut out, cx.r_up[l]);
+        unsigned(&mut out, cx.r_down[l]);
+    }
+    let rm = Mat::from(VOCAB, SHAPE.width, &cx.r);
+    for m in [&rm, &rm.t(), &Mat::eye(SHAPE.width), &rotation(SHAPE.width)] {
+        matrix(&mut out, m);
+    }
+    cx.rho.iter().for_each(|&x| unsigned(&mut out, x));
+    for &row in &batch[..count] {
+        let (matrices, rows, _, inputs) = row_bound(&cx, row);
+        out.extend([row.0 as u64, row.1 as u64]);
+        unsigned(&mut out, inputs.nx);
+        inputs.p.iter().for_each(|&x| signed(&mut out, x));
+        inputs.res.iter().for_each(|&x| unsigned(&mut out, x));
+        for (keep, mats, norms) in &inputs.layers {
+            out.extend(keep.iter().map(|&k| k as u64));
+            mats.iter().for_each(|m| matrix(&mut out, m));
+            norms.iter().for_each(|&x| unsigned(&mut out, x));
+        }
+        matrices.iter().chain(&rows).for_each(|&x| unsigned(&mut out, x));
+    }
+    if let Ok(debug) = std::env::var("BOUND_DEBUG") {
+        let (_, _, _, inputs) = row_bound(&cx, batch[0]);
+        let (ro, zeta, rn, bounds, coef) = inputs.debug;
+        let mut d = vec![];
+        unsigned(&mut d, ro);
+        zeta.iter().chain(&rn).chain(&bounds).for_each(|&x| unsigned(&mut d, x));
+        (0..bounds.len()).for_each(|s| (0..VOCAB).for_each(|q| unsigned(&mut d, coef[q][s])));
+        std::fs::write(debug, d.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())?;
+    }
+    std::fs::write(path, out.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())
+}
+
+/// The radii of each group's summed gradient over `batch` when each group may be off by
+/// `radius[group]`, to first order, from exact block Jacobians.
+pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]) -> Vec<f64> {
+    let (width, depth) = (SHAPE.width, SHAPE.depth);
+    let (cx, sigma) = context(w, radius);
     let next = AtomicUsize::new(0);
     let total = Mutex::new((vec![0.0; 2 * depth], vec![0.0; VOCAB], vec![0.0; VOCAB * width]));
     let threads = std::thread::available_parallelism().map_or(8, |t| t.get());
@@ -383,7 +478,7 @@ pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]
                     if k >= batch.len() {
                         break;
                     }
-                    let (m, q, gr) = row_bound(&cx, batch[k]);
+                    let (m, q, gr, _) = row_bound(&cx, batch[k]);
                     mine.0.iter_mut().zip(&m).for_each(|(a, b)| *a += b);
                     mine.1.iter_mut().zip(&q).for_each(|(a, b)| *a += b);
                     mine.2.iter_mut().zip(&gr).for_each(|(a, b)| *a += b);

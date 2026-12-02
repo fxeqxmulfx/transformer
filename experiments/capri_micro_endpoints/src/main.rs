@@ -224,6 +224,13 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
     let (mut rw, mut rm, mut rs) = (vec![1.0; n], vec![0.0; n], vec![0.0; n]);
     // `TIGHT` lists updates at which to compare the bound with the per-row floor of `tight.rs`.
     let exact = std::env::var("JACOBIAN").is_ok();
+    // `EXPORT=t:rows:path` writes the bound's data of the first rows of update `t` (`jacobian::export`)
+    // and stops.
+    let export_at: Option<(usize, usize, String)> = std::env::var("EXPORT").ok().map(|s| {
+        let mut it = s.splitn(3, ':');
+        let mut next = || it.next().expect("EXPORT=t:rows:path").to_string();
+        (next().parse().expect("update"), next().parse().expect("rows"), next())
+    });
     let tight_at: Vec<usize> =
         std::env::var("TIGHT").map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect()).unwrap_or_default();
     let mut total = 0.0;
@@ -234,6 +241,12 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
         // `JACOBIAN` replaces the products of norms by the exact per-row block Jacobians; the
         // `forward` column stays the products of norms' amplification.
         let bound = if exact { jacobian::gradient_radii(&w, &rw, &batch) } else { bound };
+        if let Some((t, count, path)) = &export_at
+            && step == *t
+        {
+            jacobian::export(&w, &rw, &batch, *count, path)?;
+            return Ok(());
+        }
         if std::env::var("SCALES").is_ok() && step % every == 0 {
             for (l, (t, tau, up, down, x)) in radius::scales(&w, &batch).into_iter().enumerate() {
                 eprintln!(

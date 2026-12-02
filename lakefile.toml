@@ -69,3 +69,11 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = 
 name = "CapriNanoGrid"
 srcDir = "scripts"
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }
+
+# A kernel timing benchmark of capri-micro's block-Jacobian radius bound
+# (experiments/capri_micro_endpoints, `jacobian.rs`); not part of any proof.
+[[lean_lib]]
+name = "CapriMicroBound"
+srcDir = "scripts"
+roots = ["CapriMicroBound.Program", "CapriMicroBound.Commands", "CapriMicroBound.Micro"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }

@@ -255,15 +255,6 @@ grows 4.4 to 5.6 bits per update to update 500, and 6.1 to 7.2 from update 1,000
 13 updates that `TIGHT` samples, it lies 0.05 to 0.38 bits above the per-row floor on the
 same radii, so a better bound of this kind has almost nothing left to gain.
 
-What the bound costs the kernel is not known. The certificate now checks each row's forward
-and backward pass, with one radius for each vector: about `1.1·10⁴` multiply-adds per row at
-capri-micro's size. The block-Jacobian bound takes `6.8·10⁶` per row: `2.2·10⁶` in products
-and `4.6·10⁶` in norm bounds, as the replay prints. That is 630 times as many, `3.5·10⁹` for
-an update and `9·10¹²` over 2,550 updates. They need only low precision, but the kernel has
-not been timed on arithmetic of that volume. A factorization of `s²I − AᵀA` would certify a
-norm with about 4,800 multiply-adds instead of six 16×16 products (24,576). That would cut
-the norm bounds by a factor of five, and leave the products.
-
 The capri-nano certificate of 467 updates started from 8,200 fractional bits, kept 63 GB of
 data and 83 GB of object files, and took 56 CPU-hours to check. Scaling its generator to
 65,000 bits gives about 5 TB of data for capri-micro: its chunks stop at four rows above 22,500
@@ -275,6 +266,68 @@ That leaves out the bound's own arithmetic. Both scalings assume the precision f
 over the run, as capri-nano's did. They also assume an update costs half to all of a
 capri-nano update at the same precision, since capri-micro has half its weights. These are
 extrapolations, not measurements.
+
+**Checking the block-Jacobian bound in Lean's kernel costs about 9 CPU-hours per update.** The
+bound takes `6.8·10⁶` multiply-adds per row: `2.2·10⁶` in products and `4.6·10⁶` in norm
+bounds, as the replay prints. That is 630 times the `1.1·10⁴` of the row's forward and
+backward pass, with one radius for each vector, which is all the certificate checks per row
+now.
+
+To time them, `scripts/CapriMicroBound` writes the bound as a program on natural numbers in
+the style of the capri-nano certificate:
+- continuation-passing, with recursors for loops and `force` on each number;
+- fixed point with 32 fractional bits;
+- 16 digits packed into each row of a matrix, in slots of 128 bits.
+
+A product rescales whole packed rows with a shift and a mask. A norm bound squares `MᵀM` five
+times, as `jacobian.rs` does, rescaling by powers of two.
+
+`EXPORT` writes the 512 rows of update 1,001. Each row becomes a theorem
+`rowK ctx shared row = true`, proved by `Eq.refl true`; the time of its `addDecl` is the
+kernel's. The program checks its 8 + 97 results against those of `jacobian.rs`, to within
+1/64 or `2^-16`. Fixed point keeps few bits of the smallest softmax entries, but the results
+that scale with them stay below `10⁻⁵`, against up to 60 for the largest. `capri_bound_parts`
+checks a row's intermediates one at a time. The program leaves out what soundness would add:
+radii for its own rounding, and the direction of rounding in the products. Both are a few
+scalar operations per matrix.
+
+All 512 rows pass. In 16 parallel processes they took 32,429 s of kernel time, 9.0
+CPU-hours, in 34 minutes of wall time:
+- 51.8 to 67.9 s per row;
+- a peak of 5.8 GB per process;
+- row 0 alone took 47.9 s, so running in parallel made the rows about 30% slower.
+
+For comparison, the capri-nano certificate checks a whole update, 512 rows at 8,200 bits, in
+513 to 601 s. Timed alone, `capri_bound_micro` gives the cost of each operation:
+
+| Operation | Per row | Kernel time each | Per row |
+| --- | ---: | ---: | ---: |
+| 16×16 product | 532 | 3.3 ms | 1.8 s |
+| Norm bound: `MᵀM`, then five squarings | 189 | 199 ms | 37.6 s |
+| Norm of a row of 16 | 1,067 | 0.79 ms | 0.8 s |
+| The rest: the readout's set-up, the lists | | | 7.7 s |
+
+The counts come from the replay's multiply-adds: 4,096 in a product and 24,576 in a norm
+bound. Each row norm is a row of `SR` or of `SR fx` for one of the 10 forward sources.
+
+A product makes 256 multiply-adds of a 57-bit digit by a 2,048-bit packed row, about 13 µs
+each. Almost all of that is the kernel's reduction steps around each operation: GMP
+multiplies numbers of that size in well under a microsecond. A norm bound spends 20 ms in
+its six products and 179 ms unpacking, comparing and rescaling its 16×16 digits seven times.
+
+Over 2,550 updates the bound would cost 17,000 to 23,000 CPU-hours: 6.8 per update at the
+speed of a row alone, 9.0 in parallel. The rest of the certificate needs 210 to 420 at
+16,200 bits, and the old bound 700 to 1,500 at 65,000. So the bound that cuts the bits by
+three quarters would make the certificate 11 to 33 times as costly as before. Its products
+alone come to about 640 CPU-hours.
+
+The bound would pay only with cheaper kernel arithmetic for both parts:
+- for the norm bounds, 78% of a row, certificates from the generator, such as a
+  factorization of `s²I − MᵀM`;
+- for the products, fewer and larger kernel operations, such as one multiplication for each
+  matrix product by Kronecker substitution.
+
+Neither has been tried.
 
 ## Reproduce
 
@@ -295,6 +348,21 @@ BINDING=1 SCALES=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2
 for e in 1e-7 1e-6 1e-5 1e-4 1e-3; do EPS=$e cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550; done
 TIGHT=51,151,251,501,751,1001,1251,1501,1751,2001,2251,2501,2549 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 2550 > runs/tight-s11.csv
 JACOBIAN=1 TIGHT=51,151,251,501,751,1001,1251,1501,1751,2001,2251,2501,2549 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 > runs/jacobian-s11.csv
+EXPORT=1001:512:runs/bound-1001.bin JACOBIAN=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 1001
+BOUND_DEBUG=runs/bound-1001-row0.bin EXPORT=1001:1:runs/bound-1001-one.bin JACOBIAN=1 \
+  cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 1001
+# The kernel: the self-test, the operations, rows 0 to 31 of update 1,001 and the parts of row 0.
+# The 512 rows ran as 16 such files, rows 32j to 32j + 31, in parallel.
+cat > runs/Check.lean <<'LEAN'
+import CapriMicroBound.Micro
+set_option maxHeartbeats 0
+capri_bound_selftest
+capri_bound_micro
+capri_bound "experiments/capri_micro_endpoints/runs/bound-1001.bin" 0 32
+capri_bound_parts "experiments/capri_micro_endpoints/runs/bound-1001.bin" "experiments/capri_micro_endpoints/runs/bound-1001-row0.bin" 0 1 2 3
+LEAN
+(cd ../.. && LAKE_ARTIFACT_CACHE=false lake build CapriMicroBound.Micro &&
+  LAKE_ARTIFACT_CACHE=false lake env lean -DElab.async=false experiments/capri_micro_endpoints/runs/Check.lean)
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its
