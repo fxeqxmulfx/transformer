@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Paired splits and exact two-sided sign tests for steps 9-12 of the
+# Paired splits and exact two-sided sign tests for steps 7-12 of the
 # projected normalization screen. A pair is two runs at the same depth and
 # seed whose masks differ in one switch; only pairs where exactly one run
 # reaches 100% held-out accuracy count. Run from experiments/rotate90_analytic.
@@ -8,9 +8,9 @@ set -euo pipefail
 runs=${1:-runs}
 grid="$runs/capri-projected-embedding-grid-x1.sqlite3"
 cells=$(mktemp)
-trap 'rm -f "$cells" "$cells.sweep"' EXIT
+trap 'rm -f "$cells" "$cells.grid"' EXIT
 
-# mask,depth,seed,first100 for every 10,000-update run of steps 9-12.
+# mask,depth,seed,first100 for every 10,000-update run of steps 8-12.
 {
     awk -F, 'NR > 1 { print $1 "," $2 "," $3 "," $10 }' \
         "$runs/capri-projected-first-seven-cap10000/verified-results.csv"
@@ -28,21 +28,31 @@ trap 'rm -f "$cells" "$cells.sweep"' EXIT
     done
 } > "$cells"
 
-# Pairs in the 1,000-update sweep: only-off and only-on counts per switch.
-for bit in 16 32; do
-    sqlite3 -readonly -separator ' ' "$grid" "
+# Pairs at 1,000 updates in the grid, as label|only off|only on. The masks left by
+# steps 1-6 have these bits at 512; the rows switch is bits 1, 2 and 128 together.
+steps1to6="(16384 | 8192 | 512 | 8 | 1024 | 256 | 4096 | 32768)"
+grid_pairs() {
+    sqlite3 -readonly -separator '|' "$grid" "
         WITH run AS (
             SELECT sweeps.seed, sweeps.depth, masks.mask,
                    (masks.first100 IS NOT NULL AND masks.first100 <= 1000) AS hit
             FROM masks JOIN sweeps ON masks.sweep_id = sweeps.id
             WHERE sweeps.activation = 'relu' AND sweeps.ffn_width = 32)
-        SELECT 'sweep bit $bit', sum(off.hit AND NOT on_.hit), sum(on_.hit AND NOT off.hit)
+        SELECT '$1', sum(off.hit AND NOT on_.hit), sum(on_.hit AND NOT off.hit)
         FROM run AS off JOIN run AS on_
-          ON on_.seed = off.seed AND on_.depth = off.depth AND on_.mask = off.mask + $bit
-        WHERE (off.mask & $bit) = 0;"
-done | awk '{ print "sweep", $3, $4, $5 }' > "$cells.sweep"
+          ON on_.seed = off.seed AND on_.depth = off.depth AND on_.mask = off.mask + $2
+        WHERE (off.mask & $2) = 0 $3;"
+}
+{
+    grid_pairs "sweep, rows (bits 1, 2, 128)" 131 ""
+    grid_pairs "sweep, before ReLU (bit 16)" 16 ""
+    grid_pairs "sweep, after ReLU (bit 32)" 32 ""
+    grid_pairs "step 7, final state (bit 64)" 64 "AND (off.mask & $steps1to6) = 512"
+    grid_pairs "step 8, rows, final norm off" 131 "AND (off.mask & ($steps1to6 | 64)) = 512"
+    grid_pairs "step 8, rows, final norm on" 131 "AND (off.mask & ($steps1to6 | 64)) = 576"
+} > "$cells.grid"
 
-awk -F, -v sweep="$cells.sweep" '
+awk -F, -v grid="$cells.grid" '
 function hit(v) { return v != "" && v + 0 <= 10000 }
 # Two-sided exact sign test: twice the lower binomial tail, capped at 1.
 function sign(a, b,    n, k, i, c, s, p) {
@@ -65,11 +75,13 @@ function compare(name, offs, bit, seeds,    m, sd, i, j, d, a, b, only_off, only
 END {
     three = "11 17 23"; five = three " 29 31"; added = "37 41 43 47 53"; ten = five " " added
     thirty = ten " 59 61 67 71 73 79 83 89 97 101 103 107 109 113 127 131 137 139 149 151"
-    printf "%-44s %4s %4s\n", "comparison", "off", "on"
-    while ((getline line < sweep) > 0) {
-        split(line, f, " ")
-        printf "%-44s %4d %4d   p = %.3f\n", "step 9/11 sweep, bit " f[2] " at 1,000 updates", f[3], f[4], sign(f[3], f[4])
+    printf "%-44s %4s %4s\n", "at 1,000 updates", "off", "on"
+    while ((getline line < grid) > 0) {
+        split(line, f, "|")
+        printf "%-44s %4d %4d   p = %.2g\n", f[1], f[2], f[3], sign(f[2], f[3])
     }
+    printf "%-44s %4s %4s\n", "at 10,000 updates", "off", "on"
+    compare("step 8, rows, final norm off", "512 516 528 532 544 548 560 564 2560 2564 2576 2580 2592 2596 2608 2612", 131, three)
     compare("step 9, FFN input (bit 4)", "643 659 675 691 2691 2707 2723 2739", 4, three)
     compare("step 9, before ReLU (bit 16)", "643 647 675 679 2691 2695 2723 2727", 16, three)
     compare("step 10, operand sum (bit 2048), seeds 11-31", "643 659 675 691", 2048, five)
