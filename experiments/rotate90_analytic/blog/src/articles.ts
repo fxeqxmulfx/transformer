@@ -1,3 +1,4 @@
+import { capriMilli } from "./capri-milli.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
@@ -38,7 +39,7 @@ export interface Article {
   }[];
 }
 
-export const articles: readonly Article[] = [embeddingScale, normalizationOrder, modularDivision];
+export const articles: readonly Article[] = [capriMilli, embeddingScale, normalizationOrder, modularDivision];
 
 export function findArticle(id: string) {
   return articles.find((article) => article.id === id);

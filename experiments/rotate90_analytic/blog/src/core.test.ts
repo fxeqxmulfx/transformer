@@ -7,10 +7,12 @@ const normalizationId = "normalization-order-and-residual-scaling-matter";
 const normalization = "#/notes/" + normalizationId;
 const embeddingId = "capri-norm-embedding-scale";
 const embedding = "#/notes/" + embeddingId;
+const milliId = "capri-milli-attention-ablations";
+const milli = "#/notes/" + milliId;
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division, milli])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -21,8 +23,8 @@ describe("navigation", () => {
   );
 
   it("filters the catalog by topic", () => {
-    expect(articlesFor("all")).toHaveLength(3);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([normalizationId]);
+    expect(articlesFor("all")).toHaveLength(4);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 
