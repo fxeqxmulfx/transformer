@@ -5802,6 +5802,32 @@ direction and the boundary state. Their validity for any specific
 positive rate of the seed-17 continuation remains open.
 [Lean continuation from the phase prediction](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRay.lean)
 
+Several native batches can contribute to the first-order displacement.
+Choose nonnegative coefficients `α_k` for a finite prefix of length `N`
+and use rate `s(α_k + s)` at step `k`, with `s > 0`. At `s = 0` the
+weights remain at update 2,000 while the sampler, clock and buffers
+advance. Let `v_k` be the weight velocity of that next frozen step,
+including decoupled decay. The actual weights reached at step `N` have
+derivative `Σ_{k<N} α_k v_k` at `s = 0`. Each update is its rate times a
+continuous velocity near the frozen path. Since the rate vanishes at
+zero, only the value of that velocity at zero contributes to first
+order. Later batches need local gradient continuity, for which nonzero
+realized Up preactivations suffice. The first minibatch is always
+evaluated at the same weights. Even a zero coefficient gives a positive
+rate through the quadratic term.
+[Lean prefix tangent](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixTangent.lean)
+
+If the two spectral bounds already hold strictly and every held-out
+correct-minus-competitor gap is nonnegative, it suffices for the joint
+weight tangent to give positive right slopes at the zero gaps. Positive
+gaps persist, and there are finitely many gaps, so a small positive
+`s` gives a common positive margin while preserving both spectral
+budgets. The final forward pass uses its right tangent at ReLU ties
+as well. A geometric tail preserves the whole finite positive prefix.
+The spectral bounds, gate conditions and choice of coefficients for
+the actual seed-17 checkpoint have not been established.
+[Lean prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixMargin.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with

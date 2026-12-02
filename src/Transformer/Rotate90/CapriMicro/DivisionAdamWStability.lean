@@ -24,6 +24,17 @@ open scoped Topology
 open Grokking.FlatSpectrum (nuclearNorm nuclearNorm_zero nuclearNorm_add_le)
 open Grokking.FlatSpectrum.Training.Scope (continuous_nuclearNorm)
 
+/-- The two strict spectral budgets for the division probe, with the
+observations fixed to the seed-17 split in the continuation theorem. -/
+def divisionStrictSpectralBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZMod 97) ℂ) :
+    Set (Weights 8 16 4) :=
+  {w | let X := divisionFeature χ w
+       (∑ cell ∈ observed, ‖X cell.1 cell.2 -
+         χ ((division97Label cell.1 (divisionDenominator cell.2)).val : ZMod 97)‖ ^ 2) < 1 ∧
+       ∃ budget : ℝ, budget < 1 ∧ ∀ Y : Matrix Token (Fin 96) ℂ,
+         (∀ cell ∈ observed, Y cell.1 cell.2 = X cell.1 cell.2) →
+           nuclearNorm X ≤ nuclearNorm Y + budget}
+
 /-- The strict form of the two unit budgets and the positive held-out margin
 for the multiplicative-character probe in the seed-17 experiment. -/
 def divisionStrictBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZMod 97) ℂ) :
@@ -52,14 +63,14 @@ theorem continuous_divisionFeature (χ : MulChar (ZMod 97) ℂ) :
       (fun w => (Landscape.Neural.sum_exp_pos _ q).ne')
   exact hsoft.smul continuous_const
 
-/-- The exact division criteria with slack persist under sufficiently small
+/-- The two spectral budgets with slack persist under sufficiently small
 perturbations. The translated-completion argument controls the nuclear budget
 uniformly over all completions of the new observed entries. -/
-theorem isOpen_divisionStrictBounds (observed : Finset (Token × Fin 96))
-    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictBounds observed χ) := by
+theorem isOpen_divisionStrictSpectralBounds (observed : Finset (Token × Fin 96))
+    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictSpectralBounds observed χ) := by
   apply isOpen_iff_mem_nhds.mpr
   intro w₀ hw₀
-  obtain ⟨hcode, ⟨budget, hbudget, hnuclear⟩, ⟨margin, hmargin, hhold⟩⟩ := hw₀
+  obtain ⟨hcode, ⟨budget, hbudget, hnuclear⟩⟩ := hw₀
   let X := divisionFeature χ (pairs := 8) (ffnWidth := 16) (depth := 4)
   let correction (w : Weights 8 16 4) : Matrix Token (Fin 96) ℂ :=
     fun a b => if (a, b) ∈ observed then X w₀ a b - X w a b else 0
@@ -91,6 +102,29 @@ theorem isOpen_divisionStrictBounds (observed : Finset (Token × Fin 96))
       continuous_finsetSum _ fun cell _ =>
         (((hentry cell.1 cell.2).sub continuous_const).norm).pow 2
     exact (h.tendsto w₀).eventually_lt_const hcode
+  filter_upwards [hsmall, hcodeEvent] with w hw hcode'
+  refine ⟨hcode', budget + (total w - nuclearNorm (X w₀)), by linarith, ?_⟩
+  intro Y hY
+  have hfit (cell : Token × Fin 96) (hcell : cell ∈ observed) :
+      (Y + correction w) cell.1 cell.2 = X w₀ cell.1 cell.2 := by
+    change Y cell.1 cell.2 + (if cell ∈ observed then
+      X w₀ cell.1 cell.2 - X w cell.1 cell.2 else 0) = X w₀ cell.1 cell.2
+    rw [ite_eq_left hcell, show Y cell.1 cell.2 = X w cell.1 cell.2 from hY cell hcell]
+    ring
+  have hY₀ := hnuclear (Y + correction w) hfit
+  have htriangle := nuclearNorm_add_le Y (correction w)
+  dsimp only [total]
+  linarith
+
+/-- The positive held-out margin and strict spectral budgets together
+define an open region of the native weights. -/
+theorem isOpen_divisionStrictBounds (observed : Finset (Token × Fin 96))
+    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictBounds observed χ) := by
+  apply isOpen_iff_mem_nhds.mpr
+  intro w₀ hw₀
+  obtain ⟨hcode, hbudget, margin, hmargin, hhold⟩ := hw₀
+  have hspec : ∀ᶠ w in 𝓝 w₀, w ∈ divisionStrictSpectralBounds observed χ :=
+    (isOpen_divisionStrictSpectralBounds observed χ).mem_nhds ⟨hcode, hbudget⟩
   have hmarginEvent : ∀ᶠ w in 𝓝 w₀, HasDivisionHeldoutMarginOn observed w (margin / 2) := by
     have hcell : ∀ᶠ w in 𝓝 w₀, ∀ (cell : Token × Fin 96) (q : Token),
         cell ∉ observed → q ≠ division97Label cell.1 (divisionDenominator cell.2) →
@@ -110,20 +144,8 @@ theorem isOpen_divisionStrictBounds (observed : Finset (Token × Fin 96))
         exact ((hg.tendsto w₀).eventually_const_lt hhalf).mono fun _ hw _ _ => hw.le
       · exact Eventually.of_forall fun _ hc hq => (h ⟨hc, hq⟩).elim
     exact hcell.mono fun _ h cell hc q hq => h cell q hc hq
-  filter_upwards [hsmall, hcodeEvent, hmarginEvent] with w hw hcode' hmargin'
-  refine ⟨hcode', ⟨budget + (total w - nuclearNorm (X w₀)), by linarith, ?_⟩,
-    ⟨margin / 2, by positivity, hmargin'⟩⟩
-  intro Y hY
-  have hfit (cell : Token × Fin 96) (hcell : cell ∈ observed) :
-      (Y + correction w) cell.1 cell.2 = X w₀ cell.1 cell.2 := by
-    change Y cell.1 cell.2 + (if cell ∈ observed then
-      X w₀ cell.1 cell.2 - X w cell.1 cell.2 else 0) = X w₀ cell.1 cell.2
-    rw [ite_eq_left hcell, show Y cell.1 cell.2 = X w cell.1 cell.2 from hY cell hcell]
-    ring
-  have hY₀ := hnuclear (Y + correction w) hfit
-  have htriangle := nuclearNorm_add_le Y (correction w)
-  dsimp only [total]
-  linarith
+  filter_upwards [hspec, hmarginEvent] with w hs hm
+  exact ⟨hs.1, hs.2, margin / 2, by positivity, hm⟩
 
 /-- A neighborhood of the seed-17 endpoint contains a limit of a positive
 geometric continuation of that same run, including its sampler and optimizer

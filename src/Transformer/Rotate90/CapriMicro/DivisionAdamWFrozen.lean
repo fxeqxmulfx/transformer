@@ -55,7 +55,7 @@ noncomputable def divisionAdamWFrozenSample (t : ℕ) :
   (CapriMini.scheduledBatch_total CapriMini.fullTraining (2000 + t)
     (divisionAdamWFrozenState t).table (divisionAdamWFrozenState t).sampler).choose
 
-private theorem frozenSample_spec (t : ℕ) :
+theorem divisionAdamWFrozenSample_spec (t : ℕ) :
     CapriMini.scheduledBatch CapriMini.fullTraining (2000 + t)
       (divisionAdamWFrozenState t).table (divisionAdamWFrozenState t).sampler =
       some (divisionAdamWFrozenSample t) :=
@@ -93,7 +93,7 @@ private theorem frozenOptimizer (t : ℕ) : ∀ i : Coordinate 8 16 4,
       have h := congrArg ScalarState.parameter (ih j)
       exact h
     have h := Option.some.inj ((frozenState_step t).symm.trans
-      (divisionAdamWStep_eq_some_of_batch 0 _ _ _ _ (frozenSample_spec t)))
+      (divisionAdamWStep_eq_some_of_batch 0 _ _ _ _ (divisionAdamWFrozenSample_spec t)))
     have hi := congrArg (fun s : DivisionAdamWState => s.optimizer i) h
     change _ = scalarNativeStep (9 / 10) (98 / 100) (1 / 100000000) (1 / 100) 0
       ((divisionAdamWFrozenState t).optimizer i)
@@ -159,7 +159,7 @@ theorem divisionAdamWFrozenJump_reached (t : ℕ) (jump : ℝ) :
     rw [show rates t = jump by simp [rates], hfrozen t le_rfl] at h
     exact h
   have htarget : (state (t + 1)).weights = divisionAdamWFrozenJump t jump := by
-    rw [divisionAdamWStep_weights_affine (frozenSample_spec t) hstep]
+    rw [divisionAdamWStep_weights_affine (divisionAdamWFrozenSample_spec t) hstep]
     simp only [divisionAdamWFrozenWeights]
     rfl
   exact ⟨state, hstate, hfrozen, htarget⟩
@@ -189,7 +189,7 @@ theorem division_adamW_limit_mem_of_frozen_jump {S : Set (Weights 8 16 4)} (hS :
         some (sampler, batch)) :
       ContinuousAt (fun w => divisionBatchGradient CapriMini.epsilon w batch) (state k).weights := by
     rw [hfrozen k (Nat.le_of_lt_succ hk), divisionAdamWFrozenWeights]
-    rw [hfrozen k (Nat.le_of_lt_succ hk), frozenSample_spec] at hb
+    rw [hfrozen k (Nat.le_of_lt_succ hk), divisionAdamWFrozenSample_spec] at hb
     have hbatch : (divisionAdamWFrozenSample k).2 = batch := congrArg Prod.snd (Option.some.inj hb)
     simpa only [hbatch] using hgrad k (Nat.le_of_lt_succ hk)
   obtain ⟨δ, _, next, hpos, hnext, hnextMem⟩ := divisionAdamW_positive_prefix_of_nonneg
@@ -201,7 +201,7 @@ theorem division_adamW_limit_mem_of_frozen_jump {S : Set (Weights 8 16 4)} (hS :
   exact ⟨rate, path, w, hrun, fun k => (htable k).trans ((htable 0).symm.trans (congrArg _ hzero)),
     hrate, hlim, hw, hwMem⟩
 
-example := divisionAdamWStep_weights_affine (frozenSample_spec 3) (frozenState_step 3)
+example := divisionAdamWStep_weights_affine (divisionAdamWFrozenSample_spec 3) (frozenState_step 3)
 
 example (χ : MulChar (ZMod 97) ℂ)
     (hmem : divisionAdamWFrozenJump 10 100 ∈
