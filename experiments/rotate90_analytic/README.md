@@ -1757,6 +1757,98 @@ wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` an
 budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
 `wsd:U/100:U/2` and `wsd:U/100:U/5`.
 
+#### Capri-micro initialization sweep
+
+Does the [Capri-mini initialization ranking](#capri-mini-initialization-sweep)
+carry over to Capri-norm? The new runs use mask 675 with square width-32 FFNs
+on the same division-modulo-97 task. For each seed, the split and minibatch
+sequence match across all initializations. The trainer resets AdamW's moments
+between runs. It scores all 4,656 held-out equations before training and after
+each epoch of ten updates, then stops at the first perfect epoch or the cap.
+The runs used Kernite 0.8.1 on an RTX 3050 Laptop GPU.
+
+The He normal baseline has embedding coordinate variance `1/32` and FFN
+coordinate variance `2/32`. Each FFN intervention applies to both square
+matrices, Up and Down. The embedding-only variants use the same baseline FFN
+draws. The Gaussian scale variants also reuse the draws of the group they
+rescale. `embedding-he` uses variance `2/32` for both groups and is bitwise the
+ordinary square Capri-micro initialization. `swapped-variances` uses `2/32`
+for the embeddings and `1/32` for the FFN.
+
+The 200-epoch screen used eight blocks and all 20 original recipes. The
+300-epoch follow-up used four and eight blocks, with the four Gaussian
+variance pairs and three embedding distribution controls. AdamW in both
+experiments uses peak learning rate `0.05`, decay `0.01` on all weights, betas
+`0.9` and `0.98`, and optimizer epsilon `1e-8`. The rate warms up over 100
+updates, holds, then decays by a cosine to zero over the last tenth of the cap.
+
+| Initializer | Seed 11 | Seed 17 | Seed 23 |
+| --- | ---: | ---: | ---: |
+| `he-normal` | 47 | 42 | 44 |
+| `xavier-normal` | 78 | 35 | 179 |
+| `he-uniform` | 45 | 41 | 145 |
+| `xavier-uniform` | 83 | 63 | 42 |
+| `he-truncated` | 89 | 50 | 101 |
+| `orthogonal` | 51 | 84 | 46 |
+| `rademacher` | 176 | 144 | 47 |
+| `identity` | 2,581/4,656 | 4,655/4,656 | 969/4,656 |
+| `zero` | 91/4,656 | 90/4,656 | 85/4,656 |
+| `ffn-1-16` | 49 | 63 | 86 |
+| `ffn-quarter` | 45 | 107 | 94 |
+| `ffn-half` | 52 | 82 | 63 |
+| `ffn-double` | 85 | 46 | 49 |
+| `ffn-quad` | 60 | 80 | 117 |
+| `embedding-quarter` | 139 | 99 | 1,110/4,656 |
+| `embedding-half` | 123 | 36 | 53 |
+| `embedding-double` | 118 | 70 | 92 |
+| `embedding-quad` | 4,655/4,656 | 126 | 112 |
+| `embedding-uniform` | 91 | 4,637/4,656 | 46 |
+| `embedding-row-rms` | 41 | 85 | 48 |
+
+Entries give the first perfect epoch, or the peak held-out count within the
+budget. Of 60 runs, 54 reached 99% and 51 reached 100%. Fifteen recipes solved
+all three seeds. The He normal baseline had the lowest worst-seed epoch, 47.
+Across the baseline and five positive FFN rescalings, the within-seed spread
+in initial mean held-out cross-entropy was 0.000266, 0.000770 and 0.000482 nats.
+At seed 17, the quarter-scale FFN started only 0.000175 nats above the baseline
+and took 107 epochs to solve the split, compared with 42 for the baseline.
+The zero-FFN control leaves both projections at zero because both weight
+gradients vanish there. The tied embeddings can still train.
+
+| Initializer | Four blocks, seeds 11/17/23 | Eight blocks, seeds 11/17/23 |
+| --- | --- | --- |
+| `he-normal` | 156, 116, 122 | 47, 42, 44 |
+| `xavier-normal` | 54, 91, 79 | 78, 35, 179 |
+| `embedding-he` | 76, 141, 83 | 52, 95, 58 |
+| `swapped-variances` | 45, 40, 50 | 49, 88, 105 |
+| `embedding-uniform` | 4,654/4,656, 110, 81 | 91, 278, 46 |
+| `embedding-row-rms` | 78, 40, 113 | 41, 85, 48 |
+| `embedding-sign` | 107, 110, 77 | 92, 47, 37 |
+
+All 42 follow-up runs reached 99% and 41 reached 100%. The smallest worst-seed
+epoch was 50 for `swapped-variances` at depth four and 47 for `he-normal` at
+depth eight. Every one of the 102 runs had finite evaluated loss. The protocol
+measures first hits for one optimizer recipe and three paired seeds with a
+single normalization mask.
+
+From `experiments/rotate90_analytic`, give each sweep a fresh CSV path.
+Each row includes the shape, mask, recipe, optimizer settings, initial
+held-out loss, first hits, peak and the complete observed held-out count curve.
+
+```sh
+cargo build --release --locked
+bin=target/release/rotate90-analytic
+out=runs/capri-micro-initializations
+"$bin" capri-micro-inits 32 8 "$out/w32-d8-screen.csv" \
+    wsd:100:200,200,0.05,0.01,0.01,0.9,0.98,1e-8
+for depth in 4 8; do
+    "$bin" capri-micro-inits 32 "$depth" "$out/w32-d$depth-follow-up.csv" \
+        wsd:100:300,300,0.05,0.01,0.01,0.9,0.98,1e-8 \
+        he-normal xavier-normal embedding-he swapped-variances \
+        embedding-uniform embedding-row-rms embedding-sign
+done
+```
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.
