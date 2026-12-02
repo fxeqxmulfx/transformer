@@ -1,13 +1,16 @@
 //! Factorial ablation of RMSNorm sites in Capri-Milli attention.
 mod legacy;
+mod replay;
+mod step;
 
 use super::{
     Engine, MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
     MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
-    Result, RotaryContext, Shape,
+    Result, Shape,
 };
 use crate::random::Random;
 use kernite_cuda::{Cuda, Stream};
+use replay::{Replay, SLOTS};
 use serde_json::json;
 use std::{
     fs::{self, File},
@@ -36,67 +39,6 @@ fn split(seed: u32) -> (Vec<Example>, Vec<Example>) {
     Random::words(&[seed, 0x73706c69]).shuffle(&mut data);
     let held_out = data.split_off(data.len() / 2);
     (data, held_out)
-}
-
-#[derive(Default)]
-struct Batch {
-    tokens: Vec<u32>,
-    labels: Vec<u32>,
-}
-
-impl Batch {
-    fn pack(&mut self, examples: impl IntoIterator<Item = Example>) {
-        self.tokens.clear();
-        self.labels.clear();
-        for [a, b, q] in examples {
-            self.tokens.extend([a, b]);
-            self.labels.extend([u32::MAX, q]);
-        }
-    }
-
-    fn size(&self) -> usize {
-        self.tokens.len() / LENGTH
-    }
-}
-
-/// Where a case's kernels run: the null stream, or a worker's stream apart, whose kernels
-/// run beside those of the other workers.
-struct Queue(Option<Stream>);
-
-impl Queue {
-    /// Runs `work` once the work enqueued before it is done. The host's copies in `work`
-    /// wait for the null stream's work alone, and not for that of a stream apart.
-    fn after<R>(&self, work: impl FnOnce() -> Result<R>) -> Result<R> {
-        let Some(stream) = &self.0 else {
-            return work();
-        };
-        stream.sync()?;
-        // SAFETY: a case's kernels reach only the memory of its own engine.
-        unsafe { stream.run(work) }
-    }
-}
-
-fn evaluate(engine: &mut Engine, held_out: &[Example], queue: &Queue) -> Result<(usize, f64)> {
-    let mut pack = Batch::default();
-    let mut correct = 0;
-    let mut loss = 0.0;
-    for batch in held_out.chunks(BATCH) {
-        pack.pack(batch.iter().copied());
-        let rows = pack.tokens.len();
-        queue.after(|| engine.forward(&pack.tokens, &pack.labels, pack.size(), LENGTH))?;
-        let predictions = queue.after(|| Ok(engine.predictions.part(..rows).unwrap().read()?))?;
-        correct += predictions
-            .chunks_exact(LENGTH)
-            .zip(batch)
-            .filter(|(prediction, row)| prediction[1] == row[2])
-            .count();
-        loss += queue
-            .after(|| engine.losses(rows))?
-            .into_iter()
-            .map(f64::from)
-            .sum::<f64>();
-    }
-    Ok((correct, loss / held_out.len() as f64))
 }
 
 #[derive(Clone, Copy)]
@@ -136,7 +78,7 @@ pub(crate) fn run(
         case,
         (budget, peak_rate),
         out,
-        &Queue(None),
+        &Cuda::new()?.stream_apart(false)?,
         &mut io::stderr(),
     )
 }
@@ -218,9 +160,8 @@ pub(crate) fn run_grid(
     thread::scope(|scope| {
         for _ in 0..workers.min(cases.len()) {
             scope.spawn(|| {
-                let queue = Cuda::new()
+                let stream = Cuda::new()
                     .and_then(|cuda| cuda.stream_apart(false))
-                    .map(|stream| Queue(Some(stream)))
                     .map_err(|e| e.to_string());
                 while let Some(&case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let name = case.name();
@@ -228,10 +169,10 @@ pub(crate) fn run_grid(
                     let log = out.join(format!("{name}.log"));
                     let trained = File::create(&log).map_err(Into::into).and_then(|file| {
                         let mut file = LineWriter::new(file);
-                        let trained = match &queue {
-                            Ok(queue) => {
+                        let trained = match &stream {
+                            Ok(stream) => {
                                 let run = (budget, peak_rate);
-                                train(case, run, &out.join(&name), queue, &mut file)
+                                train(case, run, &out.join(&name), stream, &mut file)
                             }
                             Err(e) => Err(e.clone().into()),
                         };
@@ -260,11 +201,14 @@ pub(crate) fn run_grid(
     }
 }
 
+/// Trains one case on `stream`: ten updates go to the GPU at once, as graphs, and the host
+/// reads their losses and checks after them in order, so that the curve and the summary are
+/// those of an update at a time.
 fn train(
     case: Case,
     (budget, peak_rate): (u32, f32),
     out: &Path,
-    queue: &Queue,
+    stream: &Stream,
     log: &mut dyn Write,
 ) -> Result<()> {
     let Case { mask, depth, seed } = case;
@@ -280,13 +224,18 @@ fn train(
     };
     // Built on the null stream: `alloc` zeroes a buffer on the current stream without
     // waiting, and the initial weights are then copied in by the host, which waits for
-    // the null stream's zeros but would not wait for those of a stream apart.
+    // the null stream's zeros but would not wait for those of a stream apart. The replay
+    // makes the stream wait for this work.
     let mut engine = Engine::milli_attention_norms(shape, seed, mask)?;
     let (train, held_out) = split(seed);
     let mut sampler = Random::words(&[seed, 0x62617463]);
     let mut order: Vec<_> = (0..train.len()).collect();
     let mut start = order.len();
-    let mut pack = Batch::default();
+    let mut batch_rows = vec![BATCH * LENGTH];
+    if !train.len().is_multiple_of(BATCH) {
+        batch_rows.push(train.len() % BATCH * LENGTH);
+    }
+    let mut replay = Replay::new(&mut engine, stream, &held_out, &batch_rows)?;
     fs::create_dir(out)?;
     let mut curve = BufWriter::new(File::create(out.join("curve.csv"))?);
     writeln!(
@@ -299,63 +248,60 @@ fn train(
     let mut first_perfect = None;
     let mut status = "budget";
     let mut steps = 0;
-    for step in 0..=budget {
-        let mut batch_loss = None;
-        if step > 0 {
+    let mut batch_loss = None;
+    'run: loop {
+        let (correct, loss) = replay.score(stream, &held_out)?;
+        if !loss.is_finite() {
+            status = "nonfinite_held_out_loss";
+            break;
+        }
+        last = correct;
+        best = best.max(correct);
+        let shown = batch_loss.map_or_else(String::new, |loss: f64| loss.to_string());
+        let seconds = started.elapsed().as_secs_f64();
+        writeln!(curve, "{steps},{shown},{correct},{loss},{seconds:.3}")?;
+        curve.flush()?;
+        writeln!(
+            log,
+            "mask {mask}, depth {depth}, seed {seed}, step {steps}: {correct}/{} ({seconds:.1}s)",
+            held_out.len()
+        )?;
+        if correct == held_out.len() {
+            status = "perfect";
+            first_perfect = Some(steps);
+            break;
+        }
+        if steps == budget {
+            break;
+        }
+        // The updates up to the next score, which comes every ten and at the budget.
+        let updates = steps + 1..=((steps / SLOTS as u32 + 1) * SLOTS as u32).min(budget);
+        for step in updates.clone() {
             if start == order.len() {
                 sampler.shuffle(&mut order);
                 start = 0;
             }
             let end = (start + BATCH).min(order.len());
-            pack.pack(order[start..end].iter().map(|&i| train[i]));
+            let batch: Vec<_> = order[start..end].iter().map(|&i| train[i]).collect();
             start = end;
-            let batch = queue.after(|| {
-                engine.forward_batch(
-                    &pack.tokens,
-                    &pack.labels,
-                    pack.size(),
-                    LENGTH,
-                    RotaryContext::<2>::Linear,
-                )
-            })?;
-            let loss = queue.after(|| engine.mean_loss(&pack.labels))?;
+            replay.stage(step, &batch, peak_rate * step.min(10) as f32 / 10.0);
+        }
+        for step in updates.clone() {
+            replay.launch(stream, step)?;
+        }
+        stream.sync()?;
+        for step in updates {
+            let (loss, finite_frequencies) = replay.outcome(step);
+            steps = step;
             if !loss.is_finite() {
-                steps = step;
                 status = "nonfinite_train_loss";
-                break;
+                break 'run;
+            }
+            if !finite_frequencies {
+                status = "nonfinite_frequency_gradient";
+                break 'run;
             }
             batch_loss = Some(loss);
-            queue.after(|| engine.backward(batch))?;
-            let rate = peak_rate * step.min(10) as f32 / 10.0;
-            if !queue.after(|| engine.adamw_with_profile::<true>(step, rate))? {
-                steps = step;
-                status = "nonfinite_frequency_gradient";
-                break;
-            }
-        }
-        steps = step;
-        if step.is_multiple_of(10) || step == budget {
-            let (correct, loss) = evaluate(&mut engine, &held_out, queue)?;
-            if !loss.is_finite() {
-                status = "nonfinite_held_out_loss";
-                break;
-            }
-            last = correct;
-            best = best.max(correct);
-            let batch_loss = batch_loss.map_or_else(String::new, |loss| loss.to_string());
-            let seconds = started.elapsed().as_secs_f64();
-            writeln!(curve, "{step},{batch_loss},{correct},{loss},{seconds:.3}")?;
-            curve.flush()?;
-            writeln!(
-                log,
-                "mask {mask}, depth {depth}, seed {seed}, step {step}: {correct}/{} ({seconds:.1}s)",
-                held_out.len()
-            )?;
-            if correct == held_out.len() {
-                status = "perfect";
-                first_perfect = Some(step);
-                break;
-            }
         }
     }
     let result = json!({

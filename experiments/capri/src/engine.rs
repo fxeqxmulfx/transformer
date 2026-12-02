@@ -69,6 +69,16 @@ impl Position {
     }
 }
 
+/// AdamW's bias corrections at the one-based `step`, as its kernel takes them: the first moment's,
+/// and the square root of the second's.
+fn adamw_corrections<const FAST: bool>(step: u32) -> [f32; 2] {
+    let beta2 = if FAST { 0.98 } else { training::BETA2 };
+    [
+        (1.0 - training::BETA1.powf(f64::from(step))) as f32,
+        (1.0 - beta2.powf(f64::from(step))).sqrt() as f32,
+    ]
+}
+
 pub(super) fn grid(count: usize) -> Grid {
     Grid::new(count.div_ceil(256) as u32, 256)
 }
@@ -1075,10 +1085,6 @@ impl Engine {
         }
         let rows = tokens.len();
         let shape = Batch { rows, length };
-        let w = c.width;
-        let warp = warps(rows);
-        let count = (rows * w) as u32;
-        let inverse_w = (w as f32).recip();
         let normalizer = labels
             .iter()
             .filter(|&&id| (id as usize) < c.vocab)
@@ -1109,6 +1115,26 @@ impl Engine {
             }
             _ => self.attention.prepare::<D>(length, frequencies, None)?,
         }
+        self.forward_staged(shape, normalizer, additions)?;
+        Ok(shape)
+    }
+
+    /// The forward pass after the tokens, the labels and the rotary table are on the GPU: kernels
+    /// and copies on the current stream alone, which a graph can capture where `additions` is
+    /// `None`.
+    fn forward_staged(
+        &mut self,
+        shape: Batch,
+        normalizer: f32,
+        additions: Option<&[f32]>,
+    ) -> Result<()> {
+        let c = self.config;
+        let Batch { rows, .. } = shape;
+        let w = c.width;
+        let warp = warps(rows);
+        let count = (rows * w) as u32;
+        let inverse_w = (w as f32).recip();
+        let length = shape.length;
         let mut x = self.embedded.ptr();
         // SAFETY: token indices are validated and every row fits the indicated buffer.
         unsafe {
@@ -1214,7 +1240,7 @@ impl Engine {
                 normalizer,
             )?;
         }
-        Ok(shape)
+        Ok(())
     }
 
     pub fn forward(
@@ -1710,9 +1736,7 @@ impl Engine {
         }
         let p = &self.parameters;
         let count = p.values.len();
-        let correction1 = (1.0 - training::BETA1.powf(f64::from(step))) as f32;
-        let beta2 = if FAST { 0.98 } else { training::BETA2 };
-        let correction2 = (1.0 - beta2.powf(f64::from(step))).sqrt() as f32;
+        let [correction1, correction2] = adamw_corrections::<FAST>(step);
         let update = |range: std::ops::Range<usize>, decay| -> Result<()> {
             // SAFETY: the parameter, gradient and moment slices have equal length.
             unsafe {

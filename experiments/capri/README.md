@@ -309,6 +309,31 @@ updates with one, two, four and eight workers. The `seconds` column is wall
 time while the GPU is shared. Those four runs took 143 s, 88 s, 84 s and
 80 s respectively.
 
+A case runs as three captured CUDA graphs: an update of a full batch, an
+update of an epoch's last 48 examples, and the held-out score. The host
+stages ten updates at a time in page-locked memory: their batches, learning
+rates and AdamW corrections. Then it launches them and reads their losses
+and frequency-gradient checks once, in update order. A GPU clock selects
+each update's slot. The LeRoPE clipping group runs on the GPU as the host
+ran it, with an FP64 norm in the same order. So no update waits for the
+host. An ignored test compares the replay with the earlier loop of one update
+at a time. It checks every loss, score and final weight bit for bit for seven
+masks over 25 updates. A second test checks each branch of the clipping
+kernel. Over 25 updates of those masks at depth 32, the frequency gradient
+norm stayed below 0.11, so the grid itself rarely clips.
+
+The grid is bound by its kernels, not by launches. One depth-128 case
+alone keeps the GPU about 85% busy with blocks too few to fill it. With
+several streams, each kernel takes about twice as long. We counted
+completed updates at depth 128 over 40-second windows with 100-update
+cases; the GPU clock was not pinned. The previous loop gave 32.0 updates/s
+with four workers. The replay gave 21.2, 37.7, 37.0 and 33.7 updates/s with
+one, four, eight and sixteen workers. The default stays at four. Over the
+first 45 seconds of an eight-worker grid at 30 updates, all 42 finished
+cases matched separate single-case runs of the previous binary. Curves
+matched, and summaries matched except for `seconds`. Capturing the graphs
+adds about 0.15 s to a depth-32 case and 0.36 s to a depth-128 case.
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
