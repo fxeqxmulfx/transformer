@@ -11,6 +11,7 @@ public import Transformer.ALM
 public import Transformer.InklingLoop
 public import Transformer.Capri
 public import Transformer.CapriMilli
+public import Transformer.CapriInitialization
 public import Transformer.RASP
 public import Transformer.RASPL
 public import Transformer.CRASP

@@ -29,46 +29,62 @@ open Rotate90.Scale (ProjectedLayer firstTwelveSites projectedBlock)
 
 variable {s : Shape} {document : ℕ+}
 
-/-- The normalized row shared by token lookup and the tied classifier. -/
-noncomputable def embeddingRow (w : Weights s) (q : Token s) : Row s ℝ :=
-  rmsNorm rowEps (embedRow w q)
-
 /-- The projected FFN matrices in the shared Capri weight layout. -/
 def ffnLayer (w : Weights s) (l : Layer s) : ProjectedLayer (Capri.Channel s) (Inner s) :=
   ⟨fun i j => w (.ffnUp l i j), fun i j => w (.ffnDown l i j)⟩
 
+namespace WithEpsilon
+
+/-- The normalized row shared by token lookup and the tied classifier. -/
+noncomputable def embeddingRow (eps : ℝ) (w : Weights s) (q : Token s) : Row s ℝ :=
+  rmsNorm eps (embedRow w q)
+
 /-- Mask 675 adds a scaled RMSNorm of Down applied to normalized ReLU activations. -/
-noncomputable def ffnBlock (w : Weights s) (l : Layer s) (x : Row s ℝ) : Row s ℝ :=
-  projectedBlock rowEps (gain s) firstTwelveSites (ffnLayer w l) x
+noncomputable def ffnBlock (eps : ℝ) (w : Weights s) (l : Layer s) (x : Row s ℝ) : Row s ℝ :=
+  projectedBlock eps (gain s) firstTwelveSites (ffnLayer w l) x
 
 /-- The attention branch uses Capri's Q/K RMSNorm, 1D LeRoPE and SSMax.
 Capri-Norm's projected block reads the resulting residual row. -/
-noncomputable def blockRow (w : Weights s) (l : Layer s) (t : ℕ)
+noncomputable def blockRow (eps : ℝ) (w : Weights s) (l : Layer s) (t : ℕ)
     (query : Row s ℝ) (visible : Fin (t + 1) → Row s ℝ) : Row s ℝ :=
   let joined := addWrite realOps (gain s) query (attention realOps .leRoPE w l t query visible)
-  ffnBlock w l joined
+  ffnBlock eps w l joined
 
 /-- Apply a stored layer to every position, with the same causal prefix as Capri. -/
-noncomputable def block (w : Weights s) (l : Layer s) (x : Fin (document : ℕ) → Row s ℝ)
+noncomputable def block (eps : ℝ) (w : Weights s) (l : Layer s) (x : Fin (document : ℕ) → Row s ℝ)
     (t : Fin (document : ℕ)) : Row s ℝ :=
-  blockRow w l t.val (x t) (fun u => x (u.castLE t.isLt))
+  blockRow eps w l t.val (x t) (fun u => x (u.castLE t.isLt))
 
 /-- One ordered pass over the stored layers. -/
-noncomputable def hidden (w : Weights s) (tokens : Fin (document : ℕ) → Token s) :
+noncomputable def hidden (eps : ℝ) (w : Weights s) (tokens : Fin (document : ℕ) → Token s) :
     Fin (document : ℕ) → Row s ℝ :=
-  (List.finRange (s.layers : ℕ)).foldl (fun x l => block w l x)
-    (fun t => embeddingRow w (tokens t))
+  (List.finRange (s.layers : ℕ)).foldl (fun x l => block eps w l x)
+    (fun t => embeddingRow eps w (tokens t))
 
 /-- The checkpoint logits with the unextended LeRoPE frequencies and SSMax scales. -/
-noncomputable def logits (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
+noncomputable def logits (eps : ℝ) (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
     (t : Fin (document : ℕ)) : Token s → ℝ :=
-  fun q => dot realOps (hidden w tokens t) (embeddingRow w q)
+  fun q => dot realOps (hidden eps w tokens t) (embeddingRow eps w q)
+
+/-- Full YaRN with an explicit Capri-Norm epsilon. Q/K keeps its own epsilon. -/
+noncomputable def forward (eps : ℝ) (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
+    (t : Fin (document : ℕ)) (training : ℕ+) (c : ℝ) : Token s → ℝ :=
+  logits eps (yarnInferenceWeights training document c w) tokens t
+
+end WithEpsilon
+
+noncomputable abbrev embeddingRow := @WithEpsilon.embeddingRow s rowEps
+noncomputable abbrev ffnBlock := @WithEpsilon.ffnBlock s rowEps
+noncomputable abbrev blockRow := @WithEpsilon.blockRow s rowEps
+noncomputable abbrev block := @WithEpsilon.block s document rowEps
+noncomputable abbrev hidden := @WithEpsilon.hidden s document rowEps
+noncomputable abbrev logits := @WithEpsilon.logits s document rowEps
 
 /-- Inference applies both YaRN factors from LeRoPE Appendix D.2.
 The training extent defaults to the checkpoint's context. -/
 noncomputable def forward (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
     (t : Fin (document : ℕ)) (training : ℕ+ := s.context) (c : ℝ := 1 / 10) : Token s → ℝ :=
-  logits (yarnInferenceWeights training document c w) tokens t
+  WithEpsilon.forward rowEps w tokens t training c
 
 /-- Step 12's two FFN normalizations can share one square root. The ReLU
 row contributes its mean square to the effective epsilon of the Down norm. -/
@@ -110,14 +126,15 @@ theorem logits_eq_scaledReadout (w : Weights s) (tokens : Fin (document : ℕ) �
     (t : Fin (document : ℕ)) (q : Token s) :
     logits w tokens t q = dot realOps (hidden w tokens t) (embedRow w q) /
       Real.sqrt (rowEps + meanSquare (embedRow w q)) := by
-  simp only [logits, embeddingRow, dot, realOps, rmsNorm, Finset.sum_div, ← mul_div_assoc]
+  simp only [logits, WithEpsilon.logits, hidden, WithEpsilon.embeddingRow, dot, realOps,
+    rmsNorm, Finset.sum_div, ← mul_div_assoc]
 
 /-- LeRoPE Appendix D.2 recovers the checkpoint inside the training window. -/
 theorem forward_of_le (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
     (t : Fin (document : ℕ)) (training : ℕ+) (c : ℝ)
     (fits : (document : ℕ) ≤ (training : ℕ)) :
     forward w tokens t training c = logits w tokens t := by
-  unfold forward
+  unfold forward WithEpsilon.forward
   rw [Capri.yarnInferenceWeights_of_le training document c w fits]
 
 /-- At fixed document length, the forward logits are determined by the tokens
@@ -144,7 +161,7 @@ theorem forward_agree (w : Weights s) (x y : Fin (document : ℕ) → Token s)
         change j.val ≤ t.val at hj
         have hu := u.isLt
         omega
-      unfold block
+      unfold block WithEpsilon.block
       rw [agree j hj, visible]
   change logits weights x t = logits weights y t
   have same : hidden weights x t = hidden weights y t := by
