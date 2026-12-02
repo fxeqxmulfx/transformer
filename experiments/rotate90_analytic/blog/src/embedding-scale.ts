@@ -5,6 +5,8 @@ import leanWeightScale from "../../../../src/Transformer/Rotate90/CapriMicro/Wei
 import leanWeightScaleTraining from "../../../../src/Transformer/Rotate90/CapriMicro/WeightScaleTraining.lean?url&no-inline";
 import leanRescaling from "../../../../src/Transformer/Grokking/AdamW/Rescaling.lean?url&no-inline";
 import leanInvariantGradient from "../../../../src/Transformer/Grokking/AdamW/InvariantGradient.lean?url&no-inline";
+import leanCapriInitialization from "../../../../src/Transformer/CapriInitialization/Law.lean?url&no-inline";
+import leanCapriInitializationRescaling from "../../../../src/Transformer/CapriInitialization/Rescaling.lean?url&no-inline";
 
 const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/fb5986a7039181cdc2eb15f83653e37199cd4e52/experiments/rotate90_analytic";
 
@@ -14,8 +16,8 @@ export const embeddingScale: Article = {
   lead: "Capri-Micro draws its embedding table with standard deviation √2/√width. Capri-Norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-02T13:00:00Z",
-  minutes: 14,
+  updatedAt: "2026-12-02T15:00:51Z",
+  minutes: 15,
   sections: [
     {
       title: "TL;DR",
@@ -24,6 +26,7 @@ export const embeddingScale: Article = {
         "Capri-Norm reads every row through RMSNorm, which removes the √2 except inside its ε. That ε acts as ε/2. For a row with mean square 1/32, typical at width 32, the normalized row changes by a factor below 1.00008.",
         "Training still sees the √2, as a learning rate. Lean proves, with RMSNorm’s ε set to zero, that AdamW from the √2 table keeps its table weights exactly √2 times those of AdamW from the 1/√width table, if that second run divides the table’s learning rate by √2 and multiplies its decay and Adam ε by √2. The FFN weights of the two runs are identical, and Adam’s two running averages on the table are 1/√2 and 1/2 as large in the √2 run. The table isn’t special: Capri-Norm also normalizes after ReLU and after Down, so the He √2 on those matrices is a learning-rate factor too.",
         "On the GPU the equality can’t hold run by run. Dropping the √2, or changing the learning rate by one part in a million, makes the held-out scores of two runs part within a few epochs. On forty seeds at depths 4 and 8, with peak learning rate 0.05 and 300 epochs, runs without the √2 did as well as three copies of the runs with it, though only differences larger than the copies’ own spread could have shown. So we can drop the √2, as long as we remember it was a learning-rate factor.",
+        "Capri-Initialization makes this choice for Capri-Milli’s table, Up and Down. The attention projections use Capri’s original initialization.",
       ],
       sources: [
         { label: "Lean: the table scale inside RMSNorm", href: leanEmbeddingScale },
@@ -138,10 +141,37 @@ export const embeddingScale: Article = {
       ],
     },
     {
+      title: "How does Capri-Initialization pick the starting scales?",
+      paragraphs: [
+        "Imagine a Capri-Milli with 32 residual channels and 64 channels inside the FFN. Up combines 32 inputs to produce each output. How many inputs does Down combine?",
+        "Sixty-four. Give each weight variance equal to one divided by the number of inputs it combines. Up gets 1/32 and Down gets 1/64. The tied table is a lookup, so we choose 1/32 based on its row width. This is the starting recipe called Capri-Initialization.",
+      ],
+      table: {
+        caption: "The Gaussian entries are independent and centered at zero. D is the residual width and H is the FFN width.",
+        headings: ["Parameters", "Initial draw", "Example with D = 32 and H = 64"],
+        rows: [
+          ["Tied embeddings and Up", "Variance 1/D", "1/32"],
+          ["Down", "Variance 1/H", "1/64"],
+          ["Q, K, V and attention output projections", "Standard deviation 0.02", "0.02"],
+          ["SSMax head scales", "Start at 1", "1"],
+          ["LeRoPE log-frequency offsets", "Start at 0", "0"],
+        ],
+      },
+      closingParagraphs: [
+        "Take one draw and multiply its table, Up and Down by √2. Lean proves this gives Capri’s He initialization law. At the original RMSNorm ε of 10⁻⁵, the larger weights give the same Capri-Milli logits as the smaller weights at ε = 5 × 10⁻⁶ in the table, post-ReLU and post-Down norms. The identity holds through replay and full YaRN. Q/K normalization uses its own ε.",
+        "For training, Lean sets those three RMSNorm epsilons to zero. To match the He trajectory with the smaller draws, divide the learning rate for the table, Up and Down by √2 and multiply their weight decay and Adam ε by √2. The comparison uses the same attention settings on both sides. The GPU comparison above was on Capri-Micro. The Capri-Milli attention tests use Capri-Initialization in every arm.",
+      ],
+      relatedArticle: "capri-milli-attention-ablations",
+      sources: [
+        { label: "Lean weight law and the He coupling", href: leanCapriInitialization },
+        { label: "Lean proofs for Capri-Milli logits and AdamW", href: leanCapriInitializationRescaling },
+      ],
+    },
+    {
       title: "So can we drop it?",
       paragraphs: [
         "Yes. The √2 was never a statement about how large the signal is, because RMSNorm erases that. It sets how fast the table learns.",
-        "Drop it and keep the initialization sweep’s peak learning rate of 0.05, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.05 is 0.05·√32 ≈ 0.28 at 1/√32 and 0.20 at √2/√32. On forty seeds at depths 4 and 8 that difference didn’t show, though these runs can only see large effects. In Capri-Norm every matrix sits in front of an RMSNorm, so every number we draw at is really a speed, and it deserves to be chosen as one.",
+        "Drop it and keep the initialization sweep’s peak learning rate of 0.05, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.05 is 0.05·√32 ≈ 0.28 at 1/√32 and 0.20 at √2/√32. On forty seeds at depths 4 and 8 that difference didn’t show, though these runs can only see large effects. In Capri-Micro’s Capri-Norm stack every matrix sits in front of an RMSNorm, so every number we draw at is really a speed, and it deserves to be chosen as one.",
       ],
     },
   ],
