@@ -220,6 +220,10 @@ struct Parameters {
     absolute: Option<usize>,
 }
 
+/// The initial parameters on the host: their values, each block's offsets, where the
+/// frequencies begin, and the absolute position table, if any.
+type Initial = (Vec<f32>, Vec<BlockWeights>, usize, Option<usize>);
+
 impl Parameters {
     fn new(
         cuda: &Cuda,
@@ -229,6 +233,33 @@ impl Parameters {
         milli: bool,
         attention_fan_in: bool,
     ) -> Result<(Self, Vec<BlockWeights>)> {
+        let (mut values, layout, e, absolute) =
+            Self::initial(shape, seed, position, milli, attention_fan_in)?;
+        let count = values.len();
+        let p = cuda.upload(&values)?;
+        values.fill(0.0);
+        let first = cuda.upload(&values)?;
+        let second = cuda.upload(&values)?;
+        Ok((
+            Self {
+                values: p,
+                gradient: cuda.alloc(count)?,
+                first,
+                second,
+                alpha: e,
+                absolute,
+            },
+            layout,
+        ))
+    }
+
+    fn initial(
+        shape: Shape,
+        seed: u32,
+        position: Position,
+        milli: bool,
+        attention_fan_in: bool,
+    ) -> Result<Initial> {
         let w = shape.width;
         let e = shape
             .vocab
@@ -317,21 +348,7 @@ impl Parameters {
         if absolute.is_some() {
             values.extend((shared_count..count).map(|_| rng.gauss(0.0, 0.02) as f32));
         }
-        let p = cuda.upload(&values)?;
-        values.fill(0.0);
-        let first = cuda.upload(&values)?;
-        let second = cuda.upload(&values)?;
-        Ok((
-            Self {
-                values: p,
-                gradient: cuda.alloc(count)?,
-                first,
-                second,
-                alpha: e,
-                absolute,
-            },
-            layout,
-        ))
+        Ok((values, layout, e, absolute))
     }
 
     fn value(&self, offset: usize) -> P {
