@@ -193,6 +193,37 @@ set, the bound reaches update 2,550 with these totals:
 | Bits to update 2,550 | 65,204 | 61,279 | 64,246 | 63,276 | 59,822 | 63,687 |
 | Least denominator at 2,550 | `1.2·10⁻⁷` | `1.0·10⁻⁶` | `1.1·10⁻⁶` | `1.1·10⁻⁵` | `1.0·10⁻⁴` | `1.0·10⁻³` |
 
+**A bound made row by row could need about four times fewer bits.** With one radius `ρ_G`
+for each group, a bound that treats the rows of the batch one by one can certify, for the
+summed gradient of a group `G`, no less than `Σ_r Σ_G' ‖H_r[G, G']‖ ρ_G'`. Here `H_r` is row
+`r`'s Hessian in the raw weights and `H_r[G, G']` its block. A bound made of each row's exact
+block Jacobians, in place of products of norms, lies between that floor and the present
+bound. With `TIGHT` listing updates, `radius` takes each row's Hessian at those updates by
+central differences of its gradient (`tight.rs`). Both bounds act on the same radii, with the
+same AdamW factors and the moments' radii at the steady state of the growth they produce.
+It reports the growth over that one update, and, for the floor, the long-run growth: the
+Perron root of its linear radius map. On the bound's own radii the one-update value equals
+its measured growth at every sampled update.
+
+| Update | Bound | Per-row floor, one update | Per-row floor, long run |
+| ---: | ---: | ---: | ---: |
+| 51 | 18.62 | 2.41 | 4.03 |
+| 251 | 19.01 | 3.36 | 4.84 |
+| 501 | 20.33 | 3.30 | 4.95 |
+| 1,001 | 25.25 | 4.64 | 6.09 |
+| 1,501 | 45.27 | 5.49 | 6.53 |
+| 2,001 | 25.21 | 5.04 | 6.53 |
+| 2,501 | 24.79 | 4.80 | 6.40 |
+
+Over the 13 sampled updates (51, 151, 251, then every 250 to 2,501, and 2,549), the
+floor's long-run growth lies between 4.03 and 6.84 bits per update. Integrated by trapezoids
+it comes to about 15,200 bits to update 2,550, 6.0 per update, against the bound's 65,204.
+The bound's spikes, such as 45 bits at updates 1,501, 1,751 and 2,251, do not appear in the
+floor. The rows' central differences have relative asymmetry at most `2.4·10⁻³`. The floor
+itself needs each row's whole Hessian, 3,600 Hessian-vector products per row, which no
+kernel certificate can afford. A certificate would need a bound of exact block Jacobians,
+somewhere between the two columns.
+
 The capri-nano certificate of 467 updates started from 8,200 fractional bits, kept 63 GB of
 data and 83 GB of object files, and took 56 CPU-hours to check. Scaling its generator to
 65,000 bits gives about 5 TB of data for capri-micro: its chunks stop at four rows above 22,500
@@ -217,6 +248,7 @@ THREADS=8 cargo run --release -- growth 11 anneal:40,400,0.02,0.03 1e-14 100 > r
 THREADS=8 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 4000 > runs/radius-s11.csv
 BINDING=1 SCALES=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 2> runs/radius-s11-binding.txt
 for e in 1e-7 1e-6 1e-5 1e-4 1e-3; do EPS=$e cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550; done
+TIGHT=51,151,251,501,751,1001,1251,1501,1751,2001,2251,2501,2549 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 2550 > runs/tight-s11.csv
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

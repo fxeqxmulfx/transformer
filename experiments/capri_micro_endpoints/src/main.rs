@@ -7,6 +7,7 @@ mod model;
 mod radius;
 mod search;
 mod spectral;
+mod tight;
 
 use data::{Row, Sampler};
 use model::{SHAPE, VOCAB};
@@ -220,6 +221,9 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
     let (b1, b2, eps, decay) = (0.9f64, 0.98f64, adam_eps(), trial.wd);
     let n = radius::groups();
     let (mut rw, mut rm, mut rs) = (vec![1.0; n], vec![0.0; n], vec![0.0; n]);
+    // `TIGHT` lists updates at which to compare the bound with the per-row floor of `tight.rs`.
+    let tight_at: Vec<usize> =
+        std::env::var("TIGHT").map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect()).unwrap_or_default();
     let mut total = 0.0;
     println!("update,rate,log2_growth,total,least_denominator,forward,log2_gradient_radius");
     for step in 1..=until {
@@ -232,6 +236,7 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
                 );
             }
         }
+        let w0 = w.clone();
         let (_, g) = model::gradient(&w, &batch, threads(), false);
         let rate = trial.rate(step);
         let (f1, f2) = (1.0 - b1.powi(step as i32), 1.0 - b2.powi(step as i32));
@@ -247,6 +252,67 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
             least[b] = least[b].min(den);
             dir[b] = dir[b].max((m[k] / f1).abs() / den);
         }
+        let probe = tight_at.contains(&step).then(|| {
+            // The one-update growth of the radii from gradient radii `gr`, with the moments' radii
+            // at the steady state of a growth `γ` per update, solved for `γ`.
+            let factor = |gamma: f64, k: usize| {
+                (1.0 - b1) / (1.0 - b1 / gamma) / f1
+                    + dir[k] * ((1.0 - b2) / (1.0 - b2 / (gamma * gamma))).sqrt() / f2.sqrt()
+            };
+            let top = rw.iter().cloned().fold(0f64, f64::max);
+            let size = batch.len() as f64;
+            let one = |gr: &[f64]| -> (f64, usize) {
+                let (mut gamma, mut arg) = (f64::INFINITY, 0);
+                for _ in 0..30 {
+                    let next: Vec<f64> = (0..n)
+                        .map(|k| (1.0 - rate * decay) * rw[k] + rate * factor(gamma, k) * gr[k] / size / least[k])
+                        .collect();
+                    arg = (0..n).fold(0, |i, j| if next[j] > next[i] { j } else { i });
+                    gamma = (next[arg] / top).max(1.0);
+                }
+                (gamma.log2(), arg)
+            };
+            let (t, asymmetry) = tight::blocks(&w0, &batch, 1e-6);
+            let rows_bound: Vec<f64> = (0..n).map(|k| (0..n).map(|k2| t[k][k2] * rw[k2]).sum()).collect();
+            let low: Vec<f64> = bound.iter().zip(&rows_bound).map(|(a, c)| a.min(*c)).collect();
+            // The Perron root of the linear radius map of the per-row bound, solved the same way.
+            let mut gamma = f64::INFINITY;
+            for _ in 0..20 {
+                let mut x = rw.clone();
+                let mut root = 1.0;
+                for _ in 0..200 {
+                    let y: Vec<f64> = (0..n)
+                        .map(|k| {
+                            (1.0 - rate * decay) * x[k]
+                                + rate * factor(gamma, k) / size / least[k]
+                                    * (0..n).map(|k2| t[k][k2] * x[k2]).sum::<f64>()
+                        })
+                        .collect();
+                    root = y.iter().cloned().fold(0f64, f64::max) / x.iter().cloned().fold(0f64, f64::max);
+                    let s = y.iter().cloned().fold(0f64, f64::max);
+                    x = y.iter().map(|v| v / s).collect();
+                }
+                gamma = root.max(1.0);
+            }
+            let name = |k: usize| {
+                if k < VOCAB {
+                    format!("row {k}")
+                } else {
+                    format!("{} {}", if (k - VOCAB).is_multiple_of(2) { "up" } else { "down" }, (k - VOCAB) / 2)
+                }
+            };
+            let (cur, rows_one, low_one) = (one(&bound), one(&rows_bound), one(&low));
+            format!(
+                "{:.2},{:.2},{:.2},{:.2},{},{},{:.1e}",
+                cur.0,
+                rows_one.0,
+                low_one.0,
+                gamma.log2(),
+                name(cur.1),
+                name(rows_one.1),
+                asymmetry
+            )
+        });
         let before = rw.iter().cloned().fold(0f64, f64::max);
         for b in 0..n {
             let gb = bound[b] / batch.len() as f64;
@@ -272,6 +338,9 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
         rw.iter_mut().chain(&mut rm).chain(&mut rs).for_each(|x| *x /= after);
         let growth = (after / before).log2();
         total += growth;
+        if let Some(line) = probe {
+            println!("tight,{step},{growth:.2},{line}");
+        }
         if step % every == 0 || step == until {
             let low = least.iter().cloned().fold(f64::MAX, f64::min);
             let radius = bound.iter().fold(0f64, |a, &b| a.max(b)) / batch.len() as f64;
