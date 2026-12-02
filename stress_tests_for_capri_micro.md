@@ -55,9 +55,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-mixed` | 48 / 30.14 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,474/4,705) | 0/3 by epoch 1,000 (best 2,474/4,705) | 0/3 by epoch 1,000 (best 2,474/4,705) |
 | `arithmetic-mul` | 97 / 97 | Kernel miss | `χ` 100% | 3/3 at epochs 61, 56, 66 | 3/3 at epochs 119, 123, 102 | 1/3 at epochs —, —, 612 (seed 11 best 4,703/4,705, seed 17 best 4,695/4,705) |
 | `arithmetic-parity-cubic` | 97 / 96.90 | Kernel miss | — | 0/3 by epoch 1,000 (best 195/4,705) | 0/3 by epoch 1,000 (best 195/4,705) | 0/3 by epoch 1,000 (best 195/4,705) |
-| `arithmetic-parity-cubic-blind` | 97 / 53.64 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-perm-add` | 96 / 72.68 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-quadratic` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-parity-cubic-blind` | 97 / 53.64 | Kernel miss | — | 0/3 by epoch 1,000 (best 142/4,705) | 0/3 by epoch 1,000 (best 142/4,705) | 0/3 by epoch 1,000 (best 142/4,705) |
+| `arithmetic-perm-add` | 96 / 72.68 | Kernel miss | — | 3/3 at epochs 225, 187, 184 | 3/3 at epochs 930, 416, 553 | 0/3 by epoch 1,000 (best 4,687/4,705) |
+| `arithmetic-quadratic` | 97 / 97 | Kernel miss | — | 0/3 by epoch 1,000 (best 78/4,705) | 0/3 by epoch 1,000 (best 78/4,705) | 0/3 by epoch 1,000 (best 78/4,705) |
 | `arithmetic-quadratic-linear` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-random` | 97 / 70.16 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-square-product` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
