@@ -5828,6 +5828,40 @@ The spectral bounds, gate conditions and choice of coefficients for
 the actual seed-17 checkpoint have not been established.
 [Lean prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixMargin.lean)
 
+The reference shuffle preserves the training permutation. At frozen
+weights, summing the ten batch gradients with weights equal to their
+lengths gives exactly the full observed gradient sum. Let `G` denote
+the full training mean on one coordinate, `g_s` the short batch mean,
+`g_l` the mean of the nine long batches, and `m_in, m_out` the first
+moments at the epoch endpoints. Averaging the ten inserted first moments
+gives exactly
+`G + (87/970)(g_s − g_l) + (9/10)(m_in − m_out)`.
+The coefficient `87/970 = 1/10 − 48/4656` comes from weighting the short
+batch by its step count. The first-moment recurrence telescopes with
+`β₁/(1 − β₁) = 9`.
+
+For the actual native velocity, the preconditioned full gradient, the
+two corrections above and the decay are accompanied by the term from
+changing denominators. With reference divisor `D > 0`, this term uses
+the mean of `m_{k+1}(1/D_k − 1/D)`, where `D_k` includes both bias
+corrections, the second moment and epsilon. The average velocity is
+the prefix tangent obtained by giving those ten steps coefficient
+`1/10` and earlier steps coefficient zero.
+[Lean epoch balance](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenEpochBalance.lean)
+
+The batch sizes and betas alone permit even a reversed sign on every
+step. In a scalar gradient stream, let each long batch supply `+1` and
+the short batch supply `−20`. The sample-weighted mean is `76/97 > 0`.
+At parameter zero, one zero-rate insertion of `−20` gives the initial
+first moment `−2`. After up to nine positive batches it is at most
+`1 − 3(9/10)^9 < 0`, and the short batch returns it below `−2`.
+The bias correction and RMS denominator are positive at every step,
+so each native weight velocity is positive at these frozen weights.
+Every nonnegative combination of the velocities is nonnegative as
+well. This is a scalar prescribed-gradient example. The signs and
+correction magnitudes at the exact Capri Micro checkpoint remain open.
+[Lean scalar example](../src/Transformer/Rotate90/CapriMicro/DivisionEpochAlignmentExample.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
