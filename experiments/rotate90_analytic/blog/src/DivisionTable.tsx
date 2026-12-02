@@ -20,8 +20,6 @@ export function DivisionTable({ store }: { store: Store }) {
   const { numerator: a, denominator: b } = useStore(store, (state) => state.division);
   const { send } = store;
   const q = quotient(a, b);
-  const previous = a > 0 ? quotient(a - 1, b) : undefined;
-  const next = a < modulus - 1 ? quotient(a + 1, b) : undefined;
   const rows = windowAround(numerators, a);
   const columns = windowAround(denominators, b);
 
@@ -45,8 +43,8 @@ export function DivisionTable({ store }: { store: Store }) {
           </select>
         </label>
         <output className="division-equation">
-          <span>{a} / {b} ≡ <strong>{q}</strong> (mod 97)</span>
-          <small>{b} × {q} = {b * q} ≡ {a} (mod 97) · b⁻¹ = {inverses[b]}</small>
+          <span>{a} / {b} mod 97 = <strong>{q}</strong></span>
+          <small>{b} × {q} = {b * q} ≡ {a} (mod 97)</small>
         </output>
       </div>
       <table className="division-table">
@@ -77,11 +75,67 @@ export function DivisionTable({ store }: { store: Store }) {
           ))}
         </tbody>
       </table>
-      <p className="division-difference">
-        {previous === undefined || next === undefined
-          ? "The second difference uses two neighboring rows and is defined at a = 1 through 95."
-          : <>Second difference in column {b} at row {a} · <strong>{previous} + {next} − 2 × {q} = {previous + next - 2 * q}</strong></>}
-      </p>
     </div>
+  );
+}
+
+const rowTicks = [0, 24, 48, 72, 96];
+const columnTicks = [1, 24, 48, 72, 96];
+const traces = [49, 1].map((q) => ({
+  q,
+  rows: denominators.map((b) => (b * q) % modulus),
+}));
+
+export function DivisionTrace({ store }: { store: Store }) {
+  const b = useStore(store, (state) => state.divisionTraceColumn);
+
+  return (
+    <figure className="analysis-figure division-trace">
+      <figcaption>Where 49 and 1 appear</figcaption>
+      <div className="division-trace-plot" aria-hidden="true">
+        <span className="division-trace-row-axis">Row a</span>
+        <div className="division-trace-grid">
+          {rowTicks.map((a) => (
+            <span className="division-trace-row" key={a} style={{ gridRow: a + 1 }}>
+              <span>{a}</span>
+            </span>
+          ))}
+          {columnTicks.map((column) => (
+            <span className="division-trace-column" key={column} style={{ gridColumn: column }}>
+              <span>{column}</span>
+            </span>
+          ))}
+          <span className="division-trace-selected-column" style={{ gridColumn: b }} />
+          {traces.map(({ q, rows }) => rows.map((a, index) => (
+            <span
+              className="division-trace-point"
+              key={`${q}/${index + 1}`}
+              data-quotient={q}
+              data-selected={b === index + 1}
+              style={{ gridColumn: index + 1, gridRow: a + 1 }}
+            />
+          )))}
+        </div>
+        <span className="division-trace-column-axis">Column b</span>
+      </div>
+      <div className="analysis-controls division-trace-controls">
+        <label>
+          Inspect column b
+          <select value={b} onChange={(event) => store.send({
+            type: "set-division-trace-column", column: Number(event.currentTarget.value),
+          })}>
+            {denominators.map((column) => <option key={column} value={column}>{column}</option>)}
+          </select>
+        </label>
+        <output aria-live="polite" className="division-trace-readout">
+          {traces.map(({ q, rows }) => (
+            <span key={q}>
+              <i className="division-trace-point" data-quotient={q} aria-hidden="true" />
+              <span><strong>Row {rows[b - 1]}</strong> · {rows[b - 1]} ≡ {b} × {q} (mod 97)</span>
+            </span>
+          ))}
+        </output>
+      </div>
+    </figure>
   );
 }

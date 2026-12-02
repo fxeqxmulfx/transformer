@@ -26,6 +26,7 @@ export interface Article {
     readonly maskGrid?: boolean;
     readonly divisionTable?: boolean;
     readonly divisionProof?: boolean;
+    readonly divisionTrace?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;

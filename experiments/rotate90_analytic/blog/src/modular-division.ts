@@ -3,48 +3,79 @@ import type { Article } from "./articles.ts";
 export const modularDivision: Article = {
   id: "modular-division-mod-97",
   title: "a / b mod 97 = q",
-  lead: "Double a whole number and ask for a remainder of 1. That puzzle opens up a table of 9,312 answers.",
+  lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T08:53:35Z",
-  minutes: 4,
+  updatedAt: "2026-12-02T09:09:00Z",
+  minutes: 5,
   sections: [
     {
       title: "What goes in row 1, column 2?",
       paragraphs: [
-        "Pick a whole number from 0 to 96. Double it. Can you make the remainder after division by 97 equal to 1? The product could be 1 or 98 within this range. The even one is 98, so the number you want is 49.",
+        "Pick a whole number from 0 to 96 and double it. Can you make the remainder after division by 97 equal to 1?",
+        "The candidates run from 0 to 96, so their doubles range from 0 to 192. In that doubled range, the numbers with remainder 1 are 1 and 98. A double is even, so we want 98. Half of 98 is 49, which gives us 1 / 2 mod 97 = 49.",
         "Put 49 in row 1, column 2. The row tells us the remainder we want, the column tells us what to multiply by, and the cell holds the number that makes it work. Try row 3 in the same column. What would you add to 49 to make the doubled value rise by 2?",
+        "One more gives 50. Doubling it gives 100, which is 3 past 97. In the table, 3 / 2 mod 97 = 50.",
+        "In general, take a from 0 to 96 and b from 1 to 96. In a / b mod 97 = q, the quotient q is the representative from 0 to 96 that satisfies bq ≡ a (mod 97). Read that as “b times q is congruent to a modulo 97.” In other words, multiplying b by q and keeping the remainder after division by 97 gives a.",
+        "For the experiment shown in Figure 1 (left), Power et al. trained a transformer on half of the modulo-97 division dataset, using the same operand ranges as this table (see “Binary operations” in the appendix).",
       ],
       divisionTable: true,
-      closingParagraphs: [
-        "One more gives 50. Doubling it gives 100, which is 3 past 97. The table writes this as 3 / 2 mod 97 = 50. The equation bq ≡ a (mod 97) describes that check. Multiply the denominator b by the answer q and keep the remainder to get the numerator a.",
+      sources: [
+        {
+          label: "Power et al., Grokking: Generalization Beyond Overfitting on Small Algorithmic Datasets (PDF)",
+          href: "https://arxiv.org/pdf/2201.02177v1",
+        },
       ],
     },
     {
       title: "Why does each cell get one answer?",
       paragraphs: [
-        "Pick column 3 and imagine multiplying each candidate by 3, then keeping its remainder. Could two different candidates land on the same remainder? If they did, three times their difference would be a multiple of 97. Since 97 is prime and 3 shares no factor with it, the difference itself would have to be a multiple of 97. Two distinct numbers from 0 to 96 are too close together for that.",
-        "The same argument works for every column from 1 to 96. The 97 candidates land on 97 different remainders, so each remainder gets exactly one candidate. The candidate that lands on 1 is called the multiplicative inverse, written b⁻¹ for column b. In column 2 it is 49. Multiplying that candidate by the desired remainder a gives the general rule q = a · b⁻¹ mod 97. Take a times the inverse of b, then keep the remainder.",
-        "Column 0 would behave differently. Multiplying by zero always lands on zero, which gives all 97 candidates to row 0 and zero candidates to every other row. The usable table therefore has 97 rows and 96 columns, or 9,312 cells.",
-        "What would it take to check every one of those cells? For each row a and column b, try all 97 candidates q. Count a match whenever q × b leaves remainder a. The JavaScript prints ok if every cell gets exactly one match.",
+        "Pause at column 3. Can two different candidates give the same remainder when you multiply each by 3? Think about the difference between their products.",
+        "The products would have to differ by a multiple of 97. That difference is 3 times the gap between the candidates. Since 3 and 97 share no factor greater than 1, the gap would itself have to be a multiple of 97. Our candidates fit between 0 and 96, so the two could never be that far apart.",
+        "The same argument works in every column. Because 97 is prime, it shares no factor greater than 1 with any denominator from 1 through 96. Two distinct candidates differ by at least 1 and at most 96, so their gap cannot be a multiple of 97. That gives us 97 different remainders for 97 candidates. Every remainder gets exactly one.",
+        "The candidate that lands on 1 is called the multiplicative inverse of b, written b⁻¹. For b = 2, the inverse is 49, since 2 × 49 leaves remainder 1. Now take q = (a · b⁻¹) mod 97. That means multiply a by the inverse of b and keep the remainder. To check it, multiply back by b. The product has the same remainder as a · (b · b⁻¹), and the pair in parentheses leaves remainder 1. What remains is a.",
+        "Multiplying by zero always lands on zero. Column 0 would give all 97 candidates to row 0 and zero to every other row. With denominators 1 through 96, the table has 97 rows and 96 columns, or 9,312 cells.",
+      ],
+    },
+    {
+      title: "Can we count the solutions in JavaScript?",
+      paragraphs: [
+        "Start with row 3, column 2. At q = 49, the product 2 × 49 is 98, which leaves remainder 1. At q = 50, the product 2 × 50 is 100, which leaves remainder 3, so count one match. Keep going through q = 96 to count any other matches.",
+        "The loop does this for each numerator a and denominator b, testing all 97 candidates from q = 0 to q = 96. It counts how many satisfy bq ≡ a (mod 97). The table computes its displayed quotients using inverses. This count just uses multiplication and remainders.",
       ],
       divisionProof: true,
     },
     {
       title: "Why does column 2 zigzag?",
       paragraphs: [
-        "Read the first four entries in column 2. They are 0, 49, 1, 50. Try predicting the fifth. Every step adds 49 and keeps the remainder, so after 50 comes 2. Each column has its own fixed modular step, the inverse of its denominator.",
-        "The table is discrete. We can compare slopes using the ordinary integer order of the rows and entries. Going from 0 to 49 is a rise of 49. Going from 49 to 1 is a fall of 48. Subtract the first change from the second and you get −97, the second difference shown by the table at row 1. That is the same as adding the two neighbors and subtracting twice the middle value, 0 + 1 − 2 × 49. At row 2 the second difference is +97.",
-        "A discretely convex column would have slopes that stay level or increase, so all its second differences would be nonnegative. A concave column would have nonpositive second differences. Column 2 displays both signs in successive rows, which rules out both properties for the table on this integer grid.",
+        "Read the first four entries in column 2. They are 0, 49, 1, 50. Can you predict the fifth?",
+        "Each step adds 49 and keeps the remainder. After 50 comes 2, since 50 + 49 is 99, two past 97. Each column has its own fixed step modulo 97, the inverse of its denominator.",
+        "Now picture those entries as ordinary integer heights. At row 1 you come in with a rise of 49 and go out with a fall of 48. Subtract the incoming change from the outgoing change and you get −48 − 49 = −97. This change in slope is called the second difference. You can also get it by adding the neighboring heights and subtracting twice the middle height, as in 0 + 1 − 2 × 49.",
+        "What happens at row 2? Use the neighboring heights on either side of 1 and compare your answer with the one under 49.",
+      ],
+      table: {
+        caption: "Column 2, comparing the second differences at rows 1 and 2",
+        headings: ["Row a", "0", "1", "2", "3"],
+        rows: [
+          ["a / 2 mod 97", "0", "49", "1", "50"],
+          ["Second difference", "—", "−97", "+97", "—"],
+        ],
+      },
+      closingParagraphs: [
+        "At row 2 the incoming change is −48 and the outgoing change is +49, so the second difference is +97. For these ordinary integer heights, a discretely convex column would have only nonnegative second differences. A discretely concave column would have only nonpositive ones. Column 2 has both signs, which rules out both properties for its displayed heights.",
       ],
     },
     {
       title: "Follow all the cells that say 49",
       paragraphs: [
         "Start again at row 1, column 2. Now double both coordinates to get row 2, column 4. What happens to the answer? Four times 49 is 196, which is 2 past twice 97. The cell still says 49.",
-        "There is one such cell in every column. If you want the answer q in column b, choose the row given by the remainder of b × q. There are 96 columns, so every answer occurs exactly 96 times. Multiplying both coordinates by any nonzero residue preserves the answer for the same reason doubling did. It multiplies both sides of the equation bq ≡ a by the same number.",
+        "There is one such cell in every column. If you want the answer q in column b, choose the row a given by a ≡ bq (mod 97). In other words, multiply b by the answer you want and use the remainder as the row number. There are 96 columns, so every answer occurs exactly 96 times. You can also multiply both coordinates by any nonzero residue and keep the answer, since you multiply both sides of the congruence by the same number.",
         "You can also read across. Every nonzero row contains each nonzero answer once, since taking the inverse of each denominator and then multiplying by the row number permutes the nonzero residues. Row 0 contains only zeros.",
-        "Try tracing a different answer, such as 1. Its cells form the diagonal where row and column agree. The 49s wrap around the table, following the same multiplication rule one column at a time.",
+        "Follow the 49s across all 96 columns. How does their path compare with the 1s, which lie on the diagonal where row and column agree? Pick a column to see which two rows carry the marks.",
+      ],
+      divisionTrace: true,
+      closingParagraphs: [
+        "The 49s jump by 49 rows from one column to the next, wrapping at 97. Now follow every other column. Two steps add 98, so you move down a single row. That is where the two diagonal bands of 49s come from.",
       ],
     },
   ],

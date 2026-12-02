@@ -66,11 +66,19 @@ describe("article figures", () => {
     expect(selected.maskGrid).toBe(initial.maskGrid);
   });
 
+  it("selects a trace column independently of the opening table", () => {
+    const initial = initialState(division);
+    expect(initial.divisionTraceColumn).toBe(2);
+    const selected = transition(initial, { type: "set-division-trace-column", column: 96 });
+    expect(selected.divisionTraceColumn).toBe(96);
+    expect(selected.division).toBe(initial.division);
+  });
+
   it("runs the division proof on demand and leaves the table selection intact", () => {
     const initial = initialState(division);
     const checked = transition(initial, { type: "run-division-proof" });
     expect(initial.divisionProofResult).toBeNull();
-    expect(checked.divisionProofResult).toBe("ok");
+    expect(checked.divisionProofResult).toBe("Each of the 9,312 operand pairs has exactly one solution.");
     expect(checked.division).toBe(initial.division);
   });
 

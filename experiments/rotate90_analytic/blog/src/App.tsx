@@ -5,7 +5,7 @@ import type { Article, Topic } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
 import type { Filter, Send } from "./core.ts";
 import { DivisionProof } from "./DivisionProof.tsx";
-import { DivisionTable } from "./DivisionTable.tsx";
+import { DivisionTable, DivisionTrace } from "./DivisionTable.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
 import { ResidualComparison } from "./ResidualScale.tsx";
 import type { Store } from "./store.ts";
@@ -121,6 +121,7 @@ function Reader({ article, store }: { article: Article; store: Store }) {
             {section.maskGrid && <MaskGrid store={store} />}
             {section.divisionTable && <DivisionTable store={store} />}
             {section.divisionProof && <DivisionProof store={store} />}
+            {section.divisionTrace && <DivisionTrace store={store} />}
             {section.residualComparison && <ResidualComparison kind={section.residualComparison} store={store} />}
             {section.closingParagraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             {section.sources?.map(({ label, href }) => (

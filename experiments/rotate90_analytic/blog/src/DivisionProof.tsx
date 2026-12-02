@@ -9,7 +9,7 @@ export function DivisionProof({ store }: { store: Store }) {
 
   return (
     <div className="analysis-figure division-proof">
-      <pre tabIndex={0} aria-label="JavaScript proof"><code>{code}</code></pre>
+      <pre tabIndex={0} aria-label="JavaScript check"><code>{code}</code></pre>
       <div className="analysis-controls">
         <button type="button" onClick={() => store.send({ type: "run-division-proof" })}>
           Run JavaScript
