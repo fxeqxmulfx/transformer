@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { maskForLayout } from "./core.ts";
@@ -42,6 +43,7 @@ function ModelGraph({ bits, depth, send }: {
   depth: SweepDepth;
   send: Send;
 }) {
+  const scaleLabelId = useId();
   const channels = `${width} channels`;
   const projection = `${width} → ${width}`;
   const unitGain = Boolean(bits & noResidualGain);
@@ -101,9 +103,12 @@ function ModelGraph({ bits, depth, send }: {
             <Operation dimensions={projection}>Down projection</Operation>
             {norm(downOutputNorm, "After Down, before scaling")}
             <button className="mask-node mask-norm mask-gain" type="button"
-              aria-label="Scale residual update" aria-pressed={!unitGain}
+              aria-labelledby={scaleLabelId} aria-pressed={!unitGain}
               onClick={() => send({ type: "toggle-mask-bit", bits: noResidualGain })}>
-              <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{channels}</small></span>
+              <span>
+                <span id={scaleLabelId}>Scale by 1/√(2 × {depth})</span>
+                <small className="mask-dimensions">{channels}</small>
+              </span>
               <span className="mask-node-control"><code>{noResidualGain} {unitGain ? "on" : "off"}</code><i aria-hidden="true" /></span>
             </button>
             {norm(afterResidualGain, "After residual scaling")}
