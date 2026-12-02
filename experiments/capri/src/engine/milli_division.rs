@@ -1,5 +1,9 @@
-//! Factorial ablation of the three residual RMSNorm sites in Capri-Milli attention.
-use super::{Engine, Result, RotaryContext, Shape};
+//! Factorial ablation of five RMSNorm sites in Capri-Milli attention.
+mod legacy;
+
+use super::{
+    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_ATTENTION_MASKS, Result, RotaryContext, Shape,
+};
 use crate::random::Random;
 use kernite_cuda::{Cuda, Stream};
 use serde_json::json;
@@ -20,7 +24,8 @@ type Example = [u32; 3];
 /// The grid's depths, seeds and attention norm masks.
 const DEPTHS: [usize; 3] = [32, 64, 128];
 const SEEDS: [u32; 3] = [11, 17, 23];
-const MASKS: u8 = 8;
+
+pub(crate) use legacy::collect;
 
 fn split(seed: u32) -> (Vec<Example>, Vec<Example>) {
     let mut data: Vec<_> = (1..MODULUS)
@@ -134,22 +139,34 @@ pub(crate) fn run(
     )
 }
 
-/// Runs the 72 cases of the grid in `out`, `workers` at once, each on a stream apart of its
+fn grid_cases() -> impl Iterator<Item = Case> {
+    DEPTHS.iter().rev().flat_map(|&depth| {
+        SEEDS.iter().flat_map(move |&seed| {
+            (0..MILLI_ATTENTION_MASKS).map(move |mask| Case { mask, depth, seed })
+        })
+    })
+}
+
+/// Runs the grid in `out`, `workers` at once, each on a stream apart of its
 /// worker thread. A case's curve and summary go to its directory, and its log beside it.
 /// The deepest cases go first, so that the last to start are the shortest.
-pub(crate) fn run_grid(out: &Path, budget: u32, peak_rate: f32, workers: usize) -> Result<()> {
+pub(crate) fn run_grid(
+    out: &Path,
+    budget: u32,
+    peak_rate: f32,
+    workers: usize,
+    reuse: Option<&Path>,
+) -> Result<()> {
     check(budget, peak_rate)?;
     if workers == 0 {
         return Err("expected at least one worker".into());
     }
-    let cases: Vec<_> = DEPTHS
-        .iter()
-        .rev()
-        .flat_map(|&depth| {
-            SEEDS
-                .iter()
-                .flat_map(move |&seed| (0..MASKS).map(move |mask| Case { mask, depth, seed }))
-        })
+    if let Some(source) = reuse {
+        legacy::prepare(out, source, budget, peak_rate)?;
+        collect(out)?;
+    }
+    let cases: Vec<_> = grid_cases()
+        .filter(|case| reuse.is_none() || !legacy::covers(case.mask))
         .collect();
     let next = AtomicUsize::new(0);
     let failures = AtomicUsize::new(0);
@@ -186,9 +203,15 @@ pub(crate) fn run_grid(out: &Path, budget: u32, peak_rate: f32, workers: usize) 
             });
         }
     });
-    match failures.into_inner() {
-        0 => Ok(()),
-        failed => Err(format!("{failed} runs failed").into()),
+    let pending = if reuse.is_some() { collect(out)? } else { 0 };
+    match (failures.into_inner(), pending) {
+        (0, 0) => Ok(()),
+        (0, pending) => Err(format!(
+            "{pending} legacy cases still pending. Run capri milli-division-collect {} to retry collection.",
+            out.display()
+        )
+        .into()),
+        (failed, _) => Err(format!("{failed} runs failed").into()),
     }
 }
 
@@ -291,7 +314,8 @@ fn train(
         }
     }
     let result = json!({
-        "mask": mask, "depth": depth, "seed": seed, "budget": budget, "peak_rate": peak_rate,
+        "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
+        "seed": seed, "budget": budget, "peak_rate": peak_rate,
         "status": status, "step": steps, "first_perfect": first_perfect,
         "best_correct": best, "last_correct": last, "held_out": held_out.len(),
         "seconds": started.elapsed().as_secs_f64(), "gpu": engine.gpu(),

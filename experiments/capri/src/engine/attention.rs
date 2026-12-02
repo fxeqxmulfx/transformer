@@ -56,7 +56,7 @@ pub(super) struct Attention {
     heads: usize,
     head_width: usize,
     position: Position,
-    pub(super) qk_norm: bool,
+    pub(super) qk_norm: [bool; 2],
     pub(super) ssmax: bool,
 }
 
@@ -101,7 +101,7 @@ impl Attention {
         shape: &Shape,
         position: Position,
         visible: Option<&[Vec<usize>]>,
-        qk_norm: bool,
+        qk_norm: [bool; 2],
         ssmax: bool,
     ) -> Result<Self> {
         if visible.is_some() && position == Position::InklingBias {
@@ -140,6 +140,11 @@ impl Attention {
             qk_norm,
             ssmax,
         })
+    }
+
+    fn norm_parts(&self) -> u32 {
+        let [query, key] = self.qk_norm;
+        u32::from(query) | (u32::from(key) << 1)
     }
 
     fn check_visibility(&self, length: usize) -> Result<()> {
@@ -232,7 +237,8 @@ impl Attention {
         let h = heads as u32;
         let length = batch.length as u32;
         let relative = self.relative_forward.as_ref().zip(bias);
-        let normalized = if !self.qk_norm {
+        let norm_parts = self.norm_parts();
+        let normalized = if norm_parts == 0 {
             trace.qkv.ptr()
         } else if relative.is_some() {
             trace.rotated.ptr()
@@ -243,13 +249,14 @@ impl Attention {
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    if self.qk_norm {
+                    if norm_parts != 0 {
                         self.qk.norm::<$d>(
                             launch(3 * total_heads),
                             normalized,
                             trace.qkv.ptr(),
                             h,
                             (3 * total_heads) as u32,
+                            norm_parts,
                         )?;
                     }
                     if relative.is_none() {
@@ -347,6 +354,7 @@ impl Attention {
         let length = batch.length as u32;
         let run = Grid::new(total_heads.div_ceil(packed) as u32, 128);
         let norm = Grid::new((total_heads * 3 / (packed / 4)) as u32, 32);
+        let norm_parts = self.norm_parts();
         // SAFETY: backward uses the same launch layout and buffers as forward, and
         // the shared alpha gradient is initialized by the first reverse layer.
         macro_rules! compute {
@@ -420,7 +428,7 @@ impl Attention {
                             u32::from(reset),
                         )?;
                     }
-                    let rotate_output = if self.qk_norm {
+                    let rotate_output = if norm_parts != 0 {
                         self.normalized_grad.ptr()
                     } else {
                         dx
@@ -440,9 +448,10 @@ impl Attention {
                         )?;
                         rotate_output
                     };
-                    if self.qk_norm {
-                        self.qk
-                            .norm_backward::<$d>(norm, dx, trace.qkv.ptr(), normalized, h)?;
+                    if norm_parts != 0 {
+                        self.qk.norm_backward::<$d>(
+                            norm, dx, trace.qkv.ptr(), normalized, h, norm_parts,
+                        )?;
                     }
                 }
             };

@@ -216,7 +216,7 @@ position, scaled by `1 / sqrt(2 * layers)`.
 ### Attention normalization on division modulo 97
 
 Where does RMSNorm help when a separate attention write is added to the
-Capri-Norm FFN? The division grid crosses three switches. A mask sets
+Capri-Norm FFN? The division grid crosses five switches. A mask sets
 any combination of the following bits.
 
 | Bit | RMSNorm location |
@@ -224,9 +224,11 @@ any combination of the following bits.
 | 1 | On the input to the Q, K and V projections, with the skip unchanged |
 | 2 | On the output of the attention projection, before the depth gain |
 | 4 | On the sum of the attention write and the skip, before the FFN |
+| 8 | On each projected query head, before LeRoPE |
+| 16 | On each projected key head, before LeRoPE |
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
-and no replay. Q/K RMSNorm, SSMax and 1D LeRoPE are enabled in all arms.
+and no replay. SSMax and 1D LeRoPE are enabled in all arms.
 The two-token input is `[a, b]`. Only the final token predicts the quotient.
 Each seed (11, 17, 23) shuffles the 9,312 divisions and splits them evenly.
 The train split, held-out split, minibatch order and initial weights are
@@ -236,8 +238,9 @@ native random stream. An epoch consumes nine batches of 512 and one of 48.
 The attention extension of [Capri-Initialization](../../src/Transformer/CapriInitialization/Law.lean)
 draws every Q, K, V and output-projection weight independently from a
 centered Gaussian with variance `1 / width`. The SSMax scales start at
-one and the LeRoPE log-frequency offsets at zero. Mask zero is the
-control with this same initialization and all three new sites disabled.
+one and the LeRoPE log-frequency offsets at zero. Mask 24 keeps Q and K
+normalization and disables the other three sites. It is the control from
+the original grid. Mask zero disables all five sites.
 
 The FP32 runs use AdamW with betas 0.9 and 0.98, epsilon `1e-8`, weight
 decay `1e-4` and ten updates of linear warmup to a constant rate.
@@ -248,20 +251,38 @@ initialization, every ten updates, and at the budget if needed. Stop on
 The run directory contains the curve and a JSON summary per case, with
 the best accuracy, first perfect step and stopping reason.
 
-From the repository root, run the entire 72-case grid in a fresh directory.
+From the repository root, run the entire 288-case grid in a fresh directory.
 
 ```bash
 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms 1000 0.01
 ```
 
+The original 72-case grid always normalized Q and K. Its masks 0–7 map to
+24–31 by adding 24. Reuse the original run with the same update budget and
+learning rate, even while it is training.
+
+```bash
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms-qk-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
+```
+
+This trains the 216 remaining cases. It copies completed legacy cases at
+the beginning and end, with the new mask and the original binary checksum
+in each copied summary. Curves and logs are copied verbatim. The following
+command collects newly completed legacy cases while either grid is running
+or after training ends.
+
+```bash
+cd experiments/capri
+target/release/capri milli-division-collect runs/milli-division-norms-qk-10k
+```
+
 One process trains four cases at once, each on its own CUDA stream; an
 optional fourth argument sets how many. The deepest cases start first.
-Each case keeps its own weights, batches and kernels, so its curve is
-the same bit for bit as when it runs alone; we checked all 72 at 60
-updates with one, two, four and eight workers. The `seconds` column is
-wall time while the GPU is shared. At 60 updates the grid took 143 s
-with one worker, 88 s with two, 84 s with four and 80 s with eight,
-one run each.
+Each case keeps its own weights, batches and kernels. For the original 72
+cases, we verified that the metric columns were bitwise identical at 60
+updates with one, two, four and eight workers. The `seconds` column is wall
+time while the GPU is shared. Those four runs took 143 s, 88 s, 84 s and
+80 s respectively.
 
 ### Retrieval and replay ablations
 

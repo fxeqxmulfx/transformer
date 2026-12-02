@@ -34,6 +34,10 @@ const SQUARE_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms9
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
+const MILLI_QUERY_NORM: u8 = 8;
+const MILLI_KEY_NORM: u8 = 16;
+const MILLI_ATTENTION_MASK_BITS: u8 = 5;
+const MILLI_ATTENTION_MASKS: u8 = 1 << MILLI_ATTENTION_MASK_BITS;
 
 #[derive(Clone, Copy)]
 enum RotaryContext<'a, const D: usize = 2> {
@@ -441,21 +445,26 @@ impl Engine {
             seed,
             position,
             visible,
-            Some((qk_norm, ssmax)),
+            Some(([qk_norm; 2], ssmax)),
             false,
         )
     }
 
     fn milli_attention_norms(shape: Shape, seed: u32, mask: u8) -> Result<Self> {
-        if mask > 7 {
-            return Err("expected attention norm mask 0 through 7".into());
+        if mask >= MILLI_ATTENTION_MASKS {
+            return Err(format!(
+                "expected attention norm mask 0 through {}",
+                MILLI_ATTENTION_MASKS - 1
+            )
+            .into());
         }
+        let qk_norm = [mask & MILLI_QUERY_NORM != 0, mask & MILLI_KEY_NORM != 0];
         let mut engine = Self::build(
             shape,
             seed,
             Position::LeRope,
             None,
-            Some((true, true)),
+            Some((qk_norm, true)),
             true,
         )?;
         let norm_buffer = |bit| {
@@ -476,7 +485,7 @@ impl Engine {
         seed: u32,
         position: Position,
         visible: Option<&[Vec<usize>]>,
-        milli: Option<(bool, bool)>,
+        milli: Option<([bool; 2], bool)>,
         attention_fan_in: bool,
     ) -> Result<Self> {
         shape.validate()?;
@@ -493,7 +502,7 @@ impl Engine {
             milli.is_some(),
             attention_fan_in,
         )?;
-        let (qk_norm, ssmax) = milli.unwrap_or((true, true));
+        let (qk_norm, ssmax) = milli.unwrap_or(([true; 2], true));
         Ok(Self {
             config: shape,
             logits: cuda.alloc(logits)?,

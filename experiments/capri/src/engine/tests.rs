@@ -275,9 +275,9 @@ fn reference_with_geometry<const D: usize>(
                 })
                 .collect();
             for (t, row) in qkv.iter_mut().enumerate() {
-                for q_or_k in row[..2 * width].chunks_exact_mut(d) {
-                    if engine.attention.qk_norm {
-                        rms(q_or_k, f64::from(f32::EPSILON));
+                for (part, head) in row[..2 * width].chunks_exact_mut(d).enumerate() {
+                    if engine.attention.qk_norm[part / c.heads] {
+                        rms(head, f64::from(f32::EPSILON));
                     }
                     for b in 0..bands {
                         let frequency = if biases.is_some()
@@ -292,9 +292,9 @@ fn reference_with_geometry<const D: usize>(
                         let coordinate =
                             points.map_or(t as f64, |points| f64::from(points[t][b % D]));
                         let (sin, cos) = (coordinate * frequency).sin_cos();
-                        let (a, z) = (q_or_k[b], q_or_k[b + bands]);
-                        q_or_k[b] = a * cos - z * sin;
-                        q_or_k[b + bands] = a * sin + z * cos;
+                        let (a, z) = (head[b], head[b + bands]);
+                        head[b] = a * cos - z * sin;
+                        head[b + bands] = a * sin + z * cos;
                     }
                 }
             }
@@ -405,7 +405,7 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
         (Position::Absolute, true, true, None, None),
     ]
     .into_iter()
-    .chain((0..8).map(|bits| (Position::LeRope, true, true, None, Some(bits))));
+    .chain((0..32).map(|bits| (Position::LeRope, true, true, None, Some(bits))));
     let mut shared_initialization = None;
     for (position, qk_norm, ssmax, visibility, norms) in cases {
         let mut engine = if let Some(bits) = norms {
@@ -417,6 +417,10 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
         } else {
             Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?
         };
+        assert_eq!(
+            engine.attention.qk_norm,
+            norms.map_or([qk_norm; 2], |bits| [bits & 8 != 0, bits & 16 != 0]),
+        );
         let weights = engine.weights()?;
         if norms.is_some() {
             assert_eq!(

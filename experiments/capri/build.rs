@@ -3,6 +3,51 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 const REVISION: &str = "5a37c515639f23037d191b0659a5a0853984328d";
 
+fn replace(source: &str, needle: &str, with: &str) -> String {
+    assert_eq!(
+        source.matches(needle).count(),
+        1,
+        "expected one match for {needle}"
+    );
+    source.replace(needle, with)
+}
+
+// Keep the pinned RMS arithmetic and adjoint, with an identity path for each
+// disabled projection. The packed parts are Q, K and V, in that order.
+fn with_qk_norm_parts(source: &str) -> String {
+    let mut source = replace(
+        source,
+        "    fn norm_forward_sum",
+        r#"    fn skip_head_norm(skip: pred, part: u32, norm_parts: u32) {
+        let bit: u32;
+        shr.u32(bit, norm_parts, part);
+        and.b32(bit, bit, 1);
+        setp.eq.u32(skip, bit, 0);
+    }
+
+    fn norm_forward_sum"#,
+    );
+    for last_argument in ["head_count", "heads"] {
+        let end = "\n    ) {\n        let (block, lane, part, at, col):";
+        source = replace(
+            &source,
+            &format!("        {last_argument}: u32,{end}"),
+            &format!("        {last_argument}: u32,\n        norm_parts: u32,{end}"),
+        );
+    }
+    for identity in [
+        "\n        if value {\n            mov.f32(s, 1.0);",
+        "\n            if value {\n                mov.f32(tangent, g[j]);",
+    ] {
+        source = replace(
+            &source,
+            &format!("setp.eq.u32(value, part, 2);{identity}"),
+            &format!("skip_head_norm(value, part, norm_parts);{identity}"),
+        );
+    }
+    source
+}
+
 fn main() {
     let root = PathBuf::from("../../.lake/reproduction/gpt")
         .canonicalize()
@@ -33,7 +78,7 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut modules = String::new();
     for (directory, names) in [
-        (&rotary, "attention base_ops rotary stable_loss"),
+        (&rotary, "base_ops rotary stable_loss"),
         (&suite, "blake data gemm metrics pcg random"),
     ] {
         for name in names.split_whitespace() {
@@ -44,16 +89,21 @@ fn main() {
             ));
         }
     }
+    let attention = rotary.join("attention.rs");
+    println!("cargo:rerun-if-changed={}", attention.display());
+    let source = fs::read_to_string(attention).unwrap();
+    let path = out.join("attention.rs");
+    fs::write(&path, with_qk_norm_parts(&source)).unwrap();
+    modules.push_str(&format!(
+        "#[allow(dead_code, clippy::all)] #[path={path:?}] mod attention;\n"
+    ));
+
     // Specialize the pinned causal kernel at its pre-softmax score store.
     // Its masking, precision, and value sum stay identical to the RoPE arm.
     for name in ["ordinary_forward.rs", "ordinary_attention.rs"] {
         println!("cargo:rerun-if-changed={}", rotary.join(name).display());
     }
     let source = fs::read_to_string(rotary.join("ordinary_forward.rs")).unwrap();
-    let replace = |source: &str, needle: &str, with: &str| {
-        assert_eq!(source.matches(needle).count(), 1);
-        source.replace(needle, with)
-    };
     let biased = replace(
         &source,
         "        head_count: u32,",
