@@ -5994,6 +5994,21 @@ coordinates. For the exact seed-17 checkpoint the starting bounds,
 active slope tests and the gate conditions still need proofs.
 [Lean batch continuity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
 
+For a positive-rate prefix, the closed-gate condition can be checked
+on only the approached side. Let `u_k = Σ_{j<k} α_j V_j` be the
+weight tangent just before the batch at update `k`, with the scheduled
+frozen directions `V_j`. At a tied gate with nonzero incoming
+cotangent, a strictly negative preactivation tangent along `u_k`
+keeps the gate closed for sufficiently small positive scales.
+Continuity of the gradient from that side preserves the retained
+moment limit at the next update. Induction over batches then gives
+the same prefix tangent formula even when continuity in the full
+weight neighborhood is unavailable. The inward criterion uses this
+right tangent. A tied gate with zero preactivation slope can still
+be handled by the neighborhood condition or by the zero-cotangent
+test.
+[Lean right prefix criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRightPrefix.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with

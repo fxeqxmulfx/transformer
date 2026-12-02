@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.BlockRightTangent
+public import Transformer.Rotate90.CapriMicro.RowAdjointContinuity
 
 /-!
 # Right derivative of the tied mask-675 logits
@@ -92,6 +93,32 @@ private theorem hasDerivWithinAt_hidden_right {w : ℝ → Weights pairs ffnWidt
   simpa only [hidden_eq_fold, layers, List.ofFn_eq_map, hiddenRightTangent,
     projectedBlock_firstTwelve_eq] using h
 
+/-- The right tangent of the Up preactivation at a stored layer.
+Only the preceding blocks and the selected Up matrix contribute. -/
+noncomputable def reluPreactivationRightTangent (w dw : Weights pairs ffnWidth depth)
+    (a b : Token) (j : Fin (depth : ℕ)) (i : Inner ffnWidth) : ℝ :=
+  let dx := stackRightTangent (residualGain depth)
+    ((List.ofFn fun k => (layer w k, layer dw k)).take j.val)
+    (tiedInput (rows w) a b) (tiedInput (rowsRightTangent w dw) a b)
+  dense (layer w j).up dx i + dense (layer dw j).up (layerInput w a b j) i
+
+theorem hasDerivWithinAt_reluPreactivation_right {w : ℝ → Weights pairs ffnWidth depth}
+    {dw : Weights pairs ffnWidth depth} {p : ℝ}
+    (hw : ∀ k, HasDerivWithinAt (fun t => w t k) (dw k) (Ioi p) p)
+    (a b : Token) (j : Fin (depth : ℕ)) (i : Inner ffnWidth) :
+    HasDerivWithinAt (fun t => reluPreactivation (w t) a b j i)
+      (reluPreactivationRightTangent (w p) dw a b j i) (Ioi p) p := by
+  let dx := stackRightTangent (residualGain depth)
+    ((List.ofFn fun k => (layer (w p) k, layer dw k)).take j.val)
+    (tiedInput (rows (w p)) a b) (tiedInput (rowsRightTangent (w p) dw) a b)
+  have hx (c : Channel pairs) : HasDerivWithinAt (fun t => layerInput (w t) a b j c)
+      (dx c) (Ioi p) p := by
+    have ht := hasDerivWithinAt_layerFold_right hw ((List.finRange _).take j.val)
+      (hasDerivWithinAt_tiedInput a b (hasDerivWithinAt_rows_right hw)) c
+    simpa only [layerInput, stackState, layers, dx, List.ofFn_eq_map, List.map_take] using ht
+  exact hasDerivWithinAt_dense (A := fun t => (layer (w t) j).up) (dA := (layer dw j).up)
+    (fun c k => hw (.inr (j, .inl (c, k)))) hx i
+
 /-- The forward logits have the stated right derivative along any weight
 curve with the specified coordinate tangents, even when a ReLU ties. -/
 theorem hasDerivWithinAt_logits_right {w : ℝ → Weights pairs ffnWidth depth}
@@ -104,5 +131,8 @@ theorem hasDerivWithinAt_logits_right {w : ℝ → Weights pairs ffnWidth depth}
 
 example (w : Weights 8 16 4) := hasDerivWithinAt_logits_right (w := fun _ => w)
   (dw := fun _  => 0) (p := 0) (fun k => hasDerivWithinAt_const 0 (Ioi 0) (w k)) 0 1 0
+
+example (w : Weights 8 16 4) := hasDerivWithinAt_reluPreactivation_right (w := fun _ => w)
+  (dw := 0) (p := 0) (fun k => hasDerivWithinAt_const 0 (Ioi 0) (w k)) 0 1 0 0
 
 end Transformer.Rotate90.CapriMicro.CapriNorm

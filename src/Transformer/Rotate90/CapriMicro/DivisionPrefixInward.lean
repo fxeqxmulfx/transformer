@@ -2,6 +2,7 @@ module
 
 public import Transformer.Rotate90.CapriMicro.DivisionSpectralTangent
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenSquareDispersion
+public import Transformer.Rotate90.CapriMicro.DivisionAdamWRightPrefix
 
 /-!
 # A robust inward direction for the native division continuation
@@ -44,13 +45,14 @@ theorem abs_divisionAdamWPrefixVelocity_epochs_sub_le (epochs : ℕ) (hE : 0 < e
 
 /-- Analytic conditions on the starting point and an approximate tangent
 suffice for all three strict budgets on the actual AdamW limit. The
-matching alignment bounds every completion. The batches after the
-first may contain ReLU ties with stable pullbacks. -/
+matching alignment bounds every completion. A tied gate may stay
+closed along the preceding right tangent. -/
 theorem division_adamW_limit_of_prefix_inward (χ : MulChar (ZMod 97) ℂ)
     (hχ : Function.Injective χ) (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
     (coeff : ℕ → ℝ) (n : ℕ) (hc : ∀ k < n, 0 ≤ coeff k)
-    (hgate : ∀ k < n, 0 < k → divisionBatchReLUPullbacksStable
-      (divisionAdamWFrozenState 0).weights (divisionAdamWFrozenSample k).2)
+    (hgate : ∀ k < n, 0 < k → divisionBatchReLUPullbacksStableAlongTangent
+      (divisionAdamWFrozenState 0).weights (divisionAdamWPrefixVelocity coeff k)
+      (divisionAdamWFrozenSample k).2)
     (r : Fin 96 ↪ Token) (hrow : ∀ b, r b ≠ 0) (ρ : ℝ) (hρ : |ρ - 1| ≤ 1 / 100)
     (v e : Weights 8 16 4) (he : ∀ i, |divisionAdamWPrefixVelocity coeff n i - v i| ≤ e i) :
     let w₀ := (divisionAdamWFrozenState 0).weights
@@ -101,11 +103,10 @@ theorem division_adamW_limit_of_prefix_inward (χ : MulChar (ZMod 97) ℂ)
       0 < divisionCorrectLogitGapTangent w₀ u cell q := by
     have hErr := (abs_le.mp (abs_divisionCorrectLogitGapTangent_sub_le w₀ u v e he cell q)).1
     linarith only [hErr, hgap cell hcell q hq h]
-  obtain ⟨path, hpath, hzero, hpos, hd⟩ := divisionAdamW_exists_positive_prefix_tangent coeff n hc
-    (fun k hk hk₀ => continuousAt_divisionBatchGradient_of_stable_relu _ (hgate k hk hk₀))
+  obtain ⟨path, hpath, hzero, hpos, hd⟩ := divisionAdamW_exists_positive_prefix_right_tangent coeff n hc hgate
   have hes := eventually_division_strictBounds_of_inward χ observed r ρ hseen hrow
     (divisionObserved_card_le _) hρ (weights := fun t => (path t n).weights)
-    (fun i => (hd i).hasDerivWithinAt)
+    hd
     (by simpa only [hzero] using hweak) (by simpa only [hzero] using hg')
     (by simpa only [hzero] using ha) (by simpa only [hzero] using hf)
     (by simpa only [hzero] using ha') (by simpa only [hzero] using hf')

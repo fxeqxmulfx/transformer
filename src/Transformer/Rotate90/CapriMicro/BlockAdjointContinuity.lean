@@ -17,63 +17,60 @@ or when the gate stays closed in a neighborhood.
 
 namespace Transformer.Rotate90.CapriMicro.CapriNorm
 
-open Filter Landscape.Neural Scale
+open Filter Set Landscape.Neural Scale
 open CapriMini (epsilon)
 open CapriMini.Paired (denseAdjoint reluTangent rmsTangent)
 open scoped Topology
 
 /-- A dense transpose applied to a cotangent is continuous in the two inputs. -/
-theorem continuousAt_denseAdjoint {α C H : Type*} [TopologicalSpace α] [Fintype H]
-    {A : α → C → H → ℝ} {u : α → H → ℝ} {p : α}
-    (hA : Continuous A) (hu : ContinuousAt u p) :
-    ContinuousAt (fun x => denseAdjoint (A x) (u x)) p := by
-  apply continuousAt_pi.mpr
+theorem continuousWithinAt_denseAdjoint {α C H : Type*} [TopologicalSpace α] [Fintype H]
+    {A : α → C → H → ℝ} {u : α → H → ℝ} {p : α} {s : Set α}
+    (hA : Continuous A) (hu : ContinuousWithinAt u s p) :
+    ContinuousWithinAt (fun x => denseAdjoint (A x) (u x)) s p := by
+  apply continuousWithinAt_pi.mpr
   intro i
   unfold denseAdjoint
   exact tendsto_finsetSum Finset.univ fun j _ =>
-    (((continuous_apply j).comp ((continuous_apply i).comp hA)).continuousAt).mul
-      (continuousAt_pi.mp hu j)
+    (((continuous_apply j).comp ((continuous_apply i).comp hA)).continuousWithinAt).mul
+      (continuousWithinAt_pi.mp hu j)
 
 /-- The native RMS pullback is continuous with the positive fixed epsilon. -/
-theorem continuousAt_rmsTangent {α I : Type*} [TopologicalSpace α] [Fintype I]
-    {x u : α → I → ℝ} {p : α} (hx : Continuous x) (hu : ContinuousAt u p) :
-    ContinuousAt (fun s => rmsTangent (x s) (u s)) p := by
+theorem continuousWithinAt_rmsTangent {α I : Type*} [TopologicalSpace α] [Fintype I]
+    {x u : α → I → ℝ} {p : α} {s : Set α} (hx : Continuous x) (hu : ContinuousWithinAt u s p) :
+    ContinuousWithinAt (fun z => rmsTangent (x z) (u z)) s p := by
   let y (s : α) := rmsNorm epsilon (x s)
   have hy : Continuous y := (continuous_rmsNorm epsilon_pos).comp hx
-  have hdot : ContinuousAt (fun s => ∑ j, y s j * u s j) p :=
+  have hdot : ContinuousWithinAt (fun z => ∑ j, y z j * u z j) s p :=
     tendsto_finsetSum Finset.univ fun j _ =>
-      (((continuous_apply j).comp hy).continuousAt).mul (continuousAt_pi.mp hu j)
+      (((continuous_apply j).comp hy).continuousWithinAt).mul (continuousWithinAt_pi.mp hu j)
   have hmean : Continuous fun s => meanSquare (x s) := by
     unfold meanSquare
     exact (continuous_finsetSum _ fun j _ => ((continuous_apply j).comp hx).pow 2).div_const _
   have hden : Continuous fun s => Real.sqrt (epsilon + meanSquare (x s)) :=
     (continuous_const.add hmean).sqrt
-  apply continuousAt_pi.mpr
+  apply continuousWithinAt_pi.mpr
   intro i
   unfold rmsTangent
-  exact ((continuousAt_pi.mp hu i).sub
-    ((((continuous_apply i).comp hy).continuousAt).mul (hdot.div_const _))).div
-      hden.continuousAt (rmsDivisor_pos (x p)).ne'
+  exact ((continuousWithinAt_pi.mp hu i).sub
+    ((((continuous_apply i).comp hy).continuousWithinAt).mul (hdot.div_const _))).div
+      hden.continuousWithinAt (rmsDivisor_pos (x p)).ne'
 
-/-- A native ReLU pullback is continuous at a nonzero preactivation. -/
-theorem continuousAt_reluTangent {α : Type*} [TopologicalSpace α] {f u : α → ℝ} {p : α}
-    (hf : ContinuousAt f p) (hu : ContinuousAt u p) (hn : f p ≠ 0) :
-    ContinuousAt (fun s => reluTangent (f s) (u s)) p := by
-  rcases lt_or_gt_of_ne hn with h | h
-  · have he := hf.eventually_lt (continuousAt_const (y := (0 : ℝ))) h
-    apply (continuousAt_const (y := (0 : ℝ))).congr
-    filter_upwards [he] with s hs
-    simp [reluTangent, not_lt.mpr hs.le]
-  · have he := (continuousAt_const (y := (0 : ℝ))).eventually_lt hf h
-    apply hu.congr
-    filter_upwards [he] with s hs
-    simp [reluTangent, hs]
+theorem continuousAt_denseAdjoint {α C H : Type*} [TopologicalSpace α] [Fintype H]
+    {A : α → C → H → ℝ} {u : α → H → ℝ} {p : α}
+    (hA : Continuous A) (hu : ContinuousAt u p) :
+    ContinuousAt (fun x => denseAdjoint (A x) (u x)) p :=
+  (continuousWithinAt_univ _ _).1 (continuousWithinAt_denseAdjoint hA hu.continuousWithinAt)
+
+theorem continuousAt_rmsTangent {α I : Type*} [TopologicalSpace α] [Fintype I]
+    {x u : α → I → ℝ} {p : α} (hx : Continuous x) (hu : ContinuousAt u p) :
+    ContinuousAt (fun s => rmsTangent (x s) (u s)) p :=
+  (continuousWithinAt_univ _ _).1 (continuousWithinAt_rmsTangent hx hu.continuousWithinAt)
 
 /-- Both branches tend to zero when the supplied cotangent tends to zero. -/
-theorem continuousAt_reluTangent_of_cotangent_zero {α : Type*} [TopologicalSpace α]
-    {f u : α → ℝ} {p : α} (hu : ContinuousAt u p) (hz : u p = 0) :
-    ContinuousAt (fun s => reluTangent (f s) (u s)) p := by
-  change Tendsto (fun s => reluTangent (f s) (u s)) (𝓝 p) (𝓝 (reluTangent (f p) (u p)))
+theorem continuousWithinAt_reluTangent_of_cotangent_zero {α : Type*} [TopologicalSpace α]
+    {f u : α → ℝ} {p : α} {s : Set α} (hu : ContinuousWithinAt u s p) (hz : u p = 0) :
+    ContinuousWithinAt (fun z => reluTangent (f z) (u z)) s p := by
+  change Tendsto (fun z => reluTangent (f z) (u z)) (𝓝[s] p) (𝓝 (reluTangent (f p) (u p)))
   rw [show reluTangent (f p) (u p) = 0 by simp [reluTangent, hz]]
   apply squeeze_zero_norm _ (by simpa only [hz, norm_zero] using hu.norm.tendsto)
   intro s
@@ -82,17 +79,18 @@ theorem continuousAt_reluTangent_of_cotangent_zero {α : Type*} [TopologicalSpac
 
 /-- With continuous inputs, the only discontinuous case is a tied gate
 that opens arbitrarily nearby while carrying a nonzero cotangent. -/
-theorem continuousAt_reluTangent_iff {α : Type*} [TopologicalSpace α] {f u : α → ℝ} {p : α}
-    (hf : ContinuousAt f p) (hu : ContinuousAt u p) :
-    ContinuousAt (fun s => reluTangent (f s) (u s)) p ↔
-      f p ≠ 0 ∨ u p = 0 ∨ ∀ᶠ s in 𝓝 p, f s ≤ 0 := by
+theorem continuousWithinAt_reluTangent_iff {α : Type*} [TopologicalSpace α]
+    {f u : α → ℝ} {p : α} {s : Set α}
+    (hf : ContinuousWithinAt f s p) (hu : ContinuousWithinAt u s p) :
+    ContinuousWithinAt (fun z => reluTangent (f z) (u z)) s p ↔
+      f p ≠ 0 ∨ u p = 0 ∨ ∀ᶠ z in 𝓝[s] p, f z ≤ 0 := by
   constructor
   · intro h
     by_cases hf₀ : f p = 0
     · by_cases hu₀ : u p = 0
       · exact Or.inr (Or.inl hu₀)
       · refine Or.inr (Or.inr ?_)
-        have hd := (h.sub hu).eventually_ne (y := (0 : ℝ)) (by
+        have hd := (h.sub hu).tendsto.eventually_ne (b₂ := (0 : ℝ)) (by
           change reluTangent (f p) (u p) - u p ≠ 0
           simpa only [reluTangent, hf₀, lt_irrefl, ite_false, zero_sub, neg_ne_zero] using hu₀)
         filter_upwards [hd] with s hs
@@ -101,15 +99,77 @@ theorem continuousAt_reluTangent_iff {α : Type*} [TopologicalSpace α] {f u : �
         change reluTangent (f s) (u s) - u s = 0
         simp only [reluTangent, ite_eq_left hp, sub_self]
     · exact Or.inl hf₀
-  · rintro (hn | hz | he)
-    · exact continuousAt_reluTangent hf hu hn
-    · exact continuousAt_reluTangent_of_cotangent_zero hu hz
-    · apply (continuousAt_const (y := (0 : ℝ))).congr
-      filter_upwards [he] with s hs
-      simp only [reluTangent, ite_eq_right (not_lt.mpr hs)]
+  · intro h
+    have hclosed (hp : f p ≤ 0) (he : ∀ᶠ z in 𝓝[s] p, f z ≤ 0) :
+        ContinuousWithinAt (fun z => reluTangent (f z) (u z)) s p := by
+      refine (continuousWithinAt_const (b := (0 : ℝ))).congr_of_eventuallyEq ?_ ?_
+      · filter_upwards [he] with z hz
+        simp only [reluTangent, ite_eq_right (not_lt.mpr hz)]
+      · simp only [reluTangent, ite_eq_right (not_lt.mpr hp)]
+    by_cases hp : f p = 0
+    · rcases h with hn | hz | he
+      · exact (hn hp).elim
+      · exact continuousWithinAt_reluTangent_of_cotangent_zero hu hz
+      · exact hclosed hp.le he
+    · rcases lt_or_gt_of_ne hp with hn | hpos
+      · exact hclosed hn.le ((hf.tendsto.eventually_lt_const hn).mono fun _ hz => hz.le)
+      · refine hu.congr_of_eventuallyEq ?_ (by simp only [reluTangent, ite_eq_left hpos])
+        filter_upwards [hf.tendsto.eventually_const_lt hpos] with z hz
+        simp only [reluTangent, ite_eq_left hz]
+
+theorem continuousAt_reluTangent_of_cotangent_zero {α : Type*} [TopologicalSpace α]
+    {f u : α → ℝ} {p : α} (hu : ContinuousAt u p) (hz : u p = 0) :
+    ContinuousAt (fun s => reluTangent (f s) (u s)) p :=
+  (continuousWithinAt_univ _ _).1 (continuousWithinAt_reluTangent_of_cotangent_zero hu.continuousWithinAt hz)
+
+theorem continuousAt_reluTangent_iff {α : Type*} [TopologicalSpace α] {f u : α → ℝ} {p : α}
+    (hf : ContinuousAt f p) (hu : ContinuousAt u p) :
+    ContinuousAt (fun s => reluTangent (f s) (u s)) p ↔
+      f p ≠ 0 ∨ u p = 0 ∨ ∀ᶠ s in 𝓝 p, f s ≤ 0 := by
+  simpa only [continuousWithinAt_univ, nhdsWithin_univ] using
+    (continuousWithinAt_reluTangent_iff (s := univ) hf.continuousWithinAt hu.continuousWithinAt)
+
+/-- Nonzero preactivations suffice for local ReLU pullback continuity. -/
+theorem continuousAt_reluTangent {α : Type*} [TopologicalSpace α] {f u : α → ℝ} {p : α}
+    (hf : ContinuousAt f p) (hu : ContinuousAt u p) (hn : f p ≠ 0) :
+    ContinuousAt (fun s => reluTangent (f s) (u s)) p :=
+  (continuousAt_reluTangent_iff hf hu).2 (Or.inl hn)
 
 /-- Continuous block pullbacks allow tied gates with zero incoming
 cotangent or gates that remain closed nearby. -/
+theorem continuousWithinAt_blockPullback_of_stable_relu
+    {α C H : Type*} [TopologicalSpace α] [Fintype C] [Fintype H]
+    {w : α → ProjectedLayer C H} {x u : α → C → ℝ} {p : α} {s : Set α} (gain : ℝ)
+    (hup : Continuous fun s => (w s).up) (hdown : Continuous fun s => (w s).down)
+    (hx : Continuous x) (hu : ContinuousWithinAt u s p)
+    (hgate : ∀ j, dense (w p).up (x p) j ≠ 0 ∨ reluIncomingCotangent gain (w p) (x p) (u p) j = 0 ∨
+      ∀ᶠ z in 𝓝[s] p, dense (w z).up (x z) j ≤ 0) :
+    ContinuousWithinAt (fun z => (blockPullback gain (w z) (x z) (u z)).input) s p ∧
+      ContinuousWithinAt (fun z => (blockPullback gain (w z) (x z) (u z)).up) s p ∧
+      ContinuousWithinAt (fun z => (blockPullback gain (w z) (x z) (u z)).down) s p := by
+  have hpre := continuous_dense hup hx
+  have hrect : Continuous (fun s => rectified (w s) (x s)) :=
+    continuous_pi fun j => continuous_const.max ((continuous_apply j).comp hpre)
+  have hnorm : Continuous (fun s => downInput (w s) (x s)) :=
+    (continuous_rmsNorm epsilon_pos).comp hrect
+  have hgain : ContinuousWithinAt (fun z i => gain * u z i) s p :=
+    continuousWithinAt_pi.mpr fun i => (continuousWithinAt_pi.mp hu i).const_mul gain
+  have hgdown : ContinuousWithinAt (fun z => downCotangent gain (w z) (x z) (u z)) s p :=
+    continuousWithinAt_rmsTangent (continuous_dense hdown hnorm) hgain
+  have hbefore : ContinuousWithinAt (fun z => reluIncomingCotangent gain (w z) (x z) (u z)) s p :=
+    continuousWithinAt_rmsTangent hrect (continuousWithinAt_denseAdjoint hdown hgdown)
+  have hgup : ContinuousWithinAt (fun z => upCotangent gain (w z) (x z) (u z)) s p := by
+    apply continuousWithinAt_pi.mpr
+    intro j
+    exact (continuousWithinAt_reluTangent_iff
+      (((continuous_apply j).comp hpre).continuousWithinAt) (continuousWithinAt_pi.mp hbefore j)).2 (hgate j)
+  refine ⟨?_, ?_, ?_⟩
+  · exact hu.add (continuousWithinAt_denseAdjoint hup hgup)
+  · exact continuousWithinAt_pi.mpr fun i => continuousWithinAt_pi.mpr fun j =>
+      (((continuous_apply i).comp hx).continuousWithinAt).mul (continuousWithinAt_pi.mp hgup j)
+  · exact continuousWithinAt_pi.mpr fun j => continuousWithinAt_pi.mpr fun i =>
+      (((continuous_apply j).comp hnorm).continuousWithinAt).mul (continuousWithinAt_pi.mp hgdown i)
+
 theorem continuousAt_blockPullback_of_stable_relu
     {α C H : Type*} [TopologicalSpace α] [Fintype C] [Fintype H]
     {w : α → ProjectedLayer C H} {x u : α → C → ℝ} {p : α} (gain : ℝ)
@@ -120,28 +180,9 @@ theorem continuousAt_blockPullback_of_stable_relu
     ContinuousAt (fun s => (blockPullback gain (w s) (x s) (u s)).input) p ∧
       ContinuousAt (fun s => (blockPullback gain (w s) (x s) (u s)).up) p ∧
       ContinuousAt (fun s => (blockPullback gain (w s) (x s) (u s)).down) p := by
-  have hpre := continuous_dense hup hx
-  have hrect : Continuous (fun s => rectified (w s) (x s)) :=
-    continuous_pi fun j => continuous_const.max ((continuous_apply j).comp hpre)
-  have hnorm : Continuous (fun s => downInput (w s) (x s)) :=
-    (continuous_rmsNorm epsilon_pos).comp hrect
-  have hgain : ContinuousAt (fun s i => gain * u s i) p :=
-    continuousAt_pi.mpr fun i => (continuousAt_pi.mp hu i).const_mul gain
-  have hgdown : ContinuousAt (fun s => downCotangent gain (w s) (x s) (u s)) p :=
-    continuousAt_rmsTangent (continuous_dense hdown hnorm) hgain
-  have hbefore : ContinuousAt (fun s => reluIncomingCotangent gain (w s) (x s) (u s)) p :=
-    continuousAt_rmsTangent hrect (continuousAt_denseAdjoint hdown hgdown)
-  have hgup : ContinuousAt (fun s => upCotangent gain (w s) (x s) (u s)) p := by
-    apply continuousAt_pi.mpr
-    intro j
-    exact (continuousAt_reluTangent_iff
-      (((continuous_apply j).comp hpre).continuousAt) (continuousAt_pi.mp hbefore j)).2 (hgate j)
-  refine ⟨?_, ?_, ?_⟩
-  · exact hu.add (continuousAt_denseAdjoint hup hgup)
-  · exact continuousAt_pi.mpr fun i => continuousAt_pi.mpr fun j =>
-      (((continuous_apply i).comp hx).continuousAt).mul (continuousAt_pi.mp hgup j)
-  · exact continuousAt_pi.mpr fun j => continuousAt_pi.mpr fun i =>
-      (((continuous_apply j).comp hnorm).continuousAt).mul (continuousAt_pi.mp hgdown i)
+  simpa only [continuousWithinAt_univ] using
+    (continuousWithinAt_blockPullback_of_stable_relu (s := univ) gain hup hdown hx hu.continuousWithinAt
+      (by simpa only [nhdsWithin_univ] using hgate))
 
 /-- Nonzero preactivations are one sufficient condition for continuity
 of each of the block's three pullbacks. -/
@@ -164,6 +205,11 @@ example : ContinuousAt (fun t : ℝ => reluTangent t t) 0 :=
 example : ContinuousAt (fun t : ℝ => reluTangent (-t ^ 2) 1) 0 :=
   (continuousAt_reluTangent_iff ((continuousAt_id.pow 2).neg) continuousAt_const).2
     (Or.inr (Or.inr (Eventually.of_forall fun t => neg_nonpos.mpr (sq_nonneg t))))
+
+example : ContinuousWithinAt (fun t : ℝ => reluTangent t 1) (Iio 0) 0 := by
+  have h : ∀ᶠ t in 𝓝[Iio 0] (0 : ℝ), t < 0 := self_mem_nhdsWithin
+  exact (continuousWithinAt_reluTangent_iff continuous_id.continuousWithinAt continuousWithinAt_const).2
+    (Or.inr (Or.inr (h.mono fun _ ht => ht.le)))
 
 example : ¬ ContinuousAt (fun t : ℝ => reluTangent t 1) 0 := by
   intro h

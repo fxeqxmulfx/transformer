@@ -46,17 +46,52 @@ theorem divisionAdamWContinuation_step {rate : ℕ → ℝ} {state : ℕ → Div
     divisionAdamWStepWithRate (rate t) (2000 + t) (state t) = some (state (t + 1)) := by
   simpa only [divisionAdamWContinuation, hs t, Option.bind_some] using hs (t + 1)
 
-theorem continuousAt_divisionBufferDirection {m v g : ℝ → ℝ}
-    (hm : ContinuousAt m 0) (hv : ContinuousAt v 0) (hg : ContinuousAt g 0) (clock : ℕ) :
-    ContinuousAt (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
-      (m x) (v x) (g x) clock) 0 := by
+theorem continuousWithinAt_divisionBufferDirection {m v g : ℝ → ℝ} {s : Set ℝ}
+    (hm : ContinuousWithinAt m s 0) (hv : ContinuousWithinAt v s 0)
+    (hg : ContinuousWithinAt g s 0) (clock : ℕ) :
+    ContinuousWithinAt (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
+      (m x) (v x) (g x) clock) s 0 := by
   let β₁ : ℝ := 9 / 10
   let β₂ : ℝ := 98 / 100
   have hm' := (hm.const_mul β₁).add (hg.const_mul (1 - β₁))
   have hv' := (hv.const_mul β₂).add ((hg.pow 2).const_mul (1 - β₂))
   unfold nextBufferDirection
-  refine (hm'.div_const _).div ((hv'.div_const _).sqrt.add continuousAt_const) ?_
+  refine (hm'.div_const _).div ((hv'.div_const _).sqrt.add continuousWithinAt_const) ?_
   exact (add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) (by norm_num)).ne'
+
+theorem continuousAt_divisionBufferDirection {m v g : ℝ → ℝ}
+    (hm : ContinuousAt m 0) (hv : ContinuousAt v 0) (hg : ContinuousAt g 0) (clock : ℕ) :
+    ContinuousAt (fun x => nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
+      (m x) (v x) (g x) clock) 0 :=
+  (continuousWithinAt_univ _ _).1 (continuousWithinAt_divisionBufferDirection
+    hm.continuousWithinAt hv.continuousWithinAt hg.continuousWithinAt clock)
+
+/-- The retained split, sampler and optimizer clock are independent of
+the supplied continuation rates. -/
+theorem divisionAdamWContinuation_data_eq {rates : ℝ → ℕ → ℝ}
+    {path : ℝ → ℕ → DivisionAdamWState}
+    (hpath : ∀ x t, divisionAdamWContinuation (rates x) t = some (path x t))
+    (x : ℝ) (n : ℕ) :
+    (path x n).table = (path 0 n).table ∧ (path x n).sampler = (path 0 n).sampler ∧
+      ∀ i, ((path x n).optimizer i).clock = ((path 0 n).optimizer i).clock := by
+  induction n with
+  | zero =>
+    have h : path x 0 = path 0 0 := Option.some.inj ((hpath x 0).symm.trans (hpath 0 0))
+    rw [h]
+    exact ⟨rfl, rfl, fun _ => rfl⟩
+  | succ n ih =>
+    obtain ⟨⟨sampler, batch⟩, hb⟩ := CapriMini.scheduledBatch_total CapriMini.fullTraining
+      (2000 + n) (path 0 n).table (path 0 n).sampler
+    have hbx : CapriMini.scheduledBatch CapriMini.fullTraining (2000 + n)
+        (path x n).table (path x n).sampler = some (sampler, batch) := by
+      rw [ih.1, ih.2.1]
+      exact hb
+    have h₀ := Option.some.inj ((divisionAdamWContinuation_step (hpath 0) n).symm.trans
+      (divisionAdamWStep_eq_some_of_batch _ _ _ _ _ hb))
+    have hx := Option.some.inj ((divisionAdamWContinuation_step (hpath x) n).symm.trans
+      (divisionAdamWStep_eq_some_of_batch _ _ _ _ _ hbx))
+    rw [h₀, hx]
+    exact ⟨ih.1, rfl, fun i => congrArg (· + 1) (ih.2.2 i)⟩
 
 /-- The continuous fields of a finite native continuation vary continuously
 with the rates under local gradient continuity. The table, sampler and
@@ -74,10 +109,8 @@ theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
     ContinuousAt (fun x => (state x n).weights) 0 ∧
     (∀ i, ContinuousAt (fun x => ((state x n).optimizer i).moment) 0) ∧
     (∀ i, ContinuousAt (fun x => ((state x n).optimizer i).variance) 0) := by
-  suffices ∀ t ≤ n,
-      (∀ x, (state x t).table = (state 0 t).table ∧ (state x t).sampler = (state 0 t).sampler ∧
-        ∀ i, ((state x t).optimizer i).clock = ((state 0 t).optimizer i).clock) ∧
-      ContinuousAt (fun x => (state x t).weights) 0 ∧
+  refine ⟨fun x => divisionAdamWContinuation_data_eq hstate x n, ?_⟩
+  suffices ∀ t ≤ n, ContinuousAt (fun x => (state x t).weights) 0 ∧
       (∀ i, ContinuousAt (fun x => ((state x t).optimizer i).moment) 0) ∧
       (∀ i, ContinuousAt (fun x => ((state x t).optimizer i).variance) 0) from this n le_rfl
   intro t ht
@@ -85,9 +118,10 @@ theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
   | zero =>
     have hzero (x : ℝ) : state x 0 = state 0 0 :=
       Option.some.inj ((hstate x 0).symm.trans (hstate 0 0))
-    simp only [hzero, continuousAt_const, and_self, implies_true]
+    refine ⟨?_, fun i => ?_, fun i => ?_⟩ <;> simp only [hzero, continuousAt_const]
   | succ t ih =>
-    obtain ⟨hdata, hw, hm, hv⟩ := ih (Nat.le_of_succ_le ht)
+    obtain ⟨hw, hm, hv⟩ := ih (Nat.le_of_succ_le ht)
+    have hdata (x : ℝ) := divisionAdamWContinuation_data_eq hstate x t
     have hlt : t < n := ht
     obtain ⟨⟨sampler, batch⟩, hb⟩ := CapriMini.scheduledBatch_total CapriMini.fullTraining
       (2000 + t) (state 0 t).table (state 0 t).sampler
@@ -113,8 +147,7 @@ theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
     have hg (i : Coordinate 8 16 4) : ContinuousAt (fun x => grad x i) 0 :=
       continuousAt_pi.mp hgradPath i
     simp only [hnext, optimizer]
-    refine ⟨fun x => ⟨(hdata x).1, True.intro, fun i => congrArg (· + 1) ((hdata x).2.2 i)⟩,
-      continuousAt_pi.mpr fun i => ?_, fun i => ?_, fun i => ?_⟩
+    refine ⟨continuousAt_pi.mpr fun i => ?_, fun i => ?_, fun i => ?_⟩
     · have hq := hrate t hlt
       have hp := continuousAt_pi.mp hw i
       have hd := continuousAt_divisionBufferDirection (hm i) (hv i) (hg i) ((state 0 t).optimizer i).clock
