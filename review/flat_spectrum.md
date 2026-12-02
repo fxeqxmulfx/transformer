@@ -5524,6 +5524,18 @@ code and the backbone are fixed only when comparing competitors at a limit.
    for the conjecture. The character is an evaluation probe and the
    training loss uses the original class labels.
 
+   Before attempting the trajectory certificate, search smaller mask-675
+   models by varying the even residual width `W`, depth `D` and FFN width
+   `H`. Use the same seed, split, full-gradient update and two unit error
+   budgets. The number of trainable scalars is `97 W + 2 D W H`. Record
+   the search grid, the results for smaller candidates, and each passing
+   run's step size, decay and number of full-gradient steps. Estimate
+   nuclear excess using a dual lower bound for the best completion.
+   Choose the smallest passing parameter count in the tested grid, using
+   fewer steps to break ties, and use those dimensions for the first Lean
+   certificate. W128/D16/FFN512 is the current statement's reference
+   configuration. Update its dimensions after the experimental choice.
+
 The Lean statements are in
 [`TiedAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/TiedAnswerCode.lean),
 [`BlockMargins.lean`](../src/Transformer/Rotate90/CapriMicro/BlockMargins.lean),
