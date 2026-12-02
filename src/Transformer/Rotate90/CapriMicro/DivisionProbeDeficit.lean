@@ -25,7 +25,8 @@ private theorem probeToken_cast_ne_zero {q : Token} (h : q ≠ 0) :
   rw [ZMod.val_natCast_of_lt q.isLt, ZMod.val_zero] at hv
   exact h (Fin.ext hv)
 
-private theorem probeCode_zero (χ : MulChar (ZMod 97) ℂ) :
+/-- The zero answer has zero phase and zero principal code. -/
+theorem divisionProbeCode_zero (χ : MulChar (ZMod 97) ℂ) :
     divisionProbeCode χ 0 = (0, 0) := by
   let : Fact (Nat.Prime 97) := ⟨by decide⟩
   change (χ 0, ((1 : MulChar (ZMod 97) ℂ) 0).re) = (0, 0)
@@ -66,7 +67,7 @@ theorem division_zero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
       norm_num)
     (by
       change f (divisionProbeCode χ 0) + f (divisionProbeCode χ wrong) ≤ _
-      rw [hf, hf, probeCode_zero, divisionProbeCode_nonzero_snd χ hw]
+      rw [hf, hf, divisionProbeCode_zero, divisionProbeCode_nonzero_snd χ hw]
       norm_num)
   intro hx
   have ht : f x ≤ -1 / 2 := hle hx
@@ -96,13 +97,13 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
       divisionProbeLinear_apply u _ z
     have hother (q : Token) (hq : q ≠ correct) : f (divisionProbeCode χ q) ≤ 1 - cap := by
       by_cases hz : q = 0
-      · rw [hz, probeCode_zero, hf]
+      · rw [hz, divisionProbeCode_zero, hf]
         simp only [mul_zero, Complex.zero_re, zero_add]
         linarith only [hcap₁]
       · rw [hf, divisionProbeCode_nonzero_snd χ hz, mul_one]
         linarith only [hcap q hz hq]
     have hmid : f (divisionProbeCode χ correct) + f (divisionProbeCode χ 0) ≤ 2 * (1 - cap) := by
-      rw [hf, hp, mul_one, probeCode_zero, hf]
+      rw [hf, hp, mul_one, divisionProbeCode_zero, hf]
       change (star u * u).re + (1 - 2 * cap) + ((star u * 0).re + (1 - 2 * cap) * 0) ≤ _
       simp only [hu, mul_zero, Complex.zero_re, add_zero]
       linarith
@@ -122,7 +123,7 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
       linarith only [hcap q hq hy]
     have hother (q : Token) (hq : q ≠ correct) : f (divisionProbeCode χ q) ≤ 0 := by
       by_cases hz : q = 0
-      · rw [hz, probeCode_zero, hf]
+      · rw [hz, divisionProbeCode_zero, hf]
         simp
       · linarith only [hnonzero q hz hq, hcap₁]
     have hmid : f (divisionProbeCode χ correct) + f (divisionProbeCode χ wrong) ≤ 2 * 0 := by
@@ -140,7 +141,7 @@ theorem division_nonzero_avoids_comparisonHull (χ : MulChar (ZMod 97) ℂ)
 example (χ : MulChar (ZMod 97) ℂ) (wrong : Token) (hw : wrong ≠ 0) :
     divisionProbeCode χ 0 ∉ comparisonHull (divisionProbeCode χ) 0 wrong := by
   apply division_zero_avoids_comparisonHull χ wrong hw
-  rw [probeCode_zero]
+  rw [divisionProbeCode_zero]
   norm_num
 
 example (χ : MulChar (ZMod 97) ℂ) (correct wrong : Token) (hc : correct ≠ 0) (hw : wrong ≠ correct)

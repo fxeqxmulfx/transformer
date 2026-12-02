@@ -42,7 +42,8 @@ theorem divisionProbeLinear_apply (d : ℂ) (s : ℝ) (x : ℂ × ℝ) :
   simp only [Complex.star_def, Complex.mul_re, Complex.conj_re, Complex.conj_im]
   ring
 
-private theorem probePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+/-- The native probes lie in the convex hull of the answer codes. -/
+theorem divisionProbePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
     (cell : Token × Fin 96) :
     divisionProbePair χ w cell ∈ convexHull ℝ (range (divisionProbeCode χ)) := by
   let logits := CapriNorm.logits w cell.1 (divisionDenominator cell.2)
@@ -97,7 +98,7 @@ theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 9
     let correct := division97Label cell.1 (divisionDenominator cell.2)
     obtain ⟨d, s, b, htokens, herror⟩ := h cell hc wrong hw
     apply (exists_affineContrast_iff (divisionProbeCode χ) correct wrong hw
-      (probePair_mem_convexHull χ w cell)).mp
+      (divisionProbePair_mem_convexHull χ w cell)).mp
     refine ⟨divisionProbeLinear d s, b, ?_, ?_⟩
     · intro q
       simpa only [divisionProbeLinear_apply, divisionProbeCode] using htokens q
@@ -110,7 +111,7 @@ theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 9
     let correct := division97Label cell.1 (divisionDenominator cell.2)
     obtain ⟨f, b, htokens, hpositive⟩ :=
       (exists_affineContrast_iff (divisionProbeCode χ) correct wrong hw
-        (probePair_mem_convexHull χ w cell)).mpr (h cell hc wrong hw)
+        (divisionProbePair_mem_convexHull χ w cell)).mpr (h cell hc wrong hw)
     let d : ℂ := ⟨f (1, 0), f (Complex.I, 0)⟩
     refine ⟨d, f (0, 1), b, ?_, ?_⟩
     · intro q

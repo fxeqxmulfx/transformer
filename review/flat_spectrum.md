@@ -6222,6 +6222,28 @@ two adjacent hulls and the zero competitor's hull. A zero correct label
 still uses its original comparisons.
 [Lean equivalence for the native probes](../src/Transformer/Rotate90/CapriMicro/DivisionNeighborHull.lean)
 
+#### Scalar recovery tests for nonzero answers
+
+Rotate the phase probe so that the correct phase is one, and write the
+rotated probe as `A + i B`. The principal probe `M` is the total
+probability of nonzero answers. Set `c = cos(2 pi / 96)` and
+`s = sin(2 pi / 96)`. The two probes give an affine combination of the
+correct code, its two phase neighbors, and the zero code. The correct
+coefficient is `L = (A - c M) / (1 - c)`. The other three are
+`(M - L + B/s)/2`, `(M - L - B/s)/2`, and `1 - M`.
+
+The disk inequalities imply that the last three coefficients are
+nonnegative for any feasible probe pair. The coefficient `L` is
+nonpositive on each noncorrect code. So subtracting a competitor
+coefficient from `L` gives a valid affine lower bound for its contrast.
+Conversely, any valid affine witness that is positive on the probe must
+be positive on the correct code. Evaluating that witness on the affine
+combination first forces `L > 0`, and then bounds its value by `L` minus
+the competitor coefficient. Recovery is therefore equivalent to
+`L > 1 - M` and `3 L > M + |B|/s`. Zero-answer rows still use their
+comparison hulls.
+[Lean scalar recovery tests](../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean)
+
 #### Weighted rank-one references on the two division splits
 
 The nonzero block of either exact mask supports a rank-one reference with
