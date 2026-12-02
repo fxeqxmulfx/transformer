@@ -6143,6 +6143,33 @@ small positive geometric tail has its limit in that neighborhood and
 retains both budgets and the positive native margin.
 [Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
 
+#### The convex hull test for the two probes
+
+Put the character phase and the nonzero indicator together as one code
+vector. A native probe pair is a convex combination of those vectors.
+For one correct answer and one competitor, keep every code except the
+correct one and add the midpoint of the two compared codes. A positive
+affine witness exists exactly when the probe pair lies outside the convex
+hull of this list. A valid witness is nonpositive on every generator.
+Conversely a strict separating hyperplane gives a score that is positive
+on the probe pair and negative on the hull. The score of the correct
+code must be positive because the probe pair is a mixture of all codes.
+Divide by that positive score. The correct code now scores one, and the
+midpoint bound forces the competitor to score at most minus one.
+[Lean hull test](../src/Transformer/Rotate90/CapriMicro/DivisionProbeHull.lean)
+
+For a nonzero correct answer, let `A` be the phase probe projected onto
+the correct unit phase and let `M` be the total nonzero probability.
+The difference `D = M - A` weights each nonzero class probability by
+one minus its alignment with the correct phase. The distinct nonzero
+codes have maximal pairwise alignment `c = cos(2 pi / 96)`. A linear
+bound on the generators excludes every nonzero competing hull if
+`D < (1 - c) M / 2`. It excludes the zero competitor if
+`D < (1 - c) (2 M - 1)`. For a zero correct answer, `M < 1 / 2`
+excludes all competing hulls. These are sufficient tests on the probes
+at the same weights used for the two spectral budgets.
+[Lean phase-spacing and deficit bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeSpacing.lean)
+
 #### Disjoint matchings on the two division splits
 
 In the nonzero part of each exact training mask, group the rows and

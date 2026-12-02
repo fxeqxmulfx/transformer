@@ -44,6 +44,29 @@ private theorem gen_of_order_eq_card {G : Type*} [Group G] [Finite G] (g : G)
   rw [ht]
   exact Subgroup.mem_top x
 
+/-- Every nonzero residue has a representative power of 5 with exponent below 96. -/
+theorem division_nonzero_eq_five_pow {x : ZMod 97} (hx : x ≠ 0) :
+    ∃ k : Fin 96, (5 : ZMod 97) ^ k.val = x := by
+  let g : (ZMod 97)ˣ := Units.mk0 5 (by decide)
+  have hg : orderOf g = 96 := by
+    rw [← orderOf_injective (Units.coeHom (ZMod 97)) Units.coeHom_injective g]
+    exact orderOf_five_mod97
+  have hgen := gen_of_order_eq_card g (by
+    rw [hg, Nat.card_eq_fintype_card, ZMod.card_units])
+  obtain ⟨z, hz⟩ := Subgroup.mem_zpowers_iff.mp (hgen (Units.mk0 x hx))
+  let k := (z % 96).toNat
+  have hk : (k : ℤ) = z % 96 := Int.toNat_of_nonneg (Int.emod_nonneg z (by decide))
+  have hlt : k < 96 := by
+    have hz' := Int.emod_lt_of_pos z (show (0 : ℤ) < 96 by decide)
+    omega
+  have he : g ^ k = Units.mk0 x hx := by
+    rw [← zpow_natCast, hk, ← show (orderOf g : ℤ) = 96 by exact_mod_cast hg,
+      zpow_mod_orderOf, hz]
+  exact ⟨⟨k, hlt⟩, congrArg Units.val he⟩
+
+example : ∃ k : Fin 96, (5 : ZMod 97) ^ k.val = 1 :=
+  division_nonzero_eq_five_pow (by decide)
+
 /-- The injective probe specified by the exact division AdamW statements
 exists with the prescribed value at 5. -/
 theorem exists_divisionCharacter : ∃ χ : MulChar (ZMod 97) ℂ,
