@@ -85,10 +85,10 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `division-p17` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) | 0/3 by epoch 1,000 (best 17/136) |
 | `division-p193` | 192 / 192 | Kernel miss | `χ` 100% | 3/3 at epochs 44, 30, 38 | 3/3 at epochs 67, 44, 58 | 3/3 at epochs 963, 972, 974 |
 | `power-division-p17-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
-| `power-division-p17-k2` | 8 / 6.67 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p97-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p17-k2` | 8 / 6.67 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 32/136) | 0/3 by epoch 1,000 (best 32/136) | 0/3 by epoch 1,000 (best 32/136) |
+| `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 18/136) | 0/3 by epoch 1,000 (best 18/136) | 0/3 by epoch 1,000 (best 18/136) |
+| `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 15/136) | 0/3 by epoch 1,000 (best 15/136) | 0/3 by epoch 1,000 (best 15/136) |
+| `power-division-p97-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
 | `power-division-p97-k2` | 48 / 39.71 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
