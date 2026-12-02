@@ -5561,6 +5561,31 @@ The Lean statements are in
 [`FactorizedResidual.lean`](../src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)
 and [`DivisionNuclearGap.lean`](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean).
 
+#### Minibatch AdamW on the same split
+
+The W16/D4/FFN16 mask-675 run at seed 17 first answered all 4,656 held-out
+divisions at epoch 152. Its AdamW trial uses the same seed for the weights,
+split and training order. The rate warms up for 20 updates to 0.2, then
+follows a cosine to zero at update 2,000. The moments start at zero and use
+betas 0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled decay
+0.01 on every weight. Each epoch has nine batches of 512 and one of 48.
+[Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
+
+1. Reproduce the checkpoint at update 1,520. Measure the total squared
+   code error, the nuclear-norm excess over the best completion, and the
+   smallest held-out logit margin there. If a bound fails, test subsequent
+   epochs through epoch 200 using the same learning-rate budget.
+2. Follow the seeded sampler and scalar AdamW recurrence in Lean, using
+   the mean of the mask-675 cross-entropy gradients in each minibatch.
+   `divisionAdamWRun` retains both moments and the clock across epochs.
+3. Certify an endpoint from the initial state. The epoch-152 conjecture
+   asks for a strictly positive held-out margin at update 1,520. The
+   spectral endpoint conjecture asks for an epoch from 152 through 200 at
+   which the two unit bounds and a positive held-out margin hold together.
+   Both statements use the exact-real trajectory. A certificate of the
+   original GPU execution also needs bounds on rounding and reductions.
+   [Lean statements](../src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
