@@ -64,6 +64,16 @@ pub(super) fn grid(count: usize) -> Grid {
     Grid::new(count.div_ceil(256) as u32, 256)
 }
 
+/// A warp for each of `rows` rows, the RMS kernel's grid: up to 8 rows to a block, as
+/// many as divide `rows`, so that no block holds a row past the input.
+fn warps(rows: usize) -> Grid {
+    let per = [8, 4, 2, 1]
+        .into_iter()
+        .find(|per| rows.is_multiple_of(*per));
+    let per = per.unwrap_or(1);
+    Grid::new((rows / per) as u32, 32 * per as u32)
+}
+
 #[derive(Clone, Copy)]
 pub struct Shape {
     pub vocab: usize,
@@ -698,7 +708,7 @@ impl Engine {
             } else {
                 let normalized = self.activations.midpoint.ptr();
                 self.norm.rms::<false, false, false>(
-                    Grid::new(batch.rows as u32, 32),
+                    warps(batch.rows),
                     normalized,
                     previous,
                     previous,
@@ -746,7 +756,7 @@ impl Engine {
         let rows = batch.rows;
         let w = self.config.width;
         let inner = self.config.inner_width();
-        let warp = Grid::new(rows as u32, 32);
+        let warp = warps(rows);
         let a = &self.activations;
         let branch = self.work.branch.ptr();
         let norms = &self.attention_norms;
@@ -888,7 +898,7 @@ impl Engine {
         let rows = tokens.len();
         let shape = Batch { rows, length };
         let w = c.width;
-        let warp = Grid::new(rows as u32, 32);
+        let warp = warps(rows);
         let count = (rows * w) as u32;
         let inverse_w = (w as f32).recip();
         let normalizer = labels
@@ -926,7 +936,7 @@ impl Engine {
         unsafe {
             if let Some(table) = &self.milli {
                 self.norm.rms::<false, false, false>(
-                    Grid::new(c.vocab as u32, 32),
+                    warps(c.vocab),
                     table.rows.ptr(),
                     self.parameters.values.ptr(),
                     self.parameters.values.ptr(),
@@ -1132,7 +1142,7 @@ impl Engine {
         let inner = c.inner_width();
         let count = (rows * w) as u32;
         let elementwise = grid(rows * w);
-        let warp = Grid::new(rows as u32, 32);
+        let warp = warps(rows);
         let inverse = (w as f32).recip();
         let work = &self.work;
         let a = &self.activations;
@@ -1394,7 +1404,7 @@ impl Engine {
             )?;
             if self.milli.is_some() {
                 self.norm.rms::<true, false, false>(
-                    Grid::new(c.vocab as u32, 32),
+                    warps(c.vocab),
                     p.gradient.ptr(),
                     p.values.ptr(),
                     table_gradient,

@@ -187,7 +187,8 @@ pub mod device {
         selp.f32(g, g, 0.0, positive);
     }
 
-    // A warp owns one row. ReLU after RMS uses the signs of the original row.
+    // A warp owns one row, and a block holds `ntid.x / 32` rows, all of them in the input.
+    // ReLU after RMS uses the signs of the original row.
     #[instances((false, false, false), (false, true, false), (true, false, false),
         (true, true, false), (false, true, true), (true, true, true))]
     pub unsafe extern "ptx-kernel" fn rms<
@@ -202,8 +203,14 @@ pub mod device {
         reciprocal_width: f32,
     ) {
         let (row, lane, col, base, at): (u32, u32, u32, u32, u32);
-        mov.u32(row, ctaid.x);
+        let (block, rows): (u32, u32);
+        mov.u32(block, ctaid.x);
+        mov.u32(rows, ntid.x);
+        shr.u32(rows, rows, 5);
         mov.u32(lane, tid.x);
+        shr.u32(row, lane, 5);
+        mad.lo.u32(row, block, rows, row);
+        and.b32(lane, lane, 31);
         mul.lo.u32(base, row, width);
         mov.u32(col, lane);
         let (square, dot, value, gradient): (f32, f32, f32, f32);
