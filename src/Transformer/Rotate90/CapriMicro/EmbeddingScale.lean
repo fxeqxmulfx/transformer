@@ -7,7 +7,7 @@ public import Transformer.Grokking.AdamW.InvariantGradient
 # The scale of Capri-norm's embedding table
 
 Source: “Can we drop the √2 from Capri-norm’s embeddings?” in
-`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the capri-micro
+`experiments/rotate90_analytic/blog/src/embedding-scale.ts`, and the Capri-micro
 initializer `CapriMini.Projected.initialWeights`.
 
 The initializer draws each table entry with variance `2 / width`. That draw is `√2` times
@@ -67,7 +67,7 @@ def embeddingScale (c : ℝ) : Coordinate pairs ffnWidth depth → ℝ
   | .inl _ => c
   | .inr _ => 1
 
-/-- The capri-micro draw with table variance `1 / width` and the same FFN draws. -/
+/-- The Capri-micro draw with table variance `1 / width` and the same FFN draws. -/
 noncomputable def unitRowWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
     Weights pairs ffnWidth depth := fun i =>
   match i with
@@ -75,7 +75,7 @@ noncomputable def unitRowWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
       (1 / (CapriMini.Paired.width pairs : ℝ))
   | .inr _ => initialWeights pairs ffnWidth depth seed i
 
-/-- The capri-micro table is `√2` times the table of variance `1 / width`: the same seed,
+/-- The Capri-micro table is `√2` times the table of variance `1 / width`: the same seed,
 offsets and Box–Muller draws. -/
 theorem initialWeights_eq_embeddingScale (seed : UInt32) :
     initialWeights pairs ffnWidth depth seed =

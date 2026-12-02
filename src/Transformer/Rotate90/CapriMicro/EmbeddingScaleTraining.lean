@@ -14,7 +14,7 @@ ignores any positive scale of the table (`capriLogits_zero_embeddingScale`), so 
 of those logits does, whatever the minibatch of each step. AdamW from a table `c` times
 larger is then exactly `c` times AdamW from the original table whose table coordinates use
 learning rate `rate / c`, decay `c * decay` and epsilon `c * eps`; the FFN coordinates keep
-their settings and their trajectories (`adamW_embeddingScale`). For the capri-micro
+their settings and their trajectories (`adamW_embeddingScale`). For the Capri-micro
 initializer, `c = √2` against the table of variance `1 / width` (`adamW_initialWeights`).
 The equality is exact only with RMSNorm epsilon zero; at `10⁻⁵` the rows differ by the
 factor of `rows_sqrtTwo`.
@@ -80,7 +80,7 @@ theorem adamW_embeddingScale {c : ℝ} (hc : 0 < c)
     (fun n w => by rw [capriLogits_zero_embeddingScale hc]) b1 b2 eps decay rate start t i
 
 open scoped Classical in
-/-- The capri-micro initializer trains, with epsilon zero, as `√2` times the table of
+/-- The Capri-micro initializer trains, with epsilon zero, as `√2` times the table of
 variance `1 / width` whose learning rate is divided by `√2` and whose decay and epsilon are
 multiplied by `√2`. -/
 theorem adamW_initialWeights (seed : UInt32)
