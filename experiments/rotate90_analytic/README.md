@@ -1320,6 +1320,7 @@ retained masks at 10,000 updates.
 | Step 8, embedding rows, final norm on, 1,000 updates | 34 | 20 | 0.076 |
 | Sweep outside the step-8 pool, embedding rows | 362 | 276 | 0.0008 |
 | Step 8, embedding rows, final norm off, 10,000 updates | 16 | 21 | 0.51 |
+| Step 8 pool, first to 100% at 10,000 updates (raw, normalized) | 34 | 67 | 0.0013 |
 | Step 9, FFN input (bit 4), seeds 11/17/23 | 9 | 2 | 0.065 |
 | Step 9, before ReLU (bit 16), seeds 11/17/23 | 12 | 5 | 0.14 |
 | Step 10, operand sum (bit 2048), decision seeds 11–31 | 8 | 4 | 0.39 |
@@ -1328,18 +1329,43 @@ retained masks at 10,000 updates.
 | Step 11, after ReLU (bit 32), ten seeds | 4 | 7 | 0.55 |
 | Step 12, before ReLU (bit 16), thirty seeds | 7 | 7 | 1 |
 
-Steps 7 and 8 clear chance at 1,000 updates. The row switch interacts
-with the final-state norm: normalized rows win with it off and raw rows
-lead with it on. The two step-8 splits, 19 to 49 and 34 to 20, differ
-with two-sided Fisher exact p = 0.0001, and the sweep outside the
-deciding pool favors raw rows on its own. At 10,000
+The sign test asks whether a switch does anything at all. It treats every
+pair as an independent coin, which overstates how well a direction is
+established: every pair at 1,000 updates, and every step-8 pair at 10,000,
+comes from seeds 11, 17 and 23 at three depths, and the pairs of one
+seed-and-depth cell share their initial weights and data split. The cells
+differ more than one shared coin allows. In the sweep's row switch, seed 17
+splits 21–5 for raw rows at depth 128 and 19–44 against them at depth 64,
+and a test that all nine cells share one proportion gives chi-square 28.9
+on 8 degrees of freedom (p = 0.0003). The second table takes each cell as
+one unit: the cells and seeds whose split agrees with the pooled direction,
+and a two-sided one-sample t-test on the nine per-cell differences, which
+itself assumes independent cells. With three seeds, no test with the seed as
+its unit can go below 0.25.
+
+| Comparison | Cells agreeing | Seeds agreeing | t-test on cells |
+| --- | ---: | ---: | ---: |
+| Step 7, final-state norm off | 8 of 9 | 3 of 3 | 0.019 |
+| Step 8 pool, normalized rows | 6 of 9 | 3 of 3 | 0.047 |
+| Step 8, final norm on, raw rows | 5 of 9 | 2 of 3 | 0.27 |
+| Step 8, reversal between the two pools | 7 of 9 | 3 of 3 | 0.032 |
+| Sweep, raw rows | 6 of 9 | 3 of 3 | 0.25 |
+| Sweep outside the step-8 pool, raw rows | 8 of 9 | 3 of 3 | 0.065 |
+| Step 8, first to 100% at 10,000 updates, normalized rows | 7 of 9 | 3 of 3 | 0.042 |
+
+The reversal row takes, in each cell, the raw-row lead with the final norm
+on minus the raw-row lead with it off. Steps 7 and 8 are not inert, and all
+three seeds agree on the direction of step 7, of the step-8 pool, of the
+reversal and of the step-8 speed lead; the pooled Fisher test of the
+reversal (p = 0.0001) overstates it as the sign tests do. At 10,000
 updates the step-8 pool no longer separates on success, and normalized
 rows win on speed instead: of the 101 untied pairs where both reach 100%,
-they finish first in 67 (p = 0.0013). In step 12 the 74 pairs that both
-solved split 31 for 675 and 43 for 691 on which got there first, with
-p = 0.20. No decision of steps 9–11 has a probability below 0.05: under
-this rule they are tie-breaks, and the same runs would have allowed the
-other setting. Run from `experiments/rotate90_analytic`:
+they finish first in 67. In step 12 the 74 pairs that both solved split 31
+for 675 and 43 for 691 on which got there first, with p = 0.20. No
+decision of steps 9–11 has a sign-test probability below 0.05, and pairs
+sharing a cell would only make those probabilities larger: under this rule
+they are tie-breaks, and the same runs would have allowed the other
+setting. Run from `experiments/rotate90_analytic`:
 
 ```sh
 ./paired_splits.sh            # or ./paired_splits.sh PATH_TO_RUNS

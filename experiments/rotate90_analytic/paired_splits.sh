@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# Paired splits and exact two-sided sign tests for steps 7-12 of the
-# projected normalization screen. A pair is two runs at the same depth and
-# seed whose masks differ in one switch; only pairs where exactly one run
-# reaches 100% held-out accuracy count. Run from experiments/rotate90_analytic.
+# Paired splits for steps 7-12 of the projected normalization screen. A pair
+# is two runs at the same depth and seed whose masks differ in one switch; only
+# pairs where exactly one run reaches 100% held-out accuracy count.
+#
+# The first table treats every pair as a fair coin and gives the exact
+# two-sided sign test: a test of whether the switch does anything at all.
+# Pairs at one seed and depth share their initial weights and data split, so
+# for the direction of an effect the second table takes each seed-and-depth
+# cell as one unit. It counts the cells and seeds whose split agrees with the
+# pooled direction and gives a two-sided one-sample t-test on the per-cell
+# differences, which itself assumes independent cells.
+# Run from experiments/rotate90_analytic.
 set -euo pipefail
 
 runs=${1:-runs}
@@ -28,8 +36,9 @@ trap 'rm -f "$cells" "$cells.grid"' EXIT
     done
 } > "$cells"
 
-# Pairs at 1,000 updates in the grid, as label|only off|only on. The masks left by
-# steps 1-6 have these bits at 512; the rows switch is bits 1, 2 and 128 together.
+# Pairs at 1,000 updates in the grid, per cell, as
+# label|seed|depth|only off|only on. The masks left by steps 1-6 have these
+# bits at 512; the rows switch is bits 1, 2 and 128 together.
 steps1to6="(16384 | 8192 | 512 | 8 | 1024 | 256 | 4096 | 32768)"
 grid_pairs() {
     sqlite3 -readonly -separator '|' "$grid" "
@@ -38,10 +47,12 @@ grid_pairs() {
                    (masks.first100 IS NOT NULL AND masks.first100 <= 1000) AS hit
             FROM masks JOIN sweeps ON masks.sweep_id = sweeps.id
             WHERE sweeps.activation = 'relu' AND sweeps.ffn_width = 32)
-        SELECT '$1', sum(off.hit AND NOT on_.hit), sum(on_.hit AND NOT off.hit)
+        SELECT '$1', off.seed, off.depth,
+               sum(off.hit AND NOT on_.hit), sum(on_.hit AND NOT off.hit)
         FROM run AS off JOIN run AS on_
           ON on_.seed = off.seed AND on_.depth = off.depth AND on_.mask = off.mask + $2
-        WHERE (off.mask & $2) = 0 $3;"
+        WHERE (off.mask & $2) = 0 $3
+        GROUP BY off.seed, off.depth ORDER BY off.seed, off.depth;"
 }
 {
     grid_pairs "sweep, rows (bits 1, 2, 128)" 131 ""
@@ -78,6 +89,43 @@ function fisher(a, b, c, d,    row, col, n, x, lo, hi, observed, p, s) {
     }
     return s > 1 ? 1 : s
 }
+# Two-sided p of Student t with nu degrees of freedom (Abramowitz and Stegun
+# 26.7.3 for even nu, 26.7.4 for odd nu).
+function student(t, nu,    th, s, c, term, sum, j) {
+    t = t < 0 ? -t : t; th = atan2(t, sqrt(nu)); s = sin(th); c = cos(th); term = 1; sum = 1
+    if (nu % 2 == 0) {
+        for (j = 1; j <= nu / 2 - 1; j++) { term *= c * c * (2 * j - 1) / (2 * j); sum += term }
+        return 1 - s * sum
+    }
+    if (nu == 1) return 1 - 2 * th / 3.141592653589793
+    for (j = 1; j <= (nu - 3) / 2; j++) { term *= c * c * (2 * j) / (2 * j + 1); sum += term }
+    return 1 - 2 * (th + s * c * sum) / 3.141592653589793
+}
+# Upper tail of chi-square with an even number k of degrees of freedom.
+function chisq(x, k,    i, term, s) {
+    term = 1; s = 1
+    for (i = 1; i <= k / 2 - 1; i++) { term *= x / 2 / i; s += term }
+    return exp(-x / 2) * s
+}
+# Record one cell of a comparison: d is the "off" count minus the "on" count.
+function cell(label, seedname, d) {
+    if (!((label, "n") in cd)) order[++labels] = label
+    cd[label, ++cd[label, "n"]] = d; cs[label, cd[label, "n"]] = seedname
+}
+function cellrow(label,    n, i, m, v, t, agree, s, k, seeds, agreeing, total) {
+    n = cd[label, "n"]; m = 0
+    for (i = 1; i <= n; i++) m += cd[label, i]
+    m /= n; v = 0
+    for (i = 1; i <= n; i++) v += (cd[label, i] - m) ^ 2
+    t = m / sqrt(v / (n - 1) / n); s = m > 0 ? 1 : -1; agree = 0
+    for (i = 1; i <= n; i++) agree += s * cd[label, i] > 0
+    delete perseed
+    for (i = 1; i <= n; i++) perseed[cs[label, i]] += cd[label, i]
+    seeds = 0; agreeing = 0
+    for (k in perseed) { seeds++; agreeing += s * perseed[k] > 0 }
+    printf "%-48s %2d of %2d  %d of %d   %.2g\n", label, agree, n, agreeing, seeds, student(t, n - 1)
+}
+# Pairs at 10,000 updates for the masks offs and offs + bit.
 function compare(name, offs, bit, seeds,    m, sd, i, j, d, a, b, only_off, only_on) {
     split(offs, m, " "); split(seeds, sd, " "); only_off = 0; only_on = 0
     for (i in m) for (j in sd) for (d = 32; d <= 128; d *= 2) {
@@ -86,22 +134,51 @@ function compare(name, offs, bit, seeds,    m, sd, i, j, d, a, b, only_off, only
         only_off += hit(first[a]) && !hit(first[b])
         only_on += hit(first[b]) && !hit(first[a])
     }
-    printf "%-44s %4d %4d   p = %.3f\n", name, only_off, only_on, sign(only_off, only_on)
+    printf "%-48s %4d %4d   p = %.3f\n", name, only_off, only_on, sign(only_off, only_on)
+}
+# Among pairs where both runs reach 100%, which one got there first.
+function speed(name, offs, bit, seeds,    m, sd, i, j, d, a, b, off_first, on_first, x, y) {
+    split(offs, m, " "); split(seeds, sd, " "); off_first = 0; on_first = 0
+    for (j = 1; j <= length(sd); j++) for (d = 32; d <= 128; d *= 2) {
+        x = 0; y = 0
+        for (i in m) {
+            a = first[m[i] "," d "," sd[j]]; b = first[(m[i] + bit) "," d "," sd[j]]
+            if (hit(a) && hit(b)) { x += a + 0 < b + 0; y += b + 0 < a + 0 }
+        }
+        off_first += x; on_first += y; cell(name, sd[j], x - y)
+    }
+    printf "%-48s %4d %4d   p = %.2g\n", name, off_first, on_first, sign(off_first, on_first)
 }
 { first[$1 "," $2 "," $3] = $4 }
 END {
     three = "11 17 23"; five = three " 29 31"; added = "37 41 43 47 53"; ten = five " " added
     thirty = ten " 59 61 67 71 73 79 83 89 97 101 103 107 109 113 127 131 137 139 149 151"
-    printf "%-44s %4s %4s\n", "at 1,000 updates", "off", "on"
+    pool8 = "512 516 528 532 544 548 560 564 2560 2564 2576 2580 2592 2596 2608 2612"
+    off8 = "step 8, rows, final norm off"; on8 = "step 8, rows, final norm on"
+    reversal = "step 8, reversal between the two pools"
+    printf "%-48s %4s %4s\n", "pairs at 1,000 updates", "off", "on"
     while ((getline line < grid) > 0) {
         split(line, f, "|")
-        printf "%-44s %4d %4d   p = %.2g\n", f[1], f[2], f[3], sign(f[2], f[3])
-        pool[f[1]] = f[2] " " f[3]
+        if (!(f[1] in only_off)) names[++count] = f[1]
+        only_off[f[1]] += f[4]; only_on[f[1]] += f[5]; cell(f[1], f[2], f[4] - f[5])
+        side[f[1], f[2] " " f[3], "off"] = f[4]; side[f[1], f[2] " " f[3], "on"] = f[5]
+        if (f[1] == off8) keys[++nkeys] = f[2] " " f[3]
     }
-    split(pool["step 8, rows, final norm off"], x, " "); split(pool["step 8, rows, final norm on"], y, " ")
-    printf "%-54s p = %.2g\n", "step 8, row splits with final norm off vs on (Fisher)", fisher(x[1], x[2], y[1], y[2])
-    printf "%-44s %4s %4s\n", "at 10,000 updates", "off", "on"
-    compare("step 8, rows, final norm off", "512 516 528 532 544 548 560 564 2560 2564 2576 2580 2592 2596 2608 2612", 131, three)
+    for (i = 1; i <= count; i++)
+        printf "%-48s %4d %4d   p = %.2g\n", names[i], only_off[names[i]], only_on[names[i]], \
+            sign(only_off[names[i]], only_on[names[i]])
+    printf "%-48s p = %.2g\n", "step 8, final norm off vs on (Fisher)", \
+        fisher(only_off[off8], only_on[off8], only_off[on8], only_on[on8])
+    # The reversal per cell: the raw lead with the final norm on minus the raw
+    # lead with it off.
+    for (i = 1; i <= nkeys; i++) {
+        split(keys[i], k, " ")
+        cell(reversal, k[1], side[on8, keys[i], "off"] - side[on8, keys[i], "on"] \
+            - side[off8, keys[i], "off"] + side[off8, keys[i], "on"])
+    }
+    printf "%-48s %4s %4s\n", "pairs at 10,000 updates", "off", "on"
+    compare("step 8, rows, final norm off", pool8, 131, three)
+    speed("step 8, first to 100% (raw, normalized rows)", pool8, 131, three)
     compare("step 9, FFN input (bit 4)", "643 659 675 691 2691 2707 2723 2739", 4, three)
     compare("step 9, before ReLU (bit 16)", "643 647 675 679 2691 2695 2723 2727", 16, three)
     compare("step 10, operand sum (bit 2048), seeds 11-31", "643 659 675 691", 2048, five)
@@ -114,5 +191,15 @@ END {
         a = first["675," d "," sd[j]]; b = first["691," d "," sd[j]]
         if (hit(a) && hit(b)) { first675 += a + 0 < b + 0; first691 += b + 0 < a + 0 }
     }
-    printf "%-44s %4d %4d   p = %.3f\n", "step 12, first to 100% (675, 691)", first675, first691, sign(first675, first691)
+    printf "%-48s %4d %4d   p = %.3f\n", "step 12, first to 100% (675, 691)", first675, first691, sign(first675, first691)
+    printf "\n%-48s %8s %7s  %s\n", "seed-and-depth cells agreeing", "cells", "seeds", "t-test p"
+    for (i = 1; i <= labels; i++) cellrow(order[i])
+    # Do the cells of the sweep row switch share one raw share? A 2 x 9 table.
+    label = names[1]; x = 0; R = only_off[label]; C = only_on[label]
+    for (i = 1; i <= nkeys; i++) {
+        a = side[label, keys[i], "off"]; b = side[label, keys[i], "on"]
+        e = (a + b) * R / (R + C); x += (a - e) ^ 2 / e
+        e = (a + b) * C / (R + C); x += (b - e) ^ 2 / e
+    }
+    printf "\n%s, one share in all cells: chi-square %.1f, %d df, p = %.2g\n", label, x, nkeys - 1, chisq(x, nkeys - 1)
 }' "$cells"
