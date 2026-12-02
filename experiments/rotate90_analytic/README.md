@@ -1608,6 +1608,11 @@ reaches 100% on seeds 11, 17 and 23.
 | Last 10% | 4,602, 4,568, 4,550 | 4,642, 4,633, 4,638 | 4,649 (951), 4,633 (524), 4,642 (960) |
 
 The longer cooldown ends each seed at its best, unchanged over the last 20 epochs.
+
+With wd 0.01 and the 10% cooldown, the seeds first reach 99% at epochs 109, 193 and
+177 and end at 4,653, 4,651 and 4,646. They stop changing long before the cooldown:
+seed 11 holds 4,653 from epoch 612, seed 17 holds 4,651 from epoch 894 and seed 23
+holds 4,646 from epoch 381. None reaches 100%.
 [Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
 
 A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300
