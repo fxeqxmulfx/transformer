@@ -8,7 +8,7 @@ export const capriMilli: Article = {
   lead: "The same model can ace a test with a part removed and fail the moment the question changes. Five comparisons show where that happens.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-02T15:00:51Z",
+  updatedAt: "2026-12-02T15:08:51Z",
   minutes: 8,
   sections: [
     {
@@ -25,10 +25,16 @@ export const capriMilli: Article = {
     {
       title: "Where does a token go?",
       paragraphs: [
+        "Capri-Norm uses the normalization layout from mask 675. Input lookup and output logits both use RMS-normalized rows of the shared embedding table. Inside the feed-forward network, RMSNorm follows ReLU and Down.",
+        "Capri-Initialization supplies the starting weights in every trained run. The table and Up draw Gaussian entries with variance 1/D, where D is the residual width. Down uses 1/H, where H is the feed-forward width. Here both widths are 32, so each of those three groups starts with variance 1/32.",
         "Follow the three stored blocks used in the tests. Switch between one and three middle passes and count how many block applications the token makes. The blue arrows carry the previous pass's raw output to the addition before the next middle block.",
         "Each block makes two updates in order. Attention writes into the incoming state first. The feed-forward network reads that sum and writes into it again. Follow the two skip lines in the lower diagram to see which state each write is added to.",
       ],
       capriMilliGraph: true,
+      sources: [
+        { label: "Capri-Norm and mask 675", href: "#/notes/normalization-order-and-residual-scaling-matter" },
+        { label: "Capri-Initialization and the √2 factor", href: "#/notes/capri-norm-embedding-scale" },
+      ],
     },
     {
       title: "Which key looks more like the query?",
@@ -101,7 +107,6 @@ export const capriMilli: Article = {
         "It sees the same information for both orders of the inputs. It cannot answer both members of a pair. Three stored layers with three passes through the middle give five applications. Every new pass starts from the saved first-layer state and adds the previous pass's raw output at the same position. That message adds no edge to the graph, but the repeated attention applications can carry the signal across the four edges.",
         "Every seed got 16/16 held-out pairs with replay and 0/16 with one middle pass on the same checkpoint. This isolates the extra applications. A five-layer stack could also reach across the graph. The next question is how much useful depth we can get when those extra applications share weights.",
       ],
-      relatedArticle: "normalization-order-and-residual-scaling-matter",
     },
   ],
 };
