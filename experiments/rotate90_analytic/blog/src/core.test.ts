@@ -60,6 +60,18 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
+  it("switches the Capri-Milli replay budget and restores it on a new article visit", () => {
+    const store = createStore(initialState(milli));
+    expect(store.getState().milliPasses).toBe(3);
+    store.send({ type: "set-milli-passes", passes: 1 });
+    expect(store.getState().milliPasses).toBe(1);
+    store.send({ type: "location-changed", hash: milli });
+    expect(store.getState().milliPasses).toBe(1);
+    store.send({ type: "location-changed", hash: normalization });
+    store.send({ type: "location-changed", hash: milli });
+    expect(store.getState().milliPasses).toBe(3);
+  });
+
   it("changes either operand or selects both in one division message", () => {
     const initial = initialState(division);
     expect(initial.division).toEqual({ numerator: 1, denominator: 2 });

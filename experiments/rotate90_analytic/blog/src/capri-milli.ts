@@ -8,7 +8,7 @@ export const capriMilli: Article = {
   lead: "The same model can ace a test with a part removed and fail the moment the question changes. Five comparisons show where that happens.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-02T14:25:00Z",
+  updatedAt: "2026-12-02T14:53:23Z",
   minutes: 8,
   sections: [
     {
@@ -21,6 +21,13 @@ export const capriMilli: Article = {
         { label: "Capri-Milli in Lean", href: leanModel },
         { label: "Experiment protocol and reproduction commands", href: protocol },
       ],
+    },
+    {
+      title: "Where does a token go?",
+      paragraphs: [
+        "Follow the three stored blocks used in the tests. Switch between one and three middle passes and count how many block applications the token makes. The blue arrows carry the previous pass's raw output to the addition before the next middle block.",
+      ],
+      capriMilliGraph: true,
     },
     {
       title: "Which key looks more like the query?",

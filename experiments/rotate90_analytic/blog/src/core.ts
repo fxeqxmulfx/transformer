@@ -24,12 +24,14 @@ const comparisonValues = {
 };
 
 export type ResidualComparisonKind = keyof typeof comparisonValues;
+export type MilliPasses = 1 | 3;
 type DepthComparison = "scale" | "beforeScale";
 export interface State {
   readonly route: Route;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
+  readonly milliPasses: MilliPasses;
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
@@ -44,6 +46,7 @@ export type Message =
   | { type: "set-mask-depth"; depth: SweepDepth }
   | { type: "set-division"; operands: Partial<State["division"]> }
   | { type: "set-division-trace-column"; column: number }
+  | { type: "set-milli-passes"; passes: MilliPasses }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
@@ -55,6 +58,7 @@ const initialInteractions: Omit<State, "route"> = {
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
+  milliPasses: 3,
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -111,6 +115,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, division: { ...state.division, ...message.operands } };
     case "set-division-trace-column":
       return { ...state, divisionTraceColumn: message.column };
+    case "set-milli-passes":
+      return { ...state, milliPasses: message.passes };
     case "run-division-proof":
       return { ...state, divisionProofResult: checkDivision97() };
     case "set-comparison-value":
