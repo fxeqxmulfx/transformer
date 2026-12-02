@@ -49,14 +49,17 @@ function UpdateSizeTable({ input, rows, outputLabel }: {
           {rows.map(([label, output]) => (
             <tr key={label}>
               <th scope="row">{label}</th>
-              {[input, output].map((value, column) => (
-                <td key={column} className={column === 1 ? "residual-rms-highlighted" : undefined}>
-                  <strong>{value.toFixed(4)}</strong>
-                  <div className="analysis-bar-track" aria-hidden="true">
-                    <div style={{ width: `${100 * value / maximumRms}%` }} />
-                  </div>
-                </td>
-              ))}
+              {[input, output].map((value, column) => {
+                const rounded = value.toFixed(4);
+                return (
+                  <td key={column} className={column === 1 ? "residual-rms-highlighted" : undefined}>
+                    <strong>{Number(rounded) === value ? rounded : `≈ ${rounded}`}</strong>
+                    <div className="analysis-bar-track" aria-hidden="true">
+                      <div style={{ width: `${100 * value / maximumRms}%` }} />
+                    </div>
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -158,10 +161,16 @@ function LogitComparisonTable({ raw, normalized, label, visibleClasses = raw.len
 }) {
   const probability = classProbabilities(raw);
   const normalizedProbability = classProbabilities(normalized);
+  const topScores = [raw, normalized].map((scores) => {
+    const max = Math.max(...scores);
+    const tied = scores.filter((score) => score === max).length > 1;
+    return { max, label: tied ? "Tied for first" : "Winner" };
+  });
 
   return (
     <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
       <table className="article-table">
+        <caption>Winner labels use unrounded logits</caption>
         <thead>
           <tr>
             <th scope="col">Answer</th><th scope="col">Raw logit</th><th scope="col">Normalized logit</th>
@@ -172,7 +181,12 @@ function LogitComparisonTable({ raw, normalized, label, visibleClasses = raw.len
           {raw.slice(0, visibleClasses).map((score, i) => (
             <tr key={i}>
               <th scope="row">{i === 0 ? "0 (target)" : i}</th>
-              <td>{score.toFixed(3)}</td><td>{normalized[i].toFixed(3)}</td>
+              {[score, normalized[i]].map((value, column) => (
+                <td key={column}>
+                  {value.toFixed(3)}
+                  {value === topScores[column].max && <small className="logit-winner">{topScores[column].label}</small>}
+                </td>
+              ))}
               <td>{(100 * probability[i]).toFixed(2)}%</td>
               <td>{(100 * normalizedProbability[i]).toFixed(2)}%</td>
             </tr>

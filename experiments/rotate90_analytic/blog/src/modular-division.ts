@@ -6,7 +6,7 @@ export const modularDivision: Article = {
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T09:28:37Z",
+  updatedAt: "2026-12-02T10:23:05Z",
   minutes: 5,
   sections: [
     {
@@ -37,8 +37,8 @@ export const modularDivision: Article = {
       title: "Why does each cell get one answer?",
       paragraphs: [
         "Pause at column 3. Can two different candidates give the same remainder when you multiply each by 3? Think about the difference between their products.",
-        "The products would have to differ by a multiple of 97. That difference is 3 times the gap between the candidates. Since 3 and 97 share no factor greater than 1, the gap would itself have to be a multiple of 97. Our candidates fit between 0 and 96, so the two could never be that far apart.",
-        "The same argument works in every column. Because 97 is prime, it shares no factor greater than 1 with any denominator from 1 through 96. Two distinct candidates differ by at least 1 and at most 96, so their gap cannot be a multiple of 97. That gives us 97 different remainders for 97 candidates. Every remainder gets exactly one.",
+        "Call the gap between the candidates d. If their products leave the same remainder, 3d is a multiple of 97. Since 97 = 3 × 32 + 1, multiplying by d and rearranging gives d = 97d − 32(3d). Both terms on the right are multiples of 97, so 97 divides d. A gap between distinct candidates is at least 1 and at most 96, so that cannot happen.",
+        "Euclid’s lemma gives the general version of that step. If a prime divides a product, it divides at least one factor. A collision in column b would make 97 divide bd. Since 97 shares no factor greater than 1 with any denominator b from 1 through 96, it would have to divide d. The same bound on the gap rules that out. The 97 candidates then give 97 different remainders, so each remainder gets exactly one candidate.",
         "The candidate that lands on 1 is called the multiplicative inverse of b, written b⁻¹. For b = 2, the inverse is 49, since 2 × 49 leaves remainder 1. Now take q = (a · b⁻¹) mod 97. That means multiply a by the inverse of b and keep the remainder. To check it, multiply back by b. The product has the same remainder as a · (b · b⁻¹), and the pair in parentheses leaves remainder 1. What remains is a.",
         "Multiplying by zero always lands on zero. Column 0 would give all 97 candidates to row 0 and zero to every other row. With denominators 1 through 96, the table has 97 rows and 96 columns, or 9,312 cells.",
       ],

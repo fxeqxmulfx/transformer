@@ -26,7 +26,7 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T10:10:22Z",
+  updatedAt: "2026-12-02T10:23:05Z",
   minutes: 30,
   sections: [
     {
@@ -83,11 +83,13 @@ export const normalizationOrder: Article = {
         "A mask records which switches are on. Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We chose each layout’s best variant by its count of perfect runs on the nine seed and depth combinations used in the TL;DR.",
         "The results beside the graph use a 36,864-row CSV snapshot of the width-32 ReLU sweep. The snapshot query reads the SQLite export and keeps one row per mask, seed, and depth. There are 4,096 masks for each of the nine seed and depth combinations.",
         "The sweep used seeds 11, 17 and 23 at depths 32, 64 and 128. It evaluated held-out accuracy every ten updates, up to 1,000. The forward pass used BF16 tensor-core products and the backward pass used FP32 products.",
+        "A success is the first recorded evaluation at 100% accuracy on the held-out split used to compare masks. A run stops at that evaluation, at the update cap, or at an evaluation with nonfinite loss. The screening database records 398 runs that stopped on nonfinite loss.",
         "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
       ],
       maskGrid: true,
       sources: [
         { label: "Width-32 ReLU sweep protocol", href: experimentSource + "/README.md#L950-L975" },
+        { label: "Evaluation and stopping logic in Rust", href: experimentSource + "/src/stacks/run.rs#L304-L332" },
         { label: "Sweep to SQLite export script", href: experimentSource + "/export_embedding_grid_db.sh" },
         { label: "SQL query that produces the graph snapshot", href: experimentSource + "/blog/snapshot-embedding-grid.sh#L9-L17" },
         { label: "Graph snapshot (CSV)", href: experimentSource + "/blog/src/embedding-grid.csv" },
@@ -119,6 +121,7 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Can RMSNorm undo the shrinkage from Scale? Try a write whose RMS is 0.125 after scaling. Then try one with RMS 2.",
         "If the input RMS is r, RMSNorm divides every coordinate by √(r² + ε), with ε = 10⁻⁵. The direction stays the same and the new RMS is r/√(r² + ε). Both examples land just below 1, since the squared RMS is r²/(r² + ε).",
+        "Try an input RMS of 4. The normalized RMS is about 0.9999997, which the table rounds to 1.0000.",
         "The training comparison flips bit 8192 and includes both settings of Scale.",
       ],
       residualComparison: "afterScale",
@@ -197,16 +200,20 @@ export const normalizationOrder: Article = {
       title: "Step 7. Should we normalize the final state?",
       paragraphs: [
         "Take three class rows, (1, 0), (½, 0) and (0, 0). Their dot products give scores 2, 1 and 0 for either final state (2, 0) or (2, 2). Can that second coordinate matter if we normalize the state first?",
-        "Bit 64 divides the state by d = √(RMS(h)² + ε), where h is the final state. Every score is divided by d as well. For (2, 0), the divisor is about 1.414. For (2, 2), it's about 2. Move the second coordinate in the figure and watch the two sets of scores.",
+        "Bit 64 divides the state by d = √(RMS(h)² + ε), where h is the final state. In exact real arithmetic this divides every score by d. For (2, 0), the divisor is about 1.414. For (2, 2), it's about 2. Move the second coordinate in the figure and watch the two sets of scores.",
       ],
       residualComparison: "finalState",
       closingParagraphs: [
-        "The second coordinate changes the divisor even though its contribution to each dot product is zero. The divisor is shared and positive, so every comparison and tie survives. Softmax can still give the winner a different probability.",
-        "Suppose logit RMSNorm is on as well. Let m be the mean square of the raw scores zⱼ. Without final-state RMSNorm, the logit divisor is √(ε + m). With it, each zⱼ is divided by d before that second norm, so the mean square entering it is m/d². The combined divisor is d√(ε + m/d²) = √(εd² + m). Again every score shares one positive divisor, and d survives in the epsilon term.",
+        "The second coordinate changes the divisor even though its contribution to each dot product is zero. In exact real arithmetic the divisor is shared and positive, so every comparison and tie survives. Softmax can still give the winner a different probability.",
+        "The CUDA readout rounds the scaled state to BF16 before forming the dot products. To see how rounding can break a tie, pad the state (1, 1.01) and keys (4.03125, 0) and (0, 4) with zeros to 32 channels. In a check using BF16 rounding, both raw scores are 4.03125. With final-state RMSNorm at ε = 10⁻⁵, the rounded state gives scores of about 16.062 and 16.125.",
+        "Suppose logit RMSNorm is on as well. Let m be the mean square of the raw scores zⱼ. Without final-state RMSNorm, the logit divisor is √(ε + m). In exact real arithmetic, with the state norm on, each zⱼ is divided by d before the second norm, so the mean square entering it is m/d². The combined divisor is d√(ε + m/d²) = √(εd² + m). Again every score shares one positive divisor, and d survives in the epsilon term.",
         "At 1,000 updates, the full sweep favors final-state RMSNorm. How does the comparison look once we fix steps 1–6? There are 64 masks left. With the final norm off, 126 of 288 runs reach 100%. With it on, 76 of 288 reach it.",
         "The off and on counts are 63 and 31 at depth 32, 44 and 27 at depth 64, and 19 and 18 at depth 128. Mask 675 reaches 100% in eight of nine runs and mask 739 in three. We leave bit 64 off and give the 32 masks with that setting up to 10,000 updates.",
       ],
-      sources: [{ label: "Lean proof", href: leanFinalState }],
+      sources: [
+        { label: "Lean proof in real arithmetic", href: leanFinalState },
+        { label: "CUDA readout with BF16 fragments", href: experimentSource + "/src/stacks/program.rs#L1540-L1575" },
+      ],
     },
     {
       title: "Step 8. Should we normalize the shared embedding rows?",
@@ -320,7 +327,7 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "Both masks solve every held-out problem in 81 of 90 runs. With the same number of perfect runs, what does each update cost?",
         "We tested thirty seeds at each of depths 32, 64 and 128, including twenty new seeds. The masks differ at bit 16, between Up and ReLU. We check held-out accuracy every ten updates, up to 10,000.",
-        "We match runs at the same seed and depth. Each mean uses the updates to the first recorded 100% and includes only pairs where both masks reached 100% by the cutoff.",
+        "We match runs at the same seed and depth. Each mean uses the updates to success only in pairs where both masks reached 100% by the cutoff.",
       ],
       table: {
         caption: "Matched runs through 10,000 updates",

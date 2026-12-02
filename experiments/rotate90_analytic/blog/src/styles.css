@@ -203,7 +203,7 @@ h1, h2, h3, p, figure { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 .division-trace-row-axis { display: block; margin-bottom: .45rem; }
-.division-trace-column-axis { display: block; margin: 1.45rem 0 0 2rem; text-align: center; }
+.division-trace-column-axis { display: block; margin: 1.85rem 0 0 2rem; text-align: center; }
 .division-trace-grid {
   display: grid;
   grid-template: repeat(97, minmax(0, 1fr)) / repeat(96, minmax(0, 1fr));
@@ -230,13 +230,25 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 .division-trace-column span {
   position: absolute;
-  top: calc(100% + .22rem);
+  top: calc(100% + .65rem);
   left: 50%;
   transform: translateX(-50%);
 }
 .division-trace-selected-column {
+  position: relative;
   z-index: 1;
-  background: #dce9d7;
+  background: #c6dbee;
+}
+.division-trace-selected-column::after {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  width: .65rem;
+  height: .4rem;
+  transform: translateX(-50%);
+  background: #254c69;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  content: "";
 }
 .division-trace-point {
   width: min(85%, 5px);
@@ -307,6 +319,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .analysis-bar-track > div { height: 100%; background: #368366; }
 .analysis-bar small { grid-column: 1 / -1; color: var(--muted); }
 .analysis-note { color: var(--muted); font-size: .8rem; line-height: 1.4; }
+.logit-winner { display: block; color: var(--accent); font-weight: 650; }
 :is(.residual-rms-table, .readout-table) :is(th, td) { padding: .55rem clamp(.35rem, 1.5vw, .72rem); vertical-align: middle; }
 :is(.residual-rms-table, .readout-table) td { width: 30%; }
 :is(.residual-rms-table, .readout-table) .analysis-bar-track { height: .4rem; margin-top: .25rem; }
@@ -552,8 +565,7 @@ h1, h2, h3, p, figure { margin: 0; }
 
 @media (max-width: 50rem) {
   .mask-grid { display: block; width: 100%; margin-inline: 0; transform: none; }
-  .mask-selection { top: 0; margin-bottom: .7rem; padding: .55rem .65rem; }
-  .mask-graph button { scroll-margin-top: 14rem; }
+  .mask-selection { position: static; margin-bottom: .7rem; padding: .55rem .65rem; }
   .mask-results ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
   .mask-results li { display: block; min-width: 0; padding: .15rem .2rem; }
   .mask-results li strong, .mask-results li small { display: block; }

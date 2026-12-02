@@ -123,7 +123,7 @@ export function DivisionTrace({ store }: { store: Store }) {
             />
           )))}
         </div>
-        <span className="division-trace-column-axis">Column b</span>
+        <span className="division-trace-column-axis">Column b · selected {b}</span>
       </div>
       <div className="analysis-controls division-trace-controls">
         <label>
