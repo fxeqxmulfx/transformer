@@ -96,6 +96,54 @@ fn evaluate(
 }
 
 pub fn run(seed: u32, steps: u32, train_length: NonZeroUsize, out: &Path) -> Result<()> {
+    run_configured(seed, steps, train_length, out, None)
+}
+
+struct MilliArm {
+    name: String,
+    layers: usize,
+    position: Position,
+    qk_norm: bool,
+    ssmax: bool,
+}
+
+pub fn run_milli(
+    seed: u32,
+    steps: u32,
+    train_length: NonZeroUsize,
+    out: &Path,
+    arm: &str,
+    layers: usize,
+) -> Result<()> {
+    let (position, qk_norm, ssmax) = match arm {
+        "full" => (Position::LeRope, true, true),
+        "no-qk-norm" => (Position::LeRope, false, true),
+        "softmax" => (Position::LeRope, true, false),
+        "rope" => (Position::Rope, true, true),
+        _ => return Err("expected full, no-qk-norm, softmax or rope".into()),
+    };
+    run_configured(
+        seed,
+        steps,
+        train_length,
+        out,
+        Some(MilliArm {
+            name: arm.into(),
+            layers,
+            position,
+            qk_norm,
+            ssmax,
+        }),
+    )
+}
+
+fn run_configured(
+    seed: u32,
+    steps: u32,
+    train_length: NonZeroUsize,
+    out: &Path,
+    milli: Option<MilliArm>,
+) -> Result<()> {
     let length = train_length.get();
     if steps == 0 || length < 8 || !length.is_multiple_of(4) {
         return Err(
@@ -110,22 +158,31 @@ pub fn run(seed: u32, steps: u32, train_length: NonZeroUsize, out: &Path) -> Res
         vocab: QUERY as usize + 1,
         width: 32,
         heads: 1,
-        layers: 1,
+        layers: milli.as_ref().map_or(1, |arm| arm.layers),
         max_batch: BATCH,
         max_length,
         ffn_width: None,
-        middle_passes: 1,
+        middle_passes: if milli.is_some() {
+            crate::engine::DEFAULT_MIDDLE_PASSES
+        } else {
+            1
+        },
     };
     let training = pairs(0..5);
     let validation = pairs(5..6);
     let test = pairs(6..8);
-    let mut engine = Engine::with_position(shape, seed, Position::LeRope)?;
+    let mut engine = if let Some(arm) = &milli {
+        Engine::milli(shape, seed, arm.position, None, arm.qk_norm, arm.ssmax)?
+    } else {
+        Engine::with_position(shape, seed, Position::LeRope)?
+    };
     fs::create_dir(out)?;
     let mut random = Random::words(&[seed, 0x54524149]);
     let mut prompts = Prompts::default();
     let mut fillers = vec![0; length];
     let mut loss_sum = 0.0;
     let mut window = 0;
+    let mut validation_curve = Vec::new();
     for step in 1..=steps {
         prompts.clear();
         for _ in 0..BATCH / 2 {
@@ -138,10 +195,9 @@ pub fn run(seed: u32, steps: u32, train_length: NonZeroUsize, out: &Path) -> Res
         window += 1;
         if step.is_multiple_of(250) || step == steps {
             let score = evaluate(&mut engine, seed, length, None, &validation)?;
-            eprintln!(
-                "{}",
-                json!({"step": step, "train_nll": loss_sum / f64::from(window), "validation": score})
-            );
+            let row = json!({"step": step, "train_nll": loss_sum / f64::from(window), "validation": score});
+            eprintln!("{row}");
+            validation_curve.push(row);
             loss_sum = 0.0;
             window = 0;
         }
@@ -165,6 +221,11 @@ pub fn run(seed: u32, steps: u32, train_length: NonZeroUsize, out: &Path) -> Res
     let record = json!({
         "gpu": engine.gpu(), "seed": seed, "steps": steps, "train_context": length,
         "head_width": shape.width, "training_pairs": training.len(), "validation_pairs": validation.len(),
+        "layers": shape.layers, "middle_passes": shape.middle_passes, "executed_layers": shape.depth(),
+        "arm": milli.as_ref().map(|arm| &arm.name),
+        "qk_norm": milli.as_ref().is_none_or(|arm| arm.qk_norm),
+        "ssmax": milli.as_ref().is_none_or(|arm| arm.ssmax),
+        "validation": validation_curve,
         "test_symbol_pairs": test.len(), "temperature_coefficient": 0.1,
         "log_frequency_offsets": engine.log_frequencies()?, "test": results,
     });

@@ -56,6 +56,8 @@ pub(super) struct Attention {
     heads: usize,
     head_width: usize,
     position: Position,
+    pub(super) qk_norm: bool,
+    pub(super) ssmax: bool,
 }
 
 struct MaskedAttention {
@@ -99,6 +101,8 @@ impl Attention {
         shape: &Shape,
         position: Position,
         visible: Option<&[Vec<usize>]>,
+        qk_norm: bool,
+        ssmax: bool,
     ) -> Result<Self> {
         if visible.is_some() && position == Position::InklingBias {
             return Err(
@@ -133,6 +137,8 @@ impl Attention {
             heads: shape.heads,
             head_width: shape.head_width(),
             position,
+            qk_norm,
+            ssmax,
         })
     }
 
@@ -173,7 +179,7 @@ impl Attention {
                 None => rotary::base_tables(length, self.head_width, false),
             };
             let active_bands = match self.position {
-                Position::NoPe => 0,
+                Position::NoPe | Position::Absolute => 0,
                 Position::PartialRope => 3 * bands / 4,
                 _ => bands,
             };
@@ -226,7 +232,9 @@ impl Attention {
         let h = heads as u32;
         let length = batch.length as u32;
         let relative = self.relative_forward.as_ref().zip(bias);
-        let normalized = if relative.is_some() {
+        let normalized = if !self.qk_norm {
+            trace.qkv.ptr()
+        } else if relative.is_some() {
             trace.rotated.ptr()
         } else {
             trace.attention_input.ptr()
@@ -235,13 +243,15 @@ impl Attention {
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    self.qk.norm::<$d>(
-                        launch(3 * total_heads),
-                        normalized,
-                        trace.qkv.ptr(),
-                        h,
-                        (3 * total_heads) as u32,
-                    )?;
+                    if self.qk_norm {
+                        self.qk.norm::<$d>(
+                            launch(3 * total_heads),
+                            normalized,
+                            trace.qkv.ptr(),
+                            h,
+                            (3 * total_heads) as u32,
+                        )?;
+                    }
                     if relative.is_none() {
                         self.qk.rotate::<false>(
                             grid(count),
@@ -285,6 +295,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                             mask.entries.ptr(),
                             mask.counts.ptr(),
                         )?;
@@ -297,6 +308,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                         )?;
                     }
                 }
@@ -353,6 +365,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                             mask.counts.ptr(),
                         )?;
                     } else {
@@ -368,6 +381,7 @@ impl Attention {
                             h,
                             length,
                             total_heads as u32,
+                            u32::from(!self.ssmax),
                         )?;
                     }
                     self.qk.key_backward::<$d>(
@@ -407,12 +421,17 @@ impl Attention {
                             u32::from(reset),
                         )?;
                     }
+                    let rotate_output = if self.qk_norm {
+                        self.normalized_grad.ptr()
+                    } else {
+                        dx
+                    };
                     let normalized = if self.relative_forward.is_some() {
                         self.rotated_grad.ptr()
                     } else {
                         self.qk.rotate::<true>(
                             grid(count),
-                            self.normalized_grad.ptr(),
+                            rotate_output,
                             self.rotated_grad.ptr(),
                             self.rope.ptr(),
                             $d,
@@ -420,10 +439,12 @@ impl Attention {
                             length,
                             count as u32,
                         )?;
-                        self.normalized_grad.ptr()
+                        rotate_output
                     };
-                    self.qk
-                        .norm_backward::<$d>(norm, dx, trace.qkv.ptr(), normalized, h)?;
+                    if self.qk_norm {
+                        self.qk
+                            .norm_backward::<$d>(norm, dx, trace.qkv.ptr(), normalized, h)?;
+                    }
                 }
             };
         }

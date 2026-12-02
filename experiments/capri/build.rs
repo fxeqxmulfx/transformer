@@ -33,10 +33,7 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut modules = String::new();
     for (directory, names) in [
-        (
-            &rotary,
-            "attention base_ops ordinary_attention ordinary_forward rotary stable_loss",
-        ),
+        (&rotary, "attention base_ops rotary stable_loss"),
         (&suite, "blake data gemm metrics pcg random"),
     ] {
         for name in names.split_whitespace() {
@@ -49,6 +46,9 @@ fn main() {
     }
     // Specialize the pinned causal kernel at its pre-softmax score store.
     // Its masking, precision, and value sum stay identical to the RoPE arm.
+    for name in ["ordinary_forward.rs", "ordinary_attention.rs"] {
+        println!("cargo:rerun-if-changed={}", rotary.join(name).display());
+    }
     let source = fs::read_to_string(rotary.join("ordinary_forward.rs")).unwrap();
     let replace = |source: &str, needle: &str, with: &str| {
         assert_eq!(source.matches(needle).count(), 1);
@@ -103,6 +103,21 @@ fn main() {
             "        load_count(at, visible_counts, t);",
         )
     };
+    let with_softmax = |source: &str, gain: &str| {
+        let source = replace(
+            source,
+            "        head_count: u32,",
+            "        head_count: u32,\n        plain_softmax: u32,",
+        );
+        let line = format!("        mul.rn.f32({gain}, {gain}, 0.6931471805599453 / (D as f32));");
+        replace(
+            &source,
+            &line,
+            &format!(
+                "{line}\n        let plain: pred;\n        setp.ne.u32(plain, plain_softmax, 0);\n        selp.f32({gain}, 1.0 / (D as f32), {gain}, plain);"
+            ),
+        )
+    };
     // Start the value sum from zero so a masked first row cannot enter
     // the result through the rounding of the ordinary centered sum.
     let uncentered_values = |kernel: &str| {
@@ -130,8 +145,16 @@ fn main() {
     let backward = fs::read_to_string(rotary.join("ordinary_attention.rs")).unwrap();
     let masked_backward = uncentered_values(&with_counts(&backward, ""));
     for (name, kernel) in [
-        ("ordinary_masked_forward", masked_forward),
-        ("ordinary_masked_backward", masked_backward),
+        ("ordinary_forward", with_softmax(&source, "gain")),
+        ("ordinary_attention", with_softmax(&backward, "gain32")),
+        (
+            "ordinary_masked_forward",
+            with_softmax(&masked_forward, "gain"),
+        ),
+        (
+            "ordinary_masked_backward",
+            with_softmax(&masked_backward, "gain32"),
+        ),
     ] {
         let path = out.join(format!("{name}.rs"));
         fs::write(&path, kernel).unwrap();

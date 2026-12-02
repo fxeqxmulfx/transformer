@@ -217,6 +217,20 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "yarn-retrieval" => {
             yarn_retrieval::run(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
+        [command, seed, steps, context, out, arm, layers] if command == "milli-retrieval" => {
+            yarn_retrieval::run_milli(
+                seed.parse()?, steps.parse()?, context.parse()?, Path::new(out), arm, layers.parse()?,
+            )
+        }
+        [command, seed, steps, out] if command == "milli-relay" => {
+            position_read::run_milli_relay(seed.parse()?, steps.parse()?, Path::new(out))
+        }
+        [command, seed, steps, out, lag] if command == "milli-position" => {
+            position_read::run_milli_position(seed.parse()?, steps.parse()?, Path::new(out), lag.parse()?)
+        }
+        [command, seed, out] if command == "milli-probes" => {
+            engine::milli_probe::run(seed.parse()?, Path::new(out))
+        }
         [command, seed, steps, out] if command == "axial-retrieval" => {
             axial_retrieval::run(seed.parse()?, steps.parse()?, Path::new(out))
         }
@@ -272,6 +286,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
+        _ => Err("usage: capri milli-retrieval SEED STEPS CONTEXT NEW_DIR ARM LAYERS | capri milli-relay SEED STEPS NEW_DIR | capri milli-position SEED STEPS NEW_DIR LAG | capri milli-probes SEED NEW_DIR | capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
     }
 }

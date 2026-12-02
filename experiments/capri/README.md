@@ -203,6 +203,104 @@ and `7f938a90` for the earlier expanded FFN with the additive loop or
 with one or two layers. NIAH checkpoints with the expanded FFN also
 require their original build.
 
+## Capri-Milli ablations
+
+When do Q/K normalization, SSMax, learned rotary bands, full YaRN and
+middle-layer replay change the answer? The Rust model follows
+[`Transformer.CapriMilli`](../../src/Transformer/CapriMilli.lean).
+It uses the normalized tied table, RMSNorm after ReLU and after Down,
+and the fan-in initializer for the table and both FFN projections.
+Every middle replay adds the previous pass's raw residual at the same
+position, scaled by `1 / sqrt(2 * layers)`.
+
+The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
+width 32, one head, three stored layers and three middle passes.
+Every comparison uses seeds 11, 17 and 23, with identical shared
+initial draws and minibatch order within each seed and task. The
+optimizer is the AdamW WSD profile above. A pair counts only when
+both orders of its candidate symbols receive the correct answer.
+
+| Test | Comparison | Training and held-out evaluation |
+| --- | --- | --- |
+| Proportional position | Q/K RMSNorm versus raw Q/K, SSMax versus constant-gain softmax, and LeRoPE versus fixed RoPE | Train 4,000 updates at length 8. Compare the same 120 held-out pairs per seed at lengths 8, 16, 32, 64 and 128. Every checkpoint is scored without adaptation, with NTK-by-parts, and with full YaRN. |
+| Fixed relative lag | LeRoPE, fixed RoPE, learned absolute position rows, raw Q/K and constant-gain softmax | For each target lag (1 or 6), train 3,000 updates at length 16 with each other lag 1–15 eligible for the distractor. Test the same 420 near-distractor pairs at lengths 16 and 64, and 240 farther-distractor pairs at length 64. All arms use their base position scheme. |
+| Replay | Three middle passes versus one on the same checkpoint | Train 2,000 updates on the masked binary relay. Test 16 held-out symbol pairs, then shorten the execution schedule. |
+| Large key | Q/K RMSNorm versus raw Q/K with fixed weights | In a one-layer model, choose between a direction-aligned target and a longer, tilted distractor that carries the opposite answer. Randomize placements over 64 pairs at length 8 per seed. |
+| Repeated keys | SSMax versus constant gain matched at length 8 with fixed weights | In a one-layer model, put one correct key among repeated lower-score keys carrying the opposite answer. Test 64 pairs per seed at lengths 8 and 128, applying full YaRN to both arms. |
+
+The two trained retrieval tasks split unordered symbol pairs by
+`(a + b) mod 8`, with residues 0–4 for training, 5 for validation and
+6–7 for test. The absolute-position control adds a learned 32-coordinate
+row to each input token and uses identity rotation. Its position rows
+start independently at standard deviation 0.02. Rows 16–63 receive
+no training gradient. The constant-gain softmax control retains Capri's
+learned per-head scale and replaces `log(visible_keys)` by 1. In the
+fixed-weight probe the control starts at scale `log(8)` to match the
+SSMax logit gap at length 8. There is no optimizer in the two probes.
+
+### Results
+
+Across all seeds the proportional-position task gave 120/120 with
+full YaRN at every length in all four arms. At length 128, full
+Capri-Milli's unadapted scores were 0, 1 and 104 out of 120, and
+NTK-by-parts alone already reached 120 for all three. With temperature
+held off in both arms and the same NTK-by-parts recipe, the constant-gain
+control got 85, 92 and 100 at length 128. With temperature enabled, both
+attention rules got 120. The raw-Q/K arm also matched the full arm
+when both used full YaRN.
+
+The lag-one results below are ordered by seeds 11, 17, 23. A far
+distractor is at one of lags 21, 27, 33, 39, 45, 51, 57, 63.
+
+| Lag-one arm | Length 16, near / 420 | Length 64, near / 420 | Length 64, far / 240 |
+| --- | --- | --- | --- |
+| LeRoPE | 419, 420, 417 | 420, 420, 417 | 218, 240, 239 |
+| Fixed RoPE | 417, 420, 420 | 377, 420, 420 | 209, 228, 213 |
+| Learned absolute positions | 402, 406, 420 | 0, 0, 19 | 5, 3, 13 |
+| Raw Q/K | 419, 420, 420 | 418, 420, 420 | 240, 240, 217 |
+| Constant-gain softmax | 411, 420, 420 | 24, 320, 26 | 12, 181, 16 |
+
+| Lag-six arm | Length 16, near / 420 | Length 64, near / 420 | Length 64, far / 240 |
+| --- | --- | --- | --- |
+| LeRoPE | 420, 420, 416 | 420, 420, 416 | 229, 235, 239 |
+| Fixed RoPE | 420, 420, 420 | 420, 330, 277 | 229, 193, 162 |
+| Learned absolute positions | 420, 420, 406 | 0, 0, 0 | 3, 9, 6 |
+| Raw Q/K | 420, 420, 420 | 295, 420, 420 | 192, 240, 240 |
+| Constant-gain softmax | 420, 420, 420 | 362, 238, 366 | 208, 136, 222 |
+
+LeRoPE won all three lag-one far-distractor comparisons against fixed
+RoPE and won two and tied one at lag six. Validation convergence moved
+in both directions. For example, in the lag-six test at seed 11 the
+perfect validation suffix starts at step 400 for LeRoPE and 1,400 for
+RoPE. At seed 17 the corresponding steps are 2,000 and 1,500.
+The raw-Q/K arm beat the normalized arm at several endpoints and lost
+at others. One large trained gap is lag six with familiar distractors
+at length 64 for seed 11 (420 against 295).
+
+The relay achieved 16/16 with three passes and 0/16 with one in every
+seed. The graph needs four attention edges to move a symbol to the
+query. The schedules execute five and three blocks respectively.
+This compares recurrence with a shorter forward pass through the same
+weights. A distinct five-layer stack could also span those four edges.
+
+In the fixed-weight probes, Q/K normalization gave 64/64 versus 0/64
+for raw dot scores at length 8 in every seed. Both length gains gave
+64/64 at length 8. At length 128, SSMax gave 64/64 and the matched
+constant gain gave 0/64 in every seed, with full YaRN on both arms.
+These probes explain mechanisms under prescribed scores. They establish
+specific failure cases alongside the ties and reversals of the trained arms.
+
+Run the full suite from this directory after preparing the pinned GPT
+checkout. The output directory is new and all JSON and logs stay local.
+The CUDA regression suite also checks the FP32 logits and directional
+gradients against the scalar FP64 implementation, including the absolute
+position parameters.
+
+```sh
+cargo +stable test --release --locked --offline -- --include-ignored --test-threads=1
+bash run-milli-ablation.sh runs/milli-reproduction
+```
+
 ## Recursive binary image tiles
 
 The input is a binary `2 × 2` tile and a sequence of three commands.

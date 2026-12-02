@@ -128,6 +128,118 @@ fn score(engine: &mut Engine, pairs: &[Pair], layout: Layout) -> Result<Score> {
     Ok(score)
 }
 
+impl Score {
+    fn as_json(&self) -> serde_json::Value {
+        json!({"pairs": self.pairs, "both_correct": self.both_correct, "correct": self.correct})
+    }
+}
+
+/// Train at one query position, then move it while preserving token distances.
+pub fn run_milli_position(
+    seed: u32,
+    steps: u32,
+    directory: &Path,
+    target_lag: usize,
+) -> Result<()> {
+    const TRAIN_LENGTH: usize = 16;
+    const TEST_LENGTH: usize = 64;
+    if steps == 0 || !(1..TRAIN_LENGTH).contains(&target_lag) {
+        return Err("expected positive updates and target lag from 1 through 15".into());
+    }
+    let layout = Layout {
+        target_lag,
+        context: TRAIN_LENGTH,
+        teach_relays: false,
+        binary: false,
+    };
+    let shifted = Layout {
+        context: TEST_LENGTH,
+        ..layout
+    };
+    let train_lags: Vec<_> = (1..TRAIN_LENGTH).filter(|&lag| lag != target_lag).collect();
+    let far_lags = [21, 27, 33, 39, 45, 51, 57, 63];
+    let (mut train, mut validation, mut test) = (Vec::new(), Vec::new(), Vec::new());
+    for a in 0..VALUES {
+        for b in a + 1..VALUES {
+            match (a + b) % 8 {
+                0..=4 => train.push([a, b]),
+                5 => validation.push([a, b]),
+                _ => test.push([a, b]),
+            }
+        }
+    }
+    let expand = |pairs: &[[u32; 2]], lags: &[usize]| {
+        pairs
+            .iter()
+            .flat_map(|&[target, distractor]| {
+                lags.iter().map(move |&distractor_lag| Pair {
+                    target,
+                    distractor,
+                    distractor_lag,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let validation = expand(&validation, &train_lags);
+    let near_test = expand(&test, &train_lags);
+    let far_test = expand(&test, &far_lags);
+    let shape = shape(TEST_LENGTH, 3, DEFAULT_MIDDLE_PASSES);
+    fs::create_dir(directory)?;
+    let mut arms = Vec::new();
+    for (name, position, qk_norm, ssmax) in [
+        ("lerope", Position::LeRope, true, true),
+        ("rope", Position::Rope, true, true),
+        ("absolute", Position::Absolute, true, true),
+        ("no-qk-norm", Position::LeRope, false, true),
+        ("softmax", Position::LeRope, true, false),
+    ] {
+        let mut engine = Engine::milli(shape, seed, position, None, qk_norm, ssmax)?;
+        let mut rng = Random::words(&[seed, TRAIN_STREAM]);
+        let mut batch = Batch::default();
+        let mut checks = Vec::new();
+        for step in 1..=steps {
+            let pairs: [Pair; BATCH / 2] = std::array::from_fn(|_| {
+                let [target, distractor] = train[rng.below(train.len() as u32) as usize];
+                Pair {
+                    target,
+                    distractor,
+                    distractor_lag: train_lags[rng.below(train_lags.len() as u32) as usize],
+                }
+            });
+            batch.pack(&pairs, layout);
+            engine.update(
+                &batch.tokens,
+                &batch.labels,
+                BATCH,
+                TRAIN_LENGTH,
+                step,
+                steps,
+            )?;
+            if step.is_multiple_of(100) || step == steps {
+                let result = score(&mut engine, &validation, layout)?;
+                checks.push(json!({"step": step, "score": result.as_json()}));
+            }
+        }
+        let row = json!({
+            "arm": name, "validation": checks,
+            "in_window": score(&mut engine, &near_test, layout)?.as_json(),
+            "shifted": score(&mut engine, &near_test, shifted)?.as_json(),
+            "far_distractor": score(&mut engine, &far_test, shifted)?.as_json(),
+        });
+        println!("{row}");
+        arms.push(row);
+    }
+    fs::write(
+        directory.join("result.json"),
+        serde_json::to_vec_pretty(&json!({
+            "benchmark": "capri-milli-fixed-lag-v1", "seed": seed, "steps": steps,
+            "target_lag": target_lag, "training_lags": train_lags, "far_lags": far_lags,
+            "train_length": TRAIN_LENGTH, "test_length": TEST_LENGTH, "arms": arms,
+        }))?,
+    )?;
+    Ok(())
+}
+
 struct Experiment {
     shape: Shape,
     layout: Layout,
@@ -209,7 +321,7 @@ pub fn run(
         validation,
         test,
     };
-    compare(seed, steps, directory, &experiment)
+    compare(seed, steps, directory, &experiment, false)
 }
 
 pub fn run_relay(
@@ -219,6 +331,22 @@ pub fn run_relay(
     layers: usize,
     passes: usize,
     binary: bool,
+) -> Result<()> {
+    relay(seed, steps, directory, layers, passes, binary, false)
+}
+
+pub fn run_milli_relay(seed: u32, steps: u32, directory: &Path) -> Result<()> {
+    relay(seed, steps, directory, 3, DEFAULT_MIDDLE_PASSES, true, true)
+}
+
+fn relay(
+    seed: u32,
+    steps: u32,
+    directory: &Path,
+    layers: usize,
+    passes: usize,
+    binary: bool,
+    milli: bool,
 ) -> Result<()> {
     if steps == 0 || layers == 0 || passes == 0 {
         return Err("expected positive updates, layers and middle passes".into());
@@ -273,10 +401,16 @@ pub fn run_relay(
         validation,
         test,
     };
-    compare(seed, steps, directory, &experiment)
+    compare(seed, steps, directory, &experiment, milli)
 }
 
-fn compare(seed: u32, steps: u32, directory: &Path, experiment: &Experiment) -> Result<()> {
+fn compare(
+    seed: u32,
+    steps: u32,
+    directory: &Path,
+    experiment: &Experiment,
+    milli: bool,
+) -> Result<()> {
     let shape = experiment.shape;
     let layout = experiment.layout;
     fs::create_dir(directory)?;
@@ -286,13 +420,22 @@ fn compare(seed: u32, steps: u32, directory: &Path, experiment: &Experiment) -> 
         "position,step,pairs,both_correct,correct,predictions_differ"
     )?;
     let mut variants = Vec::new();
-    for (position, name) in [
+    let positions = [
         (Position::NoPe, "nope"),
         (Position::Rope, "rope"),
         (Position::LeRope, "lerope"),
-    ] {
-        let mut engine =
-            Engine::with_visibility(shape, seed, position, experiment.visibility.as_deref())?;
+    ];
+    let visibility = experiment.visibility.as_deref();
+    for &(position, name) in if milli {
+        &positions[2..]
+    } else {
+        &positions[..]
+    } {
+        let mut engine = if milli {
+            Engine::milli(shape, seed, position, visibility, true, true)?
+        } else {
+            Engine::with_visibility(shape, seed, position, visibility)?
+        };
         let mut rng = Random::words(&[seed, TRAIN_STREAM]);
         let mut batch = Batch::default();
         let mut first_perfect = None;
@@ -353,6 +496,7 @@ fn compare(seed: u32, steps: u32, directory: &Path, experiment: &Experiment) -> 
     }
     let record = json!({
         "benchmark": if layout.teach_relays { "position-relay-v1" } else { "position-read-pair-v1" },
+        "model": if milli { "capri-milli" } else { "capri" },
         "seed": seed, "steps": steps, "context": layout.context, "width": shape.width,
         "layers": shape.layers, "middle_passes": shape.middle_passes, "applications": shape.depth(),
         "batch": BATCH, "target_lag": layout.target_lag, "distractor_lags": experiment.distractor_lags,

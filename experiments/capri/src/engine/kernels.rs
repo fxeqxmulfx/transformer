@@ -22,6 +22,60 @@ pub mod device {
         mad.lo.u32(i, block, size, lane);
     }
 
+    pub unsafe extern "ptx-kernel" fn add_position(
+        rows: *mut f32,
+        table: *const f32,
+        stride: u32,
+        count: u32,
+    ) {
+        let (i, position): (u32, u32);
+        let past: pred;
+        index(i);
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        rem.u32(position, i, stride);
+        let (a, p): (f32, f32);
+        load(a, rows, i);
+        load(p, table, position);
+        add.rn.f32(a, a, p);
+        store(rows, i, a);
+    }
+
+    pub unsafe extern "ptx-kernel" fn position_backward(
+        dw: *mut f32,
+        dx: *const f32,
+        stride: u32,
+        count: u32,
+        parameters: u32,
+    ) {
+        let (i, at): (u32, u32);
+        let past: pred;
+        index(i);
+        setp.ge.u32(past, i, parameters);
+        if past {
+            ret();
+        }
+        let (sum, value): (f32, f32);
+        mov.f32(sum, 0.0);
+        setp.ge.u32(past, i, stride);
+        if past {
+            store(dw, i, sum);
+            ret();
+        }
+        mov.u32(at, i);
+        label(batch);
+        load(value, dx, at);
+        add.rn.f32(sum, sum, value);
+        add.u32(at, at, stride);
+        setp.lt.u32(past, at, count);
+        if past {
+            bra(batch);
+        }
+        store(dw, i, sum);
+    }
+
     // The pinned real decoder's AdamW update with capri-mini WSD's beta2.
     pub unsafe extern "ptx-kernel" fn adamw(
         weights: *mut f32,
@@ -128,8 +182,13 @@ pub mod device {
     }
 
     // A warp owns one row. ReLU after RMS uses the signs of the original row.
-    #[instances((false, false), (false, true), (true, false), (true, true))]
-    pub unsafe extern "ptx-kernel" fn rms<const BACK: bool, const RELU: bool>(
+    #[instances((false, false, false), (false, true, false), (true, false, false),
+        (true, true, false), (false, true, true), (true, true, true))]
+    pub unsafe extern "ptx-kernel" fn rms<
+        const BACK: bool,
+        const RELU: bool,
+        const AFTER_RELU: bool,
+    >(
         out: *mut f32,
         x: *const f32,
         dy: *const f32,
@@ -152,6 +211,9 @@ pub mod device {
         }
         add.u32(at, base, col);
         load(value, x, at);
+        if AFTER_RELU {
+            max.f32(value, value, 0.0);
+        }
         fma.rn.f32(square, value, value, square);
         if BACK {
             load(gradient, dy, at);
@@ -186,6 +248,9 @@ pub mod device {
             load(gradient, dy, at);
             if RELU {
                 relu_adjoint(gradient, value);
+            }
+            if AFTER_RELU {
+                max.f32(value, value, 0.0);
             }
             neg.f32(value, value);
             fma.rn.f32(value, value, dot, gradient);
