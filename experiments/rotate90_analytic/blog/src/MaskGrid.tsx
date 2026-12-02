@@ -61,7 +61,7 @@ function ModelGraph({ bits, depth, send }: {
     >
       <span>RMSNorm <small>{label}</small></span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
-      {[combinedInputNorm, downOutputNorm, postAdditionNorm].includes(bit) && <GraphMaskId bits={bits} />}
+      {[combinedInputNorm, postReluNorm, downOutputNorm, postAdditionNorm].includes(bit) && <GraphMaskId bits={bits} />}
     </button>
   );
 
