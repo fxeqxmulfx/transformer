@@ -5685,9 +5685,27 @@ nuclear excess is at most
 A value strictly below one also implies the strict training code
 budget and a positive held-out margin. Applied to the affine ray
 at update 2,001, this gives a sufficient scalar inequality in the
-first continuation rate. The matching condition and inequality
-remain to be established for the actual seed-17 run.
+first continuation rate.
 [Lean scalar criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingLoss.lean)
+
+The kernel verifies the matching condition for the exact seed-17
+training split. Pull the selection bits back through the source
+shuffle, then partition the 96 columns into 16 groups of six.
+Each nonzero row and each column have at least 32 neighbors, and
+the union of the neighbors of each triple in one group has size
+at least 64. Sets of at most 32 columns have enough neighbors by
+the column degree bound. Sets of more than 64 meet every nonzero
+row by the row degree bound. Each intermediate set puts three
+columns in one group. Hall's theorem gives the matching, which
+also applies to the retained split at update 2,000.
+[Lean matching theorem](../src/Transformer/Rotate90/CapriMicro/DivisionSeed17Matching.lean)
+
+Cauchy-Schwarz then gives a sufficient criterion free of the choice
+of matching. If a positive first continuation rate produces
+`Σ_full L(a,b)² < 1/1536`, the resulting geometric continuation
+has a limit satisfying the three strict conditions. The rate
+inequality for the actual seed-17 trajectory remains open.
+[Lean squared-loss threshold](../src/Transformer/Rotate90/CapriMicro/DivisionSeed17Loss.lean)
 
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
