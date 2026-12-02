@@ -1,6 +1,6 @@
 //! Collect cases shared with earlier versions of the grid.
 use super::{MILLI_ATTENTION_MASK_BITS, MODULUS, Result, grid_cases};
-use crate::engine::{MILLI_KEY_NORM, MILLI_QUERY_NORM};
+use crate::engine::{MILLI_ATTENTION_MASKS, MILLI_KEY_NORM, MILLI_QUERY_NORM};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -17,6 +17,7 @@ pub(super) fn covers(mask: u16, source_bits: u64) -> bool {
         3 => (BOTH..BOTH + 8).contains(&mask),
         5 => mask < 32,
         12 => mask < 4096,
+        bits if bits == u64::from(MILLI_ATTENTION_MASK_BITS) => mask < MILLI_ATTENTION_MASKS,
         _ => false,
     }
 }
@@ -35,7 +36,7 @@ fn source_mask_bits(source: &Path) -> Result<u64> {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    for case in grid_cases(5) {
+    for case in grid_cases(5, false) {
         match File::open(source.join(case.name()).join("result.json")) {
             Ok(file) => {
                 let record: Value = serde_json::from_reader(file)?;
@@ -54,8 +55,8 @@ pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) ->
         return Err("expected a separate source directory for reuse".into());
     }
     let source_bits = source_mask_bits(&source)?;
-    if !matches!(source_bits, 3 | 5 | 12) {
-        return Err("reuse expects a source from the three-, five- or twelve-bit grid".into());
+    if !matches!(source_bits, 3 | 5 | 12) && source_bits != u64::from(MILLI_ATTENTION_MASK_BITS) {
+        return Err("reuse expects a source from a supported Capri-Milli division grid".into());
     }
     let checksum = fs::read_to_string(source.join("binary.sha256"))?;
     let sha = checksum
@@ -70,6 +71,7 @@ pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) ->
         "peak_rate": peak_rate,
         "source_mask_bits": source_bits,
         "target_mask_bits": MILLI_ATTENTION_MASK_BITS,
+        "target_tie_qk_inputs": true,
     });
     let pending = out.join("legacy-reuse.tmp");
     fs::write(&pending, serde_json::to_vec_pretty(&manifest)?)?;
@@ -85,6 +87,9 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
     let manifest_data: Value = serde_json::from_reader(&manifest)?;
     let source_bits = manifest_data["source_mask_bits"].as_u64().unwrap_or(3);
     let target_bits = manifest_data["target_mask_bits"].as_u64().unwrap_or(5);
+    let tie_qk_inputs = manifest_data["target_tie_qk_inputs"]
+        .as_bool()
+        .unwrap_or(false);
     if !matches!(target_bits, 5 | 12) && target_bits != u64::from(MILLI_ATTENTION_MASK_BITS) {
         return Err("unrecognized mask layout in the reuse manifest".into());
     }
@@ -95,7 +100,8 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
     );
     let mut pending = 0;
     let mut copied = 0;
-    for case in grid_cases(target_bits).filter(|case| covers(case.mask, source_bits)) {
+    for case in grid_cases(target_bits, tie_qk_inputs).filter(|case| covers(case.mask, source_bits))
+    {
         let destination = out.join(case.name());
         if destination.join("result.json").is_file() {
             continue;
@@ -230,8 +236,17 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
         serde_json::to_vec(&earlier)?,
     )?;
     assert_eq!(prepare(&newest, &next, 10_000, 0.01)?, 12);
-    assert_eq!(collect(&newest)?, 18431);
+    assert_eq!(collect(&newest)?, 9215);
     assert!(newest.join("d128-s11-m27/result.json").is_file());
+    let tied = root.join("tied");
+    fs::create_dir(&tied)?;
+    fs::write(
+        newest.join("binary.sha256"),
+        fs::read(source.join("binary.sha256"))?,
+    )?;
+    assert_eq!(prepare(&tied, &newest, 10_000, 0.01)?, 14);
+    assert_eq!(collect(&tied)?, 20735);
+    assert!(tied.join("d128-s11-m27/result.json").is_file());
     fs::remove_dir_all(root)?;
     Ok(())
 }

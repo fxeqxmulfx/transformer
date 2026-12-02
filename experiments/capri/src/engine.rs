@@ -36,6 +36,8 @@ const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-add
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
 const MILLI_QUERY_NORM: u16 = 8;
 const MILLI_KEY_NORM: u16 = 16;
+const MILLI_QUERY_INPUT_FLIP: u16 = 512;
+const MILLI_KEY_INPUT_FLIP: u16 = 1024;
 const MILLI_SCORE_NORM_AFTER: u16 = 2048;
 const MILLI_JOINT_QK_NORM: u16 = 4096;
 const MILLI_SCORE_NORM_BEFORE: u16 = 8192;
@@ -490,8 +492,8 @@ impl Engine {
                 .transpose()
         };
         let input_parts = if mask & 1 != 0 { 7 } else { 0 }
-            ^ u32::from(mask & 512 != 0)
-            ^ (u32::from(mask & 1024 != 0) << 1);
+            ^ u32::from(mask & MILLI_QUERY_INPUT_FLIP != 0)
+            ^ (u32::from(mask & MILLI_KEY_INPUT_FLIP != 0) << 1);
         let skip = mask & 32 != 0;
         let split_qkv = if input_parts != 0 && input_parts != 7 {
             let count = 3 * shape.rows() * shape.width;

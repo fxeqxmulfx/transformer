@@ -2,8 +2,9 @@
 mod legacy;
 
 use super::{
-    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_NORM, MILLI_QUERY_NORM,
-    MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE, Result, RotaryContext, Shape,
+    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
+    MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
+    Result, RotaryContext, Shape,
 };
 use crate::random::Random;
 use kernite_cuda::{Cuda, Stream};
@@ -140,37 +141,46 @@ pub(crate) fn run(
     )
 }
 
-fn grid_mask(mask: u16) -> bool {
+fn grid_mask(mask: u16, tie_qk_inputs: bool) -> bool {
     const BOTH: u16 = MILLI_QUERY_NORM | MILLI_KEY_NORM;
     const SCORES: u16 = MILLI_SCORE_NORM_AFTER | MILLI_SCORE_NORM_BEFORE;
+    const INPUT_FLIPS: u16 = MILLI_QUERY_INPUT_FLIP | MILLI_KEY_INPUT_FLIP;
     matches!(
         mask & (BOTH | MILLI_JOINT_QK_NORM),
         0 | BOTH | MILLI_JOINT_QK_NORM
     ) && mask & SCORES != SCORES
+        && (!tie_qk_inputs || matches!(mask & INPUT_FLIPS, 0 | INPUT_FLIPS))
 }
 
-fn grid_cases(bits: u64) -> impl Iterator<Item = Case> {
+fn grid_cases(bits: u64, tie_qk_inputs: bool) -> impl Iterator<Item = Case> {
     let mask_count = 1u16 << bits;
     let current = bits == u64::from(MILLI_ATTENTION_MASK_BITS);
     DEPTHS.iter().rev().flat_map(move |&depth| {
         SEEDS.iter().flat_map(move |&seed| {
             (0..mask_count)
-                .filter(move |&mask| !current || grid_mask(mask))
+                .filter(move |&mask| !current || grid_mask(mask, tie_qk_inputs))
                 .map(move |mask| Case { mask, depth, seed })
         })
     })
 }
 
 #[test]
-fn grid_crosses_three_qk_and_three_score_modes() {
-    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS))
+fn grid_crosses_tied_qk_inputs_with_three_qk_output_and_score_modes() {
+    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS), true)
         .filter(|case| case.depth == 128 && case.seed == 11)
         .collect();
-    assert_eq!(cases.len(), 4608);
+    assert_eq!(cases.len(), 2304);
     assert!(!cases.iter().any(|case| matches!(case.mask & 24, 8 | 16)));
-    for qk in [0, 24, MILLI_JOINT_QK_NORM] {
-        for scores in [0, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE] {
-            assert!(cases.iter().any(|case| case.mask == (qk | scores)));
+    assert!(
+        !cases
+            .iter()
+            .any(|case| matches!(case.mask & 1536, 512 | 1024))
+    );
+    for inputs in [0, 1, 1536, 1537] {
+        for qk in [0, 24, MILLI_JOINT_QK_NORM] {
+            for scores in [0, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE] {
+                assert!(cases.iter().any(|case| case.mask == (inputs | qk | scores)));
+            }
         }
     }
 }
@@ -200,7 +210,7 @@ pub(crate) fn run_grid(
         out.join(legacy::MASK_BITS_FILE),
         format!("{MILLI_ATTENTION_MASK_BITS}\n"),
     )?;
-    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS))
+    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS), true)
         .filter(|case| !legacy::covers(case.mask, source_bits))
         .collect();
     let next = AtomicUsize::new(0);

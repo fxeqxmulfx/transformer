@@ -216,7 +216,7 @@ position, scaled by `1 / sqrt(2 * layers)`.
 ### Attention normalization on division modulo 97
 
 Where does RMSNorm help when a separate attention write is added to the
-Capri-Norm FFN? The division grid crosses nine binary switches and two
+Capri-Norm FFN? The division grid crosses eight binary switches and two
 three-way choices for the Q/K and score norms.
 
 | Bit | RMSNorm location |
@@ -229,14 +229,15 @@ three-way choices for the Q/K and score norms.
 | 64 | On each projected value head, before attention mixes the values |
 | 128 | On the weighted value sum, before the output projection |
 | 256 | On the attention write after the depth gain, before the residual sum |
-| 512 | Reverse bit 1 for the Q projection input |
-| 1024 | Reverse bit 1 for the K projection input |
+| 512 and 1024 | Together reverse bit 1 for the Q and K projection inputs |
 | 2048 | Across visible-key scores, after SSMax scaling and before softmax |
 | 4096 | One RMS divisor for the concatenated Q and K projections of each token and head |
 | 8192 | Across visible-key scores before the learned SSMax scale and length multiplier |
 
-Bits 1, 512 and 1024 give all eight ways to select which projection inputs
-receive RMSNorm. For example, mask 1537 normalizes only the input to V.
+The grid ties the Q and K input norms and switches V independently. For
+this part of the mask, 0 leaves all inputs raw, 1536 normalizes Q and K, 1537
+normalizes V, and 1 normalizes all three inputs. The standalone case
+command keeps the historical meanings of bits 512 and 1024 individually.
 The Q/K choices are neither norm, both with separate divisors (24), and
 both with one divisor (4096). The standalone case command still accepts
 historical masks with only bit 8 or only bit 16. The projection outputs
@@ -271,8 +272,8 @@ initialization, every ten updates, and at the budget if needed. Stop on
 The run directory contains the curve and a JSON summary per case, with
 the best accuracy, first perfect step and stopping reason.
 
-Each depth and seed has 4,608 masks. From the repository root, run the
-entire 41,472-case grid in a fresh directory.
+Each depth and seed has 2,304 masks. From the repository root, run the
+entire 20,736-case grid in a fresh directory.
 
 ```bash
 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes 1000 0.01
@@ -280,8 +281,8 @@ bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score
 
 Reuse a previous run with the same update budget and learning rate while
 it is training or after it finishes. The original 72-case grid always
-normalized Q and K, so its masks 0–7 map to 24–31. In the five- and
-twelve-bit grids, every retained mask keeps its number. The reuse mode
+normalized Q and K, so its masks 0–7 map to 24–31. In the later grids,
+every retained mask keeps its number. The reuse mode
 takes only the masks shared with the new grid. A five-bit source without
 its own reuse manifest must have published its first result before it can
 be identified.
