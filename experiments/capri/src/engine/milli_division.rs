@@ -1,4 +1,4 @@
-//! Factorial ablation of five RMSNorm sites in Capri-Milli attention.
+//! Factorial ablation of RMSNorm sites in Capri-Milli attention.
 mod legacy;
 
 use super::{
@@ -99,7 +99,7 @@ fn evaluate(engine: &mut Engine, held_out: &[Example], queue: &Queue) -> Result<
 
 #[derive(Clone, Copy)]
 struct Case {
-    mask: u8,
+    mask: u16,
     depth: usize,
     seed: u32,
 }
@@ -118,7 +118,7 @@ fn check(budget: u32, peak_rate: f32) -> Result<()> {
 }
 
 pub(crate) fn run(
-    mask: u8,
+    mask: u16,
     depth: usize,
     seed: u32,
     budget: u32,
@@ -161,12 +161,19 @@ pub(crate) fn run_grid(
     if workers == 0 {
         return Err("expected at least one worker".into());
     }
-    if let Some(source) = reuse {
-        legacy::prepare(out, source, budget, peak_rate)?;
+    let source_bits = if let Some(source) = reuse {
+        let bits = legacy::prepare(out, source, budget, peak_rate)?;
         collect(out)?;
-    }
+        bits
+    } else {
+        0
+    };
+    fs::write(
+        out.join(legacy::MASK_BITS_FILE),
+        format!("{MILLI_ATTENTION_MASK_BITS}\n"),
+    )?;
     let cases: Vec<_> = grid_cases()
-        .filter(|case| reuse.is_none() || !legacy::covers(case.mask))
+        .filter(|case| !legacy::covers(case.mask, source_bits))
         .collect();
     let next = AtomicUsize::new(0);
     let failures = AtomicUsize::new(0);

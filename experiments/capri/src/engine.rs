@@ -34,10 +34,10 @@ const SQUARE_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-square-relu-rms9
 const EXPANDED_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92";
 const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-additive-replay3";
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
-const MILLI_QUERY_NORM: u8 = 8;
-const MILLI_KEY_NORM: u8 = 16;
-const MILLI_ATTENTION_MASK_BITS: u8 = 5;
-const MILLI_ATTENTION_MASKS: u8 = 1 << MILLI_ATTENTION_MASK_BITS;
+const MILLI_QUERY_NORM: u16 = 8;
+const MILLI_KEY_NORM: u16 = 16;
+const MILLI_ATTENTION_MASK_BITS: u8 = 12;
+const MILLI_ATTENTION_MASKS: u16 = 1 << MILLI_ATTENTION_MASK_BITS;
 
 #[derive(Clone, Copy)]
 enum RotaryContext<'a, const D: usize = 2> {
@@ -377,7 +377,12 @@ struct MilliTable {
 #[derive(Default)]
 struct AttentionNorms {
     input: Option<F>,
+    input_parts: u32,
+    split_qkv: Option<(F, F)>,
+    skip: bool,
+    context: Option<F>,
     write: Option<F>,
+    scaled_write: Option<F>,
     sum: Option<F>,
 }
 
@@ -450,7 +455,7 @@ impl Engine {
         )
     }
 
-    fn milli_attention_norms(shape: Shape, seed: u32, mask: u8) -> Result<Self> {
+    fn milli_attention_norms(shape: Shape, seed: u32, mask: u16) -> Result<Self> {
         if mask >= MILLI_ATTENTION_MASKS {
             return Err(format!(
                 "expected attention norm mask 0 through {}",
@@ -472,11 +477,34 @@ impl Engine {
                 .then(|| engine.cuda.alloc(shape.rows() * shape.width))
                 .transpose()
         };
+        let input_parts = if mask & 1 != 0 { 7 } else { 0 }
+            ^ u32::from(mask & 512 != 0)
+            ^ (u32::from(mask & 1024 != 0) << 1);
+        let skip = mask & 32 != 0;
+        let split_qkv = if input_parts != 0 && input_parts != 7 {
+            let count = 3 * shape.rows() * shape.width;
+            Some((engine.cuda.alloc(count)?, engine.cuda.alloc(count)?))
+        } else {
+            None
+        };
         engine.attention_norms = AttentionNorms {
-            input: norm_buffer(1)?,
+            input: if input_parts != 0 || skip {
+                Some(engine.cuda.alloc(shape.rows() * shape.width)?)
+            } else {
+                None
+            },
+            input_parts,
+            split_qkv,
+            skip,
+            context: norm_buffer(128)?,
             write: norm_buffer(2)?,
+            scaled_write: norm_buffer(256)?,
             sum: norm_buffer(4)?,
         };
+        engine.attention.projected_norm[2] = mask & 64 != 0;
+        if mask & 2048 != 0 {
+            engine.attention.enable_score_norm(&engine.cuda, shape)?;
+        }
         Ok(engine)
     }
 
@@ -761,6 +789,13 @@ impl Engine {
         Ok(())
     }
 
+    fn attention_context(&self) -> P {
+        self.attention_norms
+            .context
+            .as_ref()
+            .map_or_else(|| self.activations.attention.output.ptr(), F::ptr)
+    }
+
     fn activate(&self, x: P, p: BlockWeights, batch: Batch) -> Result<()> {
         let rows = batch.rows;
         let w = self.config.width;
@@ -770,7 +805,7 @@ impl Engine {
         let branch = self.work.branch.ptr();
         let norms = &self.attention_norms;
         let inverse = (w as f32).recip();
-        let attention_input = if let Some(input) = &norms.input {
+        let normalized_input = if let Some(input) = &norms.input {
             let normalized = input.ptr();
             // SAFETY: the input and destination cover the active rows.
             unsafe {
@@ -783,10 +818,35 @@ impl Engine {
         };
         self.mm(
             a.attention.qkv.ptr(),
-            attention_input,
+            if norms.input_parts == 7 {
+                normalized_input
+            } else {
+                x
+            },
             self.parameters.value(p.qkv),
             (rows, w, 3 * w),
         )?;
+        if let Some((_, normalized_qkv)) = &norms.split_qkv {
+            let packed = 3 * rows * w;
+            self.mm(
+                normalized_qkv.ptr(),
+                normalized_input,
+                self.parameters.value(p.qkv),
+                (rows, w, 3 * w),
+            )?;
+            // SAFETY: each thread replaces only its own packed QKV element.
+            unsafe {
+                self.norm.qkv_inputs::<false>(
+                    grid(packed),
+                    a.attention.qkv.ptr(),
+                    a.attention.qkv.ptr(),
+                    normalized_qkv.ptr(),
+                    norms.input_parts,
+                    w as u32,
+                    packed as u32,
+                )?;
+            }
+        }
         let bias = self
             .relative
             .as_ref()
@@ -799,10 +859,24 @@ impl Engine {
             self.parameters.value(p.score_scales),
             bias,
         )?;
+        if let Some(context) = &norms.context {
+            let attended = a.attention.output.ptr();
+            // SAFETY: the source and destination cover the attention context rows.
+            unsafe {
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    context.ptr(),
+                    attended,
+                    attended,
+                    w as u32,
+                    inverse,
+                )?;
+            }
+        }
         let attention_write = norms.write.as_ref().map_or(branch, F::ptr);
         self.mm(
             attention_write,
-            a.attention.output.ptr(),
+            self.attention_context(),
             self.parameters.value(p.output),
             (rows, w, w),
         )?;
@@ -818,13 +892,33 @@ impl Engine {
                     inverse,
                 )?;
             }
+            let mut gain = self.scale;
+            if let Some(scaled) = &norms.scaled_write {
+                self.norm.residual::<true>(
+                    grid(rows * w),
+                    scaled.ptr(),
+                    branch,
+                    branch,
+                    gain,
+                    (rows * w) as u32,
+                )?;
+                self.norm.rms::<false, false, false>(
+                    warp,
+                    branch,
+                    scaled.ptr(),
+                    scaled.ptr(),
+                    w as u32,
+                    inverse,
+                )?;
+                gain = 1.0;
+            }
             let sum = norms.sum.as_ref().map_or_else(|| a.midpoint.ptr(), F::ptr);
             self.norm.residual::<false>(
                 grid(rows * w),
                 sum,
-                x,
+                if norms.skip { normalized_input } else { x },
                 branch,
-                self.scale,
+                gain,
                 (rows * w) as u32,
             )?;
             if norms.sum.is_some() {
@@ -869,6 +963,62 @@ impl Engine {
                 inner as u32,
                 (inner as f32).recip(),
             )?;
+        }
+        Ok(())
+    }
+
+    fn attention_input_backward(
+        &self,
+        x: P,
+        offset: usize,
+        accumulate: bool,
+        rows: usize,
+    ) -> Result<()> {
+        let norms = &self.attention_norms;
+        let work = &self.work;
+        let width = self.config.width;
+        let dims = (rows, width, 3 * width);
+        let upstream = work.upstream.ptr();
+        let branch = work.branch.ptr();
+        let packed = work.qkv.ptr();
+        if norms.input_parts == 0 {
+            return self.linear_backward(upstream, packed, x, (offset, accumulate), dims);
+        }
+        let normalized = norms.input.as_ref().unwrap().ptr();
+        let (normalized_gradient, output) = if let Some((raw_grad, norm_grad)) = &norms.split_qkv {
+            let count = rows * 3 * width;
+            // SAFETY: both outputs cover the packed gradient and are disjoint.
+            unsafe {
+                self.norm.qkv_inputs::<true>(
+                    grid(count),
+                    packed,
+                    raw_grad.ptr(),
+                    norm_grad.ptr(),
+                    norms.input_parts,
+                    width as u32,
+                    count as u32,
+                )?;
+            }
+            self.linear_backward(upstream, raw_grad.ptr(), x, (offset, accumulate), dims)?;
+            self.linear_backward(branch, norm_grad.ptr(), normalized, (offset, true), dims)?;
+            (branch, work.matrix_input.ptr())
+        } else {
+            self.linear_backward(branch, packed, normalized, (offset, accumulate), dims)?;
+            (branch, upstream)
+        };
+        // SAFETY: each buffer covers the active residual rows.
+        unsafe {
+            self.norm.rms::<true, false, false>(
+                warps(rows),
+                output,
+                x,
+                normalized_gradient,
+                width as u32,
+                (width as f32).recip(),
+            )?;
+        }
+        if norms.split_qkv.is_some() {
+            self.add_gradient(upstream, output, rows * width)?;
         }
         Ok(())
     }
@@ -1283,11 +1433,24 @@ impl Engine {
                         inverse,
                     )?;
                 }
+                let attention_sum_grad = if let Some(scaled) = &self.attention_norms.scaled_write {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        scaled.ptr(),
+                        midpoint,
+                        w as u32,
+                        inverse,
+                    )?;
+                    upstream
+                } else {
+                    midpoint
+                };
                 self.norm.residual::<true>(
                     elementwise,
                     branch,
-                    midpoint,
-                    midpoint,
+                    attention_sum_grad,
+                    attention_sum_grad,
                     self.scale,
                     count,
                 )?;
@@ -1311,14 +1474,30 @@ impl Engine {
             self.linear_backward(
                 matrix_input,
                 attention_gradient,
-                a.attention.output.ptr(),
+                self.attention_context(),
                 (weights.output, step.accumulate),
                 (rows, w, w),
             )?;
+            let context_gradient = if self.attention_norms.context.is_some() {
+                // SAFETY: the attention output and both gradients cover the active rows.
+                unsafe {
+                    self.norm.rms::<true, false, false>(
+                        warp,
+                        upstream,
+                        a.attention.output.ptr(),
+                        matrix_input,
+                        w as u32,
+                        inverse,
+                    )?;
+                }
+                upstream
+            } else {
+                matrix_input
+            };
             self.attention.backward(
                 &a.attention,
                 shape,
-                matrix_input,
+                context_gradient,
                 work.qkv.ptr(),
                 self.position
                     .learns_frequencies()
@@ -1329,32 +1508,7 @@ impl Engine {
                 },
             )?;
             self.finish_gradient(weights.score_scales, c.heads, step.accumulate)?;
-            let input_norm = self.attention_norms.input.as_ref();
-            let qkv_gradient = if input_norm.is_some() {
-                branch
-            } else {
-                upstream
-            };
-            self.linear_backward(
-                qkv_gradient,
-                work.qkv.ptr(),
-                input_norm.map_or(x, F::ptr),
-                (weights.qkv, step.accumulate),
-                (rows, w, 3 * w),
-            )?;
-            if input_norm.is_some() {
-                // SAFETY: the original input and both gradient buffers cover every row.
-                unsafe {
-                    self.norm.rms::<true, false, false>(
-                        warp,
-                        upstream,
-                        x,
-                        qkv_gradient,
-                        w as u32,
-                        inverse,
-                    )?;
-                }
-            }
+            self.attention_input_backward(x, weights.qkv, step.accumulate, rows)?;
             if let Some((relative, weights)) = self.relative.as_ref().zip(weights.relative) {
                 let dx = relative.backward(
                     self,
@@ -1366,7 +1520,17 @@ impl Engine {
                 )?;
                 self.add_gradient(upstream, dx, rows * w)?;
             }
-            self.add_gradient(upstream, midpoint, rows * w)?;
+            let skip_gradient = if self.attention_norms.skip {
+                // SAFETY: the input and both gradient buffers cover the active rows.
+                unsafe {
+                    self.norm
+                        .rms::<true, false, false>(warp, branch, x, midpoint, w as u32, inverse)?;
+                }
+                branch
+            } else {
+                midpoint
+            };
+            self.add_gradient(upstream, skip_gradient, rows * w)?;
             if let Some(input) = step.input {
                 self.add_gradient(self.execution.gradient(input), upstream, rows * w)?;
             }

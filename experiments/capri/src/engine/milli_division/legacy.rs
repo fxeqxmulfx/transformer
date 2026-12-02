@@ -1,4 +1,4 @@
-//! Collect completed cases from the original grid, which always normalized Q and K.
+//! Collect completed cases from the original three- and five-bit grids.
 use super::{MILLI_ATTENTION_MASK_BITS, MODULUS, Result, grid_cases};
 use crate::engine::{MILLI_KEY_NORM, MILLI_QUERY_NORM};
 use serde_json::{Value, json};
@@ -8,19 +8,53 @@ use std::{
     path::Path,
 };
 
-const BOTH: u8 = MILLI_QUERY_NORM | MILLI_KEY_NORM;
+const BOTH: u16 = MILLI_QUERY_NORM | MILLI_KEY_NORM;
 const MANIFEST: &str = "legacy-reuse.json";
+pub(super) const MASK_BITS_FILE: &str = "mask-bits";
 
-pub(super) fn covers(mask: u8) -> bool {
-    mask & BOTH == BOTH
+pub(super) fn covers(mask: u16, source_bits: u64) -> bool {
+    match source_bits {
+        3 => (BOTH..BOTH + 8).contains(&mask),
+        5 => mask < 32,
+        _ => false,
+    }
 }
 
-pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) -> Result<()> {
+fn source_mask_bits(source: &Path) -> Result<u64> {
+    match fs::read_to_string(source.join(MASK_BITS_FILE)) {
+        Ok(bits) => return Ok(bits.trim().parse()?),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    match File::open(source.join(MANIFEST)) {
+        Ok(file) => {
+            let manifest: Value = serde_json::from_reader(file)?;
+            return Ok(manifest["target_mask_bits"].as_u64().unwrap_or(5));
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    for case in grid_cases().filter(|case| case.mask < 32) {
+        match File::open(source.join(case.name()).join("result.json")) {
+            Ok(file) => {
+                let record: Value = serde_json::from_reader(file)?;
+                return Ok(record["mask_bits"].as_u64().unwrap_or(3));
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(3)
+}
+
+pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) -> Result<u64> {
     let source = source.canonicalize()?;
-    if source == out.canonicalize()? || source.join(MANIFEST).exists() {
-        return Err(
-            "expected a separate source directory from the original eight-mask grid".into(),
-        );
+    if source == out.canonicalize()? {
+        return Err("expected a separate source directory for reuse".into());
+    }
+    let source_bits = source_mask_bits(&source)?;
+    if !matches!(source_bits, 3 | 5) {
+        return Err("reuse expects a source from the three- or five-bit grid".into());
     }
     let checksum = fs::read_to_string(source.join("binary.sha256"))?;
     let sha = checksum
@@ -33,11 +67,13 @@ pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) ->
         "binary_sha256": sha,
         "budget": budget,
         "peak_rate": peak_rate,
+        "source_mask_bits": source_bits,
+        "target_mask_bits": MILLI_ATTENTION_MASK_BITS,
     });
     let pending = out.join("legacy-reuse.tmp");
     fs::write(&pending, serde_json::to_vec_pretty(&manifest)?)?;
     fs::rename(pending, out.join(MANIFEST))?;
-    Ok(())
+    Ok(source_bits)
 }
 
 /// Copy files only after the source has published its atomic result marker.
@@ -46,6 +82,8 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
     let manifest = File::open(out.join(MANIFEST))?;
     manifest.lock()?;
     let manifest_data: Value = serde_json::from_reader(&manifest)?;
+    let source_bits = manifest_data["source_mask_bits"].as_u64().unwrap_or(3);
+    let target_bits = manifest_data["target_mask_bits"].as_u64().unwrap_or(5);
     let source = Path::new(
         manifest_data["source"]
             .as_str()
@@ -53,13 +91,15 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
     );
     let mut pending = 0;
     let mut copied = 0;
-    for case in grid_cases().filter(|case| covers(case.mask)) {
+    for case in grid_cases().filter(|case| covers(case.mask, source_bits)) {
         let destination = out.join(case.name());
         if destination.join("result.json").is_file() {
             continue;
         }
         let mut original = case;
-        original.mask &= !BOTH;
+        if source_bits == 3 {
+            original.mask &= !BOTH;
+        }
         let name = original.name();
         let original_dir = source.join(&name);
         let original_result = original_dir.join("result.json");
@@ -72,7 +112,7 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
             Err(error) => return Err(error.into()),
         };
         let mut record: Value = serde_json::from_reader(file)?;
-        if record.get("mask_bits").is_some()
+        if record["mask_bits"].as_u64().unwrap_or(3) != source_bits
             || record["mask"] != original.mask
             || record["depth"] != original.depth
             || record["seed"] != original.seed
@@ -87,12 +127,14 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
             .into());
         }
         record["mask"] = json!(case.mask);
-        record["mask_bits"] = json!(MILLI_ATTENTION_MASK_BITS);
-        record["reused_from"] = json!({
-            "case": original_dir,
-            "mask": original.mask,
-            "binary_sha256": manifest_data["binary_sha256"],
-        });
+        record["mask_bits"] = json!(target_bits);
+        if record.get("reused_from").is_none() {
+            record["reused_from"] = json!({
+                "case": original_dir,
+                "mask": original.mask,
+                "binary_sha256": manifest_data["binary_sha256"],
+            });
+        }
         fs::create_dir_all(&destination)?;
         fs::copy(
             original_dir.join("curve.csv"),
@@ -150,8 +192,26 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
     assert_eq!(fs::read(out.join("d128-s11-m27.log"))?, b"original log\n");
     let imported: Value = serde_json::from_reader(File::open(expanded.join("result.json"))?)?;
     assert_eq!(imported["mask"], 27);
-    assert_eq!(imported["mask_bits"], 5);
+    assert_eq!(imported["mask_bits"], MILLI_ATTENTION_MASK_BITS);
     assert_eq!(imported["reused_from"]["mask"], 3);
+    let next = root.join("next");
+    fs::create_dir(&next)?;
+    let mut earlier_manifest: Value = serde_json::from_slice(&fs::read(out.join(MANIFEST))?)?;
+    earlier_manifest["target_mask_bits"] = json!(5);
+    fs::write(out.join(MANIFEST), serde_json::to_vec(&earlier_manifest)?)?;
+    fs::write(
+        out.join("binary.sha256"),
+        fs::read(source.join("binary.sha256"))?,
+    )?;
+    let mut earlier = imported;
+    earlier["mask_bits"] = json!(5);
+    fs::write(expanded.join("result.json"), serde_json::to_vec(&earlier)?)?;
+    assert_eq!(prepare(&next, &out, 10_000, 0.01)?, 5);
+    assert_eq!(collect(&next)?, 287);
+    let transferred: Value =
+        serde_json::from_reader(File::open(next.join("d128-s11-m27/result.json"))?)?;
+    assert_eq!(transferred["mask_bits"], MILLI_ATTENTION_MASK_BITS);
+    assert_eq!(transferred["reused_from"], earlier["reused_from"]);
     fs::remove_dir_all(root)?;
     Ok(())
 }

@@ -14,7 +14,7 @@ fn replace(source: &str, needle: &str, with: &str) -> String {
 
 // Keep the pinned RMS arithmetic and adjoint, with an identity path for each
 // disabled projection. The packed parts are Q, K and V, in that order.
-fn with_qk_norm_parts(source: &str) -> String {
+fn with_projection_norm_parts(source: &str) -> String {
     let mut source = replace(
         source,
         "    fn norm_forward_sum",
@@ -46,6 +46,92 @@ fn with_qk_norm_parts(source: &str) -> String {
         );
     }
     source
+}
+
+fn score_norm_forward(source: &str) -> String {
+    let source = replace(
+        source,
+        "        prob: *mut f32,",
+        "        prob: *mut f32,\n        normalized_scores: *mut f32,\n        score_inverse: *mut f32,",
+    );
+    let source = replace(
+        &source,
+        "        label(scores);",
+        "        let (energy, inverse): (f32, f32);\n        mov.f32(energy, 0.0);\n        label(scores);",
+    );
+    let source = replace(
+        &source,
+        "        max.f32(max, max, s);",
+        "        max.f32(max, max, s);\n        fma.rn.f32(energy, s, s, energy);",
+    );
+    let source = replace(
+        &source,
+        "        mov.f32(total, 0.0);",
+        r#"        add.u32(at, t, 1);
+        cvt.rn.f32.u32(v, at);
+        div.rn.f32(energy, energy, v);
+        add.rn.f32(energy, energy, 0.00001);
+        rsqrt.approx.f32(inverse, energy);
+        mul.rn.f32(max, max, inverse);
+        if lead {
+            store(score_inverse, id, inverse);
+        }
+        mov.f32(total, 0.0);"#,
+    );
+    let source = replace(
+        &source,
+        "        label(normalizer);\n        add.u32(at, scorebase, key);\n        load(p, prob, at);",
+        "        label(normalizer);\n        add.u32(at, scorebase, key);\n        load(p, prob, at);\n        mul.rn.f32(p, p, inverse);",
+    );
+    replace(
+        &source,
+        "        label(mix);\n        add.u32(at, scorebase, key);\n        load(p, prob, at);",
+        r#"        label(mix);
+        add.u32(at, scorebase, key);
+        load(p, prob, at);
+        mul.rn.f32(p, p, inverse);
+        if lead {
+            store(normalized_scores, at, p);
+        }"#,
+    )
+}
+
+fn score_norm_backward(source: &str) -> String {
+    let source = replace(
+        source,
+        "        ds: *mut f32,",
+        "        ds: *mut f32,\n        normalized_scores: *const f32,\n        score_inverse: *const f32,",
+    );
+    // After the softmax adjoint, RMSNorm's adjoint subtracts the mean
+    // projection onto the normalized scores and multiplies by inverse RMS.
+    let source = replace(
+        &source,
+        "        // Two passes avoid rounding the intermediate dP dot products to FP32.\n        for pass in 0..2 {",
+        r#"        let (projection, norm_score, inverse, visible): (f32, f32, f32, f32);
+        mov.f32(projection, 0.0);
+        load(inverse, score_inverse, id);
+        add.u32(at, t, 1);
+        cvt.rn.f32.u32(visible, at);
+        for pass in 0..3 {"#,
+    );
+    let source = replace(
+        &source,
+        "                mul.rn.f32(dsval, s, gain);",
+        r#"                load(norm_score, normalized_scores, at);
+                if pass == 1 {
+                    fma.rn.f32(projection, s, norm_score, projection);
+                } else {
+                div.rn.f32(z, projection, visible);
+                mul.rn.f32(z, z, norm_score);
+                sub.rn.f32(s, s, z);
+                mul.rn.f32(s, s, inverse);
+                mul.rn.f32(dsval, s, gain);"#,
+    );
+    replace(
+        &source,
+        "            }\n            add.u32(key, key, 1);",
+        "                }\n            }\n            add.u32(key, key, 1);",
+    )
 }
 
 fn main() {
@@ -93,7 +179,7 @@ fn main() {
     println!("cargo:rerun-if-changed={}", attention.display());
     let source = fs::read_to_string(attention).unwrap();
     let path = out.join("attention.rs");
-    fs::write(&path, with_qk_norm_parts(&source)).unwrap();
+    fs::write(&path, with_projection_norm_parts(&source)).unwrap();
     modules.push_str(&format!(
         "#[allow(dead_code, clippy::all)] #[path={path:?}] mod attention;\n"
     ));
@@ -193,10 +279,20 @@ fn main() {
         }"#,
     );
     let backward = fs::read_to_string(rotary.join("ordinary_attention.rs")).unwrap();
+    let forward_with_gain = with_softmax(&source, "gain");
+    let backward_with_gain = with_softmax(&backward, "gain32");
     let masked_backward = uncentered_values(&with_counts(&backward, ""));
     for (name, kernel) in [
-        ("ordinary_forward", with_softmax(&source, "gain")),
-        ("ordinary_attention", with_softmax(&backward, "gain32")),
+        (
+            "ordinary_score_forward",
+            score_norm_forward(&forward_with_gain),
+        ),
+        (
+            "ordinary_score_backward",
+            score_norm_backward(&backward_with_gain),
+        ),
+        ("ordinary_forward", forward_with_gain),
+        ("ordinary_attention", backward_with_gain),
         (
             "ordinary_masked_forward",
             with_softmax(&masked_forward, "gain"),

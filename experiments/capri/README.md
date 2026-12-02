@@ -216,16 +216,28 @@ position, scaled by `1 / sqrt(2 * layers)`.
 ### Attention normalization on division modulo 97
 
 Where does RMSNorm help when a separate attention write is added to the
-Capri-Norm FFN? The division grid crosses five switches. A mask sets
-any combination of the following bits.
+Capri-Norm FFN? The division grid crosses twelve switches.
 
 | Bit | RMSNorm location |
 | --- | --- |
-| 1 | On the input to the Q, K and V projections, with the skip unchanged |
+| 1 | Default input RMSNorm for all three QKV projections |
 | 2 | On the output of the attention projection, before the depth gain |
 | 4 | On the sum of the attention write and the skip, before the FFN |
 | 8 | On each projected query head, before LeRoPE |
 | 16 | On each projected key head, before LeRoPE |
+| 32 | On the attention skip before the residual sum |
+| 64 | On each projected value head, before attention mixes the values |
+| 128 | On the weighted value sum, before the output projection |
+| 256 | On the attention write after the depth gain, before the residual sum |
+| 512 | Reverse bit 1 for the Q projection input |
+| 1024 | Reverse bit 1 for the K projection input |
+| 2048 | Across visible-key scores, after SSMax scaling and before softmax |
+
+Bits 1, 512 and 1024 give all eight ways to select which projection inputs
+receive RMSNorm. For example, mask 1537 normalizes only the input to V.
+The projection outputs use epsilon `2^-23` per head. The other sites use
+epsilon `1e-5`, including the RMS over the visible scores of each query.
+Masks 0–31 retain the meaning of the five-bit grid.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.
@@ -238,9 +250,9 @@ native random stream. An epoch consumes nine batches of 512 and one of 48.
 The attention extension of [Capri-Initialization](../../src/Transformer/CapriInitialization/Law.lean)
 draws every Q, K, V and output-projection weight independently from a
 centered Gaussian with variance `1 / width`. The SSMax scales start at
-one and the LeRoPE log-frequency offsets at zero. Mask 24 keeps Q and K
-normalization and disables the other three sites. It is the control from
-the original grid. Mask zero disables all five sites.
+one and the LeRoPE log-frequency offsets at zero. Mask 24 enables the two
+projection-output norms for Q and K. It is the control from the original
+grid. Mask zero disables every attention RMSNorm in the table.
 
 The FP32 runs use AdamW with betas 0.9 and 0.98, epsilon `1e-8`, weight
 decay `1e-4` and ten updates of linear warmup to a constant rate.
@@ -251,29 +263,31 @@ initialization, every ten updates, and at the budget if needed. Stop on
 The run directory contains the curve and a JSON summary per case, with
 the best accuracy, first perfect step and stopping reason.
 
-From the repository root, run the entire 288-case grid in a fresh directory.
+From the repository root, run the entire 36,864-case grid in a fresh directory.
 
 ```bash
-bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms 1000 0.01
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-all-norms 1000 0.01
 ```
 
-The original 72-case grid always normalized Q and K. Its masks 0–7 map to
-24–31 by adding 24. Reuse the original run with the same update budget and
-learning rate, even while it is training.
+Reuse a previous run with the same update budget and learning rate while
+it is training or after it finishes. The original 72-case grid always
+normalized Q and K, so its masks 0–7 map to 24–31. The intermediate
+288-case grid keeps its mask numbers. A five-bit source without its own
+reuse manifest must have published its first result before it can be
+identified.
 
 ```bash
-bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-norms-qk-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-all-norms-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
 ```
 
-This trains the 216 remaining cases. It copies completed legacy cases at
-the beginning and end, with the new mask and the original binary checksum
-in each copied summary. Curves and logs are copied verbatim. The following
-command collects newly completed legacy cases while either grid is running
-or after training ends.
+This reserves the 72 cases from the original grid. It copies completed
+legacy cases at the beginning and end, with the new mask and the original
+binary checksum in each copied summary. Curves and logs are copied verbatim.
+The following command collects newly completed cases during or after training.
 
 ```bash
 cd experiments/capri
-target/release/capri milli-division-collect runs/milli-division-norms-qk-10k
+target/release/capri milli-division-collect runs/milli-division-all-norms-10k
 ```
 
 One process trains four cases at once, each on its own CUDA stream; an

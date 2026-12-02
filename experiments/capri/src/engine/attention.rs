@@ -1,7 +1,8 @@
 //! The pinned real causal attention, Q/K normalization and learned RoPE.
 use crate::{
     attention as qk, ordinary_attention, ordinary_forward, ordinary_masked_backward,
-    ordinary_masked_forward, ordinary_relative_forward, rotary,
+    ordinary_masked_forward, ordinary_relative_forward, ordinary_score_backward,
+    ordinary_score_forward, rotary,
 };
 use kernite_cuda::{Buffer, Cuda, Grid};
 
@@ -39,6 +40,7 @@ pub(super) struct Attention {
     forward: ordinary_forward::kernels::Kernels,
     relative_forward: Option<ordinary_relative_forward::kernels::Kernels>,
     masked: Option<MaskedAttention>,
+    score_norm: Option<ScoreNorm>,
     backward: ordinary_attention::kernels::Kernels,
     rotary: rotary::kernels::Kernels,
     scaling: ssmax::device::Kernels,
@@ -56,8 +58,15 @@ pub(super) struct Attention {
     heads: usize,
     head_width: usize,
     position: Position,
-    pub(super) qk_norm: [bool; 2],
+    pub(super) projected_norm: [bool; 3],
     pub(super) ssmax: bool,
+}
+
+struct ScoreNorm {
+    forward: ordinary_score_forward::kernels::Kernels,
+    backward: ordinary_score_backward::kernels::Kernels,
+    scores: F,
+    inverse: F,
 }
 
 struct MaskedAttention {
@@ -120,6 +129,7 @@ impl Attention {
             masked: visible
                 .map(|rows| MaskedAttention::new(cuda, shape.max_length, rows))
                 .transpose()?,
+            score_norm: None,
             backward: ordinary_attention::kernels::Kernels::load(cuda)?,
             rotary: rotary::kernels::Kernels::load(cuda)?,
             scaling: ssmax::device::Kernels::load(cuda)?,
@@ -137,14 +147,34 @@ impl Attention {
             heads: shape.heads,
             head_width: shape.head_width(),
             position,
-            qk_norm,
+            projected_norm: [qk_norm[0], qk_norm[1], false],
             ssmax,
         })
     }
 
+    pub fn enable_score_norm(&mut self, cuda: &Cuda, shape: Shape) -> Result<()> {
+        if self.masked.is_some() || self.relative_forward.is_some() {
+            return Err(
+                "score RMSNorm requires ordinary causal attention without relative bias".into(),
+            );
+        }
+        self.score_norm = Some(ScoreNorm {
+            forward: ordinary_score_forward::kernels::Kernels::load(cuda)?,
+            backward: ordinary_score_backward::kernels::Kernels::load(cuda)?,
+            scores: cuda.alloc(shape.attention_size())?,
+            inverse: cuda.alloc(shape.rows() * shape.heads)?,
+        });
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_score_norm(&self) -> bool {
+        self.score_norm.is_some()
+    }
+
     fn norm_parts(&self) -> u32 {
-        let [query, key] = self.qk_norm;
-        u32::from(query) | (u32::from(key) << 1)
+        let [query, key, value] = self.projected_norm;
+        u32::from(query) | (u32::from(key) << 1) | (u32::from(value) << 2)
     }
 
     fn check_visibility(&self, length: usize) -> Result<()> {
@@ -281,7 +311,20 @@ impl Attention {
                         root_d,
                         count as u32,
                     )?;
-                    if let Some((kernel, bias)) = relative {
+                    if let Some(score_norm) = &self.score_norm {
+                        score_norm.forward.forward::<$d>(
+                            run,
+                            trace.output.ptr(),
+                            trace.probabilities.ptr(),
+                            score_norm.scores.ptr(),
+                            score_norm.inverse.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                            u32::from(!self.ssmax),
+                        )?;
+                    } else if let Some((kernel, bias)) = relative {
                         kernel.forward::<$d>(
                             run,
                             trace.output.ptr(),
@@ -360,7 +403,24 @@ impl Attention {
         macro_rules! compute {
             ($d:literal) => {
                 unsafe {
-                    if let Some(mask) = &self.masked {
+                    if let Some(score_norm) = &self.score_norm {
+                        score_norm.backward.query_backward::<$d>(
+                            run,
+                            self.rotated_grad.ptr(),
+                            self.score_grad.ptr(),
+                            score_norm.scores.ptr(),
+                            score_norm.inverse.ptr(),
+                            self.anchor_grad.ptr(),
+                            self.value_grad.ptr(),
+                            dy,
+                            trace.probabilities.ptr(),
+                            trace.attention_input.ptr(),
+                            h,
+                            length,
+                            total_heads as u32,
+                            u32::from(!self.ssmax),
+                        )?;
+                    } else if let Some(mask) = &self.masked {
                         mask.backward.query_backward::<$d>(
                             run,
                             self.rotated_grad.ptr(),
@@ -450,7 +510,12 @@ impl Attention {
                     };
                     if norm_parts != 0 {
                         self.qk.norm_backward::<$d>(
-                            norm, dx, trace.qkv.ptr(), normalized, h, norm_parts,
+                            norm,
+                            dx,
+                            trace.qkv.ptr(),
+                            normalized,
+                            h,
+                            norm_parts,
                         )?;
                     }
                 }

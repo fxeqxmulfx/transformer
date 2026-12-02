@@ -265,19 +265,33 @@ fn reference_with_geometry<const D: usize>(
             let mut qkv: Vec<_> = x
                 .iter()
                 .map(|row| {
-                    if engine.attention_norms.input.is_some() {
-                        let mut row = row.clone();
-                        rms(&mut row, 1e-5);
-                        linear(&row, &weights[p.qkv..], 3 * width)
-                    } else {
-                        linear(row, &weights[p.qkv..], 3 * width)
+                    let mut packed = linear(row, &weights[p.qkv..], 3 * width);
+                    let parts = engine.attention_norms.input_parts;
+                    if parts != 0 {
+                        let mut normalized = row.clone();
+                        rms(&mut normalized, 1e-5);
+                        let alternate = linear(&normalized, &weights[p.qkv..], 3 * width);
+                        for (part, (block, alternative)) in packed
+                            .chunks_exact_mut(width)
+                            .zip(alternate.chunks_exact(width))
+                            .enumerate()
+                        {
+                            if parts & (1 << part) != 0 {
+                                block.copy_from_slice(alternative);
+                            }
+                        }
                     }
+                    packed
                 })
                 .collect();
             for (t, row) in qkv.iter_mut().enumerate() {
-                for (part, head) in row[..2 * width].chunks_exact_mut(d).enumerate() {
-                    if engine.attention.qk_norm[part / c.heads] {
+                for (part, head) in row.chunks_exact_mut(d).enumerate() {
+                    let projection = part / c.heads;
+                    if engine.attention.projected_norm[projection] {
                         rms(head, f64::from(f32::EPSILON));
+                    }
+                    if projection == 2 {
+                        continue;
                     }
                     for b in 0..bands {
                         let frequency = if biases.is_some()
@@ -311,7 +325,7 @@ fn reference_with_geometry<const D: usize>(
                         1.0
                     };
                     let gain = s * length_gain / (d as f64).sqrt();
-                    let scores: Vec<_> = keys
+                    let mut scores: Vec<_> = keys
                         .iter()
                         .map(|&key| {
                             let row = &qkv[key];
@@ -324,6 +338,9 @@ fn reference_with_geometry<const D: usize>(
                             score
                         })
                         .collect();
+                    if engine.attention.has_score_norm() {
+                        rms(&mut scores, 1e-5);
+                    }
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
                     let total = masses.iter().sum::<f64>();
@@ -333,12 +350,22 @@ fn reference_with_geometry<const D: usize>(
                         }
                     }
                 }
+                if engine.attention_norms.context.is_some() {
+                    rms(&mut attended, 1e-5);
+                }
                 let mut att = linear(&attended, &weights[p.output..], width);
                 if engine.attention_norms.write.is_some() {
                     rms(&mut att, 1e-5);
                 }
+                if engine.attention_norms.skip {
+                    rms(row, 1e-5);
+                }
+                att.iter_mut().for_each(|value| *value *= scale);
+                if engine.attention_norms.scaled_write.is_some() {
+                    rms(&mut att, 1e-5);
+                }
                 for (value, branch) in row.iter_mut().zip(att) {
-                    *value += scale * branch;
+                    *value += branch;
                 }
                 if !milli || engine.attention_norms.sum.is_some() {
                     rms(row, 1e-5);
@@ -405,7 +432,13 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
         (Position::Absolute, true, true, None, None),
     ]
     .into_iter()
-    .chain((0..32).map(|bits| (Position::LeRope, true, true, None, Some(bits))));
+    .chain(
+        (0..32)
+            .chain([32, 64, 128, 256, 2048, 2048 | 8, 2048 | 16, 2048 | 24])
+            .chain([512, 1024, 1536, 513, 1025, 1537])
+            .chain([4095, 4094, 4095 ^ 24, 4095 ^ 2, 4095 ^ 4])
+            .map(|bits| (Position::LeRope, true, true, None, Some(bits))),
+    );
     let mut shared_initialization = None;
     for (position, qk_norm, ssmax, visibility, norms) in cases {
         let mut engine = if let Some(bits) = norms {
@@ -418,9 +451,36 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
             Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?
         };
         assert_eq!(
-            engine.attention.qk_norm,
-            norms.map_or([qk_norm; 2], |bits| [bits & 8 != 0, bits & 16 != 0]),
+            engine.attention.projected_norm,
+            norms.map_or([qk_norm, qk_norm, false], |bits| [
+                bits & 8 != 0,
+                bits & 16 != 0,
+                bits & 64 != 0,
+            ]),
         );
+        if let Some(bits) = norms {
+            let default = bits & 1 != 0;
+            let input = [
+                default != (bits & 512 != 0),
+                default != (bits & 1024 != 0),
+                default,
+            ];
+            assert_eq!(
+                engine.attention_norms.input_parts,
+                input
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, active)| u32::from(active) << i)
+                    .sum::<u32>()
+            );
+            assert_eq!(engine.attention_norms.skip, bits & 32 != 0);
+            assert_eq!(engine.attention_norms.context.is_some(), bits & 128 != 0);
+            assert_eq!(
+                engine.attention_norms.scaled_write.is_some(),
+                bits & 256 != 0
+            );
+            assert_eq!(engine.attention.has_score_norm(), bits & 2048 != 0);
+        }
         let weights = engine.weights()?;
         if norms.is_some() {
             assert_eq!(

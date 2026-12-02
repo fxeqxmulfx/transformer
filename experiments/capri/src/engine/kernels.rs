@@ -154,6 +154,45 @@ pub mod device {
         }
     }
 
+    // Select packed Q/K/V columns. The adjoint zeroes the unused columns of
+    // each branch so both matrix products retain the original layout.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn qkv_inputs<const BACK: bool>(
+        combined: *mut f32,
+        raw: *mut f32,
+        normalized: *mut f32,
+        parts: u32,
+        width: u32,
+        count: u32,
+    ) {
+        let (i, part, bit): (u32, u32, u32);
+        index(i);
+        let past: pred;
+        setp.ge.u32(past, i, count);
+        if past {
+            ret();
+        }
+        div.u32(part, i, width);
+        rem.u32(part, part, 3);
+        shr.u32(bit, parts, part);
+        and.b32(bit, bit, 1);
+        let take_norm: pred;
+        setp.ne.u32(take_norm, bit, 0);
+        let (value, a, b): (f32, f32, f32);
+        if BACK {
+            load(value, combined, i);
+            selp.f32(a, 0.0, value, take_norm);
+            selp.f32(b, value, 0.0, take_norm);
+            store(raw, i, a);
+            store(normalized, i, b);
+        } else {
+            load(a, raw, i);
+            load(b, normalized, i);
+            selp.f32(value, b, a, take_norm);
+            store(combined, i, value);
+        }
+    }
+
     // Forward computes x + gain * branch. Backward to the branch is gain * upstream.
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn residual<const BACK: bool>(
