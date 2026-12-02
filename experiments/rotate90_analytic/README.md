@@ -1593,8 +1593,8 @@ Epsilon is 1e-8, and both decays apply to the embeddings and the FFN alike. At l
 the held-out count stays at or below 111 for 20 epochs and passes 88% by epoch 60 on all
 three seeds. From epoch 150 it moves between 4,395 and 4,636 at the constant rate. It falls
 below 99% in 228 of 302, 263 of 304 and 231 of 281 of the epochs after its first 99%.
-At lr 0.001 it stays between 77 and 99 for all 400 epochs. The stress tests take
-lr 0.01 as their default.
+At lr 0.001 it stays between 77 and 99 for all 400 epochs. The stress tests
+first took lr 0.01 and wd 0.1 with a constant rate as their default.
 
 Does a cosine cooldown at the end close the last errors? At lr 0.01, wd 0.1 and betas
 0.9 and 0.98, 1,000 epochs warm up over 100 updates and end with a cosine to zero over
@@ -1612,7 +1612,8 @@ The longer cooldown ends each seed at its best, unchanged over the last 20 epoch
 With wd 0.01 and the 10% cooldown, the seeds first reach 99% at epochs 109, 193 and
 177 and end at 4,653, 4,651 and 4,646. They stop changing long before the cooldown:
 seed 11 holds 4,653 from epoch 612, seed 17 holds 4,651 from epoch 894 and seed 23
-holds 4,646 from epoch 381. None reaches 100%.
+holds 4,646 from epoch 381. None reaches 100%. The stress tests take this setting
+as their default.
 [Stress tests for capri-micro](../../stress_tests_for_capri_micro.md)
 
 A random search on seed 11 with a 40-epoch budget was stopped after 54 of its 300
