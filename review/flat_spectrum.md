@@ -6207,6 +6207,49 @@ conditions at a candidate fixed point remains open for the two seeds.
 [Lean moment tracking](../src/Transformer/Grokking/AdamW/PeriodicTracking.lean)
 [Lean native convergence criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
 
+#### Rate-independent balance on the periodic sampler
+
+Consider two continuations of the same seed. Both start with the state
+after update 2,000. Each subsequent batch uses the retained split, the
+current sampler state, and the update index. Those three inputs are
+independent of the continuation rate. Thus the eventual batch cycle can
+be fixed for each seed before choosing where to put the learning-rate
+mass. The two AdamW moments still depend on the weights along each
+continuation.
+[Lean sampler independence](../src/Transformer/Rotate90/CapriMicro/DivisionSamplerIndependence.lean)
+
+Let `d_t` be the adaptive direction at update `t`, including both moments
+and the bias clock. The exact step with native rate `α_t` is a mixture of
+`w_t` and `-100 d_t`, with coefficient `α_t/100` on the latter. At a
+convergent weight vector `w` with continuous recurring batch gradients,
+the latter point approaches `-100 d_r(w)` along phase `r` of the eventual
+cycle. The rate is eventually below 100. Starting then, compare the
+weights to the sequence that uses the same mixture coefficients and the
+frozen phase targets. The comparison stays in the convex hull of those
+targets. If the native rates sum to infinity, the distance between the
+two sequences tends to zero because the error in each target tends to
+zero. Hence `w` must belong to that hull. The entire weight vector shares
+one set of phase coefficients, so separate coordinatewise bounds can
+miss an obstruction.
+[Lean convex balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleConvexBalance.lean)
+
+One can prescribe strictly positive effective rates `e_r` and repeat
+them with the sampler period. Within one period, their sum is `M`.
+Starting with scale `c_0 > 0` in the decay coordinates gives positive
+native rates tending to zero. Over the block from period `n` to period
+`n+1`, the exact update is a mixture of the starting weights and the
+weighted mean of the moving targets `-100 d_t`. The latter has phase
+weights `e_r/M` and enters with coefficient
+`M/(100/c_0 + (n+1) M)`. The weighted tracking estimate gives
+convergence if the frozen target with these weights contracts toward a
+candidate and the actual trajectory eventually stays in the region
+with bounded Lipschitz batch gradients. This leaves two seed-specific
+steps for the recovery conjecture. The continuation must enter and stay
+in such a region, and the candidate must satisfy the required phase,
+spectral and margin bounds.
+[Lean rate construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSchedule.lean)
+[Lean weighted convergence](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

@@ -28,7 +28,9 @@ noncomputable def divisionNativeDirection (s : DivisionAdamWState) (t : ℕ)
   nextBufferDirection (9 / 10) (98 / 100) (1 / 100000000)
     opt.moment opt.variance (divisionContinuationGradient s t i) opt.clock
 
-private theorem native_weight_succ {seed : UInt32} {rate : ℕ → ℝ} {state : ℕ → DivisionAdamWState}
+/-- The retained native state gives an exact affine decay step toward the
+point determined by its current adaptive direction. -/
+theorem divisionAdamW_weight_succ {seed : UInt32} {rate : ℕ → ℝ} {state : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
     (t : ℕ) (i : Coordinate 8 16 4) :
     (state (t + 1)).weights i = (1 - rate t / 100) * (state t).weights i -
@@ -54,7 +56,7 @@ theorem divisionAdamW_weight_eq_direction_sum {initial : ℝ} (hi : 0 < initial)
   | zero =>
     rw [divisionDecayScale_zero, sum_range_zero, sub_zero, ← mul_div_assoc, mul_div_cancel_left₀ _ hi.ne']
   | succ t ih =>
-    have hstep := native_weight_succ hpath t i
+    have hstep := divisionAdamW_weight_succ hpath t i
     rw [hstep, ih, sum_range_succ]
     have hscale := divisionDecayScale_succ hi hr t
     rw [show divisionNativeRate initial rate t = divisionDecayScale initial rate (t + 1) * rate t

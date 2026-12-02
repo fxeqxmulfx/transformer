@@ -78,10 +78,9 @@ theorem tendsto_stepSpan {X : Type*} [PseudoMetricSpace X] {w : ℕ → X}
     rw [← Nat.add_assoc]
     exact dist_triangle _ _ _
 
-/-- For each coordinate, the native mean direction over a whole period
-tracks the frozen mean direction at the weights at the beginning of
-that period. -/
-theorem divisionContinuation_cycle_average_tracks {seed : UInt32} {rate : ℕ → ℝ}
+/-- A weighted sum of native directions in a whole period tracks the
+same combination of frozen directions at the starting weights. -/
+theorem divisionContinuation_cycle_weighted_average_tracks {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (hpos : ∀ t, 0 ≤ rate t) (hrate : Tendsto rate atTop (𝓝 0))
     {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
@@ -91,10 +90,12 @@ theorem divisionContinuation_cycle_average_tracks {seed : UInt32} {rate : ℕ �
     (hB : ∀ t w, w ∈ U → |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
     (hL : ∀ t w v, w ∈ U → v ∈ U →
       |divisionBatchGradient CapriMini.epsilon w (batch t) i -
-        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v) :
+        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v)
+    (coeff : ℕ → ℝ) (total : ℝ) :
     Tendsto (fun n =>
-      (∑ r ∈ range p, divisionNativeDirection (s (n * p + r)) (n * p + r) i) / p -
-      (∑ r ∈ range p, divisionFrozenCycleDirection (s (n * p)).weights p batch i r) / p) atTop (𝓝 0) := by
+      (∑ r ∈ range p, coeff r * divisionNativeDirection (s (n * p + r)) (n * p + r) i) / total -
+      (∑ r ∈ range p, coeff r * divisionFrozenCycleDirection (s (n * p)).weights p batch i r) / total)
+      atTop (𝓝 0) := by
   let w (t : ℕ) := (s t).weights
   let d (t : ℕ) := divisionNativeDirection (s t) t i
   let F (v : Weights 8 16 4) := divisionFrozenCycleDirection v p batch i
@@ -127,7 +128,28 @@ theorem divisionContinuation_cycle_average_tracks {seed : UInt32} {rate : ℕ �
       · simpa only [mul_zero, Real.sqrt_zero, zero_div, add_zero] using
           ((hdist.const_mul L).div_const eps).add (((hdist.const_mul (2 * B * L)).sqrt.const_mul B).div_const (eps ^ 2))
     simpa only [zero_add, sub_add_sub_cancel] using htrack'.add hpatch
-  have hmean := (tendsto_finsetSum (range p) (fun r _ => hphase r)).div_const (p : ℝ)
-  simpa only [sum_sub_distrib, sum_const_zero, zero_div, sub_div] using hmean
+  have hweighted (r : ℕ) : Tendsto (fun n => coeff r * (d (n * p + r) - F (w (n * p)) r))
+      atTop (𝓝 0) := by
+    simpa only [mul_zero] using (hphase r).const_mul (coeff r)
+  have hmean := (tendsto_finsetSum (range p) (fun r _ => hweighted r)).div_const total
+  simpa only [mul_sub, sum_sub_distrib, sum_const_zero, zero_div, sub_div] using hmean
+
+/-- The unweighted mean is the weighted result with equal coefficients. -/
+theorem divisionContinuation_cycle_average_tracks {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    (hpos : ∀ t, 0 ≤ rate t) (hrate : Tendsto rate atTop (𝓝 0))
+    {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
+    {p : ℕ} (hp : 0 < p) (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (i : Coordinate 8 16 4) (B L : ℝ)
+    (hB : ∀ t w, w ∈ U → |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (hL : ∀ t w v, w ∈ U → v ∈ U →
+      |divisionBatchGradient CapriMini.epsilon w (batch t) i -
+        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v) :
+    Tendsto (fun n =>
+      (∑ r ∈ range p, divisionNativeDirection (s (n * p + r)) (n * p + r) i) / p -
+      (∑ r ∈ range p, divisionFrozenCycleDirection (s (n * p)).weights p batch i r) / p) atTop (𝓝 0) := by
+  simpa only [one_mul] using divisionContinuation_cycle_weighted_average_tracks hpath hpos hrate
+    hU hp batch hperiod hbatch i B L hB hL (fun _ => 1) (p : ℝ)
 
 end Transformer.Rotate90.CapriMicro

@@ -53,7 +53,8 @@ private theorem shufflePrefix_word_lt {n : ℕ} (k : ℕ) (hk : k ≤ n)
         rw [he] at h
         exact ih _ _ (Or.inr (drawIndex_word_lt (by omega) _ _ _ he)) h
 
-private theorem division_batch_step_data {seed : UInt32} {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+/-- Each continuation advances the exact sampler and preserves its split. -/
+theorem divisionContinuation_sampler_table_succ {seed : UInt32} {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) (t : ℕ) :
     (s (t + 1)).sampler = (divisionContinuationSample (s t) t).1 ∧
       (s (t + 1)).table = (s t).table := by
@@ -119,12 +120,12 @@ theorem divisionContinuation_batch_eventually_periodic {seed : UInt32} {rate : �
       (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch := by
   have hword (t : ℕ) : (s (t + 1)).sampler.state < Reference.wordModulus := by
     induction t with
-    | zero => rw [(division_batch_step_data hpath 0).1]; exact division_scheduled_word_lt _ _ (Or.inl rfl)
-    | succ t ih => rw [(division_batch_step_data hpath (t + 1)).1]; exact division_scheduled_word_lt _ _ (Or.inr ih)
+    | zero => rw [(divisionContinuation_sampler_table_succ hpath 0).1]; exact division_scheduled_word_lt _ _ (Or.inl rfl)
+    | succ t ih => rw [(divisionContinuation_sampler_table_succ hpath (t + 1)).1]; exact division_scheduled_word_lt _ _ (Or.inr ih)
   have htable (t : ℕ) : (s t).table = (s 0).table := by
     induction t with
     | zero => rfl
-    | succ t ih => exact (division_batch_step_data hpath t).2.trans ih
+    | succ t ih => exact (divisionContinuation_sampler_table_succ hpath t).2.trans ih
   let rows := CapriMini.fullTraining.rows
   let phase (t : ℕ) := (2000 + t) % 10
   let key (t : ℕ) : Fin Reference.wordModulus × (Fin rows → Fin rows) × Fin 10 :=
@@ -165,7 +166,7 @@ theorem divisionContinuation_batch_eventually_periodic {seed : UInt32} {rate : �
         omega
       rw [he (a + 1), he (b + 1), hp]
     have hsam : (s (a + 1 + 1)).sampler = (s (b + 1 + 1)).sampler :=
-      (division_batch_step_data hpath (a + 1)).1.trans (hs.trans (division_batch_step_data hpath (b + 1)).1.symm)
+      (divisionContinuation_sampler_table_succ hpath (a + 1)).1.trans (hs.trans (divisionContinuation_sampler_table_succ hpath (b + 1)).1.symm)
     exact Prod.ext (Fin.ext (congrArg Reference.Shuffle.state hsam))
       (Prod.ext (congrArg (fun sh : Reference.Shuffle rows => sh.order.get) hsam) (Fin.ext hp'))
   obtain ⟨cut, period, hp, hcyc⟩ := cycle_of_finite_keys key hnext

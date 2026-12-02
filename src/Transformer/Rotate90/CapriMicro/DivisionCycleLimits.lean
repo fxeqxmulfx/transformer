@@ -78,19 +78,19 @@ private theorem native_moment_history {rate : ℕ → ℝ} {seed : UInt32} {s : 
     rw [divisionContinuation_optimizer hpath t]
     simp only [scalarNativeStep, momentAt, ih.1, ih.2.1, ih.2.2, Nat.add_assoc, and_self]
 
-/-- If weights converge under a positive constant effective rate, they
-satisfy the periodic direction balance whenever the batch gradients of
-the actual cycle are continuous at the limit. -/
-theorem divisionAdamW_limit_balance_on_cycle {initial step : ℝ} (hi : 0 < initial) (hs : 0 < step)
-    {seed : UInt32} {s : ℕ → DivisionAdamWState}
-    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial (fun _ => step)) t seed =
-      some (s t))
+/-- At convergent weights, each phase of the actual batch cycle has
+its own limiting adaptive direction. The finite history retains the two
+starting buffers and the original bias clock. -/
+theorem divisionContinuation_direction_tendsto_phase {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     {w : Weights 8 16 4} (hw : Tendsto (fun t => (s t).weights) atTop (𝓝 w))
     {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
     (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
     (hgrad : ∀ r < p, ContinuousAt (fun v => divisionBatchGradient CapriMini.epsilon v (batch r)) w)
-    (i : Coordinate 8 16 4) :
-    w i / 100 + (∑ r ∈ range p, divisionFrozenCycleDirection w p batch i r) / p = 0 := by
+    (i : Coordinate 8 16 4) (r : ℕ) :
+    Tendsto (fun n => divisionNativeDirection (s (n * p + r)) (n * p + r) i) atTop
+      (𝓝 (divisionFrozenCycleDirection w p batch i r)) := by
   let d (t : ℕ) := divisionNativeDirection (s t) t i
   let g (t : ℕ) := divisionContinuationGradient (s t) t i
   let ref (t : ℕ) := divisionBatchGradient CapriMini.epsilon w (batch t) i
@@ -105,22 +105,35 @@ theorem divisionAdamW_limit_balance_on_cycle {initial step : ℝ} (hi : 0 < init
     omega
   have href : Function.Periodic ref p :=
     hperiod.comp (fun b => divisionBatchGradient CapriMini.epsilon w b i)
-  have hphase (r : ℕ) : Tendsto (fun n => d (n * p + r)) atTop
-      (𝓝 (divisionFrozenCycleDirection w p batch i r)) := by
-    have h := direction_tendsto_phase (9 / 10) (98 / 100) (1 / 100000000) p
-      ((s 0).optimizer i).moment ((s 0).optimizer i).variance
-      (fun t => ((s (t + 1)).optimizer i).clock) g ref hp (by norm_num) (by norm_num)
-      (by norm_num) hclock href hinput hsq r
-    apply h.congr
-    intro n
-    let k := n * p + r
-    have hplus := native_moment_history hpath i (k + 1)
-    change (momentAt (9 / 10) g _ (k + 1) / _) /
-      (Real.sqrt (momentAt (98 / 100) (fun t => g t ^ 2) _ (k + 1) / _) + _) = d k
-    rw [← hplus.1, ← hplus.2.1, divisionContinuation_optimizer hpath k]
-    rfl
+  have h := direction_tendsto_phase (9 / 10) (98 / 100) (1 / 100000000) p
+    ((s 0).optimizer i).moment ((s 0).optimizer i).variance
+    (fun t => ((s (t + 1)).optimizer i).clock) g ref hp (by norm_num) (by norm_num)
+    (by norm_num) hclock href hinput hsq r
+  apply h.congr
+  intro n
+  let k := n * p + r
+  have hplus := native_moment_history hpath i (k + 1)
+  change (momentAt (9 / 10) g _ (k + 1) / _) /
+    (Real.sqrt (momentAt (98 / 100) (fun t => g t ^ 2) _ (k + 1) / _) + _) = d k
+  rw [← hplus.1, ← hplus.2.1, divisionContinuation_optimizer hpath k]
+  rfl
+
+/-- If weights converge under a positive constant effective rate, they
+satisfy the periodic direction balance whenever the batch gradients of
+the actual cycle are continuous at the limit. -/
+theorem divisionAdamW_limit_balance_on_cycle {initial step : ℝ} (hi : 0 < initial) (hs : 0 < step)
+    {seed : UInt32} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial (fun _ => step)) t seed =
+      some (s t))
+    {w : Weights 8 16 4} (hw : Tendsto (fun t => (s t).weights) atTop (𝓝 w))
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (hgrad : ∀ r < p, ContinuousAt (fun v => divisionBatchGradient CapriMini.epsilon v (batch r)) w)
+    (i : Coordinate 8 16 4) :
+    w i / 100 + (∑ r ∈ range p, divisionFrozenCycleDirection w p batch i r) / p = 0 := by
+  let d (t : ℕ) := divisionNativeDirection (s t) t i
   have hmean := tendsto_mean_at_period_multiples d (divisionFrozenCycleDirection w p batch i)
-    (fun r _ => hphase r)
+    (fun r _ => divisionContinuation_direction_tendsto_phase hpath hw hp hperiod hbatch hgrad i r)
   have ht := (divisionAdamW_tendsto_iff_direction_average hi (fun _ => hs.le) hpath
     (divisionEffectiveRate_const_sum_tendsto hs) w).mp hw i
   have hnorm (t : ℕ) : (∑ k ∈ range t, step * d k) / (∑ _ ∈ range t, step) =
@@ -137,6 +150,21 @@ example (w : Weights 8 16 4) (batch : ℕ → List (Fin 9312)) (i : Coordinate 8
       periodicDirection (9 / 10) (98 / 100) (1 / 100000000) 1
         (fun t => divisionBatchGradient CapriMini.epsilon w (batch t) i) 0 := rfl
 
+/-- Stable pullbacks on the actual tail suffice for gradient continuity
+at each phase of the eventual native cycle. -/
+theorem division_cycle_gradients_continuous {s : ℕ → DivisionAdamWState} {w : Weights 8 16 4}
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (hgrad : ∀ᶠ t in atTop, divisionBatchReLUPullbacksStable w (divisionContinuationSample (s t) t).2)
+    (r : ℕ) : ContinuousAt (fun v => divisionBatchGradient CapriMini.epsilon v (batch r)) w := by
+  obtain ⟨cut, hcut⟩ := eventually_atTop.mp (hbatch.and hgrad)
+  let t := r + cut * p
+  have ht : cut ≤ t := (Nat.le_mul_of_pos_right cut hp).trans (Nat.le_add_left _ _)
+  obtain ⟨hb, hg⟩ := hcut t ht
+  have he : (divisionContinuationSample (s t) t).2 = batch r := hb.trans (hperiod.nat_mul cut r)
+  apply continuousAt_divisionBatchGradient_of_stable_relu
+  rwa [← he]
+
 /-- Along a constant-effective-rate continuation of either seed, stable
 ReLU pullbacks at a weight limit imply the balance equation on that
 seed's eventual batch cycle. -/
@@ -151,17 +179,8 @@ theorem divisionAdamW_limit_balance {initial step : ℝ} (hi : 0 < initial) (hs 
       (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch ∧
       ∀ i, w i / 100 + (∑ r ∈ range p, divisionFrozenCycleDirection w p batch i r) / p = 0 := by
   obtain ⟨p, batch, hp, hperiod, hbatch⟩ := divisionContinuation_batch_eventually_periodic hpath
-  refine ⟨p, batch, hp, hperiod, hbatch, ?_⟩
-  apply divisionAdamW_limit_balance_on_cycle hi hs hpath hw hp hperiod hbatch
-  intro r _
-  obtain ⟨cut, hcut⟩ := eventually_atTop.mp hbatch
-  let t := r + cut * p
-  have ht : cut ≤ t := (Nat.le_mul_of_pos_right cut hp).trans (Nat.le_add_left _ _)
-  have he : (divisionContinuationSample (s t) t).2 = batch r :=
-    (hcut t ht).trans (hperiod.nat_mul cut r)
-  apply continuousAt_divisionBatchGradient_of_stable_relu
-  rw [← he]
-  exact hgrad t
+  exact ⟨p, batch, hp, hperiod, hbatch, divisionAdamW_limit_balance_on_cycle hi hs hpath hw hp hperiod
+    hbatch (fun r _ => division_cycle_gradients_continuous hp hperiod hbatch (Eventually.of_forall hgrad) r)⟩
 
 example (w : Weights 8 16 4) (seed : UInt32)
     (hw : Tendsto (fun t => (divisionAdamWContinuation_total
