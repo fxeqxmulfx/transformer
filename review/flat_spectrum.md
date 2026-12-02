@@ -6158,6 +6158,45 @@ state and its spectral and held-out bounds remain open.
 [Lean sampler cycle](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
 [Lean native limit equation](../src/Transformer/Rotate90/CapriMicro/DivisionCycleLimits.lean)
 
+#### Tracking the periodic AdamW direction at moving weights
+
+Freeze the scheduled gradient stream at a weight vector (w), and let
+(M_t(w)) be one periodic moment at phase (t). A uniform bound on
+differences between the inputs at (w) and (v) also bounds
+(|M_t(w)-M_t(v)|) at every phase. Starting the periodic recurrence
+uses a division by (1-eta^p). The zero-initialized moment over one
+period has the same factor in its difference bound, so it cancels.
+
+After the sampler enters its cycle, inserting the native batch at the
+old weights gives the identity
+[
+  m_{t+1}-M_{t+1}(w_t)=etaigl(m_t-M_t(w_t)igr).
+]
+Comparing next with (M_{t+1}(w_{t+1})) introduces a displacement
+error. In a region where the batch gradients are bounded and uniformly
+Lipschitz, this error tends to zero as the native rates vanish. The
+same argument applies to the squared gradients. The growing bias
+clock and the positive optimizer epsilon carry these tracking bounds
+through the normalized update, including phases with zero variance.
+
+For native rate (100/(t+501)), multiplying each weight by (t+500)
+makes every adaptive direction enter the accumulated update with
+the same coefficient, (-100). Thus the update across a full period
+is a mixture of its starting weights and minus one hundred times
+the actual mean adaptive direction during that period. The fraction
+of the latter is (p/(t+p+500)). The actual mean tracks its frozen
+counterpart at the weights at the start of the period.
+
+If the exact harmonic trajectory eventually stays in such a region
+and the map (w mapsto -100,overline{d}(w)) contracts distances to
+a fixed point (w_*) there, the actual weights converge to (w_*).
+The block gains have infinite total mass and absorb the vanishing
+tracking error. Every position between block boundaries has the same
+limit. Establishing such a region and the spectral and held-out
+conditions at a candidate fixed point remains open for the two seeds.
+[Lean moment tracking](../src/Transformer/Grokking/AdamW/PeriodicTracking.lean)
+[Lean native convergence criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

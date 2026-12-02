@@ -74,6 +74,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochAverage
 public import Transformer.Rotate90.CapriMicro.DivisionEpochCompensation
 public import Transformer.Rotate90.CapriMicro.DivisionDecayAverage
 public import Transformer.Rotate90.CapriMicro.DivisionCycleLimits
+public import Transformer.Rotate90.CapriMicro.DivisionCycleAttraction
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenNormalization
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenSquareDispersion
 public import Transformer.Rotate90.CapriMicro.DivisionPrefixInward
