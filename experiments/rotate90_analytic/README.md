@@ -1718,6 +1718,8 @@ reaches no 100%: the best counts are 4,651 (constant lr 0.3 and wd 0.001) and 4,
 FFN24 peaks between 3,523 and 4,504 with the default lr and wd over 5,000 epochs (seeds 11,
 17, 23) and 10,000 epochs (seeds 11, 17). W16 D1 FFN16 peaks at 2,652, 1,692 and 2,860 with
 the default trial. The fastest one-layer solve is W32 D1 FFN64, 7,200 weights, at epoch 262.
+At width 8, W8 D8 FFN8, 1,800 weights, peaked at 1,944 in the 61 short runs it finished
+before the search was stopped (`w8-d8-ffn8-short.csv`). No other width-8 shape was run.
 
 The default trial, first 100% on seeds 11, 17 and 23, or the best count:
 
