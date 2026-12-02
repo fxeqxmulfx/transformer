@@ -696,6 +696,23 @@ impl Engine {
         plan: AdamWPlan,
     ) -> Result<()> {
         let scalars = Scalars::with_plan(step, budget, optimizer, plan);
+        self.apply_adamw_scalars(optimizer, plan, scalars)
+    }
+
+    #[cfg(all(test, feature = "micro-checkpoints"))]
+    pub(crate) fn update_at_rate(
+        &self,
+        step: u32,
+        rate: f64,
+        optimizer: AdamW,
+        plan: AdamWPlan,
+    ) -> Result<()> {
+        let mut scalars = Scalars::with_plan(step, step, optimizer, plan);
+        scalars.rate = rate as f32;
+        self.apply_adamw_scalars(optimizer, plan, scalars)
+    }
+
+    fn apply_adamw_scalars(&self, optimizer: AdamW, plan: AdamWPlan, scalars: Scalars) -> Result<()> {
         let entries = self.vocabulary * self.arm.width();
         for (start, count, decay) in [
             (0, entries, optimizer.embedding_decay),

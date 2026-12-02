@@ -10,6 +10,9 @@ publish = false
 [workspace.metadata.kernite]
 name = "rotate90_analytic"
 
+[features]
+micro-checkpoints = []
+
 [dependencies]
 kernite-cuda = "=0.8.1"
 kernite-macros = "=0.8.1"

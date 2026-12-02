@@ -1828,6 +1828,64 @@ wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` an
 budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
 `wsd:U/100:U/2` and `wsd:U/100:U/5`.
 
+#### Character recovery at the seed-11 and seed-17 checkpoints
+
+Does the first perfect classifier also reconstruct the character table to the accuracy
+required by the AdamW limit conjectures? Use mask 675 at W16/D4/FFN16 with the original
+`anneal:20,200` schedule, peak rate 0.2, and decay 0.01. Read the native CUDA logits at
+every epoch from update 1,520 through 2,000. Then run the same optimizer and sampler
+through update 20,000 with rate `100/(t+501)`, where `t=0` is its first continuation
+update. Each seed keeps its own weights, split, minibatch order, moment buffers, and
+completed-update clock.
+
+| Seed | Update | Held-out correct / 4,656 | Least held-out logit gap | Training squared code error | Nuclear-excess bracket |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 1,520 | 4,656 | 0.00357 | 1,061.46 | [0, 67.20] |
+| 17 | 2,000 | 4,656 | 0.20498 | 923.95 | [0, 52.66] |
+| 17 | 20,000 | 4,654 | −0.58580 | 835.07 | [0, 51.49] |
+| 11 | 2,000 | 1,357 | −2.82397 | 4,390.05 | [6.11, 65.58] |
+| 11 | 20,000 | 3,296 | −2.67114 | 3,265.19 | [24.23, 107.25] |
+
+Across epochs 152 through 200, the smallest training code error was 923.94 at update
+1,990 for seed 17 and 4,389.97 at update 1,930 for seed 11. Every measured checkpoint
+failed the unit training budget. Both seeds passed the signed zero-answer comparisons
+on every measured checkpoint and failed at least one nonzero-answer comparison.
+The harmonic continuation improved the measured training error by update 20,000.
+Seed 17 had lost its strictly positive held-out margin at that checkpoint.
+
+The diagnostic computes binary64 softmax probes from the binary32 native logits.
+It compares the phase expectation with `χ(q)`, where `χ(0)=0` and
+`χ(5)=exp(2πi/96)`. For the nuclear bracket, it uses LAPACK singular values, a
+completion with the observed entries fixed and a scaled target in the missing entries,
+and the best dual pairing of six disjoint observed matchings. The scaled target uses
+the mean observed nonzero phase alignment. The signed nonzero-answer checks use the
+two scalar inequalities in the [Lean recovery proof](../../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean).
+For a zero answer, each comparison hull is a pyramid above the nonzero polygon,
+with tip at the midpoint between zero and the competing code. Its horizontal slice
+at nonzero mass `M ≥ 1/2` is the polygon scaled by `2M−1` and translated by
+`(1−M)χ(wrong)`. The diagnostic measures the largest violated half-space inequality of
+each hull and takes the minimum over comparisons. Positive slack passes the test.
+
+These are floating-point measurements. The exact-real spectral checkpoint and
+continuation conjectures still need seed-specific bounds. The size of the training
+error gives a sharper target for the analysis than held-out accuracy alone. For
+example, if the training half has `N` nonzero targets, the unit budget forces their
+mean phase alignment to be at least `1 − 1/√N` by Cauchy–Schwarz. Here that is about
+0.985. Seed 17 measured 0.611 at update 2,000 and 0.643 at update 20,000.
+Seed 11 measured 0.033 and 0.177 at those checkpoints. At update 2,000 seed 17
+also had all 4,656 training classes correct, with a minimum training gap of 0.295.
+
+Run from `experiments/rotate90_analytic` with CUDA and OpenBLAS:
+
+```sh
+OPENBLAS_NUM_THREADS=1 cargo test --release --locked --features micro-checkpoints \
+    seeded_division_checkpoints -- --ignored --nocapture
+```
+
+The local report is `runs/capri-micro-checkpoint-diagnostics/metrics.csv`. It
+records both splits' accuracies and margins, the training phase alignment, both
+nuclear bounds, and the worst signed slack for the zero and nonzero labels.
+
 #### Capri-micro initialization sweep
 
 Does the [Capri-mini initialization ranking](#capri-mini-initialization-sweep)

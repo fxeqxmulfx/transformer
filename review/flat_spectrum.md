@@ -5599,6 +5599,16 @@ The saved row in `runs/capri-micro-sizes/w16-d4-ffn16-short.csv` has
 `last_epoch=152`, so that record gives no measurement at update 2,000.
 [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
+A native CUDA diagnostic now measures every epoch from 152 through 200.
+Seed 17 still classifies all held-out rows correctly at update 2,000,
+and its measured squared training code error is about 924. Seed 11 has
+about 4,390 squared code error there. Both exceed the unit budget at
+every measured original checkpoint. The harmonic continuation also
+exceeds that budget at every sampled checkpoint through update 20,000.
+These results concern the floating-point run and motivate a quantitative
+phase-concentration estimate on the exact trajectory.
+[Method and measurements](../experiments/rotate90_analytic/README.md#character-recovery-at-the-seed-11-and-seed-17-checkpoints)
+
 1. Reproduce the checkpoint at update 1,520. Measure the total squared
    code error, the nuclear-norm excess over the best completion, and the
    smallest held-out logit margin there. If a bound fails, test subsequent
