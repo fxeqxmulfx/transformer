@@ -5488,7 +5488,7 @@ code and the backbone are fixed only when comparing competitors at a limit.
    The proposed limit theorem gives a nuclear minimum for `U Vᴴ` in the
    loss translated by the limiting offset `C vᴴ`. The free initial stack
    has full row rank.
-2. **Check zero and one block on division mod 97.** With zero blocks each
+2. **Check zero and four blocks on division mod 97.** With zero blocks each
    score is a sum of a row term and a column term. Use just the two
    operand values `1` and `96 = −1 mod 97`. The two diagonal pairs have
    quotient `1` and the two crossed pairs have quotient `96`. Both matchings
@@ -5496,20 +5496,21 @@ code and the backbone are fixed only when comparing competitors at a limit.
    classes `1` and `96` is equal on the two matchings. A positive margin
    would force opposite signs. These four pairs rule out a positive margin
    on the full division table.
-   The one-block conjecture uses width 128, FFN width 512 and the exact
-   mask-675 sites with the depth-one gain. It asks for a uniform positive
-   margin on all 9,312 equations of division modulo 97, including zero
-   numerators and every nonzero denominator. In the
-   [stress test](../stress_tests_for_capri_micro.md#stress-tests-for-capri-micro),
-   the width-128 model with sixteen blocks reached 100% on the hidden half
-   for seeds 11 and 23. The conjecture concerns existence of weights at
-   depth one.
+   The expressivity conjecture asks for W16/D4/FFN16 weights with the exact
+   mask-675 sites and the depth-four gain. A single positive margin must
+   cover all 9,312 equations of division modulo 97, including zero
+   numerators and every nonzero denominator. This shape has 3,600 weights
+   and was the smallest tested shape to reach 100% on the held-out half.
+   The successful AdamW minibatch run used seed 17 and reached 100% at
+   epoch 152. The experiment reports held-out accuracy. The conjecture
+   requires a margin on the entire table.
+   [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 3. **Train the exact Capri Micro backbone with a free product.** Add the
    real and imaginary parts of `R = U Vᴴ` to one adjacent pair just before
    the tied readout. Update the backbone and both factors on the same
    full batch. The shared embedding gets the gradient of this extra
    readout along with its original three contributions. For small positive
-   steps, full free row rank, and a convergent joint run, the conjecture
+   steps, full free row rank, and a convergent joint run, the theorem
    gives a nuclear minimum for `R` in the loss at the limiting backbone.
    The finite softmax cotangent and the RMS-normalized readout give a
    uniform bound for the lifted factor update in WD4. Joint convergence is
@@ -5518,38 +5519,38 @@ code and the backbone are fixed only when comparing competitors at a limit.
    margin survives if the absolute change in every correct-versus-wrong
    logit contrast is smaller than that margin. This is a claim about
    deleting the product at fixed backbone weights.
-5. **Test the pure trajectory directly.** Run W128/D16/FFN512 at seed 11
-   on the original SplitMix64(1) half of addition mod 97 with ordinary
-   full-batch gradient descent and a positive squared-norm penalty.
-   Form a feature table from the softmax probabilities by taking their
-   expectation of the fixed additive character. The proposed endpoint
-   has at most one unit of total squared code error on the observed
-   cells and at most one unit of nuclear-norm excess over any matrix
-   matching its own observed values. These are explicit initial budgets
-   for the conjecture. The character is an evaluation probe and the
-   training loss uses the original class labels. At the same endpoint,
-   require a uniform margin `γ > 0` on all held-out cells. The native logit
-   of the correct sum must exceed every competing logit by at least `γ`.
+5. **Test the pure trajectory directly.** Start W16/D4/FFN16 from the
+   seed-17 initializer and use the same seed's SplitMix64 division split.
+   The model and initializer here use real arithmetic.
+   Each step uses all 4,656 observed equations, ordinary cross-entropy,
+   a constant positive step size, and a positive squared-norm penalty.
+   The feature table has 97 rows for numerators and 96 columns for nonzero
+   denominators. Each entry is the expectation under the native softmax of
+   the fixed multiplicative character `χ`, with `χ(5) = exp(2πi/96)` and
+   `χ(0) = 0`. For a nonzero denominator `b`, the target code for `a / b`
+   is `χ(a) / χ(b)`. The character is an evaluation probe.
 
-   Before attempting the trajectory certificate, search smaller mask-675
-   models by varying the even residual width `W`, depth `D` and FFN width
-   `H`. Use the same seed, split, full-gradient update, unit error budgets
-   and positive held-out margin requirement. The number of trainable
-   scalars is `97 W + 2 D W H`. Record the search grid, the results for
-   smaller candidates, and each passing run's step size, decay and
-   number of full-gradient steps. Record the minimum held-out logit margin
-   at the checkpoint used for both spectral checks. Estimate nuclear
-   excess using a dual lower bound for the best completion.
-   Choose the smallest passing parameter count in the tested grid, using
-   fewer steps to break ties, and use those dimensions for the first Lean
-   certificate. W128/D16/FFN512 is the current statement's reference
-   configuration. Update its dimensions after the experimental choice.
+   One endpoint must have total squared code error at most one on the
+   observed half and nuclear norm at most one above that of every matrix
+   matching its observed features. At the same endpoint the correct
+   native logit must beat every competitor on every held-out equation by
+   a uniform margin `γ > 0`.
+
+   Before attempting the certificate, search experimentally for a passing
+   full-gradient run at W16/D4/FFN16. Test smaller mask-675 shapes with the
+   same seed, split, update and budgets to see how far the parameter count
+   can be reduced. Record the grid and results, the smallest passing count
+   within the grid, and each passing run's step size, decay and step count.
+   Report both spectral errors and the minimum held-out margin at the same
+   checkpoint. Use a dual lower bound for the best completion to bound the
+   nuclear excess from above. The seed-17 AdamW result establishes the
+   experimental reference for the shape. The full-gradient search is open.
 
 The Lean statements are in
 [`TiedAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/TiedAnswerCode.lean),
 [`BlockMargins.lean`](../src/Transformer/Rotate90/CapriMicro/BlockMargins.lean),
 [`FactorizedResidual.lean`](../src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)
-and [`AddNuclearGap.lean`](../src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean).
+and [`DivisionNuclearGap.lean`](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean).
 
 ### XE13. Scope
 

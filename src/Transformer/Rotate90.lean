@@ -45,7 +45,7 @@ public import Transformer.Rotate90.CapriMicro.RowAdjoint
 public import Transformer.Rotate90.CapriMicro.Continuity
 public import Transformer.Rotate90.CapriMicro.BlockMargins
 public import Transformer.Rotate90.CapriMicro.FactorizedResidual
-public import Transformer.Rotate90.CapriMicro.AddNuclearGap
+public import Transformer.Rotate90.CapriMicro.DivisionNuclearGap
 public import Transformer.Rotate90.CapriNano
 
 /-!

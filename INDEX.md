@@ -69394,17 +69394,6 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 ### `Transformer.Rotate90.CapriMicro`
 
-**[Transformer.Rotate90.CapriMicro.AddNuclearGap](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean)** — 75 lines
-
-| declaration | kind | status |
-| --- | --- | --- |
-| [`fullGradientStep`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L27) | def |  |
-| [`fullGradientRun`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L35) | def |  |
-| [`additionObserved`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L41) | def |  |
-| [`additionCode`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L46) | def |  |
-| [`additionFeature`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L50) | def |  |
-| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L59) | theorem | sorry |
-
 **[Transformer.Rotate90.CapriMicro.BlockAdjoint](src/Transformer/Rotate90/CapriMicro/BlockAdjoint.lean)** — 120 lines
 
 | declaration | kind | status |
@@ -69432,7 +69421,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`zeroBlock_logits`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L55) | theorem | proved |
 | [`zeroBlock_modFour_noPositiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L68) | theorem | proved |
 | [`zeroBlock_division97_noPositiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L85) | theorem | proved |
-| [`oneBlock_division97_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L121) | theorem | sorry |
+| [`fourBlock_division97_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L121) | theorem | sorry |
 
 **[Transformer.Rotate90.CapriMicro.CapriNorm](src/Transformer/Rotate90/CapriMicro/CapriNorm.lean)** — 130 lines
 
@@ -69469,6 +69458,17 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`continuous_hidden`](src/Transformer/Rotate90/CapriMicro/Continuity.lean#L65) | lemma | proved |
 | [`continuous_logits`](src/Transformer/Rotate90/CapriMicro/Continuity.lean#L89) | theorem | proved |
 | [`sum_sq_rows_le`](src/Transformer/Rotate90/CapriMicro/Continuity.lean#L95) | theorem | proved |
+
+**[Transformer.Rotate90.CapriMicro.DivisionNuclearGap](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean)** — 85 lines
+
+| declaration | kind | status |
+| --- | --- | --- |
+| [`fullGradientStep`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L28) | def |  |
+| [`fullGradientRun`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L36) | def |  |
+| [`divisionDenominator`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L42) | def |  |
+| [`divisionObserved`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L45) | def |  |
+| [`divisionFeature`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L51) | def |  |
+| [`division_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L61) | theorem | sorry |
 
 **[Transformer.Rotate90.CapriMicro.FactorizedResidual](src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean)** — 222 lines
 
@@ -77698,8 +77698,8 @@ Everything the build cannot vouch for, in one place.
 | [`clusters_or_stalls_from_gaussian`](src/Transformer/Normalization/Clustering.lean#L98) | theorem | `Transformer.Normalization.Clustering` |
 | [`ext_circle_isFinitelyAtomic`](src/Transformer/Perceptron/GeneralAtomicity.lean#L57) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
 | [`ext_any_d_measure_support_eq_zero`](src/Transformer/Perceptron/GeneralAtomicity.lean#L152) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
-| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L59) | theorem | `Transformer.Rotate90.CapriMicro.AddNuclearGap` |
-| [`oneBlock_division97_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L121) | theorem | `Transformer.Rotate90.CapriMicro.BlockMargins` |
+| [`fourBlock_division97_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L121) | theorem | `Transformer.Rotate90.CapriMicro.BlockMargins` |
+| [`division_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L61) | theorem | `Transformer.Rotate90.CapriMicro.DivisionNuclearGap` |
 | [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.SiLU.FirstHit` |
 
 ### Vacuous statements (conclude `True`) — 0

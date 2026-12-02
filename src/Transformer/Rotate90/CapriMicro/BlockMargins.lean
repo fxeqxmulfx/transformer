@@ -114,12 +114,12 @@ example :=
 
 end Division
 
-/-- **One exact mask-675 block can strictly classify division modulo 97**
-(`review/flat_spectrum.md`, stage 2, and the `arithmetic-div` stress case).
-The width is 128 and the FFN width is 512. A single positive margin covers
-all numerators, all nonzero denominators, and all competing classes. -/
-theorem oneBlock_division97_positiveMargin :
-    ∃ (w : Weights 64 512 1) (margin : ℝ), 0 < margin ∧
+/-- **W16/D4/FFN16 mask-675 Capri Micro can strictly classify division modulo 97**
+(`review/flat_spectrum.md`, stage 2, and `experiments/rotate90_analytic/README.md`,
+“The smallest capri-micro that divides modulo 97”). A single positive margin
+covers all numerators, all nonzero denominators, and all competing classes. -/
+theorem fourBlock_division97_positiveMargin :
+    ∃ (w : Weights 8 16 4) (margin : ℝ), 0 < margin ∧
       ∀ (a b : Token), b ≠ 0 →
         ∀ q : Token, q ≠ division97Label a b →
           margin ≤ CapriNorm.logits w a b (division97Label a b) - CapriNorm.logits w a b q := by
