@@ -23,7 +23,8 @@ def divisionMaskRowNeighbors (N : Fin 96 → Finset (Fin 96)) (a : Fin 96) :
     Finset (Fin 96) :=
   univ.filter fun b => a ∈ N b
 
-private theorem exists_pair_in_group (group : Fin 96 → Fin 16) (S : Finset (Fin 96))
+/-- A set of more than sixteen vertices has a pair in the same group. -/
+theorem divisionMask_exists_pair_in_group (group : Fin 96 → Fin 16) (S : Finset (Fin 96))
     (hS : 16 < S.card) : ∃ b ∈ S, ∃ c ∈ S, b ≠ c ∧ group b = group c := by
   by_contra! hn
   have hfiber (g : Fin 16) (_ : g ∈ (univ : Finset (Fin 16))) :
@@ -72,8 +73,8 @@ theorem divisionMask_match_of_grouped_pairs (N : Fin 96 → Finset (Fin 96))
       have h := (hrow a).trans (card_le_card (hT a ha))
       rw [card_compl, Fintype.card_fin] at h
       omega
-    obtain ⟨b, hb, c, hc, hbc, hbg⟩ := exists_pair_in_group colGroup S hlargeS
-    obtain ⟨a, ha, d, hd, had, hag⟩ := exists_pair_in_group rowGroup T hlargeT
+    obtain ⟨b, hb, c, hc, hbc, hbg⟩ := divisionMask_exists_pair_in_group colGroup S hlargeS
+    obtain ⟨a, ha, d, hd, had, hag⟩ := divisionMask_exists_pair_in_group rowGroup T hlargeT
     have hsub : N b ∪ N c ⊆ U :=
       union_subset (fun _ hx => mem_biUnion.mpr ⟨b, hb, hx⟩)
         (fun _ hx => mem_biUnion.mpr ⟨c, hc, hx⟩)

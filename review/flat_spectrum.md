@@ -6199,10 +6199,38 @@ excludes all competing hulls. These are sufficient tests on the probes
 at the same weights used for the two spectral budgets.
 [Lean phase-spacing and deficit bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeSpacing.lean)
 
+#### Weighted rank-one references on the two division splits
+
+The nonzero block of either exact mask supports a rank-one reference with
+varying row and column amplitudes. Let the squared magnitudes of both
+factors lie between `4m/5` and `6m/5` and have equal total. Put zero
+reference mass on the zero numerator. The kernel checks that the
+nonzero block has degree at least 32 on both sides and that each grouped
+pair has at least 58 neighbors.
+
+For a set of rows, consider the columns that have no edge to that set.
+If either side has at most sixteen vertices, its degree bound controls
+the corresponding mass inequality. If both are larger, each contains
+a grouped pair. The two pair bounds force the row set to have at most
+38 vertices and its neighboring columns to have at least 58 vertices.
+Their weighted capacities compare because `(6/5) 38 ≤ (4/5) 58`.
+Gale's supply–demand theorem supplies a plan on the observed entries.
+
+For factors `a` and `b`, write `K = a bᵀ`. The plan's signed alignment
+of a table sums the real parts of the entries divided by `a_i b_j`,
+weighted by the transport masses. This alignment bounds the
+nuclear norm from below and equals the nuclear norm of `K` at `K`.
+Every completion of the observed entries of `X` has the same alignment.
+The upper bound for the excess therefore adds the nuclear norm of
+`X − K` and the drop in alignment from `K` to `X`. The first term is at
+most `sqrt(96) ‖X − K‖_F`. The fit and the two terms remain to be bounded
+on the exact AdamW weights.
+[Lean weighted completion bound](../src/Transformer/Rotate90/CapriMicro/DivisionWeightedCompletion.lean)
+
 #### Disjoint matchings on the two division splits
 
 In the nonzero part of each exact training mask, group the rows and
-columns into sixteen groups of six. Each vertex has at least twenty-one
+columns into sixteen groups of six. Each vertex has at least thirty-two
 neighbors. Two vertices in the same group on either side have at least
 fifty-eight neighbors between them. Removing five disjoint perfect
 matchings can take away at most five neighbors per vertex and ten per
