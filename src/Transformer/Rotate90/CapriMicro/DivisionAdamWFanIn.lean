@@ -42,13 +42,19 @@ noncomputable def divisionBatchGradient (eps : ℝ) (w : Weights 8 16 4)
     let (a, b) := Reference.operands slot
     CapriNorm.WithEpsilon.rowGradient eps w a b (division97Label a b) i).sum / (batch.length : ℝ)
 
+theorem divisionBatchGradient_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)
+    (w : Weights 8 16 4) (batch : List (Fin 9312)) (i : Coordinate 8 16 4) :
+    divisionBatchGradient eps (fun j => c * w j) batch i =
+      divisionBatchGradient (eps / c ^ 2) w batch i / c := by
+  simp only [divisionBatchGradient,
+    CapriNorm.WithEpsilon.rowGradient_uniformScale hc, list_sum_map_div]
+  ring
+
 private theorem divisionBatchGradient_rescale {c : ℝ} (hc : 0 < c) (eps : ℝ)
     (s : DivisionAdamWState) (batch : List (Fin 9312)) (i : Coordinate 8 16 4) :
     divisionBatchGradient eps (s.rescale c).weights batch i =
-      divisionBatchGradient (eps / c ^ 2) s.weights batch i / c := by
-  simp only [divisionBatchGradient, DivisionAdamWState.weights_rescale,
-    CapriNorm.WithEpsilon.rowGradient_uniformScale hc, list_sum_map_div]
-  ring
+      divisionBatchGradient (eps / c ^ 2) s.weights batch i / c :=
+  divisionBatchGradient_uniformScale hc eps s.weights batch i
 
 /-- A training step in uniformly rescaled parameters. The input rate is
 the scheduled rate in the original units. -/

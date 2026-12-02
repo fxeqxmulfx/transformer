@@ -4,23 +4,24 @@ public import Transformer.Rotate90.CapriMicro.BlockAdjointContinuity
 public import Transformer.Rotate90.CapriMicro.RowAdjoint
 
 /-!
-# Continuity of a native row gradient away from ReLU ties
+# Continuity of a native row gradient through stable ReLU pullbacks
 
 Sources: the native reverse pass in `CapriMicro.RowAdjoint` and step 12
-of “Normalization order and residual scaling matter”. For each row the
-condition is on the Up preactivations actually reached in the forward
-pass. The proof follows the reverse suffix and accounts for all three
-contributions to the tied table.
+of “Normalization order and residual scaling matter”. A tied gate
+can carry zero cotangent or remain closed locally. The proof follows
+the reverse suffix and accounts for all three contributions to the
+tied table.
 -/
 
 @[expose] public section
 
 namespace Transformer.Rotate90.CapriMicro.CapriNorm
 
-open Landscape.Neural Scale
+open Filter Landscape.Neural Scale
 open CapriMini (epsilon residualGain)
 open CapriMini.Paired (inputAdjoint rmsTangent)
 open CapriMini.Projected (embedding)
+open scoped Topology
 
 variable {pairs ffnWidth depth : ℕ+}
 
@@ -28,6 +29,25 @@ variable {pairs ffnWidth depth : ℕ+}
 noncomputable def reluPreactivation (w : Weights pairs ffnWidth depth)
     (a b : Token) (j : Fin (depth : ℕ)) (i : Inner ffnWidth) : ℝ :=
   dense (layer w j).up (layerInput w a b j) i
+
+/-- Gate conditions on the realized forward state and reverse suffix of
+a row. At a tie the pullback can remain continuous for either reason. -/
+def rowPullbackGatesStable (w : Weights pairs ffnWidth depth) (a b : Token) (d : Token → ℝ) : Prop :=
+  ∀ j i, reluPreactivation w a b j i ≠ 0 ∨
+    reluIncomingCotangent (residualGain depth) (layer w j) (layerInput w a b j)
+      (layerOutputCotangent w a b d j) i = 0 ∨
+    ∀ᶠ v in 𝓝 w, reluPreactivation v a b j i ≤ 0
+
+/-- A zero outgoing Down row at each tie is a structural sufficient
+condition, independent of the row's loss cotangent. -/
+theorem rowPullbackGatesStable_of_zero_down_at_ties (w : Weights pairs ffnWidth depth)
+    (a b : Token) (d : Token → ℝ)
+    (h : ∀ j i, reluPreactivation w a b j i = 0 → ∀ k, (layer w j).down i k = 0) :
+    rowPullbackGatesStable w a b d := by
+  intro j i
+  by_cases htie : reluPreactivation w a b j i = 0
+  · exact Or.inr (Or.inl (reluIncomingCotangent_eq_zero_of_tie_of_down_zero _ _ _ _ i htie (h j i htie)))
+  · exact Or.inl htie
 
 private noncomputable def prefixInput (w : Weights pairs ffnWidth depth) (a b : Token) (k : ℕ) :
     Channel pairs → ℝ :=
@@ -59,9 +79,25 @@ private noncomputable def suffixPullback (w : Weights pairs ffnWidth depth) (a b
   stackInputPullback (residualGain depth) (terminalCotangent w d) ((layers w).drop k)
     (prefixInput w a b k)
 
+private theorem suffixPullback_succ_eq_layerOutputCotangent (w : Weights pairs ffnWidth depth)
+    (a b : Token) (d : Token → ℝ) (j : Fin (depth : ℕ)) :
+    suffixPullback w a b d (j.val + 1) = layerOutputCotangent w a b d j := by
+  unfold suffixPullback
+  rw [prefixInput_succ w a b j]
+  rfl
+
+private theorem stable_at_block {w : Weights pairs ffnWidth depth} (a b : Token)
+    (d : Token → ℝ) (j : Fin (depth : ℕ)) (h : rowPullbackGatesStable w a b d) :
+    ∀ i, dense (layer w j).up (prefixInput w a b j.val) i ≠ 0 ∨
+      reluIncomingCotangent (residualGain depth) (layer w j) (prefixInput w a b j.val)
+        (suffixPullback w a b d (j.val + 1)) i = 0 ∨
+      ∀ᶠ v in 𝓝 w, dense (layer v j).up (prefixInput v a b j.val) i ≤ 0 := by
+  rw [suffixPullback_succ_eq_layerOutputCotangent]
+  exact h j
+
 private theorem continuousAt_suffix {w : Weights pairs ffnWidth depth} (a b : Token)
     {d : Weights pairs ffnWidth depth → Token → ℝ} (hd : ContinuousAt d w)
-    (hgate : ∀ j i, reluPreactivation w a b j i ≠ 0) (k : ℕ) (hk : k ≤ (depth : ℕ)) :
+    (hgate : rowPullbackGatesStable w a b (d w)) (k : ℕ) (hk : k ≤ (depth : ℕ)) :
     ContinuousAt (fun v => suffixPullback v a b (d v) k) w := by
   refine Nat.decreasingInduction (motive := fun n _ =>
     ContinuousAt (fun v => suffixPullback v a b (d v) n) w) (fun n hn ih => ?_) ?_ hk
@@ -74,8 +110,8 @@ private theorem continuousAt_suffix {w : Weights pairs ffnWidth depth} (a b : To
       rw [suffixPullback, List.drop_eq_getElem_cons hlt, hget, stackInputPullback, suffixPullback]
       rw [prefixInput_succ v a b j]
     simp only [h]
-    exact (continuousAt_blockPullback _ (continuous_upLayer j) (continuous_downLayer j)
-      (continuous_prefixInput a b n) ih (hgate j)).1
+    exact (continuousAt_blockPullback_of_stable_relu _ (continuous_upLayer j) (continuous_downLayer j)
+      (continuous_prefixInput a b n) ih (stable_at_block a b (d w) j hgate)).1
   · have hdrop (v : Weights pairs ffnWidth depth) : (layers v).drop (depth : ℕ) = [] :=
       List.drop_eq_nil_iff.mpr (layers_length v).le
     simp only [suffixPullback, hdrop, stackInputPullback]
@@ -84,18 +120,18 @@ private theorem continuousAt_suffix {w : Weights pairs ffnWidth depth} (a b : To
 
 private theorem continuousAt_layerMatrices {w : Weights pairs ffnWidth depth} (a b : Token)
     {d : Weights pairs ffnWidth depth → Token → ℝ} (hd : ContinuousAt d w)
-    (hgate : ∀ j i, reluPreactivation w a b j i ≠ 0) (j : Fin (depth : ℕ)) :
+    (hgate : rowPullbackGatesStable w a b (d w)) (j : Fin (depth : ℕ)) :
     ContinuousAt (fun v => (layerPullback v a b (d v) j).up) w ∧
       ContinuousAt (fun v => (layerPullback v a b (d v) j).down) w := by
-  have h := continuousAt_blockPullback (residualGain depth) (continuous_upLayer j)
+  have h := continuousAt_blockPullback_of_stable_relu (residualGain depth) (continuous_upLayer j)
     (continuous_downLayer j) (continuous_prefixInput a b j.val)
-    (continuousAt_suffix a b hd hgate (j.val + 1) j.isLt) (hgate j)
-  simp only [suffixPullback, prefixInput_succ] at h
+    (continuousAt_suffix a b hd hgate (j.val + 1) j.isLt) (stable_at_block a b (d w) j hgate)
+  simp only [suffixPullback_succ_eq_layerOutputCotangent] at h
   simpa only [prefixInput, layerPullback, layerInput] using h.2
 
 private theorem continuousAt_embeddingPullback {w : Weights pairs ffnWidth depth} (a b q : Token)
     {d : Weights pairs ffnWidth depth → Token → ℝ} (hd : ContinuousAt d w)
-    (hgate : ∀ j i, reluPreactivation w a b j i ≠ 0) :
+    (hgate : rowPullbackGatesStable w a b (d w)) :
     ContinuousAt (fun v => embeddingPullback v a b (d v) q) w := by
   let back (v : Weights pairs ffnWidth depth) := inputCotangent v a b (d v)
   have hback : ContinuousAt back w := by
@@ -128,10 +164,10 @@ private theorem continuous_rowLossCotangent (a b q : Token) :
   intro w
   exact (sum_exp_pos (logits w a b) c).ne'
 
-/-- The gradient passed to AdamW for a row is continuous at every weight
-vector with nonzero realized ReLU preactivations on that row. -/
-theorem continuousAt_rowGradient {w : Weights pairs ffnWidth depth} (a b target : Token)
-    (hgate : ∀ j i, reluPreactivation w a b j i ≠ 0) :
+/-- Stability of the realized ReLU pullbacks gives continuity of the
+actual native row gradient, including all three tied embedding reads. -/
+theorem continuousAt_rowGradient_of_stable_relu {w : Weights pairs ffnWidth depth} (a b target : Token)
+    (hgate : rowPullbackGatesStable w a b (rowLossCotangent w a b target)) :
     ContinuousAt (fun v => rowGradient v a b target) w := by
   have hd := (continuous_rowLossCotangent (pairs := pairs) (ffnWidth := ffnWidth) (depth := depth)
     a b target).continuousAt (x := w)
@@ -140,6 +176,16 @@ theorem continuousAt_rowGradient {w : Weights pairs ffnWidth depth} (a b target 
   · exact continuousAt_pi.mp (continuousAt_embeddingPullback a b q hd hgate) i
   · exact continuousAt_pi.mp (continuousAt_pi.mp (continuousAt_layerMatrices a b hd hgate j).1 i) k
   · exact continuousAt_pi.mp (continuousAt_pi.mp (continuousAt_layerMatrices a b hd hgate j).2 k) i
+
+/-- The preactivation-only criterion remains sufficient. -/
+theorem continuousAt_rowGradient {w : Weights pairs ffnWidth depth} (a b target : Token)
+    (hgate : ∀ j i, reluPreactivation w a b j i ≠ 0) :
+    ContinuousAt (fun v => rowGradient v a b target) w :=
+  continuousAt_rowGradient_of_stable_relu a b target (fun j i => Or.inl (hgate j i))
+
+example (a b target : Token) : ContinuousAt (fun v : Weights 8 16 4 => rowGradient v a b target) 0 :=
+  continuousAt_rowGradient_of_stable_relu a b target
+    (rowPullbackGatesStable_of_zero_down_at_ties _ _ _ _ (fun _ _ _ _ => rfl))
 
 example : ContinuousAt (fun v : Weights 1 1 1 => rowGradient v 0 1 0) (fun _ => 1) := by
   apply continuousAt_rowGradient

@@ -112,10 +112,10 @@ theorem rowGradient_default (w : Weights pairs ffnWidth depth) (a b target : Tok
       rmsTangent_default, stackInputPullback_default]
     rfl
   · simp only [rowPullbackAt, CapriNorm.rowPullback, layerPullback, CapriNorm.layerPullback,
-      blockPullback_default, stackInputPullback_default]
+      CapriNorm.layerOutputCotangent, blockPullback_default, stackInputPullback_default]
     rfl
   · simp only [rowPullbackAt, CapriNorm.rowPullback, layerPullback, CapriNorm.layerPullback,
-      blockPullback_default, stackInputPullback_default]
+      CapriNorm.layerOutputCotangent, blockPullback_default, stackInputPullback_default]
     rfl
 
 private theorem layerPullback_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)

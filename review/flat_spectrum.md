@@ -5967,10 +5967,32 @@ than its error bound. The actual right slopes then point inward, so
 one sufficiently small positive prefix scale gives all three strict
 budgets at the same weights. A small positive summable tail converges
 inside that region. The optimizer tangent also requires local gradient
-continuity for the batches after the first. For the exact seed-17
-checkpoint, the starting bounds and the active slope tests remain
-conditions to prove.
+continuity for the batches after the first.
 [Lean native continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionPrefixInward.lean)
+
+A ReLU pullback returns the incoming cotangent on the positive side and
+zero on the closed side. Given continuous preactivation and incoming
+cotangent, the pullback can jump only at a tied gate with nonzero
+cotangent and positive preactivations arbitrarily close to the base
+point. At a tied Capri Micro gate, the post-ReLU RMS pullback has no
+coupling term in that coordinate. The cotangent presented to the mask
+is the dot product of the outgoing Down row with the Down cotangent,
+divided by the post-ReLU RMS divisor. Orthogonality makes this zero.
+A zero outgoing Down row is a sufficient structural case.
+[Lean scalar continuity criterion](../src/Transformer/Rotate90/CapriMicro/BlockAdjointContinuity.lean)
+[Lean cotangent identity](../src/Transformer/Rotate90/CapriMicro/BlockAdjoint.lean)
+
+Applying this condition from the last layer to the first yields
+continuity of the native row gradient and of the scheduled batch mean.
+The prefix criterion consequently allows ties with zero incoming
+cotangent or ties that stay closed locally. Under the coupled
+Capri-Initialization rescaling, the true minibatch gradient changes
+by a nonzero constant factor after an invertible linear change of
+weight coordinates. Local continuity is therefore equivalent in the
+two descriptions, with half the original RMS epsilon in the fan-in
+coordinates. For the exact seed-17 checkpoint the starting bounds,
+active slope tests and the gate conditions still need proofs.
+[Lean batch continuity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
 
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared

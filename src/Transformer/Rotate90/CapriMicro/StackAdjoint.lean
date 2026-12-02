@@ -98,15 +98,19 @@ noncomputable def layerInput (w : Weights pairs ffnWidth depth) (a b : Token)
     (j : Fin (depth : ℕ)) : Channel pairs → ℝ :=
   stackState (residualGain depth) ((layers w).take j.val) (tiedInput (rows w) a b)
 
+/-- The cotangent supplied by the suffix strictly after stored layer `j`. -/
+noncomputable def layerOutputCotangent (w : Weights pairs ffnWidth depth) (a b : Token)
+    (d : Token → ℝ) (j : Fin (depth : ℕ)) : Channel pairs → ℝ :=
+  let gain := residualGain depth
+  let x := layerInput w a b j
+  let y := projectedBlock epsilon gain firstTwelveSites (layer w j) x
+  stackInputPullback gain (terminalCotangent w d) ((layers w).drop (j.val + 1)) y
+
 /-- The two gradients for stored layer `j`, obtained by reversing the suffix
 after that layer and then taking its local pullback. -/
 noncomputable def layerPullback (w : Weights pairs ffnWidth depth) (a b : Token)
     (d : Token → ℝ) (j : Fin (depth : ℕ)) : BlockPullback (Channel pairs) (Inner ffnWidth) :=
-  let gain := residualGain depth
-  let x := layerInput w a b j
-  let y := projectedBlock epsilon gain firstTwelveSites (layer w j) x
-  let u := stackInputPullback gain (terminalCotangent w d) ((layers w).drop (j.val + 1)) y
-  blockPullback gain (layer w j) x u
+  blockPullback (residualGain depth) (layer w j) (layerInput w a b j) (layerOutputCotangent w a b d j)
 
 /-- The mask-675 gradient bound for each stored Up and Down matrix.
 Only the later layers enter the product bounding its incoming cotangent. -/
