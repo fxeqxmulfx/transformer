@@ -5655,9 +5655,18 @@ where `dₙ` uses those moments and the next scheduled minibatch. At
 If this affine ray enters the strict region, local continuity of the
 native gradients of the first `n + 1` batches at `w₀` lets us replace
 the zero rates with positive ones and then append a convergent tail.
-This condition concerns one fixed network, including its ReLU gates.
-Finding a ray that meets the three bounds for seed 17 remains open.
 [Lean frozen-moment criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFrozen.lean)
+
+It is enough that each Up preactivation of those batches be nonzero at
+`w₀`. The forward states are continuous. Each such ReLU keeps its sign
+near `w₀`, and every native RMS adjoint has a positive divisor. Reversing
+the stack preserves continuity through both operands and the tied
+readout, and averaging gives the actual minibatch gradient.
+For a jump on the very first update, the rate is positive from the
+start and the geometric tail needs only membership in the strict region.
+Neither a suitable ray nor the nonzero-preactivation condition for a
+frozen wait has been established at the exact seed-17 endpoint.
+[Lean preactivation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWGateContinuity.lean)
 
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared

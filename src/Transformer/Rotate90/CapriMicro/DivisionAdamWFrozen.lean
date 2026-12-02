@@ -139,20 +139,14 @@ theorem divisionAdamWFrozenJump_at_reciprocal_decay (t : ℕ) :
   unfold divisionAdamWFrozenJump
   ring
 
-/-- If the affine ray after a finite frozen wait enters an open region, so
-does a continuation with strictly positive rates and a convergent tail.
-Gradient continuity is needed only for the minibatches read before and at
-the jump, at the single weight vector at update 2000. -/
-theorem division_adamW_limit_mem_of_frozen_jump {S : Set (Weights 8 16 4)} (hS : IsOpen S)
-    (t : ℕ) {jump : ℝ} (hjump : 0 < jump) (hmem : divisionAdamWFrozenJump t jump ∈ S)
-    (hgrad : ∀ k ≤ t, ContinuousAt
-      (fun w => divisionBatchGradient CapriMini.epsilon w (divisionAdamWFrozenSample k).2)
-      (divisionAdamWFrozenState 0).weights) :
-    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
-      (∀ k, divisionAdamWContinuation rate k = some (state k)) ∧
-      (∀ k, (state k).table = (divisionAdamWFrozenState 0).table) ∧
-      (∀ k, 0 < rate k) ∧ Tendsto rate atTop (𝓝 0) ∧
-      Tendsto (fun k => (state k).weights) atTop (𝓝 w) ∧ w ∈ S := by
+/-- The exact run with a zero-rate wait and a jump is frozen up to the jump
+and then reaches the stated point on the affine ray. -/
+theorem divisionAdamWFrozenJump_reached (t : ℕ) (jump : ℝ) :
+    let rates (k : ℕ) := if k < t then 0 else jump
+    ∃ state : ℕ → DivisionAdamWState,
+      (∀ k, divisionAdamWContinuation rates k = some (state k)) ∧
+      (∀ k ≤ t, state k = divisionAdamWFrozenState k) ∧
+      (state (t + 1)).weights = divisionAdamWFrozenJump t jump := by
   let rates (k : ℕ) := if k < t then 0 else jump
   choose state hstate using divisionAdamWContinuation_total rates
   have hfrozen (k : ℕ) (hk : k ≤ t) : state k = divisionAdamWFrozenState k := by
@@ -168,6 +162,24 @@ theorem division_adamW_limit_mem_of_frozen_jump {S : Set (Weights 8 16 4)} (hS :
     rw [divisionAdamWStep_weights_affine (frozenSample_spec t) hstep]
     simp only [divisionAdamWFrozenWeights]
     rfl
+  exact ⟨state, hstate, hfrozen, htarget⟩
+
+/-- If the affine ray after a finite frozen wait enters an open region, so
+does a continuation with strictly positive rates and a convergent tail.
+Gradient continuity is needed only for the minibatches read before and at
+the jump, at the single weight vector at update 2000. -/
+theorem division_adamW_limit_mem_of_frozen_jump {S : Set (Weights 8 16 4)} (hS : IsOpen S)
+    (t : ℕ) {jump : ℝ} (hjump : 0 < jump) (hmem : divisionAdamWFrozenJump t jump ∈ S)
+    (hgrad : ∀ k ≤ t, ContinuousAt
+      (fun w => divisionBatchGradient CapriMini.epsilon w (divisionAdamWFrozenSample k).2)
+      (divisionAdamWFrozenState 0).weights) :
+    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
+      (∀ k, divisionAdamWContinuation rate k = some (state k)) ∧
+      (∀ k, (state k).table = (divisionAdamWFrozenState 0).table) ∧
+      (∀ k, 0 < rate k) ∧ Tendsto rate atTop (𝓝 0) ∧
+      Tendsto (fun k => (state k).weights) atTop (𝓝 w) ∧ w ∈ S := by
+  let rates (k : ℕ) := if k < t then 0 else jump
+  obtain ⟨state, hstate, hfrozen, htarget⟩ := divisionAdamWFrozenJump_reached t jump
   have hnonneg (k : ℕ) : 0 ≤ rates k := by
     unfold rates
     split <;> positivity

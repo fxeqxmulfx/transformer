@@ -61,29 +61,46 @@ lemma continuous_block {α : Type*} [TopologicalSpace α] {up : α → Channel p
   exact continuous_pi fun i => ((continuous_apply i).comp hx).add
     (continuous_const.mul ((continuous_apply i).comp hw))
 
+lemma continuous_upLayer (j : Fin (depth : ℕ)) :
+    Continuous (fun w : Weights pairs ffnWidth depth => (layer w j).up) :=
+  continuous_pi fun _ => continuous_pi fun _ => continuous_apply _
+
+lemma continuous_downLayer (j : Fin (depth : ℕ)) :
+    Continuous (fun w : Weights pairs ffnWidth depth => (layer w j).down) :=
+  continuous_pi fun _ => continuous_pi fun _ => continuous_apply _
+
+/-- The rotated operand sum is continuous in the tied table. -/
+theorem continuous_tiedInput (a b : Token) :
+    Continuous fun w : Weights pairs ffnWidth depth => tiedInput (rows w) a b := by
+  refine continuous_pi fun i => ((continuous_apply i).comp ((continuous_apply a).comp
+    continuous_rows)).add ?_
+  unfold rotate90
+  split_ifs
+  · exact ((continuous_apply _).comp ((continuous_apply b).comp continuous_rows)).neg
+  · exact ((continuous_apply _).comp ((continuous_apply b).comp continuous_rows))
+
+/-- The forward pass over any ordered segment is continuous in the weights. -/
+theorem continuous_layerFold (l : List (Fin (depth : ℕ)))
+    {x : Weights pairs ffnWidth depth → Channel pairs → ℝ} (hx : Continuous x) :
+    Continuous fun w => (l.map (layer w)).foldl
+      (fun v block => projectedBlock epsilon (residualGain depth) firstTwelveSites block v) (x w) := by
+  induction l generalizing x with
+  | nil => exact hx
+  | cons j l ih =>
+    simp only [List.map_cons, List.foldl_cons]
+    apply ih
+    simp_rw [projectedBlock_firstTwelve_eq]
+    exact continuous_block (continuous_upLayer j) (continuous_downLayer j) hx _
+
 /-- The hidden state is continuous in the weights. -/
 lemma continuous_hidden (a b : Token) :
     Continuous fun w : Weights pairs ffnWidth depth => hidden w a b := by
-  have hfold (l : List (Fin (depth : ℕ))) {x : Weights pairs ffnWidth depth → Channel pairs → ℝ}
-      (hx : Continuous x) : Continuous fun w => (l.map (layer w)).foldl (fun x block i =>
-        let act := rmsNorm epsilon (fun j => max 0 (dense block.up x j))
-        x i + residualGain depth * rmsNorm epsilon (dense block.down act) i) (x w) := by
-    induction l generalizing x with
-    | nil => exact hx
-    | cons j l ih =>
-        simp only [List.map_cons, List.foldl_cons]
-        exact ih (continuous_block (continuous_pi fun _ => continuous_pi fun _ =>
-          continuous_apply _) (continuous_pi fun _ => continuous_pi fun _ => continuous_apply _)
-          hx _)
-  have hin : Continuous fun w : Weights pairs ffnWidth depth => tiedInput (rows w) a b :=
-    continuous_pi fun i => ((continuous_apply i).comp ((continuous_apply a).comp
-      continuous_rows)).add (by
-        unfold rotate90
-        split_ifs
-        · exact ((continuous_apply _).comp ((continuous_apply b).comp continuous_rows)).neg
-        · exact (continuous_apply _).comp ((continuous_apply b).comp continuous_rows))
   simp only [hidden_eq_fold, layers, List.ofFn_eq_map]
-  exact hfold _ hin
+  simpa only [projectedBlock_firstTwelve_eq] using
+    continuous_layerFold (List.finRange _) (continuous_tiedInput a b)
+
+example := continuous_layerFold (pairs := 8) (ffnWidth := 16) (depth := 4)
+  [0, 1] (continuous_tiedInput 0 1)
 
 /-- **The capri-norm scores are continuous in the weights.** -/
 theorem continuous_logits (a b q : Token) :
