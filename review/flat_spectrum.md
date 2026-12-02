@@ -5657,6 +5657,19 @@ contraction to a fit for all initial weights. The seed-17 path needs its
 own estimate of directional progress.
 [Lean stationary-state proof](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWZero.lean)
 
+For two consecutive states on a division row, write `p_q` for the
+old softmax probability and `Δ_q` for the change in the score of
+class `q` relative to the correct class. The row loss changes by
+`log(Σ_q p_q exp(Δ_q))`, including steps that cross a ReLU kink.
+If `D = Σ_q p_q exp(Δ_q) − 1` and `L` is the old loss, the squared
+loss increases by at most `2 L D + D²`. Summing this bound over
+the observed split and the last 480 updates of the exact seed-17 run
+gives an upper bound on the terminal squared code error in terms of
+the loss at update 1,520 and the accumulated relative logit changes.
+The loss and logit increments in this bound still need estimates on
+the trajectory.
+[Lean finite-window bound](../src/Transformer/Rotate90/CapriMicro/DivisionLossDrift.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay

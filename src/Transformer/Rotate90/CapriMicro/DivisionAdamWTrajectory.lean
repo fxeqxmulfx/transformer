@@ -62,6 +62,14 @@ private theorem scheduledRun_prefix (tail : ℕ → ℝ) (t : ℕ) (ht : t ≤ 2
     rw [scheduledRun, divisionAdamWRun, ih hlt.le, divisionAdamWExtendedRate, ite_eq_left hlt]
     rfl
 
+/-- All states of the original seed-17 prefix exist without evaluating
+the gradients. The reference sampler accounts for totality. -/
+theorem divisionAdamW_prefix_total :
+    ∃ state : ℕ → DivisionAdamWState, ∀ t ≤ 2000, divisionAdamWRun t = some (state t) := by
+  let tail : ℕ → ℝ := fun _ => 0
+  choose state hs using scheduledRun_total (divisionAdamWExtendedRate tail)
+  exact ⟨state, fun t ht => (scheduledRun_prefix tail t ht).symm.trans (hs t)⟩
+
 private theorem scheduledRun_tail (tail : ℕ → ℝ) (k : ℕ) :
     scheduledRun (divisionAdamWExtendedRate tail) (2000 + k) = divisionAdamWContinuation tail k := by
   induction k with
