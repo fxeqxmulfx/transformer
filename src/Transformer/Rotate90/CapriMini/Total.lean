@@ -90,9 +90,24 @@ private theorem shufflePrefix_total {n : ℕ} (size : ℕ) (h : size ≤ n)
               ⟨next, s.order.swap (k + 1) j.val (by omega)
                 (lt_of_lt_of_le j.isLt h)⟩
 
-private theorem shuffle_total {n : ℕ} (h : n ≤ 9312) (s : Shuffle n) :
+/-- Every shuffle of a division table or a prefix of one terminates. -/
+theorem shuffle_total {n : ℕ} (h : n ≤ 9312) (s : Shuffle n) :
     ∃ next, shuffle s = some next :=
   shufflePrefix_total n (Nat.le_refl n) h s
+
+example (seed : ℕ) := shuffle_total (n := 1) (by decide) ⟨seed, Vector.ofFn id⟩
+
+/-- The schedule always returns its next batch and sampler. The only
+potential failure is the epoch shuffle, which terminates by `shuffle_total`. -/
+theorem scheduledBatch_total (size : TrainingSize) (completed : ℕ)
+    (table : Vector (Fin 9312) 9312) (sampler : Shuffle size.rows) :
+    ∃ batch, scheduledBatch size completed table sampler = some batch := by
+  obtain ⟨next, hnext⟩ := shuffle_total (size.fits.trans (by decide)) sampler
+  by_cases h : 0 < completed ∧ completed % batchesPerEpoch size = 0
+  all_goals simp [scheduledBatch, h, hnext]
+
+example (table : Vector (Fin 9312) 9312) (sampler : Shuffle fullTraining.rows) :=
+  scheduledBatch_total fullTraining 2000 table sampler
 
 private theorem initial_total (cfg : RunConfig) : ∃ s, initial cfg = some s := by
   obtain ⟨split, hs⟩ := shuffle_total (n := 9312) (by decide)
@@ -104,9 +119,8 @@ private theorem initial_total (cfg : RunConfig) : ∃ s, initial cfg = some s :=
 
 private theorem step_total {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
     ∃ first, step completed s = some first := by
-  obtain ⟨next, hnext⟩ := shuffle_total (cfg.trainingSize.fits.trans (by decide)) s.sampler
-  by_cases h : 0 < completed ∧ completed % batchesPerEpoch cfg.trainingSize = 0
-  all_goals simp [step, nextBatch, scheduledBatch, h, hnext]
+  obtain ⟨batch, hbatch⟩ := scheduledBatch_total cfg.trainingSize completed s.table s.sampler
+  simp [step, nextBatch, hbatch]
 
 /-- The seeded split and all epoch shuffles terminate on every trajectory
 of the stated capri-mini modular division protocol. -/

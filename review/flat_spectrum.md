@@ -5612,6 +5612,25 @@ betas 0.9 and 0.98, epsilon `10⁻⁸`, bias correction and decoupled decay
    original GPU execution also needs bounds on rounding and reductions.
    [Lean statements](../src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean)
 
+After update 2,000, continue the exact run with rate `c 2⁻ᵗ` at continuation
+step `t`, where `0 < c ≤ 1`. The sampler always supplies the next batch.
+The native direction has absolute value below 1.7 in each weight coordinate.
+The original run and its continuations therefore stay inside the sup-norm
+bound `B = max(‖w₀‖∞, 170)`, where `w₀` is the initialized weight vector.
+Every continuation has a limit within `2c (B/100 + 1.7)` of the weights at
+update 2,000. This estimate uses both retained buffers and the same clock.
+[Lean trajectory bound](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWTrajectory.lean)
+
+The two strict unit budgets and positive held-out margin define an open
+set of weights. For the nuclear budget, translate each completion by the
+change in the observed features, zero elsewhere, and use the triangle
+inequality. The bound applies uniformly to every competitor. A terminal
+point in this open set admits a sufficiently small positive continuation
+whose limit satisfies all three conditions. Establishing the strict
+conditions on update 2,000 is still open. The finite checkpoint conjecture
+allows an earlier epoch and non-strict spectral inequalities.
+[Lean stability result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
