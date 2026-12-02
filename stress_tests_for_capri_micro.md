@@ -76,9 +76,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-sum-pow32` | 97 / 94.36 | Kernel miss | — | 0/3 by epoch 1,000 (best 1,561/4,705) | 0/3 by epoch 1,000 (best 1,561/4,705) | 0/3 by epoch 1,000 (best 1,561/4,705) |
 | `arithmetic-sum-pow4` | 97 / 77.22 | Kernel miss | — | 0/3 by epoch 1,000 (best 4,169/4,705) | 0/3 by epoch 1,000 (best 4,169/4,705) | 0/3 by epoch 1,000 (best 4,169/4,705) |
 | `arithmetic-sum-pow48` | 97 / 2.65 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,345/4,705) | 0/3 by epoch 1,000 (best 2,345/4,705) | 0/3 by epoch 1,000 (best 2,345/4,705) |
-| `arithmetic-sum-pow6` | 97 / 82.98 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow6` | 97 / 82.98 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,283/4,705) | 0/3 by epoch 1,000 (best 3,283/4,705) | 0/3 by epoch 1,000 (best 3,283/4,705) |
+| `arithmetic-sum-pow8` | 97 / 81.31 | Kernel miss | — | 0/3 by epoch 1,000 (best 819/4,705) | 0/3 by epoch 1,000 (best 819/4,705) | 0/3 by epoch 1,000 (best 819/4,705) |
+| `arithmetic-sum-random-half` | 97 / 1.65 | Kernel miss | — | 0/3 by epoch 1,000 (best 2,495/4,705) | 0/3 by epoch 1,000 (best 2,495/4,705) | 0/3 by epoch 1,000 (best 2,495/4,705) |
 | `arithmetic-sum-square` | 97 / 97 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-square` with cosine | 2 / 2 | — | For `s = a + b mod 97`, encode `s² mod 97` as `cos(2πs/97)`. Recovery on the GPT half is unverified. | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-squares` | 97 / 1.73 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
