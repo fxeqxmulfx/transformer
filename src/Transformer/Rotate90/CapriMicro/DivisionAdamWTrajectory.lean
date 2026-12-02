@@ -123,6 +123,23 @@ theorem scheduledRun_table {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
   | zero => rfl
   | succ t ih => exact (step_optimizer (scheduledRun_step hs t)).1.trans ih
 
+/-- Each coordinate is a scalar native history seeded at the original weights.
+The seed, sampler and rates are those of the supplied scheduled run. -/
+theorem scheduledRun_scalarHistory {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hs : ∀ t, scheduledRun rate t = some (s t)) (i : Coordinate 8 16 4) :
+    (s 0).optimizer i = seededScalarState (initialWeights 8 16 4 17 i) ∧
+      ∃ g : ℕ → ℝ, ∀ t,
+        (s (t + 1)).optimizer i = scalarNativeStep (9 / 10) (49 / 50)
+          (1 / 100000000) (1 / 100) (rate t) ((s t).optimizer i) (g t) := by
+  choose g hg using fun t => (step_optimizer (scheduledRun_step hs t)).2
+  exact ⟨initial_optimizer (hs 0) i, fun t => g t i, fun t => hg t i⟩
+
+example (i : Coordinate 8 16 4) :
+    ∃ s : ℕ → DivisionAdamWState, (∀ t, scheduledRun (fun _ => 0) t = some (s t)) ∧
+      (s 0).optimizer i = seededScalarState (initialWeights 8 16 4 17 i) := by
+  choose s hs using scheduledRun_total (fun _ => 0)
+  exact ⟨s, hs, (scheduledRun_scalarHistory hs i).1⟩
+
 /-- The retained buffers bound the native direction throughout the run.
 Starting from any reached anchor, only subsequent rates need to preserve
 the scalar decay box to bound motion by the local rate. -/
@@ -131,19 +148,16 @@ theorem scheduledRun_dist_from (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWSt
     (hr : ∀ t ≥ anchor, 0 ≤ rate t ∧ rate t ≤ 1) :
     let B := max ‖(s anchor).weights‖ (170 : ℝ)
     ∀ t ≥ anchor, dist (s t).weights (s (t + 1)).weights ≤ (B / 100 + 17 / 10) * rate t := by
-  choose g hg using fun t => (step_optimizer (scheduledRun_step hs t)).2
-  have hi (i : Coordinate 8 16 4) :
-      (s 0).optimizer i = seededScalarState (initialWeights 8 16 4 17 i) :=
-    initial_optimizer (hs 0) i
   let B := max ‖(s anchor).weights‖ (170 : ℝ)
   have hB : 0 ≤ B := (by norm_num : (0 : ℝ) ≤ 170).trans (le_max_right _ _)
   dsimp only
   intro t ht
   apply (dist_pi_le_iff (mul_nonneg (by positivity) (hr t ht).1)).2
   intro i
+  obtain ⟨hi, g, hg⟩ := scheduledRun_scalarHistory hs i
   let u := fun k => (s k).optimizer i
   have hd := scalar_scheduled_original_direction_ceiling (1 / 100000000) (1 / 100) rate u
-    (fun k => g k i) (fun k => hg k i) (by simp [u, hi, seededScalarState])
+    g hg (by simp [u, hi, seededScalarState])
     (by simp [u, hi, seededScalarState]) (by simp [u, hi, seededScalarState]) (by norm_num)
   have hbox (k : ℕ) (hk : anchor ≤ k) : |(u k).parameter| ≤ B := by
     induction k, hk using Nat.le_induction with
@@ -156,7 +170,7 @@ theorem scheduledRun_dist_from (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWSt
       have hrate := hr k hk
       have hkeep : 0 ≤ 1 - rate k * (1 / 100 : ℝ) := by linarith [hrate.2]
       change |((s (k + 1)).optimizer i).parameter| ≤ B
-      rw [hg k i]
+      rw [hg k]
       refine (scalar_parameter_abs_step_ceiling _ _ _ _ _ _ _ _ hkeep hrate.1 (hd k).le).trans ?_
       calc
         _ ≤ (1 - rate k * (1 / 100 : ℝ)) * B + rate k * (17 / 10) := by gcongr
@@ -166,12 +180,12 @@ theorem scheduledRun_dist_from (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWSt
           nlinarith only [mul_le_mul_of_nonneg_left hdB hrate.1]
   have hcap := hbox t ht
   let d := nextBufferDirection (9 / 10) (49 / 50) (1 / 100000000)
-    (u t).moment (u t).variance (g t i) (u t).clock
+    (u t).moment (u t).variance (g t) (u t).clock
   rw [Real.dist_eq]
   change |(u t).parameter - (u (t + 1)).parameter| ≤ _
   have hmove : (u t).parameter - (u (t + 1)).parameter =
       (1 / 100 * (u t).parameter + d) * rate t := by
-    rw [show u (t + 1) = _ from hg t i]
+    rw [show u (t + 1) = _ from hg t]
     dsimp only [scalarNativeStep, d]
     ring
   rw [hmove, abs_mul, abs_of_nonneg (hr t ht).1]

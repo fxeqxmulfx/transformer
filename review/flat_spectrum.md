@@ -5882,6 +5882,32 @@ gradient deviation and denominator bounds at the actual seed-17
 checkpoint still need estimates.
 [Reproduction and counts](../experiments/rotate90_analytic/README.md#how-evenly-does-the-short-batch-visit-the-training-half)
 
+The denominator correction can also be estimated without unfolding the
+optimizer's history. In one coordinate, take any positive reference
+mean square `S`, set `R = √S + ε`, and let `g_k` be the frozen batch
+gradient at continuation index `k`. Write `v_t` for the retained second
+moment and `δ_t = v_t − (1 − β₂^(2000+t)) S`. The latter follows the
+second-moment recursion with input `g_k² − S`. Summing its absolute
+values gives `Σ_{t=1}^T |δ_t| ≤ 49 |δ_0| + Σ_{k<T} |g_k² − S|`.
+
+For each step, its contribution to the earlier correction satisfies
+`|m| |1/D − 1/R| = |m/D| |D − R|/R`. The initialized native
+history bounds `|m/D|` by 1.7. The RMS difference is bounded using
+`|√x − √S|/(√S + ε) ≤ |x − S|/S`. Thus the mean correction over
+`T` steps is at most
+
+```text
+(1.7 / T) * ((49 |δ_0| + Σ_{k<T} |g_k² − S|) / ((1 − β₂^2001) S)
+             + 10 β₁^2001).
+```
+
+The inherited variance and the first-moment clock correction contribute
+terms proportional to `1/T`. The relative dispersion of the squared
+batch gradients can persist in a long window. The seed-17 checkpoint
+still needs bounds on that dispersion and a direction that reaches the
+code, nuclear and held-out margin thresholds together.
+[Lean normalization estimate](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenNormalization.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with

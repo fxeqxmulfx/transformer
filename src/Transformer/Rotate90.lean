@@ -64,6 +64,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionPhaseRay
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWPrefixMargin
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochBalance
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochAverage
+public import Transformer.Rotate90.CapriMicro.DivisionFrozenNormalization
 public import Transformer.Rotate90.CapriMicro.DivisionEpochAlignmentExample
 public import Transformer.Rotate90.CapriMicro.EmbeddingScale
 public import Transformer.Rotate90.CapriMicro.EmbeddingScaleTraining
