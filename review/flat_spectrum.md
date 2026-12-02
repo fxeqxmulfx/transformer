@@ -5488,17 +5488,19 @@ code and the backbone are fixed only when comparing competitors at a limit.
    The proposed limit theorem gives a nuclear minimum for `U Vᴴ` in the
    loss translated by the limiting offset `C vᴴ`. The free initial stack
    has full row rank.
-2. **Use the exact tied input with zero and one block.** On the full
+2. **Check the zero-block control and construct one block for division.** On the full
    addition table over `Fin 4`, zero blocks leave each score as a sum of
    a row term and a column term. The cells with two different labels are
    two permutation graphs, so the sum of their score contrast is the same
    on both graphs. Strict classification would give opposite signs.
-   The one-block conjecture uses five adjacent pairs and sixteen ReLU
-   units, the sites of mask 675, and the depth-one gain. A possible
-   construction puts a common coordinate and a small class-specific
-   coordinate in each embedding. The common coordinate supplies thresholds
-   to interpolate the sixteen distinct inputs, and the small coordinates
-   keep the additive score differences below the residual's margin.
+   The one-block conjecture uses width 128, FFN width 512 and the exact
+   mask-675 sites with the depth-one gain. It asks for a uniform positive
+   margin on all 9,312 equations of division modulo 97, including zero
+   numerators and every nonzero denominator. In the
+   [stress test](../stress_tests_for_capri_micro.md#stress-tests-for-capri-micro),
+   the width-128 model with sixteen blocks reached 100% on the hidden half
+   for seeds 11 and 23. The conjecture concerns existence of weights at
+   depth one.
 3. **Train the exact Capri Micro backbone with a free product.** Add the
    real and imaginary parts of `R = U Vᴴ` to one adjacent pair just before
    the tied readout. Update the backbone and both factors on the same

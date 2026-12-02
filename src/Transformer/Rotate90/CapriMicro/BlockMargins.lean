@@ -1,13 +1,14 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.CapriNorm
+public import Transformer.Rotate90.SiLU.FirstHit
 
 /-!
-# Strict margins before and after one Capri block
+# Strict margins at zero and one Capri block
 
 Source: `review/flat_spectrum.md`, *From the joint code to Capri Micro*, stage 2.
-The vocabulary is mod four, with the same shared RMS-normalized rows and
-quarter-turn as Capri Micro. The hidden layer uses the exact sites of mask 675.
+The zero-block control uses addition mod four. The one-block conjecture uses
+the exact mask-675 model and the vocabulary of the mod-97 division stress test.
 -/
 
 @[expose] public section
@@ -70,14 +71,15 @@ theorem zeroBlock_modFour_noPositiveMargin {pairs : ℕ+}
   rintro ⟨margin, hpos, h⟩
   exact not_hasMargin_of_additive _ _ _ (zeroBlock_logits embedding) hpos h
 
-/-- **One exact mask-675 block can strictly classify mod-four addition**
-(`review/flat_spectrum.md`, stage 2). Five pairs allow one common input
-coordinate and four class-specific coordinates. Sixteen ReLU units suffice
-for interpolation at the sixteen operand pairs. -/
-theorem oneBlock_modFour_positiveMargin :
-    ∃ (embedding : Fin 4 → Channel 5 → ℝ) (layer : ProjectedLayer (Channel 5) (Fin 16))
-      (margin : ℝ), 0 < margin ∧ HasMargin (fun a b : Fin 4 => a + b)
-        (projectedLogits epsilon (residualGain 1) firstTwelveSites [layer] embedding) margin := by
+/-- **One exact mask-675 block can strictly classify division modulo 97**
+(`review/flat_spectrum.md`, stage 2, and the `arithmetic-div` stress case).
+The width is 128 and the FFN width is 512. A single positive margin covers
+all numerators, all nonzero denominators, and all competing classes. -/
+theorem oneBlock_division97_positiveMargin :
+    ∃ (w : Weights 64 512 1) (margin : ℝ), 0 < margin ∧
+      ∀ (a b : Token), b ≠ 0 →
+        ∀ q : Token, q ≠ SiLU.quotient (a, b) →
+          margin ≤ CapriNorm.logits w a b (SiLU.quotient (a, b)) - CapriNorm.logits w a b q := by
   sorry
 
 /-- A two-channel embedding in the zero-block experiment has no positive margin. -/
