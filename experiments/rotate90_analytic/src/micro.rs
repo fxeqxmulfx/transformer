@@ -8,6 +8,7 @@ use crate::data::{BATCH, HALF, P, Sampler, Split};
 use crate::engine::{Engine, projected_initial_in, projected_parameters_in};
 use crate::random::Random;
 use crate::{AdamW, Arm, Placement, Result};
+pub(crate) use initializations::run_initializations;
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
@@ -143,6 +144,8 @@ pub(crate) struct Outcome {
     /// All the held-out equations.
     pub heldout: usize,
     pub seconds: f64,
+    initial_loss: f64,
+    nonfinite_at: Option<usize>,
 }
 
 impl Outcome {
@@ -235,6 +238,16 @@ impl Lab {
             .entry(seed)
             .or_insert_with(|| projected_initial_in(vocabulary, seed, width, depth, hidden, 1));
         self.gpu.restart(weights)?;
+        self.train_restarted(trial, seed, whole, task)
+    }
+
+    fn train_restarted(
+        &mut self,
+        trial: &Trial,
+        seed: u32,
+        whole: bool,
+        task: Option<&Task>,
+    ) -> Result<Outcome> {
         let (plan, optimizer) = (trial.plan()?, trial.optimizer());
         let division;
         let (train, heldout) = match task {
@@ -251,7 +264,9 @@ impl Lab {
         }
         let mut sampler = Sampler::with_rows(seed, train.len());
         let start = Instant::now();
-        let mut curve = vec![self.gpu.batch_score(heldout)?.0];
+        let (initial_correct, initial_loss) = self.gpu.batch_score(heldout)?;
+        let mut curve = vec![initial_correct];
+        let mut nonfinite_at = (!initial_loss.is_finite()).then_some(0);
         for epoch in 0..trial.epochs {
             for step in epoch * updates + 1..=(epoch + 1) * updates {
                 let batch: Vec<_> = sampler.next().iter().map(|&i| train[i]).collect();
@@ -261,7 +276,11 @@ impl Lab {
             }
             let (correct, loss) = self.gpu.batch_score(heldout)?;
             curve.push(correct);
-            if !loss.is_finite() || (correct == heldout.len() && !whole) {
+            if !loss.is_finite() {
+                nonfinite_at = Some(curve.len() - 1);
+                break;
+            }
+            if correct == heldout.len() && !whole {
                 break;
             }
         }
@@ -269,6 +288,8 @@ impl Lab {
             curve,
             heldout: heldout.len(),
             seconds: start.elapsed().as_secs_f64(),
+            initial_loss,
+            nonfinite_at,
         })
     }
 }
@@ -351,6 +372,7 @@ pub(crate) fn run(
     Ok(())
 }
 
+mod initializations;
 mod task;
 #[cfg(test)]
 mod tests;

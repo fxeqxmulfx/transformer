@@ -32,6 +32,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![48, 4000, 4610, HALF - 1, HALF],
         heldout: HALF,
         seconds: 1.0,
+        initial_loss: 4.0,
+        nonfinite_at: None,
     };
     assert_eq!(outcome.first100(), Some(4));
     assert_eq!(outcome.best(), (4, HALF));
@@ -40,6 +42,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![48, 4600, 4600],
         heldout: HALF,
         seconds: 1.0,
+        initial_loss: 4.0,
+        nonfinite_at: None,
     };
     assert_eq!(outcome.first100(), None);
     assert!(outcome.fields().starts_with(",,1,4600,2,"));
@@ -47,6 +51,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![0, 4657, 4658, 4705],
         heldout: 4705,
         seconds: 1.0,
+        initial_loss: 4.0,
+        nonfinite_at: None,
     };
     // 99% of 4,705 rounds up to 4,658.
     assert!(outcome.fields().starts_with("2,3,3,4705,3,"));

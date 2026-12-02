@@ -1,4 +1,4 @@
-//! Controlled changes to the initial W32 embedding table or block matrices.
+//! Controlled changes to the initial embedding table or square FFN matrices.
 use crate::{Result, data, random::Random};
 use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
@@ -58,11 +58,26 @@ impl Initialization {
             .into_iter()
             .chain(Self::FOLLOW_UP)
             .find(|init| init.0 == name)
-            .ok_or_else(|| format!("unknown capri-mini initialization {name}").into())
+            .ok_or_else(|| format!("unknown Capri initialization {name}").into())
     }
 
     pub fn weights(self, seed: u32, width: usize, depth: usize) -> Result<Vec<f32>> {
-        let mut weights = data::initial(seed, width, depth);
+        self.apply(data::initial(seed, width, depth), seed, width)
+    }
+
+    /// The same interventions on both square projections, with the original embedding baseline.
+    pub fn projected_weights(self, seed: u32, width: usize, depth: usize) -> Result<Vec<f32>> {
+        let weights = data::initial_with_ffn(
+            seed,
+            width,
+            depth,
+            2 * width * width,
+            (2.0 / width as f64).sqrt(),
+        );
+        self.apply(weights, seed, width)
+    }
+
+    fn apply(self, mut weights: Vec<f32>, seed: u32, width: usize) -> Result<Vec<f32>> {
         let (embeddings, blocks) = weights.split_at_mut(data::P * width);
         let embedding_std = (1.0 / width as f64).sqrt();
         let ffn_std = (2.0 / width as f64).sqrt();
@@ -223,6 +238,26 @@ mod tests {
                     assert!((dot - target).abs() < 1e-6, "rows {i} and {j}: {dot}");
                 }
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn projected_interventions_preserve_the_baseline_and_cover_both_projections() -> Result<()> {
+        const WIDTH: usize = 32;
+        const DEPTH: usize = 4;
+        for seed in [11, 17, 23] {
+            let baseline = Initialization::BASELINE.projected_weights(seed, WIDTH, DEPTH)?;
+            let projected =
+                crate::engine::projected_initial_in(data::P, seed, WIDTH, DEPTH, WIDTH, 1);
+            let embedding_he =
+                Initialization::EMBEDDING_HE.projected_weights(seed, WIDTH, DEPTH)?;
+            assert_eq!(embedding_he, projected);
+            let zero = Initialization::parse("zero")?.projected_weights(seed, WIDTH, DEPTH)?;
+            let boundary = data::P * WIDTH;
+            assert_eq!(zero[..boundary], baseline[..boundary]);
+            assert_eq!(zero.len(), boundary + 2 * DEPTH * WIDTH * WIDTH);
+            assert!(zero[boundary..].iter().all(|&x| x == 0.0));
         }
         Ok(())
     }
