@@ -28,6 +28,20 @@ noncomputable def divisionCenteredResidual (χ : MulChar (ZMod 97) ℂ) (r : Fin
     (X : Matrix Token (Fin 96) ℂ) : Matrix Token (Fin 96) ℂ :=
   X - divisionMatchingScale r X • divisionTargetFeature χ
 
+/-- A scaled rank-one reference and a lower bound on a competing
+completion give an upper bound on the spectral excess. -/
+theorem division_nuclearGap_le_of_scale (χ : MulChar (ZMod 97) ℂ)
+    (X Y : Matrix Token (Fin 96) ℂ) {ρ : ℝ} (hn : 0 ≤ ρ)
+    (hcost : 96 * ρ ≤ nuclearNorm Y) :
+    nuclearNorm X ≤ nuclearNorm Y + √(96 * frobeniusSq (X - ρ • divisionTargetFeature χ)) := by
+  let K := ρ • divisionTargetFeature χ
+  have hl : nuclearNorm K ≤ nuclearNorm Y := by
+    rw [nuclearNorm_real_smul hn, nuclearNorm_divisionTargetFeature, mul_comm]
+    exact hcost
+  have hu := nuclearNorm_add_le K (X - K)
+  rw [add_sub_cancel] at hu
+  exact hu.trans (add_le_add hl (division_nuclearNorm_le_sqrt_frobenius _))
+
 /-- An observed matching bounds the minimum completion cost from below,
 and a rank-one table with the same cost isolates the residual. -/
 theorem division_nuclearGap_le_centered (χ : MulChar (ZMod 97) ℂ)
@@ -35,21 +49,16 @@ theorem division_nuclearGap_le_centered (χ : MulChar (ZMod 97) ℂ)
     (hseen : ∀ b, (r b, b) ∈ observed) (X Y : Matrix Token (Fin 96) ℂ)
     (hY : ∀ cell ∈ observed, Y cell.1 cell.2 = X cell.1 cell.2) :
     nuclearNorm X ≤ nuclearNorm Y + √(96 * frobeniusSq (divisionCenteredResidual χ r X)) := by
-  let K := divisionMatchingScale r X • divisionTargetFeature χ
   have hr : 0 ≤ divisionMatchingScale r X :=
     div_nonneg (sum_nonneg fun _ _ => norm_nonneg _) (by norm_num)
-  have hcost : nuclearNorm K = ∑ b, ‖X (r b) b‖ := by
-    rw [nuclearNorm_real_smul hr, nuclearNorm_divisionTargetFeature, divisionMatchingScale]
+  apply division_nuclearGap_le_of_scale χ X Y hr
+  have hm : (∑ b, ‖Y (r b) b‖) = ∑ b, ‖X (r b) b‖ :=
+    sum_congr rfl fun b _ => congrArg norm (hY (r b, b) (hseen b))
+  have hcost : 96 * divisionMatchingScale r X = ∑ b, ‖X (r b) b‖ := by
+    unfold divisionMatchingScale
     ring
-  have hl : nuclearNorm K ≤ nuclearNorm Y := by
-    have hm : (∑ b, ‖Y (r b) b‖) = ∑ b, ‖X (r b) b‖ := by
-      exact sum_congr rfl fun b _ => congrArg norm (hY (r b, b) (hseen b))
-    rw [hcost, ← hm]
-    exact matched_norm_sum_le_nuclearNorm r Y
-  have hu := nuclearNorm_add_le K (divisionCenteredResidual χ r X)
-  have he : K + divisionCenteredResidual χ r X = X := add_sub_cancel ..
-  rw [he] at hu
-  exact hu.trans (add_le_add hl (division_nuclearNorm_le_sqrt_frobenius _))
+  rw [hcost, ← hm]
+  exact matched_norm_sum_le_nuclearNorm r Y
 
 /-- For a common scalar multiple of the ideal phase code, matching
 calibration recovers the actual magnitude exactly. -/
@@ -70,15 +79,14 @@ private theorem norm_target_le_one (χ : MulChar (ZMod 97) ℂ) (a : Token) (b :
     ‖divisionTargetFeature χ a b‖ ≤ 1 :=
   DirichletCharacter.norm_le_one χ _
 
-private theorem norm_sub_target_le {χ : MulChar (ZMod 97) ℂ} {r : Fin 96 ↪ Token}
-    {X : Matrix Token (Fin 96) ℂ} (hρ : |divisionMatchingScale r X - 1| ≤ 1 / 100)
+private theorem norm_sub_target_le {χ : MulChar (ZMod 97) ℂ} {ρ : ℝ}
+    {X : Matrix Token (Fin 96) ℂ} (hρ : |ρ - 1| ≤ 1 / 100)
     (a : Token) (b : Fin 96) :
-    ‖X a b - divisionTargetFeature χ a b‖ ≤ ‖divisionCenteredResidual χ r X a b‖ + 1 / 100 := by
-  let ρ := divisionMatchingScale r X
+    ‖X a b - divisionTargetFeature χ a b‖ ≤ ‖(X - ρ • divisionTargetFeature χ) a b‖ + 1 / 100 := by
   let K := divisionTargetFeature χ a b
-  have he : X a b - K = divisionCenteredResidual χ r X a b + (ρ - 1) • K := by
-    simp only [divisionCenteredResidual, Matrix.sub_apply, Matrix.smul_apply, Complex.real_smul,
-      Complex.ofReal_sub, Complex.ofReal_one, ρ, K]
+  have he : X a b - K = (X - ρ • divisionTargetFeature χ) a b + (ρ - 1) • K := by
+    simp only [Matrix.sub_apply, Matrix.smul_apply, Complex.real_smul,
+      Complex.ofReal_sub, Complex.ofReal_one, K]
     ring
   rw [he]
   refine (norm_add_le ..).trans (add_le_add_right ?_ _)
@@ -88,12 +96,12 @@ private theorem norm_sub_target_le {χ : MulChar (ZMod 97) ℂ} {r : Fin 96 ↪ 
 
 /-- A small centered residual and calibration within one percent of unit
 scale also satisfy the code budget on any mask of at most 4,656 cells. -/
-theorem division_codeError_lt_one_of_centered (χ : MulChar (ZMod 97) ℂ)
-    (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token) (X : Matrix Token (Fin 96) ℂ)
-    (hcard : observed.card ≤ 4656) (hρ : |divisionMatchingScale r X - 1| ≤ 1 / 100)
-    (hR : frobeniusSq (divisionCenteredResidual χ r X) < 1 / 96) :
+theorem division_codeError_lt_one_of_scale (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (X : Matrix Token (Fin 96) ℂ) {ρ : ℝ}
+    (hcard : observed.card ≤ 4656) (hρ : |ρ - 1| ≤ 1 / 100)
+    (hR : frobeniusSq (X - ρ • divisionTargetFeature χ) < 1 / 96) :
     (∑ cell ∈ observed, ‖X cell.1 cell.2 - divisionTargetFeature χ cell.1 cell.2‖ ^ 2) < 1 := by
-  let R := divisionCenteredResidual χ r X
+  let R := X - ρ • divisionTargetFeature χ
   have hs (a : Token) (b : Fin 96) :
       ‖X a b - divisionTargetFeature χ a b‖ ^ 2 ≤ 2 * ‖R a b‖ ^ 2 + 2 * (1 / 100 : ℝ) ^ 2 :=
     (pow_le_pow_left₀ (norm_nonneg _) (norm_sub_target_le hρ a b) 2).trans
@@ -107,6 +115,14 @@ theorem division_codeError_lt_one_of_centered (χ : MulChar (ZMod 97) ℂ)
     simpa only [frobeniusSq, Fintype.sum_prod_type] using hfull
   have hn : (observed.card : ℝ) ≤ 4656 := by exact_mod_cast hcard
   linarith only [hm, hpart, hR, hn]
+
+/-- Apply the general scale estimate to the calibrated matching magnitude. -/
+theorem division_codeError_lt_one_of_centered (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token) (X : Matrix Token (Fin 96) ℂ)
+    (hcard : observed.card ≤ 4656) (hρ : |divisionMatchingScale r X - 1| ≤ 1 / 100)
+    (hR : frobeniusSq (divisionCenteredResidual χ r X) < 1 / 96) :
+    (∑ cell ∈ observed, ‖X cell.1 cell.2 - divisionTargetFeature χ cell.1 cell.2‖ ^ 2) < 1 :=
+  division_codeError_lt_one_of_scale χ observed X hcard hρ hR
 
 /-- Common attenuation can leave zero nuclear excess even when every
 nonzero target magnitude changes. -/

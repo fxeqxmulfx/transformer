@@ -5776,6 +5776,32 @@ example at the level of logit tables. The centered bounds at a rate
 reached from the exact seed-17 weights remain open.
 [Lean logit example](../src/Transformer/Rotate90/CapriMicro/DivisionCenteredExample.lean)
 
+The first-step rate expansion also applies to the complex phase table.
+For one row let `p_q` be the original probabilities, `c_q = χ(q)`,
+`X₀ = Σ_q p_q c_q`, and `d_q` the right slope of the logit for `q`
+relative to the correct class `y`. The linear phase change is
+`V = Σ_q p_q d_q (c_q − X₀)`. The subtraction of the old mean comes
+from renormalizing the probabilities. The correct-class exponential
+change equals one, so the normalization factor stays at least `p_y > 0`.
+If `E_q` bounds the quadratic error of each exponential change up to
+rate `h`, the entrywise phase error at rate `t ∈ [0,h]` is at most
+`t² C`, with
+`C = (Σ_q p_q E_q |c_q − X₀| + |V| Σ_q p_q (|d_q| + h E_q)) / p_y`.
+[Lean phase expansion](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRate.lean)
+
+At the first positive rate `h`, let `P = X₀ + hV` be the predicted
+phase table. Each matched magnitude is at least `|P_ab| − h² C_ab`.
+Their average gives a reference scale `ρ`; every completion costs at
+least `96ρ`. The squared residual is at most
+`Σ_ab (|P_ab − ρ K_ab| + h² C_ab)²`. If this is below `1/96` and
+`|ρ − 1| ≤ 1/100`, the two unit budgets hold strictly. For the margin,
+use the upper Taylor bound on each wrong-minus-correct logit gap.
+A common negative upper bound on the held-out gaps gives the margin
+and the geometric continuation. The estimates use the retained AdamW
+direction and the boundary state. Their validity for any specific
+positive rate of the seed-17 continuation remains open.
+[Lean continuation from the phase prediction](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRay.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
