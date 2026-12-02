@@ -1903,6 +1903,72 @@ wait
 echo quit | nvidia-cuda-mps-control
 ```
 
+**Dropping the √2 on forty seeds.** `embedding-he` is the capri-micro
+initializer, with table variance `2/32`. `he-normal` draws the same table
+at `1/32`, the √2 dropped, and the same FFN. Both ran at depths 4 and 8 on
+seeds 101–140 with the follow-up's 300-epoch trial. To measure how far a
+negligible change moves a run, two copies of `embedding-he` changed the peak
+learning rate by one part in a million, to `0.05000005` and `0.04999995`.
+Medians count a run that never reached 100% as slower than every other.
+
+| Depth | Arm | Reached 100% | Median first perfect epoch | Median per-seed gap to `embedding-he` |
+| ---: | --- | ---: | ---: | ---: |
+| 4 | `embedding-he` | 38/40 | 112 | — |
+| 4 | `embedding-he`, rate × (1 + 10⁻⁶) | 39/40 | 87.5 | 22.5 |
+| 4 | `embedding-he`, rate × (1 − 10⁻⁶) | 39/40 | 154 | 44.5 |
+| 4 | `he-normal` | 38/40 | 124 | 41 |
+| 8 | `embedding-he` | 39/40 | 80 | — |
+| 8 | `embedding-he`, rate × (1 + 10⁻⁶) | 39/40 | 62 | 15.5 |
+| 8 | `embedding-he`, rate × (1 − 10⁻⁶) | 39/40 | 74.5 | 25.5 |
+| 8 | `he-normal` | 40/40 | 70.5 | 24.5 |
+
+At each depth the `he-normal` median and per-seed gap lie inside the range
+of the three `embedding-he` copies, so these runs detect no effect of the
+√2. The held-out curve of `he-normal` first differs from that of
+`embedding-he` after 0–4 epochs (median 2), and the learning-rate copies
+after 1–7 (median 3 at depth 8, 4 at depth 4). On the GPU the two
+initializations can agree only in distribution, not run by run.
+`seeds-kept-alone` reruns `embedding-he` alone and matches the paired runs
+in every column but wall time.
+
+`xavier-normal` scales the FFN draws of `he-normal` by `1/√2`. With square
+FFNs it is `embedding-he` divided by `√2` in every weight, with the same
+draws. With RMSNorm epsilon zero, in real arithmetic, training it at rate
+`0.05/√2`, decay `0.01·√2` and Adam epsilon `1e-8·√2` is exactly
+`embedding-he` divided by `√2`
+([Lean](../../src/Transformer/Rotate90/CapriMicro/WeightScaleTraining.lean)).
+On seeds 11, 17 and 23 at both depths, all six such runs reached 100%,
+and their curves left those of `embedding-he` after 1–7 epochs, as fast as
+a copy whose rate changed by one part in a million. The decay and epsilon
+below are the `√2` multiples to eight significant digits.
+
+```sh
+bin=target/release/rotate90-analytic
+out=runs/capri-micro-initializations/sqrt2-rerun
+seeds=$(seq -s, 101 140)
+trial() { echo "wsd:100:300,300,$1,$2,$2,0.9,0.98,$3"; }
+for depth in 4 8; do
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" --seeds="$seeds" he-normal embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-kept-alone-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-null-d$depth.csv" \
+        "$(trial 0.05000005 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/seeds-null2-d$depth.csv" \
+        "$(trial 0.04999995 0.01 1e-8)" --seeds="$seeds" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/repro-d$depth.csv" \
+        "$(trial 0.05 0.01 1e-8)" he-normal embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/null-lr-d$depth.csv" \
+        "$(trial 0.05000005 0.01 1e-8)" embedding-he
+    "$bin" capri-micro-inits 32 "$depth" "$out/equiv-xavier-d$depth.csv" \
+        "$(trial 0.035355339059327376 0.014142135 1.41421355e-8)" xavier-normal
+done
+```
+
+The curve column starts with the held-out count before training, so its
+entry `k` is the count after `k` epochs; the split epochs above compare
+these entries.
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.
