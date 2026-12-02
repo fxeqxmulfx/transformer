@@ -6120,6 +6120,16 @@ on the held-out contrasts.
 [Lean conjecture](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)
 [Short-search setting and trace location](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
+The affine implication is independent of the training trajectory.
+For a zero answer, let `M` be the principal probe, which sums the nonzero
+class probabilities, and let `A` be the real part of the phase probe after
+rotating the wrong class to one. That class contributes its own probability
+to `A`. The rest of the nonzero classes contribute at least minus their total
+probability. Its mass is therefore at most `(M + A) / 2`. The zero class has
+probability `1 - M`, so the logit gap is positive if `3 M + A < 2`. This
+test can succeed when `M` exceeds one half.
+[Lean probe bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeMargin.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
