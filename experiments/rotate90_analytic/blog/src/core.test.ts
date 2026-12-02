@@ -5,10 +5,12 @@ import { createStore } from "./store.ts";
 
 const normalizationId = "normalization-order-and-residual-scaling-matter";
 const normalization = "#/notes/" + normalizationId;
+const embeddingId = "capri-norm-embedding-scale";
+const embedding = "#/notes/" + embeddingId;
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -19,9 +21,9 @@ describe("navigation", () => {
   );
 
   it("filters the catalog by topic", () => {
-    expect(articlesFor("all")).toHaveLength(2);
+    expect(articlesFor("all")).toHaveLength(3);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual(["modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {

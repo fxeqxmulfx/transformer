@@ -26,7 +26,7 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T10:32:37Z",
+  updatedAt: "2026-12-02T11:45:00Z",
   minutes: 30,
   sections: [
     {
@@ -71,9 +71,10 @@ export const normalizationOrder: Article = {
     {
       title: "Initialization",
       paragraphs: [
-        "Up and Down form the feed-forward network, or FFN. Each mixes 32 input channels. We draw their weights from a Gaussian centered at zero with variance 2/32 = 1/16. The embedding table uses the same variance.",
-        "Drawing Gaussian weights with variance 2 divided by the number of inputs is He normal initialization. At a given depth, masks with the same seed start from the same weights.",
+        "Up and Down form the feed-forward network, or FFN. Up maps the state’s channels to the FFN’s channels and Down maps them back. So each output of Up mixes as many inputs as the state has channels, its width, and each output of Down mixes as many as the FFN has. We draw each matrix from a Gaussian centered at zero with variance 2 divided by its number of inputs: 2/width for Up and 2/(FFN width) for Down. This is He normal initialization. The sweep in this article uses width 32 and FFN width 32, so both variances are 2/32 = 1/16.",
+        "The embedding table is looked up rather than multiplied, so no count of inputs applies to it. Each entry is a centered Gaussian draw with standard deviation 1/√width, multiplied by √2. At width 32 that is √2/√32 = 1/4, variance 2/32. At a given depth, masks with the same seed start from the same weights.",
       ],
+      relatedArticle: "capri-norm-embedding-scale",
     },
     {
       title: "Follow one update through the graph",

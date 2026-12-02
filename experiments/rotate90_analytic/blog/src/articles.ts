@@ -1,3 +1,4 @@
+import { embeddingScale } from "./embedding-scale.ts";
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 import type { ResidualComparisonKind } from "./core.ts";
@@ -37,7 +38,7 @@ export interface Article {
   }[];
 }
 
-export const articles: readonly Article[] = [normalizationOrder, modularDivision];
+export const articles: readonly Article[] = [embeddingScale, normalizationOrder, modularDivision];
 
 export function findArticle(id: string) {
   return articles.find((article) => article.id === id);
