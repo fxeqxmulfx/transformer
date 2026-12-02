@@ -1,23 +1,23 @@
 //! Factorial ablation of RMSNorm sites in Capri-Milli attention.
+mod cpu;
+mod grid;
 mod legacy;
 mod replay;
 mod step;
 
 use super::{
-    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
+    MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
     MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
-    Result, Shape,
+    Result,
 };
 use crate::random::Random;
-use kernite_cuda::{Cuda, Stream};
-use replay::{Replay, SLOTS};
+use kernite_cuda::Cuda;
+use replay::SLOTS;
 use serde_json::json;
 use std::{
     fs::{self, File},
-    io::{self, BufWriter, LineWriter, Write},
+    io::{self, BufWriter, Write},
     path::Path,
-    sync::atomic::{AtomicUsize, Ordering},
-    thread,
     time::Instant,
 };
 
@@ -30,6 +30,7 @@ type Example = [u32; 3];
 const DEPTHS: [usize; 3] = [32, 64, 128];
 const SEEDS: [u32; 3] = [11, 17, 23];
 
+pub(crate) use grid::run_grid;
 pub(crate) use legacy::collect;
 
 fn split(seed: u32) -> (Vec<Example>, Vec<Example>) {
@@ -61,26 +62,29 @@ fn check(budget: u32, peak_rate: f32) -> Result<()> {
     Ok(())
 }
 
+/// Trains one case in `out`, on the CPU where `cpu` says and otherwise on the GPU.
 pub(crate) fn run(
-    mask: u16,
-    depth: usize,
-    seed: u32,
+    case: (u16, usize, u32),
     budget: u32,
     peak_rate: f32,
     out: &Path,
+    cpu: bool,
 ) -> Result<()> {
+    let (mask, depth, seed) = case;
     if !DEPTHS.contains(&depth) {
         return Err("expected depth 32, 64 or 128".into());
     }
     check(budget, peak_rate)?;
     let case = Case { mask, depth, seed };
-    train(
-        case,
-        (budget, peak_rate),
-        out,
-        &Cuda::new()?.stream_apart(false)?,
-        &mut io::stderr(),
-    )
+    let run = (budget, peak_rate);
+    if cpu {
+        let mut core = cpu::Core::new(case)?;
+        train(case, run, out, &mut core, &mut io::stderr())
+    } else {
+        let stream = Cuda::new()?.stream_apart(false)?;
+        let mut gpu = replay::Gpu::new(case, &stream)?;
+        train(case, run, out, &mut gpu, &mut io::stderr())
+    }
 }
 
 fn grid_mask(mask: u16, tie_qk_inputs: bool) -> bool {
@@ -127,115 +131,32 @@ fn grid_crosses_tied_qk_inputs_with_three_qk_output_and_score_modes() {
     }
 }
 
-/// Runs the grid in `out`, `workers` at once, each on a stream apart of its
-/// worker thread. A case's curve and summary go to its directory, and its log beside it.
-/// The deepest cases go first, so that the last to start are the shortest.
-pub(crate) fn run_grid(
-    out: &Path,
-    budget: u32,
-    peak_rate: f32,
-    workers: usize,
-    reuse: Option<&Path>,
-) -> Result<()> {
-    check(budget, peak_rate)?;
-    if workers == 0 {
-        return Err("expected at least one worker".into());
-    }
-    let source_bits = if let Some(source) = reuse {
-        let bits = legacy::prepare(out, source, budget, peak_rate)?;
-        collect(out)?;
-        bits
-    } else {
-        0
-    };
-    fs::write(
-        out.join(legacy::MASK_BITS_FILE),
-        format!("{MILLI_ATTENTION_MASK_BITS}\n"),
-    )?;
-    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS), true)
-        .filter(|case| !legacy::covers(case.mask, source_bits))
-        .collect();
-    let next = AtomicUsize::new(0);
-    let failures = AtomicUsize::new(0);
-    thread::scope(|scope| {
-        for _ in 0..workers.min(cases.len()) {
-            scope.spawn(|| {
-                let stream = Cuda::new()
-                    .and_then(|cuda| cuda.stream_apart(false))
-                    .map_err(|e| e.to_string());
-                while let Some(&case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let name = case.name();
-                    println!("{name}");
-                    let log = out.join(format!("{name}.log"));
-                    let trained = File::create(&log).map_err(Into::into).and_then(|file| {
-                        let mut file = LineWriter::new(file);
-                        let trained = match &stream {
-                            Ok(stream) => {
-                                let run = (budget, peak_rate);
-                                train(case, run, &out.join(&name), stream, &mut file)
-                            }
-                            Err(e) => Err(e.clone().into()),
-                        };
-                        if let Err(e) = &trained {
-                            writeln!(file, "Error: {e}")?;
-                        }
-                        trained
-                    });
-                    if trained.is_err() {
-                        failures.fetch_add(1, Ordering::Relaxed);
-                        eprintln!("Failed: {}", log.display());
-                    }
-                }
-            });
-        }
-    });
-    let pending = if reuse.is_some() { collect(out)? } else { 0 };
-    match (failures.into_inner(), pending) {
-        (0, 0) => Ok(()),
-        (0, pending) => Err(format!(
-            "{pending} legacy cases still pending. Run capri milli-division-collect {} to retry collection.",
-            out.display()
-        )
-        .into()),
-        (failed, _) => Err(format!("{failed} runs failed").into()),
-    }
+/// What trains a case: a stream of the GPU, or a core of the CPU.
+trait Device {
+    /// The held-out score: correct answers and mean loss.
+    fn score(&mut self, held_out: &[Example]) -> Result<(usize, f64)>;
+    /// Makes the updates from `first` on, one-based, each of a batch at a rate, and gives the mean loss of each and
+    /// whether its frequency gradient was finite, in order. It may leave out those after one that was not finite.
+    fn updates(&mut self, first: u32, work: &[(Vec<Example>, f32)]) -> Result<Vec<(f64, bool)>>;
+    /// The GPU, if the device is one.
+    fn gpu(&self) -> Option<String>;
 }
 
-/// Trains one case on `stream`: ten updates go to the GPU at once, as graphs, and the host
-/// reads their losses and checks after them in order, so that the curve and the summary are
-/// those of an update at a time.
+/// Trains one case on `device`, its updates and held-out scores in turn: a score every ten
+/// updates and at the budget, until the budget, a perfect score or a value that is not finite. The
+/// curve and the summary go to `out`, and a line of each score to `log`.
 fn train(
     case: Case,
     (budget, peak_rate): (u32, f32),
     out: &Path,
-    stream: &Stream,
+    device: &mut dyn Device,
     log: &mut dyn Write,
 ) -> Result<()> {
     let Case { mask, depth, seed } = case;
-    let shape = Shape {
-        vocab: MODULUS as usize,
-        width: 32,
-        heads: 1,
-        layers: depth,
-        max_batch: BATCH,
-        max_length: LENGTH,
-        ffn_width: None,
-        middle_passes: 1,
-    };
-    // Built on the null stream: `alloc` zeroes a buffer on the current stream without
-    // waiting, and the initial weights are then copied in by the host, which waits for
-    // the null stream's zeros but would not wait for those of a stream apart. The replay
-    // makes the stream wait for this work.
-    let mut engine = Engine::milli_attention_norms(shape, seed, mask)?;
     let (train, held_out) = split(seed);
     let mut sampler = Random::words(&[seed, 0x62617463]);
     let mut order: Vec<_> = (0..train.len()).collect();
     let mut start = order.len();
-    let mut batch_rows = vec![BATCH * LENGTH];
-    if !train.len().is_multiple_of(BATCH) {
-        batch_rows.push(train.len() % BATCH * LENGTH);
-    }
-    let mut replay = Replay::new(&mut engine, stream, &held_out, &batch_rows)?;
     fs::create_dir(out)?;
     let mut curve = BufWriter::new(File::create(out.join("curve.csv"))?);
     writeln!(
@@ -250,7 +171,7 @@ fn train(
     let mut steps = 0;
     let mut batch_loss = None;
     'run: loop {
-        let (correct, loss) = replay.score(stream, &held_out)?;
+        let (correct, loss) = device.score(&held_out)?;
         if !loss.is_finite() {
             status = "nonfinite_held_out_loss";
             break;
@@ -276,6 +197,7 @@ fn train(
         }
         // The updates up to the next score, which comes every ten and at the budget.
         let updates = steps + 1..=((steps / SLOTS as u32 + 1) * SLOTS as u32).min(budget);
+        let mut work = Vec::with_capacity(SLOTS);
         for step in updates.clone() {
             if start == order.len() {
                 sampler.shuffle(&mut order);
@@ -284,14 +206,11 @@ fn train(
             let end = (start + BATCH).min(order.len());
             let batch: Vec<_> = order[start..end].iter().map(|&i| train[i]).collect();
             start = end;
-            replay.stage(step, &batch, peak_rate * step.min(10) as f32 / 10.0);
+            work.push((batch, peak_rate * step.min(10) as f32 / 10.0));
         }
-        for step in updates.clone() {
-            replay.launch(stream, step)?;
-        }
-        stream.sync()?;
-        for step in updates {
-            let (loss, finite_frequencies) = replay.outcome(step);
+        let (first, last_step) = (*updates.start(), *updates.end());
+        let outcomes = device.updates(first, &work)?;
+        for (step, (loss, finite_frequencies)) in updates.zip(outcomes) {
             steps = step;
             if !loss.is_finite() {
                 status = "nonfinite_train_loss";
@@ -303,13 +222,18 @@ fn train(
             }
             batch_loss = Some(loss);
         }
+        if steps != last_step {
+            return Err("the device left out updates that were finite".into());
+        }
     }
+    let gpu = device.gpu();
     let result = json!({
         "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
         "seed": seed, "budget": budget, "peak_rate": peak_rate,
         "status": status, "step": steps, "first_perfect": first_perfect,
         "best_correct": best, "last_correct": last, "held_out": held_out.len(),
-        "seconds": started.elapsed().as_secs_f64(), "gpu": engine.gpu(),
+        "seconds": started.elapsed().as_secs_f64(),
+        "device": if gpu.is_some() { "gpu" } else { "cpu" }, "gpu": gpu,
     });
     fs::write(out.join("result.tmp"), serde_json::to_vec_pretty(&result)?)?;
     fs::rename(out.join("result.tmp"), out.join("result.json"))?;

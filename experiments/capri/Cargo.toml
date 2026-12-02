@@ -13,7 +13,10 @@ name = "capri"
 [dependencies]
 arithmetic = { package = "convex-stress-arithmetic-data", path = "../convex_stress_arithmetic_data" }
 source-codec = { package = "diffgpt-mash-native", path = "../../.lake/reproduction/gpt/research/main_model/mash_native" }
-kernite-cuda = "=0.8.0"
-kernite-macros = "=0.8.0"
+kernite-cuda = "=0.8.1"
+kernite-cpu = "=0.8.1"
+kernite-graph = "=0.8.1"
+kernite-graph-engine = "=0.8.1"
+kernite-macros = "=0.8.1"
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 sha2 = "=0.11.1"

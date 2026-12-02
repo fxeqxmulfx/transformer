@@ -3,10 +3,15 @@
 //! updates in page-locked memory, launches them, and looks at the GPU once for all of them, so
 //! that many cases share the GPU without waiting for the host.
 use super::step::device as kernels;
-use super::{BATCH, Example, LENGTH};
-use crate::engine::{Batch, Engine, Position, Result, adamw_corrections, grid};
+use super::{BATCH, Case, Device, Example, LENGTH, MODULUS, split};
+use crate::engine::{Batch, Engine, Position, Result, Shape, adamw_corrections, grid};
 use crate::training;
-use kernite_cuda::{Buffer, Graph, Grid, Stream, Unified};
+use kernite_cuda::{Buffer, Event, Graph, Grid, Stream, Unified};
+use std::{thread, time::Duration};
+
+/// How long the host sleeps between looks at a stream it waits for: a few percent of an update of the shallowest
+/// case, and a thread that sleeps leaves its core to the CPU's cases.
+const POLL: Duration = Duration::from_micros(250);
 
 /// Updates staged at once: the held-out score comes every ten.
 pub(super) const SLOTS: usize = 10;
@@ -34,6 +39,8 @@ pub(super) struct Replay {
     held_out_losses: Unified<'static, f32>,
     graphs: Vec<(usize, Graph)>,
     score: Option<Graph>,
+    /// Recorded after work that the host waits for.
+    done: Event,
 }
 
 impl Replay {
@@ -65,6 +72,7 @@ impl Replay {
             held_out_losses: cuda.pinned(total)?,
             graphs: Vec::new(),
             score: None,
+            done: cuda.event()?,
         };
         // SAFETY: no work reaches the page-locked memory that was only now made.
         let staged = unsafe { replay.held_out.host_now_mut() };
@@ -123,6 +131,17 @@ impl Replay {
         Ok(())
     }
 
+    /// Waits for the work queued on `stream`, looking every `POLL` and sleeping in between, where
+    /// `Stream::sync` would spin on the CPU, and says whether it failed.
+    pub(super) fn finish(&self, stream: &Stream) -> Result<()> {
+        // SAFETY: a record reaches no memory.
+        unsafe { stream.run(|| self.done.record()) }?;
+        while !self.done.done()? {
+            thread::sleep(POLL);
+        }
+        Ok(())
+    }
+
     /// The mean loss of the finished update `step` as `Engine::mean_loss` gives it, and whether
     /// its frequency gradient was finite. The stream was synchronized after the update.
     pub(super) fn outcome(&self, step: u32) -> (f64, bool) {
@@ -144,7 +163,7 @@ impl Replay {
         let graph = self.score.as_ref().ok_or("no score graph")?;
         // SAFETY: as in `launch`.
         unsafe { stream.run(|| graph.launch()) }?;
-        stream.sync()?;
+        self.finish(stream)?;
         // SAFETY: the stream was synchronized, and no work is queued that writes these.
         let (predictions, losses) =
             unsafe { (self.predictions.host_now(), self.held_out_losses.host_now()) };
@@ -301,3 +320,65 @@ fn capture(stream: &Stream, work: impl FnOnce() -> Result<()>) -> Result<Graph> 
 
 #[cfg(test)]
 mod tests;
+
+/// A case on a stream of the GPU: the engine of its mask, and the replay of its updates.
+pub(super) struct Gpu<'a> {
+    engine: Engine,
+    replay: Replay,
+    stream: &'a Stream,
+}
+
+impl<'a> Gpu<'a> {
+    pub(super) fn new(case: Case, stream: &'a Stream) -> Result<Self> {
+        let shape = Shape {
+            vocab: MODULUS as usize,
+            width: 32,
+            heads: 1,
+            layers: case.depth,
+            max_batch: BATCH,
+            max_length: LENGTH,
+            ffn_width: None,
+            middle_passes: 1,
+        };
+        // Built on the null stream: `alloc` zeroes a buffer on the current stream without
+        // waiting, and the initial weights are then copied in by the host, which waits for
+        // the null stream's zeros but would not wait for those of a stream apart. The replay
+        // makes the stream wait for this work.
+        let mut engine = Engine::milli_attention_norms(shape, case.seed, case.mask)?;
+        let (train, held_out) = split(case.seed);
+        let mut batch_rows = vec![BATCH * LENGTH];
+        if !train.len().is_multiple_of(BATCH) {
+            batch_rows.push(train.len() % BATCH * LENGTH);
+        }
+        let replay = Replay::new(&mut engine, stream, &held_out, &batch_rows)?;
+        Ok(Self {
+            engine,
+            replay,
+            stream,
+        })
+    }
+}
+
+/// Ten updates go to the GPU at once, as graphs, and the host reads their losses and checks after
+/// them in order, so that the curve and the summary are those of an update at a time.
+impl Device for Gpu<'_> {
+    fn score(&mut self, held_out: &[Example]) -> Result<(usize, f64)> {
+        self.replay.score(self.stream, held_out)
+    }
+
+    fn updates(&mut self, first: u32, work: &[(Vec<Example>, f32)]) -> Result<Vec<(f64, bool)>> {
+        let steps = first..first + work.len() as u32;
+        for (step, (batch, rate)) in steps.clone().zip(work) {
+            self.replay.stage(step, batch, *rate);
+        }
+        for step in steps.clone() {
+            self.replay.launch(self.stream, step)?;
+        }
+        self.replay.finish(self.stream)?;
+        Ok(steps.map(|step| self.replay.outcome(step)).collect())
+    }
+
+    fn gpu(&self) -> Option<String> {
+        Some(self.engine.gpu().to_string())
+    }
+}
