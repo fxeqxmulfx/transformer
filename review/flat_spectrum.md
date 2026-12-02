@@ -5633,6 +5633,16 @@ conditions on update 2,000 is still open. The finite checkpoint conjecture
 allows an earlier epoch and non-strict spectral inequalities.
 [Lean stability result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean)
 
+The geometric tail can start after any finite sequence of positive
+continuation rates beyond update 2,000. At the reached weights `wₙ`,
+the same bound uses `B = max(‖wₙ‖∞, 170)`. Earlier rates may be arbitrarily
+large. The direction estimate uses both moment histories from seed 17,
+so the proof never restarts the optimizer at the new anchor. Once a
+finite continuation reaches the strict region, the geometric tail
+tends to a point within that region. Conversely, any continuation whose
+limit is in that region reaches it after finitely many updates.
+[Lean continuation result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWReachability.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with

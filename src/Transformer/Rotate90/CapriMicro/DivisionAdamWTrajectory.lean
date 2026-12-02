@@ -27,7 +27,8 @@ open Grokking.AdamW
 noncomputable def divisionAdamWExtendedRate (tail : ℕ → ℝ) (t : ℕ) : ℝ :=
   if t < 2000 then divisionAdamWRate (t + 1) else tail (t - 2000)
 
-private noncomputable def scheduledRun (rate : ℕ → ℝ) : ℕ → Option DivisionAdamWState
+/-- Run the original seed and sampler with an explicit rate per update. -/
+noncomputable def scheduledRun (rate : ℕ → ℝ) : ℕ → Option DivisionAdamWState
   | 0 => divisionAdamWInitial
   | t + 1 => (scheduledRun rate t).bind (divisionAdamWStepWithRate (rate t) t)
 
@@ -45,7 +46,8 @@ private theorem step_total (rate : ℝ) (t : ℕ) (s : DivisionAdamWState) :
   obtain ⟨batch, hbatch⟩ := CapriMini.scheduledBatch_total _ t s.table s.sampler
   simp [divisionAdamWStepWithRate, hbatch]
 
-private theorem scheduledRun_total (rate : ℕ → ℝ) (t : ℕ) :
+/-- The seed and sampler supply a state at each update for any rates. -/
+theorem scheduledRun_total (rate : ℕ → ℝ) (t : ℕ) :
     ∃ s, scheduledRun rate t = some s := by
   induction t with
   | zero => exact initial_total
@@ -70,7 +72,8 @@ theorem divisionAdamW_prefix_total :
   choose state hs using scheduledRun_total (divisionAdamWExtendedRate tail)
   exact ⟨state, fun t ht => (scheduledRun_prefix tail t ht).symm.trans (hs t)⟩
 
-private theorem scheduledRun_tail (tail : ℕ → ℝ) (k : ℕ) :
+/-- Appending the rates at the schedule boundary gives the defined continuation. -/
+theorem scheduledRun_tail (tail : ℕ → ℝ) (k : ℕ) :
     scheduledRun (divisionAdamWExtendedRate tail) (2000 + k) = divisionAdamWContinuation tail k := by
   induction k with
   | zero => exact scheduledRun_prefix tail 2000 le_rfl
@@ -106,39 +109,62 @@ private theorem step_optimizer {rate : ℝ} {t : ℕ} {s next : DivisionAdamWSta
       scalarNativeStep (9 / 10) (49 / 50) (1 / 100000000) (1 / 100) rate (s.optimizer i) (g i)
     rw [show (98 / 100 : ℝ) = 49 / 50 by norm_num, one_div, one_div]
 
-private theorem step_dist (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState)
+/-- Consecutive states are linked by the native update at that rate. -/
+theorem scheduledRun_step {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hs : ∀ t, scheduledRun rate t = some (s t)) (t : ℕ) :
+    divisionAdamWStepWithRate (rate t) t (s t) = some (s (t + 1)) := by
+  simpa only [scheduledRun, hs t, Option.bind_some] using hs (t + 1)
+
+/-- The split stays fixed throughout a supplied rate schedule. -/
+theorem scheduledRun_table {rate : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hs : ∀ t, scheduledRun rate t = some (s t)) : ∀ t, (s t).table = (s 0).table := by
+  intro t
+  induction t with
+  | zero => rfl
+  | succ t ih => exact (step_optimizer (scheduledRun_step hs t)).1.trans ih
+
+/-- The retained buffers bound the native direction throughout the run.
+Starting from any reached anchor, only subsequent rates need to preserve
+the scalar decay box to bound motion by the local rate. -/
+theorem scheduledRun_dist_from (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState) (anchor : ℕ)
     (hs : ∀ t, scheduledRun rate t = some (s t))
-    (hr : ∀ t, 0 ≤ rate t ∧ rate t ≤ 1) :
-    let B := max ‖initialWeights 8 16 4 17‖ (170 : ℝ)
-    ∀ t, dist (s t).weights (s (t + 1)).weights ≤ (B / 100 + 17 / 10) * rate t := by
-  have hstep (t : ℕ) : divisionAdamWStepWithRate (rate t) t (s t) = some (s (t + 1)) := by
-    simpa only [scheduledRun, hs t, Option.bind_some] using hs (t + 1)
-  choose g hg using fun t => (step_optimizer (hstep t)).2
+    (hr : ∀ t ≥ anchor, 0 ≤ rate t ∧ rate t ≤ 1) :
+    let B := max ‖(s anchor).weights‖ (170 : ℝ)
+    ∀ t ≥ anchor, dist (s t).weights (s (t + 1)).weights ≤ (B / 100 + 17 / 10) * rate t := by
+  choose g hg using fun t => (step_optimizer (scheduledRun_step hs t)).2
   have hi (i : Coordinate 8 16 4) :
       (s 0).optimizer i = seededScalarState (initialWeights 8 16 4 17 i) :=
     initial_optimizer (hs 0) i
-  let B := max ‖initialWeights 8 16 4 17‖ (170 : ℝ)
+  let B := max ‖(s anchor).weights‖ (170 : ℝ)
   have hB : 0 ≤ B := (by norm_num : (0 : ℝ) ≤ 170).trans (le_max_right _ _)
   dsimp only
-  intro t
-  apply (dist_pi_le_iff (mul_nonneg (by positivity) (hr t).1)).2
+  intro t ht
+  apply (dist_pi_le_iff (mul_nonneg (by positivity) (hr t ht).1)).2
   intro i
   let u := fun k => (s k).optimizer i
-  have hlegal (k : ℕ) : 0 ≤ rate k ∧ 0 ≤ 1 - rate k * (1 / 100 : ℝ) :=
-    ⟨(hr k).1, by linarith [(hr k).2]⟩
-  have hp := scalar_scheduled_original_parameter_box (1 / 100000000) (1 / 100) rate u
-    (fun k => g k i) (fun k => hg k i) (by simp [u, hi, seededScalarState])
-    (by simp [u, hi, seededScalarState]) (by simp [u, hi, seededScalarState]) (by norm_num)
-    (by norm_num) hlegal t
   have hd := scalar_scheduled_original_direction_ceiling (1 / 100000000) (1 / 100) rate u
     (fun k => g k i) (fun k => hg k i) (by simp [u, hi, seededScalarState])
-    (by simp [u, hi, seededScalarState]) (by simp [u, hi, seededScalarState]) (by norm_num) t
-  have hcap : |(u t).parameter| ≤ B := by
-    have hinit : |(u 0).parameter| ≤ ‖initialWeights 8 16 4 17‖ := by
-      rw [show u 0 = seededScalarState (initialWeights 8 16 4 17 i) from hi i]
-      simpa only [seededScalarState, Real.norm_eq_abs] using
-        norm_le_pi_norm (initialWeights 8 16 4 17) i
-    exact hp.trans (max_le_max hinit (by norm_num))
+    (by simp [u, hi, seededScalarState]) (by simp [u, hi, seededScalarState]) (by norm_num)
+  have hbox (k : ℕ) (hk : anchor ≤ k) : |(u k).parameter| ≤ B := by
+    induction k, hk using Nat.le_induction with
+    | base =>
+      have hlocal : |(u anchor).parameter| ≤ ‖(s anchor).weights‖ := by
+        simpa only [DivisionAdamWState.weights, Real.norm_eq_abs] using
+          norm_le_pi_norm (s anchor).weights i
+      exact hlocal.trans (le_max_left _ _)
+    | succ k hk ih =>
+      have hrate := hr k hk
+      have hkeep : 0 ≤ 1 - rate k * (1 / 100 : ℝ) := by linarith [hrate.2]
+      change |((s (k + 1)).optimizer i).parameter| ≤ B
+      rw [hg k i]
+      refine (scalar_parameter_abs_step_ceiling _ _ _ _ _ _ _ _ hkeep hrate.1 (hd k).le).trans ?_
+      calc
+        _ ≤ (1 - rate k * (1 / 100 : ℝ)) * B + rate k * (17 / 10) := by gcongr
+        _ ≤ B := by
+          have hdB : (17 / 10 : ℝ) ≤ B * (1 / 100) := by
+            linarith [show (170 : ℝ) ≤ B from le_max_right _ _]
+          nlinarith only [mul_le_mul_of_nonneg_left hdB hrate.1]
+  have hcap := hbox t ht
   let d := nextBufferDirection (9 / 10) (49 / 50) (1 / 100000000)
     (u t).moment (u t).variance (g t i) (u t).clock
   rw [Real.dist_eq]
@@ -148,11 +174,11 @@ private theorem step_dist (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState)
     rw [show u (t + 1) = _ from hg t i]
     dsimp only [scalarNativeStep, d]
     ring
-  rw [hmove, abs_mul, abs_of_nonneg (hr t).1]
-  apply mul_le_mul_of_nonneg_right _ (hr t).1
+  rw [hmove, abs_mul, abs_of_nonneg (hr t ht).1]
+  apply mul_le_mul_of_nonneg_right _ (hr t ht).1
   refine (abs_add_le _ _).trans ?_
   rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 100)]
-  exact add_le_add (by linarith only [hcap]) hd.le
+  exact add_le_add (by linarith only [hcap]) (hd t).le
 
 /-- Arbitrarily small positive geometric continuations of the original seed-17
 run converge. The error bound is in the sup norm of all weights. The exact table,
@@ -189,20 +215,18 @@ theorem division_adamW_geometric_continuation {amplitude : ℝ}
   have hstates (t : ℕ) : divisionAdamWContinuation tail t = some (state t) :=
     (scheduledRun_tail tail t).symm.trans (hs (2000 + t))
   have ht (t : ℕ) : rate (2000 + t) = tail t := by simp [rate, divisionAdamWExtendedRate]
+  have hinit : (s 0).weights = initialWeights 8 16 4 17 := by
+    funext i
+    exact congrArg ScalarState.parameter (initial_optimizer (hs 0) i)
   have hdist (t : ℕ) : dist (state t).weights (state (t + 1)).weights ≤ C * tail t := by
-    simpa only [state, ← Nat.add_assoc, ht, C] using step_dist rate s hs hr (2000 + t)
+    simpa only [state, ← Nat.add_assoc, ht, C, hinit] using
+      scheduledRun_dist_from rate s 0 hs (fun k _ => hr k) (2000 + t) (Nat.zero_le _)
   have hsum : HasSum tail (2 * amplitude) := by
     simpa only [tail, mul_comm amplitude 2] using hasSum_geometric_two.mul_left amplitude
   obtain ⟨w, hw⟩ := cauchySeq_tendsto_of_complete
     (cauchySeq_of_dist_le_of_summable _ hdist (hsum.summable.mul_left C))
   refine ⟨state, w, hstates, ?_, fun t => by dsimp [tail]; positivity, ?_, hw, ?_⟩
-  · intro t
-    induction t with
-    | zero => rfl
-    | succ t ih =>
-      have hst : divisionAdamWStepWithRate (tail t) (2000 + t) (state t) = some (state (t + 1)) := by
-        simpa only [divisionAdamWContinuation, hstates t, Option.bind_some] using hstates (t + 1)
-      exact (step_optimizer hst).1.trans ih
+  · exact fun t => (scheduledRun_table hs (2000 + t)).trans (scheduledRun_table hs 2000).symm
   · simpa only [tail, mul_zero] using
       (tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num : (0 : ℝ) ≤ 1 / 2)
         (by norm_num)).const_mul amplitude
