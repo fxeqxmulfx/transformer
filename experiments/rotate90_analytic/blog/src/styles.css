@@ -196,6 +196,17 @@ h1, h2, h3, p, figure { margin: 0; }
   background: var(--panel);
 }
 .analysis-figure figcaption { font-weight: 650; line-height: 1.4; }
+.division-proof pre {
+  margin: 0;
+  padding: .8rem;
+  overflow-x: auto;
+  border-radius: .35rem;
+  background: #edf1ea;
+  font-size: .84rem;
+  line-height: 1.55;
+}
+.division-proof pre:focus-visible { outline: 2px solid #408761; outline-offset: 2px; }
+.division-proof output { align-self: center; font-family: monospace; }
 .analysis-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem .65rem; }
 .analysis-controls label, .analysis-slider {
   display: grid;

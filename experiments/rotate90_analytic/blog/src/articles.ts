@@ -25,6 +25,7 @@ export interface Article {
     readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
     readonly divisionTable?: boolean;
+    readonly divisionProof?: boolean;
     readonly relatedArticle?: string;
     readonly table?: {
       readonly caption: string;

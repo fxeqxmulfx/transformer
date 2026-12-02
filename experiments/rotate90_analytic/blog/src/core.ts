@@ -1,5 +1,6 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
+import { checkDivision97 } from "./division-proof.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain, sweepCap } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
 import type { CurveSample } from "./normalization-data.ts";
@@ -44,6 +45,7 @@ export interface State {
   readonly route: Route;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
+  readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
   readonly training: TrainingState;
@@ -57,6 +59,7 @@ export type Message =
   | { type: "reset-mask" }
   | { type: "set-mask-depth"; depth: SweepDepth }
   | { type: "set-division"; operands: Partial<State["division"]> }
+  | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
   | { type: "select-training-curve"; selection: Partial<CurveSelection> }
@@ -72,6 +75,7 @@ const journal: Route = { page: "journal", filter: "all" };
 const initialInteractions: Omit<State, "route"> = {
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
+  divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
   training: { comparison: 0, depth: 64, seed: 11, metric: "correct", update: sweepCap, playing: false },
@@ -126,6 +130,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, maskGrid: { ...state.maskGrid, depth: message.depth } };
     case "set-division":
       return { ...state, division: { ...state.division, ...message.operands } };
+    case "run-division-proof":
+      return { ...state, divisionProofResult: checkDivision97() };
     case "set-comparison-value":
       return { ...state, comparisonValues: { ...state.comparisonValues, [message.kind]: message.value } };
     case "set-comparison-depth":

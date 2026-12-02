@@ -66,6 +66,14 @@ describe("article figures", () => {
     expect(selected.maskGrid).toBe(initial.maskGrid);
   });
 
+  it("runs the division proof on demand and leaves the table selection intact", () => {
+    const initial = initialState(division);
+    const checked = transition(initial, { type: "run-division-proof" });
+    expect(initial.divisionProofResult).toBeNull();
+    expect(checked.divisionProofResult).toBe("ok");
+    expect(checked.division).toBe(initial.division);
+  });
+
   it("keeps each comparison's value and depth independent of the other figures", () => {
     const initial = initialState(normalization);
     const dragged = transition(initial, { type: "set-comparison-value", kind: "afterRelu", value: 0.003 });

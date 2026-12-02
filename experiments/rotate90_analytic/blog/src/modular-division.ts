@@ -6,7 +6,7 @@ export const modularDivision: Article = {
   lead: "Double a whole number and ask for a remainder of 1. That puzzle opens up a table of 9,312 answers.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-01T21:17:25Z",
+  updatedAt: "2026-12-02T08:53:35Z",
   minutes: 4,
   sections: [
     {
@@ -26,7 +26,9 @@ export const modularDivision: Article = {
         "Pick column 3 and imagine multiplying each candidate by 3, then keeping its remainder. Could two different candidates land on the same remainder? If they did, three times their difference would be a multiple of 97. Since 97 is prime and 3 shares no factor with it, the difference itself would have to be a multiple of 97. Two distinct numbers from 0 to 96 are too close together for that.",
         "The same argument works for every column from 1 to 96. The 97 candidates land on 97 different remainders, so each remainder gets exactly one candidate. The candidate that lands on 1 is called the multiplicative inverse, written b⁻¹ for column b. In column 2 it is 49. Multiplying that candidate by the desired remainder a gives the general rule q = a · b⁻¹ mod 97. Take a times the inverse of b, then keep the remainder.",
         "Column 0 would behave differently. Multiplying by zero always lands on zero, which gives all 97 candidates to row 0 and zero candidates to every other row. The usable table therefore has 97 rows and 96 columns, or 9,312 cells.",
+        "What would it take to check every one of those cells? For each row a and column b, try all 97 candidates q. Count a match whenever q × b leaves remainder a. The JavaScript prints ok if every cell gets exactly one match.",
       ],
+      divisionProof: true,
     },
     {
       title: "Why does column 2 zigzag?",
