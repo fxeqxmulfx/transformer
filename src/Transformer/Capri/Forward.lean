@@ -33,17 +33,70 @@ def lastLayer (s : Shape) : Layer s :=
 def middleLayers (s : Shape) : List (Layer s) :=
   ((List.finRange (s.layers : ℕ)).drop 1).take ((s.layers : ℕ) - 2)
 
-variable {s : Shape} {A : Type} [AddCommGroup A]
+variable {s : Shape} {A I : Type} [AddCommGroup A]
 
-noncomputable def addMessage (op : Ops A) (x : Stream s A) (m : ℕ → Option (Row s A)) :
-    Stream s A :=
+noncomputable def addMessage (op : Ops A) (x : I → Row s A) (m : I → Option (Row s A)) :
+    I → Row s A :=
   fun t => match m t with
     | none => x t
     | some row => addWrite op (gain s) (x t) row
 
+/-- Apply the shared middle layers, adding the same message at each layer. -/
+noncomputable def middleWith (op : Ops A) (step : Layer s → (I → Row s A) → I → Row s A)
+    (prelude : I → Row s A) (m : I → Option (Row s A)) : I → Row s A :=
+  (middleLayers s).foldl (fun x l => step l (addMessage op x m)) prelude
+
+/-- The Capri stack shares one prelude across passes. The model supplies the
+block and the reader for the previous pass's message. -/
+noncomputable def runStack (op : Ops A) (step : Layer s → (I → Row s A) → I → Row s A)
+    (read : (I → Row s A) → I → Row s A) (passes : MiddlePasses)
+    (input : I → Row s A) : I → Row s A :=
+  let prelude := step (firstLayer s) input
+  if (s.layers : ℕ) = 1 then prelude
+  else
+    let middleOutput := if 2 < (s.layers : ℕ) then
+      InklingLoop.passes (middleWith op step) read prelude ((passes : ℕ) - 1)
+      else prelude
+    step (lastLayer s) middleOutput
+
+/-- Agreement on a set of positions survives the shared Capri schedule
+whenever the block and the replay reader each preserve that agreement. -/
+theorem runStack_eqOn (op : Ops A) (step : Layer s → (I → Row s A) → I → Row s A)
+    (read : (I → Row s A) → I → Row s A) (positions : Set I)
+    (blockAgree : ∀ l x y, Set.EqOn x y positions → Set.EqOn (step l x) (step l y) positions)
+    (readAgree : ∀ x y, Set.EqOn x y positions → Set.EqOn (read x) (read y) positions)
+    (passes : MiddlePasses) (x y : I → Row s A) (h : Set.EqOn x y positions) :
+    Set.EqOn (runStack op step read passes x) (runStack op step read passes y) positions := by
+  have middleAgree (a b : I → Row s A) (m n : I → Option (Row s A))
+      (hab : Set.EqOn a b positions) (hmn : Set.EqOn m n positions) :
+      Set.EqOn (middleWith op step a m) (middleWith op step b n) positions := by
+    unfold middleWith
+    induction middleLayers s generalizing a b with
+    | nil => exact hab
+    | cons l ls ih =>
+      simp only [List.foldl_cons]
+      apply ih
+      apply blockAgree
+      intro i hi
+      simp only [addMessage, hab hi, hmn hi]
+  have prelude := blockAgree (firstLayer s) x y h
+  unfold runStack
+  split
+  · exact prelude
+  · apply blockAgree
+    split
+    · generalize (passes : ℕ) - 1 = extra
+      induction extra with
+      | zero => exact middleAgree _ _ _ _ prelude (fun _ _ => rfl)
+      | succ n ih =>
+        apply middleAgree _ _ _ _ prelude
+        intro i hi
+        exact congrArg some (readAgree _ _ ih hi)
+    · exact prelude
+
 noncomputable def middle (op : Ops A) (mode : Position) (w : Weights s A)
     (prelude : Stream s A) (m : ℕ → Option (Row s A)) : Stream s A :=
-  (middleLayers s).foldl (fun x l => block op mode w l (addMessage op x m)) prelude
+  middleWith op (block op mode w) prelude m
 
 noncomputable def readMessage (op : Ops A) (previous : Stream s A) : Stream s A :=
   fun t => rms op rowEps (previous t)
@@ -51,14 +104,7 @@ noncomputable def readMessage (op : Ops A) (previous : Stream s A) : Stream s A 
 /-- Run the shared stack from already embedded rows, including injected latents. -/
 noncomputable def hiddenRows (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (input : Stream s A) : Stream s A :=
-  let prelude := block op mode w (firstLayer s) input
-  if (s.layers : ℕ) = 1 then prelude
-  else
-    let input :=
-      if 2 < (s.layers : ℕ) then
-        InklingLoop.passes (middle op mode w) (readMessage op) prelude ((passes : ℕ) - 1)
-      else prelude
-    block op mode w (lastLayer s) input
+  runStack op (block op mode w) (readMessage op) passes input
 
 def embedRow (w : Weights s A) (token : Token s) : Row s A :=
   fun j => w (.embedding token j)
@@ -92,41 +138,21 @@ at every replay budget and in each positional mode. -/
 theorem hiddenRows_agree (op : Ops A) (mode : Position) (passes : MiddlePasses)
     (w : Weights s A) (t : ℕ) (x y : Stream s A) (h : Agree t x y) :
     Agree t (hiddenRows op mode passes w x) (hiddenRows op mode passes w y) := by
-  have blocks (k : ℕ) (l : Layer s) (a b : Stream s A) (hab : Agree k a b) :
-      Agree k (block op mode w l a) (block op mode w l b) := by
+  let positions : Set ℕ := {i | i ≤ t}
+  have blocks (l : Layer s) (a b : Stream s A) (hab : Set.EqOn a b positions) :
+      Set.EqOn (block op mode w l a) (block op mode w l b) positions := by
     intro i hi
     have visible : (fun u : Fin (i + 1) => a u.val) = (fun u : Fin (i + 1) => b u.val) := by
       funext u
-      exact hab u.val (le_trans (Nat.lt_succ_iff.mp u.isLt) hi)
+      exact hab (le_trans (Nat.lt_succ_iff.mp u.isLt) hi)
     unfold block
-    rw [hab i hi, visible]
-  have core (t' : ℕ) (a b : Stream s A) (m n : ℕ → Option (Row s A))
-      (hab : Agree t' a b) (hmn : Agree t' m n) :
-      Agree t' (middle op mode w a m) (middle op mode w b n) := by
-    unfold middle
-    have folds (ls : List (Layer s)) (a b : Stream s A) (hab : Agree t' a b) :
-        Agree t'
-          (ls.foldl (fun x l => block op mode w l (addMessage op x m)) a)
-          (ls.foldl (fun x l => block op mode w l (addMessage op x n)) b) := by
-      induction ls generalizing a b with
-      | nil => exact hab
-      | cons l ls ih =>
-        apply ih
-        apply blocks t' l
-        intro i hi
-        simp only [addMessage, hab i hi, hmn i hi]
-    exact folds (middleLayers s) a b hab
-  have pre := blocks t (firstLayer s) _ _ h
-  unfold hiddenRows
-  split
-  · exact pre
-  · apply blocks t
-    split
-    · apply passes_agree _ _ core _ _ _ _ pre
-      intro k a b hab i hi
-      unfold readMessage
-      rw [hab i hi]
-    · exact pre
+    rw [hab hi, visible]
+  have reader (a b : Stream s A) (hab : Set.EqOn a b positions) :
+      Set.EqOn (readMessage op a) (readMessage op b) positions :=
+    fun _ hi => congrArg (rms op rowEps) (hab hi)
+  have same := runStack_eqOn op (block op mode w) (readMessage op) positions blocks reader
+    passes x y (fun i hi => h i hi)
+  exact fun _ hi => same hi
 
 open InklingLoop in
 /-- Tied readout preserves the row-input decoder's prefix causality. -/
