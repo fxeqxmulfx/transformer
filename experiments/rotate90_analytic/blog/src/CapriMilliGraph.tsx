@@ -4,19 +4,15 @@ import type { Store } from "./store.ts";
 type Stage = readonly [name: string, detail?: string];
 
 const attention: readonly Stage[] = [
-  ["Project Q and K", "From the block input x"],
+  ["Project Q and K"],
   ["Q/K RMSNorm", "Per head"],
   ["1D LeRoPE", "YaRN adapts the band frequencies"],
   ["Causal SSMax", "Uses visible key count and YaRN logit gain"],
-  ["Mix values and project out", "V follows its own projection"],
 ];
 
 const feedForward: readonly Stage[] = [
-  ["Up", "Reads the attention residual y"],
-  ["ReLU"],
-  ["RMSNorm"],
-  ["Down"],
-  ["RMSNorm"],
+  ["Up → ReLU → RMSNorm"],
+  ["Down → RMSNorm"],
 ];
 
 function Flow({ stages, label, horizontal = false }: {
@@ -33,6 +29,45 @@ function Flow({ stages, label, horizontal = false }: {
         </li>
       ))}
     </ol>
+  );
+}
+
+function BlockGraph() {
+  return (
+    <section className="milli-block" aria-labelledby="milli-block-heading">
+      <h3 id="milli-block-heading">Inside one Capri-Milli block</h3>
+      <div className="milli-node milli-state"><strong>Block input <i>x</i></strong></div>
+
+      <section className="milli-update" aria-labelledby="milli-attention-heading">
+        <div className="milli-branch">
+          <h4 id="milli-attention-heading">1. Causal attention</h4>
+          <div className="milli-attention-paths">
+            <Flow stages={attention} label="Compute attention weights from query and key" />
+            <div className="milli-value-path">
+              <div className="milli-node"><strong>Project V</strong></div>
+            </div>
+          </div>
+          <div className="milli-node milli-attention-merge"><strong>Weighted sum of V → output projection</strong></div>
+        </div>
+        <div className="milli-skip"><span>Skip <i>x</i></span></div>
+      </section>
+      <div className="milli-node milli-state">
+        <strong>Residual after attention <i>y</i></strong>
+        <small><i>y</i> = <i>x</i> + γ × attention output</small>
+      </div>
+
+      <section className="milli-update" aria-labelledby="milli-ffn-heading">
+        <div className="milli-branch">
+          <h4 id="milli-ffn-heading">2. Feed-forward with Capri-Norm</h4>
+          <Flow stages={feedForward} label="Feed-forward operators in order" />
+        </div>
+        <div className="milli-skip"><span>Skip <i>y</i></span></div>
+      </section>
+      <div className="milli-node milli-state">
+        <strong>Block output <i>z</i></strong>
+        <small><i>z</i> = <i>y</i> + γ × FFN output</small>
+      </div>
+    </section>
   );
 }
 
@@ -84,24 +119,7 @@ export function CapriMilliGraph({ store }: { store: Store }) {
         )}
       </div>
 
-      <div className="milli-block" aria-label="Inside each block">
-        <section className="milli-branch" aria-label="Attention residual update">
-          <h3>Attention</h3>
-          <Flow stages={attention} label="Attention operators" />
-          <div className="milli-sum">
-            <strong>Attention residual <i>y</i></strong>
-            <span><i>x</i> + γ × attention</span>
-          </div>
-        </section>
-        <section className="milli-branch" aria-label="Feed-forward residual update">
-          <h3>Feed-forward</h3>
-          <Flow stages={feedForward} label="Feed-forward operators" />
-          <div className="milli-sum">
-            <strong>Block output</strong>
-            <span><i>y</i> + γ × FFN write</span>
-          </div>
-        </section>
-      </div>
+      <BlockGraph />
       <p className="milli-note">γ = 1/√(2L), where L is the number of stored blocks. Full YaRN uses the document length during inference.</p>
     </figure>
   );

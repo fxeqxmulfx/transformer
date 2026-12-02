@@ -8,7 +8,7 @@ export const capriMilli: Article = {
   lead: "The same model can ace a test with a part removed and fail the moment the question changes. Five comparisons show where that happens.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-02T14:53:23Z",
+  updatedAt: "2026-12-02T15:00:51Z",
   minutes: 8,
   sections: [
     {
@@ -26,6 +26,7 @@ export const capriMilli: Article = {
       title: "Where does a token go?",
       paragraphs: [
         "Follow the three stored blocks used in the tests. Switch between one and three middle passes and count how many block applications the token makes. The blue arrows carry the previous pass's raw output to the addition before the next middle block.",
+        "Each block makes two updates in order. Attention writes into the incoming state first. The feed-forward network reads that sum and writes into it again. Follow the two skip lines in the lower diagram to see which state each write is added to.",
       ],
       capriMilliGraph: true,
     },
