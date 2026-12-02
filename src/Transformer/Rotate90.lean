@@ -46,6 +46,8 @@ public import Transformer.Rotate90.CapriMicro.Continuity
 public import Transformer.Rotate90.CapriMicro.BlockMargins
 public import Transformer.Rotate90.CapriMicro.FactorizedResidual
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearGap
+public import Transformer.Rotate90.CapriMicro.EmbeddingScale
+public import Transformer.Rotate90.CapriMicro.EmbeddingScaleTraining
 public import Transformer.Rotate90.CapriNano
 
 /-!
@@ -147,6 +149,9 @@ Step 12 clears the pre-ReLU bit and leaves mask 675 as the unique setting.
 with one ordered pass through the blocks and the normalized tied readout.
 Its forward bounds cover hidden states and logits. Its backward bounds
 cover input cotangents, each projected matrix and the raw tied embedding rows.
+`CapriMicro.EmbeddingScale` shows that the √2 of its table initializer only changes
+RMSNorm's epsilon in the forward pass, and with epsilon zero only the table's AdamW
+learning rate, decay and epsilon.
 
 `CapriMini` specifies the original real ReLU stack at any positive paired width
 and depth, with mask 92, tied readout and depth-scaled writes. The tied

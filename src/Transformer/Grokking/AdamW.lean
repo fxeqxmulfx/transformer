@@ -34,8 +34,12 @@ public import Transformer.Grokking.AdamW.CoupledFirstStep
 public import Transformer.Grokking.AdamW.CoupledThreshold
 public import Transformer.Grokking.AdamW.CurvatureBound
 public import Transformer.Grokking.AdamW.CurvatureCounterexample
+public import Transformer.Grokking.AdamW.Rescaling
+public import Transformer.Grokking.AdamW.InvariantGradient
 
 /-! Native AdamW update semantics and limits of transferring Euclidean
-effective-flow explanations of grokking to the actual optimizer. -/
+effective-flow explanations of grokking to the actual optimizer. Starting coordinates `s`
+times larger, under a loss that ignores that scale, is the same as dividing their learning
+rate by `s` and multiplying their decay and epsilon by `s`. -/
 
 @[expose] public section
