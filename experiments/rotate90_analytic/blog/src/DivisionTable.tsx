@@ -119,7 +119,6 @@ export function DivisionTrace({ store }: { store: Store }) {
               className="division-trace-point"
               key={`${q}/${index + 1}`}
               data-quotient={q}
-              data-selected={b === index + 1}
               style={{ gridColumn: index + 1, gridRow: a + 1 }}
             />
           )))}

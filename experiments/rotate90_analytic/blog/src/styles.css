@@ -244,15 +244,9 @@ h1, h2, h3, p, figure { margin: 0; }
   place-self: center;
   z-index: 2;
 }
+.division-trace-grid .division-trace-point { max-height: calc(100% - 1px); }
 .division-trace-point[data-quotient="49"] { background: #20583e; border-radius: 50%; }
 .division-trace-point[data-quotient="1"] { background: #87551b; }
-.division-trace-point[data-selected="true"] {
-  width: min(130%, 7px);
-  outline: 1px solid currentColor;
-  outline-offset: 1px;
-  color: var(--ink);
-  z-index: 3;
-}
 .division-trace-controls { align-items: center; }
 .division-trace-readout { display: grid; gap: .25rem; font-size: .83rem; font-variant-numeric: tabular-nums; }
 .division-trace-readout > span { display: flex; flex-wrap: wrap; gap: .05rem .55rem; }
