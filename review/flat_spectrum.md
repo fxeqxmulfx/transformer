@@ -5509,6 +5509,10 @@ code and the backbone are fixed only when comparing competitors at a limit.
    The successful AdamW minibatch run used seed 17 and reached 100% at
    epoch 152. The experiment reports held-out accuracy. The conjecture
    requires a margin on the entire table.
+   It is proved in Lean as `fourBlock_division97_positiveMargin`: weights
+   trained on the whole table and rounded to 12 fractional bits have
+   margin `1/2` on every equation, checked in the kernel.
+   [Margin certificate](../experiments/capri_micro_margin/README.md)
    [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 3. **Train the exact Capri Micro backbone with a free product.** Add the
    real and imaginary parts of `R = U Vᴴ` to one adjacent pair just before

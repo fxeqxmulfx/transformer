@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.CapriNorm
+public import Transformer.Rotate90.CapriMicro.Grid.Margin
 public import Transformer.Rotate90.Defs
 
 /-!
@@ -117,13 +118,18 @@ end Division
 /-- **W16/D4/FFN16 mask-675 Capri Micro can strictly classify division modulo 97**
 (`review/flat_spectrum.md`, stage 2, and `experiments/rotate90_analytic/README.md`,
 “The smallest capri-micro that divides modulo 97”). A single positive margin
-covers all numerators, all nonzero denominators, and all competing classes. -/
+covers all numerators, all nonzero denominators, and all competing classes.
+
+The witness is the trained checkpoint of `experiments/capri_micro_margin`, rounded to 12
+fractional bits (`Grid.trained`), and the margin is `1 / 2`: kernel checks on a grid of
+128 fractional bits bound every logit gap (`Grid.trained_covered`). -/
 theorem fourBlock_division97_positiveMargin :
     ∃ (w : Weights 8 16 4) (margin : ℝ), 0 < margin ∧
       ∀ (a b : Token), b ≠ 0 →
         ∀ q : Token, q ≠ division97Label a b →
-          margin ≤ CapriNorm.logits w a b (division97Label a b) - CapriNorm.logits w a b q := by
-  sorry
+          margin ≤ CapriNorm.logits w a b (division97Label a b) - CapriNorm.logits w a b q :=
+  ⟨Grid.trained.weights, 1 / 2, by norm_num, fun a b hb q hq =>
+    Grid.trained_covered a (Nat.zero_le _) a.isLt b hb q hq⟩
 
 /-- A two-channel embedding in the zero-block experiment has no positive margin. -/
 example : ¬ ∃ margin > 0, HasMargin (fun a b : Fin 4 => a + b)
