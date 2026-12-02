@@ -3,6 +3,7 @@
 //! full-batch gradient descent, with the three endpoint quantities they bound. See `README.md`.
 
 mod data;
+mod jacobian;
 mod model;
 mod radius;
 mod search;
@@ -222,6 +223,7 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
     let n = radius::groups();
     let (mut rw, mut rm, mut rs) = (vec![1.0; n], vec![0.0; n], vec![0.0; n]);
     // `TIGHT` lists updates at which to compare the bound with the per-row floor of `tight.rs`.
+    let exact = std::env::var("JACOBIAN").is_ok();
     let tight_at: Vec<usize> =
         std::env::var("TIGHT").map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect()).unwrap_or_default();
     let mut total = 0.0;
@@ -229,6 +231,9 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
     for step in 1..=until {
         let batch: Vec<_> = sampler.next().iter().map(|&i| rows[i]).collect();
         let (bound, forward) = radius::gradient_radii(&w, &rw, &batch);
+        // `JACOBIAN` replaces the products of norms by the exact per-row block Jacobians; the
+        // `forward` column stays the products of norms' amplification.
+        let bound = if exact { jacobian::gradient_radii(&w, &rw, &batch) } else { bound };
         if std::env::var("SCALES").is_ok() && step % every == 0 {
             for (l, (t, tau, up, down, x)) in radius::scales(&w, &batch).into_iter().enumerate() {
                 eprintln!(
@@ -348,6 +353,10 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
         }
     }
     println!("total bits={total:.1} per update={:.2}", total / until as f64);
+    if exact {
+        let c: Vec<f64> = jacobian::COUNT.iter().map(|c| c.load(std::sync::atomic::Ordering::Relaxed) as f64).collect();
+        println!("multiply-adds per row: products={:.3e} norm bounds={:.3e}", c[1] / c[0], c[2] / c[0]);
+    }
     Ok(())
 }
 

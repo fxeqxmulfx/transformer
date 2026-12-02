@@ -224,12 +224,57 @@ itself needs each row's whole Hessian, 3,600 Hessian-vector products per row, wh
 kernel certificate can afford. A certificate would need a bound of exact block Jacobians,
 somewhere between the two columns.
 
+**Exact per-row block Jacobians come within half a bit of that floor.** With `JACOBIAN=1`,
+`radius` uses the bound of `jacobian.rs` in place of the products of norms. In a row, every
+first-order error is a linear image of 19 source vectors, each with a norm bound:
+- the errors of the two operand rows;
+- for each layer, the weight errors as the forward pass sees them, `δUpᵀx` and `δDownᵀn`;
+- for each layer, the same errors as the backward pass sees them, `δUp·du` and `δDown·dd`;
+- the readout's error at the last cotangent.
+
+The images are exact products of the row's 16×16 matrices: `Up`, `Down`, the ReLU mask, the
+Jacobian of each normalization, its exact curvature against the cotangent, and `RᵀSR` at the
+softmax. A group's gradient radius is the sum, over the sources, of the norm of each image
+times the source's bound. Only the triangle inequality is lost, over the sources and over
+the two factors of each outer-product gradient. Each norm is an upper bound, from `AᵀA`
+squared five times, which overstates it by at most `16^{1/64}`, 0.06 bits. In the same test
+as before, 20 random perturbations within the radii, the largest move reaches 18% of this
+bound, against 0.5% of the old one. This bound is also below the old one in every group.
+
+| Update | Bits at this update | Bits so far | The old bound, so far |
+| ---: | ---: | ---: | ---: |
+| 50 | 4.58 | 243 | 942 |
+| 500 | 5.27 | 2,478 | 9,393 |
+| 1,000 | 6.15 | 5,429 | 20,948 |
+| 1,500 | 6.89 | 8,599 | 34,789 |
+| 2,000 | 6.80 | 11,914 | 50,587 |
+| 2,550 | 6.49 | 15,538 | 65,204 |
+
+That is 15,538 bits to update 2,550: 6.09 per update, a quarter of the old bound's. The bound
+grows 4.4 to 5.6 bits per update to update 500, and 6.1 to 7.2 from update 1,000 on. At the
+13 updates that `TIGHT` samples, it lies 0.05 to 0.38 bits above the per-row floor on the
+same radii, so a better bound of this kind has almost nothing left to gain.
+
+What the bound costs the kernel is not known. The certificate now checks each row's forward
+and backward pass, with one radius for each vector: about `1.1·10⁴` multiply-adds per row at
+capri-micro's size. The block-Jacobian bound takes `6.8·10⁶` per row: `2.2·10⁶` in products
+and `4.6·10⁶` in norm bounds, as the replay prints. That is 630 times as many, `3.5·10⁹` for
+an update and `9·10¹²` over 2,550 updates. They need only low precision, but the kernel has
+not been timed on arithmetic of that volume. A factorization of `s²I − AᵀA` would certify a
+norm with about 4,800 multiply-adds instead of six 16×16 products (24,576). That would cut
+the norm bounds by a factor of five, and leave the products.
+
 The capri-nano certificate of 467 updates started from 8,200 fractional bits, kept 63 GB of
 data and 83 GB of object files, and took 56 CPU-hours to check. Scaling its generator to
 65,000 bits gives about 5 TB of data for capri-micro: its chunks stop at four rows above 22,500
 bits, so the data grow with the precision there. The object files would add as much again. Its
 linear time fit, 115 s plus 0.059 s per bit for each update, gives roughly 700 to 1,500
-CPU-hours. These are extrapolations, not measurements.
+CPU-hours. At 16,200 bits, the block-Jacobian bound's 15,538 plus the margin capri-nano kept
+above its own bound, the same scaling gives about 0.6 TB of data and 210 to 420 CPU-hours.
+That leaves out the bound's own arithmetic. Both scalings assume the precision falls evenly
+over the run, as capri-nano's did. They also assume an update costs half to all of a
+capri-nano update at the same precision, since capri-micro has half its weights. These are
+extrapolations, not measurements.
 
 ## Reproduce
 
@@ -249,6 +294,7 @@ THREADS=8 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 4000 > run
 BINDING=1 SCALES=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 2> runs/radius-s11-binding.txt
 for e in 1e-7 1e-6 1e-5 1e-4 1e-3; do EPS=$e cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550; done
 TIGHT=51,151,251,501,751,1001,1251,1501,1751,2001,2251,2501,2549 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 2550 > runs/tight-s11.csv
+JACOBIAN=1 TIGHT=51,151,251,501,751,1001,1251,1501,1751,2001,2251,2501,2549 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 > runs/jacobian-s11.csv
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its
