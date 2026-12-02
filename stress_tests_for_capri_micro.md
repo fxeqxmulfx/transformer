@@ -89,10 +89,10 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `power-division-p17-k3` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 18/136) | 0/3 by epoch 1,000 (best 18/136) | 0/3 by epoch 1,000 (best 18/136) |
 | `power-division-p17-k5` | 16 / 16 | Kernel miss | `χ` 100% | 0/3 by epoch 1,000 (best 15/136) | 0/3 by epoch 1,000 (best 15/136) | 0/3 by epoch 1,000 (best 15/136) |
 | `power-division-p97-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
-| `power-division-p97-k2` | 48 / 39.71 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
-| `power-division-p193-k0` | 1 / 1 | 100% | — | Unmeasured | Unmeasured | Unmeasured |
+| `power-division-p97-k2` | 48 / 39.71 | Kernel miss | `χ` 100% | 3/3 at epochs 28, 35, 39 | 3/3 at epochs 69, 100, 59 | 1/3 at epochs 647, —, — (seed 17 best 4,655/4,656, seed 23 best 4,654/4,656) |
+| `power-division-p97-k3` | 32 / 26.79 | Kernel miss | `χ` 100% | 3/3 at epochs 33, 103, 31 | 3/3 at epochs 72, 606, 58 | 0/3 by epoch 1,000 (best 4,655/4,656) |
+| `power-division-p97-k5` | 96 / 96 | Kernel miss | `χ` 100% | 3/3 at epochs 88, 114, 122 | 3/3 at epochs 234, 180, 207 | 0/3 by epoch 1,000 (best 4,655/4,656) |
+| `power-division-p193-k0` | 1 / 1 | 100% | — | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 | 3/3 at epochs 1, 1, 1 |
 | `power-division-p193-k2` | 96 / 78.66 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p193-k3` | 64 / 53.25 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
 | `power-division-p193-k5` | 192 / 192 | Kernel miss | `χ` 100% | Unmeasured | Unmeasured | Unmeasured |
