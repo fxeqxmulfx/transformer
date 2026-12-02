@@ -301,8 +301,9 @@ cd experiments/capri
 target/release/capri milli-division-collect runs/milli-division-qk-score-modes-10k
 ```
 
-One process trains four cases at once, each on its own CUDA stream; an
-optional fourth argument sets how many. The deepest cases start first.
+One process trains four cases at once on the GPU, each on its own CUDA
+stream, and one on each CPU core, as the next subsection describes. An
+optional fourth argument sets how many streams. The deepest cases start first.
 Each case keeps its own weights, batches and kernels. For the original 72
 cases, we verified that the metric columns were bitwise identical at 60
 updates with one, two, four and eight workers. The `seconds` column is wall
@@ -333,6 +334,81 @@ first 45 seconds of an eight-worker grid at 30 updates, all 42 finished
 cases matched separate single-case runs of the previous binary. Curves
 matched, and summaries matched except for `seconds`. Capturing the graphs
 adds about 0.15 s to a depth-32 case and 0.36 s to a depth-128 case.
+
+#### The CPU beside the GPU
+
+Can the machine's 28 CPU cores carry cases of the grid while the GPU
+carries its own? Each core trains one case at a time on a CPU engine of
+the same model (`src/engine/milli_division/cpu.rs`), and the GPU keeps its
+streams. All of them take the next case from one queue, deepest first. The
+cores are the places of a kernite graph engine on both NUMA nodes, so a
+case's memory stays on its core's node. Each stream's host thread sits on
+the second hyperthread of a core. It waits for its stream by polling an
+event and sleeping, where `Stream::sync` would spin on that core. The
+`device` field of each `result.json` says which trained the case. The `gpu`
+field is null for a CPU case. Which device takes a case depends on timing,
+and the device changes the case's bits, as below. `CORES=0` keeps the
+GPU-only grid, whose metrics do not depend on the number of streams.
+
+| Device | Arithmetic | Where a case's batch lives |
+| --- | --- | --- |
+| GPU stream | The replay above: FP32, `rsqrt.approx` and `ex2.approx` | Device memory, three CUDA graphs |
+| CPU core | FP32 with exact roots, a degree-7 exponential and the rotation in FP64 | Sub-tiles of 16 examples, a feature per row of 32 lanes for both tokens |
+
+The CPU engine runs the stack layer by layer over 32 sub-tiles, so a
+layer's 24 KB of weights stay in L1 while the batch passes. It keeps only
+each layer's input and computes the layer again in the reverse pass. The
+products are a kernite x86 kernel that holds twelve FMA sums in registers
+for six outputs of 16 lanes. A second kernel transposes a plane for the
+weight gradients. The elementwise work is Rust that the compiler
+vectorizes. The weights are the GPU's initial weights, transposed.
+
+A CPU case is not the bits of the same case on the GPU. Its sums run in
+another order, and its norms and exponentials are rounded differently.
+Ignored tests train five masks for 20 updates on both devices from the
+same weights. The first update's loss agrees to about `1e-8` relative, and
+every loss of the first ten updates to `1e-4`. Mask 6145 starts at a loss
+of 30. There the difference grows about threefold an update and reaches
+`1.4e-3` at update 15. Unit tests check the CPU engine's gradient for 22
+masks that cover every site and mode. They compare it at a depth-2 model
+with the central differences of a plain FP64 model of the same network.
+Planting a sign error in the frequency gradient or dropping a value-path
+term fails every mask.
+
+How fast is a core? We timed mask 14311, which turns on every norm the
+grid has, at depth 128. On one core, an update of 512 examples takes
+0.156 s and a held-out score 0.33 s, or 1.9 s per ten updates and their
+score. The update's products come to 6.4 GFLOP, so the update runs at
+about 41 GFLOP/s. The product kernel alone reaches 76 GFLOP/s. That is
+the peak of two 8-wide FMAs a cycle at the nominal 2.4 GHz. Read by the
+cycle counter, the products take about 70% of an update, so inside the
+layer they reach some 59 GFLOP/s. The other 30% is elementwise work on
+planes that come from L2, since a sub-tile's scratch holds 130 KB.
+
+With 28 copies of that timing at once, one pinned to each core, an
+update takes 0.184 s and a score 0.38 s, 18% slower. The cores then share
+L3 and run AVX at a lower clock. That is about 126 depth-128 updates a
+second with their scores. The GPU replay above gave 37.7 with four
+streams, counted over 40-second windows of 100-update cases, so the two
+figures are not measured alike. We have not timed the cores and the GPU
+together, or the whole grid.
+
+The run script's fourth argument still sets the GPU streams, and
+`CORES=N` limits the cores (0, or at least 2). One case runs on the CPU
+with `capri milli-division-norms MASK DEPTH SEED UPDATES PEAK_RATE
+NEW_DIR --cpu`.
+
+`sanitize-milli-division.sh [JOBS]` runs the tests under sanitizers, a test
+to a process. valgrind's memcheck runs the CPU engine's tests; its kernels
+are assembly that no compiler instruments. compute-sanitizer's memcheck
+runs every GPU test of the grid. Racecheck takes 14 minutes for one of the
+25-update replay tests. So racecheck, initcheck and synccheck run seven
+small cases instead: a score and an update by each graph of a depth-1 case
+per mask, about 12 s each, and the clipping kernel's test.
+AddressSanitizer and ThreadSanitizer run the grid's Rust tests with an
+instrumented standard library, including a test of the queue on graph-engine
+cores and GPU threads together. On the code this section describes, all
+146 runs are clean, and the script takes under four minutes with 28 jobs.
 
 ### Retrieval and replay ablations
 
