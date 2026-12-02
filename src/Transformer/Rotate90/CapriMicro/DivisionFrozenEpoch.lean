@@ -18,7 +18,8 @@ namespace Transformer.Rotate90.CapriMicro
 
 open CapriMini Reference
 
-private theorem scheduledBatch_slots {size : TrainingSize} {t : ℕ}
+/-- The scheduled batch consists of its slice in the returned sampler order. -/
+theorem scheduledBatch_slots {size : TrainingSize} {t : ℕ}
     {table : Vector (Fin 9312) 9312} {sampler next : Shuffle size.rows} {batch : List (Fin 9312)}
     (h : scheduledBatch size t table sampler = some (next, batch)) :
     batch = batchSlots size table next (t % batchesPerEpoch size) := by

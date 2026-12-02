@@ -69,6 +69,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionProbeSpacing
 public import Transformer.Rotate90.CapriMicro.DivisionAffineContinuation
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochBalance
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochAverage
+public import Transformer.Rotate90.CapriMicro.DivisionEpochCompensation
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenNormalization
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenSquareDispersion
 public import Transformer.Rotate90.CapriMicro.DivisionPrefixInward

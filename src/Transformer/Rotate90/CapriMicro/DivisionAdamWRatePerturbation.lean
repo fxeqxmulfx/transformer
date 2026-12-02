@@ -34,15 +34,16 @@ theorem divisionAdamWStep_eq_some_of_batch (rate : ℝ) (completed : ℕ)
     CapriNorm.WithEpsilon.rowGradient_default]
   rfl
 
-/-- The exact seed-17 continuation supplies states for any chosen rates. -/
-theorem divisionAdamWContinuation_total (rate : ℕ → ℝ) (t : ℕ) :
-    ∃ s, divisionAdamWContinuation rate t = some s := by
-  rw [← scheduledRun_tail]
-  exact scheduledRun_total _ _
+/-- The exact seeded continuation supplies states for any chosen rates. -/
+theorem divisionAdamWContinuation_total (rate : ℕ → ℝ) (t : ℕ) (seed : UInt32 := 17) :
+    ∃ s, divisionAdamWContinuation rate t seed = some s := by
+  rw [← scheduledRun_tail rate t seed]
+  exact scheduledRun_total _ _ seed
 
 /-- A continuation uses the original step at the retained completed clock. -/
-theorem divisionAdamWContinuation_step {rate : ℕ → ℝ} {state : ℕ → DivisionAdamWState}
-    (hs : ∀ t, divisionAdamWContinuation rate t = some (state t)) (t : ℕ) :
+theorem divisionAdamWContinuation_step {seed : UInt32} {rate : ℕ → ℝ}
+    {state : ℕ → DivisionAdamWState}
+    (hs : ∀ t, divisionAdamWContinuation rate t seed = some (state t)) (t : ℕ) :
     divisionAdamWStepWithRate (rate t) (2000 + t) (state t) = some (state (t + 1)) := by
   simpa only [divisionAdamWContinuation, hs t, Option.bind_some] using hs (t + 1)
 

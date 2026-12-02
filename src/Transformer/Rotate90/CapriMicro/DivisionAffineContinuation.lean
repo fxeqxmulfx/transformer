@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionProbeMargin
-public import Transformer.Rotate90.CapriMicro.DivisionAdamWStability
+public import Transformer.Rotate90.CapriMicro.DivisionAdamWReachability
 
 /-!
 # Stability of the rank-one certificate along a native continuation
@@ -56,9 +56,37 @@ theorem isOpen_divisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
     · exact Eventually.of_forall fun _ he => (hwrong he).elim
   · exact Eventually.of_forall fun _ he => (hc he).elim
 
-/-- If the exact checkpoint for a seed satisfies both strict budgets and
-the signed recovery inequalities, a single positive-rate tail preserves
-these conditions and has a uniform native held-out margin at its limit. -/
+/-- A reached positive-rate prefix may be followed by a tail that
+preserves the strict spectral and signed recovery bounds at its limit. -/
+theorem division_adamW_limit_of_reached_affine {seed : UInt32} {rates : ℕ → ℝ}
+    {n : ℕ} {s : DivisionAdamWState}
+    (hs : divisionAdamWContinuation rates n seed = some s) (hr : ∀ t < n, 0 < rates t)
+    (χ : MulChar (ZMod 97) ℂ)
+    (hspec : s.weights ∈ divisionStrictSpectralBounds (divisionObserved s.table) χ)
+    (haffine : HasDivisionAffineRecovery χ (divisionObserved s.table) s.weights) :
+    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
+      (∀ t < n, rate t = rates t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (state t)) ∧
+      Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧
+      let observed := divisionObserved (state 0).table
+      w ∈ divisionStrictSpectralBounds observed χ ∧ HasDivisionAffineRecovery χ observed w ∧
+      ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin := by
+  let observed := divisionObserved s.table
+  let S := divisionStrictSpectralBounds observed χ ∩ {w | HasDivisionAffineRecovery χ observed w}
+  have hS : IsOpen S :=
+    (isOpen_divisionStrictSpectralBounds observed χ).inter (isOpen_divisionAffineRecovery χ observed)
+  have hmem : s.weights ∈ S := ⟨hspec, haffine⟩
+  obtain ⟨rate, state, w, heq, hrun, _, htable, hrates, hzero, hlim, hcertificate⟩ :=
+    division_adamW_limit_mem_of_reached_open hS hs hr hmem
+  have hrec : HasDivisionAffineRecovery χ observed w := hcertificate.2
+  have hmargin := division_heldoutMargin_of_affine_recovery χ observed w hrec
+  have hobserved : divisionObserved (state 0).table = observed :=
+    congrArg divisionObserved (htable 0)
+  refine ⟨rate, state, w, heq, hrates, hzero, hrun, hlim, ?_⟩
+  simpa only [hobserved] using And.intro hcertificate.1 (And.intro hrec hmargin)
+
+/-- If the exact 2,000-update checkpoint meets both strict budgets
+and the signed recovery conditions, choose a tail converging within them. -/
 theorem division_adamW_limit_of_affine_checkpoint {seed : UInt32} {s : DivisionAdamWState}
     (hs : divisionAdamWRun 2000 seed = some s) (χ : MulChar (ZMod 97) ℂ)
     (hspec : s.weights ∈ divisionStrictSpectralBounds (divisionObserved s.table) χ)
@@ -70,19 +98,9 @@ theorem division_adamW_limit_of_affine_checkpoint {seed : UInt32} {s : DivisionA
       let observed := divisionObserved (state 0).table
       w ∈ divisionStrictSpectralBounds observed χ ∧ HasDivisionAffineRecovery χ observed w ∧
       ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin := by
-  let observed := divisionObserved s.table
-  let S := divisionStrictSpectralBounds observed χ ∩ {w | HasDivisionAffineRecovery χ observed w}
-  have hS : IsOpen S :=
-    (isOpen_divisionStrictSpectralBounds observed χ).inter (isOpen_divisionAffineRecovery χ observed)
-  have hmem : s.weights ∈ S := ⟨hspec, haffine⟩
-  obtain ⟨amplitude, state, w, hrun, htable, hrates, hzero, hlim, hcertificate⟩ :=
-    division_adamW_limit_mem_of_open hS hs hmem
-  have hrec : HasDivisionAffineRecovery χ observed w := hcertificate.2
-  have hmargin := division_heldoutMargin_of_affine_recovery χ observed w hrec
-  have hobserved : divisionObserved (state 0).table = observed :=
-    congrArg divisionObserved (htable 0)
-  refine ⟨fun t => amplitude * (1 / 2 : ℝ) ^ t, state, w, hrates, hzero, hrun, hlim, ?_⟩
-  simpa only [hobserved] using And.intro hcertificate.1 (And.intro hrec hmargin)
+  obtain ⟨rate, state, w, _, htail⟩ := division_adamW_limit_of_reached_affine
+    (rates := fun _ => 0) (n := 0) hs (fun _ ht => (Nat.not_lt_zero _ ht).elim) χ hspec haffine
+  exact ⟨rate, state, w, htail⟩
 
 example {s : DivisionAdamWState} (h : divisionAdamWRun 2000 11 = some s) (χ : MulChar (ZMod 97) ℂ)
     (hspec : s.weights ∈ divisionStrictSpectralBounds (divisionObserved s.table) χ)

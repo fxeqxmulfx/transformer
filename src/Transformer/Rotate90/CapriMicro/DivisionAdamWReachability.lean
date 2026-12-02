@@ -9,7 +9,7 @@ Source: `review/flat_spectrum.md`, *Minibatch AdamW on the same split*.
 The limit conjecture permits arbitrary positive continuation rates before
 they tend to zero. A finite positive-rate prefix can reach an open region,
 and a sufficiently small geometric tail keeps its limit in that region.
-The direction bound still comes from the complete history since seed 17.
+The direction bound still comes from the complete initialized history.
 -/
 
 @[expose] public section
@@ -21,8 +21,8 @@ open scoped Topology
 
 /-- Rates at and beyond the completed prefix cannot change its state. -/
 theorem divisionAdamWContinuation_eq_of_rates {r r' : ℕ → ℝ} (n : ℕ)
-    (h : ∀ t < n, r t = r' t) :
-    divisionAdamWContinuation r n = divisionAdamWContinuation r' n := by
+    (h : ∀ t < n, r t = r' t) (seed : UInt32 := 17) :
+    divisionAdamWContinuation r n seed = divisionAdamWContinuation r' n seed := by
   induction n with
   | zero => rfl
   | succ n ih =>
@@ -32,14 +32,15 @@ theorem divisionAdamWContinuation_eq_of_rates {r r' : ℕ → ℝ} (n : ℕ)
 /-- Append a positive geometric tail after any finite positive continuation
 prefix. The error bound uses the weights at that reached anchor. The moments
 and sampler are carried from the original seed through every update. -/
-theorem division_adamW_geometric_after {rates : ℕ → ℝ} {n : ℕ} {s : DivisionAdamWState}
-    (hs : divisionAdamWContinuation rates n = some s) (hr : ∀ t < n, 0 < rates t)
+theorem division_adamW_geometric_after {seed : UInt32} {rates : ℕ → ℝ}
+    {n : ℕ} {s : DivisionAdamWState}
+    (hs : divisionAdamWContinuation rates n seed = some s) (hr : ∀ t < n, 0 < rates t)
     {amplitude : ℝ} (ha : 0 < amplitude) (ha' : amplitude ≤ 1) :
     let tail (t : ℕ) := amplitude * (1 / 2 : ℝ) ^ t
     let extension (t : ℕ) := if t < n then rates t else tail (t - n)
     let C := max ‖s.weights‖ (170 : ℝ) / 100 + 17 / 10
     ∃ (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
-      (∀ t, divisionAdamWContinuation extension t = some (state t)) ∧ state n = s ∧
+      (∀ t, divisionAdamWContinuation extension t seed = some (state t)) ∧ state n = s ∧
       (∀ t, (state t).table = s.table) ∧ (∀ t, 0 < extension t) ∧
       Tendsto extension atTop (𝓝 0) ∧ Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧
       dist s.weights w ≤ C * (2 * amplitude) := by
@@ -47,13 +48,13 @@ theorem division_adamW_geometric_after {rates : ℕ → ℝ} {n : ℕ} {s : Divi
   let extension (t : ℕ) := if t < n then rates t else tail (t - n)
   let rate := divisionAdamWExtendedRate extension
   let C := max ‖s.weights‖ (170 : ℝ) / 100 + 17 / 10
-  choose full hfull using scheduledRun_total rate
+  choose full hfull using fun t => scheduledRun_total rate t seed
   let state (t : ℕ) := full (2000 + t)
-  have hstates (t : ℕ) : divisionAdamWContinuation extension t = some (state t) :=
-    (scheduledRun_tail extension t).symm.trans (hfull (2000 + t))
+  have hstates (t : ℕ) : divisionAdamWContinuation extension t seed = some (state t) :=
+    (scheduledRun_tail extension t seed).symm.trans (hfull (2000 + t))
   have hanchor : state n = s := by
     apply Option.some.inj
-    rw [← hstates n, divisionAdamWContinuation_eq_of_rates n (fun t ht => ite_eq_left ht), hs]
+    rw [← hstates n, divisionAdamWContinuation_eq_of_rates n (fun t ht => ite_eq_left ht) seed, hs]
   have htail (t : ℕ) : extension (n + t) = tail t := by simp [extension]
   have hrate (t : ℕ) : rate (2000 + t) = extension t := by simp [rate, divisionAdamWExtendedRate]
   have hpos (t : ℕ) : 0 < tail t := by dsimp [tail]; positivity
@@ -99,12 +100,13 @@ theorem division_adamW_geometric_after {rates : ℕ → ℝ} {n : ℕ} {s : Divi
 /-- Any reached checkpoint in an open region admits a positive continuation
 whose limit lies in the same region, with every rate before the checkpoint
 preserved. Source: the continuation in the original division conjecture. -/
-theorem division_adamW_limit_mem_of_reached_open {S : Set (Weights 8 16 4)} (hS : IsOpen S)
+theorem division_adamW_limit_mem_of_reached_open {seed : UInt32} {S : Set (Weights 8 16 4)}
+    (hS : IsOpen S)
     {rates : ℕ → ℝ} {n : ℕ} {s : DivisionAdamWState}
-    (hs : divisionAdamWContinuation rates n = some s) (hr : ∀ t < n, 0 < rates t)
+    (hs : divisionAdamWContinuation rates n seed = some s) (hr : ∀ t < n, 0 < rates t)
     (hmem : s.weights ∈ S) :
     ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
-      (∀ t < n, rate t = rates t) ∧ (∀ t, divisionAdamWContinuation rate t = some (state t)) ∧
+      (∀ t < n, rate t = rates t) ∧ (∀ t, divisionAdamWContinuation rate t seed = some (state t)) ∧
       state n = s ∧ (∀ t, (state t).table = s.table) ∧ (∀ t, 0 < rate t) ∧
       Tendsto rate atTop (𝓝 0) ∧ Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧ w ∈ S := by
   obtain ⟨radius, hradius, hball⟩ := Metric.isOpen_iff.mp hS s.weights hmem

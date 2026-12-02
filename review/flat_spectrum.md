@@ -6143,6 +6143,35 @@ small positive geometric tail has its limit in that neighborhood and
 retains both budgets and the positive native margin.
 [Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
 
+#### Compensating for the short batch with positive rates
+
+A complete epoch has nine batches of 512 and one of 48. Its sample-weighted
+gradient can be recovered from the raw first moments by summation by
+parts. Write `s_j` for the size of batch `j`, with `s_10 = 0`. Form the
+rate shares by normalizing `s_j - 0.9 s_(j+1)`. The ten numerators in
+a common normalization of 9,264 are eight copies of 512, then 4,688
+and 480. Every share is positive.
+
+Write `G` for the sample-weighted mean of the ten gradients, evaluated
+at the actual weights of each batch, and `m_0` for the incoming first
+moment. The share-weighted mean of the ten updated first moments is
+`(97 G + 96 m_0) / 193`. Thus the rate pattern accounts for the short
+batch without estimating how often any position visits it. The
+retained moment enters with nearly half the weight.
+
+For an epoch with total rate `η`, divide this mean by a reference divisor
+and add the initial weight decay and two corrections. Multiplying the
+result by `-η` gives the exact weight displacement. The normalization
+correction pairs each new moment with the difference of the native
+and reference inverse divisors. The decay correction uses the difference
+between each trajectory weight before its batch and the starting weight.
+The identity keeps the actual gradients and applies to both seeds. A
+positive geometric tail can follow this epoch. If any positive prefix
+reaches both strict budgets and signed recovery, a sufficiently small
+tail preserves them at one limit.
+[Lean epoch displacement](../src/Transformer/Rotate90/CapriMicro/DivisionEpochCompensation.lean)
+[Lean recovery after a positive prefix](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
+
 #### The convex hull test for the two probes
 
 Put the character phase and the nonzero indicator together as one code
