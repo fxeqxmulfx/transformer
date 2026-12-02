@@ -17,6 +17,8 @@ model and the `anneal:20,200` trial. Epochs index observations of this run.
 
 namespace Transformer.Rotate90.CapriMicro
 
+open Filter
+open scoped Topology
 open Grokking.AdamW (ScalarState scalarNativeStep seededScalarState)
 open Grokking.FlatSpectrum (nuclearNorm)
 
@@ -44,7 +46,7 @@ noncomputable def divisionAdamWInitial : Option DivisionAdamWState := do
 
 /-- Average the mask-675 cross-entropy gradient over the current minibatch.
 Apply the same decoupled decay to the tied table and both FFN matrices. -/
-noncomputable def divisionAdamWStep (completed : ℕ) (s : DivisionAdamWState) :
+noncomputable def divisionAdamWStepWithRate (rate : ℝ) (completed : ℕ) (s : DivisionAdamWState) :
     Option DivisionAdamWState := do
   let (sampler, batch) ← CapriMini.scheduledBatch CapriMini.fullTraining
     completed s.table s.sampler
@@ -52,21 +54,37 @@ noncomputable def divisionAdamWStep (completed : ℕ) (s : DivisionAdamWState) :
     let (a, b) := Reference.operands slot
     CapriNorm.rowGradient s.weights a b (division97Label a b) i).sum / (batch.length : ℝ)
   let optimizer i := scalarNativeStep (9 / 10) (98 / 100) (1 / 100000000)
-    (1 / 100) (divisionAdamWRate (completed + 1)) (s.optimizer i) (gradient i)
+    (1 / 100) rate (s.optimizer i) (gradient i)
   return { s with sampler, optimizer }
+
+/-- One update with the learning rate of the original schedule. -/
+noncomputable def divisionAdamWStep (completed : ℕ) (s : DivisionAdamWState) :
+    Option DivisionAdamWState :=
+  divisionAdamWStepWithRate (divisionAdamWRate (completed + 1)) completed s
 
 /-- The trajectory indexed by the number of completed updates. -/
 noncomputable def divisionAdamWRun : ℕ → Option DivisionAdamWState
   | 0 => divisionAdamWInitial
   | completed + 1 => (divisionAdamWRun completed).bind (divisionAdamWStep completed)
 
+/-- Continue from the end of the original run with its sampler, moments and clock.
+`rate t` is the learning rate for update `2001 + t`. -/
+noncomputable def divisionAdamWContinuation (rate : ℕ → ℝ) : ℕ → Option DivisionAdamWState
+  | 0 => divisionAdamWRun 2000
+  | t + 1 => (divisionAdamWContinuation rate t).bind (divisionAdamWStepWithRate (rate t) (2000 + t))
+
 /-- A lower bound on every correct-versus-incorrect held-out logit gap. -/
-def HasDivisionHeldoutMargin (s : DivisionAdamWState) (margin : ℝ) : Prop :=
-  ∀ cell : Token × Fin 96, cell ∉ divisionObserved s.table →
+def HasDivisionHeldoutMarginOn (observed : Finset (Token × Fin 96))
+    (w : Weights 8 16 4) (margin : ℝ) : Prop :=
+  ∀ cell : Token × Fin 96, cell ∉ observed →
     let b := divisionDenominator cell.2
     let correct := division97Label cell.1 b
     ∀ q : Token, q ≠ correct →
-      margin ≤ CapriNorm.logits s.weights cell.1 b correct - CapriNorm.logits s.weights cell.1 b q
+      margin ≤ CapriNorm.logits w cell.1 b correct - CapriNorm.logits w cell.1 b q
+
+/-- The margin of a trajectory checkpoint on its held-out split. -/
+def HasDivisionHeldoutMargin (s : DivisionAdamWState) (margin : ℝ) : Prop :=
+  HasDivisionHeldoutMarginOn (divisionObserved s.table) s.weights margin
 
 /-- **A minibatch AdamW endpoint with both spectral bounds and a held-out margin**
 (`review/flat_spectrum.md`, *Minibatch AdamW on the same split*). Search
@@ -92,6 +110,28 @@ tests the first reported perfect epoch, independently of spectral bounds. -/
 theorem division_adamW_epoch152_positiveMargin :
     ∃ s : DivisionAdamWState, divisionAdamWRun 1520 = some s ∧
       ∃ margin > 0, HasDivisionHeldoutMargin s margin := by
+  sorry
+
+/-- **A limit of the seed-17 AdamW run with both spectral bounds and a held-out margin.**
+This conjecture extends *Minibatch AdamW on the same split* (`review/flat_spectrum.md`).
+After the original 2,000 updates, the run continues with positive learning rates tending
+to zero. The schedule extension, weight convergence and all three bounds at the limit
+are conclusions of the conjecture. -/
+theorem division_adamW_limit_nuclearGap :
+    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4)
+      (χ : MulChar (ZMod 97) ℂ),
+      (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t = some (state t)) ∧
+      Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧
+      Function.Injective χ ∧ χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I) ∧
+      let observed := divisionObserved (state 0).table
+      let X := divisionFeature χ w
+      (∑ cell ∈ observed, ‖X cell.1 cell.2 -
+        χ ((division97Label cell.1 (divisionDenominator cell.2)).val : ZMod 97)‖ ^ 2) ≤ 1 ∧
+      (∀ Y : Matrix Token (Fin 96) ℂ,
+        (∀ cell ∈ observed, Y cell.1 cell.2 = X cell.1 cell.2) →
+          nuclearNorm X ≤ nuclearNorm Y + 1) ∧
+      ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin := by
   sorry
 
 end Transformer.Rotate90.CapriMicro
