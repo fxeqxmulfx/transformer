@@ -3,7 +3,7 @@ module
 public import Transformer.Rotate90.CapriMicro.DivisionLossBounds
 
 /-!
-# Rank-one recovery and the seed-17 AdamW margin
+# Rank-one recovery and the AdamW margin on seeds 11 and 17
 
 Source: `review/flat_spectrum.md`, *Rank-one recovery certificate at an AdamW limit*,
 following Theorem G and QR3.
@@ -17,7 +17,7 @@ open Filter Matrix
 open scoped Topology
 open Grokking.FlatSpectrum (nuclearNorm)
 
-/-- **A rank-one certificate for the native held-out margin at a seed-17 limit.**
+/-- **A rank-one certificate for the native held-out margin on each seed.**
 The phase and principal characters give two rank-one reference tables. For each
 held-out competitor, an affine function of the two probes must lower-bound the
 correct-versus-competitor probability difference on every individual answer code.
@@ -25,10 +25,11 @@ The signed recovery error must stay below the affine function's value on the
 reference tables. The principal character supplies the probability of a nonzero
 answer, which detects mass that can cancel in the phase probe. -/
 theorem division_adamW_limit_rankOneMargin :
+    ∀ seed : {s : UInt32 // s = 11 ∨ s = 17},
     ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4)
       (χ : MulChar (ZMod 97) ℂ),
       (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
-      (∀ t, divisionAdamWContinuation rate t = some (state t)) ∧
+      (∀ t, divisionAdamWContinuation rate t seed.val = some (state t)) ∧
       Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧
       Function.Injective χ ∧ χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I) ∧
       let observed := divisionObserved (state 0).table

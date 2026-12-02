@@ -6086,7 +6086,11 @@ budgets and the held-out margin are identical in both units.
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
-Keep the exact continuation and the two unit budgets from the limit conjecture.
+Use the W16/D4/FFN16 model and the same 2,000-update schedule on seeds 11
+and 17. Each seed fixes its own initial weights, split and minibatches.
+Continue each run from its own exact state at update 2,000 and keep the two
+unit budgets from the limit conjecture. The continuation rates may depend
+on the seed.
 Theorem G identifies the ideal phase table on suitable observations. QR3
 suggests controlling the signed error needed by each score contrast.
 
@@ -6105,12 +6109,16 @@ recovered entries must be smaller than its value on the ideal entries.
 Then the probability gap is positive. Softmax preserves logit
 order, and finiteness gives a common positive logit margin.
 
-The open task is to certify these signed errors at one limit of the exact
-seed-17 continuation. The training code error and nuclear excess are both
+The open task is to certify these signed errors at one limit for each seed.
+In the saved short-search trace for seed 11 at the same settings, the model
+gets 1,357 of 4,656 held-out divisions right at epoch 200 and peaks at
+1,380 at epoch 183. The seed-11 conjecture concerns the continuation from
+that schedule's endpoint. The training code error and nuclear excess are
 aggregate budgets. A single missing entry can consume such a budget while
 changing the predicted class, so the certificate asks for separate bounds
 on the held-out contrasts.
 [Lean conjecture](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)
+[Short-search setting and trace location](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
 ### XE13. Scope
 

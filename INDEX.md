@@ -69735,7 +69735,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`continuous_logits`](src/Transformer/Rotate90/CapriMicro/Continuity.lean#L106) | theorem | proved |
 | [`sum_sq_rows_le`](src/Transformer/Rotate90/CapriMicro/Continuity.lean#L112) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMicro.DivisionAdamW](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean)** — 137 lines
+**[Transformer.Rotate90.CapriMicro.DivisionAdamW](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean)** — 142 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -69746,12 +69746,12 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`divisionAdamWStepWithRate`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L49) | def |  |
 | [`divisionAdamWStep`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L61) | def |  |
 | [`divisionAdamWRun`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L66) | def |  |
-| [`divisionAdamWContinuation`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L72) | def |  |
-| [`HasDivisionHeldoutMarginOn`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L77) | def |  |
-| [`HasDivisionHeldoutMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L86) | def |  |
-| [`division_adamW_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L93) | theorem | sorry |
-| [`division_adamW_epoch152_positiveMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L110) | theorem | sorry |
-| [`division_adamW_limit_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L120) | theorem | sorry |
+| [`divisionAdamWContinuation`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L74) | def |  |
+| [`HasDivisionHeldoutMarginOn`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L82) | def |  |
+| [`HasDivisionHeldoutMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L91) | def |  |
+| [`division_adamW_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L98) | theorem | sorry |
+| [`division_adamW_epoch152_positiveMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L115) | theorem | sorry |
+| [`division_adamW_limit_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L125) | theorem | sorry |
 
 **[Transformer.Rotate90.CapriMicro.DivisionAdamWFanIn](src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)** — 168 lines
 
@@ -69836,7 +69836,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`divisionAdamW_hasDerivAt_prefix_weights`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixTangent.lean#L156) | theorem | proved |
 | [`divisionAdamW_exists_positive_prefix_tangent`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWPrefixTangent.lean#L172) | theorem | proved |
 
-**[Transformer.Rotate90.CapriMicro.DivisionAdamWRankOneMargin](src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)** — 58 lines
+**[Transformer.Rotate90.CapriMicro.DivisionAdamWRankOneMargin](src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)** — 59 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -79073,9 +79073,9 @@ Everything the build cannot vouch for, in one place.
 | [`clusters_or_stalls_from_gaussian`](src/Transformer/Normalization/Clustering.lean#L98) | theorem | `Transformer.Normalization.Clustering` |
 | [`ext_circle_isFinitelyAtomic`](src/Transformer/Perceptron/GeneralAtomicity.lean#L57) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
 | [`ext_any_d_measure_support_eq_zero`](src/Transformer/Perceptron/GeneralAtomicity.lean#L152) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
-| [`division_adamW_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L93) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
-| [`division_adamW_epoch152_positiveMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L110) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
-| [`division_adamW_limit_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L120) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
+| [`division_adamW_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L98) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
+| [`division_adamW_epoch152_positiveMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L115) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
+| [`division_adamW_limit_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean#L125) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamW` |
 | [`division_adamW_limit_rankOneMargin`](src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean#L27) | theorem | `Transformer.Rotate90.CapriMicro.DivisionAdamWRankOneMargin` |
 | [`division_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L61) | theorem | `Transformer.Rotate90.CapriMicro.DivisionNuclearGap` |
 | [`reaches100`](src/Transformer/Rotate90/Reference/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.Reference.FirstHit` |

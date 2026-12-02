@@ -4,13 +4,13 @@ public import Transformer.Rotate90.CapriMicro.DivisionNuclearGap
 public import Transformer.Rotate90.CapriMini.Training
 
 /-!
-# Minibatch AdamW on the seed-17 Capri Micro division split
+# Minibatch AdamW on the seeded Capri Micro division split
 
 Sources are `review/flat_spectrum.md`, *Minibatch AdamW on the same split*,
 and “The smallest capri-micro that divides modulo 97” in
 `experiments/rotate90_analytic/README.md`. The trajectory specializes the
 sampler and scalar AdamW recurrence to the exact-real W16/D4/FFN16 mask-675
-model and the `anneal:20,200` trial. Epochs index observations of this run.
+model and the `anneal:20,200` trial. The default seed is 17.
 -/
 
 @[expose] public section
@@ -37,12 +37,12 @@ noncomputable def divisionAdamWRate (step : ℕ) : ℝ :=
   if step ≤ 20 then (step : ℝ) / 100
   else (1 + Real.cos (Real.pi * ((step - 20 : ℕ) : ℝ) / 1980)) / 10
 
-/-- Seed 17 determines the split, the first training order and the weights.
+/-- The seed determines the split, the first training order and the weights.
 Both AdamW moments and the clock start at zero. -/
-noncomputable def divisionAdamWInitial : Option DivisionAdamWState := do
-  let table ← Reference.splitOrder 17
-  let sampler ← Reference.firstEpoch 17
-  return ⟨table, sampler, fun i => seededScalarState (initialWeights 8 16 4 17 i)⟩
+noncomputable def divisionAdamWInitial (seed : UInt32 := 17) : Option DivisionAdamWState := do
+  let table ← Reference.splitOrder seed
+  let sampler ← Reference.firstEpoch seed
+  return ⟨table, sampler, fun i => seededScalarState (initialWeights 8 16 4 seed i)⟩
 
 /-- Average the mask-675 cross-entropy gradient over the current minibatch.
 Apply the same decoupled decay to the tied table and both FFN matrices. -/
@@ -62,16 +62,21 @@ noncomputable def divisionAdamWStep (completed : ℕ) (s : DivisionAdamWState) :
     Option DivisionAdamWState :=
   divisionAdamWStepWithRate (divisionAdamWRate (completed + 1)) completed s
 
-/-- The trajectory indexed by the number of completed updates. -/
-noncomputable def divisionAdamWRun : ℕ → Option DivisionAdamWState
-  | 0 => divisionAdamWInitial
-  | completed + 1 => (divisionAdamWRun completed).bind (divisionAdamWStep completed)
+/-- The seeded trajectory indexed by the number of completed updates. -/
+noncomputable def divisionAdamWRun (completed : ℕ) (seed : UInt32 := 17) :
+    Option DivisionAdamWState :=
+  match completed with
+  | 0 => divisionAdamWInitial seed
+  | n + 1 => (divisionAdamWRun n seed).bind (divisionAdamWStep n)
 
 /-- Continue from the end of the original run with its sampler, moments and clock.
 `rate t` is the learning rate for update `2001 + t`. -/
-noncomputable def divisionAdamWContinuation (rate : ℕ → ℝ) : ℕ → Option DivisionAdamWState
-  | 0 => divisionAdamWRun 2000
-  | t + 1 => (divisionAdamWContinuation rate t).bind (divisionAdamWStepWithRate (rate t) (2000 + t))
+noncomputable def divisionAdamWContinuation (rate : ℕ → ℝ) (completed : ℕ)
+    (seed : UInt32 := 17) : Option DivisionAdamWState :=
+  match completed with
+  | 0 => divisionAdamWRun 2000 seed
+  | t + 1 =>
+      (divisionAdamWContinuation rate t seed).bind (divisionAdamWStepWithRate (rate t) (2000 + t))
 
 /-- A lower bound on every correct-versus-incorrect held-out logit gap. -/
 def HasDivisionHeldoutMarginOn (observed : Finset (Token × Fin 96))
