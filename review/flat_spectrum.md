@@ -5461,7 +5461,7 @@ learned code `C(q) ∈ ℂ`. Its logit at a cell `(a,b)` is
 Ordinary gradient descent updates all three parameters simultaneously on
 `L_C(X) + (λ/2)(‖U‖²_F + ‖V‖²_F) + (μ/2)‖C‖²₂`.
 
-**Conjecture.** If `Ω` is nonempty, `λ, μ > 0` and the initial stack `[U; V]`
+**Theorem.** If `Ω` is nonempty, `λ, μ > 0` and the initial stack `[U; V]`
 has full row rank, every sufficiently small positive constant step gives a
 convergent trajectory. Write `X∞ = U∞ V∞ᴴ`. Then `X∞` minimizes
 `L_{C∞}(X) + λ ‖X‖_S1` over all feature tables `X`. In particular, the limiting
@@ -5472,7 +5472,10 @@ run. The code's ability to separate the labels remains open.
 The factor update retains the lifted form of WD1 with a matrix that depends on
 the current code. The variable-matrix statement of WD4 is a route from
 convergence to a certificate for the loss with the limiting code held fixed.
-The trajectory, conjecture and mod-4 check are in
+The proof writes the run as gradient descent on the penalized joint loss, which is
+real-analytic with compact sublevel sets. The Łojasiewicz small-step theorem gives
+convergence. WD4 with the moving field gives the certificate, and nonemptiness of `Ω`
+is not needed. The trajectory, theorem and mod-4 check are in
 [`JointAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/JointAnswerCode.lean).
 
 ### From the joint code to Capri Micro

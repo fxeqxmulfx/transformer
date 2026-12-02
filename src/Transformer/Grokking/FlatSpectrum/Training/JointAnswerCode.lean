@@ -1,7 +1,8 @@
 module
 
-public import Transformer.Grokking.FlatSpectrum.Training.NuclearMin
-public import Transformer.Grokking.FlatSpectrum.Training.AnswerCode
+public import Transformer.Grokking.FlatSpectrum.Training.JointStep
+public import Transformer.Grokking.FlatSpectrum.Training.MovingGradient
+public import Transformer.Grokking.FlatSpectrum.Training.Sublevel
 
 /-!
 # Full-gradient training with a learned answer code
@@ -9,74 +10,39 @@ public import Transformer.Grokking.FlatSpectrum.Training.AnswerCode
 Source: `review/flat_spectrum.md`, *Joint full-gradient training of an answer code*.
 The product `U Vᴴ` gives one complex feature per input pair. Each class has a
 trainable complex readout. A full-batch step updates both factors and the readout
-from the same state. The conjecture relates the limiting product to the nuclear
-objective with the limiting readout held fixed.
+from the same state. For small steps the run converges, and the limiting product
+minimizes the nuclear objective with the limiting readout held fixed
+(`jointGradientDescent_nuclearMin`).
+
+The run is gradient descent on one function of the factors and the code
+(`jointCodeRun_eq_iterate`). That function is real-analytic with compact sublevel sets, so the
+Łojasiewicz theorem of `Transformer.Landscape.SaddleAvoidance` makes every small step converge.
+On the compact sublevel set of the start the field `|S|⁻¹ ceGrad` is bounded, so small steps
+keep the lifted step matrices positive definite. The variable-matrix form of WD4
+(`isNuclearMin_of_tendsto_of_moving`) then gives the certificate at the limiting code.
 -/
 
 @[expose] public section
 
 namespace Transformer.Grokking.FlatSpectrum.Training
 
-open Matrix Filter Topology
+open Matrix Filter Topology MeasureTheory
+open Transformer.Landscape.SaddleAvoidance (gradientStep)
 open Geometry (probability)
 
 variable {m n k C : Type*} [Fintype m] [Fintype n] [Fintype k] [Fintype C]
   [DecidableEq m] [DecidableEq n] [DecidableEq C]
 
-/-- A class probe reads the product at one observed cell with the current answer code. -/
-def codedProbe (code : C → ℂ) (cell : m × n) (q : C) : Matrix m n ℂ :=
-  Matrix.single cell.1 cell.2 (code q)
-
-/-- Mean cross-entropy of the logits `Re(conj(code q) * X a b)` on the observed cells. -/
-noncomputable def codedCrossEntropy (observed : Finset (m × n)) (label : m × n → C)
-    (code : C → ℂ) (X : Matrix m n ℂ) : ℝ :=
-  ceLoss (fun cell : observed => codedProbe code cell.val) (fun cell => label cell.val) X /
-    observed.card
-
-omit [DecidableEq C] in
-/-- The coded loss reads only the observed cells, as required by XE7 in
-`review/flat_spectrum.md`. -/
-theorem codedCrossEntropy_eq_of_seen (observed : Finset (m × n)) (label : m × n → C)
-    (code : C → ℂ) (X Y : Matrix m n ℂ)
-    (h : ∀ cell ∈ observed, X cell.1 cell.2 = Y cell.1 cell.2) :
-    codedCrossEntropy observed label code X = codedCrossEntropy observed label code Y := by
-  have hlogits (cell : observed) (q : C) :
-      pairing (codedProbe code cell.val q) X = pairing (codedProbe code cell.val q) Y := by
-    simp only [codedProbe, pairing_single, h cell.val cell.property]
-  simp only [codedCrossEntropy, ceLoss, hlogits]
-
-/-- The full-batch derivative in the answer code, with the product held fixed. -/
-noncomputable def answerCodeGradient (observed : Finset (m × n)) (label : m × n → C)
-    (code : C → ℂ) (X : Matrix m n ℂ) (q : C) : ℂ :=
-  (observed.card : ℝ)⁻¹ • ∑ cell ∈ observed,
-    (probability (fun c => pairing (codedProbe code cell c) X) q -
-      (if label cell = q then 1 else 0)) • X cell.1 cell.2
-
-/-- Simultaneous full-gradient step on the mean cross-entropy with squared-norm
-penalties `lam / 2` on the factors and `mu / 2` on the code. -/
-noncomputable def jointCodeStep (observed : Finset (m × n)) (label : m × n → C)
-    (lam mu η : ℝ) (state : (Matrix m k ℂ × Matrix n k ℂ) × (C → ℂ)) :
-    (Matrix m k ℂ × Matrix n k ℂ) × (C → ℂ) :=
-  let (factors, code) := state
-  let product := factors.1 * factors.2ᴴ
-  let probes := fun cell : observed => codedProbe code cell.val
-  (decayStep (fun X => (observed.card : ℝ)⁻¹ • ceGrad probes (fun cell => label cell.val) X)
-      η lam factors,
-    fun q => code q - η • (answerCodeGradient observed label code product q + mu • code q))
-
-/-- The joint full-batch trajectory from the supplied factors and answer code. -/
-noncomputable def jointCodeRun (observed : Finset (m × n)) (label : m × n → C)
-    (lam mu η : ℝ) (U₀ : Matrix m k ℂ) (V₀ : Matrix n k ℂ) (code₀ : C → ℂ) (t : ℕ) :
-    (Matrix m k ℂ × Matrix n k ℂ) × (C → ℂ) :=
-  (jointCodeStep observed label lam mu η)^[t] ((U₀, V₀), code₀)
-
 /-- **Joint full-gradient training of an answer code** (`review/flat_spectrum.md`,
 WD4 and XE7, proposed extension). With positive penalties and a full-row-rank
 initial stack, all sufficiently small positive steps yield a convergent run.
 The limiting product minimizes the nuclear-penalized observed loss for the
-limiting code. -/
+limiting code.
+
+The source also assumes that `Ω` is nonempty. The proof does not use it: with no observed
+cell the loss is zero and the run is plain weight decay. So that hypothesis is dropped. -/
 theorem jointGradientDescent_nuclearMin
-    {observed : Finset (m × n)} (ho : observed.Nonempty) (label : m × n → C)
+    {observed : Finset (m × n)} (label : m × n → C)
     {lam mu : ℝ} (hlam : 0 < lam) (hmu : 0 < mu)
     {U₀ : Matrix m k ℂ} {V₀ : Matrix n k ℂ} (code₀ : C → ℂ)
     (hstart : Function.Surjective (stack U₀ V₀).mulVec) :
@@ -84,7 +50,67 @@ theorem jointGradientDescent_nuclearMin
       ∃ (U : Matrix m k ℂ) (V : Matrix n k ℂ) (code : C → ℂ),
         Tendsto (jointCodeRun observed label lam mu η U₀ V₀ code₀) atTop (𝓝 ((U, V), code)) ∧
           IsNuclearMin (codedCrossEntropy observed label code) lam (U * Vᴴ) := by
-  sorry
+  set F := jointLoss (k := k) observed label lam mu
+  set x₀ : JointSpace m n k C := jointFlatten ((U₀, V₀), code₀)
+  have hf : AnalyticOnNhd ℝ F Set.univ := fun x _ => analyticAt_jointLoss observed label lam mu x
+  have hK : IsCompact {x | F x ≤ F x₀} := isCompact_setOf_jointLoss_le observed label hlam hmu _
+  obtain ⟨η₁, hη₁, h1⟩ :=
+    Landscape.SaddleAvoidance.exists_pos_measure_sublevel_tendsto_strictSaddle_eq_zero volume
+      hf.contDiff hK
+  obtain ⟨η₂, hη₂, h2⟩ := Landscape.SaddleAvoidance.exists_pos_tendsto_of_mapsTo hf.contDiff hK
+    fun z _ _ => Landscape.SaddleAvoidance.exists_isLojasiewiczAt_of_analyticOnNhd hf z
+  let G : (C → ℂ) → Matrix m n ℂ → Matrix m n ℂ := fun code X => (observed.card : ℝ)⁻¹ •
+    ceGrad (fun cell : observed => codedProbe code cell.val) (fun cell => label cell.val) X
+  have hG : Continuous fun y : (C → ℂ) × Matrix m n ℂ => G y.1 y.2 := by
+    have hGeq : (fun y : (C → ℂ) × Matrix m n ℂ => G y.1 y.2) =
+        fun y => offsetGradient observed label y.1 0 y.2 :=
+      funext fun y => ceGrad_eq_offsetGradient observed label y.1 y.2
+    have hin : Continuous fun y : (C → ℂ) × Matrix m n ℂ =>
+        ((y.1, (0 : m × n → C → ℝ), y.2) : (C → ℂ) × (m × n → C → ℝ) × Matrix m n ℂ) :=
+      continuous_fst.prodMk (continuous_const.prodMk continuous_snd)
+    rw [hGeq]
+    have h := (continuous_offsetGradient observed label).comp hin
+    exact h
+  have hstate : Continuous fun x : JointSpace m n k C =>
+      ((jointParts x).2, (jointParts x).1.1 * (jointParts x).1.2ᴴ) :=
+    continuous_jointParts.snd.prodMk (continuous_mul_conjTranspose.comp continuous_jointParts.fst)
+  have hcG : Continuous fun x : JointSpace m n k C =>
+      frobeniusSq (G (jointParts x).2 ((jointParts x).1.1 * (jointParts x).1.2ᴴ)) := by
+    have h := continuous_frobeniusSq.comp (hG.comp hstate)
+    exact h
+  obtain ⟨M, hM⟩ := hK.exists_bound_of_continuousOn hcG.continuousOn
+  refine ⟨min (min η₁ η₂) (1 / (lam + (|M| + 1) + 1)),
+    lt_min (lt_min hη₁ hη₂) (by positivity), fun η hη => ?_⟩
+  obtain ⟨hη0, hlt⟩ := hη
+  have hlt1 : η < η₁ := hlt.trans_le ((min_le_left _ _).trans (min_le_left _ _))
+  have hlt2 : η < η₂ := hlt.trans_le ((min_le_left _ _).trans (min_le_right _ _))
+  have hlt3 := hlt.trans_le (min_le_right _ _)
+  rw [lt_div_iff₀ (by positivity)] at hlt3
+  have hmap := (h1 η hη0 hlt1).1
+  have hx₀K : x₀ ∈ {x | F x ≤ F x₀} := le_refl (F x₀)
+  obtain ⟨w, -, -, hw⟩ := h2 η hη0 hlt2 hmap x₀ hx₀K
+  have hrun (t : ℕ) : jointCodeRun observed label lam mu η U₀ V₀ code₀ t =
+      jointParts ((gradientStep F η)^[t] x₀) := jointCodeRun_eq_iterate _ _ _ _ _ _ _ _ t
+  have hlim : Tendsto (jointCodeRun observed label lam mu η U₀ V₀ code₀) atTop
+      (𝓝 (jointParts w)) := by
+    rw [funext hrun]
+    exact (continuous_jointParts.tendsto w).comp hw
+  refine ⟨(jointParts w).1.1, (jointParts w).1.2, (jointParts w).2, hlim, ?_⟩
+  refine isNuclearMin_of_tendsto_of_moving (G := G)
+    (p := fun t => (jointCodeRun observed label lam mu η U₀ V₀ code₀ t).2)
+    (W := fun t => (jointCodeRun observed label lam mu η U₀ V₀ code₀ t).1)
+    (fun X Y => codedCrossEntropy_first_order observed label _ X Y) hG.continuousAt hη0 hlam.le
+    (fun t => by simp only [jointCodeRun, Function.iterate_succ_apply']; rfl) hstart
+    (fun t => ?_) ((continuous_snd.tendsto _).comp hlim) ((continuous_fst.tendsto _).comp hlim)
+  have hMt := hM _ (hmap.iterate t hx₀K)
+  rw [Real.norm_eq_abs, ← hrun] at hMt
+  refine one_sub_smul_lift_posDef (g := |M| + 1) hη0.le (by positivity) ?_ ?_
+  · nlinarith [le_abs_self (frobeniusSq (G (jointCodeRun observed label lam mu η U₀ V₀ code₀ t).2
+      ((jointCodeRun observed label lam mu η U₀ V₀ code₀ t).1.1 *
+        (jointCodeRun observed label lam mu η U₀ V₀ code₀ t).1.2ᴴ))), le_abs_self M,
+      abs_nonneg M]
+  · rw [abs_of_pos hlam]
+    nlinarith [abs_nonneg M]
 
 private def modFourObservations : Finset (Fin 4 × Fin 4) :=
   {(0, 0), (1, 1), (2, 2), (3, 3), (0, 1), (1, 2), (2, 3), (3, 0)}
@@ -119,13 +145,10 @@ example (code : Fin 4 → ℂ) :
   have heq : ((0, 2) : Fin 4 × Fin 4) = cell := Prod.ext ha hb
   exact hhidden (heq.symm ▸ hcell)
 
-/-- The two observed diagonals of addition mod four satisfy the conjecture's
-hypotheses with unit penalties and an initially zero code. -/
-example :
-    let code : Fin 4 → ℂ := 0
-    (1 : ℝ) > 0 ∧ (1 : ℝ) > 0 ∧ modFourObservations.Nonempty ∧
-      Function.Surjective (stack modFourLeft modFourRight).mulVec ∧ code = 0 :=
-  ⟨one_pos, one_pos, by decide, modFourStart_surjective, rfl⟩
+/-- The two observed diagonals of addition mod four, unit penalties and a zero initial code
+satisfy the hypotheses of the theorem. -/
+example := jointGradientDescent_nuclearMin (observed := modFourObservations) modFourLabel
+  one_pos one_pos (0 : Fin 4 → ℂ) modFourStart_surjective
 
 /-- The diagonal of the initial product contributes to the code gradient.
 Its labels are even, twice for each even class. The other observed diagonal

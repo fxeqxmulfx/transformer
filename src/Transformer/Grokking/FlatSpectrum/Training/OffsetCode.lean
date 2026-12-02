@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Grokking.FlatSpectrum.Training.JointAnswerCode
+public import Transformer.Grokking.FlatSpectrum.Training.CodedLoss
 public import Transformer.Grokking.FlatSpectrum.Training.Logits
 public import Transformer.Grokking.FlatSpectrum.Training.CrossEntropyBounds
 

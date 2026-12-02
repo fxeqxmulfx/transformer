@@ -56,6 +56,11 @@ public import Transformer.Grokking.FlatSpectrum.Training.MeanLoss
 public import Transformer.Grokking.FlatSpectrum.Training.Subsequence
 public import Transformer.Grokking.FlatSpectrum.Training.FactorSign
 public import Transformer.Grokking.FlatSpectrum.Training.NuclearMin
+public import Transformer.Grokking.FlatSpectrum.Training.CodedLoss
+public import Transformer.Grokking.FlatSpectrum.Training.JointSpace
+public import Transformer.Grokking.FlatSpectrum.Training.JointLoss
+public import Transformer.Grokking.FlatSpectrum.Training.JointGradient
+public import Transformer.Grokking.FlatSpectrum.Training.JointStep
 public import Transformer.Grokking.FlatSpectrum.Training.JointAnswerCode
 public import Transformer.Grokking.FlatSpectrum.Training.TiedAnswerCode
 public import Transformer.Grokking.FlatSpectrum.Training.MovingGradient
