@@ -69371,7 +69371,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 ### `Transformer.Rotate90.CapriMicro`
 
-**[Transformer.Rotate90.CapriMicro.AddNuclearGap](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean)** — 68 lines
+**[Transformer.Rotate90.CapriMicro.AddNuclearGap](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean)** — 75 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -69380,7 +69380,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`additionObserved`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L41) | def |  |
 | [`additionCode`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L46) | def |  |
 | [`additionFeature`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L50) | def |  |
-| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L57) | theorem | sorry |
+| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L59) | theorem | sorry |
 
 **[Transformer.Rotate90.CapriMicro.BlockAdjoint](src/Transformer/Rotate90/CapriMicro/BlockAdjoint.lean)** — 120 lines
 
@@ -77655,7 +77655,7 @@ Everything the build cannot vouch for, in one place.
 | [`clusters_or_stalls_from_gaussian`](src/Transformer/Normalization/Clustering.lean#L98) | theorem | `Transformer.Normalization.Clustering` |
 | [`ext_circle_isFinitelyAtomic`](src/Transformer/Perceptron/GeneralAtomicity.lean#L57) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
 | [`ext_any_d_measure_support_eq_zero`](src/Transformer/Perceptron/GeneralAtomicity.lean#L152) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
-| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L57) | theorem | `Transformer.Rotate90.CapriMicro.AddNuclearGap` |
+| [`addition_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/AddNuclearGap.lean#L59) | theorem | `Transformer.Rotate90.CapriMicro.AddNuclearGap` |
 | [`oneBlock_modFour_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L77) | theorem | `Transformer.Rotate90.CapriMicro.BlockMargins` |
 | [`residualRun_nuclearMin_of_tendsto`](src/Transformer/Rotate90/CapriMicro/FactorizedResidual.lean#L97) | theorem | `Transformer.Rotate90.CapriMicro.FactorizedResidual` |
 | [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.SiLU.FirstHit` |

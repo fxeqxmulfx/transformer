@@ -5522,15 +5522,19 @@ code and the backbone are fixed only when comparing competitors at a limit.
    cells and at most one unit of nuclear-norm excess over any matrix
    matching its own observed values. These are explicit initial budgets
    for the conjecture. The character is an evaluation probe and the
-   training loss uses the original class labels.
+   training loss uses the original class labels. At the same endpoint,
+   require a uniform margin `γ > 0` on all held-out cells. The native logit
+   of the correct sum must exceed every competing logit by at least `γ`.
 
    Before attempting the trajectory certificate, search smaller mask-675
    models by varying the even residual width `W`, depth `D` and FFN width
-   `H`. Use the same seed, split, full-gradient update and two unit error
-   budgets. The number of trainable scalars is `97 W + 2 D W H`. Record
-   the search grid, the results for smaller candidates, and each passing
-   run's step size, decay and number of full-gradient steps. Estimate
-   nuclear excess using a dual lower bound for the best completion.
+   `H`. Use the same seed, split, full-gradient update, unit error budgets
+   and positive held-out margin requirement. The number of trainable
+   scalars is `97 W + 2 D W H`. Record the search grid, the results for
+   smaller candidates, and each passing run's step size, decay and
+   number of full-gradient steps. Record the minimum held-out logit margin
+   at the checkpoint used for both spectral checks. Estimate nuclear
+   excess using a dual lower bound for the best completion.
    Choose the smallest passing parameter count in the tested grid, using
    fewer steps to break ties, and use those dimensions for the first Lean
    certificate. W128/D16/FFN512 is the current statement's reference

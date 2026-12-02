@@ -50,19 +50,26 @@ noncomputable def additionCode (q : Token) : ℂ :=
 noncomputable def additionFeature (w : Weights pairs ffnWidth depth) : Matrix Token Token ℂ :=
   fun a b => ∑ q : Token, softmaxValue (CapriNorm.logits w a b) q • additionCode q
 
-/-- **A finite pure-Capri endpoint with small fit and nuclear excess**
+/-- **A finite pure-Capri endpoint with spectral bounds and a held-out margin**
 (`review/flat_spectrum.md`, stage 5). For the W128/D16/FFN512 initializer at
 seed 11, seek a positive decay, a constant positive step and a positive
-number of full passes. Both error budgets are fixed at one. -/
+number of full passes. At the same endpoint, both spectral error budgets
+are at most one and every held-out correct logit has a uniform positive
+margin over its competitors. -/
 theorem addition_fullGradient_nuclearGap :
     ∃ (decay η : ℝ) (t : ℕ), 0 < decay ∧ 0 < η ∧ 0 < t ∧
       let w := fullGradientRun additionObserved (fun cell => cell.1 + cell.2)
         decay η (initialWeights 64 512 16 11) t
       let X := additionFeature w
       (∑ cell ∈ additionObserved, ‖X cell.1 cell.2 - additionCode (cell.1 + cell.2)‖ ^ 2) ≤ 1 ∧
-        ∀ Y : Matrix Token Token ℂ,
+        (∀ Y : Matrix Token Token ℂ,
           (∀ cell ∈ additionObserved, Y cell.1 cell.2 = X cell.1 cell.2) →
-            nuclearNorm X ≤ nuclearNorm Y + 1 := by
+            nuclearNorm X ≤ nuclearNorm Y + 1) ∧
+        ∃ margin > 0,
+          ∀ cell : Token × Token, cell ∉ additionObserved →
+            ∀ q : Token, q ≠ cell.1 + cell.2 →
+              margin ≤ CapriNorm.logits w cell.1 cell.2 (cell.1 + cell.2) -
+                CapriNorm.logits w cell.1 cell.2 q := by
   sorry
 
 end Transformer.Rotate90.CapriMicro
