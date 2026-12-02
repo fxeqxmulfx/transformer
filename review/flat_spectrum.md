@@ -6083,6 +6083,35 @@ All logits agree at corresponding checkpoints, so the two spectral
 budgets and the held-out margin are identical in both units.
 [Lean trajectory equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)
 
+#### Rank-one recovery certificate at an AdamW limit
+
+Can the positive held-out gap be certified by the recovered division code?
+Keep the exact continuation and the two unit budgets from the limit conjecture.
+Theorem G identifies the ideal phase table on suitable observations. QR3
+suggests controlling the signed error needed by each score contrast.
+
+Use two probes on the network's softmax distribution. The first averages the
+fixed injective character. The second averages the principal character, so its
+value is the probability of a nonzero answer. Each ideal probe table factors
+by numerator and denominator, including the zero numerator. The second probe
+distinguishes zero answers from cancellation among nonzero phases.
+
+For each held-out cell and wrong class, find an affine function of the two
+probes. On every individual answer code its value must be at most one for
+the correct class, minus one for that wrong class, and zero otherwise.
+Averaging over the softmax distribution bounds the function by the actual
+probability gap. The function's decrease from the ideal entries to the
+recovered entries must be smaller than its value on the ideal entries.
+Then the probability gap is positive. Softmax preserves logit
+order, and finiteness gives a common positive logit margin.
+
+The open task is to certify these signed errors at one limit of the exact
+seed-17 continuation. The training code error and nuclear excess are both
+aggregate budgets. A single missing entry can consume such a budget while
+changing the predicted class, so the certificate asks for separate bounds
+on the held-out contrasts.
+[Lean conjecture](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWRankOneMargin.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay

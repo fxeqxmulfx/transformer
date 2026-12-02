@@ -47,6 +47,7 @@ public import Transformer.Rotate90.CapriMicro.BlockMargins
 public import Transformer.Rotate90.CapriMicro.FactorizedResidual
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearGap
 public import Transformer.Rotate90.CapriMicro.DivisionAdamW
+public import Transformer.Rotate90.CapriMicro.DivisionAdamWRankOneMargin
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWStability
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWReachability
 public import Transformer.Rotate90.CapriMicro.DivisionLossBounds
