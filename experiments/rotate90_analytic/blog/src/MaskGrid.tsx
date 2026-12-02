@@ -38,6 +38,10 @@ function GraphPair({ split = false, children }: { split?: boolean; children: Rea
   return <div className={split ? "mask-fork mask-fork-split" : "mask-fork"}>{children}</div>;
 }
 
+function GraphMaskId({ bits }: { bits: number }) {
+  return <span className="mask-graph-id" aria-hidden="true">Mask ID <strong>{bits}</strong></span>;
+}
+
 function ModelGraph({ bits, depth, send }: {
   bits: number;
   depth: SweepDepth;
@@ -63,7 +67,10 @@ function ModelGraph({ bits, depth, send }: {
   return (
     <div className="mask-graph" role="group" aria-label="Model data flow">
       <section className="mask-stage" aria-label="Model input">
-        <div className="mask-stage-head"><h3>Model input</h3></div>
+        <div className="mask-stage-head">
+          <h3>Model input</h3>
+          <GraphMaskId bits={bits} />
+        </div>
         <GraphPair>
           <div className="mask-lane">
             <Operation dimensions={channels}>Numerator E[a]</Operation>
@@ -115,6 +122,7 @@ function ModelGraph({ bits, depth, send }: {
           </div>
           <div className="mask-lane">
             {norm(skipNorm, `Skip before addition · ${width}`)}
+            <GraphMaskId bits={bits} />
           </div>
         </GraphPair>
         <div className="mask-chain">
@@ -123,7 +131,10 @@ function ModelGraph({ bits, depth, send }: {
         </div>
       </section>
       <section className="mask-stage" aria-label="Readout">
-        <div className="mask-stage-head"><h3>Readout</h3></div>
+        <div className="mask-stage-head">
+          <h3>Readout</h3>
+          <GraphMaskId bits={bits} />
+        </div>
         <GraphPair>
           <div className="mask-lane">
             <Operation dimensions={channels}>Final state</Operation>

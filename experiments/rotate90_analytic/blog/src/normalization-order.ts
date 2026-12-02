@@ -26,7 +26,7 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T10:23:05Z",
+  updatedAt: "2026-12-02T10:32:37Z",
   minutes: 30,
   sections: [
     {
@@ -185,7 +185,8 @@ export const normalizationOrder: Article = {
       title: "Step 6. Should we normalize the logits?",
       paragraphs: [
         "Three answers score 2, 1 and 0. Divide the scores by 1.29 and the first answer still wins. What happens to its probability?",
-        "These scores are called logits. Bit 256 divides each logit zⱼ by d = √(r² + ε), where r is the RMS across all logits. The positive divisor keeps every comparison and tie. Softmax turns each new score into a weight e^(zⱼ/d) and divides by the total weight. The winning probability drops from 66.5% to 59.8%.",
+        "These scores are called logits. Bit 256 divides each logit zⱼ by d = √(r² + ε), where r is the RMS across all logits. In exact real arithmetic, the common positive divisor preserves strict comparisons and ties. Softmax turns each new score into a weight e^(zⱼ/d) and divides by the total weight. The winning probability drops from 66.5% to 59.8%.",
+        "The CUDA scorer multiplies by the reciprocal of the divisor in FP32 before finding the maximum. Two distinct scores can round to the same value in that multiplication.",
       ],
       residualComparison: "logits",
       closingParagraphs: [
@@ -194,7 +195,10 @@ export const normalizationOrder: Article = {
         "For all 97 classes, give token 0 the row 4e₁ and every other token zero. Use 32 zero-write blocks with all other RMSNorm sites off. Input 0 / 1 reaches the readout as 4e₁. Token 0 scores 16 and the rest score zero. The divisor √(256/97 + ε) exceeds 1. Token 0 still wins and its loss rises.",
         "More paired runs reach 100% with logit RMSNorm off at every tested depth. We leave it off.",
       ],
-      sources: [{ label: "Lean proof", href: leanLogits }],
+      sources: [
+        { label: "Lean proof in real arithmetic", href: leanLogits },
+        { label: "CUDA logit scaling and maximum", href: experimentSource + "/src/stacks/program.rs#L1583-L1614" },
+      ],
     },
     {
       title: "Step 7. Should we normalize the final state?",

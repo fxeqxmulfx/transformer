@@ -438,6 +438,7 @@ h1, h2, h3, p, figure { margin: 0; }
   padding-inline: .2rem;
 }
 .mask-stage-head h3 { font-size: .88rem; font-weight: 650; line-height: 1.15; }
+.mask-graph-id { display: none; }
 .mask-choices { display: flex; align-items: center; gap: .22rem; font-variant-numeric: tabular-nums; }
 .mask-choices button {
   min-width: 2.05rem;
@@ -566,6 +567,18 @@ h1, h2, h3, p, figure { margin: 0; }
 @media (max-width: 50rem) {
   .mask-grid { display: block; width: 100%; margin-inline: 0; transform: none; }
   .mask-selection { position: static; margin-bottom: .7rem; padding: .55rem .65rem; }
+  .mask-graph-id {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .35rem;
+    padding: .24rem .42rem;
+    border: 1px solid #597384;
+    border-radius: .25rem;
+    background: #192e3e;
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .mask-results ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
   .mask-results li { display: block; min-width: 0; padding: .15rem .2rem; }
   .mask-results li strong, .mask-results li small { display: block; }
