@@ -62,6 +62,9 @@ public import Transformer.Grokking.FlatSpectrum.Training.JointLoss
 public import Transformer.Grokking.FlatSpectrum.Training.JointGradient
 public import Transformer.Grokking.FlatSpectrum.Training.JointStep
 public import Transformer.Grokking.FlatSpectrum.Training.JointAnswerCode
+public import Transformer.Grokking.FlatSpectrum.Training.TiedCode
+public import Transformer.Grokking.FlatSpectrum.Training.TiedSpace
+public import Transformer.Grokking.FlatSpectrum.Training.TiedLoss
 public import Transformer.Grokking.FlatSpectrum.Training.TiedAnswerCode
 public import Transformer.Grokking.FlatSpectrum.Training.MovingGradient
 public import Transformer.Grokking.FlatSpectrum.Training.OffsetCode

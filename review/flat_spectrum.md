@@ -5488,9 +5488,11 @@ code and the backbone are fixed only when comparing competitors at a limit.
    `X = C vᴴ + U Vᴴ`. The gradient in `C` includes its two uses, with
    squared-norm coefficients `λ/2` from the factor penalty and `μ/2` from
    the code penalty. The free factors retain the lifted update of WD4.
-   The proposed limit theorem gives a nuclear minimum for `U Vᴴ` in the
-   loss translated by the limiting offset `C vᴴ`. The free initial stack
-   has full row rank.
+   For small steps the run converges, and the limit gives a nuclear minimum
+   for `U Vᴴ` in the loss translated by the limiting offset `C vᴴ`. The free
+   initial stack has full row rank. This is proved in Lean as
+   `tiedCodeGradientDescent_nuclearMin`: the tied model is a joint model with
+   factors `[C U]` and `[v V]`, so the proof of the untied case applies.
 2. **Check zero and four blocks on division mod 97.** With zero blocks each
    score is a sum of a row term and a column term. Use just the two
    operand values `1` and `96 = −1 mod 97`. The two diagonal pairs have
