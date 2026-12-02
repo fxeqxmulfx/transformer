@@ -26,8 +26,8 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T12:22:00Z",
-  minutes: 33,
+  updatedAt: "2026-12-02T12:43:00Z",
+  minutes: 35,
   sections: [
     {
       title: "TL;DR",
@@ -85,7 +85,7 @@ export const normalizationOrder: Article = {
         "The results beside the graph use a 36,864-row CSV snapshot of the width-32 ReLU sweep. The snapshot query reads the SQLite export and keeps one row per mask, seed, and depth. There are 4,096 masks for each of the nine seed and depth combinations.",
         "The sweep used seeds 11, 17 and 23 at depths 32, 64 and 128. It evaluated held-out accuracy every ten updates, up to 1,000. The forward pass used BF16 tensor-core products and the backward pass used FP32 products.",
         "A success is the first recorded evaluation at 100% accuracy on the held-out split used to compare masks. A run stops at that evaluation, at the update cap, or at an evaluation with nonfinite loss. The screening database records 398 runs that stopped on nonfinite loss.",
-        "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates. Each step keeps the setting with more perfect runs, however small the margin. The last section asks how many of those margins chance alone could produce.",
+        "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates. Steps 1–11 each keep the setting with more perfect runs, however small the margin; step 12 finds a tie and decides on cost. The last section asks how many of those margins chance alone could produce.",
         "As fewer masks remain, each new seed costs fewer runs, so we add seeds in three groups, each chosen before its runs. Seeds 29 and 31 join for step 10. Seeds 37, 41, 43, 47 and 53 join for step 11, and with them we have ten seeds. The twenty primes from 59 to 151 join for step 12.",
       ],
       maskGrid: true,
@@ -241,7 +241,9 @@ export const normalizationOrder: Article = {
         "At a fixed state h, the raw dot product ⟨h, E[q]⟩ is divided by √(RMS(E[q])² + ε). Each candidate now has its own divisor.",
         "The denominator row in the example is zero, so the state still points along the first axis. Tokens 0 and 2 have normalized first coordinates 2/√(2 + ε) and 3/√(9 + ε). The first is larger, since squaring and cross-multiplying gives 4(9 + ε) > 9(2 + ε). The state multiplies both by the same positive number. Token 0 now wins.",
         "With the default row (3, 3), the target probability falls from 9.87% to 6.94% even as token 0 becomes the winner. The two positive logits get smaller, and each of the 95 zero logits still contributes e⁰ = 1 to the softmax denominator. The linked Lean witness proves the change in predicted class in a separate 32-channel, 32-block example.",
-        "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. In the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties.",
+        "At 1,000 updates, normalized rows lead when the final-state norm is off. Raw rows lead when it's on. The figure beside this step counts the whole sweep, and there raw rows lead, 479 to 423. Is that just chance? Count only the pairs of runs that differ in this switch alone and in which exactly one run reaches 100%. If the switch did nothing, each such pair would be a coin flip. In the sweep, 381 pairs succeed only with raw rows and 325 only with normalized ones. A fair coin gives a split at least that uneven, in either direction, with probability 0.038.",
+        "Now the pool that decides this step, with steps 1–7 fixed. There normalized rows win 49 pairs to 19, a split with probability 0.0004. With the final-state norm on instead, raw rows lead 34 to 20, probability 0.076. So this reversal isn’t chance, unlike the ones we’ll meet in steps 9 and 11. Whether normalizing the rows helps depends on what else is switched on, and the sweep’s total mixes all of those settings.",
+        "At 10,000 updates with the final-state norm off, the counts are 123 with normalized rows and 118 with raw rows. That is a split of 21 pairs to 16, which chance explains easily. The difference is speed: in the 102 pairs where both reach 100%, normalized rows finish first 67 times, raw rows 34 times, and one pair ties. A fair coin splits the 101 untied pairs that unevenly with probability 0.0013.",
         "We enable the shared row norms. At the longer cutoff, mask 675 reaches 100% in all nine runs. Its raw-row partner, mask 544, reaches it in eight.",
       ],
       sources: [
@@ -261,7 +263,7 @@ export const normalizationOrder: Article = {
         "Give tokens 0 and 2 the rows (2, 0, …) and (0, 2, …), and every other token zero. Use input 0 / 1, then 31 zero writes and the block above. The scores are 4 and 2 with the switch off, or 4 and 2/d with it on. Since d² < 1/4, we have d < 1/2 and class 2 wins with the switch on.",
         "At 10,000 updates, the 16 masks left by steps 1–8 give the same split for FFN-input and pre-ReLU RMSNorm. For either switch, 65 of 72 runs reach 100% with it off and 58 of 72 with it on.",
         "In the full 1,000-update sweep, the FFN-input switch favors off by 32 perfect runs, and the pre-ReLU switch favors on by 10. We use the larger absolute gap to decide which switch to fix first. That puts FFN-input RMSNorm first.",
-        "You might notice that the pre-ReLU numbers disagree: on leads by 10 in the sweep, off leads by 7 at 10,000 updates. Does that call for an explanation? First ask whether chance alone would do it. Only the pairs where exactly one setting reaches 100% tell the two settings apart. If the switch did nothing, each such pair would be a coin flip. In the sweep, 270 pairs succeed only with the switch off and 280 only with it on. At 10,000 updates the split is 12 to 5. A fair coin gives splits at least that uneven, in either direction, with probability 0.70 and 0.14. So chance explains both gaps, and neither decides the pre-ReLU switch. It stays open until step 12.",
+        "You might notice that the pre-ReLU numbers disagree: on leads by 10 in the sweep, off leads by 7 at 10,000 updates. Does that call for an explanation? Count the one-sided pairs as in step 8. In the sweep, 270 pairs succeed only with the switch off and 280 only with it on. At 10,000 updates the split is 12 to 5. A fair coin gives splits at least that uneven, in either direction, with probability 0.70 and 0.14. So chance explains both gaps, and neither decides the pre-ReLU switch. It stays open until step 12.",
         "With normalized rows, the off and on counts by depth are 23 and 23 at 32, 22 and 20 at 64, and 20 and 15 at 128. With raw rows and steps 1–7 fixed, the totals are 58 off and 60 on. We leave FFN-input RMSNorm off with the normalized rows. On seeds 11, 17 and 23, 675 reaches 100% in nine of nine runs by 10,000 updates, and 679 with bit 4 on reaches it in eight.",
       ],
       sources: [
@@ -370,15 +372,18 @@ export const normalizationOrder: Article = {
       ],
     },
     {
-      title: "How much do steps 9–12 really decide?",
+      title: "How much do steps 7–12 really decide?",
       paragraphs: [
-        "Every step kept the setting with more perfect runs. Step 10 did so on a margin of 56 to 52. Before reading on, try to guess: if the operand-sum switch did nothing at all, how often would chance alone hand one side a margin like that?",
+        "Steps 1–11 each kept the setting with more perfect runs, and step 12, a tie, went to cost. Step 10 kept its setting on a margin of 56 to 52. Before reading on, try to guess: if the operand-sum switch did nothing at all, how often would chance alone hand one side a margin like that?",
         "Only the pairs where exactly one setting reaches 100% tell the settings apart. Step 10’s decision seeds have twelve such pairs: eight for off and four for on. If the switch did nothing, each pair would be a coin flip. Twelve flips split 8 to 4 or more unevenly, in either direction, with probability 0.39. This count of one-sided pairs is called a sign test, and that probability is its two-sided p-value.",
       ],
       table: {
-        caption: "Pairs at 10,000 updates in which exactly one setting reached 100%, and the probability of a split at least this uneven if the switch did nothing",
+        caption: "Pairs in which exactly one setting reached 100%, and the probability of a split at least this uneven if the switch did nothing. Rows from step 9 on use 10,000 updates.",
         headings: ["Comparison", "Only off reached 100%", "Only on reached 100%", "Probability"],
         rows: [
+          ["Step 7, final state (bit 64), 1,000 updates", "84", "34", "5·10⁻⁶"],
+          ["Step 8, embedding rows, final norm off, 1,000 updates", "19", "49", "0.0004"],
+          ["Step 8, the same pool at 10,000 updates", "16", "21", "0.51"],
           ["Step 9, FFN input (bit 4), seeds 11, 17, 23", "9", "2", "0.065"],
           ["Step 9, before ReLU (bit 16), left open", "12", "5", "0.14"],
           ["Step 10, operand sum (bit 2048), seeds 11 to 31", "8", "4", "0.39"],
@@ -389,12 +394,12 @@ export const normalizationOrder: Article = {
         ],
       },
       closingParagraphs: [
-        "None of these probabilities falls below 0.05, the usual line, and the splits that decided steps 10 and 11 sit far above it. Steps 9–11 are tie-breaks: the rule picked a side, and these runs would have allowed the other. Step 12 was a tie by its success count, and its one leaning measure, 43 to 31 for 691 on who finished first, has probability 0.20.",
-        "So capri-norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all is a question a few dozen seeds can’t answer.",
+        "Steps 7 and 8 clear chance easily. If those switches did nothing, splits like theirs would turn up about five times in a million and four times in ten thousand. Step 8’s pool stops separating on success by 10,000 updates, but its lead in speed holds. From step 9 on, no probability falls below 0.05, the usual line, and the splits that decided steps 10 and 11 sit far above it. Steps 9–11 are tie-breaks: the rule picked a side, and these runs would have allowed the other. Step 12 was a tie by its success count, and its one leaning measure, 43 to 31 for 691 on who finished first, has probability 0.20.",
+        "So capri-norm is best read as one of the sixteen masks that survive step 8, chosen among them by margins that chance could have tipped, and then by cost. Whether those sixteen differ at all, the seeds we ran don’t answer.",
       ],
       sources: [
-        { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/a0a3a74a915615983543938fb484d5b48a6f7dc6/experiments/rotate90_analytic/README.md#L1303-L1332" },
-        { label: "paired_splits.sh", href: "https://github.com/fxeqxmulfx/transformer/blob/a0a3a74a915615983543938fb484d5b48a6f7dc6/experiments/rotate90_analytic/paired_splits.sh" },
+        { label: "Paired splits and the command that counts them", href: "https://github.com/fxeqxmulfx/transformer/blob/f580200e0e92b916ebb6767418ff4c1c8deb6828/experiments/rotate90_analytic/README.md#L1303-L1343" },
+        { label: "paired_splits.sh", href: "https://github.com/fxeqxmulfx/transformer/blob/f580200e0e92b916ebb6767418ff4c1c8deb6828/experiments/rotate90_analytic/paired_splits.sh" },
       ],
     },
   ],
