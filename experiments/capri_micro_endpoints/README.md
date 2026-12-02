@@ -360,8 +360,7 @@ rounding, which the margins of the certificates cover. The first row of update 2
 of these changes:
 - a claim;
 - a certificate's `s`, by 0.1%;
-- a high bit of the first entry of `W`; a low bit passes, since the change stays within the
-  tolerance;
+- the scale `2^g` of a certificate's `W`, up or down by one step;
 - a row bound, by 1%;
 - `1/t` of the first layer, by 1%; an entry of its `n`, by `2⁻¹⁰`; an entry of a cotangent,
   by 1%.
@@ -462,6 +461,45 @@ The update's file is now 44.9 MB, 87 KB per row:
 Like the matrices before them, the vectors are taken as given. A certificate replaying the
 run would compute them in its forward and backward passes, which this benchmark does not
 time.
+
+**Coded by size and rounded against the exact residual, a certificate takes 28 words instead
+of 48.6, and the update's data 29 MB, 74 GB over the run.** One width per certificate spends
+the largest entry's bits on every entry of `W`. A width for each row does not help, since the
+rows have similar maxima, but the sizes vary widely within a row, so a code whose length grows
+with each entry's size does. An exponential-Golomb code is one: entry `u` with order `k`
+takes `2⌊log₂(⌊u/2^k⌋ + 1)⌋ + 1 + k` bits.
+
+The rounding was too careful too. The bound behind `g` holds for any matrix, and the exact
+residual stayed within 1.0% of the tolerance on average, 2.6% at most. `certify.rs` now keeps
+coarsening `W` while the exact residual, computed against the generator's matrix, stays within
+half the tolerance. That is 5.4 bits coarser on average.
+
+Bits per certificate on average over the update, for its stream after the word with `s`
+and `k'`:
+
+| Rounding of `W` | One width | A width per row | Exponential-Golomb, an order per row |
+| --- | ---: | ---: | ---: |
+| Within an eighth of the tolerance for any matrix | 3,042 | 3,083 | 2,390 |
+| Within a quarter by the exact residual | 2,439 | 2,480 | 1,906 |
+| Within half by the exact residual | 2,306 | 2,347 | 1,793 |
+
+At half the tolerance, putting the diagonal in a group of its own lowers 1,793 to 1,711.
+That is the code `Cert::words` writes: `g` in 7 bits, then the diagonal as one group, then
+the entries right of the diagonal, row by row, as one group each. A group is its order in
+5 bits and its entries in that code. For comparison, a Laplace distribution fitted to each
+row would need 2,025 bits, and one order for the whole certificate 1,807.
+
+The other half of the tolerance is room for the kernel's own rounding of the matrix. It
+needs much less. With `W` coarsened until the exact residuals reach up to 0.9 of the
+tolerance, all 512 rows of update 1,001 still pass: wherever a residual came near 0.9, the
+kernel's rounding took less than the remaining tenth.
+
+The kernel's work is unchanged: the elaborator decodes the stream into the same digits, and
+the 512 rows pass in 738 s. The export takes 101 s instead of 80, for the residuals. The
+update's file is now 28.9 MB. In row 0's 7,526 words:
+- norm certificates, 77%;
+- row bounds, 14%;
+- everything else, 9%.
 
 ## Reproduce
 

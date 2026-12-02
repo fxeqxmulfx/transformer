@@ -16,13 +16,60 @@ pub const F: i32 = 32;
 const MARGIN: f64 = 1.0 / 1024.0;
 /// ...and by at least this much: the kernel's matrices differ from these by its rounding.
 const FLOOR: f64 = 1.0 / 65536.0;
+/// The share of the tolerance that rounding `W` may take, by the exact residual for the generator's
+/// matrix; the rest is room for the kernel's own rounding of that matrix.
+const TARGET: f64 = 0.5;
 
 /// `‖M‖ ≤ s 2^-f`: `(s² − 2^(k+4)) I − MᵀM − WᵀW` lies within `2^k` of zero in every entry,
-/// in units of `2^(-2f)`, for the digits `w` of `W`, row by row.
+/// in units of `2^(-2f)`, for the digits `w` of `W`, row by row, all multiples of `2^g`.
 pub struct Cert {
     pub s: u64,
     pub k: u32,
+    pub g: u32,
     pub w: Vec<i64>,
+}
+
+/// A stream of bits, lowest first.
+#[derive(Default)]
+struct Bits {
+    words: Vec<u64>,
+    len: usize,
+}
+
+impl Bits {
+    fn push(&mut self, v: u64, bits: u32) {
+        for b in 0..bits {
+            if self.len.is_multiple_of(64) {
+                self.words.push(0);
+            }
+            self.words[self.len / 64] |= (v >> b & 1) << (self.len % 64);
+            self.len += 1;
+        }
+    }
+
+    /// `u` in the exponential-Golomb code of order `k`: with `q = ⌊u/2^k⌋ + 1` and
+    /// `m = ⌊log₂ q⌋`, `m` zeros and a one, then `q − 2^m` in `m` bits and `u mod 2^k` in `k`.
+    fn golomb(&mut self, u: u64, k: u32) {
+        let q = (u >> k) + 1;
+        let m = 63 - q.leading_zeros();
+        self.push(1 << m, m + 1);
+        self.push(q - (1 << m), m);
+        self.push(u, k);
+    }
+
+    /// The entries `us` in the order of exponential-Golomb code that takes the fewest bits, after
+    /// the order in 5 bits.
+    fn group(&mut self, us: &[u64]) {
+        let cost = |k: u32| us.iter().map(|&u| 2 * (63 - ((u >> k) + 1).leading_zeros()) + 1 + k).sum::<u32>();
+        let k = (0..32).min_by_key(|&k| cost(k)).unwrap();
+        self.push(k as u64, 5);
+        us.iter().for_each(|&u| self.golomb(u, k));
+    }
+}
+
+/// `x ↦ 2x` for `x ≥ 0` and `x ↦ −2x − 1` for `x < 0`.
+fn zigzag(x: i64) -> u64 {
+    if x >= 0 { 2 * x as u64 } else { (-2 * x - 1) as u64 }
 }
 
 impl Cert {
@@ -31,36 +78,33 @@ impl Cert {
         self.s as f64 / 2f64.powi(F)
     }
 
-    /// The certificate as the export writes it: the word `s + 2^57 k`, then a bit stream, lowest
-    /// bit first, padded to whole words: the width `B` of an entry in 6 bits, then the entries
-    /// `W_ij 2^-g` of the upper triangle, `i ≤ j`, row by row, each in `B` bits of two's
-    /// complement. The rest of `W` is zero, and `g = scale(s, k)`.
+    /// The certificate as the export writes it: the word `s + 2^57 k`, then a stream of bits,
+    /// lowest first, padded to whole words. The stream holds `g` in 7 bits; then the diagonal of
+    /// `W 2^-g`, which is positive, as one group; then for each row `i < 15` the entries right of
+    /// the diagonal, `2^-g W_ij` for `j > i`, mapped to `2x` or `−2x − 1` by sign, as a group. A
+    /// group is the order `k` of an exponential-Golomb code in 5 bits and its entries in that
+    /// code (`Bits::golomb`). The rest of `W` is zero.
     pub fn words(&self) -> Vec<u64> {
         let n = self.w.len().isqrt();
-        let g = scale(self.s, self.k);
-        assert!(self.s < 1 << 57 && self.k < 128, "s {} or k {} does not fit", self.s, self.k);
+        let g = self.g;
+        assert!(self.s < 1 << 57 && self.k < 128 && g < 128, "s {}, k {} or g {g} does not fit", self.s, self.k);
         assert!((0..n * n).all(|ij| (ij % n >= ij / n || self.w[ij] == 0) && self.w[ij] % (1 << g) == 0));
-        let entries: Vec<i64> = (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| self.w[i * n + j] >> g).collect();
-        let width = 1 + entries.iter().map(|e| 64 - e.unsigned_abs().leading_zeros()).max().unwrap_or(0);
-        assert!(width < 64);
-        let mut out = vec![0u64; (6 + entries.len() * width as usize).div_ceil(64)];
-        let mut pos = 0;
-        let mut push = |v: u64, bits: u32| {
-            for b in 0..bits {
-                out[pos / 64] |= (v >> b & 1) << (pos % 64);
-                pos += 1;
-            }
-        };
-        push(width as u64, 6);
-        entries.iter().for_each(|&e| push(e as u64, width));
-        [vec![self.s | (self.k as u64) << 57], out].concat()
+        let e = |i: usize, j: usize| self.w[i * n + j] >> g;
+        let mut bits = Bits::default();
+        bits.push(g as u64, 7);
+        assert!((0..n).all(|i| e(i, i) >= 0));
+        bits.group(&(0..n).map(|i| e(i, i) as u64).collect::<Vec<_>>());
+        for i in 0..n - 1 {
+            bits.group(&(i + 1..n).map(|j| zigzag(e(i, j))).collect::<Vec<_>>());
+        }
+        [vec![self.s | (self.k as u64) << 57], bits.words].concat()
     }
 }
 
-/// The scale `2^g` of the digits of `W`: `g = k − 6 − ⌈log₂ s⌉`, or 0. Rounding `W` to multiples
-/// of `2^g` moves each entry of `WᵀW` by at most `2^(g−1)` times the 1-norms of two columns of
-/// `W`, each at most `4 s ≤ 2^(⌈log₂ s⌉ + 2)`, plus `2^(2g+2)`: together at most `2^(k−3)`, an
-/// eighth of the tolerance.
+/// The scale `2^g` that keeps any matrix within an eighth of the tolerance: `g = k − 6 −
+/// ⌈log₂ s⌉`, or 0. Rounding `W` to multiples of `2^g` moves each entry of `WᵀW` by at most
+/// `2^(g−1)` times the 1-norms of two columns of `W`, each at most `4 s ≤ 2^(⌈log₂ s⌉ + 2)`,
+/// plus `2^(2g+2)`: together at most `2^(k−3)`. `certify` starts from it.
 pub fn scale(s: u64, k: u32) -> u32 {
     let log = 64 - (s - 1).leading_zeros();
     (k as i64 - 6 - log as i64).max(0) as u32
@@ -69,19 +113,28 @@ pub fn scale(s: u64, k: u32) -> u32 {
 /// The largest entry of `(s² − t) I − MᵀM − WᵀW`, in exact integers for the digits of `m`, as a
 /// share of the tolerance `2^k`.
 pub fn residual_share(m: &[f64], cert: &Cert) -> f64 {
-    let n = cert.w.len().isqrt();
-    let d: Vec<i128> = m.iter().map(|x| (x * 2f64.powi(F)).round() as i128).collect();
-    let (s, t) = (cert.s as i128, 1i128 << (cert.k + 4));
+    share(&digits(m), cert.s, cert.k, &cert.w)
+}
+
+/// The digits of a matrix.
+fn digits(m: &[f64]) -> Vec<i128> {
+    m.iter().map(|x| (x * 2f64.powi(F)).round() as i128).collect()
+}
+
+/// `residual_share` for the digits `d` of the matrix and `w` of `W`.
+fn share(d: &[i128], s: u64, k: u32, w: &[i64]) -> f64 {
+    let n = w.len().isqrt();
+    let (s, t) = (s as i128, 1i128 << (k + 4));
     let mut worst = 0i128;
     for i in 0..n {
         for j in 0..n {
-            let gram: i128 = (0..n).map(|r| d[r * n + i] * d[r * n + j] + cert.w[r * n + i] as i128 * cert.w[r * n + j] as i128).sum();
+            let gram: i128 =
+                (0..n).map(|r| d[r * n + i] * d[r * n + j] + w[r * n + i] as i128 * w[r * n + j] as i128).sum();
             worst = worst.max((if i == j { s * s - t } else { 0 } - gram).abs());
         }
     }
-    worst as f64 / 2f64.powi(cert.k as i32)
+    worst as f64 / 2f64.powi(k as i32)
 }
-
 
 /// The largest eigenvalue of a symmetric `n × n` matrix, by cyclic Jacobi rotations. They stop
 /// once the off-diagonal entries hold less than `10⁻¹²` of the norm, which moves no eigenvalue
@@ -135,8 +188,8 @@ fn cholesky_upper(c: &[f64], n: usize) -> Vec<f64> {
     (0..n * n).map(|ij| l[(ij % n) * n + ij / n]).collect()
 }
 
-/// A certificate for the `n × n` matrix `m`, row-major.
-pub fn certify(m: &[f64], n: usize) -> Cert {
+/// `s`, `k'` and the digits of `W` before rounding, for the `n × n` matrix `m`, row-major.
+fn factor(m: &[f64], n: usize) -> (u64, u32, Vec<f64>) {
     let mut g = vec![0.0; n * n];
     for i in 0..n {
         for j in 0..n {
@@ -151,11 +204,32 @@ pub fn certify(m: &[f64], n: usize) -> Cert {
     let k = gap.log2().floor() as i32 - 4;
     assert!(k >= 0, "gap {gap}");
     let t = 2f64.powi(k + 4);
-    let c: Vec<f64> = (0..n * n).map(|ij| if ij / n == ij % n { (s * s - t) / (sc * sc) } else { 0.0 } - g[ij]).collect();
-    let (s, k) = (s as u64, k as u32);
-    let unit = 2f64.powi(scale(s, k) as i32);
-    let w = cholesky_upper(&c, n).iter().map(|x| ((x * sc / unit).round() * unit) as i64).collect();
-    Cert { s, k, w }
+    let c: Vec<f64> =
+        (0..n * n).map(|ij| if ij / n == ij % n { (s * s - t) / (sc * sc) } else { 0.0 } - g[ij]).collect();
+    (s as u64, k as u32, cholesky_upper(&c, n).iter().map(|x| x * sc).collect())
+}
+
+/// The digits of `W`, rounded to multiples of `2^g`.
+fn quantize(w: &[f64], g: u32) -> Vec<i64> {
+    let unit = 2f64.powi(g as i32);
+    w.iter().map(|x| ((x / unit).round() * unit) as i64).collect()
+}
+
+/// A certificate for the `n × n` matrix `m`, row-major. Its `W` is rounded as coarsely as keeps
+/// the exact residual within `TARGET` of the tolerance, from `scale(s, k)` up.
+pub fn certify(m: &[f64], n: usize) -> Cert {
+    let (s, k, wf) = factor(m, n);
+    let d = digits(m);
+    let mut g = scale(s, k);
+    let mut w = quantize(&wf, g);
+    assert!(share(&d, s, k, &w) <= TARGET, "the guaranteed scale fails");
+    loop {
+        let coarser = quantize(&wf, g + 1);
+        if share(&d, s, k, &coarser) > TARGET {
+            return Cert { s, k, g, w };
+        }
+        (g, w) = (g + 1, coarser);
+    }
 }
 
 /// A bound `v 2^-f` on the norm of a row, with room for the kernel's rounding of a row whose
@@ -181,7 +255,7 @@ mod tests {
                 .collect();
             let cert = certify(&m, n);
             let share = residual_share(&m, &cert);
-            assert!(share <= 0.25, "{seed}: {share}");
+            assert!(share <= TARGET, "{seed}: {share}");
             let mut g = vec![0.0; n * n];
             (0..n * n).for_each(|ij| g[ij] = (0..n).map(|r| m[r * n + ij / n] * m[r * n + ij % n]).sum());
             let sigma = largest_eigenvalue(&g, n).sqrt();
@@ -190,22 +264,46 @@ mod tests {
             let words = cert.words();
             let (s, k) = (words[0] % (1 << 57), (words[0] >> 57) as u32);
             assert_eq!((s, k), (cert.s, cert.k));
-            let bit = |p: usize| (words[1 + p / 64] >> (p % 64) & 1) as i64;
-            let width = (0..6).map(|b| bit(b) << b).sum::<i64>() as usize;
-            let mut t = 0;
-            for i in 0..n {
-                for j in 0..n {
-                    let w = if j < i {
-                        0
-                    } else {
-                        let raw: i64 = (0..width).map(|b| bit(6 + width * t + b) << b).sum();
-                        t += 1;
-                        (if raw >= 1 << (width - 1) { raw - (1 << width) } else { raw }) << scale(s, k)
-                    };
-                    assert_eq!(w, cert.w[i * n + j], "{seed} ({i}, {j})");
+            let mut r = Reader { words: &words[1..], pos: 0 };
+            let g = r.take(7) as u32;
+            let mut w = vec![0i64; n * n];
+            let kd = r.take(5) as u32;
+            (0..n).for_each(|i| w[i * n + i] = (r.golomb(kd) as i64) << g);
+            for i in 0..n - 1 {
+                let kr = r.take(5) as u32;
+                for j in i + 1..n {
+                    let u = r.golomb(kr) as i64;
+                    w[i * n + j] = (if u % 2 == 0 { u / 2 } else { -(u + 1) / 2 }) << g;
                 }
             }
-            assert_eq!(words.len(), 1 + (6 + 136 * width).div_ceil(64));
+            assert_eq!(w, cert.w, "{seed}");
+            assert_eq!(words.len(), 1 + r.pos.div_ceil(64), "{seed}");
+        }
+    }
+
+    /// Reads a stream of bits as `Bits` writes it.
+    struct Reader<'a> {
+        words: &'a [u64],
+        pos: usize,
+    }
+
+    impl Reader<'_> {
+        fn take(&mut self, bits: u32) -> u64 {
+            let mut v = 0;
+            for b in 0..bits {
+                v |= (self.words[self.pos / 64] >> (self.pos % 64) & 1) << b;
+                self.pos += 1;
+            }
+            v
+        }
+
+        fn golomb(&mut self, k: u32) -> u64 {
+            let mut m = 0;
+            while self.take(1) == 0 {
+                m += 1;
+            }
+            let q = (1 << m) + self.take(m);
+            ((q - 1) << k) + self.take(k)
         }
     }
 }
