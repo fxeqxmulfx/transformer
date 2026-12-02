@@ -9,11 +9,15 @@ use std::io::{BufWriter, Write};
 use std::num::NonZeroU16;
 use std::path::Path;
 
+/// The seeds of the paired comparison, unless the command names others.
+pub(crate) const SEEDS: [u32; 3] = [11, 17, 23];
+
 pub(crate) fn run_initializations(
     width: usize,
     depth: NonZeroU16,
     table: &Path,
     trial: &Trial,
+    seeds: &[u32],
     names: &[String],
 ) -> Result<()> {
     let initializations = if names.is_empty() {
@@ -40,7 +44,7 @@ pub(crate) fn run_initializations(
     )?;
     out.flush()?;
     for init in initializations {
-        for seed in [11, 17, 23] {
+        for &seed in seeds {
             let weights = init.projected_weights(seed, width, usize::from(depth.get()))?;
             lab.gpu.restart(&weights)?;
             let outcome = lab.train_restarted(trial, seed, false, None)?;

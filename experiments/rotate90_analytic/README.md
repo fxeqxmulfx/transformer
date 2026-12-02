@@ -1849,6 +1849,29 @@ for depth in 4 8; do
 done
 ```
 
+`--seeds=SEED,...` after the trial replaces the three default seeds, so each
+seed and recipe can run in its own process. At width 32 the kernels are too
+small to fill the GPU: one depth-512 process kept a kernel running at all
+times but drew 32 W, with one CPU core busy launching about 19,000 kernels
+per update. Separate processes only time-slice the GPU, while the CUDA MPS
+daemon lets their kernels overlap. On the RTX 3050 Laptop GPU, two-epoch
+depth-512 probes took 6.2 s alone, and 3.0 and 2.6 s each with three and six
+processes under MPS. Their held-out curves were bit-identical to the single
+run. The MPS pipe directory must be short, because UNIX socket paths are
+limited to 108 bytes.
+
+```sh
+export CUDA_MPS_PIPE_DIRECTORY=/tmp/mps-pipe CUDA_MPS_LOG_DIRECTORY=/tmp/mps-log
+mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+nvidia-cuda-mps-control -d
+for seed in 11 17 23; do
+    "$bin" capri-micro-inits 32 512 "$out/w32-d512-he-normal-s$seed.csv" \
+        hold:10,300,0.1,0.0001,0.0001,0.9,0.98,1e-8 --seeds=$seed he-normal &
+done
+wait
+echo quit | nvidia-cuda-mps-control
+```
+
 #### Projected FFN at depth three on modular division
 
 The task predicts `q = a * b⁻¹ mod 97` from `a` and `b`, with `b != 0`.

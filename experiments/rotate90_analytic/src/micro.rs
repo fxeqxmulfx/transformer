@@ -8,7 +8,7 @@ use crate::data::{BATCH, HALF, P, Sampler, Split};
 use crate::engine::{Engine, projected_initial_in, projected_parameters_in};
 use crate::random::Random;
 use crate::{AdamW, Arm, Placement, Result};
-pub(crate) use initializations::run_initializations;
+pub(crate) use initializations::{SEEDS, run_initializations};
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
