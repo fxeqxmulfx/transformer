@@ -8,6 +8,7 @@ on:
       - 'experiments/rotate90_analytic/blog/**'
       - 'src/Transformer/Rotate90/Scale/**'
       - 'src/Transformer/Rotate90/CapriMicro/**'
+      - 'src/Transformer/Grokking/AdamW/**'
   workflow_dispatch:
 
 concurrency:
@@ -29,6 +30,7 @@ jobs:
             experiments/rotate90_analytic/blog
             src/Transformer/Rotate90/Scale
             src/Transformer/Rotate90/CapriMicro
+            src/Transformer/Grokking/AdamW
       - uses: actions/setup-node@v6
         with:
           node-version: 24
