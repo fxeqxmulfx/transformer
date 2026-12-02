@@ -100,7 +100,8 @@ function ModelGraph({ bits, depth, send }: {
             {norm(postReluNorm, "After ReLU")}
             <Operation dimensions={projection}>Down projection</Operation>
             {norm(downOutputNorm, "After Down, before scaling")}
-            <button className="mask-node mask-norm mask-gain" type="button" aria-pressed={!unitGain}
+            <button className="mask-node mask-norm mask-gain" type="button"
+              aria-label="Scale residual update" aria-pressed={!unitGain}
               onClick={() => send({ type: "toggle-mask-bit", bits: noResidualGain })}>
               <span>Scale by 1/√(2 × {depth})<small className="mask-dimensions">{channels}</small></span>
               <span className="mask-node-control"><code>{noResidualGain} {unitGain ? "on" : "off"}</code><i aria-hidden="true" /></span>

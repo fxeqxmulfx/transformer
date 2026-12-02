@@ -26,19 +26,17 @@ export const normalizationOrder: Article = {
   lead: "capri-norm is mask 675 of capri-micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T09:42:00Z",
+  updatedAt: "2026-12-02T09:49:43Z",
   minutes: 30,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "capri-norm is mask 675 of capri-micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
-        "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. Each variant ran at depths 32, 64 and 128 with seeds 11, 17 and 23, with held-out evaluation every ten updates. The sweep used BF16 tensor-core products in the forward pass and FP32 products in the backward pass.",
-        "Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We picked the best variant for each layout by counting perfect runs on those same nine seed and depth combinations. The best counts were 2 of 9 for Pre-Norm, 0 of 9 for Post-Norm, and 5 of 9 for Peri-Norm.",
+        "By 1,000 updates, capri-norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5.",
         "Masks 675 and 691 each reached 100% in 81 of 90 runs by 10,000 updates. The lower mean on shared successes went to 691 on the first ten seeds and to 675 on the twenty added seeds. We kept 675 because skipping RMSNorm before ReLU saves work in both CUDA passes. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",
       ],
       sources: [
-        { label: "Original screening protocol and commands", href: experimentSource + "/README.md#normalization-across-the-projected-ffn" },
         { label: "Lean proof of the capri-norm forward pass", href: leanCapriNorm },
       ],
     },
@@ -82,9 +80,18 @@ export const normalizationOrder: Article = {
       paragraphs: [
         "The graph opens on capri-norm at 64 layers. Follow both paths into Residual addition. The branch normalizes after ReLU and after Down, then scales the write. The skip carries the state straight to the sum. Toggle Before ReLU to see mask 691. The capri-norm button takes you back to 675.",
         "In the preset table, Pre-Norm normalizes the FFN input. Post-Norm normalizes the state after residual addition. Peri-Norm normalizes both the FFN input and the Down output before scaling.",
-        "A mask records which switches are on. The results beside the graph come from the original sweep, with three seeds at each of three depths and a cap of 1,000 updates. To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
+        "A mask records which switches are on. Each layout has twelve variants. Choose one of three stack settings (block norms only, add a final-state norm, or add both an operand-sum norm and a final-state norm), one of two embedding-row settings (raw or normalized), and one of two gains (depth scaling or unit gain). We chose each layout’s best variant by its count of perfect runs on the nine seed and depth combinations used in the TL;DR.",
+        "The results beside the graph use a 36,864-row CSV snapshot of the width-32 ReLU sweep. The snapshot query reads the SQLite export and keeps one row per mask, seed, and depth. There are 4,096 masks for each of the nine seed and depth combinations.",
+        "The sweep used seeds 11, 17 and 23 at depths 32, 64 and 128. It evaluated held-out accuracy every ten updates, up to 1,000. The forward pass used BF16 tensor-core products and the backward pass used FP32 products.",
+        "To test a switch, we pair runs with the same depth, seed, and other settings. Steps 1–6 look at every pair. The later steps narrow the comparison and give the retained masks up to 10,000 updates.",
       ],
       maskGrid: true,
+      sources: [
+        { label: "Width-32 ReLU sweep protocol", href: experimentSource + "/README.md#L950-L975" },
+        { label: "Sweep to SQLite export script", href: experimentSource + "/export_embedding_grid_db.sh" },
+        { label: "SQL query that produces the graph snapshot", href: experimentSource + "/blog/snapshot-embedding-grid.sh#L9-L17" },
+        { label: "Graph snapshot (CSV)", href: experimentSource + "/blog/src/embedding-grid.csv" },
+      ],
     },
     {
       title: "Step 1. Should we scale the residual update?",
