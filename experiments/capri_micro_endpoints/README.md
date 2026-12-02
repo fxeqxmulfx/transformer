@@ -150,17 +150,37 @@ code error of any scored step was 132.7 (η = 3, λ = 10⁻⁶).
 **The seed-11 run barely amplifies errors.** `growth 11 anneal:40,400,0.02,0.03 1e-14 100`
 runs it twice, the second time with every weight moved by `±10⁻¹⁴`. The weights are at most
 `2^14.0` times as far apart, near update 1,900, and `2^12.4` at update 4,000. A certified
-replay needs that many bits for the dynamics, not the 16 bits for each update that the
-capri-nano radius bound spends (see “What the precision of the certificate pays for” in
+replay needs that many bits for the dynamics, not the 25 bits for each update that the
+radius bound spends (below; see also “What the precision of the certificate pays for” in
 `experiments/capri_nano/README.md`).
 
 **Certification is out of reach here.** A Lean proof or refutation of either AdamW statement
-needs a certified exact-real replay of at least 2,550 updates. The capri-nano certificate of
-467 updates (`experiments/capri_nano`) started from 8,200 fractional bits, kept 63 GB of data
-and 83 GB of object files, and took 56 CPU-hours to check. Its two binary64 runs diverged by
-16.2 bits per update. If capri-micro's divergence grows at that rate, 2,550 updates need about
-41,000 starting bits, five times as many over five times as many updates, although the model has
-half the weights (3,600 against 7,200). This is an extrapolation, not a measurement.
+needs a certified exact-real replay of at least 2,550 updates. `radius 11
+anneal:40,400,0.02,0.03 50 4000` ports the radius bound of the capri-nano certificate to this
+block. It keeps one Euclidean radius for each embedding row and each `Up` and `Down` matrix,
+and follows the bound's first-order growth along the run. A test moves the weights 20 times
+at random within the radii; no group's gradient moves further than its bound, and the largest
+move reaches 0.5% of it. The bound grows by 17.5 to 20.3 bits per update to update 500, and
+by 23.9 to 26.7 between updates 1,000 and 2,550. That is 65,204 bits to update 2,550, or 25.6 per update, and 99,482 to update
+4,000. Capri-nano's grows by 16.2 per update. The difference is the least AdamW denominator.
+It falls from `3.5·10⁻³` at update 50 to `1.2·10⁻⁷` at update 2,550, near `ε = 10⁻⁸`, as
+the run trains long past zero loss; for capri-nano it stayed between `2^−16` and `2^−11`.
+
+| Update | Bits at this update | Bits so far | Least denominator |
+| ---: | ---: | ---: | ---: |
+| 50 | 18.9 | 942 | `3.5·10⁻³` |
+| 500 | 20.0 | 9,393 | `2.3·10⁻⁴` |
+| 1,000 | 25.3 | 20,948 | `1.5·10⁻⁵` |
+| 2,000 | 24.9 | 50,587 | `2.3·10⁻⁷` |
+| 2,550 | 25.0 | 65,204 | `1.2·10⁻⁷` |
+| 4,000 | 0 (rate 0) | 99,482 | `7.5·10⁻⁸` |
+
+The capri-nano certificate of 467 updates started from 8,200 fractional bits, kept 63 GB of
+data and 83 GB of object files, and took 56 CPU-hours to check. Scaling its generator to
+65,000 bits gives about 5 TB of data for capri-micro: its chunks stop at four rows above 22,500
+bits, so the data grow with the precision there. The object files would add as much again. Its
+linear time fit, 115 s plus 0.059 s per bit for each update, gives roughly 700 to 1,500
+CPU-hours. These are extrapolations, not measurements.
 
 ## Reproduce
 
@@ -176,6 +196,7 @@ WORKERS=20 cargo run --release -- search runs/search/w16-d4-ffn16-short.csv 11,1
       for wd in 0.01 0.03; do echo anneal:$1,$2,$lr,$wd; done; done; done)
 THREADS=4 cargo run --release -- gd runs/gd-eta3-wd0.000001 3 0.000001 60000 2000
 THREADS=8 cargo run --release -- growth 11 anneal:40,400,0.02,0.03 1e-14 100 > runs/growth-s11.csv
+THREADS=8 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 4000 > runs/radius-s11.csv
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

@@ -4,6 +4,7 @@
 
 mod data;
 mod model;
+mod radius;
 mod search;
 mod spectral;
 
@@ -203,6 +204,57 @@ fn growth(seed: u32, trial: &search::Trial, delta: f64, every: usize) -> Result<
     Ok(())
 }
 
+/// The first-order growth of the provable radius of `radius.rs` along a seed's AdamW run:
+/// bits per update every `every` updates, and the total at `until`.
+fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -> Result<()> {
+    let (train, _) = data::split(seed);
+    let rows = triples(&train);
+    let mut sampler = Sampler::new(seed, train.len());
+    let mut w = start(seed);
+    let (mut m, mut v) = (vec![0.0; w.len()], vec![0.0; w.len()]);
+    let (b1, b2, eps, decay) = (0.9f64, 0.98f64, 1e-8, trial.wd);
+    let n = radius::groups();
+    let (mut rw, mut rm, mut rs) = (vec![1.0; n], vec![0.0; n], vec![0.0; n]);
+    let mut total = 0.0;
+    println!("update,rate,log2_growth,total,least_denominator,forward");
+    for step in 1..=until {
+        let batch: Vec<_> = sampler.next().iter().map(|&i| rows[i]).collect();
+        let (bound, forward) = radius::gradient_radii(&w, &rw, &batch);
+        let (_, g) = model::gradient(&w, &batch, threads(), false);
+        let rate = trial.rate(step);
+        let (f1, f2) = (1.0 - b1.powi(step as i32), 1.0 - b2.powi(step as i32));
+        for k in 0..w.len() {
+            m[k] = b1 * m[k] + (1.0 - b1) * g[k];
+            v[k] = b2 * v[k] + (1.0 - b2) * g[k] * g[k];
+            w[k] = (1.0 - rate * decay) * w[k] - rate * (m[k] / f1) / ((v[k] / f2).sqrt() + eps);
+        }
+        let (mut least, mut dir) = (vec![f64::MAX; n], vec![0f64; n]);
+        for k in 0..w.len() {
+            let den = (v[k] / f2).sqrt() + eps;
+            let b = radius::group(k);
+            least[b] = least[b].min(den);
+            dir[b] = dir[b].max((m[k] / f1).abs() / den);
+        }
+        let before = rw.iter().cloned().fold(0f64, f64::max);
+        for b in 0..n {
+            let gb = bound[b] / batch.len() as f64;
+            rm[b] = b1 * rm[b] + (1.0 - b1) * gb;
+            rs[b] = (b2 * rs[b] * rs[b] + (1.0 - b2) * gb * gb).sqrt();
+            rw[b] = (1.0 - rate * decay) * rw[b] + rate * (rm[b] / f1 + dir[b] * rs[b] / f2.sqrt()) / least[b];
+        }
+        let after = rw.iter().cloned().fold(0f64, f64::max);
+        rw.iter_mut().chain(&mut rm).chain(&mut rs).for_each(|x| *x /= after);
+        let growth = (after / before).log2();
+        total += growth;
+        if step % every == 0 || step == until {
+            let low = least.iter().cloned().fold(f64::MAX, f64::min);
+            println!("{step},{rate:.5},{growth:.2},{total:.1},{low:.2e},{forward:.1}");
+        }
+    }
+    println!("total bits={total:.1} per update={:.2}", total / until as f64);
+    Ok(())
+}
+
 /// Full-batch gradient descent from the seed-17 draw: constant-rate steps on the mean loss of the
 /// observed half plus decay, as `DivisionNuclearGap.lean` stated it until 2026-12-02.
 fn gd(out: &str, eta: f64, decay: f64, steps: usize, every: usize) -> Result<()> {
@@ -282,6 +334,10 @@ fn main() -> Result<()> {
             let trial = search::Trial::parse(arg(2)?)?;
             growth(arg(1)?.parse()?, &trial, arg(3)?.parse()?, arg(4)?.parse()?)
         }
+        Some("radius") => {
+            let trial = search::Trial::parse(arg(2)?)?;
+            radius_growth(arg(1)?.parse()?, &trial, arg(3)?.parse()?, arg(4)?.parse()?)
+        }
         Some("gd") => gd(arg(1)?, arg(2)?.parse()?, arg(3)?.parse()?, arg(4)?.parse()?, arg(5)?.parse()?),
         Some("excess") => {
             let iterations = arg(1)?.parse()?;
@@ -294,7 +350,7 @@ fn main() -> Result<()> {
             let workers = std::env::var("WORKERS").ok().and_then(|t| t.parse().ok()).unwrap_or(20);
             search::search(arg(1)?, &seeds, &trials, workers)
         }
-        _ => Err("usage: adamw OUT SEED TRIAL | growth SEED TRIAL DELTA EVERY | gd OUT ETA DECAY STEPS EVERY | excess ITERATIONS RHO WEIGHTS... | search TABLE SEEDS TRIAL...".into()),
+        _ => Err("usage: adamw OUT SEED TRIAL | growth SEED TRIAL DELTA EVERY | radius SEED TRIAL EVERY UNTIL | gd OUT ETA DECAY STEPS EVERY | excess ITERATIONS RHO WEIGHTS... | search TABLE SEEDS TRIAL...".into()),
     }
 }
 
