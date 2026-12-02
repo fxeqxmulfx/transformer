@@ -11,6 +11,7 @@
 //! sources of the norm of its image times the source's bound. Only the triangle inequality over
 //! sources and over the two factors of each outer-product gradient is lost.
 
+use crate::certify::{self, Cert};
 use crate::model::{EPS, SHAPE, VOCAB, rows as normalized};
 use std::cell::Cell;
 use std::sync::Mutex;
@@ -176,6 +177,8 @@ struct Context {
     down: Vec<Mat>,
     r_up: Vec<f64>,
     r_down: Vec<f64>,
+    /// Certified norms (`certify.rs`) in place of the repeated squarings of `Mat::norm`.
+    certify: bool,
 }
 
 /// For checking the kernel benchmark in parts (`BOUND_DEBUG`): the readout source's bound, `ζ_q`,
@@ -194,6 +197,17 @@ struct Inputs {
     nx: f64,
     layers: Vec<LayerInputs>,
     debug: Debug,
+    certs: Certs,
+}
+
+/// With certified norms, what the kernel checks them against: for each source its norm
+/// certificates in the order the kernel needs them, and the bounds on the rows of `R̄ fx`,
+/// where `R̄ = R − 1pᵀR` and `SR = diag(p) R̄`; and the bounds on the rows of `R̄`.
+#[derive(Default)]
+struct Certs {
+    norms: Vec<Vec<Cert>>,
+    rows: Vec<Vec<u64>>,
+    rbar: Vec<u64>,
 }
 
 /// One row's contributions: the radii of the gradients of the matrices, and of the cotangents
@@ -206,6 +220,22 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     let sources = 2 + 4 * depth + 1;
     let (e_up, e_down, f_up, f_down, readout) =
         (|l: usize| 2 + 4 * l, |l: usize| 3 + 4 * l, |l: usize| 4 + 4 * l, |l: usize| 5 + 4 * l, sources - 1);
+    // Norms, each certified and recorded at its place in the kernel's order if `cx.certify`: for
+    // each layer `fx` and `fn`, then the last `fx`, then from the last layer `bd` and `bu`, then
+    // the last `bx`.
+    let mut slotted: Vec<Vec<(usize, Cert)>> = (0..sources).map(|_| vec![]).collect();
+    let mut norm = |m: &Mat, src: usize, slot: usize| -> f64 {
+        if !cx.certify {
+            return m.norm();
+        }
+        assert_eq!(m.r, m.c);
+        let c = certify::certify(&m.a, m.r);
+        let v = c.value();
+        slotted[src].push((slot, c));
+        v
+    };
+    let (fwd_slot, ro_slot) = (|l: usize, k: usize| 2 * l + k, 2 * depth);
+    let (bwd_slot, end_slot) = (|l: usize, k: usize| 2 * depth + 1 + 2 * (depth - 1 - l) + k, 4 * depth + 1);
     let mut x: Vec<f64> = (0..width).map(|i| row(a)[i]).collect();
     let rb = rot.apply(row(b));
     x.iter_mut().zip(&rb).for_each(|(x, v)| *x += v);
@@ -276,19 +306,45 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     let mut coef_row = vec![vec![0.0; sources]; VOCAB];
     let mut zeta_row = vec![0.0; VOCAB];
     let sr_mat = s.mul(&rm);
-    let srx: Vec<Option<Mat>> = fx.iter().map(|m| m.as_ref().map(|m| sr_mat.mul(m))).collect();
-    let fx_norm: Vec<f64> = fx.iter().map(|m| m.as_ref().map_or(0.0, |m| m.norm())).collect();
-    for q in 0..VOCAB {
+    let mut certs = Certs::default();
+    let fx_norm: Vec<f64> = (0..sources).map(|src| fx[src].as_ref().map_or(0.0, |m| norm(m, src, ro_slot))).collect();
+    if cx.certify {
+        // `SR = diag(p) R̄` with `R̄ = R − 1vᵀ` and `v = pᵀR`: the kernel bounds the rows of `R̄ fx`.
+        let v: Vec<f64> = (0..width).map(|j| (0..VOCAB).map(|q| p[q] * rm.a[q * width + j]).sum()).collect();
+        let rbar = Mat { r: VOCAB, c: width, a: rm.a.iter().enumerate().map(|(i, x)| x - v[i % width]).collect() };
+        let rbar_row = |q: usize| &rbar.a[q * width..(q + 1) * width];
+        certs.rows = vec![vec![]; sources];
         for src in 0..sources {
-            if let Some(sr) = &srx[src] {
-                let rowq = l2(&sr.a[q * sr.c..(q + 1) * sr.c]);
-                coef_row[q][src] += nx * rowq + res[q].abs() * fx_norm[src];
+            if let Some(m) = &fx[src] {
+                let z = rbar.mul(m);
+                for q in 0..VOCAB {
+                    let bound = certify::row_bound(&z.a[q * width..(q + 1) * width], l2(rbar_row(q)) * fx_norm[src]);
+                    certs.rows[src].push(bound);
+                    let rowq = p[q] * bound as f64 / 2f64.powi(certify::F);
+                    coef_row[q][src] += nx * rowq + res[q].abs() * fx_norm[src];
+                }
             }
         }
+        certs.rbar = (0..VOCAB).map(|q| certify::row_bound(rbar_row(q), 1.0)).collect();
+    } else {
+        let srx: Vec<Option<Mat>> = fx.iter().map(|m| m.as_ref().map(|m| sr_mat.mul(m))).collect();
+        for q in 0..VOCAB {
+            for src in 0..sources {
+                if let Some(sr) = &srx[src] {
+                    let rowq = l2(&sr.a[q * sr.c..(q + 1) * sr.c]);
+                    coef_row[q][src] += nx * rowq + res[q].abs() * fx_norm[src];
+                }
+            }
+        }
+    }
+    for q in 0..VOCAB {
         zeta_row[q] = nx * nx * (0..VOCAB).map(|k| s.a[q * VOCAB + k].abs() * cx.rho[k]).sum::<f64>();
     }
-    let ro_bound: f64 =
-        (0..VOCAB).map(|q| (l2(&rts.t().a[q * width..(q + 1) * width]) * nx + res[q].abs()) * cx.rho[q]).sum();
+    let ro_bound: f64 = if cx.certify {
+        (0..VOCAB).map(|q| (p[q] * certs.rbar[q] as f64 / 2f64.powi(certify::F) * nx + res[q].abs()) * cx.rho[q]).sum()
+    } else {
+        (0..VOCAB).map(|q| (l2(&rts.t().a[q * width..(q + 1) * width]) * nx + res[q].abs()) * cx.rho[q]).sum()
+    };
     // Backward.
     let mut dx = rm.t().apply(&res);
     let mut bx: Vec<Option<Mat>> = fx.iter().map(|m| m.as_ref().map(|m| k_mat.mul(m))).collect();
@@ -325,11 +381,11 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
         inputs[l] =
             Some((ly.keep.clone(), [ly.jt.clone(), ly.jtau.scale(g), qt.clone(), qtau.clone()], [nxl, nn, ndd, ndu]));
         for src in 0..sources {
-            let fwd_n = ly.fn_[src].as_ref().map_or(0.0, |m| m.norm());
-            let bwd_d = bd[src].as_ref().map_or(0.0, |m| m.norm());
+            let fwd_n = ly.fn_[src].as_ref().map_or(0.0, |m| norm(m, src, fwd_slot(l, 1)));
+            let bwd_d = bd[src].as_ref().map_or(0.0, |m| norm(m, src, bwd_slot(l, 0)));
             coef_down[l][src] += fwd_n * ndd + nn * bwd_d;
-            let fwd_x = ly.fx[src].as_ref().map_or(0.0, |m| m.norm());
-            let bwd_u = bu[src].as_ref().map_or(0.0, |m| m.norm());
+            let fwd_x = ly.fx[src].as_ref().map_or(0.0, |m| norm(m, src, fwd_slot(l, 0)));
+            let bwd_u = bu[src].as_ref().map_or(0.0, |m| norm(m, src, bwd_slot(l, 1)));
             coef_up[l][src] += fwd_x * ndu + nxl * bwd_u;
         }
         bounds[e_up(l)] = cx.r_up[l] * nxl;
@@ -353,10 +409,17 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     bounds[readout] = ro_bound;
     // The operands' cotangents: dx₀ to r_a, Rotᵀdx₀ to r_b.
     for src in 0..sources {
-        let back = bx[src].as_ref().map_or(0.0, |m| m.norm());
+        let back = bx[src].as_ref().map_or(0.0, |m| norm(m, src, end_slot));
         coef_row[a][src] += back;
         coef_row[b][src] += back;
     }
+    certs.norms = slotted
+        .into_iter()
+        .map(|mut v| {
+            v.sort_by_key(|(slot, _)| *slot);
+            v.into_iter().map(|(_, c)| c).collect()
+        })
+        .collect();
     let matrices: Vec<f64> = (0..2 * depth)
         .map(|k| {
             let coef = if k % 2 == 0 { &coef_up[k / 2] } else { &coef_down[k / 2] };
@@ -378,12 +441,13 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
     let res = res.iter().map(|v| v.abs()).collect();
     let rn = (0..VOCAB).map(|q| l2(&sr_mat.a[q * width..(q + 1) * width])).collect();
     let debug = (ro_bound, zeta_row, rn, bounds, coef_row);
-    (matrices, rows, gr, Inputs { p, res, nx, layers: inputs.into_iter().map(Option::unwrap).collect(), debug })
+    let layers = inputs.into_iter().map(Option::unwrap).collect();
+    (matrices, rows, gr, Inputs { p, res, nx, layers, debug, certs })
 }
 
 /// The context of the bound: normalized rows, their radii, the matrices and their radii; and the
 /// scales of the table rows.
-fn context(w: &[f64], radius: &[f64]) -> (Context, Vec<f64>) {
+fn context(w: &[f64], radius: &[f64], certify: bool) -> (Context, Vec<f64>) {
     let (width, hidden, depth) = (SHAPE.width, SHAPE.hidden, SHAPE.depth);
     let sigma: Vec<f64> = (0..VOCAB).map(|q| rms(&w[q * width..(q + 1) * width])).collect();
     let cx = Context {
@@ -393,6 +457,7 @@ fn context(w: &[f64], radius: &[f64]) -> (Context, Vec<f64>) {
         r_up: (0..depth).map(|l| radius[VOCAB + 2 * l]).collect(),
         r_down: (0..depth).map(|l| radius[VOCAB + 2 * l + 1]).collect(),
         r: normalized(SHAPE, w),
+        certify,
     };
     (cx, sigma)
 }
@@ -412,7 +477,7 @@ pub fn export(
     path: &str,
 ) -> std::io::Result<()> {
     let (e, f, slot) = (56u32, 32u32, 128u64);
-    let (cx, _) = context(w, radius);
+    let (cx, _) = context(w, radius, false);
     let mut out: Vec<u64> = vec![e as u64, f as u64, slot, count as u64];
     let signed = |out: &mut Vec<u64>, x: f64| {
         let d = (x * 2f64.powi(f as i32)).round() as i128 + (1i128 << e);
@@ -461,11 +526,74 @@ pub fn export(
     std::fs::write(path, out.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())
 }
 
+/// Writes the first `count` rows of `batch` for the second version of the kernel benchmark
+/// (`scripts/CapriMicroBound/Kron.lean`), with certified norms. The words as in `export`, except:
+/// per layer only `Up`, `Down` and the radii; after `R` only `ρ`. Each row has its
+/// inputs as in `export`, then the row bounds of `R̄`, then for each source its norm
+/// certificates (count, then `s`, `k` and the 256 digits of `W` for each) and its row bounds of
+/// `R̄ fx` (count, then the bounds), then the 8 + 97 contributions computed with all of these.
+pub fn export_certified(
+    w: &[f64],
+    radius: &[f64],
+    batch: &[(usize, usize, usize)],
+    count: usize,
+    path: &str,
+) -> std::io::Result<()> {
+    let (e, f, slot) = (56u32, certify::F as u32, 128u64);
+    let (cx, _) = context(w, radius, true);
+    let mut out: Vec<u64> = vec![e as u64, f as u64, slot, count as u64];
+    let signed = |out: &mut Vec<u64>, x: f64| {
+        let d = (x * 2f64.powi(f as i32)).round() as i128 + (1i128 << e);
+        assert!(d >= 0 && d < 1i128 << (e + 1), "{x} does not fit");
+        out.push(d as u64);
+    };
+    let unsigned = |out: &mut Vec<u64>, x: f64| {
+        assert!((0.0..2f64.powi(63 - f as i32)).contains(&x), "{x} does not fit");
+        out.push((x * 2f64.powi(f as i32)).round() as u64);
+    };
+    let matrix = |out: &mut Vec<u64>, m: &Mat| m.a.iter().for_each(|&x| signed(out, x));
+    for l in 0..SHAPE.depth {
+        matrix(&mut out, &cx.up[l]);
+        matrix(&mut out, &cx.down[l]);
+        unsigned(&mut out, cx.r_up[l]);
+        unsigned(&mut out, cx.r_down[l]);
+    }
+    matrix(&mut out, &Mat::from(VOCAB, SHAPE.width, &cx.r));
+    cx.rho.iter().for_each(|&x| unsigned(&mut out, x));
+    for &row in &batch[..count] {
+        let (matrices, rows, _, inputs) = row_bound(&cx, row);
+        out.extend([row.0 as u64, row.1 as u64]);
+        unsigned(&mut out, inputs.nx);
+        inputs.p.iter().for_each(|&x| signed(&mut out, x));
+        inputs.res.iter().for_each(|&x| unsigned(&mut out, x));
+        for (keep, mats, norms) in &inputs.layers {
+            out.extend(keep.iter().map(|&k| k as u64));
+            mats.iter().for_each(|m| matrix(&mut out, m));
+            norms.iter().for_each(|&x| unsigned(&mut out, x));
+        }
+        out.extend(&inputs.certs.rbar);
+        for (norms, bounds) in inputs.certs.norms.iter().zip(&inputs.certs.rows) {
+            out.push(norms.len() as u64);
+            for c in norms {
+                out.extend([c.s, c.k as u64]);
+                out.extend(c.w.iter().map(|&d| {
+                    assert!(d.unsigned_abs() < 1 << e, "{d} does not fit");
+                    (d + (1i64 << e)) as u64
+                }));
+            }
+            out.push(bounds.len() as u64);
+            out.extend(bounds);
+        }
+        matrices.iter().chain(&rows).for_each(|&x| unsigned(&mut out, x));
+    }
+    std::fs::write(path, out.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())
+}
+
 /// The radii of each group's summed gradient over `batch` when each group may be off by
 /// `radius[group]`, to first order, from exact block Jacobians.
 pub fn gradient_radii(w: &[f64], radius: &[f64], batch: &[(usize, usize, usize)]) -> Vec<f64> {
     let (width, depth) = (SHAPE.width, SHAPE.depth);
-    let (cx, sigma) = context(w, radius);
+    let (cx, sigma) = context(w, radius, std::env::var("CERTIFIED").is_ok());
     let next = AtomicUsize::new(0);
     let total = Mutex::new((vec![0.0; 2 * depth], vec![0.0; VOCAB], vec![0.0; VOCAB * width]));
     let threads = std::thread::available_parallelism().map_or(8, |t| t.get());

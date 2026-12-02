@@ -327,7 +327,85 @@ The bound would pay only with cheaper kernel arithmetic for both parts:
 - for the products, fewer and larger kernel operations, such as one multiplication for each
   matrix product by Kronecker substitution.
 
-Neither has been tried.
+The next finding tries both.
+
+**With Kronecker products and norm certificates, the kernel checks the bound in 0.21
+CPU-hours per update, 43 times less.** The second version of the program, `Kron.lean` to
+`KronRow.lean` in `scripts/CapriMicroBound`, computes the same bound with three changes of
+arithmetic:
+- A matrix is one number: its 256 digits in slots of 128 bits, row by row. A product `A X` is
+  the sum over the columns `k` of `A` of column `k`, a number with entry `i` in slot `16 i`,
+  times row `k` of `X`. That is 16 multiplications of big numbers in place of 256
+  multiply-adds of a digit by a row, and a 97-row left factor also takes 16. The ReLU masks
+  move into the left factors.
+- A norm is checked, not computed. `certify.rs` finds the largest singular value `σ` by Jacobi
+  rotations and rounds `s` up from `σ(1 + 2⁻¹⁰)` or `σ + 2⁻¹⁶`, whichever is larger. It also
+  gives the Cholesky factor `W` of `(s² − t) I − MᵀM`, for a `t` below the gap. The kernel
+  forms `MᵀM + WᵀW` from two Gram matrices. It checks that every entry of
+  `(s² − t) I − MᵀM − WᵀW` lies within `t/16` of zero. Then `s² I − MᵀM ⪰ 0`, whatever `W` is.
+- A row's norm is checked the same way. Four multiplications square and sum its 16 digits, and
+  the kernel compares the sum with the square of the generator's bound.
+
+The readout changes form so that its rows come out of one product. Since `SR = diag(p) R̄`
+with `R̄ = R − 1pᵀR`, the program bounds each row of `R̄ fx` and multiplies the bound by `p_q`.
+The contributions to the normalized rows are summed by source. They are multiplied by
+`nx p_q` and `|res_q|` once at the end.
+
+`CERTIFIED_EXPORT=1` writes the rows with their certificates. Each row has 189 norm
+certificates and 1,067 row bounds, 0.43 MB; the update's 512 rows take 223 MB. `jacobian.rs`
+computes the 8 + 97 contributions with the certified norms, and the kernel checks them within
+1/64 or `2⁻¹⁶`, as before. The kernel's matrices differ from those of `jacobian.rs` by its own
+rounding, which the margins of the certificates cover. The first row of update 2 fails if one
+of these changes:
+- a claim;
+- a certificate's `s`, by 0.1%;
+- one digit of `W`;
+- a row bound, by 1%.
+
+All 512 rows of update 1,001 pass. In 16 parallel processes they took 746 s of kernel time,
+0.21 CPU-hours, against 32,429 s for the first version:
+- 1.24 to 1.68 s per row;
+- a peak of 2.0 GB per process;
+- rows 0 to 3 alone took 1.26 to 1.47 s, so running in parallel made the rows about 10%
+  slower.
+
+Each process also spends about two minutes reading the 223 MB file in Lean's interpreter. That
+is not kernel time, and it is not counted, as before.
+
+Row 0 alone takes 1.44 s. The shares of the certificates and of the row bounds come from
+rerunning it with each check replaced by `true`. `capri_kron_micro` times the operations
+alone, and the counts follow from which matrices each source carries:
+
+| Operation | Per row | Kernel time each, alone | Per row |
+| --- | ---: | ---: | ---: |
+| Norm certificate | 189 | 2.2 ms | 0.57 s |
+| 16×16 product, with its rows | 390 | 0.99 ms | about 0.39 s |
+| Row bound | 1,067 | 0.14 ms | 0.14 s |
+| Set-up: the left factors, `R̄` and `K` | 1 | 63 ms | 0.06 s |
+| The rest: ten 97-row products, the sums, the bookkeeping | | | about 0.28 s |
+
+In the row a certificate takes 3.0 ms on average, against 2.2 ms for the identity's alone.
+
+A certificate costs 90 times less than a first-version norm bound (199 ms), and a product
+3.3 times less (3.3 ms). A product now takes about 75 of the kernel's arithmetic operations
+and a certificate about 220, on numbers of up to 33 kbit, at 10 to 14 µs each on average.
+
+Over 2,550 updates the bound would cost 480 to 530 CPU-hours: 0.19 per update at the speed of
+a row alone, 0.21 in parallel. That assumes update 1,001 is typical; its matrices have the
+same sizes as every other update's. With the rest of the certificate at 16,200 bits, 210 to
+420 CPU-hours, the total comes to 690 to 950. That is about the old bound's 700 to 1,500, at
+a quarter of its precision; the bound's own checks are now half of the cost or more.
+
+The certificates add data: 0.57 TB over the run as written, about as much as the rest of the
+certificate. `W` is triangular and needs only the digits that keep it within its tolerance, so
+the data could shrink by half or more. These are extrapolations, not measurements. The
+program still leaves out the bookkeeping that soundness needs, as the first version does:
+radii for its own rounding, and the direction of rounding in the products.
+
+Certified norms leave the bound where it was. With `CERTIFIED=1` the replay reaches 15,540.1
+bits at update 2,550, against 15,538.3 with the repeated squarings: 6.09 per update either
+way. So the squarings already came within about the certificates' margin, `2⁻¹⁰`, of the
+largest singular values, and the margins cost 1.8 bits over the run.
 
 ## Reproduce
 
@@ -363,6 +441,18 @@ capri_bound_parts "experiments/capri_micro_endpoints/runs/bound-1001.bin" "exper
 LEAN
 (cd ../.. && LAKE_ARTIFACT_CACHE=false lake build CapriMicroBound.Micro &&
   LAKE_ARTIFACT_CACHE=false lake env lean -DElab.async=false experiments/capri_micro_endpoints/runs/Check.lean)
+# The second version: certified norms, the rows with their certificates, the operations and
+# rows 0 to 31. The 512 rows ran as 16 such files, rows 32j to 32j + 31, in parallel.
+CERTIFIED=1 JACOBIAN=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 50 2550 > runs/jacobian-certified-s11.csv
+EXPORT=1001:512:runs/kron-1001.bin CERTIFIED_EXPORT=1 JACOBIAN=1 cargo run --release -- radius 11 anneal:40,400,0.02,0.03 500 1001
+cat > runs/KronCheck.lean <<'LEAN'
+import CapriMicroBound.KronMicro
+set_option maxHeartbeats 0
+capri_kron_micro "experiments/capri_micro_endpoints/runs/kron-1001.bin"
+capri_kron "experiments/capri_micro_endpoints/runs/kron-1001.bin" 0 32
+LEAN
+(cd ../.. && LAKE_ARTIFACT_CACHE=false lake build CapriMicroBound.KronMicro &&
+  LAKE_ARTIFACT_CACHE=false lake env lean -DElab.async=false experiments/capri_micro_endpoints/runs/KronCheck.lean)
 ```
 
 `adamw` writes `log.csv` and the weights of each epoch from 140 on; `gd` writes `log.csv` and its

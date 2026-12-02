@@ -75,5 +75,5 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = 
 [[lean_lib]]
 name = "CapriMicroBound"
 srcDir = "scripts"
-roots = ["CapriMicroBound.Program", "CapriMicroBound.Commands", "CapriMicroBound.Micro"]
+roots = ["CapriMicroBound.Program", "CapriMicroBound.Commands", "CapriMicroBound.Micro", "CapriMicroBound.Kron", "CapriMicroBound.KronCert", "CapriMicroBound.KronPrep", "CapriMicroBound.KronRow", "CapriMicroBound.KronCommands", "CapriMicroBound.KronMicro"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, Elab.async = false }

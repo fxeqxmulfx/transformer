@@ -2,6 +2,7 @@
 //! `src/Transformer/Rotate90/CapriMicro/DivisionAdamW.lean`, the seed-17 run it first named, and
 //! full-batch gradient descent, with the three endpoint quantities they bound. See `README.md`.
 
+mod certify;
 mod data;
 mod jacobian;
 mod model;
@@ -244,7 +245,11 @@ fn radius_growth(seed: u32, trial: &search::Trial, every: usize, until: usize) -
         if let Some((t, count, path)) = &export_at
             && step == *t
         {
-            jacobian::export(&w, &rw, &batch, *count, path)?;
+            if std::env::var("CERTIFIED_EXPORT").is_ok() {
+                jacobian::export_certified(&w, &rw, &batch, *count, path)?;
+            } else {
+                jacobian::export(&w, &rw, &batch, *count, path)?;
+            }
             return Ok(());
         }
         if std::env::var("SCALES").is_ok() && step % every == 0 {
