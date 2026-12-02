@@ -14,8 +14,8 @@ export const embeddingScale: Article = {
   lead: "Capri-micro draws its embedding table with standard deviation √2/√width. Capri-norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-02T12:32:00Z",
-  minutes: 13,
+  updatedAt: "2026-12-02T12:43:00Z",
+  minutes: 14,
   sections: [
     {
       title: "TL;DR",
@@ -23,7 +23,7 @@ export const embeddingScale: Article = {
         "Capri-micro draws each embedding entry with standard deviation 1/√width and multiplies it by √2. The √2 copies the He normal rule of the FFN, but a table lookup has no fan-in for that rule to use.",
         "Capri-norm reads every row through RMSNorm, which removes the √2 except inside its ε. That ε acts as ε/2. For a row with mean square 1/32, typical at width 32, the normalized row changes by a factor below 1.00008.",
         "Training still sees the √2, as a learning rate. Lean proves, with RMSNorm’s ε set to zero, that AdamW from the √2 table keeps its table weights exactly √2 times those of AdamW from the 1/√width table, if that second run divides the table’s learning rate by √2 and multiplies its decay and Adam ε by √2. The FFN weights of the two runs are identical, and Adam’s two running averages on the table are 1/√2 and 1/2 as large in the √2 run. The table isn’t special: Capri-norm also normalizes after ReLU and after Down, so the He √2 on those matrices is a learning-rate factor too.",
-        "On the GPU the equality can’t hold run by run. Dropping the √2, or changing the learning rate by one part in a million, makes two runs disagree on held-out answers within a few epochs. On forty seeds at depths 4 and 8, runs without the √2 did as well as three copies of the runs with it. So we can drop the √2, as long as we remember it was a learning-rate factor.",
+        "On the GPU the equality can’t hold run by run. Dropping the √2, or changing the learning rate by one part in a million, makes the held-out scores of two runs part within a few epochs. On forty seeds at depths 4 and 8, with peak learning rate 0.05 and 300 epochs, runs without the √2 did as well as three copies of the runs with it, though only differences larger than the copies’ own spread could have shown. So we can drop the √2, as long as we remember it was a learning-rate factor.",
       ],
       sources: [
         { label: "Lean: the table scale inside RMSNorm", href: leanEmbeddingScale },
@@ -61,7 +61,7 @@ export const embeddingScale: Article = {
       ],
     },
     {
-      title: "Training can tell the difference",
+      title: "Training sees the √2 as a learning rate",
       paragraphs: [
         "On the surface the √2 now looks dead. But a training step doesn’t change the normalized row. It changes the stored one.",
         "Picture the row (3, 4), with length 5, and √2 times it, with length about 7.07. Both point the same way. Push each sideways by 0.1. The short arrow turns by about 0.020 radians and the long one by about 0.014, a ratio of about 1/√2. Anything the model computes from the direction changes 1/√2 as fast when we push the longer arrow, so the gradient with respect to the longer row is 1/√2 as large.",
@@ -103,7 +103,7 @@ export const embeddingScale: Article = {
     {
       title: "What the proof leaves out",
       paragraphs: [
-        "The training equality assumes ε = 0 in every RMSNorm. With ε = 0.00001 the stored rows of the two runs start exactly √2 apart, but their normalized rows differ by the factor above. Worse, the loss is no longer blind to the scale of the weights, so the gradient rule fails a little at every step, not only at the first. Lean doesn’t bound how far that carries the runs apart.",
+        "The training equality assumes ε = 0 in every RMSNorm. With ε = 0.00001, in real arithmetic, the stored rows of the two runs start exactly √2 apart, but their normalized rows differ by the factor above. Worse, the loss is no longer blind to the scale of the weights, so the gradient rule fails a little at every step, not only at the first. Lean doesn’t bound how far that carries the runs apart.",
         "The proof works in real arithmetic, and the GPU doesn’t. It rounds forward products to BF16 and computes the backward pass and the AdamW update in FP32. Even the starting point isn’t exact: the initializer multiplies each float32 draw by √2 and rounds the product back to float32. Lean also takes gradients as derivatives, which are zero by convention where the loss has a kink. The CUDA backward pass picks its own value at ReLU’s kink, and we haven’t formalized that choice.",
         "Finally, the trainer uses one learning rate and one Adam ε for every weight, with a separate decay only for the table. That is enough to reproduce a run of the full initializer from the 1/fan-in draw, because the √2 sits on every weight. Dropping the √2 from the table alone while keeping the run would need a table learning rate and a table ε of its own.",
       ],
@@ -114,8 +114,8 @@ export const embeddingScale: Article = {
     {
       title: "What happens on the GPU?",
       paragraphs: [
-        "Lean leaves two gaps, ε and rounding. How much do they matter? Before reading on, guess: train the same seed twice, with the √2 and without it. How many epochs pass before the two runs disagree on some held-out answer?",
-        "We trained Capri-norm at width 32 with an FFN of width 32 and four or eight blocks, on seeds 101 to 140. Each run had 300 epochs of ten updates, with peak learning rate 0.05, decay 0.01 and Adam ε 10⁻⁸. One arm keeps the √2 and the other drops it, with the same draws. To see how far a change that can’t matter moves a run, two more copies of the √2 arm multiply the learning rate by 1 + 10⁻⁶ and 1 − 10⁻⁶.",
+        "Lean leaves two gaps, ε and rounding. How much do they matter? Before reading on, guess: train the same seed twice, with the √2 and without it. How many epochs pass before the two runs get a different number of held-out answers right?",
+        "We trained Capri-norm at width 32 with an FFN of width 32 and four or eight blocks, on seeds 101 to 140. Each run had 300 epochs of ten updates under AdamW with betas 0.9 and 0.98, decay 0.01 and Adam ε 10⁻⁸. The learning rate warms up to 0.05 over the first 100 updates, holds, and falls to zero along a cosine over the last 300. One arm keeps the √2 and the other drops it, with the same draws. To see how far a change that can’t matter moves a run, two more copies of the √2 arm multiply the learning rate by 1 + 10⁻⁶ and 1 − 10⁻⁶.",
       ],
       table: {
         caption: "Forty seeds per depth. The median counts a run that never reached 100% as slower than every other run.",
@@ -128,8 +128,8 @@ export const embeddingScale: Article = {
         ],
       },
       closingParagraphs: [
-        "Changing the learning rate by one part in a million moved the median at depth 4 from 112 to 87.5 in one direction and to 154 in the other. The runs without the √2 land inside the spread of three runs that differ by nothing that matters, at both depths. These runs can’t see the √2.",
-        "Why so noisy? Compare the held-out curves seed by seed. The two learning-rate copies first disagree with the √2 run after 1 to 7 epochs. The run without the √2 first disagrees after 0 to 4. Training amplifies any tiny difference until the runs stop tracking each other, so on the GPU the equivalence can hold only in distribution, never run by run. That answers the ε question in practice: whatever drift ε adds, the runs separate within a few epochs anyway.",
+        "Changing the learning rate by one part in a million moved the median at depth 4 from 112 to 87.5 in one direction and to 154 in the other. The runs without the √2 land inside the spread of three runs that differ by nothing that matters, at both depths. These runs can’t see the √2. They cover only depths 4 and 8 at a peak learning rate of 0.05 and 300 epochs. Capri-norm itself was screened at depths 32 to 128 with AdamW Fast at 0.1, where we haven’t made this comparison. And the resolution is coarse: at depth 4 the three copies already span medians from 87.5 to 154, so a smaller effect would not show.",
+        "Why so noisy? Compare the held-out counts seed by seed. The two learning-rate copies first score differently from the √2 run after 1 to 7 epochs. The run without the √2 first scores differently after 0 to 4. Equal counts can hide different answers, so the runs may part even earlier. In two seeds at each depth the run without the √2 differs before any training at all: the halved ε and the rounding of the √2 already flip an answer. Everywhere else, training amplifies a tiny difference until the runs stop tracking each other, so on the GPU the equivalence can hold only in distribution, never run by run. That answers the ε question in practice: whatever drift ε adds, the runs separate within a few epochs anyway.",
         "Even the exact equivalent behaves this way. Divide every initial weight by √2, divide the learning rate by √2, and multiply the decay and Adam ε by √2. On seeds 11, 17 and 23 at both depths, those curves leave the √2 run’s after 1 to 7 epochs, just like the copies, and all six runs reach 100%.",
       ],
       sources: [
@@ -141,7 +141,7 @@ export const embeddingScale: Article = {
       title: "So can we drop it?",
       paragraphs: [
         "Yes. The √2 was never a statement about how large the signal is, because RMSNorm erases that. It sets how fast the table learns.",
-        "Drop it and keep the initialization sweep’s peak learning rate of 0.05, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.05 is 0.05·√32 ≈ 0.28 at 1/√32 and 0.20 at √2/√32. On forty seeds that difference didn’t show. In Capri-norm every matrix sits in front of an RMSNorm, so every number we draw at is really a speed, and it deserves to be chosen as one.",
+        "Drop it and keep the initialization sweep’s peak learning rate of 0.05, and each Adam step moves an entry by about the same amount, but the entries start smaller. Measured in the table’s initial standard deviation at width 32, a step of 0.05 is 0.05·√32 ≈ 0.28 at 1/√32 and 0.20 at √2/√32. On forty seeds at depths 4 and 8 that difference didn’t show, though these runs can only see large effects. In Capri-norm every matrix sits in front of an RMSNorm, so every number we draw at is really a speed, and it deserves to be chosen as one.",
       ],
     },
   ],
