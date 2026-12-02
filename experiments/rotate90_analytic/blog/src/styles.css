@@ -567,6 +567,7 @@ h1, h2, h3, p, figure { margin: 0; }
 @media (max-width: 50rem) {
   .mask-grid { display: block; width: 100%; margin-inline: 0; transform: none; }
   .mask-selection { position: static; margin-bottom: .7rem; padding: .55rem .65rem; }
+  .mask-graph button { scroll-margin-block: .35rem; }
   .mask-graph-id {
     display: inline-flex;
     align-items: baseline;
@@ -575,10 +576,13 @@ h1, h2, h3, p, figure { margin: 0; }
     border: 1px solid #597384;
     border-radius: .25rem;
     background: #192e3e;
+    color: #e4edf0;
     font-size: .75rem;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .mask-norm:has(> .mask-graph-id) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .mask-norm > .mask-graph-id { grid-column: 1 / -1; justify-self: start; }
   .mask-results ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
   .mask-results li { display: block; min-width: 0; padding: .15rem .2rem; }
   .mask-results li strong, .mask-results li small { display: block; }

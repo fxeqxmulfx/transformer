@@ -61,6 +61,7 @@ function ModelGraph({ bits, depth, send }: {
     >
       <span>RMSNorm <small>{label}</small></span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
+      {[combinedInputNorm, downOutputNorm, postAdditionNorm].includes(bit) && <GraphMaskId bits={bits} />}
     </button>
   );
 
@@ -117,6 +118,7 @@ function ModelGraph({ bits, depth, send }: {
                 <small className="mask-dimensions">{channels}</small>
               </span>
               <span className="mask-node-control"><code>{noResidualGain} {unitGain ? "on" : "off"}</code><i aria-hidden="true" /></span>
+              <GraphMaskId bits={bits} />
             </button>
             {norm(afterResidualGain, "After residual scaling")}
           </div>
@@ -131,10 +133,7 @@ function ModelGraph({ bits, depth, send }: {
         </div>
       </section>
       <section className="mask-stage" aria-label="Readout">
-        <div className="mask-stage-head">
-          <h3>Readout</h3>
-          <GraphMaskId bits={bits} />
-        </div>
+        <div className="mask-stage-head"><h3>Readout</h3></div>
         <GraphPair>
           <div className="mask-lane">
             <Operation dimensions={channels}>Final state</Operation>
@@ -146,6 +145,7 @@ function ModelGraph({ bits, depth, send }: {
           </div>
         </GraphPair>
         <div className="mask-chain">
+          <GraphMaskId bits={bits} />
           <Operation dimensions={`${classCount} logits`}>Dot product</Operation>
           {norm(logitsNorm, "Logits")}
           <Operation dimensions={`One class, 0–${classCount - 1}`}>Argmax</Operation>
