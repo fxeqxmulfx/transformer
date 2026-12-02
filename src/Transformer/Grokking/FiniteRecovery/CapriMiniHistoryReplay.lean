@@ -64,7 +64,7 @@ def refineReplayWithHistory (completed : ℕ) (R : HistoryReplayState bits)
   assembleHistoryReplay U next
 
 def replayHistoryGradientStep (completed : ℕ) (R : HistoryReplayState bits)
-    (sampler : SiLU.Shuffle fullTraining.rows) (G : WeightBox 6 8 (bits + gradientGuardBits)) :
+    (sampler : Reference.Shuffle fullTraining.rows) (G : WeightBox 6 8 (bits + gradientGuardBits)) :
     Option (HistoryReplayState bits) :=
   (replayGradientStep completed R.base sampler G).map fun U => refineReplayWithHistory completed R U G
 
@@ -82,7 +82,7 @@ theorem refineReplayWithHistory_sound {completed : ℕ} {R : HistoryReplayState 
   simpa only [Vector.get_ofFn, coordinateAt_index] using hStep i
 
 theorem replayHistoryGradientStep_sound {completed : ℕ} {R T : HistoryReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
+    {sampler : Reference.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
     {G : WeightBox 6 8 (bits + gradientGuardBits)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (hBatch : scheduledBatch fullTraining completed R.base.table R.base.sampler = some (sampler, batch))

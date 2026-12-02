@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 
 /-!
 # Check a Fisher–Yates shuffle in windows
@@ -12,7 +12,7 @@ one final position, follow the checked swaps in reverse order.
 
 @[expose] public section
 
-namespace Transformer.Rotate90.SiLU
+namespace Transformer.Rotate90.Reference
 
 structure ShuffleTrace (n : ℕ) where
   state : ℕ
@@ -142,4 +142,4 @@ example (state : ℕ) : shuffleTraceWindow (n := 1) 1 1 (by decide) state = some
 example (seed : ℕ) : (firstShuffle 1 seed).map (fun out => out.order.get 0) = some 0 :=
   firstShuffle_read_trace seed 0
 
-end Transformer.Rotate90.SiLU
+end Transformer.Rotate90.Reference

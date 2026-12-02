@@ -121,7 +121,7 @@ example : (w12x8 11).schedule.rate (12/100) 9000 6001 = 6/10000 := by
 /-- The current order and the SplitMix64 stream state persist between batches. -/
 structure RunState (cfg : RunConfig) where
   table : Vector (Fin 9312) 9312
-  sampler : SiLU.Shuffle cfg.trainingSize.rows
+  sampler : Reference.Shuffle cfg.trainingSize.rows
   optimizer : Paired.Coordinate cfg.pairs cfg.depth → Grokking.AdamW.ScalarState
 
 def RunState.weights {cfg : RunConfig} (s : RunState cfg) :
@@ -129,15 +129,15 @@ def RunState.weights {cfg : RunConfig} (s : RunState cfg) :
   fun i => (s.optimizer i).parameter
 
 noncomputable def initial (cfg : RunConfig) : Option (RunState cfg) := do
-  let table ← SiLU.splitOrder cfg.splitSeed
-  let sampler ← SiLU.firstShuffle cfg.trainingSize.rows
+  let table ← Reference.splitOrder cfg.splitSeed
+  let sampler ← Reference.firstShuffle cfg.trainingSize.rows
     (cfg.trainingSeed.toNat ^^^ 0x6261746368657303)
   return ⟨table, sampler, fun i =>
     Grokking.AdamW.seededScalarState (Paired.initialWeights cfg.pairs cfg.depth cfg.trainingSeed i)⟩
 
 /-- Translate a contiguous batch of positions from the current epoch into table slots. -/
 def batchSlots (size : TrainingSize) (table : Vector (Fin 9312) 9312)
-    (sampler : SiLU.Shuffle size.rows) (batchIndex : ℕ) : List (Fin 9312) :=
+    (sampler : Reference.Shuffle size.rows) (batchIndex : ℕ) : List (Fin 9312) :=
   let start := batchIndex * batchSize
   let batch := sampler.order.toArray.extract start (start + batchSize)
   batch.toList.map fun i => table.get (i.castLE (by have := size.fits; omega))
@@ -145,19 +145,19 @@ def batchSlots (size : TrainingSize) (table : Vector (Fin 9312) 9312)
 /-- Reorder only at epoch boundaries, then take the next batch. The final
 batch of an epoch contains any remaining rows of the training prefix. -/
 def scheduledBatch (size : TrainingSize) (completed : ℕ) (table : Vector (Fin 9312) 9312)
-    (sampler : SiLU.Shuffle size.rows) : Option (SiLU.Shuffle size.rows × List (Fin 9312)) := do
+    (sampler : Reference.Shuffle size.rows) : Option (Reference.Shuffle size.rows × List (Fin 9312)) := do
   let batchIndex := completed % batchesPerEpoch size
-  let next ← if 0 < completed ∧ batchIndex = 0 then SiLU.shuffle sampler else some sampler
+  let next ← if 0 < completed ∧ batchIndex = 0 then Reference.shuffle sampler else some sampler
   return (next, batchSlots size table next batchIndex)
 
 def nextBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg) :
-    Option (SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) :=
+    Option (Reference.Shuffle cfg.trainingSize.rows × List (Fin 9312)) :=
   scheduledBatch cfg.trainingSize completed s.table s.sampler
 
 /-- Update both groups from the gradient at the old weights and keep
 the sampler returned with this batch. -/
 noncomputable def stepFromBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg)
-    (out : SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
+    (out : Reference.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
   let (sampler, batch) := out
   let g := Paired.batchGradient batch s.weights
   let p := cfg.adamw

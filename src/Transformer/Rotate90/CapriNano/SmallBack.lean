@@ -13,7 +13,7 @@ the orders of a table whose slots are all zero.
 
 namespace Transformer.Rotate90.CapriNano
 
-open Transformer.Rotate90.CapriMini Paired Finset Landscape.Neural Transformer.Rotate90.SiLU Transformer.Grokking.FiniteRecovery.CapriMini
+open Transformer.Rotate90.CapriMini Paired Finset Landscape.Neural Transformer.Rotate90.Reference Transformer.Grokking.FiniteRecovery.CapriMini
 
 noncomputable section
 

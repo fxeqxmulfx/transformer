@@ -10,7 +10,7 @@ three on modular division” in `experiments/rotate90_analytic/README.md`,
 and `src/sweep/{depth,report}.rs` in that experiment at `d4daf6c0`.
 The exact-real model uses the same score cadence, holdout, argmax tie
 rule and perfect-score stopping rule as the projected GPU runs.
-The `SiLU` namespace supplies shared division data from an earlier
+The `Reference` namespace supplies shared division data from an earlier
 benchmark. The network here uses the projected ReLU block.
 -/
 
@@ -26,12 +26,12 @@ variable {cfg : RunConfig}
 /-- The held-out half uses the same modular quotient as the training loss,
 including the equations with zero numerator. -/
 noncomputable def heldoutLogits (s : RunState cfg) (i : Fin 4656) : Token → ℝ :=
-  let row := SiLU.heldoutRow s.table i
+  let row := Reference.heldoutRow s.table i
   fun q => logit s.weights row.1 row.2 q cfg.middlePasses
 
 /-- Score the winning class, with equal logits resolved by the smallest token. -/
 def heldoutRowCorrect (s : RunState cfg) (i : Fin 4656) : Prop :=
-  predict (heldoutLogits s i) = SiLU.quotient (SiLU.heldoutRow s.table i)
+  predict (heldoutLogits s i) = Reference.quotient (Reference.heldoutRow s.table i)
 
 open scoped Classical in
 /-- The exact number of correct held-out divisions. -/
@@ -47,7 +47,7 @@ theorem heldoutCorrect_eq_full_iff (s : RunState cfg) :
 /-- A projected sweep records the full held-out mean cross-entropy. -/
 noncomputable def heldoutLoss (s : RunState cfg) : ℝ :=
   (∑ i : Fin 4656,
-    crossEntropy (heldoutLogits s i) (SiLU.quotient (SiLU.heldoutRow s.table i))) / 4656
+    crossEntropy (heldoutLogits s i) (Reference.quotient (Reference.heldoutRow s.table i))) / 4656
 
 structure Score where
   correct : ℕ

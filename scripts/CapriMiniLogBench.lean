@@ -1,5 +1,5 @@
 import Transformer.Rotate90.CapriMini.LogFastBounds
-import Transformer.Rotate90.SiLU.FirstHit
+import Transformer.Rotate90.Reference.FirstHit
 
 open Transformer.Rotate90 Transformer.Rotate90.CapriMini
 
@@ -10,7 +10,7 @@ private def evaluate (bits count : Nat) (label : String)
   let mut result := Array.mkEmpty count
   let mut width := 0
   for pair in [0:count] do
-    let word := SiLU.streamWord (SiLU.weightSeed 11) (2 * pair)
+    let word := Reference.streamWord (Reference.weightSeed 11) (2 * pair)
     let remaining := 2 ^ 24 - (word >>> 40)
     let doublings := 24 - (remaining.log2 + 1)
     let input := DyadicBounds.rational remaining ((2 : Int) ^ 24) bits

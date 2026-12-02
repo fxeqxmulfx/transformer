@@ -71,17 +71,17 @@ theorem rowProbabilityBounds_sound {pairs depth : ℕ+} {bits terms halvings : �
 and slot translation as the real recurrence. -/
 def firstBatch (size : TrainingSize) (splitSeed trainingSeed : UInt32) :
     Option (List (Fin 9312)) := do
-  let table ← SiLU.splitOrder splitSeed
-  let sampler ← SiLU.firstShuffle size.rows (trainingSeed.toNat ^^^ 0x6261746368657303)
+  let table ← Reference.splitOrder splitSeed
+  let sampler ← Reference.firstShuffle size.rows (trainingSeed.toNat ^^^ 0x6261746368657303)
   return batchSlots size table sampler 0
 
 theorem firstBatch_eq {cfg : RunConfig} {s : RunState cfg} (hs : run cfg 0 = some s) :
     (nextBatch 0 s).map Prod.snd = firstBatch cfg.trainingSize cfg.splitSeed cfg.trainingSeed := by
   unfold run initial at hs
-  cases ht : SiLU.splitOrder cfg.splitSeed with
+  cases ht : Reference.splitOrder cfg.splitSeed with
   | none => simp [ht] at hs
   | some table =>
-    cases hi : SiLU.firstShuffle cfg.trainingSize.rows
+    cases hi : Reference.firstShuffle cfg.trainingSize.rows
         (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) with
     | none => simp [ht, hi] at hs
     | some sampler =>
@@ -96,10 +96,10 @@ theorem initialProbabilityBounds_sound {cfg : RunConfig} {s : RunState cfg}
     (hbits : 24 ≤ bits) (hs : run cfg 0 = some s) (hg : gain.Holds (residualGain cfg.depth))
     (h : rowProbabilityBounds (pairs := cfg.pairs) (depth := cfg.depth)
       (initialWeightBox bits logTerms cfg.trainingSeed)
-      gain (SiLU.operands slot).1 (SiLU.operands slot).2 expTerms halvings = some P)
+      gain (Reference.operands slot).1 (Reference.operands slot).2 expTerms halvings = some P)
     (i : Token) :
-    (P.get i).Holds (Real.exp (Paired.logit s.weights (SiLU.operands slot).1 (SiLU.operands slot).2 i) /
-      ∑ j, Real.exp (Paired.logit s.weights (SiLU.operands slot).1 (SiLU.operands slot).2 j)) :=
+    (P.get i).Holds (Real.exp (Paired.logit s.weights (Reference.operands slot).1 (Reference.operands slot).2 i) /
+      ∑ j, Real.exp (Paired.logit s.weights (Reference.operands slot).1 (Reference.operands slot).2 j)) :=
   rowProbabilityBounds_sound _ _ (initial_run_bounds hbits hs) hg h i
 
 example (s : RunState (w12x8 11)) (h : run (w12x8 11) 0 = some s) :

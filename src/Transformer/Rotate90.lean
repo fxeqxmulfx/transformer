@@ -26,7 +26,7 @@ public import Transformer.Rotate90.Scale.ProjectedPostNormWitness
 public import Transformer.Rotate90.Scale.ProjectedPreReluNorm
 public import Transformer.Rotate90.Scale.ProjectedSkip
 public import Transformer.Rotate90.Scale.Sharp
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 public import Transformer.Rotate90.CapriMini.Training
 public import Transformer.Rotate90.CapriMini.ReplayTraining
 public import Transformer.Rotate90.CapriMini.ProjectedEvaluation
@@ -73,7 +73,7 @@ the branch and input norms makes cancellation exact despite Peri-RMSNorm.
 These are expressivity results in real arithmetic, independent of the
 flat-spectrum interpolation surrogate and of optimizer convergence.
 
-For the dense SiLU variant with Peri-RMSNorm, `SiLU.reaches100` states the open
+For the dense SiLU variant with Peri-RMSNorm, `Reference.reaches100` states the open
 first-attainment problem for ordinary AdamW on division modulo 97. Each UInt32 seed determines
 one complete run. At some update from 1 to 10,000, it must correctly classify
 all 4,656 held-out equations.

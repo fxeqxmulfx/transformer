@@ -107,12 +107,12 @@ theorem batchGradient_forecast_error {pairs depth : ℕ+}
     (rows : List (Fin 9312)) (w : Paired.Weights pairs depth) (k : Paired.Coordinate pairs depth)
     (score tangent : Fin 9312 → Token → ℝ) (budget : Fin 9312 → ℝ)
     (h : ∀ slot ∈ rows,
-      let ab := SiLU.operands slot
+      let ab := Reference.operands slot
       let unit : Paired.Weights pairs depth := fun j => if j = k then 1 else 0
-      |lossPullback (Paired.logit w ab.1 ab.2) (Paired.logitTangent w unit ab.1 ab.2) (SiLU.quotient ab) -
-        lossPullback (score slot) (tangent slot) (SiLU.quotient ab)| ≤ budget slot) :
+      |lossPullback (Paired.logit w ab.1 ab.2) (Paired.logitTangent w unit ab.1 ab.2) (Reference.quotient ab) -
+        lossPullback (score slot) (tangent slot) (Reference.quotient ab)| ≤ budget slot) :
     |Paired.batchGradient rows w k -
-      (rows.map (fun slot => lossPullback (score slot) (tangent slot) (SiLU.quotient (SiLU.operands slot)))).sum /
+      (rows.map (fun slot => lossPullback (score slot) (tangent slot) (Reference.quotient (Reference.operands slot)))).sum /
         rows.length| ≤ (rows.map budget).sum / rows.length := by
   have hn : (0 : ℝ) ≤ rows.length := Nat.cast_nonneg _
   unfold Paired.batchGradient
@@ -121,9 +121,9 @@ theorem batchGradient_forecast_error {pairs depth : ℕ+}
 
 example (w : Paired.Weights 1 1) (k : Paired.Coordinate 1 1) :=
   batchGradient_forecast_error [0] w k
-    (fun slot => Paired.logit w (SiLU.operands slot).1 (SiLU.operands slot).2)
+    (fun slot => Paired.logit w (Reference.operands slot).1 (Reference.operands slot).2)
     (fun slot => Paired.logitTangent w (fun j => if j = k then 1 else 0)
-      (SiLU.operands slot).1 (SiLU.operands slot).2)
+      (Reference.operands slot).1 (Reference.operands slot).2)
     (fun _ => 0) (by intro slot _; simp)
 
 /-- Only coordinates whose ReLU masks differ contribute to the

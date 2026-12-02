@@ -39,14 +39,14 @@ def Question.answer (question : Question) : Token :=
 /-- Draw the start key and fresh tables from a SplitMix64 stream.
 The returned question can be reused for every pass budget under test. -/
 def generate (seed : UInt64) (hops : ℕ+) : Option Question := do
-  let (state, start) ← SiLU.drawIndex 97 (by decide) SiLU.wordModulus seed.toNat
+  let (state, start) ← Reference.drawIndex 97 (by decide) Reference.wordModulus seed.toNat
   let tables ← drawTables hops state
   return ⟨start, tables⟩
 where
   drawTables : ℕ → ℕ → Option (List Table)
     | 0, _ => some []
     | n + 1, state => do
-      let table ← SiLU.firstShuffle 97 state
+      let table ← Reference.firstShuffle 97 state
       let tail ← drawTables n table.state
       return table.order :: tail
 

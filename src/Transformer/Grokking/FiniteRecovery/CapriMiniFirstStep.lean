@@ -41,10 +41,10 @@ private theorem optimizer_start {cfg : RunConfig} {s : RunState cfg}
     (h : run cfg 0 = some s) (i : Coordinate cfg.pairs cfg.depth) :
     s.optimizer i = seededScalarState (s.weights i) := by
   unfold run initial at h
-  cases hSplit : Transformer.Rotate90.SiLU.splitOrder cfg.splitSeed with
+  cases hSplit : Transformer.Rotate90.Reference.splitOrder cfg.splitSeed with
   | none => simp [hSplit] at h
   | some table =>
-    cases hSampler : Transformer.Rotate90.SiLU.firstShuffle cfg.trainingSize.rows
+    cases hSampler : Transformer.Rotate90.Reference.firstShuffle cfg.trainingSize.rows
         (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) with
     | none => simp [hSplit, hSampler] at h
     | some sampler =>

@@ -61,7 +61,7 @@ def firstK (n st st' N' : ℕ) : Bool :=
   identityK n 0 fun N => shuffleK (Nat.pred n) st N fun a b => guard (Nat.beq a st') (Nat.beq b N')
 
 private theorem firstK_spec {n st st' N' : ℕ} (hn : n ≤ 65536) (h0 : 0 < n) (h : firstK n st st' N' = true) :
-    ∃ s : SiLU.Shuffle n, SiLU.firstShuffle n st = some s ∧ s.state = st' ∧ PackedOrder n N' s.order := by
+    ∃ s : Reference.Shuffle n, Reference.firstShuffle n st = some s ∧ s.state = st' ∧ PackedOrder n N' s.order := by
   obtain ⟨N, hN, h⟩ := identityK_order h
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
   obtain ⟨s, hs, N'', hN'', h⟩ := shuffleK_spec hn m le_rfl hN h
@@ -143,7 +143,7 @@ private theorem restK_spec {p : ℕ} {S : State} (hT : SeedRows p 0 S.net.table)
     have := (hT.at (i := q.val) (by rw [s₁]; exact q.isLt)).2 (idx i) (idx_lt i)
     unfold EntryNear at this
     refine le_trans (le_of_eq ?_) this
-    change |SiLU.normalEntry stream (q.val * 32 + (2 * i.1.val + i.2.val)) (Paired.initialVariance 16) - _| = _
+    change |Reference.normalEntry stream (q.val * 32 + (2 * i.1.val + i.2.val)) (Paired.initialVariance 16) - _| = _
     rw [variance_sixteen, idx_channel, show q.val * 32 + (2 * i.1.val + i.2.val) = 32 * (0 + q.val) + (2 * i.1.val + i.2.val) by ring]
   · obtain ⟨g₁, g⟩ := of_guard (allK_spec h₃ l.val l.isLt)
     refine group_rest (c := 32) (by unfold CardBound; rw [Fintype.card_prod, card_enum Channel (n := 32)]; norm_num) le_rfl
@@ -158,7 +158,7 @@ private theorem restK_spec {p : ℕ} {S : State} (hT : SeedRows p 0 S.net.table)
       have := this.2 (idx k.2) (idx_lt k.2)
       unfold EntryNear at this
       refine le_trans (le_of_eq ?_) this
-      change |SiLU.normalEntry stream (97 * 32 + l.val * 32 ^ 2 + (2 * k.1.1.val + k.1.2.val) * 32 + (2 * k.2.1.val + k.2.2.val))
+      change |Reference.normalEntry stream (97 * 32 + l.val * 32 ^ 2 + (2 * k.1.1.val + k.1.2.val) * 32 + (2 * k.2.1.val + k.2.2.val))
         (Paired.initialVariance 16) - _| = _
       rw [variance_sixteen, idx_channel, idx_channel,
         show 97 * 32 + l.val * 32 ^ 2 + (2 * k.1.1.val + k.1.2.val) * 32 + (2 * k.2.1.val + k.2.2.val) =
@@ -178,11 +178,11 @@ theorem Reached.zero {T st₀ st N p : ℕ} {S : State} (hT : firstK 9312 0x7370
   obtain ⟨sampler, hs, hst, hN⟩ := firstK_spec (by norm_num) (by norm_num) hN
   refine ⟨⟨table.order, sampler, fun i => seededScalarState (Paired.initialWeights 16 4 421 i)⟩, ?_, hT, hst, hN, restK_spec hA hL h⟩
   change initial (fast 4 421) = _
-  have h₁ : SiLU.splitOrder (fast 4 421).splitSeed = some table.order := by
-    unfold SiLU.splitOrder
+  have h₁ : Reference.splitOrder (fast 4 421).splitSeed = some table.order := by
+    unfold Reference.splitOrder
     rw [show ((fast 4 421).splitSeed.toNat ^^^ 0x73706C6974730002) = 0x73706C69747301A7 by decide, ht]
     rfl
-  have h₂ : SiLU.firstShuffle (fast 4 421).trainingSize.rows ((fast 4 421).trainingSeed.toNat ^^^ 0x6261746368657303) = some sampler := by
+  have h₂ : Reference.firstShuffle (fast 4 421).trainingSize.rows ((fast 4 421).trainingSeed.toNat ^^^ 0x6261746368657303) = some sampler := by
     rw [show ((fast 4 421).trainingSeed.toNat ^^^ 0x6261746368657303) = 0x62617463686572A6 by decide]
     exact hs
   unfold initial

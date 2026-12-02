@@ -83,11 +83,11 @@ private def emitWeights (W : Paired.Coordinate 6 8 → DyadicBounds) : IO Unit :
 
 private def emitForward (W : Paired.Coordinate 6 8 → DyadicBounds) (slot : Fin 9312) :
     IO (Paired.BoundVector 6 40) := do
-  let (a, b) := SiLU.operands slot
+  let (a, b) := Reference.operands slot
   let gain := DyadicBounds.rational 1 4
   let mut X := Paired.inputBounds W a b
   emitVector "x0" X
-  IO.println "private theorem input_eq : Paired.inputBounds W (SiLU.operands slot).1 (SiLU.operands slot).2 = x0 := by rfl"
+  IO.println "private theorem input_eq : Paired.inputBounds W (Reference.operands slot).1 (Reference.operands slot).2 = x0 := by rfl"
   for t in List.finRange 8 do
     let some Y := Paired.blockBounds gain (fun i j => W (.inr (t, i, j))) X
       | throw (IO.userError s!"direct forward bounds failed at block {t.val}")
@@ -98,7 +98,7 @@ private def emitForward (W : Paired.Coordinate 6 8 → DyadicBounds) (slot : Fin
   emitVector "H" H
   IO.println "private theorem norm_eq : Paired.normBounds x8 = some H := by decide +kernel"
   IO.println "private theorem hidden_eq :"
-  IO.println "    Paired.hiddenBounds W gain (SiLU.operands slot).1 (SiLU.operands slot).2 false = some H := by"
+  IO.println "    Paired.hiddenBounds W gain (Reference.operands slot).1 (Reference.operands slot).2 false = some H := by"
   IO.println "  unfold Paired.hiddenBounds"
   IO.println "  rw [input_eq]"
   IO.println "  change (Paired.stackBounds gain [block 0, block 1, block 2, block 3, block 4, block 5, block 6, block 7] x0 false).bind _ = _"

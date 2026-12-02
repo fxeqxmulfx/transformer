@@ -61,10 +61,10 @@ variable {depth : ℕ+}
 /-- The claimed gradient is near the exact sum over the slots. -/
 structure GradNear (p : ℕ) (g : GradData) (w : Paired.Weights 16 depth) (slots : List (Fin 9312)) : Prop where
   table : ∀ q : Token, nrm (fun i : Channel => (slots.map fun slot =>
-    rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inl (q, i))).sum - tab p g.table q i) ≤
+    rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inl (q, i))).sum - tab p g.table q i) ≤
       at' g.tableRadii q.val * ulp p
   layers : ∀ l : Fin depth, frob (fun i j : Channel => (slots.map fun slot =>
-    rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inr (l, i, j))).sum -
+    rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inr (l, i, j))).sum -
       matv p (nth [] g.layers l.val) i j) ≤ at' g.layerRadii l.val * ulp p
 
 theorem mapR_eq {α : Type} (f : RowOut → α) (Rs : List RowOut) : mapR f Rs = Rs.map f := by
@@ -106,7 +106,7 @@ private theorem RowsNear.forall {p : ℕ} {w : Paired.Weights 16 depth} {Rs : Li
 theorem tableGrad_near {p : ℕ} {w : Paired.Weights 16 depth} {Rs : List RowOut} {slots : List (Fin 9312)}
     (h : RowsNear p w Rs slots) (hlen : Rs.length ≤ 256) {g : List (List ℕ)} {rs : List ℕ}
     (hk : tableGradK p Rs g rs = true) (q : Token) : nrm (fun i : Channel => (slots.map fun slot =>
-      rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inl (q, i))).sum - tab p g q i) ≤ at' rs q.val * ulp p := by
+      rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inl (q, i))).sum - tab p g q i) ≤ at' rs q.val * ulp p := by
   simp only [tableGradK, force_eq, mapR_eq] at hk
   obtain ⟨Xs, s, hH, hP, hk⟩ := packK_spec _ hk
   obtain ⟨ds, hds, hdv, hk⟩ := columnsK_spec 97 hk
@@ -153,7 +153,7 @@ theorem tableGrad_near {p : ℕ} {w : Paired.Weights 16 depth} {Rs : List RowOut
     rw [← hsum]
     exact hv (idx i) (idx_lt i)
   have t := nrm_sub_le (fun i : Channel => (slots.map fun slot =>
-    rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inl (q, i))).sum)
+    rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inl (q, i))).sum)
     (fun i => (Rs.map fun R => rowValue p q.val R (idx i)).sum) (tab p g q)
   refine (t.trans (add_le_add t₁ t₂)).trans ?_
   rw [← add_mul]

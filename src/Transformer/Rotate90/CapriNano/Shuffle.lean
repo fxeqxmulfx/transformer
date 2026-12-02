@@ -1,21 +1,21 @@
 module
 
 public import Transformer.Rotate90.CapriNano.Force
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 
 /-!
 # The sampler's shuffles for the kernel
 
 An order of `n` positions is one number with 16 bits for each position.
-`shuffleK` runs the Fisher–Yates swaps of `SiLU.shufflePrefix` with the
-SplitMix64 draws of `SiLU.drawIndex`, none of which may be rejected.
+`shuffleK` runs the Fisher–Yates swaps of `Reference.shufflePrefix` with the
+SplitMix64 draws of `Reference.drawIndex`, none of which may be rejected.
 -/
 
 @[expose] public section
 
 namespace Transformer.Rotate90.CapriNano
 
-open Finset Transformer.Rotate90.SiLU
+open Finset Transformer.Rotate90.Reference
 
 noncomputable section
 

@@ -13,7 +13,7 @@ one for the angle, a multiple of `π / 2 ^ 23`.
 
 namespace Transformer.Rotate90.CapriNano
 
-open Transformer.Rotate90.CapriMini Transformer.Rotate90.SiLU
+open Transformer.Rotate90.CapriMini Transformer.Rotate90.Reference
 
 noncomputable section
 

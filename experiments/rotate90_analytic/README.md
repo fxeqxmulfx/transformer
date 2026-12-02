@@ -175,7 +175,7 @@ Each seed determines the split, initial parameters and every minibatch. A
 proof must connect the training gradients to the ordering of the 97 class logits
 on the held-out rows in real arithmetic. All 4,656 quotients must be correct at a single
 update, which may differ by seed. Later predictions are unrestricted.
-The conjecture is open. [Lean statement](../../src/Transformer/Rotate90/SiLU/FirstHit.lean)
+The conjecture is open. [Lean statement](../../src/Transformer/Rotate90/Reference/FirstHit.lean)
 
 ### Paired Kernite 0.8.0 GPU runs
 

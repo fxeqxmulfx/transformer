@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.SiLU.ShuffleTrace
+public import Transformer.Rotate90.Reference.ShuffleTrace
 public import Transformer.Rotate90.CapriMini.CertifiedSoftmax
 
 /-!
@@ -15,7 +15,7 @@ including when the first batch uses fewer than 512 training rows.
 
 namespace Transformer.Rotate90.CapriMini
 
-open Transformer.Rotate90 Transformer.Rotate90.SiLU
+open Transformer.Rotate90 Transformer.Rotate90.Reference
 
 variable {size : TrainingSize} {splitSeed trainingSeed : UInt32}
 

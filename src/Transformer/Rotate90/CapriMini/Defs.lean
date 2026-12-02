@@ -3,7 +3,7 @@ module
 public import Mathlib.Data.PNat.Basic
 public import Mathlib.Probability.Distributions.Gaussian.Real
 public import Transformer.Rotate90.Scale.Trace
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 
 /-!
 # capri-mini
@@ -14,7 +14,7 @@ Source: `experiments/rotate90_analytic/README.md`, “capri-mini” and
 The forward pass is specified in real arithmetic. The finite product
 measure gives the independent Gaussian design law. The seeded map uses
 the real-arithmetic SplitMix64 and Box–Muller specification shared with
-`Rotate90.SiLU`, with the width, variance and offsets of the ReLU stack.
+`Rotate90.Reference`, with the width, variance and offsets of the ReLU stack.
 -/
 
 @[expose] public section
@@ -96,7 +96,7 @@ def coordinateOffset : Coordinate pairs depth → ℕ
 
 /-- Real-arithmetic seeded weights using the lab's Box–Muller stream. -/
 noncomputable def initialWeights (pairs depth : ℕ+) (seed : UInt32) : Weights pairs depth :=
-  fun i => SiLU.normalEntry (SiLU.weightSeed seed) (coordinateOffset i) (initialVariance pairs)
+  fun i => Reference.normalEntry (Reference.weightSeed seed) (coordinateOffset i) (initialVariance pairs)
 
 example : Fintype.card (Coordinate 6 8) = 2316 := by
   norm_num [Coordinate, Channel, Channels]

@@ -35,7 +35,7 @@ def nextScalar (C : AdamConst) (o : Paired.Coordinate 16 4 → ScalarState) (bat
 
 /-- The sum of the rows' gradients. -/
 def gradSum (o : Paired.Coordinate 16 4 → ScalarState) (batch : List (Fin 9312)) (i : Paired.Coordinate 16 4) : ℝ :=
-  (batch.map fun slot => rowGradient (fun i => (o i).parameter) (SiLU.operands slot).1 (SiLU.operands slot).2 i).sum
+  (batch.map fun slot => rowGradient (fun i => (o i).parameter) (Reference.operands slot).1 (Reference.operands slot).2 i).sum
 
 private theorem nextScalar_eq (hclock : ∀ i, (o i).clock = t) (batch : List (Fin 9312)) (hB : batch.length = C.batch)
     (i : Paired.Coordinate 16 4) :
@@ -75,8 +75,8 @@ private theorem tokenK_near (hS : StateNear p S t o) (hG : List.Forall₂ (fun g
   rw [hW] at hgl hc
   have hgrad : nrm (fun i : Channel => gradSum o ss.flatten (.inl (q, i)) - sumDec p C.chunks (at' gs (idx i))) ≤
       (radSum (fun g => at' g.tableRadii q.val) Gs : ℕ) * ulp p := by
-    have hs := chunkSum_near (fun slot (i : Channel) => rowGradient (fun i => (o i).parameter) (SiLU.operands slot).1
-      (SiLU.operands slot).2 (.inl (q, i))) (fun g i => at' (row g.table q.val) (idx i)) (fun g => at' g.tableRadii q.val)
+    have hs := chunkSum_near (fun slot (i : Channel) => rowGradient (fun i => (o i).parameter) (Reference.operands slot).1
+      (Reference.operands slot).2 (.inl (q, i))) (fun g i => at' (row g.table q.val) (idx i)) (fun g => at' g.tableRadii q.val)
       (hG.imp fun g s hgs => hgs.table q)
     rw [hn] at hs
     rw [radSum_eq]
@@ -144,7 +144,7 @@ private theorem layerK_near (hS : StateNear p S t o) (hG : List.Forall₂ (fun g
   have hgrad : nrm (fun k : Channel × Channel => gradSum o ss.flatten (.inr (l, k.1, k.2)) -
       sumDec p C.chunks (at' (gs k.1) (idx k.2))) ≤ (radSum (fun g => at' g.layerRadii l.val) Gs : ℕ) * ulp p := by
     have hs := chunkSum_near (fun slot (k : Channel × Channel) => rowGradient (fun i => (o i).parameter)
-      (SiLU.operands slot).1 (SiLU.operands slot).2 (.inr (l, k.1, k.2)))
+      (Reference.operands slot).1 (Reference.operands slot).2 (.inr (l, k.1, k.2)))
       (fun g k => at' (row (nth [] g.layers l.val) (idx k.1)) (idx k.2)) (fun g => at' g.layerRadii l.val)
       (hG.imp fun g s hgs => by
         have := hgs.layers l

@@ -3,13 +3,13 @@ module
 public import Transformer.Rotate90.CapriMini.LogFastBounds
 public import Transformer.Rotate90.CapriMini.AngleBounds
 public import Transformer.Rotate90.CapriMini.Defs
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 
 /-!
 # Directed evaluation of the seeded Box–Muller entries
 
 The seed, coordinate offsets, and 24-bit variates are those of
-`Transformer.Rotate90.SiLU.normalEntry` and the initializer used by
+`Transformer.Rotate90.Reference.normalEntry` and the initializer used by
 capri-mini in `experiments/rotate90_analytic/src/data.rs`.
 The logarithm gives the radius and dyadic angles give the sine and cosine.
 -/
@@ -71,13 +71,13 @@ Box–Muller entries. -/
 def seededRadiusBounds (bits terms : ℕ) (seed : UInt32) (offset : ℕ) :
     Option (DyadicBounds bits) :=
   let first := 2 * (offset / 2)
-  radiusBounds bits terms (SiLU.streamWord (SiLU.weightSeed seed) first >>> 40)
+  radiusBounds bits terms (Reference.streamWord (Reference.weightSeed seed) first >>> 40)
 
 theorem seededRadiusBounds_sound {bits terms : ℕ} {seed : UInt32} {offset : ℕ}
     {b : DyadicBounds bits} (h : seededRadiusBounds bits terms seed offset = some b) :
     b.Holds (Real.sqrt (-2 * Real.log
-      (1 - SiLU.unitDraw (SiLU.weightSeed seed) (2 * (offset / 2))))) := by
-  simpa only [SiLU.unitDraw] using radiusBounds_sound h
+      (1 - Reference.unitDraw (Reference.weightSeed seed) (2 * (offset / 2))))) := by
+  simpa only [Reference.unitDraw] using radiusBounds_sound h
 
 example : (seededRadiusBounds 128 144 11 0).isSome = true := by decide
 
@@ -92,7 +92,7 @@ def seededNormalPairBoundsWithConstants {bits : ℕ} (constants : SeededNormalCo
     (seed : UInt32) (offset : ℕ) : Option (DyadicBounds bits × DyadicBounds bits) := do
   let radius ← seededRadiusBounds bits terms seed offset
   let angles := dyadicRotationFromUnits bits constants.unitAngles
-    (SiLU.streamWord (SiLU.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
+    (Reference.streamWord (Reference.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
   let scale := constants.deviation.mul radius
   return (scale.mul angles.1, scale.mul angles.2)
 
@@ -111,22 +111,22 @@ def seededNormalBounds {bits : ℕ} (variance : DyadicBounds bits) (terms : ℕ)
 theorem seededNormalBounds_sound {bits terms offset : ℕ} {seed : UInt32}
     {variance b : DyadicBounds bits} {v : ℝ} (hv : variance.Holds v) (hv0 : 0 ≤ v)
     (h : seededNormalBounds variance terms seed offset = some b) :
-    b.Holds (SiLU.normalEntry (SiLU.weightSeed seed) offset v) := by
+    b.Holds (Reference.normalEntry (Reference.weightSeed seed) offset v) := by
   cases hr : seededRadiusBounds bits terms seed offset with
   | none => simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr] at h
   | some radius =>
     have hScale := DyadicBounds.mul_sound (DyadicBounds.sqrt_sound hv hv0)
       (seededRadiusBounds_sound hr)
     have hAngle := uniformAngleBounds_sound bits
-      (SiLU.streamWord (SiLU.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
+      (Reference.streamWord (Reference.weightSeed seed) (2 * (offset / 2) + 1) >>> 40)
     by_cases he : offset % 2 = 0
     · simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr, he] at h
       subst b
-      simpa only [SiLU.normalEntry, he, ite_true, SiLU.unitDraw, seededNormalConstants, uniformAngleBounds] using
+      simpa only [Reference.normalEntry, he, ite_true, Reference.unitDraw, seededNormalConstants, uniformAngleBounds] using
         DyadicBounds.mul_sound hScale hAngle.1
     · simp [seededNormalBounds, seededNormalPairBounds, seededNormalPairBoundsWithConstants, hr, he] at h
       subst b
-      simpa only [SiLU.normalEntry, he, ite_false, SiLU.unitDraw, seededNormalConstants, uniformAngleBounds] using
+      simpa only [Reference.normalEntry, he, ite_false, Reference.unitDraw, seededNormalConstants, uniformAngleBounds] using
         DyadicBounds.mul_sound hScale hAngle.2
 
 def initialWeightGuardBits : ℕ := 32

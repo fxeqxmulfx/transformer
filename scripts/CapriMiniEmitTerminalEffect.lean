@@ -91,6 +91,6 @@ def main (args : List String) : IO Unit := do
   IO.println "  if h : A.lo = B.lo ∧ A.hi = B.hi then isTrue (by cases A; cases B; obtain ⟨rfl, rfl⟩ := h; rfl)"
   IO.println "  else isFalse (fun e => h ⟨congrArg DyadicBounds.lo e, congrArg DyadicBounds.hi e⟩)"
   IO.println "deriving instance DecidableEq for BoundReadoutWeightOffset"
-  emitEffect row.weights row.state row.frame data (SiLU.quotient (SiLU.operands row.slot))
+  emitEffect row.weights row.state row.frame data (Reference.quotient (Reference.operands row.slot))
   IO.println "#print axioms refined_checked"
   IO.println s!"end {scope}"

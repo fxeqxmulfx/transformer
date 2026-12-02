@@ -115,11 +115,11 @@ noncomputable def gradientFromLogits {I : Type*}
   exact fun k =>
     let unit : I → ℝ := fun j => if j = k then 1 else 0
     (batch.map fun slot =>
-      let row := SiLU.operands slot
+      let row := Reference.operands slot
       let expLogit := fun q => Real.exp (logits row.1 row.2 q)
       let normalizer := ∑ q, expLogit q
       let direction := tangent unit row.1 row.2
       (∑ q, expLogit q / normalizer * direction q) -
-        direction (SiLU.quotient row)).sum / batch.length
+        direction (Reference.quotient row)).sum / batch.length
 
 end Transformer.Rotate90.CapriMini.Replay

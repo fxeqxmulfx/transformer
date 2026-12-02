@@ -1,4 +1,4 @@
-//! The seeded task of `src/Transformer/Rotate90/SiLU/FirstHit.lean`: split,
+//! The seeded task of `src/Transformer/Rotate90/Reference/FirstHit.lean`: split,
 //! minibatch order and Box–Muller draws from SplitMix64.
 
 pub const P: usize = 97;

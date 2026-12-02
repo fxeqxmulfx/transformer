@@ -145,6 +145,6 @@ private instance {p : Nat} : DecidableEq (DyadicBounds p) := fun A B =>
   if h : A.lo = B.lo ∧ A.hi = B.hi then isTrue (by cases A; cases B; obtain ⟨rfl, rfl⟩ := h; rfl)
   else isFalse (fun e => h ⟨congrArg DyadicBounds.lo e, congrArg DyadicBounds.hi e⟩)
 "#
-  emitFinish data row.weights row.state row.frame (SiLU.quotient (SiLU.operands row.slot)) terms
+  emitFinish data row.weights row.state row.frame (Reference.quotient (Reference.operands row.slot)) terms
   IO.println "#print axioms cotangent_checked"
   IO.println s!"end {scope}"

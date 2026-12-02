@@ -14,7 +14,7 @@ in the shuffled table, are the slots claimed for the chunks of a batch.
 
 namespace Transformer.Rotate90.CapriNano
 
-open Transformer.Rotate90.CapriMini Finset Transformer.Rotate90.SiLU
+open Transformer.Rotate90.CapriMini Finset Transformer.Rotate90.Reference
 
 noncomputable section
 

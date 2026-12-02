@@ -56,10 +56,10 @@ theorem stateAt_moments (cfg : RunConfig) (i : Paired.Coordinate cfg.pairs cfg.d
   | zero =>
     have h := run_eq_stateAt cfg 0
     change initial cfg = _ at h
-    cases htable : SiLU.splitOrder cfg.splitSeed with
+    cases htable : Reference.splitOrder cfg.splitSeed with
     | none => simp [initial, htable] at h
     | some table =>
-      cases hsampler : SiLU.firstShuffle cfg.trainingSize.rows
+      cases hsampler : Reference.firstShuffle cfg.trainingSize.rows
           (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) with
       | none => simp [initial, htable, hsampler] at h
       | some sampler =>

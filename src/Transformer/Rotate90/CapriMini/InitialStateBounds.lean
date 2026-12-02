@@ -18,8 +18,8 @@ namespace Transformer.Rotate90.CapriMini
 
 open DyadicBounds
 
-private theorem uniform_lt (state offset : ℕ) : SiLU.streamWord state offset >>> 40 < 2^24 := by
-  let z := SiLU.stateAfter state (offset + 1)
+private theorem uniform_lt (state offset : ℕ) : Reference.streamWord state offset >>> 40 < 2^24 := by
+  let z := Reference.stateAfter state (offset + 1)
   let z₁ := (z ^^^ (z >>> 30)) * 0xBF58476D1CE4E5B9 % 2^64
   let z₂ := (z₁ ^^^ (z₁ >>> 27)) * 0x94D049BB133111EB % 2^64
   have h₂ : z₂ < 2^64 := Nat.mod_lt _ (by decide)
@@ -104,7 +104,7 @@ theorem initialWeightBox_sound {pairs depth : ℕ+} {bits terms : ℕ} (hbits : 
     (initialWeightBox bits terms seed i).Holds (Paired.initialWeights pairs depth seed i) := by
   have hprecise : 24 ≤ bits + initialWeightGuardBits := by omega
   have hr := radiusBounds_total (bits + initialWeightGuardBits) (terms + initialWeightGuardBits) _ hprecise
-    (uniform_lt (SiLU.weightSeed seed) (2 * (Paired.coordinateOffset i / 2)))
+    (uniform_lt (Reference.weightSeed seed) (2 * (Paired.coordinateOffset i / 2)))
   let radius := seededRadiusBounds (bits + initialWeightGuardBits) (terms + initialWeightGuardBits)
     seed (Paired.coordinateOffset i)
   change radius.isSome = true at hr
@@ -124,10 +124,10 @@ theorem initial_run_bounds {cfg : RunConfig} {s : RunState cfg} {bits terms : �
     (hbits : 24 ≤ bits) (hr : run cfg 0 = some s) (i : Paired.Coordinate cfg.pairs cfg.depth) :
     (initialWeightBox bits terms cfg.trainingSeed i).Holds (s.weights i) := by
   unfold run initial at hr
-  cases hSplit : SiLU.splitOrder cfg.splitSeed with
+  cases hSplit : Reference.splitOrder cfg.splitSeed with
   | none => simp [hSplit] at hr
   | some table =>
-    cases hSampler : SiLU.firstShuffle cfg.trainingSize.rows
+    cases hSampler : Reference.firstShuffle cfg.trainingSize.rows
         (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) with
     | none => simp [hSplit, hSampler] at hr
     | some sampler =>

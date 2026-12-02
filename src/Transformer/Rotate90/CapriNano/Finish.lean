@@ -114,9 +114,9 @@ theorem Reached.not_perfect {t T st N p : ℕ} {S : State} {net : Net} {i a q : 
   rw [force_eq, force_eq] at hw
   obtain ⟨h₄, hw⟩ := of_guard hw
   have hquot := quotient_of_mul (slot := slot) ha (Nat.eq_of_beq_eq_true h₄)
-  have hlt := rivalK_spec hnet (a := (SiLU.operands slot).1) (b := (SiLU.operands slot).2) (t := ⟨a, ha⟩) (q := ⟨q, hq⟩) hw
+  have hlt := rivalK_spec hnet (a := (Reference.operands slot).1) (b := (Reference.operands slot).2) (t := ⟨a, ha⟩) (q := ⟨q, hq⟩) hw
   have hp := hperf ⟨i, hi⟩
-  change Grokking.Protocol.predict (logit s.weights (SiLU.operands slot).1 (SiLU.operands slot).2) = SiLU.quotient (SiLU.operands slot) at hp
+  change Grokking.Protocol.predict (logit s.weights (Reference.operands slot).1 (Reference.operands slot).2) = Reference.quotient (Reference.operands slot) at hp
   rw [hquot, Grokking.Protocol.predict_eq_iff] at hp
   exact absurd hlt (not_lt.2 (hp.1 ⟨q, hq⟩))
 

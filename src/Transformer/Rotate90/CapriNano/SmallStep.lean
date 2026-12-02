@@ -142,7 +142,7 @@ theorem zero_gradNear : GradNear 44 zeroGrad (fun _ => (seededScalarState 0).par
   have hu := ulp_pos 44
   have hz : dec 44 (44 + 10) (2 ^ 54) = 0 := dec_bias 44 54
   have hg (k : Paired.Coordinate 16 4) : ([578].map fun slot : Fin 9312 => rowGradient (fun _ : Paired.Coordinate 16 4 =>
-      (seededScalarState 0).parameter) (SiLU.operands slot).1 (SiLU.operands slot).2 k).sum = 0 := by
+      (seededScalarState 0).parameter) (Reference.operands slot).1 (Reference.operands slot).2 k).sum = 0 := by
     rw [List.map_singleton, List.sum_singleton]
     exact rowGradient_zero _ _ k
   refine ⟨fun q => ?_, fun l => ?_⟩

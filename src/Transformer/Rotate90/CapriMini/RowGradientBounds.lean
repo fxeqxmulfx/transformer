@@ -20,19 +20,19 @@ variable {pairs depth : ℕ+} {bits : ℕ}
 
 def rowGradientBounds (W : WeightBox pairs depth bits) (gain : DyadicBounds bits)
     (terms halvings : ℕ) (slot : Fin 9312) : Option (WeightBox pairs depth bits) :=
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   let initial := BoundForwardDifference.start (inputBounds W row.1 row.2)
   (stackAdjointBoundsWithOutput gain (fun t i j => W (.inr (t, i, j)))
-    (rowGradientFinishForReplay W terms halvings (SiLU.quotient row)) (List.ofFn id) initial).map
+    (rowGradientFinishForReplay W terms halvings (Reference.quotient row)) (List.ofFn id) initial).map
     fun (R, D) => assembleRowAdjointBounds row.1 row.2 R D
 
 theorem rowGradientBounds_sound {W : WeightBox pairs depth bits} {w : Weights pairs depth}
     {gain : DyadicBounds bits} {terms halvings : ℕ} {slot : Fin 9312} {B : WeightBox pairs depth bits}
     (hW : W.Encloses w) (hg : gain.Holds (residualGain depth))
     (h : rowGradientBounds W gain terms halvings slot = some B) :
-    B.Encloses (rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2) := by
-  let row := SiLU.operands slot
-  let target := SiLU.quotient row
+    B.Encloses (rowGradient w (Reference.operands slot).1 (Reference.operands slot).2) := by
+  let row := Reference.operands slot
+  let target := Reference.quotient row
   let A : Fin depth → BoundMatrix pairs bits := fun t i j => W (.inr (t, i, j))
   let layers : List (Fin depth) := List.ofFn id
   let initial := BoundForwardDifference.start (inputBounds W row.1 row.2)

@@ -22,7 +22,7 @@ and final state. Box–Muller, the network, its minibatch gradients and AdamW us
 
 @[expose] public section
 
-namespace Transformer.Rotate90.SiLU
+namespace Transformer.Rotate90.Reference
 
 open Landscape.Neural
 
@@ -197,4 +197,4 @@ theorem reaches100 (seed : UInt32) :
       ∃ s : RunState, run seed t = some s ∧ heldoutCorrect s = 4656 := by
   sorry
 
-end Transformer.Rotate90.SiLU
+end Transformer.Rotate90.Reference

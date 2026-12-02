@@ -31,17 +31,17 @@ def packOrder {k : Nat} (o : Vector (Fin k) k) : Nat := pack 16 (o.toList.map Fi
 
 /-- The two shuffles of the start and `epochs - 1` further ones. -/
 def addOrders (epochs : Nat) : CoreM Unit := do
-  let some table := SiLU.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
+  let some table := Reference.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
   define "T" natTy (n (packOrder table.order))
   check "split" (app ``firstK [n 9312, n 0x73706C69747301A7, n table.state, ref "T"])
   define "stT" natTy (n table.state)
-  let some first := SiLU.firstShuffle 4656 0x62617463686572A6 | throwError "sampler"
+  let some first := Reference.firstShuffle 4656 0x62617463686572A6 | throwError "sampler"
   let mut s := first
   define "st0" natTy (n s.state)
   define "N0" natTy (n (packOrder s.order))
   check "epoch0" (app ``firstK [n 4656, n 0x62617463686572A6, ref "st0", ref "N0"])
   for e in [1:epochs] do
-    let some next := SiLU.shuffle s | throwError "sampler"
+    let some next := Reference.shuffle s | throwError "sampler"
     s := next
     define s!"st{e}" natTy (n s.state)
     define s!"N{e}" natTy (n (packOrder s.order))
@@ -167,7 +167,7 @@ def addWrong (t : Nat) : CoreM Unit := do
 
 /-- The held-out slots, in chunks of `size`. -/
 def heldChunks (size : Nat) : CoreM (List (List Nat)) := do
-  let some table := SiLU.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
+  let some table := Reference.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
   let slots := (table.order.toList.map Fin.val).drop 4656
   return (List.range ((4656 + size - 1) / size)).map fun k => (slots.drop (size * k)).take size
 

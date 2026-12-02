@@ -29,7 +29,7 @@ def optimizerGuardBits : ℕ := gradientGuardBits + 48
 /-- Cache every coordinate on the optimizer grid between updates. -/
 structure ReplayState (bits : ℕ) where
   table : Vector (Fin 9312) 9312
-  sampler : SiLU.Shuffle fullTraining.rows
+  sampler : Reference.Shuffle fullTraining.rows
   optimizer : Vector (ScalarStateBounds (bits + optimizerGuardBits)) 2316
 
 variable {bits : ℕ}
@@ -52,8 +52,8 @@ theorem padOptimizerGradient_sound {G : DyadicBounds (bits + gradientGuardBits)}
     (h : G.Holds g) : (padOptimizerGradient G).Holds g := DyadicBounds.padPrecision_sound h 48
 
 def replayStart (W : WeightBox 6 8 bits) : Option (ReplayState bits) :=
-  (SiLU.splitOrder 11).bind fun table =>
-    (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).map fun sampler =>
+  (Reference.splitOrder 11).bind fun table =>
+    (Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).map fun sampler =>
       let zero := DyadicBounds.exact 0 (bits + optimizerGuardBits)
       let optimizer := Vector.ofFn fun i => ⟨(W (coordinateAt i)).padPrecision optimizerGuardBits, zero, zero⟩
       ⟨table, sampler, optimizer⟩
@@ -64,17 +64,17 @@ theorem replayStart_sound {W : WeightBox 6 8 bits} {R : ReplayState bits}
   have hs := run_eq_stateAt seed11Wsd 0
   change initial seed11Wsd = _ at hs
   unfold replayStart at h
-  cases hTable : SiLU.splitOrder 11 with
+  cases hTable : Reference.splitOrder 11 with
   | none => rw [hTable, Option.bind_none] at h; cases h
   | some table =>
     rw [hTable, Option.bind_some] at h
-    cases hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
+    cases hSampler : Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
     | none => rw [hSampler, Option.map_none] at h; cases h
     | some sampler =>
       rw [hSampler, Option.map_some, Option.some.injEq] at h
       subst R
-      change ((SiLU.splitOrder 11).bind fun tb =>
-        (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun samp =>
+      change ((Reference.splitOrder 11).bind fun tb =>
+        (Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun samp =>
           some (⟨tb, samp, fun i => seededScalarState (Paired.initialWeights 6 8 11 i)⟩ : RunState seed11Wsd)) =
         some (stateAt seed11Wsd 0) at hs
       rw [hTable, Option.bind_some, hSampler, Option.bind_some] at hs
@@ -94,7 +94,7 @@ def replayScalarStepBounds (completed : ℕ) (C : AdamWStepCoefficients bits)
   else replayScalarStateBounds C B G
 
 /-- Apply the optimizer update to the gradient computed for a scheduled batch. -/
-def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.Shuffle fullTraining.rows)
+def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : Reference.Shuffle fullTraining.rows)
     (G : WeightBox 6 8 (bits + gradientGuardBits)) : Option (ReplayState bits) :=
   let coeffs := wsdCoefficients (bits + optimizerGuardBits) completed
   (packCoordinates fun i => replayScalarStepBounds completed coeffs
@@ -104,7 +104,7 @@ def replayGradientStep (completed : ℕ) (R : ReplayState bits) (sampler : SiLU.
 /-- A replay update can use 2,316 separate kernel checks, one for each
 parameter and its two AdamW buffers. -/
 theorem replayGradientStep_of_coordinates {completed : ℕ} {R : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
+    {sampler : Reference.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
     {next : Vector (ScalarStateBounds (bits + optimizerGuardBits)) 2316}
     (h : ∀ i, replayScalarStepBounds completed (wsdCoefficients (bits + optimizerGuardBits) completed)
       (R.optimizer.get (coordinateIndex (coordinateAt i))) (padOptimizerGradient (G (coordinateAt i))) =
@@ -116,7 +116,7 @@ theorem replayGradientStep_of_coordinates {completed : ℕ} {R : ReplayState bit
   simp only [replayGradientStep, hp, Option.map_some]
 
 theorem replayStepFromBatch_eq {completed : ℕ} {R : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
+    {sampler : Reference.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (hBatch : scheduledBatch fullTraining completed R.table R.sampler = some (sampler, batch)) :
     stepFromBatch completed (stateAt seed11Wsd completed) (sampler, batch) =
@@ -135,7 +135,7 @@ theorem replayStepFromBatch_eq {completed : ℕ} {R : ReplayState bits}
 /-- Check the optimizer separately once the gradient of the exact scheduled
 batch has an enclosure. The proof of that enclosure can be split into smaller checks. -/
 theorem replayGradientStep_sound {completed : ℕ} {R T : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
+    {sampler : Reference.Shuffle fullTraining.rows} {batch : List (Fin 9312)}
     {G : WeightBox 6 8 (bits + gradientGuardBits)}
     (hR : R.Encloses (stateAt seed11Wsd completed))
     (hBatch : scheduledBatch fullTraining completed R.table R.sampler = some (sampler, batch))

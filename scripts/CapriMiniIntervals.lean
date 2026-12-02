@@ -78,7 +78,7 @@ private def firstBatchWidth {bits : Nat} (weights : Array (DyadicBounds bits)) :
   let W : Paired.Coordinate 6 8 → DyadicBounds bits := fun i => weights[Paired.coordinateOffset i]!
   let mut largest := 0
   for slot in batch do
-    let (a, b) := SiLU.operands slot
+    let (a, b) := Reference.operands slot
     let some p := rowProbabilityBounds W gain a b (bits / 4 + 32) 5
       | throw (IO.userError s!"training row {slot.val} failed its range test")
     largest := max largest (← probabilityWidth p)

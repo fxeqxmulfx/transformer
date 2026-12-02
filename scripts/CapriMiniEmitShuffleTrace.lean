@@ -7,7 +7,7 @@ Each window records its incoming and outgoing generator state and exact
 swaps. The emitted proofs check the draws one window at a time.
 -/
 
-open Transformer.Rotate90.SiLU Transformer.Rotate90.CapriMini
+open Transformer.Rotate90.Reference Transformer.Rotate90.CapriMini
 
 private structure Window (n : Nat) where
   size : Nat
@@ -39,7 +39,7 @@ private def traceNamespace (size seed : Nat) : String :=
 
 private def emitPreamble : IO Unit := do
   IO.println "import Transformer.Rotate90.CapriMini.InitialBatchTrace"
-  IO.println "open Transformer.Rotate90.SiLU Transformer.Rotate90.CapriMini"
+  IO.println "open Transformer.Rotate90.Reference Transformer.Rotate90.CapriMini"
   IO.println "set_option Elab.async false"
   IO.println "set_option maxRecDepth 4096"
 

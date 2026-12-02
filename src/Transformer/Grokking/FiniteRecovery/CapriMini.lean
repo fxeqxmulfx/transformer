@@ -30,10 +30,10 @@ local instance : Fact (Nat.Prime 97) := ⟨by decide⟩
 /-- Every enumerated answer is the unique field quotient. Equivalently,
 `q * b = a` in `ZMod 97`, including for the zero numerator. -/
 theorem quotient_eq_iff (slot : Fin 9312) (q : Fin 97) :
-    SiLU.quotient (SiLU.operands slot) = q ↔
-      (q.val : ZMod 97) * ((SiLU.operands slot).2.val : ZMod 97) =
-        ((SiLU.operands slot).1.val : ZMod 97) := by
-  let row := SiLU.operands slot
+    Reference.quotient (Reference.operands slot) = q ↔
+      (q.val : ZMod 97) * ((Reference.operands slot).2.val : ZMod 97) =
+        ((Reference.operands slot).1.val : ZMod 97) := by
+  let row := Reference.operands slot
   have hb : (row.2.val : ZMod 97) ≠ 0 := by
     intro h
     have hv := congrArg ZMod.val h
@@ -46,13 +46,13 @@ theorem quotient_eq_iff (slot : Fin 9312) (q : Fin 97) :
   rw [hq]
   exact (div_eq_iff (a := (row.1.val : ZMod 97)) (c := q) hb).trans eq_comm
 
-example : SiLU.quotient (SiLU.operands 97) = 49 :=
+example : Reference.quotient (Reference.operands 97) = 49 :=
   (quotient_eq_iff 97 49).2 (by decide)
 
 /-- Every input with nonzero denominator occurs in the numerator-major table
 from `experiments/rotate90_analytic/src/data.rs`. -/
 theorem exists_slot (a b : Fin 97) (hb : b ≠ 0) :
-    ∃ slot : Fin 9312, SiLU.operands slot = (a, b) := by
+    ∃ slot : Fin 9312, Reference.operands slot = (a, b) := by
   have ha := a.isLt
   have hblt := b.isLt
   have hbpos : 0 < b.val := by
@@ -67,7 +67,7 @@ theorem exists_slot (a b : Fin 97) (hb : b ≠ 0) :
     change (96 * a.val + (b.val - 1)) % 96 + 1 = b.val
     omega
 
-example : ∃ slot : Fin 9312, SiLU.operands slot = (0, 1) :=
+example : ∃ slot : Fin 9312, Reference.operands slot = (0, 1) :=
   exists_slot 0 1 (by decide)
 
 abbrev Table := Vector (Fin 9312) 9312
@@ -78,10 +78,10 @@ variable {cfg : RunConfig}
 
 /-- Logits for a legal input, enumerated by its slot in the unshuffled table. -/
 noncomputable def rowLogits (w : Weights cfg) (slot : Fin 9312) : Fin 97 → ℝ :=
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   Paired.logit w row.1 row.2
 
-def target (slot : Fin 9312) : Fin 97 := SiLU.quotient (SiLU.operands slot)
+def target (slot : Fin 9312) : Fin 97 := Reference.quotient (Reference.operands slot)
 
 /-- Exact generalization on the entire modular division table. -/
 def SolvesDivision (w : Weights cfg) : Prop :=

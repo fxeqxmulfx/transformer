@@ -29,7 +29,7 @@ theorem gradientSumBounds_sound {W : WeightBox pairs depth bits} {w : Weights pa
     (hg : gain.Holds (residualGain depth)) (batch : List (Fin 9312))
     {G : WeightBox pairs depth bits} (h : gradientSumBounds W gain terms halvings batch = some G) :
     G.Encloses (fun i => (batch.map fun slot =>
-      let row := SiLU.operands slot
+      let row := Reference.operands slot
       rowGradient w row.1 row.2 i).sum) := by
   induction batch generalizing G with
   | nil =>

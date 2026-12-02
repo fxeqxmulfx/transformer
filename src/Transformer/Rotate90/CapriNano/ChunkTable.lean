@@ -92,9 +92,9 @@ private theorem rowValue_near {p : ℕ} {R : RowOut} {w : Paired.Weights 16 dept
   ring
 
 theorem tokenRows_near {w : Paired.Weights 16 depth} {p : ℕ} (q : Token) {Rs : List RowOut} {slots : List (Fin 9312)}
-    (h : List.Forall₂ (fun R slot => RowNear p R w (SiLU.operands slot).1 (SiLU.operands slot).2) Rs slots) :
+    (h : List.Forall₂ (fun R slot => RowNear p R w (Reference.operands slot).1 (Reference.operands slot).2) Rs slots) :
     nrm (fun i : Channel => (slots.map fun slot =>
-      rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inl (q, i))).sum -
+      rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inl (q, i))).sum -
         (Rs.map fun R => rowValue p q.val R (idx i)).sum) ≤ ((Rs.map (rowRadius q.val)).sum : ℕ) * ulp p := by
   induction h with
   | nil => simp [nrm]

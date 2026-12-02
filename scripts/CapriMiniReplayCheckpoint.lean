@@ -146,7 +146,7 @@ def loadRow (bits : Nat) (path : System.FilePath) (position : Nat) : IO (Row bit
   let some slot := batch[position]? | throw (IO.userError "POSITION is outside the scheduled batch")
   let W := (guardGradientWeights R.base.weights).atCoordinate
   let gain := (DyadicBounds.rational 1 4 bits).padPrecision gradientGuardBits
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   let mut D := BoundForwardDifference.start (inputBounds W row.1 row.2)
   for t in List.finRange 8 do
     let A : BoundMatrix 6 (bits + gradientGuardBits) := fun i j => W (.inr (t, i, j))

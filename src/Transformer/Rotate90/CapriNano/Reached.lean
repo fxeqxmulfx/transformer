@@ -30,9 +30,9 @@ def epochK (t st N st' N' : ℕ) : Bool :=
   Bool.rec (motive := fun _ => Bool) (guard (Nat.beq st st') (Nat.beq N N'))
     (shuffleK 4655 st N fun a b => guard (Nat.beq a st') (Nat.beq b N')) (guard (Nat.ble 1 t) (Nat.beq (Nat.mod t 10) 0))
 
-private theorem epochK_spec {t st N st' N' : ℕ} {s : SiLU.Shuffle fullTraining.rows} (hst : s.state = st)
+private theorem epochK_spec {t st N st' N' : ℕ} {s : Reference.Shuffle fullTraining.rows} (hst : s.state = st)
     (hN : PackedOrder fullTraining.rows N s.order) (h : epochK t st N st' N' = true) :
-    ∃ s' : SiLU.Shuffle fullTraining.rows, (if 0 < t ∧ t % 10 = 0 then SiLU.shuffle s else some s) = some s' ∧
+    ∃ s' : Reference.Shuffle fullTraining.rows, (if 0 < t ∧ t % 10 = 0 then Reference.shuffle s else some s) = some s' ∧
       s'.state = st' ∧ PackedOrder fullTraining.rows N' s'.order := by
   unfold epochK at h
   by_cases hc : 0 < t ∧ t % 10 = 0
@@ -100,8 +100,8 @@ private theorem chunks_near {p : ℕ} {net : Net} {w : Paired.Weights 16 4} (hne
     exact List.Forall₂.cons (chunkK_spec (depth := 4) hnet (toSlot_val (hc c List.mem_cons_self)) h)
       (ih fun c' hc' => hc c' (List.mem_cons_of_mem _ hc'))
 
-private theorem scheduledBatch_full {t : ℕ} {table : Vector (Fin 9312) 9312} {s s' : SiLU.Shuffle fullTraining.rows}
-    (hs : (if 0 < t ∧ t % 10 = 0 then SiLU.shuffle s else some s) = some s') :
+private theorem scheduledBatch_full {t : ℕ} {table : Vector (Fin 9312) 9312} {s s' : Reference.Shuffle fullTraining.rows}
+    (hs : (if 0 < t ∧ t % 10 = 0 then Reference.shuffle s else some s) = some s') :
     scheduledBatch fullTraining t table s = some (s', batchSlots fullTraining table s' (t % 10)) := by
   have h10 : batchesPerEpoch fullTraining = 10 := by decide
   unfold scheduledBatch

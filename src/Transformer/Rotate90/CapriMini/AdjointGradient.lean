@@ -72,14 +72,14 @@ private theorem lossCotangent_pair (v p : Token → ℝ) (target : Token) :
 
 /-- The reverse-mode gradient of a single modular division example. -/
 noncomputable def rowGradient (w : Weights pairs depth) (a b : Token) : Weights pairs depth :=
-  rowAdjoint w a b (lossCotangent (rowProbabilities w a b) (SiLU.quotient (a, b)))
+  rowAdjoint w a b (lossCotangent (rowProbabilities w a b) (Reference.quotient (a, b)))
 
 /-- The mean of the reverse-mode gradients on the given table slots. -/
 noncomputable def batchAdjoint (batch : List (Fin 9312)) (w : Weights pairs depth) :
     Weights pairs depth :=
   fun k =>
     (batch.map fun slot =>
-      let (a, b) := SiLU.operands slot
+      let (a, b) := Reference.operands slot
       rowGradient w a b k).sum / batch.length
 
 /-- The adjoint gradient agrees coordinatewise with the one used by
@@ -91,7 +91,7 @@ theorem batchAdjoint_eq (batch : List (Fin 9312)) (w : Weights pairs depth) :
   congr 2
   apply List.map_congr_left
   intro slot _
-  obtain ⟨a, b⟩ := SiLU.operands slot
+  obtain ⟨a, b⟩ := Reference.operands slot
   dsimp only [rowGradient]
   rw [← rowAdjoint_coordinate, lossCotangent_pair]
   rfl

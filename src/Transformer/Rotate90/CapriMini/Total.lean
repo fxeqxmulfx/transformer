@@ -16,7 +16,7 @@ exceeds every threshold used by training, so no draw exhausts the fuel.
 
 namespace Transformer.Rotate90.CapriMini
 
-open SiLU
+open Reference
 open Transformer.Grokking.FlatSpectrum.TablePart.E6 (mix)
 
 private theorem stateAfter_succ (s n : ℕ) :

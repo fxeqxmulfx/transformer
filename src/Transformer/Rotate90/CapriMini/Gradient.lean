@@ -23,8 +23,8 @@ variable {pairs depth : ℕ+}
 /-- The mean full-vocabulary cross-entropy for a minibatch of table slots. -/
 noncomputable def batchLoss (batch : List (Fin 9312)) (w : Weights pairs depth) : ℝ :=
   (batch.map fun slot =>
-    let row := SiLU.operands slot
-    crossEntropy (logit w row.1 row.2) (SiLU.quotient row)).sum / batch.length
+    let row := Reference.operands slot
+    crossEntropy (logit w row.1 row.2) (Reference.quotient row)).sum / batch.length
 
 /-- The linearization of RMSNorm at its input, with fixed positive epsilon.
 If `y = RMSNorm(x)`, the output tangent is `(dx - y mean(y * dx)) / RMS(x)`. -/
@@ -73,11 +73,11 @@ noncomputable def batchGradient (batch : List (Fin 9312)) (w : Weights pairs dep
   fun k =>
     let unit : Weights pairs depth := fun j => if j = k then 1 else 0
     (batch.map fun slot =>
-      let row := SiLU.operands slot
+      let row := Reference.operands slot
       let expLogit := fun q => Real.exp (logit w row.1 row.2 q)
       let normalizer := ∑ q, expLogit q
       let tangent := logitTangent w unit row.1 row.2
-      (∑ q, expLogit q / normalizer * tangent q) - tangent (SiLU.quotient row)).sum /
+      (∑ q, expLogit q / normalizer * tangent q) - tangent (Reference.quotient row)).sum /
       batch.length
 
 end Transformer.Rotate90.CapriMini.Paired

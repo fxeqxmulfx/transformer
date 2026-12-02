@@ -28,8 +28,8 @@ variable {pairs ffnWidth depth : ℕ+}
 noncomputable def batchLoss (batch : List (Fin 9312)) (w : Weights pairs ffnWidth depth)
     (middlePasses : ℕ+ := 1) : ℝ :=
   (batch.map fun slot =>
-    let row := SiLU.operands slot
-    crossEntropy (fun q => logit w row.1 row.2 q middlePasses) (SiLU.quotient row)).sum /
+    let row := Reference.operands slot
+    crossEntropy (fun q => logit w row.1 row.2 q middlePasses) (Reference.quotient row)).sum /
       batch.length
 
 /-- The block tangent includes separate direct contributions from both projections. -/
@@ -86,7 +86,7 @@ example : (fast 95 256 11 3000 3).middlePasses = 3 := rfl
 /-- The clock and the two AdamW buffers belong to every trainable coordinate. -/
 structure RunState (cfg : RunConfig) where
   table : Vector (Fin 9312) 9312
-  sampler : SiLU.Shuffle cfg.trainingSize.rows
+  sampler : Reference.Shuffle cfg.trainingSize.rows
   optimizer : Coordinate cfg.pairs cfg.ffnWidth cfg.depth → Grokking.AdamW.ScalarState
 
 def RunState.weights {cfg : RunConfig} (s : RunState cfg) :
@@ -102,7 +102,7 @@ noncomputable def initial (cfg : RunConfig) : Option (RunState cfg) := do
 
 /-- Apply one shared-time AdamW update, with FFN decay on both projections. -/
 noncomputable def stepFromBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg)
-    (out : SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
+    (out : Reference.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
   let (sampler, batch) := out
   let gradient := batchGradient batch s.weights cfg.middlePasses
   let p := cfg.adamw
@@ -144,8 +144,8 @@ theorem run_withBudget_fast (cfg : RunConfig) (h : cfg.schedule = .fast)
   induction stepIndex with
   | zero =>
     simp only [run, initial, CapriMini.initial, RunConfig.withBudget, RunState.withBudget]
-    cases SiLU.splitOrder cfg.splitSeed <;>
-      cases SiLU.firstShuffle cfg.trainingSize.rows
+    cases Reference.splitOrder cfg.splitSeed <;>
+      cases Reference.firstShuffle cfg.trainingSize.rows
         (cfg.trainingSeed.toNat ^^^ 0x6261746368657303) <;> rfl
   | succ completed ih =>
     rw [run, run, ih]

@@ -16,7 +16,7 @@ of entries is the radius times a rotation at a dyadic angle.
 
 namespace Transformer.Rotate90.CapriNano
 
-open Transformer.Rotate90.CapriMini Finset Transformer.Rotate90.SiLU
+open Transformer.Rotate90.CapriMini Finset Transformer.Rotate90.Reference
 
 noncomputable section
 

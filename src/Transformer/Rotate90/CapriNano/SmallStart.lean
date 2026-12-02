@@ -13,7 +13,7 @@ first row of the table of the run with seed 421, at 64 fractional bits.
 
 namespace Transformer.Rotate90.CapriNano
 
-open Transformer.Rotate90.CapriMini Paired Finset Landscape.Neural Transformer.Grokking.AdamW Transformer.Rotate90.SiLU
+open Transformer.Rotate90.CapriMini Paired Finset Landscape.Neural Transformer.Grokking.AdamW Transformer.Rotate90.Reference
 
 noncomputable section
 

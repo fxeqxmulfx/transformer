@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.RowAdjoint
-public import Transformer.Rotate90.SiLU.FirstHit
+public import Transformer.Rotate90.Reference.FirstHit
 public import Transformer.Grokking.FlatSpectrum.Defs
 public import Mathlib.NumberTheory.MulChar.Basic
 
@@ -61,7 +61,7 @@ on the held-out half. The primitive residue 5 fixes the character. -/
 theorem division_fullGradient_nuclearGap :
     ∃ (table : Vector (Fin 9312) 9312) (χ : MulChar (ZMod 97) ℂ)
       (decay η : ℝ) (t : ℕ),
-      SiLU.splitOrder 17 = some table ∧ Function.Injective χ ∧
+      Reference.splitOrder 17 = some table ∧ Function.Injective χ ∧
       χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I) ∧
       0 < decay ∧ 0 < η ∧ 0 < t ∧
       let observed := divisionObserved table

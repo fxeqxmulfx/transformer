@@ -70,11 +70,11 @@ private def emitWeights {bits : Nat} (W : WeightBox 6 8 bits)
 
 private def emitStages {bits : Nat} (W : WeightBox 6 8 bits) (gain : DyadicBounds bits)
     (blocks : Vector (BlockCoefficientColumns 6 bits) 8) (slot : Fin 9312) (count : Nat) : IO Unit := do
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   let mut D := BoundForwardDifference.start (inputBounds W row.1 row.2)
   IO.println s!"def gain : DyadicBounds fineBits := {interval gain}"
   IO.println s!"def state0 : BoundForwardDifference 6 fineBits := {difference D}"
-  IO.println "theorem start_checked : BoundForwardDifference.start (inputBounds weights (SiLU.operands slot).1 (SiLU.operands slot).2) = state0 := by decide +kernel"
+  IO.println "theorem start_checked : BoundForwardDifference.start (inputBounds weights (Reference.operands slot).1 (Reference.operands slot).2) = state0 := by decide +kernel"
   for t in (List.finRange 8).take count do
     let k := t.val
     let A := (blocks.get t).get
@@ -103,8 +103,8 @@ private def emitSoundness : IO Unit := do
   IO.println "theorem forward_encloses {w : Weights 6 8} (hW : weights.Encloses w)"
   IO.println "    (hGain : gain.Holds (residualGain 8)) :"
   IO.println "    state8.Encloses (Scale.stack epsilon (residualGain 8) (List.ofFn (blockMatrix w))"
-  IO.println "      (tiedInput (embedding w) (SiLU.operands slot).1 (SiLU.operands slot).2)) := by"
-  IO.println "  have h0 := BoundForwardDifference.start_sound (inputBounds_sound (SiLU.operands slot).1 (SiLU.operands slot).2 hW)"
+  IO.println "      (tiedInput (embedding w) (Reference.operands slot).1 (Reference.operands slot).2)) := by"
+  IO.println "  have h0 := BoundForwardDifference.start_sound (inputBounds_sound (Reference.operands slot).1 (Reference.operands slot).2 hW)"
   IO.println "  rw [start_checked] at h0"
   for k in [:8] do
     IO.println s!"  have hA{k} : BoundMatrix.Encloses (blocks.get {k}).get (blockMatrix w {k}) :="
@@ -123,7 +123,7 @@ private def emitInitialBlockSoundness (bits : Nat) : IO Unit := do
   IO.println "private theorem initializerBox_sound : initializerBox.Encloses (stateAt seed11Wsd 0).weights := fun i =>"
   IO.println s!"  DyadicBounds.padPrecision_sound (initial_run_bounds (terms := {bits + 16}) (by decide) (run_eq_stateAt seed11Wsd 0) i) gradientGuardBits"
   IO.println "private theorem initializerStart_checked :"
-  IO.println "    BoundForwardDifference.start (inputBounds initializerBox (SiLU.operands slot).1 (SiLU.operands slot).2) = state0 := by decide +kernel"
+  IO.println "    BoundForwardDifference.start (inputBounds initializerBox (Reference.operands slot).1 (Reference.operands slot).2) = state0 := by decide +kernel"
   IO.println "private theorem initializerMatrix_checked (i j : Channel 6) :"
   IO.println "    block0.get i j = initializerBox (.inr (0, i, j)) := by"
   IO.println "  obtain ⟨i₀, i₁⟩ := i"
@@ -132,12 +132,12 @@ private def emitInitialBlockSoundness (bits : Nat) : IO Unit := do
   IO.println "private noncomputable def initialWeights : Weights 6 8 := (stateAt seed11Wsd 0).weights"
   IO.println "theorem initial_first_block_encloses :"
   IO.println "    state1.Encloses (Scale.block epsilon (residualGain 8) (blockMatrix initialWeights 0)"
-  IO.println "      (tiedInput (embedding initialWeights) (SiLU.operands slot).1 (SiLU.operands slot).2)) := by"
+  IO.println "      (tiedInput (embedding initialWeights) (Reference.operands slot).1 (Reference.operands slot).2)) := by"
   IO.println "  have hGain : gain.Holds (residualGain 8) := by"
   IO.println "    have h : gain = DyadicBounds.rational 1 4 fineBits := by decide +kernel"
   IO.println "    rw [h]"
   IO.println "    exact replayGain_sound fineBits"
-  IO.println "  have hD := BoundForwardDifference.start_sound (inputBounds_sound (SiLU.operands slot).1 (SiLU.operands slot).2 initializerBox_sound)"
+  IO.println "  have hD := BoundForwardDifference.start_sound (inputBounds_sound (Reference.operands slot).1 (Reference.operands slot).2 initializerBox_sound)"
   IO.println "  rw [initializerStart_checked] at hD"
   IO.println "  have hA : BoundMatrix.Encloses (blocks.get 0).get (blockMatrix initialWeights 0) := by"
   IO.println "    intro i j"

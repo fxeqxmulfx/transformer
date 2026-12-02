@@ -6,7 +6,7 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 /-!
 # A checked logarithm for the Box–Muller input
 
-The exact initialization in `Transformer.Rotate90.SiLU.normalEntry`
+The exact initialization in `Transformer.Rotate90.Reference.normalEntry`
 uses the logarithm of a positive dyadic rational. Multiply that argument
 by a power of two, then use the convergent series for `log (1 - x)`
 on a domain with `|x| ≤ 1/2`. The error uses

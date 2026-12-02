@@ -30,10 +30,10 @@ variable {depth : ℕ+}
 
 /-- The kept data of each row describe the row's exact gradient. -/
 abbrev RowsNear (p : ℕ) (w : Paired.Weights 16 depth) (Rs : List RowOut) (slots : List (Fin 9312)) : Prop :=
-  List.Forall₂ (fun R slot => RowNear p R w (SiLU.operands slot).1 (SiLU.operands slot).2) Rs slots
+  List.Forall₂ (fun R slot => RowNear p R w (Reference.operands slot).1 (Reference.operands slot).2) Rs slots
 
 theorem quotient_of_mul {slot : Fin 9312} {t : ℕ} (ht : t < 97) (h : t * (slot.val % 96 + 1) % 97 = slot.val / 96) :
-    SiLU.quotient (SiLU.operands slot) = ⟨t, ht⟩ := by
+    Reference.quotient (Reference.operands slot) = ⟨t, ht⟩ := by
   rw [Grokking.FiniteRecovery.CapriMini.quotient_eq_iff]
   change (t : ZMod 97) * ((slot.val % 96 + 1 : ℕ) : ZMod 97) = ((slot.val / 96 : ℕ) : ZMod 97)
   rw [← h, ← Nat.cast_mul, ZMod.natCast_mod]
@@ -56,7 +56,7 @@ theorem rowsK_spec {p : ℕ} {net : Net} {w : Paired.Weights 16 depth} (hw : Net
       obtain ⟨h₂, h⟩ := of_guard h
       have ht : t < 97 := Nat.le_of_ble_eq_true h₁
       have hq := quotient_of_mul (slot := slot) ht (Nat.eq_of_beq_eq_true h₂)
-      obtain ⟨R, hR, h⟩ := rowK_spec hw (a := (SiLU.operands slot).1) (b := (SiLU.operands slot).2)
+      obtain ⟨R, hR, h⟩ := rowK_spec hw (a := (Reference.operands slot).1) (b := (Reference.operands slot).2)
         (t := ⟨t, ht⟩) hq h
       obtain ⟨Rs, hRs, hk⟩ := ih h
       exact ⟨R :: Rs, List.Forall₂.cons hR hRs, hk⟩

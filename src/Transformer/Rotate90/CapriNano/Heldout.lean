@@ -110,8 +110,8 @@ private theorem answerK_spec {p : ℕ} {net : Net} {w : Paired.Weights 16 depth}
 
 theorem heldK_spec {p : ℕ} {net : Net} {w : Paired.Weights 16 depth} (hw : NetNear p net w) (slots : List (Fin 9312)) :
     ∀ {ts : List ℕ}, heldK p net (slots.map Fin.val) ts = true → ∀ slot ∈ slots,
-      Grokking.Protocol.predict (logit w (SiLU.operands slot).1 (SiLU.operands slot).2) =
-        SiLU.quotient (SiLU.operands slot) := by
+      Grokking.Protocol.predict (logit w (Reference.operands slot).1 (Reference.operands slot).2) =
+        Reference.quotient (Reference.operands slot) := by
   induction slots with
   | nil => exact fun _ slot hs => absurd hs List.not_mem_nil
   | cons s slots ih =>
@@ -131,7 +131,7 @@ theorem heldK_spec {p : ℕ} {net : Net} {w : Paired.Weights 16 depth} (hw : Net
       intro slot hs
       rcases List.mem_cons.1 hs with rfl | hs
       · rw [hq]
-        exact answerK_spec hw (a := (SiLU.operands slot).1) (b := (SiLU.operands slot).2) (t := ⟨t, ht⟩) h₃
+        exact answerK_spec hw (a := (Reference.operands slot).1) (b := (Reference.operands slot).2) (t := ⟨t, ht⟩) h₃
       · exact ih h slot hs
 
 end

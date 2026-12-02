@@ -46,7 +46,7 @@ private theorem layerGrad_near {p : ℕ} {w : Paired.Weights 16 depth} {Rs : Lis
     (hk : (packK p 32 (mapR (fun R => Outer.right (outerAt l.val R)) Rs) fun Xs s =>
       columnsK 32 (mapR (fun R => Outer.left (outerAt l.val R)) Rs) fun C => combsK p Xs s C g) = true)
     (hr : outerRadius l.val Rs ≤ r) : frob (fun i j : Channel => (slots.map fun slot =>
-      rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inr (l, i, j))).sum - matv p g i j) ≤ r * ulp p := by
+      rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inr (l, i, j))).sum - matv p g i j) ≤ r * ulp p := by
   simp only [mapR_eq] at hk
   obtain ⟨Xs, s, hZ, hP, hk⟩ := packK_spec _ hk
   obtain ⟨C, hC, hCL, hk⟩ := columnsK_spec 32 hk
@@ -55,7 +55,7 @@ private theorem layerGrad_near {p : ℕ} {w : Paired.Weights 16 depth} {Rs : Lis
   have hgetD {f : RowOut → List ℕ} {i : ℕ} (hi : i < Rs.length) : row (Rs.map f) i = f Rs[i] := by
     rw [row, List.getD_eq_getElem _ _ (by rwa [List.length_map]), List.getElem_map]
   have hrow (k : Fin Rs.length) : ∃ n z : Channel → ℝ, OuterNear p (outerAt l.val Rs[k.val]) n z ∧
-      ∀ i j, rowGradient w (SiLU.operands (slots.getD k.val 0)).1 (SiLU.operands (slots.getD k.val 0)).2 (.inr (l, i, j)) =
+      ∀ i j, rowGradient w (Reference.operands (slots.getD k.val 0)).1 (Reference.operands (slots.getD k.val 0)).2 (.inr (l, i, j)) =
         n i * z j := by
     have hks : k.val < slots.length := hm ▸ k.isLt
     have hR := h.get k.isLt hks
@@ -85,7 +85,7 @@ private theorem layerGrad_near {p : ℕ} {w : Paired.Weights 16 depth} {Rs : Lis
     simp
   rw [hsum] at hf
   have e : (fun i j : Channel => (slots.map fun slot =>
-      rowGradient w (SiLU.operands slot).1 (SiLU.operands slot).2 (.inr (l, i, j))).sum - matv p g i j) =
+      rowGradient w (Reference.operands slot).1 (Reference.operands slot).2 (.inr (l, i, j))).sum - matv p g i j) =
       fun i j => ∑ k, n k i * z k j - (matv p g : Channel → Channel → ℝ) i j := by
     funext i j
     rw [sum_slots _ 0 slots]

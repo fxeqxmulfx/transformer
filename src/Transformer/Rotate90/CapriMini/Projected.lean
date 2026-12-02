@@ -136,7 +136,7 @@ def coordinateOffset (i : Coordinate pairs ffnWidth depth) : ℕ :=
 /-- Seeded real Box–Muller initializer for the dense projected path. -/
 noncomputable def initialWeights (pairs ffnWidth depth : ℕ+) (seed : UInt32) :
     Weights pairs ffnWidth depth :=
-  fun i => SiLU.normalEntry (SiLU.weightSeed seed) (coordinateOffset i) (initialVariance i)
+  fun i => Reference.normalEntry (Reference.weightSeed seed) (coordinateOffset i) (initialVariance i)
 
 /-- The projected sweeps use the same seeded embedding-he table across FFN
 widths and depths. In the real model it is also the original square model's
@@ -145,7 +145,7 @@ theorem embedding_initialWeights (seed : UInt32) :
     embedding (initialWeights pairs ffnWidth depth seed) =
       Paired.embedding (Paired.initialWeights pairs depth seed) := by
   funext token i
-  change SiLU.normalEntry (SiLU.weightSeed seed) (token.val * Paired.width pairs +
+  change Reference.normalEntry (Reference.weightSeed seed) (token.val * Paired.width pairs +
       Paired.channelOffset i) (Paired.initialVariance pairs) = _
   rfl
 

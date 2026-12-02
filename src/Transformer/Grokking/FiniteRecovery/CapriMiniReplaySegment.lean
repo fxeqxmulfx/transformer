@@ -21,15 +21,15 @@ variable {bits : ℕ}
 
 private theorem replayStart_isSome (W : WeightBox 6 8 bits) : (replayStart W).isSome = true := by
   have h := run_eq_stateAt seed11Wsd 0
-  change ((SiLU.splitOrder 11).bind fun table =>
-    (SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun sampler =>
+  change ((Reference.splitOrder 11).bind fun table =>
+    (Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303)).bind fun sampler =>
       some (⟨table, sampler, fun i => seededScalarState (initialWeights 6 8 11 i)⟩ : RunState seed11Wsd)) =
     some (stateAt seed11Wsd 0) at h
   unfold replayStart
-  cases hTable : SiLU.splitOrder 11 with
+  cases hTable : Reference.splitOrder 11 with
   | none => rw [hTable, Option.bind_none] at h; cases h
   | some table =>
-    cases hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
+    cases hSampler : Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) with
     | none => rw [hTable, Option.bind_some, hSampler, Option.bind_none] at h; cases h
     | some sampler => simp only [Option.bind_some, Option.map_some, Option.isSome_some]
 
@@ -56,8 +56,8 @@ example : (seed11InitialHistory 192 208).Encloses (stateAt seed11Wsd 0) :=
 
 /-- Check an initial checkpoint's sampler and coordinates separately. -/
 theorem replayHistoryStart_of_checks {W : WeightBox 6 8 bits} {R : HistoryReplayState bits}
-    (hTable : SiLU.splitOrder 11 = some R.base.table)
-    (hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) = some R.base.sampler)
+    (hTable : Reference.splitOrder 11 = some R.base.table)
+    (hSampler : Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) = some R.base.sampler)
     (hCoordinates : ∀ i,
       (⟨(W (coordinateAt i)).padPrecision optimizerGuardBits, .exact 0 _, .exact 0 _⟩ :
         ScalarStateBounds (bits + optimizerGuardBits)) = R.base.optimizer.get i)
@@ -81,8 +81,8 @@ theorem replayHistoryStart_of_checks {W : WeightBox 6 8 bits} {R : HistoryReplay
     replayHistoryStart, hHist]
 
 example {W : WeightBox 6 8 bits} {table : Vector (Fin 9312) 9312}
-    {sampler : SiLU.Shuffle fullTraining.rows} (hTable : SiLU.splitOrder 11 = some table)
-    (hSampler : SiLU.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) = some sampler) :
+    {sampler : Reference.Shuffle fullTraining.rows} (hTable : Reference.splitOrder 11 = some table)
+    (hSampler : Reference.firstShuffle fullTraining.rows ((11 : ℕ) ^^^ 0x6261746368657303) = some sampler) :
     let zero := DyadicBounds.exact 0 (bits + optimizerGuardBits)
     let parameters := Vector.ofFn fun i => ⟨(W (coordinateAt i)).padPrecision optimizerGuardBits, zero, zero⟩
     (replayStart W).map replayHistoryStart = some (replayHistoryStart ⟨table, sampler, parameters⟩) := by
@@ -94,7 +94,7 @@ example {W : WeightBox 6 8 bits} {table : Vector (Fin 9312) 9312}
 /-- Once the direct optimizer update is checked, each signed history
 update can also be checked at one coordinate at a time. -/
 theorem replayHistoryGradientStep_of_coordinates {completed : ℕ} {R S : HistoryReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
+    {sampler : Reference.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
     {U : ReplayState bits} (hDirect : replayGradientStep completed R.base sampler G = some U)
     (hTable : U.table = S.base.table) (hSampler : U.sampler = S.base.sampler)
     (hCoordinates : ∀ i, adamwHistoryStep (wsdCoefficients (bits + optimizerGuardBits) completed)
@@ -122,7 +122,7 @@ theorem replayHistoryGradientStep_of_coordinates {completed : ℕ} {R S : Histor
   rw [hTable, hSampler, hOpt, hHist]
 
 example {completed : ℕ} {R : HistoryReplayState bits} {U : ReplayState bits}
-    {sampler : SiLU.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
+    {sampler : Reference.Shuffle fullTraining.rows} {G : WeightBox 6 8 (bits + gradientGuardBits)}
     {next : Vector (ScalarStateBounds (bits + optimizerGuardBits) ×
       AdamWHistory (bits + optimizerGuardBits)) 2316}
     (hDirect : replayGradientStep completed R.base sampler G = some U)

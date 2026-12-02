@@ -60,7 +60,7 @@ theorem checkReadout_eq_true_iff {pairs depth : ℕ+}
 certificate needs it. Both passes share the hidden vector across logits. -/
 def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicBounds bits)
     (gain : DyadicBounds bits) (gap : ℤ) (slot : Fin 9312) : Bool :=
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   let check := checkReadout W gap slot
   (Paired.hiddenBounds W gain row.1 row.2 false).any check ||
     (Paired.hiddenBounds W gain row.1 row.2 true).any check
@@ -68,7 +68,7 @@ def checkRow {pairs depth : ℕ+} (W : Paired.Coordinate pairs depth → DyadicB
 theorem checkRow_of_hidden {pairs depth : ℕ+}
     {W : Paired.Coordinate pairs depth → DyadicBounds bits} {gain : DyadicBounds bits}
     {gap : ℤ} {slot : Fin 9312} {H : Paired.BoundVector pairs bits} {refine : Bool}
-    (hHidden : Paired.hiddenBounds W gain (SiLU.operands slot).1 (SiLU.operands slot).2 refine = some H)
+    (hHidden : Paired.hiddenBounds W gain (Reference.operands slot).1 (Reference.operands slot).2 refine = some H)
     (hReadout : checkReadout W gap slot H = true) : checkRow W gain gap slot = true := by
   cases refine <;> simp [checkRow, hHidden, hReadout]
 
@@ -83,10 +83,10 @@ theorem checkAll_eq_true_iff {pairs depth : ℕ+}
 
 private theorem checkReadout_sound {W : Box cfg bits} {w : Weights cfg} {H : Paired.BoundVector cfg.pairs bits}
     {gap : ℤ} {slot : Fin 9312} (hW : ∀ i, (W i).Holds (w i)) (hgap : 0 < gap)
-    (hH : H.Encloses (Paired.hidden w (SiLU.operands slot).1 (SiLU.operands slot).2))
+    (hH : H.Encloses (Paired.hidden w (Reference.operands slot).1 (Reference.operands slot).2))
     (h : checkReadout W gap slot H = true) :
     Protocol.predict (rowLogits w slot) = target slot := by
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   let z := Paired.readoutBounds W H
   have hMargins := checkReadout_eq_true_iff.1 h
   have hb := Paired.readoutBounds_sound hW hH
@@ -113,7 +113,7 @@ private theorem checkRow_sound {W : Box cfg bits} {w : Weights cfg} {gain : Dyad
     (hg : gain.Holds (residualGain cfg.depth)) (hgap : 0 < gap)
     (h : checkRow W gain gap slot = true) :
     Protocol.predict (rowLogits w slot) = target slot := by
-  let row := SiLU.operands slot
+  let row := Reference.operands slot
   have go (refine : Bool)
       (hPass : (Paired.hiddenBounds W gain row.1 row.2 refine).any (checkReadout W gap slot) = true) :
       Protocol.predict (rowLogits w slot) = target slot := by

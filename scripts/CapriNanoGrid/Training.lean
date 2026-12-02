@@ -13,7 +13,7 @@ open Lean Elab Command Transformer.Rotate90 Transformer.Rotate90.CapriNano
 
 /-- The first half of the seeded table, in chunks of `size`. -/
 def trainingChunks (size : Nat) : CoreM (List (List Nat)) := do
-  let some table := SiLU.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
+  let some table := Reference.firstShuffle 9312 0x73706C69747301A7 | throwError "split"
   let slots := (table.order.toList.map Fin.val).take 4656
   return (List.range ((4656 + size - 1) / size)).map fun k => (slots.drop (size * k)).take size
 

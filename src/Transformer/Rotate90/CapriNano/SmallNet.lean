@@ -112,13 +112,13 @@ example : ∃ R, RowNear 64 R smallWeights 6 3 ∧ true = true :=
   rowK_spec small_netNear (a := 6) (b := 3) (t := 2)
     (quotient_of_mul (slot := 578) (by norm_num) (by decide)) (k := fun _ => true) small_rowK
 
-example : Grokking.Protocol.predict (logit smallWeights (SiLU.operands 578).1 (SiLU.operands 578).2) =
-    SiLU.quotient (SiLU.operands 578) := heldK_spec small_netNear [578] (ts := [2]) small_heldK 578 (by decide)
+example : Grokking.Protocol.predict (logit smallWeights (Reference.operands 578).1 (Reference.operands 578).2) =
+    Reference.quotient (Reference.operands 578) := heldK_spec small_netNear [578] (ts := [2]) small_heldK 578 (by decide)
 
 example : ∃ Rs, RowsNear 64 smallWeights Rs [578] ∧ true = true :=
   rowsK_spec small_netNear [578] (ts := [2]) (k := fun _ => true) (by decide +kernel)
 
-example : SiLU.quotient (SiLU.operands 578) = ⟨2, by norm_num⟩ := quotient_of_mul (slot := 578) (by norm_num) (by decide)
+example : Reference.quotient (Reference.operands 578) = ⟨2, by norm_num⟩ := quotient_of_mul (slot := 578) (by norm_num) (by decide)
 
 end
 

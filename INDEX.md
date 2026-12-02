@@ -257,8 +257,8 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`Transformer.Rotate90.Learning`](#transformerrotate90learning) | — | 3 | 17 | 0 | 0 | 0 |
 | [`Transformer.Rotate90.Memory`](#transformerrotate90memory) | — | 5 | 27 | 0 | 0 | 0 |
 | [`Transformer.Rotate90.Power`](#transformerrotate90power) | — | 5 | 42 | 0 | 0 | 0 |
+| [`Transformer.Rotate90.Reference`](#transformerrotate90reference) | — | 2 | 7 | 1 | 0 | 0 |
 | [`Transformer.Rotate90.Scale`](#transformerrotate90scale) | — | 22 | 171 | 0 | 0 | 0 |
-| [`Transformer.Rotate90.SiLU`](#transformerrotate90silu) | — | 2 | 7 | 1 | 0 | 0 |
 | [`Transformer.Rotate90.Training`](#transformerrotate90training) | — | 8 | 48 | 0 | 0 | 0 |
 | [`Transformer.Rotate90.Training.Sampling`](#transformerrotate90trainingsampling) | — | 4 | 25 | 0 | 0 | 0 |
 | [`Transformer.Sandwich`](#transformersandwich) | arXiv:2212.10356 | 17 | 106 | 0 | 0 | 0 |
@@ -72318,6 +72318,60 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`valueMatrix_weights_eq`](src/Transformer/Rotate90/Power/Products.lean#L126) | theorem | proved |
 | [`outputMatrix_weights_eq`](src/Transformer/Rotate90/Power/Products.lean#L134) | theorem | proved |
 
+### `Transformer.Rotate90.Reference`
+
+**[Transformer.Rotate90.Reference.FirstHit](src/Transformer/Rotate90/Reference/FirstHit.lean)** — 200 lines
+
+| declaration | kind | status |
+| --- | --- | --- |
+| [`Row`](src/Transformer/Rotate90/Reference/FirstHit.lean#L29) | abbrev |  |
+| [`operands`](src/Transformer/Rotate90/Reference/FirstHit.lean#L34) | def |  |
+| [`quotient`](src/Transformer/Rotate90/Reference/FirstHit.lean#L38) | def |  |
+| [`wordModulus`](src/Transformer/Rotate90/Reference/FirstHit.lean#L46) | abbrev |  |
+| [`stateAfter`](src/Transformer/Rotate90/Reference/FirstHit.lean#L49) | def |  |
+| [`streamWord`](src/Transformer/Rotate90/Reference/FirstHit.lean#L53) | def |  |
+| [`weightSeed`](src/Transformer/Rotate90/Reference/FirstHit.lean#L57) | def |  |
+| [`drawIndex`](src/Transformer/Rotate90/Reference/FirstHit.lean#L62) | def |  |
+| [`Shuffle`](src/Transformer/Rotate90/Reference/FirstHit.lean#L71) | structure |  |
+| [`shufflePrefix`](src/Transformer/Rotate90/Reference/FirstHit.lean#L76) | def |  |
+| [`shuffle`](src/Transformer/Rotate90/Reference/FirstHit.lean#L85) | def |  |
+| [`firstShuffle`](src/Transformer/Rotate90/Reference/FirstHit.lean#L88) | def |  |
+| [`splitOrder`](src/Transformer/Rotate90/Reference/FirstHit.lean#L92) | def |  |
+| [`firstEpoch`](src/Transformer/Rotate90/Reference/FirstHit.lean#L96) | def |  |
+| [`samplerAtUpdate`](src/Transformer/Rotate90/Reference/FirstHit.lean#L100) | def |  |
+| [`batchRows`](src/Transformer/Rotate90/Reference/FirstHit.lean#L105) | def |  |
+| [`heldoutRow`](src/Transformer/Rotate90/Reference/FirstHit.lean#L112) | def |  |
+| [`Coordinate`](src/Transformer/Rotate90/Reference/FirstHit.lean#L115) | abbrev |  |
+| [`Weights`](src/Transformer/Rotate90/Reference/FirstHit.lean#L116) | abbrev |  |
+| [`unitDraw`](src/Transformer/Rotate90/Reference/FirstHit.lean#L119) | def |  |
+| [`normalEntry`](src/Transformer/Rotate90/Reference/FirstHit.lean#L124) | def |  |
+| [`channelOffset`](src/Transformer/Rotate90/Reference/FirstHit.lean#L131) | def |  |
+| [`initialValue`](src/Transformer/Rotate90/Reference/FirstHit.lean#L134) | def |  |
+| [`RunState`](src/Transformer/Rotate90/Reference/FirstHit.lean#L141) | structure |  |
+| [`initial`](src/Transformer/Rotate90/Reference/FirstHit.lean#L148) | def |  |
+| [`weights`](src/Transformer/Rotate90/Reference/FirstHit.lean#L154) | def |  |
+| [`step`](src/Transformer/Rotate90/Reference/FirstHit.lean#L162) | def |  |
+| [`run`](src/Transformer/Rotate90/Reference/FirstHit.lean#L172) | def |  |
+| [`heldoutRowCorrect`](src/Transformer/Rotate90/Reference/FirstHit.lean#L177) | def |  |
+| [`heldoutCorrect`](src/Transformer/Rotate90/Reference/FirstHit.lean#L182) | def |  |
+| [`heldoutCorrect_eq_full_iff`](src/Transformer/Rotate90/Reference/FirstHit.lean#L187) | theorem | proved |
+| [`reaches100`](src/Transformer/Rotate90/Reference/FirstHit.lean#L195) | theorem | sorry |
+
+**[Transformer.Rotate90.Reference.ShuffleTrace](src/Transformer/Rotate90/Reference/ShuffleTrace.lean)** — 145 lines
+
+| declaration | kind | status |
+| --- | --- | --- |
+| [`ShuffleTrace`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L17) | structure |  |
+| [`ShuffleTrace.append`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L23) | def |  |
+| [`shuffleTraceWindow`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L27) | def |  |
+| [`shuffleTrace`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L36) | def |  |
+| [`swapPosition`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L39) | def |  |
+| [`order_get_swap`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L42) | theorem | proved |
+| [`shuffleTrace_read`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L60) | theorem | proved |
+| [`firstShuffle_read_trace`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L88) | theorem | proved |
+| [`shuffleTraceWindow_append`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L99) | theorem | proved |
+| [`shuffleTraceWindow_of_checks`](src/Transformer/Rotate90/Reference/ShuffleTrace.lean#L132) | theorem | proved |
+
 ### `Transformer.Rotate90.Scale`
 
 **[Transformer.Rotate90.Scale.Energy](src/Transformer/Rotate90/Scale/Energy.lean)** — 168 lines
@@ -72734,60 +72788,6 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`localWriteEnergy`](src/Transformer/Rotate90/Scale/Trace.lean#L155) | def |  |
 | [`localWriteEnergy_le`](src/Transformer/Rotate90/Scale/Trace.lean#L161) | theorem | proved |
 | [`localWriteEnergy_standard_le`](src/Transformer/Rotate90/Scale/Trace.lean#L175) | theorem | proved |
-
-### `Transformer.Rotate90.SiLU`
-
-**[Transformer.Rotate90.SiLU.FirstHit](src/Transformer/Rotate90/SiLU/FirstHit.lean)** — 200 lines
-
-| declaration | kind | status |
-| --- | --- | --- |
-| [`Row`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L29) | abbrev |  |
-| [`operands`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L34) | def |  |
-| [`quotient`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L38) | def |  |
-| [`wordModulus`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L46) | abbrev |  |
-| [`stateAfter`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L49) | def |  |
-| [`streamWord`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L53) | def |  |
-| [`weightSeed`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L57) | def |  |
-| [`drawIndex`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L62) | def |  |
-| [`Shuffle`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L71) | structure |  |
-| [`shufflePrefix`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L76) | def |  |
-| [`shuffle`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L85) | def |  |
-| [`firstShuffle`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L88) | def |  |
-| [`splitOrder`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L92) | def |  |
-| [`firstEpoch`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L96) | def |  |
-| [`samplerAtUpdate`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L100) | def |  |
-| [`batchRows`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L105) | def |  |
-| [`heldoutRow`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L112) | def |  |
-| [`Coordinate`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L115) | abbrev |  |
-| [`Weights`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L116) | abbrev |  |
-| [`unitDraw`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L119) | def |  |
-| [`normalEntry`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L124) | def |  |
-| [`channelOffset`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L131) | def |  |
-| [`initialValue`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L134) | def |  |
-| [`RunState`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L141) | structure |  |
-| [`initial`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L148) | def |  |
-| [`weights`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L154) | def |  |
-| [`step`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L162) | def |  |
-| [`run`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L172) | def |  |
-| [`heldoutRowCorrect`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L177) | def |  |
-| [`heldoutCorrect`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L182) | def |  |
-| [`heldoutCorrect_eq_full_iff`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L187) | theorem | proved |
-| [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | sorry |
-
-**[Transformer.Rotate90.SiLU.ShuffleTrace](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean)** — 145 lines
-
-| declaration | kind | status |
-| --- | --- | --- |
-| [`ShuffleTrace`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L17) | structure |  |
-| [`ShuffleTrace.append`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L23) | def |  |
-| [`shuffleTraceWindow`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L27) | def |  |
-| [`shuffleTrace`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L36) | def |  |
-| [`swapPosition`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L39) | def |  |
-| [`order_get_swap`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L42) | theorem | proved |
-| [`shuffleTrace_read`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L60) | theorem | proved |
-| [`firstShuffle_read_trace`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L88) | theorem | proved |
-| [`shuffleTraceWindow_append`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L99) | theorem | proved |
-| [`shuffleTraceWindow_of_checks`](src/Transformer/Rotate90/SiLU/ShuffleTrace.lean#L132) | theorem | proved |
 
 ### `Transformer.Rotate90.Training`
 
@@ -77700,7 +77700,7 @@ Everything the build cannot vouch for, in one place.
 | [`ext_any_d_measure_support_eq_zero`](src/Transformer/Perceptron/GeneralAtomicity.lean#L152) | theorem | `Transformer.Perceptron.GeneralAtomicity` |
 | [`fourBlock_division97_positiveMargin`](src/Transformer/Rotate90/CapriMicro/BlockMargins.lean#L121) | theorem | `Transformer.Rotate90.CapriMicro.BlockMargins` |
 | [`division_fullGradient_nuclearGap`](src/Transformer/Rotate90/CapriMicro/DivisionNuclearGap.lean#L61) | theorem | `Transformer.Rotate90.CapriMicro.DivisionNuclearGap` |
-| [`reaches100`](src/Transformer/Rotate90/SiLU/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.SiLU.FirstHit` |
+| [`reaches100`](src/Transformer/Rotate90/Reference/FirstHit.lean#L195) | theorem | `Transformer.Rotate90.Reference.FirstHit` |
 
 ### Vacuous statements (conclude `True`) — 0
 

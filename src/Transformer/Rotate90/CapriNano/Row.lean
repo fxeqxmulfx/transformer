@@ -78,7 +78,7 @@ theorem embedding_near {p : ℕ} {net : Net} {w : Paired.Weights 16 depth} (hw :
   exact ⟨hw.table.mat.width _ hmem, hw.table.mat.digits _ hmem, hw.radii q⟩
 
 theorem rowK_spec {p : ℕ} {net : Net} {w : Paired.Weights 16 depth} (hw : NetNear p net w) {a b t : Token}
-    (ht : SiLU.quotient (a, b) = t) {k : RowOut → Bool} (h : rowK p net a.val b.val t.val k = true) :
+    (ht : Reference.quotient (a, b) = t) {k : RowOut → Bool} (h : rowK p net a.val b.val t.val k = true) :
     ∃ R, RowNear p R w a b ∧ k R = true := by
   simp only [rowK, force_eq, nth_eq] at h
   obtain ⟨X, hX, h⟩ := input_near (embedding_near hw a) (embedding_near hw b) h

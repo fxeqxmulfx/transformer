@@ -129,6 +129,6 @@ def main (args : List String) : IO Unit := do
   IO.println "  if h : A.lo = B.lo ∧ A.hi = B.hi then isTrue (by cases A; cases B; obtain ⟨rfl, rfl⟩ := h; rfl)"
   IO.println "  else isFalse (fun e => h ⟨congrArg DyadicBounds.lo e, congrArg DyadicBounds.hi e⟩)"
   IO.println "deriving instance DecidableEq for NormFrame"
-  IO.println "def target : Token := SiLU.quotient (SiLU.operands slot)"
+  IO.println "def target : Token := Reference.quotient (Reference.operands slot)"
   emitTrace data terms
   IO.println s!"end {scope}"

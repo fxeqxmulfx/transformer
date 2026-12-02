@@ -74,7 +74,7 @@ example : frob (fun i j => ∑ _r : Fin 1, oneVec i * oneVec j - (matv 64 smallL
 
 /-! ## One row of the small net -/
 
-example : ∃ Rs : List RowOut, nrm (fun i : Channel => ([578].map fun slot : Fin 9312 => rowGradient smallWeights (SiLU.operands slot).1 (SiLU.operands slot).2
+example : ∃ Rs : List RowOut, nrm (fun i : Channel => ([578].map fun slot : Fin 9312 => rowGradient smallWeights (Reference.operands slot).1 (Reference.operands slot).2
     (.inl (2, i))).sum - (Rs.map fun R => rowValue 64 2 R (idx i)).sum) ≤ ((Rs.map (rowRadius 2)).sum : ℕ) * ulp 64 := by
   obtain ⟨Rs, h, -⟩ := rowsK_spec small_netNear [578] (ts := [2]) (k := fun _ => true) (by decide +kernel)
   exact ⟨Rs, tokenRows_near 2 h⟩
@@ -92,8 +92,8 @@ example : GradNear 64 emptyGrad smallWeights [] := chunkK_spec (depth := 4) smal
 
 example : List.Forall₂ (fun c g => ∃ ts, chunkK 64 4 smallNet c ts g = true) [[]] [emptyGrad] := chunk_cons empty_chunkK (chunk_nil 64 smallNet)
 
-example (q : Token) : nrm (fun i : Channel => (([] : List (Fin 9312)).map fun slot => rowGradient smallWeights (SiLU.operands slot).1
-    (SiLU.operands slot).2 (.inl (q, i))).sum - tab 64 emptyGrad.table q i) ≤ at' emptyGrad.tableRadii q.val * ulp 64 :=
+example (q : Token) : nrm (fun i : Channel => (([] : List (Fin 9312)).map fun slot => rowGradient smallWeights (Reference.operands slot).1
+    (Reference.operands slot).2 (.inl (q, i))).sum - tab 64 emptyGrad.table q i) ≤ at' emptyGrad.tableRadii q.val * ulp 64 :=
   tableGrad_near List.Forall₂.nil (by norm_num) (by decide +kernel) q
 
 end

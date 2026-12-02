@@ -60,8 +60,8 @@ noncomputable def logitTangent (middlePasses : ℕ+) (w dw : Paired.Weights pair
 noncomputable def batchLoss (middlePasses : ℕ+) (batch : List (Fin 9312))
     (w : Paired.Weights pairs depth) : ℝ :=
   (batch.map fun slot =>
-    let row := SiLU.operands slot
-    crossEntropy (logit middlePasses w row.1 row.2) (SiLU.quotient row)).sum / batch.length
+    let row := Reference.operands slot
+    crossEntropy (logit middlePasses w row.1 row.2) (Reference.quotient row)).sum / batch.length
 
 noncomputable def batchGradient (middlePasses : ℕ+) (batch : List (Fin 9312))
     (w : Paired.Weights pairs depth) : Paired.Weights pairs depth :=
@@ -84,7 +84,7 @@ noncomputable def initial (cfg : RunConfig) : Option (RunState cfg) :=
 
 /-- Update each stored weight once using its gradient through the whole replay. -/
 noncomputable def stepFromBatch {cfg : RunConfig} (completed : ℕ) (s : RunState cfg)
-    (out : SiLU.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
+    (out : Reference.Shuffle cfg.trainingSize.rows × List (Fin 9312)) : RunState cfg :=
   let (sampler, batch) := out
   let gradient := batchGradient cfg.middlePasses batch s.weights
   let p := cfg.adamw
