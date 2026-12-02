@@ -1,9 +1,9 @@
-use super::{Engine, P, Result, Row, warps};
+use super::{Engine, Result, Row, warps};
 
 impl Engine {
     fn predict_loaded(&self, n: usize) -> Result<()> {
         self.forward_scores(n)?;
-        // All n rows have 97 logits and one output slot each.
+        // All n rows have their logits and one output slot each.
         unsafe {
             self.lookup.predict(
                 warps(n),
@@ -22,8 +22,9 @@ impl Engine {
         self.predict_loaded(n)?;
         let predictions = self.hits.part(..n).unwrap().read()?;
         let logits = self.read_logits(n)?;
-        for (scores, id) in logits.chunks_exact(P).zip(predictions) {
-            let best = (1..P).fold(0, |best, j| if scores[j] > scores[best] { j } else { best });
+        for (scores, id) in logits.chunks_exact(self.vocabulary).zip(predictions) {
+            let best = (1..self.vocabulary)
+                .fold(0, |best, j| if scores[j] > scores[best] { j } else { best });
             if best != id as usize {
                 return Err("min-argmax disagrees with host logits".into());
             }
@@ -43,7 +44,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Arm;
+    use crate::{Arm, data::P};
 
     #[test]
     #[ignore = "requires NVIDIA CUDA"]

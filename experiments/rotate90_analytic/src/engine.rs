@@ -14,7 +14,10 @@ mod projected;
 mod stack;
 use stack::Stack;
 
-pub(crate) use projected::{initial as projected_initial, parameters as projected_parameters};
+pub(crate) use projected::{
+    initial as projected_initial, initial_in as projected_initial_in,
+    parameters as projected_parameters, parameters_in as projected_parameters_in,
+};
 
 type F = Buffer<f32>;
 type Address = Ptr<f32>;
@@ -67,17 +70,33 @@ pub struct Engine {
     dlogits: F,
     losses: F,
     hits: Buffer<u32>,
+    /// The tokens and the classes.
+    vocabulary: usize,
 }
 
 impl Engine {
     pub fn new(arm: Arm, seed: u32) -> Result<Self> {
+        Self::with_vocabulary(arm, seed, P)
+    }
+
+    /// An engine whose tokens and classes are `0..vocabulary`. Only capri-micro, the projected stack,
+    /// has a loss for other vocabularies than 97: 2, 4, 17 and 193, without a norm of its logits.
+    pub(crate) fn with_vocabulary(arm: Arm, seed: u32, vocabulary: usize) -> Result<Self> {
+        let projected = matches!(arm, Arm::CapriProjectedStack { .. });
+        if vocabulary != P
+            && (!projected
+                || arm.grid_site(Placement::LOGITS)
+                || ![2, 4, 17, 193].contains(&vocabulary))
+        {
+            return Err(format!("no loss for {vocabulary} classes in this model").into());
+        }
         let cuda = Cuda::new()?;
         let width = arm.width();
         let ffn_width = match arm {
             Arm::CapriProjectedStack { hidden, .. } => hidden,
             _ => width,
         };
-        let scratch_width = ffn_width.max(P);
+        let scratch_width = ffn_width.max(vocabulary);
         let round_operands = matches!(arm, Arm::Capri64Stack(..) | Arm::CapriProjectedStack { .. });
         let channels = || cuda.alloc(BATCH * width);
         let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
@@ -85,7 +104,7 @@ impl Engine {
         } else if matches!(arm, Arm::GatedStack(..)) {
             product::initial_gate(seed, arm.depth())
         } else if let Arm::CapriProjectedStack { hidden, .. } = arm {
-            projected::initial(seed, width, arm.depth(), hidden, 1)
+            projected::initial_in(vocabulary, seed, width, arm.depth(), hidden, 1)
         } else if matches!(arm, Arm::Capri64Stack(..)) {
             Initialization::EMBEDDING_HE.weights(seed, width, arm.depth())?
         } else {
@@ -106,8 +125,8 @@ impl Engine {
             gemm: gemm::kernels::Kernels::load(&cuda)?,
             tokens: cuda.alloc(2 * BATCH)?,
             labels: cuda.alloc(BATCH)?,
-            embedding: cuda.alloc(P * width)?,
-            embedding_grad: cuda.alloc(P * width)?,
+            embedding: cuda.alloc(vocabulary * width)?,
+            embedding_grad: cuda.alloc(vocabulary * width)?,
             raw: channels()?,
             input: channels()?,
             module_input: channels()?,
@@ -116,7 +135,7 @@ impl Engine {
             act: channels()?,
             write: channels()?,
             residual: channels()?,
-            stack: Stack::new(&cuda, arm)?,
+            stack: Stack::new(&cuda, arm, vocabulary)?,
             scorer: matches!(arm, Arm::Abmod32Stack(_))
                 .then(|| Scorer::new(&cuda, arm.depth(), arm.stack_scale()))
                 .transpose()?,
@@ -136,12 +155,13 @@ impl Engine {
             } else {
                 None
             },
-            logits: cuda.alloc(BATCH * P)?,
-            normalized_logits: cuda.alloc(BATCH * P)?,
-            raw_logit_grad: cuda.alloc(BATCH * P)?,
-            dlogits: cuda.alloc(BATCH * P)?,
+            logits: cuda.alloc(BATCH * vocabulary)?,
+            normalized_logits: cuda.alloc(BATCH * vocabulary)?,
+            raw_logit_grad: cuda.alloc(BATCH * vocabulary)?,
+            dlogits: cuda.alloc(BATCH * vocabulary)?,
             losses: cuda.alloc(BATCH)?,
             hits: cuda.alloc(BATCH)?,
+            vocabulary,
             cuda,
         };
         result.moments.zero()?;
@@ -188,7 +208,7 @@ impl Engine {
             self.gradients.ptr(),
             self.params.ptr(),
             &self.embedding_grad,
-            P,
+            self.vocabulary,
         )
     }
 
@@ -322,7 +342,7 @@ impl Engine {
         self.mm(
             self.pre.ptr(),
             self.ffn_input().ptr(),
-            self.params.at(P * width).unwrap(),
+            self.params.at(self.vocabulary * width).unwrap(),
             n,
             width,
             width,
@@ -368,7 +388,7 @@ impl Engine {
     }
 
     fn half_readout(&self, dst: &F, src: &F, rows: usize) -> Result<()> {
-        let count = rows * P;
+        let count = rows * self.vocabulary;
         // Each thread reads and writes the same index, allowing in-place scaling.
         unsafe {
             self.dense
@@ -381,9 +401,9 @@ impl Engine {
         let width = self.arm.width();
         let (norm_a, norm_b) = self.arm.operand_norms();
         if self.arm.normalizes_readout() || norm_a || norm_b {
-            self.rms(&self.embedding, self.params.ptr(), P)?;
+            self.rms(&self.embedding, self.params.ptr(), self.vocabulary)?;
         }
-        // All ids are residues of the division table. The activation buffers hold BATCH full rows.
+        // All ids are below the vocabulary. The activation buffers hold BATCH full rows.
         unsafe {
             self.lookup.embed(
                 grid(n * width),
@@ -407,9 +427,9 @@ impl Engine {
         self.forward_mm(
             self.logits.ptr(),
             self.classifier_input().ptr(),
-            self.transpose(self.readout_table(), P, width)?,
+            self.transpose(self.readout_table(), self.vocabulary, width)?,
             n,
-            P,
+            self.vocabulary,
             width,
         )?;
         if matches!(self.arm, Arm::ArgandStack { .. }) {
@@ -434,23 +454,29 @@ impl Engine {
         let labels: Vec<_> = rows.iter().map(|r| r[2]).collect();
         self.labels.part_mut(..n).unwrap().write(&labels)?;
         self.forward_scores(n)?;
+        let (dlogits, losses, hits) = (self.dlogits.ptr(), self.losses.ptr(), self.hits.ptr());
+        let (scores, labels, grid, n) = (
+            self.class_scores().ptr(),
+            self.labels.ptr(),
+            warps(n),
+            n as u32,
+        );
+        let loss = &self.dense;
         unsafe {
-            self.dense.loss(
-                warps(n),
-                self.dlogits.ptr(),
-                self.losses.ptr(),
-                self.hits.ptr(),
-                self.class_scores().ptr(),
-                self.labels.ptr(),
-                n as u32,
-            )?;
+            match self.vocabulary {
+                2 => loss.loss::<2>(grid, dlogits, losses, hits, scores, labels, n)?,
+                4 => loss.loss::<4>(grid, dlogits, losses, hits, scores, labels, n)?,
+                17 => loss.loss::<17>(grid, dlogits, losses, hits, scores, labels, n)?,
+                193 => loss.loss::<193>(grid, dlogits, losses, hits, scores, labels, n)?,
+                _ => loss.loss::<P>(grid, dlogits, losses, hits, scores, labels, n)?,
+            }
         }
         Ok(())
     }
 
     pub fn backward(&mut self, n: usize) -> Result<()> {
         let width = self.arm.width();
-        let e = P * width;
+        let e = self.vocabulary * width;
         let norm_readout = self.arm.normalizes_readout();
         let (norm_a, norm_b) = self.arm.operand_norms();
         let readout_grad = if norm_readout {
@@ -481,13 +507,13 @@ impl Engine {
             self.readout_table(),
             n,
             width,
-            P,
+            self.vocabulary,
         )?;
         self.mm(
             readout_grad,
-            self.transpose(dlogits.ptr(), n, P)?,
+            self.transpose(dlogits.ptr(), n, self.vocabulary)?,
             self.classifier_input().ptr(),
-            P,
+            self.vocabulary,
             width,
             n,
         )?;
@@ -517,7 +543,7 @@ impl Engine {
                 self.scratch.ptr(),
                 self.params.ptr(),
                 &self.embedding_grad,
-                P,
+                self.vocabulary,
             )?;
             self.add(&self.gradients, &self.gradients, &self.scratch, e)?;
         }
@@ -529,7 +555,7 @@ impl Engine {
 
     fn backward_block(&self, dresidual: &F, n: usize) -> Result<()> {
         let width = self.arm.width();
-        let e = P * width;
+        let e = self.vocabulary * width;
         let dwrite = if self.arm == Arm::PeriGain {
             // The upstream cross-entropy gradient already includes 1 / batch size.
             unsafe {
@@ -609,7 +635,7 @@ impl Engine {
         n: usize,
     ) -> Result<()> {
         let width = self.arm.width();
-        let entries = P * width;
+        let entries = self.vocabulary * width;
         unsafe {
             self.lookup.embed_bwd(
                 grid(entries),
@@ -651,7 +677,7 @@ impl Engine {
         if optimizer.embedding_decay == optimizer.weight_decay {
             return update_group(0, count, optimizer.weight_decay);
         }
-        let entries = P * self.arm.width();
+        let entries = self.vocabulary * self.arm.width();
         update_group(0, entries, optimizer.embedding_decay)?;
         update_group(entries, count - entries, optimizer.weight_decay)
     }
@@ -665,7 +691,7 @@ impl Engine {
         plan: AdamWPlan,
     ) -> Result<()> {
         let scalars = Scalars::with_plan(step, budget, optimizer, plan);
-        let entries = P * self.arm.width();
+        let entries = self.vocabulary * self.arm.width();
         for (start, count, decay) in [
             (0, entries, optimizer.embedding_decay),
             (entries, self.params.len() - entries, optimizer.weight_decay),
@@ -722,7 +748,11 @@ impl Engine {
     }
 
     pub fn read_logits(&self, rows: usize) -> Result<Vec<f32>> {
-        Ok(self.class_scores().part(..rows * P).unwrap().read()?)
+        Ok(self
+            .class_scores()
+            .part(..rows * self.vocabulary)
+            .unwrap()
+            .read()?)
     }
 
     /// Per-row losses and hits of the last `forward`, for comparison with other kernels.

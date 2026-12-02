@@ -71,11 +71,11 @@ fn gpu_trials_do_not_depend_on_those_before() -> Result<()> {
     let first = Trial::parse("hold:10,2,0.01,0.1,0.1,0.9,0.98,1e-8")?;
     let second = Trial::parse("anneal:5,2,0.03,1,0,0.8,0.95,1e-6")?;
     let depth = NonZeroU16::new(16).unwrap();
-    let mut lab = Lab::new(128, depth, 512)?;
+    let mut lab = Lab::new(128, depth, 512, 97)?;
     let alone = lab.train(&first, 11, false, None)?;
     lab.train(&second, 17, false, None)?;
     let after = lab.train(&first, 11, false, None)?;
-    let fresh = Lab::new(128, depth, 512)?.train(&first, 11, false, None)?;
+    let fresh = Lab::new(128, depth, 512, 97)?.train(&first, 11, false, None)?;
     assert_eq!(alone.curve, after.curve);
     assert_eq!(alone.curve, fresh.curve);
     assert_eq!(alone.curve.len(), 3);
@@ -103,7 +103,8 @@ fn a_task_file_states_both_halves_and_is_checked() -> Result<()> {
     assert_eq!(task.train, [[1, 2, 3], [0, 0, 96]]);
     assert_eq!(task.heldout, [[4, 5, 6]]);
     for broken in [
-        "vocabulary 17\ntrain 1 2 3\nheldout 4 5 6\n",
+        "vocabulary 96\ntrain 1 2 3\nheldout 4 5 6\n",
+        "vocabulary 4\ntrain 1 2 3\nheldout 4 1 2\n",
         "vocabulary 97\ntrain 1 2 97\nheldout 4 5 6\n",
         "vocabulary 97\ntrain 1 2 3\nheldout 1 2 6\n",
         "vocabulary 97\ntrain 1 2 3\n",
@@ -132,7 +133,7 @@ fn gpu_a_task_keeps_its_split_and_its_epochs() -> Result<()> {
         text.push_str(&format!("{split} {a} {b} {}\n", (a + b) % 97));
     }
     let task = Task::parse(&text)?;
-    let mut lab = Lab::new(32, NonZeroU16::new(2).unwrap(), 32)?;
+    let mut lab = Lab::new(32, NonZeroU16::new(2).unwrap(), 32, 97)?;
     let trial = Trial::parse("hold:2,3,0.01,0.01,0.01,0.9,0.98,1e-8")?;
     let outcome = lab.train(&trial, 11, true, Some(&task))?;
     assert_eq!((outcome.heldout, outcome.curve.len()), (300, 4));

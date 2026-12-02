@@ -26,8 +26,20 @@ pub(crate) fn initial_with_ffn(
     ffn_parameters: usize,
     ffn_stddev: f64,
 ) -> Vec<f32> {
+    initial_in_vocabulary(P, seed, width, depth, ffn_parameters, ffn_stddev)
+}
+
+/// `initial_with_ffn` with `vocabulary` embedding rows, drawn first from the same stream.
+pub(crate) fn initial_in_vocabulary(
+    vocabulary: usize,
+    seed: u32,
+    width: usize,
+    depth: usize,
+    ffn_parameters: usize,
+    ffn_stddev: f64,
+) -> Vec<f32> {
     let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
-    let mut weights = rng.normals(P * width, (1.0 / width as f64).sqrt());
+    let mut weights = rng.normals(vocabulary * width, (1.0 / width as f64).sqrt());
     for _ in 0..depth {
         weights.extend(rng.normals(ffn_parameters, ffn_stddev));
     }

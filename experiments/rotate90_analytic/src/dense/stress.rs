@@ -521,7 +521,7 @@ fn gpu_stress_loss() -> Result<()> {
         let ((mine, losses, hits), (theirs, their_losses, their_hits)) = (outputs()?, outputs()?);
         let n = batch as u32;
         unsafe {
-            kernels.loss(
+            kernels.loss::<P>(
                 warps(batch),
                 mine.ptr(),
                 losses.ptr(),
@@ -578,5 +578,118 @@ fn gpu_stress_loss() -> Result<()> {
     println!(
         "loss: worst error at the target {worst:.1e}, {tiny} rows under 1e-8; the rest the pinned bits"
     );
+    Ok(())
+}
+
+/// The cross-entropy of one row in FP64: the loss, whether the first class with the largest score
+/// is the target, and the derivative of the mean over `batch` rows.
+fn plain_loss(scores: &[f32], target: usize, batch: usize) -> (f64, u32, Vec<f64>) {
+    let best = (1..scores.len()).fold(0, |best, j| if scores[j] > scores[best] { j } else { best });
+    let wide: Vec<f64> = scores.iter().map(|&v| f64::from(v)).collect();
+    let max = wide.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let terms: Vec<f64> = wide.iter().map(|v| (v - max).exp()).collect();
+    let total: f64 = terms.iter().sum();
+    let rest: f64 = (0..terms.len())
+        .filter(|&c| c != target)
+        .map(|c| terms[c])
+        .sum();
+    let gradient = (0..terms.len())
+        .map(|c| if c == target { -rest } else { terms[c] } / total / batch as f64)
+        .collect();
+    (
+        total.ln() + max - wide[target],
+        u32::from(best == target),
+        gradient,
+    )
+}
+
+/// The loss of `CLASSES` classes on rows of every kind that `gpu_stress_loss` draws, against FP64.
+fn stress_loss<const CLASSES: usize>(cuda: &Cuda, kernels: &Kernels) -> Result<(f64, f64)> {
+    let mut rng = Rng(CLASSES as u64);
+    let (mut worst_loss, mut worst_gradient) = (0.0f64, 0.0f64);
+    for batch in [1usize, 2, 31, 33, 512] {
+        let (mut logits, mut targets) = (Vec::new(), Vec::new());
+        for row in 0..batch {
+            let scale = [1e-30f32, 1e-3, 1.0, 10.0, 60.0, 1e4][row % 6];
+            let mut scores: Vec<f32> = (0..CLASSES)
+                .map(|_| ((rng.next() >> 40) as f32 / 8_388_608.0 - 1.0) * scale)
+                .collect();
+            let target = (rng.next() % CLASSES as u64) as usize;
+            match row % 5 {
+                0 | 1 => {
+                    let gap = 5.0 + (rng.next() % 85) as f32;
+                    scores.iter_mut().for_each(|v| *v = v.rem_euclid(1.0));
+                    scores[target] = 1.0 + gap;
+                }
+                2 => scores.fill(2.5),
+                3 => scores[target] = -1e5,
+                _ => {}
+            }
+            targets.push(target as u32);
+            logits.extend(scores);
+        }
+        let source = Guarded::of(cuda, &logits)?;
+        let list = cuda.upload(&targets)?;
+        let (gradients, losses, hits) = (
+            Guarded::new(cuda, batch * CLASSES)?,
+            Guarded::new(cuda, batch)?,
+            Guarded::new(cuda, batch)?,
+        );
+        unsafe {
+            kernels.loss::<CLASSES>(
+                warps(batch),
+                gradients.ptr(),
+                losses.ptr(),
+                hits.ptr(),
+                source.ptr(),
+                list.ptr(),
+                batch as u32,
+            )?;
+        }
+        let (gradients, losses) = (gradients.floats("dlogits")?, losses.floats("losses")?);
+        let hits = hits.bits("hits")?;
+        for row in 0..batch {
+            let at = row * CLASSES..(row + 1) * CLASSES;
+            let (loss, hit, gradient) =
+                plain_loss(&logits[at.clone()], targets[row] as usize, batch);
+            assert_eq!(
+                hits[row], hit,
+                "{CLASSES} classes, row {row} of {batch}: hit"
+            );
+            let error = (f64::from(losses[row]) - loss).abs();
+            assert!(
+                error <= 1e-5 + 1e-6 * loss.abs(),
+                "{CLASSES} classes, row {row} of {batch}: loss {}, want {loss:e}",
+                losses[row]
+            );
+            worst_loss = worst_loss.max(error / (1.0 + loss.abs()));
+            for (class, (&got, want)) in gradients[at].iter().zip(gradient).enumerate() {
+                let error = (f64::from(got) - want).abs();
+                assert!(
+                    error <= 4e-5 * want.abs() + 1e-37,
+                    "{CLASSES} classes, row {row} of {batch}, class {class}: {got:e}, want {want:e}"
+                );
+                worst_gradient = worst_gradient.max(error / (want.abs() + 1e-37));
+            }
+        }
+    }
+    Ok((worst_loss, worst_gradient))
+}
+
+/// Every vocabulary of the loss, 97 included, against FP64 on the rows of `gpu_stress_loss`.
+#[test]
+#[ignore = "stress; requires NVIDIA CUDA"]
+fn gpu_stress_loss_of_every_vocabulary() -> Result<()> {
+    let cuda = Cuda::new()?;
+    let kernels = Kernels::load(&cuda)?;
+    macro_rules! vocabularies {
+        ($($classes:literal),*) => {
+            $(
+                let (loss, gradient) = stress_loss::<$classes>(&cuda, &kernels)?;
+                println!("loss of {} classes: worst error {loss:.1e}, derivatives {gradient:.1e}", $classes);
+            )*
+        };
+    }
+    vocabularies!(2, 4, 17, 97, 193);
     Ok(())
 }

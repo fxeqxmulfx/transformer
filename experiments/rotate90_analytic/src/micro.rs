@@ -4,8 +4,8 @@
 //! a task, scores all the held-out equations after every epoch, and stops at the first epoch
 //! without a mistake.
 use crate::adamw_plan::AdamWPlan;
-use crate::data::{BATCH, HALF, Sampler, Split};
-use crate::engine::{Engine, projected_initial, projected_parameters};
+use crate::data::{BATCH, HALF, P, Sampler, Split};
+use crate::engine::{Engine, projected_initial_in, projected_parameters_in};
 use crate::random::Random;
 use crate::{AdamW, Arm, Placement, Result};
 use std::collections::{HashMap, HashSet};
@@ -184,11 +184,13 @@ pub(crate) struct Lab {
     width: usize,
     depth: usize,
     hidden: usize,
+    vocabulary: usize,
     starts: HashMap<u32, Vec<f32>>,
 }
 
 impl Lab {
-    pub fn new(width: usize, depth: NonZeroU16, hidden: usize) -> Result<Self> {
+    /// A model with `vocabulary` tokens and classes: 97 for division, or that of its task.
+    pub fn new(width: usize, depth: NonZeroU16, hidden: usize, vocabulary: usize) -> Result<Self> {
         if !matches!(width, 32 | 64 | 128) || !matches!(hidden, 32 | 64 | 128 | 256 | 512) {
             return Err(
                 "expected width 32, 64 or 128 and FFN width 32, 64, 128, 256 or 512".into(),
@@ -201,10 +203,11 @@ impl Lab {
             mask: CAPRI_NORM,
         };
         Ok(Self {
-            gpu: Engine::new(arm, 0)?,
+            gpu: Engine::with_vocabulary(arm, 0, vocabulary)?,
             width,
             depth: usize::from(depth.get()),
             hidden,
+            vocabulary,
             starts: HashMap::new(),
         })
     }
@@ -218,11 +221,15 @@ impl Lab {
         whole: bool,
         task: Option<&Task>,
     ) -> Result<Outcome> {
-        let (width, depth, hidden) = (self.width, self.depth, self.hidden);
+        let (width, depth, hidden, vocabulary) =
+            (self.width, self.depth, self.hidden, self.vocabulary);
+        if task.map_or(P, |task| task.vocabulary) != vocabulary {
+            return Err(format!("the model has {vocabulary} tokens, not those of the task").into());
+        }
         let weights = self
             .starts
             .entry(seed)
-            .or_insert_with(|| projected_initial(seed, width, depth, hidden, 1));
+            .or_insert_with(|| projected_initial_in(vocabulary, seed, width, depth, hidden, 1));
         self.gpu.restart(weights)?;
         let (plan, optimizer) = (trial.plan()?, trial.optimizer());
         let division;
@@ -308,11 +315,12 @@ pub(crate) fn run(
         out.flush()?;
     }
     println!(
-        "W{} D{} FFN{}, {} parameters, on {}",
+        "W{} D{} FFN{}, {} tokens, {} parameters, on {}",
         lab.width,
         lab.depth,
         lab.hidden,
-        projected_parameters(lab.width, lab.depth, lab.hidden),
+        lab.vocabulary,
+        projected_parameters_in(lab.vocabulary, lab.width, lab.depth, lab.hidden),
         lab.gpu.cuda.name()
     );
     for trial in trials {

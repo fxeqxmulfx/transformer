@@ -1576,7 +1576,13 @@ skips the rows it has. `--race` leaves a trial at its first seed without a perfe
 log-uniform trials in place of the listed ones. `--task=ROWS` trains every seed on the fixed
 split of a file that `convex-stress-arithmetic-data export` writes, in place of its own
 division split; an epoch then covers that training half, and 99% and 100% count its
-held-out half. The AdamW kernel takes both moments and
+held-out half. The file's vocabulary, 2, 4, 17, 97 or 193, sets the model's tokens and
+classes: the embedding rows, the tied readout and the loss. The loss kernel takes the
+class count as a parameter; at 97 it keeps the bits of the pinned `ops::loss`, and at 2,
+4, 17 and 193 it matches FP64 on rows of every magnitude, to 3.3e-7 relative in the loss and
+7.4e-6 in the derivatives. compute-sanitizer 2026.4 reports no error, leak or hazard in
+any of its five instances or in a two-layer pass of the engine with each vocabulary. The
+AdamW kernel takes both moments and
 epsilon as arguments and gives the bits of the pinned `ops::adamw` at 0.9, 0.98 and 1e-8.
 compute-sanitizer 2026.4 (memcheck, synccheck, initcheck and racecheck) reports no error,
 leak or hazard in it, in the norm of 512 columns or in a two-layer pass of the engine at

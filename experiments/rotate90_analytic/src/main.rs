@@ -648,7 +648,9 @@ fn main() -> Result<()> {
                     .map(|trial| micro::Trial::parse(trial))
                     .collect::<Result<_>>()?,
             };
-            let mut lab = micro::Lab::new(width.parse()?, depth.parse()?, hidden.parse()?)?;
+            let vocabulary = task.as_ref().map_or(data::P, |task: &micro::Task| task.vocabulary);
+            let mut lab =
+                micro::Lab::new(width.parse()?, depth.parse()?, hidden.parse()?, vocabulary)?;
             let flags = (race, whole);
             micro::run(&mut lab, Path::new(table), &seeds, &trials, flags, task.as_ref())
         }

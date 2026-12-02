@@ -1,14 +1,19 @@
 //! capri-mini with a configurable inner ReLU layer and a learned down projection.
 
 use super::{Cuda, Engine, F, Placement, Result, grid};
-use crate::data::{BATCH, P, initial_with_ffn};
+use crate::data::{BATCH, P, initial_in_vocabulary};
 use std::f64::consts::SQRT_2;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) fn parameters(width: usize, depth: usize, hidden: usize) -> usize {
-    width * (P + 2 * depth * hidden)
+    parameters_in(P, width, depth, hidden)
+}
+
+/// The weights of the model with `vocabulary` tokens and classes.
+pub(crate) fn parameters_in(vocabulary: usize, width: usize, depth: usize, hidden: usize) -> usize {
+    width * (vocabulary + 2 * depth * hidden)
 }
 
 /// He normal initialization of `ups` Up matrices and Down in every layer.
@@ -19,16 +24,32 @@ pub(crate) fn initial(
     hidden: usize,
     ups: usize,
 ) -> Vec<f32> {
+    initial_in(P, seed, width, depth, hidden, ups)
+}
+
+/// `initial` with `vocabulary` embedding rows; 97 gives the same weights.
+pub(crate) fn initial_in(
+    vocabulary: usize,
+    seed: u32,
+    width: usize,
+    depth: usize,
+    hidden: usize,
+    ups: usize,
+) -> Vec<f32> {
     let projection = width * hidden;
-    let mut weights = initial_with_ffn(
+    let mut weights = initial_in_vocabulary(
+        vocabulary,
         seed,
         width,
         depth,
         (ups + 1) * projection,
         (2.0 / width as f64).sqrt(),
     );
-    debug_assert_eq!(weights.len(), width * (P + (ups + 1) * depth * hidden));
-    let (embedding, blocks) = weights.split_at_mut(P * width);
+    debug_assert_eq!(
+        weights.len(),
+        width * (vocabulary + (ups + 1) * depth * hidden)
+    );
+    let (embedding, blocks) = weights.split_at_mut(vocabulary * width);
     for weight in embedding {
         *weight = (f64::from(*weight) * SQRT_2) as f32;
     }
@@ -68,6 +89,7 @@ pub(super) struct ProjectedStack {
 impl ProjectedStack {
     pub(super) fn new(
         cuda: &Cuda,
+        vocabulary: usize,
         width: usize,
         depth: usize,
         hidden: usize,
@@ -81,7 +103,7 @@ impl ProjectedStack {
         let inner = || cuda.alloc(BATCH * hidden);
         let layers = (0..depth)
             .map(|layer| {
-                let up = P * width + layer * 2 * projection;
+                let up = vocabulary * width + layer * 2 * projection;
                 Ok(Block {
                     up,
                     down: up + projection,

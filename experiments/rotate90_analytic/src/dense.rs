@@ -412,7 +412,10 @@ pub mod kernels {
     /// gradient of the mean cross-entropy. The share of the target less one has no digits in FP32
     /// once the loss is under 1e-7, so the derivative is minus the share of the other classes. The
     /// loss, the hit and the other derivatives have the bits of `ops::loss`.
-    pub unsafe extern "ptx-kernel" fn loss(
+    /// `CLASSES` is the vocabulary; at 97 this is the pinned kernel. Each lane holds every 32nd class
+    /// of its row.
+    #[instances(2, 4, 17, 97, 193)]
+    pub unsafe extern "ptx-kernel" fn loss<const CLASSES: usize>(
         dlogits: *mut f32,
         losses: *mut f32,
         hits: *mut u32,
@@ -432,18 +435,18 @@ pub mod kernels {
         }
         mad.wide.u32(address, b, 4, targets);
         ld.global.u32(target, [address]);
-        let (v, p): ([f32; 4], [f32; 4]);
+        let (v, p): ([f32; (CLASSES + 31) / 32], [f32; (CLASSES + 31) / 32]);
         let (max, peer, total, rest, part, chosen, n): (f32, f32, f32, f32, f32, f32, f32);
         let (cls, best, candidate): (u32, u32, u32);
         mov.f32(max, f32::NEG_INFINITY);
         mov.f32(chosen, 0.0);
         mov.u32(best, 0xffffffff);
-        for j in 0..4 {
+        for j in 0..(CLASSES + 31) / 32 {
             add.u32(cls, lane, 32 * j);
             mov.f32(v[j], f32::NEG_INFINITY);
-            setp.lt.u32(past, cls, 97);
+            setp.lt.u32(past, cls, CLASSES);
             if past {
-                mad.lo.u32(at, b, 97, cls);
+                mad.lo.u32(at, b, CLASSES, cls);
                 read(v[j], logits, at);
             }
             max.f32(max, max, v[j]);
@@ -454,7 +457,7 @@ pub mod kernels {
         }
         mov.f32(total, 0.0);
         mov.f32(rest, 0.0);
-        for j in 0..4 {
+        for j in 0..(CLASSES + 31) / 32 {
             sub.rn.f32(p[j], v[j], max);
             mul.rn.f32(p[j], p[j], 1.4426950408889634);
             ex2.approx.f32(p[j], p[j]);
@@ -481,16 +484,16 @@ pub mod kernels {
         cvt.rn.f32.u32(n, batch);
         div.rn.f32(rest, rest, total);
         neg.f32(rest, rest);
-        for j in 0..4 {
+        for j in 0..(CLASSES + 31) / 32 {
             add.u32(cls, lane, 32 * j);
-            setp.lt.u32(past, cls, 97);
+            setp.lt.u32(past, cls, CLASSES);
             if past {
                 let is_target: pred;
                 div.rn.f32(p[j], p[j], total);
                 setp.eq.u32(is_target, cls, target);
                 selp.f32(p[j], rest, p[j], is_target);
                 div.rn.f32(p[j], p[j], n);
-                mad.lo.u32(at, b, 97, cls);
+                mad.lo.u32(at, b, CLASSES, cls);
                 write(dlogits, at, p[j]);
             }
         }

@@ -24,7 +24,7 @@ pub(super) enum Stack {
 }
 
 impl Stack {
-    pub(super) fn new(cuda: &Cuda, arm: Arm) -> Result<Option<Self>> {
+    pub(super) fn new(cuda: &Cuda, arm: Arm, vocabulary: usize) -> Result<Option<Self>> {
         if !arm.is_stack() {
             Ok(None)
         } else if matches!(arm, Arm::ArgandStack { .. }) {
@@ -44,6 +44,7 @@ impl Stack {
         } else if let Arm::CapriProjectedStack { hidden, mask, .. } = arm {
             Ok(Some(Self::Projected(ProjectedStack::new(
                 cuda,
+                vocabulary,
                 arm.width(),
                 arm.depth(),
                 hidden,

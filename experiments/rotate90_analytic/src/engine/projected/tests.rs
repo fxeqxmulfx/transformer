@@ -1,4 +1,4 @@
-use super::{Engine, P, Placement, Result, initial, parameters};
+use super::{Engine, P, Placement, Result, initial, initial_in, parameters, parameters_in};
 use crate::micro::CAPRI_NORM;
 use crate::{Arm, data::Row, initialization::Initialization};
 use kernite_cuda::bf16;
@@ -14,6 +14,17 @@ fn projected_weights_keep_the_original_embedding_table() -> Result<()> {
         }
     }
     assert_eq!(parameters(128, 16, 512), 2_109_568);
+    // Another vocabulary draws its own embedding rows first and then the same kind of blocks.
+    for vocabulary in [2, 17, 193] {
+        let weights = initial_in(vocabulary, 11, 32, 2, 64, 1);
+        assert_eq!(weights.len(), parameters_in(vocabulary, 32, 2, 64));
+    }
+    assert_eq!(initial_in(P, 11, 32, 2, 64, 1), initial(11, 32, 2, 64, 1));
+    let (short, long) = (
+        initial_in(17, 11, 32, 2, 64, 1),
+        initial_in(193, 11, 32, 2, 64, 1),
+    );
+    assert_eq!(short[..17 * 32], long[..17 * 32]);
     Ok(())
 }
 
@@ -30,12 +41,12 @@ fn norm_if(site: bool, row: &[f64]) -> Vec<f64> {
 
 fn logits(
     weights: &[f64],
-    (width, hidden): (usize, usize),
+    (width, hidden, vocabulary): (usize, usize, usize),
     mask: Placement,
     [a, b, _]: Row,
     round: bool,
 ) -> Vec<f64> {
-    let (embeddings, blocks) = weights.split_at(P * width);
+    let (embeddings, blocks) = weights.split_at(vocabulary * width);
     let word =
         |id: u32, site: u16| norm_if(mask.has(site), &embeddings[id as usize * width..][..width]);
     let a = word(a, Placement::NUMERATOR);
@@ -75,7 +86,7 @@ fn logits(
         state = skip.iter().zip(write).map(|(x, f)| x + scale * f).collect();
     }
     let out = norm_if(mask.has(Placement::HIDDEN), &state);
-    (0..P as u32)
+    (0..vocabulary as u32)
         .map(|class| {
             out.iter()
                 .zip(word(class, Placement::CLASS))
@@ -85,7 +96,7 @@ fn logits(
         .collect()
 }
 
-fn loss(weights: &[f64], shape: (usize, usize), mask: Placement, rows: &[Row]) -> f64 {
+fn loss(weights: &[f64], shape: (usize, usize, usize), mask: Placement, rows: &[Row]) -> f64 {
     let total: f64 = rows
         .iter()
         .map(|&row| {
@@ -100,7 +111,6 @@ fn loss(weights: &[f64], shape: (usize, usize), mask: Placement, rows: &[Row]) -
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
-    let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2]];
     let baseline = Placement::ROTATE90_W32_HIDDEN_NORM;
     let cases = Placement::PROJECTED_BRANCH_MASKS
         .map(|id| (32, 64, Placement(id)))
@@ -113,8 +123,17 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
             (128, 128, baseline),
             (128, 512, baseline),
             (128, 512, CAPRI_NORM),
-        ]);
-    for (width, hidden, mask) in cases {
+        ])
+        .map(|(width, hidden, mask)| (width, hidden, mask, P));
+    let vocabularies = [2, 4, 17, 193].into_iter().flat_map(|vocabulary| {
+        [
+            (32, 32, CAPRI_NORM, vocabulary),
+            (128, 512, CAPRI_NORM, vocabulary),
+        ]
+    });
+    for (width, hidden, mask, vocabulary) in cases.chain(vocabularies) {
+        let id = |x: u32| x % vocabulary as u32;
+        let rows = [[id(7), id(7), id(1)], [0, id(9), 0], [id(6), id(3), id(2)]];
         let arm = Arm::CapriProjectedStack {
             depth: 2u16.try_into()?,
             width,
@@ -124,8 +143,8 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         // With seed 11 and W32, the normalized row of word 80 has an entry one unit in the last place
         // from a BF16 tie, which FP32 and FP64 round to different sides.
         let seed = if mask == CAPRI_NORM { 17 } else { 11 };
-        let mut gpu = Engine::new(arm, seed)?;
-        let shape = (width, hidden);
+        let mut gpu = Engine::with_vocabulary(arm, seed, vocabulary)?;
+        let shape = (width, hidden, vocabulary);
         let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
         gpu.forward(&rows)?;
         let expected = rows
@@ -134,7 +153,7 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         for (actual, expected) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
             assert!(
                 (f64::from(actual) - expected).abs() < 2e-3,
-                "W{width} H{hidden}, mask {}: {actual} versus {expected}",
+                "W{width} H{hidden} V{vocabulary}, mask {}: {actual} versus {expected}",
                 mask.0,
             );
         }
@@ -145,7 +164,7 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         gpu.backward(rows.len())?;
         let grad = gpu.gradients.read()?;
         let ranges: Vec<_> = std::iter::once(0)
-            .chain((0..=4).map(|i| width * (P + i * hidden)))
+            .chain((0..=4).map(|i| width * (vocabulary + i * hidden)))
             .collect();
         // Check the tied table and both rectangular matrices in each layer.
         for group in ranges.windows(2) {
@@ -163,7 +182,7 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
                 (loss(&plus, shape, mask, &rows) - loss(&minus, shape, mask, &rows)) / (2.0 * eps);
             assert!(
                 (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
-                "W{width} H{hidden}, mask {}, weights {}..{}: GPU {analytic}, scalar {numerical}",
+                "W{width} H{hidden} V{vocabulary}, mask {}, weights {}..{}: GPU {analytic}, scalar {numerical}",
                 mask.0,
                 group[0],
                 group[1],
