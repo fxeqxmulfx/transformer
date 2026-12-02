@@ -32,7 +32,9 @@ noncomputable def divisionCorrectLogitGapTangent (w dw : Weights 8 16 4)
   let y := division97Label cell.1 b
   CapriNorm.logitRightTangent w dw cell.1 b y - CapriNorm.logitRightTangent w dw cell.1 b q
 
-private theorem eventually_pos_of_right_tangent {f : ℝ → ℝ} {d : ℝ}
+/-- A scalar inequality becomes strict on the right if its slope points
+into the positive side whenever its starting value is zero. -/
+theorem eventually_pos_of_right_tangent {f : ℝ → ℝ} {d : ℝ}
     (hd : HasDerivWithinAt f d (Ioi 0) 0) (hb : 0 ≤ f 0) (htie : f 0 = 0 → 0 < d) :
     ∀ᶠ t in 𝓝[>] (0 : ℝ), 0 < f t := by
   by_cases hz : f 0 = 0
@@ -43,6 +45,10 @@ private theorem eventually_pos_of_right_tangent {f : ℝ → ℝ} {d : ℝ}
     have hm := mul_pos hs ht'
     rwa [div_mul_cancel₀ _ ht'.ne'] at hm
   · exact hd.continuousWithinAt.tendsto.eventually_const_lt (lt_of_le_of_ne hb (Ne.symm hz))
+
+example : ∀ᶠ t in 𝓝[>] (0 : ℝ), 0 < t :=
+  eventually_pos_of_right_tangent (f := fun t => t) ((hasDerivAt_id 0).hasDerivWithinAt)
+    le_rfl (fun _ => zero_lt_one)
 
 /-- Finitely many strictly positive gaps have a common positive margin. -/
 theorem division_heldoutMargin_of_pos_gaps (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4)

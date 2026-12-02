@@ -5928,6 +5928,50 @@ strong enough to show that a continuation reaches the code, nuclear and
 held-out margin thresholds together.
 [Lean bound from row gradients](../src/Transformer/Rotate90/CapriMicro/DivisionFrozenSquareDispersion.lean)
 
+The coordinate errors of this approximate weight direction can be
+propagated through the actual mask-675 forward tangent. Each dense
+map and RMSNorm uses the absolute coefficients of its Jacobian at
+the fixed base weights. A strictly negative ReLU input suppresses the
+error. At a tied input the right tangent applies `max(0, d)` to the
+input slope `d`, which changes by at most the input slope error.
+The rotation exchanges the corresponding coordinate bounds for the
+second operand, and the embedding bound also enters the tied readout.
+[Lean forward tangent bounds](../src/Transformer/Rotate90/CapriMicro/RowTangentError.lean)
+
+For one cell with softmax probabilities `p_q` and phase expectation
+`X`, the phase slope is `Σ_q p_q dz_q (χ(q) − X)`, where `dz_q`
+is the right logit slope. Logit error bounds `e_q` therefore give
+the phase slope error bound `Σ_q p_q e_q |χ(q) − X|`.
+For a held-out comparison, the error in the hidden tangent is
+weighted by the difference of the correct and competing readout
+rows. The error in those tied rows also contributes through the
+fixed hidden state.
+[Lean observable tangent bounds](../src/Transformer/Rotate90/CapriMicro/DivisionObservableTangent.lean)
+
+Fix a scale `ρ` within one percent of one and let `K` be the ideal
+phase table. The observed matching supplies the real alignment
+`A(X) = Σ_b Re(conj(K[r(b), b]) X[r(b), b])`, a lower bound on the
+nuclear cost of any completion. If `A(X) ≥ 96ρ` and
+`F(X) = ‖X − ρK‖_F² < 1/96`, the scaled target gives both strict
+unit budgets. The right derivative of `A` is the same alignment
+applied to the phase slope, and that of `F` pairs the phase slope
+with twice the residual `X − ρK`. The corresponding error bounds
+weight each entry's phase slope error by `|K|` on the matching
+and by `2 |X − ρK|` over the full table.
+[Lean spectral slope estimates](../src/Transformer/Rotate90/CapriMicro/DivisionSpectralTangent.lean)
+
+The native prefix criterion starts with nonnegative held-out gaps
+and the weak inequalities `A(X) ≥ 96ρ` and `F(X) ≤ 1/96`.
+At an equality, require an inward reference slope larger in magnitude
+than its error bound. The actual right slopes then point inward, so
+one sufficiently small positive prefix scale gives all three strict
+budgets at the same weights. A small positive summable tail converges
+inside that region. The optimizer tangent also requires local gradient
+continuity for the batches after the first. For the exact seed-17
+checkpoint, the starting bounds and the active slope tests remain
+conditions to prove.
+[Lean native continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionPrefixInward.lean)
+
 Three inequalities give sufficient analytic estimates at a checkpoint.
 The squared training code error is at most four times the sum of squared
 row cross-entropies. A held-out row loss bounded by `L`, with
