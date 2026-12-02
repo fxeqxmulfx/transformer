@@ -2,7 +2,8 @@
 mod legacy;
 
 use super::{
-    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_ATTENTION_MASKS, Result, RotaryContext, Shape,
+    Engine, MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_NORM, MILLI_QUERY_NORM,
+    MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE, Result, RotaryContext, Shape,
 };
 use crate::random::Random;
 use kernite_cuda::{Cuda, Stream};
@@ -139,12 +140,39 @@ pub(crate) fn run(
     )
 }
 
-fn grid_cases() -> impl Iterator<Item = Case> {
-    DEPTHS.iter().rev().flat_map(|&depth| {
+fn grid_mask(mask: u16) -> bool {
+    const BOTH: u16 = MILLI_QUERY_NORM | MILLI_KEY_NORM;
+    const SCORES: u16 = MILLI_SCORE_NORM_AFTER | MILLI_SCORE_NORM_BEFORE;
+    matches!(
+        mask & (BOTH | MILLI_JOINT_QK_NORM),
+        0 | BOTH | MILLI_JOINT_QK_NORM
+    ) && mask & SCORES != SCORES
+}
+
+fn grid_cases(bits: u64) -> impl Iterator<Item = Case> {
+    let mask_count = 1u16 << bits;
+    let current = bits == u64::from(MILLI_ATTENTION_MASK_BITS);
+    DEPTHS.iter().rev().flat_map(move |&depth| {
         SEEDS.iter().flat_map(move |&seed| {
-            (0..MILLI_ATTENTION_MASKS).map(move |mask| Case { mask, depth, seed })
+            (0..mask_count)
+                .filter(move |&mask| !current || grid_mask(mask))
+                .map(move |mask| Case { mask, depth, seed })
         })
     })
+}
+
+#[test]
+fn grid_crosses_three_qk_and_three_score_modes() {
+    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS))
+        .filter(|case| case.depth == 128 && case.seed == 11)
+        .collect();
+    assert_eq!(cases.len(), 4608);
+    assert!(!cases.iter().any(|case| matches!(case.mask & 24, 8 | 16)));
+    for qk in [0, 24, MILLI_JOINT_QK_NORM] {
+        for scores in [0, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE] {
+            assert!(cases.iter().any(|case| case.mask == (qk | scores)));
+        }
+    }
 }
 
 /// Runs the grid in `out`, `workers` at once, each on a stream apart of its
@@ -172,7 +200,7 @@ pub(crate) fn run_grid(
         out.join(legacy::MASK_BITS_FILE),
         format!("{MILLI_ATTENTION_MASK_BITS}\n"),
     )?;
-    let cases: Vec<_> = grid_cases()
+    let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS))
         .filter(|case| !legacy::covers(case.mask, source_bits))
         .collect();
     let next = AtomicUsize::new(0);

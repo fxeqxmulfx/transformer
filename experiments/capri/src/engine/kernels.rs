@@ -226,6 +226,101 @@ pub mod device {
         selp.f32(g, g, 0.0, positive);
     }
 
+    fn qk_column(at: u32, base: u32, col: u32, width: u32, head_width: u32) {
+        let (part, coordinate): (u32, u32);
+        div.u32(part, col, head_width);
+        rem.u32(coordinate, col, head_width);
+        mad.lo.u32(at, part, width, base);
+        add.u32(at, at, coordinate);
+    }
+
+    // One warp reduces the concatenated projected Q and K for one token
+    // and head. The value projection stays on its own path.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn joint_qk<const BACK: bool>(
+        out: *mut f32,
+        x: *const f32,
+        dy: *const f32,
+        heads: u32,
+        head_width: u32,
+        reciprocal_pair_width: f32,
+    ) {
+        let (i, head, row, lane, width, base, pair_width, col, at): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        index(i);
+        shr.u32(i, i, 5);
+        div.u32(row, i, heads);
+        rem.u32(head, i, heads);
+        mov.u32(lane, tid.x);
+        and.b32(lane, lane, 31);
+        mul.lo.u32(width, heads, head_width);
+        mul.lo.u32(base, row, 3);
+        mul.lo.u32(base, base, width);
+        mad.lo.u32(base, head, head_width, base);
+        mul.lo.u32(pair_width, head_width, 2);
+        mov.u32(col, lane);
+        let (square, dot, value, gradient): (f32, f32, f32, f32);
+        mov.f32(square, 0.0);
+        mov.f32(dot, 0.0);
+        let done: pred;
+        label(reduce_pair);
+        setp.ge.u32(done, col, pair_width);
+        if done {
+            bra(pair_summed);
+        }
+        qk_column(at, base, col, width, head_width);
+        load(value, x, at);
+        fma.rn.f32(square, value, value, square);
+        if BACK {
+            load(gradient, dy, at);
+            fma.rn.f32(dot, value, gradient, dot);
+        }
+        add.u32(col, col, 32);
+        bra(reduce_pair);
+        label(pair_summed);
+        warp_sum(square);
+        fma.rn.f32(
+            square,
+            square,
+            reciprocal_pair_width,
+            0.00000011920928955078125,
+        );
+        let inverse: f32;
+        sqrt.rn.f32(inverse, square);
+        div.rn.f32(inverse, 1.0, inverse);
+        if BACK {
+            warp_sum(dot);
+            mul.rn.f32(dot, dot, reciprocal_pair_width);
+            div.rn.f32(dot, dot, square);
+        }
+        mov.u32(col, lane);
+        label(write_pair);
+        setp.ge.u32(done, col, pair_width);
+        if done {
+            ret();
+        }
+        qk_column(at, base, col, width, head_width);
+        load(value, x, at);
+        if BACK {
+            load(gradient, dy, at);
+            neg.f32(value, value);
+            fma.rn.f32(value, value, dot, gradient);
+        }
+        mul.rn.f32(value, value, inverse);
+        store(out, at, value);
+        add.u32(col, col, 32);
+        bra(write_pair);
+    }
+
     // A warp owns one row, and a block holds `ntid.x / 32` rows, all of them in the input.
     // ReLU after RMS uses the signs of the original row.
     #[instances((false, false, false), (false, true, false), (true, false, false),

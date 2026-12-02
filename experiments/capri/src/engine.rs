@@ -36,7 +36,10 @@ const EXPANDED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-add
 const GATED_LOOP_MODEL: &str = "capri-real-ssmax-sqrt-d-lerope-relu-rms92-middle-replay3";
 const MILLI_QUERY_NORM: u16 = 8;
 const MILLI_KEY_NORM: u16 = 16;
-const MILLI_ATTENTION_MASK_BITS: u8 = 12;
+const MILLI_SCORE_NORM_AFTER: u16 = 2048;
+const MILLI_JOINT_QK_NORM: u16 = 4096;
+const MILLI_SCORE_NORM_BEFORE: u16 = 8192;
+const MILLI_ATTENTION_MASK_BITS: u8 = 14;
 const MILLI_ATTENTION_MASKS: u16 = 1 << MILLI_ATTENTION_MASK_BITS;
 
 #[derive(Clone, Copy)]
@@ -463,6 +466,15 @@ impl Engine {
             )
             .into());
         }
+        let joint_qk = mask & MILLI_JOINT_QK_NORM != 0;
+        let score_before = mask & MILLI_SCORE_NORM_BEFORE != 0;
+        let score_after = mask & MILLI_SCORE_NORM_AFTER != 0;
+        if joint_qk && mask & (MILLI_QUERY_NORM | MILLI_KEY_NORM) != 0 {
+            return Err("joint Q/K RMSNorm and separate Q/K RMSNorm are alternative modes".into());
+        }
+        if score_before && score_after {
+            return Err("score RMSNorm can be enabled before or after SSMax scaling".into());
+        }
         let qk_norm = [mask & MILLI_QUERY_NORM != 0, mask & MILLI_KEY_NORM != 0];
         let mut engine = Self::build(
             shape,
@@ -502,8 +514,13 @@ impl Engine {
             sum: norm_buffer(4)?,
         };
         engine.attention.projected_norm[2] = mask & 64 != 0;
-        if mask & 2048 != 0 {
-            engine.attention.enable_score_norm(&engine.cuda, shape)?;
+        if joint_qk {
+            engine.attention.enable_joint_qk(&engine.cuda)?;
+        }
+        if score_before || score_after {
+            engine
+                .attention
+                .enable_score_norm(&engine.cuda, shape, score_before)?;
         }
         Ok(engine)
     }

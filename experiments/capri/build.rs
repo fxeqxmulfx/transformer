@@ -52,17 +52,35 @@ fn score_norm_forward(source: &str) -> String {
     let source = replace(
         source,
         "        prob: *mut f32,",
-        "        prob: *mut f32,\n        normalized_scores: *mut f32,\n        score_inverse: *mut f32,",
+        "        prob: *mut f32,\n        normalized_scores: *mut f32,\n        score_inverse: *mut f32,\n        before_scale: u32,\n        scales: *const f32,\n        logit_gain: f32,",
     );
     let source = replace(
         &source,
         "        label(scores);",
-        "        let (energy, inverse): (f32, f32);\n        mov.f32(energy, 0.0);\n        label(scores);",
+        r#"        let (energy, inverse, scale, lowest): (f32, f32, f32, f32);
+        let pre: pred;
+        setp.ne.u32(pre, before_scale, 0);
+        mov.f32(energy, 0.0);
+        mov.f32(scale, 1.0);
+        mov.f32(lowest, f32::INFINITY);
+        if pre {
+            load(scale, scales, h);
+            mul.rn.f32(scale, scale, logit_gain);
+            mul.rn.f32(scale, scale, gain);
+            mul.rn.f32(scale, scale, D as f32);
+            sqrt.rn.f32(gain, D as f32);
+            div.rn.f32(gain, 1.0, gain);
+        }
+        label(scores);"#,
     );
     let source = replace(
         &source,
         "        max.f32(max, max, s);",
-        "        max.f32(max, max, s);\n        fma.rn.f32(energy, s, s, energy);",
+        r#"        max.f32(max, max, s);
+        if pre {
+            min.f32(lowest, lowest, s);
+        }
+        fma.rn.f32(energy, s, s, energy);"#,
     );
     let source = replace(
         &source,
@@ -72,7 +90,15 @@ fn score_norm_forward(source: &str) -> String {
         div.rn.f32(energy, energy, v);
         add.rn.f32(energy, energy, 0.00001);
         rsqrt.approx.f32(inverse, energy);
+        if pre {
+            let negative: pred;
+            setp.lt.f32(negative, scale, 0.0);
+            selp.f32(max, lowest, max, negative);
+        }
         mul.rn.f32(max, max, inverse);
+        if pre {
+            mul.rn.f32(max, max, scale);
+        }
         if lead {
             store(score_inverse, id, inverse);
         }
@@ -81,7 +107,13 @@ fn score_norm_forward(source: &str) -> String {
     let source = replace(
         &source,
         "        label(normalizer);\n        add.u32(at, scorebase, key);\n        load(p, prob, at);",
-        "        label(normalizer);\n        add.u32(at, scorebase, key);\n        load(p, prob, at);\n        mul.rn.f32(p, p, inverse);",
+        r#"        label(normalizer);
+        add.u32(at, scorebase, key);
+        load(p, prob, at);
+        mul.rn.f32(p, p, inverse);
+        if pre {
+            mul.rn.f32(p, p, scale);
+        }"#,
     );
     replace(
         &source,
@@ -92,6 +124,9 @@ fn score_norm_forward(source: &str) -> String {
         mul.rn.f32(p, p, inverse);
         if lead {
             store(normalized_scores, at, p);
+        }
+        if pre {
+            mul.rn.f32(p, p, scale);
         }"#,
     )
 }
@@ -100,14 +135,26 @@ fn score_norm_backward(source: &str) -> String {
     let source = replace(
         source,
         "        ds: *mut f32,",
-        "        ds: *mut f32,\n        normalized_scores: *const f32,\n        score_inverse: *const f32,",
+        "        ds: *mut f32,\n        normalized_scores: *const f32,\n        score_inverse: *const f32,\n        before_scale: u32,\n        scales: *const f32,\n        scale_gradient: *mut f32,\n        logit_gain: f32,",
     );
     // After the softmax adjoint, RMSNorm's adjoint subtracts the mean
     // projection onto the normalized scores and multiplies by inverse RMS.
     let source = replace(
         &source,
         "        // Two passes avoid rounding the intermediate dP dot products to FP32.\n        for pass in 0..2 {",
-        r#"        let (projection, norm_score, inverse, visible): (f32, f32, f32, f32);
+        r#"        let (projection, norm_score, inverse, visible, scale_factor): (f32, f32, f32, f32, f32);
+        let pre: pred;
+        setp.ne.u32(pre, before_scale, 0);
+        mov.f32(scale_factor, 0.0);
+        if pre {
+            mul.rn.f32(scale_factor, gain, D as f32);
+            mul.rn.f32(scale_factor, scale_factor, logit_gain);
+            let learned: f32;
+            load(learned, scales, h);
+            mul.rn.f32(gain, learned, scale_factor);
+            sqrt.rn.f32(learned, D as f32);
+            div.rn.f32(gain, gain, learned);
+        }
         mov.f32(projection, 0.0);
         load(inverse, score_inverse, id);
         add.u32(at, t, 1);
@@ -127,10 +174,24 @@ fn score_norm_backward(source: &str) -> String {
                 mul.rn.f32(s, s, inverse);
                 mul.rn.f32(dsval, s, gain);"#,
     );
-    replace(
+    let source = replace(
         &source,
         "            }\n            add.u32(key, key, 1);",
         "                }\n            }\n            add.u32(key, key, 1);",
+    );
+    replace(
+        &source,
+        "                store(dq, at, dquery[j]);\n            }\n        }",
+        r#"                store(dq, at, dquery[j]);
+            }
+        }
+        let lead: pred;
+        setp.eq.u32(lead, lane, 0);
+        and.pred(lead, lead, pre);
+        if lead {
+            mul.rn.f32(z, projection, scale_factor);
+            store(scale_gradient, id, z);
+        }"#,
     )
 }
 

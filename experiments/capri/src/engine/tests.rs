@@ -285,6 +285,17 @@ fn reference_with_geometry<const D: usize>(
                 })
                 .collect();
             for (t, row) in qkv.iter_mut().enumerate() {
+                if engine.attention.has_joint_qk() {
+                    let (queries, remaining) = row.split_at_mut(width);
+                    let (keys, _) = remaining.split_at_mut(width);
+                    for (query, key) in queries.chunks_exact_mut(d).zip(keys.chunks_exact_mut(d)) {
+                        let energy = dot(query, query) + dot(key, key);
+                        let divisor = (energy / (2 * d) as f64 + f64::from(f32::EPSILON)).sqrt();
+                        for coordinate in query.iter_mut().chain(key.iter_mut()) {
+                            *coordinate /= divisor;
+                        }
+                    }
+                }
                 for (part, head) in row.chunks_exact_mut(d).enumerate() {
                     let projection = part / c.heads;
                     if engine.attention.projected_norm[projection] {
@@ -324,7 +335,9 @@ fn reference_with_geometry<const D: usize>(
                     } else {
                         1.0
                     };
-                    let gain = s * length_gain / (d as f64).sqrt();
+                    let before_scale = engine.attention.score_norm_before_scale();
+                    let scale = s * length_gain;
+                    let gain = if before_scale { 1.0 } else { scale } / (d as f64).sqrt();
                     let mut scores: Vec<_> = keys
                         .iter()
                         .map(|&key| {
@@ -340,6 +353,9 @@ fn reference_with_geometry<const D: usize>(
                         .collect();
                     if engine.attention.has_score_norm() {
                         rms(&mut scores, 1e-5);
+                    }
+                    if before_scale {
+                        scores.iter_mut().for_each(|score| *score *= scale);
                     }
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
@@ -437,6 +453,15 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
             .chain([32, 64, 128, 256, 2048, 2048 | 8, 2048 | 16, 2048 | 24])
             .chain([512, 1024, 1536, 513, 1025, 1537])
             .chain([4095, 4094, 4095 ^ 24, 4095 ^ 2, 4095 ^ 4])
+            .chain([
+                4096,
+                4096 | 64,
+                4096 | 2048,
+                8192,
+                8192 | 24,
+                8192 | 4096 | 64,
+                (4095 ^ 24 ^ 2048) | 4096 | 8192,
+            ])
             .map(|bits| (Position::LeRope, true, true, None, Some(bits))),
     );
     let mut shared_initialization = None;
@@ -479,14 +504,22 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 engine.attention_norms.scaled_write.is_some(),
                 bits & 256 != 0
             );
-            assert_eq!(engine.attention.has_score_norm(), bits & 2048 != 0);
+            assert_eq!(engine.attention.has_joint_qk(), bits & 4096 != 0);
+            assert_eq!(engine.attention.has_score_norm(), bits & (2048 | 8192) != 0);
+            assert_eq!(engine.attention.score_norm_before_scale(), bits & 8192 != 0);
         }
-        let weights = engine.weights()?;
+        let mut weights = engine.weights()?;
         if norms.is_some() {
             assert_eq!(
                 &weights,
                 shared_initialization.get_or_insert_with(|| weights.clone())
             );
+        }
+        if norms == Some(8192 | 4096 | 64) {
+            for block in &engine.blocks {
+                weights[block.score_scales] *= -1.0;
+            }
+            engine.parameters.values.write(&weights)?;
         }
         let batch = engine.forward_batch(&tokens, &labels, 2, 4, RotaryContext::<2>::Linear)?;
         let reference =

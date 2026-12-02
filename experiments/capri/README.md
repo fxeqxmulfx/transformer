@@ -216,15 +216,15 @@ position, scaled by `1 / sqrt(2 * layers)`.
 ### Attention normalization on division modulo 97
 
 Where does RMSNorm help when a separate attention write is added to the
-Capri-Norm FFN? The division grid crosses twelve switches.
+Capri-Norm FFN? The division grid crosses nine binary switches and two
+three-way choices for the Q/K and score norms.
 
 | Bit | RMSNorm location |
 | --- | --- |
 | 1 | Default input RMSNorm for all three QKV projections |
 | 2 | On the output of the attention projection, before the depth gain |
 | 4 | On the sum of the attention write and the skip, before the FFN |
-| 8 | On each projected query head, before LeRoPE |
-| 16 | On each projected key head, before LeRoPE |
+| 8 and 16 | Together enable separate RMSNorm for each projected Q and K head before LeRoPE |
 | 32 | On the attention skip before the residual sum |
 | 64 | On each projected value head, before attention mixes the values |
 | 128 | On the weighted value sum, before the output projection |
@@ -232,12 +232,20 @@ Capri-Norm FFN? The division grid crosses twelve switches.
 | 512 | Reverse bit 1 for the Q projection input |
 | 1024 | Reverse bit 1 for the K projection input |
 | 2048 | Across visible-key scores, after SSMax scaling and before softmax |
+| 4096 | One RMS divisor for the concatenated Q and K projections of each token and head |
+| 8192 | Across visible-key scores before the learned SSMax scale and length multiplier |
 
 Bits 1, 512 and 1024 give all eight ways to select which projection inputs
 receive RMSNorm. For example, mask 1537 normalizes only the input to V.
-The projection outputs use epsilon `2^-23` per head. The other sites use
-epsilon `1e-5`, including the RMS over the visible scores of each query.
-Masks 0–31 retain the meaning of the five-bit grid.
+The Q/K choices are neither norm, both with separate divisors (24), and
+both with one divisor (4096). The standalone case command still accepts
+historical masks with only bit 8 or only bit 16. The projection outputs
+use epsilon `2^-23` per head. The other sites use epsilon `1e-5`.
+In the before-scaling score mode, RMSNorm reads the dot products divided
+by the square root of the head width. SSMax then multiplies the result
+by the learned scale and the log of the visible prefix length. In the
+after-scaling mode, RMSNorm reads the fully scaled scores.
+The grid uses zero, 2048 or 8192 for the score norm.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.
@@ -263,21 +271,23 @@ initialization, every ten updates, and at the budget if needed. Stop on
 The run directory contains the curve and a JSON summary per case, with
 the best accuracy, first perfect step and stopping reason.
 
-From the repository root, run the entire 36,864-case grid in a fresh directory.
+Each depth and seed has 4,608 masks. From the repository root, run the
+entire 41,472-case grid in a fresh directory.
 
 ```bash
-bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-all-norms 1000 0.01
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes 1000 0.01
 ```
 
 Reuse a previous run with the same update budget and learning rate while
 it is training or after it finishes. The original 72-case grid always
-normalized Q and K, so its masks 0–7 map to 24–31. The intermediate
-288-case grid keeps its mask numbers. A five-bit source without its own
-reuse manifest must have published its first result before it can be
-identified.
+normalized Q and K, so its masks 0–7 map to 24–31. In the five- and
+twelve-bit grids, every retained mask keeps its number. The reuse mode
+takes only the masks shared with the new grid. A five-bit source without
+its own reuse manifest must have published its first result before it can
+be identified.
 
 ```bash
-bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-all-norms-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
+bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes-10k 10000 0.01 4 --reuse runs/milli-division-norms-10k
 ```
 
 This reserves the 72 cases from the original grid. It copies completed
@@ -287,7 +297,7 @@ The following command collects newly completed cases during or after training.
 
 ```bash
 cd experiments/capri
-target/release/capri milli-division-collect runs/milli-division-all-norms-10k
+target/release/capri milli-division-collect runs/milli-division-qk-score-modes-10k
 ```
 
 One process trains four cases at once, each on its own CUDA stream; an
