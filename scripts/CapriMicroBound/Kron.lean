@@ -113,6 +113,23 @@ structure Fmt where
   /-- The identity and the pair rotation. -/
   eye : Mat
   rot : Mat
+  /-- Left factors of 16 rows and one or two columns, and of one row and one or two columns,
+  for the outer products of `KronJac.lean`. -/
+  s16x1 : Shape
+  s16x2 : Shape
+  s1x1 : Shape
+  s1x2 : Shape
+  /-- `255 b`: the shift that brings slot 255 to slot 0. -/
+  at255 : Nat
+  /-- `15·2^e`, `2·2^e`, `2^(e+f)` and `2^(e+f+4)`. -/
+  bias15 : Nat
+  bias2 : Nat
+  biasF : Nat
+  biasF4 : Nat
+  /-- `2^e` in the diagonal slots `17 i`. -/
+  biasDiag : Nat
+  /-- `2·2^e` in each of the 256 slots. -/
+  zero2 : Nat
 
 /-- `⌈a b 2^-f⌉`. -/
 def mulUpK (c : Fmt) (a b : Nat) : Nat := Nat.shiftRight (Nat.add (Nat.mul a b) c.round) c.f

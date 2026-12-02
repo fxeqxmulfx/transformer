@@ -185,12 +185,17 @@ struct Context {
 /// the row norms of `SR`, the sources' bounds and their row coefficients `coef_row[q][source]`.
 type Debug = (f64, Vec<f64>, Vec<f64>, Vec<f64>, Vec<Vec<f64>>);
 
+/// A layer's ReLU mask, `J_t`, `gJ_τ`, the curvatures of `t` and `τ`, the norms of `x`, `n`, `dd`
+/// and `du`, and what the four matrices are made of.
+type LayerInputs = (Vec<bool>, [Mat; 4], [f64; 4], LayerVectors);
+
+/// What a layer's four matrices are made of: `n`, `y`, the cotangents `dn` and `dy`, and `1/t`,
+/// `1/τ`.
+type LayerVectors = ([Vec<f64>; 4], [f64; 2]);
+
 /// What one row of the bound starts from, for the kernel benchmark (`export`): the softmax, the
 /// residuals, the last stream norm, and for each layer the ReLU mask, `J_t`, `gJ_τ`, the two
 /// curvatures and the norms of `x`, `n`, `dd` and `du`.
-/// A layer's ReLU mask, `J_t`, `gJ_τ`, the curvatures of `t` and `τ`, and the norms of `x`, `n`, `dd`, `du`.
-type LayerInputs = (Vec<bool>, [Mat; 4], [f64; 4]);
-
 struct Inputs {
     p: Vec<f64>,
     res: Vec<f64>,
@@ -383,8 +388,13 @@ fn row_bound(cx: &Context, (a, b, y): (usize, usize, usize)) -> (Vec<f64>, Vec<f
             })
             .collect();
         let (nn, ndd, nxl, ndu) = (l2(&ly.n), l2(&dd), l2(&ly.x), l2(&du));
-        inputs[l] =
-            Some((ly.keep.clone(), [ly.jt.clone(), ly.jtau.scale(g), qt.clone(), qtau.clone()], [nxl, nn, ndd, ndu]));
+        let vectors = ([ly.n.clone(), ly.yv.clone(), dn.clone(), dy.clone()], [1.0 / ly.t, 1.0 / ly.tau]);
+        inputs[l] = Some((
+            ly.keep.clone(),
+            [ly.jt.clone(), ly.jtau.scale(g), qt.clone(), qtau.clone()],
+            [nxl, nn, ndd, ndu],
+            vectors,
+        ));
         for src in 0..sources {
             let fwd_n = ly.fn_[src].as_ref().map_or(0.0, |m| norm(m, src, fwd_slot(l, 1)));
             let bwd_d = bd[src].as_ref().map_or(0.0, |m| norm(m, src, bwd_slot(l, 0)));
@@ -513,7 +523,7 @@ pub fn export(
         unsigned(&mut out, inputs.nx);
         inputs.p.iter().for_each(|&x| signed(&mut out, x));
         inputs.res.iter().for_each(|&x| unsigned(&mut out, x));
-        for (keep, mats, norms) in &inputs.layers {
+        for (keep, mats, norms, _) in &inputs.layers {
             out.extend(keep.iter().map(|&k| k as u64));
             mats.iter().for_each(|m| matrix(&mut out, m));
             norms.iter().for_each(|&x| unsigned(&mut out, x));
@@ -534,8 +544,9 @@ pub fn export(
 
 /// Writes the first `count` rows of `batch` for the second version of the kernel benchmark
 /// (`scripts/CapriMicroBound/Kron.lean`), with certified norms. The words as in `export`, except:
-/// per layer only `Up`, `Down` and the radii; after `R` only `ρ`. Each row has its
-/// inputs as in `export`, then the row bounds of `R̄`, then for each source its norm
+/// per layer only `Up`, `Down` and the radii; after `R` only `ρ` and the gain `g`. Each row has
+/// its inputs as in `export`, except that each layer gives `n`, `y`, `dn`, `dy`, `1/t` and `1/τ`
+/// in place of its four matrices, which the kernel computes; then the row bounds of `R̄`, then for each source its norm
 /// certificates (count, then the words of each, `Cert::words`) and its row bounds of
 /// `R̄ fx` (count, then the bounds), then the 8 + 97 contributions computed with all of these.
 pub fn export_certified(
@@ -566,6 +577,7 @@ pub fn export_certified(
     }
     matrix(&mut out, &Mat::from(VOCAB, SHAPE.width, &cx.r));
     cx.rho.iter().for_each(|&x| unsigned(&mut out, x));
+    unsigned(&mut out, SHAPE.gain());
     let (mut cert_count, mut cert_words, mut worst) = (0, 0, 0f64);
     for &row in &batch[..count] {
         let (matrices, rows, _, inputs) = row_bound(&cx, row);
@@ -574,9 +586,10 @@ pub fn export_certified(
         unsigned(&mut out, inputs.nx);
         inputs.p.iter().for_each(|&x| signed(&mut out, x));
         inputs.res.iter().for_each(|&x| unsigned(&mut out, x));
-        for (keep, mats, norms) in &inputs.layers {
+        for (keep, _, norms, (vectors, scales)) in &inputs.layers {
             out.extend(keep.iter().map(|&k| k as u64));
-            mats.iter().for_each(|m| matrix(&mut out, m));
+            vectors.iter().flatten().for_each(|&x| signed(&mut out, x));
+            scales.iter().for_each(|&x| unsigned(&mut out, x));
             norms.iter().for_each(|&x| unsigned(&mut out, x));
         }
         out.extend(&inputs.certs.rbar);

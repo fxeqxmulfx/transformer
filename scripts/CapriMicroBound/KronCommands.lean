@@ -55,7 +55,9 @@ def fmtE (e f b : Nat) : Expr :=
     natE (bias * Y 16), natE (bias * Y 256), natE (rep b 16 97), natE (bias * rep b 16 97),
     natE (rep b 16 16), natE ((2 ^ b - 1) * rep b 16 16), natE (rep b 15 16), natE one256, natE (rep b 17 16),
     natE (32 * bias * bias * one256), natE ((List.range 16).foldl (fun a m => a + Y (255 - 17 * m)) 0), natE one16,
-    natE ((2 ^ b - 2 ^ (e + 1)) * one16), matE b eye, matE b rot]
+    natE ((2 ^ b - 2 ^ (e + 1)) * one16), matE b eye, matE b rot,
+    shapeE b f e 16 1, shapeE b f e 16 2, shapeE b f e 1 1, shapeE b f e 1 2, natE (255 * b), natE (15 * bias),
+    natE (2 * bias), natE (2 ^ (e + f)), natE (2 ^ (e + f + 4)), natE (bias * rep b 17 16), natE (2 * bias * one256)]
 
 /-- The shared part: the format's exponents, the row count, and `SharedD`. -/
 def headerK : Reader (Nat × Nat × Nat × Nat × Expr) := do
@@ -68,9 +70,10 @@ def headerK : Reader (Nat × Nat × Nat × Nat × Expr) := do
       l1 (colsOf b e down), l1 (colsOf b e (transpose down)), natE rUp, natE rDown])
   let r ← rows 97 16
   let rho ← many 97
+  let gain ← next
   let sources := [0, 16] ++ (List.range 4).flatMap (fun l => [32 + l, 48 + l, 64 + l, 80 + l]) ++ [96]
   let shared := app ``SharedD.mk [listE (mkConst ``WeightsD) weights.toList, l1 (colsOf b e r), l1 (r.map (pack b)),
-    l1 (colsOf b e (transpose r)), l1 rho, l1 sources]
+    l1 (colsOf b e (transpose r)), l1 rho, l1 sources, natE gain]
   return (e, f, b, count, shared)
 
 /-- A norm certificate as `Cert::words` in `certify.rs` writes it: `s` and `k'` from one word,
@@ -100,9 +103,10 @@ def rowD (b e : Nat) : Reader Expr := do
   let mut layers := #[]
   for _ in [0:4] do
     let keep ← many 16
-    let (jt, gjtau, qt, qtau) := (← rows 16 16, ← rows 16 16, ← rows 16 16, ← rows 16 16)
+    let vectors ← rows 4 16
+    let scales ← many 2
     let norms ← many 4
-    layers := layers.push (app ``LayerD.mk ([l1 keep] ++ [jt, gjtau, qt, qtau].map (l1 ∘ colsOf b e) ++ norms.map natE))
+    layers := layers.push (app ``LayerD.mk ([l1 keep] ++ vectors.map (natE ∘ pack b) ++ (scales ++ norms).map natE))
   let rbar ← many 97
   let mut srcs := #[]
   for _ in [0:19] do

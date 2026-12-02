@@ -6,6 +6,7 @@ import CapriMicroBound.KronCommands
 `capri_kron_micro "file"` times, on the data of the file's first row:
 * the row's set-up `prepK`;
 * a chain of 16×16 products by the rotation, each of the last result;
+* the 16 matrices of the row's layers, `matsK`, from their vectors;
 * a norm certificate (the first of the first source, for the identity), as separate
   declarations, less an empty declaration's time;
 * the row bounds of `R`, from bounds computed here;
@@ -22,6 +23,11 @@ noncomputable section
 def chainK (c : Fmt) (count : Nat) (M : Mat) : Bool :=
   colsK c c.rot.c c.colShifts fun cols => leftK c c.s16 cols fun A =>
   Nat.rec (motive := fun _ => Mat → Bool) (fun _ => true) (fun _ ih M => mulC c A M fun t => matK c t ih) count M
+
+/-- The four matrices of every layer, as columns of left factors. -/
+def allMatsK (c : Fmt) (g : Nat) : List LayerD → Bool :=
+  List.rec (motive := fun _ => Bool) true
+    (fun L _ ih => matsK c g L.n L.dn L.invT L.y L.dy L.invTau fun _ _ _ _ => ih)
 
 /-- Each row against its bound. -/
 def rowBoundsB (c : Fmt) : List Nat → List Nat → Bool :=
@@ -48,8 +54,10 @@ def runMicro (path : String) : CoreM Unit := do
   let eye := mkApp (mkConst ``Fmt.eye) c
   let chain ← time "mchain" (app ``chainK [c, natE 100, eye])
   IO.println s!"16x16 product with its rows: {us chain 100} each"
+  let mats ← time "mmats" (app ``allMatsK [c, mkApp (mkConst ``SharedD.gain) s, mkApp (mkConst ``RowD.layers) r])
+  IO.println s!"the layers' 16 matrices from their vectors: {mats / 1000} us, {us mats 16} each"
   -- The first source's first certificate is that of its first `fx`, the identity.
-  let src0 := cur.pos + 3 + 97 + 97 + 4 * 1044 + 97
+  let src0 := cur.pos + 3 + 97 + 97 + 4 * (16 + 64 + 2 + 4) + 97
   let ((cert, certCount, certWords, boundCount, rowWords), _) := (do
       let mut (first, nc, words, nb) := (none, 0, 0, 97)
       for _ in [0:19] do

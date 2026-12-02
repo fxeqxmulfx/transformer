@@ -329,8 +329,8 @@ The bound would pay only with cheaper kernel arithmetic for both parts:
 
 The next finding tries both.
 
-**With Kronecker products and norm certificates, the kernel checks the bound in 0.20
-CPU-hours per update, 44 times less.** The second version of the program, `Kron.lean` to
+**With Kronecker products and norm certificates, the kernel checks the bound in 0.21
+CPU-hours per update, 43 times less.** The second version of the program, `Kron.lean` to
 `KronRow.lean` in `scripts/CapriMicroBound`, computes the same bound with three changes of
 arithmetic:
 - A matrix is one number: its 256 digits in slots of 128 bits, row by row. A product `A X` is
@@ -352,7 +352,8 @@ The contributions to the normalized rows are summed by source. They are multipli
 `nx p_q` and `|res_q|` once at the end.
 
 `CERTIFIED_EXPORT=1` writes the rows with their certificates: 189 norm certificates and 1,067
-row bounds for each row, stored as the next finding describes. `jacobian.rs`
+row bounds for each row, stored as the next finding describes, and the vectors that each
+layer's matrices are made of, as the one after it describes. `jacobian.rs`
 computes the 8 + 97 contributions with the certified norms, and the kernel checks them within
 1/64 or `2⁻¹⁶`, as before. The kernel's matrices differ from those of `jacobian.rs` by its own
 rounding, which the margins of the certificates cover. The first row of update 2 fails if one
@@ -361,28 +362,31 @@ of these changes:
 - a certificate's `s`, by 0.1%;
 - a high bit of the first entry of `W`; a low bit passes, since the change stays within the
   tolerance;
-- a row bound, by 1%.
+- a row bound, by 1%;
+- `1/t` of the first layer, by 1%; an entry of its `n`, by `2⁻¹⁰`; an entry of a cotangent,
+  by 1%.
 
-All 512 rows of update 1,001 pass. In 16 parallel processes they took 736 s of kernel time,
-0.20 CPU-hours, against 32,429 s for the first version:
-- 1.22 to 1.75 s per row;
-- a peak of 2.0 GB per process;
-- rows 0 to 3 alone took 1.26 to 1.47 s, so running in parallel made the rows about 10%
-  slower.
+All 512 rows of update 1,001 pass. In 16 parallel processes they took 745 s of kernel time,
+0.21 CPU-hours, against 32,429 s for the first version:
+- 1.26 to 1.72 s per row;
+- a peak of 1.9 GB per process;
+- rows 0 to 3 of update 2 alone took 1.27 to 1.46 s, so running in parallel made the rows
+  about 10% slower.
 
-Each process also spends about 110 s reading and decoding the file in Lean's interpreter. That
+Each process also spends about 95 s reading and decoding the file in Lean's interpreter. That
 is not kernel time, and it is not counted, as before.
 
-Row 0 alone takes 1.44 s. The shares of the certificates and of the row bounds come from
-rerunning it with each check replaced by `true`. `capri_kron_micro` times the operations
-alone, and the counts follow from which matrices each source carries:
+Row 0 alone takes 1.41 to 1.46 s from run to run. The shares of the certificates and of the
+row bounds come from rerunning it with each check replaced by `true`. `capri_kron_micro` times
+the operations alone, and the counts follow from which matrices each source carries:
 
 | Operation | Per row | Kernel time each, alone | Per row |
 | --- | ---: | ---: | ---: |
 | Norm certificate | 189 | 2.2 ms | 0.57 s |
 | 16×16 product, with its rows | 390 | 0.99 ms | about 0.39 s |
 | Row bound | 1,067 | 0.14 ms | 0.14 s |
-| Set-up: the left factors, `R̄` and `K` | 1 | 63 ms | 0.06 s |
+| The layers' matrices from their vectors | 16 | 0.88 ms | 0.014 s |
+| Set-up: the other left factors, `R̄` and `K` | 1 | 63 ms | 0.06 s |
 | The rest: ten 97-row products, the sums, the bookkeeping | | | about 0.28 s |
 
 In the row a certificate takes 3.0 ms on average, against 2.2 ms for the identity's alone.
@@ -391,10 +395,10 @@ A certificate costs 90 times less than a first-version norm bound (199 ms), and 
 3.3 times less (3.3 ms). A product now takes about 75 of the kernel's arithmetic operations
 and a certificate about 220, on numbers of up to 33 kbit, at 10 to 14 µs each on average.
 
-Over 2,550 updates the bound would cost 480 to 520 CPU-hours: 0.19 per update at the speed of
-a row alone, 0.20 in parallel. That assumes update 1,001 is typical; its matrices have the
+Over 2,550 updates the bound would cost 480 to 530 CPU-hours: 0.19 per update at the speed of
+a row alone, 0.21 in parallel. That assumes update 1,001 is typical; its matrices have the
 same sizes as every other update's. With the rest of the certificate at 16,200 bits, 210 to
-420 CPU-hours, the total comes to 690 to 940. That is about the old bound's 700 to 1,500, at
+420 CPU-hours, the total comes to 690 to 950. That is about the old bound's 700 to 1,500, at
 a quarter of its precision; the bound's own checks are now half of the cost or more.
 
 These are extrapolations, not measurements. The program still leaves out the bookkeeping that
@@ -423,17 +427,41 @@ kernel's work is unchanged.
 
 A certificate takes 48.6 words on average instead of 258. Against the matrices of
 `jacobian.rs`, the largest residual among the update's 96,768 certificates uses 2.6% of its
-tolerance. The kernel's own rounding fits in the rest: all 512 rows pass again, with the times
-above.
+tolerance. The kernel's own rounding fits in the rest: all 512 rows passed again, in 736 s of
+kernel time.
 
-The update's file is now 60.6 MB, 118 KB per row:
+**Computed in the kernel, the layers' matrices add 1% to its time and remove a quarter of
+the data: 45 MB per update, 114 GB over the run.** With compact certificates the update's
+file came to 60.6 MB, 118 KB per row:
 - norm certificates, 62%;
-- the Jacobians of each layer's two normalizations and their exact curvatures, 28%;
+- the four matrices of each layer, 28%;
 - row bounds, 7%.
 
-These matrices are functions of the row's forward and backward passes, which a
-certificate replaying the run computes anyway. Computing them in the kernel instead of reading
-them would remove that share too, at a kernel cost not measured here.
+The four matrices are the Jacobians `(I − yyᵀ/16)/σ` of the layer's two normalizations, the
+second times the gain `g`, and their curvatures against the cotangents `v`,
+`(3c yyᵀ/16 − vyᵀ − yvᵀ − cI)/(16σ²)` with `c = y·v`. Each is a multiple of the identity
+plus at most three outer products, and an outer product `u wᵀ` is one product of a 16×1 left
+factor with a row. So a row now brings, for each normalization, `y`, `v` and `1/σ`: 33
+numbers in place of 512 digits. `KronJac.lean` computes the rest:
+- `c`, the trace of `yvᵀ`, gathered from its diagonal by one multiplication;
+- with `γ = 1/(16σ²)`, the rows `(a/16) y`, `−γ y` and `−γ v + (3γc/16) y`, each from a
+  one-row product, where `a` is `1/σ` or `g/σ`;
+- `J = a I − y ((a/16) y)ᵀ` and `Q = v (−γ y)ᵀ + y (−γ v + (3γc/16) y)ᵀ − γ c I`, and their
+  columns as left factors.
+
+A matrix takes 0.88 ms of kernel time, about as much as one 16×16 product, and a row's 16
+take 14 ms. All 512 rows pass, in 745 s of kernel time against 736 s with the matrices read
+as data; the matrices account for 7 s of the difference. The rejection tests above include
+the new inputs.
+
+The update's file is now 44.9 MB, 87 KB per row:
+- norm certificates, 84%;
+- row bounds, 10%;
+- everything else, 6%.
+
+Like the matrices before them, the vectors are taken as given. A certificate replaying the
+run would compute them in its forward and backward passes, which this benchmark does not
+time.
 
 ## Reproduce
 

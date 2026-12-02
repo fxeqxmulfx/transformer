@@ -1,12 +1,13 @@
-import CapriMicroBound.KronCert
+import CapriMicroBound.KronJac
 
 /-!
 # A row's left factors
 
 The second version of the row program (`KronRow.lean`) multiplies by left factors only. Before
 its sources, a row makes them all from its data:
-* for each layer, `J_t`, `gJ_τ` and the two curvatures, `Up`, `Down`, `Downᵀ`, and the masked
-  `diag(keep) Upᵀ`, `diag(keep) J_t` and `diag(keep) Q_t`;
+* for each layer, `J_t`, `gJ_τ` and the two curvatures, computed from the row's vectors as
+  `KronJac.lean` describes; `Up`, `Down`, `Downᵀ`; and the masked `diag(keep) Upᵀ`,
+  `diag(keep) J_t` and `diag(keep) Q_t`;
 * for the readout, `R̄ = R − 1vᵀ` with `v = pᵀR`, so that `SR = diag(p) R̄`, and
   `K = Rᵀ diag(p) R̄ = RᵀSR`.
 
@@ -29,7 +30,8 @@ structure WeightsD where
   rDown : Nat
 
 /-- What all rows share: the layers, the columns of `R` (97 rows), its rows, the columns of
-`Rᵀ`, the radii of the normalized rows and the sources, each as `16 kind + layer`. -/
+`Rᵀ`, the radii of the normalized rows, the sources, each as `16 kind + layer`, and the gain
+`g`. -/
 structure SharedD where
   weights : List WeightsD
   rCols : List Nat
@@ -37,15 +39,18 @@ structure SharedD where
   rTCols : List Nat
   rho : List Nat
   sources : List Nat
+  gain : Nat
 
-/-- A row's layer: the ReLU mask; the columns of `J_t`, `gJ_τ` and the curvatures of `t` and
-`τ`; the norms of `x`, `n`, `dd` and `du`. -/
+/-- A row's layer: the ReLU mask; the rows `n`, `y`, `dn` and `dy`; `1/t` and `1/τ`; the norms
+of `x`, `n`, `dd` and `du`. -/
 structure LayerD where
   keep : List Nat
-  jt : List Nat
-  gjtau : List Nat
-  qt : List Nat
-  qtau : List Nat
+  n : Nat
+  y : Nat
+  dn : Nat
+  dy : Nat
+  invT : Nat
+  invTau : Nat
   nx : Nat
   nn : Nat
   ndd : Nat
@@ -88,24 +93,20 @@ structure LayerL where
   ndu : Nat
 
 /-- A layer's left factors. -/
-def layerK (c : Fmt) (L : LayerD) (w : WeightsD) (k : LayerL → Bool) : Bool :=
+def layerK (c : Fmt) (g : Nat) (L : LayerD) (w : WeightsD) (k : LayerL → Bool) : Bool :=
+  matsK c g L.n L.dn L.invT L.y L.dy L.invTau fun jtc qtc gjtauc qtauc =>
   keepK c L.keep 1 c.slotY256 0 fun ks fill =>
   maskColsK ks fill w.upT fun cols => leftK c c.s16 cols fun keepUpT =>
-  leftK c c.s16 L.jt fun jt => maskColsK ks fill L.jt fun cols => leftK c c.s16 cols fun keepJt =>
-  leftK c c.s16 L.gjtau fun gjtau => maskColsK ks fill L.qt fun cols => leftK c c.s16 cols fun keepQt =>
-  leftK c c.s16 L.qtau fun qtau => leftK c c.s16 w.up fun up => leftK c c.s16 w.down fun down =>
+  leftK c c.s16 jtc fun jt => maskColsK ks fill jtc fun cols => leftK c c.s16 cols fun keepJt =>
+  leftK c c.s16 gjtauc fun gjtau => maskColsK ks fill qtc fun cols => leftK c c.s16 cols fun keepQt =>
+  leftK c c.s16 qtauc fun qtau => leftK c c.s16 w.up fun up => leftK c c.s16 w.down fun down =>
   leftK c c.s16 w.downT fun downT => keepEyeK c ks fill fun keepEye =>
   k ⟨keepUpT, jt, keepJt, gjtau, keepQt, qtau, up, down, downT, keepEye, L.nx, L.nn, L.ndd, L.ndu⟩
 
 /-- Every layer's left factors. -/
-def layersK (c : Fmt) : List LayerD → List WeightsD → (List LayerL → Bool) → Bool :=
+def layersK (c : Fmt) (g : Nat) : List LayerD → List WeightsD → (List LayerL → Bool) → Bool :=
   List.rec (motive := fun _ => List WeightsD → (List LayerL → Bool) → Bool) (fun _ k => k [])
-    (fun L _ ih W k => headK W fun w W => layerK c L w fun l => ih W fun ls => k (List.cons l ls))
-
-/-- The columns of the one-row left factor `pᵀ`. -/
-def pColsK (c : Fmt) : List Nat → (List Nat → Bool) → Bool :=
-  List.rec (motive := fun _ => (List Nat → Bool) → Bool) (fun k => k [])
-    (fun p _ ih k => force (Nat.add p c.biasY16) fun col => ih fun cols => k (List.cons col cols))
+    (fun L _ ih W k => headK W fun w W => layerK c g L w fun l => ih W fun ls => k (List.cons l ls))
 
 /-- The columns of `R̄ = R − 1vᵀ` from those of `R` and the row `v`. -/
 def rbarColsK (c : Fmt) : List Nat → Nat → (List Nat → Bool) → Bool :=
@@ -123,12 +124,6 @@ def rbarRowsK (c : Fmt) (v : Nat) : List Nat → List Nat → List Nat → (List
       force (Nat.sub pd c.bias) fun P =>
       force (Nat.land (Nat.shiftRight (Nat.sub (Nat.add (Nat.mul row P) c.biasF16) (Nat.mul P c.bias16)) c.f) c.val16)
         fun pr => force (mulUpK c P bd) fun rn => ih ps bs fun rns prs => k (List.cons rn rns) (List.cons pr prs))
-
-/-- The columns of a compact 16×16 matrix as a left factor. -/
-def colsK (c : Fmt) (K : Nat) : List Nat → (List Nat → Bool) → Bool :=
-  List.rec (motive := fun _ => (List Nat → Bool) → Bool) (fun k => k [])
-    (fun s _ ih k => force (Nat.add (Nat.land (Nat.shiftRight K s) c.s16.colMask) c.biasY256) fun col =>
-      ih fun cols => k (List.cons col cols))
 
 /-- `∑_q ⌈(⌈rn_q nx⌉ + res_q) ρ_q⌉`. -/
 def roBoundK (c : Fmt) (nx : Nat) : List Nat → List Nat → List Nat → Nat → (Nat → Bool) → Bool :=
@@ -158,7 +153,7 @@ structure Prep where
 
 /-- A row's set-up. -/
 def prepK (c : Fmt) (s : SharedD) (r : RowD) (k : Prep → Bool) : Bool :=
-  layersK c r.layers s.weights fun Ls =>
+  layersK c s.gain r.layers s.weights fun Ls =>
   pColsK c r.p fun pc => leftK c c.s1 pc fun pL => mulRowsK c c.s1 pL s.rRows fun v =>
   rbarColsK c s.rCols v fun rc => leftK c c.s97 rc fun rbar =>
   rbarRowsK c v s.rRows r.p r.rbar fun rns prs =>
