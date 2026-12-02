@@ -1,8 +1,8 @@
 //! The replay against the host's loop of an update at a time, which it replaces. The grid's
 //! frequency gradients stay far below the clipping norm of one (0.11 at most over 25 updates of
 //! seven masks at depth 32), so `clip` is checked on its own on every branch.
-use super::super::{BATCH, Example, LENGTH, split};
-use super::{Replay, SLOTS, kernels};
+use super::super::{BATCH, Case, Device, Example, LENGTH, split};
+use super::{Gpu, Replay, SLOTS, kernels};
 use crate::engine::{Engine, Result, RotaryContext, Shape};
 use crate::random::Random;
 use kernite_cuda::{Cuda, Grid};
@@ -95,9 +95,8 @@ fn host_score(engine: &mut Engine, held_out: &[Example]) -> Result<(usize, u64)>
     Ok((correct, (loss / held_out.len() as f64).to_bits()))
 }
 
-#[test]
-#[ignore = "requires CUDA"]
-fn replay_gives_the_bits_of_an_update_at_a_time() -> Result<()> {
+/// Twenty-five updates of a depth-3 case of `mask`, replayed and made one at a time, give the same bits.
+fn check_replay(mask: u16) -> Result<()> {
     const UPDATES: u32 = 25;
     let shape = Shape {
         vocab: 97,
@@ -112,15 +111,7 @@ fn replay_gives_the_bits_of_an_update_at_a_time() -> Result<()> {
     let seed = 17;
     let (train, held_out) = split(seed);
     let stream = Cuda::new()?.stream_apart(false)?;
-    for mask in [
-        0,
-        24,
-        2559,
-        4096 | 2048 | 64,
-        8192 | 24 | 7,
-        1536 | 416,
-        1537 | 4096 | 8192,
-    ] {
+    {
         let mut host = Engine::milli_attention_norms(shape, seed, mask)?;
         let mut replayed = Engine::milli_attention_norms(shape, seed, mask)?;
         let batch_rows = [BATCH * LENGTH, train.len() % BATCH * LENGTH];
@@ -179,4 +170,73 @@ fn replay_gives_the_bits_of_an_update_at_a_time() -> Result<()> {
         );
     }
     Ok(())
+}
+
+macro_rules! replays {
+    ($($name:ident: $mask:expr,)*) => {
+        $(
+            #[test]
+            #[ignore = "requires CUDA"]
+            fn $name() -> Result<()> {
+                check_replay($mask)
+            }
+        )*
+    };
+}
+
+replays! {
+    replay_gives_the_bits_without_norms: 0,
+    replay_gives_the_bits_of_query_and_key_norms: 24,
+    replay_gives_the_bits_of_mask_2559: 2559,
+    replay_gives_the_bits_of_joint_norms_and_scores_after: 4096 | 2048 | 64,
+    replay_gives_the_bits_of_scores_before: 8192 | 24 | 7,
+    replay_gives_the_bits_of_normalized_query_and_key_inputs: 1536 | 416,
+    replay_gives_the_bits_of_a_normalized_value_input: 1537 | 4096 | 8192,
+}
+
+/// A score and an update by each graph of a depth-1 case of `mask`: every kernel of the grid's
+/// replay once or a few times, small enough for compute-sanitizer's slower tools, whose racecheck
+/// takes some fourteen minutes for one of the tests above.
+fn check_small(mask: u16) -> Result<()> {
+    let case = Case {
+        mask,
+        depth: 1,
+        seed: 17,
+    };
+    let stream = Cuda::new()?.stream_apart(false)?;
+    let mut gpu = Gpu::new(case, &stream)?;
+    let (train, held_out) = split(case.seed);
+    let (correct, loss) = gpu.score(&held_out)?;
+    assert!(correct <= held_out.len() && loss.is_finite());
+    let last = train.len() / BATCH * BATCH;
+    let work = [
+        (train[..BATCH].to_vec(), 0.001),
+        (train[last..].to_vec(), 0.002),
+    ];
+    for (loss, finite) in gpu.updates(1, &work)? {
+        assert!(loss.is_finite() && finite, "mask {mask}");
+    }
+    Ok(())
+}
+
+macro_rules! small {
+    ($($name:ident: $mask:expr,)*) => {
+        $(
+            #[test]
+            #[ignore = "requires CUDA"]
+            fn $name() -> Result<()> {
+                check_small($mask)
+            }
+        )*
+    };
+}
+
+small! {
+    small_case_without_norms: 0,
+    small_case_of_query_and_key_norms: 24,
+    small_case_of_mask_2559: 2559,
+    small_case_of_joint_norms_and_scores_after: 4096 | 2048 | 64,
+    small_case_of_scores_before: 8192 | 24 | 7,
+    small_case_of_normalized_query_and_key_inputs: 1536 | 416,
+    small_case_of_a_normalized_value_input: 1537 | 4096 | 8192,
 }
