@@ -85,8 +85,7 @@ fn gpu_embed_and_its_adjoint_match_plain_rust() -> Result<()> {
     tokens[5] = [42, 42];
     tokens[6] = [42, 42];
     let tokens_gpu = cuda.upload(tokens.as_flattened())?;
-    for log_width in [1u32, 5, 6] {
-        let width = 1usize << log_width;
+    for width in [2usize, 24, 32, 64] {
         let (numerator, denominator) = (random(P * width, 1), random(P * width, 2));
         let (n_gpu, d_gpu) = (cuda.upload(&numerator)?, cuda.upload(&denominator)?);
         let count = BATCH * width;
@@ -100,7 +99,7 @@ fn gpu_embed_and_its_adjoint_match_plain_rust() -> Result<()> {
                 d_gpu.ptr(),
                 tokens_gpu.ptr(),
                 count as u32,
-                log_width,
+                width as u32,
             )?;
         }
         let got = out.read()?;
@@ -127,7 +126,7 @@ fn gpu_embed_and_its_adjoint_match_plain_rust() -> Result<()> {
                     dx_gpu.ptr(),
                     tokens_gpu.ptr(),
                     BATCH as u32,
-                    log_width,
+                    width as u32,
                     entries as u32,
                     u32::from(paths[0]),
                     u32::from(paths[1]),

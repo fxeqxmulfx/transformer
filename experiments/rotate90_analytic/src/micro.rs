@@ -191,9 +191,12 @@ pub(crate) struct Lab {
 impl Lab {
     /// A model with `vocabulary` tokens and classes: 97 for division, or that of its task.
     pub fn new(width: usize, depth: NonZeroU16, hidden: usize, vocabulary: usize) -> Result<Self> {
-        if !matches!(width, 32 | 64 | 128) || !matches!(hidden, 32 | 64 | 128 | 256 | 512) {
+        if !matches!(width, 16 | 24 | 32 | 64 | 128)
+            || !matches!(hidden, 16 | 24 | 32 | 64 | 128 | 256 | 512)
+        {
             return Err(
-                "expected width 32, 64 or 128 and FFN width 32, 64, 128, 256 or 512".into(),
+                "expected width 16, 24, 32, 64 or 128 and FFN width 16, 24, 32, 64, 128, 256 or 512"
+                    .into(),
             );
         }
         let arm = Arm::CapriProjectedStack {

@@ -31,12 +31,14 @@ fn blocks(count: usize) -> Grid {
 fn gpu_stress_embed_and_its_adjoint() -> Result<()> {
     let cuda = Cuda::new()?;
     let kernels = Kernels::load(&cuda)?;
-    for log_width in 1..=8u32 {
-        let width = 1usize << log_width;
+    for width in (2..=256usize)
+        .step_by(2)
+        .filter(|w| w.is_power_of_two() || [6, 22, 24, 48, 96].contains(w))
+    {
         for batch in [1usize, 3, 4, 31, 32, 33, 200, 512] {
             let words = tokens(batch);
             let flat: Vec<u32> = words.as_flattened().to_vec();
-            let seed = u64::from(log_width) * 1000 + batch as u64;
+            let seed = width as u64 * 1000 + batch as u64;
             let (numerator, denominator) = (hostile(seed, P * width), hostile(seed + 1, P * width));
             let count = batch * width;
             let (n, d) = (
@@ -53,7 +55,7 @@ fn gpu_stress_embed_and_its_adjoint() -> Result<()> {
                     d.ptr(),
                     list.ptr(),
                     count as u32,
-                    log_width,
+                    width as u32,
                 )?;
             }
             let want = embed(&numerator, &denominator, &words, width);
@@ -85,7 +87,7 @@ fn gpu_stress_embed_and_its_adjoint() -> Result<()> {
                         input.ptr(),
                         list.ptr(),
                         batch as u32,
-                        log_width,
+                        width as u32,
                         entries as u32,
                         u32::from(paths[0]),
                         u32::from(paths[1]),

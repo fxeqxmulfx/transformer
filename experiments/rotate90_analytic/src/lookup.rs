@@ -1,5 +1,5 @@
 //! Rotate90 lookup and its adjoint, adapted from fxeqxmulfx/grokking a9a22318,
-//! rotate90_complex/src/infrastructure/rotate.rs. Width is a power of two.
+//! rotate90_complex/src/infrastructure/rotate.rs. Width is even, so that each channel has a mate.
 #[kernite_macros::kernels]
 pub mod kernels {
     fn load(x: f32, base: u64, i: u32) {
@@ -30,7 +30,7 @@ pub mod kernels {
         denominator: *const f32,
         tokens: *const u32,
         count: u32,
-        log_width: u32,
+        width: u32,
     ) {
         let (i, row, col, a, b, at, mate, odd): (u32, u32, u32, u32, u32, u32, u32, u32);
         index(i);
@@ -39,11 +39,8 @@ pub mod kernels {
         if past {
             ret();
         }
-        let (width, mask): (u32, u32);
-        shl.b32(width, 1, log_width);
-        sub.u32(mask, width, 1);
-        shr.u32(row, i, log_width);
-        and.b32(col, i, mask);
+        div.u32(row, i, width);
+        rem.u32(col, i, width);
         mul.lo.u32(at, row, 2);
         load_u(a, tokens, at);
         add.u32(at, at, 1);
@@ -114,7 +111,7 @@ pub mod kernels {
         dx: *const f32,
         tokens: *const u32,
         batch: u32,
-        log_width: u32,
+        width: u32,
         entries: u32,
         include_a: u32,
         include_b: u32,
@@ -136,11 +133,8 @@ pub mod kernels {
         if yes {
             ret();
         }
-        let (width, mask): (u32, u32);
-        shl.b32(width, 1, log_width);
-        sub.u32(mask, width, 1);
-        shr.u32(word, i, log_width);
-        and.b32(col, i, mask);
+        div.u32(word, i, width);
+        rem.u32(col, i, width);
         xor.b32(mate, col, 1);
         and.b32(odd, col, 1);
         let (total, value): (f32, f32);

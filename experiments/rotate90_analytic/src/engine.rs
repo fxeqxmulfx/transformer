@@ -96,7 +96,9 @@ impl Engine {
             Arm::CapriProjectedStack { hidden, .. } => hidden,
             _ => width,
         };
-        let scratch_width = ffn_width.max(vocabulary);
+        // A forward product reads a batch of the residual or of the FFN, and the readout transposes
+        // the class table, so the scratch and the rounded left operand hold the widest of them.
+        let scratch_width = ffn_width.max(width).max(vocabulary);
         let round_operands = matches!(arm, Arm::Capri64Stack(..) | Arm::CapriProjectedStack { .. });
         let channels = || cuda.alloc(BATCH * width);
         let mut initial = if matches!(arm, Arm::ArgandStack { .. }) {
@@ -149,7 +151,7 @@ impl Engine {
             scratch: cuda.alloc(BATCH * scratch_width)?,
             rounded_operands: if round_operands {
                 Some([
-                    cuda.alloc(BATCH * ffn_width)?,
+                    cuda.alloc(BATCH * ffn_width.max(width))?,
                     cuda.alloc(width * scratch_width)?,
                 ])
             } else {
@@ -280,6 +282,8 @@ impl Engine {
             let launch = warps(rows);
             let rows = rows as u32;
             match width {
+                16 => self.dense.norm::<16, BACK>(launch, dst, x, grad, rows)?,
+                24 => self.dense.norm::<24, BACK>(launch, dst, x, grad, rows)?,
                 32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows)?,
                 64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows)?,
                 128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows)?,
@@ -412,7 +416,7 @@ impl Engine {
                 self.table(norm_b),
                 self.tokens.ptr(),
                 (n * width) as u32,
-                width.ilog2(),
+                width as u32,
             )?;
         }
         let last = if let Some(stack) = &self.stack {
@@ -643,7 +647,7 @@ impl Engine {
                 self.draw.ptr(),
                 self.tokens.ptr(),
                 n as u32,
-                width.ilog2(),
+                width as u32,
                 entries as u32,
                 numerator.into(),
                 denominator.into(),
