@@ -6088,6 +6088,41 @@ All logits agree at corresponding checkpoints, so the two spectral
 budgets and the held-out margin are identical in both units.
 [Lean trajectory equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)
 
+#### AdamW in coordinates that absorb decay
+
+Start with the exact native state after update 2,000. Write its later
+weights as `w_t = c_t u_t` and its native rate as `η_t`. With a positive
+native decay factor, choose `c_(t+1) = c_t (1 − η_t/100)`. Dividing the
+weight update by the new scale gives `u_(t+1) = u_t − α_t d_t`, where
+`α_t = η_t/c_(t+1)` and `d_t` is the native adaptive direction, including
+both moment buffers, epsilon and bias correction.
+
+At scale `c_t`, evaluate the native batch gradient in the `u_t` coordinates
+using RMS epsilon `ε_RMS/c_t²` and AdamW epsilon `c_t ε_AdamW`. If the
+native moments are `m_t, v_t`, the stored moments in those coordinates
+are `c_t m_t, c_t² v_t`. Just after inserting the batch gradient, multiply
+the two updated moments by `c_(t+1)/c_t` and its square, respectively, to
+use the next units. The readout also uses `ε_RMS/c_t²`. This gives the
+same logits and the same scheduled AdamW updates for either seed. Choosing
+`c_0 = √2` starts the continuation in Capri-Initialization units.
+
+One can prescribe any positive effective rates `α_t`. Write
+`A_t = Σ_(k<t) α_k`. Then `c_t = 1/(1/c_0 + A_t/100)` and
+`η_t = c_(t+1) α_t`. Every native rate lies strictly between zero and
+100. With `c_0 = 1` and `α_t = 1/5` this is exactly `η_t = 100/(t+501)`,
+a vanishing schedule with infinite total rate.
+
+Summing the exact steps gives `w_t = c_t (u_0 − Σ_(k<t) α_k d_k)`. If
+`A_t` diverges, then `c_t` tends to zero and `c_t A_t` tends to 100.
+Thus the weights converge to `w` if and only if each effective-rate-weighted
+average `(Σ_(k<t) α_k d_k)/A_t` converges to the corresponding component
+of `−w/100`. Constant effective rates give ordinary arithmetic means.
+The directions here use the actual changing weights at every batch.
+Their convergence to a value that meets the spectral and held-out
+conditions remains open for the seeded continuations.
+[Lean state conversion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWDecayCoordinates.lean)
+[Lean weight-limit equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionDecayAverage.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
