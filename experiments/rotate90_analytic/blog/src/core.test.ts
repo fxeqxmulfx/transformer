@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { articlesFor, initialState, routeFromHash, routeToHash, transition } from "./core.ts";
-import { capriNormMask, embeddingNormBits, noResidualGain, preReluNorm, sweepCap } from "./mask-results.ts";
+import { capriNormMask, embeddingNormBits, noResidualGain, preReluNorm } from "./mask-results.ts";
 import { createStore } from "./store.ts";
 
 const normalizationId = "normalization-order-and-residual-scaling-matter";
@@ -93,32 +93,6 @@ describe("article figures", () => {
     expect(shallower.maskGrid).toBe(initial.maskGrid);
     expect(shallower.route).toBe(initial.route);
     expect(initial.comparisonValues.afterRelu).toBe(0.01);
-  });
-});
-
-describe("training curves", () => {
-  it("records a curve selection, display metric, and loaded samples", () => {
-    const initial = initialState(normalization);
-    const selection = { comparison: 2, depth: 128, seed: 23 } as const;
-    const selected = transition(initial, { type: "select-training-curve", selection });
-    const loss = transition(selected, { type: "set-curve-metric", metric: "loss" });
-    const curves = [[{ step: 10, correct: 900, loss: 0.5 }], []];
-    const loaded = transition(loss, { type: "training-curves-loaded", key: "2/128/23", curves });
-    expect(loaded.training).toMatchObject({ ...selection, metric: "loss", loaded: { key: "2/128/23", curves } });
-  });
-
-  it("plays from zero, pauses on seek, and ignores a tick while paused", () => {
-    const initial = initialState(normalization);
-    const playing = transition(initial, { type: "toggle-curve-playback" });
-    expect(playing.training).toMatchObject({ update: 0, playing: true });
-    const advanced = transition(playing, { type: "advance-training-curve", update: 40 });
-    expect(advanced.training).toMatchObject({ update: 40, playing: true });
-    expect(transition(advanced, { type: "toggle-curve-playback" }).training).toMatchObject({ update: 40, playing: false });
-    const sought = transition(advanced, { type: "seek-training-curve", update: 70 });
-    expect(sought.training).toMatchObject({ update: 70, playing: false });
-    expect(transition(sought, { type: "advance-training-curve", update: 80 })).toBe(sought);
-    const ended = transition(advanced, { type: "advance-training-curve", update: sweepCap });
-    expect(ended.training).toMatchObject({ update: sweepCap, playing: false });
   });
 });
 

@@ -1,9 +1,8 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
-import { capriNormMask, embeddingNormBits, noResidualGain, sweepCap } from "./mask-results.ts";
+import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-results.ts";
 import type { SweepDepth } from "./mask-results.ts";
-import type { CurveSample } from "./normalization-data.ts";
 
 export type Filter = Topic | "all";
 export type Route =
@@ -26,21 +25,6 @@ const comparisonValues = {
 
 export type ResidualComparisonKind = keyof typeof comparisonValues;
 type DepthComparison = "scale" | "beforeScale";
-export type CurveMetric = "correct" | "loss";
-
-interface CurveSelection {
-  readonly comparison: number;
-  readonly depth: SweepDepth;
-  readonly seed: number;
-}
-
-interface TrainingState extends CurveSelection {
-  readonly metric: CurveMetric;
-  readonly update: number;
-  readonly playing: boolean;
-  readonly loaded?: { readonly key: string; readonly curves: CurveSample[][] };
-}
-
 export interface State {
   readonly route: Route;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
@@ -49,7 +33,6 @@ export interface State {
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
-  readonly training: TrainingState;
 }
 
 export type Message =
@@ -63,13 +46,7 @@ export type Message =
   | { type: "set-division-trace-column"; column: number }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
-  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
-  | { type: "select-training-curve"; selection: Partial<CurveSelection> }
-  | { type: "set-curve-metric"; metric: CurveMetric }
-  | { type: "seek-training-curve"; update: number }
-  | { type: "toggle-curve-playback" }
-  | { type: "advance-training-curve"; update: number }
-  | { type: "training-curves-loaded"; key: string; curves: CurveSample[][] };
+  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
 
 export type Send = (message: Message) => void;
 
@@ -81,7 +58,6 @@ const initialInteractions: Omit<State, "route"> = {
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
-  training: { comparison: 0, depth: 64, seed: 11, metric: "correct", update: sweepCap, playing: false },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -141,27 +117,6 @@ export function transition(state: State, message: Message): State {
       return { ...state, comparisonValues: { ...state.comparisonValues, [message.kind]: message.value } };
     case "set-comparison-depth":
       return { ...state, comparisonDepths: { ...state.comparisonDepths, [message.kind]: message.depth } };
-    case "select-training-curve":
-      return { ...state, training: { ...state.training, ...message.selection } };
-    case "set-curve-metric":
-      return { ...state, training: { ...state.training, metric: message.metric } };
-    case "seek-training-curve":
-      return { ...state, training: { ...state.training, update: message.update, playing: false } };
-    case "toggle-curve-playback":
-      return {
-        ...state,
-        training: state.training.playing
-          ? { ...state.training, playing: false }
-          : { ...state.training, update: 0, playing: true },
-      };
-    case "advance-training-curve":
-      if (!state.training.playing) return state;
-      return {
-        ...state,
-        training: { ...state.training, update: message.update, playing: message.update < sweepCap },
-      };
-    case "training-curves-loaded":
-      return { ...state, training: { ...state.training, loaded: { key: message.key, curves: message.curves } } };
   }
 }
 
