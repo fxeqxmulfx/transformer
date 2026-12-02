@@ -396,14 +396,13 @@ impl Attention {
                         length,
                         total_heads as u32,
                     )?;
-                    self.scaling.backward(
-                        Grid::new(h, 32),
+                    self.scaling.backward::<$d>(
+                        Grid::new(h, ssmax::device::THREADS as u32),
                         scales.gradients,
                         self.rotated_grad.ptr(),
                         trace.rotated.ptr(),
                         scales.values,
                         row_width,
-                        $d,
                         root_d,
                         (batch.rows * width) as u32,
                     )?;
