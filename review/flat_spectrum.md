@@ -5446,6 +5446,35 @@ Example: a `2 × 1` product, the code `±1`, and one sample at the cell `(0, 0)`
 unseen. The trained product has `X_10 = 0`, and a held-out sample at `(1, 0)` has the loss
 `log 2`.
 
+### Joint full-gradient training of an answer code
+
+On the two diagonals of addition mod 4 with offsets 0 and 1, start the feature
+table at the identity and the code at zero. Each class starts with probability
+one quarter on each cell. Only the main diagonal contributes to the code
+gradient, since it is the only observed diagonal with nonzero features. Its
+labels are 0, 2, 0, 2. The first full-gradient step moves the even codes to
+`η/8` and the odd codes to `−η/8`. It picks up parity from the labels.
+
+For a set of observed cells `Ω`, let `X = U Vᴴ` and let class `q` have the
+learned code `C(q) ∈ ℂ`. Its logit at a cell `(a,b)` is
+`Re(conj(C(q)) X(a,b))`. Write `L_C(X)` for the mean cross-entropy on `Ω`.
+Ordinary gradient descent updates all three parameters simultaneously on
+`L_C(X) + (λ/2)(‖U‖²_F + ‖V‖²_F) + (μ/2)‖C‖²₂`.
+
+**Conjecture.** If `Ω` is nonempty, `λ, μ > 0` and the initial stack `[U; V]`
+has full row rank, every sufficiently small positive constant step gives a
+convergent trajectory. Write `X∞ = U∞ V∞ᴴ`. Then `X∞` minimizes
+`L_{C∞}(X) + λ ‖X‖_S1` over all feature tables `X`. In particular, the limiting
+product minimizes nuclear norm among tables with its own values on `Ω`, as in
+XE7. Both the convergence and the minimization are conclusions about the joint
+run. The code's ability to separate the labels remains open.
+
+The factor update retains the lifted form of WD1 with a matrix that depends on
+the current code. The variable-matrix statement of WD4 is a route from
+convergence to a certificate for the loss with the limiting code held fixed.
+The trajectory, conjecture and mod-4 check are in
+[`JointAnswerCode.lean`](../src/Transformer/Grokking/FlatSpectrum/Training/JointAnswerCode.lean).
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
