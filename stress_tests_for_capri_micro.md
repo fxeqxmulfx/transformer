@@ -70,9 +70,9 @@ The local records are `tune-lr-wd.csv`, `baseline.csv` and `stress/CASE.csv` in
 | `arithmetic-sum-interval-2` | 97 / 1.39 | Kernel miss | — | 0/3 by epoch 1,000 (best 4,236/4,705) | 0/3 by epoch 1,000 (best 4,236/4,705) | 0/3 by epoch 1,000 (best 4,236/4,705) |
 | `arithmetic-sum-interval-4` | 97 / 1.48 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,935/4,705) | 0/3 by epoch 1,000 (best 3,935/4,705) | 0/3 by epoch 1,000 (best 3,935/4,705) |
 | `arithmetic-sum-interval-8` | 97 / 1.56 | Kernel miss | — | 0/3 by epoch 1,000 (best 3,357/4,705) | 0/3 by epoch 1,000 (best 3,357/4,705) | 0/3 by epoch 1,000 (best 3,357/4,705) |
-| `arithmetic-sum-pow12` | 97 / 84.89 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-pow16` | 97 / 84.93 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
-| `arithmetic-sum-pow24` | 97 / 64.64 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
+| `arithmetic-sum-pow12` | 97 / 84.89 | Kernel miss | — | 0/3 by epoch 1,000 (best 689/4,705) | 0/3 by epoch 1,000 (best 689/4,705) | 0/3 by epoch 1,000 (best 689/4,705) |
+| `arithmetic-sum-pow16` | 97 / 84.93 | Kernel miss | — | 0/3 by epoch 1,000 (best 775/4,705) | 0/3 by epoch 1,000 (best 775/4,705) | 0/3 by epoch 1,000 (best 775/4,705) |
+| `arithmetic-sum-pow24` | 97 / 64.64 | Kernel miss | — | 0/3 by epoch 1,000 (best 1,185/4,705) | 0/3 by epoch 1,000 (best 1,185/4,705) | 0/3 by epoch 1,000 (best 1,185/4,705) |
 | `arithmetic-sum-pow32` | 97 / 94.36 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-pow4` | 97 / 77.22 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
 | `arithmetic-sum-pow48` | 97 / 2.65 | Kernel miss | — | Unmeasured | Unmeasured | Unmeasured |
