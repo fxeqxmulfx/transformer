@@ -26,7 +26,8 @@ noncomputable def divisionFrozenPhaseVelocity (w : Weights 8 16 4) (p : ℕ)
     (batch : ℕ → List (Fin 9312)) (r : Fin p) : Weights 8 16 4 :=
   fun i => -(w i / 100) - divisionFrozenCycleDirection w p batch i r
 
-private theorem frozenPhaseStep_eq_add_velocity (w : Weights 8 16 4) (p : ℕ)
+/-- The frozen step is linear in its own learning rate at fixed weights. -/
+theorem divisionFrozenPhaseStep_eq_add_velocity (w : Weights 8 16 4) (p : ℕ)
     (batch : ℕ → List (Fin 9312)) (r : Fin p) (η : ℝ) :
     divisionFrozenPhaseStep w p batch r η = w + η • divisionFrozenPhaseVelocity w p batch r := by
   funext i
@@ -34,13 +35,14 @@ private theorem frozenPhaseStep_eq_add_velocity (w : Weights 8 16 4) (p : ℕ)
     w i + η * (-(w i / 100) - divisionFrozenCycleDirection w p batch i r)
   ring
 
-private theorem continuousAt_divisionFrozenPhaseVelocity (w : Weights 8 16 4) (p : ℕ)
+/-- The frozen velocity is continuous wherever the scheduled gradients are continuous. -/
+theorem continuousAt_divisionFrozenPhaseVelocity (w : Weights 8 16 4) (p : ℕ)
     (batch : ℕ → List (Fin 9312)) (r : Fin p)
     (hgrad : ∀ t, ContinuousAt (fun v => divisionBatchGradient CapriMini.epsilon v (batch t)) w) :
     ContinuousAt (fun v => divisionFrozenPhaseVelocity v p batch r) w := by
   have he (v : Weights 8 16 4) : divisionFrozenPhaseStep v p batch r 1 - v =
       divisionFrozenPhaseVelocity v p batch r := by
-    rw [frozenPhaseStep_eq_add_velocity, one_smul, add_sub_cancel_left]
+    rw [divisionFrozenPhaseStep_eq_add_velocity, one_smul, add_sub_cancel_left]
   have h : ContinuousAt (fun v => divisionFrozenPhaseStep v p batch r 1 - v) w :=
     (continuousAt_divisionFrozenPhaseStep w p batch r 1 hgrad).sub
       (show ContinuousAt (fun v : Weights 8 16 4 => v) w from continuousAt_id)
@@ -83,7 +85,7 @@ theorem divisionFrozenPhasePath_exists_mem_of_preconnected_hulls
     refine ⟨update v, hv.1, ?_⟩
     change DivisionFrozenPhasePath R p batch start (f (update v))
     have hvalue : f (update v) = divisionFrozenPhaseStep (f v) p batch (phase r) η := by
-      rw [frozenPhaseStep_eq_add_velocity]
+      rw [divisionFrozenPhaseStep_eq_add_velocity]
       rfl
     rw [hvalue]
     exact .step hvS hv.2 (phase r) hη.1

@@ -106,6 +106,9 @@ public import Transformer.Rotate90.CapriMicro.DivisionResidualTraining
 public import Transformer.Rotate90.CapriMicro.DivisionSmallEpsilonTraining
 public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
+public import Transformer.Rotate90.CapriMicro.DivisionMixedPhasePath
+public import Transformer.Rotate90.CapriMicro.DivisionAffineTangent
+public import Transformer.Rotate90.CapriMicro.DivisionMixedPhaseRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

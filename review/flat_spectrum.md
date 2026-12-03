@@ -6679,6 +6679,43 @@ strict target and a hull estimate along that set.
 [Lean local and connected reachability](../src/Transformer/Grokking/AdamW/PhaseHullSteering.lean)
 [Lean native limit and finite-window error](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePhaseHull.lean)
 
+#### Combining sampler phases near a boundary
+
+Suppose two comparisons have reached equality. One phase may improve
+the first score twice as fast as it harms the second, while a second
+phase does the reverse. Either phase alone moves one score the wrong
+way. Equal small jumps then have a positive combined slope for both
+scores, provided the score derivatives are linear in the direction.
+
+For a prescribed list of phases, use jump sizes `t c_j` with positive
+coefficients `c_j`. Each jump uses the weights after the preceding
+jump. At `t = 0` these weights all coincide with the start, and
+continuity of the frozen phase velocities makes the first derivative
+of the endpoint equal to `Σ_j c_j v_j(w)`. The same derivative works
+in any order of this fixed list. An already strict inequality
+persists for sufficiently small `t`. At an equality we need a slope
+toward the strict side along this combined direction.
+
+For signed recovery, fix an affine lower support for each held-out
+correct-minus-wrong contrast on the individual answer codes. Require
+its value on the recovered probes to be nonnegative at the start. If
+that value is zero, test the support's linear part on the joint
+right tangent of the phase and principal probes. A positive value
+makes the support strict. The comparison set is finite, so a single
+small positive scale works for all the supports, including those for
+the zero numerator.
+
+The same mixed direction can make the observed matching alignment
+strictly exceed its target and move the squared residual below its
+budget. The finite-path realization takes these conditions to a
+native continuation from the reached state, keeping that state's
+sampler, clock and moment buffers. The seed-specific question is
+whether either exact run reaches a starting point where the weak
+conditions and an inward mixture are available.
+[Lean mixture tangent and native realization](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhasePath.lean)
+[Lean signed tangent test](../src/Transformer/Rotate90/CapriMicro/DivisionAffineTangent.lean)
+[Lean mixed-phase continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhaseRecovery.lean)
+
 #### A positive rate in the opposite adaptive direction
 
 Negate all packed weights at once. Each normalized tied row changes

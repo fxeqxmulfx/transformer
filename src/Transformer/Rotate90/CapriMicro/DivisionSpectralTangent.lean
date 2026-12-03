@@ -108,8 +108,45 @@ theorem abs_divisionResidualSqTangent_sub_le (χ : MulChar (ZMod 97) ℂ) (ρ : 
   exact mul_le_mul_of_nonneg_left
     ((abs_re_mul_sub_le _ _ _).trans (mul_le_mul_of_nonneg_left (h a b) (norm_nonneg _))) (by norm_num)
 
-/-- Inward slopes at active boundaries give all three strict budgets
-on the same right neighborhood of a given weight curve. -/
+/-- Inward slopes give both strict spectral budgets on the same right
+neighborhood of a weight curve, independently of the margin test. -/
+theorem eventually_division_strictSpectralBounds_of_inward (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token) (ρ : ℝ)
+    (hseen : ∀ b, (r b, b) ∈ observed) (hrow : ∀ b, r b ≠ 0) (hcard : observed.card ≤ 4656)
+    (hρ : |ρ - 1| ≤ 1 / 100)
+    {weights : ℝ → Weights 8 16 4} {u : Weights 8 16 4}
+    (hw : ∀ i, HasDerivWithinAt (fun t => weights t i) (u i) (Ioi 0) 0)
+    (ha : 96 * ρ ≤ divisionMatchingAlignment χ r (divisionFeature χ (weights 0)))
+    (hf : frobeniusSq (divisionFeature χ (weights 0) - ρ • divisionTargetFeature χ) ≤ 1 / 96)
+    (hda : divisionMatchingAlignment χ r (divisionFeature χ (weights 0)) = 96 * ρ →
+      0 < divisionMatchingAlignment χ r (divisionPhaseRightTangent χ (weights 0) u))
+    (hdf : frobeniusSq (divisionFeature χ (weights 0) - ρ • divisionTargetFeature χ) = 1 / 96 →
+      divisionResidualSqTangent χ ρ (divisionFeature χ (weights 0))
+        (divisionPhaseRightTangent χ (weights 0) u) < 0) :
+    ∀ᶠ t in 𝓝[>] (0 : ℝ), weights t ∈ divisionStrictSpectralBounds observed χ := by
+  let X (t : ℝ) := divisionFeature χ (weights t)
+  let U := divisionPhaseRightTangent χ (weights 0) u
+  have hx (a : Token) (b : Fin 96) :
+      HasDerivWithinAt (fun t => X t a b) (U a b) (Ioi 0) 0 :=
+    hasDerivWithinAt_divisionFeature_right χ hw a b
+  have hA := eventually_pos_of_right_tangent ((hasDerivWithinAt_divisionMatchingAlignment χ r hx).sub_const _)
+    (sub_nonneg.mpr ha) (fun h => hda (sub_eq_zero.mp h))
+  have hF := eventually_pos_of_right_tangent ((hasDerivWithinAt_divisionResidualSq χ ρ hx).const_sub _)
+    (sub_nonneg.mpr hf) (fun h => neg_pos.mpr (hdf (sub_eq_zero.mp h).symm))
+  have hρ₀ : 0 ≤ ρ := by
+    have h := (abs_le.mp hρ).1
+    linarith only [h]
+  filter_upwards [hA, hF] with t hAt hFt
+  have hshape : frobeniusSq (X t - ρ • divisionTargetFeature χ) < 1 / 96 := sub_pos.mp hFt
+  have hbudget := (Real.sqrt_lt' zero_lt_one).2 (by linarith only [hshape] :
+    96 * frobeniusSq (X t - ρ • divisionTargetFeature χ) < 1 ^ 2)
+  refine ⟨division_codeError_lt_one_of_scale χ observed _ hcard hρ hshape,
+    ⟨_, hbudget, fun Y hY => ?_⟩⟩
+  exact division_nuclearGap_le_of_scale χ (X t) Y hρ₀
+    ((sub_pos.mp hAt).le.trans (divisionMatchingAlignment_le_completion χ observed r hrow hseen _ Y hY))
+
+/-- Inward slopes at active boundaries give both strict spectral budgets
+and the positive margin on the same right neighborhood. -/
 theorem eventually_division_strictBounds_of_inward (χ : MulChar (ZMod 97) ℂ)
     (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token) (ρ : ℝ)
     (hseen : ∀ b, (r b, b) ∈ observed) (hrow : ∀ b, r b ≠ 0) (hcard : observed.card ≤ 4656)
@@ -128,27 +165,11 @@ theorem eventually_division_strictBounds_of_inward (χ : MulChar (ZMod 97) ℂ)
       divisionResidualSqTangent χ ρ (divisionFeature χ (weights 0))
         (divisionPhaseRightTangent χ (weights 0) u) < 0) :
     ∀ᶠ t in 𝓝[>] (0 : ℝ), weights t ∈ divisionStrictBounds observed χ := by
-  let X (t : ℝ) := divisionFeature χ (weights t)
-  let U := divisionPhaseRightTangent χ (weights 0) u
-  have hx (a : Token) (b : Fin 96) :
-      HasDerivWithinAt (fun t => X t a b) (U a b) (Ioi 0) 0 :=
-    hasDerivWithinAt_divisionFeature_right χ hw a b
-  have hA := eventually_pos_of_right_tangent ((hasDerivWithinAt_divisionMatchingAlignment χ r hx).sub_const _)
-    (sub_nonneg.mpr ha) (fun h => hda (sub_eq_zero.mp h))
-  have hF := eventually_pos_of_right_tangent ((hasDerivWithinAt_divisionResidualSq χ ρ hx).const_sub _)
-    (sub_nonneg.mpr hf) (fun h => neg_pos.mpr (hdf (sub_eq_zero.mp h).symm))
-  have hM := eventually_division_margin_of_right_tangents observed hw hweak hties
-  have hρ₀ : 0 ≤ ρ := by
-    have h := (abs_le.mp hρ).1
-    linarith only [h]
-  filter_upwards [hA, hF, hM] with t hAt hFt hMt
-  have hshape : frobeniusSq (X t - ρ • divisionTargetFeature χ) < 1 / 96 := sub_pos.mp hFt
-  have hbudget := (Real.sqrt_lt' zero_lt_one).2 (by linarith only [hshape] :
-    96 * frobeniusSq (X t - ρ • divisionTargetFeature χ) < 1 ^ 2)
-  refine ⟨division_codeError_lt_one_of_scale χ observed _ hcard hρ hshape,
-    ⟨_, hbudget, fun Y hY => ?_⟩, hMt⟩
-  exact division_nuclearGap_le_of_scale χ (X t) Y hρ₀
-    ((sub_pos.mp hAt).le.trans (divisionMatchingAlignment_le_completion χ observed r hrow hseen _ Y hY))
+  have hs := eventually_division_strictSpectralBounds_of_inward χ observed r ρ
+    hseen hrow hcard hρ hw ha hf hda hdf
+  have hm := eventually_division_margin_of_right_tangents observed hw hweak hties
+  filter_upwards [hs, hm] with t ht hmargin
+  exact ⟨ht.1, ht.2, hmargin⟩
 
 example (χ : MulChar (ZMod 97) ℂ) (X : Matrix Token (Fin 96) ℂ) :
     divisionMatchingAlignment χ ⟨Fin.succ, Fin.succ_injective _⟩ X ≤ nuclearNorm X := by
