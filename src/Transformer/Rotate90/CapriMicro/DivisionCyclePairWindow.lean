@@ -31,6 +31,22 @@ noncomputable def divisionOrbitGradientCorrelation (σ : Equiv.Perm (Fin 4656))
         (divisionOrbitBatchPosition prefixAction r a, divisionOrbitBatchPosition prefixAction (r + lag) b)) /
       ((L : ℝ) * M)) / ((10 * p : ℕ) : ℝ)
 
+/-- The lagged product mean of any scalar batch template is determined by
+the two-position orbits. The formula includes lags across word boundaries. -/
+theorem cycleMean_batch_lag_product_of_orbit_template (σ : Equiv.Perm (Fin 4656))
+    (prefixAction : ℕ → Equiv.Perm (Fin 4656)) (row : Fin 4656 → ℝ) (p : ℕ)
+    {g : ℕ → ℝ} (htrace : ∀ k r : ℕ, let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+      g (k * (10 * p) + r) =
+        (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L) (lag : ℕ) :
+    cycleMean (orderOf σ * (10 * p)) (fun t => g t * g (t + lag)) =
+      divisionOrbitGradientCorrelation σ prefixAction row p lag := by
+  rw [divisionOrbitGradientCorrelation, cycleMean_blocks]
+  congr 1
+  refine sum_congr rfl fun r _ => ?_
+  simp only [Nat.add_assoc, htrace]
+  simpa only [Fintype.card_fin] using cycleMean_batch_permutation_product σ row
+    (divisionOrbitBatchPosition prefixAction r) (divisionOrbitBatchPosition prefixAction (r + lag))
+
 /-- For either exact seed, the lagged pair means give an error radius
 for the uniform frozen-phase velocity on the true sampler tail. The
 center of the error interval keeps the decoupled decay term. -/
@@ -74,14 +90,8 @@ theorem divisionContinuation_pair_window_radius_of_orbits {seed : UInt32} {rate 
   let S := cycleMean T (fun t => g t ^ 2)
   let corr := divisionOrbitGradientCorrelation σ prefixAction row p
   have hT : 0 < T := Nat.mul_pos (orderOf_pos σ) (Nat.mul_pos (by decide) hp)
-  have hc (lag : ℕ) : cycleMean T (fun t => g t * g (t + lag)) = corr lag := by
-    unfold T corr divisionOrbitGradientCorrelation
-    rw [cycleMean_blocks]
-    congr 1
-    refine sum_congr rfl fun r _ => ?_
-    simp only [Nat.add_assoc, htrace]
-    simpa only [Fintype.card_fin] using cycleMean_batch_permutation_product σ row
-      (divisionOrbitBatchPosition prefixAction r) (divisionOrbitBatchPosition prefixAction (r + lag))
+  have hc (lag : ℕ) : cycleMean T (fun t => g t * g (t + lag)) = corr lag :=
+    cycleMean_batch_lag_product_of_orbit_template σ prefixAction row p htrace lag
   refine ⟨cut, p, σ, prefixAction, hp, hsize, hper, hc, fun L hL hS => ?_⟩
   let weight (j : ℕ) := (1 - (49 / 50 : ℝ)) * (49 / 50 : ℝ) ^ (L - 1 - j)
   let E := ∑ j ∈ range L, ∑ k ∈ range L, (weight j * weight k) *

@@ -7310,6 +7310,37 @@ phase comparison and a reachable starting line.
 [Lean row gradient continuity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRowAdjoint.lean)
 [Lean native decay-window regularity](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseRegularity.lean)
 
+#### Checking the phase comparison from batch correlations
+
+Project each zero-epsilon row gradient onto the score derivative `D`.
+Average these projected values over the scheduled batch, including the
+short final batch at its true size. Write `g_t` for this scalar input and
+`μ` for its full-period mean. The periodic first moment of `g_t` is exactly
+`D(M_t)`, with the corresponding indexing before or after the update.
+
+If every pair of phases fails the strict comparison, the projected
+moments lie in `[a,2a]`, where `a` is their minimum. For a moment value
+`x` in this range, `(x−a)(2a−x)≥0`. Averaging this inequality and
+completing the square bounds the moment variance by `μ²/8`.
+
+Take `L` consecutive inputs centered at `μ` and accumulate them with first
+moment coefficient `β=0.9` and zero initial moment. Call the period mean
+of the resulting squared window moments `E_L`. The window moment equals
+the centered periodic moment at its end minus `β^L` times the centered
+periodic moment at its start. Its mean square is therefore at most
+`(1+β^L)²` times the periodic moment variance. In particular,
+`8 E_L > (1+β^L)² μ²` proves a strict phase comparison and, under the
+forward and reachability conditions, gives native score descent.
+
+The one-position orbits give `μ`. Lagged two-position orbits give `E_L`
+on the same seed, using only correlations at lags smaller than `L`.
+The orbit formula agrees with any periodic description of the eventual
+native batches on the original clock. Establishing the energy inequality
+at a suitable reachable point remains a separate step for each seed.
+[Lean variance criterion](../src/Transformer/Grokking/AdamW/PeriodicPhaseSpread.lean)
+[Lean projected descent](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedPhaseWindow.lean)
+[Lean sampler orbit identity](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedWindowOrbits.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in

@@ -46,22 +46,82 @@ private theorem batchSlots_eq_template (table : Vector (Fin 9312) 9312)
     simp only [batchSlots, List.getElem_map, Array.getElem_toList, Array.getElem_extract, List.getElem_ofFn]
     rfl
 
-private theorem divisionBatchGradient_template_mean {m : ℕ} (w : Weights 8 16 4)
-    (i : Coordinate 8 16 4) (f : Fin m → Fin 9312) :
-    divisionBatchGradient epsilon w (List.ofFn f) i =
-      (∑ a, divisionBatchGradient epsilon w [f a] i) / m := by
-  simp only [divisionBatchGradient, List.length_ofFn, List.map_ofFn, List.sum_ofFn,
-    Function.comp_def, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero,
-    List.length_cons, List.length_nil, zero_add, Nat.cast_one, div_one]
+/-- Average a scalar value of each row using the native minibatch length. -/
+noncomputable def divisionBatchMean (value : Fin 9312 → ℝ) (batch : List (Fin 9312)) : ℝ :=
+  (batch.map value).sum / batch.length
+
+/-- The frozen batch gradient averages the gradients of its singleton rows. -/
+theorem divisionBatchGradient_eq_batchMean (eps : ℝ) (w : Weights 8 16 4)
+    (batch : List (Fin 9312)) (i : Coordinate 8 16 4) :
+    divisionBatchGradient eps w batch i =
+      divisionBatchMean (fun slot => divisionBatchGradient eps w [slot] i) batch := by
+  simp only [divisionBatchMean, divisionBatchGradient, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil, add_zero, List.length_cons, List.length_nil, zero_add, Nat.cast_one, div_one]
+
+private theorem divisionBatchMean_template {m : ℕ} (value : Fin 9312 → ℝ) (f : Fin m → Fin 9312) :
+    divisionBatchMean value (List.ofFn f) = (∑ a, value (f a)) / m := by
+  simp only [divisionBatchMean, List.length_ofFn, List.map_ofFn, List.sum_ofFn, Function.comp_def]
 
 /-- Read a batch position back through the within-cycle prefix permutation. -/
 def divisionOrbitBatchPosition (prefixAction : ℕ → Equiv.Perm (Fin 4656)) (phase : ℕ)
     (a : Fin (divisionOrbitBatchLength (divisionOrbitBatchPhase phase))) : Fin 4656 :=
   prefixAction (phase / 10) (divisionOrbitBatchOffset (divisionOrbitBatchPhase phase) a)
 
-/-- At frozen weights each native gradient is the mean of its batch
-template on the appropriate repeat of the return permutation. The
-template identity also holds across word-cycle boundaries. -/
+/-- The mean of any scalar row values on the native minibatch is the mean
+of its template on the corresponding repeat of the return permutation.
+The template identity also holds across word-cycle boundaries. -/
+theorem divisionContinuation_batchMean_orbit_cycle {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    (value : Fin 9312 → ℝ) :
+    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin 4656)) (prefixAction : ℕ → Equiv.Perm (Fin 4656)),
+      0 < p ∧ cut + p ≤ wordModulus ∧
+      let T := orderOf σ * (10 * p)
+      let g (t : ℕ) := divisionBatchMean value (divisionContinuationSample (s (10 * cut + t)) (10 * cut + t)).2
+      let row (a : Fin 4656) := value ((s 0).table.get
+          (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega))))
+      Function.Periodic g T ∧ ∀ k r : ℕ,
+        let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+        g (k * (10 * p) + r) =
+          (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L := by
+  obtain ⟨cut, p, σ, prefixAction, hp, hlen, _, horder, hbatch⟩ := divisionContinuation_epoch_cycle hpath
+  let T := orderOf σ * (10 * p)
+  let g (t : ℕ) := divisionBatchMean value (divisionContinuationSample (s (10 * cut + t)) (10 * cut + t)).2
+  let row (a : Fin 4656) := value ((s 0).table.get
+      (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega))))
+  have hper : Function.Periodic g T := by
+    intro t
+    let j : Fin 10 := ⟨t % 10, Nat.mod_lt _ (by decide)⟩
+    have hj : 10 * (t / 10) + j.val = t := by
+      simpa only [j, Nat.add_comm] using Nat.mod_add_div t 10
+    have hh := hbatch (cut + t / 10) (Nat.le_add_right _ _) j
+    have e₁ : 10 * (cut + t / 10 + orderOf σ * p) + j.val = 10 * cut + (t + T) := by
+      calc
+        _ = 10 * cut + ((10 * (t / 10) + j.val) + T) := by dsimp only [T]; ring
+        _ = _ := by rw [hj]
+    have e₂ : 10 * (cut + t / 10) + j.val = 10 * cut + t := by
+      rw [Nat.mul_add, Nat.add_assoc, hj]
+    dsimp only at hh
+    rw [e₁, e₂] at hh
+    exact congrArg (divisionBatchMean value) hh
+  have htrace (k r : ℕ) :
+      let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+      g (k * (10 * p) + r) =
+        (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L := by
+    let j := divisionOrbitBatchPhase r
+    have hj : 10 * (r / 10) + j.val = r := by
+      simpa only [j, divisionOrbitBatchPhase, Nat.add_comm] using Nat.mod_add_div r 10
+    have he : 10 * cut + (k * (10 * p) + r) = 10 * (cut + k * p + r / 10) + j.val := by
+      calc
+        _ = 10 * cut + (k * (10 * p) + (10 * (r / 10) + j.val)) := by rw [hj]
+        _ = _ := by ring
+    dsimp only [g]
+    rw [he, divisionContinuation_batch_eq_epoch hpath _ j, batchSlots_eq_template _ _ j,
+      divisionBatchMean_template]
+    simp only [horder, row, divisionOrbitBatchPosition, j]
+  exact ⟨cut, p, σ, prefixAction, hp, hlen, hper, htrace⟩
+
+/-- The batch template identity applied to one coordinate of the frozen
+native gradient. -/
 theorem divisionContinuation_gradient_orbit_cycle {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (w : Weights 8 16 4) (i : Coordinate 8 16 4) :
@@ -77,44 +137,8 @@ theorem divisionContinuation_gradient_orbit_cycle {seed : UInt32} {rate : ℕ �
         let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
         g (k * (10 * p) + r) =
           (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L := by
-  obtain ⟨cut, p, σ, prefixAction, hp, hlen, _, horder, hbatch⟩ := divisionContinuation_epoch_cycle hpath
-  let T := orderOf σ * (10 * p)
-  let g (t : ℕ) := divisionBatchGradient epsilon w
-    (divisionContinuationSample (s (10 * cut + t)) (10 * cut + t)).2 i
-  let row (a : Fin 4656) := divisionBatchGradient epsilon w
-    [(s 0).table.get
-      (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega)))] i
-  have hper : Function.Periodic g T := by
-    intro t
-    let j : Fin 10 := ⟨t % 10, Nat.mod_lt _ (by decide)⟩
-    have hj : 10 * (t / 10) + j.val = t := by
-      simpa only [j, Nat.add_comm] using Nat.mod_add_div t 10
-    have hh := hbatch (cut + t / 10) (Nat.le_add_right _ _) j
-    have e₁ : 10 * (cut + t / 10 + orderOf σ * p) + j.val = 10 * cut + (t + T) := by
-      calc
-        _ = 10 * cut + ((10 * (t / 10) + j.val) + T) := by dsimp only [T]; ring
-        _ = _ := by rw [hj]
-    have e₂ : 10 * (cut + t / 10) + j.val = 10 * cut + t := by
-      rw [Nat.mul_add, Nat.add_assoc, hj]
-    dsimp only at hh
-    rw [e₁, e₂] at hh
-    exact congrArg (fun batch => divisionBatchGradient epsilon w batch i) hh
-  have htrace (k r : ℕ) :
-      let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
-      g (k * (10 * p) + r) =
-        (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L := by
-    let j := divisionOrbitBatchPhase r
-    have hj : 10 * (r / 10) + j.val = r := by
-      simpa only [j, divisionOrbitBatchPhase, Nat.add_comm] using Nat.mod_add_div r 10
-    have he : 10 * cut + (k * (10 * p) + r) = 10 * (cut + k * p + r / 10) + j.val := by
-      calc
-        _ = 10 * cut + (k * (10 * p) + (10 * (r / 10) + j.val)) := by rw [hj]
-        _ = _ := by ring
-    dsimp only [g]
-    rw [he, divisionContinuation_batch_eq_epoch hpath _ j, batchSlots_eq_template _ _ j,
-      divisionBatchGradient_template_mean]
-    simp only [horder, row, divisionOrbitBatchPosition, j]
-  exact ⟨cut, p, σ, prefixAction, hp, hlen, hper, htrace⟩
+  simpa only [← divisionBatchGradient_eq_batchMean] using divisionContinuation_batchMean_orbit_cycle hpath
+    (fun slot => divisionBatchGradient epsilon w [slot] i)
 
 /-- Both mean raw buffers at frozen weights are determined by short
 orbits on one word cycle of the exact seed's sampler. The formula for
