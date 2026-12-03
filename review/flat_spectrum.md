@@ -6317,6 +6317,42 @@ seed-specific proof still needs an entry with strict clearance and the
 division budgets and recovery at the candidate.
 [Lean switched-tail construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSplice.lean)
 
+#### Warming the retained buffers before attraction
+
+Start from a reached point strictly inside the inner weight ball. The
+native step bound is proportional to the learning rate. Over any fixed
+finite number of updates, sufficiently small positive rates keep the
+total displacement below the distance to the boundary of that ball.
+Use this first to pass the sampler's preperiod, waiting a whole number
+of cycles so that the frozen target has the same phase origin.
+
+Once the batches agree with the cycle, the two retained buffers can
+warm at small positive rates. Write `M₀` and `V₀` for bounds on their
+initial mismatch with the periodic reference. They exist because the
+number of parameters is finite. If motion changes each reference input
+by at most `e_m/10` and `e_v/50` per update, then after `N` updates
+the raw discrepancies are bounded by
+`0.9^N M₀ + e_m` and `0.98^N V₀ + e_v`. Choose the finite wait before
+choosing the small rate. This makes the inherited errors small even
+when their initial bounds are large.
+
+The native bias powers also go to zero during this wait. In the
+finite-entry budget, the direction-error bound tends to zero as both
+raw errors and the bias powers tend to zero. Thus any positive
+contraction margin admits a warm checkpoint. The rates after that
+checkpoint can be chosen by the switched-tail construction. Every
+warm-up update uses the original sampler, both retained buffers, the
+native bias clock, and ordinary decoupled decay.
+
+The resulting test needs an interior weight checkpoint and a Lipschitz
+bound on the batch gradients on the padded ball, together with
+contraction of the weighted cycle target there. The gradient magnitude
+bound follows from the finitely many phases at the center and the
+Lipschitz bound. The contracting target and the phase, spectral and
+margin conditions still need to be established for the exact division
+seeds.
+[Lean nearby-checkpoint theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasin.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

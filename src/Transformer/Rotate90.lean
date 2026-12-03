@@ -83,6 +83,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence
 public import Transformer.Rotate90.CapriMicro.DivisionCycleAttraction
 public import Transformer.Rotate90.CapriMicro.DivisionCycleTrapping
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSplice
+public import Transformer.Rotate90.CapriMicro.DivisionCycleBasin
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenNormalization
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenSquareDispersion
 public import Transformer.Rotate90.CapriMicro.DivisionPrefixInward

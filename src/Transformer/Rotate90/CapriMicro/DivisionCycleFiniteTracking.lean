@@ -51,19 +51,25 @@ def DivisionCycleBuffersClose (s : DivisionAdamWState) (p : ℕ) (batch : ℕ �
     |(s.optimizer i).moment - periodicMoment (9 / 10) p g t| ≤ em ∧
     |(s.optimizer i).variance - periodicMoment (98 / 100) p (fun k => g k ^ 2) t| ≤ ev
 
-/-- Buffer mismatch bounds persist over an actual update if the
-gradient-stream changes fit within the damping of the two buffers. -/
-theorem divisionCycleBuffersClose_succ {seed : UInt32} {rate : ℕ → ℝ}
+theorem DivisionCycleBuffersClose.mono {s : DivisionAdamWState} {p t : ℕ}
+    {batch : ℕ → List (Fin 9312)} {em ev fm fv : ℝ}
+    (h : DivisionCycleBuffersClose s p batch t em ev) (hm : em ≤ fm) (hv : ev ≤ fv) :
+    DivisionCycleBuffersClose s p batch t fm fv :=
+  fun i => ⟨(h i).1.trans hm, (h i).2.trans hv⟩
+
+/-- A native step damps each raw tracking error and adds the change in
+the corresponding periodic input at the next weight vector. -/
+theorem divisionCycleBuffersClose_step {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} {t : ℕ}
     (hbatch : (divisionContinuationSample (s t) t).2 = batch t)
     {em ev dm dv : ℝ} (hclose : DivisionCycleBuffersClose (s t) p batch t em ev)
-    (hm : dm ≤ em / 10) (hv : dv ≤ ev / 50)
     (hinput : ∀ i k, |divisionCycleGradient (s t).weights batch i k -
       divisionCycleGradient (s (t + 1)).weights batch i k| ≤ dm)
     (hsq : ∀ i k, |divisionCycleGradient (s t).weights batch i k ^ 2 -
       divisionCycleGradient (s (t + 1)).weights batch i k ^ 2| ≤ dv) :
-    DivisionCycleBuffersClose (s (t + 1)) p batch (t + 1) em ev := by
+    DivisionCycleBuffersClose (s (t + 1)) p batch (t + 1)
+      ((9 / 10 : ℝ) * em + dm) ((98 / 100 : ℝ) * ev + dv) := by
   intro i
   let u := (s t).optimizer i
   let g := divisionCycleGradient (s t).weights batch i
@@ -78,11 +84,28 @@ theorem divisionCycleBuffersClose_succ {seed : UInt32} {rate : ℕ → ℝ}
     (by norm_num : (0 : ℝ) ≤ 98 / 100) (by norm_num) (fun k => g k ^ 2)
     (fun k => next k ^ 2) (hsq i) t u.variance
   obtain ⟨h0, h1⟩ := hclose i
-  change |((s (t + 1)).optimizer i).moment - periodicMoment (9 / 10) p next (t + 1)| ≤ em ∧
+  change |((s (t + 1)).optimizer i).moment - periodicMoment (9 / 10) p next (t + 1)| ≤
+      (9 / 10 : ℝ) * em + dm ∧
     |((s (t + 1)).optimizer i).variance - periodicMoment (98 / 100) p
-      (fun k => next k ^ 2) (t + 1)| ≤ ev
+      (fun k => next k ^ 2) (t + 1)| ≤ (98 / 100 : ℝ) * ev + dv
   rw [h]
-  exact ⟨hM.trans (by linarith only [h0, hm]), hV.trans (by linarith only [h1, hv])⟩
+  exact ⟨hM.trans (by linarith only [h0]), hV.trans (by linarith only [h1])⟩
+
+/-- Buffer mismatch bounds persist if the gradient-stream changes fit
+within the damping of the two buffers. -/
+theorem divisionCycleBuffersClose_succ {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} {t : ℕ}
+    (hbatch : (divisionContinuationSample (s t) t).2 = batch t)
+    {em ev dm dv : ℝ} (hclose : DivisionCycleBuffersClose (s t) p batch t em ev)
+    (hm : dm ≤ em / 10) (hv : dv ≤ ev / 50)
+    (hinput : ∀ i k, |divisionCycleGradient (s t).weights batch i k -
+      divisionCycleGradient (s (t + 1)).weights batch i k| ≤ dm)
+    (hsq : ∀ i k, |divisionCycleGradient (s t).weights batch i k ^ 2 -
+      divisionCycleGradient (s (t + 1)).weights batch i k ^ 2| ≤ dv) :
+    DivisionCycleBuffersClose (s (t + 1)) p batch (t + 1) em ev :=
+  (divisionCycleBuffersClose_step hpath hp hbatch hclose hinput hsq).mono
+    (by linarith only [hm]) (by linarith only [hv])
 
 /-- Direction error from two raw tracking errors and a bound on the
 remaining bias powers of the native clock. -/
