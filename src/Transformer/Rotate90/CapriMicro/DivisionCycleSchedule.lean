@@ -18,6 +18,15 @@ namespace Transformer.Rotate90.CapriMicro
 open Finset Filter
 open scoped Topology
 
+private theorem effective_le_period_sum {p : ℕ} (hp : 0 < p) {effective : ℕ → ℝ}
+    (hperiod : Function.Periodic effective p) (hpos : ∀ t, 0 ≤ effective t) (t : ℕ) :
+    effective t ≤ ∑ r ∈ range p, effective r := by
+  have he := hperiod.nat_mul (t / p) (t % p)
+  change effective (t % p + (t / p) * p) = effective (t % p) at he
+  rw [Nat.mul_comm (t / p) p, Nat.mod_add_div] at he
+  rw [he]
+  exact single_le_sum (fun r _ => hpos r) (mem_range.mpr (Nat.mod_lt _ hp))
+
 private theorem effective_sum_at_period {p : ℕ} {effective : ℕ → ℝ}
     (hperiod : Function.Periodic effective p) (n : ℕ) :
     (∑ t ∈ range (n * p), effective t) = (n : ℝ) * ∑ r ∈ range p, effective r := by
@@ -47,21 +56,36 @@ theorem divisionNativeRate_periodic {initial : ℝ} (hi : 0 < initial)
     rw [← effective_sum_at_period hperiod]
     exact sum_le_sum_of_subset_of_nonneg (range_mono (Nat.div_mul_le_self t p))
       (fun k _ _ => (hpos k).le)
-  have hbound (t : ℕ) : effective t ≤ M := by
-    have he := hperiod.nat_mul (t / p) (t % p)
-    change effective (t % p + (t / p) * p) = effective (t % p) at he
-    rw [Nat.mul_comm (t / p) p, Nat.mod_add_div] at he
-    rw [he]
-    exact single_le_sum (fun r _ => (hpos r).le) (mem_range.mpr (Nat.mod_lt _ hp))
   refine ⟨fun t => (divisionNativeRate_pos_lt hi hpos t).1, ?_⟩
   refine squeeze_zero (g := fun t => divisionDecayScale initial effective (t + 1) * M)
     (fun t => (divisionNativeRate_pos_lt hi hpos t).1.le) ?_ ?_
   · intro t
-    exact mul_le_mul_of_nonneg_left (hbound t)
+    exact mul_le_mul_of_nonneg_left (effective_le_period_sum hp hperiod (fun k => (hpos k).le) t)
       (divisionDecayScale_pos hi (fun t => (hpos t).le) _).le
   · have hscale := (divisionDecayScale_tendsto_zero_of_sum (initial := initial) hsum).comp
       (tendsto_add_atTop_nat 1)
     simpa only [Function.comp_apply, zero_mul] using hscale.mul_const M
+
+/-- The scale at the start of a tail times one period's total effective
+rate bounds each native rate on that tail. -/
+theorem divisionNativeRate_periodic_le_from {initial : ℝ} (hi : 0 < initial)
+    {p : ℕ} (hp : 0 < p) {effective : ℕ → ℝ}
+    (hperiod : Function.Periodic effective p) (hpos : ∀ t, 0 ≤ effective t)
+    {start t : ℕ} (ht : start ≤ t) :
+    divisionNativeRate initial effective t ≤
+      divisionDecayScale initial effective (start + 1) * ∑ r ∈ range p, effective r := by
+  have hmass (k : ℕ) : 0 ≤ ∑ r ∈ range k, effective r := sum_nonneg fun r _ => hpos r
+  have hmono : (∑ r ∈ range (start + 1), effective r) ≤ ∑ r ∈ range (t + 1), effective r :=
+    sum_le_sum_of_subset_of_nonneg (range_mono (Nat.add_le_add_right ht 1)) (fun r _ _ => hpos r)
+  have hscale : divisionDecayScale initial effective (t + 1) ≤
+      divisionDecayScale initial effective (start + 1) := by
+    have hden (k : ℕ) : 0 < initial⁻¹ + (∑ r ∈ range k, effective r) / 100 :=
+      add_pos_of_pos_of_nonneg (inv_pos.mpr hi) (div_nonneg (hmass k) (by norm_num))
+    unfold divisionDecayScale
+    exact (inv_le_inv₀ (hden _) (hden _)).mpr
+      (add_le_add le_rfl (div_le_div_of_nonneg_right hmono (by norm_num)))
+  exact mul_le_mul hscale (effective_le_period_sum hp hperiod hpos t) (hpos t)
+    (divisionDecayScale_pos hi hpos (start + 1)).le
 
 /-- Any strictly positive share on each phase can be repeated in the
 effective rates, with a strictly positive vanishing native schedule. -/

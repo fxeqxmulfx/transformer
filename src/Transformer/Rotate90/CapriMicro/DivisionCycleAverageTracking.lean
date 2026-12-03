@@ -17,7 +17,8 @@ namespace Transformer.Rotate90.CapriMicro
 open Grokking.AdamW Filter Finset
 open scoped Topology
 
-private theorem cycle_direction_periodic (w : Weights 8 16 4) (p : ℕ) (hp : 0 < p)
+/-- The frozen adaptive direction repeats with the underlying batch cycle. -/
+theorem divisionFrozenCycleDirection_periodic (w : Weights 8 16 4) (p : ℕ) (hp : 0 < p)
     {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p) (i : Coordinate 8 16 4) :
     Function.Periodic (divisionFrozenCycleDirection w p batch i) p := by
   let g (t : ℕ) := divisionBatchGradient CapriMini.epsilon w (batch t) i
@@ -110,7 +111,7 @@ theorem divisionContinuation_cycle_weighted_average_tracks {seed : UInt32} {rate
       change Tendsto (fun n => d (n * p + r) - F (w (n * p + r)) (n * p + r)) atTop (𝓝 0) at h
       apply h.congr
       intro n
-      have he := (cycle_direction_periodic (w (n * p + r)) p hp hperiod i).nat_mul n r
+      have he := (divisionFrozenCycleDirection_periodic (w (n * p + r)) p hp hperiod i).nat_mul n r
       rw [Nat.add_comm r] at he
       rw [show F (w (n * p + r)) (n * p + r) = F (w (n * p + r)) r from he]
     have hdist : Tendsto (fun n => dist (w (n * p + r)) (w (n * p))) atTop (𝓝 0) := by

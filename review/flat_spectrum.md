@@ -6250,6 +6250,44 @@ spectral and margin bounds.
 [Lean rate construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSchedule.lean)
 [Lean weighted convergence](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
 
+#### A finite entry test for the native attraction region
+
+At the first tested cycle boundary, put the weights in a ball of radius
+`R` around the candidate limit. Suppose each step moves the weights by
+at most `Δ`. Even after all `p` steps of the cycle, the weights stay
+within radius `R + p Δ`. This is the ball where the batch-gradient
+bounds are needed. The cap on `Δ` follows from the scale at the entry
+point, the sum of the effective rates in one cycle, and the native
+bound of `1.7` on each adaptive direction.
+
+Write `E_m` and `E_v` for bounds on the discrepancies between the two
+retained buffers and the periodic reference at the current weights.
+One update contracts the raw mean discrepancy by `0.9` and the raw
+variance discrepancy by `0.98` before the reference moves. If gradients
+are bounded by `B` and have Lipschitz constant `L`, moving the reference
+adds at most `L Δ` and `2 B L Δ` to the respective discrepancies. Thus
+`L Δ ≤ E_m/10` and `2 B L Δ ≤ E_v/50` preserve the two bounds throughout
+the cycle. The exact retained clock is `2000 + t`, so the remaining
+bias powers on the tail are bounded by their value at entry.
+
+To compare all directions to the reference frozen at the boundary,
+allow the additional motion of at most `p Δ`. After bias correction,
+let `e_m` and `e_v` be the resulting error bounds. The native ceiling
+of `1.7` gives an adaptive direction error of at most
+`(e_m + 1.7 sqrt(e_v))/ε_AdamW`, even if a reference variance vanishes.
+Every positive weighted mean of directions satisfies the same bound.
+
+If the frozen cycle target contracts distances by `q < 1`, its distance
+from the candidate is at most `q R` at the boundary. The actual averaged
+target fits in the inner ball whenever the direction error times 100 is
+at most `(1 - q) R`. The next boundary is a convex combination of two
+points in that inner ball. Iterating this shows residence in the outer
+ball and gives weight convergence by the weighted-cycle theorem. The
+test uses the weights and buffers at one entry boundary and bounds on
+the periodic field over a ball. For the two exact seeds, a passing
+entry and the recovery bounds at its candidate remain to be shown.
+[Lean finite-entry theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleTrapping.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

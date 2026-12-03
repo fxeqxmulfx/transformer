@@ -60,6 +60,31 @@ theorem abs_normalized_direction_sub_le {m m' v v' epsilon bound : ℝ}
     ((div_le_div_of_nonneg_left (abs_nonneg _) (sq_pos_of_pos he) hfloor).trans
       (div_le_div_of_nonneg_right hN (sq_nonneg epsilon)))
 
+/-- A bound on the actual normalized direction controls the variance
+error with one factor of optimizer epsilon in the denominator. -/
+theorem abs_normalized_direction_sub_le_of_direction_bound {m m' v v' epsilon bound : ℝ}
+    (he : 0 < epsilon) (hv : 0 ≤ v) (hv' : 0 ≤ v')
+    (hbound : |m / (Real.sqrt v + epsilon)| ≤ bound) :
+    |m / (Real.sqrt v + epsilon) - m' / (Real.sqrt v' + epsilon)| ≤
+      (|m - m'| + bound * Real.sqrt |v - v'|) / epsilon := by
+  let D := Real.sqrt v + epsilon
+  let D' := Real.sqrt v' + epsilon
+  have hD : 0 < D := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) he
+  have hD' : epsilon ≤ D' := le_add_of_nonneg_left (Real.sqrt_nonneg _)
+  have heq : m / D - m' / D' = ((m - m') + (m / D) * (D' - D)) / D' := by
+    field_simp [hD.ne', (he.trans_le hD').ne']
+    ring
+  change |m / D - m' / D'| ≤ _
+  rw [heq, abs_div, abs_of_pos (he.trans_le hD')]
+  apply (div_le_div_of_nonneg_left (abs_nonneg _) he hD').trans
+  apply div_le_div_of_nonneg_right _ he.le
+  refine (abs_add_le _ _).trans (add_le_add le_rfl ?_)
+  rw [abs_mul]
+  apply mul_le_mul hbound _ (abs_nonneg _) ((abs_nonneg _).trans hbound)
+  change |Real.sqrt v' + epsilon - (Real.sqrt v + epsilon)| ≤ _
+  rw [add_sub_add_right_eq_sub, abs_sub_comm (Real.sqrt v')]
+  exact abs_sqrt_sub_le_sqrt_abs hv hv'
+
 /-- A growing retained clock keeps a tracking estimate valid after
 bias correction whenever the reference stream is bounded. -/
 theorem bias_corrected_tracking {beta C : ℝ} {clock : ℕ → ℕ} {raw ref : ℕ → ℝ}
@@ -109,5 +134,10 @@ example :
     |(1 : ℝ) / (Real.sqrt 0 + 1) - (2 : ℝ) / (Real.sqrt 1 + 1)| ≤
       |(1 : ℝ) - 2| / 1 + 2 * Real.sqrt |(0 : ℝ) - 1| / 1 ^ 2 :=
   abs_normalized_direction_sub_le zero_lt_one le_rfl zero_le_one (by norm_num)
+
+example :
+    |(1 : ℝ) / (Real.sqrt 0 + 1) - (2 : ℝ) / (Real.sqrt 1 + 1)| ≤
+      (|(1 : ℝ) - 2| + 1 * Real.sqrt |(0 : ℝ) - 1|) / 1 :=
+  abs_normalized_direction_sub_le_of_direction_bound zero_lt_one le_rfl zero_le_one (by norm_num)
 
 end Transformer.Grokking.AdamW

@@ -19,7 +19,8 @@ namespace Transformer.Rotate90.CapriMicro
 open Grokking.AdamW Filter
 open scoped Topology
 
-private theorem continuation_as_scheduled {seed : UInt32} {rate : ℕ → ℝ}
+/-- A native continuation is the tail of one initialized scheduled run. -/
+theorem divisionContinuation_as_scheduled {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) :
     ∃ full : ℕ → DivisionAdamWState,
       (∀ t, scheduledRun (divisionAdamWExtendedRate rate) t seed = some (full t)) ∧
@@ -33,19 +34,44 @@ any continuation, regardless of the rate used for the weight update. -/
 theorem divisionContinuation_variance_nonneg {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (i : Coordinate 8 16 4) (t : ℕ) : 0 ≤ ((s t).optimizer i).variance := by
-  obtain ⟨full, hfull, hlink⟩ := continuation_as_scheduled hpath
+  obtain ⟨full, hfull, hlink⟩ := divisionContinuation_as_scheduled hpath
   obtain ⟨hinit, g, hg⟩ := scheduledRun_scalarHistory hfull i
   have hh := (scalar_scheduled_path_fields (9 / 10) (49 / 50) (1 / 100000000) (1 / 100)
     (divisionAdamWExtendedRate rate) (fun k => (full k).optimizer i) g (2000 + t) hg).2.1
   rw [hlink t, hh, hinit]
   exact second_moment_nonneg _ _ _ (by norm_num) (by norm_num)
 
-private theorem divisionContinuation_clock_eq {seed : UInt32} {rate : ℕ → ℝ}
+/-- Each continuation keeps the clock of the original initialized run. -/
+theorem divisionContinuation_clock_eq {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
-    (i : Coordinate 8 16 4) (t : ℕ) : ((s t).optimizer i).clock = ((s 0).optimizer i).clock + t :=
-  (scalar_scheduled_path_fields _ _ _ _ rate (fun n => (s n).optimizer i)
-    (fun n => divisionContinuationGradient (s n) n i) t
-    (fun n => divisionContinuation_optimizer hpath n i)).2.2
+    (i : Coordinate 8 16 4) (t : ℕ) : ((s t).optimizer i).clock = 2000 + t := by
+  obtain ⟨full, hfull, hlink⟩ := divisionContinuation_as_scheduled hpath
+  obtain ⟨hinit, g, hg⟩ := scheduledRun_scalarHistory hfull i
+  rw [hlink t, (scalar_scheduled_path_fields (9 / 10) (49 / 50) (1 / 100000000) (1 / 100)
+    (divisionAdamWExtendedRate rate) (fun k => (full k).optimizer i) g (2000 + t) hg).2.2,
+    hinit]
+  change 0 + (2000 + t) = 2000 + t
+  exact Nat.zero_add _
+
+/-- A small rate on the native tail bounds a single weight displacement,
+using the initialized direction bound and the weights at the anchor. -/
+theorem divisionContinuation_step_dist_le {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    (anchor : ℕ) (hr : ∀ t ≥ anchor, 0 ≤ rate t ∧ rate t ≤ 1) :
+    ∀ t ≥ anchor, dist (s t).weights (s (t + 1)).weights ≤
+      (max ‖(s anchor).weights‖ (170 : ℝ) / 100 + 17 / 10) * rate t := by
+  obtain ⟨full, hfull, hs⟩ := divisionContinuation_as_scheduled hpath
+  let fullRate := divisionAdamWExtendedRate rate
+  have hfullRate (t : ℕ) : fullRate (2000 + t) = rate t := by
+    simp [fullRate, divisionAdamWExtendedRate]
+  have hlegal (t : ℕ) (ht : 2000 + anchor ≤ t) : 0 ≤ fullRate t ∧ fullRate t ≤ 1 := by
+    obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (show 2000 ≤ t by omega)
+    rw [hfullRate]
+    exact hr j (by omega)
+  intro t ht
+  have h := scheduledRun_dist_from fullRate full (2000 + anchor) hfull hlegal (2000 + t) (by omega)
+  rw [hfullRate, Nat.add_assoc, ← hs t, ← hs (t + 1), ← hs anchor] at h
+  exact h
 
 /-- A nonnegative continuation rate tending to zero makes successive
 weights approach each other, with the actual initialized AdamW buffers. -/
@@ -53,21 +79,11 @@ theorem divisionContinuation_step_dist_tendsto {seed : UInt32} {rate : ℕ → �
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (hpos : ∀ t, 0 ≤ rate t) (hrate : Tendsto rate atTop (𝓝 0)) :
     Tendsto (fun t => dist (s t).weights (s (t + 1)).weights) atTop (𝓝 0) := by
-  obtain ⟨full, hfull, hs⟩ := continuation_as_scheduled hpath
   obtain ⟨cut, hcut⟩ := eventually_atTop.mp (hrate.eventually_lt_const (by norm_num : (0 : ℝ) < 1))
-  let fullRate := divisionAdamWExtendedRate rate
-  have hfullRate (t : ℕ) : fullRate (2000 + t) = rate t := by
-    simp [fullRate, divisionAdamWExtendedRate]
-  have hlegal (t : ℕ) (ht : 2000 + cut ≤ t) : 0 ≤ fullRate t ∧ fullRate t ≤ 1 := by
-    obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (show 2000 ≤ t by omega)
-    rw [hfullRate]
-    exact ⟨hpos j, (hcut j (by omega)).le⟩
-  let C := max ‖(full (2000 + cut)).weights‖ (170 : ℝ) / 100 + 17 / 10
+  let C := max ‖(s cut).weights‖ (170 : ℝ) / 100 + 17 / 10
   refine squeeze_zero' (g := fun t => C * rate t) (Eventually.of_forall fun _ => dist_nonneg) ?_ ?_
   · filter_upwards [eventually_ge_atTop cut] with t ht
-    have h := scheduledRun_dist_from fullRate full (2000 + cut) hfull hlegal (2000 + t) (by omega)
-    rw [hfullRate, Nat.add_assoc, ← hs t, ← hs (t + 1)] at h
-    exact h
+    exact divisionContinuation_step_dist_le hpath cut (fun j hj => ⟨hpos j, (hcut j hj).le⟩) t ht
   · simpa only [mul_zero] using hrate.const_mul C
 
 /-- Squaring a bounded batch gradient multiplies its difference bound by at most twice its bound. -/
@@ -123,9 +139,9 @@ theorem divisionContinuation_direction_tracks_cycle {seed : UInt32} {rate : ℕ 
   have hv := periodicMoment_moving_tendsto w G (fun t => (x t).variance)
     hp (by norm_num) (by norm_num) hmove hLipSq hvRec
   have hclock : Tendsto (fun t => (x (t + 1)).clock) atTop atTop := by
-    apply (tendsto_add_atTop_nat ((x 0).clock + 1)).congr
+    apply (tendsto_add_atTop_nat 2001).congr
     intro t
-    rw [show (x (t + 1)).clock = (x 0).clock + (t + 1) from divisionContinuation_clock_eq hpath i (t + 1)]
+    rw [show (x (t + 1)).clock = 2000 + (t + 1) from divisionContinuation_clock_eq hpath i (t + 1)]
     omega
   have hmB : ∀ᶠ t in atTop, |periodicMoment (9 / 10) period (g (w t)) (t + 1)| ≤ B := by
     filter_upwards [hU] with t ht
