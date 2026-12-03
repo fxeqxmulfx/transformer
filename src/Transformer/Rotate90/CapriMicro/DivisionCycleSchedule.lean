@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMicro.DivisionCycleLimits
+public import Transformer.Rotate90.CapriMicro.DivisionCycleMaps
 
 /-!
 # Assigning different learning rates to the native batch phases
@@ -107,58 +107,54 @@ theorem divisionNativeRate_of_phase_shares {initial : ℝ} (hi : 0 < initial)
   congr 1
   exact Fin.ext (Nat.mod_eq_of_lt r.isLt)
 
-/-- The coefficient of the cycle's weighted direction in the update from
-one period boundary to the next. -/
-noncomputable def divisionCycleBlockGain (initial total : ℝ) (n : ℕ) : ℝ :=
-  total / (100 * initial⁻¹ + ((n : ℝ) + 1) * total)
+/-- At a period boundary, rebasing preserves the effective phase rates. -/
+theorem divisionDecayScale_rebase_period (initial : ℝ) {p : ℕ} {effective : ℕ → ℝ}
+    (hperiod : Function.Periodic effective p) (n t : ℕ) :
+    divisionDecayScale initial effective (n * p + t) =
+      divisionDecayScale (divisionDecayScale initial effective (n * p)) effective t := by
+  rw [divisionDecayScale_rebase]
+  congr 1
+  funext k
+  rw [Nat.add_comm]
+  exact hperiod.nat_mul n k
 
-theorem divisionCycleBlockGain_bounds {initial total : ℝ} (hi : 0 < initial) (ht : 0 < total) :
-    (∀ n, divisionCycleBlockGain initial total n ∈ Set.Icc 0 1) ∧
-    ¬ Summable (divisionCycleBlockGain initial total) := by
-  let C := 100 * initial⁻¹
-  have hC : 0 < C := by dsimp only [C]; positivity
-  refine ⟨fun n => ⟨by unfold divisionCycleBlockGain; positivity, ?_⟩, ?_⟩
-  · apply (div_le_one (by positivity)).mpr
-    change total ≤ C + ((n : ℝ) + 1) * total
-    nlinarith only [hC, mul_nonneg (Nat.cast_nonneg (α := ℝ) n) ht.le]
-  · intro hsum
-    have hcoef : 0 < total / (C + total) := by positivity
-    have hinv : Summable (fun n : ℕ => ((n : ℝ) + 1)⁻¹) := by
-      apply (summable_mul_left_iff hcoef.ne').mp
-      apply hsum.of_nonneg_of_le (fun _ => by positivity)
-      intro n
-      change total / (C + total) * ((n : ℝ) + 1)⁻¹ ≤ total / (C + ((n : ℝ) + 1) * total)
-      rw [← div_eq_mul_inv, div_div]
-      apply div_le_div_of_nonneg_left ht.le (by positivity)
-      nlinarith only [mul_nonneg hC.le (Nat.cast_nonneg (α := ℝ) n)]
-    exact Real.not_summable_natCast_inv ((summable_nat_add_iff 1).mp
-      (by simpa only [Nat.cast_add, Nat.cast_one] using hinv))
+/-- The original native rate agrees with its rebase at a period boundary. -/
+theorem divisionNativeRate_rebase_period (initial : ℝ) {p : ℕ} {effective : ℕ → ℝ}
+    (hperiod : Function.Periodic effective p) (n t : ℕ) :
+    divisionNativeRate initial effective (n * p + t) =
+      divisionNativeRate (divisionDecayScale initial effective (n * p)) effective t := by
+  unfold divisionNativeRate
+  rw [Nat.add_assoc, divisionDecayScale_rebase_period initial hperiod]
+  congr 1
+  rw [Nat.add_comm (n * p)]
+  exact hperiod.nat_mul n t
 
 /-- The exact block update is a mixture of the starting weights and
 the rate-weighted directions computed with the moving native state. -/
-theorem divisionContinuation_periodic_rate_block {initial : ℝ} (hi : 0 < initial)
+theorem divisionContinuation_periodic_rate_block_from {initial : ℝ} (hi : 0 < initial)
     {p : ℕ} (hp : 0 < p) {effective : ℕ → ℝ}
     (hperiod : Function.Periodic effective p) (hpos : ∀ t, 0 < effective t)
-    {seed : UInt32} {s : ℕ → DivisionAdamWState}
-    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial effective) t seed = some (s t))
+    {seed : UInt32} {native : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation native t seed = some (s t))
+    (anchor : ℕ) (hrate : ∀ t, native (anchor + t) = divisionNativeRate initial effective t)
     (n : ℕ) (i : Coordinate 8 16 4) :
     let total := ∑ r ∈ range p, effective r
     let a := divisionCycleBlockGain initial total n
-    (s ((n + 1) * p)).weights i = (1 - a) * (s (n * p)).weights i +
+    (s (anchor + (n + 1) * p)).weights i = (1 - a) * (s (anchor + n * p)).weights i +
       a * (-100 * ((∑ r ∈ range p, effective r *
-        divisionNativeDirection (s (n * p + r)) (n * p + r) i) / total)) := by
+        divisionNativeDirection (s (anchor + (n * p + r))) (anchor + (n * p + r)) i) / total)) := by
   let M := ∑ r ∈ range p, effective r
   let C := 100 * initial⁻¹
-  let x (k : ℕ) := (s (k * p)).weights i
-  let d (t : ℕ) := divisionNativeDirection (s t) t i
+  let x (k : ℕ) := (s (anchor + k * p)).weights i
+  let d (t : ℕ) := divisionNativeDirection (s (anchor + t)) (anchor + t) i
   let S (k : ℕ) := ∑ t ∈ range (k * p), effective t * d t
   let D := ∑ r ∈ range p, effective r * d (n * p + r)
   have hM : 0 < M := sum_pos (fun r _ => hpos r) (nonempty_range_iff.mpr hp.ne')
   have hC : 0 < C := by dsimp only [C]; positivity
-  have hscaled (k : ℕ) : (C + (k : ℝ) * M) * x k = 100 * ((s 0).weights i / initial - S k) := by
-    have h := divisionAdamW_weight_eq_direction_sum hi (fun t => (hpos t).le) hpath (k * p) i
+  have hscaled (k : ℕ) : (C + (k : ℝ) * M) * x k = 100 * ((s anchor).weights i / initial - S k) := by
+    have h := divisionAdamW_weight_eq_direction_sum_from hi (fun t => (hpos t).le) hpath anchor hrate (k * p) i
     rw [divisionDecayScale, effective_sum_at_period hperiod] at h
-    change x k = (initial⁻¹ + (k : ℝ) * M / 100)⁻¹ * ((s 0).weights i / initial - S k) at h
+    change x k = (initial⁻¹ + (k : ℝ) * M / 100)⁻¹ * ((s anchor).weights i / initial - S k) at h
     rw [h]
     dsimp only [C]
     have hk : 0 < initial⁻¹ + (k : ℝ) * M / 100 := by positivity
@@ -183,6 +179,22 @@ theorem divisionContinuation_periodic_rate_block {initial : ℝ} (hi : 0 < initi
       dsimp only [a]
       field_simp [hd.ne', hM.ne']
       ring
+
+/-- The block formula when the periodic rates start at update 2,000. -/
+theorem divisionContinuation_periodic_rate_block {initial : ℝ} (hi : 0 < initial)
+    {p : ℕ} (hp : 0 < p) {effective : ℕ → ℝ}
+    (hperiod : Function.Periodic effective p) (hpos : ∀ t, 0 < effective t)
+    {seed : UInt32} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial effective) t seed = some (s t))
+    (n : ℕ) (i : Coordinate 8 16 4) :
+    let total := ∑ r ∈ range p, effective r
+    let a := divisionCycleBlockGain initial total n
+    (s ((n + 1) * p)).weights i = (1 - a) * (s (n * p)).weights i +
+      a * (-100 * ((∑ r ∈ range p, effective r *
+        divisionNativeDirection (s (n * p + r)) (n * p + r) i) / total)) := by
+  simpa only [Nat.zero_add] using
+    divisionContinuation_periodic_rate_block_from hi hp hperiod hpos hpath 0
+      (fun t => by rw [Nat.zero_add]) n i
 
 example := divisionNativeRate_periodic (initial := 1) zero_lt_one
   (p := 10) (by decide) (effective := fun _ => 1) (fun _ => rfl) (fun _ => zero_lt_one)

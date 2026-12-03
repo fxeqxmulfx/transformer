@@ -1,6 +1,5 @@
 module
 
-public import Transformer.Rotate90.CapriMicro.DivisionCycleAverageTracking
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 
 /-!
@@ -18,17 +17,6 @@ namespace Transformer.Rotate90.CapriMicro
 
 open Grokking.AdamW Filter Finset
 open scoped Topology
-
-/-- The fixed-point map determined by the decay and the batch-cycle directions. -/
-noncomputable def divisionCycleTarget (p : ℕ) (batch : ℕ → List (Fin 9312)) (w : Weights 8 16 4) :
-    Weights 8 16 4 :=
-  fun i => -100 * ((∑ r ∈ range p, divisionFrozenCycleDirection w p batch i r) / p)
-
-/-- The decay target averaged with the prescribed effective rates. -/
-noncomputable def divisionCycleWeightedTarget (p : ℕ) (batch : ℕ → List (Fin 9312))
-    (effective : ℕ → ℝ) (w : Weights 8 16 4) : Weights 8 16 4 :=
-  fun i => -100 * ((∑ r ∈ range p, effective r * divisionFrozenCycleDirection w p batch i r) /
-    (∑ r ∈ range p, effective r))
 
 private theorem tendsto_of_period_phases {X : Type*} [PseudoMetricSpace X]
     {w : ℕ → X} {target : X} {p : ℕ} (hp : 0 < p)
@@ -58,10 +46,12 @@ private theorem tendsto_of_period_phases {X : Type*} [PseudoMetricSpace X]
 /-- Positive periodic effective rates implement a weighted cycle. Its
 contracting target gives convergence when the actual weights eventually
 stay in the region of bounded Lipschitz batch gradients. -/
-theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
+theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from
     {initial : ℝ} (hi : 0 < initial) {effective : ℕ → ℝ} (hepos : ∀ t, 0 < effective t)
-    {seed : UInt32} {s : ℕ → DivisionAdamWState}
-    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial effective) t seed = some (s t))
+    {seed : UInt32} {native : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation native t seed = some (s t))
+    (anchor : ℕ) (htail : ∀ t, native (anchor + t) = divisionNativeRate initial effective t)
+    (hpos : ∀ t, 0 ≤ native t)
     {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
     {p : ℕ} (hp : 0 < p) (herate : Function.Periodic effective p)
     (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
@@ -72,31 +62,35 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
       |divisionBatchGradient CapriMini.epsilon w (batch t) i -
         divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v)
     (wStar : Weights 8 16 4) {q : ℝ} (hq : 0 ≤ q) (hq' : q < 1)
-    (hcontract : ∀ w ∈ U, dist (divisionCycleWeightedTarget p batch effective w) wStar ≤ q * dist w wStar) :
+    (hcontract : ∀ w ∈ U, dist (divisionCycleWeightedTargetAt anchor p batch effective w) wStar ≤ q * dist w wStar) :
     Tendsto (fun t => (s t).weights) atTop (𝓝 wStar) := by
   let w (t : ℕ) := (s t).weights
-  let x (n : ℕ) := w (n * p)
-  let F := divisionCycleWeightedTarget p batch effective
+  let x (n : ℕ) := w (anchor + n * p)
+  let F := divisionCycleWeightedTargetAt anchor p batch effective
   let M := ∑ r ∈ range p, effective r
   let A (n : ℕ) : Weights 8 16 4 :=
     fun i => -100 * ((∑ r ∈ range p, effective r *
-      divisionNativeDirection (s (n * p + r)) (n * p + r) i) / M)
+      divisionNativeDirection (s (anchor + n * p + r)) (anchor + n * p + r) i) / M)
   let a := divisionCycleBlockGain initial M
-  obtain ⟨hrpos, hrate⟩ := divisionNativeRate_periodic hi hp herate hepos
-  have hpos t := (hrpos t).le
+  have hrate : Tendsto native atTop (𝓝 0) := by
+    apply (tendsto_add_atTop_iff_nat anchor).mp
+    simpa only [Nat.add_comm _ anchor, htail] using (divisionNativeRate_periodic hi hp herate hepos).2
+  have htime : Tendsto (fun t : ℕ => anchor + t) atTop atTop :=
+    (tendsto_add_atTop_nat anchor).congr (fun t => Nat.add_comm t anchor)
   have hmove := divisionContinuation_step_dist_tendsto hpath hpos hrate
   have hnoise : Tendsto (fun n => ‖A n - F (x n)‖ / (1 - q)) atTop (𝓝 0) := by
     have ht : Tendsto (fun n => A n - F (x n)) atTop (𝓝 (0 : Weights 8 16 4)) := by
       rw [tendsto_pi_nhds]
       intro i
-      have h := divisionContinuation_cycle_weighted_average_tracks hpath hpos hrate hU hp batch hperiod
-        hbatch i B L (hB i) (hL i) effective M
-      simpa only [A, F, x, w, M, divisionCycleWeightedTarget, Pi.sub_apply, Pi.zero_apply, ← mul_sub, mul_zero]
+      have h := divisionContinuation_cycle_weighted_average_tracks_from hpath hpos hrate hU hp batch hperiod
+        hbatch i B L (hB i) (hL i) anchor effective M
+      simpa only [A, F, x, w, M, divisionCycleWeightedTargetAt, Pi.sub_apply, Pi.zero_apply, ← mul_sub, mul_zero]
         using h.const_mul (-100 : ℝ)
     simpa only [norm_zero, zero_div] using ht.norm.div_const (1 - q)
   have hblock (n : ℕ) : x (n + 1) = (1 - a n) • x n + a n • A n := by
     funext i
-    exact divisionContinuation_periodic_rate_block hi hp herate hepos hpath n i
+    simpa only [x, w, a, A, M, Pi.smul_apply, smul_eq_mul, Pi.add_apply, Nat.add_assoc] using
+      divisionContinuation_periodic_rate_block_from hi hp herate hepos hpath anchor htail n i
   have hM : 0 < M := sum_pos (fun r _ => hepos r) (nonempty_range_iff.mpr hp.ne')
   obtain ⟨ha, hmass⟩ := divisionCycleBlockGain_bounds hi hM
   have hgain (n : ℕ) : a n * (1 - q) ∈ Set.Icc 0 1 :=
@@ -104,7 +98,8 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
       (mul_le_of_le_one_right (ha n).1 (by linarith only [hq])).trans (ha n).2⟩
   have hstep : ∀ᶠ n in atTop, dist (x (n + 1)) wStar ≤
       (1 - a n * (1 - q)) * dist (x n) wStar + a n * (1 - q) * (‖A n - F (x n)‖ / (1 - q)) := by
-    have hclock : Tendsto (fun n : ℕ => n * p) atTop atTop := tendsto_id.atTop_mul_const' hp
+    have hclock : Tendsto (fun n : ℕ => anchor + n * p) atTop atTop :=
+      htime.comp (tendsto_id.atTop_mul_const' hp)
     filter_upwards [hclock.eventually hU] with n hn
     have he : x (n + 1) - wStar =
         ((1 - a n) • (x n - wStar) + a n • (F (x n) - wStar)) + a n • (A n - F (x n)) := by
@@ -126,7 +121,14 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
     rw [mul_assoc (a n), ← mul_div_assoc, mul_div_cancel_left₀ _ hq₀]
     linarith only [hh]
   obtain ⟨cut, hcut⟩ := eventually_atTop.mp hstep
-  apply tendsto_of_period_phases hp hmove
+  suffices h : Tendsto (fun t => w (anchor + t)) atTop (𝓝 wStar) by
+    apply (tendsto_add_atTop_iff_nat anchor).mp
+    simpa only [Nat.add_comm _ anchor] using h
+  have hmove' : Tendsto (fun t => dist (w (anchor + t)) (w (anchor + (t + 1)))) atTop (𝓝 0) := by
+    have h := hmove.comp htime
+    change Tendsto (fun t : ℕ => dist (w (anchor + t)) (w (anchor + t + 1))) atTop (𝓝 0) at h
+    exact h.congr (fun t => by rw [Nat.add_assoc])
+  apply tendsto_of_period_phases hp hmove'
   apply tendsto_iff_dist_tendsto_zero.mpr
   apply (tendsto_add_atTop_iff_nat cut).mp
   apply tendsto_of_scheduled_contraction
@@ -140,6 +142,32 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
   · exact (tendsto_add_atTop_iff_nat cut).mpr hnoise
   · intro t
     simpa only [add_right_comm t 1 cut] using hcut (t + cut) (by omega)
+
+/-- The weighted convergence criterion at the original rate origin. -/
+theorem divisionContinuation_tendsto_of_weighted_cycle_contraction
+    {initial : ℝ} (hi : 0 < initial) {effective : ℕ → ℝ} (hepos : ∀ t, 0 < effective t)
+    {seed : UInt32} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation (divisionNativeRate initial effective) t seed = some (s t))
+    {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
+    {p : ℕ} (hp : 0 < p) (herate : Function.Periodic effective p)
+    (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (B L : ℝ)
+    (hB : ∀ i t w, w ∈ U → |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (hL : ∀ i t w v, w ∈ U → v ∈ U →
+      |divisionBatchGradient CapriMini.epsilon w (batch t) i -
+        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v)
+    (wStar : Weights 8 16 4) {q : ℝ} (hq : 0 ≤ q) (hq' : q < 1)
+    (hcontract : ∀ w ∈ U, dist (divisionCycleWeightedTarget p batch effective w) wStar ≤ q * dist w wStar) :
+    Tendsto (fun t => (s t).weights) atTop (𝓝 wStar) := by
+  apply divisionContinuation_tendsto_of_weighted_cycle_contraction_from hi hepos hpath 0
+    (fun t => by rw [Nat.zero_add]) (fun t => (divisionNativeRate_pos_lt hi hepos t).1.le)
+    hU hp herate batch hperiod hbatch B L hB hL wStar hq hq'
+  intro v hv
+  have h := divisionCycleWeightedTargetAt_mul 0 p hp hperiod effective v
+  rw [Nat.zero_mul] at h
+  rw [h]
+  exact hcontract v hv
 
 /-- Equal effective rates recover the harmonic schedule's convergence criterion. -/
 theorem divisionContinuation_tendsto_of_cycle_contraction {seed : UInt32} {s : ℕ → DivisionAdamWState}

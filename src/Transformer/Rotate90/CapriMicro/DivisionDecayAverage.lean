@@ -43,8 +43,39 @@ theorem divisionAdamW_weight_succ {seed : UInt32} {rate : ℕ → ℝ} {state : 
   simpa only [DivisionAdamWState.weights, scalarNativeStep, divisionNativeDirection,
     divisionContinuationGradient, div_eq_mul_inv, one_mul, sample] using h
 
-/-- Summing the actual updates gives this exact finite weight formula.
-All directions use the batch and moments at the moving native weights. -/
+/-- Starting the decay coordinates at a reached anchor gives the finite
+weight identity on the same trajectory, with all native state retained. -/
+theorem divisionAdamW_weight_eq_direction_sum_from {initial : ℝ} (hi : 0 < initial)
+    {rate : ℕ → ℝ} (hr : ∀ t, 0 ≤ rate t) {seed : UInt32} {native : ℕ → ℝ}
+    {state : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation native t seed = some (state t))
+    (anchor : ℕ) (hrate : ∀ t, native (anchor + t) = divisionNativeRate initial rate t)
+    (t : ℕ) (i : Coordinate 8 16 4) :
+    (state (anchor + t)).weights i = divisionDecayScale initial rate t *
+      ((state anchor).weights i / initial -
+        ∑ k ∈ range t, rate k * divisionNativeDirection (state (anchor + k)) (anchor + k) i) := by
+  induction t with
+  | zero =>
+    rw [Nat.add_zero, divisionDecayScale_zero, sum_range_zero, sub_zero, ← mul_div_assoc,
+      mul_div_cancel_left₀ _ hi.ne']
+  | succ t ih =>
+    have hstep := divisionAdamW_weight_succ hpath (anchor + t) i
+    rw [← Nat.add_assoc, hstep, hrate, ih, sum_range_succ]
+    have hscale := divisionDecayScale_succ hi hr t
+    rw [show divisionNativeRate initial rate t = divisionDecayScale initial rate (t + 1) * rate t
+      from rfl]
+    conv_rhs => rw [sub_add_eq_sub_sub, mul_sub,
+      show divisionDecayScale initial rate (t + 1) *
+          ((state anchor).weights i / initial -
+            ∑ k ∈ range t, rate k * divisionNativeDirection (state (anchor + k)) (anchor + k) i) =
+        (1 - divisionNativeRate initial rate t / 100) *
+          (divisionDecayScale initial rate t *
+            ((state anchor).weights i / initial -
+              ∑ k ∈ range t, rate k * divisionNativeDirection (state (anchor + k)) (anchor + k) i)) by
+        rw [hscale]; ring]
+    simp only [divisionNativeRate, mul_assoc]
+
+/-- The unshifted finite weight identity. -/
 theorem divisionAdamW_weight_eq_direction_sum {initial : ℝ} (hi : 0 < initial)
     {rate : ℕ → ℝ} (hr : ∀ t, 0 ≤ rate t) {seed : UInt32}
     {state : ℕ → DivisionAdamWState}
@@ -52,23 +83,8 @@ theorem divisionAdamW_weight_eq_direction_sum {initial : ℝ} (hi : 0 < initial)
       some (state t)) (t : ℕ) (i : Coordinate 8 16 4) :
     (state t).weights i = divisionDecayScale initial rate t *
       ((state 0).weights i / initial - ∑ k ∈ range t, rate k * divisionNativeDirection (state k) k i) := by
-  induction t with
-  | zero =>
-    rw [divisionDecayScale_zero, sum_range_zero, sub_zero, ← mul_div_assoc, mul_div_cancel_left₀ _ hi.ne']
-  | succ t ih =>
-    have hstep := divisionAdamW_weight_succ hpath t i
-    rw [hstep, ih, sum_range_succ]
-    have hscale := divisionDecayScale_succ hi hr t
-    rw [show divisionNativeRate initial rate t = divisionDecayScale initial rate (t + 1) * rate t
-      from rfl]
-    conv_rhs => rw [sub_add_eq_sub_sub, mul_sub,
-      show divisionDecayScale initial rate (t + 1) *
-          ((state 0).weights i / initial - ∑ k ∈ range t, rate k * divisionNativeDirection (state k) k i) =
-        (1 - divisionNativeRate initial rate t / 100) *
-          (divisionDecayScale initial rate t *
-            ((state 0).weights i / initial - ∑ k ∈ range t, rate k * divisionNativeDirection (state k) k i)) by
-        rw [hscale]; ring]
-    simp only [divisionNativeRate, mul_assoc]
+  simpa only [Nat.zero_add] using
+    divisionAdamW_weight_eq_direction_sum_from hi hr hpath 0 (fun k => by rw [Nat.zero_add]) t i
 
 /-- With unbounded cumulative effective rate, the native weights tend
 to `w` exactly when each effective-rate-weighted adaptive direction

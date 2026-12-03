@@ -6288,6 +6288,35 @@ the periodic field over a ball. For the two exact seeds, a passing
 entry and the recovery bounds at its candidate remain to be shown.
 [Lean finite-entry theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleTrapping.lean)
 
+#### Changing rates at a reached native checkpoint
+
+Suppose a positive-rate continuation has already reached update
+`2000 + t₀`. The first `t₀` continuation rates specify that entire
+prefix, including its final weights, moments, clock, sampler and split.
+The rates from `t₀` onward can be chosen separately. In the decay
+coordinates, use a new starting scale `c₀ > 0` at this checkpoint.
+The block gain uses the number of periods since the switch. Its
+frozen direction for relative phase `r` uses sampler index `t₀ + r`.
+This also allows a switch partway through an epoch.
+
+Apply the finite-entry test with a fixed positive amount of padding
+around the inner ball. At zero displacement, the direction-error
+budget contains the actual entry-buffer bounds `E_m` and `E_v` and
+the bias power from the original clock. Suppose this budget has strict
+room below the contraction margin. The error bound is continuous in
+the maximum displacement per step. A sufficiently small positive
+displacement bound therefore fits the budget, keeps the within-cycle
+motion inside the padding, and respects the damping inequalities of
+both buffers. Taking `c₀` small enough gives that displacement bound
+with positive native rates tending to zero.
+
+The schedule keeps every state through entry and uses the same batches
+as the baseline thereafter. The weights converge to the specified
+candidate if the weighted target contracts on the padded ball. The
+seed-specific proof still needs an entry with strict clearance and the
+division budgets and recovery at the candidate.
+[Lean switched-tail construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSplice.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

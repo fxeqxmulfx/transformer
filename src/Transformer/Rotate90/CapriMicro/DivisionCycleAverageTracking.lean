@@ -81,6 +81,64 @@ theorem tendsto_stepSpan {X : Type*} [PseudoMetricSpace X] {w : ℕ → X}
 
 /-- A weighted sum of native directions in a whole period tracks the
 same combination of frozen directions at the starting weights. -/
+theorem divisionContinuation_cycle_weighted_average_tracks_from {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    (hpos : ∀ t, 0 ≤ rate t) (hrate : Tendsto rate atTop (𝓝 0))
+    {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
+    {p : ℕ} (hp : 0 < p) (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (i : Coordinate 8 16 4) (B L : ℝ)
+    (hB : ∀ t w, w ∈ U → |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (hL : ∀ t w v, w ∈ U → v ∈ U →
+      |divisionBatchGradient CapriMini.epsilon w (batch t) i -
+        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ L * dist w v)
+    (anchor : ℕ) (coeff : ℕ → ℝ) (total : ℝ) :
+    Tendsto (fun n =>
+      (∑ r ∈ range p, coeff r * divisionNativeDirection (s (anchor + n * p + r)) (anchor + n * p + r) i) / total -
+      (∑ r ∈ range p, coeff r * divisionFrozenCycleDirection (s (anchor + n * p)).weights p batch i (anchor + r)) / total)
+      atTop (𝓝 0) := by
+  let w (t : ℕ) := (s t).weights
+  let d (t : ℕ) := divisionNativeDirection (s t) t i
+  let F (v : Weights 8 16 4) := divisionFrozenCycleDirection v p batch i
+  have htrack := divisionContinuation_direction_tracks_cycle hpath hpos hrate hU hp batch hbatch i B L hB hL
+  have hmove := divisionContinuation_step_dist_tendsto hpath hpos hrate
+  have hsubseq : Tendsto (fun n : ℕ => anchor + n * p) atTop atTop :=
+    tendsto_atTop_mono (fun n => Nat.le_add_left (n * p) anchor) (tendsto_id.atTop_mul_const' hp)
+  have hphase (r : ℕ) : Tendsto (fun n => d (anchor + n * p + r) - F (w (anchor + n * p)) (anchor + r)) atTop (𝓝 0) := by
+    have hclock : Tendsto (fun n : ℕ => anchor + n * p + r) atTop atTop :=
+      tendsto_atTop_mono (fun _ => Nat.le_add_right _ _) hsubseq
+    have htrack' : Tendsto (fun n => d (anchor + n * p + r) - F (w (anchor + n * p + r)) (anchor + r)) atTop (𝓝 0) := by
+      have h := htrack.comp hclock
+      change Tendsto (fun n => d (anchor + n * p + r) - F (w (anchor + n * p + r)) (anchor + n * p + r)) atTop (𝓝 0) at h
+      apply h.congr
+      intro n
+      have he : F (w (anchor + n * p + r)) (anchor + r + n * p) =
+          F (w (anchor + n * p + r)) (anchor + r) :=
+        (divisionFrozenCycleDirection_periodic (w (anchor + n * p + r)) p hp hperiod i).nat_mul n (anchor + r)
+      rw [add_right_comm anchor r (n * p)] at he
+      rw [show F (w (anchor + n * p + r)) (anchor + n * p + r) = F (w (anchor + n * p + r)) (anchor + r) from he]
+    have hdist : Tendsto (fun n => dist (w (anchor + n * p + r)) (w (anchor + n * p))) atTop (𝓝 0) := by
+      exact ((tendsto_stepSpan hmove r).comp hsubseq).congr (fun _ => dist_comm _ _)
+    have hpatch : Tendsto (fun n => F (w (anchor + n * p + r)) (anchor + r) - F (w (anchor + n * p)) (anchor + r)) atTop (𝓝 0) := by
+      apply tendsto_zero_iff_norm_tendsto_zero.mpr
+      let eps : ℝ := 1 / 100000000
+      refine squeeze_zero' (g := fun n => L * dist (w (anchor + n * p + r)) (w (anchor + n * p)) / eps +
+        B * Real.sqrt ((2 * B * L) * dist (w (anchor + n * p + r)) (w (anchor + n * p))) / eps ^ 2)
+        (Eventually.of_forall fun _ => norm_nonneg _) ?_ ?_
+      · filter_upwards [hclock.eventually hU, hsubseq.eventually hU] with n hn hn'
+        rw [Real.norm_eq_abs]
+        exact cycle_direction_difference_bound hp batch i _ _
+          (fun k => hB k _ hn) (fun k => hB k _ hn') (fun k => hL k _ _ hn hn') (anchor + r)
+      · simpa only [mul_zero, Real.sqrt_zero, zero_div, add_zero] using
+          ((hdist.const_mul L).div_const eps).add (((hdist.const_mul (2 * B * L)).sqrt.const_mul B).div_const (eps ^ 2))
+    simpa only [zero_add, sub_add_sub_cancel] using htrack'.add hpatch
+  have hweighted (r : ℕ) : Tendsto (fun n => coeff r * (d (anchor + n * p + r) - F (w (anchor + n * p)) (anchor + r)))
+      atTop (𝓝 0) := by
+    simpa only [mul_zero] using (hphase r).const_mul (coeff r)
+  have hmean := (tendsto_finsetSum (range p) (fun r _ => hweighted r)).div_const total
+  simpa only [mul_sub, sum_sub_distrib, sum_const_zero, zero_div, sub_div] using hmean
+
+/-- Weighted tracking at the original phase origin. -/
 theorem divisionContinuation_cycle_weighted_average_tracks {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (hpos : ∀ t, 0 ≤ rate t) (hrate : Tendsto rate atTop (𝓝 0))
@@ -97,43 +155,9 @@ theorem divisionContinuation_cycle_weighted_average_tracks {seed : UInt32} {rate
       (∑ r ∈ range p, coeff r * divisionNativeDirection (s (n * p + r)) (n * p + r) i) / total -
       (∑ r ∈ range p, coeff r * divisionFrozenCycleDirection (s (n * p)).weights p batch i r) / total)
       atTop (𝓝 0) := by
-  let w (t : ℕ) := (s t).weights
-  let d (t : ℕ) := divisionNativeDirection (s t) t i
-  let F (v : Weights 8 16 4) := divisionFrozenCycleDirection v p batch i
-  have htrack := divisionContinuation_direction_tracks_cycle hpath hpos hrate hU hp batch hbatch i B L hB hL
-  have hmove := divisionContinuation_step_dist_tendsto hpath hpos hrate
-  have hsubseq : Tendsto (fun n : ℕ => n * p) atTop atTop := tendsto_id.atTop_mul_const' hp
-  have hphase (r : ℕ) : Tendsto (fun n => d (n * p + r) - F (w (n * p)) r) atTop (𝓝 0) := by
-    have hclock : Tendsto (fun n : ℕ => n * p + r) atTop atTop :=
-      tendsto_atTop_mono (fun _ => Nat.le_add_right _ _) hsubseq
-    have htrack' : Tendsto (fun n => d (n * p + r) - F (w (n * p + r)) r) atTop (𝓝 0) := by
-      have h := htrack.comp hclock
-      change Tendsto (fun n => d (n * p + r) - F (w (n * p + r)) (n * p + r)) atTop (𝓝 0) at h
-      apply h.congr
-      intro n
-      have he := (divisionFrozenCycleDirection_periodic (w (n * p + r)) p hp hperiod i).nat_mul n r
-      rw [Nat.add_comm r] at he
-      rw [show F (w (n * p + r)) (n * p + r) = F (w (n * p + r)) r from he]
-    have hdist : Tendsto (fun n => dist (w (n * p + r)) (w (n * p))) atTop (𝓝 0) := by
-      exact ((tendsto_stepSpan hmove r).comp hsubseq).congr (fun _ => dist_comm _ _)
-    have hpatch : Tendsto (fun n => F (w (n * p + r)) r - F (w (n * p)) r) atTop (𝓝 0) := by
-      apply tendsto_zero_iff_norm_tendsto_zero.mpr
-      let eps : ℝ := 1 / 100000000
-      refine squeeze_zero' (g := fun n => L * dist (w (n * p + r)) (w (n * p)) / eps +
-        B * Real.sqrt ((2 * B * L) * dist (w (n * p + r)) (w (n * p))) / eps ^ 2)
-        (Eventually.of_forall fun _ => norm_nonneg _) ?_ ?_
-      · filter_upwards [hclock.eventually hU, hsubseq.eventually hU] with n hn hn'
-        rw [Real.norm_eq_abs]
-        exact cycle_direction_difference_bound hp batch i _ _
-          (fun k => hB k _ hn) (fun k => hB k _ hn') (fun k => hL k _ _ hn hn') r
-      · simpa only [mul_zero, Real.sqrt_zero, zero_div, add_zero] using
-          ((hdist.const_mul L).div_const eps).add (((hdist.const_mul (2 * B * L)).sqrt.const_mul B).div_const (eps ^ 2))
-    simpa only [zero_add, sub_add_sub_cancel] using htrack'.add hpatch
-  have hweighted (r : ℕ) : Tendsto (fun n => coeff r * (d (n * p + r) - F (w (n * p)) r))
-      atTop (𝓝 0) := by
-    simpa only [mul_zero] using (hphase r).const_mul (coeff r)
-  have hmean := (tendsto_finsetSum (range p) (fun r _ => hweighted r)).div_const total
-  simpa only [mul_sub, sum_sub_distrib, sum_const_zero, zero_div, sub_div] using hmean
+
+  simpa only [Nat.zero_add] using divisionContinuation_cycle_weighted_average_tracks_from hpath hpos
+    hrate hU hp batch hperiod hbatch i B L hB hL 0 coeff total
 
 /-- The unweighted mean is the weighted result with equal coefficients. -/
 theorem divisionContinuation_cycle_average_tracks {seed : UInt32} {rate : ℕ → ℝ}

@@ -28,6 +28,21 @@ noncomputable def divisionDecayScale (initial : ℝ) (rate : ℕ → ℝ) (t : �
 noncomputable def divisionNativeRate (initial : ℝ) (rate : ℕ → ℝ) (t : ℕ) : ℝ :=
   divisionDecayScale initial rate (t + 1) * rate t
 
+/-- The moving scale can be rebased at any later update. -/
+theorem divisionDecayScale_rebase (initial : ℝ) (rate : ℕ → ℝ) (anchor t : ℕ) :
+    divisionDecayScale initial rate (anchor + t) =
+      divisionDecayScale (divisionDecayScale initial rate anchor) (fun k => rate (anchor + k)) t := by
+  unfold divisionDecayScale
+  rw [inv_inv, sum_range_add, add_div, add_assoc]
+
+/-- Rebasing the moving scale at a later update preserves the original
+native rate when the effective schedule is shifted by the same amount. -/
+theorem divisionNativeRate_rebase (initial : ℝ) (rate : ℕ → ℝ) (anchor t : ℕ) :
+    divisionNativeRate initial rate (anchor + t) =
+      divisionNativeRate (divisionDecayScale initial rate anchor) (fun k => rate (anchor + k)) t := by
+  unfold divisionNativeRate
+  rw [Nat.add_assoc, divisionDecayScale_rebase]
+
 theorem divisionDecayScale_zero (initial : ℝ) (rate : ℕ → ℝ) :
     divisionDecayScale initial rate 0 = initial := by
   simp [divisionDecayScale]
@@ -71,20 +86,23 @@ theorem divisionNativeRate_pos_lt {initial : ℝ} (hi : 0 < initial) {rate : ℕ
     exact hpos (t + 1)
   exact ⟨mul_pos (hpos (t + 1)) (hrate t), by linarith only [hd]⟩
 
+/-- With nonnegative rates the decay scale is bounded by its anchor value. -/
+theorem divisionDecayScale_le_initial {initial : ℝ} (hi : 0 < initial) {rate : ℕ → ℝ}
+    (hr : ∀ t, 0 ≤ rate t) (t : ℕ) : divisionDecayScale initial rate t ≤ initial := by
+  have hsum : 0 ≤ ∑ k ∈ range t, rate k := sum_nonneg fun k _ => hr k
+  have hbase : 0 < initial⁻¹ := by positivity
+  unfold divisionDecayScale
+  calc
+    _ ≤ (initial⁻¹)⁻¹ := (inv_le_inv₀ (by positivity) (by positivity)).2 (by linarith only [hsum])
+    _ = initial := inv_inv _
+
 /-- A downward effective scale keeps native rates vanishing whenever
 the effective rates themselves tend to zero. -/
 theorem divisionNativeRate_tendsto_zero {initial : ℝ} (hi : 0 < initial) {rate : ℕ → ℝ}
     (hr : ∀ t, 0 ≤ rate t) (ht : Tendsto rate atTop (𝓝 0)) :
     Tendsto (divisionNativeRate initial rate) atTop (𝓝 0) := by
-  have hscale (t : ℕ) : divisionDecayScale initial rate t ≤ initial := by
-    have hsum : 0 ≤ ∑ k ∈ range t, rate k := sum_nonneg fun k _ => hr k
-    have hbase : 0 < initial⁻¹ := by positivity
-    unfold divisionDecayScale
-    calc
-      _ ≤ (initial⁻¹)⁻¹ := inv_le_inv₀ (by positivity) (by positivity) |>.2 (by linarith only [hsum])
-      _ = initial := inv_inv _
   apply squeeze_zero (fun t => mul_nonneg (divisionDecayScale_pos hi hr (t + 1)).le (hr t))
-    (fun t => mul_le_mul_of_nonneg_right (hscale (t + 1)) (hr t))
+    (fun t => mul_le_mul_of_nonneg_right (divisionDecayScale_le_initial hi hr (t + 1)) (hr t))
   simpa only [mul_zero] using ht.const_mul initial
 
 example (t : ℕ) := divisionDecayScale_pos (initial := 1) zero_lt_one
