@@ -30,6 +30,11 @@ noncomputable def divisionProbePair (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 
     (cell : Token × Fin 96) : ℂ × ℝ :=
   (divisionFeature χ w cell.1 cell.2, (divisionFeature 1 w cell.1 cell.2).re)
 
+/-- The same probes on a supplied score table. -/
+noncomputable def divisionProbePairOfLogits (χ : MulChar (ZMod 97) ℂ)
+    (z : Token → Fin 96 → Token → ℝ) (cell : Token × Fin 96) : ℂ × ℝ :=
+  (divisionFeatureOfLogits χ z cell.1 cell.2, (divisionFeatureOfLogits 1 z cell.1 cell.2).re)
+
 /-- The linear part of a joint phase and principal probe contrast. -/
 noncomputable def divisionProbeLinear (d : ℂ) (s : ℝ) : (ℂ × ℝ) →L[ℝ] ℝ :=
   let fst := ContinuousLinearMap.fst ℝ ℂ ℝ
@@ -42,12 +47,12 @@ theorem divisionProbeLinear_apply (d : ℂ) (s : ℝ) (x : ℂ × ℝ) :
   simp only [Complex.star_def, Complex.mul_re, Complex.conj_re, Complex.conj_im]
   ring
 
-/-- The native probes are the softmax-weighted average of the answer codes. -/
-theorem divisionProbePair_eq_sum (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+/-- The probes are the softmax-weighted average of the answer codes. -/
+theorem divisionProbePairOfLogits_eq_sum (χ : MulChar (ZMod 97) ℂ)
+    (z : Token → Fin 96 → Token → ℝ)
     (cell : Token × Fin 96) :
-    divisionProbePair χ w cell = ∑ q,
-      softmaxValue (CapriNorm.logits w cell.1 (divisionDenominator cell.2)) q • divisionProbeCode χ q := by
-  let logits := CapriNorm.logits w cell.1 (divisionDenominator cell.2)
+    divisionProbePairOfLogits χ z cell = ∑ q, softmaxValue (z cell.1 cell.2) q • divisionProbeCode χ q := by
+  let logits := z cell.1 cell.2
   let p := softmaxValue logits
   apply Prod.ext
   · rw [Prod.fst_sum]
@@ -58,19 +63,34 @@ theorem divisionProbePair_eq_sum (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 
     rw [← Complex.coe_reAddGroupHom, map_sum]
     simp only [Complex.coe_reAddGroupHom, Complex.real_smul, Complex.re_ofReal_mul]
 
-/-- The native probes lie in the convex hull of the answer codes. -/
-theorem divisionProbePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+/-- The probes lie in the convex hull of the answer codes. -/
+theorem divisionProbePairOfLogits_mem_convexHull (χ : MulChar (ZMod 97) ℂ)
+    (z : Token → Fin 96 → Token → ℝ)
     (cell : Token × Fin 96) :
-    divisionProbePair χ w cell ∈ convexHull ℝ (range (divisionProbeCode χ)) := by
-  let logits := CapriNorm.logits w cell.1 (divisionDenominator cell.2)
+    divisionProbePairOfLogits χ z cell ∈ convexHull ℝ (range (divisionProbeCode χ)) := by
+  let logits := z cell.1 cell.2
   let p := softmaxValue logits
   have hden := sum_exp_pos logits 0
   have hp (q : Token) : 0 ≤ p q := (div_pos (Real.exp_pos _) hden).le
   have hsum : ∑ q, p q = 1 := by
     simp only [p, softmaxValue, ← Finset.sum_div, div_self hden.ne']
-  rw [divisionProbePair_eq_sum]
+  rw [divisionProbePairOfLogits_eq_sum]
   exact (convex_convexHull ℝ _).sum_mem (fun q _ => hp q) hsum
     (fun q _ => subset_convexHull ℝ _ (mem_range_self q))
+
+/-- The native probes are the softmax-weighted average of the answer codes. -/
+theorem divisionProbePair_eq_sum (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+    (cell : Token × Fin 96) :
+    divisionProbePair χ w cell = ∑ q,
+      softmaxValue (CapriNorm.logits w cell.1 (divisionDenominator cell.2)) q • divisionProbeCode χ q :=
+  divisionProbePairOfLogits_eq_sum χ (fun a b => CapriNorm.logits w a (divisionDenominator b)) cell
+
+/-- The native probes lie in the convex hull of the answer codes. -/
+theorem divisionProbePair_mem_convexHull (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+    (cell : Token × Fin 96) :
+    divisionProbePair χ w cell ∈ convexHull ℝ (range (divisionProbeCode χ)) :=
+  divisionProbePairOfLogits_mem_convexHull χ
+    (fun a b => CapriNorm.logits w a (divisionDenominator b)) cell
 
 private theorem probeLinear_formula (f : (ℂ × ℝ) →L[ℝ] ℝ) (z : ℂ) (m : ℝ) :
     f (z, m) = (star (⟨f (1, 0), f (Complex.I, 0)⟩ : ℂ) * z).re + f (0, 1) * m := by
@@ -92,11 +112,11 @@ private theorem probeLinear_formula (f : (ℂ × ℝ) →L[ℝ] ℝ) (z : ℂ) (
 /-- A held-out row has the full signed recovery certificate exactly when
 its two probes avoid the fixed comparison hull for every competitor.
 The same test applies to zero and nonzero numerators. -/
-theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 97) ℂ)
-    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) :
-    HasDivisionAffineRecovery χ observed w ↔
+theorem division_affineLogitRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (z : Token → Fin 96 → Token → ℝ) :
+    HasDivisionAffineLogitRecovery χ observed z ↔
       ∀ cell ∉ observed, let correct := division97Label cell.1 (divisionDenominator cell.2)
-        ∀ wrong, wrong ≠ correct → divisionProbePair χ w cell ∉
+        ∀ wrong, wrong ≠ correct → divisionProbePairOfLogits χ z cell ∉
           comparisonHull (divisionProbeCode χ) correct wrong := by
   constructor
   · intro h cell hc
@@ -105,11 +125,11 @@ theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 9
     let correct := division97Label cell.1 (divisionDenominator cell.2)
     obtain ⟨d, s, b, htokens, herror⟩ := h cell hc wrong hw
     apply (exists_affineContrast_iff (divisionProbeCode χ) correct wrong hw
-      (divisionProbePair_mem_convexHull χ w cell)).mp
+      (divisionProbePairOfLogits_mem_convexHull χ z cell)).mp
     refine ⟨divisionProbeLinear d s, b, ?_, ?_⟩
     · intro q
       simpa only [divisionProbeLinear_apply, divisionProbeCode] using htokens q
-    · rw [divisionProbeLinear_apply, divisionProbePair]
+    · rw [divisionProbeLinear_apply, divisionProbePairOfLogits]
       rw [mul_sub, Complex.sub_re, Complex.sub_re, mul_sub] at herror
       linarith only [herror]
   · intro h cell hc
@@ -118,17 +138,27 @@ theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 9
     let correct := division97Label cell.1 (divisionDenominator cell.2)
     obtain ⟨f, b, htokens, hpositive⟩ :=
       (exists_affineContrast_iff (divisionProbeCode χ) correct wrong hw
-        (divisionProbePair_mem_convexHull χ w cell)).mpr (h cell hc wrong hw)
+        (divisionProbePairOfLogits_mem_convexHull χ z cell)).mpr (h cell hc wrong hw)
     let d : ℂ := ⟨f (1, 0), f (Complex.I, 0)⟩
     refine ⟨d, f (0, 1), b, ?_, ?_⟩
     · intro q
       have hq := htokens q
       rw [divisionProbeCode, probeLinear_formula] at hq
       exact hq
-    · rw [divisionProbePair, probeLinear_formula] at hpositive
+    · rw [divisionProbePairOfLogits, probeLinear_formula] at hpositive
       rw [mul_sub, Complex.sub_re, Complex.sub_re, mul_sub]
       dsimp only [d]
       linarith only [hpositive]
+
+/-- The comparison-hull criterion specializes to the native forward pass. -/
+theorem division_affineRecovery_iff_avoids_comparisonHulls (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) :
+    HasDivisionAffineRecovery χ observed w ↔
+      ∀ cell ∉ observed, let correct := division97Label cell.1 (divisionDenominator cell.2)
+        ∀ wrong, wrong ≠ correct → divisionProbePair χ w cell ∉
+          comparisonHull (divisionProbeCode χ) correct wrong :=
+  division_affineLogitRecovery_iff_avoids_comparisonHulls χ observed
+    (fun a b => CapriNorm.logits w a (divisionDenominator b))
 
 example (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4) :
     HasDivisionAffineRecovery χ Finset.univ w := by

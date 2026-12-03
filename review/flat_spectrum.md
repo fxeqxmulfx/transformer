@@ -7696,6 +7696,36 @@ the signed certificates, and a positive held-out logit margin at one
 limit. Passing bounds on either exact seeded continuation remain open.
 [Lean phase radius and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryRadius.lean)
 
+#### A correct argmax can miss signed recovery
+
+Give every correct answer the same logit bonus and give the remaining
+answers logit zero. Choose the bonus so the softmax distribution is
+`997/1000` on the correct answer plus a uniform background of total
+mass `3/1000`. More precisely, the correct answer receives its share
+of that background as well. The nontrivial character sums to zero
+against the uniform background, so the phase table is exactly
+`(997/1000) K`, where `K` is the ideal division table.
+
+On either exact split, at most 4,656 entries contribute a squared
+error of at most `(3/1000)²` each. The observed matching shows that
+the phase table has the least nuclear norm among its completions.
+Every correct logit exceeds every competing logit by
+`log(1 + 96709/3)`.
+
+Now take a held-out equation whose answer is one. Each split has such
+an equation on the diagonal of its antipodal square. Its rotated real
+phase is `A = 997/1000` and the nonzero mass is
+`M = 96997/97000`. The neighboring cosine satisfies
+`c ≥ 399/400`, so `A < cM`. The signed apex coefficient
+`(A - cM)/(1 - c)` is negative. In particular, it cannot exceed the
+zero competitor's face coefficient `1 - M`.
+
+Thus the two spectral budgets and positive logit margin leave room for
+a failed signed comparison on each exact split. The construction
+specifies finite logits directly. The native conjecture still needs a
+bound on the signed errors of the continued network itself.
+[Lean exact-split example](../src/Transformer/Rotate90/CapriMicro/DivisionMarginSeparation.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
