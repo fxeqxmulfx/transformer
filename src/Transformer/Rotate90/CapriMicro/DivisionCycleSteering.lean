@@ -72,11 +72,10 @@ private theorem weights_eq_of_zero_tail {seed : UInt32} {rate : ℕ → ℝ}
     funext i
     simp [divisionAdamW_weight_succ hpath t i, hzero t ht]
 
-/-- In the native run of `review/flat_spectrum.md` (*The periodic sampler
-and a necessary AdamW limit equation*), an open neighborhood of a frozen
-phase step can be reached by a positive-rate prefix from the given state.
-The earlier rates and the jump rate are preserved exactly. -/
-theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
+/-- In the periodic sampler of `review/flat_spectrum.md`, the weights before
+and after a selected phase jump can be approximated jointly by a positive
+native prefix. The earlier rates and the jump rate are preserved exactly. -/
+theorem divisionContinuation_reaches_open_pair_of_frozen_phase {seed : UInt32}
     {oldRate : ℕ → ℝ} {old : ℕ → DivisionAdamWState}
     (hold : ∀ t, divisionAdamWContinuation oldRate t seed = some (old t))
     {anchor : ℕ} (hpositive : ∀ t < anchor, 0 < oldRate t)
@@ -86,12 +85,13 @@ theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
     (hgrad : ∀ b : List (Fin 9312), ContinuousAt
       (fun w => divisionBatchGradient CapriMini.epsilon w b) (old anchor).weights)
     (phase : ℕ) {jump : ℝ} (hjump : 0 < jump)
-    {S : Set (Weights 8 16 4)} (hS : IsOpen S)
-    (hmem : divisionFrozenPhaseStep (old anchor).weights p batch phase jump ∈ S) :
-    ∃ (rate : ℕ → ℝ) (next : DivisionAdamWState) (n : ℕ),
+    {S : Set (Weights 8 16 4 × Weights 8 16 4)} (hS : IsOpen S)
+    (hmem : ((old anchor).weights, divisionFrozenPhaseStep (old anchor).weights p batch phase jump) ∈ S) :
+    ∃ (rate : ℕ → ℝ) (before next : DivisionAdamWState) (n : ℕ),
       anchor ≤ n ∧ n % p = phase % p ∧
       (∀ t < anchor, rate t = oldRate t) ∧ rate n = jump ∧ (∀ t, 0 < rate t) ∧
-      divisionAdamWContinuation rate (n + 1) seed = some next ∧ next.weights ∈ S := by
+      divisionAdamWContinuation rate n seed = some before ∧
+      divisionAdamWContinuation rate (n + 1) seed = some next ∧ (before.weights, next.weights) ∈ S := by
   let frozenRate (t : ℕ) := if t < anchor then oldRate t else 0
   choose frozen hfrozen using fun t => divisionAdamWContinuation_total frozenRate t seed
   have hanchor : frozen anchor = old anchor :=
@@ -116,7 +116,8 @@ theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
     have hd := divisionContinuation_direction_tendsto_phase hfrozen hw hp hperiod hbatchFrozen
       (fun r _ => hgrad (batch r)) i phase
     exact tendsto_const_nhds.sub (hd.const_mul jump)
-  obtain ⟨cut, hcut⟩ := eventually_atTop.mp (hdest.eventually (hS.mem_nhds hmem))
+  have hpair := (tendsto_const_nhds (x := (old anchor).weights)).prodMk_nhds hdest
+  obtain ⟨cut, hcut⟩ := eventually_atTop.mp (hpair.eventually (hS.mem_nhds hmem))
   let k := max anchor cut
   let n := index k
   have hn : anchor ≤ n := by
@@ -152,18 +153,21 @@ theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
     · simp only [rates, ite_eq_right hta, ite_eq_right htn, ite_eq_left ht]
       exact continuousAt_id
     · simp only [rates, ite_eq_right hta, ite_eq_right htn, ite_eq_right ht, continuousAt_const]
-  have hcont : ContinuousAt (fun x => (state x (n + 1)).weights) 0 :=
+  have hcont (m : ℕ) (hm : m ≤ n + 1) : ContinuousAt (fun x => (state x m).weights) 0 :=
     (divisionAdamW_continuation_continuousAt_after hstate anchor
-      (fun x t ht => by simp only [rates, ite_eq_left ht]) (n + 1) (fun t _ => hrateCont t)
+      (fun x t ht => by simp only [rates, ite_eq_left ht]) m (fun t _ => hrateCont t)
       (fun t ht ha _ b _ => by
-        rw [hsame t (Nat.le_of_lt_succ ht), hweight t ha.le]
+        rw [hsame t (by omega), hweight t ha.le]
         exact hgrad b)).2.1
-  have hnear : ∀ᶠ x in 𝓝 (0 : ℝ), (state x (n + 1)).weights ∈ S :=
-    hcont.eventually_mem (hS.mem_nhds (hdestEq.symm ▸ hcut k (le_max_right _ _)))
+  have hnear : ∀ᶠ x in 𝓝 (0 : ℝ), ((state x n).weights, (state x (n + 1)).weights) ∈ S := by
+    apply ((hcont n (Nat.le_succ _)).prodMk (hcont _ le_rfl)).eventually_mem
+    apply hS.mem_nhds
+    rw [hsame n le_rfl, hweight n hn, hdestEq]
+    exact hcut k (le_max_right _ _)
   obtain ⟨radius, hr, hball⟩ := Metric.eventually_nhds_iff.mp hnear
   have hδ : 0 < radius / 2 := by positivity
-  refine ⟨rates (radius / 2), state (radius / 2) (n + 1), n, hn, hmod,
-    fun _ ht => ite_eq_left ht, hjumpRate _, ?_, hstate _ _, hball ?_⟩
+  refine ⟨rates (radius / 2), state (radius / 2) n, state (radius / 2) (n + 1), n, hn, hmod,
+    fun _ ht => ite_eq_left ht, hjumpRate _, ?_, hstate _ _, hstate _ _, hball ?_⟩
   · intro t
     by_cases hta : t < anchor
     · simpa only [rates, ite_eq_left hta] using hpositive t hta
@@ -175,21 +179,29 @@ theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
   · rw [Real.dist_eq, sub_zero, abs_of_pos hδ]
     linarith
 
-example (w : Weights 8 16 4) : ContinuousAt (fun v => divisionFrozenPhaseStep v 1 (fun _ => []) 0 1) w :=
-  continuousAt_divisionFrozenPhaseStep w 1 (fun _ => []) 0 1
-    (fun _ => continuousAt_divisionBatchGradient [] (by simp [divisionBatchNonzeroPreactivations]))
-
-example {oldRate : ℕ → ℝ} {old : ℕ → DivisionAdamWState}
-    (hold : ∀ t, divisionAdamWContinuation oldRate t 11 = some (old t))
+/-- In the native run of `review/flat_spectrum.md` (*The periodic sampler
+and a necessary AdamW limit equation*), an open neighborhood of a frozen
+phase step can be reached by a positive-rate prefix from the given state.
+The earlier rates and the jump rate are preserved exactly. -/
+theorem divisionContinuation_reaches_open_of_frozen_phase {seed : UInt32}
+    {oldRate : ℕ → ℝ} {old : ℕ → DivisionAdamWState}
+    (hold : ∀ t, divisionAdamWContinuation oldRate t seed = some (old t))
+    {anchor : ℕ} (hpositive : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)}
+    (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (old t) t).2) =ᶠ[atTop] batch)
     (hgrad : ∀ b : List (Fin 9312), ContinuousAt
-      (fun w => divisionBatchGradient CapriMini.epsilon w b) (old 0).weights) :
+      (fun w => divisionBatchGradient CapriMini.epsilon w b) (old anchor).weights)
+    (phase : ℕ) {jump : ℝ} (hjump : 0 < jump)
+    {S : Set (Weights 8 16 4)} (hS : IsOpen S)
+    (hmem : divisionFrozenPhaseStep (old anchor).weights p batch phase jump ∈ S) :
     ∃ (rate : ℕ → ℝ) (next : DivisionAdamWState) (n : ℕ),
-      rate n = 1 ∧ (∀ t, 0 < rate t) ∧ divisionAdamWContinuation rate (n + 1) 11 = some next := by
-  obtain ⟨p, batch, hp, hperiod, hbatch⟩ := divisionContinuation_batch_eventually_periodic hold
-  obtain ⟨rate, next, n, _, _, _, hjump, hpos, hnext, _⟩ :=
-    divisionContinuation_reaches_open_of_frozen_phase hold (anchor := 0)
-      (fun t ht => (Nat.not_lt_zero t ht).elim) hp hperiod hbatch hgrad 0
-      (show (0 : ℝ) < 1 from zero_lt_one) isOpen_univ (mem_univ _)
-  exact ⟨rate, next, n, hjump, hpos, hnext⟩
+      anchor ≤ n ∧ n % p = phase % p ∧
+      (∀ t < anchor, rate t = oldRate t) ∧ rate n = jump ∧ (∀ t, 0 < rate t) ∧
+      divisionAdamWContinuation rate (n + 1) seed = some next ∧ next.weights ∈ S := by
+  obtain ⟨rate, _, next, n, hn, hmod, hprefix, hrate, hpos, _, hnext, hS'⟩ :=
+    divisionContinuation_reaches_open_pair_of_frozen_phase hold hpositive hp hperiod hbatch
+      hgrad phase hjump (hS.preimage continuous_snd) hmem
+  exact ⟨rate, next, n, hn, hmod, hprefix, hrate, hpos, hnext, hS'⟩
 
 end Transformer.Rotate90.CapriMicro

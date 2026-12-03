@@ -7195,6 +7195,35 @@ direction for each seed.
 [Lean limits while the weights are large](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedBuffers.lean)
 [Lean continuation at the selected scale](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedReachability.lean)
 
+#### Composing selected-phase large updates
+
+For a seed and a fixed positive prefix, collect the weights of every checkpoint
+that can be reached by extending that prefix with finitely many positive rates.
+Call the closure of this set `K`. At `w ∈ K`, suppose the native batch gradients
+are continuous on an open neighborhood of `w`. For a phase `r` of the seed's
+eventual sampler period, write `T_r(w)` for the unit-rate update using the
+frozen periodic moments at `w`. The vector `v_r(w) = w − T_r(w)` contains both
+the adaptive term and native decay. If its zero-epsilon forward pass is regular
+on every operand pair, the entire line `{κ v_r(w) : κ ∈ ℝ}` belongs to `K`.
+
+First approximate `w` with a genuinely reached checkpoint. A finite wait with
+small positive rates can approximate both weights of a selected frozen jump,
+before and after the update. Their difference is the exact native direction at
+the pre-jump state. Its regularity persists under the approximation because the
+zero-epsilon conditions use strict inequalities along the stack. Replace the
+unit jump at that state by the large-rate window and the near-cancellation
+step. The resulting positive continuation can converge arbitrarily close to
+`κ v_r(w)`, so finite prefixes approach it too.
+
+This lets one apply several signed lines in succession, with a new scale and
+phase at each move. The sampler, both moments and clock are carried through the
+finite positive realization. Meeting an open passing region with any of these
+moves suffices for a single convergent native continuation. For seeds 17 and 11,
+it remains to show that the corresponding closure meets the passing region.
+[Lean phase selection](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteering.lean)
+[Lean regularity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRegularOpen.lean)
+[Lean closure rule](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRays.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in
