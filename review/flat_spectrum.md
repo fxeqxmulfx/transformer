@@ -6411,6 +6411,39 @@ division seed, the ball must contain a reached checkpoint and its
 center must meet the seed's limit bounds.
 [Lean signed Jacobian criterion](../src/Transformer/Grokking/AdamW/AveragedStepJacobian.lean)
 
+#### Differentiating the native cycle target
+
+The frozen second moment at one phase is a weighted sum of the squared
+gradients from one batch period. For memory parameter `β` and period
+length `p`, the gradient at offset `k` has weight
+`(1-β) β^(p-1-k) / (1-β^p)`, counting from the oldest to the newest.
+This follows by unrolling the recurrence for one period and setting
+its final buffer equal to its initial buffer. The first moment uses
+the same formula with its own memory parameter and unsquared gradients.
+
+Write `m` and `v` for the resulting first and second moments on one
+coordinate. The derivative of the adaptive direction has a numerator
+term and a denominator term. With `s = √v` and `v > 0`, they are
+`Dm/(s+ε)` and `-m Dv/(2s(s+ε)^2)`. Each term uses the derivatives
+of the original batches, including the gradient factor in the
+derivative of each square.
+
+What happens at `v = 0`? Since all the second-moment weights are
+positive, every gradient on that coordinate vanishes at the center.
+The first moment vanishes there too. To first order the denominator
+can be replaced by `ε`, because the first moment is already of first
+order and the change of the reciprocal denominator tends to zero. The
+derivative is therefore `Dm/ε` at such a coordinate.
+
+Average these derivatives with the same phase rates and decay
+coefficient as the native target to obtain the Jacobian used in the
+signed row test. Derivatives of the minibatch gradients need only be
+supplied for one period. They can also be taken in Capri-Initialization
+coordinates. The RMS epsilon in those coordinates is halved and the
+gradient derivative acquires the inverse square of the weight scale
+when transported to the original coordinates.
+[Lean derivative of the exact weighted cycle target](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobian.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
