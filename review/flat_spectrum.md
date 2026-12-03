@@ -7373,6 +7373,39 @@ trajectories.
 [Lean fixed-witness inward criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSupportedSpectralInward.lean)
 [Lean calibrated witnesses for seeds 11 and 17](../src/Transformer/Rotate90/CapriMicro/DivisionSeedCompletionWitness.lean)
 
+#### A finite feasibility test for controlled AdamW exits
+
+Fix the anchor, the window length and the signed exit scale κ.
+There is one positive control for each scale increment. Use two
+additional positive controls whose difference is the signed exit
+correction τ. The exact weight tangent is a linear map of these
+coordinates. Its minibatch terms come from the seed's scheduled
+batches, and its other terms come from weight decay and the
+retained AdamW buffers. The zero-inverse-rate reference fixes all
+these terms before the controls are chosen.
+
+Each linear inward test on the tangent gives a row of scores on the
+single-coordinate controls. A positive combination of the
+coordinates must have a strictly positive pairing with every row.
+For a compact collection of rows, this is possible exactly when
+their convex hull is disjoint from the coordinatewise nonpositive
+orthant. The separation argument first supplies nonnegative
+coordinates. Compactness gives a uniform positive slack, so a
+small common increase makes every coordinate positive and
+preserves all the strict inequalities. The resulting increments
+give positive native rates even when the signed correction is
+negative.
+
+When the rows certify the exact spectral inequalities and the
+signed support tests, their separation gives a finite native
+checkpoint in the strict region. The positive geometric tail then
+keeps both budgets and the held-out certificate at a common limit.
+Gate choices and any dual-face rows must still be established at
+a suitable center. No passing family of rows has been proved for
+the exact seed-11 or seed-17 continuation.
+[Lean finite control map](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlMap.lean)
+[Lean separation and native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlFeasibility.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint
