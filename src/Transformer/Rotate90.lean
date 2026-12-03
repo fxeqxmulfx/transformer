@@ -116,6 +116,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionWorstScoreDescent
 public import Transformer.Rotate90.CapriMicro.DivisionLimitViolations
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearSlope
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryDescent
+public import Transformer.Rotate90.CapriMicro.DivisionBoundedRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionAnchorNorm
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

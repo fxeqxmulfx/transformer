@@ -18,7 +18,8 @@ namespace Transformer.Rotate90.CapriMini
 
 open DyadicBounds
 
-private theorem uniform_lt (state offset : ℕ) : Reference.streamWord state offset >>> 40 < 2^24 := by
+/-- The shifted SplitMix64 word is a 24-bit integer. -/
+theorem initialUniformHighBits_lt (state offset : ℕ) : Reference.streamWord state offset >>> 40 < 2^24 := by
   let z := Reference.stateAfter state (offset + 1)
   let z₁ := (z ^^^ (z >>> 30)) * 0xBF58476D1CE4E5B9 % 2^64
   let z₂ := (z₁ ^^^ (z₁ >>> 27)) * 0x94D049BB133111EB % 2^64
@@ -104,7 +105,7 @@ theorem initialWeightBox_sound {pairs depth : ℕ+} {bits terms : ℕ} (hbits : 
     (initialWeightBox bits terms seed i).Holds (Paired.initialWeights pairs depth seed i) := by
   have hprecise : 24 ≤ bits + initialWeightGuardBits := by omega
   have hr := radiusBounds_total (bits + initialWeightGuardBits) (terms + initialWeightGuardBits) _ hprecise
-    (uniform_lt (Reference.weightSeed seed) (2 * (Paired.coordinateOffset i / 2)))
+    (initialUniformHighBits_lt (Reference.weightSeed seed) (2 * (Paired.coordinateOffset i / 2)))
   let radius := seededRadiusBounds (bits + initialWeightGuardBits) (terms + initialWeightGuardBits)
     seed (Paired.coordinateOffset i)
   change radius.isSome = true at hr

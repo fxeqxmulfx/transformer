@@ -39,22 +39,21 @@ theorem continuous_divisionWorstViolation {I : Type*} [Fintype I] [Nonempty I]
     Continuous (divisionWorstViolation violation) :=
   Continuous.finset_sup'_apply univ_nonempty (fun i _ => hcont i)
 
-/-- Negative right derivatives for the maximal scores along a mixed
-phase path give a strictly smaller maximum. The slopes need only
-exist along this path. -/
-theorem divisionFrozenPhasePath_exists_worst_lt_of_mixed_right_slopes
-    {R : Set (Weights 8 16 4)} (hR : IsOpen R)
-    {w : Weights 8 16 4} (hw : w ∈ R) {p : ℕ} (batch : ℕ → List (Fin 9312))
+/-- The maximum decreases for all sufficiently small positive scales
+of a mixture with negative right slopes for its maximal scores. -/
+theorem eventually_divisionMixedPhaseWeights_worst_lt_of_mixed_right_slopes
+    (w : Weights 8 16 4) {p : ℕ} (batch : ℕ → List (Fin 9312))
     (hgrad : ∀ b : List (Fin 9312), ContinuousAt
       (fun v => divisionBatchGradient CapriMini.epsilon v b) w)
     {I : Type*} [Fintype I] [Nonempty I] (violation : I → Weights 8 16 4 → ℝ)
     (hcont : ∀ i, ContinuousAt (violation i) w)
-    (plan : List (Fin p × ℝ)) (hplan : ∀ step ∈ plan, 0 < step.2)
+    (plan : List (Fin p × ℝ))
     (hslope : ∀ i, violation i w = divisionWorstViolation violation w →
       ∃ d < 0, HasDerivWithinAt (fun t => violation i (divisionMixedPhaseWeights w batch plan t))
         d (Ioi 0) 0) :
-    ∃ v, DivisionFrozenPhasePath R p batch w v ∧
-      divisionWorstViolation violation v < divisionWorstViolation violation w := by
+    ∀ᶠ t in 𝓝[>] (0 : ℝ),
+      divisionWorstViolation violation (divisionMixedPhaseWeights w batch plan t) <
+        divisionWorstViolation violation w := by
   let path := divisionMixedPhaseWeights w batch plan
   let u := divisionMixedPhaseVelocity w batch plan
   let top := divisionWorstViolation violation w
@@ -74,10 +73,30 @@ theorem divisionFrozenPhasePath_exists_worst_lt_of_mixed_right_slopes
       have hi : ContinuousAt (violation i) (path 0) := h0.symm ▸ hcont i
       exact (hi.continuousWithinAt.comp huv.continuousWithinAt (mapsTo_univ _ _)).tendsto
         |>.eventually_lt_const hlt
+  exact hall.mono fun _ ht => (Finset.sup'_lt_iff _).mpr fun i _ => ht i
+
+/-- Negative right derivatives for the maximal scores along a mixed
+phase path give a strictly smaller maximum. The slopes need only
+exist along this path. -/
+theorem divisionFrozenPhasePath_exists_worst_lt_of_mixed_right_slopes
+    {R : Set (Weights 8 16 4)} (hR : IsOpen R)
+    {w : Weights 8 16 4} (hw : w ∈ R) {p : ℕ} (batch : ℕ → List (Fin 9312))
+    (hgrad : ∀ b : List (Fin 9312), ContinuousAt
+      (fun v => divisionBatchGradient CapriMini.epsilon v b) w)
+    {I : Type*} [Fintype I] [Nonempty I] (violation : I → Weights 8 16 4 → ℝ)
+    (hcont : ∀ i, ContinuousAt (violation i) w)
+    (plan : List (Fin p × ℝ)) (hplan : ∀ step ∈ plan, 0 < step.2)
+    (hslope : ∀ i, violation i w = divisionWorstViolation violation w →
+      ∃ d < 0, HasDerivWithinAt (fun t => violation i (divisionMixedPhaseWeights w batch plan t))
+        d (Ioi 0) 0) :
+    ∃ v, DivisionFrozenPhasePath R p batch w v ∧
+      divisionWorstViolation violation v < divisionWorstViolation violation w := by
   have hpath := eventually_divisionFrozenPhasePath_mixed hR hw batch plan hplan hgrad
+  have hlt := eventually_divisionMixedPhaseWeights_worst_lt_of_mixed_right_slopes
+    w batch hgrad violation hcont plan hslope
   let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
-  obtain ⟨t, ht, hs⟩ := (hpath.and hall).exists
-  exact ⟨path t, ht, (Finset.sup'_lt_iff _).mpr fun i _ => hs i⟩
+  obtain ⟨t, ht, hs⟩ := (hpath.and hlt).exists
+  exact ⟨divisionMixedPhaseWeights w batch plan t, ht, hs⟩
 
 /-- The linear dual feasibility test supplies descending right slopes
 when the maximal scores are differentiable. -/

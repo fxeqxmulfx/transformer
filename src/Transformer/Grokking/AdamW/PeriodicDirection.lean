@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Grokking.AdamW.PeriodicMoments
+public import Transformer.Grokking.AdamW.SquareDirection
 public import Mathlib.Analysis.Asymptotics.SpecificAsymptotics
 
 /-!
@@ -52,6 +53,24 @@ theorem direction_tendsto_phase (b₁ b₂ epsilon : ℝ) (period : ℕ)
     (add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) he).ne'
   simpa only [Pi.div_def, Function.comp_apply, ← Nat.add_assoc, periodicDirection] using
     hmc.div (hvc.sqrt.add_const epsilon) hden
+
+/-- The original direction bound passes to every phase of any periodic
+gradient stream. Source: `review/flat_spectrum.md`, *A bounded region for phase descent*. -/
+theorem periodic_original_direction_ceiling (epsilon : ℝ) (he : 0 < epsilon)
+    {p : ℕ} (hp : 0 < p) (g : ℕ → ℝ) (hper : Function.Periodic g p) (r : ℕ) :
+    |periodicDirection (9 / 10) (49 / 50) epsilon p g r| ≤ (17 / 10 : ℝ) := by
+  have hd := direction_tendsto_phase (9 / 10) (49 / 50) epsilon p 0 0 (fun t => t + 1) g g hp
+    (by norm_num) (by norm_num) he (tendsto_add_atTop_nat 1) hper
+    (by simp only [sub_self]; exact tendsto_const_nhds)
+    (by simp only [sub_self]; exact tendsto_const_nhds) r
+  have hdir : Tendsto (fun n => historyDirection (9 / 10) (49 / 50) epsilon g (n * p + r + 1))
+      atTop (𝓝 (periodicDirection (9 / 10) (49 / 50) epsilon p g r)) := hd
+  exact le_of_tendsto hdir.abs <| Eventually.of_forall fun n =>
+    (native_original_direction_ceiling epsilon g (n * p + r + 1) he (Nat.succ_pos _)).le
+
+example :
+    |periodicDirection (9 / 10) (49 / 50) 1 1 (fun _ => 2) 0| ≤ (17 / 10 : ℝ) :=
+  periodic_original_direction_ceiling 1 zero_lt_one zero_lt_one (fun _ => 2) (fun _ => rfl) 0
 
 private theorem sum_mul_blocks (f : ℕ → ℝ) (p n : ℕ) :
     (∑ k ∈ range (n * p), f k) = ∑ b ∈ range n, ∑ r ∈ range p, f (b * p + r) := by

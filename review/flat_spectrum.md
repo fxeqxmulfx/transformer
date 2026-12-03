@@ -7428,6 +7428,39 @@ reachable sets remains open.
 [Lean right slopes and tied witnesses](../src/Transformer/Rotate90/CapriMicro/DivisionRecoverySlope.lean)
 [Lean compact descent for the exact tests](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryDescent.lean)
 
+#### A bounded region for phase descent
+
+How large a weight vector can a short phase mixture reach? Start with
+the adaptive part of a frozen phase. Its direction is the limit of
+the corrected scalar directions on a periodic repetition of the
+same gradients. The native ceiling of `1.7` holds at every finite
+update, so it also bounds each coordinate of the frozen direction.
+After a phase step of size `η` between zero and 100, the weight norm
+is at most `(1 - η/100) ‖w‖ + η · 1.7`. This is a convex
+combination of the old norm and 170. Small positive mixtures thus
+preserve any closed weight ball of radius at least 170.
+
+The box of radius 170 includes the exact checkpoint for either seed.
+The Box–Muller uniform has 24 bits, so the argument of its logarithm
+is at least `2⁻²⁴`. The initializer's absolute coordinate values
+are bounded by seven. The original schedule has nonnegative rates
+at most one, and the native scalar bound preserves the box of
+radius 170 with its actual buffers and clock. This includes update
+2,000 without evaluating the checkpoint.
+
+Intersect the reachable closure and starting score sublevel with the
+closed weight ball. A sufficiently small descending phase mixture
+stays inside the ball, so the compact minimization argument applies
+there. With a radius score set to `‖w‖ - 171` in that ball, it is
+strictly negative whenever a slope test is needed. Only the two
+spectral scores and the held-out scores can be maximal at a bad point.
+Use the native logit gaps for the first limit goal and the signed odds
+tests for the second. The remaining descent condition concerns the
+actual phase mixtures within the bounded reachable set.
+[Lean phase norm bound](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseNorm.lean)
+[Lean exact seeded checkpoint bound](../src/Transformer/Rotate90/CapriMicro/DivisionAnchorNorm.lean)
+[Lean bounded continuation criteria](../src/Transformer/Rotate90/CapriMicro/DivisionBoundedRecovery.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at

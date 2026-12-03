@@ -46,6 +46,37 @@ theorem DivisionFrozenPhasePath.mem_closure_of_mem_closure
     change DivisionFrozenPhasePath R p batch start (next x)
     exact .step hxPath hx.2 phase hjump
 
+/-- A compact reference region suffices if each descending phase
+path can end in it. The reachable closure itself may be unbounded. -/
+theorem divisionFrozenPhasePath_exists_of_compact_descent_within
+    {R : Set (Weights 8 16 4)} (hR : IsOpen R) {p : ℕ} {batch : ℕ → List (Fin 9312)}
+    (hgrad : ∀ w ∈ R, ∀ b : List (Fin 9312), ContinuousAt
+      (fun v => divisionBatchGradient CapriMini.epsilon v b) w)
+    (start : Weights 8 16 4) (defect : Weights 8 16 4 → ℝ) (hdefect : Continuous defect)
+    {domain : Set (Weights 8 16 4)} (hstart : start ∈ domain)
+    (hcompact : IsCompact (domain ∩ {w | defect w ≤ defect start}))
+    (hdescent : ∀ w ∈ closure {v | DivisionFrozenPhasePath R p batch start v},
+      w ∈ domain → 0 ≤ defect w → defect w ≤ defect start →
+      ∃ v, DivisionFrozenPhasePath R p batch w v ∧ v ∈ domain ∧ defect v < defect w) :
+    ∃ v, DivisionFrozenPhasePath R p batch start v ∧ defect v < 0 := by
+  let paths := {v | DivisionFrozenPhasePath R p batch start v}
+  let K := (domain ∩ {w | defect w ≤ defect start}) ∩ closure paths
+  have hstart : start ∈ K := by
+    refine ⟨⟨hstart, ?_⟩, subset_closure (DivisionFrozenPhasePath.refl start)⟩
+    change defect start ≤ defect start
+    exact le_rfl
+  have hK : IsCompact K := hcompact.inter_right isClosed_closure
+  obtain ⟨w, hw, hmin⟩ := hK.exists_isMinOn ⟨start, hstart⟩ hdefect.continuousOn
+  have hneg : defect w < 0 := by
+    by_contra! hn
+    obtain ⟨v, hv, hdom, hlt⟩ := hdescent w hw.2 hw.1.1 hn hw.1.2
+    have hvK : v ∈ K := ⟨⟨hdom, hlt.le.trans hw.1.2⟩, hv.mem_closure_of_mem_closure hR hgrad hw.2⟩
+    exact not_lt_of_ge (hmin hvK) hlt
+  have hnear : {v | defect v < 0} ∈ 𝓝 w :=
+    hdefect.continuousAt.preimage_mem_nhds (Iio_mem_nhds hneg)
+  obtain ⟨v, hv, hpath⟩ := mem_closure_iff_nhds.mp hw.2 _ hnear
+  exact ⟨v, hpath, hv⟩
+
 /-- If the points with nonnegative defect in the reachable closure
 and compact starting sublevel have strictly descending phase paths,
 a finite phase path from the start attains negative defect. -/
@@ -59,23 +90,11 @@ theorem divisionFrozenPhasePath_exists_of_compact_descent
       0 ≤ defect w → defect w ≤ defect start →
       ∃ v, DivisionFrozenPhasePath R p batch w v ∧ defect v < defect w) :
     ∃ v, DivisionFrozenPhasePath R p batch start v ∧ defect v < 0 := by
-  let paths := {v | DivisionFrozenPhasePath R p batch start v}
-  let K := {w | defect w ≤ defect start} ∩ closure paths
-  have hstart : start ∈ K := by
-    refine ⟨?_, subset_closure (DivisionFrozenPhasePath.refl start)⟩
-    change defect start ≤ defect start
-    exact le_rfl
-  have hK : IsCompact K := hcompact.inter_right isClosed_closure
-  obtain ⟨w, hw, hmin⟩ := hK.exists_isMinOn ⟨start, hstart⟩ hdefect.continuousOn
-  have hneg : defect w < 0 := by
-    by_contra! hn
-    obtain ⟨v, hv, hlt⟩ := hdescent w hw.2 hn hw.1
-    have hvK : v ∈ K := ⟨hlt.le.trans hw.1, hv.mem_closure_of_mem_closure hR hgrad hw.2⟩
-    exact not_lt_of_ge (hmin hvK) hlt
-  have hnear : {v | defect v < 0} ∈ 𝓝 w :=
-    hdefect.continuousAt.preimage_mem_nhds (Iio_mem_nhds hneg)
-  obtain ⟨v, hv, hpath⟩ := mem_closure_iff_nhds.mp hw.2 _ hnear
-  exact ⟨v, hpath, hv⟩
+  refine divisionFrozenPhasePath_exists_of_compact_descent_within hR hgrad start defect hdefect
+    (mem_univ start) (by simpa only [univ_inter] using hcompact) ?_
+  intro w hw _ hbad hlevel
+  obtain ⟨v, hv, hlt⟩ := hdescent w hw hbad hlevel
+  exact ⟨v, hv, mem_univ v, hlt⟩
 
 /-- Compact defect descent from a reached seed state gives one positive
 native continuation into the negative-defect region. -/
