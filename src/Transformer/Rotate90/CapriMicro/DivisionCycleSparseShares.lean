@@ -89,6 +89,42 @@ theorem divisionCycleWeightedTargetAt_exists_positive_mix (anchor : ℕ) {p : �
 /-- A sparse profile with strict balance clearance and pairwise
 contraction admits a native positive-rate realization. A uniform
 phase share chosen small enough keeps the same limit ball. -/
+theorem divisionContinuation_exists_weighted_tail_of_sparse_target_in_candidate_ball
+    {seed : UInt32} {oldRate : ℕ → ℝ} {baseline : ℕ → DivisionAdamWState}
+    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
+    (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (baseline t) t).2) =ᶠ[atTop] batch)
+    (sparse : ℕ → ℝ) (hnonneg : ∀ r < p, 0 ≤ sparse r) (hsum : (∑ r ∈ range p, sparse r) = 1)
+    (candidate : Weights 8 16 4) {R displacement q cap : ℝ}
+    (hq : 0 ≤ q) (hq' : q < 1) (hcap : 0 < cap)
+    (hdefect : dist (divisionCycleWeightedTargetAt anchor p batch sparse candidate) candidate <
+      (1 - q) * displacement)
+    (hstart : dist (baseline anchor).weights candidate < R) (hdisplacement : displacement < R)
+    (hgate : ∀ w ∈ Metric.closedBall candidate R, ∀ t < p, divisionBatchNonzeroPreactivations w (batch t))
+    (hcontract : AveragedStepPairwiseContracts (divisionCycleWeightedTargetAt anchor p batch sparse)
+      (Metric.closedBall candidate R) q cap) :
+    ∃ (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState) (z : Weights 8 16 4),
+      (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
+      (∀ t ≤ anchor, s t = baseline t) ∧
+      Tendsto (fun t => (s t).weights) atTop (𝓝 z) ∧ z ∈ Metric.closedBall candidate displacement := by
+  let uniform (_ : ℕ) : ℝ := (p : ℝ)⁻¹
+  obtain ⟨L, hL, hlip⟩ := divisionCycleWeightedTargetAt_exists_lipschitz
+    (anchor := anchor) (effective := uniform) hp hperiod candidate R hgate
+  obtain ⟨ε, he, hqMix, hqMix', hdef, hmix⟩ := hcontract.exists_pos_mix hlip hq hq' hL hdefect
+  obtain ⟨effective, heper, hepos, heq⟩ :=
+    divisionCycleWeightedTargetAt_exists_positive_mix anchor hp batch sparse hnonneg hsum he
+  have hmaps := funext heq
+  rw [← hmaps] at hmix
+  obtain ⟨rate, s, z, hbeforeRate, hr, hz, hrun, hsame, hlim, _, hznear⟩ :=
+    divisionContinuation_exists_weighted_tail_in_candidate_ball hbaseline anchor hbefore
+      hp effective heper hepos batch hperiod hbatch candidate hqMix hqMix' (lt_min hcap zero_lt_one)
+      (by rw [heq]; exact hdef) hstart hdisplacement
+      (fun t ht w hw => (continuousAt_divisionBatchGradient _ (hgate w hw t ht)).continuousWithinAt) hmix
+  exact ⟨rate, s, z, hbeforeRate, hr, hz, hrun, hsame, hlim, hznear⟩
+
+/-- The original sparse-share entry test implies both candidate-ball bounds. -/
 theorem divisionContinuation_exists_weighted_tail_of_sparse_cycle_target
     {seed : UInt32} {oldRate : ℕ → ℝ} {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
@@ -109,20 +145,12 @@ theorem divisionContinuation_exists_weighted_tail_of_sparse_cycle_target
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
       (∀ t ≤ anchor, s t = baseline t) ∧
       Tendsto (fun t => (s t).weights) atTop (𝓝 z) ∧ z ∈ Metric.closedBall candidate displacement := by
-  let uniform (_ : ℕ) : ℝ := (p : ℝ)⁻¹
-  obtain ⟨L, hL, hlip⟩ := divisionCycleWeightedTargetAt_exists_lipschitz
-    (anchor := anchor) (effective := uniform) hp hperiod candidate R hgate
-  obtain ⟨ε, he, hqMix, hqMix', hdef, hmix⟩ := hcontract.exists_pos_mix hlip hq hq' hL hdefect
-  obtain ⟨effective, heper, hepos, heq⟩ :=
-    divisionCycleWeightedTargetAt_exists_positive_mix anchor hp batch sparse hnonneg hsum he
-  have hmaps := funext heq
-  rw [← hmaps] at hmix
-  obtain ⟨rate, s, z, hbeforeRate, hr, hz, hrun, hsame, hlim, _, hznear⟩ :=
-    divisionContinuation_exists_weighted_tail_of_approximate_cycle_fixedPoint hbaseline anchor hbefore
-      hp effective heper hepos batch hperiod hbatch candidate hqMix hqMix' (lt_min hcap zero_lt_one)
-      (by rw [heq]; exact hdef) hstart
-      (fun t ht w hw => (continuousAt_divisionBatchGradient _ (hgate w hw t ht)).continuousWithinAt) hmix
-  exact ⟨rate, s, z, hbeforeRate, hr, hz, hrun, hsame, hlim, hznear⟩
+  have hd : 0 ≤ displacement := nonneg_of_mul_nonneg_right
+    (dist_nonneg.trans hdefect.le) (sub_pos.mpr hq')
+  exact divisionContinuation_exists_weighted_tail_of_sparse_target_in_candidate_ball hbaseline anchor hbefore
+    hp batch hperiod hbatch sparse hnonneg hsum candidate hq hq' hcap hdefect
+    (by linarith only [hstart, hd])
+    (by linarith only [hstart, hd, dist_nonneg (x := (baseline anchor).weights) (y := candidate)]) hgate hcontract
 
 example :
     ∃ eff : ℕ → ℝ, Function.Periodic eff 2 ∧ (∀ t, 0 < eff t) ∧

@@ -6513,16 +6513,20 @@ point of `F`. Its distance from `c` is at most `d/(1-q)`, since the
 gain cancels between the initial movement and the contraction rate.
 [Lean fixed point and displacement bound](../src/Transformer/Grokking/AdamW/AveragedStepFixedPoint.lean)
 
-Write `δ` for any upper bound on this displacement. The native tail
-construction can center its two tracking balls at the exact fixed
-point if the reached checkpoint has distance less than `R-2δ`
-from the candidate. One `δ` accounts for the checkpoint's distance
-to the fixed point, and the other keeps the padded ball inside the
-original gradient region. The two spectral budgets and the recovery
-bounds can be verified on the smaller ball of radius `δ` around the
-candidate. The native construction preserves the seed's retained
-moments and minibatch phases while converging to a point in that
-smaller ball.
+Write `δ` for any upper bound on this displacement. Suppose the
+reached checkpoint's distance from `c` and the bound `δ` are both
+strictly below `R`. Choose an inner radius `r` between their maximum
+and `R`. After warming the retained buffers, bound the tracking
+error by `e` per unit of block gain. The boundary estimate around
+`c` is then `(1-a(1-q))r + a(d+e)`. Since `d ≤ (1-q)δ`, there is
+room to make `d+e < (1-q)r`.
+
+The block boundaries stay in the inner ball and within-period
+movement fits inside the original ball of radius `R`. On that
+region the same pairwise estimate provides attraction to the exact
+fixed point. The limit lies in the smaller ball of radius `δ`,
+where the two spectral budgets and the recovery bounds can be
+checked. Every update uses the seed's original sampler and buffers.
 [Lean continuation from an approximate balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFixedPoint.lean)
 
 #### Keeping every phase rate positive
@@ -6611,6 +6615,13 @@ allowance per row. If the finite-window rows have that much
 strict slack, the exact target has a contracting neighborhood
 at the candidate.
 [Lean finite-window Jacobian error and contraction criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowJacobian.lean)
+
+If these window row inequalities hold throughout a chosen ball,
+they certify contraction on that same ball. The window target at
+the candidate gives an upper bound on its balance defect after
+adding the direction error. Together with the two radius bounds,
+these estimates give the positive-rate continuation directly.
+[Lean native continuation from finite-window bounds](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowBasin.lean)
 
 #### Rank-one recovery certificate at an AdamW limit
 

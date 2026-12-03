@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMicro.DivisionCycleWarmup
+public import Transformer.Rotate90.CapriMicro.DivisionCycleDefectBasin
 
 /-!
 # Entry into a contracting native cycle from a nearby checkpoint
@@ -18,38 +18,7 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Grokking.AdamW
 open scoped Topology
 
-private theorem exists_buffer_tolerance (B budget : ℝ) (hbudget : 0 < budget) :
-    ∃ tolerance : ℝ, 0 < tolerance ∧ ∃ cut : ℕ, ∀ t ≥ cut,
-      100 * divisionCycleDirectionError B ((98 / 100 : ℝ) ^ (2001 + t)) tolerance tolerance < budget := by
-  let error (e : ℝ) := 100 * divisionCycleDirectionError B 0 e e
-  have herror : ContinuousAt error 0 := by
-    unfold error divisionCycleDirectionError
-    fun_prop
-  have hzero : error 0 < budget := by
-    simpa only [error, divisionCycleDirectionError, zero_mul, zero_add, sub_zero, zero_div,
-      Real.sqrt_zero, mul_zero] using hbudget
-  obtain ⟨δ, hδ, hnear⟩ := Metric.eventually_nhds_iff.mp
-    (herror.eventually_lt continuousAt_const hzero)
-  let e := δ / 2
-  have he : 0 < e := div_pos hδ (by norm_num)
-  have he' : dist e 0 < δ := by
-    rw [Real.dist_eq, sub_zero, abs_of_pos he]
-    dsimp only [e]
-    linarith only [hδ]
-  let capError (b : ℝ) := 100 * divisionCycleDirectionError B b e e
-  have hc : ContinuousAt capError 0 := by
-    unfold capError divisionCycleDirectionError
-    fun_prop (disch := norm_num)
-  have htime : Tendsto (fun t : ℕ => 2001 + t) atTop atTop :=
-    (tendsto_add_atTop_nat 2001).congr (fun t => Nat.add_comm t 2001)
-  have hbias : Tendsto (fun t : ℕ => (98 / 100 : ℝ) ^ (2001 + t)) atTop (𝓝 0) :=
-    (tendsto_pow_atTop_nhds_zero_of_lt_one (by norm_num) (by norm_num)).comp htime
-  exact ⟨e, he, eventually_atTop.mp ((hc.tendsto.comp hbias).eventually_lt_const (hnear he'))⟩
-
-/-- From any reached interior checkpoint, there is a strictly positive
-vanishing continuation that converges to the center of a contracting
-cycle. The preperiod and buffer warm-up are realized by actual scheduled
-updates, with arbitrarily small rates for the finite waits. -/
+/-- The fixed-point-centered basin uses zero balance defect. -/
 theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_averaged_step {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
@@ -72,52 +41,11 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_averaged
       (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
       (∀ t ≤ anchor, s t = baseline t) ∧
-      Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
-  have hrad : 0 < radius := dist_nonneg.trans_lt hstart
-  obtain ⟨tolerance, htol, clockCut, hclear⟩ :=
-    exists_buffer_tolerance B ((1 - q) * radius) (mul_pos (sub_pos.mpr hq') hrad)
-  obtain ⟨cut, hcut⟩ := eventually_atTop.mp hbatch
-  let late := anchor + cut * p
-  obtain ⟨lateRate, lateState, hlRate, hlPos, hlPath, hlState, hlNear⟩ :=
-    divisionContinuation_exists_near_at hbaseline anchor (cut * p) hbefore center hstart
-  have hlate : anchor ≤ late := Nat.le_add_right _ _
-  have hcycle : cut ≤ late := (Nat.le_mul_of_pos_right cut hp).trans (Nat.le_add_left _ _)
-  have hbatchLate (t : ℕ) (ht : late ≤ t) : (divisionContinuationSample (lateState t) t).2 = batch t :=
-    (congrArg Prod.snd (divisionContinuation_sampler_independent hlPath hbaseline t).2.2).trans
-      (hcut t (hcycle.trans ht))
-  have hsubset : Metric.closedBall center radius ⊆ Metric.closedBall center (radius + padding) :=
-    Metric.closedBall_subset_closedBall (le_add_of_nonneg_right hpadding.le)
-  obtain ⟨cycles, warmRate, warmState, hcycles, hwRate, hwPos, hwPath, hwState, hwNear, hwBuffers⟩ :=
-    divisionContinuation_exists_warmed_cycle_entry_of_modulus hlPath late clockCut (fun t _ => hlPos t)
-      hp batch hbatchLate center htol modulus hmod hlNear
-      (fun i t w hw => hB i t w (hsubset hw))
-      (fun i t w v hw hv => hL i t w v (hsubset hw) (hsubset hv))
-  let entry := late + cycles * p
-  have hentry : late ≤ entry := Nat.le_add_right _ _
-  have hclock : clockCut ≤ entry :=
-    (hcycles.trans (Nat.le_mul_of_pos_right cycles hp)).trans (Nat.le_add_left _ _)
-  have hbatchWarm (t : ℕ) (ht : entry ≤ t) : (divisionContinuationSample (warmState t) t).2 = batch t :=
-    (congrArg Prod.snd (divisionContinuation_sampler_independent hwPath hlPath t).2.2).trans
-      (hbatchLate t (hentry.trans ht))
-  have hphase : entry = anchor + (cut + cycles) * p := by
-    dsimp only [entry, late]
-    rw [Nat.add_mul, Nat.add_assoc]
-  have hc : AveragedStepContracts (divisionCycleWeightedTargetAt entry p batch effective)
-      center (Metric.closedBall center (radius + padding)) q maxGain := by
-    intro w hw a ha
-    rw [hphase, divisionCycleWeightedTargetAt_add_mul anchor (cut + cycles) p hp hperiod]
-    exact hcontract w hw a ha
-  obtain ⟨rate, s, hrate, hpos, hzero, hs, hsame, _, hlim⟩ :=
-    divisionContinuation_exists_weighted_tail_of_averaged_step_entry hwPath entry (fun t _ => hwPos t)
-      hp effective herate hepos batch hperiod hbatchWarm center hpadding modulus hmod hq hq' hmaxGain
-      htol htol hwNear.le hwBuffers (hclear entry hclock) hB hL hc
-  refine ⟨rate, s, ?_, hpos, hzero, hs, ?_, hlim⟩
-  · intro t ht
-    exact (hrate t (ht.trans_le (hlate.trans hentry))).trans
-      ((hwRate t (ht.trans_le hlate)).trans (hlRate t ht))
-  · intro t ht
-    exact (hsame t (ht.trans (hlate.trans hentry))).trans
-      ((hwState t (ht.trans hlate)).trans (hlState t ht))
+      Tendsto (fun t => (s t).weights) atTop (𝓝 center) :=
+  divisionContinuation_exists_weighted_tail_of_near_checkpoint_with_defect hbaseline anchor hbefore
+    hp effective herate hepos batch hperiod hbatch center center hpadding modulus hmod hq hq' hmaxGain
+    hstart (mul_pos (sub_pos.mpr hq') (dist_nonneg.trans_lt hstart))
+    hB hL hcontract.with_zero_defect hcontract
 
 /-- The nearby-checkpoint theorem for a contractive target map and a general
 gradient modulus. -/

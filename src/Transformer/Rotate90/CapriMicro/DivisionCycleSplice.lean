@@ -1,7 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMicro.DivisionCycleTrapping
-public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence
+public import Transformer.Rotate90.CapriMicro.DivisionCycleDefectSplice
 
 /-!
 # A contracting tail after a reached native checkpoint
@@ -16,39 +15,7 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Finset Grokking.AdamW
 open scoped Topology
 
-/-- Replace only the rates at and after the entry checkpoint. The
-optimizer state agrees with the original continuation up to entry. -/
-theorem divisionContinuation_periodic_splice {seed : UInt32} {oldRate : ℕ → ℝ}
-    {baseline : ℕ → DivisionAdamWState}
-    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
-    (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t) {initial : ℝ} (hi : 0 < initial)
-    {p : ℕ} (hp : 0 < p) {effective : ℕ → ℝ} (herate : Function.Periodic effective p)
-    (hepos : ∀ t, 0 < effective t) :
-    let native (t : ℕ) := if t < anchor then oldRate t else divisionNativeRate initial effective (t - anchor)
-    ∃ s : ℕ → DivisionAdamWState,
-      (∀ t, divisionAdamWContinuation native t seed = some (s t)) ∧
-      (∀ t ≤ anchor, s t = baseline t) ∧
-      (∀ t, native (anchor + t) = divisionNativeRate initial effective t) ∧
-      (∀ t, 0 < native t) ∧ Tendsto native atTop (𝓝 0) := by
-  let native (t : ℕ) := if t < anchor then oldRate t else divisionNativeRate initial effective (t - anchor)
-  choose s hs using fun t => divisionAdamWContinuation_total native t seed
-  have ht (t : ℕ) : native (anchor + t) = divisionNativeRate initial effective t := by simp [native]
-  refine ⟨s, hs, ?_, ht, ?_, ?_⟩
-  · intro t hle
-    apply Option.some.inj
-    rw [← hs t, divisionAdamWContinuation_eq_of_rates t
-      (fun k hk => ite_eq_left (hk.trans_le hle)) seed, hbaseline]
-  · intro t
-    dsimp only [native]
-    split
-    · exact hbefore t ‹t < anchor›
-    · exact (divisionNativeRate_pos_lt hi hepos _).1
-  · apply (tendsto_add_atTop_iff_nat anchor).mp
-    exact (divisionNativeRate_periodic hi hp herate hepos).2.congr
-      (fun t => (ht t).symm.trans (congrArg native (Nat.add_comm anchor t)))
-
-/-- Strict buffer clearance gives a positive tail that inherits the baseline
-batches and converges under small-step contraction. -/
+/-- The fixed-point-centered splice has zero balance defect. -/
 theorem divisionContinuation_exists_weighted_tail_of_averaged_step_entry {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
@@ -76,53 +43,10 @@ theorem divisionContinuation_exists_weighted_tail_of_averaged_step_entry {seed :
       (∀ t, divisionAdamWContinuation native t seed = some (s t)) ∧
       (∀ t ≤ anchor, s t = baseline t) ∧
       (∀ t ≥ anchor, (s t).weights ∈ Metric.closedBall center (radius + padding)) ∧
-      Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
-  let cap := (98 / 100 : ℝ) ^ (2001 + anchor)
-  obtain ⟨step, hstep, hpad, hm, hv, herr⟩ :=
-    divisionCycle_exists_small_entry_step p B cap modulus hmod hem hev hpadding hclear
-  let M := ∑ r ∈ range p, effective r
-  let C := max ‖(baseline anchor).weights‖ (170 : ℝ) / 100 + 17 / 10
-  have hM : 0 < M := sum_pos (fun r _ => hepos r) (nonempty_range_iff.mpr hp.ne')
-  have hC : 0 < C := by
-    have hmax : 0 ≤ max ‖(baseline anchor).weights‖ (170 : ℝ) := (norm_nonneg _).trans (le_max_left _ _)
-    dsimp only [C]
-    positivity
-  let a := min (min 1 (step / C)) (100 * maxGain)
-  have ha : 0 < a := lt_min (lt_min zero_lt_one (div_pos hstep hC)) (by positivity)
-  let initial := a / M
-  have hi : 0 < initial := div_pos ha hM
-  let native (t : ℕ) := if t < anchor then oldRate t else divisionNativeRate initial effective (t - anchor)
-  obtain ⟨s, hs, hsame, htail, hpos, hzero⟩ :=
-    divisionContinuation_periodic_splice hbaseline anchor hbefore hi hp herate hepos
-  have hentry : s anchor = baseline anchor := hsame anchor le_rfl
-  have hrcap : divisionDecayScale initial effective 1 * M ≤ a :=
-    (mul_le_mul_of_nonneg_right (divisionDecayScale_le_initial hi (fun t => (hepos t).le) 1) hM.le).trans_eq
-      (div_mul_cancel₀ a hM.ne')
-  have hrate : divisionDecayScale initial effective 1 * M ≤ 1 ∧
-      (max ‖(s anchor).weights‖ (170 : ℝ) / 100 + 17 / 10) * (divisionDecayScale initial effective 1 * M) ≤ step := by
-    rw [hentry]
-    refine ⟨hrcap.trans ((min_le_left _ _).trans (min_le_left _ _)), (mul_le_mul_of_nonneg_left hrcap hC.le).trans ?_⟩
-    rw [mul_comm C]
-    exact (le_div_iff₀ hC).mp ((min_le_left _ _).trans (min_le_right _ _))
-  have hgain (n : ℕ) : divisionCycleBlockGain initial M n ≤ maxGain := by
-    calc
-      _ ≤ initial * M / 100 := divisionCycleBlockGain_le_initial hi hM.le n
-      _ = a / 100 := by dsimp only [initial]; rw [div_mul_cancel₀ _ hM.ne']
-      _ ≤ (100 * maxGain) / 100 := div_le_div_of_nonneg_right (min_le_right _ _) (by norm_num)
-      _ = _ := by ring
-  have hsubset : Metric.closedBall center (radius + (p : ℝ) * step) ⊆
-      Metric.closedBall center (radius + padding) :=
-    Metric.closedBall_subset_closedBall (add_le_add le_rfl hpad)
-  have hb (t : ℕ) (ht : anchor ≤ t) : (divisionContinuationSample (s t) t).2 = batch t :=
-    (congrArg Prod.snd (divisionContinuation_sampler_independent hs hbaseline t).2.2).trans (hbatch t ht)
-  obtain ⟨hreside, hlim⟩ := divisionContinuation_tendsto_of_averaged_step_entry hi hepos hs anchor htail
-    (fun t => (hpos t).le) hp herate batch hperiod hb center modulus hmod hstep.le hq hq'
-    (hentry.symm ▸ hstart) (hentry.symm ▸ hbuffers) hrate hm hv herr
-    (fun i t w hw => hB i t w (hsubset hw))
-    (fun i t w v hw hv => hL i t w v (hsubset hw) (hsubset hv))
-    hgain (fun w hw gain hg => hcontract w (hsubset hw) gain hg)
-  exact ⟨native, s, fun _ ht => ite_eq_left ht, hpos, hzero, hs, hsame,
-    fun t ht => hsubset (hreside t ht), hlim⟩
+      Tendsto (fun t => (s t).weights) atTop (𝓝 center) :=
+  divisionContinuation_exists_weighted_tail_of_defect_entry hbaseline anchor hbefore
+    hp effective herate hepos batch hperiod hbatch center center hpadding modulus hmod hq hq' hmaxGain
+    hem hev hstart hbuffers (by simpa only [add_zero] using hclear) hB hL hcontract.with_zero_defect hcontract
 
 /-- Target-map contraction implies switched-tail convergence with a general
 gradient modulus. -/

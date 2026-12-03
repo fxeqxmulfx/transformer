@@ -133,4 +133,35 @@ theorem divisionCycle_exists_contraction_ball_of_window_rows
   exact ⟨by linarith only [hdiag, hdiag', neg_abs_le (D (Pi.single i 1) i - A (Pi.single i 1) i)],
     by linarith only [hrow, hrow']⟩
 
+open scoped Classical in
+/-- Uniform window row bounds certify contraction on the prescribed
+convex region. The row budgets include the same operator allowance
+at each weight in the region. -/
+theorem divisionCycle_averagedStepPairwiseContracts_of_window_rows
+    (anchor length : ℕ) {p : ℕ} (hp : 0 < p)
+    {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (effective : ℕ → ℝ) (heff : ∀ r < p, 0 ≤ effective r)
+    (htotal : 0 < ∑ r ∈ range p, effective r) {U : Set (Weights 8 16 4)} (hU : Convex ℝ U)
+    (hgate : ∀ w ∈ U, ∀ t < p, divisionBatchNonzeroPreactivations w (batch t)) {B L K q : ℝ}
+    (hB : ∀ w ∈ U, ∀ i t, |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (hL : ∀ w ∈ U, ∀ i t, ‖fderiv ℝ (fun v => divisionBatchGradient CapriMini.epsilon v (batch (t % p)) i) w‖ ≤ L)
+    (hK : 0 ≤ K) (hq : 0 ≤ q)
+    (hrows : ∀ w ∈ U,
+      let A := divisionCycleWindowJacobian anchor p length batch effective w
+      let error := 100 * periodicWindowJacobianError (1 / 100000000) B L length
+      ∀ i, -K + error ≤ A (Pi.single i 1) i ∧
+        A (Pi.single i 1) i + ∑ j ∈ univ.erase i, |A (Pi.single j 1) i| ≤ q - error) :
+    AveragedStepPairwiseContracts (divisionCycleWeightedTargetAt anchor p batch effective) U q (1 + K)⁻¹ := by
+  apply divisionCycle_averagedStepPairwiseContracts_of_native_jacobian hU hp hperiod hgate hK hq
+  intro w hw
+  dsimp only
+  intro i
+  have he := divisionCycleNativeJacobian_window_error anchor length hp hperiod effective heff htotal w
+    (hgate w hw) (hB w hw) (hL w hw)
+  obtain ⟨hdiag, hrow⟩ := signed_row_le_of_opNorm_sub_le _ _ he i
+  obtain ⟨hdiagonal, hsum⟩ := hrows w hw i
+  have hleft := neg_abs_le (divisionCycleNativeJacobian anchor p batch effective w (Pi.single i 1) i -
+    divisionCycleWindowJacobian anchor p length batch effective w (Pi.single i 1) i)
+  exact ⟨by linarith only [hdiag, hdiagonal, hleft], by linarith only [hrow, hsum]⟩
+
 end Transformer.Rotate90.CapriMicro
