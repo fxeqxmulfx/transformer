@@ -93,6 +93,31 @@ theorem divisionExpandedWeights_tendsto
     field_simp
     ring
 
+/-- Uniform weight scaling relates the actual gradient to the normalized
+gradient with scaled RMS epsilon. The batch belongs to the original sampler. -/
+theorem divisionExpandedGradient_eq
+    (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
+      some (path δ t)) (k : ℕ) {δ : ℝ} (hδ : 0 < δ) (i : Coordinate 8 16 4) :
+    let t := anchor + 1 + k
+    let a := δ / (99 / 100 : ℝ) ^ k
+    let batch := (divisionContinuationSample (path 0 t) t).2
+    divisionContinuationGradient (path δ t) t i =
+      -a * divisionBatchGradient (CapriMini.epsilon * a ^ 2) (divisionExpandedWeights path anchor k δ) batch i := by
+  let t := anchor + 1 + k
+  let a := δ / (99 / 100 : ℝ) ^ k
+  have hsample := (divisionContinuation_sampler_independent (hpath δ) (hpath 0) t).2.2
+  have ha : 0 < a := by dsimp [a]; positivity
+  have hweight : (path δ t).weights = -(fun j => a⁻¹ * divisionExpandedWeights path anchor k δ j) := by
+    funext j
+    change (path δ t).weights j = -(a⁻¹ * (-a * (path δ t).weights j))
+    field_simp [ha.ne']
+  change divisionContinuationGradient (path δ t) t i =
+    -a * divisionBatchGradient (CapriMini.epsilon * a ^ 2) (divisionExpandedWeights path anchor k δ)
+      (divisionContinuationSample (path 0 t) t).2 i
+  rw [divisionContinuationGradient, hsample, hweight, divisionBatchGradient_neg, Pi.neg_apply,
+    divisionBatchGradient_uniformScale (inv_pos.mpr ha), inv_pow, div_inv_eq_mul, div_inv_eq_mul]
+  ring
+
 /-- The gradient on the actual scheduled batch tends to zero in the
 large-weight window, provided the zero-epsilon direction is regular on
 the rows of that batch. -/
@@ -124,21 +149,10 @@ theorem divisionExpandedGradient_tendsto
   apply hp.congr'
   have hδ : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < δ := self_mem_nhdsWithin
   filter_upwards [hδ] with δ hd
-  obtain ⟨ht, hb, _⟩ := divisionAdamWContinuation_data_eq hpath δ t
-  have hsamp := divisionContinuationSample_spec (path δ t) t
-  rw [ht, hb, divisionContinuationSample_spec] at hsamp
-  have hsample : divisionContinuationSample (path δ t) t = divisionContinuationSample (path 0 t) t :=
-    (Option.some.inj hsamp).symm
-  have ha' : 0 < a δ := by dsimp [a]; positivity
-  have hweight : (path δ t).weights = -(fun i => (a δ)⁻¹ * w δ i) := by
-    funext i
-    change (path δ t).weights i = -((a δ)⁻¹ * (-(a δ) * (path δ t).weights i))
-    field_simp [ha'.ne']
   change divisionBatchGradient (CapriMini.epsilon * a δ ^ 2) (w δ) batch i * -a δ =
     divisionContinuationGradient (path δ t) t i
-  rw [divisionContinuationGradient, hsample, hweight, divisionBatchGradient_neg, Pi.neg_apply,
-    divisionBatchGradient_uniformScale (inv_pos.mpr ha'), inv_pow, div_inv_eq_mul, div_inv_eq_mul]
-  ring
+  rw [divisionExpandedGradient_eq hpath k hd i]
+  exact mul_comm _ _
 
 example (k : ℕ) :
     ∃ (s : DivisionAdamWState) (path : ℝ → ℕ → DivisionAdamWState),

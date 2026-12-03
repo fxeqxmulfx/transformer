@@ -7220,6 +7220,34 @@ This criterion still requires a passing point for each seed.
 [Lean joint weight and buffer limit](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedExit.lean)
 [Lean second direction with the next scheduled batch](../src/Transformer/Rotate90/CapriMicro/DivisionFiniteRays.lean)
 
+#### First-order response to the actual window batches
+
+At fixed window index `j`, suppose every row of the scheduled batch
+has regular zero-epsilon inputs and strict ReLU gates at `v`.
+Let `G_j(v)` be that batch's gradient at zero RMS epsilon. Dividing the
+actual native gradient by the inverse launch rate δ gives a limit
+`−G_j(v)/0.99^j`. The inverse scaling of the gradient follows from the
+simultaneous weight and RMS-epsilon scaling, and the sign comes from
+the launch in the direction `−v`.
+
+Subtract the geometrically decaying launch buffers before dividing by δ.
+The first-moment response at the exit is a weighted sum of these
+gradients. The contribution of batch `j` is
+`−0.1 · 0.9^(k−j) · G_j(v)/0.99^j` for `0 ≤ j ≤ k), with batch `k`
+used by the exit update itself. The second-moment response is zero
+because each newly inserted gradient is squared.
+
+Set the exit rate to 100. Its weight multiplier is zero, so the weight
+tangent is the first-moment response times `−100`, divided by the
+retained bias-corrected divisor at the exit. When the limiting variance
+is zero, the limiting first moment is also zero by the initialized
+AdamW history bound. In that case continuity of the divisor suffices.
+These formulas identify a batch-dependent direction at a finite
+reachable limit. The spectral and margin conditions still need to be
+checked in that direction for the required seeds.
+[Lean window gradient and buffer responses](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedResponse.lean)
+[Lean cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionExitResponse.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint

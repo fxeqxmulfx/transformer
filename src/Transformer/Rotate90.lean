@@ -104,6 +104,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionFiniteRays
 public import Transformer.Rotate90.CapriMicro.DivisionLargeScaleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseRegularity
+public import Transformer.Rotate90.CapriMicro.DivisionExpandedResponse
+public import Transformer.Rotate90.CapriMicro.DivisionExitResponse
 public import Transformer.Rotate90.CapriMicro.DivisionProjectedWindowOrbits
 public import Transformer.Rotate90.CapriMicro.DivisionNativeProjectedWindow
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
