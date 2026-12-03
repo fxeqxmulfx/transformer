@@ -60,7 +60,8 @@ theorem continuousAt_divisionFrozenPhaseStep (w : Weights 8 16 4) (p : ℕ)
   exact (hc.const_mul (1 - jump / 100)).sub
     ((hm.div (hv.sqrt.add continuousAt_const) hden).const_mul jump)
 
-private theorem weights_eq_of_zero_tail {seed : UInt32} {rate : ℕ → ℝ}
+/-- At zero continuation rates only the sampler, buffers and clock move. -/
+theorem divisionContinuation_weights_eq_of_zero_tail {seed : UInt32} {rate : ℕ → ℝ}
     {state : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
     {anchor : ℕ} (hzero : ∀ t ≥ anchor, rate t = 0) (t : ℕ) (ht : anchor ≤ t) :
@@ -99,7 +100,8 @@ theorem divisionContinuation_reaches_open_pair_of_frozen_phase {seed : UInt32}
       ((divisionAdamWContinuation_eq_of_rates anchor (fun t ht => ite_eq_left ht) seed).trans
         (hold anchor)))
   have hweight (t : ℕ) (ht : anchor ≤ t) : (frozen t).weights = (old anchor).weights := by
-    rw [weights_eq_of_zero_tail hfrozen (fun k hk => ite_eq_right (Nat.not_lt.mpr hk)) t ht, hanchor]
+    rw [divisionContinuation_weights_eq_of_zero_tail hfrozen
+      (fun k hk => ite_eq_right (Nat.not_lt.mpr hk)) t ht, hanchor]
   have hw : Tendsto (fun t => (frozen t).weights) atTop (𝓝 (old anchor).weights) :=
     tendsto_nhds_of_eventually_eq (eventually_atTop.mpr ⟨anchor, hweight⟩)
   have hbatchFrozen : (fun t => (divisionContinuationSample (frozen t) t).2) =ᶠ[atTop] batch := by

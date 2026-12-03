@@ -113,8 +113,37 @@ theorem hasDivisionReachedLineTangent_decay_mixture {seed : UInt32}
       first second ha n (hgain (first, second, gain) (List.mem_cons_self ..))
     simpa only [List.map_cons, List.sum_cons, add_comm] using h
 
-/-- When one reached tangent meets the inward spectral and held-out tests,
-one positive native continuation converges inside their intersection. -/
+/-- A curve of reachable weights entering the exact spectral budgets and
+an open held-out target gives one convergent positive native continuation. -/
+theorem division_adamW_limit_of_reached_right_tangent {seed : UInt32}
+    {prefixRate referenceRate : ℕ → ℝ} {anchor : ℕ} {reference : ℕ → DivisionAdamWState}
+    (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
+    {w direction : Weights 8 16 4}
+    {curve : ℝ → Weights 8 16 4} (h₀ : curve 0 = w) (hder : HasDerivWithinAt curve direction (Ioi 0) 0)
+    (hcurve : ∀ᶠ t in 𝓝[>] (0 : ℝ), curve t ∈ closure (divisionReachedWeights seed prefixRate anchor))
+    (χ : MulChar (ZMod 97) ℂ) {S : Set (Weights 8 16 4)} (hS : IsOpen S)
+    (hspec : HasDivisionInwardSpectralBudgets χ (divisionObserved (reference 0).table) w direction)
+    (henter : ∀ᶠ t in 𝓝[>] (0 : ℝ), curve t ∈ S) :
+    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (limit : Weights 8 16 4),
+      (∀ t < anchor, rate t = prefixRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (state t)) ∧
+      Tendsto (fun t => (state t).weights) atTop (𝓝 limit) ∧
+      limit ∈ divisionStrictSpectralBounds (divisionObserved (state 0).table) χ ∧ limit ∈ S := by
+  let observed := divisionObserved (reference 0).table
+  let target := divisionStrictSpectralBounds observed χ ∩ S
+  have hOpen : IsOpen target := (isOpen_divisionStrictSpectralBounds observed χ).inter hS
+  have hcoord := hasDerivWithinAt_pi.mp hder
+  have henter' : ∀ᶠ t in 𝓝[>] (0 : ℝ), curve t ∈ target :=
+    (eventually_division_strictSpectralBounds_of_exact_inward χ observed hcoord
+      (by simpa only [h₀] using hspec)).and henter
+  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
+  obtain ⟨t, ht, hreached⟩ := (henter'.and hcurve).exists
+  obtain ⟨rate, state, limit, hkeep, hrate, hzero, hrun, hlim, hmem⟩ :=
+    divisionContinuation_limit_mem_of_closure_reached hOpen ⟨curve t, ht, hreached⟩
+  have htable := (divisionContinuation_sampler_independent hrun href 0).2.1
+  exact ⟨rate, state, limit, hkeep, hrate, hzero, hrun, hlim, htable.symm ▸ hmem.1, hmem.2⟩
+
+/-- The same two inward tests apply to curves of whole reached lines. -/
 theorem HasDivisionReachedLineTangent.limit_exact_inward {seed : UInt32}
     {prefixRate referenceRate : ℕ → ℝ} {anchor : ℕ} {reference : ℕ → DivisionAdamWState}
     (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
@@ -131,20 +160,9 @@ theorem HasDivisionReachedLineTangent.limit_exact_inward {seed : UInt32}
       Tendsto (fun t => (state t).weights) atTop (𝓝 limit) ∧
       limit ∈ divisionStrictSpectralBounds (divisionObserved (state 0).table) χ ∧ limit ∈ S := by
   obtain ⟨curve, h₀, hder, hcurve⟩ := htangent
-  let observed := divisionObserved (reference 0).table
-  let target := divisionStrictSpectralBounds observed χ ∩ S
-  have hOpen : IsOpen target := (isOpen_divisionStrictSpectralBounds observed χ).inter hS
-  have hcoord := hasDerivWithinAt_pi.mp hder
-  have henter' : ∀ᶠ t in 𝓝[>] (0 : ℝ), curve t ∈ target :=
-    (eventually_division_strictSpectralBounds_of_exact_inward χ observed hcoord
-      (by simpa only [h₀] using hspec)).and (henter h₀ hcoord)
-  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
-  obtain ⟨t, ht, htline⟩ := (henter'.and hcurve).exists
-  have hreached : curve t ∈ closure (divisionReachedWeights seed prefixRate anchor) := by
-    simpa only [one_smul] using htline 1
-  obtain ⟨rate, state, limit, hkeep, hrate, hzero, hrun, hlim, hmem⟩ :=
-    divisionContinuation_limit_mem_of_closure_reached hOpen ⟨curve t, ht, hreached⟩
-  have htable := (divisionContinuation_sampler_independent hrun href 0).2.1
-  exact ⟨rate, state, limit, hkeep, hrate, hzero, hrun, hlim, htable.symm ▸ hmem.1, hmem.2⟩
+  have hpoint := hcurve.mono fun t h => by
+    simpa only [one_smul] using h 1
+  exact division_adamW_limit_of_reached_right_tangent href h₀ hder hpoint χ hS hspec
+    (henter h₀ (hasDerivWithinAt_pi.mp hder))
 
 end Transformer.Rotate90.CapriMicro

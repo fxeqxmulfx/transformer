@@ -29,7 +29,9 @@ private theorem batchGradient_eq_signedScale {c : ℝ} (hc : c ≠ 0) (eps : ℝ
       divisionBatchGradient_uniformScale (neg_pos.mpr h) eps w batch i, neg_sq, div_neg, neg_neg]
   · exact divisionBatchGradient_uniformScale h eps w batch i
 
-private theorem tendsto_batchGradient_div_of_signedScale {a : ℝ} (ha : a ≠ 0)
+/-- Dividing the native batch gradient by the reciprocal weight scale
+gives the signed zero-RMS-epsilon limiting gradient. -/
+theorem tendsto_divisionBatchGradient_div_of_signedScale {a : ℝ} (ha : a ≠ 0)
     {x : ℝ → Weights 8 16 4} {w : Weights 8 16 4}
     (hx : Tendsto (fun δ => (δ * a) • x δ) (𝓝[>] (0 : ℝ)) (𝓝 w)) (batch : List (Fin 9312))
     (hreg : ∀ slot ∈ batch, let (u, v) := Reference.operands slot
@@ -108,7 +110,7 @@ theorem divisionContinuation_signedWindowExit_tendsto {seed : UInt32}
       rfl
     let grad (δ : ℝ) (i : Coordinate 8 16 4) := divisionContinuationGradient (s δ j) (start δ + j) i
     have hgrad (i : Coordinate 8 16 4) : Tendsto (fun δ => grad δ i / δ) (𝓝[>] (0 : ℝ)) (𝓝 (g j i)) := by
-      apply (tendsto_batchGradient_div_of_signedScale (ha j hj) hy (batch j) (hreg j hj) i).congr'
+      apply (tendsto_divisionBatchGradient_div_of_signedScale (ha j hj) hy (batch j) (hreg j hj) i).congr'
       exact (hbatch j hj).mono fun δ hδ =>
         congrArg (fun b => divisionBatchGradient CapriMini.epsilon (s δ j).weights b i / δ) hδ.symm
     have hg₀ (i : Coordinate 8 16 4) : Tendsto (fun δ => grad δ i) (𝓝[>] (0 : ℝ)) (𝓝 0) := by

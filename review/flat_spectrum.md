@@ -7791,11 +7791,36 @@ For actual trajectories with a prepared late anchor, the signed
 rates preserve the normalized base to first order. The raw variance
 tends to zero and the bias factors tend to one with the retained
 clock. The final rate near 100 then gives the prescribed moment in
-the weight tangent, including the last scheduled update. Applying
-this construction from either exact seed still requires producing
-the prepared anchors and checking a passing inward direction.
+the weight tangent, including the last scheduled update.
 [Lean two-period moment identity and positive rates](../src/Transformer/Grokking/AdamW/PeriodicSignedControl.lean)
 [Lean exact signed-window exit limit](../src/Transformer/Rotate90/CapriMicro/DivisionSignedWindowExit.lean)
+
+#### Preparing a late signed-window anchor
+
+At large fixed weights, first let a zero-rate wait run to a late
+copy of the starting sampler phase. The two raw buffers tend to
+their periodic values before that phase. Only the rates in this
+finite wait are replaced by small positive ones. Continuity lets
+the resulting endpoint meet any prescribed tolerance in the
+weights, first moment and second moment together. The sampler and
+clock at the end of the wait are identical for the two rate choices.
+
+For weights scaled by `1/δ`, choose a tolerance `δ²` and a clock
+at least `1/δ`. The large-scale gradients divided by `δ` tend
+to the zero-RMS-epsilon gradients at the regular base. The same
+scaling takes the finite-epsilon periodic first moment to the
+zero-epsilon periodic first moment, while the second moment tends
+to zero. Running the two signed periods from these actual prepared
+states gives a curve of reachable weights whose tangent is any
+signed combination of the periodic batch gradients.
+
+The full training gradient may be nonzero. The construction gives
+reachable weights along the curve, while its base must generate a
+regular reached line. For the two seeded claims, the remaining work
+is to find such a base and show that the batch span contains a
+direction satisfying the exact budgets and the held-out tests.
+[Lean native preparation](../src/Transformer/Rotate90/CapriMicro/DivisionScaledPhasePreparation.lean)
+[Lean signed batch-span tangent and recovery](../src/Transformer/Rotate90/CapriMicro/DivisionSignedBatchSpan.lean)
 
 #### Combining reflected phases for simultaneous descent
 

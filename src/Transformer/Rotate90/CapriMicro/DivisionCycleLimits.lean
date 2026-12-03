@@ -35,7 +35,8 @@ private theorem value_at_mod {K : Type*} {f : ℕ → K} {p : ℕ} (h : Function
   rw [Nat.mul_comm (n / p) p, Nat.mod_add_div] at he
   exact he.symm
 
-private theorem tendsto_batch_power_difference {s : ℕ → DivisionAdamWState} {w : Weights 8 16 4}
+/-- Recurring native gradients and their powers track the frozen batch cycle. -/
+theorem tendsto_division_batch_power_difference {s : ℕ → DivisionAdamWState} {w : Weights 8 16 4}
     (hw : Tendsto (fun t => (s t).weights) atTop (𝓝 w))
     {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
     (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
@@ -63,7 +64,8 @@ private theorem tendsto_batch_power_difference {s : ℕ → DivisionAdamWState} 
   simp only [G, hmod, divisionContinuationGradient, heq] at he' ⊢
   exact he'
 
-private theorem native_moment_history {rate : ℕ → ℝ} {seed : UInt32} {s : ℕ → DivisionAdamWState}
+/-- The continuation advances the two original buffers and the original clock. -/
+theorem divisionContinuation_moment_history {rate : ℕ → ℝ} {seed : UInt32} {s : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (i : Coordinate 8 16 4) (t : ℕ) :
     let input (k : ℕ) := divisionContinuationGradient (s k) k i
@@ -95,13 +97,13 @@ theorem divisionContinuation_direction_tendsto_phase {seed : UInt32} {rate : ℕ
   let g (t : ℕ) := divisionContinuationGradient (s t) t i
   let ref (t : ℕ) := divisionBatchGradient CapriMini.epsilon w (batch t) i
   have hinput : Tendsto (fun t => g t - ref t) atTop (𝓝 0) := by
-    simpa only [pow_one] using tendsto_batch_power_difference hw hp hperiod hbatch hgrad i 1
+    simpa only [pow_one] using tendsto_division_batch_power_difference hw hp hperiod hbatch hgrad i 1
   have hsq : Tendsto (fun t => g t ^ 2 - ref t ^ 2) atTop (𝓝 0) :=
-    tendsto_batch_power_difference hw hp hperiod hbatch hgrad i 2
+    tendsto_division_batch_power_difference hw hp hperiod hbatch hgrad i 2
   have hclock : Tendsto (fun t => ((s (t + 1)).optimizer i).clock) atTop atTop := by
     apply (tendsto_add_atTop_nat (((s 0).optimizer i).clock + 1)).congr
     intro t
-    rw [(native_moment_history hpath i (t + 1)).2.2]
+    rw [(divisionContinuation_moment_history hpath i (t + 1)).2.2]
     omega
   have href : Function.Periodic ref p :=
     hperiod.comp (fun b => divisionBatchGradient CapriMini.epsilon w b i)
@@ -112,7 +114,7 @@ theorem divisionContinuation_direction_tendsto_phase {seed : UInt32} {rate : ℕ
   apply h.congr
   intro n
   let k := n * p + r
-  have hplus := native_moment_history hpath i (k + 1)
+  have hplus := divisionContinuation_moment_history hpath i (k + 1)
   change (momentAt (9 / 10) g _ (k + 1) / _) /
     (Real.sqrt (momentAt (98 / 100) (fun t => g t ^ 2) _ (k + 1) / _) + _) = d k
   rw [← hplus.1, ← hplus.2.1, divisionContinuation_optimizer hpath k]

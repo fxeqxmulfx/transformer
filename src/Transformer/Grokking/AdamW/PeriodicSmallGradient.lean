@@ -26,7 +26,8 @@ private theorem momentAt_scale (beta c : ℝ) (g : ℕ → ℝ) (m : ℝ) (n : �
     rw [momentAt, ih, momentAt]
     ring
 
-private theorem periodicMoment_scale (beta c : ℝ) (p : ℕ) (g : ℕ → ℝ) (n : ℕ) :
+/-- The frozen periodic moment is linear under uniform input scaling. -/
+theorem periodicMoment_scale (beta c : ℝ) (p : ℕ) (g : ℕ → ℝ) (n : ℕ) :
     periodicMoment beta p (fun t => c * g t) n = c * periodicMoment beta p g n := by
   unfold periodicMoment
   have hstart : momentAt beta (fun t => c * g t) 0 p = c * momentAt beta g 0 p := by
