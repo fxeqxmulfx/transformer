@@ -7440,6 +7440,32 @@ runs.
 [Lean native-gap rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowMarginRows.lean)
 [Lean signed-support rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowAffineRows.lean)
 
+#### Native derivative maps on a stable gate branch
+
+At a candidate exit, a strict Up preactivation keeps its sign in a
+neighborhood of the weights. More generally, a tied gate can have
+a neighborhood in which it stays on one closed branch. In either
+case the ReLU agrees locally with either the preactivation itself
+or the constant zero function. RMSNorm is differentiable there
+because its epsilon is positive.
+
+Apply this at each successive prefix of the native residual stack.
+The normalized operand rows, all residual writes and the tied
+readout then give a Fréchet derivative for every logit of a stable
+row. Along the affine weight curve with direction `u`, uniqueness
+of the right derivative identifies it with the native logit tangent
+already used in the recovery tests.
+
+Compose the logit derivative with the finite-window control map
+and read out the phase, principal-character and native-gap
+derivatives. When the candidate's gates are stable, these maps
+agree with the native right tangents for every control. Thus the
+separation test at such an exit can use an empty set of gate
+rows. The weak starting bounds, the stable gate conditions and
+separation still need seed-specific proofs.
+[Lean native Fréchet derivative](../src/Transformer/Rotate90/CapriMicro/GateDifferentiability.lean)
+[Lean control maps at stable gates](../src/Transformer/Rotate90/CapriMicro/DivisionWindowStableGates.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint
