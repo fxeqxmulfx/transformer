@@ -103,6 +103,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionLargeScaleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseRegularity
 public import Transformer.Rotate90.CapriMicro.DivisionProjectedWindowOrbits
+public import Transformer.Rotate90.CapriMicro.DivisionNativeProjectedWindow
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
 public import Transformer.Rotate90.CapriMicro.DivisionEffectiveEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff

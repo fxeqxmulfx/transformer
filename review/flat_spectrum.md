@@ -7341,6 +7341,32 @@ at a suitable reachable point remains a separate step for each seed.
 [Lean projected descent](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedPhaseWindow.lean)
 [Lean sampler orbit identity](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedWindowOrbits.lean)
 
+#### Checking two native minibatch windows
+
+For a score derivative `D` at normalized weights, enclose the projected
+singleton gradients of the seed's 4,656 training rows in `[lower, upper]`.
+Every scheduled batch reads only this prefix and is nonempty. Its
+projected mean stays in the same interval, whether it contains 512 rows
+or 48. The periodic first moment is a convex combination of batch means
+and also stays in that interval.
+
+For a window of `L` actual scheduled batches, compute the weighted sum
+`W` using zero solely as the initial value for that finite sum. The
+periodic moment at its end lies in
+`[W+0.9^L lower, W+0.9^L upper]`. The added interval accounts for the
+entire earlier first-moment history. If the lower endpoint for one
+window exceeds twice the upper endpoint for another, the two moments
+satisfy the strict comparison needed for descent. This test uses the two
+windows and a singleton bound on the seed's own split.
+
+The windows must lie in the periodic tail on the original update clock.
+The word-cycle theorem gives `10·2^64` as a general upper bound on its
+start. An earlier certified cutoff can also be used. The test leaves
+the choice of useful windows, score, and reachable normalized weights
+to be established for the two exact continuations.
+[Lean interval for an inherited first moment](../src/Transformer/Grokking/AdamW/PeriodicMomentInterval.lean)
+[Lean descent from two native windows](../src/Transformer/Rotate90/CapriMicro/DivisionNativeProjectedWindow.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in
