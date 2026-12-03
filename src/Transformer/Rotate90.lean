@@ -125,6 +125,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionAnchorNorm
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearMixedDescent
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearDualObstruction
 public import Transformer.Rotate90.CapriMicro.DivisionWindowDescent
+public import Transformer.Rotate90.CapriMicro.DivisionMeanPhaseDescent
+public import Transformer.Rotate90.CapriMicro.DivisionOrbitRMSReference
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

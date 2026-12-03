@@ -15,7 +15,7 @@ Summing its update equates its mean to the mean of its input.
 
 namespace Transformer.Grokking.AdamW
 
-open Finset
+open Filter Finset
 
 /-- Mean of a scalar stream over the given number of updates. -/
 noncomputable def cycleMean (len : ℕ) (g : ℕ → ℝ) : ℝ :=
@@ -50,6 +50,51 @@ theorem cycleMean_eq_of_period_dvd {g : ℕ → ℝ} {d n : ℕ} (hper : Functio
     field_simp [hk']
   simp only [he]
 
+/-- A shift by one preserves the sum over a full period. -/
+theorem sum_periodic_succ {g : ℕ → ℝ} {p : ℕ} (hg : Function.Periodic g p) :
+    (∑ k ∈ range p, g (k + 1)) = ∑ k ∈ range p, g k := by
+  have he := (sum_range_succ' g p).symm.trans (sum_range_succ g p)
+  have h0 : g p = g 0 := by simpa only [Nat.zero_add] using hg 0
+  rw [h0] at he
+  exact add_right_cancel he
+
+/-- The mean of a full cycle is independent of its starting update. -/
+theorem cycleMean_shift {g : ℕ → ℝ} {p : ℕ} (hg : Function.Periodic g p) (start : ℕ) :
+    cycleMean p (fun t => g (start + t)) = cycleMean p g := by
+  induction start with
+  | zero => simp only [Nat.zero_add]
+  | succ a ih =>
+    have ha : Function.Periodic (fun t => g (a + t)) p := by
+      intro t
+      change g (a + (t + p)) = g (a + t)
+      rw [← Nat.add_assoc, hg]
+    have he (t : ℕ) : a + 1 + t = a + (t + 1) := by omega
+    change cycleMean p (fun t => g (a + 1 + t)) = _
+    simp only [he, cycleMean, sum_periodic_succ ha]
+    exact ih
+
+/-- Two periodic descriptions of the same eventual stream have the
+same full-cycle mean, even when their period lengths differ. -/
+theorem cycleMean_eq_of_eventuallyEq_periodic {f g : ℕ → ℝ} {p q : ℕ}
+    (hp : 0 < p) (hq : 0 < q)
+    (hf : Function.Periodic f p) (hg : Function.Periodic g q) (heq : f =ᶠ[atTop] g) :
+    cycleMean p f = cycleMean q g := by
+  obtain ⟨a, ha⟩ := eventually_atTop.mp heq
+  have hf' : Function.Periodic f (q * p) := hf.nat_mul q
+  have hg' : Function.Periodic g (q * p) := by
+    rw [Nat.mul_comm q p]
+    exact hg.nat_mul p
+  have hpos := Nat.mul_pos hq hp
+  have he : f = g := by
+    funext t
+    have hle : a ≤ t + a * (q * p) :=
+      (Nat.le_mul_of_pos_right a hpos).trans (Nat.le_add_left _ _)
+    exact ((hf'.nat_mul a t).symm.trans (ha _ hle)).trans (hg'.nat_mul a t)
+  calc
+    _ = cycleMean (q * p) f := (cycleMean_eq_of_period_dvd hf (Nat.dvd_mul_left p q) hpos).symm
+    _ = cycleMean (q * p) g := congrArg (cycleMean (q * p)) he
+    _ = _ := cycleMean_eq_of_period_dvd hg (Nat.dvd_mul_right q p) hpos
+
 /-- The post-update values of a periodic moment have the mean of their
 input. Apply this to gradients for the first buffer and to squared
 batch gradients for the second. -/
@@ -57,12 +102,8 @@ theorem cycleMean_periodicMoment (beta : ℝ) {p : ℕ} (g : ℕ → ℝ)
     (hp : 0 < p) (hb : 0 ≤ beta) (hβ : beta < 1) (hg : Function.Periodic g p) :
     cycleMean p (fun t => periodicMoment beta p g (t + 1)) = cycleMean p g := by
   let m := periodicMoment beta p g
-  have hs : (∑ k ∈ range p, m (k + 1)) = ∑ k ∈ range p, m k := by
-    have he := (sum_range_succ' m p).symm.trans (sum_range_succ m p)
-    have h0 : m p = m 0 := by
-      simpa only [Nat.zero_add] using periodicMoment_periodic beta p g hp hb hβ hg 0
-    rw [h0] at he
-    exact add_right_cancel he
+  have hs : (∑ k ∈ range p, m (k + 1)) = ∑ k ∈ range p, m k :=
+    sum_periodic_succ (periodicMoment_periodic beta p g hp hb hβ hg)
   have hrec (t : ℕ) : m (t + 1) = beta * m t + (1 - beta) * g t := rfl
   have hsum : (∑ k ∈ range p, m (k + 1)) =
       beta * (∑ k ∈ range p, m k) + (1 - beta) * (∑ k ∈ range p, g k) := by

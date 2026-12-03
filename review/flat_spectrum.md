@@ -6223,6 +6223,45 @@ adaptive ratio used in the reachability argument.
 [Lean orbit averages](../src/Transformer/Rotate90/Reference/ShuffleOrbitMeans.lean)
 [Lean exact sampler and moment means](../src/Transformer/Rotate90/CapriMicro/DivisionCycleOrbitMeans.lean)
 
+#### The adaptive mean from two input moments
+
+At frozen weights, look at one gradient coordinate over the exact
+batch cycle. Write `G` for its mean and `S` for its mean square.
+The periodic first-moment buffer has mean `G`, and the periodic
+second-moment buffer has mean `S`. Write `u_t` for the square root
+of the second-moment buffer after update `t`. The square root of the
+weighted mean of two squares is at least the same weighted mean of
+their magnitudes. Apply this to the variance update at every phase
+and average. The shifted means of `u_t` cancel, leaving
+`mean(u_t) ≥ mean(|g_t|) ≥ |G|`.
+
+Set `R = √S + ε`. If `d_t` is the normalized direction and
+`m_t` the first-moment buffer after the update, then
+`d_t - m_t/R = d_t (√S - u_t)/R`. The uniform native bound
+`|d_t| ≤ 1.7` and Cauchy–Schwarz therefore give
+
+```text
+|mean(d_t) - G/R| ≤ 1.7 √(2 S - 2 √S |G|) / R.
+```
+
+Here the squared denominator deviation has mean
+`2 S - 2 √S mean(u_t)`. Its upper bound uses the same two input
+means supplied by the position and pair orbits. These means are
+independent of the phase origin or positive period used to describe
+the same tail.
+
+An equal share for each sampler phase gives the exact mean velocity,
+including decay. The reference `-w/100 - G/R` and the bound above
+give the coordinatewise errors for the right slopes of the two
+spectral scores and every active held-out comparison. If the slope
+tests pass at the bad points of the bounded reachable sublevel,
+the native descent proof constructs an exact continuation with one
+strict limit. Establishing the slope inequalities for either seed
+remains open.
+[Lean adaptive mean bound](../src/Transformer/Grokking/AdamW/PeriodicMeanDirection.lean)
+[Lean RMS reference on the exact sampler](../src/Transformer/Rotate90/CapriMicro/DivisionOrbitRMSReference.lean)
+[Lean descent from the RMS reference](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDescent.lean)
+
 #### Tracking the periodic AdamW direction at moving weights
 
 Freeze the scheduled gradient stream at a weight vector (w), and let
