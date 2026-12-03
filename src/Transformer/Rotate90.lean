@@ -99,6 +99,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionExpandedWeights
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedBuffers
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedReachability
 public import Transformer.Rotate90.CapriMicro.DivisionPhaseRays
+public import Transformer.Rotate90.CapriMicro.DivisionLargeScaleSteering
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
 public import Transformer.Rotate90.CapriMicro.DivisionEffectiveEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff

@@ -27,6 +27,37 @@ def divisionReachedWeights (seed : UInt32) (prefixRate : ℕ → ℝ) (anchor : 
     anchor ≤ n ∧ (∀ t < anchor, rate t = prefixRate t) ∧ (∀ t < n, 0 < rate t) ∧
     divisionAdamWContinuation rate n seed = some s ∧ s.weights = w}
 
+/-- At regular weights in the reached closure, a positive frozen phase
+step stays in the reached closure with the same fixed prefix and split. -/
+theorem closure_divisionReachedWeights_frozen_step {seed : UInt32}
+    {prefixRate referenceRate : ℕ → ℝ} {anchor : ℕ} {reference : ℕ → DivisionAdamWState}
+    (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (reference t) t).2) =ᶠ[atTop] batch)
+    {R : Set (Weights 8 16 4)} (hR : IsOpen R)
+    (hgrad : ∀ v ∈ R, ∀ b : List (Fin 9312), ContinuousAt
+      (fun u => divisionBatchGradient CapriMini.epsilon u b) v)
+    {w : Weights 8 16 4} (hw : w ∈ R) (hreach : w ∈ closure (divisionReachedWeights seed prefixRate anchor))
+    (phase : ℕ) {jump : ℝ} (hjump : 0 < jump) :
+    divisionFrozenPhaseStep w p batch phase jump ∈ closure (divisionReachedWeights seed prefixRate anchor) := by
+  let step (u : Weights 8 16 4) := divisionFrozenPhaseStep u p batch phase jump
+  apply mem_closure_iff_nhds.mpr
+  intro T hT
+  obtain ⟨U, hUT, hU, hwU⟩ := mem_nhds_iff.mp hT
+  have hc := continuousAt_divisionFrozenPhaseStep w p batch phase jump (fun t => hgrad w hw (batch t))
+  have hnear : R ∩ step ⁻¹' U ∈ 𝓝 w := inter_mem (hR.mem_nhds hw) (hc.preimage_mem_nhds (hU.mem_nhds hwU))
+  obtain ⟨v, ⟨hvR, hvU⟩, rate, m, s, hm, hpref, hpos, hrun, rfl⟩ := mem_closure_iff_nhds.mp hreach _ hnear
+  choose state hstate using fun t => divisionAdamWContinuation_total rate t seed
+  have he : state m = s := Option.some.inj ((hstate m).symm.trans hrun)
+  have hbatch' : (fun t => (divisionContinuationSample (state t) t).2) =ᶠ[atTop] batch := by
+    filter_upwards [hbatch] with t ht
+    exact (congrArg Prod.snd (divisionContinuation_sampler_independent hstate href t).2.2).trans ht
+  obtain ⟨nextRate, next, n, hn, _, hprefix, _, hnextPos, hnext, hmem⟩ :=
+    divisionContinuation_reaches_open_of_frozen_phase hstate hpos hp hperiod hbatch'
+      (fun b => he.symm ▸ hgrad _ hvR b) phase hjump hU (he.symm ▸ hvU)
+  exact ⟨next.weights, hUT hmem, nextRate, n + 1, next, by omega,
+    fun t ht => (hprefix t (ht.trans_le hm)).trans (hpref t ht), fun t _ => hnextPos t, hnext, rfl⟩
+
 private theorem isOpen_divisionRegularDirection :
     IsOpen {v : Weights 8 16 4 | ∀ slot : Fin 9312, let (a, b) := Reference.operands slot
       ZeroEpsilonRegular v a b} := by

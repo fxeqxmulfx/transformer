@@ -7224,6 +7224,37 @@ it remains to show that the corresponding closure meets the passing region.
 [Lean regularity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRegularOpen.lean)
 [Lean closure rule](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRays.lean)
 
+#### A rescaled pair of selected AdamW phases
+
+Suppose the reached closure contains every signed scale of `w`, and the
+scheduled gradients converge as RMS epsilon tends to zero at weights near
+`w`. Let `M_r` be the periodic first moment of these limiting gradients
+through phase `r`. At `w/δ`, the native RMS epsilon in normalized weight
+coordinates is `epsilon · δ²`. The raw gradient is therefore asymptotic to
+`δ` times the limiting gradient. Its second moment vanishes quadratically.
+The native adaptive direction divided by `δ` tends to `M_r / epsilonAdam`.
+The positive optimizer epsilon is fixed throughout.
+
+Take a rate-50 step at phase `r`. Decay halves the original weight contribution,
+leaving a point `x` whose rescaled weights `2δ x` tend to `w`. At phase `s`,
+take the direction of the unit-rate update from `x`, using the sign `x − T_s(x)`,
+and select its scale to be `200δ`. The difference from `w`, divided by `100δ²`,
+tends to `(4 M_s − M_r) / epsilonAdam`. The negative term comes from the
+first actual step. The positive term comes from using the following update
+direction to restore the leading weight scale.
+
+Continuity of the native gradients near the two large-weight points allows
+both phase selections. If `w` is regular at zero RMS epsilon, regularity of
+the second large-rate direction follows by openness and positive scale
+invariance. When the derivative of a score at `w` is negative on the limiting
+displacement, some reachable line has a point with strictly smaller score.
+Equivalently, along that score derivative the first phase moment must exceed
+four times the second. The estimate gives a condition to check on the
+original sampler of each seed.
+[Lean periodic direction limit](../src/Transformer/Grokking/AdamW/PeriodicSmallGradient.lean)
+[Lean two-phase expansion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScalePhase.lean)
+[Lean native descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScaleSteering.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in
