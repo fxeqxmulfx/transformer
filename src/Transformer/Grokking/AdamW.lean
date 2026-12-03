@@ -15,6 +15,7 @@ public import Transformer.Grokking.AdamW.ScalarStability
 public import Transformer.Grokking.AdamW.ScalarLimits
 public import Transformer.Grokking.AdamW.ScheduledBalance
 public import Transformer.Grokking.AdamW.ScheduledConvergence
+public import Transformer.Grokking.AdamW.AveragedStepJacobian
 public import Transformer.Grokking.AdamW.ScheduledHull
 public import Transformer.Grokking.AdamW.PeriodicFiniteTracking
 public import Transformer.Grokking.AdamW.ScalarDenominator

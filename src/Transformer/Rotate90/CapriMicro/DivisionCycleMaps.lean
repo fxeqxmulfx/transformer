@@ -63,6 +63,16 @@ one period boundary to the next. -/
 noncomputable def divisionCycleBlockGain (initial total : ℝ) (n : ℕ) : ℝ :=
   total / (100 * initial⁻¹ + ((n : ℝ) + 1) * total)
 
+/-- Making the initial decay scale small bounds every native block gain. -/
+theorem divisionCycleBlockGain_le_initial {initial total : ℝ} (hi : 0 < initial) (ht : 0 ≤ total)
+    (n : ℕ) : divisionCycleBlockGain initial total n ≤ initial * total / 100 := by
+  have hb : 0 < 100 * initial⁻¹ := by positivity
+  unfold divisionCycleBlockGain
+  calc
+    _ ≤ total / (100 * initial⁻¹) :=
+      div_le_div_of_nonneg_left ht hb (le_add_of_nonneg_right (by positivity))
+    _ = _ := by field_simp [hi.ne']
+
 theorem divisionCycleBlockGain_bounds {initial total : ℝ} (hi : 0 < initial) (ht : 0 < total) :
     (∀ n, divisionCycleBlockGain initial total n ∈ Set.Icc 0 1) ∧
     ¬ Summable (divisionCycleBlockGain initial total) := by

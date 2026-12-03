@@ -15,7 +15,7 @@ bias clock grows along these actual updates.
 
 namespace Transformer.Rotate90.CapriMicro
 
-open Filter
+open Filter Grokking.AdamW
 open scoped Topology
 
 private theorem exists_buffer_tolerance (B budget : ℝ) (hbudget : 0 < budget) :
@@ -50,7 +50,7 @@ private theorem exists_buffer_tolerance (B budget : ℝ) (hbudget : 0 < budget) 
 vanishing continuation that converges to the center of a contracting
 cycle. The preperiod and buffer warm-up are realized by actual scheduled
 updates, with arbitrarily small rates for the finite waits. -/
-theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus {seed : UInt32} {oldRate : ℕ → ℝ}
+theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_averaged_step {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
     (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
@@ -58,16 +58,16 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus 
     (hepos : ∀ t, 0 < effective t) (batch : ℕ → List (Fin 9312))
     (hperiod : Function.Periodic batch p)
     (hbatch : (fun t => (divisionContinuationSample (baseline t) t).2) =ᶠ[atTop] batch)
-    (center : Weights 8 16 4) {radius padding B q : ℝ}
-    (hpadding : 0 < padding) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hq : 0 ≤ q) (hq' : q < 1)
+    (center : Weights 8 16 4) {radius padding B q maxGain : ℝ}
+    (hpadding : 0 < padding) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hq : 0 ≤ q) (hq' : q < 1) (hmaxGain : 0 < maxGain)
     (hstart : dist (baseline anchor).weights center < radius)
     (hB : ∀ i t w, w ∈ Metric.closedBall center (radius + padding) →
       |divisionCycleGradient w batch i t| ≤ B)
     (hL : ∀ i t w v, w ∈ Metric.closedBall center (radius + padding) →
       v ∈ Metric.closedBall center (radius + padding) →
       |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ modulus (dist w v))
-    (hcontract : ∀ w ∈ Metric.closedBall center (radius + padding),
-      dist (divisionCycleWeightedTargetAt anchor p batch effective w) center ≤ q * dist w center) :
+    (hcontract : AveragedStepContracts (divisionCycleWeightedTargetAt anchor p batch effective)
+      center (Metric.closedBall center (radius + padding)) q maxGain) :
     ∃ (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
       (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
@@ -102,13 +102,14 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus 
   have hphase : entry = anchor + (cut + cycles) * p := by
     dsimp only [entry, late]
     rw [Nat.add_mul, Nat.add_assoc]
-  have hc (w : Weights 8 16 4) (hw : w ∈ Metric.closedBall center (radius + padding)) :
-      dist (divisionCycleWeightedTargetAt entry p batch effective w) center ≤ q * dist w center := by
+  have hc : AveragedStepContracts (divisionCycleWeightedTargetAt entry p batch effective)
+      center (Metric.closedBall center (radius + padding)) q maxGain := by
+    intro w hw a ha
     rw [hphase, divisionCycleWeightedTargetAt_add_mul anchor (cut + cycles) p hp hperiod]
-    exact hcontract w hw
+    exact hcontract w hw a ha
   obtain ⟨rate, s, hrate, hpos, hzero, hs, hsame, _, hlim⟩ :=
-    divisionContinuation_exists_weighted_tail_of_entry_of_modulus hwPath entry (fun t _ => hwPos t)
-      hp effective herate hepos batch hperiod hbatchWarm center hpadding modulus hmod hq hq'
+    divisionContinuation_exists_weighted_tail_of_averaged_step_entry hwPath entry (fun t _ => hwPos t)
+      hp effective herate hepos batch hperiod hbatchWarm center hpadding modulus hmod hq hq' hmaxGain
       htol htol hwNear.le hwBuffers (hclear entry hclock) hB hL hc
   refine ⟨rate, s, ?_, hpos, hzero, hs, ?_, hlim⟩
   · intro t ht
@@ -117,6 +118,35 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus 
   · intro t ht
     exact (hsame t (ht.trans (hlate.trans hentry))).trans
       ((hwState t (ht.trans hlate)).trans (hlState t ht))
+
+/-- The nearby-checkpoint theorem for a contractive target map and a general
+gradient modulus. -/
+theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus {seed : UInt32} {oldRate : ℕ → ℝ}
+    {baseline : ℕ → DivisionAdamWState}
+    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
+    (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) (effective : ℕ → ℝ) (herate : Function.Periodic effective p)
+    (hepos : ∀ t, 0 < effective t) (batch : ℕ → List (Fin 9312))
+    (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (baseline t) t).2) =ᶠ[atTop] batch)
+    (center : Weights 8 16 4) {radius padding B q : ℝ}
+    (hpadding : 0 < padding) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hq : 0 ≤ q) (hq' : q < 1)
+    (hstart : dist (baseline anchor).weights center < radius)
+    (hB : ∀ i t w, w ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t| ≤ B)
+    (hL : ∀ i t w v, w ∈ Metric.closedBall center (radius + padding) →
+      v ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ modulus (dist w v))
+    (hcontract : ∀ w ∈ Metric.closedBall center (radius + padding),
+      dist (divisionCycleWeightedTargetAt anchor p batch effective w) center ≤ q * dist w center) :
+    ∃ (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
+      (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
+      (∀ t ≤ anchor, s t = baseline t) ∧
+      Tendsto (fun t => (s t).weights) atTop (𝓝 center) :=
+  divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_averaged_step hbaseline anchor
+    hbefore hp effective herate hepos batch hperiod hbatch center hpadding modulus hmod
+    hq hq' zero_lt_one hstart hB hL (AveragedStepContracts.of_target_bound hcontract)
 
 /-- The nearby-checkpoint theorem with a linear gradient modulus. -/
 theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint {seed : UInt32} {oldRate : ℕ → ℝ}
@@ -140,7 +170,6 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint {seed : UIn
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
       (∀ t ≤ anchor, s t = baseline t) ∧
       Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
-
   have hrad : 0 < radius := dist_nonneg.trans_lt hstart
   let U := Metric.closedBall center (radius + padding)
   have hcenter : center ∈ U := Metric.mem_closedBall.mpr (by rw [dist_self]; positivity)

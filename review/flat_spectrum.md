@@ -6380,6 +6380,37 @@ a reached state and has the required division bounds at its center
 remains a separate part of the seed proofs.
 [Lean continuity and stable-gate criteria](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasinContinuity.lean)
 
+#### Contraction of the native averaged step
+
+How much of the weighted target does one native period actually use?
+If the current boundary weight is `w` and the frozen cycle target is
+`F(w)`, the ideal next boundary is `(1-a)w + a F(w)`, where `a` is the
+exact block gain. For instance, the scalar target `F(w) = -2w` doubles
+the distance to zero, while the averaged step multiplies it by
+`1 - 3a` for `0 ≤ a ≤ 1/3`.
+
+The finite-entry argument works whenever the ideal step reduces the
+distance to the center by at least `a(1-q)` times the current
+distance. The actual step adds at most `a` times the target error.
+Hence the allowable target error at the inner boundary of radius
+`R` is still `(1-q)R`. The exact block gains are bounded above by
+the initial decay scale times the sum of effective rates in a period,
+divided by 100. Reducing the initial scale makes every gain respect
+the contraction cap while preserving divergence of their sum.
+[Lean native tail under averaged-step contraction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasinContinuity.lean)
+
+For a differentiable target at a fixed point, look at row `i` of its
+Jacobian `D` in the native parameter coordinates. If `Dᵢᵢ ≥ -K`
+with `K ≥ 0`, then `1-a+aDᵢᵢ ≥ 0` for `a ≤ 1/(1+K)`. The
+absolute row sum of the ideal linear step is therefore at most
+`1-a(1-q)` if `Dᵢᵢ + ∑ⱼ≠ᵢ |Dᵢⱼ| ≤ q < 1`.
+A remainder of at most `ε` times the weight displacement adds
+`aε` to this bound. Differentiability supplies such a remainder on
+a sufficiently small ball for `ε = (1-q)/2`. To use this for either
+division seed, the ball must contain a reached checkpoint and its
+center must meet the seed's limit bounds.
+[Lean signed Jacobian criterion](../src/Transformer/Grokking/AdamW/AveragedStepJacobian.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

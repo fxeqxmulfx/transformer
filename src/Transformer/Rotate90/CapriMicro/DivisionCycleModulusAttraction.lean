@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
+public import Transformer.Grokking.AdamW.AveragedStepContraction
 
 /-!
 # Local convergence with positive periodic effective rates
@@ -43,8 +44,8 @@ private theorem tendsto_of_period_phases {X : Type*} [PseudoMetricSpace X]
   change dist (w ((n / p) * p + n % p)) target < ε at he
   rwa [Nat.mul_comm (n / p), Nat.add_comm, Nat.mod_add_div] at he
 
-/-- A modulus of continuity suffices for weighted-cycle convergence inside a contracting region. -/
-theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from_of_modulus
+/-- The exact AdamW block recurrence converges under small-step contraction and vanishing tracking errors. -/
+theorem divisionContinuation_tendsto_of_averaged_step_contraction
     {initial : ℝ} (hi : 0 < initial) {effective : ℕ → ℝ} (hepos : ∀ t, 0 < effective t)
     {seed : UInt32} {native : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation native t seed = some (s t))
@@ -59,8 +60,9 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from_of_modul
     (hL : ∀ i t w v, w ∈ U → v ∈ U →
       |divisionBatchGradient CapriMini.epsilon w (batch t) i -
         divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ modulus (dist w v))
-    (wStar : Weights 8 16 4) {q : ℝ} (hq : 0 ≤ q) (hq' : q < 1)
-    (hcontract : ∀ w ∈ U, dist (divisionCycleWeightedTargetAt anchor p batch effective w) wStar ≤ q * dist w wStar) :
+    (wStar : Weights 8 16 4) {q maxGain : ℝ} (hq : 0 ≤ q) (hq' : q < 1)
+    (hsize : ∀ n, divisionCycleBlockGain initial (∑ r ∈ range p, effective r) n ≤ maxGain)
+    (hcontract : AveragedStepContracts (divisionCycleWeightedTargetAt anchor p batch effective) wStar U q maxGain) :
     Tendsto (fun t => (s t).weights) atTop (𝓝 wStar) := by
   let w (t : ℕ) := (s t).weights
   let x (n : ℕ) := w (anchor + n * p)
@@ -99,25 +101,11 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from_of_modul
     have hclock : Tendsto (fun n : ℕ => anchor + n * p) atTop atTop :=
       htime.comp (tendsto_id.atTop_mul_const' hp)
     filter_upwards [hclock.eventually hU] with n hn
-    have he : x (n + 1) - wStar =
-        ((1 - a n) • (x n - wStar) + a n • (F (x n) - wStar)) + a n • (A n - F (x n)) := by
-      rw [hblock n]
-      funext i
-      simp only [Pi.add_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul]
-      ring
-    have hD := hcontract (x n) hn
-    have hDn : ‖F (x n) - wStar‖ ≤ q * ‖x n - wStar‖ := by
-      simpa only [dist_eq_norm] using hD
-    simp only [dist_eq_norm]
-    rw [he]
-    refine ((norm_add_le _ _).trans (add_le_add (norm_add_le _ _) le_rfl)).trans ?_
-    have ha₀ : 0 ≤ a n := (ha n).1
-    have ha₁ : 0 ≤ 1 - a n := sub_nonneg.mpr (ha n).2
-    simp only [norm_smul, Real.norm_eq_abs, abs_of_nonneg ha₀, abs_of_nonneg ha₁]
-    have hh := mul_le_mul_of_nonneg_left hDn ha₀
+    rw [hblock n]
+    have h := hcontract.perturbed hn ⟨(ha n).1, hsize n⟩ (A n)
     have hq₀ : 1 - q ≠ 0 := (sub_pos.mpr hq').ne'
     rw [mul_assoc (a n), ← mul_div_assoc, mul_div_cancel_left₀ _ hq₀]
-    linarith only [hh]
+    exact h
   obtain ⟨cut, hcut⟩ := eventually_atTop.mp hstep
   suffices h : Tendsto (fun t => w (anchor + t)) atTop (𝓝 wStar) by
     apply (tendsto_add_atTop_iff_nat anchor).mp
@@ -140,5 +128,31 @@ theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from_of_modul
   · exact (tendsto_add_atTop_iff_nat cut).mpr hnoise
   · intro t
     simpa only [add_right_comm t 1 cut] using hcut (t + cut) (by omega)
+
+/-- A contracting target is a special case of averaged-step contraction. -/
+theorem divisionContinuation_tendsto_of_weighted_cycle_contraction_from_of_modulus
+    {initial : ℝ} (hi : 0 < initial) {effective : ℕ → ℝ} (hepos : ∀ t, 0 < effective t)
+    {seed : UInt32} {native : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation native t seed = some (s t))
+    (anchor : ℕ) (htail : ∀ t, native (anchor + t) = divisionNativeRate initial effective t)
+    (hpos : ∀ t, 0 ≤ native t)
+    {U : Set (Weights 8 16 4)} (hU : ∀ᶠ t in atTop, (s t).weights ∈ U)
+    {p : ℕ} (hp : 0 < p) (herate : Function.Periodic effective p)
+    (batch : ℕ → List (Fin 9312)) (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (s t) t).2) =ᶠ[atTop] batch)
+    (B : ℝ) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus)
+    (hB : ∀ i t w, w ∈ U → |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (hL : ∀ i t w v, w ∈ U → v ∈ U →
+      |divisionBatchGradient CapriMini.epsilon w (batch t) i -
+        divisionBatchGradient CapriMini.epsilon v (batch t) i| ≤ modulus (dist w v))
+    (wStar : Weights 8 16 4) {q : ℝ} (hq : 0 ≤ q) (hq' : q < 1)
+    (hcontract : ∀ w ∈ U, dist (divisionCycleWeightedTargetAt anchor p batch effective w) wStar ≤ q * dist w wStar) :
+    Tendsto (fun t => (s t).weights) atTop (𝓝 wStar) := by
+
+  have hM : 0 < ∑ r ∈ range p, effective r :=
+    sum_pos (fun r _ => hepos r) (nonempty_range_iff.mpr hp.ne')
+  exact divisionContinuation_tendsto_of_averaged_step_contraction hi hepos hpath anchor htail hpos hU
+    hp herate batch hperiod hbatch B modulus hmod hB hL wStar hq hq'
+    (fun n => ((divisionCycleBlockGain_bounds hi hM).1 n).2) (AveragedStepContracts.of_target_bound hcontract)
 
 end Transformer.Rotate90.CapriMicro
