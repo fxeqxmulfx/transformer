@@ -114,6 +114,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionReflectedExactRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingGradientTangent
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingTangentSpan
 public import Transformer.Rotate90.CapriMicro.DivisionSignedBatchSpan
+public import Transformer.Rotate90.CapriMicro.DivisionBatchIncidence
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedSumRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedPhaseRows
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedNativeWindows

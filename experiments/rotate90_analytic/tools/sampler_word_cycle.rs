@@ -1,6 +1,8 @@
 //! Follow only potential rejection events in the native division sampler.
 include!(env!("ROTATE90_SAMPLER_MODULE"));
 
+mod sampler_batch_rank;
+
 use random::Random;
 
 const WORDS: u128 = 1 << 64;
@@ -190,6 +192,11 @@ impl SamplerWords<'_> {
 }
 
 fn main() {
+    let rank = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [flag] if flag == "--rank" => true,
+        _ => panic!("usage: sampler-word-cycle [--rank]"),
+    };
     let thresholds: Vec<_> = (0..=TRAINING_ROWS)
         .map(|bound| {
             if bound < 2 {
@@ -200,9 +207,13 @@ fn main() {
         })
         .collect();
     let rejection_values = *thresholds.iter().max().unwrap();
-    println!(
-        "seed,start_word,rejection_values,transient_wraps,period_wraps,cutoff_epochs,cutoff_updates,period_epochs,cutoff_word"
-    );
+    if rank {
+        println!("seed,cutoff_word,epochs_sampled,updates_sampled,transformed_binary_rank");
+    } else {
+        println!(
+            "seed,start_word,rejection_values,transient_wraps,period_wraps,cutoff_epochs,cutoff_updates,period_epochs,cutoff_word"
+        );
+    }
     for seed in [17_u32, 11] {
         let mut rng = Random(u64::from(seed) ^ 0x6261746368657303);
         let mut order: Vec<_> = (0..TRAINING_ROWS).collect();
@@ -220,15 +231,20 @@ fn main() {
         let cutoff_word = rng
             .0
             .wrapping_add((result.cutoff_draws as u64).wrapping_mul(ADVANCE));
-        println!(
-            "{seed},{:#018x},{rejection_values},{},{},{},{},{},{cutoff_word:#018x}",
-            rng.0,
-            result.transient_wraps,
-            result.period_wraps,
-            result.cutoff_epochs,
-            UPDATES_PER_EPOCH * result.cutoff_epochs,
-            result.period_epochs
-        );
+        if rank {
+            let (epochs, updates, dimension) = sampler_batch_rank::prefix_rank(cutoff_word, 1_000);
+            println!("{seed},{cutoff_word:#018x},{epochs},{updates},{dimension}");
+        } else {
+            println!(
+                "{seed},{:#018x},{rejection_values},{},{},{},{},{},{cutoff_word:#018x}",
+                rng.0,
+                result.transient_wraps,
+                result.period_wraps,
+                result.cutoff_epochs,
+                UPDATES_PER_EPOCH * result.cutoff_epochs,
+                result.period_epochs
+            );
+        }
     }
 }
 

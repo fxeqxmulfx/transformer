@@ -7822,6 +7822,29 @@ direction satisfying the exact budgets and the held-out tests.
 [Lean native preparation](../src/Transformer/Rotate90/CapriMicro/DivisionScaledPhasePreparation.lean)
 [Lean signed batch-span tangent and recovery](../src/Transformer/Rotate90/CapriMicro/DivisionSignedBatchSpan.lean)
 
+#### From batches to individual training rows
+
+At the regular base, let `f_i` be the gradient for training row `i`.
+A batch gradient is the average of its rows. Its length times the
+average is the linear combination whose coefficients are their
+incidence counts. If some square selection of batches has full
+incidence rank, the batch span contains all the `f_i`.
+
+Reduce modulo two after replacing one incidence column by the
+batch length divided by 16. For the column indexed by `l`, use
+`16 f_l` as its feature and `f_i − f_l` for each other column.
+The altered row still forms the original sum of gradients. A
+nonzero determinant modulo two gives a nonzero integer
+determinant. Over the reals the altered batches span the
+altered features, which span the original row gradients.
+
+The Rust sampler calculation found rank 4,656 for each seed
+within 518 epochs of its reported periodic cutoff. Connecting
+those particular phases to Lean's native sampler still requires
+checking the compressed word return and the two incidence minors.
+[Sampler measurements](../experiments/rotate90_analytic/README.md#do-late-batches-span-the-individual-training-rows)
+[Lean incidence-to-gradient span](../src/Transformer/Rotate90/CapriMicro/DivisionBatchIncidence.lean)
+
 #### Combining reflected phases for simultaneous descent
 
 Suppose several score inequalities are tight at the same weights.

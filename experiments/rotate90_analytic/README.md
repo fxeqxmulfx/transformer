@@ -4544,6 +4544,32 @@ first moment at the cutoff remains open. Lean's executable sampler
 agrees on the two starting words. The compressed cycle calculation is
 checked against direct stepping on 625 small streams in Rust.
 
+### Do late batches span the individual training rows?
+
+Use the first 518 epochs from the reported cutoff word for each
+seed. Each batch gives a row with one entry per training position.
+The entry counts how often that position occurs. Every batch has
+length 512 or 48, so direct reduction modulo two puts all rows in
+an even-parity subspace. Replace the last column by the sum of all
+columns divided by 16 before reducing. This is an invertible change
+of columns over the rationals, and the new column is still integral.
+Its entries reduce to zero for length 512 and one for length 48.
+
+| Seed | Cutoff word | Epochs sampled | Batches used | Rank over `ZMod 2` |
+| ---: | --- | ---: | ---: | ---: |
+| 17 | `0xc2ad6be02da53e63` | 518 | 5,172 | 4,656 |
+| 11 | `0xf2dbf6f8128b806e` | 518 | 5,174 | 4,656 |
+
+Starting these shuffles with the identity order suffices for this
+rank calculation. Any carried order permutes the columns of the
+original incidence matrix. The full rank over the rationals
+therefore holds for every carried order at the given word. This
+calculation uses sampler data alone. The compressed cutoff and the
+two rank values are computed in Rust. Lean proves that a nonzero
+scaled incidence minor on periodic phases places every singleton
+training gradient in the real span of the scheduled gradients.
+[Lean incidence-to-gradient span](../../src/Transformer/Rotate90/CapriMicro/DivisionBatchIncidence.lean)
+
 From the repository root, fetch the same immutable Rust random source
 used by the short-batch diagnostic.
 
@@ -4559,5 +4585,6 @@ ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O --test 
 ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
   experiments/rotate90_analytic/tools/sampler_word_cycle.rs -o "$sampler_dir/word-cycle"
 "$sampler_dir/word-cycle"
+"$sampler_dir/word-cycle" --rank
 LAKE_ARTIFACT_CACHE=false lake env lean experiments/rotate90_analytic/tools/SamplerWordStart.lean
 ```
