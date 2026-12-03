@@ -7859,6 +7859,41 @@ held-out margin. For the signed recovery conjecture, the separate
 two-probe contrast inequalities still need to hold.
 [Lean loss and continuation bounds](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingFamilyLoss.lean)
 
+#### Strict nuclear completion certificates on the two splits
+
+On either observed nonzero block, select a subgraph with exactly 33
+observations per row and column. Put weight `1/33` on each selected
+edge, giving a matrix `Y` whose row and column sums are one. Write
+`Q` for the matrix with every entry `1/96` and `P = I-Q`.
+
+The `(b,c)` entry of the Gram matrix of `Y-Q` is the number of shared
+selected numerators in columns `b,c` divided by `33²`, minus `1/96`.
+The integer witnesses pass a row-sum bound of `33000/(96·33²)` on
+this Gram matrix in Lean. Schur's inequality bounds the norm of
+`Y-Q` by `4/7`. The remaining `3/7` of the contraction bound is
+available for a second dual witness supported on the normal block
+of the table. Consequently, for a phase-normalized nonzero block
+`F`, its nuclear norm is at least
+`Re tr(Yᴴ F) + (3/7) ‖P F P‖_S1`.
+
+If the full-table nuclear excess is at most `η` and the observed
+squared code error is at most `ρ²`, complete the observations by
+adding the masked residual to the ideal division table. This gives
+`‖F‖_S1 ≤ 96 + √96 ρ + η`. The pairing with `Y` drops from 96 by
+at most `√(96/33) ρ` because its support is observed and its
+Frobenius norm is `√(96/33)`. Hence
+`‖P F P‖_S1 ≤ (7/3)(η + (√96 + √(96/33)) ρ)`.
+The zero numerator is included in the fitting budget and in the
+completion used for the upper bound. Its separate signed
+phase-and-principal comparison is still required.
+
+The witness generator reads only the two SplitMix64 training masks.
+Lean checks the weights of the certificate as integer degrees,
+the observed support, and the Gram row sums. No optimizer or model
+weights are evaluated by this calculation.
+[Lean integer checks and contraction](../src/Transformer/Rotate90/CapriMicro/DivisionRegularMask.lean)
+[Lean normal error bound](../src/Transformer/Rotate90/CapriMicro/DivisionSeedNormalRecovery.lean)
+
 #### Distance to a recovery boundary
 
 Suppose a nonzero answer has ideal phase one after rotation and the
