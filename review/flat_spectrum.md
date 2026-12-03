@@ -6896,6 +6896,36 @@ seed. This includes ties where a test lacks a linear derivative.
 [Lean completion cost](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionCost.lean)
 [Lean native violation scores](../src/Transformer/Rotate90/CapriMicro/DivisionLimitViolations.lean)
 
+#### Compact descent with exact next-batch directions
+
+At a reached checkpoint, fix its clock, both optimizer moments and the
+next scheduled batch. The next weights are exactly `w + η v`, where
+`v = -w/100 - d` and `d` is the bias-corrected adaptive direction
+after inserting that batch. Every coordinate of `d` has magnitude
+at most `1.7`. Thus a ball of packed sup norm radius `B ≥ 170`
+is preserved by any step with `0 < η ≤ 100`.
+
+Keep each reached weight vector together with its own exact next-step
+velocity. The closure of these pairs is compact since both components
+are bounded. If reached pairs approach `(w,v)`, their successors at
+the same positive rate approach `w + η v`. This places the successor
+in the projected closure even at a ReLU tie. The batch gradient may
+jump at the tie, and the argument only needs continuity of the affine
+map on the pair.
+
+Minimize the worst score over this weight projection with the seed
+and rate prefix fixed. At a nonnegative minimum, it suffices to find
+one compatible velocity from the joint closure with negative right
+slopes for every current maximal score. A small positive step would
+lower the minimum. A point with strictly negative maximum gives an
+exact checkpoint in the open passing region, where a geometric tail
+provides one common weight limit. Both the native gap scores and the
+signed odds scores, including the zero-answer comparisons, fit this
+test. Excluding a nonnegative minimum for the target seed-17 and
+seed-11 trajectories remains open.
+[Lean exact step graph](../src/Transformer/Rotate90/CapriMicro/DivisionNativeStepGraph.lean)
+[Lean compact descent and the two limit tests](../src/Transformer/Rotate90/CapriMicro/DivisionNativeDescent.lean)
+
 #### Right slopes of the nuclear budgets
 
 At a fixed table `X`, a dual contraction pairs with it by
