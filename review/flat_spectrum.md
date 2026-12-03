@@ -7708,6 +7708,35 @@ for the exact seeds.
 [Lean reflected reachability](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedReachability.lean)
 [Lean exact reflected continuation](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedExactRecovery.lean)
 
+#### Testing the phase sum directly
+
+The restoration moment makes the tangent of a finite reflected
+window differ slightly from the phase sum. Can that small
+difference reverse an inward inequality?
+
+Hold the forward weights fixed. At a positive ReLU preactivation,
+its right tangent passes the incoming direction through. At a
+negative preactivation it gives zero. At a tie it takes the
+positive part of the direction. Each operation is continuous
+in the direction. The dense products, RMS normalizations and
+tied readout carry that continuity through to the logit
+and probe tangents.
+
+The slope of the total observed error is a finite sum. Each
+held-out comparison uses a logit gap or one chosen affine
+support. One neighborhood preserves all their strict inward
+slopes. At an active nuclear bound, fix a tight observed witness.
+Its pairing with the tangent exceeds the pairing of every
+witness on the full tight face. That face is compact, so the
+strict comparison persists uniformly. The phase sum itself
+can therefore be tested against the exact two budgets and
+either held-out condition. Repetition absorbs the restoration
+moment inside the resulting open set of inward directions.
+The existence of passing sums at suitable reachable points
+for seeds 11 and 17 remains open.
+[Lean open inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionInwardDirection.lean)
+[Lean continuation from a passing phase sum](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward
