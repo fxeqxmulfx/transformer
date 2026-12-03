@@ -7655,6 +7655,33 @@ sampler. The sign has yet to be established at suitable
 candidates for the two seeds.
 [Lean epoch identity and split-based descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNativeEpochMean.lean)
 
+#### Combining reflected phases for simultaneous descent
+
+Suppose several score inequalities are tight at the same weights.
+Each score can have a different projection of the native first
+moments. Choosing a phase that helps one score can give the wrong
+sign for another.
+
+Start at either signed scale of the same reached line. At each
+selected phase apply rate 200. Both signs of the next reflected
+point remain reachable because the native phase map is odd and
+both signs of the previous point were reachable. After a finite
+list of phases with moments `M₁,…,Mₙ`, restoration adds the final
+moment `M_final`. The normalized displacement is
+`(2 Σ_j M_j + M_final)/epsilonAdam`.
+
+If `Σ_j M_j` has negative derivative for each score, sufficiently
+many repetitions of the list dominate the single restoration
+moment for the whole finite family. A sufficiently small common
+displacement then lowers all the scores at the same weights.
+Use one full sampler period as the list. The split-based upper
+bound controls the derivative of its mean for each score, without
+enumerating that period. For the two limit conjectures, the
+negative bounds and differentiability conditions still need to
+be established at suitable reachable weights.
+[Lean reflected windows](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindow.lean)
+[Lean simultaneous split-based descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindowSteering.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward

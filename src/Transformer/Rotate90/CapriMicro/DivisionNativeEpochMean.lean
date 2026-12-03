@@ -144,6 +144,34 @@ private theorem cycleMean_eq_epochMean {g : ℕ → ℝ} {q : ℕ}
   refine sum_congr rfl fun e _ => sum_congr rfl fun j _ => congrArg g ?_
   ring
 
+/-- The row-only upper bound includes the extra weight of the short batch. -/
+noncomputable def divisionUpdateMeanUpper (table : Vector (Fin 9312) 9312)
+    (f : Fin 9312 → ℝ) (cutoff : ℝ) : ℝ :=
+  (291 / 320 : ℝ) * divisionTrainingRowMean table f + (29 / 320 : ℝ) *
+    (cutoff + (∑ a : Fin 4656, max 0 (f (table.get (a.castLE (by decide))) - cutoff)) / 48)
+
+/-- This upper bound holds on any epoch-aligned period of the exact sampler. -/
+theorem divisionContinuation_cycleMean_le_training_surplus {seed : UInt32} {rate : ℕ → ℝ}
+    {state : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
+    {q : ℕ} (hq : 0 < q) {batch : ℕ → List (Fin 9312)} (hper : Function.Periodic batch (10 * q))
+    (cut : ℕ) (htail : ∀ t, 10 * cut ≤ t → (divisionContinuationSample (state t) t).2 = batch t)
+    (f : Fin 9312 → ℝ) (cutoff : ℝ) :
+    cycleMean (10 * q) (fun t => divisionBatchMean f (batch t)) ≤ divisionUpdateMeanUpper (state 0).table f cutoff := by
+  let g := fun t => divisionBatchMean f (batch t)
+  have hg : Function.Periodic g (10 * q) := hper.comp (divisionBatchMean f)
+  change cycleMean (10 * q) g ≤ _
+  rw [cycleMean_eq_epochMean hg cut, ← cycleMean_const hq (divisionUpdateMeanUpper (state 0).table f cutoff)]
+  apply cycleMean_mono
+  intro e
+  have heq (j : ℕ) : g (10 * (cut + e) + j) =
+      divisionBatchMean f (divisionContinuationSample (state (10 * (cut + e) + j)) (10 * (cut + e) + j)).2 :=
+    congrArg (divisionBatchMean f) (htail _ (by omega)).symm
+  simp only [heq]
+  rw [divisionContinuation_epochMean_eq_training_short hpath]
+  have hshort := divisionContinuation_shortMean_le_training_surplus hpath f cutoff (cut + e)
+  have hmul := mul_le_mul_of_nonneg_left hshort (by norm_num : (0 : ℝ) ≤ 29 / 320)
+  exact add_le_add_right hmul ((291 / 320 : ℝ) * divisionTrainingRowMean (state 0).table f)
+
 /-- A negative upper bound on the update mean from the fixed training
 split gives a reflected descent phase. Only the projected row values and
 one short-batch cutoff enter the sign check. -/
@@ -155,44 +183,24 @@ theorem divisionReached_line_decreases_score_of_split_mean {seed : UInt32}
       ZeroEpsilonRegular w a b ∧ ZeroEpsilonRowNonzeroGates w a b)
     {score : Weights 8 16 4 → ℝ} {D : Weights 8 16 4 →L[ℝ] ℝ} (hscore : HasFDerivAt score D w)
     (cutoff : ℝ)
-    (hneg : let f := divisionProjectedRowGradient w D
-      (291 / 320 : ℝ) * divisionTrainingRowMean (reference 0).table f + (29 / 320 : ℝ) *
-        (cutoff + (∑ a : Fin 4656, max 0 (f ((reference 0).table.get (a.castLE (by decide))) - cutoff)) / 48) < 0) :
+    (hneg : divisionUpdateMeanUpper (reference 0).table (divisionProjectedRowGradient w D) cutoff < 0) :
     ∃ z : Weights 8 16 4, score z < score w ∧
       ∀ c : ℝ, c • z ∈ closure (divisionReachedWeights seed prefixRate anchor) := by
   let f := divisionProjectedRowGradient w D
-  let upper := cutoff + (∑ a : Fin 4656, max 0 (f ((reference 0).table.get (a.castLE (by decide))) - cutoff)) / 48
-  let bound := (291 / 320 : ℝ) * divisionTrainingRowMean (reference 0).table f + (29 / 320 : ℝ) * upper
   obtain ⟨cut, p, σ, batch, hp, _, hper, htail⟩ := divisionContinuation_batch_cycle_factored href
   let q := orderOf σ * p
   let g (t : ℕ) := divisionBatchMean f (batch t)
   have hq : 0 < q := Nat.mul_pos (orderOf_pos σ) hp
   have hperiod : 0 < 10 * q := Nat.mul_pos (by decide) hq
   have hg : Function.Periodic g (10 * q) := hper.comp (divisionBatchMean f)
-  have hepoch (e : ℕ) : cycleMean 10 (fun j => g (10 * (cut + e) + j)) ≤ bound := by
-    have heq (j : ℕ) : g (10 * (cut + e) + j) =
-        divisionBatchMean f (divisionContinuationSample (reference (10 * (cut + e) + j))
-          (10 * (cut + e) + j)).2 :=
-      congrArg (divisionBatchMean f) (htail _ (by omega)).symm
-    simp only [heq]
-    rw [divisionContinuation_epochMean_eq_training_short href]
-    let t := 10 * (cut + e) + 9
-    have hshort : divisionBatchMean f (divisionContinuationSample (reference t) t).2 ≤ upper :=
-      divisionContinuation_shortMean_le_training_surplus href f cutoff (cut + e)
-    have hmul := mul_le_mul_of_nonneg_left hshort (by norm_num : (0 : ℝ) ≤ 29 / 320)
-    exact add_le_add_right hmul ((291 / 320 : ℝ) * divisionTrainingRowMean (reference 0).table f)
-  have hmean : cycleMean (10 * q) g ≤ bound := by
-    rw [cycleMean_eq_epochMean hg cut, ← cycleMean_const hq bound]
-    exact cycleMean_mono hepoch
+  have hmean := divisionContinuation_cycleMean_le_training_surplus href hq hper cut htail f cutoff
   have hphase : ∃ phase, D (divisionZeroEpsilonPhaseMoment w (10 * q) batch phase) < 0 := by
     by_contra! h
-    have hnonneg : 0 ≤ cycleMean (10 * q) (fun t => periodicMoment (9 / 10) (10 * q) g (t + 1)) := by
-      rw [← cycleMean_const hperiod 0]
-      apply cycleMean_mono
-      intro t
-      exact (divisionProjectedPhaseMoment_eq_periodicMoment w D hperiod hper t) ▸ h t
-    rw [cycleMean_periodicMoment (9 / 10) g hperiod (by norm_num) (by norm_num) hg] at hnonneg
-    exact (not_lt_of_ge (hnonneg.trans hmean)) (show bound < 0 from hneg)
+    have hnonneg := cycleMean_mono (p := 10 * q) (fun t =>
+      (divisionProjectedPhaseMoment_eq_periodicMoment w D hperiod hper t) ▸ h t)
+    rw [cycleMean_const hperiod 0, cycleMean_periodicMoment (9 / 10) g hperiod (by norm_num) (by norm_num) hg]
+      at hnonneg
+    exact (not_lt_of_ge (hnonneg.trans hmean)) hneg
   obtain ⟨phase, hdown⟩ := hphase
   exact divisionReached_line_decreases_score_of_reflected_phase href hperiod hper
     (eventually_atTop.mpr ⟨10 * cut, htail⟩) hline phase hreg hscore hdown
