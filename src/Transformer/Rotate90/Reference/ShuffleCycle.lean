@@ -72,15 +72,14 @@ private theorem shuffleProduct_add {n : ℕ} (step : ℕ → Equiv.Perm (Fin n))
     rw [show a + (b + 1) = a + b + 1 by omega, shuffleProduct, shuffleProduct, ih, mul_assoc,
       Nat.add_assoc t a b]
 
-/-- Within at most one word space of transitions, the word sequence is
-on a cycle. One return permutation and the within-cycle prefixes
-describe the carried order through all later repetitions. -/
-theorem shuffle_cycle_from_words {n : ℕ}
+/-- A witnessed generator-word return gives the same later word cycle.
+The return permutation and within-cycle prefixes carry the original
+order, even when the full order differs at the two witness times. -/
+theorem shuffle_cycle_of_word_return {n : ℕ}
     (htotal : ∀ word, ∃ out, firstShuffle n word = some out)
-    (s : ℕ → Shuffle n) (hword : ∀ t, (s t).state < wordModulus)
-    (hnext : ∀ t, shuffle (s t) = some (s (t + 1))) :
-    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin n)) (prefixAction : ℕ → Equiv.Perm (Fin n)),
-      0 < p ∧ cut + p ≤ wordModulus ∧
+    (s : ℕ → Shuffle n) (hnext : ∀ t, shuffle (s t) = some (s (t + 1)))
+    {cut p : ℕ} (hreturn : (s (cut + p)).state = (s cut).state) :
+    ∃ (σ : Equiv.Perm (Fin n)) (prefixAction : ℕ → Equiv.Perm (Fin n)),
       (∀ t, cut ≤ t → (s (t + p)).state = (s t).state) ∧
       (∀ k r i, (s (cut + k * p + r)).order.get i =
         (s cut).order.get ((σ ^ k) (prefixAction r i))) := by
@@ -91,27 +90,9 @@ theorem shuffle_cycle_from_words {n : ℕ}
   have hs (t : ℕ) : s (t + 1) =
       ⟨(out (s t).state).state, Vector.ofFn (fun i => (s t).order.get (step t i))⟩ :=
     Option.some.inj ((hnext t).symm.trans (hperm (s t).state (s t).order))
-  let key (t : Fin (wordModulus + 1)) : Fin wordModulus := ⟨(s t.val).state, hword t.val⟩
-  obtain ⟨i, j, hne, hkey⟩ := Fintype.exists_ne_map_eq_of_card_lt key
-    (by simp only [Fintype.card_fin, Nat.lt_succ_self])
-  have hne' : i.val ≠ j.val := fun h => hne (Fin.ext h)
-  let cut := min i.val j.val
-  let last := max i.val j.val
-  let p := last - cut
-  have hlt : cut < last := by dsimp [cut, last]; omega
-  have hp : 0 < p := by dsimp [p]; omega
-  have hlen : cut + p ≤ wordModulus := by dsimp [p, last, cut]; omega
-  have hwordlast : (s last).state = (s cut).state := by
-    have he := congrArg Fin.val hkey
-    change (s i.val).state = (s j.val).state at he
-    rcases le_total i.val j.val with h | h
-    · simpa only [last, cut, max_eq_right h, min_eq_left h] using he.symm
-    · simpa only [last, cut, max_eq_left h, min_eq_right h] using he
   have hcycle (r : ℕ) : (s (cut + p + r)).state = (s (cut + r)).state := by
     induction r with
-    | zero =>
-      have h : cut + p = last := by dsimp [p]; omega
-      simpa only [Nat.add_zero, h] using hwordlast
+    | zero => simpa only [Nat.add_zero] using hreturn
     | succ r ih =>
       rw [Nat.add_succ, Nat.add_succ]
       exact (congrArg Shuffle.state (hs _)).trans
@@ -145,10 +126,48 @@ theorem shuffle_cycle_from_words {n : ℕ}
       change (Vector.ofFn (fun j : Fin n => (s (cut + r)).order.get (step (cut + r) j)))[i.val] = _
       simpa only [Vector.getElem_ofFn, shuffleProduct, Equiv.Perm.mul_apply] using
         ih (step (cut + r) i)
-  refine ⟨cut, p, σ, shuffleProduct step cut, hp, hlen, hshift, fun k r i => ?_⟩
+  refine ⟨σ, shuffleProduct step cut, hshift, fun k r i => ?_⟩
   rw [Nat.add_assoc, horder, shuffleProduct_add, hrepeat, hpowers, Equiv.Perm.mul_apply]
+
+/-- Within at most one word space of transitions, the word sequence is
+on a cycle. One return permutation and the within-cycle prefixes
+describe the carried order through all later repetitions. -/
+theorem shuffle_cycle_from_words {n : ℕ}
+    (htotal : ∀ word, ∃ out, firstShuffle n word = some out)
+    (s : ℕ → Shuffle n) (hword : ∀ t, (s t).state < wordModulus)
+    (hnext : ∀ t, shuffle (s t) = some (s (t + 1))) :
+    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin n)) (prefixAction : ℕ → Equiv.Perm (Fin n)),
+      0 < p ∧ cut + p ≤ wordModulus ∧
+      (∀ t, cut ≤ t → (s (t + p)).state = (s t).state) ∧
+      (∀ k r i, (s (cut + k * p + r)).order.get i =
+        (s cut).order.get ((σ ^ k) (prefixAction r i))) := by
+  let key (t : Fin (wordModulus + 1)) : Fin wordModulus := ⟨(s t.val).state, hword t.val⟩
+  obtain ⟨i, j, hne, hkey⟩ := Fintype.exists_ne_map_eq_of_card_lt key
+    (by simp only [Fintype.card_fin, Nat.lt_succ_self])
+  have hne' : i.val ≠ j.val := fun h => hne (Fin.ext h)
+  let cut := min i.val j.val
+  let last := max i.val j.val
+  let p := last - cut
+  have hlt : cut < last := by dsimp [cut, last]; omega
+  have hp : 0 < p := by dsimp [p]; omega
+  have hlen : cut + p ≤ wordModulus := by dsimp [p, last, cut]; omega
+  have hwordlast : (s last).state = (s cut).state := by
+    have he := congrArg Fin.val hkey
+    change (s i.val).state = (s j.val).state at he
+    rcases le_total i.val j.val with h | h
+    · simpa only [last, cut, max_eq_right h, min_eq_left h] using he.symm
+    · simpa only [last, cut, max_eq_left h, min_eq_right h] using he
+  have hreturn : (s (cut + p)).state = (s cut).state := by
+    rw [show cut + p = last by dsimp [p]; omega]
+    exact hwordlast
+  obtain ⟨σ, prefixAction, hshift, horder⟩ := shuffle_cycle_of_word_return htotal s hnext hreturn
+  exact ⟨cut, p, σ, prefixAction, hp, hlen, hshift, horder⟩
 
 example (word : ℕ) := shuffle_position_action (n := 1)
   (s := ⟨word, Vector.ofFn id⟩) (out := ⟨word, Vector.ofFn id⟩) rfl
+
+example (word : ℕ) := shuffle_cycle_of_word_return (n := 1)
+  (fun w => ⟨⟨w, Vector.ofFn id⟩, rfl⟩) (fun _ => ⟨word, Vector.ofFn id⟩)
+  (fun _ => rfl) (cut := 0) (p := 1) rfl
 
 end Transformer.Rotate90.Reference

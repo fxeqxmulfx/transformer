@@ -7366,10 +7366,14 @@ boundary at continuation update `253141645628676220` for seed 17 and
 `965157895335570` for seed 11. It jumps across the intervening accepted
 draws by inverting SplitMix64 at each possible rejection value. These
 word cutoffs would apply well beyond the early continuation, and a
-formal verification of the compressed calculation is still needed. The
-test leaves the choice of useful windows, score, and reachable
-normalized weights to establish for the two exact continuations.
+formal verification of the compressed calculation is still needed.
+Lean now proves that an exact word return at two continuation epoch
+boundaries suffices to establish the periodic tail at the earlier one.
+The batch period uses the order of the return permutation of training
+positions. The test leaves the choice of useful windows, score, and
+reachable normalized weights to establish for the two exact continuations.
 [Sampler calculation](../experiments/rotate90_analytic/README.md#when-does-the-sampler-word-return)
+[Lean transfer from a word return to the batch tail](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
 [Lean interval for an inherited first moment](../src/Transformer/Grokking/AdamW/PeriodicMomentInterval.lean)
 [Lean descent from two native windows](../src/Transformer/Rotate90/CapriMicro/DivisionNativeProjectedWindow.lean)
 

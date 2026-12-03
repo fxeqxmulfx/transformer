@@ -83,6 +83,68 @@ theorem divisionContinuation_batch_eq_epoch {seed : UInt32} {rate : ℕ → ℝ}
   exact congrArg (fun sampler => batchSlots fullTraining (s 0).table sampler j.val)
     (divisionContinuation_within_epoch hpath e j.val j.isLt)
 
+private theorem divisionContinuation_batch_repeat_of_positions {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    {cut p : ℕ} {σ : Equiv.Perm (Fin 4656)} {prefixAction : ℕ → Equiv.Perm (Fin 4656)}
+    (horder : ∀ k r i, (s (10 * (cut + k * p + r) + 1)).sampler.order.get i =
+      (s (10 * cut + 1)).sampler.order.get ((σ ^ k) (prefixAction r i)))
+    (e : ℕ) (he : cut ≤ e) (j : Fin 10) :
+    let t := 10 * (e + orderOf σ * p) + j.val
+    (divisionContinuationSample (s t) t).2 = (divisionContinuationSample (s (10 * e + j.val)) (10 * e + j.val)).2 := by
+  let sampler (k : ℕ) := (s (10 * k + 1)).sampler
+  have hE : cut + 0 * p + (e - cut) = e := by omega
+  have hP : cut + orderOf σ * p + (e - cut) = e + orderOf σ * p := by omega
+  have heqOrd : (sampler (e + orderOf σ * p)).order = (sampler e).order := by
+    apply Vector.ext
+    intro i hi
+    change (sampler (e + orderOf σ * p)).order.get ⟨i, hi⟩ = (sampler e).order.get ⟨i, hi⟩
+    have ha := horder (orderOf σ) (e - cut) ⟨i, hi⟩
+    have hb := horder 0 (e - cut) ⟨i, hi⟩
+    rw [hP, pow_orderOf_eq_one] at ha
+    rw [hE, pow_zero] at hb
+    exact ha.trans hb.symm
+  have h₁ := divisionContinuation_batch_eq_epoch hpath (e + orderOf σ * p) j
+  have h₂ := divisionContinuation_batch_eq_epoch hpath e j
+  dsimp only
+  rw [h₁, h₂]
+  change batchSlots fullTraining (s 0).table (sampler (e + orderOf σ * p)) j.val =
+    batchSlots fullTraining (s 0).table (sampler e) j.val
+  simp only [batchSlots, heqOrd]
+
+/-- At the start of a continuation epoch the next shuffle uses the
+carried generator word and order from the boundary. -/
+theorem divisionContinuation_boundary_shuffle {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) (e : ℕ) :
+    shuffle (n := 4656) (s (10 * e)).sampler = some (s (10 * e + 1)).sampler := by
+  have h := divisionContinuation_samplerAtUpdate hpath (10 * e)
+  have he : 0 < 2000 + 10 * e ∧ (2000 + 10 * e) % 10 = 0 := by omega
+  simpa only [samplerAtUpdate, ite_eq_left he] using h
+
+/-- If the generator word repeats at two epoch boundaries, the batches
+are periodic from the earlier boundary with the induced return permutation.
+The witness compares generator words while the exact sampler carries its order. -/
+theorem divisionContinuation_batch_repeat_of_word_return {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    {cut p : ℕ} (hreturn : (s (10 * (cut + p))).sampler.state = (s (10 * cut)).sampler.state) :
+    ∃ σ : Equiv.Perm (Fin 4656), ∀ e, cut ≤ e → ∀ j : Fin 10,
+      let t := 10 * (e + orderOf σ * p) + j.val
+      (divisionContinuationSample (s t) t).2 = (divisionContinuationSample (s (10 * e + j.val)) (10 * e + j.val)).2 := by
+  let sampler (e : ℕ) : Shuffle 4656 := (s (10 * e + 1)).sampler
+  obtain ⟨perm, hperm⟩ := shuffle_position_action (divisionContinuation_boundary_shuffle hpath cut)
+  have hstart := hperm (s (10 * (cut + p))).sampler.order
+  rw [← hreturn] at hstart
+  have heq : (sampler (cut + p)).state = (sampler cut).state := by
+    have hw : shuffle (n := 4656) (s (10 * (cut + p))).sampler =
+        some ⟨(sampler cut).state, Vector.ofFn (fun i => (s (10 * (cut + p))).sampler.order.get (perm i))⟩ := hstart
+    rw [divisionContinuation_boundary_shuffle hpath (cut + p)] at hw
+    have hw' := congrArg (Option.map (fun out : Shuffle 4656 => out.state)) hw
+    change some (sampler (cut + p)).state = some (sampler cut).state at hw'
+    exact Option.some.inj hw'
+  obtain ⟨σ, prefixAction, _, horder⟩ := shuffle_cycle_of_word_return
+    (fun word => shuffle_total (n := 4656) (by decide) ⟨word, Vector.ofFn id⟩)
+    sampler (divisionContinuation_epoch_succ hpath) heq
+  exact ⟨σ, divisionContinuation_batch_repeat_of_positions hpath horder⟩
+
 /-- The native batch period factors into a generator-word cycle and its
 return permutation. The within-cycle prefixes and powers of that
 permutation recover the exact order for every later epoch. -/
@@ -103,26 +165,7 @@ theorem divisionContinuation_epoch_cycle {seed : UInt32} {rate : ℕ → ℝ}
     (fun word => shuffle_total (n := 4656) (by decide) ⟨word, Vector.ofFn id⟩)
     sampler (fun e => divisionContinuation_sampler_word_lt hpath (10 * e))
     (divisionContinuation_epoch_succ hpath)
-  refine ⟨cut, p, σ, part, hp, hsize, hword, horder, fun e he j => ?_⟩
-  have hE : cut + 0 * p + (e - cut) = e := by omega
-  have hP : cut + orderOf σ * p + (e - cut) = e + orderOf σ * p := by omega
-  have heqOrd : (sampler (e + orderOf σ * p)).order = (sampler e).order := by
-    apply Vector.ext
-    intro i hi
-    change (sampler (e + orderOf σ * p)).order.get ⟨i, hi⟩ =
-      (sampler e).order.get ⟨i, hi⟩
-    have ha := horder (orderOf σ) (e - cut) ⟨i, hi⟩
-    have hb := horder 0 (e - cut) ⟨i, hi⟩
-    rw [hP, pow_orderOf_eq_one] at ha
-    rw [hE, pow_zero] at hb
-    exact ha.trans hb.symm
-  have h₁ := divisionContinuation_batch_eq_epoch hpath (e + orderOf σ * p) j
-  have h₂ := divisionContinuation_batch_eq_epoch hpath e j
-  dsimp only
-  rw [h₁, h₂]
-  change batchSlots fullTraining (s 0).table (sampler (e + orderOf σ * p)) j.val =
-    batchSlots fullTraining (s 0).table (sampler e) j.val
-  simp only [batchSlots, heqOrd]
+  exact ⟨cut, p, σ, part, hp, hsize, hword, horder, divisionContinuation_batch_repeat_of_positions hpath horder⟩
 
 example (seed : UInt32) :=
   divisionContinuation_epoch_cycle

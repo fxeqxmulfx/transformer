@@ -18,18 +18,15 @@ namespace Transformer.Rotate90.CapriMicro
 
 open Filter
 
-/-- The word cycle gives a periodic batch extension in the original
-update clock. It agrees from the first epoch of that cycle. -/
-theorem divisionContinuation_batch_cycle_factored {seed : UInt32} {rate : ℕ → ℝ}
-    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) :
-    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin 4656)) (batch : ℕ → List (Fin 9312)),
-      0 < p ∧ cut + p ≤ Reference.wordModulus ∧
-      Function.Periodic batch (10 * (orderOf σ * p)) ∧
+private theorem divisionContinuation_batch_extension_of_epoch_repeat
+    (s : ℕ → DivisionAdamWState) {cut epochPeriod : ℕ} (hposEpoch : 0 < epochPeriod)
+    (hbatch : ∀ e, cut ≤ e → ∀ j : Fin 10, let t := 10 * (e + epochPeriod) + j.val
+      (divisionContinuationSample (s t) t).2 =
+        (divisionContinuationSample (s (10 * e + j.val)) (10 * e + j.val)).2) :
+    ∃ batch : ℕ → List (Fin 9312), Function.Periodic batch (10 * epochPeriod) ∧
       ∀ t, 10 * cut ≤ t → (divisionContinuationSample (s t) t).2 = batch t := by
-  obtain ⟨cut, p, σ, _, hp, hlen, _, _, hbatch⟩ := divisionContinuation_epoch_cycle hpath
-  let epochPeriod := orderOf σ * p
   let period := 10 * epochPeriod
-  have hpos : 0 < period := Nat.mul_pos (by decide) (Nat.mul_pos (orderOf_pos σ) hp)
+  have hpos : 0 < period := Nat.mul_pos (by decide) hposEpoch
   let f (t : ℕ) := (divisionContinuationSample (s t) t).2
   have htail (t : ℕ) (ht : 10 * cut ≤ t) : f (t + period) = f t := by
     let e := t / 10
@@ -57,7 +54,7 @@ theorem divisionContinuation_batch_cycle_factored {seed : UInt32} {rate : ℕ �
     induction k with
     | zero => simp
     | succ k ih => rw [Nat.succ_mul, ← Nat.add_assoc, htail _ (by omega), ih]
-  refine ⟨cut, p, σ, batch, hp, hlen, hPeriod, fun t ht => ?_⟩
+  refine ⟨batch, hPeriod, fun t ht => ?_⟩
   have hr : (t + shift) % period = (t - start) % period := by
     rw [show t + shift = (t - start) + (start + shift) by omega, hshift, Nat.add_mul_mod_self_right]
   have hrepr : t = (start + (t - start) % period) + ((t - start) / period) * period := by
@@ -67,6 +64,32 @@ theorem divisionContinuation_batch_cycle_factored {seed : UInt32} {rate : ℕ �
   change f t = f (start + (t + shift) % period)
   rw [hr]
   exact (congrArg f hrepr).trans (hm _ _ (Nat.le_add_right _ _))
+
+/-- The word cycle gives a periodic batch extension in the original
+update clock. It agrees from the first epoch of that cycle. -/
+theorem divisionContinuation_batch_cycle_factored {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) :
+    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin 4656)) (batch : ℕ → List (Fin 9312)),
+      0 < p ∧ cut + p ≤ Reference.wordModulus ∧
+      Function.Periodic batch (10 * (orderOf σ * p)) ∧
+      ∀ t, 10 * cut ≤ t → (divisionContinuationSample (s t) t).2 = batch t := by
+  obtain ⟨cut, p, σ, _, hp, hlen, _, _, hbatch⟩ := divisionContinuation_epoch_cycle hpath
+  obtain ⟨batch, hperiod, htail⟩ := divisionContinuation_batch_extension_of_epoch_repeat s
+    (Nat.mul_pos (orderOf_pos σ) hp) hbatch
+  exact ⟨cut, p, σ, batch, hp, hlen, hperiod, htail⟩
+
+/-- A known repeat of the sampler word at epoch boundaries gives a
+periodic batch stream from the earlier boundary, on the original clock. -/
+theorem divisionContinuation_batch_cycle_of_word_return {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    {cut p : ℕ} (hp : 0 < p) (hreturn : (s (10 * (cut + p))).sampler.state = (s (10 * cut)).sampler.state) :
+    ∃ (σ : Equiv.Perm (Fin 4656)) (batch : ℕ → List (Fin 9312)),
+      Function.Periodic batch (10 * (orderOf σ * p)) ∧
+      ∀ t, 10 * cut ≤ t → (divisionContinuationSample (s t) t).2 = batch t := by
+  obtain ⟨σ, hbatch⟩ := divisionContinuation_batch_repeat_of_word_return hpath hreturn
+  obtain ⟨batch, hperiod, htail⟩ := divisionContinuation_batch_extension_of_epoch_repeat s
+    (Nat.mul_pos (orderOf_pos σ) hp) hbatch
+  exact ⟨σ, batch, hperiod, htail⟩
 
 /-- The exact scheduled batch sequence of any seeded continuation agrees
 eventually with a periodic sequence, with its original phase. -/
