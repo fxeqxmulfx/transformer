@@ -6525,6 +6525,30 @@ moments and minibatch phases while converging to a point in that
 smaller ball.
 [Lean continuation from an approximate balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFixedPoint.lean)
 
+#### Keeping every phase rate positive
+
+A cycle may have a few phases that give a useful combination of
+adaptive directions. Start by giving those phases nonnegative shares
+that sum to one. The resulting frozen target is `F`. Let `G` be the
+target with the same share on every phase. Mixing a share `ε > 0`
+of `G` into `F` gives every phase at least `ε/p`, where `p` is the
+period length.
+
+Suppose `F` has an averaged-step contraction bound with coefficient
+`q < 1`. On the same closed ball, nonzero realized gates make the
+Jacobian of `G` continuous and therefore bounded. The mean-value
+inequality gives some finite Lipschitz constant `L` for `G`. The
+mixed target has averaged-step coefficient `(1-ε)q + εL`. Its defect
+at the candidate is at most the same mixture of the two defects.
+
+If the sparse target has strict room in the balance budget, a
+sufficiently small positive `ε` keeps both estimates within their
+budgets. The finite bound on `G` is enough for this existence
+argument. The exact continuation still visits every scheduled
+minibatch, updates both buffers, and advances the original bias clock.
+It converges within the same displacement bound around the candidate.
+[Lean sparse shares with strictly positive native rates](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSparseShares.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
