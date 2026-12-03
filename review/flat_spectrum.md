@@ -7737,6 +7737,32 @@ for seeds 11 and 17 remains open.
 [Lean open inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionInwardDirection.lean)
 [Lean continuation from a passing phase sum](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
 
+#### Rounding a reflected phase mixture
+
+Suppose two scheduled phases carry coefficients one third and
+two thirds. In six units that is two selections of the first
+phase and four of the second. Coefficients with no common
+denominator can be rounded in the same way. Multiply each
+nonnegative coefficient `a_j` by a positive scale `N` and use
+`floor(N a_j)` copies of its phase.
+
+After restoring the weight scale, choose the positive time
+normalization that divides the reflected multiplicities by
+`N`. The resulting tangent has coefficient
+`floor(N a_j)/N` on each moment `M_j`, and the final restoration
+moment `M_final` contributes `M_final/(2N)`. The packed norm
+of the error is at most
+`(Σ_j ‖M_j‖ + ‖M_final‖/2)/N`.
+
+An inward real mixture has an open neighborhood of inward
+directions. Pick `N` large enough to put the rounded tangent
+inside that neighborhood. The same positive native continuation
+then gives a limit with both exact spectral budgets and the
+required held-out condition. It remains to establish a suitable
+mixture and reachable base for each exact seeded claim.
+[Lean rounding bound](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedMixture.lean)
+[Lean recovery from a reflected mixture](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward
