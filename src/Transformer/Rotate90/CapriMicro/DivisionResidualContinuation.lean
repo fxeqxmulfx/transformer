@@ -3,6 +3,8 @@ module
 public import Transformer.Rotate90.CapriMicro.DivisionResidualRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionPhaseExponentialBounds
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedReachability
+public import Transformer.Rotate90.CapriMicro.DivisionColumnSpectrum
+public import Transformer.Rotate90.CapriMicro.DivisionResidualAlignment
 
 /-!
 # A continuation criterion from a forward prefix
@@ -17,7 +19,7 @@ these conditions to one limit of the original native recurrence.
 
 namespace Transformer.Rotate90.CapriMicro
 
-open Finset Filter
+open Finset Filter Grokking.FlatSpectrum
 open scoped Topology
 
 /-- The residual-ball upper bound on the phase error of a division row. -/
@@ -28,12 +30,27 @@ noncomputable def divisionResidualPhaseUpper (χ : MulChar (ZMod 97) ℂ)
   divisionResidualOddsUpper first eps w cell.1 b y (fun q =>
     ‖(divisionProbeCode χ q).1 - (divisionProbeCode χ y).1‖)
 
-/-- One scalar sufficient bound for both spectral budgets. It uses
-the full phase table and one observed matching with nonzero rows. -/
+/-- A sufficient bound for both spectral budgets. Use the column lengths
+of the phase-error bounds and the signed deficits of one observed matching. -/
 noncomputable def divisionResidualSpectralUpper (χ : MulChar (ZMod 97) ℂ)
     (first : ℕ) (eps : ℝ) (w : Weights 8 16 4) (r : Fin 96 ↪ Token) : ℝ :=
-  √(96 * ∑ cell : Token × Fin 96, divisionResidualPhaseUpper χ first eps w cell ^ 2) +
-    ∑ b, divisionResidualPhaseUpper χ first eps w (r b, b)
+  columnLengthSum (fun a b => divisionResidualPhaseUpper χ first eps w (a, b)) +
+    ∑ b, divisionResidualAlignmentUpper χ first eps w (r b, b)
+
+/-- The columnwise signed estimate is at most the original Frobenius
+estimate with absolute phase errors on the matching. -/
+theorem divisionResidualSpectralUpper_le_frobenius (χ : MulChar (ZMod 97) ℂ)
+    (first : ℕ) (eps : ℝ) (w : Weights 8 16 4) (r : Fin 96 ↪ Token) :
+    divisionResidualSpectralUpper χ first eps w r ≤
+      √(96 * ∑ cell : Token × Fin 96, divisionResidualPhaseUpper χ first eps w cell ^ 2) +
+        ∑ b, divisionResidualPhaseUpper χ first eps w (r b, b) := by
+  unfold divisionResidualSpectralUpper
+  apply add_le_add
+  · rw [Fintype.sum_prod_type]
+    simpa only [Fintype.card_fin, Nat.cast_ofNat] using
+      (columnLengthSum_le_sqrt_card (fun a : Token => fun b : Fin 96 =>
+        divisionResidualPhaseUpper χ first eps w (a, b)))
+  · exact sum_le_sum fun b _ => division_residualAlignmentUpper_le_distance χ first eps w (r b, b)
 
 /-- The spectral bound and the signed upper tests after a forward prefix
 suffice for the strict recovery region at this epsilon. -/
@@ -61,19 +78,16 @@ theorem divisionStrictRecoveryLogitRegion_of_residualUpper (χ : MulChar (ZMod 9
       (fun _ _ => norm_nonneg _)).2
     rw [hz] at h
     exact h
-  have hsq (cell : Token × Fin 96) :
-      divisionPhaseExponentialError χ v cell ^ 2 ≤ divisionResidualPhaseUpper χ first eps w cell ^ 2 := by
-    apply pow_le_pow_left₀ _ (hE cell)
-    exact (norm_nonneg _).trans (divisionFeature_error_le_phaseExponential χ v cell)
-  have hspec : divisionExponentialSpectralBound χ r v < 1 := by
-    refine lt_of_le_of_lt ?_ hphase
-    unfold divisionExponentialSpectralBound divisionResidualSpectralUpper
-    exact add_le_add (Real.sqrt_le_sqrt (mul_le_mul_of_nonneg_left
-      (sum_le_sum fun cell _ => hsq cell) (by norm_num))) (sum_le_sum fun b _ => hE (r b, b))
   refine ⟨?_, division_affineLogitRecovery_of_residualOddsUpper χ hfive w first heps observed hsigned⟩
   change divisionFeatureOfLogits χ (divisionLogitTable eps w) ∈ divisionStrictSpectralFeatureBounds observed χ
-  rw [ht, divisionFeatureOfLogits_native]
-  exact divisionStrictSpectralBounds_of_phaseExponential χ observed r hrow hseen v hspec
+  apply divisionStrictSpectralFeatureBounds_of_columns χ observed r hrow hseen _
+    (fun a b => divisionResidualPhaseUpper χ first eps w (a, b))
+    (fun b => divisionResidualAlignmentUpper χ first eps w (r b, b))
+  · rw [ht, divisionFeatureOfLogits_native]
+    intro a b
+    exact (divisionFeature_error_le_phaseExponential χ v (a, b)).trans (hE (a, b))
+  · exact fun b => division_residualAlignment_le_upper χ first heps w (r b, b) (hrow b)
+  · exact hphase
 
 /-- At a regular large-rate direction, a certificate from a forward
 prefix gives the two budgets, signed comparisons and a positive margin

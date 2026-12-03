@@ -95,6 +95,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.ResidualExponentialBounds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualOdds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionColumnSpectrum
+public import Transformer.Rotate90.CapriMicro.DivisionResidualAlignment
 public import Transformer.Rotate90.CapriMicro.DivisionResidualContinuation
 public import Transformer.Rotate90.CapriMicro.SoftmaxRelativeThreshold
 public import Transformer.Rotate90.CapriMicro.DivisionResidualTraining

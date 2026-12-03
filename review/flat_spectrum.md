@@ -6862,6 +6862,32 @@ carries them to one native limit of that seed.
 [Lean bounds on the relative scores](../src/Transformer/Rotate90/CapriMicro/DivisionResidualOdds.lean)
 [Lean signed and spectral continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
 
+#### A columnwise bound on the nuclear excess
+
+Write `X` for the actual phase table and `K` for the ideal rank-one
+phase table. Suppose `E_ab` bounds the magnitude of each entry of
+`X-K`. A matrix supported in a single column has nuclear norm equal
+to the length of that column. Adding those matrices bounds the norm
+of the residual by `Σ_b √(Σ_a E_ab²)`. Cauchy–Schwarz bounds this
+by `√(96 Σ_ab E_ab²)`. Squaring the sum of column lengths also
+bounds the total squared error, hence the observed squared error.
+
+For a matching entry with unit target phase `u`, a deficit bound
+`D_ab` gives `Re(conj(u) X_ab) ≥ 1 - D_ab`. Summing over an observed
+matching gives a nuclear lower bound for every completion of the
+actual features. The deficit weights in the relative-odds sum are
+`1 - Re(conj(u) χ(q))`. For a nonzero competitor this is half the
+squared phase distance, by expanding `|u - χ(q)|²`. At zero the
+weight is one. Each weight is at most the absolute phase distance,
+so the signed prefix estimate is at most the previous absolute one.
+
+If the sum of column lengths plus the sum of the matching deficits
+is below one, both strict budgets follow. This gives the spectral
+part of the forward-prefix criterion above on the same limit as the
+signed recovery conditions.
+[Lean columnwise budget](../src/Transformer/Rotate90/CapriMicro/DivisionColumnSpectrum.lean)
+[Lean signed alignment bounds](../src/Transformer/Rotate90/CapriMicro/DivisionResidualAlignment.lean)
+
 #### Testing the training budget from relative odds
 
 For a training answer `y`, choose a complex direction `u` of norm at
