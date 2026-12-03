@@ -20,7 +20,7 @@ open Filter Landscape.Neural Scale
 open CapriMini (residualGain)
 open CapriMini.Projected (embedding)
 
-private theorem continuousAt_rmsNorm_varying {α I : Type*} [TopologicalSpace α] [Fintype I]
+theorem continuousAt_rmsNorm_varying {α I : Type*} [TopologicalSpace α] [Fintype I]
     {eps : α → ℝ} {x : α → I → ℝ} {p : α}
     (heps : ContinuousAt eps p) (hx : ContinuousAt x p)
     (hpos : 0 < eps p + meanSquare (x p)) :
@@ -32,7 +32,7 @@ private theorem continuousAt_rmsNorm_varying {α I : Type*} [TopologicalSpace α
   refine continuousAt_pi.mpr fun i => ?_
   exact (continuousAt_pi.mp hx i).div hden (Real.sqrt_pos.2 hpos).ne'
 
-private theorem continuousAt_dense {α C H : Type*} [TopologicalSpace α] [Fintype C]
+theorem continuousAt_dense {α C H : Type*} [TopologicalSpace α] [Fintype C]
     {A : α → C → H → ℝ} {v : α → C → ℝ} {p : α}
     (hA : ContinuousAt A p) (hv : ContinuousAt v p) :
     ContinuousAt (fun a => dense (A a) (v a)) p :=
@@ -66,7 +66,7 @@ def ZeroEpsilonRegular (w : Weights pairs ffnWidth depth) (a b : Token) : Prop :
 variable {α : Type*} [TopologicalSpace α]
 variable {eps : α → ℝ} {w : α → Weights pairs ffnWidth depth} {p : α}
 
-private theorem continuousAt_zeroEpsilonBlock (heps : ContinuousAt eps p) (hzero : eps p = 0)
+theorem continuousAt_zeroEpsilonBlock (heps : ContinuousAt eps p) (hzero : eps p = 0)
     (hw : ContinuousAt w p) (j : Fin (depth : ℕ)) {x : α → Channel pairs → ℝ}
     (hx : ContinuousAt x p)
     (hreg : ZeroEpsilonBlockRegular (CapriNorm.layer (w p) j) (x p)) :
@@ -102,7 +102,7 @@ private theorem continuousAt_zeroEpsilonBlock (heps : ContinuousAt eps p) (hzero
     exact continuousAt_pi.mpr fun i => (continuousAt_pi.mp hx i).add
       (continuousAt_const.mul (continuousAt_pi.mp hwrite i))
 
-private theorem continuousAt_zeroEpsilonStack (heps : ContinuousAt eps p) (hzero : eps p = 0)
+theorem continuousAt_zeroEpsilonStack (heps : ContinuousAt eps p) (hzero : eps p = 0)
     (hw : ContinuousAt w p) (layers : List (Fin (depth : ℕ))) {x : α → Channel pairs → ℝ}
     (hx : ContinuousAt x p) (hreg : ZeroEpsilonStackRegular (w p) layers (x p)) :
     ContinuousAt (fun a => (layers.map (CapriNorm.layer (w a))).foldl

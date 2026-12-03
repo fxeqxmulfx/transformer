@@ -6742,6 +6742,39 @@ directions still need separate proofs of the zero-epsilon conditions.
 [Lean continuity at zero epsilon](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonContinuity.lean)
 [Lean finite update and common limiting certificate](../src/Transformer/Rotate90/CapriMicro/DivisionLargeRateRecovery.lean)
 
+#### A large rate followed by near-cancellation of decay
+
+What happens if the next rate is close to 100 after a large update? At
+rate 100, the native decay coefficient is zero. A small perturbation of
+that rate can preserve a finite part of the large weight vector. Write
+the pair of rates as `1/δ` and `100(1 + κδ)` for δ positive. The first
+update gives `-(w/100 + d - δw)/δ`, so the decay term in the second
+update is exactly `κ(w/100 + d - δw)`. Both rates are positive for
+sufficiently small δ, for either sign of κ.
+
+The first update inserts its scheduled gradient into both buffers and
+advances the clock. These three outputs are independent of its rate.
+The second scheduled batch is independent of that rate as well. Its
+gradient at the large weights is `-δ` times its gradient at the
+rescaled weights with RMS epsilon `epsilon * δ²`. If the zero-epsilon
+forward pass is regular on the second batch, the rescaled gradient
+stays bounded. Positive RMS radicands bound the pullbacks in active
+blocks. Strictly inactive blocks pass the cotangent through the skip
+and contribute zero weight cotangents. A change in the derivative at a
+single ReLU gate preserves the bound.
+
+The second gradient therefore tends to zero. Let `d₀` be the adaptive
+direction from the updated buffers and clock with zero as the incoming
+gradient. Then the weights after both actual updates tend to
+`κ(w/100 + d) - 100d₀`. If a point of this line meets the strict
+spectral and signed recovery conditions, a finite pair of rates enters
+the same region and a positive geometric continuation has its limit
+there. Each actual update continues to use its own minibatch gradient.
+The remaining test is whether the line for either seed meets the
+required region.
+[Lean weight limit for the rate pair](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRates.lean)
+[Lean continuation from the paired rates](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRateRecovery.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
