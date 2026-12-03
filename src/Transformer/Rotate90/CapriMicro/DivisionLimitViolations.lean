@@ -21,7 +21,8 @@ namespace Transformer.Rotate90.CapriMicro
 
 open Finset Filter Set Grokking.FlatSpectrum
 open Grokking.FlatSpectrum.Training.Scope (nuclearCompletionCost nuclearCompletionCost_le
-  continuous_nuclearCompletionCost continuous_nuclearNorm observedSquaredError nuclearCompletionExcess)
+  exists_nuclearCompletionCost continuous_nuclearCompletionCost continuous_nuclearNorm
+  observedSquaredError nuclearCompletionExcess)
 open Grokking.FiniteRecovery (exists_affineContrast_iff)
 
 /-- Indices of the held-out correct-versus-wrong contrasts. -/
@@ -76,21 +77,37 @@ theorem isCompact_divisionLimitViolation_sublevel {I : Type*} [Fintype I]
   have hlevel : f w ≤ level := hw
   linarith only [h, hlevel]
 
-/-- The two negative spectral violations imply the original strict
-spectral budgets, uniformly over all completions of the observations. -/
+/-- The uniform strict spectral budgets are equivalent to the observed
+squared error and the minimum-completion excess both being below one. -/
+theorem divisionStrictSpectralBounds_iff_exact (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) :
+    let X := divisionFeature χ w
+    w ∈ divisionStrictSpectralBounds observed χ ↔
+      observedSquaredError observed (divisionTargetFeature χ) X < 1 ∧
+      nuclearCompletionExcess (↑observed) X < 1 := by
+  let X := divisionFeature χ w
+  constructor
+  · rintro ⟨hcode, budget, hbudget, hcompletion⟩
+    obtain ⟨Y, hY, he⟩ := exists_nuclearCompletionCost (↑observed : Set (Token × Fin 96)) X
+    have h := hcompletion Y hY
+    change nuclearNorm X ≤ nuclearNorm Y + budget at h
+    refine ⟨hcode, ?_⟩
+    change nuclearNorm X - nuclearCompletionCost (↑observed) X < 1
+    linarith only [h, he, hbudget]
+  · rintro ⟨hcode, hgap⟩
+    refine ⟨hcode, nuclearCompletionExcess (↑observed) X, hgap, ?_⟩
+    intro Y hY
+    change nuclearNorm X ≤ nuclearNorm Y + (nuclearNorm X - nuclearCompletionCost (↑observed) X)
+    linarith only [nuclearCompletionCost_le (↑observed) X Y hY]
+
+/-- The two negative spectral violations imply both strict spectral budgets. -/
 theorem divisionStrictSpectralBounds_of_limitViolation {I : Type*} (χ : MulChar (ZMod 97) ℂ)
     (observed : Finset (Token × Fin 96)) (radius : ℝ) (comparison : I → Weights 8 16 4 → ℝ)
     (w : Weights 8 16 4) (h : ∀ i, divisionLimitViolation χ observed radius comparison i w < 0) :
     w ∈ divisionStrictSpectralBounds observed χ := by
-  let X := divisionFeature χ w
   have hcode := h (.inl 0)
   have hgap := h (.inl 1)
-  change (∑ cell ∈ observed, ‖X cell.1 cell.2 - divisionTargetFeature χ cell.1 cell.2‖ ^ 2) - 1 < 0 at hcode
-  change nuclearNorm X - nuclearCompletionCost (↑observed) X - 1 < 0 at hgap
-  refine ⟨by exact lt_of_sub_neg hcode, ⟨nuclearNorm X - nuclearCompletionCost (↑observed) X,
-    lt_of_sub_neg hgap, ?_⟩⟩
-  intro Y hY
-  linarith only [nuclearCompletionCost_le (↑observed) X Y hY]
+  exact (divisionStrictSpectralBounds_iff_exact χ observed w).mpr ⟨lt_of_sub_neg hcode, lt_of_sub_neg hgap⟩
 
 /-- The margin versions of the comparison scores are negative native
 correct-minus-wrong gaps. -/

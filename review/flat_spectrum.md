@@ -7305,6 +7305,41 @@ direction for either exact seed remains to be proved.
 [Lean signed offset and tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledOffset.lean)
 [Lean continuation from inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionControlledRecovery.lean)
 
+#### Exact spectral tests at a controlled exit
+
+At a chosen exit center, let `X` be the phase table, `K` the ideal table
+and `U` the right tangent of the phase table. Test the squared error on
+the observed entries and the excess over the minimum nuclear cost of
+completing those entries. Each quantity must start at most one.
+Continuity handles every strict inequality. When the squared error is
+exactly one, its right slope is the sum over observed entries of
+`2 Re(conj(X − K) U)`, with the multiplication taken entrywise.
+
+For the excess, consider two sets of tight dual contractions. One set
+uses the full mask and attains the nuclear norm of `X`. The other is
+supported on the observations and attains the completion cost.
+The right derivative of the excess is the largest pairing with `U`
+in the first set minus the largest pairing in the second set. Hence
+the derivative is negative exactly when one tight observed contraction
+beats every tight full contraction on `U`. This test is required only
+when the starting excess is one.
+
+These tests allow held-out perturbations that a small full-table
+rank-one residual can exclude. For example, if `K` minimizes the
+nuclear norm on its observations, adding a single held-out entry of
+modulus one half keeps the observed error zero and the excess at
+most one half by the triangle inequality. Its squared distance
+from `K` is one quarter.
+
+Apply the two spectral tests to the controlled exit tangent and
+combine them with either the tied native logit-gap slopes or the
+signed phase and principal-character supports. Passing the selected
+tests gives a finite positive checkpoint and a common limit with
+the same strict bounds. Finding a passing center and controls for the
+actual seeded runs remains open.
+[Lean exact spectral tests](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+[Lean exact controlled continuation](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExactRecovery.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint
