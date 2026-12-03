@@ -35,22 +35,22 @@ theorem dist_add_le_of_cycle_steps {E : Type*} [PseudoMetricSpace E] (w : ℕ �
 
 /-- On a period that stays in the gradient region, maintain the two raw
 buffer budgets and bound the weighted native direction at the start weights. -/
-theorem divisionCycle_finite_block_tracking_from {seed : UInt32} {rate : ℕ → ℝ}
+theorem divisionCycle_finite_block_tracking_from_of_modulus {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
     (anchor n : ℕ) (coeff : ℕ → ℝ) (hc : ∀ r, 0 < coeff r)
     (hbatch : ∀ r < p, (divisionContinuationSample (s (anchor + n * p + r)) (anchor + n * p + r)).2 = batch (anchor + n * p + r))
     {U : Set (Weights 8 16 4)} (hU : ∀ r ≤ p, (s (anchor + n * p + r)).weights ∈ U)
-    {B L step cap em ev : ℝ} (hL₀ : 0 ≤ L) (hstep₀ : 0 ≤ step)
+    {B step cap em ev : ℝ} (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hstep₀ : 0 ≤ step)
     (hB : ∀ i k w, w ∈ U → |divisionCycleGradient w batch i k| ≤ B)
     (hL : ∀ i k w v, w ∈ U → v ∈ U →
-      |divisionCycleGradient w batch i k - divisionCycleGradient v batch i k| ≤ L * dist w v)
+      |divisionCycleGradient w batch i k - divisionCycleGradient v batch i k| ≤ modulus (dist w v))
     (hstep : ∀ r < p, dist (s (anchor + n * p + r)).weights (s (anchor + n * p + r + 1)).weights ≤ step)
     (hcap : ∀ r < p, (98 / 100 : ℝ) ^ (2001 + (anchor + n * p + r)) ≤ cap) (hcap' : cap < 1)
-    (hm : L * step ≤ em / 10) (hv : 2 * B * (L * step) ≤ ev / 50)
+    (hm : modulus step ≤ em / 10) (hv : 2 * B * (modulus step) ≤ ev / 50)
     (hstart : DivisionCycleBuffersClose (s (anchor + n * p)) p batch (anchor + n * p) em ev) :
     let total := ∑ r ∈ range p, coeff r
-    let scale := L * ((p : ℝ) * step)
+    let scale := modulus ((p : ℝ) * step)
     DivisionCycleBuffersClose (s (anchor + n * p + p)) p batch (anchor + n * p + p) em ev ∧
       ∀ i, |((∑ r ∈ range p, coeff r * divisionNativeDirection (s (anchor + n * p + r)) (anchor + n * p + r) i) / total) -
         ((∑ r ∈ range p, coeff r * divisionFrozenCycleDirection (s (anchor + n * p)).weights p batch i (anchor + r)) / total)| ≤
@@ -61,9 +61,9 @@ theorem divisionCycle_finite_block_tracking_from {seed : UInt32} {rate : ℕ →
   have hB₀ : 0 ≤ B := (abs_nonneg _).trans (hB (.inl (0, (0, 0))) 0 _ hbase)
   have hchange {x y : Weights 8 16 4} {D : ℝ} (hx : x ∈ U) (hy : y ∈ U)
       (hd : dist x y ≤ D) (i : Coordinate 8 16 4) (k : ℕ) :
-      |divisionCycleGradient x batch i k - divisionCycleGradient y batch i k| ≤ L * D ∧
-      |divisionCycleGradient x batch i k ^ 2 - divisionCycleGradient y batch i k ^ 2| ≤ 2 * B * (L * D) := by
-    have h := (hL i k x y hx hy).trans (mul_le_mul_of_nonneg_left hd hL₀)
+      |divisionCycleGradient x batch i k - divisionCycleGradient y batch i k| ≤ modulus D ∧
+      |divisionCycleGradient x batch i k ^ 2 - divisionCycleGradient y batch i k ^ 2| ≤ 2 * B * (modulus D) := by
+    have h := (hL i k x y hx hy).trans (hmod.monotone hd)
     exact ⟨h, (abs_sq_sub_le_of_bounds (hB i k x hx) (hB i k y hy)).trans
       (mul_le_mul_of_nonneg_left h (by positivity))⟩
   have hbuffers (r : ℕ) : r ≤ p → DivisionCycleBuffersClose (s (t + r)) p batch (t + r) em ev := by
@@ -76,8 +76,8 @@ theorem divisionCycle_finite_block_tracking_from {seed : UInt32} {rate : ℕ →
       simpa only [t, Nat.add_assoc] using divisionCycleBuffersClose_succ hpath hp (hbatch r (by omega))
         (ih (by omega)) hm hv (fun i k => (h i k).1) (fun i k => (h i k).2)
   refine ⟨hbuffers p le_rfl, fun i => ?_⟩
-  let e := divisionCycleDirectionError B cap (em + L * ((p : ℝ) * step))
-    (ev + 2 * B * (L * ((p : ℝ) * step)))
+  let e := divisionCycleDirectionError B cap (em + modulus ((p : ℝ) * step))
+    (ev + 2 * B * (modulus ((p : ℝ) * step)))
   let d (r : ℕ) := divisionNativeDirection (s (t + r)) (t + r) i
   let f (r : ℕ) := divisionFrozenCycleDirection (w t) p batch i r
   let M := ∑ r ∈ range p, coeff r
@@ -107,6 +107,31 @@ theorem divisionCycle_finite_block_tracking_from {seed : UInt32} {rate : ℕ →
       rw [abs_mul, abs_of_pos (hc r)]
       exact mul_le_mul_of_nonneg_left (hD r (mem_range.mp hr)) (hc r).le
     _ = e * M := by rw [mul_comm e]; exact (sum_mul _ _ _).symm
+
+/-- Finite block tracking with a linear gradient modulus. -/
+theorem divisionCycle_finite_block_tracking_from {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (anchor n : ℕ) (coeff : ℕ → ℝ) (hc : ∀ r, 0 < coeff r)
+    (hbatch : ∀ r < p, (divisionContinuationSample (s (anchor + n * p + r)) (anchor + n * p + r)).2 = batch (anchor + n * p + r))
+    {U : Set (Weights 8 16 4)} (hU : ∀ r ≤ p, (s (anchor + n * p + r)).weights ∈ U)
+    {B L step cap em ev : ℝ} (hL₀ : 0 ≤ L) (hstep₀ : 0 ≤ step)
+    (hB : ∀ i k w, w ∈ U → |divisionCycleGradient w batch i k| ≤ B)
+    (hL : ∀ i k w v, w ∈ U → v ∈ U →
+      |divisionCycleGradient w batch i k - divisionCycleGradient v batch i k| ≤ L * dist w v)
+    (hstep : ∀ r < p, dist (s (anchor + n * p + r)).weights (s (anchor + n * p + r + 1)).weights ≤ step)
+    (hcap : ∀ r < p, (98 / 100 : ℝ) ^ (2001 + (anchor + n * p + r)) ≤ cap) (hcap' : cap < 1)
+    (hm : L * step ≤ em / 10) (hv : 2 * B * (L * step) ≤ ev / 50)
+    (hstart : DivisionCycleBuffersClose (s (anchor + n * p)) p batch (anchor + n * p) em ev) :
+    let total := ∑ r ∈ range p, coeff r
+    let scale := L * ((p : ℝ) * step)
+    DivisionCycleBuffersClose (s (anchor + n * p + p)) p batch (anchor + n * p + p) em ev ∧
+      ∀ i, |((∑ r ∈ range p, coeff r * divisionNativeDirection (s (anchor + n * p + r)) (anchor + n * p + r) i) / total) -
+        ((∑ r ∈ range p, coeff r * divisionFrozenCycleDirection (s (anchor + n * p)).weights p batch i (anchor + r)) / total)| ≤
+        divisionCycleDirectionError B cap (em + scale) (ev + 2 * B * scale) := by
+  exact divisionCycle_finite_block_tracking_from_of_modulus hpath hp hperiod anchor n coeff hc
+    hbatch hU (fun d => L * d) (IsDivisionCycleModulus.linear hL₀) hstep₀ hB hL hstep hcap hcap'
+    hm hv hstart
 
 /-- Finite block tracking at the original phase origin. -/
 theorem divisionCycle_finite_block_tracking {seed : UInt32} {rate : ℕ → ℝ}

@@ -6353,6 +6353,33 @@ margin conditions still need to be established for the exact division
 seeds.
 [Lean nearby-checkpoint theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasin.lean)
 
+#### Continuity on the native attraction ball
+
+The buffer argument needs a small gradient change when the weights
+move by a small distance. A fixed Lipschitz constant is one way to
+bound that change. Continuity gives the required control on a compact
+weight ball. Put the gradients of the finitely many recurring batches
+in one table, indexed by batch phase and parameter coordinate. This
+table is uniformly continuous on the ball if each batch gradient is
+continuous there.
+
+For a displacement bound `d ≥ 0`, take the supremum of the table
+distances for all pairs of weights in the ball at distance at most
+`d`, including zero. This gives a nondecreasing modulus that tends to
+zero with `d`. It replaces the linear estimate for both raw buffers,
+for comparisons across a period, and for choosing the small positive
+rates at entry. The exact scheduled updates and contraction argument
+then give the same convergence conclusion.
+
+The native reverse pass is continuous wherever its ReLU pullbacks
+are stable. In particular, nonzero preactivations at the center for
+all the recurring batches give some positive radius where the gates
+stay nonzero. The continuity bound on such a ball follows from those
+finite sign conditions. Establishing a contraction ball that contains
+a reached state and has the required division bounds at its center
+remains a separate part of the seed proofs.
+[Lean continuity and stable-gate criteria](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasinContinuity.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

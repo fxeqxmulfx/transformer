@@ -19,45 +19,41 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter
 open scoped Topology
 
-private theorem warmup_step_exists (length : ℕ) {B L tolerance gap : ℝ}
-    (hB : 0 ≤ B) (hL : 0 ≤ L) (htol : 0 < tolerance) (hgap : 0 < gap) :
+private theorem warmup_step_exists (length : ℕ) {B tolerance gap : ℝ}
+    (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus)
+    (htol : 0 < tolerance) (hgap : 0 < gap) :
     ∃ step : ℝ, 0 < step ∧ (length : ℝ) * step < gap ∧
-      L * step ≤ (tolerance / 2) / 10 ∧ 2 * B * (L * step) ≤ (tolerance / 2) / 50 := by
-  let total := 1 + (length : ℝ) + L + 2 * B * L
-  let a := min (gap / 2) (tolerance / 100)
-  have ht : 0 < total := by dsimp only [total]; positivity
-  have ha : 0 < a := lt_min (by positivity) (by positivity)
-  let step := a / total
-  have hstep : 0 < step := div_pos ha ht
-  have hrest : 0 ≤ 2 * B * L := by positivity
-  have hmul (k : ℝ) (hk : k ≤ total) : k * step ≤ a :=
-    (mul_le_mul_of_nonneg_right hk hstep.le).trans_eq (by
-      dsimp only [step]
-      rw [← mul_div_assoc, mul_comm total, mul_div_cancel_right₀ _ ht.ne'])
-  have htolcap : a ≤ tolerance / 100 := min_le_right _ _
-  refine ⟨step, hstep, ?_, ?_, ?_⟩
-  · have hn : (length : ℝ) ≤ total := by dsimp only [total]; linarith only [hL, hrest]
-    exact ((hmul _ hn).trans (min_le_left _ _)).trans_lt (by linarith only [hgap])
-  · have hl : L ≤ total := by dsimp only [total]; linarith only [Nat.cast_nonneg (α := ℝ) length, hrest]
-    exact ((hmul _ hl).trans htolcap).trans (by linarith only [htol])
-  · have hb : 2 * B * L ≤ total := by dsimp only [total]; linarith only [Nat.cast_nonneg (α := ℝ) length, hL]
-    rw [← mul_assoc]
-    exact ((hmul _ hb).trans htolcap).trans (by linarith)
+      modulus step ≤ (tolerance / 2) / 10 ∧ 2 * B * modulus step ≤ (tolerance / 2) / 50 := by
+  have hl : ContinuousAt (fun d : ℝ => (length : ℝ) * d) 0 := by fun_prop
+  have hv : ContinuousAt (fun d : ℝ => 2 * B * modulus d) 0 :=
+    hmod.continuousAt_zero.const_mul (2 * B)
+  have hlen : ∀ᶠ d : ℝ in 𝓝 0, (length : ℝ) * d < gap :=
+    hl.eventually_lt continuousAt_const (by rwa [mul_zero])
+  have hm : ∀ᶠ d : ℝ in 𝓝 0, modulus d < (tolerance / 2) / 10 :=
+    hmod.continuousAt_zero.eventually_lt continuousAt_const (by rw [hmod.value_zero]; positivity)
+  have hvar : ∀ᶠ d : ℝ in 𝓝 0, 2 * B * modulus d < (tolerance / 2) / 50 :=
+    hv.eventually_lt continuousAt_const (by rw [hmod.value_zero, mul_zero]; positivity)
+  obtain ⟨δ, hδ, hd⟩ := Metric.eventually_nhds_iff.mp (hlen.and (hm.and hvar))
+  have hstep : 0 < δ / 2 := by positivity
+  obtain ⟨hs, hm', hv'⟩ := hd (show dist (δ / 2) 0 < δ by
+    rw [Real.dist_eq, sub_zero, abs_of_pos hstep]
+    linarith only [hδ])
+  exact ⟨δ / 2, hstep, hs, hm'.le, hv'.le⟩
 
 /-- From a reached point strictly inside the weight ball, sufficiently
 small positive rates produce a later checkpoint with any prescribed
 positive raw buffer tolerance. The wait is a whole number of cycles. -/
-theorem divisionContinuation_exists_warmed_cycle_entry {seed : UInt32} {oldRate : ℕ → ℝ}
+theorem divisionContinuation_exists_warmed_cycle_entry_of_modulus {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
     (anchor minCycles : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
     {p : ℕ} (hp : 0 < p) (batch : ℕ → List (Fin 9312))
     (hbatch : ∀ t ≥ anchor, (divisionContinuationSample (baseline t) t).2 = batch t)
-    (center : Weights 8 16 4) {radius B L tolerance : ℝ} (htol : 0 < tolerance) (hL₀ : 0 ≤ L)
+    (center : Weights 8 16 4) {radius B tolerance : ℝ} (htol : 0 < tolerance) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus)
     (hstart : dist (baseline anchor).weights center < radius)
     (hB : ∀ i t w, w ∈ Metric.closedBall center radius → |divisionCycleGradient w batch i t| ≤ B)
     (hL : ∀ i t w v, w ∈ Metric.closedBall center radius → v ∈ Metric.closedBall center radius →
-      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ L * dist w v) :
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ modulus (dist w v)) :
     ∃ (cycles : ℕ) (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
       minCycles ≤ cycles ∧ (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
@@ -80,7 +76,7 @@ theorem divisionContinuation_exists_warmed_cycle_entry {seed : UInt32} {oldRate 
   let length := cycles * p
   obtain ⟨hmend, hvend⟩ := hcut cycles (le_max_right _ _)
   obtain ⟨step, hstep, hspace, hm, hv⟩ :=
-    warmup_step_exists length hB₀ hL₀ htol (sub_pos.mpr hstart)
+    warmup_step_exists length (B := B) modulus hmod htol (sub_pos.mpr hstart)
   obtain ⟨rate, s, heq, hpos, _, hs, hsame, hmove⟩ :=
     divisionContinuation_exists_slow_tail hbaseline anchor hbefore hstep
   have hnear (k : ℕ) (hk : k ≤ length) : dist (s (anchor + k)).weights center < radius := by
@@ -100,9 +96,9 @@ theorem divisionContinuation_exists_warmed_cycle_entry {seed : UInt32} {oldRate 
     Metric.mem_closedBall.mpr (hnear k hk.le).le
   have hdiff (k : ℕ) (hk : k < length) (i : Coordinate 8 16 4) (t : ℕ) :
       |divisionCycleGradient (s (anchor + k)).weights batch i t -
-        divisionCycleGradient (s (anchor + k + 1)).weights batch i t| ≤ L * step :=
+        divisionCycleGradient (s (anchor + k + 1)).weights batch i t| ≤ modulus step :=
     (hL i t _ _ (hhere k hk) (hnext k hk)).trans
-      (mul_le_mul_of_nonneg_left (hmove _ (Nat.le_add_right anchor k)) hL₀)
+      (hmod.monotone (hmove _ (Nat.le_add_right anchor k)))
   have hb (k : ℕ) : (divisionContinuationSample (s (anchor + k)) (anchor + k)).2 = batch (anchor + k) :=
     (congrArg Prod.snd (divisionContinuation_sampler_independent hs hbaseline (anchor + k)).2.2).trans
       (hbatch _ (Nat.le_add_right anchor k))
@@ -117,5 +113,28 @@ theorem divisionContinuation_exists_warmed_cycle_entry {seed : UInt32} {oldRate 
     length le_rfl
   exact ⟨cycles, rate, s, le_max_left _ _, heq, hpos, hs, hsame, hnear length le_rfl,
     hclose.mono (by linarith only [hmend]) (by linarith only [hvend])⟩
+
+/-- Warm-up with a linear gradient modulus. -/
+theorem divisionContinuation_exists_warmed_cycle_entry {seed : UInt32} {oldRate : ℕ → ℝ}
+    {baseline : ℕ → DivisionAdamWState}
+    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
+    (anchor minCycles : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) (batch : ℕ → List (Fin 9312))
+    (hbatch : ∀ t ≥ anchor, (divisionContinuationSample (baseline t) t).2 = batch t)
+    (center : Weights 8 16 4) {radius B L tolerance : ℝ} (htol : 0 < tolerance) (hL₀ : 0 ≤ L)
+    (hstart : dist (baseline anchor).weights center < radius)
+    (hB : ∀ i t w, w ∈ Metric.closedBall center radius → |divisionCycleGradient w batch i t| ≤ B)
+    (hL : ∀ i t w v, w ∈ Metric.closedBall center radius → v ∈ Metric.closedBall center radius →
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ L * dist w v) :
+    ∃ (cycles : ℕ) (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
+      minCycles ≤ cycles ∧ (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
+      (∀ t ≤ anchor, s t = baseline t) ∧
+      dist (s (anchor + cycles * p)).weights center < radius ∧
+      DivisionCycleBuffersClose (s (anchor + cycles * p)) p batch (anchor + cycles * p)
+        tolerance tolerance := by
+
+  exact divisionContinuation_exists_warmed_cycle_entry_of_modulus hbaseline anchor minCycles hbefore
+    hp batch hbatch center htol (fun d => L * d) (IsDivisionCycleModulus.linear hL₀) hstart hB hL
 
 end Transformer.Rotate90.CapriMicro

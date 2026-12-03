@@ -72,20 +72,17 @@ theorem periodicMoment_sq_nonneg {beta : ℝ} {period : ℕ} (g : ℕ → ℝ)
   | succ n ih =>
     exact add_nonneg (mul_nonneg hb ih) (mul_nonneg (sub_nonneg.mpr hβ.le) (sq_nonneg (g n)))
 
-/-- If the input changes by at most `L` times the weight displacement,
-the retained moment approaches the periodic reference evaluated at the
-moving weights. The comparison uses the old weights for the current
-batch insertion. -/
-theorem periodicMoment_moving_tendsto {X : Type*} [PseudoMetricSpace X]
-    {beta L : ℝ} {period : ℕ} (path : ℕ → X) (input : X → ℕ → ℝ) (m : ℕ → ℝ)
+/-- Vanishing uniform changes of input let an actual raw buffer track the moving periodic reference. -/
+theorem periodicMoment_moving_tendsto_of_input_bounds {X : Type*} [PseudoMetricSpace X]
+    {beta : ℝ} {period : ℕ} (path : ℕ → X) (input : X → ℕ → ℝ) (m error : ℕ → ℝ)
     (hp : 0 < period) (hb : 0 ≤ beta) (hβ : beta < 1)
-    (hmove : Tendsto (fun t => dist (path t) (path (t + 1))) atTop (𝓝 0))
-    (hinput : ∀ᶠ t in atTop, ∀ k, |input (path t) k - input (path (t + 1)) k| ≤ L * dist (path t) (path (t + 1)))
+    (herror : Tendsto error atTop (𝓝 0))
+    (hinput : ∀ᶠ t in atTop, ∀ k, |input (path t) k - input (path (t + 1)) k| ≤ error t)
     (hrec : ∀ᶠ t in atTop, m (t + 1) = beta * m t + (1 - beta) * input (path t) t) :
     Tendsto (fun t => m (t + 1) - periodicMoment beta period (input (path t)) (t + 1)) atTop (𝓝 0) := by
   let M (x : X) := periodicMoment beta period (input x)
   let E (t : ℕ) := |m t - M (path t) t|
-  let noise (t : ℕ) := L * dist (path t) (path (t + 1)) / (1 - beta)
+  let noise (t : ℕ) := error t / (1 - beta)
   have hb' : 0 < 1 - beta := sub_pos.mpr hβ
   have he : ∀ᶠ t in atTop, m (t + 1) - M (path t) (t + 1) = beta * (m t - M (path t) t) := by
     filter_upwards [hrec] with t ht
@@ -101,7 +98,7 @@ theorem periodicMoment_moving_tendsto {X : Type*} [PseudoMetricSpace X]
       E (t + 1) ≤ |m (t + 1) - M (path t) (t + 1)| +
           |M (path t) (t + 1) - M (path (t + 1)) (t + 1)| := by
         exact abs_sub_le _ _ _
-      _ ≤ beta * E t + L * dist (path t) (path (t + 1)) := by
+      _ ≤ beta * E t + error t := by
         rw [ht, abs_mul, abs_of_nonneg hb]
         exact add_le_add le_rfl hdist
       _ = _ := by
@@ -110,7 +107,7 @@ theorem periodicMoment_moving_tendsto {X : Type*} [PseudoMetricSpace X]
         ring
   obtain ⟨cut, hcut⟩ := eventually_atTop.mp hstep
   have hnoise : Tendsto noise atTop (𝓝 0) := by
-    simpa only [mul_zero, zero_div] using (hmove.const_mul L).div_const (1 - beta)
+    simpa only [zero_div] using herror.div_const (1 - beta)
   have hE : Tendsto E atTop (𝓝 0) := by
     apply (tendsto_add_atTop_iff_nat cut).mp
     apply tendsto_of_scheduled_contraction (gain := fun _ => 1 - beta)
@@ -125,6 +122,22 @@ theorem periodicMoment_moving_tendsto {X : Type*} [PseudoMetricSpace X]
     tendsto_zero_iff_norm_tendsto_zero.mpr (by simpa only [Real.norm_eq_abs] using hE)
   refine Tendsto.congr' ?_ (by simpa only [mul_zero] using hraw.const_mul beta)
   exact he.mono fun t ht => ht.symm
+
+/-- If the input changes by at most `L` times the weight displacement,
+the retained moment approaches the periodic reference evaluated at the
+moving weights. The comparison uses the old weights for the current
+batch insertion. -/
+theorem periodicMoment_moving_tendsto {X : Type*} [PseudoMetricSpace X]
+    {beta L : ℝ} {period : ℕ} (path : ℕ → X) (input : X → ℕ → ℝ) (m : ℕ → ℝ)
+    (hp : 0 < period) (hb : 0 ≤ beta) (hβ : beta < 1)
+    (hmove : Tendsto (fun t => dist (path t) (path (t + 1))) atTop (𝓝 0))
+    (hinput : ∀ᶠ t in atTop, ∀ k, |input (path t) k - input (path (t + 1)) k| ≤ L * dist (path t) (path (t + 1)))
+    (hrec : ∀ᶠ t in atTop, m (t + 1) = beta * m t + (1 - beta) * input (path t) t) :
+    Tendsto (fun t => m (t + 1) - periodicMoment beta period (input (path t)) (t + 1)) atTop (𝓝 0) := by
+
+  exact periodicMoment_moving_tendsto_of_input_bounds path input m
+    (fun t => L * dist (path t) (path (t + 1))) hp hb hβ
+    (by simpa only [mul_zero] using hmove.const_mul L) hinput hrec
 
 example (q : ℝ) (t : ℕ) :
     |periodicMoment (9 / 10) 3 (fun _ => q) t| ≤ |q| :=

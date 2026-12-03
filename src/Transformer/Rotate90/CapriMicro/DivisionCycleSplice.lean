@@ -50,45 +50,12 @@ theorem divisionContinuation_periodic_splice {seed : UInt32} {oldRate : ℕ → 
     exact (divisionNativeRate_periodic hi hp herate hepos).2.congr
       (fun t => (ht t).symm.trans (congrArg native (Nat.add_comm anchor t)))
 
-private theorem exists_small_cycle_step (p : ℕ) (B L cap : ℝ) {em ev padding budget : ℝ}
-    (hem : 0 < em) (hev : 0 < ev) (hpadding : 0 < padding)
-    (hbudget : 100 * divisionCycleDirectionError B cap em ev < budget) :
-    ∃ step : ℝ, 0 < step ∧ (p : ℝ) * step ≤ padding ∧
-      L * step ≤ em / 10 ∧ 2 * B * (L * step) ≤ ev / 50 ∧
-      100 * divisionCycleDirectionError B cap (em + L * ((p : ℝ) * step))
-        (ev + 2 * B * (L * ((p : ℝ) * step))) ≤ budget := by
-  let error (d : ℝ) := 100 * divisionCycleDirectionError B cap (em + L * ((p : ℝ) * d))
-    (ev + 2 * B * (L * ((p : ℝ) * d)))
-  have herror : ContinuousAt error 0 := by
-    unfold error divisionCycleDirectionError
-    fun_prop
-  have h0 : error 0 < budget := by simpa only [error, mul_zero, add_zero] using hbudget
-  have hlinear (k limit : ℝ) (hlimit : 0 < limit) : ∀ᶠ d : ℝ in 𝓝 0, k * d < limit := by
-    have hc : ContinuousAt (fun d : ℝ => k * d) 0 := by fun_prop
-    have hzero : k * (0 : ℝ) < limit := by rwa [mul_zero]
-    exact hc.eventually_lt continuousAt_const hzero
-  have h₁ := hlinear (p : ℝ) padding hpadding
-  have h₂ := hlinear L (em / 10) (div_pos hem (by norm_num))
-  have h₃ : ∀ᶠ d : ℝ in 𝓝 0, 2 * B * (L * d) < ev / 50 :=
-    (hlinear (2 * B * L) (ev / 50) (div_pos hev (by norm_num))).mono fun d hd => by
-      rwa [mul_assoc] at hd
-  have h : ∀ᶠ d : ℝ in 𝓝 0, (p : ℝ) * d < padding ∧ L * d < em / 10 ∧
-      2 * B * (L * d) < ev / 50 ∧ error d < budget :=
-    h₁.and (h₂.and (h₃.and (herror.eventually_lt continuousAt_const h0)))
-  obtain ⟨ε, hε, hnear⟩ := Metric.eventually_nhds_iff.mp h
-  have hε' : 0 < ε / 2 := by positivity
-  have hd : dist (ε / 2) 0 < ε := by
-    rw [Real.dist_eq, sub_zero, abs_of_pos hε']
-    linarith only [hε]
-  obtain ⟨hpad, hm, hv, herr⟩ := hnear hd
-  exact ⟨ε / 2, hε', hpad.le, hm.le, hv.le, herr.le⟩
-
 /-- A reached state with strict buffer clearance admits a positive,
 vanishing tail that converges to the candidate. Existence of the step
 bound and rate scale follows from strict clearance and positive space
 around the entry ball. All hypotheses about the batches refer to the
 baseline continuation, whose scheduled batches the splice inherits. -/
-theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldRate : ℕ → ℝ}
+theorem divisionContinuation_exists_weighted_tail_of_entry_of_modulus {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
     (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
@@ -96,8 +63,8 @@ theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldR
     (hepos : ∀ t, 0 < effective t) (batch : ℕ → List (Fin 9312))
     (hperiod : Function.Periodic batch p)
     (hbatch : ∀ t ≥ anchor, (divisionContinuationSample (baseline t) t).2 = batch t)
-    (center : Weights 8 16 4) {radius padding B L em ev q : ℝ}
-    (hpadding : 0 < padding) (hL₀ : 0 ≤ L) (hq : 0 ≤ q) (hq' : q < 1)
+    (center : Weights 8 16 4) {radius padding B em ev q : ℝ}
+    (hpadding : 0 < padding) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hq : 0 ≤ q) (hq' : q < 1)
     (hem : 0 < em) (hev : 0 < ev)
     (hstart : dist (baseline anchor).weights center ≤ radius)
     (hbuffers : DivisionCycleBuffersClose (baseline anchor) p batch anchor em ev)
@@ -107,7 +74,7 @@ theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldR
       |divisionCycleGradient w batch i t| ≤ B)
     (hL : ∀ i t w v, w ∈ Metric.closedBall center (radius + padding) →
       v ∈ Metric.closedBall center (radius + padding) →
-      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ L * dist w v)
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ modulus (dist w v))
     (hcontract : ∀ w ∈ Metric.closedBall center (radius + padding),
       dist (divisionCycleWeightedTargetAt anchor p batch effective w) center ≤ q * dist w center) :
     ∃ (native : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
@@ -118,7 +85,7 @@ theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldR
       Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
   let cap := (98 / 100 : ℝ) ^ (2001 + anchor)
   obtain ⟨step, hstep, hpad, hm, hv, herr⟩ :=
-    exists_small_cycle_step p B L cap hem hev hpadding hclear
+    divisionCycle_exists_small_entry_step p B cap modulus hmod hem hev hpadding hclear
   let M := ∑ r ∈ range p, effective r
   let C := max ‖(baseline anchor).weights‖ (170 : ℝ) / 100 + 17 / 10
   have hM : 0 < M := sum_pos (fun r _ => hepos r) (nonempty_range_iff.mpr hp.ne')
@@ -148,14 +115,48 @@ theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldR
     Metric.closedBall_subset_closedBall (add_le_add le_rfl hpad)
   have hb (t : ℕ) (ht : anchor ≤ t) : (divisionContinuationSample (s t) t).2 = batch t :=
     (congrArg Prod.snd (divisionContinuation_sampler_independent hs hbaseline t).2.2).trans (hbatch t ht)
-  obtain ⟨hreside, hlim⟩ := divisionContinuation_tendsto_of_cycle_entry_from hi hepos hs anchor htail
-    (fun t => (hpos t).le) hp herate batch hperiod hb center hstep.le hL₀ hq hq'
+  obtain ⟨hreside, hlim⟩ := divisionContinuation_tendsto_of_cycle_entry_from_of_modulus hi hepos hs anchor htail
+    (fun t => (hpos t).le) hp herate batch hperiod hb center modulus hmod hstep.le hq hq'
     (hentry.symm ▸ hstart) (hentry.symm ▸ hbuffers) hrate hm hv herr
     (fun i t w hw => hB i t w (hsubset hw))
     (fun i t w v hw hv => hL i t w v (hsubset hw) (hsubset hv))
     (fun w hw => hcontract w (hsubset hw))
   exact ⟨native, s, fun _ ht => ite_eq_left ht, hpos, hzero, hs, hsame,
     fun t ht => hsubset (hreside t ht), hlim⟩
+
+/-- The switched-tail result with a linear gradient modulus. -/
+theorem divisionContinuation_exists_weighted_tail_of_entry {seed : UInt32} {oldRate : ℕ → ℝ}
+    {baseline : ℕ → DivisionAdamWState}
+    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
+    (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) (effective : ℕ → ℝ) (herate : Function.Periodic effective p)
+    (hepos : ∀ t, 0 < effective t) (batch : ℕ → List (Fin 9312))
+    (hperiod : Function.Periodic batch p)
+    (hbatch : ∀ t ≥ anchor, (divisionContinuationSample (baseline t) t).2 = batch t)
+    (center : Weights 8 16 4) {radius padding B L em ev q : ℝ}
+    (hpadding : 0 < padding) (hL₀ : 0 ≤ L) (hq : 0 ≤ q) (hq' : q < 1)
+    (hem : 0 < em) (hev : 0 < ev)
+    (hstart : dist (baseline anchor).weights center ≤ radius)
+    (hbuffers : DivisionCycleBuffersClose (baseline anchor) p batch anchor em ev)
+    (hclear : 100 * divisionCycleDirectionError B ((98 / 100 : ℝ) ^ (2001 + anchor)) em ev <
+      (1 - q) * radius)
+    (hB : ∀ i t w, w ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t| ≤ B)
+    (hL : ∀ i t w v, w ∈ Metric.closedBall center (radius + padding) →
+      v ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ L * dist w v)
+    (hcontract : ∀ w ∈ Metric.closedBall center (radius + padding),
+      dist (divisionCycleWeightedTargetAt anchor p batch effective w) center ≤ q * dist w center) :
+    ∃ (native : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
+      (∀ t < anchor, native t = oldRate t) ∧ (∀ t, 0 < native t) ∧ Tendsto native atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation native t seed = some (s t)) ∧
+      (∀ t ≤ anchor, s t = baseline t) ∧
+      (∀ t ≥ anchor, (s t).weights ∈ Metric.closedBall center (radius + padding)) ∧
+      Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
+
+  exact divisionContinuation_exists_weighted_tail_of_entry_of_modulus hbaseline anchor hbefore hp effective
+    herate hepos batch hperiod hbatch center hpadding (fun d => L * d) (IsDivisionCycleModulus.linear hL₀)
+    hq hq' hem hev hstart hbuffers hclear hB hL hcontract
 
 example (seed : UInt32) :=
   divisionContinuation_periodic_splice

@@ -50,6 +50,75 @@ private theorem exists_buffer_tolerance (B budget : ℝ) (hbudget : 0 < budget) 
 vanishing continuation that converges to the center of a contracting
 cycle. The preperiod and buffer warm-up are realized by actual scheduled
 updates, with arbitrarily small rates for the finite waits. -/
+theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus {seed : UInt32} {oldRate : ℕ → ℝ}
+    {baseline : ℕ → DivisionAdamWState}
+    (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
+    (anchor : ℕ) (hbefore : ∀ t < anchor, 0 < oldRate t)
+    {p : ℕ} (hp : 0 < p) (effective : ℕ → ℝ) (herate : Function.Periodic effective p)
+    (hepos : ∀ t, 0 < effective t) (batch : ℕ → List (Fin 9312))
+    (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (baseline t) t).2) =ᶠ[atTop] batch)
+    (center : Weights 8 16 4) {radius padding B q : ℝ}
+    (hpadding : 0 < padding) (modulus : ℝ → ℝ) (hmod : IsDivisionCycleModulus modulus) (hq : 0 ≤ q) (hq' : q < 1)
+    (hstart : dist (baseline anchor).weights center < radius)
+    (hB : ∀ i t w, w ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t| ≤ B)
+    (hL : ∀ i t w v, w ∈ Metric.closedBall center (radius + padding) →
+      v ∈ Metric.closedBall center (radius + padding) →
+      |divisionCycleGradient w batch i t - divisionCycleGradient v batch i t| ≤ modulus (dist w v))
+    (hcontract : ∀ w ∈ Metric.closedBall center (radius + padding),
+      dist (divisionCycleWeightedTargetAt anchor p batch effective w) center ≤ q * dist w center) :
+    ∃ (rate : ℕ → ℝ) (s : ℕ → DivisionAdamWState),
+      (∀ t < anchor, rate t = oldRate t) ∧ (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
+      (∀ t ≤ anchor, s t = baseline t) ∧
+      Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
+  have hrad : 0 < radius := dist_nonneg.trans_lt hstart
+  obtain ⟨tolerance, htol, clockCut, hclear⟩ :=
+    exists_buffer_tolerance B ((1 - q) * radius) (mul_pos (sub_pos.mpr hq') hrad)
+  obtain ⟨cut, hcut⟩ := eventually_atTop.mp hbatch
+  let late := anchor + cut * p
+  obtain ⟨lateRate, lateState, hlRate, hlPos, hlPath, hlState, hlNear⟩ :=
+    divisionContinuation_exists_near_at hbaseline anchor (cut * p) hbefore center hstart
+  have hlate : anchor ≤ late := Nat.le_add_right _ _
+  have hcycle : cut ≤ late := (Nat.le_mul_of_pos_right cut hp).trans (Nat.le_add_left _ _)
+  have hbatchLate (t : ℕ) (ht : late ≤ t) : (divisionContinuationSample (lateState t) t).2 = batch t :=
+    (congrArg Prod.snd (divisionContinuation_sampler_independent hlPath hbaseline t).2.2).trans
+      (hcut t (hcycle.trans ht))
+  have hsubset : Metric.closedBall center radius ⊆ Metric.closedBall center (radius + padding) :=
+    Metric.closedBall_subset_closedBall (le_add_of_nonneg_right hpadding.le)
+  obtain ⟨cycles, warmRate, warmState, hcycles, hwRate, hwPos, hwPath, hwState, hwNear, hwBuffers⟩ :=
+    divisionContinuation_exists_warmed_cycle_entry_of_modulus hlPath late clockCut (fun t _ => hlPos t)
+      hp batch hbatchLate center htol modulus hmod hlNear
+      (fun i t w hw => hB i t w (hsubset hw))
+      (fun i t w v hw hv => hL i t w v (hsubset hw) (hsubset hv))
+  let entry := late + cycles * p
+  have hentry : late ≤ entry := Nat.le_add_right _ _
+  have hclock : clockCut ≤ entry :=
+    (hcycles.trans (Nat.le_mul_of_pos_right cycles hp)).trans (Nat.le_add_left _ _)
+  have hbatchWarm (t : ℕ) (ht : entry ≤ t) : (divisionContinuationSample (warmState t) t).2 = batch t :=
+    (congrArg Prod.snd (divisionContinuation_sampler_independent hwPath hlPath t).2.2).trans
+      (hbatchLate t (hentry.trans ht))
+  have hphase : entry = anchor + (cut + cycles) * p := by
+    dsimp only [entry, late]
+    rw [Nat.add_mul, Nat.add_assoc]
+  have hc (w : Weights 8 16 4) (hw : w ∈ Metric.closedBall center (radius + padding)) :
+      dist (divisionCycleWeightedTargetAt entry p batch effective w) center ≤ q * dist w center := by
+    rw [hphase, divisionCycleWeightedTargetAt_add_mul anchor (cut + cycles) p hp hperiod]
+    exact hcontract w hw
+  obtain ⟨rate, s, hrate, hpos, hzero, hs, hsame, _, hlim⟩ :=
+    divisionContinuation_exists_weighted_tail_of_entry_of_modulus hwPath entry (fun t _ => hwPos t)
+      hp effective herate hepos batch hperiod hbatchWarm center hpadding modulus hmod hq hq'
+      htol htol hwNear.le hwBuffers (hclear entry hclock) hB hL hc
+  refine ⟨rate, s, ?_, hpos, hzero, hs, ?_, hlim⟩
+  · intro t ht
+    exact (hrate t (ht.trans_le (hlate.trans hentry))).trans
+      ((hwRate t (ht.trans_le hlate)).trans (hlRate t ht))
+  · intro t ht
+    exact (hsame t (ht.trans (hlate.trans hentry))).trans
+      ((hwState t (ht.trans hlate)).trans (hlState t ht))
+
+/-- The nearby-checkpoint theorem with a linear gradient modulus. -/
 theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint {seed : UInt32} {oldRate : ℕ → ℝ}
     {baseline : ℕ → DivisionAdamWState}
     (hbaseline : ∀ t, divisionAdamWContinuation oldRate t seed = some (baseline t))
@@ -71,6 +140,7 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint {seed : UIn
       (∀ t, divisionAdamWContinuation rate t seed = some (s t)) ∧
       (∀ t ≤ anchor, s t = baseline t) ∧
       Tendsto (fun t => (s t).weights) atTop (𝓝 center) := by
+
   have hrad : 0 < radius := dist_nonneg.trans_lt hstart
   let U := Metric.closedBall center (radius + padding)
   have hcenter : center ∈ U := Metric.mem_closedBall.mpr (by rw [dist_self]; positivity)
@@ -94,48 +164,8 @@ theorem divisionContinuation_exists_weighted_tail_of_near_checkpoint {seed : UIn
         dsimp only [B]
         rw [add_comm bound]
         exact add_le_add (mul_le_mul_of_nonneg_left (Metric.mem_closedBall.mp hw) hL₀) le_rfl
-  obtain ⟨tolerance, htol, clockCut, hclear⟩ :=
-    exists_buffer_tolerance B ((1 - q) * radius) (mul_pos (sub_pos.mpr hq') hrad)
-  obtain ⟨cut, hcut⟩ := eventually_atTop.mp hbatch
-  let late := anchor + cut * p
-  obtain ⟨lateRate, lateState, hlRate, hlPos, hlPath, hlState, hlNear⟩ :=
-    divisionContinuation_exists_near_at hbaseline anchor (cut * p) hbefore center hstart
-  have hlate : anchor ≤ late := Nat.le_add_right _ _
-  have hcycle : cut ≤ late := (Nat.le_mul_of_pos_right cut hp).trans (Nat.le_add_left _ _)
-  have hbatchLate (t : ℕ) (ht : late ≤ t) : (divisionContinuationSample (lateState t) t).2 = batch t :=
-    (congrArg Prod.snd (divisionContinuation_sampler_independent hlPath hbaseline t).2.2).trans
-      (hcut t (hcycle.trans ht))
-  have hsubset : Metric.closedBall center radius ⊆ Metric.closedBall center (radius + padding) :=
-    Metric.closedBall_subset_closedBall (le_add_of_nonneg_right hpadding.le)
-  obtain ⟨cycles, warmRate, warmState, hcycles, hwRate, hwPos, hwPath, hwState, hwNear, hwBuffers⟩ :=
-    divisionContinuation_exists_warmed_cycle_entry hlPath late clockCut (fun t _ => hlPos t)
-      hp batch hbatchLate center htol hL₀ hlNear
-      (fun i t w hw => hB i t w (hsubset hw))
-      (fun i t w v hw hv => hL i t w v (hsubset hw) (hsubset hv))
-  let entry := late + cycles * p
-  have hentry : late ≤ entry := Nat.le_add_right _ _
-  have hclock : clockCut ≤ entry :=
-    (hcycles.trans (Nat.le_mul_of_pos_right cycles hp)).trans (Nat.le_add_left _ _)
-  have hbatchWarm (t : ℕ) (ht : entry ≤ t) : (divisionContinuationSample (warmState t) t).2 = batch t :=
-    (congrArg Prod.snd (divisionContinuation_sampler_independent hwPath hlPath t).2.2).trans
-      (hbatchLate t (hentry.trans ht))
-  have hphase : entry = anchor + (cut + cycles) * p := by
-    dsimp only [entry, late]
-    rw [Nat.add_mul, Nat.add_assoc]
-  have hc (w : Weights 8 16 4) (hw : w ∈ Metric.closedBall center (radius + padding)) :
-      dist (divisionCycleWeightedTargetAt entry p batch effective w) center ≤ q * dist w center := by
-    rw [hphase, divisionCycleWeightedTargetAt_add_mul anchor (cut + cycles) p hp hperiod]
-    exact hcontract w hw
-  obtain ⟨rate, s, hrate, hpos, hzero, hs, hsame, _, hlim⟩ :=
-    divisionContinuation_exists_weighted_tail_of_entry hwPath entry (fun t _ => hwPos t)
-      hp effective herate hepos batch hperiod hbatchWarm center hpadding hL₀ hq hq'
-      htol htol hwNear.le hwBuffers (hclear entry hclock) hB hL hc
-  refine ⟨rate, s, ?_, hpos, hzero, hs, ?_, hlim⟩
-  · intro t ht
-    exact (hrate t (ht.trans_le (hlate.trans hentry))).trans
-      ((hwRate t (ht.trans_le hlate)).trans (hlRate t ht))
-  · intro t ht
-    exact (hsame t (ht.trans (hlate.trans hentry))).trans
-      ((hwState t (ht.trans hlate)).trans (hlState t ht))
+  exact divisionContinuation_exists_weighted_tail_of_near_checkpoint_of_modulus hbaseline anchor
+    hbefore hp effective herate hepos batch hperiod hbatch center hpadding (fun d => L * d)
+    (IsDivisionCycleModulus.linear hL₀) hq hq' hstart hB hL hcontract
 
 end Transformer.Rotate90.CapriMicro

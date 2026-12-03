@@ -38,11 +38,6 @@ theorem divisionNativeDirection_abs_le {seed : UInt32} {rate : ℕ → ℝ}
   rw [← hlink t, hgrad, show (49 / 50 : ℝ) = 98 / 100 by norm_num] at hh
   exact hh.le
 
-/-- The scalar minibatch gradient of a frozen cycle. -/
-noncomputable def divisionCycleGradient (w : Weights 8 16 4) (batch : ℕ → List (Fin 9312))
-    (i : Coordinate 8 16 4) (t : ℕ) : ℝ :=
-  divisionBatchGradient CapriMini.epsilon w (batch t) i
-
 /-- Bounds on both retained buffers against the periodic reference at the
 current weights, just before phase `t` inserts its gradient. -/
 def DivisionCycleBuffersClose (s : DivisionAdamWState) (p : ℕ) (batch : ℕ → List (Fin 9312))
