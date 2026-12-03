@@ -39,8 +39,48 @@ theorem continuous_divisionWorstViolation {I : Type*} [Fintype I] [Nonempty I]
     Continuous (divisionWorstViolation violation) :=
   Continuous.finset_sup'_apply univ_nonempty (fun i _ => hcont i)
 
-/-- A phase mixture reducing every currently maximal score also reduces
-their maximum. A nonmaximal score uses its existing strict slack. -/
+/-- Negative right derivatives for the maximal scores along a mixed
+phase path give a strictly smaller maximum. The slopes need only
+exist along this path. -/
+theorem divisionFrozenPhasePath_exists_worst_lt_of_mixed_right_slopes
+    {R : Set (Weights 8 16 4)} (hR : IsOpen R)
+    {w : Weights 8 16 4} (hw : w ∈ R) {p : ℕ} (batch : ℕ → List (Fin 9312))
+    (hgrad : ∀ b : List (Fin 9312), ContinuousAt
+      (fun v => divisionBatchGradient CapriMini.epsilon v b) w)
+    {I : Type*} [Fintype I] [Nonempty I] (violation : I → Weights 8 16 4 → ℝ)
+    (hcont : ∀ i, ContinuousAt (violation i) w)
+    (plan : List (Fin p × ℝ)) (hplan : ∀ step ∈ plan, 0 < step.2)
+    (hslope : ∀ i, violation i w = divisionWorstViolation violation w →
+      ∃ d < 0, HasDerivWithinAt (fun t => violation i (divisionMixedPhaseWeights w batch plan t))
+        d (Ioi 0) 0) :
+    ∃ v, DivisionFrozenPhasePath R p batch w v ∧
+      divisionWorstViolation violation v < divisionWorstViolation violation w := by
+  let path := divisionMixedPhaseWeights w batch plan
+  let u := divisionMixedPhaseVelocity w batch plan
+  let top := divisionWorstViolation violation w
+  have h0 : path 0 = w := divisionMixedPhaseWeights_zero _ _ _
+  have huv : HasDerivWithinAt path u (Ioi 0) 0 := hasDerivWithinAt_pi.mpr
+    fun i => (hasDerivAt_divisionMixedPhaseWeights w batch plan hgrad i).hasDerivWithinAt
+  have hall : ∀ᶠ t in 𝓝[>] (0 : ℝ), ∀ i, violation i (path t) < top := by
+    apply eventually_all.mpr
+    intro i
+    have hle_top : violation i w ≤ top := Finset.le_sup' (fun j => violation j w) (mem_univ i)
+    by_cases hz : violation i w = top
+    · obtain ⟨d, hd, hc⟩ := hslope i hz
+      have hbase : 0 ≤ top - violation i (path 0) := by rw [h0, hz]; exact sub_nonneg.mpr le_rfl
+      exact (eventually_pos_of_right_tangent (hc.const_sub top) hbase (fun _ => neg_pos.mpr hd)).mono
+        fun _ ht => sub_pos.mp ht
+    · have hlt : violation i (path 0) < top := h0 ▸ lt_of_le_of_ne hle_top hz
+      have hi : ContinuousAt (violation i) (path 0) := h0.symm ▸ hcont i
+      exact (hi.continuousWithinAt.comp huv.continuousWithinAt (mapsTo_univ _ _)).tendsto
+        |>.eventually_lt_const hlt
+  have hpath := eventually_divisionFrozenPhasePath_mixed hR hw batch plan hplan hgrad
+  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
+  obtain ⟨t, ht, hs⟩ := (hpath.and hall).exists
+  exact ⟨path t, ht, (Finset.sup'_lt_iff _).mpr fun i _ => hs i⟩
+
+/-- The linear dual feasibility test supplies descending right slopes
+when the maximal scores are differentiable. -/
 theorem divisionFrozenPhasePath_exists_worst_lt_of_dual
     {R : Set (Weights 8 16 4)} (hR : IsOpen R)
     {w : Weights 8 16 4} (hw : w ∈ R) {p : ℕ} (batch : ℕ → List (Fin 9312))
@@ -58,32 +98,17 @@ theorem divisionFrozenPhasePath_exists_worst_lt_of_dual
       divisionWorstViolation violation v < divisionWorstViolation violation w := by
   obtain ⟨plan, hplan, hslope⟩ :=
     exists_divisionMixedPhasePlan_of_dual_lower w batch (fun i => -derivative i) lower hle hdual
+  refine divisionFrozenPhasePath_exists_worst_lt_of_mixed_right_slopes hR hw batch hgrad violation
+    hcont plan hplan ?_
   let path := divisionMixedPhaseWeights w batch plan
   let u := divisionMixedPhaseVelocity w batch plan
-  let top := divisionWorstViolation violation w
   have h0 : path 0 = w := divisionMixedPhaseWeights_zero _ _ _
   have huv : HasDerivWithinAt path u (Ioi 0) 0 := hasDerivWithinAt_pi.mpr
     fun i => (hasDerivAt_divisionMixedPhaseWeights w batch plan hgrad i).hasDerivWithinAt
-  have hall : ∀ᶠ t in 𝓝[>] (0 : ℝ), ∀ i, violation i (path t) < top := by
-    apply eventually_all.mpr
-    intro i
-    have hle_top : violation i w ≤ top := Finset.le_sup' (fun j => violation j w) (mem_univ i)
-    by_cases hz : violation i w = top
-    · let j : divisionWorstViolations violation w := ⟨i, mem_filter.mpr ⟨mem_univ i, hz⟩⟩
-      have hi : HasFDerivAt (violation i) (derivative j) (path 0) := by rw [h0]; exact hd j
-      have hs : 0 < -derivative j u := hslope j
-      have hcurve := (hi.comp_hasDerivWithinAt 0 huv).const_sub top
-      have hbase : 0 ≤ top - violation i (path 0) := by rw [h0, hz]; exact sub_nonneg.mpr le_rfl
-      exact (eventually_pos_of_right_tangent hcurve hbase (fun _ => hs)).mono
-        fun _ ht => sub_pos.mp ht
-    · have hlt : violation i (path 0) < top := h0 ▸ lt_of_le_of_ne hle_top hz
-      have hi : ContinuousAt (violation i) (path 0) := h0.symm ▸ hcont i
-      exact (hi.continuousWithinAt.comp huv.continuousWithinAt (mapsTo_univ _ _)).tendsto
-        |>.eventually_lt_const hlt
-  have hpath := eventually_divisionFrozenPhasePath_mixed hR hw batch plan hplan hgrad
-  let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
-  obtain ⟨t, ht, hs⟩ := (hpath.and hall).exists
-  exact ⟨path t, ht, (Finset.sup'_lt_iff _).mpr fun i _ => hs i⟩
+  intro i hz
+  let j : divisionWorstViolations violation w := ⟨i, mem_filter.mpr ⟨mem_univ i, hz⟩⟩
+  have hi : HasFDerivAt (violation i) (derivative j) (path 0) := by rw [h0]; exact hd j
+  exact ⟨derivative j u, neg_pos.mp (hslope j), hi.comp_hasDerivWithinAt 0 huv⟩
 
 /-- The dual descent test on a compact starting sublevel guarantees a
 native continuation whose weight limit satisfies all strict tests. -/

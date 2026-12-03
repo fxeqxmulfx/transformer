@@ -6802,6 +6802,41 @@ seed. This includes ties where a test lacks a linear derivative.
 [Lean completion cost](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionCost.lean)
 [Lean native violation scores](../src/Transformer/Rotate90/CapriMicro/DivisionLimitViolations.lean)
 
+#### Right slopes of the nuclear budgets
+
+At a fixed table `X`, a dual contraction pairs with it by
+`Re tr(Z* X)`. For the full nuclear norm the contraction is
+unrestricted on the entries. For the completion cost it vanishes off
+the observed mask. In either case the cost is the maximum pairing.
+For the completion this follows by taking a minimum completion and
+using its supported dual certificate from Theorem A. The support
+condition gives the same pairing on the input table. The dual sets
+are compact because the contraction and support conditions are closed
+and every entry of a contraction is in the unit disk.
+
+Along a straight line `X + t U`, each contraction offers an affine
+function of `t`. At zero, consider only the contractions whose
+pairings attain the maximum. The largest slope among them is the
+right derivative. For any larger proposed slope, contractions
+offering at least that slope form a compact set disjoint from the
+maximizers at zero. They start a positive distance below the maximum
+and stay below it for sufficiently small positive `t`. The same
+derivative holds along a curve with tangent `U` because each cost
+is nonexpansive in the nuclear norm of the table perturbation.
+
+The exact excess therefore has right slope
+`max_full Re tr(Z* U) − max_observed Re tr(Z* U)`, with each maximum
+taken over its own tight contractions. One tight observed contraction
+whose tangent pairing exceeds all tight full-norm pairings gives a
+descent test. The native phase tangent supplies `U`, including when
+a ReLU opens or closes. A phase mixture with negative right slopes
+for every maximal violation lowers their maximum within the compact
+descent argument. Establishing such a mixture on either exact seed's
+reachable region remains open.
+[Lean compact maximum slope](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/SupportSlope.lean)
+[Lean exact completion and excess slopes](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionSlope.lean)
+[Lean native nuclear descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+
 #### A positive rate in the opposite adaptive direction
 
 Negate all packed weights at once. Each normalized tied row changes
