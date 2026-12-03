@@ -7361,9 +7361,15 @@ windows and a singleton bound on the seed's own split.
 
 The windows must lie in the periodic tail on the original update clock.
 The word-cycle theorem gives `10·2^64` as a general upper bound on its
-start. An earlier certified cutoff can also be used. The test leaves
-the choice of useful windows, score, and reachable normalized weights
-to be established for the two exact continuations.
+start. The sampler-only Rust calculation places the first periodic word
+boundary at continuation update `253141645628676220` for seed 17 and
+`965157895335570` for seed 11. It jumps across the intervening accepted
+draws by inverting SplitMix64 at each possible rejection value. These
+word cutoffs would apply well beyond the early continuation, and a
+formal verification of the compressed calculation is still needed. The
+test leaves the choice of useful windows, score, and reachable
+normalized weights to establish for the two exact continuations.
+[Sampler calculation](../experiments/rotate90_analytic/README.md#when-does-the-sampler-word-return)
 [Lean interval for an inherited first moment](../src/Transformer/Grokking/AdamW/PeriodicMomentInterval.lean)
 [Lean descent from two native windows](../src/Transformer/Rotate90/CapriMicro/DivisionNativeProjectedWindow.lean)
 

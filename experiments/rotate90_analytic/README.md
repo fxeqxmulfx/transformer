@@ -4512,3 +4512,52 @@ ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
   experiments/rotate90_analytic/tools/short_batch_occupancy.rs -o "$sampler_dir/occupancy"
 "$sampler_dir/occupancy"
 ```
+
+### When does the sampler word return?
+
+How early can a pair of scheduled minibatch windows belong to the
+periodic tail used in the AdamW proof? The sampler word advances by an
+odd increment modulo `2^64`. Its mixer is invertible, so the only raw
+draws that require inspection are the preimages of the 4,558 outputs
+below the largest rejection threshold. All intervening draws are
+accepted. Count those draws in one addition and use the number of
+accepted draws modulo 4,655 to recover the next Fisher–Yates bound.
+
+At a wrap of the raw word stream, the accepted-draw residue determines
+the entire next wrap. Find the first repeated residue, then locate the
+first matching state inside the last transient wrap. The cutoff is the
+first completed epoch whose word lies on the resulting cycle. At a
+rejection the residue can stay at zero while the sampler waits for its
+first accepted draw of the epoch. A rejected draw cannot serve as the
+completed epoch boundary.
+
+| Seed | Word after the original 2,000 updates | First periodic continuation epoch boundary | Continuation updates | Epochs in word period |
+| ---: | --- | ---: | ---: | ---: |
+| 17 | `0x071f95a4d048e62a` | 25,314,164,562,867,622 | 253,141,645,628,676,220 | 182,287,911,362,113,711 |
+| 11 | `0x071f95a4d048e620` | 96,515,789,533,557 | 965,157,895,335,570 | 182,287,911,362,113,711 |
+
+The Rust diagnostic finds a word period of 46 raw wraps for both seeds.
+The cutoff is far beyond the early continuation for either seed. The
+carried training order still has to return under the permutation
+induced by a word period. Computing this permutation or any projected
+first moment at the cutoff remains open. Lean's executable sampler
+agrees on the two starting words. The compressed cycle calculation is
+checked against direct stepping on 625 small streams in Rust.
+
+From the repository root, fetch the same immutable Rust random source
+used by the short-batch diagnostic.
+
+```sh
+sampler_dir=$(mktemp -d)
+git -C "${GROKKING_SOURCE:-$HOME/rust_projects/grokking}" show \
+  a9a2231893f3dc64683bf6e2d8574960b4739d60:experiments/rotate90_complex/src/domain/data.rs \
+  > "$sampler_dir/random.rs"
+printf '#[allow(dead_code)] #[path = "%s"] mod random;\n' "$sampler_dir/random.rs" > "$sampler_dir/import.rs"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O --test \
+  experiments/rotate90_analytic/tools/sampler_word_cycle.rs -o "$sampler_dir/test"
+"$sampler_dir/test"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
+  experiments/rotate90_analytic/tools/sampler_word_cycle.rs -o "$sampler_dir/word-cycle"
+"$sampler_dir/word-cycle"
+LAKE_ARTIFACT_CACHE=false lake env lean experiments/rotate90_analytic/tools/SamplerWordStart.lean
+```
