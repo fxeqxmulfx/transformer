@@ -7753,6 +7753,50 @@ inward inequalities.
 [Lean coefficient slack](../src/Transformer/Rotate90/CapriMicro/DivisionDecayWindowCone.lean)
 [Lean sampler span and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingTangentSpan.lean)
 
+#### Returning directly from a large signed scale
+
+Start at `s w/δ`, where `s` is either sign, and hold those weights
+until the desired scheduled phase. Use the positive rate
+`100(1 − s δ)` at that phase. The decay multiplier is `s δ`, so
+the weight term is exactly `w`. The adaptive direction divided by
+`δ` tends to `s M/epsilonAdam`. The exit therefore has right
+tangent `−100 s M/epsilonAdam` at `w`.
+
+Both signs give points in the closure of actual reachable weights.
+Consequently a differentiable score that has a local minimum in
+that closure at a regular reached line has zero derivative on each
+phase moment. Applying the epoch identity gives zero derivative on
+the full training gradient of the fixed split.
+[Lean direct signed exits and local minimum test](../src/Transformer/Rotate90/CapriMicro/DivisionCancellationTangent.lean)
+
+#### Canceling the incoming moment over two periods
+
+Use two consecutive copies of a periodic batch sequence of length
+`p`. Let `α_j` be the inverse relative weight scale, so
+the large-scale gradient divided by the small parameter tends to
+`α_j g_j`. Write `B = β^p` for the moment decay over one period.
+In the first period use `α_j = j + 1`. In the second, use
+`α_(p+j) = −B α_j − B²/(1−B) + t c_j`.
+
+The first term in the second period cancels the retained effect
+of its matching batch in the first period. The second term cancels
+that batch's share of the inherited periodic moment. The final
+moment is exactly `t` times the signed sum of the batch gradients
+weighted by `(1−β) β^(p−1−j) c_j`. All weights before `c_j`
+are positive, so one can prescribe any signed coefficients.
+For sufficiently small positive `t`, successive inverse scales
+still give positive native rates `100(1−α_j/α_(j+1))`.
+
+For actual trajectories with a prepared late anchor, the signed
+rates preserve the normalized base to first order. The raw variance
+tends to zero and the bias factors tend to one with the retained
+clock. The final rate near 100 then gives the prescribed moment in
+the weight tangent, including the last scheduled update. Applying
+this construction from either exact seed still requires producing
+the prepared anchors and checking a passing inward direction.
+[Lean two-period moment identity and positive rates](../src/Transformer/Grokking/AdamW/PeriodicSignedControl.lean)
+[Lean exact signed-window exit limit](../src/Transformer/Rotate90/CapriMicro/DivisionSignedWindowExit.lean)
+
 #### Combining reflected phases for simultaneous descent
 
 Suppose several score inequalities are tight at the same weights.

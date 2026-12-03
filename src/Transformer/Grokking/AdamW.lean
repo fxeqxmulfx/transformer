@@ -19,6 +19,7 @@ public import Transformer.Grokking.AdamW.ScheduledConvergence
 public import Transformer.Grokking.AdamW.AveragedStepJacobian
 public import Transformer.Grokking.AdamW.ScheduledHull
 public import Transformer.Grokking.AdamW.PeriodicFiniteTracking
+public import Transformer.Grokking.AdamW.PeriodicSignedControl
 public import Transformer.Grokking.AdamW.ScalarDenominator
 public import Transformer.Grokking.AdamW.ScalarInputDissipation
 public import Transformer.Grokking.AdamW.RetainedInputDissipation
