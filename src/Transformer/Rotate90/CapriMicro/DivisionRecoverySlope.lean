@@ -112,13 +112,17 @@ private theorem hasDerivWithinAt_relativeOdds (correct : Token) (weight : Token 
   exact HasDerivWithinAt.fun_sum fun q _ =>
     (((hz q).sub (hz correct)).exp.const_mul (weight q)).congr_deriv (by rw [Pi.sub_apply]; ring)
 
-/-- The threshold for a fixed witness is a constant, so its slope
-depends only on its odds weights. -/
+/-- The coefficients of a fixed zero-answer odds witness. -/
+noncomputable def divisionZeroWitnessOddsWeight (χ : MulChar (ZMod 97) ℂ)
+    (witness : DivisionZeroOddsWitness) : Token → ℝ :=
+  match witness with
+  | none => fun _ => 1
+  | some (edge, f) => divisionPhaseEdgeDeficit χ edge.val f
+
+/-- Changing the tangent affects the weighted odds with fixed threshold. -/
 noncomputable def divisionZeroWitnessSlope (χ : MulChar (ZMod 97) ℂ)
     (witness : DivisionZeroOddsWitness) (z dz : Token → ℝ) : ℝ :=
-  match witness with
-  | none => divisionRelativeOddsSlope 0 (fun _ => 1) z dz
-  | some (edge, f) => divisionRelativeOddsSlope 0 (divisionPhaseEdgeDeficit χ edge.val f) z dz
+  divisionRelativeOddsSlope 0 (divisionZeroWitnessOddsWeight χ witness) z dz
 
 private theorem hasDerivWithinAt_zeroWitness (χ : MulChar (ZMod 97) ℂ) (wrong : Token)
     (witness : DivisionZeroOddsWitness) {z : ℝ → Token → ℝ} {dz : Token → ℝ}
@@ -127,7 +131,8 @@ private theorem hasDerivWithinAt_zeroWitness (χ : MulChar (ZMod 97) ℂ) (wrong
       (divisionZeroWitnessSlope χ witness (z 0) dz) (Ioi 0) 0 := by
   cases witness with
   | none =>
-    simpa only [divisionZeroWitnessViolation, divisionZeroRelativeMass, divisionZeroWitnessSlope, one_mul] using
+    simpa only [divisionZeroWitnessViolation, divisionZeroRelativeMass, divisionZeroWitnessSlope,
+      divisionZeroWitnessOddsWeight, one_mul] using
       (hasDerivWithinAt_relativeOdds 0 (fun _ => 1) hz).sub_const 1
   | some edge =>
     exact (hasDerivWithinAt_relativeOdds 0 (divisionPhaseEdgeDeficit χ edge.1.val edge.2) hz).sub_const _

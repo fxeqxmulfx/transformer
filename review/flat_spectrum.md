@@ -7492,6 +7492,41 @@ states of each exact seeded continuation.
 [Lean single-contraction obstruction](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearDualObstruction.lean)
 [Lean bounded phase descent](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearMixedDescent.lean)
 
+#### Finite histories for exact right slopes
+
+Fix the weight vector and a proposed list of phases with positive
+shares. A finite history of each selected phase gives an approximate
+mixed velocity. In any coordinate, the error is at most the
+single-phase history bound times the sum of the shares. The bound
+tends to zero as the windows grow.
+
+This velocity error bounds the error in each entry of the phase
+table tangent, including at ReLU ties. Adding the lengths of the
+error columns bounds its nuclear norm by a number `r`. Each
+tight contraction can change its tangent pairing by at most `r`.
+Taking a maximum preserves that bound, so the difference of the
+two maxima in the exact nuclear slope changes by at most `2r`.
+The observed squared-error slope has an error bound of
+`2r` times the sum of the observed residual magnitudes.
+
+The same window gives an error allowance for each native logit gap.
+For a signed odds slope, multiply each relative gap allowance by
+its wrong odds and its witness coefficient and sum the results.
+A zero-answer comparison only needs one witness that attains the
+minimum at the base weights and has negative slope after its error
+allowance is added. The spectral, native margin and signed tests
+thus admit sufficient finite-window checks without linearity of the
+table tangent across activation sectors.
+
+If the relevant bad states for one seed satisfy these checks, the
+bounded descent argument gives the exact continuation and a common
+strict limit. The analytic bounds apply to the selected histories
+at fixed weights. Finding strictly passing windows and phase
+mixtures on the actual seeded reachable sets remains open.
+[Lean mixed history error](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhaseWindow.lean)
+[Lean spectral and comparison slope bounds](../src/Transformer/Rotate90/CapriMicro/DivisionSpectralSlopeError.lean)
+[Lean continuation from finite-window tests](../src/Transformer/Rotate90/CapriMicro/DivisionWindowDescent.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at

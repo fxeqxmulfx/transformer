@@ -20,12 +20,14 @@ open scoped Topology
 
 variable {m n : Type*} [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n]
 
-private noncomputable def observedErrorSlope (observed : Finset (m × n))
+/-- The first-order change of the observed squared error. -/
+noncomputable def observedErrorSlope (observed : Finset (m × n))
     (K X V : Matrix m n ℂ) : ℝ :=
   ∑ cell ∈ observed, 2 * (star ((X - K) cell.1 cell.2) * V cell.1 cell.2).re
 
 omit [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n] in
-private theorem hasDerivWithinAt_observedSquaredError (observed : Finset (m × n))
+/-- The observed squared error differentiates entrywise along a table curve. -/
+theorem hasDerivWithinAt_observedSquaredError (observed : Finset (m × n))
     (K : Matrix m n ℂ) {X : ℝ → Matrix m n ℂ} {V : Matrix m n ℂ}
     (hX : ∀ i j, HasDerivWithinAt (fun t => X t i j) (V i j) (Ioi 0) 0) :
     HasDerivWithinAt (fun t => observedSquaredError observed K (X t))
@@ -46,7 +48,10 @@ private theorem hasDerivWithinAt_observedSquaredError (observed : Finset (m × n
   rw [Complex.mul_re, Complex.star_def, Complex.conj_re, Complex.conj_im]
   ring
 
-private theorem observedErrorSlope_sub_le (observed : Finset (m × n)) (K X V D : Matrix m n ℂ) :
+/-- A nuclear error in the table tangent bounds the increase in the
+observed squared error slope. Source: `review/flat_spectrum.md`,
+*A common descent direction for the spectral budgets*. -/
+theorem observedErrorSlope_sub_le (observed : Finset (m × n)) (K X V D : Matrix m n ℂ) :
     observedErrorSlope observed K X V - observedErrorSlope observed K X D ≤
       2 * nuclearNorm (V - D) * ∑ cell ∈ observed, ‖(X - K) cell.1 cell.2‖ := by
   unfold observedErrorSlope
