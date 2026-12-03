@@ -21,6 +21,32 @@ open Filter Finset
 noncomputable def cycleMean (len : ℕ) (g : ℕ → ℝ) : ℝ :=
   (∑ k ∈ range len, g k) / len
 
+/-- Finite cycle means preserve sums. -/
+theorem cycleMean_add (p : ℕ) (f g : ℕ → ℝ) :
+    cycleMean p (fun t => f t + g t) = cycleMean p f + cycleMean p g := by
+  simp only [cycleMean, sum_add_distrib, add_div]
+
+/-- Finite cycle means preserve differences. -/
+theorem cycleMean_sub (p : ℕ) (f g : ℕ → ℝ) :
+    cycleMean p (fun t => f t - g t) = cycleMean p f - cycleMean p g := by
+  simp only [cycleMean, sum_sub_distrib, sub_div]
+
+/-- A constant scalar can be taken outside the cycle mean. -/
+theorem cycleMean_mul_left (p : ℕ) (c : ℝ) (g : ℕ → ℝ) :
+    cycleMean p (fun t => c * g t) = c * cycleMean p g := by
+  unfold cycleMean
+  rw [← mul_sum, mul_div_assoc]
+
+/-- Pointwise bounds are preserved by the cycle mean. -/
+theorem cycleMean_mono {p : ℕ} {f g : ℕ → ℝ} (h : ∀ t, f t ≤ g t) :
+    cycleMean p f ≤ cycleMean p g :=
+  div_le_div_of_nonneg_right (sum_le_sum fun t _ => h t) (Nat.cast_nonneg p)
+
+/-- The mean of a constant over a nonempty cycle is the same constant. -/
+theorem cycleMean_const {p : ℕ} (hp : 0 < p) (c : ℝ) : cycleMean p (fun _ => c) = c := by
+  simp only [cycleMean, sum_const, card_range, nsmul_eq_mul]
+  exact mul_div_cancel_left₀ _ (Nat.cast_pos.mpr hp).ne'
+
 private theorem sum_mul_blocks (g : ℕ → ℝ) (p n : ℕ) :
     (∑ k ∈ range (n * p), g k) = ∑ b ∈ range n, ∑ r ∈ range p, g (b * p + r) := by
   induction n with

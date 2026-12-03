@@ -59,10 +59,10 @@ def divisionOrbitBatchPosition (prefixAction : ℕ → Equiv.Perm (Fin 4656)) (p
     (a : Fin (divisionOrbitBatchLength (divisionOrbitBatchPhase phase))) : Fin 4656 :=
   prefixAction (phase / 10) (divisionOrbitBatchOffset (divisionOrbitBatchPhase phase) a)
 
-/-- Both mean raw buffers at frozen weights are determined by short
-orbits on one word cycle of the exact seed's sampler. The formula for
-the second buffer uses pairs in the same batch and the same epoch. -/
-theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : ℕ → ℝ}
+/-- At frozen weights each native gradient is the mean of its batch
+template on the appropriate repeat of the return permutation. The
+template identity also holds across word-cycle boundaries. -/
+theorem divisionContinuation_gradient_orbit_cycle {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
     (w : Weights 8 16 4) (i : Coordinate 8 16 4) :
     ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin 4656)) (prefixAction : ℕ → Equiv.Perm (Fin 4656)),
@@ -73,19 +73,10 @@ theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : 
       let row (a : Fin 4656) := divisionBatchGradient epsilon w
         [(s 0).table.get
           (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega)))] i
-      Function.Periodic g T ∧ ∀ β : ℝ, 0 ≤ β → β < 1 →
-        cycleMean T (fun t => periodicMoment β T g (t + 1)) =
-          (∑ r ∈ range (10 * p),
-            let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
-            (∑ a : Fin L, shuffleOrbitMean σ row (divisionOrbitBatchPosition prefixAction r a)) / L) /
-            ((10 * p : ℕ) : ℝ) ∧
-        cycleMean T (fun t => periodicMoment β T (fun t => g t ^ 2) (t + 1)) =
-          (∑ r ∈ range (10 * p),
-            let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
-            (∑ a : Fin L, ∑ b : Fin L,
-              shuffleOrbitMean (Prod.map σ σ) (fun x => row x.1 * row x.2)
-                (divisionOrbitBatchPosition prefixAction r a, divisionOrbitBatchPosition prefixAction r b)) /
-                  (L : ℝ) ^ 2) / ((10 * p : ℕ) : ℝ) := by
+      Function.Periodic g T ∧ ∀ k r : ℕ,
+        let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+        g (k * (10 * p) + r) =
+          (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L := by
   obtain ⟨cut, p, σ, prefixAction, hp, hlen, _, horder, hbatch⟩ := divisionContinuation_epoch_cycle hpath
   let T := orderOf σ * (10 * p)
   let g (t : ℕ) := divisionBatchGradient epsilon w
@@ -93,7 +84,6 @@ theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : 
   let row (a : Fin 4656) := divisionBatchGradient epsilon w
     [(s 0).table.get
       (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega)))] i
-  have hT : 0 < T := Nat.mul_pos (orderOf_pos σ) (Nat.mul_pos (by decide) hp)
   have hper : Function.Periodic g T := by
     intro t
     let j : Fin 10 := ⟨t % 10, Nat.mod_lt _ (by decide)⟩
@@ -124,11 +114,55 @@ theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : 
     rw [he, divisionContinuation_batch_eq_epoch hpath _ j, batchSlots_eq_template _ _ j,
       divisionBatchGradient_template_mean]
     simp only [horder, row, divisionOrbitBatchPosition, j]
+  exact ⟨cut, p, σ, prefixAction, hp, hlen, hper, htrace⟩
+
+/-- Both mean raw buffers at frozen weights are determined by short
+orbits on one word cycle of the exact seed's sampler. The formula for
+the second buffer uses pairs in the same batch and the same epoch. -/
+theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : ℕ → ℝ}
+    {s : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t))
+    (w : Weights 8 16 4) (i : Coordinate 8 16 4) :
+    ∃ (cut p : ℕ) (σ : Equiv.Perm (Fin 4656)) (prefixAction : ℕ → Equiv.Perm (Fin 4656)),
+      0 < p ∧ cut + p ≤ wordModulus ∧
+      let T := orderOf σ * (10 * p)
+      let g (t : ℕ) := divisionBatchGradient epsilon w
+        (divisionContinuationSample (s (10 * cut + t)) (10 * cut + t)).2 i
+      let row (a : Fin 4656) := divisionBatchGradient epsilon w
+        [(s 0).table.get
+          (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega)))] i
+      Function.Periodic g T ∧ ∀ β : ℝ, 0 ≤ β → β < 1 →
+        cycleMean T (fun t => periodicMoment β T g (t + 1)) =
+          (∑ r ∈ range (10 * p),
+            let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+            (∑ a : Fin L, shuffleOrbitMean σ row (divisionOrbitBatchPosition prefixAction r a)) / L) /
+            ((10 * p : ℕ) : ℝ) ∧
+        cycleMean T (fun t => periodicMoment β T (fun t => g t ^ 2) (t + 1)) =
+          (∑ r ∈ range (10 * p),
+            let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+            (∑ a : Fin L, ∑ b : Fin L,
+              shuffleOrbitMean (Prod.map σ σ) (fun x => row x.1 * row x.2)
+                (divisionOrbitBatchPosition prefixAction r a, divisionOrbitBatchPosition prefixAction r b)) /
+                  (L : ℝ) ^ 2) / ((10 * p : ℕ) : ℝ) := by
+  obtain ⟨cut, p, σ, prefixAction, hp, hlen, hper, htrace⟩ :=
+    divisionContinuation_gradient_orbit_cycle hpath w i
+  let T := orderOf σ * (10 * p)
+  let g (t : ℕ) := divisionBatchGradient epsilon w
+    (divisionContinuationSample (s (10 * cut + t)) (10 * cut + t)).2 i
+  let row (a : Fin 4656) := divisionBatchGradient epsilon w
+    [(s 0).table.get
+      (((s (10 * cut + 1)).sampler.order.get a).castLE (fullTraining.fits.trans (by omega)))] i
+  change (∀ k r : ℕ, let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+    g (k * (10 * p) + r) =
+      (∑ a : Fin L, row ((σ ^ k) (divisionOrbitBatchPosition prefixAction r a))) / L) at htrace
+  have hT : 0 < T := Nat.mul_pos (orderOf_pos σ) (Nat.mul_pos (by decide) hp)
   refine ⟨cut, p, σ, prefixAction, hp, hlen, hper, fun β hb hβ => ⟨?_, ?_⟩⟩
   · change cycleMean T (fun t => periodicMoment β T g (t + 1)) = _
     rw [cycleMean_periodicMoment β g hT hb hβ hper, cycleMean_blocks]
     congr 1
     refine sum_congr rfl fun r _ => ?_
+    let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+    change cycleMean (orderOf σ) (fun k => g (k * (10 * p) + r)) =
+      (∑ a : Fin L, shuffleOrbitMean σ row (divisionOrbitBatchPosition prefixAction r a)) / L
     simp_rw [htrace]
     simpa only [Fintype.card_fin] using cycleMean_batch_permutation σ row
       (divisionOrbitBatchPosition prefixAction r)
@@ -137,12 +171,21 @@ theorem divisionContinuation_raw_moment_means_of_orbits {seed : UInt32} {rate : 
       cycleMean_blocks]
     congr 1
     refine sum_congr rfl fun r _ => ?_
+    let L := divisionOrbitBatchLength (divisionOrbitBatchPhase r)
+    change cycleMean (orderOf σ) (fun k => g (k * (10 * p) + r) ^ 2) =
+      (∑ a : Fin L, ∑ b : Fin L, shuffleOrbitMean (Prod.map σ σ) (fun x => row x.1 * row x.2)
+        (divisionOrbitBatchPosition prefixAction r a, divisionOrbitBatchPosition prefixAction r b)) /
+        (L : ℝ) ^ 2
     simp_rw [htrace]
     simpa only [Fintype.card_fin] using cycleMean_batch_permutation_sq σ row
       (divisionOrbitBatchPosition prefixAction r)
 
 example (seed : UInt32) (w : Weights 8 16 4) (i : Coordinate 8 16 4) :=
   divisionContinuation_raw_moment_means_of_orbits
+    (fun t => (divisionAdamWContinuation_total (fun _ => 1) t seed).choose_spec) w i
+
+example (seed : UInt32) (w : Weights 8 16 4) (i : Coordinate 8 16 4) :=
+  divisionContinuation_gradient_orbit_cycle
     (fun t => (divisionAdamWContinuation_total (fun _ => 1) t seed).choose_spec) w i
 
 end Transformer.Rotate90.CapriMicro

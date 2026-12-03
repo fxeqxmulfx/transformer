@@ -20,37 +20,18 @@ namespace Transformer.Grokking.AdamW
 
 open Finset
 
-private theorem cycleMean_add (p : ℕ) (f g : ℕ → ℝ) :
-    cycleMean p (fun t => f t + g t) = cycleMean p f + cycleMean p g := by
-  simp only [cycleMean, sum_add_distrib, add_div]
-
-private theorem cycleMean_sub (p : ℕ) (f g : ℕ → ℝ) :
-    cycleMean p (fun t => f t - g t) = cycleMean p f - cycleMean p g := by
-  simp only [cycleMean, sum_sub_distrib, sub_div]
-
-private theorem cycleMean_mul_left (p : ℕ) (c : ℝ) (g : ℕ → ℝ) :
-    cycleMean p (fun t => c * g t) = c * cycleMean p g := by
-  unfold cycleMean
-  rw [← mul_sum, mul_div_assoc]
-
-private theorem cycleMean_div_const (p : ℕ) (g : ℕ → ℝ) (c : ℝ) :
+/-- Dividing by a constant commutes with averaging. -/
+theorem cycleMean_div_const (p : ℕ) (g : ℕ → ℝ) (c : ℝ) :
     cycleMean p (fun t => g t / c) = cycleMean p g / c := by
   rw [cycleMean, ← sum_div, cycleMean, div_div, div_div, mul_comm c]
-
-private theorem cycleMean_const {p : ℕ} (hp : 0 < p) (c : ℝ) : cycleMean p (fun _ => c) = c := by
-  simp only [cycleMean, sum_const, card_range, nsmul_eq_mul]
-  exact mul_div_cancel_left₀ _ (Nat.cast_pos.mpr hp).ne'
-
-private theorem cycleMean_mono {p : ℕ} {f g : ℕ → ℝ} (h : ∀ t, f t ≤ g t) :
-    cycleMean p f ≤ cycleMean p g :=
-  div_le_div_of_nonneg_right (sum_le_sum fun t _ => h t) (Nat.cast_nonneg p)
 
 private theorem abs_cycleMean_le (p : ℕ) (g : ℕ → ℝ) :
     |cycleMean p g| ≤ cycleMean p (fun t => |g t|) := by
   simp only [cycleMean, abs_div, abs_of_nonneg (Nat.cast_nonneg p : 0 ≤ (p : ℝ))]
   exact div_le_div_of_nonneg_right (abs_sum_le_sum_abs g (range p)) (Nat.cast_nonneg p)
 
-private theorem cycleMean_abs_le_sqrt {p : ℕ} (hp : 0 < p) (g : ℕ → ℝ) :
+/-- Cauchy–Schwarz bounds the mean absolute input by the root mean square. -/
+theorem cycleMean_abs_le_sqrt {p : ℕ} (hp : 0 < p) (g : ℕ → ℝ) :
     cycleMean p (fun t => |g t|) ≤ √(cycleMean p (fun t => g t ^ 2)) := by
   have hp' : 0 < (p : ℝ) := Nat.cast_pos.mpr hp
   have hs := sq_sum_le_card_mul_sum_sq (s := range p) (f := fun t => |g t|)

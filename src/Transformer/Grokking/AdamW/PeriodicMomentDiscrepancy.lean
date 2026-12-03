@@ -52,7 +52,8 @@ theorem abs_momentAt_le_of_suffix_sums (beta : ℝ) (hb : 0 ≤ beta) (hb' : bet
         mul_le_mul_of_nonneg_left ht (sub_nonneg.mpr hb')]
   simpa only [shifted, tail, Nat.sub_self, range_zero, sum_empty, mul_zero, add_zero] using h L le_rfl
 
-private theorem periodicMoment_sub_const_after (beta S : ℝ) (p : ℕ) (g : ℕ → ℝ)
+/-- Centering the inputs and retained state commutes with the moment update. -/
+theorem periodicMoment_sub_const_after (beta S : ℝ) (p : ℕ) (g : ℕ → ℝ)
     (start L : ℕ) :
     periodicMoment beta p g (start + L) - S =
       momentAt beta (fun j => g (start + j) - S) (periodicMoment beta p g start - S) L := by
@@ -124,6 +125,20 @@ example (t : ℕ) :
     (fun _ => rfl) 1 0
     (by intro _ _ _; simp only [sub_self, sum_const_zero, abs_zero, le_refl]) t
 
+/-- The variance error controls its root error linearly at a positive reference. -/
+theorem abs_sqrt_sub_sqrt_le_div_sqrt {S v : ℝ} (hS : 0 < S) (hv : 0 ≤ v) :
+    |√S - √v| ≤ |v - S| / √S := by
+  have hden : 0 < √S := Real.sqrt_pos.mpr hS
+  have hfactor : (√S - √v) * (√S + √v) = S - v := by
+    nlinarith only [Real.sq_sqrt hS.le, Real.sq_sqrt hv]
+  have hprod : |√S - √v| * (√S + √v) = |v - S| := by
+    rw [abs_sub_comm v S, ← hfactor, abs_mul, abs_of_nonneg (by positivity : 0 ≤ √S + √v)]
+  apply (le_div_iff₀ hden).mpr
+  calc
+    _ ≤ |√S - √v| * (√S + √v) :=
+      mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (Real.sqrt_nonneg _)) (abs_nonneg _)
+    _ = |v - S| := hprod
+
 /-- Short-interval cancellation of squared gradients tightens the mean
 adaptive direction bound around the same RMS reference. At positive
 mean square the bound is linear in the interval discrepancy. -/
@@ -146,16 +161,8 @@ theorem abs_cycleMean_periodicDirection_sub_rms_le_of_interval_squares
       hp hL (by norm_num) (by norm_num) (fun j => congrArg (fun x : ℝ => x ^ 2) (hper j))
       S D hD (t + 1)
     have hv : 0 ≤ v t := periodicMoment_sq_nonneg g hp (by norm_num) (by norm_num) _
-    have hden : 0 < √S := Real.sqrt_pos.mpr hS
-    have hfactor : (√S - √(v t)) * (√S + √(v t)) = S - v t := by
-      nlinarith only [Real.sq_sqrt hS.le, Real.sq_sqrt hv]
-    have hprod : |√S - √(v t)| * (√S + √(v t)) = |v t - S| := by
-      rw [abs_sub_comm (v t) S, ← hfactor, abs_mul, abs_of_nonneg (by positivity : 0 ≤ √S + √(v t))]
-    apply (le_div_iff₀ hden).mpr
-    calc
-      _ ≤ |√S - √(v t)| * (√S + √(v t)) := by
-        exact mul_le_mul_of_nonneg_left (le_add_of_nonneg_right (Real.sqrt_nonneg _)) (abs_nonneg _)
-      _ ≤ E := hprod.le.trans hvariance
+    exact (abs_sqrt_sub_sqrt_le_div_sqrt hS hv).trans
+      (div_le_div_of_nonneg_right hvariance (Real.sqrt_nonneg _))
   apply abs_cycleMean_periodicDirection_sub_rms_le_of_root_error epsilon heps hp g hper
   have hp' : 0 < (p : ℝ) := Nat.cast_pos.mpr hp
   change (∑ j ∈ range p, |√S - √(v j)|) / p ≤ E / √S

@@ -128,6 +128,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionWindowDescent
 public import Transformer.Rotate90.CapriMicro.DivisionMeanPhaseDescent
 public import Transformer.Rotate90.CapriMicro.DivisionNativeDescent
 public import Transformer.Rotate90.CapriMicro.DivisionOrbitRMSReference
+public import Transformer.Rotate90.CapriMicro.DivisionCycleWindowEnergy
+public import Transformer.Rotate90.CapriMicro.DivisionCyclePairWindow
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

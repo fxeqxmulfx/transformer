@@ -6290,6 +6290,48 @@ for division still come from each seed's own exact sampler.
 [Lean window estimate](../src/Transformer/Grokking/AdamW/PeriodicMomentDiscrepancy.lean)
 [Lean native phase radius](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDirection.lean)
 
+#### Lagged squared-gradient correlations
+
+The uniform phase velocity averages over an entire cycle. To bound
+its normalization error, apply the triangle inequality to the retained
+variance recurrence and then average over the start of the window.
+Shifting by `L` updates leaves the mean absolute error unchanged.
+The contribution from the previous buffer is its mean error times
+`β^L`. Hence the mean absolute variance error is at most the root
+mean square of the centered zero-initialized length-`L` window
+divided by `1-β^L`.
+
+Squaring this zero-initialized buffer gives pairs of time offsets.
+After averaging, the product for offsets `j` and `k` depends only
+on their lag `|j-k|`. The mean product of the two squared batch
+gradients uses quadruples of positions in their two templates. At a
+word-cycle boundary the later template includes its own prefix
+permutation. While averaging over repeats, both templates use the
+same power of the return permutation. Thus the formula uses position
+orbits with frozen row gradients and preserves the true correlation
+across adjacent batches and the short final slice.
+
+There is also a bound using only pairs of positions. Write `G` for
+the mean gradient, `S` for the mean squared gradient, and
+`V = S-G²` for the variance. Expand the centered squared input as
+`g²-S = 2G(g-G) + ((g-G)²-V)`. The first term uses the short-window
+energy of the ordinary centered gradient, which needs only the
+lagged products of ordinary batch gradients. The second term goes
+through a nonnegative periodic buffer whose mean is `V`. Its mean
+absolute deviation from `V` is at most `2V`.
+
+If `E` is the short-window energy of the ordinary centered gradient,
+the mean absolute variance error is therefore at most
+`2|G| √E/(1-β^L) + 2V`. For positive `S`, divide this expression
+by `√S` to bound the mean root error, and multiply by
+`1.7/(√S+ε)` to bound the mean adaptive direction error. The exact
+sampler supplies the lagged products without advancing the weights.
+The seed-specific inequalities on the spectral and signed recovery
+slopes still require proof.
+[Lean short-window energy](../src/Transformer/Grokking/AdamW/PeriodicWindowEnergy.lean)
+[Lean squared-gradient orbit formula](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowEnergy.lean)
+[Lean pair-orbit radius](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePairWindow.lean)
+
 #### Tracking the periodic AdamW direction at moving weights
 
 Freeze the scheduled gradient stream at a weight vector (w), and let
