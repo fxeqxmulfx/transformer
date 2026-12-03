@@ -28,8 +28,31 @@ private theorem boundedNear_sum_map {α ι : Type*} [TopologicalSpace α] {p : �
   | cons j l ih =>
     exact (hf j (List.mem_cons_self ..)).add (ih fun j hj => hf j (List.mem_cons_of_mem _ hj))
 
-/-- At the reciprocal-rate limit, only the rows of the second scheduled
-batch need satisfy the forward regularity conditions. -/
+/-- Regularity at the realized batch rows suffices for local boundedness
+of the minibatch gradient in the weights and RMS epsilon together. -/
+theorem boundedNear_zeroEpsilonBatchGradient {α : Type*} [TopologicalSpace α]
+    {p : α} {eps : α → ℝ} {v : α → Weights 8 16 4}
+    (heps : ContinuousAt eps p) (hzero : eps p = 0) (hv : ContinuousAt v p)
+    (batch : List (Fin 9312))
+    (hreg : ∀ slot ∈ batch, let (a, b) := Reference.operands slot
+      ZeroEpsilonRegular (v p) a b) (i : Coordinate 8 16 4) :
+    (fun x => divisionBatchGradient (eps x) (v x) batch i) =O[𝓝 p] (fun _ => (1 : ℝ)) := by
+  let g (slot : Fin 9312) (δ : α) :=
+    let (a, b) := Reference.operands slot
+    CapriNorm.WithEpsilon.rowGradient (eps δ) (v δ) a b (division97Label a b) i
+  have hg (slot : Fin 9312) (hslot : slot ∈ batch) :
+      g slot =O[𝓝 p] (fun _ => (1 : ℝ)) := by
+    rcases hrow : Reference.operands slot with ⟨a, b⟩
+    have hr : ZeroEpsilonRegular (v p) a b := by
+      simpa only [hrow] using hreg slot hslot
+    simp only [g, hrow]
+    exact boundedNear_zeroEpsilonRowGradient (eps := eps) (w := v)
+      heps hzero hv a b (division97Label a b) hr i
+  simp only [divisionBatchGradient, div_eq_mul_inv]
+  exact boundedNear_mul (boundedNear_sum_map batch hg) (isBigO_const_one ℝ _ _)
+
+/-- On the reciprocal-rate path the RMS epsilon tends to zero. Only
+the scheduled rows of this batch enter the regularity condition. -/
 theorem divisionBatchGradient_bounded_of_zeroEpsilonRegular (w d : Weights 8 16 4)
     (batch : List (Fin 9312))
     (hreg : ∀ slot ∈ batch, let (a, b) := Reference.operands slot
@@ -41,20 +64,8 @@ theorem divisionBatchGradient_bounded_of_zeroEpsilonRegular (w d : Weights 8 16 
   let v := divisionReciprocalRateWeights w d
   have heps : Continuous eps := continuous_const.mul (continuous_id.pow 2)
   have hw : Continuous v := continuous_pi fun j => continuous_const.sub (continuous_id.mul_const (w j))
-  let g (slot : Fin 9312) (δ : ℝ) :=
-    let (a, b) := Reference.operands slot
-    CapriNorm.WithEpsilon.rowGradient (eps δ) (v δ) a b (division97Label a b) i
-  have hg (slot : Fin 9312) (hslot : slot ∈ batch) :
-      g slot =O[𝓝 (0 : ℝ)] (fun _ => (1 : ℝ)) := by
-    rcases hrow : Reference.operands slot with ⟨a, b⟩
-    have hr : ZeroEpsilonRegular (v 0) a b := by
-      simpa only [hrow] using hreg slot hslot
-    simp only [g, hrow]
-    exact boundedNear_zeroEpsilonRowGradient (eps := eps) (w := v)
-      heps.continuousAt (by simp [eps]) hw.continuousAt a b (division97Label a b) hr i
-  have hb : (fun δ => divisionBatchGradient (eps δ) (v δ) batch i) =O[𝓝 (0 : ℝ)] (fun _ => (1 : ℝ)) := by
-    simp only [divisionBatchGradient, div_eq_mul_inv]
-    exact boundedNear_mul (boundedNear_sum_map batch hg) (isBigO_const_one ℝ _ _)
+  have hb := boundedNear_zeroEpsilonBatchGradient (eps := eps) (v := v) heps.continuousAt
+    (by simp [eps]) hw.continuousAt batch hreg i
   obtain ⟨C, h⟩ := isBigO_iff.mp (hb.mono nhdsWithin_le_nhds)
   exact ⟨C, by simpa only [v, eps, Real.norm_eq_abs, norm_one, mul_one] using h⟩
 

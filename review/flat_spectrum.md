@@ -6775,6 +6775,35 @@ required region.
 [Lean weight limit for the rate pair](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRates.lean)
 [Lean continuation from the paired rates](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRateRecovery.lean)
 
+#### Choosing the scale of the large-rate direction
+
+Between the large update and the rate near 100, insert a finite window
+of rate-one updates. Let `v = w/100 + d` and let `r = 0.99` be the
+weight multiplier at rate one. At the end of a window of length `k`,
+the weights divided by `-r^k/δ` tend to `v` as δ tends to zero. Each
+adaptive update is bounded, so its contribution to the rescaled
+weights tends to zero for fixed `k`.
+
+If the zero-epsilon forward pass at `v` is regular on the scheduled
+rows, the actual gradients tend to zero at each fixed step of the
+window. The retained first and second moments consequently approach
+their values after the first large step multiplied by `0.9^k` and
+`0.98^k`. The sampling and clock still advance. The limit of the next
+adaptive direction, `d_k`, tends to zero as the window length grows.
+Its numerator decays with the first moment, while the optimizer epsilon
+keeps the denominator positive.
+
+Use `100(1 + κ δ/r^k)` for the final rate. At fixed `k` the weights
+after that update approach `κv - 100 d_k`. If `κv` meets an open
+target, first choose a finite `k` so that this point is inside the
+target, then choose a finite large rate. The positive tail converges
+within the target. For a positive scale κ, evaluating its native logits
+on this ray is equivalent to evaluating `v` with RMS epsilon
+`epsilon/κ²`. This leaves a one-parameter test of the exact checkpoint
+direction for each seed.
+[Lean limits while the weights are large](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedBuffers.lean)
+[Lean continuation at the selected scale](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedReachability.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
