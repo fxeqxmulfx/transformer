@@ -7726,6 +7726,33 @@ inward inequalities on that gradient remain to be proved for
 the two seeds.
 [Lean full-gradient tangent and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingGradientTangent.lean)
 
+#### Changing the training tangent within the sampler span
+
+Use a decay share slightly larger than `96/193`, still below
+one half. In each window subtract this larger share of the incoming
+moment. Then add the excess back as a separate positive multiple of
+the incoming moment. Every coefficient is now strictly positive.
+
+Change the coefficient of the window for batch `j` by a small amount
+`t`, and change the incoming coefficient by the decay share times
+`t`. The incoming terms cancel in the change. The new direction is
+`G + t M_j`, and both signs of sufficiently small `t` keep the
+coefficients nonnegative. Every phase occurs in an epoch on the tail.
+Taking midpoints and rescaling extends the perturbation to any
+direction in the linear span of the phase moments.
+
+If `G = 0` at a regular reached line, positive rescaling then realizes
+each signed direction in the span. The first-moment recurrence
+expresses every scheduled batch gradient as ten times its outgoing
+moment minus nine times its incoming moment. Thus at such a point,
+an inward test can search the ordinary linear span of the native
+batch gradients. A single direction there can pass both unit budgets
+and the signed held-out certificate, including zero numerators.
+The seeded problems still require a reachable point and proof of the
+inward inequalities.
+[Lean coefficient slack](../src/Transformer/Rotate90/CapriMicro/DivisionDecayWindowCone.lean)
+[Lean sampler span and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingTangentSpan.lean)
+
 #### Combining reflected phases for simultaneous descent
 
 Suppose several score inequalities are tight at the same weights.

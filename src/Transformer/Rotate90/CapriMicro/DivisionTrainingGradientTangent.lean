@@ -3,7 +3,6 @@ module
 public import Transformer.Rotate90.CapriMicro.DivisionDecayWindowMixture
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingMeanDescent
 public import Transformer.Rotate90.CapriMicro.DivisionInwardDirection
-public import Mathlib.Topology.Order.IntermediateValue
 
 /-!
 # The exact training gradient as a native tangent
@@ -21,31 +20,48 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Finset Set Grokking.AdamW
 open scoped Topology
 
-/-- A fixed finite window can realize any positive share below one half. -/
-theorem exists_divisionDecayPhaseShare_eq {share : ℝ} (hshare : 0 < share) (hhalf : share < 1 / 2) :
-    ∃ a ∈ Ioo (0 : ℝ) 1, ∃ n : ℕ, divisionDecayPhaseShare a n = share := by
-  obtain ⟨a, ha, n, habove⟩ := exists_divisionDecayPhaseShare_gt (earlier := 1) (by linarith : 2 * share < 1)
-  rw [mul_one] at habove
-  let f (x : ℝ) := divisionDecayPhaseShare x n
-  have hcont : ContinuousOn f (Icc 0 a) := by
-    unfold f divisionDecayPhaseShare
-    exact (continuous_id.continuousOn.div (continuous_const.add continuous_id).continuousOn
-      (fun x (hx : x ∈ Icc (0 : ℝ) a) => (add_pos_of_pos_of_nonneg one_pos hx.1).ne')).mul
-      (continuous_const.sub (continuous_id.pow _)).continuousOn
-  have hf₀ : f 0 = 0 := by simp [f, divisionDecayPhaseShare]
-  have hs : share ∈ Icc (f 0) (f a) := ⟨hf₀.symm ▸ hshare.le, habove.le⟩
-  obtain ⟨b, hb, hbf⟩ := intermediate_value_Icc ha.1.le hcont hs
-  have hb₀ : 0 < b := by
-    by_contra! h
-    have hb' : b = 0 := le_antisymm h hb.1
-    rw [hb', hf₀] at hbf
-    exact hshare.ne' hbf.symm
-  exact ⟨b, ⟨hb₀, hb.2.trans_lt ha.2⟩, n, hbf⟩
-
 /-- The gradient evaluated with zero RMS epsilon on the fixed training half. -/
 noncomputable def divisionTrainingMeanGradient (table : Vector (Fin 9312) 9312)
     (w : Weights 8 16 4) : Weights 8 16 4 :=
   fun i => divisionTrainingRowMean table (fun slot => divisionBatchGradient 0 w [slot] i)
+
+/-- With the native positive rate shares, the ten first moments of
+one epoch average to the training gradient plus the inherited moment. -/
+theorem divisionEpochRateShare_phaseMean_eq_training {seed : UInt32}
+    {referenceRate : ℕ → ℝ} {reference : ℕ → DivisionAdamWState}
+    (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
+    {p cut : ℕ} {batch : ℕ → List (Fin 9312)}
+    (hbatch : ∀ t, cut ≤ t → (divisionContinuationSample (reference t) t).2 = batch t)
+    (epoch : ℕ) (hstart : cut ≤ 10 * epoch) (hepoch : 0 < epoch) (w : Weights 8 16 4) :
+    let M := divisionZeroEpsilonPhaseMoment w p batch
+    (∑ j ∈ range 10, divisionEpochRateShare j • M (10 * epoch + j)) =
+      (97 / 193 : ℝ) • divisionTrainingMeanGradient (reference 0).table w +
+        (96 / 193 : ℝ) • M (10 * epoch - 1) := by
+  dsimp only
+  funext i
+  let u := 10 * epoch
+  let f (slot : Fin 9312) := divisionBatchGradient 0 w [slot] i
+  let g (t : ℕ) := divisionBatchMean f (batch t)
+  let m := periodicMoment (9 / 10) p g
+  have hmoment (t : ℕ) : divisionZeroEpsilonPhaseMoment w p batch t i = m (t + 1) := by
+    unfold divisionZeroEpsilonPhaseMoment m
+    congr 1
+    funext s
+    exact divisionBatchGradient_eq_batchMean 0 w (batch s) i
+  have hin : u - 1 + 1 = u := by dsimp only [u]; omega
+  have hmean : (∑ j ∈ range 10, (divisionEpochSampleCount j : ℝ) * g (u + j)) / 4656 =
+      divisionTrainingRowMean (reference 0).table f := by
+    have heq (j : ℕ) : g (u + j) = divisionBatchMean f
+        (divisionContinuationSample (reference (u + j)) (u + j)).2 :=
+      congrArg (divisionBatchMean f) (hbatch _ (by omega)).symm
+    simp only [heq]
+    exact divisionContinuation_weightedBatchMean_eq_training href f epoch
+  have hbalance := divisionEpochRateShare_moment (fun j => m (u + j)) (fun j => g (u + j))
+    (fun j _ => by rw [← Nat.add_assoc]; rfl)
+  simp only [hmean, Nat.add_zero] at hbalance
+  simp only [Finset.sum_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul, hmoment, Nat.add_assoc]
+  rw [show 10 * epoch - 1 + 1 = u from hin]
+  exact hbalance
 
 /-- One complete epoch on the exact sampler tail suffices to realize
 the whole training gradient as a right tangent of reached lines.
@@ -71,41 +87,30 @@ theorem hasDivisionReachedLineTangent_trainingMean {seed : UInt32}
     exact mul_nonneg (by norm_num) (divisionEpochRateShare_pos j.isLt).le
   have h := hasDivisionReachedLineTangent_decay_mixture href hp hperiod
     (eventually_atTop.mpr ⟨cut, hbatch⟩) hline hreg ha n windows hgain
+  let M := divisionZeroEpsilonPhaseMoment w p batch
   convert h using 1
   funext i
-  let f (slot : Fin 9312) := divisionBatchGradient 0 w [slot] i
-  let g (t : ℕ) := divisionBatchMean f (batch t)
-  let m := periodicMoment (9 / 10) p g
-  have hmoment (t : ℕ) : divisionZeroEpsilonPhaseMoment w p batch t i = m (t + 1) := by
-    unfold divisionZeroEpsilonPhaseMoment m
-    congr 1
-    funext s
-    exact divisionBatchGradient_eq_batchMean 0 w (batch s) i
-  have hin : u - 1 + 1 = u := by dsimp only [u]; omega
-  have hmean : (∑ j ∈ range 10, (divisionEpochSampleCount j : ℝ) * g (u + j)) / 4656 =
-      divisionTrainingRowMean (reference 0).table f := by
-    have heq (j : ℕ) : g (u + j) = divisionBatchMean f
-        (divisionContinuationSample (reference (u + j)) (u + j)).2 :=
-      congrArg (divisionBatchMean f) (hbatch _ (by omega)).symm
-    simp only [heq]
-    exact divisionContinuation_weightedBatchMean_eq_training href f epoch
-  have hbalance := divisionEpochRateShare_moment (fun j => m (u + j)) (fun j => g (u + j))
-    (fun j _ => by rw [← Nat.add_assoc]; rfl)
-  simp only [hmean, Nat.add_zero] at hbalance
+  have hcoord := congrArg (fun x : Weights 8 16 4 => x i)
+    (divisionEpochRateShare_phaseMean_eq_training (p := p) href hbatch epoch hstart hepoch w)
+  simp only [Finset.sum_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul] at hcoord
   simp only [windows, List.map_ofFn, List.sum_ofFn, Function.comp_apply, Finset.sum_apply,
-    Pi.smul_apply, smul_eq_mul, divisionDecayWindowDirection, hshare, hmoment, hin, Nat.add_assoc]
-  rw [Fin.sum_univ_eq_sum_range (fun j => gain j * ((m (u + (j + 1)) - (96 / 193 : ℝ) * m u) /
+    Pi.smul_apply, smul_eq_mul, divisionDecayWindowDirection, hshare]
+  rw [Fin.sum_univ_eq_sum_range (fun j => gain j * ((M (u + j) i - (96 / 193 : ℝ) * M (u - 1) i) /
     (1 / 100000000))) 10]
   symm
   calc
     _ = ∑ j ∈ range 10, (193 / 97 : ℝ) *
-        (divisionEpochRateShare j * m (u + (j + 1)) -
-          divisionEpochRateShare j * ((96 / 193 : ℝ) * m u)) := sum_congr rfl fun j _ => by
+        (divisionEpochRateShare j * M (u + j) i -
+          divisionEpochRateShare j * ((96 / 193 : ℝ) * M (u - 1) i)) := sum_congr rfl fun j _ => by
       dsimp only [gain]
       ring
     _ = _ := by
-      rw [← mul_sum, sum_sub_distrib, ← sum_mul, divisionEpochRateShare_sum, one_mul, hbalance]
-      change _ = divisionTrainingRowMean (reference 0).table f
+      rw [← mul_sum, sum_sub_distrib, ← sum_mul, divisionEpochRateShare_sum, one_mul]
+      change (193 / 97 : ℝ) * ((∑ j ∈ range 10, divisionEpochRateShare j * M (u + j) i) -
+        (96 / 193 : ℝ) * M (u - 1) i) = _
+      rw [show (∑ j ∈ range 10, divisionEpochRateShare j * M (u + j) i) =
+        (97 / 193 : ℝ) * divisionTrainingMeanGradient (reference 0).table w i +
+          (96 / 193 : ℝ) * M (u - 1) i from hcoord]
       ring
 
 example : ∃ a ∈ Ioo (0 : ℝ) 1, ∃ n : ℕ, divisionDecayPhaseShare a n = 96 / 193 :=

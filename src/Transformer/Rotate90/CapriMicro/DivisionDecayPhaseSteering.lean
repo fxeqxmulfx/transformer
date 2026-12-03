@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseWindow
+public import Mathlib.Topology.Order.IntermediateValue
 public import Transformer.Rotate90.CapriMicro.DivisionRescaledSteering
 
 /-!
@@ -54,6 +55,28 @@ theorem exists_divisionDecayPhaseShare_gt {earlier later : ℝ} (h : 2 * later <
       (((tendsto_const_nhds (x := (1 : ℝ))).sub hpow).const_mul (a / (1 + a))).mul_const earlier
   obtain ⟨n, hn⟩ := (hshare.eventually_const_lt hfinal).exists
   exact ⟨a, ⟨ha, ha'⟩, n, hn⟩
+
+/-- A fixed finite window can realize any positive share below one half.
+Source: `review/flat_spectrum.md`, *Realizing one epoch's training gradient*. -/
+theorem exists_divisionDecayPhaseShare_eq {share : ℝ} (hshare : 0 < share) (hhalf : share < 1 / 2) :
+    ∃ a ∈ Ioo (0 : ℝ) 1, ∃ n : ℕ, divisionDecayPhaseShare a n = share := by
+  obtain ⟨a, ha, n, habove⟩ := exists_divisionDecayPhaseShare_gt (earlier := 1) (by linarith : 2 * share < 1)
+  rw [mul_one] at habove
+  let f (x : ℝ) := divisionDecayPhaseShare x n
+  have hcont : ContinuousOn f (Icc 0 a) := by
+    unfold f divisionDecayPhaseShare
+    exact (continuous_id.continuousOn.div (continuous_const.add continuous_id).continuousOn
+      (fun x (hx : x ∈ Icc (0 : ℝ) a) => (add_pos_of_pos_of_nonneg one_pos hx.1).ne')).mul
+      (continuous_const.sub (continuous_id.pow _)).continuousOn
+  have hf₀ : f 0 = 0 := by simp [f, divisionDecayPhaseShare]
+  have hs : share ∈ Icc (f 0) (f a) := ⟨hf₀.symm ▸ hshare.le, habove.le⟩
+  obtain ⟨b, hb, hbf⟩ := intermediate_value_Icc ha.1.le hcont hs
+  have hb₀ : 0 < b := by
+    by_contra! h
+    have hb' : b = 0 := le_antisymm h hb.1
+    rw [hb', hf₀] at hbf
+    exact hshare.ne' hbf.symm
+  exact ⟨b, ⟨hb₀, hb.2.trans_lt ha.2⟩, n, hbf⟩
 
 /-- A strict factor-two comparison of the projected phase moments suffices
 for native score descent when the finite windows have continuous batch
