@@ -48,16 +48,18 @@ private theorem scheduledBatch_order_perm {size : TrainingSize} {t : ℕ}
   · simp [scheduledBatch, ht] at h
     rw [← h.1]
 
-private theorem initial_sampler_perm {s : DivisionAdamWState}
-    (h : divisionAdamWInitial = some s) : s.sampler.order.Perm (Vector.ofFn id) := by
+private theorem initial_sampler_perm {seed : UInt32} {s : DivisionAdamWState}
+    (h : divisionAdamWInitial seed = some s) : s.sampler.order.Perm (Vector.ofFn id) := by
   unfold divisionAdamWInitial at h
-  cases hs : splitOrder 17 <;> cases hb : firstEpoch 17
+  cases hs : splitOrder seed <;> cases hb : firstEpoch seed
   all_goals simp [hs, hb] at h
   subst s
   exact firstShuffle_order_perm hb
 
-private theorem scheduledRun_sampler_perm {rates : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
-    (hs : ∀ t, scheduledRun rates t = some (s t)) (t : ℕ) :
+/-- The original initialized history preserves a permutation of the
+training positions for every seed and every rate schedule. -/
+theorem scheduledRun_sampler_perm {seed : UInt32} {rates : ℕ → ℝ} {s : ℕ → DivisionAdamWState}
+    (hs : ∀ t, scheduledRun rates t seed = some (s t)) (t : ℕ) :
     (s t).sampler.order.Perm (Vector.ofFn id) := by
   induction t with
   | zero => exact initial_sampler_perm (hs 0)

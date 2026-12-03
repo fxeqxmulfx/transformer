@@ -7631,6 +7631,30 @@ required budgets or held-out inequalities and to handle any
 nonregular minima.
 [Lean reflected displacement and descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhase.lean)
 
+#### A split-based test for reflected phase descent
+
+Project each zero-epsilon row gradient onto the derivative of the
+score under consideration. Let `μ` be the mean projected value over
+the 4,656 observed rows and let `s_e` be the mean on the actual final
+48 rows of epoch `e`. Each epoch visits every observed position once.
+The first nine batches have 512 rows each. Hence the simple mean over
+the ten updates is `(291/320) μ + (29/320) s_e`.
+
+For any cutoff `c`, a row with value `f` is at most `c + max(0,f−c)`.
+The total nonnegative surplus of the 48 selected rows is at most
+the surplus of the entire split. This bounds each `s_e` by
+`c + Σ_observed max(0,f−c)/48`, uniformly in the shuffles.
+
+If the resulting upper bound on the update mean is negative,
+the mean of the periodic first moment is negative as well.
+At least one native phase then has a negative projected first
+moment, giving the reflected descent step. The sign test uses
+only the fixed training table and regularity at the candidate
+weights. The phase itself is still selected from the original
+sampler. The sign has yet to be established at suitable
+candidates for the two seeds.
+[Lean epoch identity and split-based descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNativeEpochMean.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward

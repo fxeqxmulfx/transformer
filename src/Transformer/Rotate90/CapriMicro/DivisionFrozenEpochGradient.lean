@@ -76,11 +76,12 @@ theorem divisionFrozenBatchGradient_eq_position_mean (epoch j : ℕ) (hj : j < 1
     Function.comp_def, List.map_cons, List.map_nil, List.length_cons, List.length_nil, Nat.zero_add,
     List.sum_cons, List.sum_nil, add_zero, Nat.cast_one, div_one]
 
-/-- Summing any position statistic across the ten slices visits each
-training position once. -/
-theorem divisionFrozenEpoch_sum_positions (epoch : ℕ) (f : Fin 4656 → ℝ) :
-    (∑ j ∈ range 10, ((divisionFrozenBatchPositions epoch j).map f).sum) = ∑ a, f a := by
-  let sampler := (divisionAdamWFrozenSample (10 * epoch)).1
+/-- Summing a position statistic over all ten slices of a training
+permutation counts each training position once. -/
+theorem divisionEpoch_sum_positions (sampler : Reference.Shuffle 4656)
+    (hperm : sampler.order.Perm (Vector.ofFn id)) (f : Fin 4656 → ℝ) :
+    (∑ j ∈ range 10, ((sampler.order.toArray.extract (j * batchSize)
+      (j * batchSize + batchSize)).toList.map f).sum) = ∑ a, f a := by
   have hsize : sampler.order.toArray.size ≤ 10 * batchSize := by
     rw [Vector.size_toArray]
     decide
@@ -91,8 +92,13 @@ theorem divisionFrozenEpoch_sum_positions (epoch : ℕ) (f : Fin 4656 → ℝ) :
       exact congrArg (fun a : Array (Fin 4656) => (a.toList.map f).sum)
         (Array.extract_eq_self_of_le hsize)
     _ = (((Vector.ofFn (id : Fin 4656 → Fin 4656)).toList).map f).sum :=
-      ((divisionAdamWFrozenSample_order_perm (10 * epoch)).toList.map f).sum_eq
+      (hperm.toList.map f).sum_eq
     _ = _ := by simp only [Vector.toList_ofFn, List.map_ofFn, Function.comp_def, id_eq, List.sum_ofFn]
+
+/-- The ten batches of a frozen epoch visit each training position once. -/
+theorem divisionFrozenEpoch_sum_positions (epoch : ℕ) (f : Fin 4656 → ℝ) :
+    (∑ j ∈ range 10, ((divisionFrozenBatchPositions epoch j).map f).sum) = ∑ a, f a :=
+  divisionEpoch_sum_positions _ (divisionAdamWFrozenSample_order_perm (10 * epoch)) f
 
 /-- The sample-weighted sum of frozen batch means is the full training
 gradient sum, for each complete epoch of the retained sampler. -/
