@@ -74,6 +74,26 @@ theorem divisionControlledWindowLaunch_zero_independent {amp' : ℕ → ℝ}
     rw [he]
     simp only [divisionControlledWindowRates, Nat.lt_irrefl, ite_false, ite_true, zero_mul]
 
+/-- After undoing accumulated decay, the exact increment uses the
+increase in scale and the native adaptive direction at this index. -/
+theorem divisionControlledWindowWeights_succ
+    (hpath : ∀ δ t, divisionAdamWContinuation (divisionControlledWindowRates oldRate anchor amp δ) t seed =
+      some (path δ t)) (k : ℕ) (ha : 0 < amp (k + 1)) (δ : ℝ) (i : Coordinate 8 16 4) :
+    divisionControlledWindowWeights path anchor amp (k + 1) δ i =
+      divisionControlledWindowWeights path anchor amp k δ i +
+        δ * (100 * (amp (k + 1) - amp k)) *
+          divisionNativeDirection (path δ (anchor + 1 + k)) (anchor + 1 + k) i := by
+  let t := anchor + 1 + k
+  have hr : divisionControlledWindowRates oldRate anchor amp δ t = 100 * (1 - amp k / amp (k + 1)) := by
+    simp only [divisionControlledWindowRates, t, show ¬ anchor + 1 + k < anchor by omega,
+      show anchor + 1 + k ≠ anchor by omega, ite_false, Nat.add_sub_cancel_left]
+  change -(δ * amp (k + 1)) * (path δ (t + 1)).weights i =
+    -(δ * amp k) * (path δ t).weights i + δ * (100 * (amp (k + 1) - amp k)) *
+      divisionNativeDirection (path δ t) t i
+  rw [divisionAdamW_weight_succ (hpath δ), hr]
+  field_simp [ha.ne']
+  ring
+
 /-- For every fixed window index, dividing the weights by the large
 scale with its accumulated decay gives the original launch direction. -/
 theorem divisionControlledWindowWeights_tendsto
@@ -105,15 +125,12 @@ theorem divisionControlledWindowWeights_tendsto
     ring
   | succ k ih =>
     let t := anchor + 1 + k
-    let rate := 100 * (1 - amp k / amp (k + 1))
-    have hr (δ : ℝ) : divisionControlledWindowRates oldRate anchor amp δ t = rate := by
-      simp only [divisionControlledWindowRates, t, rate, show ¬ anchor + 1 + k < anchor by omega,
-        show anchor + 1 + k ≠ anchor by omega, ite_false, Nat.add_sub_cancel_left]
-    have hscale : Tendsto (fun δ : ℝ => δ * (amp (k + 1) * rate)) (𝓝[>] (0 : ℝ)) (𝓝 0) := by
-      simpa only [zero_mul] using hto.mul_const (amp (k + 1) * rate)
-    have herr : Tendsto (fun δ => δ * (amp (k + 1) * rate) * divisionNativeDirection (path δ t) t i)
+    let coefficient := 100 * (amp (k + 1) - amp k)
+    have hscale : Tendsto (fun δ : ℝ => δ * coefficient) (𝓝[>] (0 : ℝ)) (𝓝 0) := by
+      simpa only [zero_mul] using hto.mul_const coefficient
+    have herr : Tendsto (fun δ => δ * coefficient * divisionNativeDirection (path δ t) t i)
         (𝓝[>] (0 : ℝ)) (𝓝 0) := by
-      apply squeeze_zero_norm' (a := fun δ => |δ * (amp (k + 1) * rate)| * (17 / 10))
+      apply squeeze_zero_norm' (a := fun δ => |δ * coefficient| * (17 / 10))
         ?_ (by simpa only [abs_zero, zero_mul] using hscale.abs.mul_const (17 / 10))
       exact Eventually.of_forall fun δ => by
         rw [Real.norm_eq_abs, abs_mul]
@@ -121,14 +138,7 @@ theorem divisionControlledWindowWeights_tendsto
     change Tendsto (fun δ => divisionControlledWindowWeights path anchor (amp := amp) (k + 1) δ i) _ (𝓝 (v i))
     rw [← add_zero (v i)]
     apply (ih.add herr).congr'
-    exact Eventually.of_forall fun δ => by
-      change -(δ * amp k) * (path δ t).weights i +
-        δ * (amp (k + 1) * rate) * divisionNativeDirection (path δ t) t i =
-          -(δ * amp (k + 1)) * (path δ (t + 1)).weights i
-      rw [divisionAdamW_weight_succ (hpath δ), hr]
-      dsimp only [rate]
-      field_simp [(hamp (k + 1)).ne']
-      ring
+    exact Eventually.of_forall fun δ => (divisionControlledWindowWeights_succ hpath k (hamp _) δ i).symm
 
 /-- In the first-order gradient on the actual batch at index `k`, its
 zero-epsilon gradient is multiplied by the chosen scale `-amp k`. -/

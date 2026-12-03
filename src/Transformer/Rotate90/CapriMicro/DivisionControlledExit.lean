@@ -24,6 +24,23 @@ noncomputable def divisionControlledExitRates (oldRate : ℕ → ℝ) (anchor k 
     (amp : ℕ → ℝ) (δ : ℝ) (t : ℕ) : ℝ :=
   if t < anchor + 1 + k then divisionControlledWindowRates oldRate anchor amp δ t else 100
 
+/-- The limiting raw buffers at the exit, with the completed native
+clock at continuation index `n`. -/
+noncomputable def divisionControlledExitLimitBuffer (base : ScalarState) (n k : ℕ) : ScalarState :=
+  ⟨0, (9 / 10 : ℝ) ^ (k + 1) * base.moment, (98 / 100 : ℝ) ^ (k + 1) * base.variance, 2000 + n⟩
+
+/-- Before inserting the exit batch, the cancellation and the controlled
+window have used the same native updates. -/
+theorem divisionControlledExit_before {seed : UInt32} {oldRate amp : ℕ → ℝ} {anchor k : ℕ}
+    {δ : ℝ} {path exit : ℕ → DivisionAdamWState}
+    (hpath : ∀ t, divisionAdamWContinuation (divisionControlledWindowRates oldRate anchor amp δ) t seed =
+      some (path t))
+    (hexit : ∀ t, divisionAdamWContinuation (divisionControlledExitRates oldRate anchor k amp δ) t seed =
+      some (exit t)) (m : ℕ) (hm : m ≤ anchor + 1 + k) : exit m = path m := by
+  apply Option.some.inj
+  exact (hexit m).symm.trans ((divisionAdamWContinuation_eq_of_rates m
+    (fun j hj => by simp only [divisionControlledExitRates, hj.trans_le hm, ite_true]) seed).trans (hpath m))
+
 /-- Every finite controlled prefix followed by cancellation uses strictly
 positive rates when the control is positive and increasing. -/
 theorem divisionControlledExitRates_pos {oldRate amp : ℕ → ℝ} {anchor : ℕ}
@@ -94,8 +111,7 @@ theorem divisionControlledExit_weight_response {seed : UInt32} {oldRate amp : �
     let batch j := (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2
     let response j : Weights 8 16 4 := fun q => -amp j * divisionBatchGradient 0 v (batch j) q
     let base := (path 0 (anchor + 1)).optimizer i
-    let limit : ScalarState :=
-      ⟨0, (9 / 10 : ℝ) ^ (k + 1) * base.moment, (98 / 100 : ℝ) ^ (k + 1) * base.variance, 2000 + n⟩
+    let limit := divisionControlledExitLimitBuffer base n k
     let center := -100 * (limit.moment / divisionMomentDivisor limit)
     Tendsto (fun δ => ((jump δ n).weights i - center) / δ) (𝓝[>] (0 : ℝ))
       (𝓝 (-100 * divisionMomentResponse response (k + 1) i / divisionMomentDivisor limit)) := by
@@ -111,12 +127,8 @@ theorem divisionControlledExit_weight_response {seed : UInt32} {oldRate amp : �
   let c : ℝ := 1 - (9 / 10 : ℝ) ^ clock
   let d : ℝ := 1 - (98 / 100 : ℝ) ^ clock
   let D := fun u : ℝ => c * (Real.sqrt (u / d) + 1 / 100000000)
-  have hsame (δ : ℝ) (m : ℕ) (hm : m ≤ t) : jump δ m = path δ m := by
-    apply Option.some.inj
-    exact (hjump δ m).symm.trans ((divisionAdamWContinuation_eq_of_rates m
-      (fun j hj => by
-        have h : j < anchor + 1 + k := hj.trans_le hm
-        simp only [divisionControlledExitRates, h, ite_true]) seed).trans (hpath δ m))
+  have hsame (δ : ℝ) (m : ℕ) (hm : m ≤ t) : jump δ m = path δ m :=
+    divisionControlledExit_before (hpath δ) (hjump δ) m hm
   have hbase (δ : ℝ) : jump δ (anchor + 1) = path δ (anchor + 1) := hsame δ _ (by dsimp [t]; omega)
   have hfixed (δ : ℝ) :
       ((jump δ (anchor + 1)).optimizer i).moment = ((jump 0 (anchor + 1)).optimizer i).moment ∧

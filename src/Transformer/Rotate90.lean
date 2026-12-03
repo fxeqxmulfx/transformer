@@ -108,6 +108,9 @@ public import Transformer.Rotate90.CapriMicro.DivisionExpandedResponse
 public import Transformer.Rotate90.CapriMicro.DivisionExitResponse
 public import Transformer.Rotate90.CapriMicro.DivisionControlledWindow
 public import Transformer.Rotate90.CapriMicro.DivisionControlledExit
+public import Transformer.Rotate90.CapriMicro.DivisionControlledDrift
+public import Transformer.Rotate90.CapriMicro.DivisionControlledOffset
+public import Transformer.Rotate90.CapriMicro.DivisionControlledRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionProjectedWindowOrbits
 public import Transformer.Rotate90.CapriMicro.DivisionNativeProjectedWindow
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds

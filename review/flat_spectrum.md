@@ -7268,13 +7268,42 @@ Write each `A_j` as the cumulative sum of positive increments.
 Increasing increment `l` adds the contribution of every batch from
 `l` through `k`. This gives independently selectable positive
 coefficients on the suffix sums of the weighted gradients, with the
-seed's batch order and the completed clock fixed. If the center lies on
-a fit boundary, the available directions turn strict directional
-inequalities there into a linear feasibility question in the
-increments. Finding a passing center or feasible increments for the
-required seeds remains open.
+seed's batch order and the completed clock fixed.
 [Lean controlled window](../src/Transformer/Rotate90/CapriMicro/DivisionControlledWindow.lean)
 [Lean controlled cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExit.lean)
+
+#### Controlled directions at a nonzero exit scale
+
+The rate-100 exit fixes the limiting weights at `−100d_k`. Use
+`100(1 + (κ + τδ)δ A_k)` instead. The exit now tends to
+`κv − 100d_k` for any signed κ, and τ adds the signed tangent
+`τv` at that point. The exit rate is positive for sufficiently small
+positive δ.
+
+Write the rescaled weights just before exit as `v + δz_k + o(δ)`.
+Undoing the exact decay in each window step gives
+`z_k = −A_0 w_anchor + 100 Σ_(j<k) (A_(j+1) − A_j)d_j`.
+The first term comes from the weights left over immediately after the
+launch. The sum comes from the adaptive displacement of each window
+update. The exit tangent adds `κz_k` and subtracts
+`100κ A_k d_k` from the rate-100 tangent plus `τv`. The subtraction
+accounts for the change in the rate multiplying the adaptive direction
+at the exit itself.
+
+This lets the same finite window choose a center on an affine line
+and then vary the direction at that center. When the gates at the
+center are strict and the affine support witnesses are fixed, the signs
+of the active fit tests give linear inequalities in the positive scale
+increments and the signed parameter τ. At a tied ReLU, the right
+tangent uses the branch selected by the direction, so the inequalities
+must be considered for that branch. If the weak bounds hold at the
+center and a direction makes their active tests strict, a finite
+positive continuation enters the strict region and a positive
+geometric tail stays in it at the limit. A passing center or feasible
+direction for either exact seed remains to be proved.
+[Lean normalized drift](../src/Transformer/Rotate90/CapriMicro/DivisionControlledDrift.lean)
+[Lean signed offset and tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledOffset.lean)
+[Lean continuation from inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionControlledRecovery.lean)
 
 #### Composing selected-phase large updates
 
