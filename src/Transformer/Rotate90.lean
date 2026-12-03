@@ -90,6 +90,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionBatchJacobian
 public import Transformer.Rotate90.CapriMicro.DivisionCycleJacobianContinuity
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSparseShares
 public import Transformer.Rotate90.CapriMicro.DivisionCycleFiniteHistory
+public import Transformer.Rotate90.CapriMicro.DivisionCycleWindowJacobian
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenNormalization
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenSquareDispersion
 public import Transformer.Rotate90.CapriMicro.DivisionPrefixInward

@@ -17,7 +17,8 @@ namespace Transformer.Grokking.AdamW
 open Filter
 open scoped Topology
 
-private theorem abs_sqrt_sub_le_sqrt_abs {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
+/-- A square-root difference is controlled by the root of the absolute difference. -/
+theorem abs_sqrt_sub_le_sqrt_abs {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
     |Real.sqrt a - Real.sqrt b| ≤ Real.sqrt |a - b| := by
   wlog h : b ≤ a generalizing a b
   · rw [abs_sub_comm (Real.sqrt a), abs_sub_comm a]

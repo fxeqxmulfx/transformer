@@ -6579,6 +6579,39 @@ AdamW trajectory itself retains its original buffers.
 [Lean native weighted target error](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFiniteHistory.lean)
 [Lean moment derivative errors](../src/Transformer/Grokking/AdamW/PeriodicWindowDerivative.lean)
 
+#### A finite-history bound for the cycle Jacobian
+
+Can the variance in the finite window be zero even when its exact
+value is positive? Yes. Older gradients can contribute all of the
+remaining variance. A useful error bound must still work there.
+
+Write `s = √v` for the full root, `t` for the window root, and
+`V` and `W` for the corresponding variance derivatives. The
+omitted variance is nonnegative, so `t ≤ s`. Cauchy–Schwarz gives
+`‖V‖ ≤ 2sL` and `‖W‖ ≤ 2tL`, where `L` bounds the batch gradient
+derivatives. The periodic weights sum to one and the window weights
+sum to at most one. Put `P = V/(2s)` and `Q = W/(2t)`, taking the
+quotient to be zero when its root is zero. Then both norms are at
+most `L`, and
+`t(P-Q) = (V-W)/2 - (s-t) P`.
+
+The window first moment has magnitude at most `1.7t`. Thus the
+factor `t` in the last identity is exactly what controls the error
+in the denominator correction. The resulting bound uses the
+positive optimizer epsilon, the first-moment errors and `s-t`.
+Substituting the window estimates gives a geometric bound on
+the whole normalized derivative. Positive phase shares preserve
+the bound under averaging.
+
+In the native sup norm, an operator error bounds the sum of
+absolute errors in any one row. To see this, evaluate the error
+operator on a vector whose entries are the signs of that row.
+The signed contraction test therefore needs one operator-error
+allowance per row. If the finite-window rows have that much
+strict slack, the exact target has a contracting neighborhood
+at the candidate.
+[Lean finite-window Jacobian error and contraction criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowJacobian.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

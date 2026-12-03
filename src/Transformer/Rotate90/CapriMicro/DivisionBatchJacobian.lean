@@ -52,6 +52,54 @@ theorem hasFDerivAt_divisionBatchGradient_coordinate {w : Weights 8 16 4}
   ((contDiffAt_pi.mp (contDiffAt_divisionBatchGradient (n := 1) batch hgate) i).differentiableAt
     (by norm_num)).hasFDerivAt
 
+/-- Single-row derivatives give a common bound for all batch Jacobian
+rows on a given pool of slots. The bound is independent of the
+sampler period. -/
+theorem divisionBatchGradientDerivative_exists_bound (w : Weights 8 16 4)
+    (pool : Finset (Fin 9312))
+    (hgate : ∀ slot ∈ pool, divisionBatchNonzeroPreactivations w [slot]) :
+    ∃ L ≥ 0, ∀ (batch : List (Fin 9312)), (∀ slot ∈ batch, slot ∈ pool) → ∀ i,
+      ‖fderiv ℝ (fun v => divisionBatchGradient CapriMini.epsilon v batch i) w‖ ≤ L := by
+  let f (i : Coordinate 8 16 4) (slot : Fin 9312) (v : Weights 8 16 4) :=
+    divisionBatchGradient CapriMini.epsilon v [slot] i
+  let G (i : Coordinate 8 16 4) (slot : Fin 9312) := fderiv ℝ (f i slot) w
+  let probe (k : Coordinate 8 16 4 × Fin 9312) := ‖G k.1 k.2‖
+  obtain ⟨upper, hupper⟩ := (Set.finite_range probe).bddAbove
+  let L := max 0 upper
+  have hL : 0 ≤ L := le_max_left _ _
+  have hG (i : Coordinate 8 16 4) (slot : Fin 9312) : ‖G i slot‖ ≤ L :=
+    (hupper (Set.mem_range_self (f := probe) (i, slot))).trans (le_max_right _ _)
+  refine ⟨L, hL, fun batch hpool i => ?_⟩
+  have hsum (l : List (Fin 9312)) (hl : ∀ slot ∈ l, slot ∈ pool) :
+      HasFDerivAt (fun v => (l.map (fun slot => f i slot v)).sum) ((l.map (G i)).sum) w := by
+    induction l with
+    | nil => exact hasFDerivAt_const (𝕜 := ℝ) (0 : ℝ) w
+    | cons slot l ih =>
+      exact (hasFDerivAt_divisionBatchGradient_coordinate [slot]
+        (hgate slot (hl slot (List.mem_cons_self ..))) i).fun_add
+        (ih fun k hk => hl k (List.mem_cons_of_mem _ hk))
+  have hnorm (l : List (Fin 9312)) : ‖(l.map (G i)).sum‖ ≤ (l.length : ℝ) * L := by
+    induction l with
+    | nil => simp only [List.map_nil, List.sum_nil, norm_zero, List.length_nil, Nat.cast_zero, zero_mul, le_rfl]
+    | cons slot l ih =>
+      rw [List.map_cons, List.sum_cons, List.length_cons, Nat.cast_succ, add_mul, one_mul]
+      exact (norm_add_le _ _).trans ((add_le_add (hG i slot) ih).trans_eq (add_comm _ _))
+  have hd :
+      HasFDerivAt (fun v => divisionBatchGradient CapriMini.epsilon v batch i)
+        ((batch.length : ℝ)⁻¹ • (batch.map (G i)).sum) w := by
+    have h := (hsum batch hpool).const_mul (batch.length : ℝ)⁻¹
+    simpa only [f, divisionBatchGradient, List.map_cons, List.map_nil, List.sum_cons,
+      List.sum_nil, add_zero, List.length_cons, List.length_nil, Nat.cast_zero, Nat.cast_succ,
+      zero_add, inv_one, one_mul, div_eq_mul_inv, mul_comm] using h
+  rw [hd.fderiv, norm_smul, Real.norm_eq_abs, abs_of_nonneg (inv_nonneg.mpr (by positivity))]
+  have hn : 0 ≤ (batch.length : ℝ) := by positivity
+  by_cases hz : (batch.length : ℝ) = 0
+  · rw [hz, inv_zero, zero_mul]
+    exact hL
+  · rw [inv_mul_eq_div]
+    exact (div_le_iff₀ (lt_of_le_of_ne hn (Ne.symm hz))).mpr
+      (by rw [mul_comm]; exact hnorm batch)
+
 /-- Assemble the exact weighted cycle Jacobian from derivatives of the
 native batch gradients, using one period of their absolute phases. -/
 noncomputable def divisionCycleNativeJacobian (anchor p : ℕ) (batch : ℕ → List (Fin 9312))

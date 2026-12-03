@@ -29,6 +29,52 @@ private theorem apply_eq_coordinate_sum (D : (I → ℝ) →L[ℝ] (I → ℝ)) 
   conv_lhs => rw [← hx, map_sum]
   simp only [Finset.sum_apply, map_smul, Pi.smul_apply, smul_eq_mul, mul_comm]
 
+/-- A signed unit-box vector makes one row attain its absolute row
+sum. Thus operator-norm error bounds the total error in that row. -/
+theorem sum_abs_row_le_opNorm (D : (I → ℝ) →L[ℝ] (I → ℝ)) (i : I) :
+    (∑ j, |D (Pi.single j 1) i|) ≤ ‖D‖ := by
+  let x (j : I) : ℝ := if 0 ≤ D (Pi.single j 1) i then 1 else -1
+  have hx : ‖x‖ ≤ 1 := by
+    apply (pi_norm_le_iff_of_nonneg zero_le_one).mpr
+    intro j
+    unfold x
+    split_ifs <;> norm_num
+  have hv : D x i = ∑ j, |D (Pi.single j 1) i| := by
+    rw [apply_eq_coordinate_sum]
+    apply sum_congr rfl
+    intro j _
+    unfold x
+    split_ifs with h
+    · rw [mul_one, abs_of_nonneg h]
+    · rw [mul_neg_one, abs_of_nonpos (le_of_not_ge h)]
+  have hv₀ : 0 ≤ D x i := by rw [hv]; exact sum_nonneg fun _ _ => abs_nonneg _
+  rw [← hv, ← abs_of_nonneg hv₀, ← Real.norm_eq_abs]
+  exact (norm_le_pi_norm (D x) i).trans ((D.le_opNorm x).trans
+    (by simpa only [mul_one] using mul_le_mul_of_nonneg_left hx (norm_nonneg D)))
+
+/-- Error in the sup-norm operator affects each signed row bound
+by at most the operator error itself. -/
+theorem signed_row_le_of_opNorm_sub_le (D A : (I → ℝ) →L[ℝ] (I → ℝ)) {error : ℝ}
+    (herror : ‖D - A‖ ≤ error) (i : I) :
+    |D (Pi.single i 1) i - A (Pi.single i 1) i| ≤ error ∧
+      D (Pi.single i 1) i + ∑ j ∈ univ.erase i, |D (Pi.single j 1) i| ≤
+        A (Pi.single i 1) i + (∑ j ∈ univ.erase i, |A (Pi.single j 1) i|) + error := by
+  let d (j : I) := D (Pi.single j 1) i
+  let a (j : I) := A (Pi.single j 1) i
+  have hs : (∑ j, |d j - a j|) ≤ error := (sum_abs_row_le_opNorm (D - A) i).trans herror
+  have hdiag := (single_le_sum (f := fun j => |d j - a j|)
+    (fun j _ => abs_nonneg _) (mem_univ i)).trans hs
+  have hD : d i ≤ a i + |d i - a i| := by linarith only [le_abs_self (d i - a i)]
+  have hsum : (∑ j ∈ univ.erase i, |d j|) ≤
+      (∑ j ∈ univ.erase i, |a j|) + (∑ j ∈ univ.erase i, |d j - a j|) := by
+    rw [← sum_add_distrib]
+    apply sum_le_sum
+    intro j _
+    simpa only [sub_add_cancel, add_comm _ |a j|] using abs_add_le (d j - a j) (a j)
+  have he : (∑ j ∈ univ.erase i, |d j - a j|) + |d i - a i| ≤ error :=
+    (sum_erase_add univ (fun j => |d j - a j|) (mem_univ i)).trans_le hs
+  exact ⟨hdiag, by change d i + _ ≤ a i + _ + error; linarith only [hD, hsum, he]⟩
+
 private theorem norm_averaged_linear_le (D : (I → ℝ) →L[ℝ] (I → ℝ)) (x : I → ℝ)
     {K q a : ℝ} (hK : 0 ≤ K) (hq : 0 ≤ q)
     (hdiag : ∀ i, -K ≤ D (Pi.single i 1) i)

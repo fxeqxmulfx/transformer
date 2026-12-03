@@ -64,10 +64,11 @@ noncomputable def periodicWindowDirection (b₁ b₂ epsilon : ℝ) (p : ℕ)
   let input (j : ℕ) := g (periodicWindowStart p phase length + j)
   firstMomentAt b₁ input length / (Real.sqrt (secondMomentAt b₂ input length) + epsilon)
 
-private theorem abs_window_native_direction_le (epsilon : ℝ) (he : 0 < epsilon)
-    (input : ℕ → ℝ) (length : ℕ) :
-    |firstMomentAt (9 / 10) input length / (Real.sqrt (secondMomentAt (98 / 100) input length) + epsilon)| ≤
-      17 / 10 := by
+/-- The first raw moment on a finite native window is bounded by
+1.7 times the root of its second moment. -/
+theorem abs_native_window_firstMoment_le (input : ℕ → ℝ) (length : ℕ) :
+    |firstMomentAt (9 / 10) input length| ≤
+      (17 / 10) * Real.sqrt (secondMomentAt (98 / 100) input length) := by
   let m := firstMomentAt (9 / 10) input length
   let v := secondMomentAt (98 / 100) input length
   have hv : 0 ≤ v := second_moment_nonneg _ _ _ (by norm_num) (by norm_num)
@@ -80,10 +81,18 @@ private theorem abs_window_native_direction_le (epsilon : ℝ) (he : 0 < epsilon
     linarith only [hn]
   have hsq := hs.trans (mul_le_mul_of_nonneg_right hbudget hv)
   have hprod : (17 / 10 : ℝ) * Real.sqrt v ≥ 0 := by positivity
-  have hm : |m| ≤ (17 / 10 : ℝ) * Real.sqrt v := by
-    have hright : ((17 / 10 : ℝ) * Real.sqrt v) ^ 2 = (17 / 10 : ℝ) ^ 2 * v := by
-      rw [mul_pow, Real.sq_sqrt hv]
-    nlinarith only [hsq, hright, hprod, abs_nonneg m, sq_abs m]
+  have hright : ((17 / 10 : ℝ) * Real.sqrt v) ^ 2 = (17 / 10 : ℝ) ^ 2 * v := by
+    rw [mul_pow, Real.sq_sqrt hv]
+  change |m| ≤ (17 / 10 : ℝ) * Real.sqrt v
+  nlinarith only [hsq, hright, hprod, abs_nonneg m, sq_abs m]
+
+private theorem abs_window_native_direction_le (epsilon : ℝ) (he : 0 < epsilon)
+    (input : ℕ → ℝ) (length : ℕ) :
+    |firstMomentAt (9 / 10) input length / (Real.sqrt (secondMomentAt (98 / 100) input length) + epsilon)| ≤
+      17 / 10 := by
+  let m := firstMomentAt (9 / 10) input length
+  let v := secondMomentAt (98 / 100) input length
+  have hm : |m| ≤ (17 / 10 : ℝ) * Real.sqrt v := abs_native_window_firstMoment_le input length
   change |m / (Real.sqrt v + epsilon)| ≤ _
   have hD := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg v) he
   rw [abs_div, abs_of_pos hD]
