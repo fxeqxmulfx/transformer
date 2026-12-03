@@ -95,6 +95,28 @@ theorem divisionExpandedWeights_tendsto
 
 /-- Uniform weight scaling relates the actual gradient to the normalized
 gradient with scaled RMS epsilon. The batch belongs to the original sampler. -/
+theorem divisionContinuationGradient_eq_negative_scale {seed : UInt32} {rate referenceRate : ℕ → ℝ}
+    {state reference : ℕ → DivisionAdamWState}
+    (hstate : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
+    (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
+    (t : ℕ) {scale : ℝ} (hscale : 0 < scale) (i : Coordinate 8 16 4) :
+    divisionContinuationGradient (state t) t i =
+      -scale * divisionBatchGradient (CapriMini.epsilon * scale ^ 2) (fun j => -scale * (state t).weights j)
+        (divisionContinuationSample (reference t) t).2 i := by
+  let w : Weights 8 16 4 := fun j => -scale * (state t).weights j
+  have hsample := (divisionContinuation_sampler_independent hstate href t).2.2
+  have hw : (state t).weights = -(fun j => scale⁻¹ * w j) := by
+    funext j
+    change (state t).weights j = -(scale⁻¹ * (-scale * (state t).weights j))
+    field_simp [hscale.ne']
+  change divisionContinuationGradient (state t) t i =
+    -scale * divisionBatchGradient (CapriMini.epsilon * scale ^ 2) w (divisionContinuationSample (reference t) t).2 i
+  conv_lhs => rw [divisionContinuationGradient, hsample, hw, divisionBatchGradient_neg, Pi.neg_apply,
+    divisionBatchGradient_uniformScale (inv_pos.mpr hscale), inv_pow, div_inv_eq_mul, div_inv_eq_mul]
+  ring
+
+/-- The exact native minibatch gradient in the rate-one expanded window
+is the scaled gradient at the normalized weights and RMS epsilon. -/
 theorem divisionExpandedGradient_eq
     (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
       some (path δ t)) (k : ℕ) {δ : ℝ} (hδ : 0 < δ) (i : Coordinate 8 16 4) :
@@ -103,20 +125,7 @@ theorem divisionExpandedGradient_eq
     let batch := (divisionContinuationSample (path 0 t) t).2
     divisionContinuationGradient (path δ t) t i =
       -a * divisionBatchGradient (CapriMini.epsilon * a ^ 2) (divisionExpandedWeights path anchor k δ) batch i := by
-  let t := anchor + 1 + k
-  let a := δ / (99 / 100 : ℝ) ^ k
-  have hsample := (divisionContinuation_sampler_independent (hpath δ) (hpath 0) t).2.2
-  have ha : 0 < a := by dsimp [a]; positivity
-  have hweight : (path δ t).weights = -(fun j => a⁻¹ * divisionExpandedWeights path anchor k δ j) := by
-    funext j
-    change (path δ t).weights j = -(a⁻¹ * (-a * (path δ t).weights j))
-    field_simp [ha.ne']
-  change divisionContinuationGradient (path δ t) t i =
-    -a * divisionBatchGradient (CapriMini.epsilon * a ^ 2) (divisionExpandedWeights path anchor k δ)
-      (divisionContinuationSample (path 0 t) t).2 i
-  rw [divisionContinuationGradient, hsample, hweight, divisionBatchGradient_neg, Pi.neg_apply,
-    divisionBatchGradient_uniformScale (inv_pos.mpr ha), inv_pow, div_inv_eq_mul, div_inv_eq_mul]
-  ring
+  exact divisionContinuationGradient_eq_negative_scale (hpath δ) (hpath 0) _ (by positivity) i
 
 /-- The gradient on the actual scheduled batch tends to zero in the
 large-weight window, provided the zero-epsilon direction is regular on

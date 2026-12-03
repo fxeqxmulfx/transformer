@@ -64,62 +64,54 @@ theorem divisionExpandedGradient_div_tendsto
   field_simp [hδ.ne']
   ring
 
-/-- Starting with the unchanged post-launch moments, each scheduled
-gradient adds its response with the native first-moment coefficient. -/
-noncomputable def divisionExpandedMomentResponse (v : Weights 8 16 4)
-    (batch : ℕ → List (Fin 9312)) : ℕ → Weights 8 16 4
+/-- Accumulate the first-order gradient terms using the native
+first-moment recurrence, starting from a fixed raw buffer. -/
+noncomputable def divisionMomentResponse (gradient : ℕ → Weights 8 16 4) : ℕ → Weights 8 16 4
   | 0 => 0
-  | k + 1 => fun i => (9 / 10 : ℝ) * divisionExpandedMomentResponse v batch k i +
-      (1 - 9 / 10 : ℝ) * divisionExpandedGradientResponse v (batch k) k i
+  | k + 1 => fun i => (9 / 10 : ℝ) * divisionMomentResponse gradient k i +
+      (1 - 9 / 10 : ℝ) * gradient k i
 
-/-- Relative to the exact zero-gradient decay of the post-launch moments,
-the first moment has the scheduled linear response and the variance has
-zero linear response. The launch itself has rate-independent buffers. -/
-theorem divisionExpandedBuffers_response
-    (hs : divisionAdamWContinuation oldRate anchor seed = some s)
-    (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
-      some (path δ t)) (k : ℕ)
-    (hreg : ∀ j < k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2,
-      let (a, b) := Reference.operands slot
-      let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0
-      ZeroEpsilonRegular v a b ∧ ZeroEpsilonRowNonzeroGates v a b)
-    (i : Coordinate 8 16 4) :
-    let base := (path 0 (anchor + 1)).optimizer i
-    let t := anchor + 1 + k
-    let batch j := (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2
-    let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0
+/-- The moment response in a rate-one expanded window. -/
+noncomputable def divisionExpandedMomentResponse (v : Weights 8 16 4)
+    (batch : ℕ → List (Fin 9312)) : ℕ → Weights 8 16 4 :=
+  divisionMomentResponse (fun j => divisionExpandedGradientResponse v (batch j) j)
+
+/-- Fixed initial buffers evolve by geometric decay to zeroth order.
+The first-order buffer contributions depend on the scheduled gradient
+responses, and gradient squares contribute at higher order. -/
+theorem divisionContinuation_buffers_response {rates : ℝ → ℕ → ℝ}
+    (hpath : ∀ δ t, divisionAdamWContinuation (rates δ) t seed = some (path δ t))
+    (start k : ℕ) (response : ℕ → Weights 8 16 4) (i : Coordinate 8 16 4)
+    (hfixed : ∀ δ : ℝ,
+      ((path δ start).optimizer i).moment = ((path 0 start).optimizer i).moment ∧
+      ((path δ start).optimizer i).variance = ((path 0 start).optimizer i).variance)
+    (hresponse : ∀ j < k, Tendsto (fun δ => divisionContinuationGradient (path δ (start + j)) (start + j) i / δ)
+      (𝓝[>] (0 : ℝ)) (𝓝 (response j i))) :
+    let base := (path 0 start).optimizer i
+    let t := start + k
     Tendsto (fun δ => (((path δ t).optimizer i).moment - (9 / 10 : ℝ) ^ k * base.moment) / δ)
-      (𝓝[>] (0 : ℝ)) (𝓝 (divisionExpandedMomentResponse v batch k i)) ∧
+      (𝓝[>] (0 : ℝ)) (𝓝 (divisionMomentResponse response k i)) ∧
     Tendsto (fun δ => (((path δ t).optimizer i).variance - (98 / 100 : ℝ) ^ k * base.variance) / δ)
       (𝓝[>] (0 : ℝ)) (𝓝 0) := by
-  let base := (path 0 (anchor + 1)).optimizer i
-  let batch j := (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2
-  let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0
+  let base := (path 0 start).optimizer i
+  have hto : Tendsto (fun δ : ℝ => δ) (𝓝[>] (0 : ℝ)) (𝓝 0) := nhdsWithin_le_nhds
   induction k with
   | zero =>
-    have hfields (δ : ℝ) := divisionContinuation_optimizer (hpath δ) anchor i
-    have hm (δ : ℝ) : ((path δ (anchor + 1)).optimizer i).moment = base.moment := by
-      dsimp only [base]
-      rw [hfields δ, hfields 0, divisionExpandedRates_anchor hs hpath δ,
-        divisionExpandedRates_anchor hs hpath 0]
-      rfl
-    have hv (δ : ℝ) : ((path δ (anchor + 1)).optimizer i).variance = base.variance := by
-      dsimp only [base]
-      rw [hfields δ, hfields 0, divisionExpandedRates_anchor hs hpath δ,
-        divisionExpandedRates_anchor hs hpath 0]
-      rfl
-    change Tendsto (fun δ => (((path δ (anchor + 1)).optimizer i).moment -
-      (9 / 10 : ℝ) ^ 0 * base.moment) / δ) _ (𝓝 (divisionExpandedMomentResponse v batch 0 i)) ∧
-      Tendsto (fun δ => (((path δ (anchor + 1)).optimizer i).variance -
-        (98 / 100 : ℝ) ^ 0 * base.variance) / δ) _ (𝓝 0)
-    simp only [pow_zero, one_mul, hm, hv, sub_self, zero_div, divisionExpandedMomentResponse, Pi.zero_apply]
+    simp only [Nat.add_zero, pow_zero, one_mul, fun δ => (hfixed δ).1, fun δ => (hfixed δ).2,
+      sub_self, zero_div, divisionMomentResponse, Pi.zero_apply]
     exact ⟨tendsto_const_nhds, tendsto_const_nhds⟩
   | succ k ih =>
-    let t := anchor + 1 + k
-    obtain ⟨hm, hv⟩ := ih (fun j hj => hreg j (hj.trans (Nat.lt_succ_self k)))
-    have hg := divisionExpandedGradient_div_tendsto hs hpath k (hreg k (Nat.lt_succ_self k)) i
-    have hg0 := divisionExpandedGradient_tendsto hs hpath k
-      (fun slot hslot => (hreg k (Nat.lt_succ_self k) slot hslot).1) i
+    let t := start + k
+    obtain ⟨hm, hv⟩ := ih (fun j hj => hresponse j (hj.trans (Nat.lt_succ_self k)))
+    have hg := hresponse k (Nat.lt_succ_self k)
+    have hg0 : Tendsto (fun δ => divisionContinuationGradient (path δ t) t i) (𝓝[>] (0 : ℝ)) (𝓝 0) := by
+      have h := hg.mul hto
+      simp only [mul_zero] at h
+      apply h.congr'
+      have hp : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < δ := self_mem_nhdsWithin
+      filter_upwards [hp] with δ hδ
+      change divisionContinuationGradient (path δ t) t i / δ * δ = divisionContinuationGradient (path δ t) t i
+      field_simp [hδ.ne']
     have hsq : Tendsto (fun δ => divisionContinuationGradient (path δ t) t i ^ 2 / δ) (𝓝[>] (0 : ℝ))
         (𝓝 0) := by
       simpa only [mul_zero] using (hg.mul hg0).congr' (Eventually.of_forall fun δ => by
@@ -145,6 +137,33 @@ theorem divisionExpandedBuffers_response
       dsimp only [scalarNativeStep]
       ring
 
+/-- Relative to the exact zero-gradient decay of the post-launch moments,
+the first moment has the scheduled linear response and the variance has
+zero linear response. The launch itself has rate-independent buffers. -/
+theorem divisionExpandedBuffers_response
+    (hs : divisionAdamWContinuation oldRate anchor seed = some s)
+    (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
+      some (path δ t)) (k : ℕ)
+    (hreg : ∀ j < k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2,
+      let (a, b) := Reference.operands slot
+      let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0
+      ZeroEpsilonRegular v a b ∧ ZeroEpsilonRowNonzeroGates v a b)
+    (i : Coordinate 8 16 4) :
+    let base := (path 0 (anchor + 1)).optimizer i
+    let t := anchor + 1 + k
+    let batch j := (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2
+    let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0
+    Tendsto (fun δ => (((path δ t).optimizer i).moment - (9 / 10 : ℝ) ^ k * base.moment) / δ)
+      (𝓝[>] (0 : ℝ)) (𝓝 (divisionExpandedMomentResponse v batch k i)) ∧
+    Tendsto (fun δ => (((path δ t).optimizer i).variance - (98 / 100 : ℝ) ^ k * base.variance) / δ)
+      (𝓝[>] (0 : ℝ)) (𝓝 0) := by
+  apply divisionContinuation_buffers_response hpath (anchor + 1) k _ i
+  · intro δ
+    rw [divisionContinuation_optimizer (hpath δ) anchor i, divisionContinuation_optimizer (hpath 0) anchor i,
+      divisionExpandedRates_anchor hs hpath δ, divisionExpandedRates_anchor hs hpath 0]
+    exact ⟨rfl, rfl⟩
+  · exact fun j hj => divisionExpandedGradient_div_tendsto hs hpath j (hreg j hj) i
+
 example {initial : DivisionAdamWState} (hs : divisionAdamWRun 2000 17 = some initial)
     (i : Coordinate 8 16 4) :=
   divisionExpandedBuffers_response (oldRate := fun _ => 1) (anchor := 0)
@@ -158,30 +177,5 @@ example {initial : DivisionAdamWState} (hs : divisionAdamWRun 2000 11 = some ini
   divisionExpandedGradient_div_tendsto (oldRate := fun _ => 1) (anchor := 0)
     hs (fun δ t => (divisionAdamWContinuation_total (divisionExpandedRates (fun _ => 1) 0 δ) t 11).choose_spec)
     0 (fun slot _ => hreg slot) i
-
-/-- On an initialized division trajectory a zero raw variance forces
-that coordinate's retained first moment to be zero. -/
-theorem divisionContinuation_moment_eq_zero_of_variance_eq_zero {seed : UInt32} {rate : ℕ → ℝ}
-    {path : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (path t))
-    (i : Coordinate 8 16 4) (t : ℕ) (hv : ((path t).optimizer i).variance = 0) :
-    ((path t).optimizer i).moment = 0 := by
-  obtain ⟨full, hfull, hlink⟩ := divisionContinuation_as_scheduled hpath
-  obtain ⟨hinit, g, hg⟩ := scheduledRun_scalarHistory hfull i
-  have hf := scalar_scheduled_path_fields (9 / 10) (49 / 50) (1 / 100000000) (1 / 100)
-    (divisionAdamWExtendedRate rate) (fun k => (full k).optimizer i) g (2000 + t) hg
-  rw [hinit] at hf
-  have hvariance : secondMomentAt (49 / 50) g (2000 + t) = 0 := by
-    rw [hlink t] at hv
-    simpa only [hf.2.1, seededScalarState, secondMomentAt] using hv
-  have hs := native_initialized_history_square (9 / 10) (49 / 50) g
-    (by norm_num) (by norm_num) (by norm_num) (2000 + t)
-  rw [hvariance, mul_zero] at hs
-  rw [hlink t]
-  simpa only [hf.1, seededScalarState, firstMomentAt] using (show firstMomentAt (9 / 10) g (2000 + t) = 0 by
-    nlinarith only [hs])
-
-example (i : Coordinate 8 16 4) :=
-  divisionContinuation_moment_eq_zero_of_variance_eq_zero
-    (fun t => (divisionAdamWContinuation_total (fun _ => 1) t 11).choose_spec) i 2
 
 end Transformer.Rotate90.CapriMicro

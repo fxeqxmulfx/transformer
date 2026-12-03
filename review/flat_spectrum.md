@@ -7233,7 +7233,7 @@ the launch in the direction `−v`.
 Subtract the geometrically decaying launch buffers before dividing by δ.
 The first-moment response at the exit is a weighted sum of these
 gradients. The contribution of batch `j` is
-`−0.1 · 0.9^(k−j) · G_j(v)/0.99^j` for `0 ≤ j ≤ k), with batch `k`
+`−0.1 · 0.9^(k−j) · G_j(v)/0.99^j` for `0 ≤ j ≤ k`, with batch `k`
 used by the exit update itself. The second-moment response is zero
 because each newly inserted gradient is squared.
 
@@ -7247,6 +7247,34 @@ reachable limit. The spectral and margin conditions still need to be
 checked in that direction for the required seeds.
 [Lean window gradient and buffer responses](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedResponse.lean)
 [Lean cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionExitResponse.lean)
+
+#### Prescribing the finite-window gradient coefficients
+
+Choose positive numbers `A_0 < A_1 < ⋯ < A_k`. Launch at rate
+`1/(δ A_0)` and use rate `100(1 − A_j/A_(j+1))` on the window update
+at index `j < k`. The resulting weight multiplier is
+`A_j/A_(j+1)`, so dividing the large weight by `−1/(δ A_j)`
+still gives `v` in the limit. The actual gradient at that index,
+divided by δ, now tends to `−A_j G_j(v)`.
+
+Keep the final rate at 100. The center of the exit stays fixed for a
+given window length and anchor, because its leading optimizer buffers
+still decay from the same launch moments. The tangent weight in
+coordinate `i` is
+`10 Σ_(j=0)^k 0.9^(k−j) A_j G_j(v)_i / D_i`, where `D_i` is
+the retained bias-corrected divisor at the exit.
+
+Write each `A_j` as the cumulative sum of positive increments.
+Increasing increment `l` adds the contribution of every batch from
+`l` through `k`. This gives independently selectable positive
+coefficients on the suffix sums of the weighted gradients, with the
+seed's batch order and the completed clock fixed. If the center lies on
+a fit boundary, the available directions turn strict directional
+inequalities there into a linear feasibility question in the
+increments. Finding a passing center or feasible increments for the
+required seeds remains open.
+[Lean controlled window](../src/Transformer/Rotate90/CapriMicro/DivisionControlledWindow.lean)
+[Lean controlled cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExit.lean)
 
 #### Composing selected-phase large updates
 

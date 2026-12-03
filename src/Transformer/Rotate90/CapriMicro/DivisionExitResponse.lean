@@ -4,11 +4,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionExpandedResponse
 
 /-!
 # The weight response after finite AdamW cancellation
-
 Source: `review/flat_spectrum.md`, *First-order response to the actual window batches*.
-A final rate of 100 removes the direct large-weight term. The resulting
-first-order change reads the moment response with the residual variance and
-the actual completed bias clock.
+The rate-100 exit leaves the moment response with the retained variance and clock.
 -/
 
 @[expose] public section
@@ -18,7 +15,10 @@ namespace Transformer.Rotate90.CapriMicro
 open Filter Grokking.AdamW
 open scoped Topology
 
-private theorem moment_quotient_response {m v : ℝ → ℝ} {μ ν response c d ε : ℝ}
+/-- The bias-corrected readout retains the first-order moment term when
+the variance has zero first order. At zero limiting variance the limiting
+first moment must vanish. -/
+theorem divisionMomentQuotient_response {m v : ℝ → ℝ} {μ ν response c d ε : ℝ}
     (hc : 0 < c) (hd : 0 < d) (hε : 0 < ε)
     (hvariance : ∀ δ, 0 ≤ v δ) (hν : 0 ≤ ν) (hzero : ν = 0 → μ = 0)
     (hm : Tendsto (fun δ => (m δ - μ) / δ) (𝓝[>] (0 : ℝ)) (𝓝 response))
@@ -131,7 +131,7 @@ theorem divisionExpandedExit_weight_response {seed : UInt32} {oldRate : ℕ → 
     rw [divisionContinuation_moment_eq_zero_of_variance_eq_zero (hpath 0) i (anchor + 1) hbase, mul_zero]
   obtain ⟨hm, hv⟩ := divisionExpandedBuffers_response hs hpath (k + 1)
     (fun j hj => hreg j (Nat.le_of_lt_succ hj)) i
-  have hquot := moment_quotient_response hc hd (show (0 : ℝ) < 1 / 100000000 by norm_num)
+  have hquot := divisionMomentQuotient_response hc hd (show (0 : ℝ) < 1 / 100000000 by norm_num)
     (fun δ => divisionContinuation_variance_nonneg (hpath δ) i n) hν hzero hm hv
   have hsame (δ : ℝ) : jump δ t = path δ t := by
     apply Option.some.inj

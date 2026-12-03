@@ -143,4 +143,29 @@ example (base : DivisionAdamWState) (i : Coordinate 8 16 4) :
     Tendsto (fun k => divisionExpandedDirectionLimit base k i) atTop (𝓝 0) :=
   tendsto_pi_nhds.mp (divisionExpandedDirectionLimit_tendsto_zero base) i
 
+/-- On an initialized division trajectory a zero raw variance forces
+that coordinate's retained first moment to be zero. -/
+theorem divisionContinuation_moment_eq_zero_of_variance_eq_zero {seed : UInt32} {rate : ℕ → ℝ}
+    {path : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (path t))
+    (i : Coordinate 8 16 4) (t : ℕ) (hv : ((path t).optimizer i).variance = 0) :
+    ((path t).optimizer i).moment = 0 := by
+  obtain ⟨full, hfull, hlink⟩ := divisionContinuation_as_scheduled hpath
+  obtain ⟨hinit, g, hg⟩ := scheduledRun_scalarHistory hfull i
+  have hf := scalar_scheduled_path_fields (9 / 10) (49 / 50) (1 / 100000000) (1 / 100)
+    (divisionAdamWExtendedRate rate) (fun k => (full k).optimizer i) g (2000 + t) hg
+  rw [hinit] at hf
+  have hvariance : secondMomentAt (49 / 50) g (2000 + t) = 0 := by
+    rw [hlink t] at hv
+    simpa only [hf.2.1, seededScalarState, secondMomentAt] using hv
+  have hs := native_initialized_history_square (9 / 10) (49 / 50) g
+    (by norm_num) (by norm_num) (by norm_num) (2000 + t)
+  rw [hvariance, mul_zero] at hs
+  rw [hlink t]
+  simpa only [hf.1, seededScalarState, firstMomentAt] using (show firstMomentAt (9 / 10) g (2000 + t) = 0 by
+    nlinarith only [hs])
+
+example (i : Coordinate 8 16 4) :=
+  divisionContinuation_moment_eq_zero_of_variance_eq_zero
+    (fun t => (divisionAdamWContinuation_total (fun _ => 1) t 11).choose_spec) i 2
+
 end Transformer.Rotate90.CapriMicro
