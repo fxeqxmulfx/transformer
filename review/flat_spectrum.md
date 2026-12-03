@@ -6168,6 +6168,34 @@ state and its spectral and held-out bounds remain open.
 [Lean sampler cycle](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
 [Lean native limit equation](../src/Transformer/Rotate90/CapriMicro/DivisionCycleLimits.lean)
 
+#### The generator word and the carried order
+
+At the start of each epoch, the generator word determines every
+Fisher–Yates swap, including the rejected draws between accepted
+indices. Starting with a different order changes the values that get
+swapped, while the positions and next generator word are the same.
+The epoch therefore applies a word-dependent permutation of positions.
+
+Look at the generator word just after the first batch of each
+continuation epoch. Among the first `2^64 + 1` such words, two are
+equal. If the first index is `a` and the second is `a + p`, the word
+stream after `a` repeats every `p` epochs. Compose the swaps in those
+`p` epochs into one permutation `σ`. Let `P_r` be the composition
+through the first `r` epochs of the same word cycle. To read training
+position `i` at epoch `a + kp + r`, read the carried order at epoch
+`a` at position `σ^k(P_r(i))`.
+
+After `orderOf(σ)` word cycles, the carried order returns. Thus
+`10 p orderOf(σ)` is an eventual update period for the exact batch
+sequence, with agreement from update `10a` in the continuation.
+The factor ten includes the short last batch. This proof
+uses the actual in-place shuffles and each seed's own order and split.
+It gives a description by one word cycle and permutation powers.
+The length and the gradient directions of the cycles reached by the
+two seeds remain to be bounded for the descent tests.
+[Lean shuffle factorization](../src/Transformer/Rotate90/Reference/ShuffleCycle.lean)
+[Lean native batch period](../src/Transformer/Rotate90/CapriMicro/DivisionEpochCycle.lean)
+
 #### Tracking the periodic AdamW direction at moving weights
 
 Freeze the scheduled gradient stream at a weight vector (w), and let
