@@ -87,6 +87,28 @@ private theorem divisionNonzeroPhaseHull_norm_le (χ : MulChar (ZMod 97) ℂ)
   change z ∈ Metric.closedBall (0 : ℂ) 1 at h
   rwa [Metric.mem_closedBall, dist_zero_right] at h
 
+/-- A small phase norm permits principal mass above one half on a zero
+answer. Source: `review/flat_spectrum.md`, *Distance to a recovery boundary*. -/
+theorem division_zero_avoids_comparisonHull_of_norm (χ : MulChar (ZMod 97) ℂ)
+    {wrong : Token} (hw : wrong ≠ 0) {x : ℂ × ℝ} (hx : 3 * x.2 + ‖x.1‖ < 2) :
+    x ∉ comparisonHull (divisionProbeCode χ) 0 wrong := by
+  rcases x with ⟨X, M⟩
+  rw [division_zero_comparisonHull_slice χ hw]
+  rintro ⟨hm, hm', z, hz, he⟩
+  let u := (divisionProbeCode χ wrong).1
+  have hn : ‖u‖ = 1 := divisionProbeCode_nonzero_norm χ hw
+  have hdis : X - (2 * M - 1) • z = (1 - M) • u := by
+    change X = (1 - M) • u + (2 * M - 1) • z at he
+    rw [he, add_sub_cancel_right]
+  have hh := norm_sub_le X ((2 * M - 1) • z)
+  rw [hdis, norm_smul, norm_smul, Real.norm_eq_abs, Real.norm_eq_abs,
+    abs_of_nonneg (sub_nonneg.mpr hm'), abs_of_nonneg (by linarith only [hm] : 0 ≤ 2 * M - 1),
+    hn, mul_one] at hh
+  have hb := mul_le_mul_of_nonneg_left (divisionNonzeroPhaseHull_norm_le χ hz)
+    (by linarith only [hm] : 0 ≤ 2 * M - 1)
+  change 3 * M + ‖X‖ < 2 at hx
+  linarith only [hh, hb, hx]
+
 /-- Every nonzero answer phase belongs to the phase hull. -/
 theorem divisionPhase_mem_baseHull (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     (divisionProbeCode χ q).1 ∈ divisionNonzeroPhaseHull χ := by
@@ -169,6 +191,10 @@ theorem division_zero_centered_avoids_hull_iff (χ : MulChar (ZMod 97) ℂ)
 
 example (χ : MulChar (ZMod 97) ℂ) :=
   divisionPhase_mem_baseHull χ (q := 1) (by decide)
+
+example (χ : MulChar (ZMod 97) ℂ) :=
+  division_zero_avoids_comparisonHull_of_norm χ (wrong := 1) (by decide) (x := (0, 0))
+    (by simp)
 
 example : ∃ χ : MulChar (ZMod 97) ℂ, (0 : ℂ) ∈ divisionNonzeroPhaseHull χ := by
   obtain ⟨χ, hχ, _⟩ := exists_divisionCharacter

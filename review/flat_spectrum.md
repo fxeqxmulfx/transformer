@@ -7665,6 +7665,37 @@ held-out margin. For the signed recovery conjecture, the separate
 two-probe contrast inequalities still need to hold.
 [Lean loss and continuation bounds](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingFamilyLoss.lean)
 
+#### Distance to a recovery boundary
+
+Suppose a nonzero answer has ideal phase one after rotation and the
+actual phase is `A + iB`. Write `M` for the principal probe,
+`c = cos(2π/96)`, `s = sin(2π/96)` and `d = 1 - c`.
+Multiplying the adjacent comparison inequalities by their positive
+denominators gives the single condition
+`3s A - d |B| > (1 + 2c)s M`. Since `M ≤ 1`, both comparisons
+pass when `3s(1 - A) + d |B| < 2ds`.
+
+The left side is the dot product of `(3s, d)` and `(1 - A, |B|)`.
+Thus a phase error of magnitude below `2ds / √((3s)² + d²)`
+suffices. This radius is smaller than `d`. It also gives `A > c`,
+which handles the zero competitor because its comparison requires
+`A > (2c - 1)M + d`, and the right side is at most `c`.
+
+For a zero answer, let `Z` be the actual complex phase. A point in a
+comparison hull at mass `M` has phase `(1 - M)u + (2M - 1)v`,
+where `u` is the wrong unit phase and `‖v‖ ≤ 1`. The triangle
+inequality forces `‖Z‖ ≥ 2 - 3M`. The strict reverse inequality
+therefore excludes every wrong class, even with some nonzero masses
+above one half.
+
+At a reached native checkpoint the same entrywise phase bounds used
+in the column estimate can certify these comparisons. The zero rows
+also need an upper bound on their principal mass. With strict slack in
+all these bounds, a positive geometric tail retains both unit budgets,
+the signed certificates, and a positive held-out logit margin at one
+limit. Passing bounds on either exact seeded continuation remain open.
+[Lean phase radius and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryRadius.lean)
+
 ### XE13. Scope
 
 Proved, for the pure factorization `X = U Vᴴ` trained by gradient descent with weight decay
