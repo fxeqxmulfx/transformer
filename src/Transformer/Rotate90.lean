@@ -73,6 +73,9 @@ public import Transformer.Rotate90.CapriMicro.DivisionRecoveryLogitSums
 public import Transformer.Rotate90.CapriMicro.DivisionPhaseExponentialBounds
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryLogitGap
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryReadoutBound
+public import Transformer.Rotate90.CapriMicro.DivisionReadoutRectangle
+public import Transformer.Rotate90.CapriMicro.DivisionSeedReadoutRectangle
+public import Transformer.Rotate90.CapriMicro.DivisionSeedReadoutScale
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingLogitGap
 public import Transformer.Rotate90.CapriMicro.DivisionAffineContinuation
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochBalance

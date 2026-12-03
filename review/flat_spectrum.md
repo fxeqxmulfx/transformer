@@ -7201,6 +7201,41 @@ that the exact seeded continuation reaches the required region still
 requires a bound on the AdamW trajectory.
 [Lean training-budget bound](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingLogitGap.lean)
 
+#### Readout separation on held-out rectangles
+
+Consider the four equations with both operands drawn from `{11, 86}`.
+The two diagonal equations have answer 1. The two crossed equations
+have answer 96 because `86 = -11 mod 97`. All four are held out for
+seed 17. For seed 11 the corresponding set is `{31, 66}`. These
+memberships depend only on the shuffled split.
+
+The phase of 96 is opposite the phase of 1. In a nonzero row's
+first face comparison, an opposite-phase competitor has odds weight
+`3/(1-c)-1`, where `c = cos(2π/96)`. Each term of the comparison is
+nonnegative, so this weight times the competitor's relative odds must
+be below one. The weight exceeds `exp(7)`, forcing the correct logit
+more than seven above the opposite one.
+
+Add the four gaps with the correct answer first on each equation. Both
+operand rows occur once with each sign, so the tied input terms cancel.
+Each of the four remaining terms is bounded by the residual displacement
+limit `16/√8` times the distance between the normalized rows for 1 and
+96. On either split, the signed certificate therefore requires that
+distance times `16/√8` to exceed seven. The same argument bounds any
+common held-out margin from above, using its actual value in the gaps.
+
+Write `e` and `f` for the two raw embedding rows of a candidate. RMS
+normalization at epsilon `ε` bounds the squared normalized distance by
+`‖e-f‖² / (rmsε(e) rmsε(f))`. Combining the two bounds requires
+`rmsε(e) rmsε(f) < (32/49) ‖e-f‖²`. The left side increases with
+epsilon. If the inequality already fails at zero on a seed's exact
+large-rate direction, the signed certificate fails at every positive
+effective epsilon on that ray. This leaves other reachable directions
+to be tested.
+[Lean rectangle bound](../src/Transformer/Rotate90/CapriMicro/DivisionReadoutRectangle.lean)
+[Lean split and readout bounds](../src/Transformer/Rotate90/CapriMicro/DivisionSeedReadoutRectangle.lean)
+[Lean effective-epsilon test](../src/Transformer/Rotate90/CapriMicro/DivisionSeedReadoutScale.lean)
+
 #### Weighted rank-one references on the two division splits
 
 The nonzero block of either exact mask supports a rank-one reference with

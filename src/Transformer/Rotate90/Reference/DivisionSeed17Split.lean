@@ -86,6 +86,21 @@ theorem divisionTrainingMask_read {seed : UInt32} {table : Vector (Fin 9312) 931
   rw [htable, htrace, Option.map_some, Option.map_some, hslot] at hread
   exact ⟨pos, hlt, Option.some.inj hread⟩
 
+/-- An original slot at an observed position is marked by its seed's
+training mask. This is the converse direction needed for held-out cells. -/
+theorem divisionTrainingMask_mark_position {seed : UInt32} {table : Vector (Fin 9312) 9312}
+    (htable : splitOrder seed = some table) (pos : Fin 9312) (hpos : pos.val < 4656) :
+    (divisionTrainingMask seed).testBit (table.get pos).val = true := by
+  obtain ⟨trace, htrace, hmask⟩ := divisionTrainingMask_trace htable
+  have hread : (splitOrder seed).map (fun order => order.get pos) =
+      (shuffleTrace 9312 le_rfl (divisionSplitSeed seed)).map (fun t => t.swaps.foldr swapPosition pos) := by
+    rw [splitOrder, Option.map_map]
+    exact firstShuffle_read_trace (divisionSplitSeed seed) pos
+  rw [htable, htrace, Option.map_some, Option.map_some] at hread
+  rw [hmask, Option.some.inj hread, pullShuffleMask_testBit_at_position]
+  simpa only [divisionTrainingPositionMask, Nat.one_shiftLeft, Nat.testBit_two_pow_sub_one,
+    decide_eq_true_eq] using hpos
+
 /-- Every seed-17 marked original slot appears in its observed half. -/
 theorem divisionSeed17TrainingMask_read {table : Vector (Fin 9312) 9312}
     (htable : splitOrder 17 = some table) (slot : Fin 9312)
