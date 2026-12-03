@@ -7763,6 +7763,29 @@ mixture and reachable base for each exact seeded claim.
 [Lean rounding bound](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedMixture.lean)
 [Lean recovery from a reflected mixture](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
 
+#### Bounding a reflected mixture from recent native batches
+
+What does a retained first moment remember from before the last 64
+minibatches? Freeze the weights used to evaluate the gradients. If
+each singleton gradient coordinate on the training split has
+magnitude at most `B`, every scheduled batch average has the same
+bound. That includes the short batch at the end of each epoch.
+The inherited periodic first moment is also bounded by `B` in
+each coordinate. Its weight after 64 further updates is
+`(9/10)^64`.
+
+For windows with lengths `L_j` and nonnegative coefficients
+`a_j`, the sum of the finite-window moments is within
+`Σ_j a_j (9/10)^L_j B` of the exact reflected mixture in the
+packed sup norm. Whole-period shifts put a window for any requested
+phase after a verified sampler cutoff. If the resulting closed ball
+lies inside the open set of inward directions, the exact continuation
+follows from the reflected-mixture theorem. The finite windows evaluate
+gradients at the candidate weights on the seed's scheduled batches.
+The seeded claims still require a reachable base and passing inward
+inequalities for the required budgets and held-out comparisons.
+[Lean native window error and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedNativeWindows.lean)
+
 #### Separating the active rows of reflected phases
 
 Suppose two active comparisons have slope rows `(1,−2)`
