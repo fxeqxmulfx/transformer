@@ -29,7 +29,9 @@ noncomputable def divisionPhaseNormalizedNonzeroBlock (χ : MulChar (ZMod 97) �
     (X : Matrix Token (Fin 96) ℂ) : Matrix (Fin 96) (Fin 96) ℂ :=
   Matrix.of fun a b => star (divisionTargetFeature χ a.succ b) * X a.succ b
 
-private theorem nuclearNorm_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar (ZMod 97) ℂ)
+/-- Removing the zero row and normalizing the nonzero phases does not
+increase the nuclear norm. -/
+theorem nuclearNorm_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar (ZMod 97) ℂ)
     (X : Matrix Token (Fin 96) ℂ) :
     nuclearNorm (divisionPhaseNormalizedNonzeroBlock χ X) ≤ nuclearNorm X := by
   let select : Matrix (Fin 96) Token ℂ := Matrix.of fun a j => if j = a.succ then 1 else 0

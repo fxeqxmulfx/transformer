@@ -61,6 +61,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionSeed17Loss
 public import Transformer.Rotate90.CapriMicro.DivisionMatchingFamilyLoss
 public import Transformer.Rotate90.CapriMicro.DivisionWeightedCompletion
 public import Transformer.Rotate90.CapriMicro.DivisionSeedNormalRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionSeedCompletionWitness
 public import Transformer.Rotate90.CapriMicro.DivisionSeedProbeRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionLossRightTangent
 public import Transformer.Rotate90.CapriMicro.DivisionSquaredRateBound
@@ -137,6 +138,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionPhaseDescent
 public import Transformer.Rotate90.CapriMicro.DivisionWorstScoreDescent
 public import Transformer.Rotate90.CapriMicro.DivisionLimitViolations
 public import Transformer.Rotate90.CapriMicro.DivisionNuclearSlope
+public import Transformer.Rotate90.CapriMicro.DivisionSupportedSpectralInward
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryDescent
 public import Transformer.Rotate90.CapriMicro.DivisionBoundedRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionAnchorNorm

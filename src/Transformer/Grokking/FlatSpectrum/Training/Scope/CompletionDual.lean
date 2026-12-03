@@ -25,7 +25,9 @@ def nuclearCompletionDualSet (Ω : Set (m × n)) : Set (Matrix m n ℂ) :=
   {Z | IsContraction Z ∧ ∀ i j, (i, j) ∉ Ω → Z i j = 0}
 
 omit [DecidableEq m] [DecidableEq n] in
-private theorem pairing_eq_of_supported {Ω : Set (m × n)} {Z X Y : Matrix m n ℂ}
+/-- A supported dual matrix pairs equally with tables that agree on
+its mask. -/
+theorem pairing_eq_of_supported {Ω : Set (m × n)} {Z X Y : Matrix m n ℂ}
     (hs : ∀ i j, (i, j) ∉ Ω → Z i j = 0)
     (hXY : ∀ cell ∈ Ω, X cell.1 cell.2 = Y cell.1 cell.2) :
     pairing Z X = pairing Z Y := by

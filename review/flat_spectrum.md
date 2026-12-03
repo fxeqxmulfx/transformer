@@ -7340,6 +7340,39 @@ actual seeded runs remains open.
 [Lean exact spectral tests](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
 [Lean exact controlled continuation](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExactRecovery.lean)
 
+#### Fixed supported witnesses at controlled exits
+
+Fix an observed dual contraction `Z` and look at
+`‖X‖_* − ⟨Z, X⟩`. The pairing is a lower bound for the completion
+cost, so this difference is an upper bound for the excess. At an
+active upper bound, test the full nuclear-norm slope against the
+pairing with the same `Z`. Every direction that passes this fixed
+witness test passes the exact inward test. Conversely, when the
+exact inward test passes there is a fixed witness that suffices.
+With slack one can use any tight observed witness. At equality one
+uses a tight witness attaining the largest tangent pairing.
+
+The verified masks for seeds 11 and 17 each supply a specific
+supported contraction. Start with the nonzero-block certificate,
+restore the division phases, and set its zero numerator row to
+zero. The full witness satisfies `⟨Z,K⟩ = 96` and
+`‖Z‖_F² = 96/33`. Its pairing with the residual sees only the
+observed entries. If their squared error is at most `ρ²`, then
+the completion cost of the current table is at least
+`96 − √(96/33) ρ`.
+
+Thus `ρ < 1` and `‖X‖_* + √(96/33) ρ < 97` suffice for both
+strict budgets. In particular, if the full nuclear norm is at most
+the ideal value 96, it suffices for the observed squared error to be
+below `11/32`. These inequalities can be used at a reached
+checkpoint or at a controlled exit center of the corresponding
+seed. In the second case both spectral bounds already have slack,
+so the tangent needs to resolve only the held-out tests. The norm
+and recovery bounds still need proofs at weights from the seeded
+trajectories.
+[Lean fixed-witness inward criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSupportedSpectralInward.lean)
+[Lean calibrated witnesses for seeds 11 and 17](../src/Transformer/Rotate90/CapriMicro/DivisionSeedCompletionWitness.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint
