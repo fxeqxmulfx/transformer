@@ -7655,6 +7655,36 @@ sampler. The sign has yet to be established at suitable
 candidates for the two seeds.
 [Lean epoch identity and split-based descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNativeEpochMean.lean)
 
+#### Removing the short-batch bias from the phase descent test
+
+Fix a score derivative and write `m_j` for the projected
+first moment just before batch `j`. The actual gradient
+projection in that batch is `10(m_(j+1) − 0.9m_j)`.
+Multiplying by the true batch sizes and summing recovers the
+ordinary training mean `G` on the seed's split. The short
+batch contributes according to its 48 rows.
+
+At a regular minimum over the reached lines, all projected
+moments are nonnegative and each is at most twice any other.
+Some epoch on the periodic tail has `m_10 ≥ m_0`, since
+otherwise the moments at epoch boundaries would strictly
+decrease around the period. Inside that epoch, the first nine
+positive rate shares total `183/193` and each moment is at
+least `m_0/2`. The short batch has share `10/193` and its
+moment is at least `m_0`. The exact first-moment identity
+therefore gives `97G ≥ (11/2)m_0`. Any moment on the period
+is at most `2m_0`, so it is bounded above by `(388/11)G`.
+
+A strictly negative `G` now suffices for descent on the
+original sampler. If `G = 0` at such a minimum, every
+projected phase moment vanishes, so the recurrence forces
+every projected batch gradient to vanish too. This test uses the ordinary
+mean on the observed split without bounding individual short
+batches or enumerating the sampler period. The sign or the
+vanishing conditions still need analysis for the candidate
+weights of the two seeds.
+[Lean native training-mean descent](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingMeanDescent.lean)
+
 #### Combining reflected phases for simultaneous descent
 
 Suppose several score inequalities are tight at the same weights.
