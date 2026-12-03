@@ -7466,6 +7466,32 @@ separation still need seed-specific proofs.
 [Lean native Fréchet derivative](../src/Transformer/Rotate90/CapriMicro/GateDifferentiability.lean)
 [Lean control maps at stable gates](../src/Transformer/Rotate90/CapriMicro/DivisionWindowStableGates.lean)
 
+#### Training budget bounds on controlled exit scales
+
+For a fixed launch direction `v`, the controlled exit center at
+window length `k` has the form `κv + eₖ`, with a signed scale `κ`.
+The offset `eₖ` comes from the retained AdamW moment buffers at
+cancellation. Both buffers decay in the expanded-window limit and
+the bias corrections use the clock of the exact continuation.
+Consequently `eₖ → 0`. If every pure center on a compact set of
+scales has native training error above one, continuity provides
+a uniform neighborhood of those centers where the same strict
+inequality holds. Every sufficiently late window then excludes
+that entire compact set.
+
+For large `|κ|`, evaluating the center is equivalent to evaluating
+`v + eₖ/κ` at RMS epsilon `ε/κ²`. This applies to either sign
+because simultaneous negation of all weights preserves the tied
+logits. On a subset of observed cells with a regular zero-epsilon
+evaluation, the phase error is jointly continuous in epsilon and
+weights. If that subset already exceeds the unit budget at
+`(0, v)`, then all sufficiently large signed scales fail the full
+budget, uniformly for offsets of norm at most one. The proof
+requires zero-epsilon regularity only on the checked cells. The
+strict zero-epsilon inequality and a passing exit for either
+seed remain to be established.
+[Lean bounds on controlled exit scales](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExitBounds.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint
