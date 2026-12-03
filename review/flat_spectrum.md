@@ -7392,6 +7392,42 @@ the seed's own direction.
 [Lean zero-answer tests and explicit support](../src/Transformer/Rotate90/CapriMicro/DivisionZeroEdgeOdds.lean)
 [Lean conditional native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
 
+#### Choosing an active recovery witness
+
+A zero comparison can use a different edge at different weights.
+The mass witness has violation `M - 1`. An edge has violation
+`Σ_q d_q exp(z_q - z_0) - d_wrong`. Take the minimum of these
+finitely many values. It is continuous and is negative exactly
+when the comparison passes. On a nonzero row use the three
+coordinate odds sums, each minus one. Their strict negativity
+is equivalent to signed recovery on that row.
+
+Now take a native weight curve with a right tangent. A fixed odds
+weight multiplies the right slope of its relative logit by that
+class's current wrong odds. Summing gives the slope of that witness.
+For the minimum, a witness that starts strictly above the minimum
+stays above it for a short positive step. Among the tied witnesses,
+the smallest right slope is the right slope of the minimum.
+Consequently a single descending witness among the minimizers
+suffices for that zero comparison, even at a tie.
+A coordinate error bound on the proposed phase velocity gives a
+readout gap error for each wrong relative logit. Weighting and adding
+these errors bounds the change in the witness slope.
+
+The outer maximum includes these exact held-out violations, the
+two spectral violations and the weight radius. At a nonnegative
+maximum only the scores attaining it need to descend. One positive
+phase mixture can use the common spectral tangent tolerance and
+select an active witness separately for each maximal zero comparison.
+If such mixtures give strict descent throughout the bad part of the
+reachable compact sublevel, the exact native continuation has one
+limit satisfying the two budgets, the signed certificate and its
+positive margin. The existence of those mixtures on the seeded
+reachable sets remains open.
+[Lean exact continuous violations](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryViolations.lean)
+[Lean right slopes and tied witnesses](../src/Transformer/Rotate90/CapriMicro/DivisionRecoverySlope.lean)
+[Lean compact descent for the exact tests](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryDescent.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at
