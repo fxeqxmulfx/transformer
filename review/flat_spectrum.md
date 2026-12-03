@@ -6755,6 +6755,53 @@ active slopes there admit an inward mixture.
 [Lean window slope bounds](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseWindowScores.lean)
 [Lean native realization from the dual test](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseFeasibility.lean)
 
+#### Descent of the worst violation
+
+What if the reached checkpoint exceeds the unit budgets? Give each
+test a real violation score that is negative when the test passes.
+Take their maximum. At a given weight vector, only the scores equal
+to this maximum need a strictly descending slope. The other scores
+start below it and stay below it for a sufficiently small move. For
+differentiable active scores the phase-mixture test can use the
+negatives of their derivatives. Any finite phase path decreasing
+the maximum also suffices for the compactness argument below.
+
+Include the score `‖w‖ − r` for a chosen radius `r`. A sublevel of
+the maximum is a closed subset of a bounded ball in the finite packed
+weight space. Intersect the starting sublevel with the closure of the
+weights reached by finite phase paths. This set is compact and
+contains the start, so the maximum violation attains a minimum there.
+A finite phase path from a point of that closure stays in the closure
+because the steps are continuous in the regular region. If every
+point with a nonnegative maximum in this compact set admits a
+descending path, a nonnegative minimum would give a smaller point
+in the same compact set. The minimum is therefore negative. Openness
+gives an actual finite path into the passing region, and the native
+realization carries it to a positive-rate continuation with one limit.
+
+The two spectral scores can use the actual squared training code
+error minus one and the actual nuclear excess minus one. The minimum
+completion cost is attained. Indeed, we only need completions with
+nuclear norm at most that of the input table, and each entry of those
+completions is bounded by that norm. The completion equations and
+the norm sublevel are closed, so this restricted set is compact.
+Changing the observed entries translates a completion by their
+masked difference. The triangle inequality bounds the change in
+optimal cost by the nuclear norm of this difference, giving continuity.
+
+For the margin goal the remaining scores are the negatives of the
+native correct-minus-wrong gaps. For signed recovery they are the
+negatives of fixed valid affine supports evaluated on the two probes.
+The index set includes all held-out comparisons, including the zero
+answer. Applying the descent argument still requires a bound on
+the phase directions at nonnegative maxima in the intersection
+of the starting sublevel and the reachable closure of the exact
+seed. This includes ties where a test lacks a linear derivative.
+[Lean compact descent and native realization](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseDescent.lean)
+[Lean worst-score phase test](../src/Transformer/Rotate90/CapriMicro/DivisionWorstScoreDescent.lean)
+[Lean completion cost](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionCost.lean)
+[Lean native violation scores](../src/Transformer/Rotate90/CapriMicro/DivisionLimitViolations.lean)
+
 #### A positive rate in the opposite adaptive direction
 
 Negate all packed weights at once. Each normalized tied row changes
