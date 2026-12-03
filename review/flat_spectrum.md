@@ -7763,6 +7763,34 @@ mixture and reachable base for each exact seeded claim.
 [Lean rounding bound](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedMixture.lean)
 [Lean recovery from a reflected mixture](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
 
+#### Separating the active rows of reflected phases
+
+Suppose two active comparisons have slope rows `(1,−2)`
+and `(−2,1)` on two selected phases. The first comparison
+improves in the first phase and the second improves in the
+second phase. Their average row is `(−1/2,−1/2)`. Its
+pairing with any nonnegative mixture is nonpositive, so no
+mixture gives both comparisons a strictly positive slope.
+
+At a candidate with stable native gate branches, each selected
+zero-epsilon first moment supplies one column of a linear
+weight-direction map. Read the observed-error slope, the
+pairing differences against the full tight nuclear dual face,
+and the tied logit or affine-support slopes on those columns.
+The full dual face is compact. Together with the finitely
+many other active tests, it gives a compact set of rows.
+
+A simultaneous inward mixture exists if the convex hull of
+those rows is disjoint from the coordinatewise nonpositive
+orthant. Separation gives the nonnegative real coefficients.
+The reflected rounding proof turns them into a native
+continuation with one limit meeting both unit budgets and
+the relevant held-out condition. The criterion uses only
+the selected phases. Establishing a suitable reachable base
+and a separating set of phases for the exact seeded runs
+remains open.
+[Lean reflected phase-row criteria](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhaseRows.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward
