@@ -7255,6 +7255,34 @@ original sampler of each seed.
 [Lean two-phase expansion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScalePhase.lean)
 [Lean native descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScaleSteering.lean)
 
+#### Several decay steps before restoring scale
+
+Start again at `w/δ`. Pick a decay multiplier `a` strictly between zero
+and one, and take `n` frozen steps at phase `r`, each at rate `100(1−a)`.
+After step `k`, the leading weight scale is `a^k/δ`, and the gradient
+scale is its reciprocal `δ/a^k`. Normalize the weights after each step by
+that reciprocal. Every normalized weight tends to `w` as `δ` tends to zero
+for fixed `a` and `n`.
+
+Measure the displacement after step `k` in units of `100(δ/a^k)²`.
+Going from step `k` to `k+1` multiplies the old displacement in these
+units by `a²`. The new adaptive step contributes `−a(1−a) M_r/epsilonAdam`.
+The accumulated coefficient of `−M_r` after `n` steps is therefore
+`c_n = a(1−a^(2n))/(1+a)`. Select the scale `100δ/a^n` of the final phase
+direction at phase `s`. This restores the leading weight and adds
+`M_s/epsilonAdam` in the same displacement units.
+
+For `a=1/2` and `n=1`, the coefficient is `1/4`, which gives the previous
+pair. Every finite window of this form has `c_n<1/2`. With `a` near one
+and then `n` sufficiently large, `c_n` approaches one half. Hence a strict
+comparison `2 D(M_s)<D(M_r)` suffices for descent of a score with derivative
+`D`, provided the native phase steps and the zero-epsilon base point meet
+the regularity conditions. Each finite window transfers to the closure of
+exact positive continuations on the same seed. This leaves the phase
+comparison and passing-region reachability to establish for the two seeds.
+[Lean window expansion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseWindow.lean)
+[Lean factor-two descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseSteering.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in
