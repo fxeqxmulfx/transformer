@@ -79,9 +79,9 @@ theorem continuousAt_divisionBufferDirection {m v g : ℝ → ℝ}
 
 /-- The retained split, sampler and optimizer clock are independent of
 the supplied continuation rates. -/
-theorem divisionAdamWContinuation_data_eq {rates : ℝ → ℕ → ℝ}
+theorem divisionAdamWContinuation_data_eq {seed : UInt32} {rates : ℝ → ℕ → ℝ}
     {path : ℝ → ℕ → DivisionAdamWState}
-    (hpath : ∀ x t, divisionAdamWContinuation (rates x) t = some (path x t))
+    (hpath : ∀ x t, divisionAdamWContinuation (rates x) t seed = some (path x t))
     (x : ℝ) (n : ℕ) :
     (path x n).table = (path 0 n).table ∧ (path x n).sampler = (path 0 n).sampler ∧
       ∀ i, ((path x n).optimizer i).clock = ((path 0 n).optimizer i).clock := by
@@ -104,14 +104,15 @@ theorem divisionAdamWContinuation_data_eq {rates : ℝ → ℕ → ℝ}
     rw [h₀, hx]
     exact ⟨ih.1, rfl, fun i => congrArg (· + 1) (ih.2.2 i)⟩
 
-/-- The continuous fields of a finite native continuation vary continuously
-with the rates under local gradient continuity. The table, sampler and
-clock are independent of the rates. At step zero the input state is fixed. -/
-theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
+/-- In the native AdamW continuation from *Minibatch AdamW on the same split*
+in `review/flat_spectrum.md`, perturbations after a fixed checkpoint require
+gradient continuity only at the later reference states. -/
+theorem divisionAdamW_continuation_continuousAt_after {seed : UInt32} {rates : ℝ → ℕ → ℝ}
     {state : ℝ → ℕ → DivisionAdamWState}
-    (hstate : ∀ x t, divisionAdamWContinuation (rates x) t = some (state x t))
+    (hstate : ∀ x t, divisionAdamWContinuation (rates x) t seed = some (state x t))
+    (anchor : ℕ) (hfixed : ∀ x t, t < anchor → rates x t = rates 0 t)
     (n : ℕ) (hrate : ∀ t < n, ContinuousAt (fun x => rates x t) 0)
-    (hgrad : ∀ t < n, 0 < t → ∀ sampler batch,
+    (hgrad : ∀ t < n, anchor < t → ∀ sampler batch,
       CapriMini.scheduledBatch CapriMini.fullTraining (2000 + t) (state 0 t).table (state 0 t).sampler =
         some (sampler, batch) →
       ContinuousAt (fun w => divisionBatchGradient CapriMini.epsilon w batch) (state 0 t).weights) :
@@ -147,13 +148,14 @@ theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
       exact Option.some.inj (((divisionAdamWContinuation_step (hstate x) t).symm).trans
         (divisionAdamWStep_eq_some_of_batch _ _ _ _ _ hb'))
     have hgradPath : ContinuousAt grad 0 := by
-      by_cases ht0 : t = 0
-      · subst t
-        have hzero (x : ℝ) : state x 0 = state 0 0 :=
-          Option.some.inj ((hstate x 0).symm.trans (hstate 0 0))
-        simpa only [grad, hzero] using (continuousAt_const (x := (0 : ℝ))
-          (y := divisionBatchGradient CapriMini.epsilon (state 0 0).weights batch))
-      · exact (hgrad t hlt (Nat.pos_of_ne_zero ht0) sampler batch hb).comp
+      by_cases hanchor : t ≤ anchor
+      · have hsame (x : ℝ) : state x t = state 0 t :=
+          Option.some.inj ((hstate x t).symm.trans
+            ((divisionAdamWContinuation_eq_of_rates t
+              (fun k hk => hfixed x k (hk.trans_le hanchor)) seed).trans (hstate 0 t)))
+        simpa only [grad, hsame] using (continuousAt_const (x := (0 : ℝ))
+          (y := divisionBatchGradient CapriMini.epsilon (state 0 t).weights batch))
+      · exact (hgrad t hlt (Nat.lt_of_not_ge hanchor) sampler batch hb).comp
           (f := fun x : ℝ => (state x t).weights) hw
     have hg (i : Coordinate 8 16 4) : ContinuousAt (fun x => grad x i) 0 :=
       continuousAt_pi.mp hgradPath i
@@ -166,6 +168,40 @@ theorem divisionAdamW_continuation_continuousAt {rates : ℝ → ℕ → ℝ}
       exact (((continuousAt_const (y := (1 : ℝ))).sub (hq.mul_const (1 / 100))).mul hp).sub (hq.mul hd)
     · exact ((hm i).const_mul (9 / 10)).add ((hg i).const_mul (1 - 9 / 10))
     · exact ((hv i).const_mul (98 / 100)).add (((hg i).pow 2).const_mul (1 - 98 / 100))
+
+/-- Continuous dependence in *Minibatch AdamW on the same split* of
+`review/flat_spectrum.md`, starting at the fixed state reached at update 2,000. -/
+theorem divisionAdamW_continuation_continuousAt {seed : UInt32} {rates : ℝ → ℕ → ℝ}
+    {state : ℝ → ℕ → DivisionAdamWState}
+    (hstate : ∀ x t, divisionAdamWContinuation (rates x) t seed = some (state x t))
+    (n : ℕ) (hrate : ∀ t < n, ContinuousAt (fun x => rates x t) 0)
+    (hgrad : ∀ t < n, 0 < t → ∀ sampler batch,
+      CapriMini.scheduledBatch CapriMini.fullTraining (2000 + t) (state 0 t).table (state 0 t).sampler =
+        some (sampler, batch) →
+      ContinuousAt (fun w => divisionBatchGradient CapriMini.epsilon w batch) (state 0 t).weights) :
+    (∀ x, (state x n).table = (state 0 n).table ∧ (state x n).sampler = (state 0 n).sampler ∧
+      ∀ i, ((state x n).optimizer i).clock = ((state 0 n).optimizer i).clock) ∧
+    ContinuousAt (fun x => (state x n).weights) 0 ∧
+    (∀ i, ContinuousAt (fun x => ((state x n).optimizer i).moment) 0) ∧
+    (∀ i, ContinuousAt (fun x => ((state x n).optimizer i).variance) 0) :=
+  divisionAdamW_continuation_continuousAt_after hstate 0 (fun _ _ ht => (Nat.not_lt_zero _ ht).elim)
+    n hrate hgrad
+
+/-- The fixed-prefix continuity statement applies to rate families that
+first vary at the last step of a finite run. -/
+example (seed : UInt32) (anchor : ℕ) (old : ℕ → ℝ) :
+    ∃ state : ℝ → ℕ → DivisionAdamWState,
+      (∀ x t, divisionAdamWContinuation (fun k => if k < anchor then old k else x) t seed =
+        some (state x t)) ∧ ContinuousAt (fun x => (state x (anchor + 1)).weights) 0 := by
+  choose state hstate using fun x t =>
+    divisionAdamWContinuation_total (fun k => if k < anchor then old k else x) t seed
+  refine ⟨state, hstate, (divisionAdamW_continuation_continuousAt_after hstate anchor
+    (fun x k hk => by simp only [ite_eq_left hk]) (anchor + 1) (fun k _ => ?_)
+    (fun t ht ha => (by omega : False).elim)).2.1⟩
+  by_cases hk : k < anchor
+  · simp only [ite_eq_left hk, continuousAt_const]
+  · simp only [ite_eq_right hk]
+    exact continuousAt_id
 
 /-- A finite nonnegative-rate prefix whose weights land inside an open
 region can be replaced by a positive-rate prefix landing in the same region.

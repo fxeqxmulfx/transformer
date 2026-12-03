@@ -6623,6 +6623,34 @@ adding the direction error. Together with the two radius bounds,
 these estimates give the positive-rate continuation directly.
 [Lean native continuation from finite-window bounds](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowBasin.lean)
 
+#### Reaching a region by selected AdamW phases
+
+At a reached checkpoint, hold the weights at `w` by setting the rates
+to zero for a while. The scheduled batches, two moments and bias clock
+keep advancing. Far enough into the wait, the next direction at phase
+`r` is close to the periodic direction `d_r(w)` of that seed's sampler.
+A jump of size `η > 0` then lands close to
+`(1 - η / 100) w - η d_r(w)`.
+
+If this ideal endpoint belongs to an open target, first choose a finite
+wait with enough room to spare. Continuity of the batch gradients at
+`w` then lets us replace the zero waiting rates with a small positive
+rate and still reach the target. The jump rate and all learning rates
+before the checkpoint stay fixed. The proof uses a finite wait whose
+length comes from convergence of the retained moments.
+
+The argument can be repeated along a finite sequence of ideal phase
+steps. Before each new jump, choose an open neighborhood whose image
+under that step lies in the desired target. Intermediate points must
+lie in an open region of batch-gradient continuity. For the first
+limit conjecture the target asks for the strict spectral budgets and a
+positive native margin. For the signed certificate the target couples
+the same budgets with the signed recovery inequalities. A positive
+summable tail preserves membership in either target at one limit.
+Finding such a path from either exact seeded checkpoint is still open.
+[Lean reachability for a phase jump](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteering.lean)
+[Lean finite phase paths and the signed certificate](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteeringPath.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
