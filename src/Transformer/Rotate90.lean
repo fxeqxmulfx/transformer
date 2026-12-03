@@ -126,6 +126,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionNativeProjectedWindow
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
 public import Transformer.Rotate90.CapriMicro.DivisionEffectiveEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff
+public import Transformer.Rotate90.CapriMicro.DivisionSmallExitScale
 public import Transformer.Rotate90.CapriMicro.ResidualExponentialBounds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualOdds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualRecovery

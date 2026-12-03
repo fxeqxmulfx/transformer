@@ -7479,6 +7479,26 @@ a uniform neighborhood of those centers where the same strict
 inequality holds. Every sufficiently late window then excludes
 that entire compact set.
 
+The two exact observed splits each contain at least 3,072 cells
+with a nonzero answer. The mean logit gap required by the unit
+training budget on those rows forces `ε log 3072 ≤ 4 C(w)`,
+where `C(w)` is the coefficient in the uniform logit bound.
+For W16/D4/FFN16, put `B = ‖w‖∞`. Each tied row has Euclidean
+norm at most `4B`. The four Down matrices have total Frobenius
+norm at most `64B`, and the residual gain is at most one half.
+Together these give `C(w) ≤ 544 B²`. The budget therefore
+requires a native weight norm of at least
+`R = sqrt(ε log 3072 / 2176)`.
+
+The exact update-2,000 weights have packed norm at most 170,
+and their next adaptive direction has norm at most 1.7. Thus
+the initial launch direction satisfies `‖v‖∞ ≤ 17/5` for
+either seed. Once `‖eₖ‖∞ < R/2`, every scale with
+`|κ| ≤ 5R/34` has training error strictly above one.
+This lower scale bound uses the seeded splits and the original
+AdamW bounds without evaluating the checkpoint weights.
+[Lean lower scale bound](../src/Transformer/Rotate90/CapriMicro/DivisionSmallExitScale.lean)
+
 For large `|κ|`, evaluating the center is equivalent to evaluating
 `v + eₖ/κ` at RMS epsilon `ε/κ²`. This applies to either sign
 because simultaneous negation of all weights preserves the tied
@@ -7488,8 +7508,10 @@ weights. If that subset already exceeds the unit budget at
 `(0, v)`, then all sufficiently large signed scales fail the full
 budget, uniformly for offsets of norm at most one. The proof
 requires zero-epsilon regularity only on the checked cells. The
-strict zero-epsilon inequality and a passing exit for either
-seed remain to be established.
+two bounds then confine all late passing centers to a bounded
+range of scales away from zero. The strict zero-epsilon
+inequality and a passing exit for either seed remain to be
+established.
 [Lean bounds on controlled exit scales](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExitBounds.lean)
 
 #### Composing selected-phase large updates
