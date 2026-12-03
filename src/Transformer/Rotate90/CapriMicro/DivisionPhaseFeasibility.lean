@@ -21,6 +21,25 @@ namespace Transformer.Rotate90.CapriMicro
 open Finset Set Filter Matrix Grokking.AdamW
 open scoped Topology
 
+/-- Omit the zero coefficients of a nonnegative phase mixture to
+obtain a finite list with positive shares and the same velocity. -/
+theorem exists_divisionMixedPhasePlan_of_nonneg (w : Weights 8 16 4) {p : ℕ}
+    (batch : ℕ → List (Fin 9312)) (a : Fin p → ℝ) (ha : ∀ j, 0 ≤ a j) :
+    ∃ plan : List (Fin p × ℝ), (∀ step ∈ plan, 0 < step.2) ∧
+      divisionMixedPhaseVelocity w batch plan = ∑ j, a j • divisionFrozenPhaseVelocity w p batch j := by
+  let phases := (univ : Finset (Fin p)).filter (fun j => 0 < a j)
+  let plan := phases.toList.map fun j => (j, a j)
+  refine ⟨plan, ?_, ?_⟩
+  · intro step hstep
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hstep
+    exact (mem_filter.mp (mem_toList.mp hj)).2
+  · simp only [divisionMixedPhaseVelocity, plan, List.map_map, Function.comp_def, sum_map_toList]
+    apply sum_subset (filter_subset _ _)
+    intro j _ hj
+    have hzero : a j = 0 :=
+      le_antisymm (le_of_not_gt (fun h => hj (mem_filter.mpr ⟨mem_univ j, h⟩))) (ha j)
+    rw [hzero, zero_smul]
+
 /-- Every nonzero nonnegative weighting of the active constraints must
 have a phase with positive estimated slope. Passing this test on lower
 bounds gives a positive plan for the actual linearized scores. -/
@@ -33,25 +52,12 @@ theorem exists_divisionMixedPhasePlan_of_dual_lower {I : Type*} [Fintype I]
     ∃ plan : List (Fin p × ℝ), (∀ step ∈ plan, 0 < step.2) ∧
       ∀ i, 0 < derivative i (divisionMixedPhaseVelocity w batch plan) := by
   obtain ⟨a, ha, hpos⟩ := (exists_positive_phase_mixture_iff lower).mpr hdual
-  let phases := (univ : Finset (Fin p)).filter (fun j => 0 < a j)
-  let plan := phases.toList.map fun j => (j, a j)
-  refine ⟨plan, ?_, ?_⟩
-  · intro step hstep
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hstep
-    exact (mem_filter.mp (mem_toList.mp hj)).2
-  · intro i
-    have hv : divisionMixedPhaseVelocity w batch plan =
-        ∑ j, a j • divisionFrozenPhaseVelocity w p batch j := by
-      simp only [divisionMixedPhaseVelocity, plan, List.map_map, Function.comp_def, sum_map_toList]
-      apply sum_subset (filter_subset _ _)
-      intro j _ hj
-      have hzero : a j = 0 :=
-        le_antisymm (le_of_not_gt (fun h => hj (mem_filter.mpr ⟨mem_univ j, h⟩))) (ha j)
-      rw [hzero, zero_smul]
-    rw [hv, map_sum]
-    simp only [map_smul, smul_eq_mul]
-    exact (hpos i).trans_le
-      (sum_le_sum fun j _ => mul_le_mul_of_nonneg_left (hle i j) (ha j))
+  obtain ⟨plan, hplan, hv⟩ := exists_divisionMixedPhasePlan_of_nonneg w batch a ha
+  refine ⟨plan, hplan, fun i => ?_⟩
+  rw [hv, map_sum]
+  simp only [map_smul, smul_eq_mul]
+  exact (hpos i).trans_le
+    (sum_le_sum fun j _ => mul_le_mul_of_nonneg_left (hle i j) (ha j))
 
 /-- A dual test on differentiable scores is enough to enter a common
 strict region of the exact continuation. Derivatives are required only
@@ -106,5 +112,8 @@ theorem divisionContinuation_limit_mem_of_dual_phase_scores {seed : UInt32}
       exact (hi.continuousWithinAt.comp huv.continuousWithinAt (mapsTo_univ _ _)).tendsto
         |>.eventually_const_lt hpos
   exact hall.mono fun _ h => hscores _ h
+
+example (w : Weights 8 16 4) :=
+  exists_divisionMixedPhasePlan_of_nonneg w (p := 1) (fun _ => []) (fun _ => 0) (fun _ => le_rfl)
 
 end Transformer.Rotate90.CapriMicro

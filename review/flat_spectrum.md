@@ -7461,6 +7461,37 @@ actual phase mixtures within the bounded reachable set.
 [Lean exact seeded checkpoint bound](../src/Transformer/Rotate90/CapriMicro/DivisionAnchorNorm.lean)
 [Lean bounded continuation criteria](../src/Transformer/Rotate90/CapriMicro/DivisionBoundedRecovery.lean)
 
+#### Dual feasibility for the exact nuclear slope
+
+At the current phase table, choose a tight contraction supported on the
+observations. How can one mixture make its pairing slope exceed those
+of every tight full contraction? When the table tangent is linear on
+the directions under consideration, each full contraction gives a row
+of real slopes, one entry per frozen phase. That row records the
+observed pairing slope minus the full pairing slope. Add the finite
+rows for the other active tests, with positive slopes indicating
+improvement.
+
+The resulting set of rows is compact. Its convex hull intersects the
+nonpositive orthant exactly when the fixed observed witness and the
+other tests have a joint obstruction. A row in the intersection is a
+convex weighting that sums to a nonpositive slope in every phase, so
+it also does so for every positive phase mixture. If the sets are
+disjoint, strict separation supplies a nonnegative vector of phase
+shares. Its scalar product with every slope row is positive. Those
+same shares give a small native phase path that stays in the weight
+ball and lowers the worst violation.
+
+The full-contraction rows form a convex set. In an obstruction their
+weighted average is the row of one tight full contraction, so the
+obstruction uses that one contraction and weights on the other tests.
+The criterion applies to a chosen observed witness and a compatible
+linear table tangent. It still requires a separator on the relevant
+states of each exact seeded continuation.
+[Lean compact alternative](../src/Transformer/Grokking/AdamW/CompactPhaseFeasibility.lean)
+[Lean single-contraction obstruction](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearDualObstruction.lean)
+[Lean bounded phase descent](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearMixedDescent.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at

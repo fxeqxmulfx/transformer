@@ -26,6 +26,45 @@ variable {m n : Type*} [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n]
 def nuclearCompletionDualFace (Ω : Set (m × n)) (X : Matrix m n ℂ) : Set (Matrix m n ℂ) :=
   nuclearCompletionDualSet Ω ∩ {Z | pairing Z X = nuclearCompletionCost Ω X}
 
+omit [DecidableEq m] in
+/-- The tight supported contractions form a closed part of the compact
+dual set. Source: `review/flat_spectrum.md`, *Dual feasibility for the exact nuclear slope*. -/
+theorem isCompact_nuclearCompletionDualFace (Ω : Set (m × n)) (X : Matrix m n ℂ) :
+    IsCompact (nuclearCompletionDualFace Ω X) :=
+  (isCompact_nuclearCompletionDualSet Ω).inter_right
+    (isClosed_eq (continuous_pairing continuous_id continuous_const) continuous_const)
+
+/-- A convex combination of tight contractions remains tight and
+supported on the same mask. -/
+theorem convex_nuclearCompletionDualFace (Ω : Set (m × n)) (X : Matrix m n ℂ) :
+    Convex ℝ (nuclearCompletionDualFace Ω X) := by
+  intro A hA B hB a b ha hb hab
+  refine ⟨⟨isContraction_of_re_trace_le ?_, ?_⟩, ?_⟩
+  · intro V
+    have hcost : nuclearCompletionCost Ω V ≤ nuclearNorm V :=
+      nuclearCompletionCost_le Ω V V (fun _ _ => rfl)
+    have hu := (pairing_le_nuclearCompletionCost Ω hA.1 V).trans hcost
+    have hv := (pairing_le_nuclearCompletionCost Ω hB.1 V).trans hcost
+    change pairing (a • A + b • B) V ≤ nuclearNorm V
+    rw [pairing_add_left, pairing_smul_left, pairing_smul_left]
+    calc
+      _ ≤ a * nuclearNorm V + b * nuclearNorm V :=
+        add_le_add (mul_le_mul_of_nonneg_left hu ha) (mul_le_mul_of_nonneg_left hv hb)
+      _ = _ := by rw [← add_mul, hab, one_mul]
+  · intro i j hij
+    rw [Matrix.add_apply, Matrix.smul_apply, Matrix.smul_apply, hA.1.2 i j hij, hB.1.2 i j hij,
+      smul_zero, smul_zero, add_zero]
+  · have hA' : pairing A X = nuclearCompletionCost Ω X := hA.2
+    have hB' : pairing B X = nuclearCompletionCost Ω X := hB.2
+    change pairing (a • A + b • B) X = _
+    rw [pairing_add_left, pairing_smul_left, pairing_smul_left, hA', hB', ← add_mul, hab, one_mul]
+
+/-- A tight contraction exists for the full mask and for every observation mask. -/
+theorem nuclearCompletionDualFace_nonempty (Ω : Set (m × n)) (X : Matrix m n ℂ) :
+    (nuclearCompletionDualFace Ω X).Nonempty := by
+  obtain ⟨Z, hZ, he⟩ := (nuclearCompletionCost_isGreatest_pairing Ω X).1
+  exact ⟨Z, hZ, he⟩
+
 private theorem hasDerivWithinAt_nuclearCompletionCost_affine (Ω : Set (m × n))
     (X U : Matrix m n ℂ) :
     ∃ d, IsGreatest ((fun Z => pairing Z U) '' nuclearCompletionDualFace Ω X) d ∧
@@ -107,5 +146,14 @@ theorem hasDerivWithinAt_nuclearCompletionExcess (Ω : Set (m × n))
   obtain ⟨full, hf, hF⟩ := hasDerivWithinAt_nuclearCompletionCost Set.univ hX
   obtain ⟨observed, ho, hO⟩ := hasDerivWithinAt_nuclearCompletionCost Ω hX
   exact ⟨full, observed, hf, ho, by simpa only [nuclearCompletionCost_univ] using hF.fun_sub hO⟩
+
+example (X : Matrix (Fin 2) (Fin 2) ℂ) :=
+  isCompact_nuclearCompletionDualFace ({(0, 0)} : Set (Fin 2 × Fin 2)) X
+
+example (X : Matrix (Fin 2) (Fin 2) ℂ) :=
+  convex_nuclearCompletionDualFace ({(0, 0)} : Set (Fin 2 × Fin 2)) X
+
+example (X : Matrix (Fin 2) (Fin 2) ℂ) :=
+  nuclearCompletionDualFace_nonempty ({(0, 0)} : Set (Fin 2 × Fin 2)) X
 
 end Transformer.Grokking.FlatSpectrum.Training.Scope
