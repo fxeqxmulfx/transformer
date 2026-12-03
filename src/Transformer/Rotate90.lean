@@ -92,6 +92,10 @@ public import Transformer.Rotate90.CapriMicro.DivisionExpandedReachability
 public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
 public import Transformer.Rotate90.CapriMicro.DivisionEffectiveEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff
+public import Transformer.Rotate90.CapriMicro.ResidualExponentialBounds
+public import Transformer.Rotate90.CapriMicro.DivisionResidualOdds
+public import Transformer.Rotate90.CapriMicro.DivisionResidualRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionResidualContinuation
 public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance

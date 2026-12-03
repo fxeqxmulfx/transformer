@@ -6833,6 +6833,35 @@ verified split properties.
 [Lean bound on the logits](../src/Transformer/Rotate90/CapriMicro/EffectiveEpsilonBounds.lean)
 [Lean cutoffs on the two exact splits](../src/Transformer/Rotate90/CapriMicro/DivisionSeedEpsilonCutoff.lean)
 
+#### Testing signed recovery from the tied rows
+
+When testing a chosen epsilon on the large-rate direction, stop the
+forward pass after a chosen prefix of the four blocks. With zero blocks
+the center is the tied operand sum. With more blocks the center includes
+their actual writes. The remaining hidden displacement has Euclidean
+norm at most the number of remaining blocks times the per-block limit.
+
+For each wrong class, subtract the correct readout row. Write `v_q` for
+this difference, `b_q` for the relative logit at the prefix, and `c_q`
+for the nonnegative weight in a signed comparison. If `r` is the remaining
+displacement, the exponential sum is
+`Σ c_q exp(b_q) exp(⟨r,v_q⟩)`. Let `M = Σ c_q exp(b_q)` and take the mean
+`v̄` of the differences using those same weights. Jensen and the
+displacement bound `R` give the lower estimate `M exp(-R‖v̄‖)`. The
+upper estimate sums `c_q exp(b_q + R‖v_q‖)` term by term. Using all four
+blocks gives radius zero and recovers the exact weighted odds.
+
+At a nonzero answer, if one lower bound reaches one, that signed
+comparison fails. Three upper bounds below one certify the row. At a
+zero answer, an upper bound below one for the total wrong odds places
+the principal probe below one half and excludes every comparison hull.
+The same upper estimate with weights `|χ(q)-χ(y)|` supplies the phase
+error bounds for the two spectral budgets. When these tests pass with
+slack at a regular large-rate direction, the scale-selected continuation
+carries them to one native limit of that seed.
+[Lean bounds on the relative scores](../src/Transformer/Rotate90/CapriMicro/DivisionResidualOdds.lean)
+[Lean signed and spectral continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

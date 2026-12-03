@@ -61,30 +61,38 @@ theorem fold_l2_le (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → 
 
 /-- The displacement from the operand sum is bounded by the total
 length available to the residual writes. -/
-theorem fold_displacement_l2_le (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → ℝ) :
+theorem fold_displacement_l2_le_at_epsilon {eps : ℝ} (heps : 0 < eps)
+    (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → ℝ) :
     l2 (fun i => (blocks.foldl (fun v w =>
-      projectedBlock epsilon gain firstTwelveSites w v) x) i - x i) ≤
+      projectedBlock eps gain firstTwelveSites w v) x) i - x i) ≤
       blocks.length * (|gain| * Real.sqrt (Fintype.card C : ℝ)) := by
   induction blocks generalizing x with
   | nil => simp [l2_eq]
   | cons w blocks ih =>
     rw [List.foldl_cons, List.length_cons, Nat.cast_add, Nat.cast_one, add_mul, one_mul]
-    let y := projectedBlock epsilon gain firstTwelveSites w x
-    let z := blocks.foldl (fun v block => projectedBlock epsilon gain firstTwelveSites block v) y
+    let y := projectedBlock eps gain firstTwelveSites w x
+    let z := blocks.foldl (fun v block => projectedBlock eps gain firstTwelveSites block v) y
     have he : (fun i => z i - x i) = fun i => (z i - y i) + (y i - x i) := by
       funext i
       ring
     have hw : l2 (fun i => y i - x i) ≤ |gain| * Real.sqrt (Fintype.card C : ℝ) := by
       dsimp only [y]
       rw [projectedBlock_firstTwelve_eq]
-      change l2 (fun i => x i + gain * rmsNorm epsilon
-        (dense w.down (downInput w x)) i - x i) ≤ _
+      change l2 (fun i => x i + gain * rmsNorm eps
+        (dense w.down (rmsNorm eps (rectified w x))) i - x i) ≤ _
       simp only [add_sub_cancel_left, l2_scale]
       exact mul_le_mul_of_nonneg_left
-        (normalized_l2_lt (dense w.down (downInput w x))).le (abs_nonneg gain)
+        (normalized_l2_lt_of_epsilon heps (dense w.down (rmsNorm eps (rectified w x)))).le (abs_nonneg gain)
     change l2 (fun i => z i - x i) ≤ _
     rw [he]
     exact (l2_add_le _ _).trans (add_le_add (ih y) hw)
+
+theorem fold_displacement_l2_le (gain : ℝ) (blocks : List (ProjectedLayer C H)) (x : C → ℝ) :
+    l2 (fun i => (blocks.foldl (fun v w =>
+      projectedBlock epsilon gain firstTwelveSites w v) x) i - x i) ≤
+      blocks.length * (|gain| * Real.sqrt (Fintype.card C : ℝ)) :=
+  fold_displacement_l2_le_at_epsilon (by norm_num [epsilon]) gain blocks x
+
 
 variable {pairs ffnWidth depth : ℕ+}
 
