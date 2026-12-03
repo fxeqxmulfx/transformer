@@ -120,6 +120,26 @@ theorem divisionCycle_exists_averagedStepContracts_of_signed_rows
     (hasFDerivAt_divisionCycleWeightedTargetAt_of_period hp hperiod hG) hK hq hq'
     (fun i => (hrows i).1) (fun i => (hrows i).2)
 
+open scoped Classical in
+/-- Uniform signed row bounds on the native Jacobian give the
+pairwise estimate without assuming a fixed point in advance. -/
+theorem divisionCycle_averagedStepPairwiseContracts_of_signed_rows
+    {anchor p : ℕ} {batch : ℕ → List (Fin 9312)} {effective : ℕ → ℝ}
+    {U : Set (Weights 8 16 4)} (hU : Convex ℝ U)
+    {G : Weights 8 16 4 → ℕ → Coordinate 8 16 4 → Weights 8 16 4 →L[ℝ] ℝ}
+    (hp : 0 < p) (hperiod : Function.Periodic batch p)
+    (hG : ∀ w ∈ U, ∀ t < p, ∀ i,
+      HasFDerivAt (fun v => divisionBatchGradient CapriMini.epsilon v (batch t) i) (G w t i) w)
+    {K q : ℝ} (hK : 0 ≤ K) (hq : 0 ≤ q)
+    (hrows : ∀ w ∈ U,
+      let D := divisionCycleWeightedTargetDerivative anchor p batch effective w (fun t => G w (t % p))
+      ∀ i, -K ≤ D (Pi.single i 1) i ∧
+        D (Pi.single i 1) i + ∑ j ∈ univ.erase i, |D (Pi.single j 1) i| ≤ q) :
+    AveragedStepPairwiseContracts (divisionCycleWeightedTargetAt anchor p batch effective) U q (1 + K)⁻¹ :=
+  averagedStepPairwiseContracts_of_signed_rows_on_convex hU hK hq
+    (fun w hw => (hasFDerivAt_divisionCycleWeightedTargetAt_of_period hp hperiod (hG w hw)).hasFDerivWithinAt)
+    (fun w hw i => (hrows w hw i).1) (fun w hw i => (hrows w hw i).2)
+
 example (center : Weights 8 16 4) :
     HasFDerivAt (divisionCycleWeightedTargetAt 0 1 (fun _ => []) (fun _ => 1))
       (divisionCycleWeightedTargetDerivative 0 1 (fun _ => []) (fun _ => 1) center (fun _ _ => 0))

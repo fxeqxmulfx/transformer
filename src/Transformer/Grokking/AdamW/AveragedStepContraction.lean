@@ -25,6 +25,20 @@ def AveragedStepContracts (F : E → E) (center : E) (U : Set E) (q maxGain : �
   ∀ w ∈ U, ∀ a ∈ Icc 0 maxGain,
     dist ((1 - a) • w + a • F w) center ≤ (1 - a * (1 - q)) * dist w center
 
+/-- The gain-dependent distance bound applied to pairs of weights. -/
+def AveragedStepPairwiseContracts (F : E → E) (U : Set E) (q maxGain : ℝ) : Prop :=
+  ∀ w ∈ U, ∀ v ∈ U, ∀ a ∈ Icc 0 maxGain,
+    dist ((1 - a) • w + a • F w) ((1 - a) • v + a • F v) ≤ (1 - a * (1 - q)) * dist w v
+
+/-- A fixed point in the pairwise contraction region is an attraction center. -/
+theorem AveragedStepPairwiseContracts.at_fixedPoint {F : E → E} {U : Set E} {q maxGain : ℝ}
+    (h : AveragedStepPairwiseContracts F U q maxGain)
+    {center : E} (hc : center ∈ U) (hfixed : F center = center) :
+    AveragedStepContracts F center U q maxGain := by
+  intro w hw a ha
+  have hb := h w hw center hc a ha
+  simpa only [hfixed, ← add_smul, sub_add_cancel, one_smul] using hb
+
 /-- Centering an averaged step preserves the averaging coefficients. -/
 theorem averaged_step_sub_center (w v center : E) (a : ℝ) :
     (1 - a) • w + a • v - center = (1 - a) • (w - center) + a • (v - center) := by

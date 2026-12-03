@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Grokking.AdamW.AveragedStepContraction
-public import Mathlib.Analysis.Calculus.FDeriv.Defs
+public import Mathlib.Analysis.Calculus.MeanValue
 
 /-!
 # A signed Jacobian bound for small averaged steps
@@ -67,6 +67,33 @@ private theorem norm_averaged_linear_le (D : (I → ℝ) →L[ℝ] (I → ℝ)) 
         (mul_le_mul_of_nonneg_left (hrow i) ha.1) (norm_nonneg x)
       change a * (d i + ∑ j ∈ univ.erase i, |d j|) * ‖x‖ ≤ a * q * ‖x‖ at h
       nlinarith only [h]
+
+/-- Uniform signed row bounds on a convex region imply contraction
+between any two weights there, for all admissible averaging gains. -/
+theorem averagedStepPairwiseContracts_of_signed_rows_on_convex
+    {F : (I → ℝ) → (I → ℝ)} {D : (I → ℝ) → ((I → ℝ) →L[ℝ] (I → ℝ))}
+    {U : Set (I → ℝ)} (hU : Convex ℝ U) {K q : ℝ} (hK : 0 ≤ K) (hq : 0 ≤ q)
+    (hD : ∀ w ∈ U, HasFDerivWithinAt F (D w) U w)
+    (hdiag : ∀ w ∈ U, ∀ i, -K ≤ D w (Pi.single i 1) i)
+    (hrow : ∀ w ∈ U, ∀ i, D w (Pi.single i 1) i + ∑ j ∈ univ.erase i, |D w (Pi.single j 1) i| ≤ q) :
+    AveragedStepPairwiseContracts F U q (1 + K)⁻¹ := by
+  intro x hx y hy a ha
+  let A (w : I → ℝ) := (1 - a) • ContinuousLinearMap.id ℝ (I → ℝ) + a • D w
+  have hA (w : I → ℝ) (hw : w ∈ U) :
+      HasFDerivWithinAt (fun v => (1 - a) • v + a • F v) (A w) U w :=
+    ((hasFDerivAt_id w).fun_const_smul (1 - a)).hasFDerivWithinAt.fun_add ((hD w hw).fun_const_smul a)
+  have hK' : 0 < 1 + K := by positivity
+  have ham : a * (1 + K) ≤ 1 :=
+    (le_div_iff₀ hK').mp (by simpa only [one_div] using ha.2)
+  have ha1 : a ≤ 1 := by nlinarith only [ham, mul_nonneg ha.1 hK]
+  have hf : 0 ≤ 1 - a * (1 - q) := by nlinarith only [ha1, mul_nonneg ha.1 hq]
+  have hbound (w : I → ℝ) (hw : w ∈ U) : ‖A w‖ ≤ 1 - a * (1 - q) := by
+    apply ContinuousLinearMap.opNorm_le_bound _ hf
+    intro v
+    simpa only [A, add_apply, smul_apply, ContinuousLinearMap.id_apply] using
+      norm_averaged_linear_le (D w) v hK hq (hdiag w hw) (hrow w hw) ha
+  simpa only [dist_eq_norm] using
+    Convex.norm_image_sub_le_of_norm_hasFDerivWithin_le hA hbound hU hy hx
 
 /-- A signed diagonal-plus-off-diagonal row bound and a uniform
 first-order remainder bound imply contraction at all sufficiently small gains. -/

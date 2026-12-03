@@ -6444,6 +6444,37 @@ gradient derivative acquires the inverse square of the weight scale
 when transported to the original coordinates.
 [Lean derivative of the exact weighted cycle target](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobian.lean)
 
+#### A fixed point near an approximate balance
+
+How close does a candidate need to be to an exact cycle balance? Let
+`c` be the candidate, `F` the weighted cycle target, and `d` the distance
+from `F(c)` to `c`. One ideal step with gain `a` moves `c` by exactly
+`ad`. If the signed Jacobian bound with constant `q < 1` holds
+throughout a convex ball, the mean-value inequality bounds distances
+between any two averaged steps by `1-a(1-q)` times their starting
+distance.
+
+For a ball of radius `R`, a point on the boundary can therefore end
+up at distance at most `(1-a(1-q))R + ad` from `c`. When
+`d ≤ (1-q)R`, one positive admissible gain gives a contraction that
+maps the closed ball into itself. Banach's theorem gives a fixed
+point of the averaged map. At positive gain it is also a fixed
+point of `F`. Its distance from `c` is at most `d/(1-q)`, since the
+gain cancels between the initial movement and the contraction rate.
+[Lean fixed point and displacement bound](../src/Transformer/Grokking/AdamW/AveragedStepFixedPoint.lean)
+
+Write `δ` for any upper bound on this displacement. The native tail
+construction can center its two tracking balls at the exact fixed
+point if the reached checkpoint has distance less than `R-2δ`
+from the candidate. One `δ` accounts for the checkpoint's distance
+to the fixed point, and the other keeps the padded ball inside the
+original gradient region. The two spectral budgets and the recovery
+bounds can be verified on the smaller ball of radius `δ` around the
+candidate. The native construction preserves the seed's retained
+moments and minibatch phases while converging to a point in that
+smaller ball.
+[Lean continuation from an approximate balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFixedPoint.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
