@@ -6549,6 +6549,36 @@ minibatch, updates both buffers, and advances the original bias clock.
 It converges within the same displacement bound around the candidate.
 [Lean sparse shares with strictly positive native rates](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSparseShares.lean)
 
+#### A finite history for each selected phase
+
+How much of the sampler's past do we need to estimate one selected
+phase? End a window of length `N` immediately after that phase's
+batch. The exact frozen moment at the end equals the contribution
+from these `N` batches plus `β^N` times the moment just before them.
+This follows by subtracting the same two linear recurrences with
+different initial buffers. Moving the window forward by whole
+periods preserves its end phase.
+
+If `B` bounds the absolute gradient in a coordinate, the omitted
+first moment is at most `B β₁^N`, and the omitted variance is at most
+`B² β₂^N`. With the native memories `β₁ = 0.9` and `β₂ = 0.98`,
+the raw window direction has magnitude at most `1.7`. The error in
+the normalized direction is at most
+`B (0.9^N + 1.7 √(0.98^N)) / ε`. This bound holds even at zero
+variance. A bound on the finite table's single-row gradients bounds
+every minibatch mean, independent of the sampler period.
+
+Nonnegative phase shares average the direction errors, so the full
+weighted target's sup-norm error is at most 100 times the displayed
+bound. Only the phases with positive shares contribute to that
+estimate. A corresponding derivative identity bounds the errors in
+the first and second moment derivatives by `β₁^N L` and
+`2 B L β₂^N`, where `L` bounds the norm of a batch gradient's
+derivative. The window is an estimate of a frozen direction. The
+AdamW trajectory itself retains its original buffers.
+[Lean native weighted target error](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFiniteHistory.lean)
+[Lean moment derivative errors](../src/Transformer/Grokking/AdamW/PeriodicWindowDerivative.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

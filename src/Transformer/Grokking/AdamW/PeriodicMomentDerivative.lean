@@ -30,7 +30,9 @@ theorem periodicMomentWeight_pos {beta : ℝ} {p : ℕ} (hp : 0 < p)
     (hb : 0 < beta) (hb' : beta < 1) (k : ℕ) : 0 < periodicMomentWeight beta p k :=
   div_pos (mul_pos (sub_pos.mpr hb') (pow_pos hb _)) (bias_correction_positive beta p hb.le hb' hp)
 
-private theorem momentAt_eq_input_sum (beta : ℝ) (g : ℕ → ℝ) (initial : ℝ) (n : ℕ) :
+/-- Expand the buffer into its retained initial value and a weighted sum
+of the inputs it has consumed. -/
+theorem momentAt_eq_input_sum (beta : ℝ) (g : ℕ → ℝ) (initial : ℝ) (n : ℕ) :
     momentAt beta g initial n =
       beta ^ n * initial + ∑ k ∈ range n, ((1 - beta) * beta ^ (n - 1 - k)) * g k := by
   induction n with
