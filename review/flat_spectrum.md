@@ -6716,6 +6716,45 @@ conditions and an inward mixture are available.
 [Lean signed tangent test](../src/Transformer/Rotate90/CapriMicro/DivisionAffineTangent.lean)
 [Lean mixed-phase continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhaseRecovery.lean)
 
+#### Testing feasibility of a phase mixture
+
+At a reached weight vector, keep the scores of the active constraints.
+For the spectral bounds these can be the matching alignment minus its
+target and the budget minus the squared residual. For signed recovery
+they can be the scores of the fixed affine supports. At a candidate
+where these scores are differentiable, let `A_ij` be the slope of
+active score `i` in frozen phase `j`. The phase mixture asks for
+nonnegative coefficients `a_j` with `Σ_j a_j A_ij > 0` for every
+active score. Terms with zero coefficient can be omitted from the
+positive jump sequence.
+
+There is an equivalent test on the rows of this matrix. Give the
+active scores any nonnegative weights `λ_i` with positive total. Some
+phase must have `Σ_i λ_i A_ij > 0`. If a single weighting makes this
+sum nonpositive in every phase, every nonnegative mixture has the
+same obstruction. In the other direction, separate the open positive
+orthant from the cone of obtainable slope vectors. The separating
+functional has nonnegative coordinate coefficients, and these give
+the obstructing weights. This is Gordan's alternative.
+
+A window of the actual periodic sampler at frozen weights supplies
+a conservative slope matrix. If the coordinate velocity error is at
+most `E` and the derivative of score `i` is the linear map `D_i`,
+subtract `E Σ_k |D_i(e_k)|` from the estimated slope, where `e_k`
+perturbs packed coordinate `k`. The estimate differs from the true
+slope by at most twice that correction. As the history grows, `E`
+tends to zero. A strictly feasible mixture has positive slack in
+every row, so the same coefficients pass every sufficiently long
+window test.
+
+These tests concern the local direction at a reached state where all
+starting scores are weakly feasible. The exact seed-11 and seed-17
+runs still require a proof that they reach such a state and that the
+active slopes there admit an inward mixture.
+[Lean finite alternative](../src/Transformer/Grokking/AdamW/PhaseMixtureFeasibility.lean)
+[Lean window slope bounds](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseWindowScores.lean)
+[Lean native realization from the dual test](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseFeasibility.lean)
+
 #### A positive rate in the opposite adaptive direction
 
 Negate all packed weights at once. Each normalized tied row changes

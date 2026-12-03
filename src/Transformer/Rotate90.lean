@@ -109,6 +109,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionMixedPhasePath
 public import Transformer.Rotate90.CapriMicro.DivisionAffineTangent
 public import Transformer.Rotate90.CapriMicro.DivisionMixedPhaseRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionPhaseFeasibility
+public import Transformer.Rotate90.CapriMicro.DivisionPhaseWindowScores
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

@@ -9,6 +9,7 @@ public import Transformer.Grokking.AdamW.Overshoot
 public import Transformer.Grokking.AdamW.GradientError
 public import Transformer.Grokking.AdamW.SecondStep
 public import Transformer.Grokking.AdamW.MomentFeedback
+public import Transformer.Grokking.AdamW.PhaseMixtureFeasibility
 public import Transformer.Grokking.AdamW.MomentLimits
 public import Transformer.Grokking.AdamW.PartialReset
 public import Transformer.Grokking.AdamW.ScalarStability

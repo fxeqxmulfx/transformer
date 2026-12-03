@@ -142,6 +142,19 @@ noncomputable def divisionFrozenPhaseWindowVelocity (w : Weights 8 16 4) (p : �
     (batch : ℕ → List (Fin 9312)) (r : Fin p) (length : ℕ) : Weights 8 16 4 :=
   fun i => -(w i / 100) - divisionFrozenCycleWindowDirection w p batch i r length
 
+/-- The finite-window velocity error in each coordinate. The exact and
+window velocities have the same weight-decay term. -/
+theorem abs_divisionFrozenPhaseVelocity_sub_window (w : Weights 8 16 4)
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (i : Coordinate 8 16 4) {B : ℝ}
+    (hB : ∀ t, |divisionBatchGradient CapriMini.epsilon w (batch t) i| ≤ B)
+    (r : Fin p) (length : ℕ) :
+    |divisionFrozenPhaseVelocity w p batch r i - divisionFrozenPhaseWindowVelocity w p batch r length i| ≤
+      divisionCycleWindowDirectionError B length := by
+  unfold divisionFrozenPhaseVelocity divisionFrozenPhaseWindowVelocity
+  rw [sub_sub_sub_cancel_left, abs_sub_comm]
+  exact divisionFrozenCycleDirection_window_error w hp hperiod i hB r length
+
 /-- The finite history bound from `review/flat_spectrum.md` (*A finite
 history for each selected phase*) transfers to Euclidean velocity error.
 The factor is the square root of the 3,600 native packed coordinates. -/
@@ -156,14 +169,8 @@ theorem divisionFrozenPhaseVelocity_window_error (w : Weights 8 16 4)
   let err := divisionCycleWindowDirectionError B length
   let diff : Weights 8 16 4 :=
     divisionFrozenPhaseVelocity w p batch r - divisionFrozenPhaseWindowVelocity w p batch r length
-  have hdiff (i : Coordinate 8 16 4) : |diff i| ≤ err := by
-    change |(-(w i / 100) - divisionFrozenCycleDirection w p batch i r) -
-      (-(w i / 100) - divisionFrozenCycleWindowDirection w p batch i r length)| ≤ err
-    rw [show (-(w i / 100) - divisionFrozenCycleDirection w p batch i r) -
-        (-(w i / 100) - divisionFrozenCycleWindowDirection w p batch i r length) =
-      -(divisionFrozenCycleDirection w p batch i r -
-        divisionFrozenCycleWindowDirection w p batch i r length) by ring, abs_neg]
-    exact divisionFrozenCycleDirection_window_error w hp hperiod i (hB i) r length
+  have hdiff (i : Coordinate 8 16 4) : |diff i| ≤ err :=
+    abs_divisionFrozenPhaseVelocity_sub_window w hp hperiod i (hB i) r length
   have herr : 0 ≤ err := (abs_nonneg _).trans (hdiff (.inl (0, (0, 0))))
   have hcount : Fintype.card (Coordinate 8 16 4) = 3600 := by
     rw [CapriMini.Projected.card_coordinate]
