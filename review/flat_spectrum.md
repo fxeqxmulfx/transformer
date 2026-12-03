@@ -7682,6 +7682,32 @@ be established at suitable reachable weights.
 [Lean reflected windows](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindow.lean)
 [Lean simultaneous split-based descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindowSteering.lean)
 
+#### Exact inward recovery from a reflected phase sum
+
+After scale restoration, reparameterize the displacement by the
+square of the reciprocal scale. This gives a weight curve with a
+right tangent. The derivative of the exact nuclear excess along
+this curve uses the tight full and observed dual faces. The
+same curve tests the observed error and every held-out logit gap
+with zero slack, or the active affine supports on the phase and
+principal probes. The signed comparison includes the zero answer.
+
+When these one-sided tests point inward, a nearby point on the
+curve meets all the strict inequalities together. That point is
+in the reached closure, so the open recovery region contains an
+exact finite checkpoint of the same seed. A positive geometric
+tail keeps its limit inside the region.
+
+For `n` repetitions of a phase list with moment sum `M`, the
+restored tangent is `(2n M + M_final)/epsilonAdam`. Multiplying
+the tangent by `epsilonAdam/(2n)` changes the positive time scale
+and gives `M + M_final/(2n)`. Thus a phase sum inside an open
+neighborhood of inward directions suffices. Suitable regular
+reachable base points and such inward sums remain to be proved
+for the exact seeds.
+[Lean reflected reachability](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedReachability.lean)
+[Lean exact reflected continuation](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedExactRecovery.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward

@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionNativeEpochMean
-public import Transformer.Rotate90.CapriMicro.DivisionReflectedWindow
+public import Transformer.Rotate90.CapriMicro.DivisionReflectedReachability
 
 /-!
 # Joint descent from a finite reflected phase window
@@ -37,42 +37,11 @@ theorem divisionReached_line_decreases_scores_of_reflected_window {seed : UInt32
     (hdown : ∀ j, D j (divisionReflectedWindowDirection w p batch phases final) < 0) :
     ∃ z : Weights 8 16 4, (∀ j, score j z < score j w) ∧
       ∀ c : ℝ, c • z ∈ closure (divisionReachedWeights seed prefixRate anchor) := by
-  let R := {v : Weights 8 16 4 | divisionBatchNonzeroPreactivations v (List.finRange 9312)}
-  let K := closure (divisionReachedWeights seed prefixRate anchor)
-  let x (word : List ℕ) (δ : ℝ) := divisionReflectedWindow w p batch δ word
-  have hgrad (v : Weights 8 16 4) (hv : v ∈ R) (b : List (Fin 9312)) :
-      ContinuousAt (fun u => divisionBatchGradient CapriMini.epsilon u b) v :=
-    continuousAt_divisionBatchGradient b (fun slot _ => hv slot (List.mem_finRange slot))
-  have hzero (t i) := continuousAt_divisionBatchGradient_zeroEpsilon (batch t) (fun slot _ => hreg slot) i
-  have hδ : Tendsto (fun δ : ℝ => δ) (𝓝[>] (0 : ℝ)) (𝓝 0) := nhdsWithin_le_nhds
-  have hpos : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < δ := self_mem_nhdsWithin
-  have hgate (word : List ℕ) : ∀ᶠ δ in 𝓝[>] (0 : ℝ), x word δ ∈ R := by
-    have h := eventually_divisionNativeNonzeroGates_of_normalized hδ hpos
-      (tendsto_divisionReflectedWindow_normalized w p batch word hzero) hreg
-    filter_upwards [hpos, h] with δ hδpos hR
-    rw [smul_smul, inv_mul_cancel₀ hδpos.ne', one_smul] at hR
-    exact hR
-  have hreach (word : List ℕ) : ∀ᶠ δ in 𝓝[>] (0 : ℝ), x word δ ∈ K ∧ -x word δ ∈ K := by
-    induction word with
-    | nil =>
-      exact Eventually.of_forall fun δ => ⟨hline δ⁻¹,
-        by simpa only [x, divisionReflectedWindow, neg_smul] using (hline (-δ⁻¹))⟩
-    | cons phase rest ih =>
-      filter_upwards [hgate rest, ih] with δ hR hK
-      have hneg : -x rest δ ∈ R := (divisionBatchNonzeroPreactivations_neg_iff _ _).2 hR
-      have hstep := closure_divisionReachedWeights_frozen_step href hp hperiod hbatch
-        isOpen_divisionNativeNonzeroGates hgrad hR hK.1 phase (by norm_num : (0 : ℝ) < 200)
-      have hstepNeg := closure_divisionReachedWeights_frozen_step href hp hperiod hbatch
-        isOpen_divisionNativeNonzeroGates hgrad hneg hK.2 phase (by norm_num : (0 : ℝ) < 200)
-      exact ⟨by simpa only [x, divisionReflectedWindow, divisionFrozenPhaseStep_neg] using hstepNeg,
-        by simpa only [x, divisionReflectedWindow, neg_neg] using hstep⟩
-  have hready : ∀ᶠ δ in 𝓝[>] (0 : ℝ), 0 < 100 * δ ∧ x phases δ ∈ R ∧ x phases δ ∈ K := by
-    filter_upwards [hpos, hgate phases, hreach phases] with δ hδpos hR hK
-    exact ⟨by positivity, hR, hK.1⟩
-  exact divisionReached_line_decreases_scores_of_rescaled_curve href hp hperiod hbatch
-    isOpen_divisionNativeNonzeroGates hgrad (fun slot => (hreg slot).1)
-    final hready (by norm_num : (0 : ℝ) < 100)
-    (tendsto_divisionReflectedWindow_restored w p batch phases final hzero) hscore hdown
+  apply divisionReached_line_mem_of_reflected_window (S := {z | ∀ j, score j z < score j w})
+    href hp hperiod hbatch hline phases final hreg 1 one_pos
+  intro curve h0 hder
+  rw [one_smul] at hder
+  exact eventually_scores_lt_of_right_tangent h0 hder hscore hdown
 
 private theorem exists_reflected_repetitions {I : Type*} [Finite I]
     (w : Weights 8 16 4) (p : ℕ) (batch : ℕ → List (Fin 9312)) (phases : List ℕ) (final : ℕ)
