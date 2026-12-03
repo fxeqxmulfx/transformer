@@ -1,7 +1,7 @@
 module
 
 public import Transformer.Rotate90.CapriMicro.DivisionAffineLogitSums
-public import Transformer.Rotate90.CapriMicro.DivisionZeroLogitSums
+public import Transformer.Rotate90.CapriMicro.DivisionZeroEdgeOdds
 
 /-!
 # Logit inequalities for signed division recovery
@@ -104,6 +104,37 @@ theorem division_affineRecovery_iff_logit_sums (χ : MulChar (ZMod 97) ℂ)
   · rename_i hc
     exact forall_congr' fun j => (divisionCoordinateExponentialSum_lt_one_iff χ w cell hc j).symm
 
+/-- The exact relative-logit test lets each zero comparison use its own edge. -/
+theorem division_affineRecovery_iff_edgeLogitSums (χ : MulChar (ZMod 97) ℂ)
+    (hχ : Function.Injective χ)
+    (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) :
+    HasDivisionAffineRecovery χ observed w ↔
+      ∀ cell ∉ observed, let correct := division97Label cell.1 (divisionDenominator cell.2)
+        let z := CapriNorm.logits w cell.1 (divisionDenominator cell.2)
+        if correct = 0 then
+          divisionZeroRelativeMass z < 1 ∨ ∀ wrong : Token, wrong ≠ 0 →
+            ∃ edge : Token, edge ≠ 0 ∧ ∃ f : Bool,
+              divisionZeroEdgeOddsSum χ edge f z < divisionPhaseEdgeDeficit χ edge f wrong
+        else ∀ j, divisionCoordinateExponentialSum χ correct j z < 1 := by
+  classical
+  rw [division_affineRecovery_iff_phase_coordinates χ hfive]
+  apply forall_congr'
+  intro cell
+  apply imp_congr_right
+  intro _
+  dsimp only
+  split
+  · rename_i hzero
+    have h := forall_congr' fun wrong : Token => imp_congr_right fun hw : wrong ≠ 0 =>
+      division_zero_avoids_hull_iff_edgeOdds χ hχ hfive w cell hw
+    rw [hzero, h]
+    by_cases hm : divisionZeroRelativeMass (CapriNorm.logits w cell.1 (divisionDenominator cell.2)) < 1
+    · simp only [hm, true_or, implies_true]
+    · simp only [hm, false_or]
+  · rename_i hc
+    exact forall_congr' fun j => (divisionCoordinateExponentialSum_lt_one_iff χ w cell hc j).symm
+
 /-- A signed certificate from `review/flat_spectrum.md` persists between
 two native states when every held-out correct-minus-wrong logit gap
 increases or stays fixed. The same affine functions work at both states.
@@ -161,5 +192,9 @@ example (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
 example (χ : MulChar (ZMod 97) ℂ)
     (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I)) (w : Weights 8 16 4) :=
   division_affineRecovery_iff_logit_sums χ hfive univ w
+
+example (χ : MulChar (ZMod 97) ℂ) (hχ : Function.Injective χ)
+    (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I)) (w : Weights 8 16 4) :=
+  division_affineRecovery_iff_edgeLogitSums χ hχ hfive univ w
 
 end Transformer.Rotate90.CapriMicro

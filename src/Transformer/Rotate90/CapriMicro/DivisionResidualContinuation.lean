@@ -52,19 +52,12 @@ theorem divisionResidualSpectralUpper_le_frobenius (χ : MulChar (ZMod 97) ℂ)
         divisionResidualPhaseUpper χ first eps w (a, b)))
   · exact sum_le_sum fun b _ => division_residualAlignmentUpper_le_distance χ first eps w (r b, b)
 
-/-- The spectral bound and the signed upper tests after a forward prefix
-suffice for the strict recovery region at this epsilon. -/
-theorem divisionStrictRecoveryLogitRegion_of_residualUpper (χ : MulChar (ZMod 97) ℂ)
-    (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
+private theorem divisionStrictSpectralFeatureBounds_of_residualUpper (χ : MulChar (ZMod 97) ℂ)
     (w : Weights 8 16 4) (first : ℕ) {eps : ℝ} (heps : 0 < eps)
     (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token)
     (hrow : ∀ b, r b ≠ 0) (hseen : ∀ b, (r b, b) ∈ observed)
-    (hphase : divisionResidualSpectralUpper χ first eps w r < 1)
-    (hsigned : ∀ cell ∉ observed, let b := divisionDenominator cell.2
-      let y := division97Label cell.1 b
-      if y = 0 then divisionResidualOddsUpper first eps w cell.1 b y (fun _ => 1) < 1
-      else ∀ j, divisionResidualOddsUpper first eps w cell.1 b y (divisionCoordinateOddsWeight χ y j) < 1) :
-    divisionLogitTable eps w ∈ divisionStrictRecoveryLogitRegion χ observed := by
+    (hphase : divisionResidualSpectralUpper χ first eps w r < 1) :
+    divisionFeatureOfLogits χ (divisionLogitTable eps w) ∈ divisionStrictSpectralFeatureBounds observed χ := by
   let v : Weights 8 16 4 := fun i => Real.sqrt (CapriMini.epsilon / eps) * w i
   have hz : capriLogits eps w = CapriNorm.logits v := capriLogits_eq_native_scale heps w
   have ht : divisionLogitTable eps w = fun a b => CapriNorm.logits v a (divisionDenominator b) :=
@@ -78,8 +71,6 @@ theorem divisionStrictRecoveryLogitRegion_of_residualUpper (χ : MulChar (ZMod 9
       (fun _ _ => norm_nonneg _)).2
     rw [hz] at h
     exact h
-  refine ⟨?_, division_affineLogitRecovery_of_residualOddsUpper χ hfive w first heps observed hsigned⟩
-  change divisionFeatureOfLogits χ (divisionLogitTable eps w) ∈ divisionStrictSpectralFeatureBounds observed χ
   apply divisionStrictSpectralFeatureBounds_of_columns χ observed r hrow hseen _
     (fun a b => divisionResidualPhaseUpper χ first eps w (a, b))
     (fun b => divisionResidualAlignmentUpper χ first eps w (r b, b))
@@ -88,6 +79,22 @@ theorem divisionStrictRecoveryLogitRegion_of_residualUpper (χ : MulChar (ZMod 9
     exact (divisionFeature_error_le_phaseExponential χ v (a, b)).trans (hE (a, b))
   · exact fun b => division_residualAlignment_le_upper χ first heps w (r b, b) (hrow b)
   · exact hphase
+
+/-- The spectral bound and the signed upper tests after a forward prefix
+suffice for the strict recovery region at this epsilon. -/
+theorem divisionStrictRecoveryLogitRegion_of_residualUpper (χ : MulChar (ZMod 97) ℂ)
+    (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
+    (w : Weights 8 16 4) (first : ℕ) {eps : ℝ} (heps : 0 < eps)
+    (observed : Finset (Token × Fin 96)) (r : Fin 96 ↪ Token)
+    (hrow : ∀ b, r b ≠ 0) (hseen : ∀ b, (r b, b) ∈ observed)
+    (hphase : divisionResidualSpectralUpper χ first eps w r < 1)
+    (hsigned : ∀ cell ∉ observed, let b := divisionDenominator cell.2
+      let y := division97Label cell.1 b
+      if y = 0 then divisionResidualOddsUpper first eps w cell.1 b y (fun _ => 1) < 1
+      else ∀ j, divisionResidualOddsUpper first eps w cell.1 b y (divisionCoordinateOddsWeight χ y j) < 1) :
+    divisionLogitTable eps w ∈ divisionStrictRecoveryLogitRegion χ observed :=
+  ⟨divisionStrictSpectralFeatureBounds_of_residualUpper χ w first heps observed r hrow hseen hphase,
+    division_affineLogitRecovery_of_residualOddsUpper χ hfive w first heps observed hsigned⟩
 
 /-- At a regular large-rate direction, a certificate from a forward
 prefix gives the two budgets, signed comparisons and a positive margin
@@ -116,5 +123,32 @@ theorem division_adamW_limit_of_residualUpper_checkpoint {seed : UInt32} {s : Di
       ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin :=
   division_adamW_limit_of_scaled_large_rate_checkpoint hs χ heps hreg
     (divisionStrictRecoveryLogitRegion_of_residualUpper χ hfive _ first heps _ r hrow hseen hphase hsigned)
+
+/-- At a regular direction of the exact checkpoint, the column bound
+and weighted edge comparisons give one native continuation limit
+with both spectral budgets and a positive signed margin. -/
+theorem division_adamW_limit_of_residualEdgeOddsUpper_checkpoint {seed : UInt32} {s : DivisionAdamWState}
+    (hs : divisionAdamWRun 2000 seed = some s) (χ : MulChar (ZMod 97) ℂ)
+    (hχ : Function.Injective χ)
+    (hfive : χ 5 = Complex.exp ((2 * Real.pi / 96 : ℝ) * Complex.I))
+    (first : ℕ) {eps : ℝ} (heps : 0 < eps)
+    (hreg : ∀ slot : Fin 9312, let (a, b) := Reference.operands slot
+      ZeroEpsilonRegular (divisionReciprocalRateWeights s.weights (divisionNativeDirection s 0) 0) a b)
+    (r : Fin 96 ↪ Token) (hrow : ∀ b, r b ≠ 0)
+    (hseen : ∀ b, (r b, b) ∈ divisionObserved s.table)
+    (hphase : divisionResidualSpectralUpper χ first eps
+      (divisionReciprocalRateWeights s.weights (divisionNativeDirection s 0) 0) r < 1)
+    (hsigned : HasDivisionResidualEdgeOddsUpper χ first eps
+      (divisionReciprocalRateWeights s.weights (divisionNativeDirection s 0) 0) (divisionObserved s.table)) :
+    ∃ (rate : ℕ → ℝ) (state : ℕ → DivisionAdamWState) (w : Weights 8 16 4),
+      (∀ t, 0 < rate t) ∧ Tendsto rate atTop (𝓝 0) ∧
+      (∀ t, divisionAdamWContinuation rate t seed = some (state t)) ∧
+      Tendsto (fun t => (state t).weights) atTop (𝓝 w) ∧
+      let observed := divisionObserved (state 0).table
+      w ∈ divisionStrictSpectralBounds observed χ ∧ HasDivisionAffineRecovery χ observed w ∧
+      ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin :=
+  division_adamW_limit_of_scaled_large_rate_checkpoint hs χ heps hreg
+    ⟨divisionStrictSpectralFeatureBounds_of_residualUpper χ _ first heps _ r hrow hseen hphase,
+      division_affineLogitRecovery_of_residualEdgeOddsUpper χ hχ hfive _ first heps _ hsigned⟩
 
 end Transformer.Rotate90.CapriMicro

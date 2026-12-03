@@ -87,7 +87,8 @@ private theorem divisionNonzeroPhaseHull_norm_le (χ : MulChar (ZMod 97) ℂ)
   change z ∈ Metric.closedBall (0 : ℂ) 1 at h
   rwa [Metric.mem_closedBall, dist_zero_right] at h
 
-private theorem divisionPhase_mem_baseHull (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
+/-- Every nonzero answer phase belongs to the phase hull. -/
+theorem divisionPhase_mem_baseHull (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     (divisionProbeCode χ q).1 ∈ divisionNonzeroPhaseHull χ := by
   change ((divisionProbeCode χ q).1, (1 : ℝ)) ∈
     convexHull ℝ (divisionProbeCode χ '' {q | q ≠ 0})
@@ -118,6 +119,16 @@ private theorem divisionNegPhase_mem_baseHull (χ : MulChar (ZMod 97) ℂ)
   rw [← hphase]
   exact divisionPhase_mem_baseHull χ ho
 
+/-- Opposite phases put zero in the phase hull of the injective character. -/
+theorem division_zero_mem_nonzeroPhaseHull (χ : MulChar (ZMod 97) ℂ)
+    (hχ : Function.Injective χ) : (0 : ℂ) ∈ divisionNonzeroPhaseHull χ := by
+  have hq : (1 : Token) ≠ 0 := by decide
+  have hmid := convex_divisionNonzeroPhaseHull χ (divisionPhase_mem_baseHull χ hq)
+    (divisionNegPhase_mem_baseHull χ hχ hq)
+    (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num : (0 : ℝ) ≤ 1 / 2)
+    (by norm_num : (1 / 2 : ℝ) + 1 / 2 = 1)
+  simpa only [smul_neg, add_neg_cancel] using hmid
+
 /-- On a zero-answer row with complete phase cancellation, the strict
 signed test permits nonzero mass exactly below two thirds. Source:
 `review/flat_spectrum.md`, *The closest phase on zero-answer rows*. -/
@@ -146,13 +157,8 @@ theorem division_zero_centered_avoids_hull_iff (χ : MulChar (ZMod 97) ℂ)
       have ha : 0 ≤ a := div_nonneg (sub_nonneg.mpr hM) hsecond.le
       have ha' : a ≤ 1 := (div_le_one₀ hsecond).mpr (by linarith)
       have haneg : -u ∈ divisionNonzeroPhaseHull χ := divisionNegPhase_mem_baseHull χ hχ hq
-      have huMem : u ∈ divisionNonzeroPhaseHull χ := divisionPhase_mem_baseHull χ hq
-      have h0 : (0 : ℂ) ∈ divisionNonzeroPhaseHull χ := by
-        have hmid := convex_divisionNonzeroPhaseHull χ huMem haneg
-          (by norm_num : (0 : ℝ) ≤ 1 / 2) (by norm_num : (0 : ℝ) ≤ 1 / 2)
-          (by norm_num : (1 / 2 : ℝ) + 1 / 2 = 1)
-        simpa only [smul_neg, add_neg_cancel] using hmid
-      have hmem := convex_divisionNonzeroPhaseHull χ haneg h0 ha (sub_nonneg.mpr ha')
+      have hmem := convex_divisionNonzeroPhaseHull χ haneg (division_zero_mem_nonzeroPhaseHull χ hχ)
+        ha (sub_nonneg.mpr ha')
         (by ring : a + (1 - a) = 1)
       refine ⟨by linarith, hM, a • (-u), by simpa only [smul_zero, add_zero] using hmem, ?_⟩
       have hm' : (2 * M - 1) * a = 1 - M := by
@@ -160,6 +166,13 @@ theorem division_zero_centered_avoids_hull_iff (χ : MulChar (ZMod 97) ℂ)
         exact div_mul_cancel₀ _ hsecond.ne'
       rw [smul_smul, hm', smul_neg, add_neg_cancel]
   exact (not_congr he).trans not_le
+
+example (χ : MulChar (ZMod 97) ℂ) :=
+  divisionPhase_mem_baseHull χ (q := 1) (by decide)
+
+example : ∃ χ : MulChar (ZMod 97) ℂ, (0 : ℂ) ∈ divisionNonzeroPhaseHull χ := by
+  obtain ⟨χ, hχ, _⟩ := exists_divisionCharacter
+  exact ⟨χ, division_zero_mem_nonzeroPhaseHull χ hχ⟩
 
 example (χ : MulChar (ZMod 97) ℂ) (x : ℂ × ℝ) (h : x.2 < 1 / 2) :
     ∃ wrong : Token, wrong ≠ 0 ∧ x ∉ comparisonHull (divisionProbeCode χ) 0 wrong := by

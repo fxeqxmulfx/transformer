@@ -7352,6 +7352,46 @@ spectral estimate by at most `exp(Δ)`.
 [Lean exact signed test](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryLogitSums.lean)
 [Lean spectral budgets](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseExponentialBounds.lean)
 
+#### Edge tests for zero answers
+
+Suppose a zero-answer row divides its wrong probability among phases
+that nearly cancel. The total wrong odds can exceed one while each
+wrong answer still loses to zero. The weighted phase tests can certify
+this case by measuring how far the row falls beyond one edge of the
+wrong answer's comparison polygon.
+
+Take adjacent phases `v` and `v′` and let `n = v + v′`. Projection
+onto `n` puts both endpoints at `h = 1 + cos(2π/96)`. Every other
+phase projects to at most `2 cos(2π/96) ≤ h`, since its alignment
+with each endpoint is at most `cos(2π/96)`. These edge inequalities
+also suffice for polygon membership. Rotate a most aligned vertex to
+one. Its two neighbor comparisons bound the angular sector of the
+point. Inside that sector, its edge inequality puts the point in the
+triangle with vertices zero, one and the neighbor on the same side.
+
+For an edge, assign class `q` the nonnegative deficit
+`d_q = h - Re(conj(n) χ(q))` for nonzero `q`. A wrong phase `u`
+blocks zero recovery when the total wrong odds `M` are at least one
+and the translated phase sum `Z - u` satisfies every edge of
+`(M - 1) P`. Expanding one failed edge gives
+`Σ_{q ≠ 0} d_q exp(z_q - z_0) < d_wrong`. Thus total wrong odds
+below one or a passing edge is an exact test for each zero-answer
+comparison.
+
+In a passing edge test, `d_wrong` is positive. On the probability
+probes, write `m` for the nonzero probability and `x` for the
+phase expectation. The affine score is
+`1 - m - (h m - Re(conj(n) x))/d_wrong`. Its value is one on
+the zero code, minus one on the wrong code, and nonpositive on
+every other code. Its sign on the native probes is the sign of the
+weighted odds test. A forward-prefix upper bound can therefore use
+these same nonnegative weights for either seed. The continuation
+criterion also requires the two spectral bounds and regularity of
+the seed's own direction.
+[Lean phase polygon](../src/Transformer/Rotate90/CapriMicro/DivisionPhasePolygon.lean)
+[Lean zero-answer tests and explicit support](../src/Transformer/Rotate90/CapriMicro/DivisionZeroEdgeOdds.lean)
+[Lean conditional native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at
