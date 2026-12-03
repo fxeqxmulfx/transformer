@@ -96,6 +96,9 @@ public import Transformer.Rotate90.CapriMicro.ResidualExponentialBounds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualOdds
 public import Transformer.Rotate90.CapriMicro.DivisionResidualRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionResidualContinuation
+public import Transformer.Rotate90.CapriMicro.SoftmaxRelativeThreshold
+public import Transformer.Rotate90.CapriMicro.DivisionResidualTraining
+public import Transformer.Rotate90.CapriMicro.DivisionSmallEpsilonTraining
 public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance

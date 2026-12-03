@@ -6862,6 +6862,44 @@ carries them to one native limit of that seed.
 [Lean bounds on the relative scores](../src/Transformer/Rotate90/CapriMicro/DivisionResidualOdds.lean)
 [Lean signed and spectral continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
 
+#### Testing the training budget from relative odds
+
+For a training answer `y`, choose a complex direction `u` of norm at
+most one. Project the phase difference from `χ(q)` to `χ(y)` onto
+`u` and call the projection `d_q`. Its expectation under softmax is a
+projection of the code error, so a positive lower bound on it is also
+a lower bound on the magnitude of that error. This applies to the zero
+numerator because its code is zero.
+
+To ask whether the projection is at least `t`, write the wrong odds as
+`R_q = exp(z_q-z_y)`. The correct code contributes zero to the projection
+and one to the relative partition function. Multiplying by that partition
+turns the question into `Σ (d_q-t) R_q ≥ t` over wrong classes. Split each
+shifted weight into its positive and negative parts. A lower bound on
+the positive sum and an upper bound on the negative sum then certify
+the threshold. This keeps the phase of each competing class in the
+test. With all four blocks included, choosing the direction of the
+actual error recovers the exact threshold on its magnitude.
+
+Add the squares of certified nonnegative thresholds on any observed
+subset. If their sum exceeds one, the training budget fails.
+[Lean projection thresholds and training budget](../src/Transformer/Rotate90/CapriMicro/DivisionResidualTraining.lean)
+
+#### A small-epsilon exclusion from the training budget
+
+At a regular zero-epsilon prefix, its logits and the two odds bounds
+vary continuously with epsilon. Each tilted mass in a Jensen lower
+bound is positive when at least one of its fixed weights is positive.
+With all weights zero, its contribution is identically zero.
+
+If fixed lower thresholds pass strictly at zero and their squared sum
+exceeds one, they still exclude the training budget on a positive
+interval above zero. Combined with the upper cutoff from the logit
+norm bound, this confines passing positive epsilons for that seed to
+a bounded interval away from zero. The exclusion uses the same split
+and the same large-rate direction throughout.
+[Lean exclusion and seeded interval](../src/Transformer/Rotate90/CapriMicro/DivisionSmallEpsilonTraining.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
