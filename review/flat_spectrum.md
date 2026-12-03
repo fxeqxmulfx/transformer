@@ -6468,6 +6468,32 @@ cycle Jacobian. Its bounds on the weights of either seed still need
 to be established.
 [Lean smoothness and native Jacobian](../src/Transformer/Rotate90/CapriMicro/DivisionBatchJacobian.lean)
 
+#### The cycle Jacobian at zero variance
+
+Can the signed row bounds be checked at a candidate and extended to
+its neighborhood? The derivative uses a term with `√v` in the
+denominator. At zero variance it matters how fast the derivative of
+`v` tends to zero.
+
+For each batch in a period, write `bₖ` for its positive second-moment
+weight and `gₖ` for its gradient in the coordinate being studied.
+Then `bₖ gₖ² ≤ v`, so `√bₖ |gₖ| ≤ √v`. The derivative of the
+variance is the sum of `2 bₖ gₖ Dgₖ`. Its norm is at most
+`2 √v ∑ₖ √bₖ ‖Dgₖ‖`. Cancelling the square-root factor gives the
+denominator correction a bound of
+`|m| ∑ₖ √bₖ ‖Dgₖ‖ / ε²`. When all the gradients vanish at a
+candidate, `m` tends to zero and the sum remains bounded. This proves
+continuity of the exact derivative even at a zero variance.
+
+Each native minibatch gradient and its derivative are continuous
+at nonzero realized gates. Thus the weighted cycle Jacobian is
+continuous there. Strict signed row bounds at a candidate hold with
+the same weak bounds on some closed ball. Applying the mean-value
+inequality then gives the pairwise contraction estimate on that
+ball. The size of the balance defect and the distance of the
+reached checkpoint still have to fit inside that ball.
+[Lean continuity and extension of strict signed rows](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobianContinuity.lean)
+
 #### A fixed point near an approximate balance
 
 How close does a candidate need to be to an exact cycle balance? Let
