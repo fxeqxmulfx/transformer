@@ -6804,6 +6804,35 @@ direction for each seed.
 [Lean limits while the weights are large](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedBuffers.lean)
 [Lean continuation at the selected scale](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedReachability.lean)
 
+#### An upper cutoff on the effective RMS epsilon
+
+Take the same candidate weights and increase the RMS epsilon used in
+the forward pass. Each tied embedding row then has Euclidean norm at
+most its raw norm divided by the square root of epsilon. The residual
+writes also shrink by this factor. The input to each Down matrix has
+norm at most the square root of the FFN width, and its output passes
+through a second RMS normalization. The tied readout multiplies two
+vectors whose bounds each contain an inverse square root.
+
+Let `E` be the largest raw embedding row norm and `D` the sum of the
+Frobenius norms of the Down matrices. If `g` is the residual gain and
+`H` the FFN width, every absolute logit is at most `C/epsilon`, where
+`C = E(2E + g sqrt(H) D)`. This coefficient depends on the weights
+along the chosen ray.
+
+Each exact split has at least 32 observed nonzero answers in each of
+its 96 denominator columns. The training code budget on these entries
+forces `epsilon * log(3072) ≤ 4C`. On a held-out nonzero answer the
+signed certificate requires a phase-weighted logit contrast greater
+than ten. The contrast is at most `2C/epsilon`, so the signed test
+requires `epsilon < C/5`. Each exact split has a held-out nonzero
+answer because its observed half cannot cover all 9,216 nonzero cells.
+These bounds apply to the positive epsilon test on either seed’s
+large-rate direction. They depend on the supplied weights and the
+verified split properties.
+[Lean bound on the logits](../src/Transformer/Rotate90/CapriMicro/EffectiveEpsilonBounds.lean)
+[Lean cutoffs on the two exact splits](../src/Transformer/Rotate90/CapriMicro/DivisionSeedEpsilonCutoff.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

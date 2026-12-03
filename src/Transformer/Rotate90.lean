@@ -89,6 +89,9 @@ public import Transformer.Rotate90.CapriMicro.DivisionPairedRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedWeights
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedBuffers
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedReachability
+public import Transformer.Rotate90.CapriMicro.EffectiveEpsilonBounds
+public import Transformer.Rotate90.CapriMicro.DivisionEffectiveEpsilonCutoff
+public import Transformer.Rotate90.CapriMicro.DivisionSeedEpsilonCutoff
 public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance

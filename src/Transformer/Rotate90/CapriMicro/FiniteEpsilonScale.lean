@@ -84,6 +84,16 @@ theorem capriLogits_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)
     show firstTwelveSites.logits = false from rfl,
     show firstTwelveSites.finalState = false from rfl, normAt_false]
 
+/-- A positive RMS epsilon on fixed weights is equivalent to the native
+forward pass at the corresponding positive uniform weight scale. -/
+theorem capriLogits_eq_native_scale {eps : ℝ} (heps : 0 < eps) (w : Weights pairs ffnWidth depth) :
+    capriLogits eps w = CapriNorm.logits (fun i => Real.sqrt (CapriMini.epsilon / eps) * w i) := by
+  have hn : 0 < CapriMini.epsilon := by norm_num [CapriMini.epsilon]
+  rw [← capriLogits_epsilon, capriLogits_uniformScale (Real.sqrt_pos.2 (div_pos hn heps)),
+    Real.sq_sqrt (div_nonneg hn.le heps.le)]
+  congr 1
+  field_simp [hn.ne', heps.ne']
+
 example (w : Weights 8 16 4) :
     capriLogits (1 / 100000) (fun j => 2 * w j) = capriLogits (1 / 400000) w := by
   rw [capriLogits_uniformScale two_pos]

@@ -122,14 +122,10 @@ theorem division_adamW_limit_of_scaled_large_rate_checkpoint
     continuous_divisionLogitTable_native
   let v := divisionReciprocalRateWeights s.weights (divisionNativeDirection s 0) 0
   let κ := Real.sqrt (CapriMini.epsilon / eps)
-  have hκ : 0 < κ := Real.sqrt_pos.2 (div_pos CapriNorm.epsilon_pos heps)
   have hscale : divisionLogitTable CapriMini.epsilon (fun i => κ * v i) = divisionLogitTable eps v := by
     funext a b
     unfold divisionLogitTable
-    rw [capriLogits_uniformScale hκ, show CapriMini.epsilon / κ ^ 2 = eps by
-      dsimp only [κ]
-      rw [Real.sq_sqrt (div_nonneg CapriNorm.epsilon_pos.le heps.le)]
-      field_simp [CapriNorm.epsilon_pos.ne', heps.ne']]
+    rw [capriLogits_epsilon, capriLogits_eq_native_scale heps v]
   have hgood : (fun i => κ * v i) ∈ S := by
     change divisionLogitTable CapriMini.epsilon (fun i => κ * v i) ∈
       divisionStrictRecoveryLogitRegion χ observed
