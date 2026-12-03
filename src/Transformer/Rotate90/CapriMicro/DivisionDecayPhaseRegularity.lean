@@ -133,6 +133,64 @@ theorem divisionReached_line_decreases_score_of_regular_decay_window {seed : UIn
   exact divisionReached_line_decreases_score_of_decay_window href hp hperiod hbatch isOpen_divisionNativeNonzeroGates
     hgrad hline first second hregular (fun slot => (hreg slot).1) hzero hscore hdown
 
+/-- Every scale of the restored direction is in the same native reached
+closure when the input curves are reached lines and the restored
+direction tends to the regular base. -/
+theorem eventually_divisionReached_line_of_decay_window {T : Type*} {l : Filter T}
+    {seed : UInt32} {prefixRate referenceRate : ℕ → ℝ} {anchor : ℕ} {reference : ℕ → DivisionAdamWState}
+    (href : ∀ t, divisionAdamWContinuation referenceRate t seed = some (reference t))
+    {p : ℕ} (hp : 0 < p) {batch : ℕ → List (Fin 9312)} (hperiod : Function.Periodic batch p)
+    (hbatch : (fun t => (divisionContinuationSample (reference t) t).2) =ᶠ[atTop] batch)
+    {u : T → Weights 8 16 4} {w : Weights 8 16 4} (hu : Tendsto u l (𝓝 w))
+    (hline : ∀ᶠ t in l, ∀ c : ℝ, c • u t ∈ closure (divisionReachedWeights seed prefixRate anchor))
+    (hreg : ∀ slot : Fin 9312, let (x, y) := Reference.operands slot
+      ZeroEpsilonRegular w x y ∧ ZeroEpsilonRowNonzeroGates w x y)
+    {δ : T → ℝ} (hδ : Tendsto δ l (𝓝 0)) (hpos : ∀ᶠ t in l, 0 < δ t)
+    (first second : ℕ) {a : ℝ} (ha : a ∈ Ioo (0 : ℝ) 1) (n : ℕ)
+    (hout : Tendsto (fun t => divisionRescaledPhaseWindow (u t) p batch first second a (δ t) n) l (𝓝 w)) :
+    ∀ᶠ t in l, ∀ c : ℝ, c • divisionRescaledPhaseWindow (u t) p batch first second a (δ t) n ∈
+      closure (divisionReachedWeights seed prefixRate anchor) := by
+  let R := {v : Weights 8 16 4 | divisionBatchNonzeroPreactivations v (List.finRange 9312)}
+  let win (t : T) := divisionDecayPhaseWindow (u t) p batch first a (δ t)
+  have hgrad (v : Weights 8 16 4) (hv : v ∈ R) (b : List (Fin 9312)) :
+      ContinuousAt (fun x => divisionBatchGradient CapriMini.epsilon x b) v :=
+    continuousAt_divisionBatchGradient b (fun slot _ => hv slot (List.mem_finRange slot))
+  have hzero (t i) := continuousAt_divisionBatchGradient_zeroEpsilon (batch t) (fun slot _ => hreg slot) i
+  have hregular : ∀ᶠ t in l, ∀ k ∈ Finset.range (n + 1), win t k ∈ R := by
+    apply (eventually_all_finset _).mpr
+    intro k _
+    have hc : Tendsto (fun t => δ t / a ^ k) l (𝓝 0) := by
+      simpa only [zero_div] using hδ.div_const (a ^ k)
+    have hc' := hpos.mono fun _ ht => div_pos ht (pow_pos ha.1 k)
+    have hnorm := tendsto_divisionDecayPhaseWindow_normalized_of_base hu hδ hpos p batch first ha.1 hzero k
+    filter_upwards [hc', eventually_divisionNativeNonzeroGates_of_normalized hc hc' hnorm hreg] with t ht h
+    rw [smul_smul, inv_mul_cancel₀ ht.ne', one_smul] at h
+    exact h
+  have hend := hout.eventually_mem (isOpen_divisionRegularDirection.mem_nhds fun slot => (hreg slot).1)
+  filter_upwards [hline, hpos, hregular, hend] with t hlinet ht hregular hregt
+  have hready (k : ℕ) (hk : k ≤ n) : win t k ∈ closure (divisionReachedWeights seed prefixRate anchor) := by
+    induction k with
+    | zero => exact hlinet (δ t)⁻¹
+    | succ k ih =>
+      have hk' : k ≤ n := Nat.le_of_succ_le hk
+      exact closure_divisionReachedWeights_frozen_step href hp hperiod hbatch isOpen_divisionNativeNonzeroGates
+        hgrad (hregular k (Finset.mem_range_succ_iff.mpr hk')) (ih hk') first (by have := ha.2; positivity)
+  let scale := 100 * (δ t / a ^ n)
+  have hscale : 0 < scale := by dsimp [scale]; have := ha.1; positivity
+  have hd :
+      scale⁻¹ • divisionRescaledPhaseWindow (u t) p batch first second a (δ t) n =
+        win t n - divisionFrozenPhaseStep (win t n) p batch second 1 := by
+    rw [divisionRescaledPhaseWindow]
+    change scale⁻¹ • (scale • _) = _
+    rw [smul_smul, inv_mul_cancel₀ hscale.ne', one_smul]
+  have hregdir (slot : Fin 9312) := hd ▸ zeroEpsilonRegular_smul (inv_pos.mpr hscale) (hregt slot)
+  intro c
+  change c • (scale • _) ∈ _
+  rw [smul_smul]
+  exact closure_divisionReachedWeights_smul_frozen_direction href hp hperiod hbatch
+    isOpen_divisionNativeNonzeroGates hgrad (hregular n (Finset.mem_range_succ_iff.mpr le_rfl))
+    (hready n le_rfl) second (c * scale) hregdir
+
 example (w : Weights 8 16 4) (i : Coordinate 8 16 4) :
     ContinuousAt (fun z : ℝ × Weights 8 16 4 => divisionBatchGradient z.1 z.2 [] i) (0, w) :=
   continuousAt_divisionBatchGradient_zeroEpsilon [] (fun _ h => (List.not_mem_nil h).elim) i

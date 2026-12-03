@@ -105,11 +105,13 @@ public import Transformer.Rotate90.CapriMicro.DivisionFiniteRays
 public import Transformer.Rotate90.CapriMicro.DivisionLargeScaleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseRegularity
+public import Transformer.Rotate90.CapriMicro.DivisionDecayWindowMixture
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedPhase
 public import Transformer.Rotate90.CapriMicro.DivisionNativeEpochMean
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingMeanDescent
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedWindowSteering
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedExactRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionTrainingGradientTangent
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedSumRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedPhaseRows
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedNativeWindows

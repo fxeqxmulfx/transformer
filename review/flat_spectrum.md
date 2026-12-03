@@ -7602,6 +7602,25 @@ comparison and passing-region reachability to establish for the two seeds.
 [Lean window expansion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseWindow.lean)
 [Lean factor-two descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseSteering.lean)
 
+#### Composing restored decay windows
+
+Take the weights after a restored window as the starting point
+for another. Their dependence on the small step parameter changes
+the starting point, so the second expansion measures its
+displacement relative to that moving base. Both base points tend
+to the same weights. Continuity of the zero-epsilon batch gradients
+makes the leading displacement of each window the same as if it
+had started at the common base. The two displacements add.
+
+Giving one window a nonnegative coefficient multiplies its
+displacement by that coefficient. Repeating this construction
+gives a single curve whose right tangent is the weighted sum of
+the signed phase differences. At every sufficiently small positive
+parameter, the curve generates a reachable line for the original
+sampler. Each window transfers through the native continuation
+with the same split, moment buffers, clock and decay.
+[Lean composition](../src/Transformer/Rotate90/CapriMicro/DivisionDecayWindowMixture.lean)
+
 #### A reflected phase before restoring scale
 
 The signed line through `w` also contains the negative large-weight
@@ -7684,6 +7703,28 @@ batches or enumerating the sampler period. The sign or the
 vanishing conditions still need analysis for the candidate
 weights of the two seeds.
 [Lean native training-mean descent](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingMeanDescent.lean)
+
+#### Realizing one epoch's training gradient
+
+Let `M_in` be the first moment before a complete epoch on the
+periodic tail. The weighted mean of its ten first moments
+`M_j`, using the positive rate shares `a_j`, is
+`(97/193) G + (96/193) M_in`, where `G` is the ordinary
+gradient on the fixed training split. The rate shares sum to
+one. Subtract `(96/193) M_in` inside each term and multiply
+by `193/97` to obtain exactly `G`.
+
+The incoming coefficient `96/193` is just below one half,
+so a finite decay window can realize it exactly. Use a window
+from the incoming phase to each of the ten batch phases.
+Compose the windows with the positive rate shares to get one
+curve with right tangent `G`. This works for any complete
+tail epoch of either seed. It gives a continuation criterion
+that can evaluate both exact spectral budgets and the held-out
+conditions in the same direction. A reachable base and the
+inward inequalities on that gradient remain to be proved for
+the two seeds.
+[Lean full-gradient tangent and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingGradientTangent.lean)
 
 #### Combining reflected phases for simultaneous descent
 

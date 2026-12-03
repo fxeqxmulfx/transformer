@@ -46,6 +46,24 @@ theorem tendsto_divisionFrozenCycleDirection_div_scale {X : Type*} {l : Filter X
   rw [divisionBatchGradient_uniformScale (inv_pos.mpr hx), inv_pow, div_inv_eq_mul, div_inv_eq_mul]
   field_simp
 
+/-- When normalized weights converge and the zero-epsilon batch gradients
+are continuous there, the divided native direction has the frozen first
+moment as its large-scale limit. -/
+theorem tendsto_divisionFrozenCycleDirection_div_scale_of_normalized {T : Type*} {l : Filter T}
+    {c : T → ℝ} (hc : Tendsto c l (𝓝 0)) (hc' : ∀ᶠ t in l, 0 < c t)
+    {x : T → Weights 8 16 4} {w : Weights 8 16 4}
+    (hx : Tendsto (fun t => c t • x t) l (𝓝 w)) {batch : ℕ → List (Fin 9312)}
+    (hzero : ∀ t i, ContinuousAt (fun z : ℝ × Weights 8 16 4 =>
+      divisionBatchGradient z.1 z.2 (batch t) i) (0, w)) (p phase : ℕ) (i : Coordinate 8 16 4) :
+    Tendsto (fun t => divisionFrozenCycleDirection (x t) p batch i phase / c t) l
+      (𝓝 (divisionZeroEpsilonPhaseMoment w p batch phase i / (1 / 100000000))) := by
+  have heps : Tendsto (fun t => CapriMini.epsilon * c t ^ 2) l (𝓝 0) := by
+    simpa only [zero_pow (by decide : (2 : ℕ) ≠ 0), mul_zero] using (hc.pow 2).const_mul CapriMini.epsilon
+  have hg (t i) := (hzero t i).tendsto.comp (heps.prodMk_nhds hx)
+  apply (tendsto_divisionFrozenCycleDirection_div_scale hc hc' hg p phase i).congr'
+  filter_upwards [hc'] with t ht
+  rw [smul_smul, inv_mul_cancel₀ ht.ne', one_smul]
+
 /-- A rate of 50 halves the existing decoupled weight contribution at
 weights enlarged by the reciprocal scale. -/
 noncomputable def divisionHalfRateWeights (w : Weights 8 16 4) (p : ℕ)

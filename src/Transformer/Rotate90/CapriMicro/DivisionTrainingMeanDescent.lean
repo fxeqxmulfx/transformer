@@ -21,7 +21,7 @@ open scoped Topology
 
 /-- The exact sample-weighted scalar batch means recover the fixed
 training mean in each epoch of the native continuation. -/
-private theorem divisionContinuation_weightedBatchMean_eq_training {seed : UInt32} {rate : ℕ → ℝ}
+theorem divisionContinuation_weightedBatchMean_eq_training {seed : UInt32} {rate : ℕ → ℝ}
     {state : ℕ → DivisionAdamWState} (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (state t))
     (f : Fin 9312 → ℝ) (epoch : ℕ) :
     let g (j : ℕ) := divisionBatchMean f
