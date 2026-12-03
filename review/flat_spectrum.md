@@ -7283,6 +7283,33 @@ comparison and passing-region reachability to establish for the two seeds.
 [Lean window expansion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseWindow.lean)
 [Lean factor-two descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseSteering.lean)
 
+#### Forward regularity for the large-weight windows
+
+At the normalized weights `w`, use zero RMS epsilon and check the forward
+pass on every division row. The tied embedding rows need positive mean
+square. Each block must be strictly inactive or have positive mean square
+at both FFN normalization sites. Finally, require every realized Up
+preactivation to be nonzero.
+
+In a strictly inactive block, the input cotangent passes through the skip
+and the two matrix cotangents are zero, even at zero RMS epsilon. In an
+active block, the positive denominators make the RMS pullbacks continuous.
+Each strict ReLU sign persists nearby, so its backward rule is continuous
+there too. Following the actual suffix of the stack gives continuity of
+the packed row gradient, including the contribution from all three uses
+of the tied embedding. Averaging the rows gives the batch gradient limit.
+
+For each fixed step in a finite decay window, the normalized weights tend
+to `w` and their effective RMS epsilon tends to zero. The preactivations
+at these normalized weights keep the same strict signs for sufficiently
+large native weights. Positive rescaling multiplies each preactivation
+by its weight scale. Thus the forward condition at `w` supplies both the
+zero-epsilon gradient limit and native gradient continuity throughout the
+window. The factor-two descent criterion still requires the seed-specific
+phase comparison and a reachable starting line.
+[Lean row gradient continuity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRowAdjoint.lean)
+[Lean native decay-window regularity](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseRegularity.lean)
+
 #### An upper cutoff on the effective RMS epsilon
 
 Take the same candidate weights and increase the RMS epsilon used in

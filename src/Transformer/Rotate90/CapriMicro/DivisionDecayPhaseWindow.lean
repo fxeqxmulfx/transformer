@@ -125,6 +125,20 @@ private theorem tendsto_decayPhaseWindow_displacement (w : Weights 8 16 4) (p : 
     rw [hlim] at h
     exact h.congr' (hpos.mono fun _ hδ' => (decayPhaseWindow_displacement_step w p batch first ha.ne' hδ'.ne' n i).symm)
 
+/-- At every finite step, undoing the leading geometric decay brings the
+large-scale weights back to the zero-epsilon base point in the limit. -/
+theorem tendsto_divisionDecayPhaseWindow_normalized (w : Weights 8 16 4) (p : ℕ)
+    (batch : ℕ → List (Fin 9312)) (first : ℕ) {a : ℝ} (ha : 0 < a)
+    (hzero : ∀ t i, ContinuousAt (fun z : ℝ × Weights 8 16 4 =>
+      divisionBatchGradient z.1 z.2 (batch t) i) (0, w)) (n : ℕ) :
+    Tendsto (fun δ => (δ / a ^ n) • divisionDecayPhaseWindow w p batch first a δ n)
+      (𝓝[>] (0 : ℝ)) (𝓝 w) := by
+  have hδ : Tendsto (fun δ : ℝ => δ) (𝓝[>] (0 : ℝ)) (𝓝 0) :=
+    continuous_id.continuousAt.continuousWithinAt
+  have hpos : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < δ := self_mem_nhdsWithin
+  exact tendsto_of_window_displacement (by simpa only [zero_div] using hδ.div_const (a ^ n))
+    (hpos.mono fun _ h => div_pos h (pow_pos ha _)) (tendsto_decayPhaseWindow_displacement w p batch first ha hzero n)
+
 /-- Several decay steps followed by scale selection give leading direction
 `(M_second - share M_first) / epsilonAdam`, where `share` approaches one half
 through sufficiently long windows with decay multiplier close to one. -/

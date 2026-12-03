@@ -27,18 +27,6 @@ variable {eps : α → ℝ} {w : α → Weights pairs ffnWidth depth}
 
 local notation "BoundedNear" f:arg => (f =O[𝓝 p] (fun _ : α => (1 : ℝ)))
 
-private theorem zeroEpsilonStackRegular_append (v : Weights pairs ffnWidth depth)
-    (first rest : List (Fin (depth : ℕ))) (x : Channel pairs → ℝ) :
-    ZeroEpsilonStackRegular v (first ++ rest) x ↔
-      ZeroEpsilonStackRegular v first x ∧
-        ZeroEpsilonStackRegular v rest ((first.map (CapriNorm.layer v)).foldl
-          (fun a b => projectedBlock 0 (residualGain depth) firstTwelveSites b a) x) := by
-  induction first generalizing x with
-  | nil => simp [ZeroEpsilonStackRegular]
-  | cons j first ih =>
-    simp only [List.cons_append, ZeroEpsilonStackRegular, List.map_cons, List.foldl_cons,
-      ih, and_assoc]
-
 private theorem boundedNear_zeroEpsilonStackInput (heps : ContinuousAt eps p) (hzero : eps p = 0)
     (hw : ContinuousAt w p) (indices : List (Fin (depth : ℕ))) {x u : α → Channel pairs → ℝ}
     (hx : ContinuousAt x p) (hu : ∀ i, BoundedNear (fun a => u a i))

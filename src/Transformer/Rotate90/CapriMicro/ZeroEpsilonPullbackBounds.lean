@@ -68,7 +68,9 @@ private theorem boundedNear_reluTangent {v u : α → ℝ} (hu : BoundedNear u) 
   unfold reluTangent
   split_ifs <;> simp only [le_rfl, norm_zero, norm_nonneg]
 
-private theorem inactivePullback {C H : Type*} [Fintype C] [Fintype H]
+/-- A strictly inactive ReLU block passes its input cotangent unchanged and
+has zero matrix cotangents, including at zero RMS epsilon. -/
+theorem blockPullback_of_strictly_inactive {C H : Type*} [Fintype C] [Fintype H]
     (eps gain : ℝ) (block : ProjectedLayer C H) (x u : C → ℝ)
     (h : ∀ j, dense block.up x j < 0) :
     CapriNorm.WithEpsilon.blockPullback eps gain block x u = ⟨u, 0, 0⟩ := by
@@ -110,7 +112,7 @@ theorem boundedNear_zeroEpsilonBlockPullback {eps : α → ℝ}
       eventually_all.mpr fun j => (continuousAt_pi.mp hpre j).eventually_lt_const (hinactive j)
     have hskip : ∀ᶠ a in 𝓝 p, CapriNorm.WithEpsilon.blockPullback (eps a) gain (block a)
         (x a) (u a) = ⟨u a, 0, 0⟩ :=
-      hnear.mono fun a h => inactivePullback _ _ _ _ _ h
+      hnear.mono fun a h => blockPullback_of_strictly_inactive _ _ _ _ _ h
     refine ⟨fun i => (hu i).congr' ?_ EventuallyEq.rfl,
       fun i j => (isBigO_const_one ℝ (0 : ℝ) (𝓝 p)).congr' ?_ EventuallyEq.rfl,
       fun j i => (isBigO_const_one ℝ (0 : ℝ) (𝓝 p)).congr' ?_ EventuallyEq.rfl⟩
