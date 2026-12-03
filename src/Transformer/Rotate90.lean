@@ -97,8 +97,10 @@ public import Transformer.Rotate90.CapriMicro.DivisionPairedRates
 public import Transformer.Rotate90.CapriMicro.DivisionPairedRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedWeights
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedBuffers
+public import Transformer.Rotate90.CapriMicro.DivisionExpandedExit
 public import Transformer.Rotate90.CapriMicro.DivisionExpandedReachability
 public import Transformer.Rotate90.CapriMicro.DivisionPhaseRays
+public import Transformer.Rotate90.CapriMicro.DivisionFiniteRays
 public import Transformer.Rotate90.CapriMicro.DivisionLargeScaleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseSteering
 public import Transformer.Rotate90.CapriMicro.DivisionDecayPhaseRegularity

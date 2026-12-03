@@ -7195,6 +7195,31 @@ direction for each seed.
 [Lean limits while the weights are large](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedBuffers.lean)
 [Lean continuation at the selected scale](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedReachability.lean)
 
+#### Retaining the buffers at a finite window exit
+
+Keep the window length `k` fixed. The near-cancellation step uses the
+gradient while the weights are still large, so that gradient tends to
+zero too. Let `M` and `V` be the buffers immediately after the launch
+update. At continuation index `n = anchor + 1 + k + 1`, the weights and
+both buffers jointly approach
+`(κv - 100d_k, 0.9^(k+1) M, 0.98^(k+1) V)`.
+The table, shuffle and completed clock at this index are the same for
+every choice of rates.
+
+At this limiting weight, take the gradient of the actual batch
+scheduled at `n` and insert it into these residual buffers with the
+clock at `n`. If that batch gradient is continuous at the limiting
+weight, the full next-update direction, including weight decay,
+approaches the direction computed from these values. If the resulting
+direction has regular zero-epsilon gates on all division rows, a
+second large update can use its signed multiples. When a multiple meets
+an open passing region, some finite choice of both launches followed by
+a positive decreasing tail has its limit in that region. The first
+window requires regularity only on the batches it actually uses.
+This criterion still requires a passing point for each seed.
+[Lean joint weight and buffer limit](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedExit.lean)
+[Lean second direction with the next scheduled batch](../src/Transformer/Rotate90/CapriMicro/DivisionFiniteRays.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint

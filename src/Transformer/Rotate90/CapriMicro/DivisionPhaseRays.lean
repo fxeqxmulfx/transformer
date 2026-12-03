@@ -58,7 +58,8 @@ theorem closure_divisionReachedWeights_frozen_step {seed : UInt32}
   exact ⟨next.weights, hUT hmem, nextRate, n + 1, next, by omega,
     fun t ht => (hprefix t (ht.trans_le hm)).trans (hpref t ht), fun t _ => hnextPos t, hnext, rfl⟩
 
-private theorem isOpen_divisionRegularDirection :
+/-- The finitely many strict zero-epsilon gate conditions persist in an open set. -/
+theorem isOpen_divisionRegularDirection :
     IsOpen {v : Weights 8 16 4 | ∀ slot : Fin 9312, let (a, b) := Reference.operands slot
       ZeroEpsilonRegular v a b} := by
   rw [show {v : Weights 8 16 4 | ∀ slot : Fin 9312, let (a, b) := Reference.operands slot

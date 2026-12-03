@@ -29,14 +29,17 @@ noncomputable def divisionExpandedDirectionLimit (base : DivisionAdamWState) (k 
 variable {seed : UInt32} {oldRate : ℕ → ℝ} {anchor : ℕ}
 variable {s : DivisionAdamWState} {path : ℝ → ℕ → DivisionAdamWState}
 
-private theorem divisionExpanded_buffers_tendsto
+/-- After a fixed expanded window the two raw moments approach their
+post-launch values multiplied by the native geometric forgetting factors. -/
+theorem divisionExpanded_buffers_tendsto
     (hs : divisionAdamWContinuation oldRate anchor seed = some s)
     (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
       some (path δ t))
-    (hreg : ∀ k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + k)) (anchor + 1 + k)).2,
+    (k : ℕ)
+    (hreg : ∀ j < k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2,
       let (a, b) := Reference.operands slot
       ZeroEpsilonRegular (divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0) a b)
-    (k : ℕ) (i : Coordinate 8 16 4) :
+    (i : Coordinate 8 16 4) :
     Tendsto (fun δ => ((path δ (anchor + 1 + k)).optimizer i).moment) (𝓝[>] (0 : ℝ))
       (𝓝 ((9 / 10 : ℝ) ^ k * ((path 0 (anchor + 1)).optimizer i).moment)) ∧
     Tendsto (fun δ => ((path δ (anchor + 1 + k)).optimizer i).variance) (𝓝[>] (0 : ℝ))
@@ -59,8 +62,8 @@ private theorem divisionExpanded_buffers_tendsto
     exact ⟨tendsto_const_nhds, tendsto_const_nhds⟩
   | succ k ih =>
     let t := anchor + 1 + k
-    have hg := divisionExpandedGradient_tendsto hs hpath k (hreg k) i
-    obtain ⟨hm, hv⟩ := ih
+    have hg := divisionExpandedGradient_tendsto hs hpath k (hreg k (Nat.lt_succ_self k)) i
+    obtain ⟨hm, hv⟩ := ih (fun j hj => hreg j (hj.trans (Nat.lt_succ_self k)))
     have hmoment := (hm.const_mul (9 / 10 : ℝ)).add (hg.const_mul (1 - 9 / 10 : ℝ))
     have hvariance := (hv.const_mul (98 / 100 : ℝ)).add ((hg.pow 2).const_mul (1 - 98 / 100 : ℝ))
     have hsucc (δ : ℝ) := divisionContinuation_optimizer (hpath δ) t i
@@ -82,14 +85,15 @@ theorem divisionExpandedDirection_tendsto
     (hs : divisionAdamWContinuation oldRate anchor seed = some s)
     (hpath : ∀ δ t, divisionAdamWContinuation (divisionExpandedRates oldRate anchor δ) t seed =
       some (path δ t))
-    (hreg : ∀ k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + k)) (anchor + 1 + k)).2,
+    (k : ℕ)
+    (hreg : ∀ j ≤ k, ∀ slot ∈ (divisionContinuationSample (path 0 (anchor + 1 + j)) (anchor + 1 + j)).2,
       let (a, b) := Reference.operands slot
       ZeroEpsilonRegular (divisionReciprocalRateWeights s.weights (divisionNativeDirection s anchor) 0) a b)
-    (k : ℕ) (i : Coordinate 8 16 4) :
+    (i : Coordinate 8 16 4) :
     Tendsto (fun δ => divisionNativeDirection (path δ (anchor + 1 + k)) (anchor + 1 + k) i)
       (𝓝[>] (0 : ℝ)) (𝓝 (divisionExpandedDirectionLimit (path 0 (anchor + 1)) k i)) := by
-  obtain ⟨hm, hv⟩ := divisionExpanded_buffers_tendsto hs hpath hreg k i
-  have hg := divisionExpandedGradient_tendsto hs hpath k (hreg k) i
+  obtain ⟨hm, hv⟩ := divisionExpanded_buffers_tendsto hs hpath k (fun j hj => hreg j hj.le) i
+  have hg := divisionExpandedGradient_tendsto hs hpath k (hreg k le_rfl) i
   apply (tendsto_divisionBufferDirection hm hv hg (((path 0 (anchor + 1)).optimizer i).clock + k)).congr'
   apply Eventually.of_forall
   intro δ

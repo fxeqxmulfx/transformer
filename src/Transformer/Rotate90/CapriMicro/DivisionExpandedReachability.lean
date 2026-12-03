@@ -1,6 +1,6 @@
 module
 
-public import Transformer.Rotate90.CapriMicro.DivisionExpandedBuffers
+public import Transformer.Rotate90.CapriMicro.DivisionExpandedExit
 public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 
 /-!
@@ -47,53 +47,16 @@ theorem divisionContinuation_limit_mem_of_scaled_large_direction
     simpa only [point, Pi.zero_apply, mul_zero, sub_zero] using
       (tendsto_const_nhds (x := κ * v i)).sub ((tendsto_pi_nhds.mp hd i).const_mul (100 : ℝ))
   obtain ⟨k, hk⟩ := (hline.eventually_mem (hS.mem_nhds hmem)).exists
-  let a (δ : ℝ) := δ / (99 / 100 : ℝ) ^ k
-  let cancel (δ : ℝ) := 100 * (1 + κ * a δ)
-  let n := anchor + 1 + k
-  let rates (δ : ℝ) (t : ℕ) := if t < n then divisionExpandedRates oldRate anchor δ t else cancel δ
+  let n := anchor + 1 + k + 1
+  let rates := divisionExpandedExitRates oldRate anchor k κ
   choose jump hjump using fun (δ : ℝ) t => divisionAdamWContinuation_total (rates δ) t seed
-  have hsame (δ : ℝ) : jump δ n = path δ n := by
-    apply Option.some.inj
-    exact (hjump δ n).symm.trans ((divisionAdamWContinuation_eq_of_rates n
-      (fun t ht => by simp only [rates, ht, ite_true]) seed).trans (hpath δ n))
-  have hcancel : Tendsto cancel (𝓝[>] (0 : ℝ)) (𝓝 100) := by
-    have h : Continuous cancel :=
-      continuous_const.mul (continuous_const.add ((continuous_id.div_const _).const_mul κ))
-    have hlim : Tendsto cancel (𝓝[>] (0 : ℝ)) (𝓝 (cancel 0)) :=
-      h.continuousAt.continuousWithinAt
-    simpa only [cancel, a, zero_div, mul_zero, add_zero, mul_one] using hlim
-  have hhit : Tendsto (fun δ => (jump δ (n + 1)).weights) (𝓝[>] (0 : ℝ)) (𝓝 (point k)) := by
-    apply tendsto_pi_nhds.mpr
-    intro i
-    have hv := tendsto_pi_nhds.mp (divisionExpandedWeights_tendsto hs hpath k) i
-    have hd' := divisionExpandedDirection_tendsto hs hpath (fun _ slot _ => hreg slot) k i
-    apply ((hv.const_mul κ).sub (hcancel.mul hd')).congr'
-    apply Eventually.of_forall
-    intro δ
-    have hr : rates δ n = cancel δ := by simp only [rates, Nat.lt_irrefl, ite_false]
-    change κ * divisionExpandedWeights path anchor k δ i -
-      cancel δ * divisionNativeDirection (path δ n) n i = (jump δ (n + 1)).weights i
-    rw [divisionAdamW_weight_succ (hjump δ), hsame, hr]
-    change κ * (-a δ * (path δ n).weights i) - cancel δ * divisionNativeDirection (path δ n) n i =
-      (1 - cancel δ / 100) * (path δ n).weights i - cancel δ * divisionNativeDirection (path δ n) n i
-    unfold cancel
-    ring
-  have hδ : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < δ := self_mem_nhdsWithin
-  have hpos : ∀ᶠ δ : ℝ in 𝓝[>] (0 : ℝ), 0 < cancel δ := hcancel.eventually_const_lt (by norm_num)
+  have hhit : Tendsto (fun δ => (jump δ n).weights) (𝓝[>] (0 : ℝ)) (𝓝 (point k)) :=
+    (divisionExpandedExit_tendsto hs hpath k κ hjump (fun _ _ slot _ => hreg slot)).1
   let _ : (𝓝[>] (0 : ℝ)).NeBot := nhdsWithin_Ioi_neBot le_rfl
-  obtain ⟨δ, htarget, hδpos, hcancelpos⟩ := ((hhit.eventually_mem (hS.mem_nhds hk)).and
-    (hδ.and hpos)).exists
-  have hprefix (t : ℕ) (ht : t < anchor) : rates δ t = oldRate t := by
-    simp [rates, divisionExpandedRates, ht, show t < n by dsimp [n]; omega]
-  have hrate (t : ℕ) : 0 < rates δ t := by
-    unfold rates divisionExpandedRates
-    split_ifs with ht ha he
-    · exact hpositive t ha
-    · exact inv_pos.mpr hδpos
-    · norm_num
-    · exact hcancelpos
+  obtain ⟨δ, htarget, hprefix, hrate⟩ := ((hhit.eventually_mem (hS.mem_nhds hk)).and
+    (divisionExpandedExitRates_eventually hpositive k κ)).exists
   obtain ⟨rate, state, w, hagree, hrun, _, _, hp, hzero, hlim, hw⟩ :=
-    division_adamW_limit_mem_of_reached_open hS (hjump δ (n + 1)) (fun t _ => hrate t) htarget
+    division_adamW_limit_mem_of_reached_open hS (hjump δ n) (fun t _ => hrate t) htarget
   exact ⟨rate, state, w, fun t ht => (hagree t (by dsimp [n]; omega)).trans (hprefix t ht),
     hp, hzero, hrun, hlim, hw⟩
 
