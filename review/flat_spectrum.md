@@ -6865,6 +6865,49 @@ criterion on the two probes at any proposed limiting weights.
 [Lean comparison-hull slice](../src/Transformer/Rotate90/CapriMicro/DivisionZeroCompareHull.lean)
 [Lean all-label criterion and cancellation threshold](../src/Transformer/Rotate90/CapriMicro/DivisionZeroRecovery.lean)
 
+#### Signed recovery in relative logits
+
+At a row with correct label `y`, subtract its logit and write
+`R_q = exp(z_q - z_y)` for each wrong label. An affine probe function
+has a code score `s(q)` on each answer. Its value at the recovered
+probe is the positive correct-class probability times
+`s(y) - Σ_{q ≠ y} (-s(q)) R_q`. This follows by collecting the
+correct term and using the same softmax denominator for every class.
+For a signed comparison, the wrong-code weights `-s(q)` are all
+nonnegative. If an update increases every correct-minus-wrong gap,
+the same affine functions certify the new logits.
+
+At a nonzero correct answer, subtract each of the three face
+coordinates from the correct coordinate. Each difference takes
+value one on the correct code and is nonpositive on all wrong
+codes. The exact test is that each of the corresponding three
+weighted sums of `R_q` is strictly below one. A bound `Δ` on the
+increase of wrong relative logits multiplies each sum by at most
+`exp(Δ)`. The strict sublevels of these sums are convex in the
+logits, so interpolation between two passing score vectors stays
+inside the nonzero-label test.
+
+At a zero correct answer, let `M = Σ_{q ≠ 0} R_q` and
+`Z = Σ_{q ≠ 0} R_q χ(q)`. The normalized probes are the same
+two sums multiplied by the zero-class probability `1/(1+M)`.
+After canceling that factor, the most aligned wrong phase `u`
+blocks recovery exactly when `M ≥ 1` and
+`Z ∈ u + (M-1)P`, where `P` is the polygon of nonzero phases.
+The maximizing phase can be found from `Z` before normalization.
+
+The spectral budgets use the same relative logits. Weight each
+`R_q` by the distance `|χ(q)-χ(y)|` and call the resulting sum
+`E_ab`. The character error is at most `E_ab`, also when
+`y = 0`. Summing the squared bounds over the full table and
+the unsquared bounds along an observed matching gives
+`√(96 Σ_full E_ab²) + Σ_matching E_ab`. A value below one
+implies both strict spectral budgets. A uniform relative-logit
+increase bound `Δ` on the full table multiplies this entire
+spectral estimate by at most `exp(Δ)`.
+[Lean affine score and relative-logit estimates](../src/Transformer/Rotate90/CapriMicro/DivisionAffineLogitSums.lean)
+[Lean exact signed test](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryLogitSums.lean)
+[Lean spectral budgets](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseExponentialBounds.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at
