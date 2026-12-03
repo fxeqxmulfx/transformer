@@ -79,6 +79,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionDecayAverage
 public import Transformer.Rotate90.CapriMicro.DivisionCycleLimits
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSteeringPath
+public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule
 public import Transformer.Rotate90.CapriMicro.DivisionSamplerIndependence

@@ -6651,6 +6651,34 @@ Finding such a path from either exact seeded checkpoint is still open.
 [Lean reachability for a phase jump](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteering.lean)
 [Lean finite phase paths and the signed certificate](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteeringPath.lean)
 
+How can we find a path without prescribing its rates? Pick a finite
+set of phases and write their velocities as
+`v_r(w) = -w / 100 - d_r(w)`. Suppose reference velocities for these
+phases have a convex hull containing a Euclidean ball of radius
+`σ > 0` about zero. In every direction, some reference has a component
+greater than `σ / 2`. If every velocity error is below `σ / 2`, some
+actual phase therefore points strictly toward any chosen nearby target.
+A small positive step along it decreases the distance to that target.
+
+Take the closure of the weights reached by finite phase steps from the
+checkpoint. Among the points no farther from a nearby target than the
+checkpoint, a point of least distance exists by compactness. If that
+distance is positive, a step toward the target gives a closer point.
+Continuity of the phase update lets us approximate this step using
+finite paths. The same argument extends along a connected set on which
+the hull test holds at every point, with the radius and reference
+velocities allowed to depend on the point.
+
+For finite-window reference velocities, a coordinate error of `E`
+gives a Euclidean error of at most `60 E`, since the packed model has
+3,600 coordinates. A window hull of radius greater than `120 E`
+therefore gives the required slack. This uses histories of the chosen
+phases at fixed weights. Applying the argument to either seed still
+requires a connected set from its exact checkpoint into the corresponding
+strict target and a hull estimate along that set.
+[Lean local and connected reachability](../src/Transformer/Grokking/AdamW/PhaseHullSteering.lean)
+[Lean native limit and finite-window error](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePhaseHull.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
