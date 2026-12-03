@@ -60,7 +60,9 @@ private theorem nuclearNorm_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar
   rw [he, nuclearNorm_diagonal_mul_mul_diagonal ha hb]
   simpa only [Matrix.mul_one] using nuclearNorm_mul_mul_le hs isContraction_one X
 
-private theorem frobeniusSq_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar (ZMod 97) ℂ)
+/-- Removing the zero row and normalizing the nonzero phases does not
+increase the squared Frobenius norm. -/
+theorem frobeniusSq_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar (ZMod 97) ℂ)
     (X : Matrix Token (Fin 96) ℂ) :
     frobeniusSq (divisionPhaseNormalizedNonzeroBlock χ X) ≤ frobeniusSq X := by
   simp only [frobeniusSq, divisionPhaseNormalizedNonzeroBlock, of_apply, norm_mul, norm_star,
@@ -68,7 +70,8 @@ private theorem frobeniusSq_divisionPhaseNormalizedNonzeroBlock_le (χ : MulChar
   rw [Fin.sum_univ_succ]
   exact le_add_of_nonneg_left (sum_nonneg fun _ _ => sq_nonneg _)
 
-private theorem frobeniusSq_observed_mask (Ω : Finset (Token × Fin 96)) (E : Matrix Token (Fin 96) ℂ) :
+/-- The observed residual norm is the sum over the actual observed cells. -/
+theorem frobeniusSq_division_observed_mask (Ω : Finset (Token × Fin 96)) (E : Matrix Token (Fin 96) ℂ) :
     frobeniusSq (Training.mask (Ω : Set (Token × Fin 96)) E) = ∑ cell ∈ Ω, ‖E cell.1 cell.2‖ ^ 2 := by
   classical
   have he (cell : Token × Fin 96) :
@@ -108,7 +111,7 @@ theorem divisionSeed_centered_nuclearNorm_le_of_budgets {seed : UInt32} (hseed :
   let P := 1 - meanProj (Fin 96)
   have hE : frobeniusSq E ≤ ρ ^ 2 := by
     change frobeniusSq (Training.mask (Ω : Set (Token × Fin 96)) (X - K)) ≤ _
-    rw [frobeniusSq_observed_mask]
+    rw [frobeniusSq_division_observed_mask]
     exact hfit
   have hEn : nuclearNorm E ≤ √(96 : ℝ) * ρ := by
     refine (division_nuclearNorm_le_sqrt_frobenius E).trans ?_

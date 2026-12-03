@@ -7894,6 +7894,43 @@ weights are evaluated by this calculation.
 [Lean integer checks and contraction](../src/Transformer/Rotate90/CapriMicro/DivisionRegularMask.lean)
 [Lean normal error bound](../src/Transformer/Rotate90/CapriMicro/DivisionSeedNormalRecovery.lean)
 
+#### From the observed block to every nonzero answer
+
+After removing the ideal phases, write the nonzero error table as
+`H = F-J`, with `J` the all-ones matrix. Subtract the centered block
+`N = P H P`. What remains is one number `r_i` per row plus one number
+`c_j` per column. Choose the representation with mean column error
+zero. This fixes the ambiguity of adding the same constant to every
+row and subtracting it from every column.
+
+The 33-regular certificate `Y` gives weight `1/33` to its selected
+observations. The weighted squared error of the additive table is
+the sum `‖r‖² + ‖c‖²` plus twice the real pairing of `r` with `Y c`.
+Since `c` has mean zero, the contraction bound `4/7` applies to
+`Y c`. The weighted error is therefore at least
+`(3/7)(‖r‖² + ‖c‖²)`.
+
+If the masked error norm of `H` is at most `ρ` and the nuclear norm
+of `N` is at most `ν`, the masked additive error has norm at most
+`ρ+ν`. The regular weights contribute a factor `1/33` to its
+squared norm. Every entry of the original phase error is then at
+most `ν + √(14/99)(ρ+ν)`. This estimate controls an individual
+held-out cell using aggregate information about the training fit
+and the centered matrix.
+
+The zero row uses a separate estimate. The two exact splits each
+observe at least 32 zero-numerator equations. Their ideal phase
+is zero, so the norm of their mean phase is at most `ρ/√32`.
+A held-out zero phase is bounded by that term plus its distance
+from the observed mean. Add three times the held-out nonzero-answer
+mass and require the result to be below two. This gives the zero
+comparison test from the next section. The nonzero phase radius
+and this zero test, together with the strict unit budgets, suffice
+at a reached checkpoint for the native positive-rate continuation.
+The bounds still need to be verified along the two seeded runs.
+[Lean additive estimate](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/TangentRecovery.lean)
+[Lean continuation test](../src/Transformer/Rotate90/CapriMicro/DivisionSeedProbeRecovery.lean)
+
 #### Distance to a recovery boundary
 
 Suppose a nonzero answer has ideal phase one after rotation and the

@@ -70,15 +70,16 @@ private theorem regularTransport_row_contraction (seed : UInt32)
   have h := isContraction_of_row_sum (by norm_num : (0 : ℝ) < 4 / 7) hnorm
   convert h using 2; norm_num
 
-/-- On each exact split, the nonzero block has a supported certificate
-with unit row and column sums and normal contraction factor at most
-`4/7`. No trajectory data are needed for this part of the proof. -/
-theorem divisionSeed_nonzeroBlock_strict_certificate {seed : UInt32} (hseed : seed = 11 ∨ seed = 17)
+/-- The exact nonzero block has a supported certificate with unit
+row and column sums, normal contraction factor at most `4/7`, and
+entry weight `1/33` on each selected edge. -/
+theorem divisionSeed_nonzeroBlock_regular_certificate {seed : UInt32} (hseed : seed = 11 ∨ seed = 17)
     {table : Vector (Fin 9312) 9312} (htable : Reference.splitOrder seed = some table) :
     ∃ Y : Matrix (Fin 96) (Fin 96) ℂ,
       (∀ a b, (a.succ, b) ∉ divisionObserved table → Y a b = 0) ∧
       (∀ a, ∑ b, Y a b = 1) ∧ (∀ b, ∑ a, Y a b = 1) ∧
-      IsContraction ((7 / 4 : ℂ) • (Y - meanProj (Fin 96))) ∧ frobeniusSq Y = 96 / 33 := by
+      IsContraction ((7 / 4 : ℂ) • (Y - meanProj (Fin 96))) ∧ frobeniusSq Y = 96 / 33 ∧
+      ∀ a b, Y a b = 0 ∨ Y a b = 1 / 33 := by
   obtain ⟨hc, hr, hsupport, hgram⟩ := divisionRegularMask_checked hseed
   have hrow (a : Fin 96) : ∑ b, regularTransport seed a b = 1 := by
     unfold regularTransport
@@ -102,26 +103,42 @@ theorem divisionSeed_nonzeroBlock_strict_certificate {seed : UInt32} (hseed : se
       card_univ, Fintype.card_fin]
     norm_num
   refine ⟨regularTransport seed, fun a b h => ?_, hrow, hcol,
-    regularTransport_row_contraction seed hcol hgram, hfrob⟩
-  change (if a ∈ divisionRegularColumnSupport seed b then (1 / 33 : ℂ) else 0) = 0
-  split_ifs with hm
-  · exfalso
-    let slot : Fin 9312 := ⟨a.succ.val * 96 + b.val, by omega⟩
-    obtain ⟨p, hp, he⟩ := Reference.divisionTrainingMask_read htable slot (hsupport b a hm)
-    apply h
-    apply mem_image.mpr
-    refine ⟨⟨p.val, hp⟩, mem_univ _, ?_⟩
-    have hslot := congrArg Fin.val he
-    apply Prod.ext <;> apply Fin.ext
-    · change (table.get p).val / 96 = a.succ.val
-      rw [hslot]
-      change (a.succ.val * 96 + b.val) / 96 = a.succ.val
-      omega
-    · change (table.get p).val % 96 = b.val
-      rw [hslot]
-      change (a.succ.val * 96 + b.val) % 96 = b.val
-      omega
-  · rfl
+    regularTransport_row_contraction seed hcol hgram, hfrob, fun a b => ?_⟩
+  · change (if a ∈ divisionRegularColumnSupport seed b then (1 / 33 : ℂ) else 0) = 0
+    split_ifs with hm
+    · exfalso
+      let slot : Fin 9312 := ⟨a.succ.val * 96 + b.val, by omega⟩
+      obtain ⟨p, hp, he⟩ := Reference.divisionTrainingMask_read htable slot (hsupport b a hm)
+      apply h
+      apply mem_image.mpr
+      refine ⟨⟨p.val, hp⟩, mem_univ _, ?_⟩
+      have hslot := congrArg Fin.val he
+      apply Prod.ext <;> apply Fin.ext
+      · change (table.get p).val / 96 = a.succ.val
+        rw [hslot]
+        change (a.succ.val * 96 + b.val) / 96 = a.succ.val
+        omega
+      · change (table.get p).val % 96 = b.val
+        rw [hslot]
+        change (a.succ.val * 96 + b.val) % 96 = b.val
+        omega
+    · rfl
+  · simp only [regularTransport, of_apply]
+    split_ifs
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+
+/-- On each exact split, the nonzero block has a supported certificate
+with unit row and column sums and normal contraction factor at most
+`4/7`. No trajectory data are needed for this part of the proof. -/
+theorem divisionSeed_nonzeroBlock_strict_certificate {seed : UInt32} (hseed : seed = 11 ∨ seed = 17)
+    {table : Vector (Fin 9312) 9312} (htable : Reference.splitOrder seed = some table) :
+    ∃ Y : Matrix (Fin 96) (Fin 96) ℂ,
+      (∀ a b, (a.succ, b) ∉ divisionObserved table → Y a b = 0) ∧
+      (∀ a, ∑ b, Y a b = 1) ∧ (∀ b, ∑ a, Y a b = 1) ∧
+      IsContraction ((7 / 4 : ℂ) • (Y - meanProj (Fin 96))) ∧ frobeniusSq Y = 96 / 33 := by
+  obtain ⟨Y, hsupp, hrow, hcol, hcontract, hfrob, _⟩ := divisionSeed_nonzeroBlock_regular_certificate hseed htable
+  exact ⟨Y, hsupp, hrow, hcol, hcontract, hfrob⟩
 
 example {table : Vector (Fin 9312) 9312} (htable : Reference.splitOrder 11 = some table) :=
   divisionSeed_nonzeroBlock_strict_certificate (Or.inl rfl) htable

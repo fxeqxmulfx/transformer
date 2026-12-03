@@ -61,6 +61,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionSeed17Loss
 public import Transformer.Rotate90.CapriMicro.DivisionMatchingFamilyLoss
 public import Transformer.Rotate90.CapriMicro.DivisionWeightedCompletion
 public import Transformer.Rotate90.CapriMicro.DivisionSeedNormalRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionSeedProbeRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionLossRightTangent
 public import Transformer.Rotate90.CapriMicro.DivisionSquaredRateBound
 public import Transformer.Rotate90.CapriMicro.DivisionCenteredExample
