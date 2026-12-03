@@ -6717,6 +6717,31 @@ seed-specific estimate.
 [Lean exact optimizer sign identity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWNegation.lean)
 [Lean direct opposite move and reflected path](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhasePath.lean)
 
+#### Large positive rates and zero RMS epsilon
+
+At a reached checkpoint let `w` be the weights and `d` the next adaptive
+direction, including the retained buffers and the scheduled batch. Write
+δ = 1/η for a positive rate η. The reflected post-step weights are η
+times `w/100 + d - δ w`. Uniform scaling lets us read their exact native
+logits at `w/100 + d - δ w` with RMS epsilon `epsilon * δ²`. As the rate
+grows, this reduces the candidate to the forward pass at `w/100 + d`
+with zero RMS epsilon.
+
+Each tied row must have positive mean square at that candidate. In
+each block either both normalized inputs have positive mean square or
+all Up preactivations are strictly negative, so the block stays inactive
+under small perturbations. The score table then varies continuously as δ
+tends to zero. If the limiting table satisfies both spectral budgets
+with slack and the strict signed inequalities, a sufficiently large
+finite update enters the same open region. A positive geometric tail
+then converges to native weights in that region. The signed inequalities
+give the held-out logit margin, and the split and optimizer state follow
+the original recurrence throughout. The same finite-step test can use
+a frozen sampler phase at the end of a reflected path. The two seeded
+directions still need separate proofs of the zero-epsilon conditions.
+[Lean continuity at zero epsilon](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonContinuity.lean)
+[Lean finite update and common limiting certificate](../src/Transformer/Rotate90/CapriMicro/DivisionLargeRateRecovery.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?

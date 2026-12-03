@@ -26,14 +26,19 @@ open Grokking.FlatSpectrum.Training.Scope (continuous_nuclearNorm)
 
 /-- The two strict spectral budgets for the division probe, with the
 observations fixed to the seed-17 split in the continuation theorem. -/
-def divisionStrictSpectralBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZMod 97) ℂ) :
-    Set (Weights 8 16 4) :=
-  {w | let X := divisionFeature χ w
+def divisionStrictSpectralFeatureBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZMod 97) ℂ) :
+    Set (Matrix Token (Fin 96) ℂ) :=
+  {X |
        (∑ cell ∈ observed, ‖X cell.1 cell.2 -
          χ ((division97Label cell.1 (divisionDenominator cell.2)).val : ZMod 97)‖ ^ 2) < 1 ∧
        ∃ budget : ℝ, budget < 1 ∧ ∀ Y : Matrix Token (Fin 96) ℂ,
          (∀ cell ∈ observed, Y cell.1 cell.2 = X cell.1 cell.2) →
            nuclearNorm X ≤ nuclearNorm Y + budget}
+
+/-- The two spectral budgets evaluated on the native division features. -/
+noncomputable def divisionStrictSpectralBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZMod 97) ℂ) :
+    Set (Weights 8 16 4) :=
+  divisionFeature χ ⁻¹' divisionStrictSpectralFeatureBounds observed χ
 
 /-- The strict form of the two unit budgets and the positive held-out margin
 for the multiplicative-character probe in the seed-17 experiment. -/
@@ -47,74 +52,88 @@ def divisionStrictBounds (observed : Finset (Token × Fin 96)) (χ : MulChar (ZM
            nuclearNorm X ≤ nuclearNorm Y + budget) ∧
        ∃ margin > 0, HasDivisionHeldoutMarginOn observed w margin}
 
-/-- The softmax character probe from the division experiment is continuous
-because its native logits are continuous and the softmax denominator is positive. -/
-theorem continuous_divisionFeature (χ : MulChar (ZMod 97) ℂ) :
-    Continuous (divisionFeature χ : Weights 8 16 4 → Matrix Token (Fin 96) ℂ) := by
+/-- The softmax character probe is continuous in the logit table because
+the softmax denominator is positive. -/
+theorem continuous_divisionFeatureOfLogits (χ : MulChar (ZMod 97) ℂ) :
+    Continuous (divisionFeatureOfLogits χ) := by
   refine continuous_pi fun a => continuous_pi fun b => ?_
   apply continuous_finsetSum
   intro q hq
-  have h (j : Token) := Real.continuous_exp.comp
-    (CapriNorm.continuous_logits (pairs := 8) (ffnWidth := 16) (depth := 4)
-      a (divisionDenominator b) j)
-  have hsoft : Continuous fun w : Weights 8 16 4 =>
-      CapriMini.softmaxValue (CapriNorm.logits w a (divisionDenominator b)) q := by
+  have h (j : Token) : Continuous (fun z : Token → Fin 96 → Token → ℝ => Real.exp (z a b j)) := Real.continuous_exp.comp
+    ((continuous_apply j).comp ((continuous_apply b).comp (continuous_apply a)))
+  have hsoft : Continuous fun z : Token → Fin 96 → Token → ℝ =>
+      CapriMini.softmaxValue (z a b) q := by
     exact (h q).div (continuous_finsetSum _ fun j _ => h j)
       (fun w => (Landscape.Neural.sum_exp_pos _ q).ne')
   exact hsoft.smul continuous_const
 
+/-- The native logits give a continuous character probe. -/
+theorem continuous_divisionFeature (χ : MulChar (ZMod 97) ℂ) :
+    Continuous (divisionFeature χ : Weights 8 16 4 → Matrix Token (Fin 96) ℂ) := by
+  have hlogits : Continuous (fun (w : Weights 8 16 4) a b =>
+      CapriNorm.logits w a (divisionDenominator b)) :=
+    continuous_pi fun a => continuous_pi fun b => continuous_pi fun q =>
+      CapriNorm.continuous_logits a (divisionDenominator b) q
+  have heq : (divisionFeatureOfLogits χ ∘ fun (w : Weights 8 16 4) a b =>
+      CapriNorm.logits w a (divisionDenominator b)) = divisionFeature χ :=
+    funext (divisionFeatureOfLogits_native χ)
+  rw [← heq]
+  exact (continuous_divisionFeatureOfLogits χ).comp hlogits
+
 /-- The two spectral budgets with slack persist under sufficiently small
 perturbations. The translated-completion argument controls the nuclear budget
 uniformly over all completions of the new observed entries. -/
-theorem isOpen_divisionStrictSpectralBounds (observed : Finset (Token × Fin 96))
-    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictSpectralBounds observed χ) := by
+theorem isOpen_divisionStrictSpectralFeatureBounds (observed : Finset (Token × Fin 96))
+    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictSpectralFeatureBounds observed χ) := by
   apply isOpen_iff_mem_nhds.mpr
   intro w₀ hw₀
   obtain ⟨hcode, ⟨budget, hbudget, hnuclear⟩⟩ := hw₀
-  let X := divisionFeature χ (pairs := 8) (ffnWidth := 16) (depth := 4)
-  let correction (w : Weights 8 16 4) : Matrix Token (Fin 96) ℂ :=
-    fun a b => if (a, b) ∈ observed then X w₀ a b - X w a b else 0
-  have hX : Continuous X := continuous_divisionFeature χ
-  have hentry (a : Token) (b : Fin 96) : Continuous fun w => X w a b :=
-    (continuous_apply b).comp ((continuous_apply a).comp hX)
+  let correction (w : Matrix Token (Fin 96) ℂ) : Matrix Token (Fin 96) ℂ :=
+    fun a b => if (a, b) ∈ observed then w₀ a b - w a b else 0
+  have hentry (a : Token) (b : Fin 96) : Continuous fun w : Matrix Token (Fin 96) ℂ => w a b :=
+    (continuous_apply b).comp (continuous_apply a)
   have hc : Continuous correction := by
     refine continuous_pi fun a => continuous_pi fun b => ?_
     by_cases h : (a, b) ∈ observed
-    · have hdiff : Continuous fun w => X w₀ a b - X w a b :=
+    · have hdiff : Continuous fun w : Matrix Token (Fin 96) ℂ => w₀ a b - w a b :=
         continuous_const.sub (hentry a b)
       simpa only [correction, ite_eq_left h] using hdiff
     · simpa only [correction, ite_eq_right h] using (continuous_const (y := (0 : ℂ)))
   have hc₀ : correction w₀ = 0 := by
     ext a b
     by_cases h : (a, b) ∈ observed <;> simp [correction, h]
-  let total (w : Weights 8 16 4) := nuclearNorm (X w) + nuclearNorm (correction w)
+  let total (w : Matrix Token (Fin 96) ℂ) := nuclearNorm w + nuclearNorm (correction w)
   have htotal : Continuous total :=
-    (continuous_nuclearNorm.comp hX).add (continuous_nuclearNorm.comp hc)
-  have hsmall : ∀ᶠ w in 𝓝 w₀, total w < nuclearNorm (X w₀) + (1 - budget) := by
+    continuous_nuclearNorm.add (continuous_nuclearNorm.comp hc)
+  have hsmall : ∀ᶠ w in 𝓝 w₀, total w < nuclearNorm w₀ + (1 - budget) := by
     apply (htotal.tendsto w₀).eventually_lt_const
     simp only [total, hc₀, nuclearNorm_zero, add_zero]
     linarith
   have hcodeEvent : ∀ᶠ w in 𝓝 w₀,
-      (∑ cell ∈ observed, ‖X w cell.1 cell.2 -
+      (∑ cell ∈ observed, ‖w cell.1 cell.2 -
         χ ((division97Label cell.1 (divisionDenominator cell.2)).val : ZMod 97)‖ ^ 2) < 1 := by
-    have h : Continuous fun w => ∑ cell ∈ observed, ‖X w cell.1 cell.2 -
+    have h : Continuous fun w : Matrix Token (Fin 96) ℂ => ∑ cell ∈ observed, ‖w cell.1 cell.2 -
         χ ((division97Label cell.1 (divisionDenominator cell.2)).val : ZMod 97)‖ ^ 2 :=
       continuous_finsetSum _ fun cell _ =>
         (((hentry cell.1 cell.2).sub continuous_const).norm).pow 2
     exact (h.tendsto w₀).eventually_lt_const hcode
   filter_upwards [hsmall, hcodeEvent] with w hw hcode'
-  refine ⟨hcode', budget + (total w - nuclearNorm (X w₀)), by linarith, ?_⟩
+  refine ⟨hcode', budget + (total w - nuclearNorm w₀), by linarith, ?_⟩
   intro Y hY
   have hfit (cell : Token × Fin 96) (hcell : cell ∈ observed) :
-      (Y + correction w) cell.1 cell.2 = X w₀ cell.1 cell.2 := by
+      (Y + correction w) cell.1 cell.2 = w₀ cell.1 cell.2 := by
     change Y cell.1 cell.2 + (if cell ∈ observed then
-      X w₀ cell.1 cell.2 - X w cell.1 cell.2 else 0) = X w₀ cell.1 cell.2
-    rw [ite_eq_left hcell, show Y cell.1 cell.2 = X w cell.1 cell.2 from hY cell hcell]
+      w₀ cell.1 cell.2 - w cell.1 cell.2 else 0) = w₀ cell.1 cell.2
+    rw [ite_eq_left hcell, show Y cell.1 cell.2 = w cell.1 cell.2 from hY cell hcell]
     ring
   have hY₀ := hnuclear (Y + correction w) hfit
   have htriangle := nuclearNorm_add_le Y (correction w)
   dsimp only [total]
   linarith
+
+theorem isOpen_divisionStrictSpectralBounds (observed : Finset (Token × Fin 96))
+    (χ : MulChar (ZMod 97) ℂ) : IsOpen (divisionStrictSpectralBounds observed χ) :=
+  (isOpen_divisionStrictSpectralFeatureBounds observed χ).preimage (continuous_divisionFeature χ)
 
 /-- The positive held-out margin and strict spectral budgets together
 define an open region of the native weights. -/

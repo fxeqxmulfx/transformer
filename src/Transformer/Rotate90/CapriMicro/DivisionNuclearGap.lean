@@ -47,11 +47,22 @@ def divisionObserved (table : Vector (Fin 9312) 9312) : Finset (Token × Fin 96)
     let slot := table.get ⟨i.val, by omega⟩
     (⟨slot.val / 96, by omega⟩, ⟨slot.val % 96, by omega⟩)
 
-/-- Read the exact network's output distribution in the multiplicative character. -/
+/-- Read a division logit table in the multiplicative character. -/
+noncomputable def divisionFeatureOfLogits (χ : MulChar (ZMod 97) ℂ)
+    (z : Token → Fin 96 → Token → ℝ) : Matrix Token (Fin 96) ℂ :=
+  fun a j => ∑ q : Token, softmaxValue (z a j) q • χ (q.val : ZMod 97)
+
+/-- Read the exact network’s output distribution in the multiplicative character. -/
 noncomputable def divisionFeature (χ : MulChar (ZMod 97) ℂ)
     (w : Weights pairs ffnWidth depth) : Matrix Token (Fin 96) ℂ :=
   fun a j => ∑ q : Token, softmaxValue (CapriNorm.logits w a (divisionDenominator j)) q •
     χ (q.val : ZMod 97)
+
+/-- The native score table induces the native softmax character probe. -/
+theorem divisionFeatureOfLogits_native (χ : MulChar (ZMod 97) ℂ)
+    (w : Weights pairs ffnWidth depth) :
+    divisionFeatureOfLogits χ (fun a b => CapriNorm.logits w a (divisionDenominator b)) =
+      divisionFeature χ w := rfl
 
 /-- **A finite division endpoint with spectral bounds and a held-out margin**
 (`review/flat_spectrum.md`, stage 5). Start W16/D4/FFN16 at seed 17 and

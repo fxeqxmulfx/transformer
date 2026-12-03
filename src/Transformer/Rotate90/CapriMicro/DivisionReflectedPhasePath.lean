@@ -158,7 +158,7 @@ theorem divisionFeature_neg (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4) :
 theorem divisionStrictSpectralBounds_neg_iff (χ : MulChar (ZMod 97) ℂ)
     (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) :
     -w ∈ divisionStrictSpectralBounds observed χ ↔ w ∈ divisionStrictSpectralBounds observed χ := by
-  simp only [divisionStrictSpectralBounds, Set.mem_ofPred_eq, divisionFeature_neg]
+  simp only [divisionStrictSpectralBounds, Set.mem_preimage, divisionFeature_neg]
 
 /-- The open target using the native held-out logit margin has both signs. -/
 theorem divisionStrictBounds_neg_iff (χ : MulChar (ZMod 97) ℂ)

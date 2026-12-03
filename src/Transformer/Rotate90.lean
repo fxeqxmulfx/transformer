@@ -83,6 +83,8 @@ public import Transformer.Rotate90.CapriMicro.DivisionCycleLimits
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSteering
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSteeringPath
 public import Transformer.Rotate90.CapriMicro.DivisionReflectedPhasePath
+public import Transformer.Rotate90.CapriMicro.DivisionLargeRate
+public import Transformer.Rotate90.CapriMicro.DivisionLargeRateRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionCyclePhaseHull
 public import Transformer.Rotate90.CapriMicro.DivisionCycleConvexBalance
 public import Transformer.Rotate90.CapriMicro.DivisionCycleSchedule

@@ -21,14 +21,14 @@ open Filter Set
 open scoped Topology
 
 /-- For a fixed split and character, strict signed recovery defines an
-open region in the weights of the native model. -/
-theorem isOpen_divisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
-    (observed : Finset (Token × Fin 96)) : IsOpen {w | HasDivisionAffineRecovery χ observed w} := by
+open region in the table of division scores. -/
+theorem isOpen_divisionAffineLogitRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) : IsOpen {w | HasDivisionAffineLogitRecovery χ observed w} := by
   apply isOpen_iff_mem_nhds.mpr
   intro w₀ hw₀
-  have h₀ : HasDivisionAffineRecovery χ observed w₀ := hw₀
-  change ∀ᶠ w in 𝓝 w₀, HasDivisionAffineRecovery χ observed w
-  unfold HasDivisionAffineRecovery
+  have h₀ : HasDivisionAffineLogitRecovery χ observed w₀ := hw₀
+  change ∀ᶠ w in 𝓝 w₀, HasDivisionAffineLogitRecovery χ observed w
+  unfold HasDivisionAffineLogitRecovery HasDivisionAffineFeatureRecovery
   apply eventually_all.mpr
   intro cell
   by_cases hc : cell ∉ observed
@@ -38,15 +38,15 @@ theorem isOpen_divisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
     let correct := division97Label cell.1 (divisionDenominator cell.2)
     by_cases hwrong : wrong ≠ correct
     · obtain ⟨d, s, b, hcode, herror⟩ := h₀ cell hc wrong hwrong
-      let err (w : Weights 8 16 4) : ℝ :=
-        (star d * (divisionTargetFeature χ cell.1 cell.2 - divisionFeature χ w cell.1 cell.2)).re +
-          s * (divisionTargetFeature 1 cell.1 cell.2 - divisionFeature 1 w cell.1 cell.2).re
+      let err (w : Token → Fin 96 → Token → ℝ) : ℝ :=
+        (star d * (divisionTargetFeature χ cell.1 cell.2 - divisionFeatureOfLogits χ w cell.1 cell.2)).re +
+          s * (divisionTargetFeature 1 cell.1 cell.2 - divisionFeatureOfLogits 1 w cell.1 cell.2).re
       have hentry (probe : MulChar (ZMod 97) ℂ) :
-          Continuous fun w : Weights 8 16 4 => divisionFeature probe w cell.1 cell.2 :=
-        (continuous_apply cell.2).comp ((continuous_apply cell.1).comp (continuous_divisionFeature probe))
+          Continuous fun w : Token → Fin 96 → Token → ℝ => divisionFeatureOfLogits probe w cell.1 cell.2 :=
+        (continuous_apply cell.2).comp ((continuous_apply cell.1).comp (continuous_divisionFeatureOfLogits probe))
       have hresidual (probe : MulChar (ZMod 97) ℂ) :
-          Continuous fun w : Weights 8 16 4 =>
-            divisionTargetFeature probe cell.1 cell.2 - divisionFeature probe w cell.1 cell.2 :=
+          Continuous fun w : Token → Fin 96 → Token → ℝ =>
+            divisionTargetFeature probe cell.1 cell.2 - divisionFeatureOfLogits probe w cell.1 cell.2 :=
         continuous_const.sub (hentry probe)
       have herr : Continuous err :=
         (Complex.continuous_re.comp (continuous_const.mul (hresidual χ))).add
@@ -55,6 +55,11 @@ theorem isOpen_divisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
       exact hnear.mono fun _ he _ => ⟨d, s, b, hcode, he⟩
     · exact Eventually.of_forall fun _ he => (hwrong he).elim
   · exact Eventually.of_forall fun _ he => (hc he).elim
+
+theorem isOpen_divisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) : IsOpen {w | HasDivisionAffineRecovery χ observed w} :=
+  (isOpen_divisionAffineLogitRecovery χ observed).preimage (continuous_pi fun a =>
+    continuous_pi fun b => continuous_pi fun q => CapriNorm.continuous_logits a (divisionDenominator b) q)
 
 /-- A reached positive-rate prefix may be followed by a tail that
 preserves the strict spectral and signed recovery bounds at its limit. -/
