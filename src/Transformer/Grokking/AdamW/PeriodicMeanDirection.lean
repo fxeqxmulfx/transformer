@@ -93,6 +93,47 @@ theorem cycleMean_sqrt_periodicMoment_sq_ge {beta : ℝ} {p : ℕ} (g : ℕ → 
   linarith only [h]
 
 /-- Bound the mean adaptive direction using the mean and mean square of
+the periodic batch gradients, with any upper bound on the average
+absolute change in the variance root. -/
+theorem abs_cycleMean_periodicDirection_sub_rms_le_of_root_error (epsilon : ℝ) (heps : 0 < epsilon)
+    {p : ℕ} (hp : 0 < p) (g : ℕ → ℝ) (hg : Function.Periodic g p) (D : ℝ) :
+    let G := cycleMean p g
+    let S := cycleMean p (fun k => g k ^ 2)
+    let R := √S + epsilon
+    cycleMean p (fun t => |√S - √(periodicMoment (49 / 50) p (fun k => g k ^ 2) (t + 1))|) ≤ D →
+    |cycleMean p (periodicDirection (9 / 10) (49 / 50) epsilon p g) - G / R| ≤
+      (17 / 10) * D / R := by
+  dsimp only
+  intro hD
+  let R := √(cycleMean p (fun k => g k ^ 2)) + epsilon
+  let d := periodicDirection (9 / 10) (49 / 50) epsilon p g
+  let m (t : ℕ) := periodicMoment (9 / 10) p g (t + 1)
+  let u (t : ℕ) := √(periodicMoment (49 / 50) p (fun k => g k ^ 2) (t + 1))
+  have hR : 0 < R := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps
+  have hm : cycleMean p m = cycleMean p g :=
+    cycleMean_periodicMoment _ g hp (by norm_num) (by norm_num) hg
+  have heq (t : ℕ) : d t - m t / R = d t * (R - epsilon - u t) / R := by
+    have hD : 0 < u t + epsilon := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps
+    have hmul : m t = d t * (u t + epsilon) := (div_mul_cancel₀ _ hD.ne').symm
+    rw [hmul]
+    apply (eq_div_iff hR.ne').mpr
+    rw [sub_mul, div_mul_cancel₀ _ hR.ne']
+    ring
+  change |cycleMean p d - cycleMean p g / R| ≤ _
+  rw [← hm, ← cycleMean_div_const, ← cycleMean_sub]
+  simp only [heq]
+  refine (abs_cycleMean_le p _).trans ?_
+  have hterm (t : ℕ) : |d t * (R - epsilon - u t) / R| ≤
+      (17 / 10) * |√(cycleMean p (fun k => g k ^ 2)) - u t| / R := by
+    rw [abs_div, abs_mul, abs_of_pos hR, show R - epsilon = √(cycleMean p (fun k => g k ^ 2)) by
+      exact add_sub_cancel_right _ _]
+    exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right
+      (periodic_original_direction_ceiling epsilon heps hp g hg t) (abs_nonneg _)) hR.le
+  apply (cycleMean_mono (p := p) hterm).trans
+  rw [cycleMean_div_const, cycleMean_mul_left]
+  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hD (by norm_num)) hR.le
+
+/-- Bound the mean adaptive direction using the mean and mean square of
 the periodic batch gradients. The bound also applies at zero mean square
 and uses the native AdamW coefficients. -/
 theorem abs_cycleMean_periodicDirection_sub_rms_le (epsilon : ℝ) (heps : 0 < epsilon)
@@ -105,16 +146,11 @@ theorem abs_cycleMean_periodicDirection_sub_rms_le (epsilon : ℝ) (heps : 0 < e
   dsimp only
   let G := cycleMean p g
   let S := cycleMean p (fun k => g k ^ 2)
-  let R := √S + epsilon
-  let d := periodicDirection (9 / 10) (49 / 50) epsilon p g
-  let m (t : ℕ) := periodicMoment (9 / 10) p g (t + 1)
   let v (t : ℕ) := periodicMoment (49 / 50) p (fun k => g k ^ 2) (t + 1)
   let u (t : ℕ) := √(v t)
-  have hR : 0 < R := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps
   have hS : 0 ≤ S := div_nonneg (sum_nonneg fun k _ => sq_nonneg (g k)) (Nat.cast_nonneg p)
   have hv (t : ℕ) : 0 ≤ v t := periodicMoment_sq_nonneg g hp (by norm_num) (by norm_num) _
   have hg₂ : Function.Periodic (fun t => g t ^ 2) p := fun t => congrArg (fun x : ℝ => x ^ 2) (hg t)
-  have hm : cycleMean p m = G := cycleMean_periodicMoment _ g hp (by norm_num) (by norm_num) hg
   have hvar : cycleMean p v = S := cycleMean_periodicMoment _ _ hp (by norm_num) (by norm_num) hg₂
   have hu : |G| ≤ cycleMean p u :=
     (abs_cycleMean_le p g).trans (cycleMean_sqrt_periodicMoment_sq_ge g hp (by norm_num) (by norm_num) hg)
@@ -125,27 +161,8 @@ theorem abs_cycleMean_periodicDirection_sub_rms_le (epsilon : ℝ) (heps : 0 < e
       nlinarith only [Real.sq_sqrt hS, hs]
     simp only [hsq, cycleMean_sub, cycleMean_add, cycleMean_const hp, cycleMean_mul_left, hvar]
     linarith only [mul_le_mul_of_nonneg_left hu (by positivity : 0 ≤ 2 * √S)]
-  have heq (t : ℕ) : d t - m t / R = d t * (√S - u t) / R := by
-    have hD : 0 < u t + epsilon := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) heps
-    have hmul : m t = d t * (u t + epsilon) := (div_mul_cancel₀ _ hD.ne').symm
-    rw [hmul]
-    apply (eq_div_iff hR.ne').mpr
-    rw [sub_mul, div_mul_cancel₀ _ hR.ne']
-    dsimp only [R]
-    ring
-  change |cycleMean p d - G / R| ≤ _
-  rw [← hm, ← cycleMean_div_const, ← cycleMean_sub]
-  simp only [heq]
-  refine (abs_cycleMean_le p _).trans ?_
-  have hterm (t : ℕ) :
-      |d t * (√S - u t) / R| ≤ (17 / 10) * |√S - u t| / R := by
-    rw [abs_div, abs_mul, abs_of_pos hR]
-    exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right
-      (periodic_original_direction_ceiling epsilon heps hp g hg t) (abs_nonneg _)) hR.le
-  apply (cycleMean_mono (p := p) hterm).trans
-  rw [cycleMean_div_const, cycleMean_mul_left]
-  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left
-    ((cycleMean_abs_le_sqrt hp _).trans (Real.sqrt_le_sqrt hdisp)) (by norm_num)) hR.le
+  exact abs_cycleMean_periodicDirection_sub_rms_le_of_root_error epsilon heps hp g hg _
+    ((cycleMean_abs_le_sqrt hp (fun t => √S - u t)).trans (Real.sqrt_le_sqrt hdisp))
 
 example := abs_cycleMean_periodicDirection_sub_rms_le 1 (by norm_num) (p := 1)
   (by decide) (fun _ => 1) (fun _ => rfl)

@@ -6262,6 +6262,34 @@ remains open.
 [Lean RMS reference on the exact sampler](../src/Transformer/Rotate90/CapriMicro/DivisionOrbitRMSReference.lean)
 [Lean descent from the RMS reference](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDescent.lean)
 
+#### Short-window discrepancy of squared gradients
+
+Even when a gradient coordinate changes sign from batch to batch,
+its square can stay nearly constant. The denominator then varies
+little while the first moment absorbs the sign changes. To measure
+this, subtract the cycle mean square `S` from each squared minibatch
+gradient. Suppose the absolute sum of these signed differences is
+at most `D` over any interval of at most `L` updates.
+
+In a length-`L` window, write each centered input as the difference
+of two successive suffix sums. Summation by parts bounds its
+exponential average from a zero buffer by `(1-β) D`, where `β`
+is the memory coefficient. In the periodic variance recurrence the
+incoming variance error contributes at most `β^L` times the maximum
+error over the cycle. Taking the maximum gives
+`E = (1-β) D/(1-β^L)` as a pointwise bound on the variance error.
+
+At `S > 0`, factoring the difference of squares bounds the root error
+by `E/√S`. The mean adaptive direction therefore differs from the
+same RMS reference by at most `1.7 E/(√S (√S+ε))`. The smaller of
+this radius and the two-moment radius can be used in the native
+phase-slope tests. For alternating gradients of magnitude one, the
+window discrepancy is zero and the refined bound is exact even
+though the first-moment input mean vanishes. The relevant windows
+for division still come from each seed's own exact sampler.
+[Lean window estimate](../src/Transformer/Grokking/AdamW/PeriodicMomentDiscrepancy.lean)
+[Lean native phase radius](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDirection.lean)
+
 #### Tracking the periodic AdamW direction at moving weights
 
 Freeze the scheduled gradient stream at a weight vector (w), and let
