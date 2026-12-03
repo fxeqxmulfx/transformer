@@ -7406,6 +7406,40 @@ the exact seed-11 or seed-17 continuation.
 [Lean finite control map](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlMap.lean)
 [Lean separation and native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlFeasibility.lean)
 
+#### Explicit rows for the controlled-exit test
+
+Fix a supported nuclear witness and the linear logit derivative on
+the candidate gate region. A single logit derivative gives both
+probe derivatives. For an answer with softmax probability `p`,
+its logit slope multiplies `p` times the answer code minus the
+current mean code. Use the phase character or the principal
+character as the code. For a native logit gap, subtract the
+competitor's logit derivative from the correct answer's.
+
+At the training boundary the row is the negative observed
+squared-error derivative evaluated on each single-coordinate
+control. At the nuclear boundary take one row per tight full
+witness. Its entries are the chosen observed witness's pairing
+minus the full witness's pairing on that control's phase tangent.
+The full-face rows are compact because the dual face is compact
+and every entry is a continuous pairing. A bound with slack
+contributes no rows.
+
+For the native margin, each zero held-out gap contributes its
+gap derivative. For signed recovery, choose one weak affine
+support per comparison. A support with zero score contributes
+its linear part applied to the phase and principal tangents.
+Unite these rows with the spectral rows and any rows needed to
+select the gate branch. If the hull is disjoint from the
+nonpositive orthant, the selected positive rates enter the
+strict region. All these rows refer to the actual seed's split
+and to the same exit center. The weak starting bounds, gate
+compatibility and separation still need proofs for the seeded
+runs.
+[Lean spectral rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowSpectralRows.lean)
+[Lean native-gap rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowMarginRows.lean)
+[Lean signed-support rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowAffineRows.lean)
+
 #### Composing selected-phase large updates
 
 For a seed and a fixed positive prefix, collect the weights of every checkpoint

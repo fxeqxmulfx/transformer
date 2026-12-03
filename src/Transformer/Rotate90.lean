@@ -114,6 +114,9 @@ public import Transformer.Rotate90.CapriMicro.DivisionControlledOffset
 public import Transformer.Rotate90.CapriMicro.DivisionWindowControlMap
 public import Transformer.Rotate90.CapriMicro.DivisionControlledRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionWindowControlFeasibility
+public import Transformer.Rotate90.CapriMicro.DivisionWindowSpectralRows
+public import Transformer.Rotate90.CapriMicro.DivisionWindowAffineRows
+public import Transformer.Rotate90.CapriMicro.DivisionWindowMarginRows
 public import Transformer.Rotate90.CapriMicro.DivisionControlledExactRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionProjectedWindowOrbits
 public import Transformer.Rotate90.CapriMicro.DivisionNativeProjectedWindow

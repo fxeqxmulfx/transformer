@@ -67,6 +67,37 @@ theorem hasDerivWithinAt_divisionFeature_right (χ : MulChar (ZMod 97) ℂ)
   hasDerivWithinAt_phaseExpectation
     (fun q => hasDerivWithinAt_logits_right h a (divisionDenominator b) q) _
 
+/-- At fixed forward weights, the softmax character derivative is
+linear in the logit slopes. The same map works for the principal probe. -/
+noncomputable def divisionPhaseTangentOfLogitMap {V : Type*} [AddCommMonoid V] [Module ℝ V]
+    (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4)
+    (D : V →ₗ[ℝ] (Token → Fin 96 → Token → ℝ)) : V →ₗ[ℝ] Matrix Token (Fin 96) ℂ where
+  toFun a := Matrix.of fun i j => reweightedExpectationSlope
+    (softmaxValue (logits w i (divisionDenominator j))) (D a i j) (fun q : Token => χ (q.val : ZMod 97))
+  map_add' a b := by
+    ext i j
+    simp only [Matrix.of_apply, reweightedExpectationSlope, map_add, Pi.add_apply, mul_add,
+      add_smul, sum_add_distrib, Matrix.add_apply]
+  map_smul' t a := by
+    ext i j
+    simp only [Matrix.of_apply, reweightedExpectationSlope, map_smul, Pi.smul_apply, smul_eq_mul,
+      Matrix.smul_apply, RingHom.id_apply, smul_sum]
+    refine sum_congr rfl fun q _ => ?_
+    rw [smul_smul, mul_left_comm (softmaxValue (logits w i (divisionDenominator j)) q)]
+
+/-- A logit map that agrees with the native tangent gives the native
+phase-table derivative by the same linear reweighting. -/
+theorem divisionPhaseTangentOfLogitMap_apply {V : Type*} [AddCommMonoid V] [Module ℝ V]
+    (χ : MulChar (ZMod 97) ℂ) (w u : Weights 8 16 4)
+    (D : V →ₗ[ℝ] (Token → Fin 96 → Token → ℝ)) (a : V)
+    (hD : ∀ i j q, D a i j q = logitRightTangent w u i (divisionDenominator j) q) :
+    divisionPhaseTangentOfLogitMap χ w D a = Matrix.of (divisionPhaseRightTangent χ w u) := by
+  apply Matrix.ext
+  intro i j
+  have he : D a i j = logitRightTangent w u i (divisionDenominator j) := funext (hD i j)
+  simp only [divisionPhaseTangentOfLogitMap, LinearMap.coe_mk, AddHom.coe_mk, Matrix.of_apply,
+    divisionPhaseRightTangent, he]
+
 /-- Weighted phase radius from the coordinate radii of the direction. -/
 noncomputable def divisionPhaseTangentError (χ : MulChar (ZMod 97) ℂ)
     (w e : Weights 8 16 4) (a : Token) (b : Fin 96) : ℝ :=
