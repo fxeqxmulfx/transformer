@@ -83,6 +83,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionAffineContinuation
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochBalance
 public import Transformer.Rotate90.CapriMicro.DivisionFrozenEpochAverage
 public import Transformer.Rotate90.CapriMicro.DivisionEpochCycle
+public import Transformer.Rotate90.CapriMicro.DivisionCycleOrbitMeans
 public import Transformer.Rotate90.CapriMicro.DivisionEpochCompensation
 public import Transformer.Rotate90.CapriMicro.DivisionDecayAverage
 public import Transformer.Rotate90.CapriMicro.DivisionCycleLimits

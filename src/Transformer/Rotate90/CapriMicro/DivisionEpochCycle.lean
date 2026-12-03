@@ -61,7 +61,9 @@ private theorem divisionContinuation_epoch_succ {seed : UInt32} {rate : ℕ → 
   rw [show 10 * e + 9 + 1 = 10 * (e + 1) by omega] at he
   rwa [← he]
 
-private theorem divisionContinuation_batch_eq_epoch {seed : UInt32} {rate : ℕ → ℝ}
+/-- Every update reads its batch from the same carried order within
+the epoch, including the short final slice. -/
+theorem divisionContinuation_batch_eq_epoch {seed : UInt32} {rate : ℕ → ℝ}
     {s : ℕ → DivisionAdamWState}
     (hpath : ∀ t, divisionAdamWContinuation rate t seed = some (s t)) (e : ℕ) (j : Fin 10) :
     (divisionContinuationSample (s (10 * e + j.val)) (10 * e + j.val)).2 =

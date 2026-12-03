@@ -6196,6 +6196,33 @@ two seeds remain to be bounded for the descent tests.
 [Lean shuffle factorization](../src/Transformer/Rotate90/Reference/ShuffleCycle.lean)
 [Lean native batch period](../src/Transformer/Rotate90/CapriMicro/DivisionEpochCycle.lean)
 
+#### Moment means from permutation orbits
+
+Fix weights and a coordinate, and consider one batch phase of the word
+cycle. Read its positions back through the within-cycle permutation
+`P_r`. Call the resulting list `L` and let `g(i)` be the gradient of
+the training row stored at position `i` at the start of the cycle.
+In repetition `k`, the batch gradient is the mean of
+`g(σ^k(i))` over `i ∈ L`.
+
+For the first moment, averaging over repetitions commutes with summing
+over `L`. Each term can use the orbit of its own position, which has at
+most 4,656 entries. For the second moment, square the batch mean before
+averaging. Its cross terms are `g(σ^k(i)) g(σ^k(j))` for two positions
+in that batch. Each term uses the orbit of the pair, with period the
+least common multiple of the two orbit lengths. The shared exponent
+matters because different positions are read from the same epoch.
+
+For a raw AdamW buffer on a period, the sum of its values before updates
+equals the sum after updates. Summing the recurrence then equates its
+mean to the mean of the input. Thus the single-position and pair
+formulas give the means of the first and second periodic buffers on
+the exact seeded sampler. Their evaluation still depends on the
+word-cycle templates. A further estimate is needed for the nonlinear
+adaptive ratio used in the reachability argument.
+[Lean orbit averages](../src/Transformer/Rotate90/Reference/ShuffleOrbitMeans.lean)
+[Lean exact sampler and moment means](../src/Transformer/Rotate90/CapriMicro/DivisionCycleOrbitMeans.lean)
+
 #### Tracking the periodic AdamW direction at moving weights
 
 Freeze the scheduled gradient stream at a weight vector (w), and let
