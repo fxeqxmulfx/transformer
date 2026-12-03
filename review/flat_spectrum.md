@@ -7602,6 +7602,35 @@ comparison and passing-region reachability to establish for the two seeds.
 [Lean window expansion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseWindow.lean)
 [Lean factor-two descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseSteering.lean)
 
+#### A reflected phase before restoring scale
+
+The signed line through `w` also contains the negative large-weight
+point `−w/δ`. Take a positive rate of 200 at phase `r`. The native
+decay multiplier is then minus one. The logits are even under
+weight negation and the adaptive direction is odd, so this step
+has leading weight `w/δ` and adds a positive multiple of the
+phase direction at `w/δ`.
+
+Read the unit-rate direction at phase `s` of the resulting point
+and restore its scale as before. Dividing the displacement from
+`w` by `100δ²` gives the limit `(2 M_r + M_s)/epsilonAdam`.
+Taking the same scheduled phase twice gives a positive multiple
+of one zero-epsilon first moment. Thus a negative score
+derivative on any one such moment suffices for strict descent
+to another reached line. Strict zero-epsilon forward conditions
+at `w` give gradient continuity on the two large-weight paths.
+Both phase selections transfer to finite positive continuations
+on the seed's original sampler and optimizer clock.
+
+At a regular minimum over the reached lines, every projected
+phase moment must therefore be nonnegative. The decay-window
+comparison also bounds each projected value by twice any
+other. To apply these restrictions to the limit conjectures,
+one still needs to exclude regular minima that violate the
+required budgets or held-out inequalities and to handle any
+nonregular minima.
+[Lean reflected displacement and descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhase.lean)
+
 #### Forward regularity for the large-weight windows
 
 At the normalized weights `w`, use zero RMS epsilon and check the forward
