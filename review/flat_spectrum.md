@@ -6444,6 +6444,30 @@ gradient derivative acquires the inverse square of the weight scale
 when transported to the original coordinates.
 [Lean derivative of the exact weighted cycle target](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobian.lean)
 
+#### The native minibatch Jacobian
+
+Suppose a neuron has positive preactivation on a scheduled row.
+The preactivation is continuous in the weights, so it stays positive
+throughout a small neighborhood. There the forward ReLU passes its
+input through and the reverse ReLU passes the incoming cotangent
+through. At a negative preactivation both maps give zero locally.
+
+When every realized gate is nonzero, apply this argument along the
+actual forward prefixes and then along the reverse suffixes. The
+other operations in the implemented gradient are finite sums,
+products, and divisions by positive RMS or softmax denominators.
+The readout and both operand contributions to the tied table obey
+the same smoothness argument, even when the two operands coincide.
+Thus the packed minibatch gradient is smooth on this region. The
+proof averages the scheduled list with its original multiplicities.
+
+On a convex region with nonzero realized gates, the derivative for
+each recurring batch is therefore available for the exact cycle
+formula. The signed row condition can be stated directly on that
+cycle Jacobian. Its bounds on the weights of either seed still need
+to be established.
+[Lean smoothness and native Jacobian](../src/Transformer/Rotate90/CapriMicro/DivisionBatchJacobian.lean)
+
 #### A fixed point near an approximate balance
 
 How close does a candidate need to be to an exact cycle balance? Let
