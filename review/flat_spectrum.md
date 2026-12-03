@@ -6679,6 +6679,44 @@ strict target and a hull estimate along that set.
 [Lean local and connected reachability](../src/Transformer/Grokking/AdamW/PhaseHullSteering.lean)
 [Lean native limit and finite-window error](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePhaseHull.lean)
 
+#### A positive rate in the opposite adaptive direction
+
+Negate all packed weights at once. Each normalized tied row changes
+sign, and so does the residual input. In a block, the negated Up
+matrix acts on the negated residual, giving the original preactivation.
+The negated Down matrix reverses the write. The residual stream
+therefore stays negated at each layer. The tied readout multiplies
+the negated final stream by the negated rows and gives the original
+logits. Both this identity and the fan-in scaling identity apply at
+finite RMS epsilon, including negative uniform scales.
+
+The exact pullback has the same ReLU preactivations on both sides,
+including ties. Each packed gradient changes sign. If we express the
+optimizer at the opposite sign, its first moment changes sign and
+its second moment, clock, split and sampler are identical. The same
+symmetry holds for the frozen periodic directions.
+
+At a reached checkpoint write `d` for the adaptive direction from the
+next scheduled batch and the actual retained buffers. A positive rate
+of 200 gives the decay coefficient `1 - 200/100 = -1`. Its new weights
+are `-(w + 200 d)`, whose logits agree with those at `w + 200 d`.
+More generally, a rate `η > 100` has the same logits as
+`(η/100 - 1) w + η d`.
+If this opposite move enters an open sign-invariant target, the actual
+update can be followed by a small positive tail converging in that
+target. The same idea works in a finite path of selected frozen
+phases. One can choose the sign used when writing an intermediate
+weight vector and then use equivariance to recover a path of ordinary
+updates. Continuity of the scheduled batch gradients transfers to
+the other sign.
+
+The strict spectral, margin and signed recovery targets have the
+required sign invariance. Checking an opposite move or a finite
+reflected path at either seeded checkpoint still requires a
+seed-specific estimate.
+[Lean exact optimizer sign identity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWNegation.lean)
+[Lean direct opposite move and reflected path](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhasePath.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
