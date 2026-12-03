@@ -103,7 +103,7 @@ private theorem exists_reflected_repetitions {I : Type*} [Finite I]
 
 /-- If the sum over a list of scheduled phases has negative derivative
 for each score, repeat that list enough times to absorb the final
-restoration moment. The same finite continuation improves all scores. -/
+restoration moment. One point in the reached closure improves all scores. -/
 theorem divisionReached_line_decreases_scores_of_reflected_sum {seed : UInt32}
     {I : Type*} [Finite I]
     {prefixRate referenceRate : ℕ → ℝ} {anchor : ℕ} {reference : ℕ → DivisionAdamWState}
@@ -131,7 +131,7 @@ private theorem sum_map_list_range (f : ℕ → ℝ) (n : ℕ) :
       List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
 
 /-- Negative split-mean upper bounds for a finite family of scores give
-one native reflected continuation that lowers all of them. The proof
+one reached line with a point that lowers all of them. The proof
 chooses one common sampler period and keeps the actual short batch. -/
 theorem divisionReached_line_decreases_scores_of_split_mean {seed : UInt32}
     {I : Type*} [Finite I]
