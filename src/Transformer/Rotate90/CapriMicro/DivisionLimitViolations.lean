@@ -3,7 +3,7 @@ module
 public import Transformer.Rotate90.CapriMicro.DivisionWorstScoreDescent
 public import Transformer.Rotate90.CapriMicro.DivisionProbeHull
 public import Transformer.Rotate90.CapriMicro.DivisionAdamWStability
-public import Transformer.Grokking.FlatSpectrum.Training.Scope.CompletionCost
+public import Transformer.Grokking.FlatSpectrum.Training.Scope.CompletionDescent
 
 /-!
 # Native violations for the two division limit goals
@@ -21,7 +21,7 @@ namespace Transformer.Rotate90.CapriMicro
 
 open Finset Filter Set Grokking.FlatSpectrum
 open Grokking.FlatSpectrum.Training.Scope (nuclearCompletionCost nuclearCompletionCost_le
-  continuous_nuclearCompletionCost continuous_nuclearNorm)
+  continuous_nuclearCompletionCost continuous_nuclearNorm observedSquaredError nuclearCompletionExcess)
 open Grokking.FiniteRecovery (exists_affineContrast_iff)
 
 /-- Indices of the held-out correct-versus-wrong contrasts. -/
@@ -36,8 +36,8 @@ noncomputable def divisionLimitViolation {I : Type*} (χ : MulChar (ZMod 97) ℂ
     (i : Fin 3 ⊕ I) (w : Weights 8 16 4) : ℝ :=
   let X := divisionFeature χ w
   Sum.elim ![
-    (∑ cell ∈ observed, ‖X cell.1 cell.2 - divisionTargetFeature χ cell.1 cell.2‖ ^ 2) - 1,
-    nuclearNorm X - nuclearCompletionCost (↑observed) X - 1,
+    observedSquaredError observed (divisionTargetFeature χ) X - 1,
+    nuclearCompletionExcess (↑observed) X - 1,
     ‖w‖ - radius] (fun j => comparison j w) i
 
 /-- The spectral and radius violations are continuous, so continuous

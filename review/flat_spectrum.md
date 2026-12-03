@@ -6837,6 +6837,45 @@ reachable region remains open.
 [Lean exact completion and excess slopes](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionSlope.lean)
 [Lean native nuclear descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
 
+#### A common descent direction for the spectral budgets
+
+Moving from the current phase table `X` toward a cheapest completion
+`Y` of its observations leaves the training error fixed. The nuclear
+excess, denoted by `g`, falls at least linearly by convexity of the
+nuclear norm. To decrease the training error along the same line, let
+`R` be a cheapest completion of the observed target residual `K − X`
+and use the direction `D = Y − X + κ R`. On each observed entry, a
+step of length `t` multiplies the residual by `1 − t κ`. The squared
+error therefore shrinks by the square of that factor.
+
+Both the nuclear norm and the completion cost are nonexpansive in
+nuclear norm. For any positive excess budget `b`, choose
+`κ = min(1, max(g,b)/(4(‖R‖_* + 1)))`. For `0 ≤ t ≤ 1`, the
+excess at `X + t D` is at most `(1 − t)g + (t/2)max(g,b)`.
+When the excess reaches its budget, this bound decreases strictly.
+When it starts below budget, the bound stays below budget. The
+maximum of the two violations thus decreases at every positive step
+of length at most one whenever a budget is active or exceeded.
+Replacing `D` by another direction `V` adds at most
+`2t‖V − D‖_*` to the excess bound.
+
+The tolerance for a tangent perturbation can also be stated directly.
+Write `a` for the squared error budget and `L` for the sum of the
+absolute residuals on the observations. The training slope at `D` is
+`−2κE`, where `E` is the current squared error. Changing the tangent
+from `D` to `V` can increase this slope by at most `2L‖V − D‖_*`.
+Thus `‖V − D‖_* < min(κa/(L + 1), b/4)` gives a negative right
+slope for each spectral score at or above its budget. The statement
+also holds on a curve with tangent `V`.
+
+The construction takes place in the full space of phase tables. On
+the exact run, the obtainable table tangents come from the packed
+weight directions of the AdamW phase mixtures, and the same weight
+direction also has to respect the active held-out comparisons.
+[Lean common spectral descent](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionDescent.lean)
+[Lean stability of both slopes](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionDescentSlope.lean)
+[Lean native slope criterion](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+
 #### A positive rate in the opposite adaptive direction
 
 Negate all packed weights at once. Each normalized tied row changes

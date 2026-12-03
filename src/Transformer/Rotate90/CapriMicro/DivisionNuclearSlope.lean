@@ -2,7 +2,7 @@ module
 
 public import Transformer.Rotate90.CapriMicro.DivisionLimitViolations
 public import Transformer.Rotate90.CapriMicro.DivisionObservableTangent
-public import Transformer.Grokking.FlatSpectrum.Training.Scope.CompletionSlope
+public import Transformer.Grokking.FlatSpectrum.Training.Scope.CompletionDescentSlope
 
 /-!
 # The right tangent of the exact division nuclear violation
@@ -18,9 +18,11 @@ tangent pairings on the two tight dual faces of its phase table.
 namespace Transformer.Rotate90.CapriMicro
 
 open Set Finset Filter
+open Grokking.FlatSpectrum (nuclearNorm)
 open Grokking.FlatSpectrum.Training (pairing)
 open Grokking.FlatSpectrum.Training.Scope
-  (nuclearCompletionDualFace hasDerivWithinAt_nuclearCompletionExcess)
+  (nuclearCompletionDualFace hasDerivWithinAt_nuclearCompletionExcess
+    observedSquaredError nuclearCompletionExcess exists_jointSpectralSlope_descent)
 open scoped Topology
 
 /-- The exact nuclear violation has a right slope along any native
@@ -71,9 +73,45 @@ theorem eventually_divisionNuclearViolation_lt_of_dual_faces {I : Type*}
     (fun _ => neg_pos.mpr (sub_neg.mpr hlt))
   exact h.mono fun _ ht => sub_pos.mp ht
 
+/-- A neighborhood in table tangent space certifies both active
+spectral slopes of the native worst-violation test. The packed weight
+curve must realize a tangent in that neighborhood. -/
+theorem exists_divisionSpectralSlope_descent {I : Type*} (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (radius : ℝ) (comparison : I → Weights 8 16 4 → ℝ)
+    (w : Weights 8 16 4) :
+    ∃ (D : Matrix Token (Fin 96) ℂ) (ε : ℝ), 0 < ε ∧
+      ∀ {weights : ℝ → Weights 8 16 4} {u : Weights 8 16 4}, weights 0 = w →
+        (∀ i, HasDerivWithinAt (fun t => weights t i) (u i) (Ioi 0) 0) →
+        nuclearNorm (Matrix.of (divisionPhaseRightTangent χ w u) - D) < ε →
+        ∀ k : Fin 2,
+          let score := divisionLimitViolation χ observed radius comparison (.inl k.castSucc)
+          0 ≤ score w →
+            ∃ d < 0, HasDerivWithinAt (fun t => score (weights t)) d (Ioi 0) 0 := by
+  obtain ⟨D, ε, hε, hD⟩ := exists_jointSpectralSlope_descent observed (divisionTargetFeature χ)
+    (divisionFeature χ w) 1 1 zero_lt_one zero_lt_one
+  refine ⟨D, ε, hε, fun {weights u} h0 hw hnear k => ?_⟩
+  have htable := congrArg (divisionFeature χ) h0
+  have hnear' :
+      nuclearNorm (Matrix.of (divisionPhaseRightTangent χ (weights 0) u) - D) < ε := by
+    rwa [h0]
+  obtain ⟨he, hg⟩ := hD htable hnear' (fun a b => hasDerivWithinAt_divisionFeature_right χ hw a b)
+  dsimp only
+  fin_cases k
+  · intro h
+    change 0 ≤ observedSquaredError observed (divisionTargetFeature χ) (divisionFeature χ w) - 1 at h
+    obtain ⟨d, hd, hs⟩ := he (le_of_sub_nonneg h)
+    exact ⟨d, hd, hs.sub_const 1⟩
+  · intro h
+    change 0 ≤ nuclearCompletionExcess (↑observed) (divisionFeature χ w) - 1 at h
+    obtain ⟨d, hd, hs⟩ := hg (le_of_sub_nonneg h)
+    exact ⟨d, hd, hs.sub_const 1⟩
+
 example (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4) :=
   hasDerivWithinAt_divisionNuclearViolation χ univ 1
     (fun (_ : Unit) _ => 0) (weights := fun _ => w) (u := fun _ => 0)
     (fun i => hasDerivWithinAt_const _ _ (w i))
+
+example (χ : MulChar (ZMod 97) ℂ) (w : Weights 8 16 4) :=
+  exists_divisionSpectralSlope_descent χ univ 1 (fun (_ : Unit) _ => 0) w
 
 end Transformer.Rotate90.CapriMicro
