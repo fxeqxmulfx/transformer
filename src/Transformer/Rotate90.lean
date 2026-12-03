@@ -68,6 +68,7 @@ public import Transformer.Rotate90.CapriMicro.DivisionAdamWPrefixMargin
 public import Transformer.Rotate90.CapriMicro.DivisionProbeMargin
 public import Transformer.Rotate90.CapriMicro.DivisionProbeSpacing
 public import Transformer.Rotate90.CapriMicro.DivisionCoordinateRecovery
+public import Transformer.Rotate90.CapriMicro.DivisionZeroRecovery
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryLogitGap
 public import Transformer.Rotate90.CapriMicro.DivisionRecoveryReadoutBound
 public import Transformer.Rotate90.CapriMicro.DivisionTrainingLogitGap

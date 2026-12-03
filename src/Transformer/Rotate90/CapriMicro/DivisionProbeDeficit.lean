@@ -18,7 +18,9 @@ namespace Transformer.Rotate90.CapriMicro
 
 open Grokking.FiniteRecovery (comparisonHull comparisonHull_subset_halfSpace)
 
-private theorem probeToken_cast_ne_zero {q : Token} (h : q ≠ 0) :
+/-- A nonzero token in the division alphabet represents a nonzero field
+element. Source: `review/flat_spectrum.md`, *The convex hull test for the two probes*. -/
+theorem divisionProbeToken_cast_ne_zero {q : Token} (h : q ≠ 0) :
     (q.val : ZMod 97) ≠ 0 := by
   intro he
   have hv := congrArg ZMod.val he
@@ -37,13 +39,13 @@ theorem divisionProbeCode_nonzero_snd (χ : MulChar (ZMod 97) ℂ) {q : Token} (
     (divisionProbeCode χ q).2 = 1 := by
   let : Fact (Nat.Prime 97) := ⟨by decide⟩
   change ((1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re = 1
-  rw [MulChar.one_apply (isUnit_iff_ne_zero.mpr (probeToken_cast_ne_zero hq)), Complex.one_re]
+  rw [MulChar.one_apply (isUnit_iff_ne_zero.mpr (divisionProbeToken_cast_ne_zero hq)), Complex.one_re]
 
 /-- The phase of a nonzero token has unit modulus. -/
 theorem divisionProbeCode_nonzero_norm (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     ‖(divisionProbeCode χ q).1‖ = 1 := by
   let : Fact (Nat.Prime 97) := ⟨by decide⟩
-  exact DirichletCharacter.unit_norm_eq_one χ (Units.mk0 _ (probeToken_cast_ne_zero hq))
+  exact DirichletCharacter.unit_norm_eq_one χ (Units.mk0 _ (divisionProbeToken_cast_ne_zero hq))
 
 private theorem probeCode_self (χ : MulChar (ZMod 97) ℂ) {q : Token} (hq : q ≠ 0) :
     (star (divisionProbeCode χ q).1 * (divisionProbeCode χ q).1).re = 1 := by

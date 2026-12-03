@@ -6835,6 +6835,36 @@ the competitor coefficient. Recovery is therefore equivalent to
 comparison hulls.
 [Lean scalar recovery tests](../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean)
 
+#### The closest phase on zero-answer rows
+
+For a zero correct answer, the point representing the correct code is
+the origin. Let `P` be the polygon of the 96 nonzero phases at principal
+mass one, and let `u` be one wrong phase. Its comparison hull joins the
+polygon to the midpoint `(u/2, 1/2)`. Fixing the principal mass `M`
+fixes the midpoint's coefficient to `2(1-M)`. The slice is empty below
+one half. For `1/2 ≤ M ≤ 1`, it consists of the phase values
+`(1-M)u + (2M-1)P`.
+
+Which wrong phase is hardest to exclude? Pick a phase `v` maximizing
+the real alignment with the recovered phase `Z`. If `Z` is in the slice
+for a phase `u`, reflect the polygon across the line bisecting `u` and
+`v`. This swaps the two phases and preserves the polygon. The residual
+after translating by `(1-M)v` lies between the old residual and its
+reflection. Convexity puts it in the same scaled polygon. Avoiding the
+slice for a most aligned rival therefore suffices for every rival,
+including when there is an alignment tie.
+
+When the recovered nonzero phases cancel, `Z = 0`. To put zero in the
+slice, its polygon term must cancel the translation of length `1-M`.
+The polygon has radius one and contains the opposite phase, so this
+happens exactly when `2M-1 ≥ 1-M`. For example, with `M = 3/5`
+and `Z = 0`, every zero-label comparison passes even though the
+nonzero answers together carry more than half the probability.
+Together with the nonzero-label scalar test, this gives an exact
+criterion on the two probes at any proposed limiting weights.
+[Lean comparison-hull slice](../src/Transformer/Rotate90/CapriMicro/DivisionZeroCompareHull.lean)
+[Lean all-label criterion and cancellation threshold](../src/Transformer/Rotate90/CapriMicro/DivisionZeroRecovery.lean)
+
 #### Necessary logit contrasts for phase concentration
 
 Suppose the correct answer has phase one after rotation. A competitor at
