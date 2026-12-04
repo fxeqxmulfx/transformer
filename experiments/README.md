@@ -260,9 +260,9 @@ they differ, and what their archived runs found. Runs train into
 | [`synthetic_amsgradw`](synthetic_amsgradw) | 61 | Which tasks of the synthetic suite does GPTMini learn, and which does it only memorize? |
 | [`synthetic_scaling`](synthetic_scaling) | 27 | Double descent in width on noisy parity, and copy across model sizes |
 
-[`quartet_sr_evaluation`](quartet_sr_evaluation) predates the lab: a NumPy
-script that measures the error of FP4 stochastic rounding with upward E4M3
-scales.
+[`quartet_sr_evaluation`](quartet_sr_evaluation) compares unbiased NVFP4
+backward quantizers with MS-EDEN. Its Rust evaluator measures two-scale
+rounding on matched Gaussian vectors and dot products.
 
 [`archive/`](archive) keeps the records of the three codebases the lab
 replaced: the reference GPTMini with its Tiny Shakespeare optimizer

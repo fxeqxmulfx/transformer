@@ -27,6 +27,7 @@ public import Transformer.Quartet.Section3_EdenUnitOne
 public import Transformer.Quartet.Section3_EdenGemm
 public import Transformer.Quartet.Section3_EdenProjection
 public import Transformer.Quartet.Section3_GroupSR
+public import Transformer.Quartet.Section3_ScaleMixtureGemm
 public import Transformer.Quartet.Section4_FourOverSix
 public import Transformer.Quartet.Section4_Witness
 public import Transformer.Quartet.Section4_Rounding
@@ -83,6 +84,8 @@ each common rotation seed when the operands have independent rounding draws.
 | `Quartet.Section3_EdenGemm` | a biased inner product with a common RHT and independent FP8 coins |
 | `Quartet.Section3_EdenProjection` | the projection identity for an arbitrary rotated MS-EDEN group |
 | `Quartet.Section3_GroupSR` | exact vector and dot-product means with one FP4 rounding draw per group |
+| `Quartet.Section3_ScaleMixture` | the mean and squared error of a draw from two NVFP4 scales |
+| `Quartet.Section3_ScaleMixtureGemm` | coverage by the upward-scale fallback and exact backward products for covering scale pairs |
 | `Quartet.Section4_FourOverSix` | the two-branch grid choice, unbiased branch by branch |
 | `Quartet.Section4_Witness` | the tensor that catches the bias, and its two scales |
 | `Quartet.Section4_Rounding` | what Four Over Six returns on it, coin by coin |

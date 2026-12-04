@@ -1,8 +1,99 @@
-# FP4 stochastic rounding with upward E4M3 scales
+# Unbiased NVFP4 backward products
 
 Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
-corrected scale policy is formalized in
+original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
+
+## Choosing between two E4M3 scales
+
+Can we keep one random draw per group and bring the error closer to MS-EDEN?
+Consider an entry equal to `17/16` with tensor scale 1. At group scale 1,
+unbiased FP4 rounding uses the neighbors 1 and 1.5, giving MSE `7/256`.
+At group scale `9/8`, the neighbors are `9/16` and `9/8`, giving `8/256`.
+Choose either scale with probability one half and emit FP4 code 1 in both
+branches. The mean is exactly `17/16` and the MSE falls to `1/256`.
+
+All 16 entries have to agree on the scale. Given two candidate scales and
+a probability `w` for the first, a pair of codes represents two dequantized
+values `a,b` with mean `m = w a + (1−w)b` and variance `w(1−w)(a−b)²`.
+For each entry, find two such pairs with means `L ≤ x ≤ H`. Use the upper
+pair with probability `p = (x−L)/(H−L)`, taking `p=0` for coincident means.
+One group uniform draw implements both choices. Its branch at `w` sets
+the common scale. Within that branch, its fractional position selects each
+entry's code using that entry's own threshold. The output stores one E4M3
+scale and sixteen E2M1 codes.
+
+The mean is `(1−p)L + pH = x`. The exact squared-error objective is
+`(x−L)(H−x) + (1−p)V_L + p V_H`, where the two variances come from the scale
+choice at the endpoints. Selection minimizes the group sum of these expected
+errors **before** the draw. The ordinary upward-scale repair is among the
+candidates, so total expected squared vector error is no greater on any
+input in exact arithmetic. Dot-product variance depends on within-group
+correlations. With independent draws for the two operands and a common
+fixed rotation, the expected dot product is exact for the inputs supplied
+to the backward multiplication.
+[Mean and MSE proofs](../../src/Transformer/Quartet/Section3_ScaleMixture.lean)
+and [coverage and backward-product proofs](../../src/Transformer/Quartet/Section3_ScaleMixtureGemm.lean).
+
+### Matched Gaussian comparison
+
+The Rust evaluation used 20,000 independent pairs of 128-dimensional standard
+Gaussian vectors, seed `20261204`. It samples the vectors in rotated
+coordinates, which have the same joint Gaussian law under any fixed common
+orthogonal rotation. Coordinate MSE integrates the rounding moments for
+each input. Dot-product MSE uses one rounded product per pair against the
+full-precision product. Parentheses give standard errors across independent
+pairs. Each method sees the same inputs and the same underlying uniforms.
+
+| Backward quantizer | Coordinate MSE (SE) | Dot-product MSE (SE) |
+| --- | ---: | ---: |
+| Original MS-EDEN | 0.009298 (0.000008) | 2.355 (0.025) |
+| Previous repair, upward scale | 0.021283 (0.000015) | 5.580 (0.059) |
+| Best single scale searched | 0.017725 (0.000012) | 4.640 (0.050) |
+| Two scales, equal probabilities | 0.012790 (0.000009) | 3.250 (0.034) |
+| Two scales, searched probabilities | **0.012372 (0.000008)** | **3.188 (0.033)** |
+
+Relative to the previous repair, the last row reduces coordinate MSE by
+41.9% and dot-product MSE by 42.9%. The paired reductions are
+`0.008911 ± 0.000009` and `2.392 ± 0.065` (one SE). Its coordinate MSE
+is 1.33 times that of MS-EDEN on these inputs. On the aligned example below
+with entries 6 and 0.75, the search can represent both exactly using
+dequantization scale 1.5. Here even the single-scale search eliminates the
+previous repair's dot-product variance.
+
+### Search and reproduction
+
+The candidate tensor scales for a nonzero chunk are `max|y|/(6C)` for
+`C ∈ {448,256}`. Within each group let `k` be the first positive E4M3 code
+whose scaled FP4 maximum reaches the largest entry magnitude. Search high
+scale codes from `k` to `k+6` and low codes from `k−4` to the high code,
+clamped to the positive finite E4M3 range. The first scale has probability
+1/4, 1/2, or 3/4. Discard pairs whose weighted maximum misses the group peak.
+Choose one tensor scale for the whole chunk by summing the best group scores.
+The search considers up to 154 distinct candidates per group per tensor
+scale before the range check. A single-scale candidate uses the original
+signed SR threshold directly.
+
+For a fixed candidate, increasing one branch's output from `a` to `b`
+increases its second moment by `(b−a)(a+b)` and its mean by `b−a`, both
+weighted by that branch's probability. Thus the cost per unit increase in
+mean is `a+b`. Starting at zero, the evaluator merges the two branches'
+successive FP4 steps in order of increasing cost to obtain the lower convex
+hull for each magnitude. It interpolates on this hull and restores the
+sign. Tests check the hull against exhaustive enumeration and independently
+integrate the emitted codes over the coin intervals.
+
+The proof uses real tensor scales, continuous uniforms, and real accumulation.
+The Rust reference uses binary64. Candidate enumeration adds encoder work.
+Training loss and packed Blackwell throughput for this variant remain unmeasured.
+Run the reference and its checks from this directory.
+
+```sh
+rustc --edition=2024 -O scale_mixture.rs -o /tmp/quartet-scale-mixture
+/tmp/quartet-scale-mixture 20000
+rustc --edition=2024 -O --test scale_mixture.rs -o /tmp/quartet-mixture-tests
+/tmp/quartet-mixture-tests
+```
 
 ## Scale policy and guarantee
 
