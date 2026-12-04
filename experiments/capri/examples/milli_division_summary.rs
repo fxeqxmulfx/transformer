@@ -314,6 +314,11 @@ fn main() -> Result<()> {
         ("Full grid", 0, 0),
         ("Without the three residual norms", RESIDUAL_NORMS, 0),
         ("With output normalization before gain", RESIDUAL_NORMS, 2),
+        (
+            "With score normalization before SSMax",
+            RESIDUAL_NORMS,
+            8192,
+        ),
     ] {
         println!("\n{label}");
         compare(&grid, off, on);

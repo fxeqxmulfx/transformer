@@ -7,17 +7,17 @@ import capriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
   title: "Where should attention normalize its update?",
-  lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
+  lead: "One sweep trains 20,736 versions of Capri-Milli. What changes when we compare a switch across every layout, then look at the same switch in the layouts we chose to keep?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:18:27Z",
-  minutes: 8,
+  updatedAt: "2026-12-04T16:23:49Z",
+  minutes: 10,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. We keep all three bits off for the comparisons that follow.",
-        "As the fourth choice, we fix bit 8192 on. RMSNorm before SSMax preserves the learned score multiplier and gives more perfect runs. The after-SSMax mode is slightly ahead on mean peak accuracy.",
+        "We use the same saved division runs twice. The full grid tells us which settings to investigate first. Comparisons within the layouts we retain tell us how much the next switch matters there.",
+        "We keep bits 4, 32 and 256 off and set score RMSNorm before SSMax (8192). Output RMSNorm before the depth multiplier (bit 2) comes next. Its mean peak gain is +1.35 percentage points across the full grid and +9.96 with those four choices in place.",
       ],
       capriMilliGraph: "division",
     },
@@ -26,12 +26,36 @@ export const attentionNormOrder: Article = {
       paragraphs: [
         "What is 1 divided by 2 modulo 97? Look for something you can double to get a remainder of 1. Try 49. Doubling it gives 98, which leaves 1. The experiment hides half of the 9,312 answers and asks the model to fill them in.",
         "The model gets two tokens, the numerator and the nonzero denominator. In each block, attention takes the incoming state and computes an update. Give that update a depth multiplier, add it to the incoming state, and send the resulting vector to the feed-forward network. The branch that carries the incoming state to the addition is the skip.",
-        "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Each switch in the model graph changes one of these operations.",
-        "We start by comparing one setting at a time across the entire grid. Within each pair, the two runs share depth, seed and every other setting. Across these first comparisons, those other settings take all their tested values. The seed determines the split, starting weights and minibatch order at a given depth.",
-        "Peak accuracy is the highest held-out accuracy recorded for a run, including step zero. For each bar, we subtract the peak with the bit off from the peak with the bit on, then average those differences in percentage points.",
+        "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Try following both branches in the model graph as they reach the junction.",
       ],
-      attentionNormEffects: true,
       relatedArticle: "modular-division-mod-97",
+    },
+    {
+      title: "How do we measure one switch?",
+      paragraphs: [
+        "Imagine two runs at depth 64 on seed 23. One normalizes the skip before the sum, and one leaves it alone. Keep all their other settings the same. Sharing the seed gives both runs the same split, starting weights and minibatch order at this depth. Now make that same comparison for every choice of the other settings, every seed and every depth.",
+        "Peak accuracy is the highest held-out accuracy recorded for a run, including step zero. For each pair, subtract the peak with the norm off from the peak with it on. The table ranks settings by the size of their mean change in percentage points. For Q/K projection norms and score norms, we compare each mode with the setting that leaves that site unnormalized.",
+        "After we choose a setting, we filter the saved grid for the next comparison. If we keep the skip norm off, for example, both runs in every later pair have the skip norm off. We then take the same peak difference for whichever switch we are testing next.",
+      ],
+      table: {
+        caption: "Full-grid comparisons ranked by the absolute change in mean peak accuracy.",
+        headings: ["What gets normalized", "Pairs", "Mean peak change", "Perfect runs, off → on"],
+        rows: [
+          ["4 · Residual sum", "10,368", "−9.88 pp", "196 → 0"],
+          ["32 · Skip branch", "10,368", "−9.79 pp", "196 → 0"],
+          ["256 · Output after depth gain", "10,368", "−9.21 pp", "196 → 0"],
+          ["2048 · Scores after SSMax", "6,912", "+1.46 pp", "41 → 58"],
+          ["8192 · Scores before SSMax", "6,912", "+1.40 pp", "41 → 97"],
+          ["2 · Output before depth gain", "10,368", "+1.35 pp", "64 → 132"],
+          ["24 · Separate projected Q/K", "6,912", "+0.43 pp", "53 → 65"],
+          ["4096 · Shared projected Q/K", "6,912", "+0.41 pp", "53 → 78"],
+          ["128 · Weighted value sum", "10,368", "−0.11 pp", "97 → 99"],
+          ["V input", "10,368", "+0.09 pp", "98 → 98"],
+          ["64 · Projected V", "10,368", "−0.04 pp", "92 → 104"],
+          ["Q/K inputs", "10,368", "+0.01 pp", "89 → 107"],
+        ],
+      },
+      attentionNormEffects: true,
       sources: [
         { label: "Grid protocol and results", href: protocol },
       ],
@@ -69,7 +93,7 @@ export const attentionNormOrder: Article = {
       title: "Which switches do we leave off?",
       paragraphs: [
         "Take any of the 196 perfect runs and turn on just one of the three bits. Its paired run falls short of 100%, whichever bit we choose. Mean peak accuracy also fell in all nine depth and seed groups for each of the three comparisons.",
-        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. The next two comparisons change only the score norm within those cases. The three green switches at the residual addition mark this choice in the model graph.",
+        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. The next two entries in the full-grid ranking are the two score norm modes. We compare them within these 2,592 saved cases. The three green switches at the residual addition mark this choice in the model graph.",
       ],
     },
     {
@@ -78,15 +102,15 @@ export const attentionNormOrder: Article = {
         "The last token can attend to two keys. Suppose their scores after SSMax are 3 and −3. The gap is 6, so softmax gives the stronger key about 99.8% of the attention weight. Before reading on, try dividing each score by their RMS. How much weight can the stronger key get now?",
         "The RMS is 3. Up to the small epsilon in RMSNorm, the scores become 1 and −1. The gap drops to 2. For two keys, the weight is 1 / (1 + exp(−gap)), meaning one divided by one plus the exponential of the negative score gap. At a gap of 2 the stronger key gets about 88.1%.",
         "That 88.1% is a ceiling for bit 2048 in this two-key comparison. After RMSNorm, the sum of the two squared scores is at most 2. The squared gap is at most twice that sum, so the gap can be at most 2. With bit 8192, we normalize before SSMax, so the learned SSMax multiplier can still stretch the normalized gap.",
-        "Keep bits 4, 32 and 256 off. For each score mode, compare against the same runs with neither score norm enabled. This gives 864 pairs per comparison. Across the original full grid, the mean peak gains were +1.46 percentage points for bit 2048 and +1.40 for bit 8192.",
+        "Keep bits 4, 32 and 256 off. For each score mode, compare against the same runs with neither score norm enabled. This gives 864 pairs per comparison. The order by mean peak accuracy from the full grid carries over to the smaller set.",
       ],
       table: {
-        caption: "Score normalization with bits 4, 32 and 256 off. Each change in mean peak accuracy is relative to the no-score-norm runs.",
-        headings: ["Score normalization", "Change in mean peak accuracy", "Perfect runs out of 864"],
+        caption: "Each score mode uses no score norm as its reference. The full grid has 6,912 pairs per comparison. Keeping three bits off leaves 864 pairs and retains all the perfect runs.",
+        headings: ["Score normalization", "Full grid · mean peak change", "Three bits off · mean peak change", "Perfect runs"],
         rows: [
-          ["Off", "—", "41"],
-          ["After SSMax · 2048", "+11.12 pp", "58"],
-          ["Before SSMax · 8192", "+10.96 pp", "97"],
+          ["Off", "—", "—", "41"],
+          ["After SSMax · 2048", "+1.46 pp", "+11.12 pp", "58"],
+          ["Before SSMax · 8192", "+1.40 pp", "+10.96 pp", "97"],
         ],
       },
       closingParagraphs: [
@@ -125,11 +149,31 @@ export const attentionNormOrder: Article = {
       ],
     },
     {
-      title: "How far do the comparisons reach?",
+      title: "Bit 2 · How big is the next write?",
       paragraphs: [
-        "The bars describe width 32, one head, three seeds and a 1,000-update budget at a peak learning rate of 0.01. Changing the depth selector leaves 3,456 pairs for each bit. At depth 64 the post-gain norm has the largest mean drop, even though the sum norm ranks first when we pool the depths.",
-        "The queue divided the grid between CPU and GPU, whose rounding differs. In the subset where both members of a pair trained on CPU, the corresponding peak drops were 9.89, 9.87 and 9.28 percentage points. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
-        "In this task the last token has only two keys to choose from. Give it a longer row of scores and it has more rivals to divide the weight among. How does that change the effect of putting RMSNorm before or after SSMax?",
+        "Imagine two outputs from the attention projection at depth 128. One has RMS 4 and the other has RMS ½. The depth multiplier is 1/16. Without a norm at this site, the writes that reach the skip addition have RMS ¼ and 1/32. What would happen to their sizes if we normalized each output before multiplying?",
+        "Each output now has RMS close to 1, so each write arrives with RMS close to 1/16. Bit 2 puts RMSNorm at exactly that spot. This is the direct counterpart of the norm after Down in mask 675. The update has already been computed, and the depth multiplier still sets its size at the addition.",
+        "Once the score site is chosen, bit 2 is the next setting in the full-grid ranking. It also has the largest mean peak effect when we hold the four chosen settings in place.",
+      ],
+      table: {
+        caption: "Bit 2 compared with the same layout with bit 2 off. Each row uses saved pairs from the original sweep.",
+        headings: ["Which pairs count", "Pairs", "Mean peak change", "Perfect runs, off → on"],
+        rows: [
+          ["Full grid", "10,368", "+1.35 pp", "64 → 132"],
+          ["Bits 4, 32 and 256 off", "1,296", "+8.27 pp", "64 → 132"],
+          ["Three bits off and bit 8192 on", "432", "+9.96 pp", "34 → 63"],
+        ],
+      },
+      closingParagraphs: [
+        "In the final row, peak accuracy rises by 11.64 percentage points at depth 32, 5.65 at depth 64 and 12.59 at depth 128. The same bit comes next under both rankings, and its effect is much larger in the layouts we selected.",
+      ],
+    },
+    {
+      title: "When can the order of choices change?",
+      paragraphs: [
+        "Try a later comparison. Hold projected Q/K normalization on and switch from two separate divisors to one shared divisor. Across the full grid, this changes mean peak accuracy by −0.01 percentage points. Within the layouts with three bits off and bit 8192 on, it changes mean peak accuracy by +2.67 percentage points. Both answers come from the same saved sweep.",
+        "The comparisons use width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. The full-grid ranking describes an average over the tested backgrounds. With earlier choices held fixed, the paired average describes just the layouts still under consideration.",
+        "The queue divided the grid between CPU and GPU, whose rounding differs. In the initial comparisons limited to CPU/CPU pairs, mean peak accuracy fell by 9.89 percentage points for the sum norm, 9.87 for the skip norm and 9.28 for the post-gain norm. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
       ],
       sources: [
         { label: "Rust program for recomputing the paired comparisons", href: summary },
