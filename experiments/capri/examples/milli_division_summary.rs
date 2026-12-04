@@ -323,5 +323,30 @@ fn main() -> Result<()> {
         println!("\n{label}");
         compare(&grid, off, on);
     }
+    for (label, enabled) in [
+        ("Top five after fixing the score norm before SSMax", 8192),
+        (
+            "Top five after also fixing output normalization before gain",
+            8192 | 2,
+        ),
+    ] {
+        println!("\n{label}");
+        for &(std::cmp::Reverse((perfect, peak)), mask) in ranking
+            .iter()
+            .filter(|&&(_, mask)| mask & RESIDUAL_NORMS == 0 && mask & enabled == enabled)
+            .take(5)
+        {
+            let by_depth = DEPTHS.map(|depth| {
+                SEEDS
+                    .iter()
+                    .filter(|&&seed| grid[&(depth, seed, mask)].first_perfect.is_some())
+                    .count()
+            });
+            let mean = percent(peak as f64 / (DEPTHS.len() * SEEDS.len()) as f64);
+            println!(
+                "  mask {mask}: {perfect} perfect, by depth {by_depth:?}, mean peak {mean:.2}%"
+            );
+        }
+    }
     Ok(())
 }

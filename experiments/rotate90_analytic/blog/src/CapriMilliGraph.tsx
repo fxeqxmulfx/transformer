@@ -1,5 +1,5 @@
 import { useStore } from "zustand";
-import { fixedDivisionNorms, fixedDivisionScoreMode } from "./core.ts";
+import { fixedDivisionNormBits, fixedDivisionScoreMode } from "./core.ts";
 import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } from "./core.ts";
 import { heldOutCount, reportedSeeds, sweepDepths } from "./mask-results.ts";
 import type { Store } from "./store.ts";
@@ -62,7 +62,7 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
     if (!division) return null;
     return (
       <NormSwitch bit={displayBit} site={site} enabled={enabled}
-        fixed={division.locked && Boolean(bit & fixedDivisionNorms)}
+        fixed={division.locked && Boolean(bit & fixedDivisionNormBits)}
         onClick={() => division.send({ type: "toggle-division-attention-norm", bit })} />
     );
   };

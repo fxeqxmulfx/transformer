@@ -10,15 +10,15 @@ export const attentionNormOrder: Article = {
   lead: "One sweep trains 20,736 versions of Capri-Milli. What changes when we compare a switch across every layout, then look at the same switch in the layouts we chose to keep?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:32:55Z",
-  minutes: 11,
+  updatedAt: "2026-12-04T16:35:09Z",
+  minutes: 12,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "We use the same saved division runs twice. The full grid tells us which settings to investigate first. Comparisons within the layouts we retain tell us how much the next switch matters there.",
         "We keep bits 4, 32 and 256 off and set score RMSNorm before SSMax (8192). Output RMSNorm before the depth multiplier (bit 2) comes next. Its mean peak gain is +1.35 percentage points across the full grid and +9.96 with those four choices in place.",
-        "With bit 2 still free, a shared divisor for projected Q and K (4096) gives the next largest mean peak gain in the retained layouts, +4.46 percentage points over leaving the projected vectors as they are.",
+        "Our fifth choice is to turn bit 2 on. It is on in four of the top five masks before that choice. The paired comparison gives the reason to keep it on, with 63 perfect runs versus 34. Five settings remain open, including the divisor for projected Q and K.",
       ],
       capriMilliGraph: "division",
     },
@@ -166,7 +166,7 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
-        "Set the model graph to 32 blocks and look at seed 17. With bit 2 off, mask 13888 peaks at 354 of 4,656 correct answers. Turn it on and mask 13890 gets all 4,656 at step 910. Now set the graph to 64 blocks. For the same seed and the same masks, the peak drops from 1,896 to 636. Both pairs ran on CPU.",
+        "To revisit this comparison in the model graph, unlock the settings and select 32 blocks. With bit 2 off, mask 13888 peaks at 354 of 4,656 correct answers on seed 17. Turn it on and mask 13890 gets all 4,656 at step 910. Now select 64 blocks. For the same seed and the same masks, the peak drops from 1,896 to 636. Both pairs ran on CPU.",
         "Across the 432 pairs in the final row, 54 reach 100% only with bit 2 on, 25 only with it off, and 9 either way. The mean peak gains at depths 32, 64 and 128 are +11.64, +5.65 and +12.59 percentage points. So bit 2 is next under both rankings, and the individual runs show how varied the effect can be.",
       ],
     },
@@ -189,6 +189,33 @@ export const attentionNormOrder: Article = {
       },
       closingParagraphs: [
         "The full-grid mean peaks are nearly equal for the separate and shared modes. In the layouts we retain, the shared divisor has the higher mean peak and more perfect runs. Depth 64 shows why the two metrics are worth keeping. There, the shared mode reaches 100% in 11 runs rather than 5 with raw projections, while mean peak accuracy falls by 0.39 percentage points.",
+      ],
+    },
+    {
+      title: "Which five masks lead before the next choice?",
+      paragraphs: [
+        "With the first four settings in place, there are 96 masks and nine runs per mask. Suppose two masks each solve the test in three runs. Which does better if we also count correct answers in the other six? We rank by perfect runs first and use mean peak accuracy across all nine runs to break ties.",
+      ],
+      table: {
+        caption: "Top five among the 96 masks with bits 4, 32 and 256 off and 8192 on. Each depth has three seeds.",
+        headings: ["Mask", "Perfect runs at depths 32 / 64 / 128", "Mean peak accuracy", "Bit 2"],
+        rows: [
+          ["13827", "1 / 1 / 1", "64.93%", "On"],
+          ["8386", "2 / 1 / 0", "62.47%", "On"],
+          ["8347", "3 / 0 / 0", "57.20%", "On"],
+          ["13889", "2 / 1 / 0", "56.56%", "Off"],
+          ["8219", "1 / 1 / 1", "56.25%", "On"],
+        ],
+      },
+      closingParagraphs: [
+        "A ranking by mean peak accuracy alone would put mask 8258 first at 65.16%. It has two perfect runs. Mask 13827 has three, one at each depth, so it leads here.",
+      ],
+    },
+    {
+      title: "What do we keep after the top five?",
+      paragraphs: [
+        "We fix bit 2 on as the fifth choice. Its mean peak gain is positive at all three depths, and the matched count of perfect runs rises from 34 to 63. With bit 2 on, the first three masks keep their places, 8219 moves to fourth, and 8194 enters in fifth. The model graph marks bit 2 as fixed on.",
+        "There are 48 masks left, or 432 runs. Four binary settings remain open. We can normalize the tied Q/K inputs, normalize the V input, normalize projected V (bit 64), or normalize the weighted value sum (bit 128). Projected Q/K is the fifth setting, with raw, separate (24) and shared (4096) modes. Its comparison above includes both values of bit 2. The next comparison can use just the pairs with bit 2 on.",
       ],
     },
     {

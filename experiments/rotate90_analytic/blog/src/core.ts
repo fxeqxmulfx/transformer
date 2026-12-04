@@ -30,7 +30,9 @@ export type DivisionAttentionNormBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537
 export type DivisionAttentionMode =
   | { site: "projected-qk"; choice: 0 | 24 | 4096 }
   | { site: "scores"; choice: 0 | 2048 | 8192 };
-export const fixedDivisionNorms = 4 | 32 | 256;
+const fixedDivisionNormsOff = 4 | 32 | 256;
+const fixedDivisionOutputNorm = 2;
+export const fixedDivisionNormBits = fixedDivisionNormsOff | fixedDivisionOutputNorm;
 export const fixedDivisionScoreMode = 8192;
 const divisionScoreModes = 2048 | 8192;
 type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
@@ -142,7 +144,7 @@ export function transition(state: State, message: Message): State {
       return { ...state, attentionNormDepth: message.depth };
     case "toggle-division-attention-norm": {
       const division = state.divisionAttention;
-      if (division.locked && (message.bit & fixedDivisionNorms)) return state;
+      if (division.locked && (message.bit & fixedDivisionNormBits)) return state;
       return { ...state, divisionAttention: { ...division, mask: division.mask ^ message.bit } };
     }
     case "set-division-attention-mode": {
@@ -155,7 +157,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, divisionAttention: { ...state.divisionAttention, depth: message.depth } };
     case "set-division-attention-lock": {
       const { mask, depth } = state.divisionAttention;
-      const fixedMask = (mask & ~(fixedDivisionNorms | divisionScoreModes)) | fixedDivisionScoreMode;
+      const fixedMask = (mask & ~(fixedDivisionNormsOff | divisionScoreModes))
+        | fixedDivisionOutputNorm | fixedDivisionScoreMode;
       return {
         ...state,
         divisionAttention: { depth, locked: message.locked, mask: message.locked ? fixedMask : mask },

@@ -61,12 +61,14 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("locks the three residual bits off and the score mode to before SSMax", () => {
+  it("locks the three rejected norms off and the two before-scale norms on", () => {
     const initial = initialState(attentionNorm);
     const toggleSum = { type: "toggle-division-attention-norm", bit: 4 } as const;
+    const toggleOutput = { type: "toggle-division-attention-norm", bit: 2 } as const;
     const scoresAfter = { type: "set-division-attention-mode", site: "scores", choice: 2048 } as const;
     expect(initial.divisionAttention).toEqual({ depth: 64, locked: true, mask: 13890 });
     expect(transition(initial, toggleSum)).toBe(initial);
+    expect(transition(initial, toggleOutput)).toBe(initial);
     expect(transition(initial, scoresAfter)).toBe(initial);
     const exploring = transition(initial, { type: "set-division-attention-lock", locked: false });
     const after = transition(exploring, scoresAfter);
@@ -75,7 +77,8 @@ describe("article figures", () => {
     const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
     expect(scaled.divisionAttention.mask).toBe(8038);
     const projectedValue = transition(scaled, { type: "toggle-division-attention-norm", bit: 64 });
-    const locked = transition(projectedValue, { type: "set-division-attention-lock", locked: true });
+    const outputOff = transition(projectedValue, toggleOutput);
+    const locked = transition(outputOff, { type: "set-division-attention-lock", locked: true });
     expect(locked.divisionAttention).toEqual({ depth: 64, locked: true, mask: 13826 });
     expect(transition(locked, { type: "toggle-division-attention-norm", bit: 32 })).toBe(locked);
     const unlocked = transition(locked, { type: "set-division-attention-lock", locked: false });
