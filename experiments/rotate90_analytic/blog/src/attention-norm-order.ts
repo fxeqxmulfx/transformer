@@ -3,6 +3,7 @@ import protocol from "../../../capri/README.md?url&no-inline";
 import cpuForward from "../../../capri/src/engine/milli_division/cpu/reference.rs?url&no-inline";
 import summary from "../../../capri/examples/milli_division_summary.rs?url&no-inline";
 import capriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
+import rmsNormScale from "../../../../src/Transformer/Rotate90/CapriMicro/EmbeddingScale.lean?url&no-inline";
 
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
@@ -10,7 +11,7 @@ export const attentionNormOrder: Article = {
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T17:47:03Z",
+  updatedAt: "2026-12-04T17:53:00Z",
   minutes: 14,
   sections: [
     {
@@ -147,6 +148,19 @@ export const attentionNormOrder: Article = {
       relatedArticle: "normalization-order-and-residual-scaling-matter",
       sources: [
         { label: "Capri-Norm mask 675 and its residual update in Lean", href: capriNorm },
+      ],
+    },
+    {
+      title: "Can we remove the division by √d?",
+      paragraphs: [
+        "Take two raw scores (6, −2) in a head with four channels. Dividing by √4 gives (3, −1), whose mean square is 5. Use ε = 1 for this example so we can do the arithmetic by hand. RMSNorm divides (3, −1) by √6. What ε would give the same normalized pair if we started from the raw scores?",
+        "The raw scores have mean square 20. With ε = 4, RMSNorm divides them by √24, which is twice √6. Both the scores and their divisor are twice as large, so the normalized pair is the same.",
+        "Let s be the row of dot products for one query and its visible keys in one head, and let d be the head width. Write m for the mean of the squared scores in s. Dividing the scores by √d divides their mean square by d. RMSNorm with a positive ε then gives (s/√d) / √(m/d + ε). Multiply the numerator and denominator by √d to get s / √(m + dε). That is RMSNorm on the raw scores with epsilon dε.",
+        "Capri-Milli uses d = 32 and score ε = 0.00001. We can therefore remove the division by √d and use score ε = 0.00032. In exact arithmetic the normalized scores are identical, so the learned SSMax multiplier and softmax give the same attention weights. The rearrangement can change floating-point rounding.",
+      ],
+      sources: [
+        { label: "Lean: the RMSNorm scaling identity (rmsNorm_mul)", href: rmsNormScale },
+        { label: "Scalar reference for score RMSNorm before SSMax", href: cpuForward },
       ],
     },
     {
