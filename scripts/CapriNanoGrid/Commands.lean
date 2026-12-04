@@ -1,4 +1,5 @@
-import CapriNanoGrid.Read
+import CapriNanoGrid.Replay
+import CapriNanoGrid.Next
 
 /-!
 # The checks of the capri-nano run
@@ -47,9 +48,27 @@ def addOrders (epochs : Nat) : CoreM Unit := do
     define s!"N{e}" natTy (n (packOrder s.order))
     check s!"epoch{e}" (app ``epochK [n (10 * e), ref s!"st{e - 1}", ref s!"N{e - 1}", ref s!"st{e}", ref s!"N{e}"])
 
-/-- The digits of the state after `t` updates. -/
+/-- The small numbers of a state. -/
+def skelE (s : StateDigits) : Expr :=
+  app ``Skel.mk ([s.gain, s.gainUp, s.degree, s.scale, s.radius, s.size].map n ++
+    [l1 (s.tokens.map (·.rw)), l1 (s.tokens.map (·.rm)), l1 (s.tokens.map (·.rs)), l1 (s.layers.map (·.rw)),
+      l1 (s.layers.map (·.op)), l1 (s.layers.map (·.rm)), l1 (s.layers.map (·.rs))])
+
+/-- The state after `t` updates: its stored digits at a checkpoint, else `nextS` at the state
+before it. -/
 def addState (t : Nat) : CoreM Unit := do
-  define s!"S{t}" stateTy (stateE (← load state s!"state_{t}.bin"))
+  if ← stored t then return ← define s!"S{t}" stateTy (stateE (← load state s!"state_{t}.bin"))
+  let k ← load skel s!"skel_{t}.bin"
+  define s!"S{t}" stateTy (app ``nextS [ref s!"C{t - 1}", ref s!"E{t - 1}", ref s!"Gs{t - 1}", skelE k, ref s!"S{t - 1}"])
+
+/-- The gradients of the chunks of update `t` and its constants. -/
+def addGrads (t : Nat) : CoreM Unit := do
+  let u ← load step s!"step_{t}.bin"
+  for (c, k) in u.grads.zipIdx do define s!"g{t}_{k}" gradTy (gradE c)
+  define s!"cs{t}" (listTy (listTy natTy)) (l2 (u.grads.map (·.slots)))
+  define s!"Gs{t}" (listTy gradTy) (listE gradTy ((List.range u.grads.length).map fun k => ref s!"g{t}_{k}"))
+  define s!"C{t}" (mkConst ``AdamConst) (app ``AdamConst.mk ([u.q, u.s, u.a, u.batch, u.chunks, u.k1, u.k2].map n))
+  define s!"E{t}" natTy (n u.eps)
 
 /-- The initial state. -/
 def addStart : CoreM Unit := do
@@ -93,9 +112,13 @@ def addStart : CoreM Unit := do
 /-- The packed net of the state after `t` updates, and its checks. -/
 def addNet (t : Nat) (s : StateDigits) : CoreM Unit := do
   let d := app ``Transformer.Rotate90.CapriNano.State.net [ref s!"S{t}"]
-  check s!"data{t}" (app ``dataK [n s.p, d])
-  define s!"net{t}" netTy (packedE s d)
-  check s!"packed{t}" (app ``packedK [n s.p, d, ref s!"net{t}"])
+  define s!"net{t}" netTy (packedE s)
+  -- One declaration for both checks, so that the kernel computes a state's digits once.
+  let (a, b) := (isTrue (app ``dataK [n s.p, d]), isTrue (app ``packedK [n s.p, d, ref s!"net{t}"]))
+  prove s!"dp{t}" (mkApp2 (mkConst ``And) a b) (mkApp4 (mkConst ``And.intro) a b
+    (evaluated (app ``dataK [n s.p, d])) (evaluated (app ``packedK [n s.p, d, ref s!"net{t}"])))
+  prove s!"data{t}" a (mkApp3 (mkConst ``And.left) a b (ref s!"dp{t}"))
+  prove s!"packed{t}" b (mkApp3 (mkConst ``And.right) a b (ref s!"dp{t}"))
 
 /-- A conjunction over the indices below `k`. -/
 def allE (f : Expr) (k : Nat) (proof : Nat → Expr) : Expr :=
@@ -103,7 +126,7 @@ def allE (f : Expr) (k : Nat) (proof : Nat → Expr) : Expr :=
 
 /-- The update from the state after `t` updates. -/
 def addStep (t : Nat) : CoreM Unit := do
-  let s ← load state s!"state_{t}.bin"
+  let s ← digitsAt t
   let u ← load step s!"step_{t}.bin"
   addNet t s
   let p := n s.p
@@ -113,17 +136,11 @@ def addStep (t : Nat) : CoreM Unit := do
   let mut chunks := #[]
   for (c, k) in u.grads.zipIdx do
     let g := s!"g{t}_{k}"
-    define g gradTy (gradE c)
     check s!"c{t}_{k}" (app ``chunkK [p, n 4, net, l1 c.slots, l1 c.answers, ref g])
     chunks := chunks.push (c.slots, c.answers, g, s!"c{t}_{k}")
-  define s!"cs{t}" (listTy (listTy natTy)) (l2 (u.grads.map (·.slots)))
-  let gs := chunks.toList.map fun c => ref c.2.2.1
-  define s!"Gs{t}" (listTy gradTy) (listE gradTy gs)
-  let C := app ``AdamConst.mk ([u.q, u.s, u.a, u.batch, u.chunks, u.k1, u.k2].map n)
-  define s!"C{t}" (mkConst ``AdamConst) C
   let C := ref s!"C{t}"
   let Gs := ref s!"Gs{t}"
-  let E := n u.eps
+  let E := ref s!"E{t}"
   define s!"Ht{t}" (listTy hintTy) (listE hintTy ((u.hints.take 97).map hintE))
   define s!"Hl{t}" (listTy hintTy) (listE hintTy ((u.hints.drop 97).map hintE))
   let Ht := ref s!"Ht{t}"
@@ -157,7 +174,7 @@ def addWrong (t : Nat) : CoreM Unit := do
   let lines := (← IO.FS.readFile (dir / "wrong.txt")).splitOn "\n"
   let some line := lines.find? fun l => l.startsWith s!"{t} " | throwError "no wrong row"
   let [_, i, a, q] := (line.splitOn " ").map String.toNat! | throwError "wrong row"
-  let p ← load nat s!"state_{t}.bin"
+  let p ← precisionAt t
   let args := [n p, ref "T", ref s!"net{t}", n i, n a, n q]
   check s!"rival{t}" (app ``wrongK args)
   let e := epochOf t
@@ -176,7 +193,7 @@ def answer (slot : Nat) : Nat := slot / 96 * (slot % 96 + 1) ^ 95 % 97
 
 /-- The answers on the held-out chunks `k` with `k % parts = j` by the state after `t` updates. -/
 def addHeld (t size parts j : Nat) : CoreM Unit := do
-  let p ← load nat s!"state_{t}.bin"
+  let p ← precisionAt t
   for (c, k) in (← heldChunks size).zipIdx do
     if k % parts == j then check s!"held{k}" (app ``heldK [n p, ref s!"net{t}", l1 c, l1 (c.map answer)])
 
@@ -189,10 +206,10 @@ def addFinal (t size : Nat) : CoreM Unit := do
     if k % 8 == 7 then
       prove s!"none{k + 1}" (app ``NonePerfect [n (k + 1)]) none
       none := ref s!"none{k + 1}"
-    let p ← load nat s!"state_{k + 1}.bin"
+    let p ← precisionAt (k + 1)
     prove s!"reached{k + 1}" (reachedE (k + 1) p) (app (name s!"step{k}") [reached])
     reached := ref s!"reached{k + 1}"
-  let p ← load nat s!"state_{t}.bin"
+  let p ← precisionAt t
   let net := ref s!"net{t}"
   let cs ← heldChunks size
   check "slots" (app ``slotsK [ref "T", l2 cs])
@@ -205,10 +222,11 @@ def addFinal (t size : Nat) : CoreM Unit := do
 
 elab "capri_orders " k:num : command => liftCoreM (addOrders k.getNat)
 elab "capri_state " t:num : command => liftCoreM (addState t.getNat)
+elab "capri_grads " t:num : command => liftCoreM (addGrads t.getNat)
 elab "capri_start" : command => liftCoreM addStart
 elab "capri_step " t:num : command => liftCoreM (addStep t.getNat)
 elab "capri_wrong " t:num : command => liftCoreM (addWrong t.getNat)
-elab "capri_net " t:num : command => liftCoreM do addNet t.getNat (← load state s!"state_{t.getNat}.bin")
+elab "capri_net " t:num : command => liftCoreM do addNet t.getNat (← digitsAt t.getNat)
 elab "capri_held " t:num size:num parts:num j:num : command => liftCoreM (addHeld t.getNat size.getNat parts.getNat j.getNat)
 elab "capri_final " t:num size:num : command => liftCoreM (addFinal t.getNat size.getNat)
 

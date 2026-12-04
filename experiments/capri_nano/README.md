@@ -18,7 +18,7 @@ committed. `fast` ends a run whose loss is above 2.5 at three quarters of `cap`.
 | `fast from=1 to=1500 depth=2,3,4,6,8 cap=600` | binary64 runs of the bare Fast profile, split seed = training seed | 70 of 7,495 are perfect before update 600. By `updates² × (weights + 1000)` seed 421 with depth 4 is the cheapest: first perfect at update 467, margin 0.0263. Next is seed 392 with depth 8 (384 updates, 11,296 weights). |
 | `fast from=1500 to=6000 depth=3,4 cap=480` | the same for more seeds at two depths | none of 9,000 is perfect before update 480 |
 | `search` | random profiles (width, depth, schedule, peak, β, decay) | shorter runs exist, such as 317 updates at W32 × 6, but not with the Fast profile |
-| `growth`, `radius` | divergence of two binary64 runs; first-order growth of a provable radius | 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix |
+| `growth`, `radius`, `edge` | divergence of two binary64 runs; first-order growth of a provable radius; the least growth of any bound made update by update | the runs drift apart by `2^14.4` to update 460; the radius grows by 16.2 bits for each update and 7,561 bits to update 467, with one radius for each table row and matrix. Knowing the batch spectrum exactly at each update would still cost 332 bits, and assembling it from the rows 3.9 bits per update |
 | `cert p=8200 until=520` | the grid trajectory and its certificate | first perfect at update 467 with margin 0.0263, as in binary64 |
 | `wrong` | one wrong held-out row of each earlier state | 467 rows |
 
@@ -649,6 +649,164 @@ ported checker sources, and build logs are in
 argument selects those archive namespaces. The corresponding checker
 imports must use the original grid namespace as well.
 
+## What the precision of the certificate pays for
+
+`cert` starts at 8,200 fractional bits because its radius bound grows by 16.2 bits
+for each update. The run itself barely amplifies errors. Two binary64 runs whose
+weights start `10⁻¹⁴` apart (`growth delta=1e-14`) are `2^14.4` times as far apart
+at update 460, and reach `10⁻³` only at update 1,240. Nearly all of the 7,561 bits
+are slack in the bound, not sensitivity of the dynamics.
+
+`sensitivity at=…` takes the batch Hessian `G` of an update by central differences
+and compares the factors by which one update can amplify a weight error. `radius`
+prints the effective Lipschitz constant of the bound's gradient radii, the norm of
+the mean-gradient radii over that of the weight radii. All entries are base-2
+logarithms; the bound's growth is its bits per update.
+
+| Update | `σ(G)` | Mean of the rows' `σ(H_r)` | Bound's Lipschitz | Least denominator | Grouped, exact `G` | Paired, exact `G` | Exact Jacobian of `w` | Bound's growth |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | −0.77 | 1.19 | 7.57 | −12.23 | 4.82 | −0.71 | 0.33 | 12.13 |
+| 150 | −1.07 | | 8.73 | −13.25 | 5.54 | −0.39 | 0.50 | 14.46 |
+| 250 | −0.81 | 2.33 | 12.42 | −13.65 | 6.19 | 1.52 | 1.20 | 18.33 |
+| 300 | −0.29 | | 11.98 | −14.38 | 7.44 | 1.46 | 1.19 | 17.86 |
+| 350 | −0.13 | | 12.64 | −14.85 | 8.07 | 1.71 | 1.40 | 18.74 |
+| 420 | 0.03 | 3.49 | | −15.68 | 9.07 | 2.06 | 1.64 | |
+
+“Grouped” is the update factor `ηk₁(1 − β₁)σ(G)/d_min` of `cert::drop`, with each
+group's least AdamW denominator `d_min` but the exact `G`. “Paired” divides each
+coordinate by its own denominator, `σ(ηk₁(1 − β₁)D⁻¹G)`. The bound loses about
+2 to 3.5 bits per update to the triangle inequality over the 512 rows, mean
+`σ(H_r)` against `σ(G)`. It loses 6 to 10 more inside each row's
+forward and backward bound, its Lipschitz constant against the mean `σ(H_r)`. The
+least denominators, near `2^−14`, cost the rest. Layer 0's radius sets the
+growth at almost every update, with the table one to three bits behind
+(`BINDING=1`). At update 466 the central differences cross a kink (symmetry error
+1.2), so that update is left out.
+
+The exact Hessian pairs well, because its rows are small where the denominators
+are. A per-coordinate bound built from absolute values does not:
+`radius pairing=coordinate` keeps one radius of `m` and `√v` for each coordinate.
+It bounds each layer coordinate's gradient error by `r_n |t_j| + |n_i| r_t`, over
+the rows where unit `j` is active, and still needs 15.94 bits per update, against
+16.19. A per-update bound that the kernel can afford is therefore limited by
+products of per-row norms. With per-row bounds as tight as the rows' exact Hessians and
+each coordinate's own denominator, it would still need about 3.9 bits per update
+(next section).
+
+### What a bound made update by update can reach
+
+A bound that follows the contraction must see that an AdamW update damps most
+directions instead of amplifying them. `edge` asks how far a bound can get that
+way, update by update. Linearize the update around the run, with the update's
+denominators `D` held fixed and the response of `√v` left out. Scale the weight
+error to `z = D^{1/2}δw` and the momentum error to `μ = ηk₁D^{−1/2}δm`. In each
+eigendirection of `cS`, `S = D^{−1/2}GD^{−1/2}` and `c = ηk₁(1 − β₁)`, the pair
+`(z, μ)` is multiplied by `[[1 − x, −β₁], [x, β₁]]`, where `x` is the eigenvalue.
+For `0 < x < 2(1 + β₁) = 3.8` the pair shrinks by `√β₁` at each update, except
+within 0.003 of either end. A small negative `x` makes it grow by about `1 + |x|/(1 − β₁)`:
+momentum multiplies negative curvature by ten.
+
+A bound for one update must certify at least the worst growth that its
+information allows. It can certify no less than one, since flat directions keep
+their errors. Lanczos on Hessian-vector products gives the ends of the batch
+spectrum at every update. At eight updates, power iteration gives the mean over
+the 512 rows of `‖cS_r‖`, the top end that a bound assembled row by row can
+certify, even if it knew each row's Hessian exactly.
+
+| Information at each update | Bits to update 467 | Bits per update |
+| --- | ---: | ---: |
+| Exact ends of the batch spectrum: spectral radius | 159 | 0.34 |
+| The same, with one norm `P ⊗ I` for all directions | 242 | 0.52 |
+| The same, with the move to the next update's `D` and `ηk₁` | 332 | 0.71 |
+| Top end from the rows, exact for each row (mean of 8 updates) | about 1,810 | 3.88 |
+| The radius bound of `cert` | 7,561 | 16.19 |
+| Two binary64 runs `10⁻¹⁴` apart (the dynamics) | 14.4 | 0.03 |
+
+The batch is not at its edge of stability. After update 1, `cλ_max` stays between
+0.19 and 3.03, below 3.8, so the spectral-radius floor comes entirely from the
+negative end, −0.008 to −2.7. One norm for every direction costs more once the
+top end nears 3.8. After update 250 it exceeds the negative end's spectral radius
+at 214 of 217 updates (126 bits against 51). The rows' top end is 9 to 25 times
+the batch's (4.1 against 0.38 at update 50, 33.8 against 2.9 at update 420),
+which puts it above 3.8 at every sampled update. A bound for one
+update therefore needs the batch's spectrum, not the rows'. With it, Capri-Nano would need
+about 330 bits instead of 7,561. The remaining factor of 23 to the dynamics
+lies between updates: negative-curvature directions turn away before they grow.
+A bound for one update cannot use that.
+
+No certificate of the batch spectrum is known that the kernel can afford. Matrix-vector
+products give Ritz values inside the spectrum, never an upper bound. A Gram or
+factorization certificate needs thousands of Hessian-vector products for each
+update, against the one gradient that the kernel now checks.
+
+Central differences of norm `10⁻⁵` crossed ReLU kinks at 24 updates and inflated
+their ends up to `−689` and `+301`. Norms `10⁻⁶` and `10⁻⁷` agree to 0.1 bits
+except at update 409, where `10⁻⁶` crossed a kink; `edge` uses `10⁻⁷` (`EDGE_STEP`
+overrides it). The per-row norms do not change between `10⁻⁵` and `10⁻⁷`.
+
+The kernel's cost was measured on update 0, built alone with 8 threads
+(`CHUNK_ROWS` overrides the rows in a chunk):
+
+| Precision | Rows in a chunk | Kernel CPU time | Peak memory | `step_0.bin` | `Step0.olean` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 32 | 175 s | 6.1 GB | 15 MB | 34 MB |
+| 8,200 | 10 | 601 s | 7.8 GB | 387 MB | 466 MB |
+| 8,200 | 128 | 513 s | 39.9 GB | 30 MB | 64 MB |
+
+At 8,200 bits the chunks' gradients are 95% of the data. Larger chunks shrink the
+data and the object files, but the kernel's caches hold every reduced term of a
+declaration: about 0.27 GB more memory for each further row at 8,200 bits. A
+sampling profile (`perf`) of the 10-row build puts 34% of the time in GMP, 19% in
+the kernel's expression caches, including 3.9% hashing large literals, 12% in
+memory management and 6% in the interpreter running the generator's commands.
+
+Most of that memory goes to the rows' forward and backward passes, not to the gradient
+sums. A probe declaration that runs only the first rows of update 0's first chunk
+(`rowsK` with a continuation that ignores them) shows this, set against the whole chunk
+check. The table gives the growth of peak memory and kernel time for each further row,
+built alone on one thread:
+
+| Precision | Check | Memory per row | Time per row |
+| ---: | --- | ---: | ---: |
+| 1,000 | rows only | 0.052 GB | 0.25 s |
+| 1,000 | whole chunk | 0.069 GB | 0.33 s |
+| 8,200 | rows only | 0.227 GB | 0.88 s |
+| 8,200 | whole chunk | 0.281 GB | 1.06 s |
+
+A row's memory is about 39 MB plus 30 MB for every 1,000 bits; at 8,200 bits 81% of it
+is in the forward and backward passes. With 128-row chunks, update 0 at 8,200 bits peaks at
+39.9 GB on one thread as on eight, so the peak belongs to one declaration and not to
+the threads. A full step file carries one gradient of `97·32 + 4·32·32 = 7,200` digits
+for each chunk, about 7.4 MB at 8,200 bits. The precision of those digits cannot be
+cut much: the state's radii stay within `2^64` grid units, so only the last 64 or so of
+each digit's 8,210 bits fall inside its radius.
+
+### States computed in the kernel (written, not yet checked)
+
+Each state also costs 22 MB at 8,200 bits: the digits of the weights, the first moments
+and the roots of the second moments. Every one of them is a function of the state before,
+the chunks' gradients and the update's constants, which `momentK` and `weightK` already
+check. `cert every=K` therefore writes the digits only after a multiple of `K` updates, and
+for every state a skeleton `skel_t.bin` of 90 KB: the radii, the gain and bounds, and the
+weights in binary64 for `wrong`. In Lean, `CapriNanoGrid.Next.nextS` defines each other
+state as a term the kernel evaluates on demand, from the state before it. A row's update
+check computes that row back to the last checkpoint and nothing else. The checks of the
+packed net compute the whole state once, in one declaration. Since `updateK` verifies every
+digit, the computed states need no proof. The elaborator computes the same digits
+(`CapriNanoGrid.Replay`) for the literal of the packed net, whose table rows are now literal
+too, so that the chunk checks never touch a computed state.
+
+With `every=10`, twelve updates at 8,200 bits with 128-row chunks keep 368 MiB instead of
+the 598 MiB of storing every state, and the object file of a computed state is 38 KB
+against a literal of 22 MB. The loader builds, but the kernel has not yet checked an update with a computed
+state: that build was interrupted. Until it runs, `every` defaults to 1, which stores every
+state as before.
+
+Lake's artifact cache keys a module by its text and imports, not by the files in
+`runs/cert` that its commands read. After new data it can restore object files of
+the old data; a generated module must change its text, or the cache must be
+bypassed, before a rebuild.
+
 ## Reproduction
 
 The crate uses kernite 0.8.1 and kernite-graph-engine 0.8.1. From this folder:
@@ -670,4 +828,19 @@ systemd-run --user --scope -p MemoryMax=100G env LEAN_NUM_THREADS=22 lake build 
 ```
 
 The modules are not a default target. Lake does not track the files in `runs/cert`:
-after new data, remove `.lake/build/lib/lean/CapriNanoGrid/Run`.
+after new data, remove `.lake/build/lib/lean/CapriNanoGrid/Run` and change the text of the
+generated modules, since the artifact cache restores object files by text and imports.
+
+The measurements of the precision section, from this folder (`sensitivity` takes
+about 100 s for each update on 56 threads):
+
+```sh
+C="d=32 depth=4 seed=421 budget=20000 schedule=fast peak=0.1 b2=0.98 wd=1e-4 wde=1e-4"
+./target/release/capri-nano growth $C delta=1e-14 every=10
+./target/release/capri-nano radius $C every=50
+./target/release/capri-nano radius $C every=50 pairing=coordinate
+./target/release/capri-nano sensitivity $C at=10,50,150,250,300,350,420,466 > runs/sensitivity.csv
+./target/release/capri-nano edge $C until=467 lanczos=40 rows=2,10,50,150,250,300,350,420 > runs/edge.csv
+CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=1 dir=runs/prof-8200-c128
+CHUNK_ROWS=128 ./target/release/capri-nano cert p=8200 until=12 every=10 dir=runs/ck-8200
+```

@@ -178,8 +178,8 @@ def stateE (s : StateDigits) : Expr :=
 /-- Packed digits. -/
 def pack (b : Nat) (xs : List Nat) : Nat := xs.foldr (fun x acc => x + (acc <<< b)) 0
 
-/-- The packed net, with the digits of the table from the constant `d`. -/
-def packedE (s : StateDigits) (d : Expr) : Expr :=
+/-- The packed net of the digits. -/
+def packedE (s : StateDigits) : Expr :=
   let b := 2 * s.p + 32
   let sum (xs : List Nat) := xs.foldl (· + ·) 0
   let four (A : List (List Nat)) : List Expr :=
@@ -188,7 +188,7 @@ def packedE (s : StateDigits) (d : Expr) : Expr :=
   let layers := listE (mkConst ``Layer) (s.layers.map fun g => app ``Layer.mk (four g.w ++ [n g.rw, n g.op]))
   app ``Net.mk [n s.gain, n s.gainUp, n s.degree, n s.scale,
     app ``Table.mk (four (s.tokens.map fun g => g.w.headD []) ++ [n s.radius, n s.size]),
-    app ``NetData.table [d], app ``NetData.radii [d], layers]
+    l2 (s.tokens.map fun g => g.w.headD []), l1 (s.tokens.map (·.rw)), layers]
 
 def gradE (c : Chunk) : Expr := app ``GradData.mk [l2 c.table, l1 c.tableRadii, l3 c.layers, l1 c.layerRadii]
 def hintE (h : List Nat) : Expr := app ``Transformer.Rotate90.CapriNano.Hint.mk (h.map n)
