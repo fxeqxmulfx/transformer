@@ -12,8 +12,8 @@ export const attentionNormOrder: Article = {
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T18:12:20Z",
-  minutes: 14,
+  updatedAt: "2026-12-04T18:44:01Z",
+  minutes: 17,
   sections: [
     {
       title: "TL;DR",
@@ -38,6 +38,15 @@ export const attentionNormOrder: Article = {
         "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Try following both branches in the model graph as they reach the junction.",
       ],
       relatedArticle: "modular-division-mod-97",
+    },
+    {
+      title: "What do we keep from Capri-Norm?",
+      paragraphs: [
+        "Try scoring the tied embedding rows (4, 0) and (2, 2) against a final state of (1, 1). Both raw dot products are 4. If the rows are normalized first, which one gives the larger score?",
+        "Set epsilon to zero in these two-channel examples. The normalized rows are (√2, 0) and (1, 1), giving scores √2 and 2. With their RMS values matched, alignment with the state decides the result. The same normalized rows are used for the input lookup.",
+        "Inside the FFN, take the Up outputs (−3, 2) and (−6, 4). ReLU gives (0, 2) and (0, 4). RMSNorm after ReLU makes both (0, √2), so Down sees the same activation in this example. After Down, a write with RMS 3 is brought to RMS 1. The depth multiplier then sets its RMS at the addition to 1/16 at depth 128. This is the same order we test for the attention write.",
+      ],
+      relatedArticle: "normalization-order-and-residual-scaling-matter",
     },
     {
       title: "How do we measure one switch?",
@@ -123,6 +132,7 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
+        "Try the score switches at depth 32 on seed 11. With score RMSNorm off, mask 4098 peaks at 693 correct answers. Moving to the norm after SSMax gives mask 6146 and a peak of 4,492. Both runs used CPU and share the rest of their settings.",
         "By mean peak accuracy, bit 2048 comes next after the three residual sites. With those sites off, its average gain is +21.22 percentage points at depth 32, +10.30 at depth 64 and +1.85 at depth 128. Bit 8192 leads if the question is how often a run solves every held-out division.",
       ],
     },
@@ -143,6 +153,7 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
+        "On the same depth-32 and seed-11 comparison, move the norm before SSMax. Mask 12290 reaches all 4,656 answers at step 780. At depth 64 on seed 17, both modes reach 100% on CPU. Normalizing after SSMax gets there at step 510, and normalizing before SSMax gets there at step 790.",
         "Compare the two normalization orders directly at depth 64. There, 30 runs reached 100% with the norm after SSMax and 23 with it before. The overall advantage in perfect runs for bit 8192 comes from the shallower and deeper stacks. The example shows what the learned scale can do to the weights. The sweep measures how often each layout solves the division task.",
       ],
     },
@@ -198,6 +209,7 @@ export const attentionNormOrder: Article = {
         "Suppose a token produces a query (4, 0) and a key (1, 0). The query is four times as long as the key. If you normalize each vector by its own RMS, what happens to that ratio?",
         "Both vectors end up close to (√2, 0). Give them one divisor instead. The RMS of the four coordinates together is √(17/4), about 2.06. The query and key become roughly (1.94, 0) and (0.49, 0). Dividing both by the same number keeps their four-to-one length ratio.",
         "Each token and head gets its own divisor in the shared mode. Attention can still compare a query from one token with a key from another, so the preserved ratio is between the Q and K of the same token. The model applies the norm after the projections and before LeRoPE. Mask 24 sets bits 8 and 16 for two separate divisors. Bit 4096 selects the shared divisor.",
+        "For a two-key example, take two tokens whose queries are both (1, 0) and whose keys are (4, 0) and (1, 0). Leave out the rotary angles and epsilon for this calculation. With separate divisors both keys become (√2, 0), so a query gives them equal scores. With a shared divisor per token, their first coordinates are about 1.94 and 1.41. The query can still tell the keys apart. Score RMSNorm rescales that difference but cannot create one from equal scores.",
         "In the model graph, select 32 blocks and look at seed 11. The shared divisor in 12290 reaches 100% at step 780. With separate divisors, mask 8218 peaks at 910 correct answers in the first 1,000 updates. Turning off Q/K projection norms gives mask 8194, which reaches 100% at step 850. These three runs used CPU and differ only at the projected Q/K site.",
       ],
       table: {
@@ -241,10 +253,34 @@ export const attentionNormOrder: Article = {
       ],
     },
     {
+      title: "Do Q and K need RMSNorm before their projections?",
+      paragraphs: [
+        "Suppose one token has an input divisor of 2. Its raw query and key are (4, 0) and (2, 0). Normalize the input first and the linear projections give (2, 0) and (1, 0). What happens when the shared projected Q/K norm divides that pair by its own RMS?",
+        "The raw pair has a joint RMS of √5, and the smaller pair has joint RMS √5/2. With epsilon set to zero for this example, both routes give the same normalized query and key. At finite epsilon, the scale change multiplies the projected norm's effective epsilon by four. The shared projected norm already removes the common input scale apart from that epsilon effect.",
+        "Compare CPU runs at depth 32 on seed 11. Mask 12290 reaches 100% at step 780. Turn on the tied Q/K input norm to get 13826 and the peak is 783 of 4,656. On depth 64 and seed 11, the same change raises the peak from 540 to 1,823. The saved runs show how that choice depends on the case.",
+      ],
+    },
+    {
+      title: "Does each value need RMSNorm at the input?",
+      paragraphs: [
+        "Take two input rows (2, 0) and (0, 1). For this example, let the V projection copy its input and give both tokens attention weight ½. Their raw weighted sum is (1, ½). What changes if we normalize each input first?",
+        "With epsilon set to zero, the inputs become (√2, 0) and (0, √2), so the weighted sum becomes (√2/2, √2/2). Normalizing each token separately erases the factor of two between the input rows in this example. The sum changes direction, and a later RMSNorm can change its length but cannot restore that direction.",
+        "The effect on training varies with the pair. At depth 64 on seed 23, mask 13827 with V input RMSNorm reaches 100% at step 790, and 12290 peaks at 779 correct answers. Both runs use CPU. The longer comparison pools all nine pairs to choose the working setting.",
+      ],
+    },
+    {
+      title: "Bit 64 · What does projected V RMSNorm remove?",
+      paragraphs: [
+        "Give the V projection two equal-length inputs, (1, 0) and (0, 1). Let it triple the first coordinate and leave the second alone. With equal attention weights, the projected values (3, 0) and (0, 1) produce the sum (1.5, 0.5). What does bit 64 do to this sum?",
+        "Ignoring epsilon for the example, bit 64 divides each projected value by its own RMS. They become (√2, 0) and (0, √2), and the sum points equally along both coordinates. Equal input lengths would give the input norm the same divisor for both tokens. The projected norm sees the length difference created by V and removes it before the values mix.",
+        "At depth 64 on seed 17, 12290 reaches 100% at step 790 and 12354 reaches it at step 920. Both use CPU and only 12354 normalizes projected V.",
+      ],
+    },
+    {
       title: "Does the value sum need a norm before the output projection?",
       paragraphs: [
-        "Imagine the weighted sum of the values has RMS 1. The output projection can still make the next vector twice as large. Where would you put RMSNorm if the depth multiplier is supposed to set the size of the write?",
-        "Normalize the output of the projection and the multiplier acts on a vector with RMS close to 1. Normalizing the weighted value sum sets the scale of the projection's input. Its output can still have a different RMS.",
+        "Suppose the weighted sum is (1, 1) and the output projection doubles its first coordinate. At depth 128 the multiplier is 1/16. Before reading on, try placing RMSNorm on either side of the output projection. What RMS reaches the residual addition?",
+        "Set epsilon to zero for this calculation. The weighted sum has RMS 1, so a norm before projection leaves it at (1, 1). The projection turns it into (2, 1), with RMS √(5/2), so the scaled write reaches the addition with RMS about 0.099. With the norm after projection, the multiplier acts on a vector of RMS 1 and the addition receives RMS 1/16, or 0.0625. This is the scale that the depth multiplier sets in mask 12290.",
         "In the 1,000-update grid, putting RMSNorm after the output projection gives a mean peak of 50.96% for mask 12290. Moving it before the projection gives 31.11% for mask 12416. At depth 64 on seed 23, both runs use CPU and the norm before the projection gives 26.78% against 16.73% after it.",
         "Keeping both norms gives three perfect runs and a mean peak of 47.16%. Keeping the norm after the projection alone gives two perfect runs and a higher mean peak. We keep the output norm in the working layout and leave the weighted sum raw.",
       ],
@@ -270,6 +306,14 @@ export const attentionNormOrder: Article = {
       ],
       sources: [
         { label: "Paired 10,000-update protocols and per-depth results", href: protocol },
+      ],
+    },
+    {
+      title: "Why does initialization use the full input width?",
+      paragraphs: [
+        "Imagine a projection combines four input coordinates, each equal to 1. One output is the sum of four independent, centered weights. Give each weight variance ¼. What variance does their sum have?",
+        "The variances add, so the output has variance 1. Giving every weight variance ½ would double the output variance to 2 in this example. This calculation uses a fixed input and averages over the weight draws.",
+        "Now imagine four heads in a model of width 32. Each head has eight output channels, but each Q, K or V output still sums over 32 input channels. With all those inputs equal to 1, weight variance 1/32 gives output variance 1, and weight variance 1/8 gives output variance 4. Down sees the FFN width H, so its corresponding choice is 1/H. The embedding table is a lookup and uses the chosen row scale 1/d.",
       ],
     },
     {
