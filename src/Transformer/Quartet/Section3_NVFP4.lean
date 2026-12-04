@@ -15,19 +15,21 @@ paper build the same three levels, and differ in how they round:
 * `qSR` (§3.1) is the scheme of every earlier FP4 training method: the per-
   tensor scale is `max|x| / (6 · 16/17 · 448)`, the group scales are rounded to
   nearest in E4M3, and the entries are rounded *stochastically* to E2M1. The
-  factor `16/17` is the most `RTN_FP8` can raise a group scale, which is what
-  keeps the E2M1 argument inside `[-6, 6]`. The grid maximum is a parameter
+  factor `16/17` lower-bounds the ratio of the rounded group scale to its
+  ideal value in the normal E4M3 range. This keeps the E2M1 argument inside
+  `[-6, 6]` in that range. The grid maximum is a parameter
   `c`, `6.0` in §3.1 and one of `4.0`, `6.0` in §4.2.
 * `qRTN s` (§3.3) is what `MS-EDEN` quantizes with: round-to-nearest at both
   levels, a free clipping factor `s` in place of `6 · 16/17`, and group scales
   capped by `256` rather than `448` "for them not to overflow when applying
-  EDEN correction". It is unbiased for no `s` at all — the rotation and the
-  rescaling of §3.2 are what will restore unbiasedness.
+  EDEN correction". Algorithm 1 then applies the EDEN rescaling to this
+  deterministic FP4 output.
 
 `qSRAt` and `qRTN` return the *dequantized* value `x^FP4 · x^FP8 · x^FP32`,
-since that is what the guarantees of the paper speak about. That neither of
-them clips, and that `Q_SR` is unbiased, is
-`Transformer.Quartet.Section3_NonClipping`.
+since that is what the guarantees of the paper speak about. The bounds in
+`Transformer.Quartet.Section3_NonClipping` give sufficient conditions for
+non-clipping. `Transformer.Quartet.Section3_Unbiased` proves the corresponding
+conditional mean for `Q_SR`.
 -/
 
 @[expose] public section

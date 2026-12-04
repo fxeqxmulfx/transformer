@@ -12,13 +12,12 @@ arXiv:2601.22813v2, "Quartet II: Accurate LLM Pre-Training in NVFP4 by
 Improved Unbiased Gradient Estimation" (ICML 2026), §3.2, §3.3 and
 Algorithm 1, together with the Corollary that closes §3.3.
 
-EDEN (Vargaftik et al., arXiv:2108.08842) makes a *biased* quantizer unbiased
-by rotating first and rescaling afterwards: with `S = ⟨x,x⟩ / ⟨RHT(x), Q(RHT
-x)⟩`, the estimate `S · Q(RHT x)` is co-linear with `RHT x` in expectation.
-The obstacle §3.2 names is precision: `S` lands in `[0.94, 1.06]`, while the
-smallest relative step of an E4M3 group scale is `1.0625`. `MS-EDEN`
-(Algorithm 1) folds `S` into the group scale by *stochastic* rounding, so that
-the scale is right in expectation, and that is all the correction needs.
+In a rotated group `y` with dequantized RTN output `q`, the EDEN factor is
+`S = ⟨y,y⟩ / ⟨y,q⟩`. When the denominator is nonzero, this gives
+`⟨y,S q⟩ = ⟨y,y⟩`. Algorithm 1 folds `S` into the E4M3 group scale by
+stochastic rounding. If the corrected scale is in range, the same scalar
+identity holds in expectation (`msEden_group_projection`). The error can
+still have a component perpendicular to `y`.
 
 The rotation itself, and the fact that it is invertible and leaves inner
 products alone, are `Transformer.Quartet.Hadamard`.
@@ -29,7 +28,7 @@ Over `s`: a large clipping factor overflows the E4M3 headroom the EDEN correctio
 (`Transformer.Quartet.not_mean_rhtInv_msEden`), and a small one rounds every entry to `0`,
 which the paper's own "Guarantees" paragraph excludes (`Q(x) ≠ 0`). Over `d`: inside the
 window `6 · 16/17 ≤ s ≤ (1/0.93) · 6 · 16/17` of clipping factors the paper uses, the mean of
-`MS-EDEN` is off by the factor `101/102` at every dimension `16 · 2^k`
+`MS-EDEN` has first coordinate `101/102` on a witness with first coordinate `1` at every dimension `16 · 2^k`
 (`Transformer.Quartet.not_mean_rhtInv_msEden_window`); the EDEN guarantee §3.2 quotes for the
 `RHT` is a limit `d → ∞`.
 -/

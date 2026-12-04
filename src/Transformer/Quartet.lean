@@ -25,6 +25,8 @@ public import Transformer.Quartet.Section3_EdenVectorBias
 public import Transformer.Quartet.Section3_EdenVectorNorm
 public import Transformer.Quartet.Section3_EdenUnitOne
 public import Transformer.Quartet.Section3_EdenGemm
+public import Transformer.Quartet.Section3_EdenProjection
+public import Transformer.Quartet.Section3_GroupSR
 public import Transformer.Quartet.Section4_FourOverSix
 public import Transformer.Quartet.Section4_Witness
 public import Transformer.Quartet.Section4_Rounding
@@ -40,22 +42,27 @@ Estimation" (ICML 2026).
 
 NVFP4 is the 4-bit micro-scaling format of the NVIDIA Blackwell GPUs: one E2M1
 number per entry, one E4M3 scale per `16` entries, and one FP32 scale per
-tensor. Quantized pre-training needs the *backward* pass to be unbiased, and
-every scheme before this paper buys that with element-wise stochastic rounding,
-at a cost of roughly `2.5×` in mean-square error. The paper instead carries
-the bias correction of EDEN — a randomized rotation, then a per-group rescaling
-`S` — over to micro-scaling, by folding `S` into the E4M3 group scales through
-stochastic rounding. That is `MS-EDEN`, and `Quartet II` is the linear-layer
-scheme built on it.
+tensor. Quartet II uses MS-EDEN in the backward pass. It rounds each rotated
+group to FP4, then stochastically rounds a scalar correction into its E4M3
+scale. Table 1 reports low Gaussian mean-square error for this procedure.
+With an in-range corrected scale and a nonzero EDEN denominator, the original
+algorithm preserves the projection along the input group in expectation.
+Corollary 3.1 claims the whole vector. The counterexample below has a
+perpendicular error that survives averaging over rotation seeds.
+
+An alternative keeps the NVFP4 layout and the draw count of Algorithm 1.
+It rounds group scales upward and uses the group's uniform draw for sixteen
+FP4 rounding decisions. The expected backward dot product is then exact for
+each common rotation seed when the operands have independent rounding draws.
 
 | Module | Contents |
 | --- | --- |
 | `Quartet.Walsh` | the Walsh characters on `(ℤ/2)^n` and their orthogonality |
-| `Quartet.Hadamard` | the randomized Hadamard transform: orthonormal, involutive, inner-product preserving |
+| `Quartet.Hadamard` | the randomized Hadamard transform, its inverse, and inner-product preservation |
 | `Quartet.Section3_Grids` | the E2M1 and E4M3 grids, `RTN`, and `SR` with its coin |
 | `Quartet.Fp8Grid` | how far `RTN_FP8` can move a group scale: the factor `16/17` of §3.1 |
 | `Quartet.Section3_NVFP4` | the two quantizers: unbiased `Q_SR`, and the clipping `Q_RTN` of `MS-EDEN` |
-| `Quartet.Section3_NonClipping` | why neither quantizer asks E2M1 for a value outside `[-6, 6]` |
+| `Quartet.Section3_NonClipping` | scale and group-range conditions that keep both quantizers inside `[-6, 6]` |
 | `Quartet.Section3_Unbiased` | `E_ω Q_SR(x) = x`, one entry at a time |
 | `Quartet.Section3_SRCoinCube` | one independent FP4 SR coin per entry and unbiasedness with fixed non-clipping scales |
 | `Quartet.Section3_SRRotation` | exact vector-level SR unbiasedness after a fixed RHT, including a scale choice valid for every input |
@@ -74,6 +81,8 @@ scheme built on it.
 | `Quartet.Section3_EdenVectorNorm` | its relative bias and preserved projection |
 | `Quartet.Section3_EdenUnitOne` | the second operand `e₁` is reproduced in expectation |
 | `Quartet.Section3_EdenGemm` | a biased inner product with a common RHT and independent FP8 coins |
+| `Quartet.Section3_EdenProjection` | the projection identity for an arbitrary rotated MS-EDEN group |
+| `Quartet.Section3_GroupSR` | exact vector and dot-product means with one FP4 rounding draw per group |
 | `Quartet.Section4_FourOverSix` | the two-branch grid choice, unbiased branch by branch |
 | `Quartet.Section4_Witness` | the tensor that catches the bias, and its two scales |
 | `Quartet.Section4_Rounding` | what Four Over Six returns on it, coin by coin |
