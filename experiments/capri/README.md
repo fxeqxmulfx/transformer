@@ -602,7 +602,54 @@ status=0
 wait "$gpu_pid" || status=1
 wait "$cpu_pid" || status=1
 (( status == 0 )) || exit "$status"
-gnuplot -c plot_milli_division_v_input.gp "$out"
+```
+
+Render the learning curves from the saved runs.
+
+```bash
+gnuplot -c plot_milli_division_v_input.gp runs/milli-division-v-input-10k
+```
+
+#### Shared or separate RMS for projected Q and K?
+
+We compared 12290 with 8218 by replacing the shared denominator
+(4096) with a separate RMS for each projection (8 + 16). Both masks
+use raw inputs to Q, K and V, score RMSNorm before SSMax (8192), and
+attention output RMSNorm after the output projection and before depth
+gain (2).
+
+We reused the nine 12290 runs above and trained 8218 from initialization
+for the same depth and seed pairs, with the same executable, update cap,
+peak rate and device assignments. Each pair at depths 32 and 64 ran on
+CPU, and each pair at depth 128 ran on the RTX 5070 Ti.
+
+| Mask | Perfect by 1,000 | Perfect by 10,000 | Mean peak by 1,000 | Mean peak by 10,000 |
+| --- | ---: | ---: | ---: | ---: |
+| 12290, shared | 3/9 | 6/9 | 63.82% | 86.80% |
+| 8218, separate | 0/9 | 3/9 | 25.84% | 52.32% |
+
+| Depth | Perfect, shared | Perfect, separate | Mean peak, shared | Mean peak, separate |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 3/3 | 2/3 | 100.00% | 69.94% |
+| 64 | 2/3 | 0/3 | 72.24% | 34.32% |
+| 128 | 1/3 | 1/3 | 88.17% | 52.71% |
+
+Shared Q/K RMS gave a higher peak in six pairs. In the other three,
+both reached 100% and the shared variant reached it earlier. At depth
+32 those first perfect updates were 780 vs 3,220 on seed 11 and 700 vs
+1,600 on seed 17. At depth 128 on seed 17 they were 1,010 vs 3,290.
+The clearest separation at depth 32 was seed 23, where 12290 reached
+100% at update 1,170 and the peak for 8218 was 457 of 4,656 (9.82%).
+
+These 1,000-update figures come from the same 10,000-update series.
+Five 8218 runs used CPU in both this series and the original grid and
+reproduced their earlier peaks through update 1,000. Four switched
+devices, including the original 8218 run that reached 100% on GPU at
+depth 64 and seed 17.
+
+To recreate the 8218 runs, use the training recipe above with
+`out=runs/milli-division-split-qk-10k`, `for mask in 8218; do` and
+`-P6` for the CPU queue. The GPU queue limit is 20.
 ```
 
 ### Retrieval and replay ablations
