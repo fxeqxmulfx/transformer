@@ -9,13 +9,14 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:02:04Z",
-  minutes: 6,
+  updatedAt: "2026-12-04T16:04:38Z",
+  minutes: 7,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The model graph opens on mask 7746 with every switch available.",
+        "For the attention scores, RMSNorm after SSMax gives the largest remaining lift in mean peak accuracy. RMSNorm before SSMax gives more perfect runs.",
       ],
       capriMilliGraph: "division",
     },
@@ -64,11 +65,32 @@ export const attentionNormOrder: Article = {
       ],
     },
     {
+      title: "Bit 2048 · What if we normalize after SSMax?",
+      paragraphs: [
+        "The last token can attend to two keys. Suppose their scores after SSMax are 3 and −3. The gap is 6, so softmax gives the stronger key about 99.8% of the attention weight. Before reading on, try dividing each score by their RMS. How much weight can the stronger key get now?",
+        "The RMS is 3. Up to the small epsilon in RMSNorm, the scores become 1 and −1. The gap drops to 2. For two keys, the weight is 1 / (1 + exp(−gap)), meaning one divided by one plus the exponential of the negative score gap. At a gap of 2 the stronger key gets about 88.1%.",
+        "That 88.1% is a ceiling for bit 2048 in this two-key comparison. After RMSNorm, the sum of the two squared scores is at most 2. The squared gap is at most twice that sum, so the gap can be at most 2. With bit 8192, we normalize before SSMax, so the learned SSMax multiplier can still stretch the normalized gap.",
+        "For each mode, compare against the same runs with neither score norm enabled. Each contrast has 6,912 pairs across the full grid. Bits 4, 32 and 256 take both values between pairs.",
+      ],
+      table: {
+        caption: "Score normalization over the full grid. Each change in mean peak accuracy is relative to the no-score-norm runs.",
+        headings: ["Score normalization", "Change in mean peak accuracy", "Perfect runs out of 6,912"],
+        rows: [
+          ["Off", "—", "41"],
+          ["After SSMax · 2048", "+1.46 pp", "58"],
+          ["Before SSMax · 8192", "+1.40 pp", "97"],
+        ],
+      },
+      closingParagraphs: [
+        "By mean peak accuracy, bit 2048 comes next after the three residual sites. Its average gain is +2.98 percentage points at depth 32, +1.19 at depth 64 and +0.22 at depth 128. Bit 8192 leads if the question is how often a run solves every held-out division.",
+      ],
+    },
+    {
       title: "How far do the comparisons reach?",
       paragraphs: [
         "The bars describe width 32, one head, three seeds and a 1,000-update budget at a peak learning rate of 0.01. Changing the depth selector leaves 3,456 pairs for each bit. At depth 64 the post-gain norm has the largest mean drop, even though the sum norm ranks first when we pool the depths.",
         "The queue divided the grid between CPU and GPU, whose rounding differs. In the subset where both members of a pair trained on CPU, the corresponding peak drops were 9.89, 9.87 and 9.28 percentage points. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
-        "The three switches all act at the residual addition. Attention also has a smaller junction inside it, where it decides how much of each value to pass along. That gives us another place to ask the same question about order and scale.",
+        "In this task the last token has only two keys to choose from. Give it a longer row of scores and it has more rivals to divide the weight among. How does that change the effect of putting RMSNorm before or after SSMax?",
       ],
       sources: [
         { label: "Rust program for recomputing the paired comparisons", href: summary },
