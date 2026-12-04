@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { fixedDivisionNormBits, fixedDivisionScoreMode } from "./core.ts";
 import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } from "./core.ts";
@@ -37,9 +38,10 @@ function Flow({ stages, label, horizontal = false }: {
   );
 }
 
-function NormSwitch({ bit, site, enabled, fixed = false, disabled = fixed, onClick }: {
+function NormSwitch({ bit, site, label = "RMSNorm", enabled, fixed = false, disabled = fixed, onClick }: {
   bit: number;
-  site: string;
+  site?: string;
+  label?: string;
   enabled: boolean;
   fixed?: boolean;
   disabled?: boolean;
@@ -48,9 +50,17 @@ function NormSwitch({ bit, site, enabled, fixed = false, disabled = fixed, onCli
   return (
     <button type="button" className="milli-node mask-norm milli-norm"
       aria-pressed={enabled} data-fixed={fixed || undefined} disabled={disabled} onClick={onClick}>
-      <span><strong>RMSNorm</strong><small>{site}</small>{fixed && <small>Fixed {enabled ? "on" : "off"}</small>}</span>
+      <span><strong>{label}</strong>{site && <small>{site}</small>}{fixed && <small>Fixed {enabled ? "on" : "off"}</small>}</span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
+  );
+}
+
+function NormOptions({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="milli-norm-options" role="group" aria-label={label}>
+      <div className="mask-fork mask-fork-split">{children}</div>
+    </div>
   );
 }
 
@@ -66,12 +76,12 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
         onClick={() => division.send({ type: "toggle-division-attention-norm", bit })} />
     );
   };
-  const mode = (setting: DivisionAttentionMode, site: string) => {
+  const mode = (setting: DivisionAttentionMode, label: string, site?: string) => {
     if (!division) return null;
     const enabled = (mask & setting.choice) === setting.choice;
     const scoreLocked = division.locked && setting.site === "scores";
     return (
-      <NormSwitch bit={setting.choice} site={site} enabled={enabled}
+      <NormSwitch bit={setting.choice} site={site} label={label} enabled={enabled}
         disabled={scoreLocked} fixed={scoreLocked && setting.choice === fixedDivisionScoreMode}
         onClick={() => division.send(enabled
           ? { type: "set-division-attention-mode", site: setting.site, choice: 0 }
@@ -92,14 +102,16 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
               <div className="milli-division-path" role="group" aria-label="Query and key path">
                 {norm(1536, "Q/K inputs", Boolean(mask & 1) !== Boolean(mask & 1536))}
                 <div className="milli-node"><strong>Project Q and K</strong></div>
-                <div className="milli-norm-options" role="group" aria-label="Projected query and key normalization">
-                  {mode({ site: "projected-qk", choice: 24 }, "Separate Q/K divisors")}
-                  {mode({ site: "projected-qk", choice: 4096 }, "Shared Q/K divisor")}
-                </div>
+                <NormOptions label="Projected query and key normalization">
+                  {mode({ site: "projected-qk", choice: 24 }, "RMSNorm", "Separate Q/K divisors")}
+                  {mode({ site: "projected-qk", choice: 4096 }, "RMSNorm", "Shared Q/K divisor")}
+                </NormOptions>
                 <div className="milli-node"><strong>1D LeRoPE → causal scores</strong></div>
-                {mode({ site: "scores", choice: 8192 }, "Scores before SSMax")}
-                <div className="milli-node"><strong>SSMax scaling</strong></div>
-                {mode({ site: "scores", choice: 2048 }, "Scores after SSMax")}
+                <NormOptions label="Score normalization order">
+                  {mode({ site: "scores", choice: 8192 }, "RMSNorm → SSMax")}
+                  {mode({ site: "scores", choice: 2048 }, "SSMax → RMSNorm")}
+                </NormOptions>
+                {(mask & (8192 | 2048)) === 0 && <div className="milli-node"><strong>SSMax scaling</strong></div>}
                 <div className="milli-node"><strong>Softmax</strong></div>
               </div>
             ) : <Flow stages={attention} label="Compute attention weights from query and key" />}

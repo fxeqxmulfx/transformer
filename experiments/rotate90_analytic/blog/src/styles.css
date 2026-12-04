@@ -544,7 +544,9 @@ h1, h2, h3, p, figure { margin: 0; }
   display: grid;
   gap: var(--milli-gap);
 }
-.milli-norm-options { position: relative; display: grid; gap: .25rem; }
+.milli-norm-options { position: relative; --wire: var(--milli-wire); }
+.milli-norm-options .milli-norm { grid-template-columns: 1fr; margin-inline: .15rem; }
+.milli-norm-options .mask-node-control { flex-wrap: wrap; }
 .milli-norm {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -572,6 +574,7 @@ h1, h2, h3, p, figure { margin: 0; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--milli-branch-gap);
 }
+.milli-division-graph .milli-attention-paths { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .milli-division-path > :not(:last-child)::after {
   position: absolute;
   z-index: 1;
@@ -891,7 +894,12 @@ h1, h2, h3, p, figure { margin: 0; }
   border-radius: 1rem;
   background: radial-gradient(circle at .26rem 50%, currentColor .16rem, transparent .18rem);
 }
-.mask-graph .mask-norm[aria-pressed="true"] { border-color: #dbffdd; border-style: solid; background: #b3efb9; color: #143426; }
+:is(.mask-graph, .milli-division-graph) .mask-norm[aria-pressed="true"] {
+  border-color: #dbffdd;
+  border-style: solid;
+  background: #b3efb9;
+  color: #143426;
+}
 .mask-norm[aria-pressed="true"] .mask-node-control i { background: radial-gradient(circle at .9rem 50%, currentColor .16rem, transparent .18rem); }
 .mask-graph .mask-norm[aria-pressed="false"]:not(:disabled):hover { border-color: #a8edbd; color: #f0faf4; }
 .mask-graph button:focus-visible { outline-color: #d9ffde; outline-offset: 2px; }
@@ -939,6 +947,8 @@ h1, h2, h3, p, figure { margin: 0; }
   .journal-row { grid-template-columns: minmax(0, 1fr); }
   .journal-tag { justify-self: start; }
   .table-scroll .article-table :is(th, td) { padding-inline: min(2vw, .5rem); }
+  .milli-division-graph .milli-update { --milli-skip-width: clamp(3.75rem, 16vw, 5rem); }
+  .milli-division-graph .milli-skip > .milli-norm { padding-inline: .24rem; }
   .milli-attention-paths .milli-norm { grid-template-columns: 1fr; }
 }
 
