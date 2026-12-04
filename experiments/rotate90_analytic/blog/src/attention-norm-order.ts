@@ -9,8 +9,8 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:04:38Z",
-  minutes: 7,
+  updatedAt: "2026-12-04T16:06:01Z",
+  minutes: 8,
   sections: [
     {
       title: "TL;DR",
@@ -83,6 +83,26 @@ export const attentionNormOrder: Article = {
       },
       closingParagraphs: [
         "By mean peak accuracy, bit 2048 comes next after the three residual sites. Its average gain is +2.98 percentage points at depth 32, +1.19 at depth 64 and +0.22 at depth 128. Bit 8192 leads if the question is how often a run solves every held-out division.",
+      ],
+    },
+    {
+      title: "Bit 8192 · Can SSMax sharpen scores after RMSNorm?",
+      paragraphs: [
+        "Take the same pair of scores, 3 and −3, this time before SSMax. RMSNorm brings them close to 1 and −1. With two visible keys, SSMax multiplies both by s × ln(2), where s is the learned scale and ln(2) is the natural logarithm of the number of visible keys. What happens to the stronger key's weight when s goes from 1 to 2?",
+        "With s = 1, the gap is about 2 × ln(2). Exponentiating that gap gives odds of 4 to 1, so the stronger key gets about 80% of the weight. With s = 2, the gap doubles. The odds become 16 to 1 and the weight rises to about 94.1%. Doing RMSNorm first lets the learned scale push the weight past the 88.1% ceiling we found for bit 2048.",
+        "Across the full grid, bit 8192 gained 1.40 percentage points in mean peak accuracy in 6,912 pairs against runs without a score norm. Split those pairs by depth and the largest gain comes from 32 blocks.",
+      ],
+      table: {
+        caption: "Bit 8192 compared with no score normalization. Each row contains 2,304 pairs.",
+        headings: ["Depth", "Change in mean peak accuracy", "Perfect runs, norm off → on"],
+        rows: [
+          ["32", "+3.37 pp", "28 → 69"],
+          ["64", "+0.71 pp", "13 → 23"],
+          ["128", "+0.13 pp", "0 → 5"],
+        ],
+      },
+      closingParagraphs: [
+        "Compare the two normalization orders directly at depth 64. There, 30 runs reached 100% with the norm after SSMax and 23 with it before. The overall advantage in perfect runs for bit 8192 comes from the shallower and deeper stacks. The example shows what the learned scale can do to the weights. The sweep measures how often each layout solves the division task.",
       ],
     },
     {
