@@ -9,23 +9,25 @@ const embeddingId = "capri-norm-embedding-scale";
 const embedding = "#/notes/" + embeddingId;
 const attentionNormId = "capri-milli-attention-normalization-order";
 const attentionNorm = "#/notes/" + attentionNormId;
-const milli = "#/notes/capri-milli-attention-ablations";
+const milliId = "capri-milli-attention-ablations";
+const milli = "#/notes/" + milliId;
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", attentionNorm, normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", attentionNorm, milli, normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
 
-  it.each(["", "#/notes/unknown", "#/topic/unknown", milli])(
+  it.each(["", "#/notes/unknown", "#/topic/unknown"])(
     "opens the journal for %j",
     (hash) => expect(routeFromHash(hash)).toEqual({ page: "journal", filter: "all" }),
   );
 
   it("filters the catalog by topic", () => {
-    expect(articlesFor("all")).toHaveLength(4);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([attentionNormId, normalizationId]);
+    const journal = articlesFor("all").map((article) => article.id);
+    expect(journal).toEqual([attentionNormId, milliId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([attentionNormId, milliId, normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 

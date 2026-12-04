@@ -8,9 +8,10 @@ type Stage = readonly [name: string, detail?: string];
 
 const attention: readonly Stage[] = [
   ["Project Q and K"],
-  ["Q/K RMSNorm", "Per head"],
-  ["1D LeRoPE", "YaRN adapts the band frequencies"],
-  ["Causal SSMax", "Uses visible key count and YaRN logit gain"],
+  ["Separate Q and K RMSNorm", "One divisor per vector and head"],
+  ["1D LeRoPE", "Rotate Q and K with learned frequencies"],
+  ["Causal dot products", "Divide by √(d / head_count)"],
+  ["SSMax → softmax", "Scale by the head gain and log of the visible key count"],
 ];
 
 const feedForward: readonly Stage[] = [
@@ -86,7 +87,7 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
 
   return (
     <section className="milli-block" aria-labelledby="milli-block-heading">
-      <h3 id="milli-block-heading">Inside one Capri-Milli block</h3>
+      <h3 id="milli-block-heading">Inside one Capri-Milli{division ? "" : " v1"} block</h3>
       <div className="milli-node milli-state"><strong>Block input <i>x</i></strong></div>
 
       <section className="milli-update" aria-labelledby="milli-attention-heading">
@@ -235,7 +236,7 @@ export function CapriMilliGraph({ store }: { store: Store }) {
 
   return (
     <figure className="analysis-figure milli-graph" aria-labelledby="milli-graph-caption">
-      <figcaption id="milli-graph-caption">Capri-Milli forward pass</figcaption>
+      <figcaption id="milli-graph-caption">Capri-Milli v1 forward pass</figcaption>
       <div className="milli-toolbar">
         <div className="milli-pass-controls" role="group" aria-label="Middle passes">
           {([1, 3] as const).map((budget) => (
@@ -278,7 +279,7 @@ export function CapriMilliGraph({ store }: { store: Store }) {
       </div>
 
       <BlockGraph />
-      <p className="milli-note">γ = 1/√(2L), where L is the number of stored blocks. Full YaRN uses the document length during inference.</p>
+      <p className="milli-note">γ = 1/√(2L), where L is the number of stored blocks. When enabled at inference, full YaRN adjusts the rotary frequencies and the pre-softmax gain.</p>
     </figure>
   );
 }
