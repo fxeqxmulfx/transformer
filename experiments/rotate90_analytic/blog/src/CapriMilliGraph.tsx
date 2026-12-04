@@ -1,5 +1,7 @@
 import { useStore } from "zustand";
-import type { DivisionAttentionNormBit, Send } from "./core.ts";
+import { fixedDivisionNorms } from "./core.ts";
+import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } from "./core.ts";
+import { heldOutCount, reportedSeeds, sweepDepths } from "./mask-results.ts";
 import type { Store } from "./store.ts";
 
 type Stage = readonly [name: string, detail?: string];
@@ -11,28 +13,11 @@ const attention: readonly Stage[] = [
   ["Causal SSMax", "Uses visible key count and YaRN logit gain"],
 ];
 
-const divisionAttention: readonly Stage[] = [
-  ["RMSNorm → project Q and K"],
-  ["Joint Q/K RMSNorm → 1D LeRoPE"],
-  ["Causal SSMax", "RMSNorm on the scaled scores, then softmax"],
-];
-
 const feedForward: readonly Stage[] = [
   ["Up → ReLU → RMSNorm"],
   ["Down → RMSNorm"],
 ];
 
-// Measured peaks for depth 64 and seed 23 around mask 7746.
-const divisionPeaks: Readonly<Record<number, number>> = {
-  7746: 4656,
-  7750: 102,
-  7778: 101,
-  7782: 104,
-  8002: 127,
-  8006: 67,
-  8034: 67,
-  8038: 75,
-};
 const format = new Intl.NumberFormat("en");
 
 function Flow({ stages, label, horizontal = false }: {
@@ -52,17 +37,42 @@ function Flow({ stages, label, horizontal = false }: {
   );
 }
 
-function BlockGraph({ division }: { division?: { mask: number; send: Send } }) {
-  const norm = (bit: DivisionAttentionNormBit, site: string) => {
+function NormSwitch({ bit, site, enabled, fixed = false, onClick }: {
+  bit: number;
+  site: string;
+  enabled: boolean;
+  fixed?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="milli-node mask-norm milli-norm"
+      aria-pressed={enabled} disabled={fixed} onClick={onClick}>
+      <span><strong>RMSNorm</strong><small>{site}</small>{fixed && <small>Fixed off</small>}</span>
+      <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
+    </button>
+  );
+}
+
+type DivisionGraphState = State["divisionAttention"] & { send: Send };
+
+function BlockGraph({ division }: { division?: DivisionGraphState }) {
+  const mask = division?.mask ?? 0;
+  const norm = (bit: DivisionAttentionNormBit, site: string, enabled = Boolean(mask & bit), displayBit: number = bit) => {
     if (!division) return null;
-    const enabled = Boolean(division.mask & bit);
     return (
-      <button type="button" className="milli-node milli-norm" aria-pressed={enabled}
-        onClick={() => division.send({ type: "toggle-division-attention-norm", bit })}>
-        <strong>RMSNorm</strong>
-        <small>{site}</small>
-        <small>Bit {bit} · {enabled ? "on" : "off"}</small>
-      </button>
+      <NormSwitch bit={displayBit} site={site} enabled={enabled}
+        fixed={division.locked && Boolean(bit & fixedDivisionNorms)}
+        onClick={() => division.send({ type: "toggle-division-attention-norm", bit })} />
+    );
+  };
+  const mode = (setting: DivisionAttentionMode, site: string) => {
+    if (!division) return null;
+    const enabled = (mask & setting.choice) === setting.choice;
+    return (
+      <NormSwitch bit={setting.choice} site={site} enabled={enabled}
+        onClick={() => division.send(enabled
+          ? { type: "set-division-attention-mode", site: setting.site, choice: 0 }
+          : { type: "set-division-attention-mode", ...setting })} />
     );
   };
 
@@ -75,19 +85,43 @@ function BlockGraph({ division }: { division?: { mask: number; send: Send } }) {
         <div className="milli-branch">
           <h4 id="milli-attention-heading">1. Causal attention</h4>
           <div className="milli-attention-paths">
-            <Flow stages={division ? divisionAttention : attention} label="Compute attention weights from query and key" />
-            <div className="milli-value-path">
-              <div className="milli-node">
-                <strong>Project V</strong>
-                {division && <small>Then per-head RMSNorm</small>}
+            {division ? (
+              <div className="milli-division-path" role="group" aria-label="Query and key path">
+                {norm(1536, "Q/K inputs", Boolean(mask & 1) !== Boolean(mask & 1536))}
+                <div className="milli-node"><strong>Project Q and K</strong></div>
+                <div className="milli-norm-options" role="group" aria-label="Projected query and key normalization">
+                  {mode({ site: "projected-qk", choice: 24 }, "Separate Q/K divisors")}
+                  {mode({ site: "projected-qk", choice: 4096 }, "Shared Q/K divisor")}
+                </div>
+                <div className="milli-node"><strong>1D LeRoPE → causal scores</strong></div>
+                {mode({ site: "scores", choice: 8192 }, "Scores before SSMax")}
+                <div className="milli-node"><strong>SSMax scaling</strong></div>
+                {mode({ site: "scores", choice: 2048 }, "Scores after SSMax")}
+                <div className="milli-node"><strong>Softmax</strong></div>
               </div>
+            ) : <Flow stages={attention} label="Compute attention weights from query and key" />}
+            <div className="milli-value-path">
+              {division ? (
+                <div className="milli-division-path" role="group" aria-label="Value path">
+                  {norm(1537, "V input", Boolean(mask & 1), 1)}
+                  <div className="milli-node"><strong>Project V</strong></div>
+                  {norm(64, "Projected value head")}
+                </div>
+              ) : <div className="milli-node"><strong>Project V</strong></div>}
             </div>
           </div>
           <div className="milli-node milli-attention-merge">
-            <strong>Weighted sum of V → output projection</strong>
-            {division && <small>RMSNorm before depth gain → multiply by γ</small>}
+            <strong>{division ? "Weighted sum of V" : "Weighted sum of V → output projection"}</strong>
           </div>
-          {norm(256, "After depth gain")}
+          {division && (
+            <div className="milli-division-path milli-output-path" role="group" aria-label="Attention update path">
+              {norm(128, "Weighted value sum")}
+              <div className="milli-node"><strong>Output projection</strong></div>
+              {norm(2, "Before depth gain")}
+              <div className="milli-node"><strong>Multiply by γ</strong></div>
+              {norm(256, "After depth gain")}
+            </div>
+          )}
         </div>
         <div className="milli-skip">
           {division ? norm(32, "Skip before addition") : <span>Skip <i>x</i></span>}
@@ -119,25 +153,57 @@ function BlockGraph({ division }: { division?: { mask: number; send: Send } }) {
 }
 
 export function CapriMilliDivisionGraph({ store }: { store: Store }) {
-  const mask = useStore(store, (state) => state.divisionAttentionMask);
+  const division = useStore(store, (state) => state.divisionAttention);
+  const results = useStore(store, (state) => state.divisionResults);
+  const { depth, locked, mask } = division;
   return (
     <figure className="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
       <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
-      <div className="milli-toolbar">
-        <span className="milli-note">64 blocks · Seed 23</span>
-        <output className="milli-count" aria-live="polite">
-          Mask {mask} · Peak {format.format(divisionPeaks[mask])} of 4,656
-        </output>
+      <div className="milli-division-controls">
+        <div className="milli-toolbar">
+          <div className="milli-pass-controls" role="group" aria-label="Depth in layers">
+            {sweepDepths.map((layers) => (
+              <button key={layers} type="button" aria-pressed={depth === layers}
+                onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
+                {layers} blocks
+              </button>
+            ))}
+          </div>
+          <div className="milli-pass-controls">
+            <button type="button" onClick={() => store.send({ type: "set-division-attention-lock", locked: !locked })}>
+              {locked ? "Unlock bits 4, 32, 256" : "Fix bits 4, 32, 256 off"}
+            </button>
+          </div>
+        </div>
+        <div aria-live="polite">
+          <output className="milli-count">Mask {mask} · Peak correct out of {format.format(heldOutCount)}</output>
+          {results ? (
+            <ul className="milli-division-results" role="list">
+              {reportedSeeds.map((seed) => {
+                const run = results[depth]?.[seed]?.[mask];
+                return (
+                  <li key={seed}>
+                    <span>Seed {seed}</span>
+                    {run && <strong>{format.format(run[0])}</strong>}
+                    <small>{run
+                      ? `${run[2] ? "CPU" : "GPU"} · ${run[1] === null ? "1,000 updates" : `100% at step ${run[1]}`}`
+                      : "Result unavailable"}</small>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="milli-note">{results === null ? "Saved run results unavailable." : "Loading saved runs…"}</p>}
+        </div>
       </div>
       <div className="milli-stack">
         <Flow label="From operands to quotient" horizontal stages={[
           ["Tokens a, b", "Normalize embedding rows"],
-          ["64 Capri-Milli blocks", "One attention head · width 32"],
+          [`${depth} Capri-Milli blocks`, "One attention head · width 32"],
           ["Tied logits at b", "Predict the quotient"],
         ]} />
       </div>
-      <BlockGraph division={{ mask, send: store.send }} />
-      <p className="milli-note">Each update uses the depth gain γ = 1/√(2 × 64) before any post-gain norm.</p>
+      <BlockGraph division={{ ...division, send: store.send }} />
+      <p className="milli-note">Each update uses the depth gain γ = 1/√(2 × {depth}) before any post-gain norm.</p>
     </figure>
   );
 }

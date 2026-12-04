@@ -61,16 +61,37 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("toggles the three division norms without changing the depth comparison", () => {
+  it("locks the three selected division norms off until unlocked", () => {
     const initial = initialState(attentionNorm);
-    const sum = transition(initial, { type: "toggle-division-attention-norm", bit: 4 });
+    const toggleSum = { type: "toggle-division-attention-norm", bit: 4 } as const;
+    expect(transition(initial, toggleSum)).toBe(initial);
+    const unlocked = transition(initial, { type: "set-division-attention-lock", locked: false });
+    const sum = transition(unlocked, toggleSum);
     const skip = transition(sum, { type: "toggle-division-attention-norm", bit: 32 });
     const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
-    expect(scaled.divisionAttentionMask).toBe(8038);
+    expect(scaled.divisionAttention.mask).toBe(8038);
+    const projectedValue = transition(scaled, { type: "toggle-division-attention-norm", bit: 64 });
+    const locked = transition(projectedValue, { type: "set-division-attention-lock", locked: true });
+    expect(locked.divisionAttention).toEqual({ depth: 64, locked: true, mask: 7682 });
+    expect(transition(locked, { type: "toggle-division-attention-norm", bit: 32 })).toBe(locked);
     expect(scaled.attentionNormDepth).toBe("all");
-    expect(transition(scaled, { type: "toggle-division-attention-norm", bit: 4 }).divisionAttentionMask).toBe(8034);
     const journal = transition(scaled, { type: "show-journal" });
-    expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttentionMask).toBe(7746);
+    expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttention).toEqual(initial.divisionAttention);
+  });
+
+  it("chooses exclusive projected Q/K and score modes and keeps input switches independent", () => {
+    const initial = initialState(attentionNorm);
+    const valueInput = transition(initial, { type: "toggle-division-attention-norm", bit: 1537 });
+    expect(valueInput.divisionAttention.mask & 1537).toBe(1);
+    const queryInput = transition(valueInput, { type: "toggle-division-attention-norm", bit: 1536 });
+    expect(queryInput.divisionAttention.mask & 1537).toBe(1537);
+    const separated = transition(queryInput, { type: "set-division-attention-mode", site: "projected-qk", choice: 24 });
+    expect(separated.divisionAttention.mask & (24 | 4096)).toBe(24);
+    const before = transition(separated, { type: "set-division-attention-mode", site: "scores", choice: 8192 });
+    expect(before.divisionAttention.mask & (2048 | 8192)).toBe(8192);
+    const raw = transition(before, { type: "set-division-attention-mode", site: "scores", choice: 0 });
+    expect(raw.divisionAttention.mask & (2048 | 8192)).toBe(0);
+    expect(raw.divisionAttention.mask & (24 | 4096)).toBe(24);
   });
 
   it("changes the attention norm depth and resets it on a new visit", () => {

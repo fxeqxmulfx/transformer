@@ -9,13 +9,13 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T15:49:12Z",
+  updatedAt: "2026-12-04T15:53:43Z",
   minutes: 6,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. Toggle the norms in the model graph to see what each one changes in a run at depth 64.",
+        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The graph fixes those three sites off in green. Try the other switches, or unlock these three to inspect their recorded runs.",
       ],
       capriMilliGraph: "division",
     },

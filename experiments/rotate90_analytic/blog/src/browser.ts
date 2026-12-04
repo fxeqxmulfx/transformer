@@ -1,6 +1,6 @@
 import { findArticle } from "./articles.ts";
 import { initialState, routeToHash } from "./core.ts";
-import type { Route } from "./core.ts";
+import type { DivisionResults, Route } from "./core.ts";
 import { createStore } from "./store.ts";
 
 function titleFor(route: Route) {
@@ -12,7 +12,18 @@ export function startBrowser(host: Window) {
   const initial = initialState(host.location.hash);
   const store = createStore(initial);
   let readingLocation = false;
+  let requestedDivisionResults = false;
   host.document.title = titleFor(initial.route);
+
+  async function loadDivisionResults(route: Route) {
+    if (requestedDivisionResults || route.page !== "article"
+      || !findArticle(route.id)?.sections.some((section) => section.capriMilliGraph === "division")) return;
+    requestedDivisionResults = true;
+    const results = await host.fetch(import.meta.env.BASE_URL + "milli-division-results.json")
+      .then((response) => response.ok ? response.json() as Promise<DivisionResults> : null)
+      .catch(() => null);
+    store.send({ type: "load-division-results", results });
+  }
 
   store.subscribe(({ route }, previous) => {
     if (route === previous.route) return;
@@ -22,6 +33,7 @@ export function startBrowser(host: Window) {
     }
     host.document.title = titleFor(route);
     host.scrollTo(0, 0);
+    void loadDivisionResults(route);
   });
 
   const syncLocation = () => {
@@ -34,5 +46,6 @@ export function startBrowser(host: Window) {
   };
   host.addEventListener("popstate", syncLocation);
   host.addEventListener("hashchange", syncLocation);
+  void loadDivisionResults(initial.route);
   return store;
 }

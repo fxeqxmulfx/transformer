@@ -26,7 +26,13 @@ const comparisonValues = {
 export type ResidualComparisonKind = keyof typeof comparisonValues;
 export type MilliPasses = 1 | 3;
 export type AttentionNormDepth = "all" | SweepDepth;
-export type DivisionAttentionNormBit = 4 | 32 | 256;
+export type DivisionAttentionNormBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537;
+export type DivisionAttentionMode =
+  | { site: "projected-qk"; choice: 0 | 24 | 4096 }
+  | { site: "scores"; choice: 0 | 2048 | 8192 };
+export const fixedDivisionNorms = 4 | 32 | 256;
+type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
+export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Readonly<Record<number, DivisionRun>>>>>>;
 type DepthComparison = "scale" | "beforeScale";
 export interface State {
   readonly route: Route;
@@ -35,7 +41,8 @@ export interface State {
   readonly divisionTraceColumn: number;
   readonly milliPasses: MilliPasses;
   readonly attentionNormDepth: AttentionNormDepth;
-  readonly divisionAttentionMask: number;
+  readonly divisionAttention: { readonly mask: number; readonly depth: SweepDepth; readonly locked: boolean };
+  readonly divisionResults: DivisionResults | null | undefined;
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
@@ -53,6 +60,10 @@ export type Message =
   | { type: "set-milli-passes"; passes: MilliPasses }
   | { type: "set-attention-norm-depth"; depth: AttentionNormDepth }
   | { type: "toggle-division-attention-norm"; bit: DivisionAttentionNormBit }
+  | ({ type: "set-division-attention-mode" } & DivisionAttentionMode)
+  | { type: "set-division-attention-depth"; depth: SweepDepth }
+  | { type: "set-division-attention-lock"; locked: boolean }
+  | { type: "load-division-results"; results: DivisionResults | null }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
@@ -60,13 +71,13 @@ export type Message =
 export type Send = (message: Message) => void;
 
 const journal: Route = { page: "journal", filter: "all" };
-const initialInteractions: Omit<State, "route"> = {
+const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
   milliPasses: 3,
   attentionNormDepth: "all",
-  divisionAttentionMask: 7746,
+  divisionAttention: { mask: 7746, depth: 64, locked: true },
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -97,12 +108,12 @@ export function routeToHash(route: Route): string {
 }
 
 export function initialState(hash: string): State {
-  return { ...initialInteractions, route: routeFromHash(hash) };
+  return { ...initialInteractions, route: routeFromHash(hash), divisionResults: undefined };
 }
 
 function navigate(state: State, route: Route): State {
   if (routeToHash(state.route) === routeToHash(route)) return state;
-  return { ...initialInteractions, route };
+  return { ...state, ...initialInteractions, route };
 }
 
 export function transition(state: State, message: Message): State {
@@ -127,8 +138,27 @@ export function transition(state: State, message: Message): State {
       return { ...state, milliPasses: message.passes };
     case "set-attention-norm-depth":
       return { ...state, attentionNormDepth: message.depth };
-    case "toggle-division-attention-norm":
-      return { ...state, divisionAttentionMask: state.divisionAttentionMask ^ message.bit };
+    case "toggle-division-attention-norm": {
+      const division = state.divisionAttention;
+      if (division.locked && (message.bit & fixedDivisionNorms)) return state;
+      return { ...state, divisionAttention: { ...division, mask: division.mask ^ message.bit } };
+    }
+    case "set-division-attention-mode": {
+      const division = state.divisionAttention;
+      const groupBits = message.site === "projected-qk" ? 24 | 4096 : 2048 | 8192;
+      return { ...state, divisionAttention: { ...division, mask: (division.mask & ~groupBits) | message.choice } };
+    }
+    case "set-division-attention-depth":
+      return { ...state, divisionAttention: { ...state.divisionAttention, depth: message.depth } };
+    case "set-division-attention-lock": {
+      const { mask, depth } = state.divisionAttention;
+      return {
+        ...state,
+        divisionAttention: { depth, locked: message.locked, mask: message.locked ? mask & ~fixedDivisionNorms : mask },
+      };
+    }
+    case "load-division-results":
+      return { ...state, divisionResults: message.results };
     case "run-division-proof":
       return { ...state, divisionProofResult: checkDivision97() };
     case "set-comparison-value":

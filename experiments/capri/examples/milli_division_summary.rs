@@ -1,6 +1,6 @@
 //! Summarize the completed, tied-input Capri-Milli division grid.
 use serde_json::Value;
-use std::{collections::BTreeMap, env, error::Error, fs, path::Path};
+use std::{collections::BTreeMap, env, error::Error, fs, io, path::Path};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const DEPTHS: [u64; 3] = [32, 64, 128];
@@ -227,10 +227,32 @@ fn compare(grid: &Grid, required_off: u64, required_on: u64) {
 }
 
 fn main() -> Result<()> {
-    let dir = env::args_os()
-        .nth(1)
-        .ok_or("usage: milli_division_summary RUN_DIRECTORY")?;
+    let usage = "usage: milli_division_summary RUN_DIRECTORY [--field-notes]";
+    let mut args = env::args_os().skip(1);
+    let dir = args.next().ok_or(usage)?;
+    let field_notes = args.next();
+    if field_notes
+        .as_ref()
+        .is_some_and(|arg| arg != "--field-notes")
+        || args.next().is_some()
+    {
+        return Err(usage.into());
+    }
     let grid = load_grid(Path::new(&dir))?;
+    if field_notes.is_some() {
+        type RunsByMask = BTreeMap<u64, (u64, Option<u64>, bool)>;
+        let mut results = BTreeMap::<u64, BTreeMap<u64, RunsByMask>>::new();
+        for ((depth, seed, mask), run) in grid {
+            results
+                .entry(depth)
+                .or_default()
+                .entry(seed)
+                .or_default()
+                .insert(mask, (run.best, run.first_perfect, run.cpu));
+        }
+        serde_json::to_writer(io::stdout().lock(), &results)?;
+        return Ok(());
+    }
     summarize("Full grid", grid.values().copied());
     for depth in DEPTHS {
         summarize(

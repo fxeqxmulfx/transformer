@@ -42,3 +42,18 @@ with SQLite installed and the exported database in `../runs/`. The
 script also accepts a database path as its first argument. Commit the
 updated CSV with the frontend so both the build and the deployed page
 have their data in a fresh checkout.
+
+The Capri-Milli attention model graph reads a local snapshot of the
+20,736 completed division runs. Generate it from the repository root
+with the Rust summary tool.
+
+```sh
+mkdir -p experiments/rotate90_analytic/blog/public
+cargo run --manifest-path experiments/capri/Cargo.toml --release --locked --offline \
+  --example milli_division_summary -- experiments/capri/runs/milli-division-1k --field-notes \
+  > experiments/rotate90_analytic/blog/public/milli-division-results.json
+```
+
+The snapshot is keyed by depth, seed, and mask. Each value gives the
+peak number of correct answers, the first perfect step when reached,
+and whether the run used CPU.
