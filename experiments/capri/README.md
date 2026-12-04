@@ -509,6 +509,102 @@ cd experiments/capri
 cargo run --release --locked --offline --example milli_division_summary -- runs/milli-division-1k
 ```
 
+#### Does input RMSNorm on V help through 10,000 updates?
+
+We reran masks 12290 and 13827 from their initial weights with the same
+seeds (11, 17 and 23), depths (32, 64 and 128), minibatch order and peak
+rate 0.01 as the division grid. The update cap was 10,000, with
+evaluation every ten updates and the same early stop at 100% on the
+4,656 held-out divisions.
+
+| Mask | Q/K projection inputs | V projection input |
+| --- | --- | --- |
+| 12290 | Raw | Raw |
+| 13827 | Raw | RMSNorm |
+
+Both masks share the rest of their attention configuration. Bit 1
+selects RMSNorm on the V input in 13827. Its bits 512 and 1024 keep the
+Q/K inputs raw. Both members of each pair at depths 32 and 64 train on
+the CPU. Both members at depth 128 train on the GeForce RTX 5070 Ti.
+
+The first 1,000 updates of this rerun give 3 of 9 perfect runs for mask
+12290 and 2 of 9 for 13827. The original grid gave 2 of 9 and 3 of 9,
+respectively. All ten runs with the same CPU assignment in both series
+reproduced their peak and first perfect step through update 1,000. The
+eight other runs changed devices. To measure what the longer budget
+adds, we use the first 1,000 updates of this rerun as the reference.
+
+The GPU run for 13827 at depth 128 and seed 23 was interrupted at
+update 3,380 and restarted from its initial weights. Its 339 overlapping
+evaluations reproduced the correct counts and both losses exactly.
+
+| Mask | Perfect by 1,000 | Perfect by 10,000 | Mean peak by 1,000 | Mean peak by 10,000 |
+| --- | ---: | ---: | ---: | ---: |
+| 12290 | 3/9 | 6/9 | 63.82% | 86.80% |
+| 13827 | 2/9 | 5/9 | 52.53% | 75.25% |
+
+Each cell below gives the first update at 100% or the peak accuracy
+for a run that used all 10,000 updates.
+
+| Depth | Seed | 12290, raw V input | 13827, V input RMSNorm |
+| ---: | ---: | ---: | ---: |
+| 32 | 11 | 100% at 780 | 100% at 1,970 |
+| 32 | 17 | 100% at 700 | 100% at 4,300 |
+| 32 | 23 | 100% at 1,170 | 100% at 850 |
+| 64 | 11 | 100% at 3,210 | 98.97% |
+| 64 | 17 | 100% at 790 | 32.90% |
+| 64 | 23 | 16.73% | 100% at 790 |
+| 128 | 11 | 64.52% | 100% at 1,750 |
+| 128 | 17 | 100% at 1,010 | 20.66% |
+| 128 | 23 | 99.98% | 24.72% |
+
+Extending the budget adds three perfect runs to each mask. At depth 64,
+12290 leads on perfect runs (2/3 vs 1/3) and 13827 leads on mean peak
+accuracy (77.29% vs 72.24%). The pooled mean peak advantage for 12290
+comes from depth 128 (88.17% vs 48.46%), where each mask reaches
+100% on a different seed and 12290 finishes one answer short on seed 23.
+For these nine pairs, the pooled comparison favors raw V inputs. The
+direction changes across individual seeds.
+
+From `experiments/capri`, recreate the case list and train the paired
+runs with the same device assignments.
+
+```bash
+set -euo pipefail
+cargo build --release --locked --offline
+out=runs/milli-division-v-input-10k
+mkdir -p runs
+mkdir -- "$out"
+sha256sum target/release/capri > "$out/binary.sha256"
+printf '14\n' > "$out/mask-bits"
+printf 'device\tdepth\tseed\tmask\n' > "$out/cases.tsv"
+for depth in 128 64 32; do
+    if [[ $depth == 128 ]]; then device=gpu; else device=cpu; fi
+    for seed in 11 17 23; do
+        for mask in 12290 13827; do
+            printf '%s\t%s\t%s\t%s\n' "$device" "$depth" "$seed" "$mask"
+        done
+    done
+done >> "$out/cases.tsv"
+export out
+run_pair_case() {
+    local device=$1 depth=$2 seed=$3 mask=$4 label="d$2-s$3-m$4"
+    local -a flags=()
+    if [[ $device == cpu ]]; then flags=(--cpu); fi
+    target/release/capri milli-division-norms "$mask" "$depth" "$seed" 10000 0.01 "$out/$label" "${flags[@]}" > "$out/$label.log" 2>&1
+}
+export -f run_pair_case
+awk '$1 == "gpu"' "$out/cases.tsv" | xargs -r -n4 -P20 bash -c 'run_pair_case "$@"' case &
+gpu_pid=$!
+awk '$1 == "cpu"' "$out/cases.tsv" | xargs -r -n4 -P12 bash -c 'run_pair_case "$@"' case &
+cpu_pid=$!
+status=0
+wait "$gpu_pid" || status=1
+wait "$cpu_pid" || status=1
+(( status == 0 )) || exit "$status"
+gnuplot -c plot_milli_division_v_input.gp "$out"
+```
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
