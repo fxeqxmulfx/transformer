@@ -69,6 +69,14 @@ noncomputable def layerInput (eps : ℝ) (w : Weights pairs ffnWidth depth)
   ((layers w).take j.val).foldl (fun v block =>
     projectedBlock eps (residualGain depth) firstTwelveSites block v) (tiedInput (rows eps w) a b)
 
+/-- Under positive uniform rescaling the gate sees the same normalized
+input when the corresponding RMS epsilons differ by the scale squared. -/
+theorem layerInput_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)
+    (w : Weights pairs ffnWidth depth) (a b : Token) (j : Fin (depth : ℕ)) :
+    layerInput eps (fun i => c * w i) a b j = layerInput (eps / c ^ 2) w a b j := by
+  rw [layerInput, layerInput, layers_uniformScale, ← List.map_take, foldl_uniformScale hc,
+    rows_uniformScale hc]
+
 /-- Reverse the suffix to supply the selected layer's cotangent. -/
 noncomputable def layerPullback (eps : ℝ) (w : Weights pairs ffnWidth depth)
     (a b : Token) (d : Token → ℝ) (j : Fin (depth : ℕ)) :
@@ -124,10 +132,7 @@ private theorem layerPullback_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)
     layerPullback eps (fun i => c * w i) a b d j =
       ⟨original.input, fun i k => original.up i k / c, fun k i => original.down k i / c⟩ := by
   have hLayer : layer (fun i => c * w i) j = scaleLayer c c (layer w j) := rfl
-  have hInput : layerInput eps (fun i => c * w i) a b j = layerInput (eps / c ^ 2) w a b j := by
-    rw [layerInput, layerInput, layers_uniformScale, ← List.map_take, foldl_uniformScale hc,
-      rows_uniformScale hc]
-  simp only [layerPullback, hInput, hLayer, projectedBlock_uniformScale hc, layers_uniformScale,
+  simp only [layerPullback, layerInput_uniformScale hc, hLayer, projectedBlock_uniformScale hc, layers_uniformScale,
     ← List.map_drop, rows_uniformScale hc, stackInputPullback_uniformScale hc, blockPullback_uniformScale hc]
 
 private theorem embeddingPullback_uniformScale {c : ℝ} (hc : 0 < c) (eps : ℝ)

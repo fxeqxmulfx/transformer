@@ -39,7 +39,8 @@ def shuffleTrace {n : ℕ} (size : ℕ) (h : size ≤ n) (state : ℕ) : Option 
 def swapPosition {n : ℕ} (swap : Fin n × Fin n) (p : Fin n) : Fin n :=
   if p = swap.1 then swap.2 else if p = swap.2 then swap.1 else p
 
-private theorem order_get_swap {n : ℕ} (order : Vector (Fin n) n) (p a b : Fin n) :
+/-- The old position from which a swap reads the new entry. -/
+theorem order_get_swap {n : ℕ} (order : Vector (Fin n) n) (p a b : Fin n) :
     (order.swap a.val b.val a.isLt b.isLt).get p = order.get (swapPosition (a, b) p) := by
   change (order.swap a.val b.val a.isLt b.isLt)[p.val] = _
   rw [Vector.getElem_swap]

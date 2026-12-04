@@ -95,6 +95,18 @@ theorem pullShuffleMask_read {n : ℕ} (l : List (Fin n × Fin n))
   ⟨l.foldl (fun j s => swapPosition s j) slot,
     (testBit_pullShuffleMask l mask slot).symm.trans h, foldr_swapPosition_inverse l slot⟩
 
+/-- The final position and its original slot have the same selection bit. -/
+theorem pullShuffleMask_testBit_at_position {n : ℕ} (swaps : List (Fin n × Fin n))
+    (mask : ℕ) (pos : Fin n) :
+    (pullShuffleMask swaps mask).testBit (swaps.foldr swapPosition pos).val =
+      mask.testBit pos.val := by
+  rw [testBit_pullShuffleMask]
+  have h : swaps.foldl (fun j s => swapPosition s j) (swaps.foldr swapPosition pos) = pos := by
+    induction swaps with
+    | nil => rfl
+    | cons s l ih => simpa only [List.foldl_cons, List.foldr_cons, swapPosition_involution] using ih
+  rw [h]
+
 example : ∃ i : Fin 2, (1 : ℕ).testBit i.val = true ∧ [(1, 0)].foldr swapPosition i = 1 :=
   pullShuffleMask_read [(1, 0)] 1 1 (by decide)
 

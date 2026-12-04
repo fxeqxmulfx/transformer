@@ -16,6 +16,8 @@ contraction `Z` attaining `‖P X Q‖_S1` gives the contraction `Pᴴ Z Qᴴ`, 
 the same value. Every real-linear map `g` between matrix spaces is bounded in the nuclear norm
 (`exists_nuclearNorm_map_le`): `X = ∑ Re X_ij e_ij + Im X_ij (i e_ij)`, so
 `‖g X‖_S1 ≤ ∑ |X_ij| (‖g e_ij‖_S1 + ‖g (i e_ij)‖_S1) ≤ C ‖X‖_S1`.
+The single-column decomposition also bounds the nuclear norm by the sum of
+column lengths. See *A columnwise bound on the nuclear excess*.
 -/
 
 @[expose] public section
@@ -145,5 +147,72 @@ theorem exists_nuclearNorm_map_le {m' n' : Type*} [Fintype m'] [Fintype n'] [Dec
         exact sum_congr rfl fun j _ => mul_comm _ _
 
 example := exists_nuclearNorm_map_le (LinearMap.id : Matrix (Fin 2) (Fin 2) ℂ →ₗ[ℝ] _)
+
+omit [DecidableEq m] [DecidableEq n] in
+/-- Sum of column lengths for a table of real entry bounds. -/
+noncomputable def columnLengthSum (E : m → n → ℝ) : ℝ :=
+  ∑ j, √(∑ i, E i j ^ 2)
+
+omit [DecidableEq m] in
+/-- Entrywise upper bounds on absolute values bound the nuclear norm by
+the sum of their column lengths. -/
+theorem nuclearNorm_le_columnLengthSum (X : Matrix m n ℂ)
+    (E : m → n → ℝ) (hE : ∀ i j, ‖X i j‖ ≤ E i j) :
+    nuclearNorm X ≤ columnLengthSum E := by
+  let col (j : n) := vecMulVec (fun i => X i j) (Pi.single j (1 : ℂ))
+  have hx : ∑ j, col j = X := by
+    ext i j
+    rw [Matrix.sum_apply, sum_eq_single j]
+    · simp [col, vecMulVec_apply]
+    · intro k _ hk
+      simp [col, vecMulVec_apply, Ne.symm hk]
+    · simp
+  rw [← hx]
+  refine (le_sum_of_subadditive nuclearNorm nuclearNorm_zero.le nuclearNorm_add_le _ _).trans ?_
+  apply sum_le_sum
+  intro j _
+  change nuclearNorm (vecMulVec (fun i => X i j) (Pi.single j (1 : ℂ))) ≤ _
+  rw [nuclearNorm_vecMulVec]
+  have hsingle : (∑ k, ‖(Pi.single j (1 : ℂ) : n → ℂ) k‖ ^ 2) = 1 := by
+    rw [sum_eq_single j]
+    · simp
+    · intro k _ hk
+      simp [hk]
+    · simp
+  rw [hsingle, Real.sqrt_one, mul_one]
+  exact Real.sqrt_le_sqrt (sum_le_sum fun i _ => pow_le_pow_left₀ (norm_nonneg _) (hE i j) 2)
+
+omit [DecidableEq m] [DecidableEq n] in
+/-- A columnwise bound is at most the Frobenius estimate using the full
+number of columns. -/
+theorem columnLengthSum_le_sqrt_card (E : m → n → ℝ) :
+    columnLengthSum E ≤ √((Fintype.card n : ℝ) * ∑ i, ∑ j, E i j ^ 2) := by
+  let length j := √(∑ i, E i j ^ 2)
+  have hs : (∑ j, length j) ^ 2 ≤ (Fintype.card n : ℝ) * ∑ j, length j ^ 2 := by
+    simpa using (sum_mul_sq_le_sq_mul_sq univ (fun _ : n => (1 : ℝ)) length)
+  have hsq (j : n) : length j ^ 2 = ∑ i, E i j ^ 2 :=
+    Real.sq_sqrt (sum_nonneg fun i _ => sq_nonneg (E i j))
+  rw [sum_comm]
+  apply Real.le_sqrt_of_sq_le
+  simpa only [columnLengthSum, length, hsq] using hs
+
+omit [DecidableEq m] [DecidableEq n] in
+/-- The sum of squared entry bounds fits within the squared sum of the
+column lengths. -/
+theorem sum_sq_le_columnLengthSum_sq (E : m → n → ℝ) :
+    (∑ i, ∑ j, E i j ^ 2) ≤ columnLengthSum E ^ 2 := by
+  let length j := √(∑ i, E i j ^ 2)
+  have hsq (j : n) : length j ^ 2 = ∑ i, E i j ^ 2 :=
+    Real.sq_sqrt (sum_nonneg fun i _ => sq_nonneg (E i j))
+  rw [sum_comm, ← sum_congr rfl (fun j _ => hsq j)]
+  exact sum_sq_le_sq_sum_of_nonneg fun j _ => Real.sqrt_nonneg (∑ i, E i j ^ 2)
+
+example : nuclearNorm (1 : Matrix (Fin 2) (Fin 2) ℂ) ≤
+    columnLengthSum (fun i j : Fin 2 => ‖(1 : Matrix (Fin 2) (Fin 2) ℂ) i j‖) :=
+  nuclearNorm_le_columnLengthSum _ _ (fun _ _ => le_rfl)
+
+example := columnLengthSum_le_sqrt_card (fun _ _ : Fin 2 => (1 : ℝ))
+
+example := sum_sq_le_columnLengthSum_sq (fun _ _ : Fin 2 => (1 : ℝ))
 
 end Transformer.Grokking.FlatSpectrum

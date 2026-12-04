@@ -91,18 +91,36 @@ example (x : Fin 32 → ℝ) :
     l2 (fun i => x i / rmsDivisor x) = l2 x / rmsDivisor x :=
   l2_div x (rmsDivisor_pos x)
 
-theorem normalized_l2_lt [Nonempty I] (x : I → ℝ) :
-    l2 (rmsNorm epsilon x) < Real.sqrt (Fintype.card I : ℝ) := by
+/-- RMS normalization contracts the input by at least the square root
+of the supplied positive epsilon. -/
+theorem l2_rmsNorm_le_div_sqrt {eps : ℝ} (heps : 0 < eps) (x : I → ℝ) :
+    l2 (rmsNorm eps x) ≤ l2 x / Real.sqrt eps := by
+  have hmean : 0 ≤ meanSquare x := by unfold meanSquare; positivity
+  have hpos : 0 < Real.sqrt (eps + meanSquare x) :=
+    Real.sqrt_pos.2 (rmsNorm_radicand_pos heps x)
+  change l2 (fun i => x i / Real.sqrt (eps + meanSquare x)) ≤ _
+  rw [l2_div x hpos]
+  exact div_le_div_of_nonneg_left (l2_nonneg x) (Real.sqrt_pos.2 heps)
+    (Real.sqrt_le_sqrt (le_add_of_nonneg_right hmean))
+
+/-- The normalized Euclidean norm is bounded by the square root of the
+width for any positive RMS epsilon. -/
+theorem normalized_l2_lt_of_epsilon [Nonempty I] {eps : ℝ} (heps : 0 < eps) (x : I → ℝ) :
+    l2 (rmsNorm eps x) < Real.sqrt (Fintype.card I : ℝ) := by
   have hn : (0 : ℝ) < Fintype.card I := by exact_mod_cast Fintype.card_pos
   have hs : 0 ≤ ∑ i, x i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg (x i)
-  have he : 0 < epsilon := by norm_num [epsilon]
-  change l2 (fun i => x i / rmsDivisor x) < _
-  rw [l2_div x (rmsDivisor_pos x), div_lt_iff₀ (rmsDivisor_pos x), l2_eq, rmsDivisor,
-    ← Real.sqrt_mul hn.le]
+  have hpos : 0 < Real.sqrt (eps + meanSquare x) :=
+    Real.sqrt_pos.2 (rmsNorm_radicand_pos heps x)
+  change l2 (fun i => x i / Real.sqrt (eps + meanSquare x)) < _
+  rw [l2_div x hpos, div_lt_iff₀ hpos, l2_eq, ← Real.sqrt_mul hn.le]
   apply Real.sqrt_lt_sqrt hs
   unfold meanSquare
   rw [mul_add, mul_div_cancel₀ _ hn.ne']
-  linarith [mul_pos hn he]
+  linarith [mul_pos hn heps]
+
+theorem normalized_l2_lt [Nonempty I] (x : I → ℝ) :
+    l2 (rmsNorm epsilon x) < Real.sqrt (Fintype.card I : ℝ) :=
+  normalized_l2_lt_of_epsilon (by norm_num [epsilon]) x
 
 /-- The RMSNorm adjoint amplifies by at most the inverse of the actual
 forward divisor. The rank-one subtraction cannot increase the squared norm. -/

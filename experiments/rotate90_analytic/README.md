@@ -1828,6 +1828,64 @@ wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` an
 budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
 `wsd:U/100:U/2` and `wsd:U/100:U/5`.
 
+#### Character recovery at the seed-11 and seed-17 checkpoints
+
+Does the first perfect classifier also reconstruct the character table to the accuracy
+required by the AdamW limit conjectures? Use mask 675 at W16/D4/FFN16 with the original
+`anneal:20,200` schedule, peak rate 0.2, and decay 0.01. Read the native CUDA logits at
+every epoch from update 1,520 through 2,000. Then run the same optimizer and sampler
+through update 20,000 with rate `100/(t+501)`, where `t=0` is its first continuation
+update. Each seed keeps its own weights, split, minibatch order, moment buffers, and
+completed-update clock.
+
+| Seed | Update | Held-out correct / 4,656 | Least held-out logit gap | Training squared code error | Nuclear-excess bracket |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 1,520 | 4,656 | 0.00357 | 1,061.46 | [0, 67.20] |
+| 17 | 2,000 | 4,656 | 0.20498 | 923.95 | [0, 52.66] |
+| 17 | 20,000 | 4,654 | −0.58580 | 835.07 | [0, 51.49] |
+| 11 | 2,000 | 1,357 | −2.82397 | 4,390.05 | [6.11, 65.58] |
+| 11 | 20,000 | 3,296 | −2.67114 | 3,265.19 | [24.23, 107.25] |
+
+Across epochs 152 through 200, the smallest training code error was 923.94 at update
+1,990 for seed 17 and 4,389.97 at update 1,930 for seed 11. Every measured checkpoint
+failed the unit training budget. Both seeds passed the signed zero-answer comparisons
+on every measured checkpoint and failed at least one nonzero-answer comparison.
+The harmonic continuation improved the measured training error by update 20,000.
+Seed 17 had lost its strictly positive held-out margin at that checkpoint.
+
+The diagnostic computes binary64 softmax probes from the binary32 native logits.
+It compares the phase expectation with `χ(q)`, where `χ(0)=0` and
+`χ(5)=exp(2πi/96)`. For the nuclear bracket, it uses LAPACK singular values, a
+completion with the observed entries fixed and a scaled target in the missing entries,
+and the best dual pairing of six disjoint observed matchings. The scaled target uses
+the mean observed nonzero phase alignment. The signed nonzero-answer checks use the
+two scalar inequalities in the [Lean recovery proof](../../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean).
+For a zero answer, each comparison hull is a pyramid above the nonzero polygon,
+with tip at the midpoint between zero and the competing code. Its horizontal slice
+at nonzero mass `M ≥ 1/2` is the polygon scaled by `2M−1` and translated by
+`(1−M)χ(wrong)`. The diagnostic measures the largest violated half-space inequality of
+each hull and takes the minimum over comparisons. Positive slack passes the test.
+
+These are floating-point measurements. The exact-real spectral checkpoint and
+continuation conjectures still need seed-specific bounds. The size of the training
+error gives a sharper target for the analysis than held-out accuracy alone. For
+example, if the training half has `N` nonzero targets, the unit budget forces their
+mean phase alignment to be at least `1 − 1/√N` by Cauchy–Schwarz. Here that is about
+0.985. Seed 17 measured 0.611 at update 2,000 and 0.643 at update 20,000.
+Seed 11 measured 0.033 and 0.177 at those checkpoints. At update 2,000 seed 17
+also had all 4,656 training classes correct, with a minimum training gap of 0.295.
+
+Run from `experiments/rotate90_analytic` with CUDA and OpenBLAS:
+
+```sh
+OPENBLAS_NUM_THREADS=1 cargo test --release --locked --features micro-checkpoints \
+    seeded_division_checkpoints -- --ignored --nocapture
+```
+
+The local report is `runs/capri-micro-checkpoint-diagnostics/metrics.csv`. It
+records both splits' accuracies and margins, the training phase alignment, both
+nuclear bounds, and the worst signed slack for the zero and nonzero labels.
+
 #### Capri-micro initialization sweep
 
 Does the [Capri-mini initialization ranking](#capri-mini-initialization-sweep)
@@ -4453,4 +4511,80 @@ printf '#[allow(dead_code)] #[path = "%s"] mod random;\n' "$sampler_dir/random.r
 ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
   experiments/rotate90_analytic/tools/short_batch_occupancy.rs -o "$sampler_dir/occupancy"
 "$sampler_dir/occupancy"
+```
+
+### When does the sampler word return?
+
+How early can a pair of scheduled minibatch windows belong to the
+periodic tail used in the AdamW proof? The sampler word advances by an
+odd increment modulo `2^64`. Its mixer is invertible, so the only raw
+draws that require inspection are the preimages of the 4,558 outputs
+below the largest rejection threshold. All intervening draws are
+accepted. Count those draws in one addition and use the number of
+accepted draws modulo 4,655 to recover the next Fisher–Yates bound.
+
+At a wrap of the raw word stream, the accepted-draw residue determines
+the entire next wrap. Find the first repeated residue, then locate the
+first matching state inside the last transient wrap. The cutoff is the
+first completed epoch whose word lies on the resulting cycle. At a
+rejection the residue can stay at zero while the sampler waits for its
+first accepted draw of the epoch. A rejected draw cannot serve as the
+completed epoch boundary.
+
+| Seed | Word after the original 2,000 updates | First periodic continuation epoch boundary | Continuation updates | Epochs in word period |
+| ---: | --- | ---: | ---: | ---: |
+| 17 | `0x071f95a4d048e62a` | 25,314,164,562,867,622 | 253,141,645,628,676,220 | 182,287,911,362,113,711 |
+| 11 | `0x071f95a4d048e620` | 96,515,789,533,557 | 965,157,895,335,570 | 182,287,911,362,113,711 |
+
+The Rust diagnostic finds a word period of 46 raw wraps for both seeds.
+The cutoff is far beyond the early continuation for either seed. The
+carried training order still has to return under the permutation
+induced by a word period. Computing this permutation or any projected
+first moment at the cutoff remains open. Lean's executable sampler
+agrees on the two starting words. The compressed cycle calculation is
+checked against direct stepping on 625 small streams in Rust.
+
+### Do late batches span the individual training rows?
+
+Use the first 518 epochs from the reported cutoff word for each
+seed. Each batch gives a row with one entry per training position.
+The entry counts how often that position occurs. Every batch has
+length 512 or 48, so direct reduction modulo two puts all rows in
+an even-parity subspace. Replace the last column by the sum of all
+columns divided by 16 before reducing. This is an invertible change
+of columns over the rationals, and the new column is still integral.
+Its entries reduce to zero for length 512 and one for length 48.
+
+| Seed | Cutoff word | Epochs sampled | Batches used | Rank over `ZMod 2` |
+| ---: | --- | ---: | ---: | ---: |
+| 17 | `0xc2ad6be02da53e63` | 518 | 5,172 | 4,656 |
+| 11 | `0xf2dbf6f8128b806e` | 518 | 5,174 | 4,656 |
+
+Starting these shuffles with the identity order suffices for this
+rank calculation. Any carried order permutes the columns of the
+original incidence matrix. The full rank over the rationals
+therefore holds for every carried order at the given word. This
+calculation uses sampler data alone. The compressed cutoff and the
+two rank values are computed in Rust. Lean proves that a nonzero
+scaled incidence minor on periodic phases places every singleton
+training gradient in the real span of the scheduled gradients.
+[Lean incidence-to-gradient span](../../src/Transformer/Rotate90/CapriMicro/DivisionBatchIncidence.lean)
+
+From the repository root, fetch the same immutable Rust random source
+used by the short-batch diagnostic.
+
+```sh
+sampler_dir=$(mktemp -d)
+git -C "${GROKKING_SOURCE:-$HOME/rust_projects/grokking}" show \
+  a9a2231893f3dc64683bf6e2d8574960b4739d60:experiments/rotate90_complex/src/domain/data.rs \
+  > "$sampler_dir/random.rs"
+printf '#[allow(dead_code)] #[path = "%s"] mod random;\n' "$sampler_dir/random.rs" > "$sampler_dir/import.rs"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O --test \
+  experiments/rotate90_analytic/tools/sampler_word_cycle.rs -o "$sampler_dir/test"
+"$sampler_dir/test"
+ROTATE90_SAMPLER_MODULE="$sampler_dir/import.rs" rustc --edition=2024 -O \
+  experiments/rotate90_analytic/tools/sampler_word_cycle.rs -o "$sampler_dir/word-cycle"
+"$sampler_dir/word-cycle"
+"$sampler_dir/word-cycle" --rank
+LAKE_ARTIFACT_CACHE=false lake env lean experiments/rotate90_analytic/tools/SamplerWordStart.lean
 ```

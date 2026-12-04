@@ -5597,15 +5597,25 @@ decay 0.01 on every weight. The saved row in
 record gives no measurement at update 2,000.
 [Size search](../experiments/rotate90_analytic/README.md#the-smallest-capri-micro-that-divides-modulo-97)
 
-That result does not survive exact arithmetic. At every epoch from 152
-through 200 the binary64 replay answers at most 2,553 of the 4,656
-training equations and 1,381 of the held-out ones. Its code error lies
-between 3,640 and 3,746, its nuclear excess between 21.9 and 22.9, and its
-least held-out margin is at most −1.97. A serial replay agrees with the
-threaded one to six digits, and changing one initial weight by a factor
-`1 + 2⁻⁴⁰` changes no reported digit. The GPU trainer rounds the factors of
-its matrix products to bfloat16. With that rounding the same seed reaches
-4,607 held-out answers, or 4,655 with binary64 storage.
+A separate CUDA diagnostic measured every epoch from 152 through 200.
+Seed 17 still classifies all held-out rows correctly at update 2,000,
+and its measured squared training code error is about 924. Seed 11 has
+about 4,390 squared code error there. Both exceed the unit budget at
+every measured original checkpoint. The harmonic continuation also
+exceeds that budget at every sampled checkpoint through update 20,000.
+These results concern the floating-point run and motivate a quantitative
+phase-concentration estimate on the exact trajectory.
+[Method and measurements](../experiments/rotate90_analytic/README.md#character-recovery-at-the-seed-11-and-seed-17-checkpoints)
+
+At every epoch from 152 through 200 the binary64 replay of seed 17
+answers at most 2,553 of the 4,656 training equations and 1,381 of the
+held-out ones. Its code error lies between 3,640 and 3,746, its nuclear
+excess between 21.9 and 22.9, and its least held-out margin is at most
+−1.97. A serial replay agrees with the threaded one to six digits, and
+changing one initial weight by a factor `1 + 2⁻⁴⁰` changes no reported
+digit. The GPU trainer rounds the factors of its matrix products to
+bfloat16. With that rounding the same seed reaches 4,607 held-out
+answers, or 4,655 with binary64 storage.
 
 The size search, rerun in binary64 for this shape over its 32 trials and
 three seeds, finds two runs that answer every held-out division, and
@@ -5667,8 +5677,9 @@ change in the observed features, zero elsewhere, and use the triangle
 inequality. The bound applies uniformly to every competitor. A terminal
 point in this open set admits a sufficiently small positive continuation
 whose limit satisfies all three conditions. Establishing the strict
-conditions on update 2,000 is still open. The finite checkpoint conjecture
-allows an earlier epoch and non-strict spectral inequalities.
+conditions on update 2,000 is still open. The seed-11 endpoint conjecture
+uses the schedule that ends at update 4,000 and permits non-strict
+spectral inequalities.
 [Lean stability result](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWStability.lean)
 
 The geometric tail can start after any finite sequence of positive
@@ -6121,6 +6132,2128 @@ All logits agree at corresponding checkpoints, so the two spectral
 budgets and the held-out margin are identical in both units.
 [Lean trajectory equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWFanIn.lean)
 
+#### AdamW in coordinates that absorb decay
+
+Start with the exact native state after update 2,000. Write its later
+weights as `w_t = c_t u_t` and its native rate as `η_t`. With a positive
+native decay factor, choose `c_(t+1) = c_t (1 − η_t/100)`. Dividing the
+weight update by the new scale gives `u_(t+1) = u_t − α_t d_t`, where
+`α_t = η_t/c_(t+1)` and `d_t` is the native adaptive direction, including
+both moment buffers, epsilon and bias correction.
+
+At scale `c_t`, evaluate the native batch gradient in the `u_t` coordinates
+using RMS epsilon `ε_RMS/c_t²` and AdamW epsilon `c_t ε_AdamW`. If the
+native moments are `m_t, v_t`, the stored moments in those coordinates
+are `c_t m_t, c_t² v_t`. Just after inserting the batch gradient, multiply
+the two updated moments by `c_(t+1)/c_t` and its square, respectively, to
+use the next units. The readout also uses `ε_RMS/c_t²`. This gives the
+same logits and the same scheduled AdamW updates for either seed. Choosing
+`c_0 = √2` starts the continuation in Capri-Initialization units.
+
+One can prescribe any positive effective rates `α_t`. Write
+`A_t = Σ_(k<t) α_k`. Then `c_t = 1/(1/c_0 + A_t/100)` and
+`η_t = c_(t+1) α_t`. Every native rate lies strictly between zero and
+100. With `c_0 = 1` and `α_t = 1/5` this is exactly `η_t = 100/(t+501)`,
+a vanishing schedule with infinite total rate.
+
+Summing the exact steps gives `w_t = c_t (u_0 − Σ_(k<t) α_k d_k)`. If
+`A_t` diverges, then `c_t` tends to zero and `c_t A_t` tends to 100.
+Thus the weights converge to `w` if and only if each effective-rate-weighted
+average `(Σ_(k<t) α_k d_k)/A_t` converges to the corresponding component
+of `−w/100`. Constant effective rates give ordinary arithmetic means.
+The directions here use the actual changing weights at every batch.
+Their convergence to a value that meets the spectral and held-out
+conditions remains open for the seeded continuations.
+[Lean state conversion](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWDecayCoordinates.lean)
+[Lean weight-limit equivalence](../src/Transformer/Rotate90/CapriMicro/DivisionDecayAverage.lean)
+
+#### The periodic sampler and a necessary AdamW limit equation
+
+After update 2,000 the sampler state consists of a 64-bit SplitMix word,
+the current permutation of the training positions, and the batch index
+in the ten-batch epoch. The next such state and batch are deterministic
+for the retained split. A repeated state therefore repeats all later
+batches. The argument applies to each seed's own sampler and gives a
+positive period (p) without enumerating the cycle.
+
+Freeze the batch gradients at a candidate limit (w). Over a full cycle
+the raw moment with coefficient (eta) maps an incoming value (x)
+to (eta^p x + b), where (b) is the outgoing value with an incoming
+moment of zero. The periodic initial value is (b/(1-eta^p)). Use
+this formula for both the first moment and the moment of the squared
+gradients. If the actual weights converge to (w) and the recurring
+batch gradients are continuous there, the two retained buffers approach
+these periodic values at the corresponding batch phases. Bias correction
+tends to one as the actual clock increases.
+
+For any positive constant effective rate, write (d_r(w)) for the
+adaptive direction on phase (r) of these two periodic moment streams.
+The actual direction average along complete cycles converges to
+(overline{d}(w)=p^{-1}sum_{r<p}d_r(w)). The moving-coordinate weight
+identity then forces
+[
+  w/100+overline{d}(w)=0
+]
+coordinatewise. This applies in particular to the native schedule
+(100/(t+501)) and retains the short batches in the averaging. The
+balance equation is necessary under the stated continuity and
+convergence hypotheses. Attraction from either seed's boundary
+state and its spectral and held-out bounds remain open.
+[Lean sampler cycle](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
+[Lean native limit equation](../src/Transformer/Rotate90/CapriMicro/DivisionCycleLimits.lean)
+
+#### The generator word and the carried order
+
+At the start of each epoch, the generator word determines every
+Fisher–Yates swap, including the rejected draws between accepted
+indices. Starting with a different order changes the values that get
+swapped, while the positions and next generator word are the same.
+The epoch therefore applies a word-dependent permutation of positions.
+
+Look at the generator word just after the first batch of each
+continuation epoch. Among the first `2^64 + 1` such words, two are
+equal. If the first index is `a` and the second is `a + p`, the word
+stream after `a` repeats every `p` epochs. Compose the swaps in those
+`p` epochs into one permutation `σ`. Let `P_r` be the composition
+through the first `r` epochs of the same word cycle. To read training
+position `i` at epoch `a + kp + r`, read the carried order at epoch
+`a` at position `σ^k(P_r(i))`.
+
+After `orderOf(σ)` word cycles, the carried order returns. Thus
+`10 p orderOf(σ)` is an eventual update period for the exact batch
+sequence, with agreement from update `10a` in the continuation.
+The factor ten includes the short last batch. This proof
+uses the actual in-place shuffles and each seed's own order and split.
+It gives a description by one word cycle and permutation powers.
+The length and the gradient directions of the cycles reached by the
+two seeds remain to be bounded for the descent tests.
+[Lean shuffle factorization](../src/Transformer/Rotate90/Reference/ShuffleCycle.lean)
+[Lean native batch period](../src/Transformer/Rotate90/CapriMicro/DivisionEpochCycle.lean)
+
+#### Moment means from permutation orbits
+
+Fix weights and a coordinate, and consider one batch phase of the word
+cycle. Read its positions back through the within-cycle permutation
+`P_r`. Call the resulting list `L` and let `g(i)` be the gradient of
+the training row stored at position `i` at the start of the cycle.
+In repetition `k`, the batch gradient is the mean of
+`g(σ^k(i))` over `i ∈ L`.
+
+For the first moment, averaging over repetitions commutes with summing
+over `L`. Each term can use the orbit of its own position, which has at
+most 4,656 entries. For the second moment, square the batch mean before
+averaging. Its cross terms are `g(σ^k(i)) g(σ^k(j))` for two positions
+in that batch. Each term uses the orbit of the pair, with period the
+least common multiple of the two orbit lengths. The shared exponent
+matters because different positions are read from the same epoch.
+
+For a raw AdamW buffer on a period, the sum of its values before updates
+equals the sum after updates. Summing the recurrence then equates its
+mean to the mean of the input. Thus the single-position and pair
+formulas give the means of the first and second periodic buffers on
+the exact seeded sampler. Their evaluation still depends on the
+word-cycle templates. A further estimate is needed for the nonlinear
+adaptive ratio used in the reachability argument.
+[Lean orbit averages](../src/Transformer/Rotate90/Reference/ShuffleOrbitMeans.lean)
+[Lean exact sampler and moment means](../src/Transformer/Rotate90/CapriMicro/DivisionCycleOrbitMeans.lean)
+
+#### The adaptive mean from two input moments
+
+At frozen weights, look at one gradient coordinate over the exact
+batch cycle. Write `G` for its mean and `S` for its mean square.
+The periodic first-moment buffer has mean `G`, and the periodic
+second-moment buffer has mean `S`. Write `u_t` for the square root
+of the second-moment buffer after update `t`. The square root of the
+weighted mean of two squares is at least the same weighted mean of
+their magnitudes. Apply this to the variance update at every phase
+and average. The shifted means of `u_t` cancel, leaving
+`mean(u_t) ≥ mean(|g_t|) ≥ |G|`.
+
+Set `R = √S + ε`. If `d_t` is the normalized direction and
+`m_t` the first-moment buffer after the update, then
+`d_t - m_t/R = d_t (√S - u_t)/R`. The uniform native bound
+`|d_t| ≤ 1.7` and Cauchy–Schwarz therefore give
+
+```text
+|mean(d_t) - G/R| ≤ 1.7 √(2 S - 2 √S |G|) / R.
+```
+
+Here the squared denominator deviation has mean
+`2 S - 2 √S mean(u_t)`. Its upper bound uses the same two input
+means supplied by the position and pair orbits. These means are
+independent of the phase origin or positive period used to describe
+the same tail.
+
+An equal share for each sampler phase gives the exact mean velocity,
+including decay. The reference `-w/100 - G/R` and the bound above
+give the coordinatewise errors for the right slopes of the two
+spectral scores and every active held-out comparison. If the slope
+tests pass at the bad points of the bounded reachable sublevel,
+the native descent proof constructs an exact continuation with one
+strict limit. Establishing the slope inequalities for either seed
+remains open.
+[Lean adaptive mean bound](../src/Transformer/Grokking/AdamW/PeriodicMeanDirection.lean)
+[Lean RMS reference on the exact sampler](../src/Transformer/Rotate90/CapriMicro/DivisionOrbitRMSReference.lean)
+[Lean descent from the RMS reference](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDescent.lean)
+
+#### Short-window discrepancy of squared gradients
+
+Even when a gradient coordinate changes sign from batch to batch,
+its square can stay nearly constant. The denominator then varies
+little while the first moment absorbs the sign changes. To measure
+this, subtract the cycle mean square `S` from each squared minibatch
+gradient. Suppose the absolute sum of these signed differences is
+at most `D` over any interval of at most `L` updates.
+
+In a length-`L` window, write each centered input as the difference
+of two successive suffix sums. Summation by parts bounds its
+exponential average from a zero buffer by `(1-β) D`, where `β`
+is the memory coefficient. In the periodic variance recurrence the
+incoming variance error contributes at most `β^L` times the maximum
+error over the cycle. Taking the maximum gives
+`E = (1-β) D/(1-β^L)` as a pointwise bound on the variance error.
+
+At `S > 0`, factoring the difference of squares bounds the root error
+by `E/√S`. The mean adaptive direction therefore differs from the
+same RMS reference by at most `1.7 E/(√S (√S+ε))`. The smaller of
+this radius and the two-moment radius can be used in the native
+phase-slope tests. For alternating gradients of magnitude one, the
+window discrepancy is zero and the refined bound is exact even
+though the first-moment input mean vanishes. The relevant windows
+for division still come from each seed's own exact sampler.
+[Lean window estimate](../src/Transformer/Grokking/AdamW/PeriodicMomentDiscrepancy.lean)
+[Lean native phase radius](../src/Transformer/Rotate90/CapriMicro/DivisionMeanPhaseDirection.lean)
+
+#### Lagged squared-gradient correlations
+
+The uniform phase velocity averages over an entire cycle. To bound
+its normalization error, apply the triangle inequality to the retained
+variance recurrence and then average over the start of the window.
+Shifting by `L` updates leaves the mean absolute error unchanged.
+The contribution from the previous buffer is its mean error times
+`β^L`. Hence the mean absolute variance error is at most the root
+mean square of the centered zero-initialized length-`L` window
+divided by `1-β^L`.
+
+Squaring this zero-initialized buffer gives pairs of time offsets.
+After averaging, the product for offsets `j` and `k` depends only
+on their lag `|j-k|`. The mean product of the two squared batch
+gradients uses quadruples of positions in their two templates. At a
+word-cycle boundary the later template includes its own prefix
+permutation. While averaging over repeats, both templates use the
+same power of the return permutation. Thus the formula uses position
+orbits with frozen row gradients and preserves the true correlation
+across adjacent batches and the short final slice.
+
+There is also a bound using only pairs of positions. Write `G` for
+the mean gradient, `S` for the mean squared gradient, and
+`V = S-G²` for the variance. Expand the centered squared input as
+`g²-S = 2G(g-G) + ((g-G)²-V)`. The first term uses the short-window
+energy of the ordinary centered gradient, which needs only the
+lagged products of ordinary batch gradients. The second term goes
+through a nonnegative periodic buffer whose mean is `V`. Its mean
+absolute deviation from `V` is at most `2V`.
+
+If `E` is the short-window energy of the ordinary centered gradient,
+the mean absolute variance error is therefore at most
+`2|G| √E/(1-β^L) + 2V`. For positive `S`, divide this expression
+by `√S` to bound the mean root error, and multiply by
+`1.7/(√S+ε)` to bound the mean adaptive direction error. The exact
+sampler supplies the lagged products without advancing the weights.
+The seed-specific inequalities on the spectral and signed recovery
+slopes still require proof.
+[Lean short-window energy](../src/Transformer/Grokking/AdamW/PeriodicWindowEnergy.lean)
+[Lean squared-gradient orbit formula](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowEnergy.lean)
+[Lean pair-orbit radius](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePairWindow.lean)
+
+#### Tracking the periodic AdamW direction at moving weights
+
+Freeze the scheduled gradient stream at a weight vector (w), and let
+(M_t(w)) be one periodic moment at phase (t). A uniform bound on
+differences between the inputs at (w) and (v) also bounds
+(|M_t(w)-M_t(v)|) at every phase. Starting the periodic recurrence
+uses a division by (1-eta^p). The zero-initialized moment over one
+period has the same factor in its difference bound, so it cancels.
+
+After the sampler enters its cycle, inserting the native batch at the
+old weights gives the identity
+[
+  m_{t+1}-M_{t+1}(w_t)=etaigl(m_t-M_t(w_t)igr).
+]
+Comparing next with (M_{t+1}(w_{t+1})) introduces a displacement
+error. In a region where the batch gradients are bounded and uniformly
+Lipschitz, this error tends to zero as the native rates vanish. The
+same argument applies to the squared gradients. The growing bias
+clock and the positive optimizer epsilon carry these tracking bounds
+through the normalized update, including phases with zero variance.
+
+For native rate (100/(t+501)), multiplying each weight by (t+500)
+makes every adaptive direction enter the accumulated update with
+the same coefficient, (-100). Thus the update across a full period
+is a mixture of its starting weights and minus one hundred times
+the actual mean adaptive direction during that period. The fraction
+of the latter is (p/(t+p+500)). The actual mean tracks its frozen
+counterpart at the weights at the start of the period.
+
+If the exact harmonic trajectory eventually stays in such a region
+and the map (w mapsto -100,overline{d}(w)) contracts distances to
+a fixed point (w_*) there, the actual weights converge to (w_*).
+The block gains have infinite total mass and absorb the vanishing
+tracking error. Every position between block boundaries has the same
+limit. Establishing such a region and the spectral and held-out
+conditions at a candidate fixed point remains open for the two seeds.
+[Lean moment tracking](../src/Transformer/Grokking/AdamW/PeriodicTracking.lean)
+[Lean native convergence criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
+
+#### Rate-independent balance on the periodic sampler
+
+Consider two continuations of the same seed. Both start with the state
+after update 2,000. Each subsequent batch uses the retained split, the
+current sampler state, and the update index. Those three inputs are
+independent of the continuation rate. Thus the eventual batch cycle can
+be fixed for each seed before choosing where to put the learning-rate
+mass. The two AdamW moments still depend on the weights along each
+continuation.
+[Lean sampler independence](../src/Transformer/Rotate90/CapriMicro/DivisionSamplerIndependence.lean)
+
+Let `d_t` be the adaptive direction at update `t`, including both moments
+and the bias clock. The exact step with native rate `α_t` is a mixture of
+`w_t` and `-100 d_t`, with coefficient `α_t/100` on the latter. At a
+convergent weight vector `w` with continuous recurring batch gradients,
+the latter point approaches `-100 d_r(w)` along phase `r` of the eventual
+cycle. The rate is eventually below 100. Starting then, compare the
+weights to the sequence that uses the same mixture coefficients and the
+frozen phase targets. The comparison stays in the convex hull of those
+targets. If the native rates sum to infinity, the distance between the
+two sequences tends to zero because the error in each target tends to
+zero. Hence `w` must belong to that hull. The entire weight vector shares
+one set of phase coefficients, so separate coordinatewise bounds can
+miss an obstruction.
+[Lean convex balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleConvexBalance.lean)
+
+One can prescribe strictly positive effective rates `e_r` and repeat
+them with the sampler period. Within one period, their sum is `M`.
+Starting with scale `c_0 > 0` in the decay coordinates gives positive
+native rates tending to zero. Over the block from period `n` to period
+`n+1`, the exact update is a mixture of the starting weights and the
+weighted mean of the moving targets `-100 d_t`. The latter has phase
+weights `e_r/M` and enters with coefficient
+`M/(100/c_0 + (n+1) M)`. The weighted tracking estimate gives
+convergence if the frozen target with these weights contracts toward a
+candidate and the actual trajectory eventually stays in the region
+with bounded Lipschitz batch gradients. This leaves two seed-specific
+steps for the recovery conjecture. The continuation must enter and stay
+in such a region, and the candidate must satisfy the required phase,
+spectral and margin bounds.
+[Lean rate construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSchedule.lean)
+[Lean weighted convergence](../src/Transformer/Rotate90/CapriMicro/DivisionCycleAttraction.lean)
+
+#### A finite entry test for the native attraction region
+
+At the first tested cycle boundary, put the weights in a ball of radius
+`R` around the candidate limit. Suppose each step moves the weights by
+at most `Δ`. Even after all `p` steps of the cycle, the weights stay
+within radius `R + p Δ`. This is the ball where the batch-gradient
+bounds are needed. The cap on `Δ` follows from the scale at the entry
+point, the sum of the effective rates in one cycle, and the native
+bound of `1.7` on each adaptive direction.
+
+Write `E_m` and `E_v` for bounds on the discrepancies between the two
+retained buffers and the periodic reference at the current weights.
+One update contracts the raw mean discrepancy by `0.9` and the raw
+variance discrepancy by `0.98` before the reference moves. If gradients
+are bounded by `B` and have Lipschitz constant `L`, moving the reference
+adds at most `L Δ` and `2 B L Δ` to the respective discrepancies. Thus
+`L Δ ≤ E_m/10` and `2 B L Δ ≤ E_v/50` preserve the two bounds throughout
+the cycle. The exact retained clock is `2000 + t`, so the remaining
+bias powers on the tail are bounded by their value at entry.
+
+To compare all directions to the reference frozen at the boundary,
+allow the additional motion of at most `p Δ`. After bias correction,
+let `e_m` and `e_v` be the resulting error bounds. The native ceiling
+of `1.7` gives an adaptive direction error of at most
+`(e_m + 1.7 sqrt(e_v))/ε_AdamW`, even if a reference variance vanishes.
+Every positive weighted mean of directions satisfies the same bound.
+
+If the frozen cycle target contracts distances by `q < 1`, its distance
+from the candidate is at most `q R` at the boundary. The actual averaged
+target fits in the inner ball whenever the direction error times 100 is
+at most `(1 - q) R`. The next boundary is a convex combination of two
+points in that inner ball. Iterating this shows residence in the outer
+ball and gives weight convergence by the weighted-cycle theorem. The
+test uses the weights and buffers at one entry boundary and bounds on
+the periodic field over a ball. For the two exact seeds, a passing
+entry and the recovery bounds at its candidate remain to be shown.
+[Lean finite-entry theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleTrapping.lean)
+
+#### Changing rates at a reached native checkpoint
+
+Suppose a positive-rate continuation has already reached update
+`2000 + t₀`. The first `t₀` continuation rates specify that entire
+prefix, including its final weights, moments, clock, sampler and split.
+The rates from `t₀` onward can be chosen separately. In the decay
+coordinates, use a new starting scale `c₀ > 0` at this checkpoint.
+The block gain uses the number of periods since the switch. Its
+frozen direction for relative phase `r` uses sampler index `t₀ + r`.
+This also allows a switch partway through an epoch.
+
+Apply the finite-entry test with a fixed positive amount of padding
+around the inner ball. At zero displacement, the direction-error
+budget contains the actual entry-buffer bounds `E_m` and `E_v` and
+the bias power from the original clock. Suppose this budget has strict
+room below the contraction margin. The error bound is continuous in
+the maximum displacement per step. A sufficiently small positive
+displacement bound therefore fits the budget, keeps the within-cycle
+motion inside the padding, and respects the damping inequalities of
+both buffers. Taking `c₀` small enough gives that displacement bound
+with positive native rates tending to zero.
+
+The schedule keeps every state through entry and uses the same batches
+as the baseline thereafter. The weights converge to the specified
+candidate if the weighted target contracts on the padded ball. The
+seed-specific proof still needs an entry with strict clearance and the
+division budgets and recovery at the candidate.
+[Lean switched-tail construction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSplice.lean)
+
+#### Warming the retained buffers before attraction
+
+Start from a reached point strictly inside the inner weight ball. The
+native step bound is proportional to the learning rate. Over any fixed
+finite number of updates, sufficiently small positive rates keep the
+total displacement below the distance to the boundary of that ball.
+Use this first to pass the sampler's preperiod, waiting a whole number
+of cycles so that the frozen target has the same phase origin.
+
+Once the batches agree with the cycle, the two retained buffers can
+warm at small positive rates. Write `M₀` and `V₀` for bounds on their
+initial mismatch with the periodic reference. They exist because the
+number of parameters is finite. If motion changes each reference input
+by at most `e_m/10` and `e_v/50` per update, then after `N` updates
+the raw discrepancies are bounded by
+`0.9^N M₀ + e_m` and `0.98^N V₀ + e_v`. Choose the finite wait before
+choosing the small rate. This makes the inherited errors small even
+when their initial bounds are large.
+
+The native bias powers also go to zero during this wait. In the
+finite-entry budget, the direction-error bound tends to zero as both
+raw errors and the bias powers tend to zero. Thus any positive
+contraction margin admits a warm checkpoint. The rates after that
+checkpoint can be chosen by the switched-tail construction. Every
+warm-up update uses the original sampler, both retained buffers, the
+native bias clock, and ordinary decoupled decay.
+
+The resulting test needs an interior weight checkpoint and a Lipschitz
+bound on the batch gradients on the padded ball, together with
+contraction of the weighted cycle target there. The gradient magnitude
+bound follows from the finitely many phases at the center and the
+Lipschitz bound. The contracting target and the phase, spectral and
+margin conditions still need to be established for the exact division
+seeds.
+[Lean nearby-checkpoint theorem](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasin.lean)
+
+#### Continuity on the native attraction ball
+
+The buffer argument needs a small gradient change when the weights
+move by a small distance. A fixed Lipschitz constant is one way to
+bound that change. Continuity gives the required control on a compact
+weight ball. Put the gradients of the finitely many recurring batches
+in one table, indexed by batch phase and parameter coordinate. This
+table is uniformly continuous on the ball if each batch gradient is
+continuous there.
+
+For a displacement bound `d ≥ 0`, take the supremum of the table
+distances for all pairs of weights in the ball at distance at most
+`d`, including zero. This gives a nondecreasing modulus that tends to
+zero with `d`. It replaces the linear estimate for both raw buffers,
+for comparisons across a period, and for choosing the small positive
+rates at entry. The exact scheduled updates and contraction argument
+then give the same convergence conclusion.
+
+The native reverse pass is continuous wherever its ReLU pullbacks
+are stable. In particular, nonzero preactivations at the center for
+all the recurring batches give some positive radius where the gates
+stay nonzero. The continuity bound on such a ball follows from those
+finite sign conditions. Establishing a contraction ball that contains
+a reached state and has the required division bounds at its center
+remains a separate part of the seed proofs.
+[Lean continuity and stable-gate criteria](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasinContinuity.lean)
+
+#### Contraction of the native averaged step
+
+How much of the weighted target does one native period actually use?
+If the current boundary weight is `w` and the frozen cycle target is
+`F(w)`, the ideal next boundary is `(1-a)w + a F(w)`, where `a` is the
+exact block gain. For instance, the scalar target `F(w) = -2w` doubles
+the distance to zero, while the averaged step multiplies it by
+`1 - 3a` for `0 ≤ a ≤ 1/3`.
+
+The finite-entry argument works whenever the ideal step reduces the
+distance to the center by at least `a(1-q)` times the current
+distance. The actual step adds at most `a` times the target error.
+Hence the allowable target error at the inner boundary of radius
+`R` is still `(1-q)R`. The exact block gains are bounded above by
+the initial decay scale times the sum of effective rates in a period,
+divided by 100. Reducing the initial scale makes every gain respect
+the contraction cap while preserving divergence of their sum.
+[Lean native tail under averaged-step contraction](../src/Transformer/Rotate90/CapriMicro/DivisionCycleBasinContinuity.lean)
+
+For a differentiable target at a fixed point, look at row `i` of its
+Jacobian `D` in the native parameter coordinates. If `Dᵢᵢ ≥ -K`
+with `K ≥ 0`, then `1-a+aDᵢᵢ ≥ 0` for `a ≤ 1/(1+K)`. The
+absolute row sum of the ideal linear step is therefore at most
+`1-a(1-q)` if `Dᵢᵢ + ∑ⱼ≠ᵢ |Dᵢⱼ| ≤ q < 1`.
+A remainder of at most `ε` times the weight displacement adds
+`aε` to this bound. Differentiability supplies such a remainder on
+a sufficiently small ball for `ε = (1-q)/2`. To use this for either
+division seed, the ball must contain a reached checkpoint and its
+center must meet the seed's limit bounds.
+[Lean signed Jacobian criterion](../src/Transformer/Grokking/AdamW/AveragedStepJacobian.lean)
+
+#### Differentiating the native cycle target
+
+The frozen second moment at one phase is a weighted sum of the squared
+gradients from one batch period. For memory parameter `β` and period
+length `p`, the gradient at offset `k` has weight
+`(1-β) β^(p-1-k) / (1-β^p)`, counting from the oldest to the newest.
+This follows by unrolling the recurrence for one period and setting
+its final buffer equal to its initial buffer. The first moment uses
+the same formula with its own memory parameter and unsquared gradients.
+
+Write `m` and `v` for the resulting first and second moments on one
+coordinate. The derivative of the adaptive direction has a numerator
+term and a denominator term. With `s = √v` and `v > 0`, they are
+`Dm/(s+ε)` and `-m Dv/(2s(s+ε)^2)`. Each term uses the derivatives
+of the original batches, including the gradient factor in the
+derivative of each square.
+
+What happens at `v = 0`? Since all the second-moment weights are
+positive, every gradient on that coordinate vanishes at the center.
+The first moment vanishes there too. To first order the denominator
+can be replaced by `ε`, because the first moment is already of first
+order and the change of the reciprocal denominator tends to zero. The
+derivative is therefore `Dm/ε` at such a coordinate.
+
+Average these derivatives with the same phase rates and decay
+coefficient as the native target to obtain the Jacobian used in the
+signed row test. Derivatives of the minibatch gradients need only be
+supplied for one period. They can also be taken in Capri-Initialization
+coordinates. The RMS epsilon in those coordinates is halved and the
+gradient derivative acquires the inverse square of the weight scale
+when transported to the original coordinates.
+[Lean derivative of the exact weighted cycle target](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobian.lean)
+
+#### The native minibatch Jacobian
+
+Suppose a neuron has positive preactivation on a scheduled row.
+The preactivation is continuous in the weights, so it stays positive
+throughout a small neighborhood. There the forward ReLU passes its
+input through and the reverse ReLU passes the incoming cotangent
+through. At a negative preactivation both maps give zero locally.
+
+When every realized gate is nonzero, apply this argument along the
+actual forward prefixes and then along the reverse suffixes. The
+other operations in the implemented gradient are finite sums,
+products, and divisions by positive RMS or softmax denominators.
+The readout and both operand contributions to the tied table obey
+the same smoothness argument, even when the two operands coincide.
+Thus the packed minibatch gradient is smooth on this region. The
+proof averages the scheduled list with its original multiplicities.
+
+On a convex region with nonzero realized gates, the derivative for
+each recurring batch is therefore available for the exact cycle
+formula. The signed row condition can be stated directly on that
+cycle Jacobian. Its bounds on the weights of either seed still need
+to be established.
+[Lean smoothness and native Jacobian](../src/Transformer/Rotate90/CapriMicro/DivisionBatchJacobian.lean)
+
+#### The cycle Jacobian at zero variance
+
+Can the signed row bounds be checked at a candidate and extended to
+its neighborhood? The derivative uses a term with `√v` in the
+denominator. At zero variance it matters how fast the derivative of
+`v` tends to zero.
+
+For each batch in a period, write `bₖ` for its positive second-moment
+weight and `gₖ` for its gradient in the coordinate being studied.
+Then `bₖ gₖ² ≤ v`, so `√bₖ |gₖ| ≤ √v`. The derivative of the
+variance is the sum of `2 bₖ gₖ Dgₖ`. Its norm is at most
+`2 √v ∑ₖ √bₖ ‖Dgₖ‖`. Cancelling the square-root factor gives the
+denominator correction a bound of
+`|m| ∑ₖ √bₖ ‖Dgₖ‖ / ε²`. When all the gradients vanish at a
+candidate, `m` tends to zero and the sum remains bounded. This proves
+continuity of the exact derivative even at a zero variance.
+
+Each native minibatch gradient and its derivative are continuous
+at nonzero realized gates. Thus the weighted cycle Jacobian is
+continuous there. Strict signed row bounds at a candidate hold with
+the same weak bounds on some closed ball. Applying the mean-value
+inequality then gives the pairwise contraction estimate on that
+ball. The size of the balance defect and the distance of the
+reached checkpoint still have to fit inside that ball.
+[Lean continuity and extension of strict signed rows](../src/Transformer/Rotate90/CapriMicro/DivisionCycleJacobianContinuity.lean)
+
+#### A fixed point near an approximate balance
+
+How close does a candidate need to be to an exact cycle balance? Let
+`c` be the candidate, `F` the weighted cycle target, and `d` the distance
+from `F(c)` to `c`. One ideal step with gain `a` moves `c` by exactly
+`ad`. If the signed Jacobian bound with constant `q < 1` holds
+throughout a convex ball, the mean-value inequality bounds distances
+between any two averaged steps by `1-a(1-q)` times their starting
+distance.
+
+For a ball of radius `R`, a point on the boundary can therefore end
+up at distance at most `(1-a(1-q))R + ad` from `c`. When
+`d ≤ (1-q)R`, one positive admissible gain gives a contraction that
+maps the closed ball into itself. Banach's theorem gives a fixed
+point of the averaged map. At positive gain it is also a fixed
+point of `F`. Its distance from `c` is at most `d/(1-q)`, since the
+gain cancels between the initial movement and the contraction rate.
+[Lean fixed point and displacement bound](../src/Transformer/Grokking/AdamW/AveragedStepFixedPoint.lean)
+
+Write `δ` for any upper bound on this displacement. Suppose the
+reached checkpoint's distance from `c` and the bound `δ` are both
+strictly below `R`. Choose an inner radius `r` between their maximum
+and `R`. After warming the retained buffers, bound the tracking
+error by `e` per unit of block gain. The boundary estimate around
+`c` is then `(1-a(1-q))r + a(d+e)`. Since `d ≤ (1-q)δ`, there is
+room to make `d+e < (1-q)r`.
+
+The block boundaries stay in the inner ball and within-period
+movement fits inside the original ball of radius `R`. On that
+region the same pairwise estimate provides attraction to the exact
+fixed point. The limit lies in the smaller ball of radius `δ`,
+where the two spectral budgets and the recovery bounds can be
+checked. Every update uses the seed's original sampler and buffers.
+[Lean continuation from an approximate balance](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFixedPoint.lean)
+
+#### Keeping every phase rate positive
+
+A cycle may have a few phases that give a useful combination of
+adaptive directions. Start by giving those phases nonnegative shares
+that sum to one. The resulting frozen target is `F`. Let `G` be the
+target with the same share on every phase. Mixing a share `ε > 0`
+of `G` into `F` gives every phase at least `ε/p`, where `p` is the
+period length.
+
+Suppose `F` has an averaged-step contraction bound with coefficient
+`q < 1`. On the same closed ball, nonzero realized gates make the
+Jacobian of `G` continuous and therefore bounded. The mean-value
+inequality gives some finite Lipschitz constant `L` for `G`. The
+mixed target has averaged-step coefficient `(1-ε)q + εL`. Its defect
+at the candidate is at most the same mixture of the two defects.
+
+If the sparse target has strict room in the balance budget, a
+sufficiently small positive `ε` keeps both estimates within their
+budgets. The finite bound on `G` is enough for this existence
+argument. The exact continuation still visits every scheduled
+minibatch, updates both buffers, and advances the original bias clock.
+It converges within the same displacement bound around the candidate.
+[Lean sparse shares with strictly positive native rates](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSparseShares.lean)
+
+#### A finite history for each selected phase
+
+How much of the sampler's past do we need to estimate one selected
+phase? End a window of length `N` immediately after that phase's
+batch. The exact frozen moment at the end equals the contribution
+from these `N` batches plus `β^N` times the moment just before them.
+This follows by subtracting the same two linear recurrences with
+different initial buffers. Moving the window forward by whole
+periods preserves its end phase.
+
+If `B` bounds the absolute gradient in a coordinate, the omitted
+first moment is at most `B β₁^N`, and the omitted variance is at most
+`B² β₂^N`. With the native memories `β₁ = 0.9` and `β₂ = 0.98`,
+the raw window direction has magnitude at most `1.7`. The error in
+the normalized direction is at most
+`B (0.9^N + 1.7 √(0.98^N)) / ε`. This bound holds even at zero
+variance. A bound on the finite table's single-row gradients bounds
+every minibatch mean, independent of the sampler period.
+
+Nonnegative phase shares average the direction errors, so the full
+weighted target's sup-norm error is at most 100 times the displayed
+bound. Only the phases with positive shares contribute to that
+estimate. A corresponding derivative identity bounds the errors in
+the first and second moment derivatives by `β₁^N L` and
+`2 B L β₂^N`, where `L` bounds the norm of a batch gradient's
+derivative. The window is an estimate of a frozen direction. The
+AdamW trajectory itself retains its original buffers.
+[Lean native weighted target error](../src/Transformer/Rotate90/CapriMicro/DivisionCycleFiniteHistory.lean)
+[Lean moment derivative errors](../src/Transformer/Grokking/AdamW/PeriodicWindowDerivative.lean)
+
+#### A finite-history bound for the cycle Jacobian
+
+Can the variance in the finite window be zero even when its exact
+value is positive? Yes. Older gradients can contribute all of the
+remaining variance. A useful error bound must still work there.
+
+Write `s = √v` for the full root, `t` for the window root, and
+`V` and `W` for the corresponding variance derivatives. The
+omitted variance is nonnegative, so `t ≤ s`. Cauchy–Schwarz gives
+`‖V‖ ≤ 2sL` and `‖W‖ ≤ 2tL`, where `L` bounds the batch gradient
+derivatives. The periodic weights sum to one and the window weights
+sum to at most one. Put `P = V/(2s)` and `Q = W/(2t)`, taking the
+quotient to be zero when its root is zero. Then both norms are at
+most `L`, and
+`t(P-Q) = (V-W)/2 - (s-t) P`.
+
+The window first moment has magnitude at most `1.7t`. Thus the
+factor `t` in the last identity is exactly what controls the error
+in the denominator correction. The resulting bound uses the
+positive optimizer epsilon, the first-moment errors and `s-t`.
+Substituting the window estimates gives a geometric bound on
+the whole normalized derivative. Positive phase shares preserve
+the bound under averaging.
+
+In the native sup norm, an operator error bounds the sum of
+absolute errors in any one row. To see this, evaluate the error
+operator on a vector whose entries are the signs of that row.
+The signed contraction test therefore needs one operator-error
+allowance per row. If the finite-window rows have that much
+strict slack, the exact target has a contracting neighborhood
+at the candidate.
+[Lean finite-window Jacobian error and contraction criterion](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowJacobian.lean)
+
+If these window row inequalities hold throughout a chosen ball,
+they certify contraction on that same ball. The window target at
+the candidate gives an upper bound on its balance defect after
+adding the direction error. Together with the two radius bounds,
+these estimates give the positive-rate continuation directly.
+[Lean native continuation from finite-window bounds](../src/Transformer/Rotate90/CapriMicro/DivisionCycleWindowBasin.lean)
+
+#### Reaching a region by selected AdamW phases
+
+At a reached checkpoint, hold the weights at `w` by setting the rates
+to zero for a while. The scheduled batches, two moments and bias clock
+keep advancing. Far enough into the wait, the next direction at phase
+`r` is close to the periodic direction `d_r(w)` of that seed's sampler.
+A jump of size `η > 0` then lands close to
+`(1 - η / 100) w - η d_r(w)`.
+
+If this ideal endpoint belongs to an open target, first choose a finite
+wait with enough room to spare. Continuity of the batch gradients at
+`w` then lets us replace the zero waiting rates with a small positive
+rate and still reach the target. The jump rate and all learning rates
+before the checkpoint stay fixed. The proof uses a finite wait whose
+length comes from convergence of the retained moments.
+
+The argument can be repeated along a finite sequence of ideal phase
+steps. Before each new jump, choose an open neighborhood whose image
+under that step lies in the desired target. Intermediate points must
+lie in an open region of batch-gradient continuity. For the first
+limit conjecture the target asks for the strict spectral budgets and a
+positive native margin. For the signed certificate the target couples
+the same budgets with the signed recovery inequalities. A positive
+summable tail preserves membership in either target at one limit.
+Finding such a path from either exact seeded checkpoint is still open.
+[Lean reachability for a phase jump](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteering.lean)
+[Lean finite phase paths and the signed certificate](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteeringPath.lean)
+
+How can we find a path without prescribing its rates? Pick a finite
+set of phases and write their velocities as
+`v_r(w) = -w / 100 - d_r(w)`. Suppose reference velocities for these
+phases have a convex hull containing a Euclidean ball of radius
+`σ > 0` about zero. In every direction, some reference has a component
+greater than `σ / 2`. If every velocity error is below `σ / 2`, some
+actual phase therefore points strictly toward any chosen nearby target.
+A small positive step along it decreases the distance to that target.
+
+Take the closure of the weights reached by finite phase steps from the
+checkpoint. Among the points no farther from a nearby target than the
+checkpoint, a point of least distance exists by compactness. If that
+distance is positive, a step toward the target gives a closer point.
+Continuity of the phase update lets us approximate this step using
+finite paths. The same argument extends along a connected set on which
+the hull test holds at every point, with the radius and reference
+velocities allowed to depend on the point.
+
+For finite-window reference velocities, a coordinate error of `E`
+gives a Euclidean error of at most `60 E`, since the packed model has
+3,600 coordinates. A window hull of radius greater than `120 E`
+therefore gives the required slack. This uses histories of the chosen
+phases at fixed weights. Applying the argument to either seed still
+requires a connected set from its exact checkpoint into the corresponding
+strict target and a hull estimate along that set.
+[Lean local and connected reachability](../src/Transformer/Grokking/AdamW/PhaseHullSteering.lean)
+[Lean native limit and finite-window error](../src/Transformer/Rotate90/CapriMicro/DivisionCyclePhaseHull.lean)
+
+#### Combining sampler phases near a boundary
+
+Suppose two comparisons have reached equality. One phase may improve
+the first score twice as fast as it harms the second, while a second
+phase does the reverse. Either phase alone moves one score the wrong
+way. Equal small jumps then have a positive combined slope for both
+scores, provided the score derivatives are linear in the direction.
+
+For a prescribed list of phases, use jump sizes `t c_j` with positive
+coefficients `c_j`. Each jump uses the weights after the preceding
+jump. At `t = 0` these weights all coincide with the start, and
+continuity of the frozen phase velocities makes the first derivative
+of the endpoint equal to `Σ_j c_j v_j(w)`. The same derivative works
+in any order of this fixed list. An already strict inequality
+persists for sufficiently small `t`. At an equality we need a slope
+toward the strict side along this combined direction.
+
+For signed recovery, fix an affine lower support for each held-out
+correct-minus-wrong contrast on the individual answer codes. Require
+its value on the recovered probes to be nonnegative at the start. If
+that value is zero, test the support's linear part on the joint
+right tangent of the phase and principal probes. A positive value
+makes the support strict. The comparison set is finite, so a single
+small positive scale works for all the supports, including those for
+the zero numerator.
+
+The same mixed direction can make the observed matching alignment
+strictly exceed its target and move the squared residual below its
+budget. The finite-path realization takes these conditions to a
+native continuation from the reached state, keeping that state's
+sampler, clock and moment buffers. The seed-specific question is
+whether either exact run reaches a starting point where the weak
+conditions and an inward mixture are available.
+[Lean mixture tangent and native realization](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhasePath.lean)
+[Lean signed tangent test](../src/Transformer/Rotate90/CapriMicro/DivisionAffineTangent.lean)
+[Lean mixed-phase continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhaseRecovery.lean)
+
+#### Testing feasibility of a phase mixture
+
+At a reached weight vector, keep the scores of the active constraints.
+For the spectral bounds these can be the matching alignment minus its
+target and the budget minus the squared residual. For signed recovery
+they can be the scores of the fixed affine supports. At a candidate
+where these scores are differentiable, let `A_ij` be the slope of
+active score `i` in frozen phase `j`. The phase mixture asks for
+nonnegative coefficients `a_j` with `Σ_j a_j A_ij > 0` for every
+active score. Terms with zero coefficient can be omitted from the
+positive jump sequence.
+
+There is an equivalent test on the rows of this matrix. Give the
+active scores any nonnegative weights `λ_i` with positive total. Some
+phase must have `Σ_i λ_i A_ij > 0`. If a single weighting makes this
+sum nonpositive in every phase, every nonnegative mixture has the
+same obstruction. In the other direction, separate the open positive
+orthant from the cone of obtainable slope vectors. The separating
+functional has nonnegative coordinate coefficients, and these give
+the obstructing weights. This is Gordan's alternative.
+
+A window of the actual periodic sampler at frozen weights supplies
+a conservative slope matrix. If the coordinate velocity error is at
+most `E` and the derivative of score `i` is the linear map `D_i`,
+subtract `E Σ_k |D_i(e_k)|` from the estimated slope, where `e_k`
+perturbs packed coordinate `k`. The estimate differs from the true
+slope by at most twice that correction. As the history grows, `E`
+tends to zero. A strictly feasible mixture has positive slack in
+every row, so the same coefficients pass every sufficiently long
+window test.
+
+These tests concern the local direction at a reached state where all
+starting scores are weakly feasible. The exact seed-11 and seed-17
+runs still require a proof that they reach such a state and that the
+active slopes there admit an inward mixture.
+[Lean finite alternative](../src/Transformer/Grokking/AdamW/PhaseMixtureFeasibility.lean)
+[Lean window slope bounds](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseWindowScores.lean)
+[Lean native realization from the dual test](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseFeasibility.lean)
+
+#### Descent of the worst violation
+
+What if the reached checkpoint exceeds the unit budgets? Give each
+test a real violation score that is negative when the test passes.
+Take their maximum. At a given weight vector, only the scores equal
+to this maximum need a strictly descending slope. The other scores
+start below it and stay below it for a sufficiently small move. For
+differentiable active scores the phase-mixture test can use the
+negatives of their derivatives. Any finite phase path decreasing
+the maximum also suffices for the compactness argument below.
+
+Include the score `‖w‖ − r` for a chosen radius `r`. A sublevel of
+the maximum is a closed subset of a bounded ball in the finite packed
+weight space. Intersect the starting sublevel with the closure of the
+weights reached by finite phase paths. This set is compact and
+contains the start, so the maximum violation attains a minimum there.
+A finite phase path from a point of that closure stays in the closure
+because the steps are continuous in the regular region. If every
+point with a nonnegative maximum in this compact set admits a
+descending path, a nonnegative minimum would give a smaller point
+in the same compact set. The minimum is therefore negative. Openness
+gives an actual finite path into the passing region, and the native
+realization carries it to a positive-rate continuation with one limit.
+
+The two spectral scores can use the actual squared training code
+error minus one and the actual nuclear excess minus one. The minimum
+completion cost is attained. Indeed, we only need completions with
+nuclear norm at most that of the input table, and each entry of those
+completions is bounded by that norm. The completion equations and
+the norm sublevel are closed, so this restricted set is compact.
+Changing the observed entries translates a completion by their
+masked difference. The triangle inequality bounds the change in
+optimal cost by the nuclear norm of this difference, giving continuity.
+
+For the margin goal the remaining scores are the negatives of the
+native correct-minus-wrong gaps. For signed recovery they are the
+negatives of fixed valid affine supports evaluated on the two probes.
+The index set includes all held-out comparisons, including the zero
+answer. Applying the descent argument still requires a bound on
+the phase directions at nonnegative maxima in the intersection
+of the starting sublevel and the reachable closure of the exact
+seed. This includes ties where a test lacks a linear derivative.
+[Lean compact descent and native realization](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseDescent.lean)
+[Lean worst-score phase test](../src/Transformer/Rotate90/CapriMicro/DivisionWorstScoreDescent.lean)
+[Lean completion cost](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionCost.lean)
+[Lean native violation scores](../src/Transformer/Rotate90/CapriMicro/DivisionLimitViolations.lean)
+
+#### Compact descent with exact next-batch directions
+
+At a reached checkpoint, fix its clock, both optimizer moments and the
+next scheduled batch. The next weights are exactly `w + η v`, where
+`v = -w/100 - d` and `d` is the bias-corrected adaptive direction
+after inserting that batch. Every coordinate of `d` has magnitude
+at most `1.7`. Thus a ball of packed sup norm radius `B ≥ 170`
+is preserved by any step with `0 < η ≤ 100`.
+
+Keep each reached weight vector together with its own exact next-step
+velocity. The closure of these pairs is compact since both components
+are bounded. If reached pairs approach `(w,v)`, their successors at
+the same positive rate approach `w + η v`. This places the successor
+in the projected closure even at a ReLU tie. The batch gradient may
+jump at the tie, and the argument only needs continuity of the affine
+map on the pair.
+
+Minimize the worst score over this weight projection with the seed
+and rate prefix fixed. At a nonnegative minimum, it suffices to find
+one compatible velocity from the joint closure with negative right
+slopes for every current maximal score. A small positive step would
+lower the minimum. A point with strictly negative maximum gives an
+exact checkpoint in the open passing region, where a geometric tail
+provides one common weight limit. Both the native gap scores and the
+signed odds scores, including the zero-answer comparisons, fit this
+test. Excluding a nonnegative minimum for the target seed-17 and
+seed-11 trajectories remains open.
+[Lean exact step graph](../src/Transformer/Rotate90/CapriMicro/DivisionNativeStepGraph.lean)
+[Lean compact descent and the two limit tests](../src/Transformer/Rotate90/CapriMicro/DivisionNativeDescent.lean)
+
+#### Right slopes of the nuclear budgets
+
+At a fixed table `X`, a dual contraction pairs with it by
+`Re tr(Z* X)`. For the full nuclear norm the contraction is
+unrestricted on the entries. For the completion cost it vanishes off
+the observed mask. In either case the cost is the maximum pairing.
+For the completion this follows by taking a minimum completion and
+using its supported dual certificate from Theorem A. The support
+condition gives the same pairing on the input table. The dual sets
+are compact because the contraction and support conditions are closed
+and every entry of a contraction is in the unit disk.
+
+Along a straight line `X + t U`, each contraction offers an affine
+function of `t`. At zero, consider only the contractions whose
+pairings attain the maximum. The largest slope among them is the
+right derivative. For any larger proposed slope, contractions
+offering at least that slope form a compact set disjoint from the
+maximizers at zero. They start a positive distance below the maximum
+and stay below it for sufficiently small positive `t`. The same
+derivative holds along a curve with tangent `U` because each cost
+is nonexpansive in the nuclear norm of the table perturbation.
+
+The exact excess therefore has right slope
+`max_full Re tr(Z* U) − max_observed Re tr(Z* U)`, with each maximum
+taken over its own tight contractions. One tight observed contraction
+whose tangent pairing exceeds all tight full-norm pairings gives a
+descent test. The native phase tangent supplies `U`, including when
+a ReLU opens or closes. A phase mixture with negative right slopes
+for every maximal violation lowers their maximum within the compact
+descent argument. Establishing such a mixture on either exact seed's
+reachable region remains open.
+[Lean compact maximum slope](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/SupportSlope.lean)
+[Lean exact completion and excess slopes](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionSlope.lean)
+[Lean native nuclear descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+
+#### A common descent direction for the spectral budgets
+
+Moving from the current phase table `X` toward a cheapest completion
+`Y` of its observations leaves the training error fixed. The nuclear
+excess, denoted by `g`, falls at least linearly by convexity of the
+nuclear norm. To decrease the training error along the same line, let
+`R` be a cheapest completion of the observed target residual `K − X`
+and use the direction `D = Y − X + κ R`. On each observed entry, a
+step of length `t` multiplies the residual by `1 − t κ`. The squared
+error therefore shrinks by the square of that factor.
+
+Both the nuclear norm and the completion cost are nonexpansive in
+nuclear norm. For any positive excess budget `b`, choose
+`κ = min(1, max(g,b)/(4(‖R‖_* + 1)))`. For `0 ≤ t ≤ 1`, the
+excess at `X + t D` is at most `(1 − t)g + (t/2)max(g,b)`.
+When the excess reaches its budget, this bound decreases strictly.
+When it starts below budget, the bound stays below budget. The
+maximum of the two violations thus decreases at every positive step
+of length at most one whenever a budget is active or exceeded.
+Replacing `D` by another direction `V` adds at most
+`2t‖V − D‖_*` to the excess bound.
+
+The tolerance for a tangent perturbation can also be stated directly.
+Write `a` for the squared error budget and `L` for the sum of the
+absolute residuals on the observations. The training slope at `D` is
+`−2κE`, where `E` is the current squared error. Changing the tangent
+from `D` to `V` can increase this slope by at most `2L‖V − D‖_*`.
+Thus `‖V − D‖_* < min(κa/(L + 1), b/4)` gives a negative right
+slope for each spectral score at or above its budget. The statement
+also holds on a curve with tangent `V`.
+
+The construction takes place in the full space of phase tables. On
+the exact run, the obtainable table tangents come from the packed
+weight directions of the AdamW phase mixtures, and the same weight
+direction also has to respect the active held-out comparisons.
+[Lean common spectral descent](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionDescent.lean)
+[Lean stability of both slopes](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/CompletionDescentSlope.lean)
+[Lean native slope criterion](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+
+#### A positive rate in the opposite adaptive direction
+
+Negate all packed weights at once. Each normalized tied row changes
+sign, and so does the residual input. In a block, the negated Up
+matrix acts on the negated residual, giving the original preactivation.
+The negated Down matrix reverses the write. The residual stream
+therefore stays negated at each layer. The tied readout multiplies
+the negated final stream by the negated rows and gives the original
+logits. Both this identity and the fan-in scaling identity apply at
+finite RMS epsilon, including negative uniform scales.
+
+The exact pullback has the same ReLU preactivations on both sides,
+including ties. Each packed gradient changes sign. If we express the
+optimizer at the opposite sign, its first moment changes sign and
+its second moment, clock, split and sampler are identical. The same
+symmetry holds for the frozen periodic directions.
+
+At a reached checkpoint write `d` for the adaptive direction from the
+next scheduled batch and the actual retained buffers. A positive rate
+of 200 gives the decay coefficient `1 - 200/100 = -1`. Its new weights
+are `-(w + 200 d)`, whose logits agree with those at `w + 200 d`.
+More generally, a rate `η > 100` has the same logits as
+`(η/100 - 1) w + η d`.
+If this opposite move enters an open sign-invariant target, the actual
+update can be followed by a small positive tail converging in that
+target. The same idea works in a finite path of selected frozen
+phases. One can choose the sign used when writing an intermediate
+weight vector and then use equivariance to recover a path of ordinary
+updates. Continuity of the scheduled batch gradients transfers to
+the other sign.
+
+The strict spectral, margin and signed recovery targets have the
+required sign invariance. Checking an opposite move or a finite
+reflected path at either seeded checkpoint still requires a
+seed-specific estimate.
+[Lean exact optimizer sign identity](../src/Transformer/Rotate90/CapriMicro/DivisionAdamWNegation.lean)
+[Lean direct opposite move and reflected path](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhasePath.lean)
+
+#### Large positive rates and zero RMS epsilon
+
+At a reached checkpoint let `w` be the weights and `d` the next adaptive
+direction, including the retained buffers and the scheduled batch. Write
+δ = 1/η for a positive rate η. The reflected post-step weights are η
+times `w/100 + d - δ w`. Uniform scaling lets us read their exact native
+logits at `w/100 + d - δ w` with RMS epsilon `epsilon * δ²`. As the rate
+grows, this reduces the candidate to the forward pass at `w/100 + d`
+with zero RMS epsilon.
+
+Each tied row must have positive mean square at that candidate. In
+each block either both normalized inputs have positive mean square or
+all Up preactivations are strictly negative, so the block stays inactive
+under small perturbations. The score table then varies continuously as δ
+tends to zero. If the limiting table satisfies both spectral budgets
+with slack and the strict signed inequalities, a sufficiently large
+finite update enters the same open region. A positive geometric tail
+then converges to native weights in that region. The signed inequalities
+give the held-out logit margin, and the split and optimizer state follow
+the original recurrence throughout. The same finite-step test can use
+a frozen sampler phase at the end of a reflected path. The two seeded
+directions still need separate proofs of the zero-epsilon conditions.
+[Lean continuity at zero epsilon](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonContinuity.lean)
+[Lean finite update and common limiting certificate](../src/Transformer/Rotate90/CapriMicro/DivisionLargeRateRecovery.lean)
+
+#### A large rate followed by near-cancellation of decay
+
+What happens if the next rate is close to 100 after a large update? At
+rate 100, the native decay coefficient is zero. A small perturbation of
+that rate can preserve a finite part of the large weight vector. Write
+the pair of rates as `1/δ` and `100(1 + κδ)` for δ positive. The first
+update gives `-(w/100 + d - δw)/δ`, so the decay term in the second
+update is exactly `κ(w/100 + d - δw)`. Both rates are positive for
+sufficiently small δ, for either sign of κ.
+
+The first update inserts its scheduled gradient into both buffers and
+advances the clock. These three outputs are independent of its rate.
+The second scheduled batch is independent of that rate as well. Its
+gradient at the large weights is `-δ` times its gradient at the
+rescaled weights with RMS epsilon `epsilon * δ²`. If the zero-epsilon
+forward pass is regular on the second batch, the rescaled gradient
+stays bounded. Positive RMS radicands bound the pullbacks in active
+blocks. Strictly inactive blocks pass the cotangent through the skip
+and contribute zero weight cotangents. A change in the derivative at a
+single ReLU gate preserves the bound.
+
+The second gradient therefore tends to zero. Let `d₀` be the adaptive
+direction from the updated buffers and clock with zero as the incoming
+gradient. Then the weights after both actual updates tend to
+`κ(w/100 + d) - 100d₀`. If a point of this line meets the strict
+spectral and signed recovery conditions, a finite pair of rates enters
+the same region and a positive geometric continuation has its limit
+there. Each actual update continues to use its own minibatch gradient.
+The remaining test is whether the line for either seed meets the
+required region.
+[Lean weight limit for the rate pair](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRates.lean)
+[Lean continuation from the paired rates](../src/Transformer/Rotate90/CapriMicro/DivisionPairedRateRecovery.lean)
+
+#### Choosing the scale of the large-rate direction
+
+Between the large update and the rate near 100, insert a finite window
+of rate-one updates. Let `v = w/100 + d` and let `r = 0.99` be the
+weight multiplier at rate one. At the end of a window of length `k`,
+the weights divided by `-r^k/δ` tend to `v` as δ tends to zero. Each
+adaptive update is bounded, so its contribution to the rescaled
+weights tends to zero for fixed `k`.
+
+If the zero-epsilon forward pass at `v` is regular on the scheduled
+rows, the actual gradients tend to zero at each fixed step of the
+window. The retained first and second moments consequently approach
+their values after the first large step multiplied by `0.9^k` and
+`0.98^k`. The sampling and clock still advance. The limit of the next
+adaptive direction, `d_k`, tends to zero as the window length grows.
+Its numerator decays with the first moment, while the optimizer epsilon
+keeps the denominator positive.
+
+Use `100(1 + κ δ/r^k)` for the final rate. At fixed `k` the weights
+after that update approach `κv - 100 d_k`. If `κv` meets an open
+target, first choose a finite `k` so that this point is inside the
+target, then choose a finite large rate. The positive tail converges
+within the target. For a positive scale κ, evaluating its native logits
+on this ray is equivalent to evaluating `v` with RMS epsilon
+`epsilon/κ²`. This leaves a one-parameter test of the exact checkpoint
+direction for each seed.
+[Lean limits while the weights are large](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedBuffers.lean)
+[Lean continuation at the selected scale](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedReachability.lean)
+
+#### Retaining the buffers at a finite window exit
+
+Keep the window length `k` fixed. The near-cancellation step uses the
+gradient while the weights are still large, so that gradient tends to
+zero too. Let `M` and `V` be the buffers immediately after the launch
+update. At continuation index `n = anchor + 1 + k + 1`, the weights and
+both buffers jointly approach
+`(κv - 100d_k, 0.9^(k+1) M, 0.98^(k+1) V)`.
+The table, shuffle and completed clock at this index are the same for
+every choice of rates.
+
+At this limiting weight, take the gradient of the actual batch
+scheduled at `n` and insert it into these residual buffers with the
+clock at `n`. If that batch gradient is continuous at the limiting
+weight, the full next-update direction, including weight decay,
+approaches the direction computed from these values. If the resulting
+direction has regular zero-epsilon gates on all division rows, a
+second large update can use its signed multiples. When a multiple meets
+an open passing region, some finite choice of both launches followed by
+a positive decreasing tail has its limit in that region. The first
+window requires regularity only on the batches it actually uses.
+This criterion still requires a passing point for each seed.
+[Lean joint weight and buffer limit](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedExit.lean)
+[Lean second direction with the next scheduled batch](../src/Transformer/Rotate90/CapriMicro/DivisionFiniteRays.lean)
+
+#### First-order response to the actual window batches
+
+At fixed window index `j`, suppose every row of the scheduled batch
+has regular zero-epsilon inputs and strict ReLU gates at `v`.
+Let `G_j(v)` be that batch's gradient at zero RMS epsilon. Dividing the
+actual native gradient by the inverse launch rate δ gives a limit
+`−G_j(v)/0.99^j`. The inverse scaling of the gradient follows from the
+simultaneous weight and RMS-epsilon scaling, and the sign comes from
+the launch in the direction `−v`.
+
+Subtract the geometrically decaying launch buffers before dividing by δ.
+The first-moment response at the exit is a weighted sum of these
+gradients. The contribution of batch `j` is
+`−0.1 · 0.9^(k−j) · G_j(v)/0.99^j` for `0 ≤ j ≤ k`, with batch `k`
+used by the exit update itself. The second-moment response is zero
+because each newly inserted gradient is squared.
+
+Set the exit rate to 100. Its weight multiplier is zero, so the weight
+tangent is the first-moment response times `−100`, divided by the
+retained bias-corrected divisor at the exit. When the limiting variance
+is zero, the limiting first moment is also zero by the initialized
+AdamW history bound. In that case continuity of the divisor suffices.
+These formulas identify a batch-dependent direction at a finite
+reachable limit. The spectral and margin conditions still need to be
+checked in that direction for the required seeds.
+[Lean window gradient and buffer responses](../src/Transformer/Rotate90/CapriMicro/DivisionExpandedResponse.lean)
+[Lean cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionExitResponse.lean)
+
+#### Prescribing the finite-window gradient coefficients
+
+Choose positive numbers `A_0 < A_1 < ⋯ < A_k`. Launch at rate
+`1/(δ A_0)` and use rate `100(1 − A_j/A_(j+1))` on the window update
+at index `j < k`. The resulting weight multiplier is
+`A_j/A_(j+1)`, so dividing the large weight by `−1/(δ A_j)`
+still gives `v` in the limit. The actual gradient at that index,
+divided by δ, now tends to `−A_j G_j(v)`.
+
+Keep the final rate at 100. The center of the exit stays fixed for a
+given window length and anchor, because its leading optimizer buffers
+still decay from the same launch moments. The tangent weight in
+coordinate `i` is
+`10 Σ_(j=0)^k 0.9^(k−j) A_j G_j(v)_i / D_i`, where `D_i` is
+the retained bias-corrected divisor at the exit.
+
+Write each `A_j` as the cumulative sum of positive increments.
+Increasing increment `l` adds the contribution of every batch from
+`l` through `k`. This gives independently selectable positive
+coefficients on the suffix sums of the weighted gradients, with the
+seed's batch order and the completed clock fixed.
+[Lean controlled window](../src/Transformer/Rotate90/CapriMicro/DivisionControlledWindow.lean)
+[Lean controlled cancellation tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExit.lean)
+
+#### Controlled directions at a nonzero exit scale
+
+The rate-100 exit fixes the limiting weights at `−100d_k`. Use
+`100(1 + (κ + τδ)δ A_k)` instead. The exit now tends to
+`κv − 100d_k` for any signed κ, and τ adds the signed tangent
+`τv` at that point. The exit rate is positive for sufficiently small
+positive δ.
+
+Write the rescaled weights just before exit as `v + δz_k + o(δ)`.
+Undoing the exact decay in each window step gives
+`z_k = −A_0 w_anchor + 100 Σ_(j<k) (A_(j+1) − A_j)d_j`.
+The first term comes from the weights left over immediately after the
+launch. The sum comes from the adaptive displacement of each window
+update. The exit tangent adds `κz_k` and subtracts
+`100κ A_k d_k` from the rate-100 tangent plus `τv`. The subtraction
+accounts for the change in the rate multiplying the adaptive direction
+at the exit itself.
+
+This lets the same finite window choose a center on an affine line
+and then vary the direction at that center. When the gates at the
+center are strict and the affine support witnesses are fixed, the signs
+of the active fit tests give linear inequalities in the positive scale
+increments and the signed parameter τ. At a tied ReLU, the right
+tangent uses the branch selected by the direction, so the inequalities
+must be considered for that branch. If the weak bounds hold at the
+center and a direction makes their active tests strict, a finite
+positive continuation enters the strict region and a positive
+geometric tail stays in it at the limit. A passing center or feasible
+direction for either exact seed remains to be proved.
+[Lean normalized drift](../src/Transformer/Rotate90/CapriMicro/DivisionControlledDrift.lean)
+[Lean signed offset and tangent](../src/Transformer/Rotate90/CapriMicro/DivisionControlledOffset.lean)
+[Lean continuation from inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionControlledRecovery.lean)
+
+#### Exact spectral tests at a controlled exit
+
+At a chosen exit center, let `X` be the phase table, `K` the ideal table
+and `U` the right tangent of the phase table. Test the squared error on
+the observed entries and the excess over the minimum nuclear cost of
+completing those entries. Each quantity must start at most one.
+Continuity handles every strict inequality. When the squared error is
+exactly one, its right slope is the sum over observed entries of
+`2 Re(conj(X − K) U)`, with the multiplication taken entrywise.
+
+For the excess, consider two sets of tight dual contractions. One set
+uses the full mask and attains the nuclear norm of `X`. The other is
+supported on the observations and attains the completion cost.
+The right derivative of the excess is the largest pairing with `U`
+in the first set minus the largest pairing in the second set. Hence
+the derivative is negative exactly when one tight observed contraction
+beats every tight full contraction on `U`. This test is required only
+when the starting excess is one.
+
+These tests allow held-out perturbations that a small full-table
+rank-one residual can exclude. For example, if `K` minimizes the
+nuclear norm on its observations, adding a single held-out entry of
+modulus one half keeps the observed error zero and the excess at
+most one half by the triangle inequality. Its squared distance
+from `K` is one quarter.
+
+Apply the two spectral tests to the controlled exit tangent and
+combine them with either the tied native logit-gap slopes or the
+signed phase and principal-character supports. Passing the selected
+tests gives a finite positive checkpoint and a common limit with
+the same strict bounds. Finding a passing center and controls for the
+actual seeded runs remains open.
+[Lean exact spectral tests](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearSlope.lean)
+[Lean exact controlled continuation](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExactRecovery.lean)
+
+#### Fixed supported witnesses at controlled exits
+
+Fix an observed dual contraction `Z` and look at
+`‖X‖_* − ⟨Z, X⟩`. The pairing is a lower bound for the completion
+cost, so this difference is an upper bound for the excess. At an
+active upper bound, test the full nuclear-norm slope against the
+pairing with the same `Z`. Every direction that passes this fixed
+witness test passes the exact inward test. Conversely, when the
+exact inward test passes there is a fixed witness that suffices.
+With slack one can use any tight observed witness. At equality one
+uses a tight witness attaining the largest tangent pairing.
+
+The verified masks for seeds 11 and 17 each supply a specific
+supported contraction. Start with the nonzero-block certificate,
+restore the division phases, and set its zero numerator row to
+zero. The full witness satisfies `⟨Z,K⟩ = 96` and
+`‖Z‖_F² = 96/33`. Its pairing with the residual sees only the
+observed entries. If their squared error is at most `ρ²`, then
+the completion cost of the current table is at least
+`96 − √(96/33) ρ`.
+
+Thus `ρ < 1` and `‖X‖_* + √(96/33) ρ < 97` suffice for both
+strict budgets. In particular, if the full nuclear norm is at most
+the ideal value 96, it suffices for the observed squared error to be
+below `11/32`. These inequalities can be used at a reached
+checkpoint or at a controlled exit center of the corresponding
+seed. In the second case both spectral bounds already have slack,
+so the tangent needs to resolve only the held-out tests. The norm
+and recovery bounds still need proofs at weights from the seeded
+trajectories.
+[Lean fixed-witness inward criterion](../src/Transformer/Rotate90/CapriMicro/DivisionSupportedSpectralInward.lean)
+[Lean calibrated witnesses for seeds 11 and 17](../src/Transformer/Rotate90/CapriMicro/DivisionSeedCompletionWitness.lean)
+
+#### A finite feasibility test for controlled AdamW exits
+
+Fix the anchor, the window length and the signed exit scale κ.
+There is one positive control for each scale increment. Use two
+additional positive controls whose difference is the signed exit
+correction τ. The exact weight tangent is a linear map of these
+coordinates. Its minibatch terms come from the seed's scheduled
+batches, and its other terms come from weight decay and the
+retained AdamW buffers. The zero-inverse-rate reference fixes all
+these terms before the controls are chosen.
+
+Each linear inward test on the tangent gives a row of scores on the
+single-coordinate controls. A positive combination of the
+coordinates must have a strictly positive pairing with every row.
+For a compact collection of rows, this is possible exactly when
+their convex hull is disjoint from the coordinatewise nonpositive
+orthant. The separation argument first supplies nonnegative
+coordinates. Compactness gives a uniform positive slack, so a
+small common increase makes every coordinate positive and
+preserves all the strict inequalities. The resulting increments
+give positive native rates even when the signed correction is
+negative.
+
+When the rows certify the exact spectral inequalities and the
+signed support tests, their separation gives a finite native
+checkpoint in the strict region. The positive geometric tail then
+keeps both budgets and the held-out certificate at a common limit.
+Gate choices and any dual-face rows must still be established at
+a suitable center. No passing family of rows has been proved for
+the exact seed-11 or seed-17 continuation.
+[Lean finite control map](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlMap.lean)
+[Lean separation and native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionWindowControlFeasibility.lean)
+
+#### Explicit rows for the controlled-exit test
+
+Fix a supported nuclear witness and the linear logit derivative on
+the candidate gate region. A single logit derivative gives both
+probe derivatives. For an answer with softmax probability `p`,
+its logit slope multiplies `p` times the answer code minus the
+current mean code. Use the phase character or the principal
+character as the code. For a native logit gap, subtract the
+competitor's logit derivative from the correct answer's.
+
+At the training boundary the row is the negative observed
+squared-error derivative evaluated on each single-coordinate
+control. At the nuclear boundary take one row per tight full
+witness. Its entries are the chosen observed witness's pairing
+minus the full witness's pairing on that control's phase tangent.
+The full-face rows are compact because the dual face is compact
+and every entry is a continuous pairing. A bound with slack
+contributes no rows.
+
+For the native margin, each zero held-out gap contributes its
+gap derivative. For signed recovery, choose one weak affine
+support per comparison. A support with zero score contributes
+its linear part applied to the phase and principal tangents.
+Unite these rows with the spectral rows and any rows needed to
+select the gate branch. If the hull is disjoint from the
+nonpositive orthant, the selected positive rates enter the
+strict region. All these rows refer to the actual seed's split
+and to the same exit center. The weak starting bounds, gate
+compatibility and separation still need proofs for the seeded
+runs.
+[Lean spectral rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowSpectralRows.lean)
+[Lean native-gap rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowMarginRows.lean)
+[Lean signed-support rows](../src/Transformer/Rotate90/CapriMicro/DivisionWindowAffineRows.lean)
+
+#### Native derivative maps on a stable gate branch
+
+At a candidate exit, a strict Up preactivation keeps its sign in a
+neighborhood of the weights. More generally, a tied gate can have
+a neighborhood in which it stays on one closed branch. In either
+case the ReLU agrees locally with either the preactivation itself
+or the constant zero function. RMSNorm is differentiable there
+because its epsilon is positive.
+
+Apply this at each successive prefix of the native residual stack.
+The normalized operand rows, all residual writes and the tied
+readout then give a Fréchet derivative for every logit of a stable
+row. Along the affine weight curve with direction `u`, uniqueness
+of the right derivative identifies it with the native logit tangent
+already used in the recovery tests.
+
+Compose the logit derivative with the finite-window control map
+and read out the phase, principal-character and native-gap
+derivatives. When the candidate's gates are stable, these maps
+agree with the native right tangents for every control. Thus the
+separation test at such an exit can use an empty set of gate
+rows. The weak starting bounds, the stable gate conditions and
+separation still need seed-specific proofs.
+[Lean native Fréchet derivative](../src/Transformer/Rotate90/CapriMicro/GateDifferentiability.lean)
+[Lean control maps at stable gates](../src/Transformer/Rotate90/CapriMicro/DivisionWindowStableGates.lean)
+
+#### Training budget bounds on controlled exit scales
+
+For a fixed launch direction `v`, the controlled exit center at
+window length `k` has the form `κv + eₖ`, with a signed scale `κ`.
+The offset `eₖ` comes from the retained AdamW moment buffers at
+cancellation. Both buffers decay in the expanded-window limit and
+the bias corrections use the clock of the exact continuation.
+Consequently `eₖ → 0`. If every pure center on a compact set of
+scales has native training error above one, continuity provides
+a uniform neighborhood of those centers where the same strict
+inequality holds. Every sufficiently late window then excludes
+that entire compact set.
+
+The two exact observed splits each contain at least 3,072 cells
+with a nonzero answer. The mean logit gap required by the unit
+training budget on those rows forces `ε log 3072 ≤ 4 C(w)`,
+where `C(w)` is the coefficient in the uniform logit bound.
+For W16/D4/FFN16, put `B = ‖w‖∞`. Each tied row has Euclidean
+norm at most `4B`. The four Down matrices have total Frobenius
+norm at most `64B`, and the residual gain is at most one half.
+Together these give `C(w) ≤ 544 B²`. The budget therefore
+requires a native weight norm of at least
+`R = sqrt(ε log 3072 / 2176)`.
+
+The exact update-2,000 weights have packed norm at most 170,
+and their next adaptive direction has norm at most 1.7. Thus
+the initial launch direction satisfies `‖v‖∞ ≤ 17/5` for
+either seed. Once `‖eₖ‖∞ < R/2`, every scale with
+`|κ| ≤ 5R/34` has training error strictly above one.
+This lower scale bound uses the seeded splits and the original
+AdamW bounds without evaluating the checkpoint weights.
+[Lean lower scale bound](../src/Transformer/Rotate90/CapriMicro/DivisionSmallExitScale.lean)
+
+For large `|κ|`, evaluating the center is equivalent to evaluating
+`v + eₖ/κ` at RMS epsilon `ε/κ²`. This applies to either sign
+because simultaneous negation of all weights preserves the tied
+logits. On a subset of observed cells with a regular zero-epsilon
+evaluation, the phase error is jointly continuous in epsilon and
+weights. If that subset already exceeds the unit budget at
+`(0, v)`, then all sufficiently large signed scales fail the full
+budget, uniformly for offsets of norm at most one. The proof
+requires zero-epsilon regularity only on the checked cells. The
+two bounds then confine all late passing centers to a bounded
+range of scales away from zero. The strict zero-epsilon
+inequality and a passing exit for either seed remain to be
+established.
+[Lean bounds on controlled exit scales](../src/Transformer/Rotate90/CapriMicro/DivisionControlledExitBounds.lean)
+
+#### Composing selected-phase large updates
+
+For a seed and a fixed positive prefix, collect the weights of every checkpoint
+that can be reached by extending that prefix with finitely many positive rates.
+Call the closure of this set `K`. At `w ∈ K`, suppose the native batch gradients
+are continuous on an open neighborhood of `w`. For a phase `r` of the seed's
+eventual sampler period, write `T_r(w)` for the unit-rate update using the
+frozen periodic moments at `w`. The vector `v_r(w) = w − T_r(w)` contains both
+the adaptive term and native decay. If its zero-epsilon forward pass is regular
+on every operand pair, the entire line `{κ v_r(w) : κ ∈ ℝ}` belongs to `K`.
+
+First approximate `w` with a genuinely reached checkpoint. A finite wait with
+small positive rates can approximate both weights of a selected frozen jump,
+before and after the update. Their difference is the exact native direction at
+the pre-jump state. Its regularity persists under the approximation because the
+zero-epsilon conditions use strict inequalities along the stack. Replace the
+unit jump at that state by the large-rate window and the near-cancellation
+step. The resulting positive continuation can converge arbitrarily close to
+`κ v_r(w)`, so finite prefixes approach it too.
+
+This lets one apply several signed lines in succession, with a new scale and
+phase at each move. The sampler, both moments and clock are carried through the
+finite positive realization. Meeting an open passing region with any of these
+moves suffices for a single convergent native continuation. For seeds 17 and 11,
+it remains to show that the corresponding closure meets the passing region.
+[Lean phase selection](../src/Transformer/Rotate90/CapriMicro/DivisionCycleSteering.lean)
+[Lean regularity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRegularOpen.lean)
+[Lean closure rule](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseRays.lean)
+
+#### A rescaled pair of selected AdamW phases
+
+Suppose the reached closure contains every signed scale of `w`, and the
+scheduled gradients converge as RMS epsilon tends to zero at weights near
+`w`. Let `M_r` be the periodic first moment of these limiting gradients
+through phase `r`. At `w/δ`, the native RMS epsilon in normalized weight
+coordinates is `epsilon · δ²`. The raw gradient is therefore asymptotic to
+`δ` times the limiting gradient. Its second moment vanishes quadratically.
+The native adaptive direction divided by `δ` tends to `M_r / epsilonAdam`.
+The positive optimizer epsilon is fixed throughout.
+
+Take a rate-50 step at phase `r`. Decay halves the original weight contribution,
+leaving a point `x` whose rescaled weights `2δ x` tend to `w`. At phase `s`,
+take the direction of the unit-rate update from `x`, using the sign `x − T_s(x)`,
+and select its scale to be `200δ`. The difference from `w`, divided by `100δ²`,
+tends to `(4 M_s − M_r) / epsilonAdam`. The negative term comes from the
+first actual step. The positive term comes from using the following update
+direction to restore the leading weight scale.
+
+Continuity of the native gradients near the two large-weight points allows
+both phase selections. If `w` is regular at zero RMS epsilon, regularity of
+the second large-rate direction follows by openness and positive scale
+invariance. When the derivative of a score at `w` is negative on the limiting
+displacement, some reachable line has a point with strictly smaller score.
+Equivalently, along that score derivative the first phase moment must exceed
+four times the second. The estimate gives a condition to check on the
+original sampler of each seed.
+[Lean periodic direction limit](../src/Transformer/Grokking/AdamW/PeriodicSmallGradient.lean)
+[Lean two-phase expansion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScalePhase.lean)
+[Lean native descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionLargeScaleSteering.lean)
+
+#### Several decay steps before restoring scale
+
+Start again at `w/δ`. Pick a decay multiplier `a` strictly between zero
+and one, and take `n` frozen steps at phase `r`, each at rate `100(1−a)`.
+After step `k`, the leading weight scale is `a^k/δ`, and the gradient
+scale is its reciprocal `δ/a^k`. Normalize the weights after each step by
+that reciprocal. Every normalized weight tends to `w` as `δ` tends to zero
+for fixed `a` and `n`.
+
+Measure the displacement after step `k` in units of `100(δ/a^k)²`.
+Going from step `k` to `k+1` multiplies the old displacement in these
+units by `a²`. The new adaptive step contributes `−a(1−a) M_r/epsilonAdam`.
+The accumulated coefficient of `−M_r` after `n` steps is therefore
+`c_n = a(1−a^(2n))/(1+a)`. Select the scale `100δ/a^n` of the final phase
+direction at phase `s`. This restores the leading weight and adds
+`M_s/epsilonAdam` in the same displacement units.
+
+For `a=1/2` and `n=1`, the coefficient is `1/4`, which gives the previous
+pair. Every finite window of this form has `c_n<1/2`. With `a` near one
+and then `n` sufficiently large, `c_n` approaches one half. Hence a strict
+comparison `2 D(M_s)<D(M_r)` suffices for descent of a score with derivative
+`D`, provided the native phase steps and the zero-epsilon base point meet
+the regularity conditions. Each finite window transfers to the closure of
+exact positive continuations on the same seed. This leaves the phase
+comparison and passing-region reachability to establish for the two seeds.
+[Lean window expansion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseWindow.lean)
+[Lean factor-two descent criterion](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseSteering.lean)
+
+#### Composing restored decay windows
+
+Take the weights after a restored window as the starting point
+for another. Their dependence on the small step parameter changes
+the starting point, so the second expansion measures its
+displacement relative to that moving base. Both base points tend
+to the same weights. Continuity of the zero-epsilon batch gradients
+makes the leading displacement of each window the same as if it
+had started at the common base. The two displacements add.
+
+Giving one window a nonnegative coefficient multiplies its
+displacement by that coefficient. Repeating this construction
+gives a single curve whose right tangent is the weighted sum of
+the signed phase differences. At every sufficiently small positive
+parameter, the curve generates a reachable line for the original
+sampler. Each window transfers through the native continuation
+with the same split, moment buffers, clock and decay.
+[Lean composition](../src/Transformer/Rotate90/CapriMicro/DivisionDecayWindowMixture.lean)
+
+#### A reflected phase before restoring scale
+
+The signed line through `w` also contains the negative large-weight
+point `−w/δ`. Take a positive rate of 200 at phase `r`. The native
+decay multiplier is then minus one. The logits are even under
+weight negation and the adaptive direction is odd, so this step
+has leading weight `w/δ` and adds a positive multiple of the
+phase direction at `w/δ`.
+
+Read the unit-rate direction at phase `s` of the resulting point
+and restore its scale as before. Dividing the displacement from
+`w` by `100δ²` gives the limit `(2 M_r + M_s)/epsilonAdam`.
+Taking the same scheduled phase twice gives a positive multiple
+of one zero-epsilon first moment. Thus a negative score
+derivative on any one such moment suffices for strict descent
+to another reached line. Strict zero-epsilon forward conditions
+at `w` give gradient continuity on the two large-weight paths.
+Both phase selections transfer to finite positive continuations
+on the seed's original sampler and optimizer clock.
+
+At a regular minimum over the reached lines, every projected
+phase moment must therefore be nonnegative. The decay-window
+comparison also bounds each projected value by twice any
+other. To apply these restrictions to the limit conjectures,
+one still needs to exclude regular minima that violate the
+required budgets or held-out inequalities and to handle any
+nonregular minima.
+[Lean reflected displacement and descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhase.lean)
+
+#### A split-based test for reflected phase descent
+
+Project each zero-epsilon row gradient onto the derivative of the
+score under consideration. Let `μ` be the mean projected value over
+the 4,656 observed rows and let `s_e` be the mean on the actual final
+48 rows of epoch `e`. Each epoch visits every observed position once.
+The first nine batches have 512 rows each. Hence the simple mean over
+the ten updates is `(291/320) μ + (29/320) s_e`.
+
+For any cutoff `c`, a row with value `f` is at most `c + max(0,f−c)`.
+The total nonnegative surplus of the 48 selected rows is at most
+the surplus of the entire split. This bounds each `s_e` by
+`c + Σ_observed max(0,f−c)/48`, uniformly in the shuffles.
+
+If the resulting upper bound on the update mean is negative,
+the mean of the periodic first moment is negative as well.
+At least one native phase then has a negative projected first
+moment, giving the reflected descent step. The sign test uses
+only the fixed training table and regularity at the candidate
+weights. The phase itself is still selected from the original
+sampler. The sign has yet to be established at suitable
+candidates for the two seeds.
+[Lean epoch identity and split-based descent test](../src/Transformer/Rotate90/CapriMicro/DivisionNativeEpochMean.lean)
+
+#### Removing the short-batch bias from the phase descent test
+
+Fix a score derivative and write `m_j` for the projected
+first moment just before batch `j`. The actual gradient
+projection in that batch is `10(m_(j+1) − 0.9m_j)`.
+Multiplying by the true batch sizes and summing recovers the
+ordinary training mean `G` on the seed's split. The short
+batch contributes according to its 48 rows.
+
+At a regular minimum over the reached lines, all projected
+moments are nonnegative and each is at most twice any other.
+Some epoch on the periodic tail has `m_10 ≥ m_0`, since
+otherwise the moments at epoch boundaries would strictly
+decrease around the period. Inside that epoch, the first nine
+positive rate shares total `183/193` and each moment is at
+least `m_0/2`. The short batch has share `10/193` and its
+moment is at least `m_0`. The exact first-moment identity
+therefore gives `97G ≥ (11/2)m_0`. Any moment on the period
+is at most `2m_0`, so it is bounded above by `(388/11)G`.
+
+A strictly negative `G` now suffices for descent on the
+original sampler. If `G = 0` at such a minimum, every
+projected phase moment vanishes, so the recurrence forces
+every projected batch gradient to vanish too. This test uses the ordinary
+mean on the observed split without bounding individual short
+batches or enumerating the sampler period. The sign or the
+vanishing conditions still need analysis for the candidate
+weights of the two seeds.
+[Lean native training-mean descent](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingMeanDescent.lean)
+
+#### Realizing one epoch's training gradient
+
+Let `M_in` be the first moment before a complete epoch on the
+periodic tail. The weighted mean of its ten first moments
+`M_j`, using the positive rate shares `a_j`, is
+`(97/193) G + (96/193) M_in`, where `G` is the ordinary
+gradient on the fixed training split. The rate shares sum to
+one. Subtract `(96/193) M_in` inside each term and multiply
+by `193/97` to obtain exactly `G`.
+
+The incoming coefficient `96/193` is just below one half,
+so a finite decay window can realize it exactly. Use a window
+from the incoming phase to each of the ten batch phases.
+Compose the windows with the positive rate shares to get one
+curve with right tangent `G`. This works for any complete
+tail epoch of either seed. It gives a continuation criterion
+that can evaluate both exact spectral budgets and the held-out
+conditions in the same direction. A reachable base and the
+inward inequalities on that gradient remain to be proved for
+the two seeds.
+[Lean full-gradient tangent and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingGradientTangent.lean)
+
+#### Changing the training tangent within the sampler span
+
+Use a decay share slightly larger than `96/193`, still below
+one half. In each window subtract this larger share of the incoming
+moment. Then add the excess back as a separate positive multiple of
+the incoming moment. Every coefficient is now strictly positive.
+
+Change the coefficient of the window for batch `j` by a small amount
+`t`, and change the incoming coefficient by the decay share times
+`t`. The incoming terms cancel in the change. The new direction is
+`G + t M_j`, and both signs of sufficiently small `t` keep the
+coefficients nonnegative. Every phase occurs in an epoch on the tail.
+Taking midpoints and rescaling extends the perturbation to any
+direction in the linear span of the phase moments.
+
+If `G = 0` at a regular reached line, positive rescaling then realizes
+each signed direction in the span. The first-moment recurrence
+expresses every scheduled batch gradient as ten times its outgoing
+moment minus nine times its incoming moment. Thus at such a point,
+an inward test can search the ordinary linear span of the native
+batch gradients. A single direction there can pass both unit budgets
+and the signed held-out certificate, including zero numerators.
+The seeded problems still require a reachable point and proof of the
+inward inequalities.
+[Lean coefficient slack](../src/Transformer/Rotate90/CapriMicro/DivisionDecayWindowCone.lean)
+[Lean sampler span and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingTangentSpan.lean)
+
+#### Returning directly from a large signed scale
+
+Start at `s w/δ`, where `s` is either sign, and hold those weights
+until the desired scheduled phase. Use the positive rate
+`100(1 − s δ)` at that phase. The decay multiplier is `s δ`, so
+the weight term is exactly `w`. The adaptive direction divided by
+`δ` tends to `s M/epsilonAdam`. The exit therefore has right
+tangent `−100 s M/epsilonAdam` at `w`.
+
+Both signs give points in the closure of actual reachable weights.
+Consequently a differentiable score that has a local minimum in
+that closure at a regular reached line has zero derivative on each
+phase moment. Applying the epoch identity gives zero derivative on
+the full training gradient of the fixed split.
+[Lean direct signed exits and local minimum test](../src/Transformer/Rotate90/CapriMicro/DivisionCancellationTangent.lean)
+
+#### Canceling the incoming moment over two periods
+
+Use two consecutive copies of a periodic batch sequence of length
+`p`. Let `α_j` be the inverse relative weight scale, so
+the large-scale gradient divided by the small parameter tends to
+`α_j g_j`. Write `B = β^p` for the moment decay over one period.
+In the first period use `α_j = j + 1`. In the second, use
+`α_(p+j) = −B α_j − B²/(1−B) + t c_j`.
+
+The first term in the second period cancels the retained effect
+of its matching batch in the first period. The second term cancels
+that batch's share of the inherited periodic moment. The final
+moment is exactly `t` times the signed sum of the batch gradients
+weighted by `(1−β) β^(p−1−j) c_j`. All weights before `c_j`
+are positive, so one can prescribe any signed coefficients.
+For sufficiently small positive `t`, successive inverse scales
+still give positive native rates `100(1−α_j/α_(j+1))`.
+
+For actual trajectories with a prepared late anchor, the signed
+rates preserve the normalized base to first order. The raw variance
+tends to zero and the bias factors tend to one with the retained
+clock. The final rate near 100 then gives the prescribed moment in
+the weight tangent, including the last scheduled update.
+[Lean two-period moment identity and positive rates](../src/Transformer/Grokking/AdamW/PeriodicSignedControl.lean)
+[Lean exact signed-window exit limit](../src/Transformer/Rotate90/CapriMicro/DivisionSignedWindowExit.lean)
+
+#### Preparing a late signed-window anchor
+
+At large fixed weights, first let a zero-rate wait run to a late
+copy of the starting sampler phase. The two raw buffers tend to
+their periodic values before that phase. Only the rates in this
+finite wait are replaced by small positive ones. Continuity lets
+the resulting endpoint meet any prescribed tolerance in the
+weights, first moment and second moment together. The sampler and
+clock at the end of the wait are identical for the two rate choices.
+
+For weights scaled by `1/δ`, choose a tolerance `δ²` and a clock
+at least `1/δ`. The large-scale gradients divided by `δ` tend
+to the zero-RMS-epsilon gradients at the regular base. The same
+scaling takes the finite-epsilon periodic first moment to the
+zero-epsilon periodic first moment, while the second moment tends
+to zero. Running the two signed periods from these actual prepared
+states gives a curve of reachable weights whose tangent is any
+signed combination of the periodic batch gradients.
+
+The full training gradient may be nonzero. The construction gives
+reachable weights along the curve, while its base must generate a
+regular reached line. For the two seeded claims, the remaining work
+is to find such a base and show that the batch span contains a
+direction satisfying the exact budgets and the held-out tests.
+[Lean native preparation](../src/Transformer/Rotate90/CapriMicro/DivisionScaledPhasePreparation.lean)
+[Lean signed batch-span tangent and recovery](../src/Transformer/Rotate90/CapriMicro/DivisionSignedBatchSpan.lean)
+
+#### From batches to individual training rows
+
+At the regular base, let `f_i` be the gradient for training row `i`.
+A batch gradient is the average of its rows. Its length times the
+average is the linear combination whose coefficients are their
+incidence counts. If some square selection of batches has full
+incidence rank, the batch span contains all the `f_i`.
+
+Reduce modulo two after replacing one incidence column by the
+batch length divided by 16. For the column indexed by `l`, use
+`16 f_l` as its feature and `f_i − f_l` for each other column.
+The altered row still forms the original sum of gradients. A
+nonzero determinant modulo two gives a nonzero integer
+determinant. Over the reals the altered batches span the
+altered features, which span the original row gradients.
+
+The Rust sampler calculation found rank 4,656 for each seed
+within 518 epochs of its reported periodic cutoff. Connecting
+those particular phases to Lean's native sampler still requires
+checking the compressed word return and the two incidence minors.
+[Sampler measurements](../experiments/rotate90_analytic/README.md#do-late-batches-span-the-individual-training-rows)
+[Lean incidence-to-gradient span](../src/Transformer/Rotate90/CapriMicro/DivisionBatchIncidence.lean)
+
+#### Combining reflected phases for simultaneous descent
+
+Suppose several score inequalities are tight at the same weights.
+Each score can have a different projection of the native first
+moments. Choosing a phase that helps one score can give the wrong
+sign for another.
+
+Start at either signed scale of the same reached line. At each
+selected phase apply rate 200. Both signs of the next reflected
+point stay in the reached closure because the native phase map
+is odd and both signs of the previous point were in the closure.
+After a finite list of phases with moments `M₁,…,Mₙ`, restoration
+adds the final moment `M_final`. The normalized displacement is
+`(2 Σ_j M_j + M_final)/epsilonAdam`.
+
+If `Σ_j M_j` has negative derivative for each score, sufficiently
+many repetitions of the list dominate the single restoration
+moment for the whole finite family. A sufficiently small common
+displacement then lowers all the scores at one point of the reached closure.
+Use one full sampler period as the list. The split-based upper
+bound controls the derivative of its mean for each score, without
+enumerating that period. For the two limit conjectures, the
+negative bounds and differentiability conditions still need to
+be established at suitable reachable weights.
+[Lean reflected windows](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindow.lean)
+[Lean simultaneous split-based descent](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedWindowSteering.lean)
+
+#### Exact inward recovery from a reflected phase sum
+
+After scale restoration, reparameterize the displacement by the
+square of the reciprocal scale. This gives a weight curve with a
+right tangent. The derivative of the exact nuclear excess along
+this curve uses the tight full and observed dual faces. The
+same curve tests the observed error and every held-out logit gap
+with zero slack, or the active affine supports on the phase and
+principal probes. The signed comparison includes the zero answer.
+
+When these one-sided tests point inward, a nearby point on the
+curve meets all the strict inequalities together. That point is
+in the reached closure, so the open recovery region contains an
+exact finite checkpoint of the same seed. A positive geometric
+tail keeps its limit inside the region.
+
+For `n` repetitions of a phase list with moment sum `M`, the
+restored tangent is `(2n M + M_final)/epsilonAdam`. Multiplying
+the tangent by `epsilonAdam/(2n)` changes the positive time scale
+and gives `M + M_final/(2n)`. Thus a phase sum inside an open
+neighborhood of inward directions suffices. Suitable regular
+reachable base points and such inward sums remain to be proved
+for the exact seeds.
+[Lean reflected reachability](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedReachability.lean)
+[Lean exact reflected continuation](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedExactRecovery.lean)
+
+#### Testing the phase sum directly
+
+The restoration moment makes the tangent of a finite reflected
+window differ slightly from the phase sum. Can that small
+difference reverse an inward inequality?
+
+Hold the forward weights fixed. At a positive ReLU preactivation,
+its right tangent passes the incoming direction through. At a
+negative preactivation it gives zero. At a tie it takes the
+positive part of the direction. Each operation is continuous
+in the direction. The dense products, RMS normalizations and
+tied readout carry that continuity through to the logit
+and probe tangents.
+
+The slope of the total observed error is a finite sum. Each
+held-out comparison uses a logit gap or one chosen affine
+support. One neighborhood preserves all their strict inward
+slopes. At an active nuclear bound, fix a tight observed witness.
+Its pairing with the tangent exceeds the pairing of every
+witness on the full tight face. That face is compact, so the
+strict comparison persists uniformly. The phase sum itself
+can therefore be tested against the exact two budgets and
+either held-out condition. Repetition absorbs the restoration
+moment inside the resulting open set of inward directions.
+The existence of passing sums at suitable reachable points
+for seeds 11 and 17 remains open.
+[Lean open inward tests](../src/Transformer/Rotate90/CapriMicro/DivisionInwardDirection.lean)
+[Lean continuation from a passing phase sum](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
+
+#### Rounding a reflected phase mixture
+
+Suppose two scheduled phases carry coefficients one third and
+two thirds. In six units that is two selections of the first
+phase and four of the second. Coefficients with no common
+denominator can be rounded in the same way. Multiply each
+nonnegative coefficient `a_j` by a positive scale `N` and use
+`floor(N a_j)` copies of its phase.
+
+After restoring the weight scale, choose the positive time
+normalization that divides the reflected multiplicities by
+`N`. The resulting tangent has coefficient
+`floor(N a_j)/N` on each moment `M_j`, and the final restoration
+moment `M_final` contributes `M_final/(2N)`. The packed norm
+of the error is at most
+`(Σ_j ‖M_j‖ + ‖M_final‖/2)/N`.
+
+An inward real mixture has an open neighborhood of inward
+directions. Pick `N` large enough to put the rounded tangent
+inside that neighborhood. The same positive native continuation
+then gives a limit with both exact spectral budgets and the
+required held-out condition. It remains to establish a suitable
+mixture and reachable base for each exact seeded claim.
+[Lean rounding bound](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedMixture.lean)
+[Lean recovery from a reflected mixture](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedSumRecovery.lean)
+
+#### Bounding a reflected mixture from recent native batches
+
+What does a retained first moment remember from before the last 64
+minibatches? Freeze the weights used to evaluate the gradients. If
+each singleton gradient coordinate on the training split has
+magnitude at most `B`, every scheduled batch average has the same
+bound. That includes the short batch at the end of each epoch.
+The inherited periodic first moment is also bounded by `B` in
+each coordinate. Its weight after 64 further updates is
+`(9/10)^64`.
+
+For windows with lengths `L_j` and nonnegative coefficients
+`a_j`, the sum of the finite-window moments is within
+`Σ_j a_j (9/10)^L_j B` of the exact reflected mixture in the
+packed sup norm. Whole-period shifts put a window for any requested
+phase after a verified sampler cutoff. If the resulting closed ball
+lies inside the open set of inward directions, the exact continuation
+follows from the reflected-mixture theorem. The finite windows evaluate
+gradients at the candidate weights on the seed's scheduled batches.
+The seeded claims still require a reachable base and passing inward
+inequalities for the required budgets and held-out comparisons.
+[Lean native window error and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedNativeWindows.lean)
+
+#### Separating the active rows of reflected phases
+
+Suppose two active comparisons have slope rows `(1,−2)`
+and `(−2,1)` on two selected phases. The first comparison
+improves in the first phase and the second improves in the
+second phase. Their average row is `(−1/2,−1/2)`. Its
+pairing with any nonnegative mixture is nonpositive, so no
+mixture gives both comparisons a strictly positive slope.
+
+At a candidate with stable native gate branches, each selected
+zero-epsilon first moment supplies one column of a linear
+weight-direction map. Read the observed-error slope, the
+pairing differences against the full tight nuclear dual face,
+and the tied logit or affine-support slopes on those columns.
+The full dual face is compact. Together with the finitely
+many other active tests, it gives a compact set of rows.
+
+A simultaneous inward mixture exists if the convex hull of
+those rows is disjoint from the coordinatewise nonpositive
+orthant. Separation gives the nonnegative real coefficients.
+The reflected rounding proof turns them into a native
+continuation with one limit meeting both unit budgets and
+the relevant held-out condition. The criterion uses only
+the selected phases. Establishing a suitable reachable base
+and a separating set of phases for the exact seeded runs
+remains open.
+[Lean reflected phase-row criteria](../src/Transformer/Rotate90/CapriMicro/DivisionReflectedPhaseRows.lean)
+
+#### Forward regularity for the large-weight windows
+
+At the normalized weights `w`, use zero RMS epsilon and check the forward
+pass on every division row. The tied embedding rows need positive mean
+square. Each block must be strictly inactive or have positive mean square
+at both FFN normalization sites. Finally, require every realized Up
+preactivation to be nonzero.
+
+In a strictly inactive block, the input cotangent passes through the skip
+and the two matrix cotangents are zero, even at zero RMS epsilon. In an
+active block, the positive denominators make the RMS pullbacks continuous.
+Each strict ReLU sign persists nearby, so its backward rule is continuous
+there too. Following the actual suffix of the stack gives continuity of
+the packed row gradient, including the contribution from all three uses
+of the tied embedding. Averaging the rows gives the batch gradient limit.
+
+For each fixed step in a finite decay window, the normalized weights tend
+to `w` and their effective RMS epsilon tends to zero. The preactivations
+at these normalized weights keep the same strict signs for sufficiently
+large native weights. Positive rescaling multiplies each preactivation
+by its weight scale. Thus the forward condition at `w` supplies both the
+zero-epsilon gradient limit and native gradient continuity throughout the
+window. The factor-two descent criterion still requires the seed-specific
+phase comparison and a reachable starting line.
+[Lean row gradient continuity](../src/Transformer/Rotate90/CapriMicro/ZeroEpsilonRowAdjoint.lean)
+[Lean native decay-window regularity](../src/Transformer/Rotate90/CapriMicro/DivisionDecayPhaseRegularity.lean)
+
+#### Checking the phase comparison from batch correlations
+
+Project each zero-epsilon row gradient onto the score derivative `D`.
+Average these projected values over the scheduled batch, including the
+short final batch at its true size. Write `g_t` for this scalar input and
+`μ` for its full-period mean. The periodic first moment of `g_t` is exactly
+`D(M_t)`, with the corresponding indexing before or after the update.
+
+If every pair of phases fails the strict comparison, the projected
+moments lie in `[a,2a]`, where `a` is their minimum. For a moment value
+`x` in this range, `(x−a)(2a−x)≥0`. Averaging this inequality and
+completing the square bounds the moment variance by `μ²/8`.
+
+Take `L` consecutive inputs centered at `μ` and accumulate them with first
+moment coefficient `β=0.9` and zero initial moment. Call the period mean
+of the resulting squared window moments `E_L`. The window moment equals
+the centered periodic moment at its end minus `β^L` times the centered
+periodic moment at its start. Its mean square is therefore at most
+`(1+β^L)²` times the periodic moment variance. In particular,
+`8 E_L > (1+β^L)² μ²` proves a strict phase comparison and, under the
+forward and reachability conditions, gives native score descent.
+
+The one-position orbits give `μ`. Lagged two-position orbits give `E_L`
+on the same seed, using only correlations at lags smaller than `L`.
+The orbit formula agrees with any periodic description of the eventual
+native batches on the original clock. Establishing the energy inequality
+at a suitable reachable point remains a separate step for each seed.
+[Lean variance criterion](../src/Transformer/Grokking/AdamW/PeriodicPhaseSpread.lean)
+[Lean projected descent](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedPhaseWindow.lean)
+[Lean sampler orbit identity](../src/Transformer/Rotate90/CapriMicro/DivisionProjectedWindowOrbits.lean)
+
+#### Checking two native minibatch windows
+
+For a score derivative `D` at normalized weights, enclose the projected
+singleton gradients of the seed's 4,656 training rows in `[lower, upper]`.
+Every scheduled batch reads only this prefix and is nonempty. Its
+projected mean stays in the same interval, whether it contains 512 rows
+or 48. The periodic first moment is a convex combination of batch means
+and also stays in that interval.
+
+For a window of `L` actual scheduled batches, compute the weighted sum
+`W` using zero solely as the initial value for that finite sum. The
+periodic moment at its end lies in
+`[W+0.9^L lower, W+0.9^L upper]`. The added interval accounts for the
+entire earlier first-moment history. If the lower endpoint for one
+window exceeds twice the upper endpoint for another, the two moments
+satisfy the strict comparison needed for descent. This test uses the two
+windows and a singleton bound on the seed's own split.
+
+The windows must lie in the periodic tail on the original update clock.
+The word-cycle theorem gives `10·2^64` as a general upper bound on its
+start. The sampler-only Rust calculation places the first periodic word
+boundary at continuation update `253141645628676220` for seed 17 and
+`965157895335570` for seed 11. It jumps across the intervening accepted
+draws by inverting SplitMix64 at each possible rejection value. These
+word cutoffs would apply well beyond the early continuation, and a
+formal verification of the compressed calculation is still needed.
+Lean now proves that an exact word return at two continuation epoch
+boundaries suffices to establish the periodic tail at the earlier one.
+The batch period uses the order of the return permutation of training
+positions. The test leaves the choice of useful windows, score, and
+reachable normalized weights to establish for the two exact continuations.
+[Sampler calculation](../experiments/rotate90_analytic/README.md#when-does-the-sampler-word-return)
+[Lean transfer from a word return to the batch tail](../src/Transformer/Rotate90/CapriMicro/DivisionBatchCycle.lean)
+[Lean interval for an inherited first moment](../src/Transformer/Grokking/AdamW/PeriodicMomentInterval.lean)
+[Lean descent from two native windows](../src/Transformer/Rotate90/CapriMicro/DivisionNativeProjectedWindow.lean)
+
+#### An upper cutoff on the effective RMS epsilon
+
+Take the same candidate weights and increase the RMS epsilon used in
+the forward pass. Each tied embedding row then has Euclidean norm at
+most its raw norm divided by the square root of epsilon. The residual
+writes also shrink by this factor. The input to each Down matrix has
+norm at most the square root of the FFN width, and its output passes
+through a second RMS normalization. The tied readout multiplies two
+vectors whose bounds each contain an inverse square root.
+
+Let `E` be the largest raw embedding row norm and `D` the sum of the
+Frobenius norms of the Down matrices. If `g` is the residual gain and
+`H` the FFN width, every absolute logit is at most `C/epsilon`, where
+`C = E(2E + g sqrt(H) D)`. This coefficient depends on the weights
+along the chosen ray.
+
+Each exact split has at least 32 observed nonzero answers in each of
+its 96 denominator columns. The training code budget on these entries
+forces `epsilon * log(3072) ≤ 4C`. On a held-out nonzero answer the
+signed certificate requires a phase-weighted logit contrast greater
+than ten. The contrast is at most `2C/epsilon`, so the signed test
+requires `epsilon < C/5`. Each exact split has a held-out nonzero
+answer because its observed half cannot cover all 9,216 nonzero cells.
+These bounds apply to the positive epsilon test on either seed’s
+large-rate direction. They depend on the supplied weights and the
+verified split properties.
+[Lean bound on the logits](../src/Transformer/Rotate90/CapriMicro/EffectiveEpsilonBounds.lean)
+[Lean cutoffs on the two exact splits](../src/Transformer/Rotate90/CapriMicro/DivisionSeedEpsilonCutoff.lean)
+
+#### Testing signed recovery from the tied rows
+
+When testing a chosen epsilon on the large-rate direction, stop the
+forward pass after a chosen prefix of the four blocks. With zero blocks
+the center is the tied operand sum. With more blocks the center includes
+their actual writes. The remaining hidden displacement has Euclidean
+norm at most the number of remaining blocks times the per-block limit.
+
+For each wrong class, subtract the correct readout row. Write `v_q` for
+this difference, `b_q` for the relative logit at the prefix, and `c_q`
+for the nonnegative weight in a signed comparison. If `r` is the remaining
+displacement, the exponential sum is
+`Σ c_q exp(b_q) exp(⟨r,v_q⟩)`. Let `M = Σ c_q exp(b_q)` and take the mean
+`v̄` of the differences using those same weights. Jensen and the
+displacement bound `R` give the lower estimate `M exp(-R‖v̄‖)`. The
+upper estimate sums `c_q exp(b_q + R‖v_q‖)` term by term. Using all four
+blocks gives radius zero and recovers the exact weighted odds.
+
+At a nonzero answer, if one lower bound reaches one, that signed
+comparison fails. Three upper bounds below one certify the row. At a
+zero answer, an upper bound below one for the total wrong odds places
+the principal probe below one half and excludes every comparison hull.
+The same upper estimate with weights `|χ(q)-χ(y)|` supplies the phase
+error bounds for the two spectral budgets. When these tests pass with
+slack at a regular large-rate direction, the scale-selected continuation
+carries them to one native limit of that seed.
+[Lean bounds on the relative scores](../src/Transformer/Rotate90/CapriMicro/DivisionResidualOdds.lean)
+[Lean signed and spectral continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
+
+#### A columnwise bound on the nuclear excess
+
+Write `X` for the actual phase table and `K` for the ideal rank-one
+phase table. Suppose `E_ab` bounds the magnitude of each entry of
+`X-K`. A matrix supported in a single column has nuclear norm equal
+to the length of that column. Adding those matrices bounds the norm
+of the residual by `Σ_b √(Σ_a E_ab²)`. Cauchy–Schwarz bounds this
+by `√(96 Σ_ab E_ab²)`. Squaring the sum of column lengths also
+bounds the total squared error, hence the observed squared error.
+
+For a matching entry with unit target phase `u`, a deficit bound
+`D_ab` gives `Re(conj(u) X_ab) ≥ 1 - D_ab`. Summing over an observed
+matching gives a nuclear lower bound for every completion of the
+actual features. The deficit weights in the relative-odds sum are
+`1 - Re(conj(u) χ(q))`. For a nonzero competitor this is half the
+squared phase distance, by expanding `|u - χ(q)|²`. At zero the
+weight is one. Each weight is at most the absolute phase distance,
+so the signed prefix estimate is at most the previous absolute one.
+
+If the sum of column lengths plus the sum of the matching deficits
+is below one, both strict budgets follow. This gives the spectral
+part of the forward-prefix criterion above on the same limit as the
+signed recovery conditions.
+[Lean columnwise budget](../src/Transformer/Rotate90/CapriMicro/DivisionColumnSpectrum.lean)
+[Lean signed alignment bounds](../src/Transformer/Rotate90/CapriMicro/DivisionResidualAlignment.lean)
+
+#### Testing the training budget from relative odds
+
+For a training answer `y`, choose a complex direction `u` of norm at
+most one. Project the phase difference from `χ(q)` to `χ(y)` onto
+`u` and call the projection `d_q`. Its expectation under softmax is a
+projection of the code error, so a positive lower bound on it is also
+a lower bound on the magnitude of that error. This applies to the zero
+numerator because its code is zero.
+
+To ask whether the projection is at least `t`, write the wrong odds as
+`R_q = exp(z_q-z_y)`. The correct code contributes zero to the projection
+and one to the relative partition function. Multiplying by that partition
+turns the question into `Σ (d_q-t) R_q ≥ t` over wrong classes. Split each
+shifted weight into its positive and negative parts. A lower bound on
+the positive sum and an upper bound on the negative sum then certify
+the threshold. This keeps the phase of each competing class in the
+test. With all four blocks included, choosing the direction of the
+actual error recovers the exact threshold on its magnitude.
+
+Add the squares of certified nonnegative thresholds on any observed
+subset. If their sum exceeds one, the training budget fails.
+[Lean projection thresholds and training budget](../src/Transformer/Rotate90/CapriMicro/DivisionResidualTraining.lean)
+
+#### A small-epsilon exclusion from the training budget
+
+At a regular zero-epsilon prefix, its logits and the two odds bounds
+vary continuously with epsilon. Each tilted mass in a Jensen lower
+bound is positive when at least one of its fixed weights is positive.
+With all weights zero, its contribution is identically zero.
+
+If fixed lower thresholds pass strictly at zero and their squared sum
+exceeds one, they still exclude the training budget on a positive
+interval above zero. Combined with the upper cutoff from the logit
+norm bound, this confines passing positive epsilons for that seed to
+a bounded interval away from zero. The exclusion uses the same split
+and the same large-rate direction throughout.
+[Lean exclusion and seeded interval](../src/Transformer/Rotate90/CapriMicro/DivisionSmallEpsilonTraining.lean)
+
 #### Rank-one recovery certificate at an AdamW limit
 
 Can the positive held-out gap be certified by the recovered division code?
@@ -6175,6 +8308,626 @@ neighborhood suffices for all of them. For either seed, a sufficiently
 small positive geometric tail has its limit in that neighborhood and
 retains both budgets and the positive native margin.
 [Lean continuation criterion](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
+
+#### Compensating for the short batch with positive rates
+
+A complete epoch has nine batches of 512 and one of 48. Its sample-weighted
+gradient can be recovered from the raw first moments by summation by
+parts. Write `s_j` for the size of batch `j`, with `s_10 = 0`. Form the
+rate shares by normalizing `s_j - 0.9 s_(j+1)`. The ten numerators in
+a common normalization of 9,264 are eight copies of 512, then 4,688
+and 480. Every share is positive.
+
+Write `G` for the sample-weighted mean of the ten gradients, evaluated
+at the actual weights of each batch, and `m_0` for the incoming first
+moment. The share-weighted mean of the ten updated first moments is
+`(97 G + 96 m_0) / 193`. Thus the rate pattern accounts for the short
+batch without estimating how often any position visits it. The
+retained moment enters with nearly half the weight.
+
+For an epoch with total rate `η`, divide this mean by a reference divisor
+and add the initial weight decay and two corrections. Multiplying the
+result by `-η` gives the exact weight displacement. The normalization
+correction pairs each new moment with the difference of the native
+and reference inverse divisors. The decay correction uses the difference
+between each trajectory weight before its batch and the starting weight.
+The identity keeps the actual gradients and applies to both seeds. A
+positive geometric tail can follow this epoch. If any positive prefix
+reaches both strict budgets and signed recovery, a sufficiently small
+tail preserves them at one limit.
+[Lean epoch displacement](../src/Transformer/Rotate90/CapriMicro/DivisionEpochCompensation.lean)
+[Lean recovery after a positive prefix](../src/Transformer/Rotate90/CapriMicro/DivisionAffineContinuation.lean)
+
+#### The convex hull test for the two probes
+
+Put the character phase and the nonzero indicator together as one code
+vector. A native probe pair is a convex combination of those vectors.
+For one correct answer and one competitor, keep every code except the
+correct one and add the midpoint of the two compared codes. A positive
+affine witness exists exactly when the probe pair lies outside the convex
+hull of this list. A valid witness is nonpositive on every generator.
+Conversely a strict separating hyperplane gives a score that is positive
+on the probe pair and negative on the hull. The score of the correct
+code must be positive because the probe pair is a mixture of all codes.
+Divide by that positive score. The correct code now scores one, and the
+midpoint bound forces the competitor to score at most minus one.
+[Lean hull test](../src/Transformer/Rotate90/CapriMicro/DivisionProbeHull.lean)
+
+For a nonzero correct answer, let `A` be the phase probe projected onto
+the correct unit phase and let `M` be the total nonzero probability.
+The difference `D = M - A` weights each nonzero class probability by
+one minus its alignment with the correct phase. The distinct nonzero
+codes have maximal pairwise alignment `c = cos(2 pi / 96)`. A linear
+bound on the generators excludes every nonzero competing hull if
+`D < (1 - c) M / 2`. It excludes the zero competitor if
+`D < (1 - c) (2 M - 1)`. For a zero correct answer, `M < 1 / 2`
+excludes all competing hulls. These are sufficient tests on the probes
+at the same weights used for the two spectral budgets.
+[Lean phase-spacing and deficit bounds](../src/Transformer/Rotate90/CapriMicro/DivisionProbeSpacing.lean)
+
+#### Adjacent phase competitors
+
+For a nonzero correct label, rotate its phase to one. Its two adjacent
+phases, obtained by multiplying the label by 5 or 39 modulo 97, lie
+on the vertical chord with real coordinate `c = cos(2 pi / 96)`.
+All other nonzero competing phases have real coordinate at most
+`cos(4 pi / 96) ≤ 2c - 1`.
+
+Draw the segment from one to any such distant competitor. It crosses
+the chord at or before its midpoint. The crossing lies in the unit
+disk, so it is in the segment between the adjacent phases. The midpoint
+is therefore a convex combination of those adjacent phases and the
+distant code. Every vector in this construction has principal coordinate
+one.
+
+The midpoint generator for a distant competitor is already in the
+convex hull of the noncorrect codes. Since the two adjacent comparison
+hulls contain that base hull, avoiding them excludes all distant
+nonzero competitors. The exact nonzero-label test requires only the
+two adjacent hulls and the zero competitor's hull. A zero correct label
+still uses its original comparisons.
+[Lean equivalence for the native probes](../src/Transformer/Rotate90/CapriMicro/DivisionNeighborHull.lean)
+
+#### Scalar recovery tests for nonzero answers
+
+Rotate the phase probe so that the correct phase is one, and write the
+rotated probe as `A + i B`. The principal probe `M` is the total
+probability of nonzero answers. Set `c = cos(2 pi / 96)` and
+`s = sin(2 pi / 96)`. The two probes give an affine combination of the
+correct code, its two phase neighbors, and the zero code. The correct
+coefficient is `L = (A - c M) / (1 - c)`. The other three are
+`(M - L + B/s)/2`, `(M - L - B/s)/2`, and `1 - M`.
+
+The disk inequalities imply that the last three coefficients are
+nonnegative for any feasible probe pair. The coefficient `L` is
+nonpositive on each noncorrect code. So subtracting a competitor
+coefficient from `L` gives a valid affine lower bound for its contrast.
+Conversely, any valid affine witness that is positive on the probe must
+be positive on the correct code. Evaluating that witness on the affine
+combination first forces `L > 0`, and then bounds its value by `L` minus
+the competitor coefficient. Recovery is therefore equivalent to
+`L > 1 - M` and `3 L > M + |B|/s`. Zero-answer rows still use their
+comparison hulls.
+[Lean scalar recovery tests](../src/Transformer/Rotate90/CapriMicro/DivisionCoordinateRecovery.lean)
+
+#### The closest phase on zero-answer rows
+
+For a zero correct answer, the point representing the correct code is
+the origin. Let `P` be the polygon of the 96 nonzero phases at principal
+mass one, and let `u` be one wrong phase. Its comparison hull joins the
+polygon to the midpoint `(u/2, 1/2)`. Fixing the principal mass `M`
+fixes the midpoint's coefficient to `2(1-M)`. The slice is empty below
+one half. For `1/2 ≤ M ≤ 1`, it consists of the phase values
+`(1-M)u + (2M-1)P`.
+
+Which wrong phase is hardest to exclude? Pick a phase `v` maximizing
+the real alignment with the recovered phase `Z`. If `Z` is in the slice
+for a phase `u`, reflect the polygon across the line bisecting `u` and
+`v`. This swaps the two phases and preserves the polygon. The residual
+after translating by `(1-M)v` lies between the old residual and its
+reflection. Convexity puts it in the same scaled polygon. Avoiding the
+slice for a most aligned rival therefore suffices for every rival,
+including when there is an alignment tie.
+
+When the recovered nonzero phases cancel, `Z = 0`. To put zero in the
+slice, its polygon term must cancel the translation of length `1-M`.
+The polygon has radius one and contains the opposite phase, so this
+happens exactly when `2M-1 ≥ 1-M`. For example, with `M = 3/5`
+and `Z = 0`, every zero-label comparison passes even though the
+nonzero answers together carry more than half the probability.
+Together with the nonzero-label scalar test, this gives an exact
+criterion on the two probes at any proposed limiting weights.
+[Lean comparison-hull slice](../src/Transformer/Rotate90/CapriMicro/DivisionZeroCompareHull.lean)
+[Lean all-label criterion and cancellation threshold](../src/Transformer/Rotate90/CapriMicro/DivisionZeroRecovery.lean)
+
+#### Signed recovery in relative logits
+
+At a row with correct label `y`, subtract its logit and write
+`R_q = exp(z_q - z_y)` for each wrong label. An affine probe function
+has a code score `s(q)` on each answer. Its value at the recovered
+probe is the positive correct-class probability times
+`s(y) - Σ_{q ≠ y} (-s(q)) R_q`. This follows by collecting the
+correct term and using the same softmax denominator for every class.
+For a signed comparison, the wrong-code weights `-s(q)` are all
+nonnegative. If an update increases every correct-minus-wrong gap,
+the same affine functions certify the new logits.
+
+At a nonzero correct answer, subtract each of the three face
+coordinates from the correct coordinate. Each difference takes
+value one on the correct code and is nonpositive on all wrong
+codes. The exact test is that each of the corresponding three
+weighted sums of `R_q` is strictly below one. A bound `Δ` on the
+increase of wrong relative logits multiplies each sum by at most
+`exp(Δ)`. The strict sublevels of these sums are convex in the
+logits, so interpolation between two passing score vectors stays
+inside the nonzero-label test.
+
+At a zero correct answer, let `M = Σ_{q ≠ 0} R_q` and
+`Z = Σ_{q ≠ 0} R_q χ(q)`. The normalized probes are the same
+two sums multiplied by the zero-class probability `1/(1+M)`.
+After canceling that factor, the most aligned wrong phase `u`
+blocks recovery exactly when `M ≥ 1` and
+`Z ∈ u + (M-1)P`, where `P` is the polygon of nonzero phases.
+The maximizing phase can be found from `Z` before normalization.
+
+The spectral budgets use the same relative logits. Weight each
+`R_q` by the distance `|χ(q)-χ(y)|` and call the resulting sum
+`E_ab`. The character error is at most `E_ab`, also when
+`y = 0`. Summing the squared bounds over the full table and
+the unsquared bounds along an observed matching gives
+`√(96 Σ_full E_ab²) + Σ_matching E_ab`. A value below one
+implies both strict spectral budgets. A uniform relative-logit
+increase bound `Δ` on the full table multiplies this entire
+spectral estimate by at most `exp(Δ)`.
+[Lean affine score and relative-logit estimates](../src/Transformer/Rotate90/CapriMicro/DivisionAffineLogitSums.lean)
+[Lean exact signed test](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryLogitSums.lean)
+[Lean spectral budgets](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseExponentialBounds.lean)
+
+#### Edge tests for zero answers
+
+Suppose a zero-answer row divides its wrong probability among phases
+that nearly cancel. The total wrong odds can exceed one while each
+wrong answer still loses to zero. The weighted phase tests can certify
+this case by measuring how far the row falls beyond one edge of the
+wrong answer's comparison polygon.
+
+Take adjacent phases `v` and `v′` and let `n = v + v′`. Projection
+onto `n` puts both endpoints at `h = 1 + cos(2π/96)`. Every other
+phase projects to at most `2 cos(2π/96) ≤ h`, since its alignment
+with each endpoint is at most `cos(2π/96)`. These edge inequalities
+also suffice for polygon membership. Rotate a most aligned vertex to
+one. Its two neighbor comparisons bound the angular sector of the
+point. Inside that sector, its edge inequality puts the point in the
+triangle with vertices zero, one and the neighbor on the same side.
+
+For an edge, assign class `q` the nonnegative deficit
+`d_q = h - Re(conj(n) χ(q))` for nonzero `q`. A wrong phase `u`
+blocks zero recovery when the total wrong odds `M` are at least one
+and the translated phase sum `Z - u` satisfies every edge of
+`(M - 1) P`. Expanding one failed edge gives
+`Σ_{q ≠ 0} d_q exp(z_q - z_0) < d_wrong`. Thus total wrong odds
+below one or a passing edge is an exact test for each zero-answer
+comparison.
+
+In a passing edge test, `d_wrong` is positive. On the probability
+probes, write `m` for the nonzero probability and `x` for the
+phase expectation. The affine score is
+`1 - m - (h m - Re(conj(n) x))/d_wrong`. Its value is one on
+the zero code, minus one on the wrong code, and nonpositive on
+every other code. Its sign on the native probes is the sign of the
+weighted odds test. A forward-prefix upper bound can therefore use
+these same nonnegative weights for either seed. The continuation
+criterion also requires the two spectral bounds and regularity of
+the seed's own direction.
+[Lean phase polygon](../src/Transformer/Rotate90/CapriMicro/DivisionPhasePolygon.lean)
+[Lean zero-answer tests and explicit support](../src/Transformer/Rotate90/CapriMicro/DivisionZeroEdgeOdds.lean)
+[Lean conditional native continuation](../src/Transformer/Rotate90/CapriMicro/DivisionResidualContinuation.lean)
+
+#### Choosing an active recovery witness
+
+A zero comparison can use a different edge at different weights.
+The mass witness has violation `M - 1`. An edge has violation
+`Σ_q d_q exp(z_q - z_0) - d_wrong`. Take the minimum of these
+finitely many values. It is continuous and is negative exactly
+when the comparison passes. On a nonzero row use the three
+coordinate odds sums, each minus one. Their strict negativity
+is equivalent to signed recovery on that row.
+
+Now take a native weight curve with a right tangent. A fixed odds
+weight multiplies the right slope of its relative logit by that
+class's current wrong odds. Summing gives the slope of that witness.
+For the minimum, a witness that starts strictly above the minimum
+stays above it for a short positive step. Among the tied witnesses,
+the smallest right slope is the right slope of the minimum.
+Consequently a single descending witness among the minimizers
+suffices for that zero comparison, even at a tie.
+A coordinate error bound on the proposed phase velocity gives a
+readout gap error for each wrong relative logit. Weighting and adding
+these errors bounds the change in the witness slope.
+
+The outer maximum includes these exact held-out violations, the
+two spectral violations and the weight radius. At a nonnegative
+maximum only the scores attaining it need to descend. One positive
+phase mixture can use the common spectral tangent tolerance and
+select an active witness separately for each maximal zero comparison.
+If such mixtures give strict descent throughout the bad part of the
+reachable compact sublevel, the exact native continuation has one
+limit satisfying the two budgets, the signed certificate and its
+positive margin. The existence of those mixtures on the seeded
+reachable sets remains open.
+[Lean exact continuous violations](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryViolations.lean)
+[Lean right slopes and tied witnesses](../src/Transformer/Rotate90/CapriMicro/DivisionRecoverySlope.lean)
+[Lean compact descent for the exact tests](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryDescent.lean)
+
+#### A bounded region for phase descent
+
+How large a weight vector can a short phase mixture reach? Start with
+the adaptive part of a frozen phase. Its direction is the limit of
+the corrected scalar directions on a periodic repetition of the
+same gradients. The native ceiling of `1.7` holds at every finite
+update, so it also bounds each coordinate of the frozen direction.
+After a phase step of size `η` between zero and 100, the weight norm
+is at most `(1 - η/100) ‖w‖ + η · 1.7`. This is a convex
+combination of the old norm and 170. Small positive mixtures thus
+preserve any closed weight ball of radius at least 170.
+
+The box of radius 170 includes the exact checkpoint for either seed.
+The Box–Muller uniform has 24 bits, so the argument of its logarithm
+is at least `2⁻²⁴`. The initializer's absolute coordinate values
+are bounded by seven. The original schedule has nonnegative rates
+at most one, and the native scalar bound preserves the box of
+radius 170 with its actual buffers and clock. This includes update
+2,000 without evaluating the checkpoint.
+
+Intersect the reachable closure and starting score sublevel with the
+closed weight ball. A sufficiently small descending phase mixture
+stays inside the ball, so the compact minimization argument applies
+there. With a radius score set to `‖w‖ - 171` in that ball, it is
+strictly negative whenever a slope test is needed. Only the two
+spectral scores and the held-out scores can be maximal at a bad point.
+Use the native logit gaps for the first limit goal and the signed odds
+tests for the second. The remaining descent condition concerns the
+actual phase mixtures within the bounded reachable set.
+[Lean phase norm bound](../src/Transformer/Rotate90/CapriMicro/DivisionPhaseNorm.lean)
+[Lean exact seeded checkpoint bound](../src/Transformer/Rotate90/CapriMicro/DivisionAnchorNorm.lean)
+[Lean bounded continuation criteria](../src/Transformer/Rotate90/CapriMicro/DivisionBoundedRecovery.lean)
+
+#### Dual feasibility for the exact nuclear slope
+
+At the current phase table, choose a tight contraction supported on the
+observations. How can one mixture make its pairing slope exceed those
+of every tight full contraction? When the table tangent is linear on
+the directions under consideration, each full contraction gives a row
+of real slopes, one entry per frozen phase. That row records the
+observed pairing slope minus the full pairing slope. Add the finite
+rows for the other active tests, with positive slopes indicating
+improvement.
+
+The resulting set of rows is compact. Its convex hull intersects the
+nonpositive orthant exactly when the fixed observed witness and the
+other tests have a joint obstruction. A row in the intersection is a
+convex weighting that sums to a nonpositive slope in every phase, so
+it also does so for every positive phase mixture. If the sets are
+disjoint, strict separation supplies a nonnegative vector of phase
+shares. Its scalar product with every slope row is positive. Those
+same shares give a small native phase path that stays in the weight
+ball and lowers the worst violation.
+
+The full-contraction rows form a convex set. In an obstruction their
+weighted average is the row of one tight full contraction, so the
+obstruction uses that one contraction and weights on the other tests.
+The criterion applies to a chosen observed witness and a compatible
+linear table tangent. It still requires a separator on the relevant
+states of each exact seeded continuation.
+[Lean compact alternative](../src/Transformer/Grokking/AdamW/CompactPhaseFeasibility.lean)
+[Lean single-contraction obstruction](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearDualObstruction.lean)
+[Lean bounded phase descent](../src/Transformer/Rotate90/CapriMicro/DivisionNuclearMixedDescent.lean)
+
+#### Finite histories for exact right slopes
+
+Fix the weight vector and a proposed list of phases with positive
+shares. A finite history of each selected phase gives an approximate
+mixed velocity. In any coordinate, the error is at most the
+single-phase history bound times the sum of the shares. The bound
+tends to zero as the windows grow.
+
+This velocity error bounds the error in each entry of the phase
+table tangent, including at ReLU ties. Adding the lengths of the
+error columns bounds its nuclear norm by a number `r`. Each
+tight contraction can change its tangent pairing by at most `r`.
+Taking a maximum preserves that bound, so the difference of the
+two maxima in the exact nuclear slope changes by at most `2r`.
+The observed squared-error slope has an error bound of
+`2r` times the sum of the observed residual magnitudes.
+
+The same window gives an error allowance for each native logit gap.
+For a signed odds slope, multiply each relative gap allowance by
+its wrong odds and its witness coefficient and sum the results.
+A zero-answer comparison only needs one witness that attains the
+minimum at the base weights and has negative slope after its error
+allowance is added. The spectral, native margin and signed tests
+thus admit sufficient finite-window checks without linearity of the
+table tangent across activation sectors.
+
+If the relevant bad states for one seed satisfy these checks, the
+bounded descent argument gives the exact continuation and a common
+strict limit. The analytic bounds apply to the selected histories
+at fixed weights. Finding strictly passing windows and phase
+mixtures on the actual seeded reachable sets remains open.
+[Lean mixed history error](../src/Transformer/Rotate90/CapriMicro/DivisionMixedPhaseWindow.lean)
+[Lean spectral and comparison slope bounds](../src/Transformer/Rotate90/CapriMicro/DivisionSpectralSlopeError.lean)
+[Lean continuation from finite-window tests](../src/Transformer/Rotate90/CapriMicro/DivisionWindowDescent.lean)
+
+#### Necessary logit contrasts for phase concentration
+
+Suppose the correct answer has phase one after rotation. A competitor at
+phase `i` subtracts its probability from the real phase alignment relative
+to placing that mass on the correct answer. A competitor at phase `-1`
+subtracts twice its probability. For a general label `j`, the multiplier is
+`d_j = 1 - Re(conj(χ(correct)) χ(j))` on nonzero labels. The multipliers sum
+to 96 by character orthogonality. For the signed test, set `d_0 = 0` so that
+the phase deficit `M - A` equals `Σ_j d_j p_j`, where `p` is the native
+softmax.
+
+The affine coefficient `L` is one at the correct answer code and at most
+zero at every other code, so `L ≤ p_correct`. The signed test gives
+`M - L < 2 L` and the definition of `L` gives
+`M - A = (1 - c)(M - L)`. Divide by `p_correct` and write both probabilities
+as softmax values. The partition function cancels, leaving
+`Σ_j d_j exp(z_j - z_correct) < 2(1 - c)`.
+Jensen's inequality now forces the phase-weighted mean of
+`z_correct - z_j` to exceed `log(96 / (2(1 - c)))`, which is greater than
+10. This condition applies to each held-out nonzero answer in either seed.
+The zero-answer comparisons use their existing hulls.
+[Lean held-out gap bound](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryLogitGap.lean)
+
+In mask 675, the same weighted mean is the inner product of the hidden
+state with a single vector `v`. Take the correct tied readout row and
+subtract the phase-weighted centroid of the competitors to obtain `v`.
+The four normalized residual writes can displace the operand sum by at
+most `16 / sqrt(8)` in Euclidean norm. Hence the tied rows must allow
+`10 < <r_a + J r_b, v> + (16 / sqrt(8)) ‖v‖` at every such input, with
+`J` the fixed quarter turn. The inequality depends on the tied rows and
+the fixed residual scale.
+[Lean tied-readout bound](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryReadoutBound.lean)
+
+The training budget counts phase error directly. Include the zero
+competitor with weight one, and the total weight is now 97. Write
+`H = log(Σ_j exp(z_j)) - (Σ_j d_j z_j)/97` for the log partition minus
+the weighted mean logit. Jensen's inequality gives
+`97 exp(-H) ≤ 1 - A`, and `1 - A` is at most the code error in complex
+norm. Squaring, summing over any nonempty subset of `N` observed nonzero
+answers, and applying Jensen once more gives
+`mean(H) ≥ log(97² N)/2` under the unit squared code-error budget.
+The bound is necessary for the limiting weights in both tasks. Showing
+that the exact seeded continuation reaches the required region still
+requires a bound on the AdamW trajectory.
+[Lean training-budget bound](../src/Transformer/Rotate90/CapriMicro/DivisionTrainingLogitGap.lean)
+
+#### Readout separation on held-out rectangles
+
+Consider the four equations with both operands drawn from `{11, 86}`.
+The two diagonal equations have answer 1. The two crossed equations
+have answer 96 because `86 = -11 mod 97`. All four are held out for
+seed 17. For seed 11 the corresponding set is `{31, 66}`. These
+memberships depend only on the shuffled split.
+
+The phase of 96 is opposite the phase of 1. In a nonzero row's
+first face comparison, an opposite-phase competitor has odds weight
+`3/(1-c)-1`, where `c = cos(2π/96)`. Each term of the comparison is
+nonnegative, so this weight times the competitor's relative odds must
+be below one. The weight exceeds `exp(7)`, forcing the correct logit
+more than seven above the opposite one.
+
+Add the four gaps with the correct answer first on each equation. Both
+operand rows occur once with each sign, so the tied input terms cancel.
+Each of the four remaining terms is bounded by the residual displacement
+limit `16/√8` times the distance between the normalized rows for 1 and
+96. On either split, the signed certificate therefore requires that
+distance times `16/√8` to exceed seven. The same argument bounds any
+common held-out margin from above, using its actual value in the gaps.
+
+Write `e` and `f` for the two raw embedding rows of a candidate. RMS
+normalization at epsilon `ε` bounds the squared normalized distance by
+`‖e-f‖² / (rmsε(e) rmsε(f))`. Combining the two bounds requires
+`rmsε(e) rmsε(f) < (32/49) ‖e-f‖²`. The left side increases with
+epsilon. If the inequality already fails at zero on a seed's exact
+large-rate direction, the signed certificate fails at every positive
+effective epsilon on that ray. This leaves other reachable directions
+to be tested.
+[Lean rectangle bound](../src/Transformer/Rotate90/CapriMicro/DivisionReadoutRectangle.lean)
+[Lean split and readout bounds](../src/Transformer/Rotate90/CapriMicro/DivisionSeedReadoutRectangle.lean)
+[Lean effective-epsilon test](../src/Transformer/Rotate90/CapriMicro/DivisionSeedReadoutScale.lean)
+
+#### Weighted rank-one references on the two division splits
+
+The nonzero block of either exact mask supports a rank-one reference with
+varying row and column amplitudes. Let the squared magnitudes of both
+factors lie between `4m/5` and `6m/5` and have equal total. Put zero
+reference mass on the zero numerator. The kernel checks that the
+nonzero block has degree at least 32 on both sides and that each grouped
+pair has at least 58 neighbors.
+
+For a set of rows, consider the columns that have no edge to that set.
+If either side has at most sixteen vertices, its degree bound controls
+the corresponding mass inequality. If both are larger, each contains
+a grouped pair. The two pair bounds force the row set to have at most
+38 vertices and its neighboring columns to have at least 58 vertices.
+Their weighted capacities compare because `(6/5) 38 ≤ (4/5) 58`.
+Gale's supply–demand theorem supplies a plan on the observed entries.
+
+For factors `a` and `b`, write `K = a bᵀ`. The plan's signed alignment
+of a table sums the real parts of the entries divided by `a_i b_j`,
+weighted by the transport masses. This alignment bounds the
+nuclear norm from below and equals the nuclear norm of `K` at `K`.
+Every completion of the observed entries of `X` has the same alignment.
+The upper bound for the excess therefore adds the nuclear norm of
+`X − K` and the drop in alignment from `K` to `X`. The first term is at
+most `sqrt(96) ‖X − K‖_F`. The fit and the two terms remain to be bounded
+on the exact AdamW weights.
+[Lean weighted completion bound](../src/Transformer/Rotate90/CapriMicro/DivisionWeightedCompletion.lean)
+
+#### Disjoint matchings on the two division splits
+
+In the nonzero part of each exact training mask, group the rows and
+columns into sixteen groups of six. Each vertex has at least thirty-two
+neighbors. Two vertices in the same group on either side have at least
+fifty-eight neighbors between them. Removing five disjoint perfect
+matchings can take away at most five neighbors per vertex and ten per
+pair. The remaining degrees are at least sixteen, and the remaining
+pair unions have size at least forty-eight.
+
+A violation of Hall would give sets of columns and rows with no edge
+between them and with total size above ninety-six. The degree bounds
+force both sets to contain more than sixteen vertices. Each set then
+contains a same-group pair. Each pair excludes at least forty-eight
+vertices from the opposite set, so each set has size at most forty-eight.
+This proves that both splits admit six disjoint matchings. The kernel
+checks the integer masks obtained from the source SplitMix64 streams.
+[Lean split proof](../src/Transformer/Rotate90/CapriMicro/DivisionSeedMatchingFamily.lean)
+
+Write `S_all` for the sum of squared cross-entropies on the full table
+and `S_train` for the same sum on the observed half. One of the six
+matchings has squared loss at most `S_train / 6`. Its observed phases
+give a nuclear-excess bound of `sqrt(384 S_all) + sqrt(64 S_train)`.
+Consequently `S_all < 1 / 800` at update 2,000 suffices for a positive
+geometric continuation with both strict spectral budgets and a positive
+held-out margin. For the signed recovery conjecture, the separate
+two-probe contrast inequalities still need to hold.
+[Lean loss and continuation bounds](../src/Transformer/Rotate90/CapriMicro/DivisionMatchingFamilyLoss.lean)
+
+#### Strict nuclear completion certificates on the two splits
+
+On either observed nonzero block, select a subgraph with exactly 33
+observations per row and column. Put weight `1/33` on each selected
+edge, giving a matrix `Y` whose row and column sums are one. Write
+`Q` for the matrix with every entry `1/96` and `P = I-Q`.
+
+The `(b,c)` entry of the Gram matrix of `Y-Q` is the number of shared
+selected numerators in columns `b,c` divided by `33²`, minus `1/96`.
+The integer witnesses pass a row-sum bound of `33000/(96·33²)` on
+this Gram matrix in Lean. Schur's inequality bounds the norm of
+`Y-Q` by `4/7`. The remaining `3/7` of the contraction bound is
+available for a second dual witness supported on the normal block
+of the table. Consequently, for a phase-normalized nonzero block
+`F`, its nuclear norm is at least
+`Re tr(Yᴴ F) + (3/7) ‖P F P‖_S1`.
+
+If the full-table nuclear excess is at most `η` and the observed
+squared code error is at most `ρ²`, complete the observations by
+adding the masked residual to the ideal division table. This gives
+`‖F‖_S1 ≤ 96 + √96 ρ + η`. The pairing with `Y` drops from 96 by
+at most `√(96/33) ρ` because its support is observed and its
+Frobenius norm is `√(96/33)`. Hence
+`‖P F P‖_S1 ≤ (7/3)(η + (√96 + √(96/33)) ρ)`.
+The zero numerator is included in the fitting budget and in the
+completion used for the upper bound. Its separate signed
+phase-and-principal comparison is still required.
+
+The witness generator reads only the two SplitMix64 training masks.
+Lean checks the weights of the certificate as integer degrees,
+the observed support, and the Gram row sums. No optimizer or model
+weights are evaluated by this calculation.
+[Lean integer checks and contraction](../src/Transformer/Rotate90/CapriMicro/DivisionRegularMask.lean)
+[Lean normal error bound](../src/Transformer/Rotate90/CapriMicro/DivisionSeedNormalRecovery.lean)
+
+#### From the observed block to every nonzero answer
+
+After removing the ideal phases, write the nonzero error table as
+`H = F-J`, with `J` the all-ones matrix. Subtract the centered block
+`N = P H P`. What remains is one number `r_i` per row plus one number
+`c_j` per column. Choose the representation with mean column error
+zero. This fixes the ambiguity of adding the same constant to every
+row and subtracting it from every column.
+
+The 33-regular certificate `Y` gives weight `1/33` to its selected
+observations. The weighted squared error of the additive table is
+the sum `‖r‖² + ‖c‖²` plus twice the real pairing of `r` with `Y c`.
+Since `c` has mean zero, the contraction bound `4/7` applies to
+`Y c`. The weighted error is therefore at least
+`(3/7)(‖r‖² + ‖c‖²)`.
+
+If the masked error norm of `H` is at most `ρ` and the nuclear norm
+of `N` is at most `ν`, the masked additive error has norm at most
+`ρ+ν`. The regular weights contribute a factor `1/33` to its
+squared norm. Every entry of the original phase error is then at
+most `ν + √(14/99)(ρ+ν)`. This estimate controls an individual
+held-out cell using aggregate information about the training fit
+and the centered matrix.
+
+The zero row uses a separate estimate. The two exact splits each
+observe at least 32 zero-numerator equations. Their ideal phase
+is zero, so the norm of their mean phase is at most `ρ/√32`.
+A held-out zero phase is bounded by that term plus its distance
+from the observed mean. Add three times the held-out nonzero-answer
+mass and require the result to be below two. This gives the zero
+comparison test from the next section. The nonzero phase radius
+and this zero test, together with the strict unit budgets, suffice
+at a reached checkpoint for the native positive-rate continuation.
+The bounds still need to be verified along the two seeded runs.
+[Lean additive estimate](../src/Transformer/Grokking/FlatSpectrum/Training/Scope/TangentRecovery.lean)
+[Lean continuation test](../src/Transformer/Rotate90/CapriMicro/DivisionSeedProbeRecovery.lean)
+
+#### Distance to a recovery boundary
+
+Suppose a nonzero answer has ideal phase one after rotation and the
+actual phase is `A + iB`. Write `M` for the principal probe,
+`c = cos(2π/96)`, `s = sin(2π/96)` and `d = 1 - c`.
+Multiplying the adjacent comparison inequalities by their positive
+denominators gives the single condition
+`3s A - d |B| > (1 + 2c)s M`. Since `M ≤ 1`, both comparisons
+pass when `3s(1 - A) + d |B| < 2ds`.
+
+The left side is the dot product of `(3s, d)` and `(1 - A, |B|)`.
+Thus a phase error of magnitude below `2ds / √((3s)² + d²)`
+suffices. This radius is smaller than `d`. It also gives `A > c`,
+which handles the zero competitor because its comparison requires
+`A > (2c - 1)M + d`, and the right side is at most `c`.
+
+For a zero answer, let `Z` be the actual complex phase. A point in a
+comparison hull at mass `M` has phase `(1 - M)u + (2M - 1)v`,
+where `u` is the wrong unit phase and `‖v‖ ≤ 1`. The triangle
+inequality forces `‖Z‖ ≥ 2 - 3M`. The strict reverse inequality
+therefore excludes every wrong class, even with some nonzero masses
+above one half.
+
+At a reached native checkpoint the same entrywise phase bounds used
+in the column estimate can certify these comparisons. The zero rows
+also need an upper bound on their principal mass. With strict slack in
+all these bounds, a positive geometric tail retains both unit budgets,
+the signed certificates, and a positive held-out logit margin at one
+limit. Passing bounds on either exact seeded continuation remain open.
+[Lean phase radius and continuation](../src/Transformer/Rotate90/CapriMicro/DivisionRecoveryRadius.lean)
+
+#### A correct argmax can miss signed recovery
+
+Give every correct answer the same logit bonus and give the remaining
+answers logit zero. Choose the bonus so the softmax distribution is
+`997/1000` on the correct answer plus a uniform background of total
+mass `3/1000`. More precisely, the correct answer receives its share
+of that background as well. The nontrivial character sums to zero
+against the uniform background, so the phase table is exactly
+`(997/1000) K`, where `K` is the ideal division table.
+
+On either exact split, at most 4,656 entries contribute a squared
+error of at most `(3/1000)²` each. The observed matching shows that
+the phase table has the least nuclear norm among its completions.
+Every correct logit exceeds every competing logit by
+`log(1 + 96709/3)`.
+
+Now take a held-out equation whose answer is one. Each split has such
+an equation on the diagonal of its antipodal square. Its rotated real
+phase is `A = 997/1000` and the nonzero mass is
+`M = 96997/97000`. The neighboring cosine satisfies
+`c ≥ 399/400`, so `A < cM`. The signed apex coefficient
+`(A - cM)/(1 - c)` is negative. In particular, it cannot exceed the
+zero competitor's face coefficient `1 - M`.
+
+Thus the two spectral budgets and positive logit margin leave room for
+a failed signed comparison on each exact split. The construction
+specifies finite logits directly. The native conjecture still needs a
+bound on the signed errors of the continued network itself.
+[Lean exact-split example](../src/Transformer/Rotate90/CapriMicro/DivisionMarginSeparation.lean)
 
 ### XE13. Scope
 

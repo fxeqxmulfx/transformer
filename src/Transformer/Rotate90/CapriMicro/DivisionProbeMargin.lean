@@ -77,8 +77,8 @@ example (w : Weights 8 16 4) (cell : Token × Fin 96) :=
     (by intro q; split_ifs <;> simp)
 
 /-- The affine supports and signed errors of the rank-one recovery certificate. -/
-def HasDivisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
-    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) : Prop :=
+def HasDivisionAffineFeatureRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (phase nonzero : Matrix Token (Fin 96) ℂ) : Prop :=
     ∀ cell : Token × Fin 96, cell ∉ observed →
       let correct := division97Label cell.1 (divisionDenominator cell.2)
       ∀ wrong : Token, wrong ≠ correct →
@@ -88,11 +88,21 @@ def HasDivisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
                 nonzeroScale * ((1 : MulChar (ZMod 97) ℂ) (q.val : ZMod 97)).re + offset ≤
               if q = correct then 1 else if q = wrong then -1 else 0) ∧
           (star direction * (divisionTargetFeature χ cell.1 cell.2 -
-              divisionFeature χ w cell.1 cell.2)).re +
+              phase cell.1 cell.2)).re +
               nonzeroScale * (divisionTargetFeature 1 cell.1 cell.2 -
-                divisionFeature 1 w cell.1 cell.2).re <
+                nonzero cell.1 cell.2).re <
             (star direction * divisionTargetFeature χ cell.1 cell.2).re +
               nonzeroScale * (divisionTargetFeature 1 cell.1 cell.2).re + offset
+
+/-- Signed phase-and-principal recovery read from a division logit table. -/
+def HasDivisionAffineLogitRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (z : Token → Fin 96 → Token → ℝ) : Prop :=
+  HasDivisionAffineFeatureRecovery χ observed (divisionFeatureOfLogits χ z) (divisionFeatureOfLogits 1 z)
+
+/-- Signed phase-and-principal recovery for the native division model. -/
+def HasDivisionAffineRecovery (χ : MulChar (ZMod 97) ℂ)
+    (observed : Finset (Token × Fin 96)) (w : Weights 8 16 4) : Prop :=
+  HasDivisionAffineFeatureRecovery χ observed (divisionFeature χ w) (divisionFeature 1 w)
 
 /-- The signed recovery condition in the rank-one certificate
 supplies a common strictly positive native held-out logit margin. -/

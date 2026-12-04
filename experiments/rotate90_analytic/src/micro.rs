@@ -374,5 +374,7 @@ pub(crate) fn run(
 
 mod initializations;
 mod task;
+#[cfg(all(test, feature = "micro-checkpoints"))]
+mod checkpoints;
 #[cfg(test)]
 mod tests;
