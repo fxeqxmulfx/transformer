@@ -102,7 +102,7 @@ export const attentionNormOrder: Article = {
       title: "Which switches do we leave off?",
       paragraphs: [
         "Take any of the 196 perfect runs and turn on just one of the three bits. Its paired run falls short of 100%, whichever bit we choose. Mean peak accuracy also fell in all nine depth and seed groups for each of the three comparisons.",
-        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. The next two entries in the full-grid ranking are the two score norm modes. We compare them within these 2,592 saved cases. The three green switches at the residual addition mark this choice in the model graph.",
+        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. The next two entries in the full-grid ranking are the two score norm modes. We compare them within these 2,592 saved cases.",
       ],
     },
     {
@@ -151,7 +151,7 @@ export const attentionNormOrder: Article = {
       paragraphs: [
         "Follow a write through Capri-Norm, mask 675. The Down projection produces a new update. RMSNorm sets its scale, the depth multiplier sets how big a step it takes, and the residual addition combines it with the existing state. At depth 128, applying the depth multiplier last means the normalized update reaches the sum with RMS close to 1/16.",
         "Use that same order when we want a multiplier to control what the next operation sees. In attention, the dot products produce the scores. RMSNorm sets their scale, SSMax can still change the gap, and softmax uses the result to assign weights. With the norm after SSMax, a common positive multiplier mostly cancels out of RMSNorm once the scores are large relative to the square root of epsilon.",
-        "We keep bit 8192 on as our fourth choice. It preserves that control and gives 97 perfect runs compared with 58 after SSMax, where mean peak accuracy is 0.16 percentage points higher. This leaves 864 recorded runs for the next comparisons. The graph locks the chosen score mode, and the unlock button reopens the alternative.",
+        "We keep bit 8192 on as our fourth choice. It preserves that control and gives 97 perfect runs compared with 58 after SSMax, where mean peak accuracy is 0.16 percentage points higher. This leaves 864 recorded runs for the next comparisons.",
       ],
       relatedArticle: "normalization-order-and-residual-scaling-matter",
       sources: [
@@ -188,7 +188,7 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
-        "To revisit this comparison in the model graph, unlock the settings and select 32 blocks. On seed 23, turning bit 2 on moves the peak from 4,455 correct answers in mask 12288 to 4,654 in mask 12290. Now select 64 blocks. For the same seed and masks, the peak drops from 1,492 to 779. Both pairs ran on CPU.",
+        "To revisit this comparison in the model graph, select 32 blocks. On seed 23, turning bit 2 on moves the peak from 4,455 correct answers in mask 12288 to 4,654 in mask 12290. Now select 64 blocks. For the same seed and masks, the peak drops from 1,492 to 779. Both pairs ran on CPU.",
         "Across the 432 pairs in the final row, 54 reach 100% only with bit 2 on, 25 only with it off, and 9 either way. The mean peak gains at depths 32, 64 and 128 are +11.64, +5.65 and +12.59 percentage points. So bit 2 is next under both rankings, and the individual runs show how varied the effect can be.",
       ],
     },
@@ -236,7 +236,7 @@ export const attentionNormOrder: Article = {
     {
       title: "What do we keep after the top five?",
       paragraphs: [
-        "We fix bit 2 on as the fifth choice. Its mean peak gain is positive at all three depths, and the matched count of perfect runs rises from 34 to 63. With bit 2 on, the first three masks keep their places, 8219 moves to fourth, and 8194 enters in fifth. The model graph marks bit 2 as fixed on.",
+        "We fix bit 2 on as the fifth choice. Its mean peak gain is positive at all three depths, and the matched count of perfect runs rises from 34 to 63. With bit 2 on, the first three masks keep their places, 8219 moves to fourth, and 8194 enters in fifth.",
         "This leaves 48 masks, or 432 runs. The remaining settings act on Q and K before or after their projections, and at three points in the value path. The working layout uses raw inputs to Q, K and V and a shared divisor for projected Q and K. We can test the V input and the shared divisor separately by changing one site at a time.",
       ],
     },

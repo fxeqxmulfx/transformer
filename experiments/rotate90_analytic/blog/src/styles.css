@@ -553,7 +553,6 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 .milli-norm strong { display: block; }
 .milli-norm small { color: inherit; }
-.milli-norm:disabled { cursor: default; }
 .milli-skip > .milli-norm {
   z-index: 1;
   width: 100%;

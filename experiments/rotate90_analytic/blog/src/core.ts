@@ -30,10 +30,6 @@ export type DivisionAttentionNormBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537
 export type DivisionAttentionMode =
   | { site: "projected-qk"; choice: 0 | 24 | 4096 }
   | { site: "scores"; choice: 0 | 2048 | 8192 };
-const fixedDivisionNormsOff = 4 | 32 | 256;
-const fixedDivisionOutputNorm = 2;
-export const fixedDivisionNormBits = fixedDivisionNormsOff | fixedDivisionOutputNorm;
-export const fixedDivisionScoreMode = 8192;
 const divisionScoreModes = 2048 | 8192;
 type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
 export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Readonly<Record<number, DivisionRun>>>>>>;
@@ -45,7 +41,7 @@ export interface State {
   readonly divisionTraceColumn: number;
   readonly milliPasses: MilliPasses;
   readonly attentionNormDepth: AttentionNormDepth;
-  readonly divisionAttention: { readonly mask: number; readonly depth: SweepDepth; readonly locked: boolean };
+  readonly divisionAttention: { readonly mask: number; readonly depth: SweepDepth };
   readonly divisionResults: DivisionResults | null | undefined;
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
@@ -66,7 +62,6 @@ export type Message =
   | { type: "toggle-division-attention-norm"; bit: DivisionAttentionNormBit }
   | ({ type: "set-division-attention-mode" } & DivisionAttentionMode)
   | { type: "set-division-attention-depth"; depth: SweepDepth }
-  | { type: "set-division-attention-lock"; locked: boolean }
   | { type: "load-division-results"; results: DivisionResults | null }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
@@ -81,7 +76,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionTraceColumn: 2,
   milliPasses: 3,
   attentionNormDepth: "all",
-  divisionAttention: { mask: 12290, depth: 64, locked: true },
+  divisionAttention: { mask: 12290, depth: 64 },
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -144,26 +139,15 @@ export function transition(state: State, message: Message): State {
       return { ...state, attentionNormDepth: message.depth };
     case "toggle-division-attention-norm": {
       const division = state.divisionAttention;
-      if (division.locked && (message.bit & fixedDivisionNormBits)) return state;
       return { ...state, divisionAttention: { ...division, mask: division.mask ^ message.bit } };
     }
     case "set-division-attention-mode": {
       const division = state.divisionAttention;
-      if (division.locked && message.site === "scores") return state;
       const groupBits = message.site === "projected-qk" ? 24 | 4096 : divisionScoreModes;
       return { ...state, divisionAttention: { ...division, mask: (division.mask & ~groupBits) | message.choice } };
     }
     case "set-division-attention-depth":
       return { ...state, divisionAttention: { ...state.divisionAttention, depth: message.depth } };
-    case "set-division-attention-lock": {
-      const { mask, depth } = state.divisionAttention;
-      const fixedMask = (mask & ~(fixedDivisionNormsOff | divisionScoreModes))
-        | fixedDivisionOutputNorm | fixedDivisionScoreMode;
-      return {
-        ...state,
-        divisionAttention: { depth, locked: message.locked, mask: message.locked ? fixedMask : mask },
-      };
-    }
     case "load-division-results":
       return { ...state, divisionResults: message.results };
     case "run-division-proof":

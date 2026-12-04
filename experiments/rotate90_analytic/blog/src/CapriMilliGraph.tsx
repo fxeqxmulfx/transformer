@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
-import { fixedDivisionNormBits, fixedDivisionScoreMode } from "./core.ts";
 import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } from "./core.ts";
 import { heldOutCount, reportedSeeds, sweepDepths } from "./mask-results.ts";
 import type { Store } from "./store.ts";
@@ -38,19 +37,17 @@ function Flow({ stages, label, horizontal = false }: {
   );
 }
 
-function NormSwitch({ bit, site, label = "RMSNorm", enabled, fixed = false, disabled = fixed, onClick }: {
+function NormSwitch({ bit, site, label = "RMSNorm", enabled, onClick }: {
   bit: number;
   site?: string;
   label?: string;
   enabled: boolean;
-  fixed?: boolean;
-  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button type="button" className="milli-node mask-norm milli-norm"
-      aria-pressed={enabled} data-fixed={fixed || undefined} disabled={disabled} onClick={onClick}>
-      <span><strong>{label}</strong>{site && <small>{site}</small>}{fixed && <small>Fixed {enabled ? "on" : "off"}</small>}</span>
+      aria-pressed={enabled} onClick={onClick}>
+      <span><strong>{label}</strong>{site && <small>{site}</small>}</span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
   );
@@ -72,17 +69,14 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
     if (!division) return null;
     return (
       <NormSwitch bit={displayBit} site={site} enabled={enabled}
-        fixed={division.locked && Boolean(bit & fixedDivisionNormBits)}
         onClick={() => division.send({ type: "toggle-division-attention-norm", bit })} />
     );
   };
   const mode = (setting: DivisionAttentionMode, label: string, site?: string) => {
     if (!division) return null;
     const enabled = (mask & setting.choice) === setting.choice;
-    const scoreLocked = division.locked && setting.site === "scores";
     return (
       <NormSwitch bit={setting.choice} site={site} label={label} enabled={enabled}
-        disabled={scoreLocked} fixed={scoreLocked && setting.choice === fixedDivisionScoreMode}
         onClick={() => division.send(enabled
           ? { type: "set-division-attention-mode", site: setting.site, choice: 0 }
           : { type: "set-division-attention-mode", ...setting })} />
@@ -170,25 +164,18 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
 export function CapriMilliDivisionGraph({ store }: { store: Store }) {
   const division = useStore(store, (state) => state.divisionAttention);
   const results = useStore(store, (state) => state.divisionResults);
-  const { depth, locked, mask } = division;
+  const { depth, mask } = division;
   return (
     <figure className="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
       <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
       <div className="milli-division-controls">
-        <div className="milli-toolbar">
-          <div className="milli-pass-controls" role="group" aria-label="Depth in layers">
-            {sweepDepths.map((layers) => (
-              <button key={layers} type="button" aria-pressed={depth === layers}
-                onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
-                {layers} blocks
-              </button>
-            ))}
-          </div>
-          <div className="milli-pass-controls">
-            <button type="button" onClick={() => store.send({ type: "set-division-attention-lock", locked: !locked })}>
-              {locked ? "Unlock fixed settings" : "Restore fixed settings"}
+        <div className="milli-pass-controls" role="group" aria-label="Depth in layers">
+          {sweepDepths.map((layers) => (
+            <button key={layers} type="button" aria-pressed={depth === layers}
+              onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
+              {layers} blocks
             </button>
-          </div>
+          ))}
         </div>
         <div aria-live="polite">
           <output className="milli-count">Mask {mask} · Peak correct out of {format.format(heldOutCount)}</output>
