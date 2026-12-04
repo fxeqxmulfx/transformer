@@ -9,13 +9,13 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T15:53:43Z",
+  updatedAt: "2026-12-04T16:02:04Z",
   minutes: 6,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The graph fixes those three sites off in green. Try the other switches, or unlock these three to inspect their recorded runs.",
+        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The model graph opens on mask 7746 with every switch available.",
       ],
       capriMilliGraph: "division",
     },
@@ -25,7 +25,8 @@ export const attentionNormOrder: Article = {
         "What is 1 divided by 2 modulo 97? Look for something you can double to get a remainder of 1. Try 49. Doubling it gives 98, which leaves 1. The experiment hides half of the 9,312 answers and asks the model to fill them in.",
         "The model gets two tokens, the numerator and the nonzero denominator. In each block, attention takes the incoming state and computes an update. Give that update a depth multiplier, add it to the incoming state, and send the resulting vector to the feed-forward network. The branch that carries the incoming state to the addition is the skip.",
         "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Each switch in the model graph changes one of these operations.",
-        "We pair masks by depth, seed and every other setting. Seed fixes the split, starting weights and minibatch order at a given depth. For each run, peak accuracy is the highest held-out accuracy recorded at any evaluation, including step zero. Each bar is the mean of the changes within those pairs, in percentage points.",
+        "We compare one setting at a time across the entire grid. Within each pair, the two runs share depth, seed and every other setting. Across pairs, those other settings take all their tested values. The seed determines the split, starting weights and minibatch order at a given depth.",
+        "Peak accuracy is the highest held-out accuracy recorded for a run, including step zero. For each bar, we subtract the peak with the bit off from the peak with the bit on, then average those differences in percentage points.",
       ],
       attentionNormEffects: true,
       relatedArticle: "modular-division-mod-97",

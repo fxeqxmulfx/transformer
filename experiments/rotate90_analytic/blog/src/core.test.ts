@@ -61,12 +61,11 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("locks the three selected division norms off until unlocked", () => {
+  it("starts with all division norm controls available and locks only on request", () => {
     const initial = initialState(attentionNorm);
     const toggleSum = { type: "toggle-division-attention-norm", bit: 4 } as const;
-    expect(transition(initial, toggleSum)).toBe(initial);
-    const unlocked = transition(initial, { type: "set-division-attention-lock", locked: false });
-    const sum = transition(unlocked, toggleSum);
+    expect(initial.divisionAttention.locked).toBe(false);
+    const sum = transition(initial, toggleSum);
     const skip = transition(sum, { type: "toggle-division-attention-norm", bit: 32 });
     const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
     expect(scaled.divisionAttention.mask).toBe(8038);
@@ -74,6 +73,8 @@ describe("article figures", () => {
     const locked = transition(projectedValue, { type: "set-division-attention-lock", locked: true });
     expect(locked.divisionAttention).toEqual({ depth: 64, locked: true, mask: 7682 });
     expect(transition(locked, { type: "toggle-division-attention-norm", bit: 32 })).toBe(locked);
+    const unlocked = transition(locked, { type: "set-division-attention-lock", locked: false });
+    expect(transition(unlocked, toggleSum).divisionAttention.mask).toBe(7686);
     expect(scaled.attentionNormDepth).toBe("all");
     const journal = transition(scaled, { type: "show-journal" });
     expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttention).toEqual(initial.divisionAttention);
