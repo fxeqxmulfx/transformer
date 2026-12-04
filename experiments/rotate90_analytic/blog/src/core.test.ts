@@ -61,11 +61,13 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("starts with all division norm controls available and locks only on request", () => {
+  it("starts with bits 4, 32 and 256 fixed off and lets the reader reopen them", () => {
     const initial = initialState(attentionNorm);
     const toggleSum = { type: "toggle-division-attention-norm", bit: 4 } as const;
-    expect(initial.divisionAttention.locked).toBe(false);
-    const sum = transition(initial, toggleSum);
+    expect(initial.divisionAttention).toEqual({ depth: 64, locked: true, mask: 7746 });
+    expect(transition(initial, toggleSum)).toBe(initial);
+    const exploring = transition(initial, { type: "set-division-attention-lock", locked: false });
+    const sum = transition(exploring, toggleSum);
     const skip = transition(sum, { type: "toggle-division-attention-norm", bit: 32 });
     const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
     expect(scaled.divisionAttention.mask).toBe(8038);

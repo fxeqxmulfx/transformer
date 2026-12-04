@@ -9,14 +9,14 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:06:01Z",
+  updatedAt: "2026-12-04T16:10:01Z",
   minutes: 8,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The model graph opens on mask 7746 with every switch available.",
-        "For the attention scores, RMSNorm after SSMax gives the largest remaining lift in mean peak accuracy. RMSNorm before SSMax gives more perfect runs.",
+        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. We keep all three bits off for the comparisons that follow.",
+        "With those three sites fixed, RMSNorm after SSMax gives the largest remaining lift in mean peak accuracy. RMSNorm before SSMax gives more perfect runs.",
       ],
       capriMilliGraph: "division",
     },
@@ -26,7 +26,7 @@ export const attentionNormOrder: Article = {
         "What is 1 divided by 2 modulo 97? Look for something you can double to get a remainder of 1. Try 49. Doubling it gives 98, which leaves 1. The experiment hides half of the 9,312 answers and asks the model to fill them in.",
         "The model gets two tokens, the numerator and the nonzero denominator. In each block, attention takes the incoming state and computes an update. Give that update a depth multiplier, add it to the incoming state, and send the resulting vector to the feed-forward network. The branch that carries the incoming state to the addition is the skip.",
         "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Each switch in the model graph changes one of these operations.",
-        "We compare one setting at a time across the entire grid. Within each pair, the two runs share depth, seed and every other setting. Across pairs, those other settings take all their tested values. The seed determines the split, starting weights and minibatch order at a given depth.",
+        "We start by comparing one setting at a time across the entire grid. Within each pair, the two runs share depth, seed and every other setting. Across these first comparisons, those other settings take all their tested values. The seed determines the split, starting weights and minibatch order at a given depth.",
         "Peak accuracy is the highest held-out accuracy recorded for a run, including step zero. For each bar, we subtract the peak with the bit off from the peak with the bit on, then average those differences in percentage points.",
       ],
       attentionNormEffects: true,
@@ -65,24 +65,31 @@ export const attentionNormOrder: Article = {
       ],
     },
     {
+      title: "Which switches do we leave off?",
+      paragraphs: [
+        "Take any of the 196 perfect runs and turn on just one of the three bits. Its paired run falls short of 100%, whichever bit we choose. Mean peak accuracy also fell in all nine depth and seed groups for each of the three comparisons.",
+        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. From here we compare one remaining setting at a time within those cases. The three green switches in the model graph mark this choice. Unlock them to revisit their original comparisons.",
+      ],
+    },
+    {
       title: "Bit 2048 · What if we normalize after SSMax?",
       paragraphs: [
         "The last token can attend to two keys. Suppose their scores after SSMax are 3 and −3. The gap is 6, so softmax gives the stronger key about 99.8% of the attention weight. Before reading on, try dividing each score by their RMS. How much weight can the stronger key get now?",
         "The RMS is 3. Up to the small epsilon in RMSNorm, the scores become 1 and −1. The gap drops to 2. For two keys, the weight is 1 / (1 + exp(−gap)), meaning one divided by one plus the exponential of the negative score gap. At a gap of 2 the stronger key gets about 88.1%.",
         "That 88.1% is a ceiling for bit 2048 in this two-key comparison. After RMSNorm, the sum of the two squared scores is at most 2. The squared gap is at most twice that sum, so the gap can be at most 2. With bit 8192, we normalize before SSMax, so the learned SSMax multiplier can still stretch the normalized gap.",
-        "For each mode, compare against the same runs with neither score norm enabled. Each contrast has 6,912 pairs across the full grid. Bits 4, 32 and 256 take both values between pairs.",
+        "Keep bits 4, 32 and 256 off. For each score mode, compare against the same runs with neither score norm enabled. This gives 864 pairs per comparison. Across the original full grid, the mean peak gains were +1.46 percentage points for bit 2048 and +1.40 for bit 8192.",
       ],
       table: {
-        caption: "Score normalization over the full grid. Each change in mean peak accuracy is relative to the no-score-norm runs.",
-        headings: ["Score normalization", "Change in mean peak accuracy", "Perfect runs out of 6,912"],
+        caption: "Score normalization with bits 4, 32 and 256 off. Each change in mean peak accuracy is relative to the no-score-norm runs.",
+        headings: ["Score normalization", "Change in mean peak accuracy", "Perfect runs out of 864"],
         rows: [
           ["Off", "—", "41"],
-          ["After SSMax · 2048", "+1.46 pp", "58"],
-          ["Before SSMax · 8192", "+1.40 pp", "97"],
+          ["After SSMax · 2048", "+11.12 pp", "58"],
+          ["Before SSMax · 8192", "+10.96 pp", "97"],
         ],
       },
       closingParagraphs: [
-        "By mean peak accuracy, bit 2048 comes next after the three residual sites. Its average gain is +2.98 percentage points at depth 32, +1.19 at depth 64 and +0.22 at depth 128. Bit 8192 leads if the question is how often a run solves every held-out division.",
+        "By mean peak accuracy, bit 2048 comes next after the three residual sites. With those sites off, its average gain is +21.22 percentage points at depth 32, +10.30 at depth 64 and +1.85 at depth 128. Bit 8192 leads if the question is how often a run solves every held-out division.",
       ],
     },
     {
@@ -90,15 +97,15 @@ export const attentionNormOrder: Article = {
       paragraphs: [
         "Take the same pair of scores, 3 and −3, this time before SSMax. RMSNorm brings them close to 1 and −1. With two visible keys, SSMax multiplies both by s × ln(2), where s is the learned scale and ln(2) is the natural logarithm of the number of visible keys. What happens to the stronger key's weight when s goes from 1 to 2?",
         "With s = 1, the gap is about 2 × ln(2). Exponentiating that gap gives odds of 4 to 1, so the stronger key gets about 80% of the weight. With s = 2, the gap doubles. The odds become 16 to 1 and the weight rises to about 94.1%. Doing RMSNorm first lets the learned scale push the weight past the 88.1% ceiling we found for bit 2048.",
-        "Across the full grid, bit 8192 gained 1.40 percentage points in mean peak accuracy in 6,912 pairs against runs without a score norm. Split those pairs by depth and the largest gain comes from 32 blocks.",
+        "With the three residual norms off, bit 8192 gained 10.96 percentage points in mean peak accuracy in 864 pairs against runs without a score norm. Split those pairs by depth and the largest gain comes from 32 blocks.",
       ],
       table: {
-        caption: "Bit 8192 compared with no score normalization. Each row contains 2,304 pairs.",
+        caption: "Bit 8192 compared with no score normalization, with bits 4, 32 and 256 off. Each row contains 288 pairs.",
         headings: ["Depth", "Change in mean peak accuracy", "Perfect runs, norm off → on"],
         rows: [
-          ["32", "+3.37 pp", "28 → 69"],
-          ["64", "+0.71 pp", "13 → 23"],
-          ["128", "+0.13 pp", "0 → 5"],
+          ["32", "+24.51 pp", "28 → 69"],
+          ["64", "+7.26 pp", "13 → 23"],
+          ["128", "+1.13 pp", "0 → 5"],
         ],
       },
       closingParagraphs: [
