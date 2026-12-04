@@ -4,6 +4,104 @@ Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
 original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
 
+## Coordinating rounding across groups for the backward product
+
+Suppose two groups each contribute 0.75 to a dot product with an exactly
+encoded ones vector. At scale one, each contribution rounds to 0.5 or 1
+with equal probability. Independent rounding gives squared error 0.125
+in expectation. Flip one coin and use opposite outcomes in the two groups.
+Each still rounds to 0.5 half the time, but their sum is always 1.5. This
+example and the mean and matching identities below are proved in Lean.
+[Coupling proofs](../../src/Transformer/Quartet/Section4_Coupling.lean)
+
+The reference keeps the previous encoder's coordinate order, tensor scales
+and distribution over legal outputs for each group. For each group, draw
+one uniform number `u`, then sample its existing distribution at the eight
+quantiles `(u+j)/8`, for `j=0,…,7`. A uniformly selected slot recovers the
+original word probabilities when averaged over `u` because each slot covers one
+eighth of the unit interval. Relabeling the eight slots preserves their
+contents. Use a common uniform slot for a whole row so that the relabelings
+determine which groups round up or down together. The emitted row contains
+the usual NVFP4 words. In the Rust sampler the upper 53 bits of each random
+word supply its jitter. Three disjoint low bits supply the final slot, so a
+128-entry row still uses eight random words.
+
+The matchings can depend on **both** candidate pools. Conditional on the
+pools, the final operand slots are independent and neither relabeling
+changes a row's mean. The expected product at this stage is the product
+of the two pool means. Averaging the independently generated pools then
+recovers the full-precision product, entry by entry, in real arithmetic.
+Coordinate MSE is preserved. With an exact identity matrix on the other
+side, the output consists of those coordinates and its total MSE is
+therefore preserved too.
+
+### Fitting the slot assignments
+
+For each row, project a candidate group's eight centered words against
+the opposite operand. For each slot, add the new contribution to the sum
+from its other groups. In the squared residual, the only term that depends
+on the assignment is twice the inner product of those two contributions.
+A dynamic program over the 256 subsets of eight words
+finds the minimum-cost bijection. A random cyclic shift gives independent
+assignment cost on average, so the minimizing bijection can only improve
+or tie that cost.
+
+Initially the opposite groups draw independently. Only their means enter
+the cross-group terms in the squared product error. Fit the left rows
+against these means, then the right rows against all eight possible outputs
+of every fitted left row. Refit each side once against the fitted opposite
+side. Row draws are reused for all entries involving that row. The fitting
+objective sums squared error across the matrix; an individual entry's
+variance can increase. A binary64 check retains independent slots if the
+fitted sum of conditional variances is larger. Both plans have the same
+conditional mean, so the check needs no target product.
+[Rust encoder](coupling.rs)
+
+### Matched Gaussian matrix products
+
+Each trial uses independent Gaussian operands and 128 contraction
+coordinates, with input seed `20261206`. The two columns use exactly the
+same block laws. For each set of pools the reference integrates out all
+final slots, then averages over independent matrix pairs. Parentheses give
+the standard error of the paired MSE reduction across matrix pairs.
+
+| Output shape | Matrix pairs | Independent product MSE | Coupled product MSE | Paired reduction (SE) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 1 | 4,096 | 1.911 | 0.103 | 1.807 (0.009) |
+| 4 × 4 | 512 | 2.284 | 0.233 | 2.052 (0.010) |
+| 16 × 16 | 128 | 2.550 | 0.774 | 1.776 (0.007) |
+| 64 × 64 | 32 | 2.630 | 1.509 | 1.121 (0.005) |
+| 256 × 256 | 8 | 2.629 | 2.013 | 0.616 (0.003) |
+
+The relative MSE reduction fell from 94.6% for one dot product to 23.4%
+for the widest matrices. The previous layout-matched MS-EDEN control with
+independent group draws had sampled product MSE 2.427 (SE 0.012) at
+256 × 256. The coupled unbiased encoder gave 2.009 (SE 0.013) when drawing
+one product per matrix pair at that size. The widest test used eight
+independent pairs.
+
+The encoder performs substantial work before issuing a single rounded
+product. One fitting pass against a fully coupled opposite operand
+computes eight-by-eight candidate projections, equivalent in scalar
+multiplications to 64 full-length dot products per output entry for the
+projections alone. The implementation is a CPU accuracy reference. Packed
+GPU throughput and training loss remain unmeasured.
+
+Run from this directory. The CLI reports the integrated risks, a separate
+single emitted product, and the previous independently rounded MS-EDEN
+control on the selected layout. [Evaluation code](coupling_evaluation.rs)
+
+```sh
+rustc --edition=2024 -O -C target-cpu=native scale_mixture.rs -o /tmp/quartet-couple
+/tmp/quartet-couple --couple 4096 1 4 20261206
+/tmp/quartet-couple --couple 512 4 3 20261206
+/tmp/quartet-couple --couple 128 16 2 20261206
+/tmp/quartet-couple --couple 32 64 2 20261206
+/tmp/quartet-couple --couple 8 256 3 20261206
+rustc --edition=2024 -O --test scale_mixture.rs -o /tmp/quartet-coupling-tests
+/tmp/quartet-coupling-tests
+```
+
 ## Choosing which coordinates share a scale
 
 Suppose one block contains sixteen ones and another contains sixteen copies

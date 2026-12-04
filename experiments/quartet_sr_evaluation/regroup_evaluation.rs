@@ -4,15 +4,16 @@ use super::{
 };
 use std::array;
 
-struct Case {
-    rows: Vec<[f64; N]>,
-    coins: Vec<[f64; G]>,
+pub(super) struct Case {
+    pub rows: Vec<[f64; N]>,
+    pub coins: Vec<[f64; G]>,
+    pub slots: Vec<[usize; G]>,
 }
 
 #[derive(Clone, Copy, Default)]
-struct Score {
-    coordinate: f64,
-    product: f64,
+pub(super) struct Score {
+    pub coordinate: f64,
+    pub product: f64,
 }
 
 fn measure(estimates: &[Estimate], inputs: &[[f64; N]]) -> Score {
@@ -31,13 +32,23 @@ fn measure(estimates: &[Estimate], inputs: &[[f64; N]]) -> Score {
     }
 }
 
-fn score(case: &Case, grids: &Grids) -> ([Score; 5], bool) {
+pub(super) struct Comparison {
+    pub scores: [Score; 5],
+    pub retained: bool,
+    pub selected_rows: Vec<[f64; N]>,
+    pub caps: [f64; 2],
+    pub peaks: [f64; 2],
+}
+
+pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
     let k = case.rows.len() / 2;
-    let peaks: Vec<_> = case
-        .rows
-        .chunks_exact(k)
-        .map(|side| side.iter().flatten().map(|v| v.abs()).fold(0., f64::max))
-        .collect();
+    let peaks = array::from_fn(|side| {
+        case.rows[side * k..(side + 1) * k]
+            .iter()
+            .flatten()
+            .map(|v| v.abs())
+            .fold(0., f64::max)
+    });
     let rows: Vec<_> = case
         .rows
         .iter()
@@ -51,17 +62,20 @@ fn score(case: &Case, grids: &Grids) -> ([Score; 5], bool) {
         .map(|y| layout.order.map(|j| y[j]))
         .collect();
     let full = |data: &[[f64; N]]| {
-        data.chunks_exact(k)
-            .enumerate()
-            .flat_map(|(side, r)| {
-                codebook_evaluation::matrix_rows(
-                    grids,
-                    r,
-                    &case.coins[side * k..(side + 1) * k],
-                    peaks[side],
-                )
-            })
-            .collect::<Vec<_>>()
+        let sides: [_; 2] = array::from_fn(|side| {
+            let range = side * k..(side + 1) * k;
+            codebook_evaluation::matrix_rows(
+                grids,
+                &data[range.clone()],
+                &case.coins[range],
+                peaks[side],
+            )
+        });
+        let caps = sides.each_ref().map(|s| s.0);
+        (
+            caps,
+            sides.into_iter().flat_map(|(_, v)| v).collect::<Vec<_>>(),
+        )
     };
     let eden = |data: &[[f64; N]]| {
         data.iter()
@@ -75,8 +89,8 @@ fn score(case: &Case, grids: &Grids) -> ([Score; 5], bool) {
             })
             .collect::<Vec<_>>()
     };
-    let original = full(&case.rows);
-    let reordered = full(&permuted);
+    let (original_caps, original) = full(&case.rows);
+    let (reordered_caps, reordered) = full(&permuted);
     // Decide using integrated rounding losses alone, before evaluating any product.
     let total_loss = |values: &[Estimate]| values.iter().map(|e| e.mse).sum::<f64>();
     let retained = total_loss(&original) <= total_loss(&reordered);
@@ -86,8 +100,8 @@ fn score(case: &Case, grids: &Grids) -> ([Score; 5], bool) {
         .enumerate()
         .map(|(i, r)| r.encode(&layout.order, &layout.scales[i], &case.coins[i], grids))
         .collect();
-    (
-        [
+    Comparison {
+        scores: [
             measure(&eden(&case.rows), &case.rows),
             measure(&original, &case.rows),
             measure(&single, &case.rows),
@@ -95,10 +109,21 @@ fn score(case: &Case, grids: &Grids) -> ([Score; 5], bool) {
             measure(&eden(&permuted), &case.rows),
         ],
         retained,
-    )
+        selected_rows: if retained {
+            case.rows.clone()
+        } else {
+            permuted
+        },
+        peaks,
+        caps: if retained {
+            original_caps
+        } else {
+            reordered_caps
+        },
+    }
 }
 
-pub fn run() {
+pub(super) fn simulate<T: Send>(score: impl Fn(&Case, &Grids) -> T + Sync) -> (Vec<T>, usize, u64) {
     let mut args = std::env::args().skip(2);
     let mut arg = |default| {
         args.next()
@@ -113,11 +138,18 @@ pub fn run() {
     let mut inputs = Rng(seed);
     let mut coins = Rng(seed ^ 0x485da976ec377cb1);
     let cases: Vec<_> = (0..samples)
-        .map(|_| Case {
-            rows: (0..2 * rows).map(|_| inputs.gaussian()).collect(),
-            coins: (0..2 * rows)
-                .map(|_| array::from_fn(|_| coins.uniform()))
-                .collect(),
+        .map(|_| {
+            let (uniforms, slots) = (0..2 * rows)
+                .map(|_| {
+                    let bits: [u64; G] = array::from_fn(|_| coins.next_word());
+                    (bits.map(Rng::unit), bits.map(super::coupling::slot_bits))
+                })
+                .unzip();
+            Case {
+                rows: (0..2 * rows).map(|_| inputs.gaussian()).collect(),
+                coins: uniforms,
+                slots,
+            }
         })
         .collect();
     let scores = std::thread::scope(|scope| {
@@ -125,6 +157,7 @@ pub fn run() {
             .chunks(samples.div_ceil(threads))
             .map(|chunk| {
                 let grids = &grids;
+                let score = &score;
                 scope.spawn(move || chunk.iter().map(|c| score(c, grids)).collect::<Vec<_>>())
             })
             .collect();
@@ -132,6 +165,15 @@ pub fn run() {
             .flat_map(|j| j.join().expect("benchmark worker"))
             .collect::<Vec<_>>()
     });
+    (scores, rows, seed)
+}
+
+pub fn run() {
+    let (scores, rows, seed) = simulate(|case, grids| {
+        let c = compare(case, grids);
+        (c.scores, c.retained)
+    });
+    let samples = scores.len();
     let mut coord = [Moments::default(); 9];
     let mut prod = [Moments::default(); 9];
     let mut retained = 0;

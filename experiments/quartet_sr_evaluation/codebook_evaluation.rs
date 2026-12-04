@@ -27,6 +27,27 @@ struct Candidate {
     solved_groups: usize,
 }
 
+fn upward_curve<'a>(grids: &'a Grids, raw: &[f64; 16]) -> &'a super::mixture_grid::Curve {
+    let peak = raw.iter().map(|v| v.abs()).fold(0., f64::max);
+    let first = grids.scales.partition_point(|s| 6. * s < peak).max(1);
+    grids.curve(first, first, 1)
+}
+
+/// Draw several candidates from the same block law, using the same numerical
+/// fallback as the tensor-scale search.
+pub(super) fn draws<const K: usize>(
+    grids: &Grids,
+    raw: &[f64; 16],
+    coins: [f64; K],
+) -> [[f64; 16]; K] {
+    if let Some(plan) = codebook::solve(raw, &grids.scales, false) {
+        coins.map(|u| plan.sample(u))
+    } else {
+        let curve = upward_curve(grids, raw);
+        coins.map(|u| array::from_fn(|j| curve.cell(raw[j].abs()).sample(u, raw[j] < 0.)))
+    }
+}
+
 fn at_cap(
     grids: &Grids,
     y: &[f64; N],
@@ -63,9 +84,7 @@ fn at_cap(
                 // Always feasible, with the trivial lower bound zero for this group.
                 diag.fallback_groups += 1;
                 let mag = raw.map(f64::abs);
-                let peak = mag.iter().copied().fold(0., f64::max);
-                let first = grids.scales.partition_point(|s| 6. * s < peak).max(1);
-                let curve = grids.curve(first, first, 1);
+                let curve = upward_curve(grids, &raw);
                 out.estimate.mse += curve.group_mse(&mag) * t * t / G as f64;
                 for j in 0..16 {
                     out.estimate.draw[16 * g + j] =
@@ -137,12 +156,13 @@ pub(super) fn matrix_rows(
     rows: &[[f64; N]],
     coins: &[[f64; G]],
     maximum: f64,
-) -> Vec<Estimate> {
+) -> (f64, Vec<Estimate>) {
     if maximum == 0. {
-        return rows.iter().map(|_| Estimate::default()).collect();
+        return (CAPS[0], rows.iter().map(|_| Estimate::default()).collect());
     }
     let mut best_loss = f64::INFINITY;
     let mut best = Vec::new();
+    let mut best_cap = CAPS[0];
     let mut diag = Diagnostics::default();
     for cap in CAPS {
         let candidates: Vec<_> = rows
@@ -154,9 +174,10 @@ pub(super) fn matrix_rows(
         if loss < best_loss {
             best_loss = loss;
             best = candidates;
+            best_cap = cap;
         }
     }
-    best
+    (best_cap, best)
 }
 
 fn score(grids: &Grids, c: &Case) -> Scores {

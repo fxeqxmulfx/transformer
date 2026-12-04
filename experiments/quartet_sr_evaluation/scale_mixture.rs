@@ -1,6 +1,8 @@
 //! Paired comparison on rotated 128-vectors. Build with rustc --edition=2024 -O.
 mod codebook;
 mod codebook_evaluation;
+mod coupling;
+mod coupling_evaluation;
 mod mixture_grid;
 mod regroup;
 mod regroup_evaluation;
@@ -14,12 +16,20 @@ const SEED: u64 = 20261204;
 
 struct Rng(u64);
 impl Rng {
-    fn uniform(&mut self) -> f64 {
+    fn next_word(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+        z ^ (z >> 31)
+    }
+
+    fn unit(word: u64) -> f64 {
+        (word >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn uniform(&mut self) -> f64 {
+        Self::unit(self.next_word())
     }
 
     fn gaussian(&mut self) -> [f64; N] {
@@ -209,6 +219,10 @@ fn dot(x: &[f64; N], y: &[f64; N]) -> f64 {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--couple") {
+        coupling_evaluation::run();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--regroup") {
         regroup_evaluation::run();
         return;

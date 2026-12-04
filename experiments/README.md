@@ -264,7 +264,8 @@ they differ, and what their archived runs found. Runs train into
 backward quantizers with MS-EDEN. Its Rust evaluator compares two-scale
 and whole-group rounding on matched Gaussian vectors and dot products,
 computes a lower bound on conditionally unbiased FP4 group error, and
-tests shared regrouping on Gaussian backward matrix products.
+tests shared regrouping and cross-group rounding correlations on Gaussian
+backward matrix products.
 
 [`archive/`](archive) keeps the records of the three codebases the lab
 replaced: the reference GPTMini with its Tiny Shakespeare optimizer
