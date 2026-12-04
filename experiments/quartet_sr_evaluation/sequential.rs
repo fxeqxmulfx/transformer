@@ -87,24 +87,30 @@ fn match_block<const S: usize>(sums: &[Vec<f64>; S], features: &[Vec<f64>; S]) -
 
 /// All refinements reuse the same group projections. Keep a permutation of
 /// the original words in each group, hence a uniform slot keeps its marginal.
-fn fit<const S: usize>(panel: &[Row; S], refs: &[Row]) -> [Row; S] {
+fn fit<const S: usize, const H: usize>(panel: &[Row; S], refs: &[Row]) -> [Row; S] {
+    const {
+        assert!(H >= G && N.is_multiple_of(H));
+    }
+    let width = N / H;
     let center = mean(panel);
-    let features: Vec<[Vec<f64>; S]> = (0..G)
+    let features: Vec<[Vec<f64>; S]> = (0..H)
         .map(|g| {
-            let start = g * WIDTH;
+            let start = g * width;
             array::from_fn(|a| {
-                let difference: [f64; WIDTH] =
-                    array::from_fn(|j| panel[a][start + j] - center[start + j]);
+                let mut difference = [0.; WIDTH];
+                for j in 0..width {
+                    difference[j] = panel[a][start + j] - center[start + j];
+                }
                 refs.iter()
-                    .map(|r| inner(&difference, &r[start..start + WIDTH]))
+                    .map(|r| inner(&difference[..width], &r[start..start + width]))
                     .collect()
             })
         })
         .collect();
-    let energy: [f64; G] = array::from_fn(|g| features[g].iter().map(|x| inner(x, x)).sum());
-    let mut order: [usize; G] = array::from_fn(|g| g);
+    let energy: [f64; H] = array::from_fn(|g| features[g].iter().map(|x| inner(x, x)).sum());
+    let mut order: [usize; H] = array::from_fn(|g| g);
     order.sort_by(|&g, &h| energy[h].total_cmp(&energy[g]));
-    let mut words = [[0; S]; G];
+    let mut words = [[0; S]; H];
     let mut sums: [Vec<f64>; S] = array::from_fn(|_| vec![0.; refs.len()]);
     for pass in 0..=REFINEMENTS {
         let mut changed = false;
@@ -130,7 +136,7 @@ fn fit<const S: usize>(panel: &[Row; S], refs: &[Row]) -> [Row; S] {
         }
         order.reverse();
     }
-    array::from_fn(|slot| array::from_fn(|j| panel[words[j / WIDTH][slot]][j]))
+    array::from_fn(|slot| array::from_fn(|j| panel[words[j / width][slot]][j]))
 }
 
 // Each of the input digits is uniform on 0..8 and independent of the pool
@@ -157,18 +163,28 @@ pub fn round<const S: usize>(
     right_input: &[Row],
     digits: &[[usize; G]],
 ) -> Draw<S> {
+    round_tiled::<S, G>(panels, right_input, digits)
+}
+
+/// Finer tiles can use separate matchings when every slot has the same
+/// physical group scale. Variable-scale codebook words must stay intact.
+pub(super) fn round_tiled<const S: usize, const H: usize>(
+    panels: &[[Row; S]],
+    right_input: &[Row],
+    digits: &[[usize; G]],
+) -> Draw<S> {
     assert!(
         !right_input.is_empty() && panels.len() > right_input.len() && panels.len() == digits.len()
     );
     let split = panels.len() - right_input.len();
     let (a, b) = panels.split_at(split);
-    let left_panels: Vec<_> = a.iter().map(|p| fit(p, right_input)).collect();
+    let left_panels: Vec<_> = a.iter().map(|p| fit::<S, H>(p, right_input)).collect();
     let left: Vec<_> = left_panels
         .iter()
         .zip(&digits[..split])
         .map(|(p, u)| p[slot::<S>(u)])
         .collect();
-    let right_panels: Vec<_> = b.iter().map(|p| fit(p, &left)).collect();
+    let right_panels: Vec<_> = b.iter().map(|p| fit::<S, H>(p, &left)).collect();
     let right = right_panels
         .iter()
         .zip(&digits[split..])

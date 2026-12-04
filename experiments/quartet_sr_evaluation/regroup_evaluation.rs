@@ -40,7 +40,28 @@ pub(super) struct Comparison {
     pub peaks: [f64; 2],
 }
 
-pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
+pub(super) struct Layouts {
+    rows: Vec<regroup::RowCosts>,
+    layout: regroup::Layout,
+    permuted: Vec<[f64; N]>,
+    original: Vec<Estimate>,
+    reordered: Vec<Estimate>,
+    pub peaks: [f64; 2],
+    pub caps: [f64; 2],
+    retained: bool,
+}
+
+impl Layouts {
+    pub fn selected<'a>(&'a self, case: &'a Case) -> &'a [[f64; N]] {
+        if self.retained {
+            &case.rows
+        } else {
+            &self.permuted
+        }
+    }
+}
+
+pub(super) fn layouts(case: &Case, grids: &Grids) -> Layouts {
     let k = case.rows.len() / 2;
     let peaks = array::from_fn(|side| {
         case.rows[side * k..(side + 1) * k]
@@ -77,6 +98,39 @@ pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
             sides.into_iter().flat_map(|(_, v)| v).collect::<Vec<_>>(),
         )
     };
+    let (original_caps, original) = full(&case.rows);
+    let (reordered_caps, reordered) = full(&permuted);
+    // Decide using integrated rounding losses alone, before evaluating any product.
+    let total_loss = |values: &[Estimate]| values.iter().map(|e| e.mse).sum::<f64>();
+    let retained = total_loss(&original) <= total_loss(&reordered);
+    Layouts {
+        rows,
+        layout,
+        permuted,
+        original,
+        reordered,
+        peaks,
+        caps: if retained {
+            original_caps
+        } else {
+            reordered_caps
+        },
+        retained,
+    }
+}
+
+pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
+    let k = case.rows.len() / 2;
+    let Layouts {
+        rows,
+        layout,
+        permuted,
+        original,
+        reordered,
+        peaks,
+        caps,
+        retained,
+    } = layouts(case, grids);
     let eden = |data: &[[f64; N]]| {
         data.iter()
             .enumerate()
@@ -89,11 +143,6 @@ pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
             })
             .collect::<Vec<_>>()
     };
-    let (original_caps, original) = full(&case.rows);
-    let (reordered_caps, reordered) = full(&permuted);
-    // Decide using integrated rounding losses alone, before evaluating any product.
-    let total_loss = |values: &[Estimate]| values.iter().map(|e| e.mse).sum::<f64>();
-    let retained = total_loss(&original) <= total_loss(&reordered);
     let best = if retained { &original } else { &reordered };
     let single: Vec<_> = rows
         .iter()
@@ -115,11 +164,7 @@ pub(super) fn compare(case: &Case, grids: &Grids) -> Comparison {
             permuted
         },
         peaks,
-        caps: if retained {
-            original_caps
-        } else {
-            reordered_caps
-        },
+        caps,
     }
 }
 

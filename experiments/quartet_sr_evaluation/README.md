@@ -4,6 +4,180 @@ Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
 original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
 
+## Speed and accuracy of the unbiased backward encoders
+
+How much CPU time buys a useful reduction in backward-product error? Start
+with two adjacent FP4 values surrounding each input. Drawing one independent
+coin per coordinate costs little. Keeping those same endpoints but choosing
+which coordinates move together can buy a much smaller product error.
+
+**Paired rounding.** For two unfinished lanes, move along a line until one
+lane hits its upper or lower neighbor. Repeat in the opposite direction to
+find the other possible endpoint. If their distances from the current point
+are `t` forward and `s` backward, choose the forward endpoint with probability
+`s/(s+t)`. This preserves both coordinate means. Choose the signs of the two
+velocity components so their projected changes oppose one another. For a
+single dot product, the two changes cancel until the final lane rounds.
+Processing large projected gaps first can make that last coin much cheaper
+in squared error.
+
+For a matrix, use the inner product of the two reference columns to choose
+the sign. Consider the current squared projection error plus the variance
+that independent endpoint coins would still incur. In expectation, one move
+changes this sum by twice the product of the two boundary distances, the two
+signed velocities and the column inner product. The chosen sign makes this
+change nonpositive. Fresh right rounding after the left draw preserves the
+product mean. Combining the two projected variance bounds gives a squared
+Frobenius risk at most that of independent **lane** rounding at the same
+fixed scales, in exact arithmetic. This comparison applies to the sum over
+matrix entries. Individual entries can have different tradeoffs.
+[Proofs of the paired updates and product bound](../../src/Transformer/Quartet/Section4_Pivotal.lean) · [Rust encoder](pivotal.rs)
+
+**Finer slot matching.** When the scale is fixed for all sixteen lanes in
+a physical group, each four-lane piece, or even each individual lane, can
+use its own slot permutation and still form a legal NVFP4 group. A uniform
+row slot preserves each coordinate's mean. For a group whose candidate
+words use different scales, the encoder permutes whole words together.
+
+| CSV method | What the CPU computes |
+| --- | --- |
+| `group-1`, `lane-1`, `lane-8` | The first covering E4M3 scale, or the lowest coordinate MSE among the next eight covering scales including the first. One uniform per group or per lane. |
+| `pivot-KxL` | Fixed scales chosen from `K` candidates. Pair the remaining lane with the most aligned of the next `L` live reference columns, by absolute cosine. |
+| `pivot-sorted` | One covering scale, decreasing projected gap order and the next live lane as partner. |
+| `fixed-slots-S`, `tile4-S`, `tile1-S` | One of eight fixed scales per physical group. Sequentially match `S` slots in pieces of sixteen, four or one lane, respectively. |
+| `LP-slots-S` | Solve the full block codebook once per group at tensor cap 128 in original coordinate order. Match whole words. `S=1` gives independent group draws. |
+| `layout-LP-slots-S`, `layout-LP-static-8` | Fit the previous common layout and both tensor caps by searching 14 candidates on each side. Use the sequential or the prior static assignment. |
+
+Except for the layout search, every configuration uses tensor scale
+`max(abs(operand))/(6·128)`. The paired encoder can use one uniform per
+lane. The slot encoders reuse eight 64-bit random words for each 128 entries,
+including the 64-slot case. The timed path starts with the two rotated
+binary64 operands resident on the CPU and ends with both decoded matrices. It includes input-dependent scales, layout, codebook solves,
+random-number generation, matching and both draws as applicable. It excludes
+the common rotation, bit packing, multiplication, scoring, and the one-time
+grid table initialization and conversion of the tensor multiplier to FP32.
+The exact means assume ideal uniform draws and inputs inside the brackets
+of the actual chosen scales. The Rust draws use a finite PRNG. Training loss and GPU throughput require separate
+measurements.
+
+### Measuring the empirical frontier
+
+A configuration is dominated when another takes at most its median time,
+has at most its mean product MSE, and improves at least one of those two
+quantities. Each method sees the same matrices. Each trial shuffles execution
+order using a separate random stream, times each encoder separately, and
+scores one realized product against the binary64 reference afterward. The
+benchmark discards one warm-up matrix pair for every configuration. The
+standard error treats a whole matrix pair as one observation, including the
+correlation between its output entries. The CSV also reports the fraction
+of 400 paired bootstrap resamples in which a configuration remains on the
+frontier. This measures sensitivity to the sampled cases and timings.
+
+### Choosing a setting
+
+The table gives the best measured setting within 5% of the previous
+layout-fitted 16-slot encoder's median time, and the lowest MSE in the
+entire 31-configuration sweep. The 5% threshold is a reporting choice.
+Each cell lists median time in milliseconds and mean squared error per
+product entry. Each shape uses a fresh pair of matrices per trial.
+
+| Output | Pairs | Previous 16-slot encoder, ms / MSE | Best within 5% of its time, method and ms / MSE | Lowest observed MSE, method and ms / MSE |
+| --- | ---: | --- | --- | --- |
+| 1 × 1 | 256 | 191 / 0.02773 | `tile4-64` · 1.49 / 0.001753 | `tile4-64` · 1.49 / 0.001753 |
+| 4 × 4 | 72 | 754 / 0.08193 | `tile1-16` · 36.6 / 0.02851 | `tile4-64` · 258 / 0.01527 |
+| 16 × 16 | 28 | 3,057 / 0.5398 | `tile1-8` · 33.2 / 0.1912 | `tile1-16` · 167 / 0.1096 |
+| 64 × 64 | 12 | 12,300 / 1.339 | `tile1-8` · 326 / 1.003 | `tile1-16` · 1,332 / 0.9021 |
+| 256 × 256 | 8 | 51,033 / 1.922 | `LP-slots-8` · 2,193 / 1.985 | `LP-slots-64` · 23,084 / 1.867 |
+
+At 256 × 256, the 5% time budget incurred a small accuracy cost. Allowing
+7,271 ms for the original-order block codebook with 32 slots improved
+on both axes. It gave MSE 1.888 against the previous encoder's 1.922 in
+51,033 ms. The paired reduction was 0.0337 (SE 0.0077). At 64 slots the
+MSE difference between the fitted and original layouts was 0.0039
+(SE 0.0076), with the original order taking about one third as long.
+The widest comparison uses eight independent matrix pairs.
+
+For a single dot product, the cheap paired encoder also gained from its
+processing order. Across 8,192 additional pairs, visiting lanes in original
+order gave MSE 0.3626 (SE 0.0073) in 24.5 μs. Sorting by projected gap
+gave 0.0321 (SE 0.0026) in 37.5 μs. The stochastic error of the last
+endpoint choice is large on occasional inputs.
+
+At 16 × 16 the first 31-way sweep favored matching each lane separately.
+A follow-up compared that family through the 64-slot limit on 32 new pairs.
+Each of the four settings below was on the frontier in all 400 resamples.
+The previous layout-fitted 16-slot encoder gave MSE 0.5430 (SE 0.0094)
+in 2,995 ms on the same inputs.
+
+| Single-lane slots | Median ms | Product MSE (SE) |
+| ---: | ---: | ---: |
+| 8 | 32.0 | 0.1861 (0.0034) |
+| 16 | 147 | 0.1176 (0.0027) |
+| 32 | 873 | 0.09357 (0.00197) |
+| 64 | 5,480 | 0.08501 (0.00183) |
+
+Moving from 32 to 64 slots lowered MSE by a further 9.2% at 6.3 times
+the encoding latency. A time budget can decide between these settings even
+when both improve accuracy over the earlier encoder.
+
+### Reproducing the timing and accuracy measurements
+
+The first sweep compared 25 configurations at seed `20261210`, after
+exploratory runs at `20261209`. A second sweep reran all 25 and added
+single-lane matching at 8 and 16 slots plus four 64-slot variants. Its
+fresh seed was `20261212`. At 16 × 16, a third sweep compared all 31
+configurations with two further single-lane settings at 32 and 64 slots
+on 32 fresh matrix pairs. The figure uses this sweep for its 16 × 16 panel.
+At 64 slots, every value of the two reserved random digits is used.
+
+Times are medians on an Intel Xeon E5-2680 v4 with Rust 1.100.1. Each
+matrix-pair worker used one thread pinned to a separate physical core. A
+dedicated-core repeat at 64 × 64 reproduced every product error after an
+earlier timing worker shared a core. The table uses the repeat. These
+frontiers apply to the tested encoders, CPU and input distribution.
+
+From this directory, compile the Rust executable and run the second sweep.
+The CSV includes every measured candidate. Rows with `front=true` are the
+estimated nondominated set for that output shape. The PDF draws the best
+observed error within each encoding-time budget. All generated files stay
+under `runs/frontier/`.
+
+```sh
+mkdir -p runs/frontier
+rustc --edition=2024 -O -C target-cpu=native scale_mixture.rs -o /tmp/quartet-frontier
+taskset -c 6 /tmp/quartet-frontier --frontier 256 1 20261212 extended > runs/frontier/extended-1.csv
+taskset -c 1 /tmp/quartet-frontier --frontier 72 4 20261212 extended > runs/frontier/extended-4.csv
+taskset -c 2 /tmp/quartet-frontier --frontier 28 16 20261212 extended > runs/frontier/extended-16.csv
+taskset -c 3 /tmp/quartet-frontier --frontier 12 64 20261212 extended > runs/frontier/extended-64.csv
+taskset -c 4 /tmp/quartet-frontier --frontier 8 256 20261212 extended > runs/frontier/extended-256.csv
+taskset -c 14 /tmp/quartet-frontier --frontier 32 16 20261214 lanes > runs/frontier/lanes-16.csv
+pdflatex -interaction=nonstopmode -halt-on-error -output-directory=runs/frontier frontier_plot.tex
+```
+
+For the first sweep use `full`, seed `20261210`, and 384, 128, 40, 16,
+and 8 pairs in the same shape order. The inexpensive scalar repeat uses
+`--frontier 8192 1 20261211 fixed`. Substitute an available physical core
+for each `taskset` index on another host.
+
+Long runs accept a checkpoint directory after the sweep name. Each recorded
+observation belongs to a matrix pair and a method. An optional zero-based
+`INDEX/COUNT` assigns whole matrix pairs to workers, so competing methods
+for a given pair always run on the same thread. Rerun a worker to resume.
+Pass `report` in place of `INDEX/COUNT` after all workers finish to compute
+the joint frontier. Checkpoints are specific to the executable, seed, shape,
+pair count, and sweep. Use a separate directory when changing machines.
+For example, the final 256 × 256 measurement used these four workers.
+
+```sh
+for i in 0 1 2 3; do
+  taskset -c "$((10+i))" /tmp/quartet-frontier --frontier 8 256 20261212 extended runs/frontier/records "$i/4" &
+done
+wait
+/tmp/quartet-frontier --frontier 8 256 20261212 extended runs/frontier/records report > runs/frontier/extended-256.csv
+```
+
+[Rust benchmark](frontier_evaluation.rs) · [Encoder configurations](frontier.rs)
+
 ## Fitting the right operand after drawing the left
 
 Consider two groups with unit scale and fourteen zero lanes each. The two

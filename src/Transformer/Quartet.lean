@@ -32,6 +32,7 @@ public import Transformer.Quartet.Section3_Codebook
 public import Transformer.Quartet.Section4_Regrouping
 public import Transformer.Quartet.Section4_Coupling
 public import Transformer.Quartet.Section4_Sequential
+public import Transformer.Quartet.Section4_Pivotal
 public import Transformer.Quartet.Section4_FourOverSix
 public import Transformer.Quartet.Section4_Witness
 public import Transformer.Quartet.Section4_Rounding
@@ -94,6 +95,7 @@ each common rotation seed when the operands have independent rounding draws.
 | `Quartet.Section4_Regrouping` | a common permutation preserves every expected backward product and can strictly improve block error |
 | `Quartet.Section4_Coupling` | stratified slot matching preserves block laws and backward means and bounds contraction loss |
 | `Quartet.Section4_Sequential` | conditional word laws, unbiased sequential products, their squared error and an exact adaptive cancellation |
+| `Quartet.Section4_Pivotal` | mean-preserving paired moves, their projected variance bound and scalar cancellation |
 | `Quartet.Section4_FourOverSix` | the two-branch grid choice, unbiased branch by branch |
 | `Quartet.Section4_Witness` | the tensor that catches the bias, and its two scales |
 | `Quartet.Section4_Rounding` | what Four Over Six returns on it, coin by coin |
