@@ -10,7 +10,7 @@ export const attentionNormOrder: Article = {
   lead: "One sweep trains 20,736 versions of Capri-Milli. What changes when we compare a switch across every layout, then look at the same switch in the layouts we chose to keep?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:23:49Z",
+  updatedAt: "2026-12-04T16:29:33Z",
   minutes: 10,
   sections: [
     {
@@ -165,14 +165,14 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
-        "In the final row, peak accuracy rises by 11.64 percentage points at depth 32, 5.65 at depth 64 and 12.59 at depth 128. The same bit comes next under both rankings, and its effect is much larger in the layouts we selected.",
+        "Set the model graph to 32 blocks and look at seed 17. With bit 2 off, mask 13888 peaks at 354 of 4,656 correct answers. Turn it on and mask 13890 gets all 4,656 at step 910. Now set the graph to 64 blocks. For the same seed and the same masks, the peak drops from 1,896 to 636. Both pairs ran on CPU.",
+        "Across the 432 pairs in the final row, 54 reach 100% only with bit 2 on, 25 only with it off, and 9 either way. The mean peak gains at depths 32, 64 and 128 are +11.64, +5.65 and +12.59 percentage points. So bit 2 is next under both rankings, and the individual runs show how varied the effect can be.",
       ],
     },
     {
-      title: "When can the order of choices change?",
+      title: "Which layouts do these averages describe?",
       paragraphs: [
-        "Try a later comparison. Hold projected Q/K normalization on and switch from two separate divisors to one shared divisor. Across the full grid, this changes mean peak accuracy by −0.01 percentage points. Within the layouts with three bits off and bit 8192 on, it changes mean peak accuracy by +2.67 percentage points. Both answers come from the same saved sweep.",
-        "The comparisons use width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. The full-grid ranking describes an average over the tested backgrounds. With earlier choices held fixed, the paired average describes just the layouts still under consideration.",
+        "The comparisons use width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. For bit 2, the full-grid average includes every tested layout. The last row of its table answers the narrower question we face now, with the three residual norms off and the score norm before SSMax.",
         "The queue divided the grid between CPU and GPU, whose rounding differs. In the initial comparisons limited to CPU/CPU pairs, mean peak accuracy fell by 9.89 percentage points for the sum norm, 9.87 for the skip norm and 9.28 for the post-gain norm. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
       ],
       sources: [
