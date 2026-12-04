@@ -9,24 +9,25 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T15:44:16Z",
+  updatedAt: "2026-12-04T15:49:12Z",
   minutes: 6,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The bars rank the bits by the drop in mean peak accuracy across all depths.",
+        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. Toggle the norms in the model graph to see what each one changes in a run at depth 64.",
       ],
-      attentionNormEffects: true,
+      capriMilliGraph: "division",
     },
     {
       title: "What are we adding?",
       paragraphs: [
         "What is 1 divided by 2 modulo 97? Look for something you can double to get a remainder of 1. Try 49. Doubling it gives 98, which leaves 1. The experiment hides half of the 9,312 answers and asks the model to fill them in.",
         "The model gets two tokens, the numerator and the nonzero denominator. In each block, attention takes the incoming state and computes an update. Give that update a depth multiplier, add it to the incoming state, and send the resulting vector to the feed-forward network. The branch that carries the incoming state to the addition is the skip.",
-        "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. The three switches in the graph change one of these operations at a time.",
+        "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. Each switch in the model graph changes one of these operations.",
         "We pair masks by depth, seed and every other setting. Seed fixes the split, starting weights and minibatch order at a given depth. For each run, peak accuracy is the highest held-out accuracy recorded at any evaluation, including step zero. Each bar is the mean of the changes within those pairs, in percentage points.",
       ],
+      attentionNormEffects: true,
       relatedArticle: "modular-division-mod-97",
       sources: [
         { label: "Grid protocol and results", href: protocol },

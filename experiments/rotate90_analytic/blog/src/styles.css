@@ -491,6 +491,30 @@ h1, h2, h3, p, figure { margin: 0; }
   padding: .18rem;
   background: #f1f5ef;
 }
+.milli-division-graph .milli-update { --milli-skip-width: clamp(5rem, 21vw, 8rem); }
+.milli-norm {
+  z-index: 1;
+  border-color: #b5926c;
+  background: #fff9ed;
+  color: #6c4425;
+}
+.milli-norm small { color: inherit; }
+.milli-norm:hover { border-color: #97552b; }
+.milli-norm[aria-pressed="true"] {
+  border-color: #7a4725;
+  background: #7a4725;
+  color: #fff9ed;
+}
+.milli-skip > .milli-norm, .milli-block > .milli-norm { width: 100%; }
+.milli-block > .milli-norm { margin-top: .55rem; }
+.milli-branch > .milli-norm::before, .milli-block > .milli-norm::before {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  height: .55rem;
+  border-left: 1px solid var(--milli-wire);
+  content: "";
+}
 .milli-attention-paths {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

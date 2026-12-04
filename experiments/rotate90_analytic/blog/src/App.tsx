@@ -5,7 +5,7 @@ import type { Article, Topic } from "./articles.ts";
 import { articlesFor, routeToHash } from "./core.ts";
 import type { Filter, Send } from "./core.ts";
 import { AttentionNormEffects } from "./AttentionNormEffects.tsx";
-import { CapriMilliGraph } from "./CapriMilliGraph.tsx";
+import { CapriMilliDivisionGraph, CapriMilliGraph } from "./CapriMilliGraph.tsx";
 import { DivisionProof } from "./DivisionProof.tsx";
 import { DivisionTable, DivisionTrace } from "./DivisionTable.tsx";
 import { MaskGrid } from "./MaskGrid.tsx";
@@ -121,7 +121,8 @@ function Reader({ article, store }: { article: Article; store: Store }) {
             )}
             {section.table && <ReaderTable table={section.table} />}
             {section.maskGrid && <MaskGrid store={store} />}
-            {section.capriMilliGraph && <CapriMilliGraph store={store} />}
+            {section.capriMilliGraph === "division" && <CapriMilliDivisionGraph store={store} />}
+            {section.capriMilliGraph === true && <CapriMilliGraph store={store} />}
             {section.attentionNormEffects && <AttentionNormEffects store={store} />}
             {section.divisionTable && <DivisionTable store={store} />}
             {section.divisionProof && <DivisionProof store={store} />}

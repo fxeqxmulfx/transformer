@@ -61,6 +61,18 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
+  it("toggles the three division norms without changing the depth comparison", () => {
+    const initial = initialState(attentionNorm);
+    const sum = transition(initial, { type: "toggle-division-attention-norm", bit: 4 });
+    const skip = transition(sum, { type: "toggle-division-attention-norm", bit: 32 });
+    const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
+    expect(scaled.divisionAttentionMask).toBe(8038);
+    expect(scaled.attentionNormDepth).toBe("all");
+    expect(transition(scaled, { type: "toggle-division-attention-norm", bit: 4 }).divisionAttentionMask).toBe(8034);
+    const journal = transition(scaled, { type: "show-journal" });
+    expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttentionMask).toBe(7746);
+  });
+
   it("changes the attention norm depth and resets it on a new visit", () => {
     const initial = initialState(attentionNorm);
     expect(initial.attentionNormDepth).toBe("all");

@@ -26,6 +26,7 @@ const comparisonValues = {
 export type ResidualComparisonKind = keyof typeof comparisonValues;
 export type MilliPasses = 1 | 3;
 export type AttentionNormDepth = "all" | SweepDepth;
+export type DivisionAttentionNormBit = 4 | 32 | 256;
 type DepthComparison = "scale" | "beforeScale";
 export interface State {
   readonly route: Route;
@@ -34,6 +35,7 @@ export interface State {
   readonly divisionTraceColumn: number;
   readonly milliPasses: MilliPasses;
   readonly attentionNormDepth: AttentionNormDepth;
+  readonly divisionAttentionMask: number;
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
@@ -50,6 +52,7 @@ export type Message =
   | { type: "set-division-trace-column"; column: number }
   | { type: "set-milli-passes"; passes: MilliPasses }
   | { type: "set-attention-norm-depth"; depth: AttentionNormDepth }
+  | { type: "toggle-division-attention-norm"; bit: DivisionAttentionNormBit }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
@@ -63,6 +66,7 @@ const initialInteractions: Omit<State, "route"> = {
   divisionTraceColumn: 2,
   milliPasses: 3,
   attentionNormDepth: "all",
+  divisionAttentionMask: 7746,
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -123,6 +127,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, milliPasses: message.passes };
     case "set-attention-norm-depth":
       return { ...state, attentionNormDepth: message.depth };
+    case "toggle-division-attention-norm":
+      return { ...state, divisionAttentionMask: state.divisionAttentionMask ^ message.bit };
     case "run-division-proof":
       return { ...state, divisionProofResult: checkDivision97() };
     case "set-comparison-value":
