@@ -19,6 +19,7 @@ const feedForward: readonly Stage[] = [
 ];
 
 const format = new Intl.NumberFormat("en");
+const formatAccuracy = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
 
 function Flow({ stages, label, horizontal = false }: {
   stages: readonly Stage[];
@@ -169,24 +170,36 @@ export function CapriMilliDivisionGraph({ store }: { store: Store }) {
     <figure className="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
       <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
       <div className="milli-division-controls">
-        <div className="milli-pass-controls" role="group" aria-label="Depth in layers">
-          {sweepDepths.map((layers) => (
-            <button key={layers} type="button" aria-pressed={depth === layers}
-              onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
-              {layers} blocks
-            </button>
-          ))}
+        <p className="milli-note" id="milli-depth-accuracy">Mean peak accuracy across three seeds</p>
+        <div className="milli-pass-controls milli-division-depths" role="group" aria-label="Depth in layers"
+          aria-describedby="milli-depth-accuracy">
+          {sweepDepths.map((layers) => {
+            const correct = reportedSeeds.map(seed => results?.[layers]?.[seed]?.[mask]?.[0]);
+            const meanAccuracy = correct.every(count => count !== undefined)
+              ? formatAccuracy.format(correct.reduce((sum, count) => sum + count, 0) / (heldOutCount * correct.length))
+              : "—";
+            return (
+              <button key={layers} type="button" aria-pressed={depth === layers}
+                onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
+                <span>{layers} blocks</span>
+                <strong>{meanAccuracy}</strong>
+              </button>
+            );
+          })}
         </div>
         <div aria-live="polite">
-          <output className="milli-count">Mask {mask} · Peak correct out of {format.format(heldOutCount)}</output>
+          <output className="milli-count">Mask {mask} · {depth} blocks</output>
           {results ? (
             <ul className="milli-division-results" role="list">
               {reportedSeeds.map((seed) => {
                 const run = results[depth]?.[seed]?.[mask];
                 return (
                   <li key={seed}>
-                    <span>Seed {seed}</span>
-                    {run && <strong>{format.format(run[0])}</strong>}
+                    <div className="milli-division-seed">
+                      <span>Seed {seed}</span>
+                      {run && <strong>{formatAccuracy.format(run[0] / heldOutCount)}</strong>}
+                    </div>
+                    {run && <small>{format.format(run[0])} / {format.format(heldOutCount)}</small>}
                     <small>{run
                       ? `${run[2] ? "CPU" : "GPU"} · ${run[1] === null ? "1,000 updates" : `100% at step ${run[1]}`}`
                       : "Result unavailable"}</small>
