@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Capri.YaRN
+public import Transformer.CapriMilli.ScoreNormalization
 public import Transformer.Rotate90.Scale.ProjectedFirstTwelve
 
 /-!

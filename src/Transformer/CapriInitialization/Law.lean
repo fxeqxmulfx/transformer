@@ -68,6 +68,22 @@ theorem attentionFanIn_marginal (i : Coordinate s) :
   rw [attentionFanInLaw, Measure.pi_map_eval]
   simp
 
+/-- Part 2's division initializer gives each table or weight-matrix entry
+variance one divided by its input width. The optional Inkling bias coordinates
+are inactive in the division experiment. SSMax scales and frequency offsets
+are deterministic. See the Capri README, “Attention normalization on division
+modulo 97”. -/
+theorem attentionFanIn_variance (i : Coordinate s) :
+    variance id ((attentionFanInLaw s).map (Function.eval i)) =
+      match i with
+      | .embedding .. | .matrix .. | .ffnUp .. => 1 / (s.width : ℝ)
+      | .ffnDown .. => 1 / (s.projectedWidth : ℝ)
+      | .relativeProjection .. | .distance .. => 1 / 2500
+      | .scoreScale .. | .relativeScale .. | .frequency .. => 0 := by
+  rw [attentionFanIn_marginal]
+  cases i <;> simp [attentionFanInCoordinateLaw, coordinateLaw, Capri.coordinateLaw,
+    variance_id_gaussianReal, variance_dirac]
+
 /-- Apply a common scale only to the three groups read through Capri-Norm. -/
 def normScale (c : ℝ) : Coordinate s → ℝ
   | .embedding .. | .ffnUp .. | .ffnDown .. => c
@@ -133,6 +149,11 @@ example (matrix : Fin 4) :
     (attentionFanInLaw tiny).map (Function.eval (.matrix 0 matrix (0, 0, 0) (0, 0, 0))) =
       gaussianReal 0 (1 / 16) :=
   attentionFanIn_marginal _
+
+example (matrix : Fin 4) :
+    variance id ((attentionFanInLaw tiny).map (Function.eval (.matrix 0 matrix (0, 0, 0) (0, 0, 0)))) =
+      1 / 16 :=
+  attentionFanIn_variance _
 
 example : (attentionFanInLaw tiny).map (Function.eval (.scoreScale 0 0)) = Measure.dirac 1 :=
   attentionFanIn_marginal _

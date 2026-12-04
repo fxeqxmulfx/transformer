@@ -3,7 +3,8 @@ import protocol from "../../../capri/README.md?url&no-inline";
 import cpuForward from "../../../capri/src/engine/milli_division/cpu/reference.rs?url&no-inline";
 import summary from "../../../capri/examples/milli_division_summary.rs?url&no-inline";
 import capriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
-import rmsNormScale from "../../../../src/Transformer/Rotate90/CapriMicro/EmbeddingScale.lean?url&no-inline";
+import scoreNormalization from "../../../../src/Transformer/CapriMilli/ScoreNormalization.lean?url&no-inline";
+import initializationLaw from "../../../../src/Transformer/CapriInitialization/Law.lean?url&no-inline";
 
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
@@ -11,7 +12,7 @@ export const attentionNormOrder: Article = {
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T17:53:00Z",
+  updatedAt: "2026-12-04T17:57:28Z",
   minutes: 14,
   sections: [
     {
@@ -159,7 +160,7 @@ export const attentionNormOrder: Article = {
         "Capri-Milli uses d = 32 and score ε = 0.00001. We can therefore remove the division by √d and use score ε = 0.00032. In exact arithmetic the normalized scores are identical, so the learned SSMax multiplier and softmax give the same attention weights. The rearrangement can change floating-point rounding.",
       ],
       sources: [
-        { label: "Lean: the RMSNorm scaling identity (rmsNorm_mul)", href: rmsNormScale },
+        { label: "Lean: equality of score RMSNorm and SSMax weights", href: scoreNormalization },
         { label: "Scalar reference for score RMSNorm before SSMax", href: cpuForward },
       ],
     },
@@ -268,9 +269,11 @@ export const attentionNormOrder: Article = {
       title: "Which layouts do these averages describe?",
       paragraphs: [
         "The original grid uses width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. For bit 2, its full-grid average includes every tested layout. The last row of its table holds the three residual norms off and the score norm before SSMax. The longer runs hold the rest of mask 12290 fixed for each comparison.",
+        "All division runs use the fan-in extension of Capri-Initialization. A matrix entry has variance 1/fan-in, where fan-in is the number of inputs to one output. He initialization uses 2/fan-in. The tied table uses 1/D based on its row width D. Up and the Q, K, V and output projections also use 1/D, and Down uses 1/H for FFN width H. Here D and H are both 32, so all of these Gaussian entries have variance 1/32.",
         "The queue divided the grid between CPU and GPU, whose rounding differs. In the initial comparisons limited to CPU/CPU pairs, mean peak accuracy fell by 9.89 percentage points for the sum norm, 9.87 for the skip norm and 9.28 for the post-gain norm. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
       ],
       sources: [
+        { label: "Lean: Capri-Initialization and the division coordinate variances", href: initializationLaw },
         { label: "Rust program for recomputing the paired comparisons", href: summary },
       ],
     },
