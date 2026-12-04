@@ -1,6 +1,6 @@
 module
 
-public import Transformer.CapriInitialization.Law
+public import Transformer.CapriInitialization.V1
 public import Transformer.CapriMilli.ScoreNormalization
 
 /-!
@@ -27,7 +27,7 @@ variable {s : Shape} {document : ℕ+}
 projections have variance `1/d`, and Down has variance `1/H`. The head
 gain starts at one and the log-frequency offset starts at zero. -/
 noncomputable abbrev initializationLaw (shape : Shape) :=
-  CapriInitialization.attentionFanInLaw shape
+  CapriInitialization.V1.initializationLaw shape
 
 /-- The same normalized row serves token lookup and the classifier. -/
 noncomputable def embeddingRow (w : Weights s) (token : Token s) : Row s ℝ :=

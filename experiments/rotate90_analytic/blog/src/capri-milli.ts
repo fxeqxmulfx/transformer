@@ -2,6 +2,7 @@ import type { Article } from "./articles.ts";
 import protocol from "../../../capri/README.md?url&no-inline";
 import leanModel from "../../../../src/Transformer/CapriMilli.lean?url&no-inline";
 import leanV1 from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
+import leanInit from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
 import forwardBounds from "../../../../src/Transformer/CapriMilli/V1/ForwardBounds.lean?url&no-inline";
 import rmsBackward from "../../../../src/Transformer/CapriMilli/V1/RMSBackward.lean?url&no-inline";
 import backwardBounds from "../../../../src/Transformer/CapriMilli/V1/BackwardBounds.lean?url&no-inline";
@@ -13,14 +14,14 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-04T19:51:24Z",
+  updatedAt: "2026-12-04T19:59:27Z",
   minutes: 10,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
-        "Capri-Initialization draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
+        "Capri-Initialization v1 draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
       ],
       sources: [
         { label: "The SiLU example and division results", href: "#/notes/capri-milli-relu-to-silu" },
@@ -40,13 +41,31 @@ export const capriMilli: Article = {
         "Suppose one token projects to a query (3, 4) and a key (0, 2) in one head. Their lengths are 5 and 2. Take the mean of the four squared coordinates, add a small constant and take the square root. Divide both vectors by that number, about 2.69, and the query remains two and a half times as long as the key.",
         "LeRoPE rotates those vectors before we take the dot products. A head has d / head_count coordinates. For one query, collect its raw dot products with the visible keys into a row. Apply RMSNorm to that row, then multiply by the learned head gain and the natural log of the visible key count before softmax.",
         "The attention weights mix the values. RMSNorm after the output projection controls the size of that write before the depth gain γ scales it. The feed-forward branch reads the sum of the attention write and the skip, then makes its own scaled write. The two skip lines show which state each write is added to.",
-        "For an example of the initializer, take a residual width of 32 and a feed-forward width of 64. Each independent Gaussian draw for the table, Up and the four attention projections has variance 1/32. Each Down entry has variance 1/64. The SSMax head gains start at 1 and the LeRoPE log-frequency offsets at 0.",
       ],
       sources: [
         { label: "Capri-Norm and mask 675", href: "#/notes/normalization-order-and-residual-scaling-matter" },
-        { label: "Capri-Initialization and the √2 factor", href: "#/notes/capri-norm-embedding-scale" },
         { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
         { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
+      ],
+    },
+    {
+      title: "How do the parameters start?",
+      paragraphs: [
+        "Imagine a model with residual width 32 and feed-forward width 64. The output projection combines the full 32-channel row, even when it receives values from several heads. Down combines 64 inputs, so it starts with smaller weight variance.",
+        "Capri-Initialization v1 draws the matrix and table entries independently from centered Gaussians. The second entry in N(0, v) below is the variance v. Every SSMax head starts at gain 1. Every LeRoPE log-frequency offset starts at 0, so the model begins with the base rotary frequencies.",
+      ],
+      table: {
+        caption: "The parameter law used by Capri-Milli v1.",
+        headings: ["Parameters", "Initial law at widths d and H", "Example with d = 32 and H = 64"],
+        rows: [
+          ["Tied table, Up, Q, K, V and output", "N(0, 1/d)", "N(0, 1/32)"],
+          ["Down", "N(0, 1/H)", "N(0, 1/64)"],
+          ["SSMax head gains", "1", "1"],
+          ["LeRoPE log-frequency offsets", "0", "0"],
+        ],
+      },
+      sources: [
+        { label: "Capri-Initialization v1 in Lean", href: leanInit },
       ],
     },
     {

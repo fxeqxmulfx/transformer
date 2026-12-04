@@ -1,6 +1,7 @@
 module
 
 public import Transformer.CapriInitialization.Rescaling
+public import Transformer.CapriInitialization.V1
 
 /-!
 # Capri-Initialization
