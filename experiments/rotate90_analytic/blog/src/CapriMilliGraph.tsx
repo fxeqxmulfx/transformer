@@ -12,7 +12,7 @@ const attention: readonly Stage[] = [
   ["1D LeRoPE", "Rotate Q and K with learned frequencies"],
   ["Causal dot products", "Divide by √(d / head_count)"],
   ["Score RMSNorm", "Across the visible keys"],
-  ["SSMax → softmax", "Scale by the head gain and log of the visible key count"],
+  ["SSMax", "Scale by the head gain and log of the visible key count, then softmax"],
 ];
 
 const format = new Intl.NumberFormat("en");
@@ -147,7 +147,7 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
           <h4 id="milli-ffn-heading">2. Feed-forward with Capri-Norm</h4>
           <Flow stages={[
             [`Up → ${division ? "ReLU" : "SiLU"} → RMSNorm`],
-            ["Down → RMSNorm"],
+            ["Down → RMSNorm", division ? undefined : "Scale the FFN write by γ"],
           ]} label="Feed-forward operators in order" />
         </div>
         <div className="milli-skip"><span>Skip <i>y</i></span></div>

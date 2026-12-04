@@ -206,8 +206,8 @@ require their original build.
 ## Capri-Milli ablations
 
 When do Q/K normalization, SSMax, learned rotary bands, full YaRN and
-middle-layer replay change the answer? The Rust model follows
-[`Transformer.CapriMilli`](../../src/Transformer/CapriMilli.lean).
+middle-layer replay change the answer? The retrieval and replay prototype
+follows [`Transformer.CapriMilli`](../../src/Transformer/CapriMilli.lean).
 It uses the normalized tied table, RMSNorm after ReLU and after Down,
 and the fan-in initializer for the table and both FFN projections.
 Every middle replay adds the previous pass's raw residual at the same
@@ -660,9 +660,10 @@ two-channel example `(-1, 1)`, the slope of the first normalized output
 with respect to the first input is approximately 0.116 for SiLU and zero
 for ReLU with epsilon 10⁻⁵.
 
-Both arms used the same initialization per seed, width 32, depth 32,
-attention mask 12290, data split and batches. The CUDA runs used the
-RTX 5070 Ti and the division grid's ten-update warmup to a rate of 0.01.
+Both arms used the same initialization per seed, residual and FFN widths
+of 32, 32 blocks, one head, one middle pass, attention mask 12290, data
+split and batches. The CUDA runs used the RTX 5070 Ti and the division
+grid's ten-update warmup to a rate of 0.01.
 Held-out scoring ran every ten updates and stopped at a perfect score
 or at 1,000 updates.
 
