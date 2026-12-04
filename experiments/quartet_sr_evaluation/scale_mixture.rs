@@ -2,6 +2,8 @@
 mod codebook;
 mod codebook_evaluation;
 mod mixture_grid;
+mod regroup;
+mod regroup_evaluation;
 use mixture_grid::{FP4, Grids, WEIGHTS};
 use std::array;
 use std::f64::consts::TAU;
@@ -207,6 +209,10 @@ fn dot(x: &[f64; N], y: &[f64; N]) -> f64 {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--regroup") {
+        regroup_evaluation::run();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--codebook") {
         codebook_evaluation::run();
         return;

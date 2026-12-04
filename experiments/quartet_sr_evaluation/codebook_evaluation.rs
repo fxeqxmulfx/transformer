@@ -33,6 +33,7 @@ fn at_cap(
     coins: &[f64; G],
     maximum: f64,
     cap: f64,
+    refine_bound: bool,
     diag: &mut Diagnostics,
 ) -> Candidate {
     let t = maximum / (6. * cap);
@@ -45,7 +46,7 @@ fn at_cap(
     };
     for (g, group) in y.chunks_exact(16).enumerate() {
         let raw = array::from_fn(|j| group[j] / maximum * (6. * cap));
-        match codebook::solve(&raw, &grids.scales, cap == 256.) {
+        match codebook::solve(&raw, &grids.scales, refine_bound) {
             Some(plan) => {
                 out.estimate.mse += plan.coordinate_mse * t * t / G as f64;
                 out.lower_bound += plan.lower_bound * t * t / G as f64;
@@ -94,8 +95,8 @@ fn operand(grids: &Grids, y: &[f64; N], coins: &[f64; G], diag: &mut Diagnostics
     if maximum == 0. {
         return [eden, previous, Estimate::default()];
     }
-    let a = at_cap(grids, y, coins, maximum, CAPS[0], diag);
-    let b = at_cap(grids, y, coins, maximum, CAPS[1], diag);
+    let a = at_cap(grids, y, coins, maximum, CAPS[0], false, diag);
+    let b = at_cap(grids, y, coins, maximum, CAPS[1], true, diag);
     let mut bound = a.lower_bound.min(b.lower_bound);
     let mut free_bounds: [f64; G] = array::from_fn(|g| a.free_bounds[g].max(b.free_bounds[g]));
     let mut best = if a.estimate.mse <= b.estimate.mse {
@@ -105,7 +106,7 @@ fn operand(grids: &Grids, y: &[f64; N], coins: &[f64; G], diag: &mut Diagnostics
     };
     diag.two_cap_mse += best.estimate.mse / 2.;
     for &cap in &CAPS[2..] {
-        let candidate = at_cap(grids, y, coins, maximum, cap, diag);
+        let candidate = at_cap(grids, y, coins, maximum, cap, false, diag);
         bound = bound.min(candidate.lower_bound);
         for g in 0..G {
             free_bounds[g] = free_bounds[g].max(candidate.free_bounds[g]);
@@ -128,6 +129,34 @@ fn operand(grids: &Grids, y: &[f64; N], coins: &[f64; G], diag: &mut Diagnostics
     };
     diag.max_gap = diag.max_gap.max((chosen.mse - bound).abs());
     [eden, previous, chosen]
+}
+
+/// Select one full-codebook tensor scale across all rows of this operand.
+pub(super) fn matrix_rows(
+    grids: &Grids,
+    rows: &[[f64; N]],
+    coins: &[[f64; G]],
+    maximum: f64,
+) -> Vec<Estimate> {
+    if maximum == 0. {
+        return rows.iter().map(|_| Estimate::default()).collect();
+    }
+    let mut best_loss = f64::INFINITY;
+    let mut best = Vec::new();
+    let mut diag = Diagnostics::default();
+    for cap in CAPS {
+        let candidates: Vec<_> = rows
+            .iter()
+            .zip(coins)
+            .map(|(row, u)| at_cap(grids, row, u, maximum, cap, false, &mut diag).estimate)
+            .collect();
+        let loss = candidates.iter().map(|e| e.mse).sum();
+        if loss < best_loss {
+            best_loss = loss;
+            best = candidates;
+        }
+    }
+    best
 }
 
 fn score(grids: &Grids, c: &Case) -> Scores {

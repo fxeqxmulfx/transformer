@@ -29,6 +29,7 @@ public import Transformer.Quartet.Section3_EdenProjection
 public import Transformer.Quartet.Section3_GroupSR
 public import Transformer.Quartet.Section3_ScaleMixtureGemm
 public import Transformer.Quartet.Section3_Codebook
+public import Transformer.Quartet.Section4_Regrouping
 public import Transformer.Quartet.Section4_FourOverSix
 public import Transformer.Quartet.Section4_Witness
 public import Transformer.Quartet.Section4_Rounding
@@ -88,6 +89,7 @@ each common rotation seed when the operands have independent rounding draws.
 | `Quartet.Section3_ScaleMixture` | the mean and squared error of a draw from two NVFP4 scales |
 | `Quartet.Section3_ScaleMixtureGemm` | coverage by the upward-scale fallback and exact backward products for covering scale pairs |
 | `Quartet.Section3_Codebook` | unbiased finite block distributions, squared-error lower bounds, optimality and backward products |
+| `Quartet.Section4_Regrouping` | a common permutation preserves every expected backward product and can strictly improve block error |
 | `Quartet.Section4_FourOverSix` | the two-branch grid choice, unbiased branch by branch |
 | `Quartet.Section4_Witness` | the tensor that catches the bias, and its two scales |
 | `Quartet.Section4_Rounding` | what Four Over Six returns on it, coin by coin |

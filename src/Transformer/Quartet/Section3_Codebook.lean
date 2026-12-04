@@ -150,6 +150,14 @@ theorem optimal_of_sphere {S : Set Block} {p : Fin n → ℝ}
   rw [← Finset.sum_mul, h.2.1, one_mul] at hit
   linarith [sphere_lower_bound hq hw hr]
 
+/-- Independent draws give the product of the input coordinates in expectation (§4). -/
+theorem Represents.product_mean {m : ℕ} {p : Fin n → ℝ} {q : Fin m → ℝ}
+    {v : Fin n → Block} {w : Fin m → Block} {x z : Block}
+    (hx : Represents p v x) (hz : Represents q w z) (j : Fin 16) :
+    (∑ a, ∑ b, (p a * q b) * (v a j * w b j)) = x j * z j := by
+  rw [← hx.2.2 j, ← hz.2.2 j, Finset.sum_mul_sum]
+  exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
+
 /-- With independent operand draws, each product in the §4 backward GEMM
 has its exact mean whenever both finite laws reproduce the rotated inputs.
 The two operands share the fixed RHT seed. -/
@@ -162,9 +170,8 @@ theorem backward_dot {m k : ℕ} (ε : Fin (2 ^ k) → Fin 16 → Bool)
     (∑ i, ∑ j, ∑ a, ∑ b, (p i a * q i b) * (v i a j * w i b j)) =
       ∑ i, ∑ j, x i j * z i j := by
   rw [← sum_rht_mul_rht ε x z]
-  refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
-  rw [← (hx i).2.2 j, ← (hz i).2.2 j, Finset.sum_mul_sum]
-  exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
+  exact Finset.sum_congr rfl fun i _ =>
+    Finset.sum_congr rfl fun j _ => (hx i).product_mean (hz i) j
 
 /-- The constant word with scale 1 and FP4 code 1 realizes the probability,
 sphere and codebook hypotheses at zero radius for both laws. -/

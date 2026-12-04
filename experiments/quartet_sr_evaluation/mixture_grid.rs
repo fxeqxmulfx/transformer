@@ -48,7 +48,7 @@ impl Cell {
         if negative { -magnitude } else { magnitude }
     }
 
-    fn mse(self, x: f64) -> f64 {
+    pub(super) fn mse(self, x: f64) -> f64 {
         (x - self.lower.mean) * (self.upper.mean - x)
             + (1. - self.probability) * self.lower.variance
             + self.probability * self.upper.variance

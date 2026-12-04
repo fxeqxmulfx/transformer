@@ -4,6 +4,97 @@ Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
 original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
 
+## Choosing which coordinates share a scale
+
+Suppose one block contains sixteen ones and another contains sixteen copies
+of `5/4`. Both are exactly representable at tensor scale 1, with FP4 code 1
+and respective FP8 group scales 1 and `5/4`. Now exchange the first entries
+of the two blocks. In either mixed block, even the best real group scale
+and signed FP4 codes incur squared error of at least `1/400` on a pair of
+lanes containing 1 and `5/4`. Every draw pays this cost. Undo the exchange
+and the error is zero. Lean checks the bound for all FP4 directions and for
+randomized encodings. [Layout separation proof](../../src/Transformer/Quartet/Section4_Regrouping.lean)
+
+For a backward product `A Bᵀ`, apply the same permutation to the contraction
+coordinates of **every row on both sides** after the common Hadamard rotation.
+Each output still pairs the same entries and sums the same products. Choose
+the permutation using the unrounded operands. With independent operand
+rounding, every product entry has the correct expectation conditional on
+those inputs, the fixed rotation and the chosen layout. The earlier
+fixed-group lower bound applies to the groups that produced it. Moving
+coordinates between groups changes which values have to share a scale.
+[Matrix expectation proof](../../src/Transformer/Quartet/Section4_Regrouping.lean)
+
+### Measuring a shared permutation
+
+Each trial draws two independent Gaussian matrices with 128 contraction
+coordinates. The rows are sampled in already rotated coordinates, as in the
+fixed-layout evaluation. Every row on a side uses the same tensor scale.
+Coordinate MSE averages the conditional expected rounding loss over both
+operands. Product MSE compares the sampled matrix with its full-precision
+product and averages over all entries. The independent sampling unit for
+standard errors is a whole matrix pair.
+
+| Output shape | Matrix pairs | Fixed → regrouped coordinate MSE | Fixed → regrouped product MSE | Paired product MSE reduction (SE) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 1 | 8,192 | 0.010077 → 0.006111 | 2.651 → 1.955 | 0.697 (0.054) |
+| 4 × 4 | 1,024 | 0.010140 → 0.008550 | 2.599 → 2.250 | 0.349 (0.039) |
+| 16 × 16 | 256 | 0.010180 → 0.009838 | 2.625 → 2.553 | 0.072 (0.020) |
+
+Both columns compare the same unbiased whole-block encoder. Sharing the
+permutation across more rows reduced its advantage on these Gaussian inputs.
+The fitted order won the coordinate-MSE comparison in all 9,472 trials.
+
+| Output shape | Original MS-EDEN product MSE | MS-EDEN with the fitted order | Unbiased single-scale SR with the fitted order |
+| --- | ---: | ---: | ---: |
+| 1 × 1 | 2.430 | 1.816 | 2.975 |
+| 4 × 4 | 2.359 | 2.071 | 3.697 |
+| 16 × 16 | 2.408 | 2.342 | 4.590 |
+
+Applying the same fitted order to MS-EDEN also reduced its product MSE,
+and that control had the lowest measured product MSE at every size. The
+guarantee for the whole-block repair comes from reproducing the mean of
+every regrouped block. Under MS-EDEN, all outputs at a fixed rotation and
+layout lie along the chosen FP4 direction within each group. The expected
+block can reproduce the input only if the two directions align. Replacing
+the whole-block solve by single-scale SR retains exact means but increased
+product MSE in all three comparisons against the fixed whole-block repair.
+
+Sorting and gathering columns, fitting group scales, and evaluating two
+layouts all add encoder work. These CPU measurements cover rounding error.
+Training loss and packed GPU throughput remain unmeasured.
+
+### Fitting and reproducing the layout
+
+The search uses ordinary unbiased FP4 rounding to score candidate swaps.
+At tensor scale `T = max|operand|/(6·128)`, try every covering positive
+E4M3 scale for each row and group. For a value between dequantized
+neighbors `a ≤ x ≤ b`, its squared error in expectation is `(x−a)(b−x)`.
+Add this cost across rows on both sides. An infeasible assignment has
+infinite cost.
+
+Start once with the identity order and once with columns sorted by their
+total squared magnitude. At the current scales, score all swaps between
+groups, accept disjoint improving swaps in descending order of improvement,
+and refit the scales. Stop when the score ceases to decrease or after twelve
+sweeps. Keep the layout with the smaller score. Evaluate both that layout
+and the original order with the 14 tensor-scale candidates of the full
+codebook encoder below, choosing one tensor scale per operand. Use the
+order with lower aggregate conditional coordinate MSE. This last comparison
+includes the original order, so trying a layout can only improve or tie
+that objective in exact arithmetic. Product MSE is measured separately.
+[Layout search](regroup.rs) and [paired evaluation](regroup_evaluation.rs)
+
+Run from this directory. The arguments are the independent trial count,
+rows per side, worker count, and input seed.
+
+```sh
+rustc --edition=2024 -O -C target-cpu=native scale_mixture.rs -o /tmp/quartet-regroup
+/tmp/quartet-regroup --regroup 8192 1 7 20261205
+/tmp/quartet-regroup --regroup 1024 4 4 20261205
+/tmp/quartet-regroup --regroup 256 16 3 20261205
+```
+
 ## Sampling a whole NVFP4 group
 
 Can the best unbiased rounding of a block require three different scales?
