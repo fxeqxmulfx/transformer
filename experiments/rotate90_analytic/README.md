@@ -1828,6 +1828,168 @@ wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` an
 budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
 `wsd:U/100:U/2` and `wsd:U/100:U/5`.
 
+#### Four-block Capri Micro v1 on the RTX 5070 Ti
+
+Can a change in AdamW recover the same modular-division capacity for SiLU and ReLU?
+At 3,600 weights, both activations learned every quotient on seed 17. With the
+settings selected for each, neither repeated on seeds 31, 47 and 71. This measures
+attainable performance and its sensitivity to initialization, split and minibatch
+order. One seed controls all three.
+
+The v1 controls share mask 675, the tied normalized embedding, ten minibatch
+updates per epoch, and Capri Initialization v1. Embedding and Up entries have
+variance `1/W`, Down entries `1/H`. For each seed the two gates start from
+identical weights. A solve requires correct argmax on all 9,312 ordered pairs
+with nonzero divisor. We evaluate the 4,656 held-out pairs every epoch and
+the 4,656 training pairs whenever held-out accuracy reaches 100%. The timer
+includes evaluation and excludes engine setup and weight initialization.
+Four Over Six has a tensor-wide scale, so its exhaustive score refers to
+the recorded split order in batches of up to 512.
+
+**Historical reproduction.** On the original ReLU/He recipe, W16/D4/H16
+first repeated the archived perfect held-out score at epoch 152 on seed 17.
+It still missed two training equations then and first solved all 9,312 at
+epoch 165. W16/D8/H16 repeated epoch 40 and solved the whole table at that
+same epoch, using 5,648 weights. Nsight Systems on a three-epoch W16/D4
+trace attributed 75.6% of GPU kernel time to the two SGEMM kernels. The
+optional narrow GEMM accumulates in the same order and rounds BF16 operands
+in registers. It eliminated 1,260 separate rounding launches in the trace.
+Five paired runs to epoch 152 produced identical held-out counts at every
+epoch. Median elapsed time fell from 1.02 s to 0.75 s (1.36×).
+
+**Optimizer comparison.** Each gate received the same 17 schedules and seed
+set (11, 17, 23), for 51 runs per gate. Twelve trials cross two schedules,
+three learning rates and two decays over 200 epochs. Five more include
+smaller rates and 400–800 epochs. Both gates reached perfect held-out
+accuracy twice. The fastest settings were then evaluated on the full table.
+
+| Gate at W16/D4/H16 | Peak LR | Weight decay | Warmup / final cosine, updates | Epoch budget | Seed 17, first full epoch | Other five seeds solved |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| SiLU | 0.10 | 0.01 | 20 / 500 | 200 | 195 (0.92 s) | 0 |
+| ReLU | 0.02 | 0.03 | 40 / 1,000 | 400 | 381 (1.78 s) | 0 |
+
+**Capacity at four blocks.** Width and FFN width are equal in the table.
+W16 uses the gate-specific settings above. W24–W64 use the same 100-epoch
+cosine, ten warmup updates, peak LR 0.1 and weight decay 0.03. Entries
+count full-table solves over seeds 11, 17, 23, 31, 47 and 71. The fastest
+time is conditional on success and includes the final full-table check.
+
+| Width | Weights | SiLU solves / 6 | ReLU solves / 6 | Fastest SiLU full epoch | Fastest SiLU time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 3,600 | 1 | 1 | 195 | 0.92 s |
+| 24 | 6,936 | 2 | 0 | 73 | 0.34 s |
+| 32 | 11,296 | 4 | 2 | 59 | 0.28 s |
+| 64 | 38,976 | 4 | 5 | 27 | 0.14 s |
+
+All five four-block shapes below 3,600 weights supported by this trainer
+were tested on three seeds and three schedules, including an 800-epoch
+cosine. None of the 45 SiLU runs solved. W16/H8 came closest at 4,631
+of 4,656 held-out equations. This establishes the smallest observed solver
+in this search. A longer run or a different optimizer could move that boundary.
+
+A W64 SiLU trial with peak LR 0.05, decay 0.01, ten warmup updates and a
+final 500-update cosine solved all three search seeds within 100 epochs.
+It solved four of six additional seeds (31, 47, 71, 101, 137, 181).
+An alternate 150-epoch cosine that also solved the first three solved only
+two of those six.
+
+Across the 14 dense shape/gate settings in `full` and the 24 matched
+Quartet settings in `final`, the fastest mean time per attempt was
+about 0.31 s for both W64 dense gates, including runs that exhausted the
+budget. At that time ReLU solved five of six, SiLU four of six. The
+difference in mean time (under 0.002 s) is below the per-run CSV timer
+resolution of 0.01 s. The best individual SiLU run and the highest
+success count therefore answer different questions.
+
+**Quartet training.** All rows below use SiLU and the same six seeds and
+width-specific optimizers as the capacity table. `eden` implements Quartet II
+Algorithm 1 (MS-EDEN), `lane` uses independent stochastic rounding between
+covering NVFP4 neighbors, and `pivot` uses the sequential, Gram-guided
+repair. We apply a shared signed Hadamard transform to both operands
+along the contraction axis, reuse its signs in every 128-value panel of
+the product and zero-pad incomplete panels. The Four Over Six option
+chooses a scale per 16 values by forward reconstruction error, retains
+both decoded factors, and re-quantizes them for the two backward products.
+The original control follows Algorithm 1 with stochastic final scales,
+including subnormals. For an exact RTN midpoint it takes the smaller
+signed code, matching the scalar reference. Appendix A also describes a
+hardware underflow shortcut. GPU timings include software decoding and FP32
+summation. The master weights, AdamW, normalization and gates use FP32.
+Native FP4 Tensor Core throughput and packed memory savings require a
+separate hardware measurement. [Quartet II, §§3–5 and Appendix A](https://arxiv.org/abs/2601.22813) · [Backward rounding repairs](../quartet_sr_evaluation/README.md)
+
+| Forward | Backward | W16 solves / 6 | W24 | W32 | W64 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| BF16 | Original MS-EDEN | 1 | 2 | 2 | 2 |
+| BF16 | Independent lane repair | 0 | 0 | 1 | 4 |
+| BF16 | Pivot repair | 0 | 1 | 1 | 1 |
+| Four Over Six | Original MS-EDEN | 0 | 0 | 0 | 2 |
+| Four Over Six | Independent lane repair | 0 | 0 | 0 | 0 |
+| Four Over Six | Pivot repair | 0 | 0 | 0 | 0 |
+
+With BF16 forward, MS-EDEN solved W16 on seed 71 at epoch 187 (1.25 s).
+With Four Over Six forward, its two W64 solves took 40 and 53 epochs
+(0.39 and 0.52 s). An earlier pilot randomized each 128-value panel
+separately and produced a W16 pivot solve. The shared-rotation repetition
+peaked at 4,651 of 4,656 held-out pairs there.
+
+Giving the full Four Over Six models 200 epochs changed which runs solved.
+On W64/H64, seeds 11, 17 and 23, a cosine after 20 warmup updates
+(LR 0.05, decay 0.03) gave MS-EDEN 3/3 solves at epochs 78, 146 and
+100. The same run on six additional seeds solved 2/6, at epochs 123 and
+45. At the same setting the lane repair solved 2/3 and the pivot repair
+1/3. Switching to a 1,000-update final cosine (LR 0.08, decay 0.01) gave
+2/3 for each method. The pivot's fastest solve there took 3.12 s at epoch
+77. W128/H128, with 143,488 weights, solved only once across both
+schedules and all three methods. Increasing capacity alone did not
+reliably improve training.
+
+**How much width does the quantized model need?** Keeping original MS-EDEN
+and the 200-epoch cosine fixed, we ran every supported four-block residual/FFN
+shape through 19,488 weights on seeds 11, 17 and 23. Only three of the
+26 shapes solved. With 14,616 weights, W24/H64 was the smallest, solving at
+epochs 144 and 154 (1.47 and 1.59 s). W64/H24 solved once at epoch 145.
+W32/H64 solved all three and then five of six additional seeds. Its one
+miss, seed 31, reached 4,655 of 4,656 held-out quotients. Starting at W32/H32,
+the three search seeds all missed. Raising only H to 64 solved three.
+Raising only W to 64 solved one.
+
+At W32/H64 the three encoders used the same initialization, optimizer,
+order of equations and forward quantizer. Mean time includes attempts that
+ran to the 200-epoch cap.
+
+| Backward encoder | Search seeds solved / 3 | Additional seeds solved / 6 | Mean seconds per attempt | Seconds for successful runs |
+| --- | ---: | ---: | ---: | ---: |
+| Original MS-EDEN | 3 | 5 | 1.51 | 0.82–1.80 |
+| Independent lane repair | 2 | 3 | 1.78 | 1.21–1.91 |
+| Pivot repair | 3 | 2 | 6.61 | 4.60–7.41 |
+
+**Lean bounds.** The v1 formalization covers real arithmetic at any
+checkpoint. If the residual gain is `g = 1/√(2D)`, each normalized write
+moves the hidden norm by at most `g√W`. Each logit has magnitude at most
+`W(2+Dg)`, about 54.63 at W16/D4. Along the realized forward trajectory,
+let `Kᵢ` be the product of the local branch Jacobian norm bounds. The
+cotangent norm lies between its incoming norm times `∏ max(0,1−gKᵢ)`
+and its incoming norm times `∏ (1+gKᵢ)`. Signed directional bounds cover
+all trainable weights, including both appearances of the tied embedding.
+At the zero checkpoint all first-order logit weight derivatives vanish.
+Quantized training curves above are empirical. [Forward and initialization](../../src/Transformer/Rotate90/CapriMicro/V1.lean) · [Stack adjoint](../../src/Transformer/Rotate90/CapriMicro/V1Stack.lean) · [Weight derivatives](../../src/Transformer/Rotate90/CapriMicro/V1LogitGradient.lean)
+
+Run in this directory with a checkout containing the grokking commit pinned
+by `build.rs`. The sweep records raw curves and both first-perfect epochs.
+`all` runs the accuracy and timing experiments. `profile` records a fresh
+pair of Nsight traces. Individual stages are listed in the script.
+
+```sh
+export GROKKING_SOURCE=/path/to/grokking
+cargo build --release --locked
+./micro-v1-sweep.sh all runs/micro-v1
+./micro-v1-sweep.sh profile runs/micro-v1
+cargo test --release --locked
+cargo test --release --locked engine::quartet::tests -- --ignored --test-threads=1
+cargo test --release --locked gpu_projected_ffn_matches_scalar_forward_and_gradients -- --ignored
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

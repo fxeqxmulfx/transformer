@@ -150,7 +150,7 @@ impl ProjectedStack {
     pub(super) fn forward(&self, gpu: &Engine, rows: usize) -> Result<&F> {
         let (width, hidden) = (self.width, self.hidden);
         let mut state = &gpu.raw;
-        for block in &self.layers {
+        for (layer, block) in self.layers.iter().enumerate() {
             if let Some(normalized) = &block.normalized {
                 gpu.rms(normalized, state.ptr(), rows)?;
             }
@@ -159,7 +159,8 @@ impl ProjectedStack {
             } else {
                 state
             };
-            gpu.forward_mm(
+            gpu.linear(
+                2 * layer,
                 block.pre.ptr(),
                 self.ffn_input(block, state).ptr(),
                 gpu.params.at(block.up).unwrap(),
@@ -192,7 +193,8 @@ impl ProjectedStack {
             } else {
                 &block.activated
             };
-            gpu.forward_mm(
+            gpu.linear(
+                2 * layer + 1,
                 block.down_output.as_ref().unwrap_or(&self.write).ptr(),
                 down_input.ptr(),
                 gpu.params.at(block.down).unwrap(),
@@ -246,18 +248,25 @@ impl ProjectedStack {
                 .normalized_activation
                 .as_ref()
                 .unwrap_or(&block.activated);
-            gpu.mm(
+            gpu.backward_mm(
                 gpu.gradients.at(block.down).unwrap(),
-                gpu.transpose(down_input.ptr(), rows, hidden)?,
+                gpu.transpose(
+                    gpu.saved_left(2 * layer + 1, down_input.ptr()),
+                    rows,
+                    hidden,
+                )?,
                 self.write_grad.ptr(),
                 hidden,
                 width,
                 rows,
             )?;
-            gpu.mm(
+            gpu.backward_mm(
                 self.hidden_grad.ptr(),
                 self.write_grad.ptr(),
-                gpu.transpose(gpu.params.at(block.down).unwrap(), hidden, width)?,
+                gpu.saved_right(
+                    2 * layer + 1,
+                    gpu.transpose(gpu.params.at(block.down).unwrap(), hidden, width)?,
+                ),
                 rows,
                 hidden,
                 width,
@@ -271,10 +280,14 @@ impl ProjectedStack {
                     hidden,
                 )?;
             }
-            // The positive entries of the saved ReLU output identify the active coordinates.
+            // SiLU needs the preactivation. Micro v1 uses mask 675 (raw Up output).
             gpu.activate::<true>(
                 &self.hidden_grad,
-                &block.activated,
+                if gpu.micro_silu {
+                    &block.pre
+                } else {
+                    &block.activated
+                },
                 &self.hidden_grad,
                 rows * hidden,
             )?;
@@ -287,18 +300,25 @@ impl ProjectedStack {
                     hidden,
                 )?;
             }
-            gpu.mm(
+            gpu.backward_mm(
                 gpu.gradients.at(block.up).unwrap(),
-                gpu.transpose(self.ffn_input(block, input).ptr(), rows, width)?,
+                gpu.transpose(
+                    gpu.saved_left(2 * layer, self.ffn_input(block, input).ptr()),
+                    rows,
+                    width,
+                )?,
                 self.hidden_grad.ptr(),
                 width,
                 hidden,
                 rows,
             )?;
-            gpu.mm(
+            gpu.backward_mm(
                 gpu.dinput.ptr(),
                 self.hidden_grad.ptr(),
-                gpu.transpose(gpu.params.at(block.up).unwrap(), width, hidden)?,
+                gpu.saved_right(
+                    2 * layer,
+                    gpu.transpose(gpu.params.at(block.up).unwrap(), width, hidden)?,
+                ),
                 rows,
                 width,
                 hidden,

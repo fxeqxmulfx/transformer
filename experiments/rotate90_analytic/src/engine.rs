@@ -11,6 +11,9 @@ mod prediction;
 pub(crate) mod probe;
 mod product;
 mod projected;
+mod quartet;
+mod quartet_kernels;
+pub(crate) use quartet::Rounding;
 mod stack;
 use stack::Stack;
 
@@ -35,6 +38,9 @@ pub struct Engine {
     pub gradients: F,
     moments: F,
     variances: F,
+    pub(crate) micro_silu: bool,
+    pub(crate) narrow_products: bool,
+    quartet: Option<quartet::Quartet>,
     arm: Arm,
     ops: ops::kernels::Kernels,
     dense: dense::kernels::Kernels,
@@ -116,6 +122,9 @@ impl Engine {
             initial.push(1.0);
         }
         let mut result = Self {
+            micro_silu: false,
+            narrow_products: false,
+            quartet: None,
             params: cuda.upload(&initial)?,
             gradients: cuda.alloc(initial.len())?,
             moments: cuda.alloc(initial.len())?,
@@ -217,6 +226,9 @@ impl Engine {
     // All matrices passed here are contiguous row-major allocations of the stated shapes.
     // The E/A boundary and each base allocation are aligned to a multiple of four floats.
     fn mm(&self, out: Address, a: Address, b: Address, m: usize, n: usize, k: usize) -> Result<()> {
+        if self.narrow_products && n <= 128 && k <= 512 {
+            return self.narrow_mm::<false>(out, a, b, m, n, k);
+        }
         let launch = Grid::new(
             (m.div_ceil(gemm::kernels::BM) * n.div_ceil(gemm::kernels::BN)) as u32,
             gemm::kernels::THREADS as u32,
@@ -233,6 +245,108 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn set_rounding(&mut self, mode: Rounding, forward46: bool) -> Result<()> {
+        let Arm::CapriProjectedStack {
+            width,
+            depth,
+            hidden,
+            ..
+        } = self.arm
+        else {
+            return Err("Quartet requires a projected Micro stack".into());
+        };
+        let mut q =
+            quartet::Quartet::new(&self.cuda, mode, self.vocabulary.max(width).max(hidden))?;
+        if forward46 {
+            q.save_forward(
+                &self.cuda,
+                width,
+                depth.get() as usize,
+                hidden,
+                self.vocabulary,
+            )?;
+        }
+        self.quartet = Some(q);
+        Ok(())
+    }
+
+    pub(crate) fn reset_rounding(&self, seed: u32) {
+        if let Some(q) = &self.quartet {
+            q.reset(seed);
+        }
+    }
+
+    fn saved_left(&self, slot: usize, raw: Address) -> Address {
+        self.quartet
+            .as_ref()
+            .and_then(|q| q.saved(slot))
+            .map_or(raw, |s| s.0.ptr())
+    }
+
+    fn saved_right(&self, slot: usize, raw: Address) -> Address {
+        self.quartet
+            .as_ref()
+            .and_then(|q| q.saved(slot))
+            .map_or(raw, |s| s.1.ptr())
+    }
+
+    fn linear(
+        &self,
+        slot: usize,
+        out: Address,
+        a: Address,
+        b: Address,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<()> {
+        if let Some(q) = &self.quartet
+            && let Some(s) = q.saved(slot)
+        {
+            return q.forward(self, s, out, a, b, m, n, k);
+        }
+        self.forward_mm(out, a, b, m, n, k)
+    }
+
+    fn backward_mm(
+        &self,
+        out: Address,
+        a: Address,
+        b: Address,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<()> {
+        match &self.quartet {
+            Some(q) => q.multiply(self, out, a, b, m, n, k),
+            None => self.mm(out, a, b, m, n, k),
+        }
+    }
+
+    fn narrow_mm<const ROUND: bool>(
+        &self,
+        out: Address,
+        a: Address,
+        b: Address,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<()> {
+        // All dimensions are validated by the model constructor and batch loader.
+        unsafe {
+            self.dense.narrow_mm::<ROUND>(
+                grid(m * n),
+                out,
+                a,
+                b,
+                (m * n) as u32,
+                n as u32,
+                k as u32,
+            )?;
+        }
+        Ok(())
+    }
+
     fn forward_mm(
         &self,
         out: Address,
@@ -245,6 +359,9 @@ impl Engine {
         let Some([left, right]) = &self.rounded_operands else {
             return self.mm(out, a, b, m, n, k);
         };
+        if self.narrow_products && n <= 128 && k <= 512 {
+            return self.narrow_mm::<true>(out, a, b, m, n, k);
+        }
         let pairs = [(left, a, m * k), (right, b, k * n)];
         for (dst, src, count) in pairs {
             assert!(count <= dst.len());
@@ -317,7 +434,7 @@ impl Engine {
         let launch = grid(count);
         let (dst, pre, grad) = (dst.ptr(), pre.ptr(), grad.ptr());
         unsafe {
-            if self.arm.is_abmod32() {
+            if self.arm.is_abmod32() && !self.micro_silu {
                 self.dense
                     .relu::<BACK>(launch, dst, pre, grad, count as u32)?;
             } else {
@@ -429,7 +546,8 @@ impl Engine {
         if self.arm.has_final_norm() {
             self.rms(&self.hidden, last.ptr(), n)?;
         }
-        self.forward_mm(
+        self.linear(
+            2 * self.arm.depth(),
             self.logits.ptr(),
             self.classifier_input().ptr(),
             self.transpose(self.readout_table(), self.vocabulary, width)?,
@@ -506,18 +624,18 @@ impl Engine {
         } else {
             &self.dlogits
         };
-        self.mm(
+        self.backward_mm(
             self.dhidden.ptr(),
             dlogits.ptr(),
-            self.readout_table(),
+            self.saved_right(2 * self.arm.depth(), self.readout_table()),
             n,
             width,
             self.vocabulary,
         )?;
-        self.mm(
+        self.backward_mm(
             readout_grad,
             self.transpose(dlogits.ptr(), n, self.vocabulary)?,
-            self.classifier_input().ptr(),
+            self.saved_left(2 * self.arm.depth(), self.classifier_input().ptr()),
             self.vocabulary,
             width,
             n,

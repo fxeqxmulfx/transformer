@@ -144,6 +144,8 @@ pub(crate) struct Outcome {
     /// All the held-out equations.
     pub heldout: usize,
     pub seconds: f64,
+    first_full: Option<usize>,
+    train_at_first100: Option<usize>,
     initial_loss: f64,
     nonfinite_at: Option<usize>,
 }
@@ -181,6 +183,19 @@ impl Outcome {
     }
 }
 
+/// Independent normal coordinates in the tied table, Up and Down, in native order.
+fn initial_v1(vocabulary: usize, seed: u32, width: usize, depth: usize, hidden: usize) -> Vec<f32> {
+    let mut rng = Random(u64::from(seed) ^ 0x73696d706c650004);
+    let residual_std = (1.0 / width as f64).sqrt();
+    let inner_std = (1.0 / hidden as f64).sqrt();
+    let mut weights = rng.normals(vocabulary * width, residual_std);
+    for _ in 0..depth {
+        weights.extend(rng.normals(width * hidden, residual_std));
+        weights.extend(rng.normals(width * hidden, inner_std));
+    }
+    weights
+}
+
 /// One model on the GPU, for all the trials of a search.
 pub(crate) struct Lab {
     pub gpu: Engine,
@@ -188,6 +203,8 @@ pub(crate) struct Lab {
     depth: usize,
     hidden: usize,
     vocabulary: usize,
+    pub full_table: bool,
+    v1: bool,
     starts: HashMap<u32, Vec<f32>>,
 }
 
@@ -215,8 +232,17 @@ impl Lab {
             depth: usize::from(depth.get()),
             hidden,
             vocabulary,
+            full_table: false,
+            v1: false,
             starts: HashMap::new(),
         })
+    }
+
+    /// The v1 control changes only the fan-in initialization and chosen scalar gate.
+    pub fn configure_v1(&mut self, silu: bool) {
+        self.v1 = true;
+        self.starts.clear();
+        self.gpu.micro_silu = silu;
     }
 
     /// Train with `seed` on `task`, or on the division split of `seed`, to the first epoch without a
@@ -233,11 +259,15 @@ impl Lab {
         if task.map_or(P, |task| task.vocabulary) != vocabulary {
             return Err(format!("the model has {vocabulary} tokens, not those of the task").into());
         }
-        let weights = self
-            .starts
-            .entry(seed)
-            .or_insert_with(|| projected_initial_in(vocabulary, seed, width, depth, hidden, 1));
+        let weights = self.starts.entry(seed).or_insert_with(|| {
+            if self.v1 {
+                initial_v1(vocabulary, seed, width, depth, hidden)
+            } else {
+                projected_initial_in(vocabulary, seed, width, depth, hidden, 1)
+            }
+        });
         self.gpu.restart(weights)?;
+        self.gpu.reset_rounding(seed);
         self.train_restarted(trial, seed, whole, task)
     }
 
@@ -267,7 +297,26 @@ impl Lab {
         let (initial_correct, initial_loss) = self.gpu.batch_score(heldout)?;
         let mut curve = vec![initial_correct];
         let mut nonfinite_at = (!initial_loss.is_finite()).then_some(0);
-        for epoch in 0..trial.epochs {
+        let mut first_full = None;
+        let mut train_at_first100 = None;
+        if self.full_table && initial_correct == heldout.len() {
+            let hits = self.gpu.batch_score(train)?.0;
+            train_at_first100 = Some(hits);
+            if hits == train.len() {
+                first_full = Some(0);
+            }
+        }
+        let solved_initially = if self.full_table {
+            first_full.is_some()
+        } else {
+            initial_correct == heldout.len()
+        };
+        let epochs = if solved_initially && !whole {
+            0
+        } else {
+            trial.epochs
+        };
+        for epoch in 0..epochs {
             for step in epoch * updates + 1..=(epoch + 1) * updates {
                 let batch: Vec<_> = sampler.next().iter().map(|&i| train[i]).collect();
                 self.gpu.forward(&batch)?;
@@ -280,14 +329,25 @@ impl Lab {
                 nonfinite_at = Some(curve.len() - 1);
                 break;
             }
-            if correct == heldout.len() && !whole {
-                break;
+            if correct == heldout.len() {
+                if self.full_table {
+                    let hits = self.gpu.batch_score(train)?.0;
+                    train_at_first100.get_or_insert(hits);
+                    if hits == train.len() {
+                        first_full.get_or_insert(curve.len() - 1);
+                    }
+                }
+                if !whole && (!self.full_table || first_full.is_some()) {
+                    break;
+                }
             }
         }
         Ok(Outcome {
             curve,
             heldout: heldout.len(),
             seconds: start.elapsed().as_secs_f64(),
+            first_full,
+            train_at_first100,
             initial_loss,
             nonfinite_at,
         })
@@ -295,7 +355,7 @@ impl Lab {
 }
 
 /// `trial` and `seed` of the finished rows of a table.
-fn finished(table: &Path) -> Result<HashSet<(String, u32)>> {
+fn finished(table: &Path, header: &str) -> Result<HashSet<(String, u32)>> {
     let Ok(text) = std::fs::read_to_string(table) else {
         return Ok(HashSet::new());
     };
@@ -303,13 +363,13 @@ fn finished(table: &Path) -> Result<HashSet<(String, u32)>> {
         return Ok(HashSet::new());
     }
     let mut lines = text.lines();
-    if lines.next() != Some(HEADER) {
+    if lines.next() != Some(header) {
         return Err(format!("{} has another header", table.display()).into());
     }
     lines
         .map(|line| {
             let fields: Vec<_> = line.split(',').collect();
-            if fields.len() != HEADER.split(',').count() {
+            if fields.len() != header.split(',').count() {
                 return Err(format!("{} has a broken row: {line}", table.display()).into());
             }
             Ok((fields[..8].join(","), fields[8].parse()?))
@@ -328,7 +388,12 @@ pub(crate) fn run(
     task: Option<&Task>,
 ) -> Result<()> {
     let (race, whole) = flags;
-    let done = finished(table)?;
+    let header = if lab.full_table {
+        format!("{HEADER},train_at_first100,first_full")
+    } else {
+        HEADER.to_owned()
+    };
+    let done = finished(table, &header)?;
     if let Some(directory) = table.parent() {
         std::fs::create_dir_all(directory)?;
     }
@@ -336,7 +401,7 @@ pub(crate) fn run(
     let new = file.metadata()?.len() == 0;
     let mut out = BufWriter::new(file);
     if new {
-        writeln!(out, "{HEADER}")?;
+        writeln!(out, "{header}")?;
         out.flush()?;
     }
     println!(
@@ -355,7 +420,17 @@ pub(crate) fn run(
                 continue;
             }
             let outcome = lab.train(trial, seed, whole, task)?;
-            writeln!(out, "{},{seed},{}", key.0, outcome.fields())?;
+            write!(out, "{},{seed},{}", key.0, outcome.fields())?;
+            if lab.full_table {
+                let field = |n: Option<usize>| n.map_or_else(String::new, |v| v.to_string());
+                write!(
+                    out,
+                    ",{},{}",
+                    field(outcome.train_at_first100),
+                    field(outcome.first_full)
+                )?;
+            }
+            writeln!(out)?;
             out.flush()?;
             let (best_epoch, best) = outcome.best();
             println!(
@@ -364,7 +439,15 @@ pub(crate) fn run(
                 outcome.first100(),
                 outcome.seconds
             );
-            if race && outcome.first100().is_none() {
+            if lab.full_table {
+                println!("first complete table: {:?}", outcome.first_full);
+            }
+            let solve = if lab.full_table {
+                outcome.first_full
+            } else {
+                outcome.first100()
+            };
+            if race && solve.is_none() {
                 break;
             }
         }

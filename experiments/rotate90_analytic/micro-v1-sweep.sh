@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
+set -euo pipefail
+cd "$(dirname "$0")"
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, profile, or all}
+out=${2:?provide the results directory}
+mkdir -p "$out"
+bin=target/release/rotate90-analytic
+tuning=11,17,23
+six=11,17,23,31,47,71
+fresh=31,47,71,101,137,181
+adam=0.9,0.98,1e-8
+small_silu="wsd:20:500,200,0.1,0.01,0.01,$adam"
+small_relu="wsd:40:1000,400,0.02,0.03,0.03,$adam"
+wide="anneal:10,100,0.1,0.03,0.03,$adam"
+legacy="anneal:20,200,0.2,0.01,0.01,$adam"
+
+historical() {
+    "$bin" capri-micro 16 4 16 "$out/historical-full-d4.csv" 17 "$legacy" --full-table
+    "$bin" capri-micro 16 8 16 "$out/historical-full-d8.csv" 17 "anneal:5,50,0.2,0.03,0.03,$adam" --full-table
+    for i in 1 2 3 4 5; do
+        "$bin" capri-micro 16 4 16 "$out/time/$i-reference.csv" 17 "$legacy"
+        "$bin" capri-micro 16 4 16 "$out/time/$i-narrow.csv" 17 "$legacy" --narrow
+    done
+}
+
+tune() {
+    local trials=()
+    for plan in anneal:20 wsd:20:500; do
+        for lr in 0.05 0.1 0.2; do
+            for wd in 0.01 0.03; do
+                trials+=("$plan,200,$lr,$wd,$wd,$adam")
+            done
+        done
+    done
+    trials+=("anneal:40,400,0.01,0.01,0.01,$adam" "anneal:40,400,0.02,0.03,0.03,$adam"
+             "anneal:40,400,0.05,0.03,0.03,$adam" "$small_relu" "anneal:80,800,0.02,0.03,0.03,$adam")
+    for gate in silu relu; do
+        "$bin" "capri-micro-v1-$gate" 16 4 16 "$out/tune" "$tuning" "${trials[@]}"
+    done
+}
+
+capacity() {
+    for shape in '8 4 8' '8 4 16' '16 2 16' '16 4 8' '24 4 8'; do
+        read -r w d h <<< "$shape"
+        "$bin" capri-micro-v1-silu "$w" "$d" "$h" "$out/capacity" "$tuning" "$small_silu" "$wide" --narrow
+    done
+    for gate in silu relu; do
+        local trial=$small_silu
+        if [[ $gate == relu ]]; then trial=$small_relu; fi
+        "$bin" "capri-micro-v1-$gate" 16 4 16 "$out/full" "$six" "$trial" --narrow --full-table
+        for shape in '24 24' '32 32' '64 64' '32 64' '64 32' '128 32'; do
+            read -r w h <<< "$shape"
+            "$bin" "capri-micro-v1-$gate" "$w" 4 "$h" "$out/full" "$six" "$wide" --narrow --full-table
+        done
+    done
+}
+
+quartet() {
+    for forward in bf16 46; do
+        local flags=(--narrow --full-table)
+        if [[ $forward == 46 ]]; then flags+=(--forward46); fi
+        for encoder in pivot eden lane; do
+            for w in 16 24 32 64; do
+                local trial=$wide
+                if [[ $w == 16 ]]; then trial=$small_silu; fi
+                "$bin" capri-micro-v1-silu "$w" 4 "$w" "$out/final" "$six" "$trial" "--backward=$encoder" "${flags[@]}"
+            done
+        done
+    done
+}
+
+schedule() {
+    local finalist=("anneal:10,150,0.1,0.03,0.03,$adam" "wsd:10:500,100,0.05,0.01,0.01,$adam" "wsd:20:500,150,0.1,0.01,0.01,$adam")
+    for shape in '24 24' '32 32' '64 64' '64 128' '128 128'; do
+        read -r w h <<< "$shape"
+        "$bin" capri-micro-v1-silu "$w" 4 "$h" "$out/fast" "$tuning" "anneal:10,100,0.08,0.01,0.01,$adam" "${finalist[@]}" --narrow --full-table
+    done
+    "$bin" capri-micro-v1-silu 64 4 64 "$out/schedule" "$fresh" "${finalist[@]}" --narrow --full-table
+    for encoder in eden lane pivot; do
+        for w in 64 128; do
+            "$bin" capri-micro-v1-silu "$w" 4 "$w" "$out/schedule" "$tuning" \
+                "anneal:20,200,0.05,0.03,0.03,$adam" "wsd:20:1000,200,0.08,0.01,0.01,$adam" \
+                --narrow --full-table --forward46 "--backward=$encoder"
+        done
+    done
+}
+
+validate() {
+    # Four blocks, testing every supported shape below 3,600 trainable weights.
+    for shape in '8 8' '8 16' '8 24' '8 32' '16 8'; do
+        read -r w h <<< "$shape"
+        "$bin" capri-micro-v1-silu "$w" 4 "$h" "$out/below" "$tuning" "$small_silu" "$wide" \
+            "anneal:80,800,0.02,0.03,0.03,$adam" --narrow --full-table
+    done
+    for w in 16 24 32; do
+        "$bin" capri-micro-v1-silu "$w" 4 "$w" "$out/validate" "$tuning" \
+            "anneal:20,200,0.05,0.03,0.03,$adam" --narrow --full-table --forward46 --backward=eden
+    done
+    "$bin" capri-micro-v1-silu 64 4 64 "$out/validate" "$fresh" \
+        "anneal:20,200,0.05,0.03,0.03,$adam" --narrow --full-table --forward46 --backward=eden
+}
+
+aspect() {
+    # Vary the hidden width independently to look below W64/H64 under Four Over Six.
+    local trial="anneal:20,200,0.05,0.03,0.03,$adam"
+    for shape in '16 24' '16 32' '24 16' '24 32' '32 16' '32 64' '64 16' '64 24' '64 32'; do
+        read -r w h <<< "$shape"
+        "$bin" capri-micro-v1-silu "$w" 4 "$h" "$out/aspect" "$tuning" "$trial" \
+            --narrow --full-table --forward46 --backward=eden
+    done
+    for encoder in pivot lane; do
+        for shape in '32 64' '64 32'; do
+            read -r w h <<< "$shape"
+            "$bin" capri-micro-v1-silu "$w" 4 "$h" "$out/aspect" "$tuning" "$trial" \
+                --narrow --full-table --forward46 "--backward=$encoder"
+        done
+    done
+}
+
+quant_capacity() {
+    # Exhaust the trainer's supported four-block shapes through the W32/H64 parameter count.
+    local trial="anneal:20,200,0.05,0.03,0.03,$adam"
+    for w in 8 16 24 32 64 128; do
+        for h in 8 16 24 32 64 128 256 512; do
+            if ((97*w + 8*w*h > 19488)); then continue; fi
+            local destination=$out/aspect
+            if ((w == h && w >= 16)); then destination=$out/validate; fi
+            "$bin" capri-micro-v1-silu "$w" 4 "$h" "$destination" "$tuning" "$trial" \
+                --narrow --full-table --forward46 --backward=eden
+        done
+    done
+    for encoder in eden lane pivot; do
+        "$bin" capri-micro-v1-silu 32 4 64 "$out/aspect-confirm" "$fresh" "$trial" \
+            --narrow --full-table --forward46 "--backward=$encoder"
+    done
+}
+
+profile() {
+    # A fresh directory is needed so the CSV resume logic actually trains during the trace.
+    local dir
+    dir=$(mktemp -d "$out/profile.XXXXXX")
+    for kernel in reference narrow; do
+        local flags=()
+        if [[ $kernel == narrow ]]; then flags+=(--narrow); fi
+        nsys profile --trace=cuda --sample=none --cpuctxsw=none --stats=true -o "$dir/$kernel" \
+            "$bin" capri-micro 16 4 16 "$dir/$kernel.csv" 17 "anneal:2,3,0.2,0.01,0.01,$adam" "${flags[@]}"
+    done
+}
+
+case "$mode" in
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|profile) "$mode" ;;
+    all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
+    *) echo "unknown sweep: $mode" >&2; exit 2 ;;
+esac

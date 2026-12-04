@@ -1,0 +1,689 @@
+//! Decoded NVFP4 operands for backward GEMM. The contraction is split into
+//! zero-padded 128-vectors with a shared orthogonal randomized Hadamard map.
+#[kernite_macros::kernels]
+pub mod kernels {
+    fn index(i: u32) {
+        let (block, lane, nt): (u32, u32, u32);
+        mov.u32(block, ctaid.x);
+        mov.u32(lane, tid.x);
+        mov.u32(nt, ntid.x);
+        mad.lo.u32(i, block, nt, lane);
+    }
+    fn get(x: f32, p: u64, i: u32) {
+        let at: u64;
+        mad.wide.u32(at, i, 4, p);
+        ld.global.f32(x, [at]);
+    }
+    fn put(p: u64, i: u32, x: f32) {
+        let at: u64;
+        mad.wide.u32(at, i, 4, p);
+        st.global.f32([at], x);
+    }
+    // A separate keyed counter space for signs, left coins and right coins.
+    fn coin(u: f32, counter: u32, key: u32) {
+        let (x, t): (u32, u32);
+        add.u32(x, counter, key);
+        shr.u32(t, x, 16);
+        xor.b32(x, x, t);
+        mul.lo.u32(x, x, 0x7feb352d);
+        shr.u32(t, x, 15);
+        xor.b32(x, x, t);
+        mul.lo.u32(x, x, 0x846ca68b);
+        shr.u32(t, x, 16);
+        xor.b32(x, x, t);
+        shr.u32(x, x, 8);
+        cvt.rn.f32.u32(u, x);
+        mul.rn.f32(u, u, 0.000000059604644775390625);
+    }
+
+    pub unsafe extern "ptx-kernel" fn clear_peak(peak: *mut f32) {
+        let v: f32;
+        mov.f32(v, 0.0);
+        st.global.f32([peak], v);
+    }
+
+    /// One block per operand row and 128-wide panel. Both sides use the same
+    /// signs for a given contraction coordinate. Store rows in panel order.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn rotate<const RIGHT: bool>(
+        dst: *mut f32,
+        peak: *mut f32,
+        src: *const f32,
+        rows: u32,
+        k: u32,
+        panels: u32,
+        key: u32,
+    ) {
+        let tile: shared<[f32; 128], 16>;
+        let (id, lane, row, panel, coord, at, base, own, other, peer, bits): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        let (x, y, u): (f32, f32, f32);
+        let yes: pred;
+        mov.u32(id, ctaid.x);
+        mov.u32(lane, tid.x);
+        div.u32(row, id, panels);
+        rem.u32(panel, id, panels);
+        mad.lo.u32(coord, panel, 128, lane);
+        mov.f32(x, 0.0);
+        setp.lt.u32(yes, coord, k);
+        if yes {
+            if RIGHT {
+                mad.lo.u32(at, coord, rows, row);
+            } else {
+                mad.lo.u32(at, row, k, coord);
+            }
+            get(x, src, at);
+        }
+        coin(u, lane, key);
+        setp.lt.f32(yes, u, 0.5);
+        if yes {
+            neg.f32(x, x);
+        }
+        mov.u32(base, tile);
+        mad.lo.u32(own, lane, 4, base);
+        for s in 0..7 {
+            if s < 5 {
+                shfl.sync.bfly.b32(y, x, 1 << s, 31, 0xffffffff);
+            } else {
+                st.shared.f32([own], x);
+                bar.sync(0);
+                xor.b32(peer, lane, 1 << s);
+                mad.lo.u32(other, peer, 4, base);
+                ld.shared.f32(y, [other]);
+                bar.sync(0);
+            }
+            and.b32(bits, lane, 1 << s);
+            setp.ne.u32(yes, bits, 0);
+            if yes {
+                neg.f32(x, x);
+            }
+            add.rn.f32(x, y, x);
+        }
+        mul.rn.f32(x, x, 0.08838834764831845);
+        mad.lo.u32(at, id, 128, lane);
+        put(dst, at, x);
+        abs.f32(x, x);
+        for s in 0..5 {
+            shfl.sync.bfly.b32(y, x, 1 << s, 31, 0xffffffff);
+            max.f32(x, x, y);
+        }
+        and.b32(bits, lane, 31);
+        setp.eq.u32(yes, bits, 0);
+        if yes {
+            mov.b32(bits, x);
+            atom.global.max.u32(peer, [peak], bits);
+        }
+    }
+
+    /// Peak of an unpadded operand, after clearing the scalar on this stream.
+    pub unsafe extern "ptx-kernel" fn abspeak(dst: *mut f32, src: *const f32, len: u32) {
+        let (i, lane, bits, prev): (u32, u32, u32, u32);
+        let (x, y): (f32, f32);
+        let yes: pred;
+        index(i);
+        mov.f32(x, 0.0);
+        setp.lt.u32(yes, i, len);
+        if yes {
+            get(x, src, i);
+            abs.f32(x, x);
+        }
+        for s in 0..5 {
+            shfl.sync.bfly.b32(y, x, 1 << s, 31, 0xffffffff);
+            max.f32(x, x, y);
+        }
+        and.b32(lane, i, 31);
+        setp.eq.u32(yes, lane, 0);
+        if yes {
+            mov.b32(bits, x);
+            atom.global.max.u32(prev, [dst], bits);
+        }
+    }
+
+    // Adjacent nonnegative E4M3 codes including the subnormal range.
+    fn fp8(lo: f32, hi: f32, x: f32) {
+        let (bits, e): (u32, u32);
+        let (v, unit, t): (f32, f32, f32);
+        min.f32(v, x, 448.0);
+        max.f32(v, v, 0.0);
+        mov.b32(bits, v);
+        shr.u32(e, bits, 23);
+        max.u32(e, e, 121);
+        sub.u32(e, e, 3);
+        shl.b32(bits, e, 23);
+        mov.b32(unit, bits);
+        div.rn.f32(t, v, unit);
+        cvt.rmi.f32.f32(t, t);
+        mul.rn.f32(lo, t, unit);
+        add.rn.f32(hi, lo, unit);
+        min.f32(hi, hi, 448.0);
+        let same: pred;
+        setp.eq.f32(same, v, lo);
+        selp.f32(hi, lo, hi, same);
+    }
+    fn fp4(lo: f32, hi: f32, x: f32) {
+        let yes: pred;
+        mov.f32(lo, 0.0);
+        mov.f32(hi, 0.5);
+        setp.gt.f32(yes, x, 0.5);
+        if yes {
+            mov.f32(lo, 0.5);
+            mov.f32(hi, 1.0);
+        }
+        setp.gt.f32(yes, x, 1.0);
+        if yes {
+            mov.f32(lo, 1.0);
+            mov.f32(hi, 1.5);
+        }
+        setp.gt.f32(yes, x, 1.5);
+        if yes {
+            mov.f32(lo, 1.5);
+            mov.f32(hi, 2.0);
+        }
+        setp.gt.f32(yes, x, 2.0);
+        if yes {
+            mov.f32(lo, 2.0);
+            mov.f32(hi, 3.0);
+        }
+        setp.gt.f32(yes, x, 3.0);
+        if yes {
+            mov.f32(lo, 3.0);
+            mov.f32(hi, 4.0);
+        }
+        setp.gt.f32(yes, x, 4.0);
+        if yes {
+            mov.f32(lo, 4.0);
+            mov.f32(hi, 6.0);
+        }
+    }
+    fn nearest(y: f32, lo: f32, hi: f32, x: f32) {
+        let (d, e): (f32, f32);
+        let low: pred;
+        sub.rn.f32(d, x, lo);
+        sub.rn.f32(e, hi, x);
+        setp.le.f32(low, d, e);
+        selp.f32(y, lo, hi, low);
+    }
+    fn draw(y: f32, lo: f32, hi: f32, x: f32, u: f32) {
+        let (d, t): (f32, f32);
+        let high: pred;
+        sub.rn.f32(d, hi, lo);
+        mul.rn.f32(d, d, u);
+        sub.rn.f32(t, x, lo);
+        setp.lt.f32(high, d, t);
+        selp.f32(y, hi, lo, high);
+    }
+    /// Compute either the repaired signed brackets or the paper's MS-EDEN
+    /// output with RTN E2M1 and stochastic final E4M3 group scale.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn encode<const EDEN: bool>(
+        lo_out: *mut f32,
+        hi_out: *mut f32,
+        src: *const f32,
+        maximum: *const f32,
+        key: u32,
+    ) {
+        let (i, j): (u32, u32);
+        index(i);
+        let (x, ax, peak, mx, peer, t, scale, z, lo, hi, y, dot, energy, u): (
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+        );
+        let yes: pred;
+        get(x, src, i);
+        abs.f32(ax, x);
+        mov.f32(peak, ax);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        let (mask, half): (u32, u32);
+        and.b32(half, i, 16);
+        setp.eq.u32(yes, half, 0);
+        selp.u32(mask, 0x0000ffff, 0xffff0000, yes);
+        ld.global.f32(mx, [maximum]);
+        setp.eq.f32(yes, peak, 0.0);
+        mov.f32(y, 0.0);
+        if yes {
+            put(lo_out, i, y);
+            put(hi_out, i, y);
+            ret();
+        }
+        if EDEN {
+            div.rn.f32(t, mx, 1554.4592030360532); // 256 * (6 * 16/17) / 0.93
+            div.rn.f32(z, peak, mx);
+            mul.rn.f32(z, z, 256.0);
+            fp8(lo, hi, z);
+            nearest(scale, lo, hi, z);
+            setp.eq.f32(yes, scale, 0.0);
+            if yes {
+                put(lo_out, i, y);
+                put(hi_out, i, y);
+                ret();
+            }
+            mul.rn.f32(z, t, scale);
+            div.rn.f32(z, ax, z);
+            fp4(lo, hi, z);
+            nearest(y, lo, hi, z);
+            // At a negative midpoint the smaller signed code is farther from zero.
+            setp.lt.f32(yes, x, 0.0);
+            if yes {
+                sub.rn.f32(peer, z, lo);
+                sub.rn.f32(u, hi, z);
+                let tie: pred;
+                setp.eq.f32(tie, peer, u);
+                selp.f32(y, hi, y, tie);
+                neg.f32(y, y);
+            }
+            mul.rn.f32(dot, x, y);
+            mul.rn.f32(energy, x, x);
+            for s in 0..4 {
+                shfl.sync.bfly.b32(peer, dot, 1 << s, 31, mask);
+                add.rn.f32(dot, dot, peer);
+                shfl.sync.bfly.b32(peer, energy, 1 << s, 31, mask);
+                add.rn.f32(energy, energy, peer);
+            }
+            mul.rn.f32(dot, dot, t);
+            setp.eq.f32(yes, dot, 0.0);
+            if yes {
+                mov.f32(z, 0.0);
+            } else {
+                div.rn.f32(z, energy, dot);
+            }
+            fp8(lo, hi, z);
+            shr.u32(j, i, 4);
+            coin(u, j, key);
+            draw(scale, lo, hi, z, u);
+            mul.rn.f32(y, y, t);
+            mul.rn.f32(y, y, scale);
+            put(lo_out, i, y);
+        } else {
+            div.rn.f32(t, mx, 768.0);
+            mul.rn.f32(z, t, 6.0);
+            div.rn.f32(z, peak, z);
+            fp8(lo, scale, z);
+            mul.rn.f32(scale, scale, t);
+            div.rn.f32(z, ax, scale);
+            fp4(lo, hi, z);
+            mul.rn.f32(lo, lo, scale);
+            mul.rn.f32(hi, hi, scale);
+            setp.lt.f32(yes, x, 0.0);
+            if yes {
+                neg.f32(y, hi);
+                neg.f32(hi, lo);
+                mov.f32(lo, y);
+            }
+            put(lo_out, i, lo);
+            put(hi_out, i, hi);
+        }
+    }
+
+    pub unsafe extern "ptx-kernel" fn independent(
+        out: *mut f32,
+        src: *const f32,
+        low: *const f32,
+        high: *const f32,
+        key: u32,
+    ) {
+        let i: u32;
+        let (x, a, b, u, y): (f32, f32, f32, f32, f32);
+        index(i);
+        get(x, src, i);
+        get(a, low, i);
+        get(b, high, i);
+        coin(u, i, key);
+        draw(y, a, b, x, u);
+        put(out, i, y);
+    }
+
+    fn forward_code(y: f32, x: f32, peak: f32, tensor: f32, cap: f32) {
+        let (z, a, b, scale, magnitude): (f32, f32, f32, f32, f32);
+        let (bits, odd): (u32, u32);
+        let (tie, first): (pred, pred);
+        mul.rn.f32(z, tensor, cap);
+        div.rn.f32(z, peak, z);
+        fp8(a, b, z);
+        nearest(scale, a, b, z);
+        // RTNE FP8 at the midpoint; the integer code parity is the parity
+        // of a/(b-a), including at the exponent boundary and in subnormals.
+        sub.rn.f32(magnitude, b, a);
+        setp.gt.f32(first, magnitude, 0.0);
+        if first {
+            div.rn.f32(magnitude, a, magnitude);
+            cvt.rni.u32.f32(bits, magnitude);
+            and.b32(odd, bits, 1);
+            setp.ne.u32(tie, odd, 0);
+            sub.rn.f32(magnitude, z, a);
+            sub.rn.f32(y, b, z);
+            setp.eq.and.f32(tie, magnitude, y, tie);
+            selp.f32(scale, b, scale, tie);
+        }
+        mul.rn.f32(scale, scale, tensor);
+        setp.eq.f32(first, scale, 0.0);
+        mov.f32(y, 0.0);
+        if first {
+            bra(done_code);
+        }
+        abs.f32(magnitude, x);
+        div.rn.f32(z, magnitude, scale);
+        fp4(a, b, z);
+        nearest(y, a, b, z);
+        // E2M1 codes in order are 0,.5,1,1.5,2,3,4,6.
+        setp.eq.f32(tie, a, 0.5);
+        setp.eq.or.f32(tie, a, 1.5, tie);
+        setp.eq.or.f32(tie, a, 3.0, tie);
+        sub.rn.f32(magnitude, z, a);
+        sub.rn.f32(z, b, z);
+        setp.eq.and.f32(tie, magnitude, z, tie);
+        selp.f32(y, b, y, tie);
+        copysign.f32(y, x, y);
+        mul.rn.f32(y, y, scale);
+        label(done_code);
+    }
+
+    /// One physical 16-value group per half warp. Right contraction vectors
+    /// are written contiguously for reuse as transposed weights in backward.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn forward46<const RIGHT: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        maximum: *const f32,
+        rows: u32,
+        k: u32,
+        padded: u32,
+    ) {
+        let (i, row, col, at): (u32, u32, u32, u32);
+        let yes: pred;
+        let (x, peak, t, y4, y6, e4, e6, v): (f32, f32, f32, f32, f32, f32, f32, f32);
+        index(i);
+        div.u32(row, i, padded);
+        rem.u32(col, i, padded);
+        mov.f32(x, 0.0);
+        setp.lt.u32(yes, col, k);
+        setp.lt.and.u32(yes, row, rows, yes);
+        if yes {
+            if RIGHT {
+                mad.lo.u32(at, col, rows, row);
+            } else {
+                mad.lo.u32(at, row, k, col);
+            }
+            get(x, src, at);
+        }
+        abs.f32(peak, x);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(v, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, v);
+        }
+        ld.global.f32(t, [maximum]);
+        div.rn.f32(t, t, 2688.0);
+        setp.eq.f32(yes, t, 0.0);
+        selp.f32(t, 1.0, t, yes);
+        let (c4, c6): (f32, f32);
+        mov.f32(c4, 4.0);
+        mov.f32(c6, 6.0);
+        forward_code(y4, x, peak, t, c4);
+        forward_code(y6, x, peak, t, c6);
+        sub.rn.f32(e4, y4, x);
+        mul.rn.f32(e4, e4, e4);
+        sub.rn.f32(e6, y6, x);
+        mul.rn.f32(e6, e6, e6);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(v, e4, 1 << s, 31, 0xffffffff);
+            add.rn.f32(e4, e4, v);
+            shfl.sync.bfly.b32(v, e6, 1 << s, 31, 0xffffffff);
+            add.rn.f32(e6, e6, v);
+        }
+        setp.le.f32(yes, e4, e6);
+        selp.f32(x, y4, y6, yes);
+        setp.lt.u32(yes, col, k);
+        setp.lt.and.u32(yes, row, rows, yes);
+        if yes {
+            mad.lo.u32(at, row, k, col);
+            put(dst, at, x);
+        }
+    }
+
+    /// Per-panel Gram of the reference operand's columns. Its diagonal gives
+    /// the two lengths and its off-diagonal gives the pairing sign.
+    pub unsafe extern "ptx-kernel" fn gram(
+        dst: *mut f32,
+        refs: *const f32,
+        rows: u32,
+        padded: u32,
+    ) {
+        let (i, panel, a, b, ia, ib, r): (u32, u32, u32, u32, u32, u32, u32);
+        let (x, y, sum): (f32, f32, f32);
+        let more: pred;
+        index(i);
+        shr.u32(panel, i, 14);
+        shr.u32(a, i, 7);
+        and.b32(a, a, 127);
+        and.b32(b, i, 127);
+        mad.lo.u32(ia, panel, 128, a);
+        mad.lo.u32(ib, panel, 128, b);
+        mov.u32(r, 0);
+        mov.f32(sum, 0.0);
+        label(next_ref);
+        get(x, refs, ia);
+        get(y, refs, ib);
+        fma.rn.f32(sum, x, y, sum);
+        add.u32(ia, ia, padded);
+        add.u32(ib, ib, padded);
+        add.u32(r, r, 1);
+        setp.lt.u32(more, r, rows);
+        if more {
+            bra(next_ref);
+        }
+        put(dst, i, sum);
+    }
+
+    /// Original-order pivot-1x1 from quartet_sr_evaluation/pivotal.rs. One
+    /// live lane is carried forward until it hits an endpoint. Each random
+    /// move preserves both lane means; the right stage sees the realized left.
+    pub unsafe extern "ptx-kernel" fn pivot(
+        out: *mut f32,
+        src: *const f32,
+        low: *const f32,
+        high: *const f32,
+        gram: *const f32,
+        panels: u32,
+        count: u32,
+        key: u32,
+    ) {
+        let (id, start, gb, panel, i, j, at, idx, n): (
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+            u32,
+        );
+        let (
+            ai,
+            bi,
+            aj,
+            bj,
+            xi,
+            xj,
+            ni,
+            nj,
+            di,
+            dj,
+            plus,
+            minus,
+            pi,
+            pj,
+            mi,
+            mj,
+            bp,
+            bm,
+            cosine,
+            u,
+            total,
+            step,
+            ei,
+            ej,
+            v,
+        ): (
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+        );
+        let (yes, skip, first): (pred, pred, pred);
+        index(id);
+        setp.ge.u32(yes, id, count);
+        if yes {
+            ret();
+        }
+        rem.u32(panel, id, panels);
+        shl.b32(gb, panel, 14);
+        shl.b32(start, id, 7);
+        mov.u32(j, 0);
+        mov.u32(i, 128);
+        mov.f32(ai, 0.0);
+        mov.f32(bi, 0.0);
+        mov.f32(xi, 0.0);
+        mov.f32(ni, 0.0);
+        label(lane);
+        add.u32(at, start, j);
+        get(xj, src, at);
+        get(aj, low, at);
+        get(bj, high, at);
+        mad.lo.u32(idx, j, 129, gb);
+        get(nj, gram, idx);
+        sqrt.rn.f32(nj, nj);
+        setp.le.f32(skip, xj, aj);
+        setp.ge.f32(yes, xj, bj);
+        or.pred(skip, skip, yes);
+        setp.eq.f32(yes, nj, 0.0);
+        or.pred(skip, skip, yes);
+        coin(u, at, key);
+        if skip {
+            draw(v, aj, bj, xj, u);
+            put(out, at, v);
+            bra(advance);
+        }
+        setp.eq.u32(first, i, 128);
+        if first {
+            bra(carry_j);
+        }
+        mad.lo.u32(idx, i, 128, gb);
+        add.u32(idx, idx, j);
+        get(cosine, gram, idx);
+        max.f32(v, ni, nj);
+        div.rn.f32(di, nj, v);
+        div.rn.f32(dj, ni, v);
+        setp.ge.f32(yes, cosine, 0.0);
+        selp.f32(bp, aj, bj, yes);
+        selp.f32(bm, bj, aj, yes);
+        sub.rn.f32(pi, bi, xi);
+        div.rn.f32(pi, pi, di);
+        sub.rn.f32(mi, xi, ai);
+        div.rn.f32(mi, mi, di);
+        sub.rn.f32(pj, bp, xj);
+        abs.f32(pj, pj);
+        div.rn.f32(pj, pj, dj);
+        sub.rn.f32(mj, bm, xj);
+        abs.f32(mj, mj);
+        div.rn.f32(mj, mj, dj);
+        min.f32(plus, pi, pj);
+        min.f32(minus, mi, mj);
+        add.rn.f32(total, plus, minus);
+        mul.rn.f32(u, u, total);
+        setp.lt.f32(yes, u, minus);
+        if yes {
+            mov.f32(step, plus);
+            mov.f32(ei, bi);
+            mov.f32(ej, bp);
+            setp.le.f32(first, pi, pj);
+        } else {
+            neg.f32(step, minus);
+            mov.f32(ei, ai);
+            mov.f32(ej, bm);
+            setp.le.f32(first, mi, mj);
+        }
+        if first {
+            add.u32(idx, start, i);
+            put(out, idx, ei);
+            setp.ge.f32(yes, cosine, 0.0);
+            neg.f32(v, dj);
+            selp.f32(dj, v, dj, yes);
+            fma.rn.f32(xj, step, dj, xj);
+            min.f32(xj, xj, bj);
+            max.f32(xj, xj, aj);
+            bra(carry_j);
+        }
+        put(out, at, ej);
+        fma.rn.f32(xi, step, di, xi);
+        min.f32(xi, xi, bi);
+        max.f32(xi, xi, ai);
+        bra(advance);
+        label(carry_j);
+        mov.u32(i, j);
+        mov.f32(xi, xj);
+        mov.f32(ai, aj);
+        mov.f32(bi, bj);
+        mov.f32(ni, nj);
+        label(advance);
+        add.u32(j, j, 1);
+        setp.lt.u32(yes, j, 128);
+        if yes {
+            bra(lane);
+        }
+        setp.lt.u32(yes, i, 128);
+        if yes {
+            add.u32(at, start, i);
+            mad.lo.u32(n, count, 128, id);
+            coin(u, n, key);
+            draw(v, ai, bi, xi, u);
+            put(out, at, v);
+        }
+    }
+}

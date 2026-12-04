@@ -45,6 +45,7 @@ fn logits(
     mask: Placement,
     [a, b, _]: Row,
     round: bool,
+    silu: bool,
 ) -> Vec<f64> {
     let (embeddings, blocks) = weights.split_at(vocabulary * width);
     let word =
@@ -79,7 +80,13 @@ fn logits(
         let skip = norm_if(mask.has(Placement::SKIP), &state);
         let mut activated = product(&input, &block[..projection], hidden);
         activated = norm_if(mask.has(Placement::PRE_RELU), &activated);
-        activated.iter_mut().for_each(|x| *x = x.max(0.0));
+        activated.iter_mut().for_each(|x| {
+            *x = if silu {
+                *x / (1.0 + (-*x).exp())
+            } else {
+                x.max(0.0)
+            };
+        });
         activated = norm_if(mask.has(Placement::BRANCH), &activated);
         let write = product(&activated, &block[projection..], width);
         let write = norm_if(mask.has(Placement::DOWN_OUTPUT), &write);
@@ -96,11 +103,17 @@ fn logits(
         .collect()
 }
 
-fn loss(weights: &[f64], shape: (usize, usize, usize), mask: Placement, rows: &[Row]) -> f64 {
+fn loss(
+    weights: &[f64],
+    shape: (usize, usize, usize),
+    mask: Placement,
+    rows: &[Row],
+    silu: bool,
+) -> f64 {
     let total: f64 = rows
         .iter()
         .map(|&row| {
-            let z = logits(weights, shape, mask, row, false);
+            let z = logits(weights, shape, mask, row, false, silu);
             let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             max - z[row[2] as usize] + z.iter().map(|x| (x - max).exp()).sum::<f64>().ln()
         })
@@ -137,7 +150,11 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
             (128, 512, CAPRI_NORM, vocabulary),
         ]
     });
-    for (width, hidden, mask, vocabulary) in cases.chain(vocabularies) {
+    let cases = cases
+        .chain(vocabularies)
+        .map(|case| (case, false))
+        .chain([((16, 24, CAPRI_NORM, P), true)]);
+    for ((width, hidden, mask, vocabulary), silu) in cases {
         let id = |x: u32| x % vocabulary as u32;
         let rows = [[id(7), id(7), id(1)], [0, id(9), 0], [id(6), id(3), id(2)]];
         let arm = Arm::CapriProjectedStack {
@@ -150,12 +167,14 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         // from a BF16 tie, which FP32 and FP64 round to different sides.
         let seed = if mask == CAPRI_NORM { 17 } else { 11 };
         let mut gpu = Engine::with_vocabulary(arm, seed, vocabulary)?;
+        gpu.micro_silu = silu;
+        gpu.narrow_products = silu;
         let shape = (width, hidden, vocabulary);
         let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
         gpu.forward(&rows)?;
         let expected = rows
             .iter()
-            .flat_map(|&row| logits(&weights, shape, mask, row, true));
+            .flat_map(|&row| logits(&weights, shape, mask, row, true, silu));
         for (actual, expected) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
             assert!(
                 (f64::from(actual) - expected).abs() < 2e-3,
@@ -184,8 +203,9 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
                 minus[i] -= eps * direction;
                 analytic += f64::from(grad[i]) * direction;
             }
-            let numerical =
-                (loss(&plus, shape, mask, &rows) - loss(&minus, shape, mask, &rows)) / (2.0 * eps);
+            let numerical = (loss(&plus, shape, mask, &rows, silu)
+                - loss(&minus, shape, mask, &rows, silu))
+                / (2.0 * eps);
             assert!(
                 (analytic - numerical).abs() < 1e-3 * numerical.abs().max(1.0),
                 "W{width} H{hidden} V{vocabulary}, mask {}, weights {}..{}: GPU {analytic}, scalar {numerical}",

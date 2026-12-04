@@ -39,6 +39,52 @@ pub mod kernels {
         }
     }
 
+    /// One output per thread for narrow row-major products. Accumulate in the
+    /// pinned SGEMM's k order and optionally round each factor to BF16 in registers.
+    #[instances(false, true)]
+    pub unsafe extern "ptx-kernel" fn narrow_mm<const ROUND: bool>(
+        out: *mut f32,
+        a: *const f32,
+        b: *const f32,
+        count: u32,
+        n: u32,
+        k: u32,
+    ) {
+        let (i, row, col, ia, ib, t): (u32, u32, u32, u32, u32, u32);
+        let again: pred;
+        index(i);
+        setp.ge.u32(again, i, count);
+        if again {
+            ret();
+        }
+        div.u32(row, i, n);
+        rem.u32(col, i, n);
+        mul.lo.u32(ia, row, k);
+        mov.u32(ib, col);
+        mov.u32(t, 0);
+        let (acc, x, y): (f32, f32, f32);
+        mov.f32(acc, 0.0);
+        label(step);
+        read(x, a, ia);
+        read(y, b, ib);
+        if ROUND {
+            let r: bf16;
+            cvt.rn.bf16.f32(r, x);
+            cvt.f32.bf16(x, r);
+            cvt.rn.bf16.f32(r, y);
+            cvt.f32.bf16(y, r);
+        }
+        fma.rn.f32(acc, x, y, acc);
+        add.u32(ia, ia, 1);
+        add.u32(ib, ib, n);
+        add.u32(t, t, 1);
+        setp.lt.u32(again, t, k);
+        if again {
+            bra(step);
+        }
+        write(out, i, acc);
+    }
+
     /// Round a forward operand to BF16 and store its exact value as FP32 for SGEMM.
     pub unsafe extern "ptx-kernel" fn round_bf16(dst: *mut f32, src: *const f32, count: u32) {
         let i: u32;

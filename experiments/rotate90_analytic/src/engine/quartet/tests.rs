@@ -1,0 +1,255 @@
+use super::*;
+use crate::Arm;
+
+fn uniform(counter: u32, key: u32) -> f32 {
+    let mut x = counter.wrapping_add(key);
+    x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
+    x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
+    ((x ^ (x >> 16)) >> 8) as f32 / 16_777_216.0
+}
+
+fn grid8() -> Vec<f32> {
+    (0..=126)
+        .map(|code| {
+            if code < 8 {
+                code as f32 / 512.0
+            } else {
+                (8 + code % 8) as f32 * 2.0f32.powi(code / 8 - 10)
+            }
+        })
+        .collect()
+}
+
+fn bracket(grid: &[f32], x: f32) -> (f32, f32) {
+    let upper = grid.partition_point(|&v| v < x).min(grid.len() - 1);
+    if x == grid[upper] {
+        (x, x)
+    } else {
+        (grid[upper.saturating_sub(1)], grid[upper])
+    }
+}
+
+fn nearest(grid: &[f32], x: f32, negative: bool) -> f32 {
+    let (a, b) = bracket(grid, x);
+    if x - a < b - x || (x - a == b - x && !negative) {
+        a
+    } else {
+        b
+    }
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    // The second panel has only one nonzero input coordinate. All groups in
+    // the last row are exactly zero, testing both padding and the zero scale.
+    let (m, n, k) = (4, 3, 129);
+    let a: Vec<f32> = (0..m * k)
+        .map(|i| {
+            if i / k == m - 1 {
+                0.0
+            } else {
+                ((i * 23 % 71) as f32 - 33.0) / 27.0
+            }
+        })
+        .collect();
+    let b: Vec<f32> = (0..k * n)
+        .map(|i| ((i * 17 % 53) as f32 - 29.0) / 24.0)
+        .collect();
+    let left = gpu.cuda.upload(&a)?;
+    let right = gpu.cuda.upload(&b)?;
+    let output = gpu.cuda.alloc::<f32>(m * n)?;
+    let exact: Vec<_> = (0..m * n)
+        .map(|i| {
+            (0..k)
+                .map(|j| f64::from(a[i / n * k + j]) * f64::from(b[j * n + i % n]))
+                .sum::<f64>()
+        })
+        .collect();
+    let fp4 = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
+    let fp8 = grid8();
+    for mode in [Rounding::Pivot, Rounding::Lane, Rounding::Eden] {
+        let q = Quartet::new(&gpu.cuda, mode, k)?;
+        q.multiply(&gpu, output.ptr(), left.ptr(), right.ptr(), m, n, k)?;
+        let key = q.sequence.get();
+        let rotated = q.left.rotated.part(..m * 256).unwrap().read()?;
+        for (index, &actual) in rotated.iter().enumerate() {
+            let (row, segment, lane) = (index / 256, index % 256 / 128, index % 128);
+            let expected: f64 = (0..128)
+                .filter(|j| segment * 128 + j < k)
+                .map(|j| {
+                    let coord = segment * 128 + j;
+                    let minus = ((j & lane).count_ones() % 2 != 0) ^ (uniform(j as u32, key) < 0.5);
+                    f64::from(a[row * k + coord]) * if minus { -1.0 } else { 1.0 }
+                })
+                .sum::<f64>()
+                / 128.0_f64.sqrt();
+            assert!((f64::from(actual) - expected).abs() < 2e-6);
+        }
+        let decoded = q.left.decoded.part(..m * 256).unwrap().read()?;
+        let peak = rotated.iter().map(|v| v.abs()).fold(0.0, f32::max);
+        for (g, group) in rotated.chunks_exact(16).enumerate() {
+            let top = group.iter().map(|v| v.abs()).fold(0.0, f32::max);
+            let codes = &decoded[g * 16..][..16];
+            if top == 0.0 {
+                assert!(codes.iter().all(|v| *v == 0.0));
+                continue;
+            }
+            if mode == Rounding::Eden {
+                let t = peak / (256.0 * (6.0 * 16.0 / 17.0) / 0.93);
+                let provisional = nearest(&fp8, top / peak * 256.0, false);
+                let code: Vec<_> = group
+                    .iter()
+                    .map(|&x| nearest(&fp4, x.abs() / (provisional * t), x < 0.0).copysign(x))
+                    .collect();
+                let sum: f64 = group.iter().map(|&x| f64::from(x).powi(2)).sum();
+                let dot: f64 = group
+                    .iter()
+                    .zip(&code)
+                    .map(|(&x, &y)| f64::from(x) * f64::from(y))
+                    .sum();
+                let z = (sum / (dot * f64::from(t))) as f32;
+                let (lo, hi) = bracket(&fp8, z);
+                let scale = if uniform(g as u32, key ^ 0x243f6a88) * (hi - lo) < z - lo {
+                    hi
+                } else {
+                    lo
+                };
+                for (&v, &c) in codes.iter().zip(&code) {
+                    assert!((v - c * t * scale).abs() < 3e-5, "MS-EDEN group {g}");
+                }
+            } else {
+                let t = peak / 768.0;
+                let factor = bracket(&fp8, top / (6.0 * t)).1 * t;
+                for (&x, &v) in group.iter().zip(codes) {
+                    let (lo, hi) = bracket(&fp4, x.abs() / factor);
+                    assert!(v == lo.copysign(x) * factor || v == hi.copysign(x) * factor);
+                }
+            }
+        }
+        let right_rows = q.right.decoded.part(..n * 256).unwrap().read()?;
+        let product = output.read()?;
+        for i in 0..m * n {
+            let expected = (0..256).fold(0.0f32, |s, j| {
+                decoded[i / n * 256 + j].mul_add(right_rows[i % n * 256 + j], s)
+            });
+            assert_eq!(expected, product[i]);
+        }
+        if mode != Rounding::Eden {
+            let mut mean = vec![0.0; m * n];
+            let mut m2 = vec![0.0; m * n];
+            for trial in 1..=512 {
+                q.multiply(&gpu, output.ptr(), left.ptr(), right.ptr(), m, n, k)?;
+                for (i, v) in output.read()?.into_iter().enumerate() {
+                    let delta = f64::from(v) - mean[i];
+                    mean[i] += delta / f64::from(trial);
+                    m2[i] += delta * (f64::from(v) - mean[i]);
+                }
+            }
+            for i in 0..m * n {
+                let se = (m2[i] / (511.0 * 512.0)).sqrt();
+                assert!(
+                    (mean[i] - exact[i]).abs() < 6.0 * se + 1e-5,
+                    "{mode:?} {i}: {} versus {} +/- {se}",
+                    mean[i],
+                    exact[i]
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn nearest_even(grid: &[f32], x: f32) -> f32 {
+    let (lo, hi) = bracket(grid, x);
+    let odd = grid.iter().position(|&v| v == lo).unwrap() % 2 != 0;
+    if hi - x < x - lo || (hi - x == x - lo && odd) {
+        hi
+    } else {
+        lo
+    }
+}
+
+fn forward_reference(rows: &[f32], k: usize) -> Vec<f32> {
+    let largest = rows.iter().map(|x| x.abs()).fold(0.0, f32::max);
+    let tensor = if largest == 0.0 {
+        1.0
+    } else {
+        largest / 2688.0
+    };
+    let fp4 = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
+    let fp8 = grid8();
+    let mut out = Vec::new();
+    for row in rows.chunks_exact(k) {
+        for group in row.chunks(16) {
+            let peak = group.iter().map(|x| x.abs()).fold(0.0, f32::max);
+            let candidate = |cap| {
+                let scale = nearest_even(&fp8, peak / (tensor * cap)) * tensor;
+                group
+                    .iter()
+                    .map(|&x| {
+                        if scale == 0.0 {
+                            0.0
+                        } else {
+                            nearest_even(&fp4, x.abs() / scale).copysign(x) * scale
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let error = |v: &[f32]| {
+                v.iter()
+                    .zip(group)
+                    .map(|(a, b)| (a - b).powi(2))
+                    .sum::<f32>()
+            };
+            let four = candidate(4.0);
+            let six = candidate(6.0);
+            out.extend(if error(&four) <= error(&six) {
+                four
+            } else {
+                six
+            });
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn quartet_forward46_saves_both_factors() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let (m, n, k) = (7, 5, 19);
+    let a: Vec<_> = (0..m * k)
+        .map(|i| ((i * 31 % 131) as f32 - 52.0) / 17.0)
+        .collect();
+    let b: Vec<_> = (0..k * n)
+        .map(|i| ((i * 23 % 43) as f32 - 28.0) / 17.0)
+        .collect();
+    let bt: Vec<_> = (0..n * k).map(|i| b[i % k * n + i / k]).collect();
+    let (a_device, b_device) = (gpu.cuda.upload(&a)?, gpu.cuda.upload(&b)?);
+    let out = gpu.cuda.alloc(m * n)?;
+    let mut q = Quartet::new(&gpu.cuda, Rounding::Eden, k)?;
+    q.save_forward(&gpu.cuda, k, 1, n, 97)?;
+    let saved = q.saved(0).unwrap();
+    q.forward(
+        &gpu,
+        saved,
+        out.ptr(),
+        a_device.ptr(),
+        b_device.ptr(),
+        m,
+        n,
+        k,
+    )?;
+    let l = forward_reference(&a, k);
+    let r = forward_reference(&bt, k);
+    assert_eq!(saved.0.part(..m * k).unwrap().read()?, l);
+    assert_eq!(saved.1.part(..n * k).unwrap().read()?, r);
+    let product = out.read()?;
+    for i in 0..m * n {
+        let expected = (0..k).fold(0.0f32, |s, j| l[i / n * k + j].mul_add(r[i % n * k + j], s));
+        assert_eq!(product[i], expected);
+    }
+    Ok(())
+}

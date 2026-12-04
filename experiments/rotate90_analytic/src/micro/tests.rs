@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn v1_initialization_uses_the_fan_in_of_each_matrix() {
+    let (width, hidden, depth, vocab) = (4, 16, 3, 97);
+    let seed = 17;
+    let weights = initial_v1(vocab, seed, width, depth, hidden);
+    let unit = Random(u64::from(seed) ^ 0x73696d706c650004).normals(weights.len(), 1.0);
+    let table = vocab * width;
+    let matrix = width * hidden;
+    assert_eq!(weights.len(), table + 2 * depth * matrix);
+    for (i, (&weight, normal)) in weights.iter().zip(unit).enumerate() {
+        let is_down = i >= table && (i - table) / matrix % 2 == 1;
+        let deviation = if is_down { 0.25 } else { 0.5 };
+        assert_eq!(weight, normal * deviation, "coordinate {i}");
+    }
+}
+
+#[test]
 fn a_trial_is_the_start_of_its_row() -> Result<()> {
     let text = "anneal:20,30,0.02,0.1,0.01,0.9,0.98,1e-8";
     let trial = Trial::parse(text)?;
@@ -32,6 +48,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![48, 4000, 4610, HALF - 1, HALF],
         heldout: HALF,
         seconds: 1.0,
+        first_full: None,
+        train_at_first100: None,
         initial_loss: 4.0,
         nonfinite_at: None,
     };
@@ -42,6 +60,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![48, 4600, 4600],
         heldout: HALF,
         seconds: 1.0,
+        first_full: None,
+        train_at_first100: None,
         initial_loss: 4.0,
         nonfinite_at: None,
     };
@@ -51,6 +71,8 @@ fn outcomes_name_the_first_perfect_epoch() {
         curve: vec![0, 4657, 4658, 4705],
         heldout: 4705,
         seconds: 1.0,
+        first_full: None,
+        train_at_first100: None,
         initial_loss: 4.0,
         nonfinite_at: None,
     };
@@ -94,11 +116,11 @@ fn an_empty_table_has_no_rows_and_another_header_is_refused() -> Result<()> {
     std::fs::create_dir_all(&directory)?;
     let table = directory.join("table.csv");
     std::fs::write(&table, "")?;
-    assert!(finished(&table)?.is_empty());
+    assert!(finished(&table, HEADER)?.is_empty());
     std::fs::write(&table, format!("{HEADER}\n"))?;
-    assert!(finished(&table)?.is_empty());
+    assert!(finished(&table, HEADER)?.is_empty());
     std::fs::write(&table, "schedule,epochs\n")?;
-    assert!(finished(&table).is_err());
+    assert!(finished(&table, HEADER).is_err());
     std::fs::remove_dir_all(&directory)?;
     Ok(())
 }
