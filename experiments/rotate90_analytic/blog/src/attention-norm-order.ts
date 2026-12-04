@@ -10,14 +10,15 @@ export const attentionNormOrder: Article = {
   lead: "One sweep trains 20,736 versions of Capri-Milli. What changes when we compare a switch across every layout, then look at the same switch in the layouts we chose to keep?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:29:33Z",
-  minutes: 10,
+  updatedAt: "2026-12-04T16:32:55Z",
+  minutes: 11,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "We use the same saved division runs twice. The full grid tells us which settings to investigate first. Comparisons within the layouts we retain tell us how much the next switch matters there.",
         "We keep bits 4, 32 and 256 off and set score RMSNorm before SSMax (8192). Output RMSNorm before the depth multiplier (bit 2) comes next. Its mean peak gain is +1.35 percentage points across the full grid and +9.96 with those four choices in place.",
+        "With bit 2 still free, a shared divisor for projected Q and K (4096) gives the next largest mean peak gain in the retained layouts, +4.46 percentage points over leaving the projected vectors as they are.",
       ],
       capriMilliGraph: "division",
     },
@@ -167,6 +168,27 @@ export const attentionNormOrder: Article = {
       closingParagraphs: [
         "Set the model graph to 32 blocks and look at seed 17. With bit 2 off, mask 13888 peaks at 354 of 4,656 correct answers. Turn it on and mask 13890 gets all 4,656 at step 910. Now set the graph to 64 blocks. For the same seed and the same masks, the peak drops from 1,896 to 636. Both pairs ran on CPU.",
         "Across the 432 pairs in the final row, 54 reach 100% only with bit 2 on, 25 only with it off, and 9 either way. The mean peak gains at depths 32, 64 and 128 are +11.64, +5.65 and +12.59 percentage points. So bit 2 is next under both rankings, and the individual runs show how varied the effect can be.",
+      ],
+    },
+    {
+      title: "Projected Q/K · What does a shared divisor keep?",
+      paragraphs: [
+        "Suppose a token produces a query (4, 0) and a key (1, 0). The query is four times as long as the key. If you normalize each vector by its own RMS, what happens to that ratio?",
+        "Both vectors end up close to (√2, 0). Give them one divisor instead. The RMS of the four coordinates together is √(17/4), about 2.06. The query and key become roughly (1.94, 0) and (0.49, 0). Dividing both by the same number keeps their four-to-one length ratio.",
+        "Each token and head gets its own divisor in the shared mode. Attention can still compare a query from one token with a key from another, so the preserved ratio is between the Q and K of the same token. The model applies the norm after the projections and before LeRoPE. Mask 24 sets bits 8 and 16 for two separate divisors. Bit 4096 selects the shared divisor.",
+        "In the model graph, try depth 64 and seed 11. Turn off the shared norm to see mask 9794 with 404 correct answers at its best evaluation. The separate norm gives mask 9818 and 1,214 correct. The shared norm gives mask 13890 and 3,348 correct. These three runs used CPU and differ only at the projected Q/K site.",
+      ],
+      table: {
+        caption: "Projected Q/K normalization. Each contrast uses 6,912 pairs in the full grid and 288 after the four choices. Bit 2 takes both values across the pairs.",
+        headings: ["Comparison", "Full grid · mean peak change", "Four settings fixed · mean peak change", "Perfect runs · four fixed"],
+        rows: [
+          ["Raw → separate", "+0.43 pp", "+1.79 pp", "29 → 26"],
+          ["Raw → shared", "+0.41 pp", "+4.46 pp", "29 → 42"],
+          ["Separate → shared", "−0.01 pp", "+2.67 pp", "26 → 42"],
+        ],
+      },
+      closingParagraphs: [
+        "The full-grid mean peaks are nearly equal for the separate and shared modes. In the layouts we retain, the shared divisor has the higher mean peak and more perfect runs. Depth 64 shows why the two metrics are worth keeping. There, the shared mode reaches 100% in 11 runs rather than 5 with raw projections, while mean peak accuracy falls by 0.39 percentage points.",
       ],
     },
     {
