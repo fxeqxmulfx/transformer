@@ -10,8 +10,8 @@ const attention: readonly Stage[] = [
   ["Project Q and K"],
   ["Joint Q/K RMSNorm", "One shared divisor per token and head"],
   ["1D LeRoPE", "Rotate Q and K with learned frequencies"],
-  ["Causal dot products", "Divide by √(d / head_count)"],
-  ["Score RMSNorm", "Across the visible keys"],
+  ["Raw causal dot products"],
+  ["Score RMSNorm", "Across the visible keys · ε = 10⁻⁸"],
   ["SSMax", "Scale by the head gain and log of the visible key count, then softmax"],
 ];
 
@@ -227,56 +227,20 @@ export function CapriMilliDivisionGraph({ store }: { store: Store }) {
   );
 }
 
-export function CapriMilliGraph({ store }: { store: Store }) {
-  const passes = useStore(store, (state) => state.milliPasses);
-  const applications = passes + 2;
-
+export function CapriMilliGraph() {
   return (
     <figure className="analysis-figure milli-graph" aria-labelledby="milli-graph-caption">
       <figcaption id="milli-graph-caption">Capri-Milli v1 forward pass</figcaption>
-      <div className="milli-toolbar">
-        <div className="milli-pass-controls" role="group" aria-label="Middle passes">
-          {([1, 3] as const).map((budget) => (
-            <button
-              key={budget}
-              type="button"
-              aria-pressed={passes === budget}
-              onClick={() => store.send({ type: "set-milli-passes", passes: budget })}
-            >
-              {budget === 1 ? "1 middle pass" : "3 middle passes"}
-            </button>
-          ))}
-        </div>
-        <output className="milli-count">{applications} block applications across 3 stored blocks</output>
-      </div>
-
-      <div className="milli-stack" data-passes={passes}>
-        <Flow label="Input and first block" horizontal stages={[
-          ["Token IDs"], ["Lookup E", "RMSNorm of the token row"], ["First block"],
+      <div className="milli-stack">
+        <Flow label="From token IDs to logits" horizontal stages={[
+          ["Token lookup", "RMSNorm of the embedding row"],
+          ["Stored blocks", "Apply each block once, in order"],
+          ["Tied logits", "Dot final states with normalized embedding rows"],
         ]} />
-        <div className="milli-prelude"><strong>Saved first-block state</strong></div>
-        <ol className="milli-pass-network" role="list" aria-label="Middle passes, from first to last">
-          {Array.from({ length: passes }, (_, index) => (
-            <li key={index} className="milli-pass">
-              <div className="milli-node">
-                <strong>Pass {index + 1}</strong>
-                <small>{index === 0 ? "Middle block" : "Add message, then middle block"}</small>
-              </div>
-            </li>
-          ))}
-        </ol>
-        <div className="milli-stack-exit">
-          <Flow label="Last block and readout" horizontal stages={[
-            ["Last block"], ["Tied logits", "Dot final state with normalized embedding rows"],
-          ]} />
-        </div>
-        {passes > 1 && (
-          <p className="milli-feedback-key">Raw previous output × γ, at the same token</p>
-        )}
       </div>
 
       <BlockGraph />
-      <p className="milli-note">γ = 1/√(2L), where L is the number of stored blocks. When enabled at inference, full YaRN adjusts the rotary frequencies and the pre-softmax gain.</p>
+      <p className="milli-note">γ = 1/√(2L), where L is the number of stored blocks.</p>
     </figure>
   );
 }

@@ -24,7 +24,6 @@ const comparisonValues = {
 };
 
 export type ResidualComparisonKind = keyof typeof comparisonValues;
-export type MilliPasses = 1 | 3;
 export type AttentionNormDepth = "all" | SweepDepth;
 export type DivisionAttentionNormBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537;
 export type DivisionAttentionMode =
@@ -39,7 +38,6 @@ export interface State {
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
-  readonly milliPasses: MilliPasses;
   readonly attentionNormDepth: AttentionNormDepth;
   readonly divisionAttention: { readonly mask: number; readonly depth: SweepDepth };
   readonly divisionResults: DivisionResults | null | undefined;
@@ -57,7 +55,6 @@ export type Message =
   | { type: "set-mask-depth"; depth: SweepDepth }
   | { type: "set-division"; operands: Partial<State["division"]> }
   | { type: "set-division-trace-column"; column: number }
-  | { type: "set-milli-passes"; passes: MilliPasses }
   | { type: "set-attention-norm-depth"; depth: AttentionNormDepth }
   | { type: "toggle-division-attention-norm"; bit: DivisionAttentionNormBit }
   | ({ type: "set-division-attention-mode" } & DivisionAttentionMode)
@@ -74,7 +71,6 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
-  milliPasses: 3,
   attentionNormDepth: "all",
   divisionAttention: { mask: 12290, depth: 64 },
   divisionProofResult: null,
@@ -133,8 +129,6 @@ export function transition(state: State, message: Message): State {
       return { ...state, division: { ...state.division, ...message.operands } };
     case "set-division-trace-column":
       return { ...state, divisionTraceColumn: message.column };
-    case "set-milli-passes":
-      return { ...state, milliPasses: message.passes };
     case "set-attention-norm-depth":
       return { ...state, attentionNormDepth: message.depth };
     case "toggle-division-attention-norm": {

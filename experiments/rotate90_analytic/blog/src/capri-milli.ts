@@ -1,6 +1,7 @@
 import type { Article } from "./articles.ts";
 import protocol from "../../../capri/README.md?url&no-inline";
 import leanModel from "../../../../src/Transformer/CapriMilli.lean?url&no-inline";
+import leanV1 from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 
 export const capriMilli: Article = {
   id: "capri-milli-attention-ablations",
@@ -8,31 +9,32 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-04T19:14:28Z",
+  updatedAt: "2026-12-04T19:27:57Z",
   minutes: 8,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Milli v1 uses the attention layout from mask 12290, with joint projected Q/K RMSNorm, score RMSNorm before SSMax, and RMSNorm after the output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
-        "We measured this configuration on modular division at 32 blocks with one middle pass. The retrieval and replay results below come from the ReLU prototype, which used separate projected Q/K RMSNorm.",
+        "Capri-Milli v1 applies each block once. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
+        "Capri-Initialization draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
       ],
       sources: [
         { label: "The SiLU example and division results", href: "#/notes/capri-milli-relu-to-silu" },
         { label: "Part 2 and the attention normalization layout", href: "#/notes/capri-milli-attention-normalization-order" },
+        { label: "Capri-Milli v1 in Lean", href: leanV1 },
       ],
     },
     {
       title: "Where does a token go?",
       paragraphs: [
-        "Try the three-block example with one middle pass, then switch to three passes. The middle block reuses the same weights, so two extra passes give the token five block applications in total. The blue arrows show where each pass sends its output.",
+        "Follow a token from the tied embedding table through the stored blocks in order. In each block, attention writes into the residual stream first. The feed-forward branch reads that updated state.",
       ],
       capriMilliGraph: true,
       closingParagraphs: [
         "Suppose one token projects to a query (3, 4) and a key (0, 2) in one head. Their lengths are 5 and 2. Take the mean of the four squared coordinates, add a small constant and take the square root. Divide both vectors by that number, about 2.69, and the query remains two and a half times as long as the key.",
-        "LeRoPE rotates those vectors before we take the dot products. Each dot product is divided by √(d / head_count), the square root of the head width. RMSNorm then rescales the score row across its visible keys. SSMax applies the learned head gain and the natural log of the visible key count before softmax.",
+        "LeRoPE rotates those vectors before we take the dot products. A head has d / head_count coordinates. For one query, collect its raw dot products with the visible keys into a row. Apply RMSNorm to that row, then multiply by the learned head gain and the natural log of the visible key count before softmax.",
         "The attention weights mix the values. RMSNorm after the output projection controls the size of that write before the depth gain γ scales it. The feed-forward branch reads the sum of the attention write and the skip, then makes its own scaled write. The two skip lines show which state each write is added to.",
-        "Capri-Initialization gives the tied table, Up and all four attention matrices Gaussian entries with variance 1/d, where d is the residual width. Down uses 1/H, where H is the feed-forward width. SSMax head gains start at 1 and LeRoPE log-frequency offsets start at 0.",
+        "For an example of the initializer, take a residual width of 32 and a feed-forward width of 64. Each independent Gaussian draw for the table, Up and the four attention projections has variance 1/32. Each Down entry has variance 1/64. The SSMax head gains start at 1 and the LeRoPE log-frequency offsets at 0.",
       ],
       sources: [
         { label: "Capri-Norm and mask 675", href: "#/notes/normalization-order-and-residual-scaling-matter" },
@@ -40,6 +42,35 @@ export const capriMilli: Article = {
         { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
         { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
       ],
+    },
+    {
+      title: "What does epsilon do to the score row?",
+      paragraphs: [
+        "Suppose every visible key gives a score of zero. The mean square of the scores is also zero. Add 10⁻⁸ before the square root and the divisor is 10⁻⁴, so all normalized scores stay at zero and softmax gives equal weights.",
+        "For a score row s with mean square m, the score passed to SSMax is sᵢ / √(m + 10⁻⁸). The numerator is the raw dot product for visible key i. This is the complete score normalization in v1.",
+      ],
+      table: {
+        caption: "Epsilon added to the mean square at each RMSNorm site.",
+        headings: ["Site", "Epsilon"],
+        rows: [
+          ["Projected Q and K, shared per token and head", "2⁻²³"],
+          ["Raw scores over visible keys", "10⁻⁸"],
+          ["Tied embedding rows, attention output, after SiLU and after Down", "10⁻⁵"],
+        ],
+      },
+      closingParagraphs: [
+        "Lean defines these constants over the real numbers. With round-to-nearest in FP32, 10⁻⁸ is representable, but adding it to a mean square of 1 rounds back to 1. The next FP32 number above 1 is 1 + 2⁻²³. In FP16, the smallest positive subnormal is 2⁻²⁴, so 10⁻⁸ itself rounds to zero. What matters for the denominator is the precision used to accumulate the squares and add epsilon.",
+      ],
+      sources: [
+        { label: "The score row and block definitions in Lean", href: leanV1 },
+      ],
+    },
+    {
+      title: "Which configuration did we test?",
+      paragraphs: [
+        "The ReLU-to-SiLU test used 32 blocks with one pass through the stack. The experiment used the division runner's score convention, which divides by the square root of the head width and then applies RMSNorm with epsilon 10⁻⁵. The results below are five experiments on the separate ReLU prototype.",
+      ],
+      relatedArticle: "capri-milli-relu-to-silu",
     },
     {
       title: "What did each component do in the prototype?",

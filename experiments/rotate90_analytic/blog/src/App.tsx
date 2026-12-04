@@ -122,7 +122,7 @@ function Reader({ article, store }: { article: Article; store: Store }) {
             {section.table && <ReaderTable table={section.table} />}
             {section.maskGrid && <MaskGrid store={store} />}
             {section.capriMilliGraph === "division" && <CapriMilliDivisionGraph store={store} />}
-            {section.capriMilliGraph === true && <CapriMilliGraph store={store} />}
+            {section.capriMilliGraph === true && <CapriMilliGraph />}
             {section.attentionNormEffects && <AttentionNormEffects store={store} />}
             {section.divisionTable && <DivisionTable store={store} />}
             {section.divisionProof && <DivisionProof store={store} />}

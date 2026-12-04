@@ -7,7 +7,7 @@ export const capriMilliSilu: Article = {
   lead: "SiLU lets a negative input carry a signal. Does that help Capri-Milli learn modular division?",
   topic: "experiments",
   createdAt: "2026-12-04T19:07:06Z",
-  updatedAt: "2026-12-04T19:14:28Z",
+  updatedAt: "2026-12-04T19:27:57Z",
   minutes: 3,
   sections: [
     {
@@ -30,7 +30,7 @@ export const capriMilliSilu: Article = {
     {
       title: "Does the extra gradient help with division?",
       paragraphs: [
-        "We reran division modulo 97 with 32 blocks of width 32, one head, one middle pass and attention mask 12290. Within each seed, both activations shared the initial weights, data split and minibatch order. The CUDA AdamW schedule warmed up over ten updates to 0.01 and held that rate.",
+        "We reran division modulo 97 with 32 blocks of width 32, one head, one pass and attention mask 12290. Both arms use the division runner's score convention, dividing by the square root of the head width before score RMSNorm with epsilon 10⁻⁵. Within each seed, the runs shared the initial weights, data split and minibatch order. The CUDA AdamW schedule warmed up over ten updates to 0.01 and held that rate.",
         "All runs used an RTX 5070 Ti. We scored the 4,656 held-out examples every ten updates. A run stopped at its first perfect checkpoint or at 1,000 updates. The table gives the best scored checkpoint for each run.",
       ],
       table: {
