@@ -330,6 +330,10 @@ pub(super) struct Gpu<'a> {
 
 impl<'a> Gpu<'a> {
     pub(super) fn new(case: Case, stream: &'a Stream) -> Result<Self> {
+        Self::with_activation(case, stream, false)
+    }
+
+    pub(super) fn with_activation(case: Case, stream: &'a Stream, silu: bool) -> Result<Self> {
         let shape = Shape {
             vocab: MODULUS as usize,
             width: 32,
@@ -345,6 +349,7 @@ impl<'a> Gpu<'a> {
         // the null stream's zeros but would not wait for those of a stream apart. The replay
         // makes the stream wait for this work.
         let mut engine = Engine::milli_attention_norms(shape, case.seed, case.mask)?;
+        engine.silu = silu;
         let (train, held_out) = split(case.seed);
         let mut batch_rows = vec![BATCH * LENGTH];
         if !train.len().is_multiple_of(BATCH) {
@@ -380,5 +385,9 @@ impl Device for Gpu<'_> {
 
     fn gpu(&self) -> Option<String> {
         Some(self.engine.gpu().to_string())
+    }
+
+    fn activation(&self) -> &'static str {
+        if self.engine.silu { "silu" } else { "relu" }
     }
 }

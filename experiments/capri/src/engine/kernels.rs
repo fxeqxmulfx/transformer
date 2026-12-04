@@ -226,6 +226,19 @@ pub mod device {
         selp.f32(g, g, 0.0, positive);
     }
 
+    fn silu_value(value: f32, gate: f32, x: f32) {
+        let (exponential, denominator): (f32, f32);
+        let positive: pred;
+        abs.f32(exponential, x);
+        mul.rn.f32(exponential, exponential, -1.4426950408889634);
+        ex2.approx.ftz.f32(exponential, exponential);
+        add.rn.f32(denominator, exponential, 1.0);
+        setp.ge.f32(positive, x, 0.0);
+        selp.f32(gate, 1.0, exponential, positive);
+        div.rn.f32(gate, gate, denominator);
+        mul.rn.f32(value, x, gate);
+    }
+
     fn qk_column(at: u32, base: u32, col: u32, width: u32, head_width: u32) {
         let (part, coordinate): (u32, u32);
         div.u32(part, col, head_width);
@@ -323,12 +336,15 @@ pub mod device {
 
     // A warp owns one row, and a block holds `ntid.x / 32` rows, all of them in the input.
     // ReLU after RMS uses the signs of the original row.
-    #[instances((false, false, false), (false, true, false), (true, false, false),
-        (true, true, false), (false, true, true), (true, true, true))]
+    #[instances((false, false, false, false), (false, true, false, false),
+        (true, false, false, false), (true, true, false, false),
+        (false, true, true, false), (true, true, true, false),
+        (false, false, false, true), (true, false, false, true))]
     pub unsafe extern "ptx-kernel" fn rms<
         const BACK: bool,
         const RELU: bool,
         const AFTER_RELU: bool,
+        const SILU: bool,
     >(
         out: *mut f32,
         x: *const f32,
@@ -361,6 +377,11 @@ pub mod device {
         if AFTER_RELU {
             max.f32(value, value, 0.0);
         }
+        if SILU {
+            let (x_i, gate): (f32, f32);
+            mov.f32(x_i, value);
+            silu_value(value, gate, x_i);
+        }
         fma.rn.f32(square, value, value, square);
         if BACK {
             load(gradient, dy, at);
@@ -391,6 +412,11 @@ pub mod device {
         }
         add.u32(at, base, col);
         load(value, x, at);
+        let (x_i, gate): (f32, f32);
+        if SILU {
+            mov.f32(x_i, value);
+            silu_value(value, gate, x_i);
+        }
         if BACK {
             load(gradient, dy, at);
             if RELU {
@@ -401,6 +427,13 @@ pub mod device {
             }
             neg.f32(value, value);
             fma.rn.f32(value, value, dot, gradient);
+            if SILU {
+                let slope: f32;
+                sub.rn.f32(slope, 1.0, gate);
+                fma.rn.f32(slope, x_i, slope, 1.0);
+                mul.rn.f32(slope, slope, gate);
+                mul.rn.f32(value, value, slope);
+            }
         } else if RELU {
             max.f32(value, value, 0.0);
         }

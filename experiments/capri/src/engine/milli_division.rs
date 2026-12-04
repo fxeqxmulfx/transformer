@@ -69,6 +69,7 @@ pub(crate) fn run(
     peak_rate: f32,
     out: &Path,
     cpu: bool,
+    silu: bool,
 ) -> Result<()> {
     let (mask, depth, seed) = case;
     if !DEPTHS.contains(&depth) {
@@ -82,7 +83,7 @@ pub(crate) fn run(
         train(case, run, out, &mut core, &mut io::stderr())
     } else {
         let stream = Cuda::new()?.stream_apart(false)?;
-        let mut gpu = replay::Gpu::new(case, &stream)?;
+        let mut gpu = replay::Gpu::with_activation(case, &stream, silu)?;
         train(case, run, out, &mut gpu, &mut io::stderr())
     }
 }
@@ -140,6 +141,9 @@ trait Device {
     fn updates(&mut self, first: u32, work: &[(Vec<Example>, f32)]) -> Result<Vec<(f64, bool)>>;
     /// The GPU, if the device is one.
     fn gpu(&self) -> Option<String>;
+    fn activation(&self) -> &'static str {
+        "relu"
+    }
 }
 
 /// Trains one case on `device`, its updates and held-out scores in turn: a score every ten
@@ -230,6 +234,7 @@ fn train(
     let result = json!({
         "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
         "seed": seed, "budget": budget, "peak_rate": peak_rate,
+        "activation": device.activation(),
         "status": status, "step": steps, "first_perfect": first_perfect,
         "best_correct": best, "last_correct": last, "held_out": held_out.len(),
         "seconds": started.elapsed().as_secs_f64(),

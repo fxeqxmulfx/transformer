@@ -390,7 +390,13 @@ fn reference_with_geometry<const D: usize>(
                 if !milli {
                     rms(&mut pre, 1e-5);
                 }
-                pre.iter_mut().for_each(|value| *value = value.max(0.0));
+                pre.iter_mut().for_each(|value| {
+                    *value = if engine.silu {
+                        *value / (1.0 + (-*value).exp())
+                    } else {
+                        value.max(0.0)
+                    };
+                });
                 if milli {
                     rms(&mut pre, 1e-5);
                 }
@@ -463,9 +469,11 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 (4095 ^ 24 ^ 2048) | 4096 | 8192,
             ])
             .map(|bits| (Position::LeRope, true, true, None, Some(bits))),
-    );
+    )
+    .map(|case| (case, false))
+    .chain([((Position::LeRope, true, true, None, Some(12290)), true)]);
     let mut shared_initialization = None;
-    for (position, qk_norm, ssmax, visibility, norms) in cases {
+    for ((position, qk_norm, ssmax, visibility, norms), silu) in cases {
         let mut engine = if let Some(bits) = norms {
             let shape = Shape {
                 middle_passes: 1,
@@ -475,6 +483,7 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
         } else {
             Engine::milli(shape, 43, position, visibility, qk_norm, ssmax)?
         };
+        engine.silu = silu;
         assert_eq!(
             engine.attention.projected_norm,
             norms.map_or([qk_norm, qk_norm, false], |bits| [

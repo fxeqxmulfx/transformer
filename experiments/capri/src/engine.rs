@@ -425,6 +425,7 @@ pub struct Engine {
     cuda: Cuda,
     parameters: Parameters,
     milli: Option<MilliTable>,
+    silu: bool,
     position: Position,
     attention: Attention,
     attention_norms: AttentionNorms,
@@ -596,6 +597,7 @@ impl Engine {
             relative: (position == Position::InklingBias)
                 .then(|| relative::Relative::new(&cuda, shape))
                 .transpose()?,
+            silu: false,
             activations: Activations::new(&cuda, shape)?,
             blocks,
             execution,
@@ -790,7 +792,7 @@ impl Engine {
                 previous
             } else {
                 let normalized = self.activations.midpoint.ptr();
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warps(batch.rows),
                     normalized,
                     previous,
@@ -856,7 +858,7 @@ impl Engine {
             // SAFETY: the input and destination cover the active rows.
             unsafe {
                 self.norm
-                    .rms::<false, false, false>(warp, normalized, x, x, w as u32, inverse)?;
+                    .rms::<false, false, false, false>(warp, normalized, x, x, w as u32, inverse)?;
             }
             normalized
         } else {
@@ -909,7 +911,7 @@ impl Engine {
             let attended = a.attention.output.ptr();
             // SAFETY: the source and destination cover the attention context rows.
             unsafe {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     context.ptr(),
                     attended,
@@ -929,7 +931,7 @@ impl Engine {
         // SAFETY: each operation writes distinct full rows, in the same stream.
         unsafe {
             if norms.write.is_some() {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     branch,
                     attention_write,
@@ -948,7 +950,7 @@ impl Engine {
                     gain,
                     (rows * w) as u32,
                 )?;
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     branch,
                     scaled.ptr(),
@@ -968,7 +970,7 @@ impl Engine {
                 (rows * w) as u32,
             )?;
             if norms.sum.is_some() {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     a.midpoint.ptr(),
                     sum,
@@ -978,7 +980,7 @@ impl Engine {
                 )?;
             }
             if self.milli.is_none() {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     a.ffn_input.ptr(),
                     a.midpoint.ptr(),
@@ -995,10 +997,12 @@ impl Engine {
             (rows, w, inner),
         )?;
         unsafe {
-            let rms = if self.milli.is_some() {
-                kernels::device::Kernels::rms::<false, true, true>
+            let rms = if self.silu {
+                kernels::device::Kernels::rms::<false, false, false, true>
+            } else if self.milli.is_some() {
+                kernels::device::Kernels::rms::<false, true, true, false>
             } else {
-                kernels::device::Kernels::rms::<false, true, false>
+                kernels::device::Kernels::rms::<false, true, false, false>
             };
             rms(
                 &self.norm,
@@ -1054,7 +1058,7 @@ impl Engine {
         };
         // SAFETY: each buffer covers the active residual rows.
         unsafe {
-            self.norm.rms::<true, false, false>(
+            self.norm.rms::<true, false, false, false>(
                 warps(rows),
                 output,
                 x,
@@ -1156,7 +1160,7 @@ impl Engine {
         // SAFETY: token indices are validated and every row fits the indicated buffer.
         unsafe {
             if let Some(table) = &self.milli {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warps(c.vocab),
                     table.rows.ptr(),
                     self.parameters.values.ptr(),
@@ -1206,7 +1210,7 @@ impl Engine {
             unsafe {
                 let write = if self.milli.is_some() {
                     let normalized = self.work.midpoint.ptr();
-                    self.norm.rms::<false, false, false>(
+                    self.norm.rms::<false, false, false, false>(
                         warp, normalized, write, write, w as u32, inverse_w,
                     )?;
                     normalized
@@ -1227,7 +1231,7 @@ impl Engine {
             self.copy_plane(self.hidden.ptr(), x, count)?;
         } else {
             unsafe {
-                self.norm.rms::<false, false, false>(
+                self.norm.rms::<false, false, false, false>(
                     warp,
                     self.hidden.ptr(),
                     x,
@@ -1397,7 +1401,7 @@ impl Engine {
             if self.milli.is_some() {
                 self.copy_plane(self.execution.gradient(last), branch, count)?;
             } else {
-                self.norm.rms::<true, false, false>(
+                self.norm.rms::<true, false, false, false>(
                     warp,
                     self.execution.gradient(last),
                     self.execution.output(last),
@@ -1432,7 +1436,7 @@ impl Engine {
                 )?;
                 // SAFETY: all three buffers cover the active residual rows.
                 unsafe {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp, upstream, midpoint, branch, w as u32, inverse,
                     )?;
                 }
@@ -1449,10 +1453,12 @@ impl Engine {
                 (rows, inner, w),
             )?;
             unsafe {
-                let rms = if self.milli.is_some() {
-                    kernels::device::Kernels::rms::<true, true, true>
+                let rms = if self.silu {
+                    kernels::device::Kernels::rms::<true, false, false, true>
+                } else if self.milli.is_some() {
+                    kernels::device::Kernels::rms::<true, true, true, false>
                 } else {
-                    kernels::device::Kernels::rms::<true, true, false>
+                    kernels::device::Kernels::rms::<true, true, false, false>
                 };
                 rms(
                     &self.norm,
@@ -1475,7 +1481,7 @@ impl Engine {
                 self.ops
                     .add(elementwise, matrix_input, matrix_input, incoming, count)?;
                 if let Some(sum) = &self.attention_norms.sum {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp,
                         midpoint,
                         sum.ptr(),
@@ -1486,7 +1492,7 @@ impl Engine {
                 } else if self.milli.is_some() {
                     self.copy_plane(midpoint, matrix_input, count)?;
                 } else {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp,
                         midpoint,
                         a.midpoint.ptr(),
@@ -1496,7 +1502,7 @@ impl Engine {
                     )?;
                 }
                 let attention_sum_grad = if let Some(scaled) = &self.attention_norms.scaled_write {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp,
                         upstream,
                         scaled.ptr(),
@@ -1520,7 +1526,7 @@ impl Engine {
             let attention_gradient = if let Some(write) = &self.attention_norms.write {
                 // SAFETY: the saved raw write and both gradient buffers cover every row.
                 unsafe {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp,
                         upstream,
                         write.ptr(),
@@ -1543,7 +1549,7 @@ impl Engine {
             let context_gradient = if self.attention_norms.context.is_some() {
                 // SAFETY: the attention output and both gradients cover the active rows.
                 unsafe {
-                    self.norm.rms::<true, false, false>(
+                    self.norm.rms::<true, false, false, false>(
                         warp,
                         upstream,
                         a.attention.output.ptr(),
@@ -1586,7 +1592,7 @@ impl Engine {
                 // SAFETY: the input and both gradient buffers cover the active rows.
                 unsafe {
                     self.norm
-                        .rms::<true, false, false>(warp, branch, x, midpoint, w as u32, inverse)?;
+                        .rms::<true, false, false, false>(warp, branch, x, midpoint, w as u32, inverse)?;
                 }
                 branch
             } else {
@@ -1608,7 +1614,7 @@ impl Engine {
                         count,
                     )?;
                     if self.milli.is_none() {
-                        self.norm.rms::<true, false, false>(
+                        self.norm.rms::<true, false, false, false>(
                             warp,
                             midpoint,
                             self.execution.output(message),
@@ -1638,7 +1644,7 @@ impl Engine {
                 rows as u32,
             )?;
             if self.milli.is_some() {
-                self.norm.rms::<true, false, false>(
+                self.norm.rms::<true, false, false, false>(
                     warps(c.vocab),
                     p.gradient.ptr(),
                     p.values.ptr(),

@@ -651,6 +651,43 @@ To recreate the 8218 runs, use the training recipe above with
 `out=runs/milli-division-split-qk-10k`, `for mask in 8218; do` and
 `-P6` for the CPU queue. The GPU queue limit is 20.
 
+### ReLU versus SiLU with mask 12290
+
+The activation changes between Up and its following RMSNorm. The output
+normalization after Down uses the same RMSNorm in both arms. At a preactivation
+of −1, SiLU has a slope of about 0.072, while ReLU has slope zero. In the
+two-channel example `(-1, 1)`, the slope of the first normalized output
+with respect to the first input is approximately 0.116 for SiLU and zero
+for ReLU with epsilon 10⁻⁵.
+
+Both arms used the same initialization per seed, width 32, depth 32,
+attention mask 12290, data split and batches. The CUDA runs used the
+RTX 5070 Ti and the division grid's ten-update warmup to a rate of 0.01.
+Held-out scoring ran every ten updates and stopped at a perfect score
+or at 1,000 updates.
+
+| Seed | ReLU peak / 4,656 | SiLU peak / 4,656 | First perfect update |
+| ---: | ---: | ---: | --- |
+| 11 | 4,656 | 213 | ReLU at 730 |
+| 17 | 2,727 | 979 | — |
+| 23 | 3,891 | 281 | — |
+
+The mean peak accuracy was 80.71% for ReLU and 10.55% for SiLU.
+This comparison uses the same optimizer schedule for both activations.
+
+Run from this directory. The final argument selects SiLU on CUDA.
+
+```sh
+cargo +stable build --release --locked --offline
+out=runs/milli-activation-12290-d32-1k
+mkdir -p runs
+mkdir "$out"
+for seed in 11 17 23; do
+    target/release/capri milli-division-norms 12290 32 "$seed" 1000 0.01 "$out/relu-s$seed"
+    target/release/capri milli-division-norms 12290 32 "$seed" 1000 0.01 "$out/silu-s$seed" --silu
+done
+```
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
