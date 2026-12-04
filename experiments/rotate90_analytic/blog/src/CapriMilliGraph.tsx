@@ -1,5 +1,5 @@
 import { useStore } from "zustand";
-import { fixedDivisionNorms } from "./core.ts";
+import { fixedDivisionNorms, fixedDivisionScoreMode } from "./core.ts";
 import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } from "./core.ts";
 import { heldOutCount, reportedSeeds, sweepDepths } from "./mask-results.ts";
 import type { Store } from "./store.ts";
@@ -37,17 +37,18 @@ function Flow({ stages, label, horizontal = false }: {
   );
 }
 
-function NormSwitch({ bit, site, enabled, fixed = false, onClick }: {
+function NormSwitch({ bit, site, enabled, fixed = false, disabled = fixed, onClick }: {
   bit: number;
   site: string;
   enabled: boolean;
   fixed?: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button type="button" className="milli-node mask-norm milli-norm"
-      aria-pressed={enabled} disabled={fixed} onClick={onClick}>
-      <span><strong>RMSNorm</strong><small>{site}</small>{fixed && <small>Fixed off</small>}</span>
+      aria-pressed={enabled} data-fixed={fixed || undefined} disabled={disabled} onClick={onClick}>
+      <span><strong>RMSNorm</strong><small>{site}</small>{fixed && <small>Fixed {enabled ? "on" : "off"}</small>}</span>
       <span className="mask-node-control"><code>{bit}</code><i aria-hidden="true" /></span>
     </button>
   );
@@ -68,8 +69,10 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
   const mode = (setting: DivisionAttentionMode, site: string) => {
     if (!division) return null;
     const enabled = (mask & setting.choice) === setting.choice;
+    const scoreLocked = division.locked && setting.site === "scores";
     return (
       <NormSwitch bit={setting.choice} site={site} enabled={enabled}
+        disabled={scoreLocked} fixed={scoreLocked && setting.choice === fixedDivisionScoreMode}
         onClick={() => division.send(enabled
           ? { type: "set-division-attention-mode", site: setting.site, choice: 0 }
           : { type: "set-division-attention-mode", ...setting })} />
@@ -171,7 +174,7 @@ export function CapriMilliDivisionGraph({ store }: { store: Store }) {
           </div>
           <div className="milli-pass-controls">
             <button type="button" onClick={() => store.send({ type: "set-division-attention-lock", locked: !locked })}>
-              {locked ? "Unlock bits 4, 32, 256" : "Fix bits 4, 32, 256 off"}
+              {locked ? "Unlock fixed settings" : "Restore fixed settings"}
             </button>
           </div>
         </div>

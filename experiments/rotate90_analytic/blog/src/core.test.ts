@@ -61,22 +61,25 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("starts with bits 4, 32 and 256 fixed off and lets the reader reopen them", () => {
+  it("locks the three residual bits off and the score mode to before SSMax", () => {
     const initial = initialState(attentionNorm);
     const toggleSum = { type: "toggle-division-attention-norm", bit: 4 } as const;
-    expect(initial.divisionAttention).toEqual({ depth: 64, locked: true, mask: 7746 });
+    const scoresAfter = { type: "set-division-attention-mode", site: "scores", choice: 2048 } as const;
+    expect(initial.divisionAttention).toEqual({ depth: 64, locked: true, mask: 13890 });
     expect(transition(initial, toggleSum)).toBe(initial);
+    expect(transition(initial, scoresAfter)).toBe(initial);
     const exploring = transition(initial, { type: "set-division-attention-lock", locked: false });
-    const sum = transition(exploring, toggleSum);
+    const after = transition(exploring, scoresAfter);
+    const sum = transition(after, toggleSum);
     const skip = transition(sum, { type: "toggle-division-attention-norm", bit: 32 });
     const scaled = transition(skip, { type: "toggle-division-attention-norm", bit: 256 });
     expect(scaled.divisionAttention.mask).toBe(8038);
     const projectedValue = transition(scaled, { type: "toggle-division-attention-norm", bit: 64 });
     const locked = transition(projectedValue, { type: "set-division-attention-lock", locked: true });
-    expect(locked.divisionAttention).toEqual({ depth: 64, locked: true, mask: 7682 });
+    expect(locked.divisionAttention).toEqual({ depth: 64, locked: true, mask: 13826 });
     expect(transition(locked, { type: "toggle-division-attention-norm", bit: 32 })).toBe(locked);
     const unlocked = transition(locked, { type: "set-division-attention-lock", locked: false });
-    expect(transition(unlocked, toggleSum).divisionAttention.mask).toBe(7686);
+    expect(transition(unlocked, toggleSum).divisionAttention.mask).toBe(13830);
     expect(scaled.attentionNormDepth).toBe("all");
     const journal = transition(scaled, { type: "show-journal" });
     expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttention).toEqual(initial.divisionAttention);
@@ -90,9 +93,10 @@ describe("article figures", () => {
     expect(queryInput.divisionAttention.mask & 1537).toBe(1537);
     const separated = transition(queryInput, { type: "set-division-attention-mode", site: "projected-qk", choice: 24 });
     expect(separated.divisionAttention.mask & (24 | 4096)).toBe(24);
-    const before = transition(separated, { type: "set-division-attention-mode", site: "scores", choice: 8192 });
-    expect(before.divisionAttention.mask & (2048 | 8192)).toBe(8192);
-    const raw = transition(before, { type: "set-division-attention-mode", site: "scores", choice: 0 });
+    const exploring = transition(separated, { type: "set-division-attention-lock", locked: false });
+    const after = transition(exploring, { type: "set-division-attention-mode", site: "scores", choice: 2048 });
+    expect(after.divisionAttention.mask & (2048 | 8192)).toBe(2048);
+    const raw = transition(after, { type: "set-division-attention-mode", site: "scores", choice: 0 });
     expect(raw.divisionAttention.mask & (2048 | 8192)).toBe(0);
     expect(raw.divisionAttention.mask & (24 | 4096)).toBe(24);
   });

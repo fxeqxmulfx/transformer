@@ -532,12 +532,12 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 .milli-norm strong { display: block; }
 .milli-norm small { color: inherit; }
-.milli-norm.mask-norm:disabled {
+.milli-norm:disabled { cursor: default; }
+.milli-norm.mask-norm[data-fixed] {
   border-color: #749c7d;
   border-style: solid;
   background: #b3efb9;
   color: #143426;
-  cursor: default;
 }
 .milli-skip > .milli-norm {
   z-index: 1;

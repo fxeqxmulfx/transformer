@@ -2,6 +2,7 @@ import type { Article } from "./articles.ts";
 import protocol from "../../../capri/README.md?url&no-inline";
 import cpuForward from "../../../capri/src/engine/milli_division/cpu/reference.rs?url&no-inline";
 import summary from "../../../capri/examples/milli_division_summary.rs?url&no-inline";
+import capriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm.lean?url&no-inline";
 
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
@@ -9,14 +10,14 @@ export const attentionNormOrder: Article = {
   lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:10:01Z",
+  updatedAt: "2026-12-04T16:18:27Z",
   minutes: 8,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. We keep all three bits off for the comparisons that follow.",
-        "With those three sites fixed, RMSNorm after SSMax gives the largest remaining lift in mean peak accuracy. RMSNorm before SSMax gives more perfect runs.",
+        "As the fourth choice, we fix bit 8192 on. RMSNorm before SSMax preserves the learned score multiplier and gives more perfect runs. The after-SSMax mode is slightly ahead on mean peak accuracy.",
       ],
       capriMilliGraph: "division",
     },
@@ -68,7 +69,7 @@ export const attentionNormOrder: Article = {
       title: "Which switches do we leave off?",
       paragraphs: [
         "Take any of the 196 perfect runs and turn on just one of the three bits. Its paired run falls short of 100%, whichever bit we choose. Mean peak accuracy also fell in all nine depth and seed groups for each of the three comparisons.",
-        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. From here we compare one remaining setting at a time within those cases. The three green switches in the model graph mark this choice. Unlock them to revisit their original comparisons.",
+        "We fix bits 4, 32 and 256 off here. This keeps all 196 perfect runs and leaves 2,592 cases, with 288 masks per depth and seed. The next two comparisons change only the score norm within those cases. The three green switches at the residual addition mark this choice in the model graph.",
       ],
     },
     {
@@ -110,6 +111,17 @@ export const attentionNormOrder: Article = {
       },
       closingParagraphs: [
         "Compare the two normalization orders directly at depth 64. There, 30 runs reached 100% with the norm after SSMax and 23 with it before. The overall advantage in perfect runs for bit 8192 comes from the shallower and deeper stacks. The example shows what the learned scale can do to the weights. The sweep measures how often each layout solves the division task.",
+      ],
+    },
+    {
+      title: "Which order preserves the multiplier?",
+      paragraphs: [
+        "Follow a write through Capri-Norm, mask 675. The Down projection produces a new update. RMSNorm sets its scale, the depth multiplier sets how big a step it takes, and the residual addition combines it with the existing state. At depth 128, applying the depth multiplier last means the normalized update reaches the sum with RMS close to 1/16.",
+        "Use that same order when we want a multiplier to control what the next operation sees. In attention, the dot products produce the scores. RMSNorm sets their scale, SSMax can still change the gap, and softmax uses the result to assign weights. With the norm after SSMax, a common positive multiplier mostly cancels out of RMSNorm once the scores are large relative to the square root of epsilon.",
+        "We keep bit 8192 on as our fourth choice. It preserves that control and gives 97 perfect runs compared with 58 after SSMax, where mean peak accuracy is 0.16 percentage points higher. This leaves 864 recorded runs for the next comparisons. The graph locks the chosen score mode, and the unlock button reopens the alternative.",
+      ],
+      sources: [
+        { label: "Capri-Norm mask 675 and its residual update in Lean", href: capriNorm },
       ],
     },
     {

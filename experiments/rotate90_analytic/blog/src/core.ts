@@ -31,6 +31,8 @@ export type DivisionAttentionMode =
   | { site: "projected-qk"; choice: 0 | 24 | 4096 }
   | { site: "scores"; choice: 0 | 2048 | 8192 };
 export const fixedDivisionNorms = 4 | 32 | 256;
+export const fixedDivisionScoreMode = 8192;
+const divisionScoreModes = 2048 | 8192;
 type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
 export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Readonly<Record<number, DivisionRun>>>>>>;
 type DepthComparison = "scale" | "beforeScale";
@@ -77,7 +79,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionTraceColumn: 2,
   milliPasses: 3,
   attentionNormDepth: "all",
-  divisionAttention: { mask: 7746, depth: 64, locked: true },
+  divisionAttention: { mask: 13890, depth: 64, locked: true },
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -145,16 +147,18 @@ export function transition(state: State, message: Message): State {
     }
     case "set-division-attention-mode": {
       const division = state.divisionAttention;
-      const groupBits = message.site === "projected-qk" ? 24 | 4096 : 2048 | 8192;
+      if (division.locked && message.site === "scores") return state;
+      const groupBits = message.site === "projected-qk" ? 24 | 4096 : divisionScoreModes;
       return { ...state, divisionAttention: { ...division, mask: (division.mask & ~groupBits) | message.choice } };
     }
     case "set-division-attention-depth":
       return { ...state, divisionAttention: { ...state.divisionAttention, depth: message.depth } };
     case "set-division-attention-lock": {
       const { mask, depth } = state.divisionAttention;
+      const fixedMask = (mask & ~(fixedDivisionNorms | divisionScoreModes)) | fixedDivisionScoreMode;
       return {
         ...state,
-        divisionAttention: { depth, locked: message.locked, mask: message.locked ? mask & ~fixedDivisionNorms : mask },
+        divisionAttention: { depth, locked: message.locked, mask: message.locked ? fixedMask : mask },
       };
     }
     case "load-division-results":
