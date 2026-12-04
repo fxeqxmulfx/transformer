@@ -8,15 +8,11 @@ type Stage = readonly [name: string, detail?: string];
 
 const attention: readonly Stage[] = [
   ["Project Q and K"],
-  ["Separate Q and K RMSNorm", "One divisor per vector and head"],
+  ["Joint Q/K RMSNorm", "One shared divisor per token and head"],
   ["1D LeRoPE", "Rotate Q and K with learned frequencies"],
   ["Causal dot products", "Divide by √(d / head_count)"],
+  ["Score RMSNorm", "Across the visible keys"],
   ["SSMax → softmax", "Scale by the head gain and log of the visible key count"],
-];
-
-const feedForward: readonly Stage[] = [
-  ["Up → ReLU → RMSNorm"],
-  ["Down → RMSNorm"],
 ];
 
 const format = new Intl.NumberFormat("en");
@@ -122,17 +118,15 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
             </div>
           </div>
           <div className="milli-node milli-attention-merge">
-            <strong>{division ? "Weighted sum of V" : "Weighted sum of V → output projection"}</strong>
+            <strong>Weighted sum of V</strong>
           </div>
-          {division && (
-            <div className="milli-division-path milli-output-path" role="group" aria-label="Attention update path">
-              {norm(128, "Weighted value sum")}
-              <div className="milli-node"><strong>Output projection</strong></div>
-              {norm(2, "Before depth gain")}
-              <div className="milli-node"><strong>Multiply by γ</strong></div>
-              {norm(256, "After depth gain")}
-            </div>
-          )}
+          <div className="milli-division-path milli-output-path" role="group" aria-label="Attention update path">
+            {norm(128, "Weighted value sum")}
+            <div className="milli-node"><strong>{division ? "Output projection" : "Output projection → RMSNorm"}</strong></div>
+            {norm(2, "Before depth gain")}
+            <div className="milli-node"><strong>Multiply by γ</strong></div>
+            {norm(256, "After depth gain")}
+          </div>
         </div>
         <div className="milli-skip">
           {division ? norm(32, "Skip before addition") : <span>Skip <i>x</i></span>}
@@ -142,7 +136,7 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
         {division ? <strong>Add attention update and skip</strong> : (
           <>
             <strong>Residual after attention <i>y</i></strong>
-            <small><i>y</i> = <i>x</i> + γ × attention output</small>
+            <small><i>y</i> = <i>x</i> + γ × normalized attention output</small>
           </>
         )}
       </div>
@@ -151,7 +145,10 @@ function BlockGraph({ division }: { division?: DivisionGraphState }) {
       <section className="milli-update" aria-labelledby="milli-ffn-heading">
         <div className="milli-branch">
           <h4 id="milli-ffn-heading">2. Feed-forward with Capri-Norm</h4>
-          <Flow stages={feedForward} label="Feed-forward operators in order" />
+          <Flow stages={[
+            [`Up → ${division ? "ReLU" : "SiLU"} → RMSNorm`],
+            ["Down → RMSNorm"],
+          ]} label="Feed-forward operators in order" />
         </div>
         <div className="milli-skip"><span>Skip <i>y</i></span></div>
       </section>

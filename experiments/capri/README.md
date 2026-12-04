@@ -688,6 +688,33 @@ for seed in 11 17 23; do
 done
 ```
 
+Three additional matched comparisons change only the peak learning rate.
+The counts for each activation are ordered by seeds 11, 17 and 23.
+
+| Rate | ReLU peak / 4,656 | SiLU peak / 4,656 | ReLU mean peak | SiLU mean peak |
+| ---: | --- | --- | ---: | ---: |
+| 0.003 | 109, 108, 106 | 101, 116, 94 | 2.31% | 2.23% |
+| 0.005 | 126, 792, 109 | 96, 560, 96 | 7.35% | 5.38% |
+| 0.01 | 4,656, 2,727, 3,891 | 213, 979, 281 | 80.71% | 10.55% |
+| 0.02 | 886, 1,011, 920 | 4,656, 1,788, 870 | 20.17% | 52.36% |
+
+On seed 11, SiLU at 0.02 reached 90% at update 580 and 100% at 640.
+ReLU at 0.01 reached those thresholds at 530 and 730. On seed 17 at
+0.01, the first scored checkpoint at or above 10% was update 320
+with SiLU and 370 with ReLU. SiLU peaked at 979/4,656 on that run
+and ReLU passed 50% at update 890.
+
+```sh
+out=runs/milli-activation-lr-12290-d32-1k
+mkdir "$out"
+for rate in 0.003 0.005 0.02; do
+    for seed in 11 17 23; do
+        target/release/capri milli-division-norms 12290 32 "$seed" 1000 "$rate" "$out/r$rate-relu-s$seed"
+        target/release/capri milli-division-norms 12290 32 "$seed" 1000 "$rate" "$out/r$rate-silu-s$seed" --silu
+    done
+done
+```
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
