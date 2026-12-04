@@ -44,9 +44,9 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
-  attentionNormOrder,
-  capriMilliSilu,
   capriMilli,
+  capriMilliSilu,
+  attentionNormOrder,
   embeddingScale,
   normalizationOrder,
   modularDivision,

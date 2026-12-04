@@ -28,8 +28,8 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([attentionNormId, siluId, milliId, embeddingId, normalizationId, "modular-division-mod-97"]);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([attentionNormId, siluId, milliId, normalizationId]);
+    expect(journal).toEqual([milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, siluId, attentionNormId, normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 
