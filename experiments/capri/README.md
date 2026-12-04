@@ -410,6 +410,105 @@ instrumented standard library, including a test of the queue on graph-engine
 cores and GPU threads together. On the code this section describes, all
 146 runs are clean, and the script takes under four minutes with 28 jobs.
 
+#### Results at 1,000 updates
+
+**TL;DR** — All 196 perfect runs left the attention skip, residual sum,
+and output after depth gain unnormalized. Among the layouts left, output
+RMSNorm before depth gain and score RMSNorm before SSMax improved the
+number of perfect runs. The best individual layout solved four of its
+nine runs.
+
+What changes if RMSNorm moves across the depth multiplier? At depth 64,
+with seed 23, mask 7744 answers at most 846 of 4,656 held-out divisions.
+Add RMSNorm before the multiplier (7746) and the same run gets all 4,656
+by update 700. Move that norm after the multiplier (8000) and the best
+score is 108. All three runs trained on CPU from the same initial
+weights and minibatches.
+
+The grid completed all 20,736 cases at peak rate 0.01. Each depth had
+6,912 cases. We count a run as perfect if an evaluation reaches 4,656
+correct within 1,000 updates. Peak accuracy is the highest of its
+recorded evaluations, including step zero. Of the 196 perfect runs, 103
+finished by update 800 and 54 first reached 100% after update 900.
+Another 158 runs reached at least 99%.
+
+| Depth | Perfect runs | Runs with peak accuracy ≥99% |
+| --- | ---: | ---: |
+| 32 | 125 | 234 |
+| 64 | 66 | 104 |
+| 128 | 5 | 16 |
+
+At depth 128 the depth gain is 1/16. A write with RMS 2 comes out of
+RMSNorm with RMS near 1. Multiply that by 1/16 and the residual receives
+an update with RMS near 1/16. Reverse the operations and RMSNorm brings
+the write back to RMS near 1, for a write large enough that epsilon has
+little effect. The order thus changes how large each write is relative
+to the skip. Normalizing the skip or the residual sum also rescales the
+state carried between writes.
+
+We paired cases by depth, seed and all other settings. Flipping any
+of bits 4, 32 or 256 reduced the number of perfect runs from 196 to
+zero in its 10,368 pairs. With those bits off, 196 of 2,592 runs were
+perfect. Adding output RMSNorm before depth gain within those layouts
+(bit 2) raised the count from 64 to 132 in 1,296 pairs and raised mean
+peak accuracy by 8.27 percentage points. In the 1,110 CPU/CPU pairs the
+counts were 55 and 114.
+
+What happens if we normalize two attention scores after giving them a
+learned scale? The two normalized scores have mean square at most 1,
+so their gap can be at most 2. The stronger key then gets at most
+`1 / (1 + exp(-2))`, about 88.1% of the attention weight. With
+RMSNorm first, SSMax still multiplies the normalized gap by the learned
+scale times `ln(2)`. The learned scale can change the softmax
+temperature after normalization.
+
+Fix bit 2 on and bits 4, 32 and 256 off. Each score mode now has 144
+runs per depth, matched across modes. Before-SSMax RMSNorm (8192) yields
+63 perfect runs versus 42 with after-SSMax RMSNorm (2048) and 27 with
+no score norm. Depth 64 favors the after-SSMax mode on this metric.
+
+| Depth | No score norm | After SSMax | Before SSMax |
+| --- | ---: | ---: | ---: |
+| 32 | 19 | 19 | 43 |
+| 64 | 8 | 23 | 15 |
+| 128 | 0 | 0 | 5 |
+
+With the same bits fixed, using one divisor for projected Q and K
+yielded 50 perfect runs, versus 43 with separate divisors and 39 with
+raw projections, out of 432 per mode. The individual value-path norms
+changed the counts by just two in either direction across 648 matched
+pairs each. Across the entire grid, 18,911 runs used CPU and 1,825 used
+GPU. CPU/CPU pairs also favor score RMSNorm before SSMax over none
+(23 versus 43 perfect runs in 342 pairs under the same fixed bits).
+Device assignment came from the work queue. GPU/GPU comparisons were
+sparse within these layouts.
+
+| Mask | Perfect at depth 32 / 64 / 128 | Mean peak accuracy |
+| --- | --- | ---: |
+| 7746 | 1 / 3 / 0 | 60.85% |
+| 13827 | 1 / 1 / 1 | 64.93% |
+| 8386 | 2 / 1 / 0 | 62.47% |
+| 8347 | 3 / 0 / 0 | 57.20% |
+| 13889 | 2 / 1 / 0 | 56.56% |
+| 24, projected Q/K control | 0 / 0 / 0 | 16.00% |
+| 0, no attention RMSNorm | 0 / 0 / 0 | 25.51% |
+
+These are the five leading masks ranked by perfect runs and then mean
+peak accuracy, plus the two attention controls. Mask 7746 has RMSNorm
+on the Q/K inputs, projected V, projected Q/K with a shared divisor,
+scores after SSMax, and attention output before depth gain. Mask 13827
+reached 4,655 of 4,656 at depth 32 on seed 11 and was the only one of
+the five with a perfect run at every depth. The nine runs per layout
+use the same three seeds throughout the sweep. The ranking is an
+in-sample comparison of layouts at this budget and learning rate.
+
+Recompute the summary from the saved result files.
+
+```bash
+cd experiments/capri
+cargo run --release --locked --offline --example milli_division_summary -- runs/milli-division-1k
+```
+
 ### Retrieval and replay ablations
 
 The trained arms use FP32 on the RTX 3050 Laptop GPU, width and FFN
