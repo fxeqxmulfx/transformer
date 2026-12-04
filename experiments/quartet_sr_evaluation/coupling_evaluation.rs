@@ -1,7 +1,7 @@
 //! Conditional and sampled product loss with the previous block laws.
 use super::{
     Grids, Moments, coupling, dot,
-    regroup_evaluation::{Case, compare, simulate},
+    regroup_evaluation::{Case, Comparison, compare, simulate},
 };
 
 struct Trial {
@@ -9,11 +9,13 @@ struct Trial {
     retained: bool,
 }
 
-fn trial(case: &Case, grids: &Grids) -> Trial {
-    let base = compare(case, grids);
+pub(super) fn pools<const S: usize>(
+    case: &Case,
+    base: &Comparison,
+    grids: &Grids,
+) -> Vec<[coupling::Row; S]> {
     let n = case.rows.len() / 2;
-    let panels: Vec<_> = base
-        .selected_rows
+    base.selected_rows
         .iter()
         .enumerate()
         .map(|(i, r)| {
@@ -25,7 +27,13 @@ fn trial(case: &Case, grids: &Grids) -> Trial {
                 &case.coins[i],
             )
         })
-        .collect();
+        .collect()
+}
+
+fn trial(case: &Case, grids: &Grids) -> Trial {
+    let base = compare(case, grids);
+    let n = case.rows.len() / 2;
+    let panels = pools(case, &base, grids);
     let output = coupling::round_product(&panels, n, &case.slots);
     let mut center_error = 0.;
     for i in 0..n {

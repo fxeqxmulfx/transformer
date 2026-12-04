@@ -8,7 +8,13 @@ const WIDTH: usize = N / G;
 pub type Row = [f64; N];
 pub type Panel = [Row; K];
 
-pub fn pool(grids: &Grids, row: &Row, peak: f64, cap: f64, coins: &[f64; G]) -> Panel {
+pub fn pool<const K: usize>(
+    grids: &Grids,
+    row: &Row,
+    peak: f64,
+    cap: f64,
+    coins: &[f64; G],
+) -> [Row; K] {
     let mut panel = [[0.; N]; K];
     if peak == 0. {
         return panel;
@@ -25,13 +31,13 @@ pub fn pool(grids: &Grids, row: &Row, peak: f64, cap: f64, coins: &[f64; G]) -> 
     panel
 }
 
-pub fn mean(panel: &Panel) -> Row {
+pub fn mean<const K: usize>(panel: &[Row; K]) -> Row {
     array::from_fn(|j| panel.iter().map(|a| a[j]).sum::<f64>() / K as f64)
 }
 
 // Minimum-cost bijection from the K output slots to the K available words.
 // The bit mask records which words have been assigned to earlier slots.
-fn matching(cost: &[[f64; K]; K]) -> [usize; K] {
+pub(super) fn matching(cost: &[[f64; K]; K]) -> [usize; K] {
     const STATES: usize = 1 << K;
     let mut best = [f64::INFINITY; STATES];
     let mut last = [0; STATES];
@@ -60,7 +66,7 @@ fn matching(cost: &[[f64; K]; K]) -> [usize; K] {
     assignment
 }
 
-fn inner(a: &[f64], b: &[f64]) -> f64 {
+pub(super) fn inner(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
@@ -189,6 +195,17 @@ pub fn round_product(panels: &[Panel], split: usize, slots: &[[usize; G]]) -> Pr
     assert!(split > 0 && split < panels.len() && slots.len() == panels.len());
     let (left, right) = panels.split_at(split);
     let (a, b) = balance(left, right);
+    finish_product(panels, &a, &b, slots)
+}
+
+pub(super) fn finish_product(
+    panels: &[Panel],
+    a: &[Panel],
+    b: &[Panel],
+    slots: &[[usize; G]],
+) -> ProductDraw {
+    let split = a.len();
+    let (left, right) = panels.split_at(split);
     let means: Vec<_> = panels.iter().map(mean).collect();
     let mut old = 0.;
     let mut fitted = 0.;
@@ -202,7 +219,7 @@ pub fn round_product(panels: &[Panel], split: usize, slots: &[[usize; G]]) -> Pr
     let independent = !fitted.is_finite() || fitted > old;
     let rows = a
         .iter()
-        .chain(&b)
+        .chain(b)
         .enumerate()
         .map(|(i, p)| {
             draw(

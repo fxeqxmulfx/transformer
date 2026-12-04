@@ -4,6 +4,76 @@ Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
 original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
 
+## Fitting the right operand after drawing the left
+
+Consider two groups with unit scale and fourteen zero lanes each. The two
+possible words in the live lanes are `(1, 1/2)` and `(1/2, 1)`; a fair coin
+gives mean `(3/4, 3/4)`. On the left, keep the first group fixed at
+`(1, 1/2)` and use the coin for the second group. Both right groups use
+the fair law. The exact dot product is 9/4. Whichever pair of right words
+is fixed in advance, its expected squared error over the left draw is
+1/32. Now draw the first right word with a fresh coin. If it agrees with
+the first left word, choose the second right word to disagree with the
+second left word, and vice versa. Each right word is still fair after
+conditioning on the left. Every dot product is exactly 9/4.
+
+In general, fix the original matrices, rotation, layout, and tensor scales.
+Fit the left groups against the original right input, then draw the entire
+left matrix Â. Fit the right groups against Â, using fresh right pools and
+uniform slots. Every matching permutes the same words within a group, so
+every right coordinate has its prescribed conditional mean. In real
+arithmetic, E[B̂ | Â] = B and E[Â] = A imply E[ÂB̂ᵀ] = ABᵀ. Expanding the
+squared Frobenius error gives
+
+```text
+E ‖ÂB̂ᵀ − ABᵀ‖² = E ‖(Â − A)Bᵀ‖² + E ‖Â(B̂ − B)ᵀ‖².
+```
+
+The mixed term vanishes after conditioning on Â. This gives a separate
+fitting objective for each stage. The encoder projects each candidate block
+against its reference rows once, inserts blocks in decreasing order of
+projected energy, then makes up to three refinement sweeps using the cached
+projections. Opposite sorting minimizes a scalar assignment. For multiple
+reference rows the Hungarian algorithm solves each block assignment. Joint
+optimization over all groups remains heuristic. Eight or sixteen stratified
+slots use the same eight random words per 128 entries. The Rust reference
+uses binary64 and emits decoded NVFP4 values.
+[Lean proofs](../../src/Transformer/Quartet/Section4_Sequential.lean) · [Rust encoder](sequential.rs)
+
+Each Gaussian trial compares the old static eight-slot coupling with both
+sequential variants on the same inputs, selected block laws and jitter.
+MSE is per output entry, with 128 contraction coordinates. The static
+estimate integrates both final slots. For the two terms above, the sequential
+estimate integrates all left slots in the first term and all right slots
+conditional on one realized left matrix in the second. Parentheses give the
+standard error of the paired improvement across independent matrix pairs.
+
+| Output | Pairs | Static 8 | Sequential 8 | Sequential 16 | Static 8 minus sequential 16 (SE) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 × 1 | 4,096 | 0.0991 | 0.0911 | 0.0279 | 0.0712 (0.0020) |
+| 4 × 4 | 512 | 0.2385 | 0.1844 | 0.0845 | 0.1540 (0.0021) |
+| 16 × 16 | 128 | 0.7703 | 0.6978 | 0.5448 | 0.2255 (0.0023) |
+| 64 × 64 | 32 | 1.5021 | 1.4554 | 1.3304 | 0.1718 (0.0021) |
+| 256 × 256 | 8 | 2.0041 | 1.9795 | 1.9092 | 0.0949 (0.0019) |
+
+The relative gain of sixteen slots over the predecessor ranges from 72%
+for one dot to 4.7% for the widest matrix. MSE can change differently on
+other input distributions. The proof applies for each fixed input with
+the stated mean conditions. These experiments measure backward products
+on a CPU. Training loss and accelerator throughput remain open.
+
+Run from this directory. The arguments are the number of matrix pairs,
+the rows on each side, the worker count, and the seed.
+
+```sh
+rustc --edition=2024 -O scale_mixture.rs -o /tmp/quartet-sequential
+/tmp/quartet-sequential --sequential 4096 1 4 20261207
+/tmp/quartet-sequential --sequential 512 4 3 20261207
+/tmp/quartet-sequential --sequential 128 16 3 20261207
+/tmp/quartet-sequential --sequential 32 64 2 20261207
+/tmp/quartet-sequential --sequential 8 256 2 20261207
+```
+
 ## Coordinating rounding across groups for the backward product
 
 Suppose two groups each contribute 0.75 to a dot product with an exactly
