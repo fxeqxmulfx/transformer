@@ -650,7 +650,6 @@ depth 64 and seed 17.
 To recreate the 8218 runs, use the training recipe above with
 `out=runs/milli-division-split-qk-10k`, `for mask in 8218; do` and
 `-P6` for the CPU queue. The GPU queue limit is 20.
-```
 
 ### Retrieval and replay ablations
 
