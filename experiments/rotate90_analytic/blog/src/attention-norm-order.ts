@@ -12,13 +12,14 @@ export const attentionNormOrder: Article = {
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T17:57:28Z",
+  updatedAt: "2026-12-04T18:08:46Z",
   minutes: 14,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Our working layout is mask 12290. It uses a shared divisor for projected Q and K, RMSNorm on scores before SSMax, and RMSNorm on the output projection before the depth multiplier.",
+        "Capri-Milli keeps Capri-Norm on the tied embedding rows, after ReLU, and after Down. For attention we choose mask 12290. It uses one RMS divisor for projected Q and K, RMSNorm on the score row before SSMax, and RMSNorm after the output projection. Both residual writes are normalized before the depth multiplier. The Q, K and V projections read the raw residual state.",
+        "Capri-Initialization gives each projection weight an independent centered Gaussian draw with variance 1/fan-in. Up and the four attention projections read D channels across all heads and use 1/D. Down reads H FFN channels and uses 1/H. The tied table uses 1/D from its row width. SSMax scales start at 1 and LeRoPE log-frequency offsets at 0.",
         "With up to 10,000 updates, that layout solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine. The model graph opens on 12290 and displays runs from the original 1,000-update sweep.",
       ],
       capriMilliGraph: "division",
