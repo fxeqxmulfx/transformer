@@ -297,7 +297,7 @@ h1, h2, h3, p, figure { margin: 0; }
   font-size: .8rem;
 }
 .milli-pass-controls button:hover { border-color: var(--accent); }
-.milli-pass-controls button[aria-pressed="true"] {
+.milli-graph:not(.milli-division-graph) .milli-pass-controls button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
@@ -510,11 +510,7 @@ h1, h2, h3, p, figure { margin: 0; }
   border-color: var(--line);
   background: var(--panel);
 }
-.milli-division-graph .milli-pass-controls button[aria-pressed="true"] {
-  border-color: #dbffdd;
-  background: #b3efb9;
-  color: #143426;
-}
+.milli-division-graph button:focus-visible { outline-color: #8aa8b8; }
 .milli-division-controls {
   position: sticky;
   top: .45rem;
@@ -556,12 +552,6 @@ h1, h2, h3, p, figure { margin: 0; }
 .milli-norm strong { display: block; }
 .milli-norm small { color: inherit; }
 .milli-norm:disabled { cursor: default; }
-.milli-norm.mask-norm[data-fixed] {
-  border-color: #749c7d;
-  border-style: solid;
-  background: #b3efb9;
-  color: #143426;
-}
 .milli-skip > .milli-norm {
   z-index: 1;
   width: 100%;
@@ -901,9 +891,9 @@ h1, h2, h3, p, figure { margin: 0; }
   border-radius: 1rem;
   background: radial-gradient(circle at .26rem 50%, currentColor .16rem, transparent .18rem);
 }
-.mask-norm[aria-pressed="true"] { border-color: #dbffdd; border-style: solid; background: #b3efb9; color: #143426; }
+.mask-graph .mask-norm[aria-pressed="true"] { border-color: #dbffdd; border-style: solid; background: #b3efb9; color: #143426; }
 .mask-norm[aria-pressed="true"] .mask-node-control i { background: radial-gradient(circle at .9rem 50%, currentColor .16rem, transparent .18rem); }
-.mask-norm[aria-pressed="false"]:not(:disabled):hover { border-color: #a8edbd; color: #f0faf4; }
+.mask-graph .mask-norm[aria-pressed="false"]:not(:disabled):hover { border-color: #a8edbd; color: #f0faf4; }
 .mask-graph button:focus-visible { outline-color: #d9ffde; outline-offset: 2px; }
 
 .site-footer { border-top: 1px solid var(--line); }
