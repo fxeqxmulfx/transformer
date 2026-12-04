@@ -6,19 +6,18 @@ import capriNorm from "../../../../src/Transformer/Rotate90/CapriMicro/CapriNorm
 
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
-  title: "Where should attention normalize its update?",
-  lead: "One sweep trains 20,736 versions of Capri-Milli. What changes when we compare a switch across every layout, then look at the same switch in the layouts we chose to keep?",
+  title: "Normalization order and residual scaling matter — Part 2",
+  lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T16:35:09Z",
-  minutes: 12,
+  updatedAt: "2026-12-04T17:47:03Z",
+  minutes: 14,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "We use the same saved division runs twice. The full grid tells us which settings to investigate first. Comparisons within the layouts we retain tell us how much the next switch matters there.",
-        "We keep bits 4, 32 and 256 off and set score RMSNorm before SSMax (8192). Output RMSNorm before the depth multiplier (bit 2) comes next. Its mean peak gain is +1.35 percentage points across the full grid and +9.96 with those four choices in place.",
-        "Our fifth choice is to turn bit 2 on. It is on in four of the top five masks before that choice. The paired comparison gives the reason to keep it on, with 63 perfect runs versus 34. Five settings remain open, including the divisor for projected Q and K.",
+        "Our working layout is mask 12290. It uses a shared divisor for projected Q and K, RMSNorm on scores before SSMax, and RMSNorm on the output projection before the depth multiplier.",
+        "With up to 10,000 updates, that layout solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine. The model graph opens on 12290 and displays runs from the original 1,000-update sweep.",
       ],
       capriMilliGraph: "division",
     },
@@ -145,6 +144,7 @@ export const attentionNormOrder: Article = {
         "Use that same order when we want a multiplier to control what the next operation sees. In attention, the dot products produce the scores. RMSNorm sets their scale, SSMax can still change the gap, and softmax uses the result to assign weights. With the norm after SSMax, a common positive multiplier mostly cancels out of RMSNorm once the scores are large relative to the square root of epsilon.",
         "We keep bit 8192 on as our fourth choice. It preserves that control and gives 97 perfect runs compared with 58 after SSMax, where mean peak accuracy is 0.16 percentage points higher. This leaves 864 recorded runs for the next comparisons. The graph locks the chosen score mode, and the unlock button reopens the alternative.",
       ],
+      relatedArticle: "normalization-order-and-residual-scaling-matter",
       sources: [
         { label: "Capri-Norm mask 675 and its residual update in Lean", href: capriNorm },
       ],
@@ -166,7 +166,7 @@ export const attentionNormOrder: Article = {
         ],
       },
       closingParagraphs: [
-        "To revisit this comparison in the model graph, unlock the settings and select 32 blocks. With bit 2 off, mask 13888 peaks at 354 of 4,656 correct answers on seed 17. Turn it on and mask 13890 gets all 4,656 at step 910. Now select 64 blocks. For the same seed and the same masks, the peak drops from 1,896 to 636. Both pairs ran on CPU.",
+        "To revisit this comparison in the model graph, unlock the settings and select 32 blocks. On seed 23, turning bit 2 on moves the peak from 4,455 correct answers in mask 12288 to 4,654 in mask 12290. Now select 64 blocks. For the same seed and masks, the peak drops from 1,492 to 779. Both pairs ran on CPU.",
         "Across the 432 pairs in the final row, 54 reach 100% only with bit 2 on, 25 only with it off, and 9 either way. The mean peak gains at depths 32, 64 and 128 are +11.64, +5.65 and +12.59 percentage points. So bit 2 is next under both rankings, and the individual runs show how varied the effect can be.",
       ],
     },
@@ -176,7 +176,7 @@ export const attentionNormOrder: Article = {
         "Suppose a token produces a query (4, 0) and a key (1, 0). The query is four times as long as the key. If you normalize each vector by its own RMS, what happens to that ratio?",
         "Both vectors end up close to (√2, 0). Give them one divisor instead. The RMS of the four coordinates together is √(17/4), about 2.06. The query and key become roughly (1.94, 0) and (0.49, 0). Dividing both by the same number keeps their four-to-one length ratio.",
         "Each token and head gets its own divisor in the shared mode. Attention can still compare a query from one token with a key from another, so the preserved ratio is between the Q and K of the same token. The model applies the norm after the projections and before LeRoPE. Mask 24 sets bits 8 and 16 for two separate divisors. Bit 4096 selects the shared divisor.",
-        "In the model graph, try depth 64 and seed 11. Turn off the shared norm to see mask 9794 with 404 correct answers at its best evaluation. The separate norm gives mask 9818 and 1,214 correct. The shared norm gives mask 13890 and 3,348 correct. These three runs used CPU and differ only at the projected Q/K site.",
+        "In the model graph, select 32 blocks and look at seed 11. The shared divisor in 12290 reaches 100% at step 780. With separate divisors, mask 8218 peaks at 910 correct answers in the first 1,000 updates. Turning off Q/K projection norms gives mask 8194, which reaches 100% at step 850. These three runs used CPU and differ only at the projected Q/K site.",
       ],
       table: {
         caption: "Projected Q/K normalization. Each contrast uses 6,912 pairs in the full grid and 288 after the four choices. Bit 2 takes both values across the pairs.",
@@ -215,13 +215,45 @@ export const attentionNormOrder: Article = {
       title: "What do we keep after the top five?",
       paragraphs: [
         "We fix bit 2 on as the fifth choice. Its mean peak gain is positive at all three depths, and the matched count of perfect runs rises from 34 to 63. With bit 2 on, the first three masks keep their places, 8219 moves to fourth, and 8194 enters in fifth. The model graph marks bit 2 as fixed on.",
-        "There are 48 masks left, or 432 runs. Four binary settings remain open. We can normalize the tied Q/K inputs, normalize the V input, normalize projected V (bit 64), or normalize the weighted value sum (bit 128). Projected Q/K is the fifth setting, with raw, separate (24) and shared (4096) modes. Its comparison above includes both values of bit 2. The next comparison can use just the pairs with bit 2 on.",
+        "This leaves 48 masks, or 432 runs. The remaining settings act on Q and K before or after their projections, and at three points in the value path. The working layout uses raw inputs to Q, K and V and a shared divisor for projected Q and K. We can test the V input and the shared divisor separately by changing one site at a time.",
+      ],
+    },
+    {
+      title: "Does the value sum need a norm before the output projection?",
+      paragraphs: [
+        "Imagine the weighted sum of the values has RMS 1. The output projection can still make the next vector twice as large. Where would you put RMSNorm if the depth multiplier is supposed to set the size of the write?",
+        "Normalize the output of the projection and the multiplier acts on a vector with RMS close to 1. Normalizing the weighted value sum sets the scale of the projection's input. Its output can still have a different RMS.",
+        "In the 1,000-update grid, putting RMSNorm after the output projection gives a mean peak of 50.96% for mask 12290. Moving it before the projection gives 31.11% for mask 12416. At depth 64 on seed 23, both runs use CPU and the norm before the projection gives 26.78% against 16.73% after it.",
+        "Keeping both norms gives three perfect runs and a mean peak of 47.16%. Keeping the norm after the projection alone gives two perfect runs and a higher mean peak. We keep the output norm in the working layout and leave the weighted sum raw.",
+      ],
+    },
+    {
+      title: "What changes with 10,000 updates?",
+      paragraphs: [
+        "In the first 1,000 updates of the longer comparison, mask 8218 has yet to solve every division on any seed. How much of that gap closes if we train it for longer?",
+        "Start with 12290. One alternative adds V input RMSNorm and gives mask 13827. The other uses separate Q/K divisors and gives mask 8218. Each comparison shares the nine depth and seed pairs, initial weights, minibatch order and peak rate of 0.01. Both members of a pair use the same device. Depths 32 and 64 run on CPU, and depth 128 runs on the RTX 5070 Ti. We score every ten updates and stop a run at its first 100% evaluation or 10,000 updates.",
+      ],
+      table: {
+        caption: "Two changes to mask 12290, each tested on nine matched pairs. Both cutoffs use the same learning curves.",
+        headings: ["Mask", "Change to 12290", "Perfect by 1,000", "Perfect by 10,000", "Mean peak by 10,000"],
+        rows: [
+          ["12290", "Working layout", "3/9", "6/9", "86.80%"],
+          ["13827", "V input RMSNorm", "2/9", "5/9", "75.25%"],
+          ["8218", "Separate Q/K divisors", "0/9", "3/9", "52.32%"],
+        ],
+      },
+      closingParagraphs: [
+        "The extra updates yield three more perfect runs for each mask. With separate Q/K divisors, the three that reach 100% all get there later than their shared-divisor partners. In the other six pairs, the shared divisor reaches a higher peak.",
+        "For the V input, try depth 128. On seed 11, normalizing V before its projection reaches 100%, and the raw input peaks at 64.52%. On seed 23, the raw input gets 4,655 of 4,656 answers and the normalized input peaks at 24.72%. The mean peak across all nine pairs favors the raw input, which leaves 12290 as our working choice for the next comparisons.",
+      ],
+      sources: [
+        { label: "Paired 10,000-update protocols and per-depth results", href: protocol },
       ],
     },
     {
       title: "Which layouts do these averages describe?",
       paragraphs: [
-        "The comparisons use width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. For bit 2, the full-grid average includes every tested layout. The last row of its table answers the narrower question we face now, with the three residual norms off and the score norm before SSMax.",
+        "The original grid uses width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. For bit 2, its full-grid average includes every tested layout. The last row of its table holds the three residual norms off and the score norm before SSMax. The longer runs hold the rest of mask 12290 fixed for each comparison.",
         "The queue divided the grid between CPU and GPU, whose rounding differs. In the initial comparisons limited to CPU/CPU pairs, mean peak accuracy fell by 9.89 percentage points for the sum norm, 9.87 for the skip norm and 9.28 for the post-gain norm. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
       ],
       sources: [

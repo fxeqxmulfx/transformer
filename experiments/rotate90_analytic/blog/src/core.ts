@@ -81,7 +81,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionTraceColumn: 2,
   milliPasses: 3,
   attentionNormDepth: "all",
-  divisionAttention: { mask: 13890, depth: 64, locked: true },
+  divisionAttention: { mask: 12290, depth: 64, locked: true },
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
