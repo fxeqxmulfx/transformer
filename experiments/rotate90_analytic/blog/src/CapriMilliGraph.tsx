@@ -167,59 +167,65 @@ export function CapriMilliDivisionGraph({ store }: { store: Store }) {
   const results = useStore(store, (state) => state.divisionResults);
   const { depth, mask } = division;
   return (
-    <figure className="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
-      <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
-      <div className="milli-division-controls">
-        <p className="milli-note" id="milli-depth-accuracy">Mean peak accuracy across three seeds</p>
-        <div className="milli-pass-controls milli-division-depths" role="group" aria-label="Depth in layers"
-          aria-describedby="milli-depth-accuracy">
-          {sweepDepths.map((layers) => {
-            const correct = reportedSeeds.map(seed => results?.[layers]?.[seed]?.[mask]?.[0]);
-            const meanAccuracy = correct.every(count => count !== undefined)
-              ? formatAccuracy.format(correct.reduce((sum, count) => sum + count, 0) / (heldOutCount * correct.length))
-              : "—";
-            return (
-              <button key={layers} type="button" aria-pressed={depth === layers}
-                onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
-                <span>{layers} blocks</span>
-                <strong>{meanAccuracy}</strong>
-              </button>
-            );
-          })}
+    <div className="mask-grid milli-division-layout" role="region" aria-labelledby="milli-division-caption">
+      <aside className="mask-selection milli-division-controls" aria-label="Depth and results">
+        <output className="mask-id">
+          <span>Mask ID</span><strong>{mask}</strong>
+          <small>Capri-Milli · {depth} blocks · ReLU</small>
+        </output>
+        <div className="mask-results">
+          <h3 id="milli-depth-accuracy">Mean peak accuracy across three seeds</h3>
+          <div className="milli-division-depths" role="group" aria-label="Depth in layers" aria-describedby="milli-depth-accuracy">
+            {sweepDepths.map((layers) => {
+              const correct = reportedSeeds.map(seed => results?.[layers]?.[seed]?.[mask]?.[0]);
+              const meanAccuracy = correct.every(count => count !== undefined)
+                ? formatAccuracy.format(correct.reduce((sum, count) => sum + count, 0) / (heldOutCount * correct.length))
+                : "—";
+              return (
+                <button key={layers} type="button" aria-pressed={depth === layers}
+                  onClick={() => store.send({ type: "set-division-attention-depth", depth: layers })}>
+                  <span>{layers} blocks</span><strong>{meanAccuracy}</strong>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div aria-live="polite">
-          <output className="milli-count">Mask {mask} · {depth} blocks</output>
+        <div className="mask-results" aria-live="polite" aria-atomic="true">
+          <h3>Peak accuracy by seed</h3>
           {results ? (
             <ul className="milli-division-results" role="list">
               {reportedSeeds.map((seed) => {
                 const run = results[depth]?.[seed]?.[mask];
                 return (
                   <li key={seed}>
-                    <div className="milli-division-seed">
-                      <span>Seed {seed}</span>
-                      {run && <strong>{formatAccuracy.format(run[0] / heldOutCount)}</strong>}
-                    </div>
-                    {run && <small>{format.format(run[0])} / {format.format(heldOutCount)}</small>}
-                    <small>{run
-                      ? `${run[2] ? "CPU" : "GPU"} · ${run[1] === null ? "1,000 updates" : `100% at step ${run[1]}`}`
-                      : "Result unavailable"}</small>
+                    <span>Seed {seed}</span>
+                    <strong>{run ? formatAccuracy.format(run[0] / heldOutCount) : "—"}</strong>
+                    {run ? (
+                      <small>
+                        Peak {format.format(run[0])}/{format.format(heldOutCount)}<br />
+                        {run[2] ? "CPU" : "GPU"} · {run[1] === null ? "1,000 updates" : `100% at step ${run[1]}`}
+                      </small>
+                    ) : <small>Result unavailable</small>}
                   </li>
                 );
               })}
             </ul>
-          ) : <p className="milli-note">{results === null ? "Saved run results unavailable." : "Loading saved runs…"}</p>}
+          ) : <p>{results === null ? "Saved run results unavailable." : "Loading saved runs…"}</p>}
         </div>
-      </div>
-      <div className="milli-stack">
-        <Flow label="From operands to quotient" horizontal stages={[
-          ["Tokens a, b", "Normalize embedding rows"],
-          [`${depth} Capri-Milli blocks`, "One attention head · width 32"],
-          ["Tied logits at b", "Predict the quotient"],
-        ]} />
-      </div>
-      <BlockGraph division={{ ...division, send: store.send }} />
-      <p className="milli-note">Each update uses the depth gain γ = 1/√(2 × {depth}) before any post-gain norm.</p>
-    </figure>
+      </aside>
+      <figure className="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
+        <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
+        <div className="milli-stack">
+          <Flow label="From operands to quotient" horizontal stages={[
+            ["Tokens a, b", "Normalize embedding rows"],
+            [`${depth} Capri-Milli blocks`, "One attention head · width 32"],
+            ["Tied logits at b", "Predict the quotient"],
+          ]} />
+        </div>
+        <BlockGraph division={{ ...division, send: store.send }} />
+        <p className="milli-note">Each update uses the depth gain γ = 1/√(2 × {depth}) before any post-gain norm.</p>
+      </figure>
+    </div>
   );
 }
 
