@@ -12,6 +12,8 @@ public import Transformer.InklingLoop
 public import Transformer.Capri
 public import Transformer.CapriMilli
 public import Transformer.CapriMilli.V1
+public import Transformer.CapriMilli.V1.ReadoutDerivative
+public import Transformer.CapriMilli.V1.RMSBackward
 public import Transformer.CapriInitialization
 public import Transformer.RASP
 public import Transformer.RASPL

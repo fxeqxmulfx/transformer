@@ -2,6 +2,10 @@ import type { Article } from "./articles.ts";
 import protocol from "../../../capri/README.md?url&no-inline";
 import leanModel from "../../../../src/Transformer/CapriMilli.lean?url&no-inline";
 import leanV1 from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
+import forwardBounds from "../../../../src/Transformer/CapriMilli/V1/ForwardBounds.lean?url&no-inline";
+import rmsBackward from "../../../../src/Transformer/CapriMilli/V1/RMSBackward.lean?url&no-inline";
+import backwardBounds from "../../../../src/Transformer/CapriMilli/V1/BackwardBounds.lean?url&no-inline";
+import readoutDerivative from "../../../../src/Transformer/CapriMilli/V1/ReadoutDerivative.lean?url&no-inline";
 
 export const capriMilli: Article = {
   id: "capri-milli-attention-ablations",
@@ -9,8 +13,8 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-04T19:32:53Z",
-  minutes: 8,
+  updatedAt: "2026-12-04T19:51:24Z",
+  minutes: 10,
   sections: [
     {
       title: "TL;DR",
@@ -65,6 +69,53 @@ export const capriMilli: Article = {
       ],
       sources: [
         { label: "The score row and block definitions in Lean", href: leanV1 },
+      ],
+    },
+    {
+      title: "How large can a logit get?",
+      paragraphs: [
+        "Start with an embedding row whose RMS is at most one. Each block can add two vectors with RMS at most γ, one from attention and one from the FFN. At 32 blocks and one pass, γ is 1/8. The final row has RMS at most 1 + 32 × 2/8 = 9.",
+        "The tied classifier takes the dot product of that row with another normalized embedding. Cauchy–Schwarz bounds the absolute logit by the product of the two Euclidean norms. A row of width 32 has Euclidean norm √32 times its RMS, so the logit lies between −288 and 288.",
+        "What changes on a second middle pass? The stack starts from the saved first-block state, but the previous middle output is added before each of the 30 middle blocks. If that output has RMS at most R, the next middle output has RMS at most 8.75 + 30γ × R. The last block then adds up to another 2γ.",
+      ],
+      table: {
+        caption: "Real-arithmetic bounds for the width-32 division model.",
+        headings: ["Middle passes", "Final row RMS", "Logit interval"],
+        rows: [
+          ["1", "≤ 9", "[−288, 288]"],
+          ["3", "≤ 164.859375", "[−5,275.5, 5,275.5]"],
+        ],
+      },
+      closingParagraphs: [
+        "These are upper bounds for arbitrary weights. When the weights are zero, every logit is zero. The estimates allow all residual writes and replay messages to align, so a checkpoint can stay far inside the displayed intervals.",
+      ],
+      sources: [
+        { label: "General forward bounds in Lean", href: forwardBounds },
+        { label: "Numerical logit bounds for division in Lean", href: backwardBounds },
+      ],
+    },
+    {
+      title: "How much can RMSNorm amplify a gradient?",
+      paragraphs: [
+        "At a zero input row, RMSNorm acts to first order like multiplication by 1/√ε. At score epsilon 10⁻⁸, that factor is 10,000. Can the same normalization amplify a gradient by more at a nonzero row?",
+        "Write r for the RMSNorm denominator. The Jacobian scales directions perpendicular to the input by 1/r and the direction along the input by ε/r³. Both factors are at most 1/√ε, and the zero row attains that bound. The backward step uses the adjoint of the Jacobian, which has the same operator norm.",
+      ],
+      table: {
+        caption: "Maximum local amplification in Euclidean norm at each RMSNorm site.",
+        headings: ["Site", "Epsilon", "Amplification bound"],
+        rows: [
+          ["Shared Q/K normalization", "2⁻²³", "≈ 2,896.31"],
+          ["Raw score normalization", "10⁻⁸", "10,000"],
+          ["Embedding, attention output and FFN normalizations", "10⁻⁵", "≈ 316.23"],
+        ],
+      },
+      closingParagraphs: [
+        "Now give the last block a zero value projection and a large output projection. The attention write stays zero on the forward pass. In backward, the output matrix still multiplies the gradient that reaches the value matrix. Even with the forward logit bounded, a gradient of the full division model can exceed any fixed constant as we vary the weights. The lower bound on the full gradient norm is zero, attained at the all-zero checkpoint.",
+      ],
+      sources: [
+        { label: "The RMSNorm Jacobian and its sharp bound in Lean", href: rmsBackward },
+        { label: "The unbounded backward witness in Lean", href: backwardBounds },
+        { label: "Zero and unbounded full-model gradients in Lean", href: readoutDerivative },
       ],
     },
     {
