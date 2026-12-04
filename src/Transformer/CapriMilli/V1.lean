@@ -7,8 +7,8 @@ public import Transformer.CapriMilli.ScoreNormalization
 # Capri-Milli v1
 
 Real-arithmetic forward pass for Field Notes “Capri-Milli v1”, “Where does a
-token go?”, with the one-pass schedule used for division modulo 97. A block
-uses mask 12290 for attention and SiLU for the feed-forward activation.
+token go?”. The middle stack uses the specified positive pass count.
+A block uses mask 12290 for attention and SiLU for the feed-forward activation.
 Raw dot products enter score RMSNorm with epsilon `10⁻⁸`. Initialization
 uses the division experiment's independent fan-in draws.
 -/
@@ -17,8 +17,8 @@ uses the division experiment's independent fan-in draws.
 
 namespace Transformer.CapriMilli.V1
 
-open Capri (Shape Weights Head HeadChannel Layer Row Token addWrite baseFrequency
-  dot embedRow gain project qkEps realOps rowEps)
+open Capri (Shape Weights Head HeadChannel Layer MiddlePasses Row Token addWrite baseFrequency
+  dot embedRow gain project qkEps realOps rowEps runStack)
 open Landscape.Neural (rmsNorm silu)
 
 variable {s : Shape} {document : ℕ+}
@@ -76,11 +76,12 @@ noncomputable def block (w : Weights s) (l : Layer s)
     (attentionWrite w l t.val (x t) (fun u => x (u.castLE t.isLt)))
   addWrite realOps (gain s) afterAttention (ffnWrite w l afterAttention)
 
-/-- Visit each stored block once in layer order, then read out tied logits. -/
-noncomputable def forward (w : Weights s) (tokens : Fin (document : ℕ) → Token s)
-    (t : Fin (document : ℕ)) : Token s → ℝ :=
+/-- Run the boundary blocks once and reuse the middle stack for the given
+number of passes. Later passes read the previous pass's raw output. -/
+noncomputable def forward (passes : MiddlePasses) (w : Weights s)
+    (tokens : Fin (document : ℕ) → Token s) (t : Fin (document : ℕ)) : Token s → ℝ :=
   let input := fun i => embeddingRow w (tokens i)
-  let hidden := (List.finRange (s.layers : ℕ)).foldl (fun x l => block w l x) input
+  let hidden := runStack realOps (block w) id passes input
   fun token => dot realOps (hidden t) (embeddingRow w token)
 
 end Transformer.CapriMilli.V1

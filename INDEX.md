@@ -7752,7 +7752,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`beforeSSMaxWeights`](src/Transformer/CapriMilli/ScoreNormalization.lean#L42) | def |  |
 | [`beforeSSMaxWeights_removeHeadScale`](src/Transformer/CapriMilli/ScoreNormalization.lean#L48) | theorem | proved |
 
-**[Transformer.CapriMilli.V1](src/Transformer/CapriMilli/V1.lean)** — 86 lines
+**[Transformer.CapriMilli.V1](src/Transformer/CapriMilli/V1.lean)** — 87 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7763,7 +7763,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`attentionWrite`](src/Transformer/CapriMilli/V1.lean#L55) | def |  |
 | [`ffnWrite`](src/Transformer/CapriMilli/V1.lean#L67) | def |  |
 | [`block`](src/Transformer/CapriMilli/V1.lean#L73) | def |  |
-| [`forward`](src/Transformer/CapriMilli/V1.lean#L80) | def |  |
+| [`forward`](src/Transformer/CapriMilli/V1.lean#L81) | def |  |
 
 ### `Transformer.Causal`
 

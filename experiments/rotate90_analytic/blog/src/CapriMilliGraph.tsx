@@ -4,7 +4,7 @@ import type { DivisionAttentionMode, DivisionAttentionNormBit, Send, State } fro
 import { heldOutCount, reportedSeeds, sweepDepths } from "./mask-results.ts";
 import type { Store } from "./store.ts";
 
-type Stage = readonly [name: string, detail?: string];
+type Stage = readonly [name: string, detail?: ReactNode];
 
 const attention: readonly Stage[] = [
   ["Project Q and K"],
@@ -14,6 +14,20 @@ const attention: readonly Stage[] = [
   ["Score RMSNorm", "Across the visible keys · ε = 10⁻⁸"],
   ["SSMax", "Scale by the head gain and log of the visible key count, then softmax"],
 ];
+
+const divisionHyperparameters = [
+  ["Vocabulary", "97 tokens"],
+  ["Context length", "2 tokens"],
+  ["Residual and FFN widths d, H", "32, 32"],
+  ["Attention heads × head width", "1 × 32"],
+  ["LeRoPE bands per head", "16"],
+  ["Stored blocks L", "32"],
+  ["Middle-stack passes p", "1"],
+  ["Additional replays", "0"],
+  ["Block applications", "32"],
+  ["Attention mask", "12290"],
+  ["Residual gain γ", "1/8"],
+] as const;
 
 const format = new Intl.NumberFormat("en");
 const formatAccuracy = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
@@ -231,12 +245,33 @@ export function CapriMilliGraph() {
   return (
     <figure className="analysis-figure milli-graph" aria-labelledby="milli-graph-caption">
       <figcaption id="milli-graph-caption">Capri-Milli v1 forward pass</figcaption>
-      <div className="milli-stack">
-        <Flow label="From token IDs to logits" horizontal stages={[
-          ["Token lookup", "RMSNorm of the embedding row"],
-          ["Stored blocks", "Apply each block once, in order"],
-          ["Tied logits", "Dot final states with normalized embedding rows"],
-        ]} />
+      <div className="milli-v1-overview">
+        <div className="milli-stack">
+          <Flow label="From operands to predicted quotient" stages={[
+            ["Input tokens a, b"],
+            ["Tied embedding table E", "Look up and RMS-normalize both rows"],
+            ["First block", "Save its output for every middle pass"],
+            ["Middle stack × p", <>
+              Blocks 2 through L − 1 with shared weights across passes.
+              <span className="milli-v1-feedback">
+                <span aria-hidden="true">↶ </span>On later passes, add the previous pass output × γ
+                at each token before every middle block.
+              </span>
+            </>],
+            ["Last block", "Read the final state at b"],
+            ["Tied classifier", "Dot that state with every normalized row of E"],
+            ["Predicted quotient", "Take the highest-logit token"],
+          ]} />
+        </div>
+        <section className="milli-v1-settings" aria-labelledby="milli-v1-settings-heading">
+          <h3 id="milli-v1-settings-heading">Model hyperparameters for division</h3>
+          <dl>
+            {divisionHyperparameters.map(([name, value]) => (
+              <div key={name}><dt>{name}</dt><dd>{value}</dd></div>
+            ))}
+          </dl>
+          <p className="milli-note">For L ≥ 2, a forward pass applies 2 + p × (L − 2) blocks.</p>
+        </section>
       </div>
 
       <BlockGraph />

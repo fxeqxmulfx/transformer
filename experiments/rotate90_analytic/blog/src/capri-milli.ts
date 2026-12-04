@@ -9,13 +9,13 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-04T19:27:57Z",
+  updatedAt: "2026-12-04T19:32:53Z",
   minutes: 8,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Milli v1 applies each block once. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
+        "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
         "Capri-Initialization draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
       ],
       sources: [
@@ -27,10 +27,12 @@ export const capriMilli: Article = {
     {
       title: "Where does a token go?",
       paragraphs: [
-        "Follow a token from the tied embedding table through the stored blocks in order. In each block, attention writes into the residual stream first. The feed-forward branch reads that updated state.",
+        "Which token in a division prompt has both operands in its causal prefix? The second one, b. Follow the two tokens through the tied embedding table and the stored blocks. The classifier scores each possible quotient from the final state at b.",
       ],
       capriMilliGraph: true,
       closingParagraphs: [
+        "The division configuration stores 32 blocks, so the middle stack has 30. With one middle pass, the model applies 32 blocks. Three middle passes would give 1 + 3 × 30 + 1 = 92 applications using the same stored blocks. The pass count p includes the first pass.",
+        "Each pass starts from the saved first-block output. From the second pass onward, each middle block also receives the previous pass's final middle state at the same token, scaled by γ. The residual gain uses the number L of stored blocks, so it is 1/8 in both examples.",
         "Suppose one token projects to a query (3, 4) and a key (0, 2) in one head. Their lengths are 5 and 2. Take the mean of the four squared coordinates, add a small constant and take the square root. Divide both vectors by that number, about 2.69, and the query remains two and a half times as long as the key.",
         "LeRoPE rotates those vectors before we take the dot products. A head has d / head_count coordinates. For one query, collect its raw dot products with the visible keys into a row. Apply RMSNorm to that row, then multiply by the learned head gain and the natural log of the visible key count before softmax.",
         "The attention weights mix the values. RMSNorm after the output projection controls the size of that write before the depth gain γ scales it. The feed-forward branch reads the sum of the attention write and the skip, then makes its own scaled write. The two skip lines show which state each write is added to.",
@@ -68,7 +70,8 @@ export const capriMilli: Article = {
     {
       title: "Which configuration did we test?",
       paragraphs: [
-        "The ReLU-to-SiLU test used 32 blocks with one pass through the stack. The experiment used the division runner's score convention, which divides by the square root of the head width and then applies RMSNorm with epsilon 10⁻⁵. The results below are five experiments on the separate ReLU prototype.",
+        "The ReLU-to-SiLU test used the dimensions shown above with one middle pass. It used batches of up to 512 examples and ran for up to 1,000 AdamW updates. The rate warmed up for ten updates and then stayed at one of the four tested values, 0.003, 0.005, 0.01 or 0.02.",
+        "The experiment used the division runner's score convention, which divides by the square root of the head width and then applies RMSNorm with epsilon 10⁻⁵. The results below are five experiments on the separate ReLU prototype.",
       ],
       relatedArticle: "capri-milli-relu-to-silu",
     },
