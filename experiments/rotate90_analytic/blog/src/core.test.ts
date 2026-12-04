@@ -7,11 +7,13 @@ const normalizationId = "normalization-order-and-residual-scaling-matter";
 const normalization = "#/notes/" + normalizationId;
 const embeddingId = "capri-norm-embedding-scale";
 const embedding = "#/notes/" + embeddingId;
+const attentionNormId = "capri-milli-attention-normalization-order";
+const attentionNorm = "#/notes/" + attentionNormId;
 const milli = "#/notes/capri-milli-attention-ablations";
 const division = "#/notes/modular-division-mod-97";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", attentionNorm, normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -22,8 +24,8 @@ describe("navigation", () => {
   );
 
   it("filters the catalog by topic", () => {
-    expect(articlesFor("all")).toHaveLength(3);
-    expect(articlesFor("experiments").map((article) => article.id)).toEqual([normalizationId]);
+    expect(articlesFor("all")).toHaveLength(4);
+    expect(articlesFor("experiments").map((article) => article.id)).toEqual([attentionNormId, normalizationId]);
     expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
   });
 
@@ -59,6 +61,16 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
+  it("changes the attention norm depth and resets it on a new visit", () => {
+    const initial = initialState(attentionNorm);
+    expect(initial.attentionNormDepth).toBe("all");
+    const filtered = transition(initial, { type: "set-attention-norm-depth", depth: 64 });
+    expect(filtered.attentionNormDepth).toBe(64);
+    expect(filtered.maskGrid).toBe(initial.maskGrid);
+    const journal = transition(filtered, { type: "show-journal" });
+    expect(transition(journal, { type: "location-changed", hash: attentionNorm })).toEqual(initial);
+  });
+
   it("switches the Capri-Milli replay budget and restores it on a new article visit", () => {
     const store = createStore(initialState(normalization));
     expect(store.getState().milliPasses).toBe(3);

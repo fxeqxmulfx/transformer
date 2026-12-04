@@ -1,4 +1,5 @@
 import { embeddingScale } from "./embedding-scale.ts";
+import { attentionNormOrder } from "./attention-norm-order.ts";
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 import type { ResidualComparisonKind } from "./core.ts";
@@ -26,6 +27,7 @@ export interface Article {
     readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
     readonly capriMilliGraph?: boolean;
+    readonly attentionNormEffects?: boolean;
     readonly divisionTable?: boolean;
     readonly divisionProof?: boolean;
     readonly divisionTrace?: boolean;
@@ -39,7 +41,7 @@ export interface Article {
   }[];
 }
 
-export const articles: readonly Article[] = [embeddingScale, normalizationOrder, modularDivision];
+export const articles: readonly Article[] = [attentionNormOrder, embeddingScale, normalizationOrder, modularDivision];
 
 export function findArticle(id: string) {
   return articles.find((article) => article.id === id);

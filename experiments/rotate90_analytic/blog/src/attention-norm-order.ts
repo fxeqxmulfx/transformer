@@ -1,0 +1,76 @@
+import type { Article } from "./articles.ts";
+import protocol from "../../../capri/README.md?url&no-inline";
+import cpuForward from "../../../capri/src/engine/milli_division/cpu/reference.rs?url&no-inline";
+import summary from "../../../capri/examples/milli_division_summary.rs?url&no-inline";
+
+export const attentionNormOrder: Article = {
+  id: "capri-milli-attention-normalization-order",
+  title: "Where should attention normalize its update?",
+  lead: "Take a Capri-Milli model that answers all 4,656 held-out divisions. Put one RMSNorm at its residual addition. How many answers survive?",
+  topic: "experiments",
+  createdAt: "2026-12-04T15:44:16Z",
+  updatedAt: "2026-12-04T15:44:16Z",
+  minutes: 6,
+  sections: [
+    {
+      title: "TL;DR",
+      paragraphs: [
+        "All 196 perfect runs in the 20,736-case division sweep kept bits 4, 32 and 256 off. Turning on any of these three RMSNorm sites took the matched count from 196 to zero within 1,000 updates. The bars rank the bits by the drop in mean peak accuracy across all depths.",
+      ],
+      attentionNormEffects: true,
+    },
+    {
+      title: "What are we adding?",
+      paragraphs: [
+        "What is 1 divided by 2 modulo 97? Look for something you can double to get a remainder of 1. Try 49. Doubling it gives 98, which leaves 1. The experiment hides half of the 9,312 answers and asks the model to fill them in.",
+        "The model gets two tokens, the numerator and the nonzero denominator. In each block, attention takes the incoming state and computes an update. Give that update a depth multiplier, add it to the incoming state, and send the resulting vector to the feed-forward network. The branch that carries the incoming state to the addition is the skip.",
+        "Picture the addition as a junction with two inputs and one output. You can normalize the sum after the junction, the skip before it, or the already scaled update before it. The three switches in the graph change one of these operations at a time.",
+        "We pair masks by depth, seed and every other setting. Seed fixes the split, starting weights and minibatch order at a given depth. For each run, peak accuracy is the highest held-out accuracy recorded at any evaluation, including step zero. Each bar is the mean of the changes within those pairs, in percentage points.",
+      ],
+      relatedArticle: "modular-division-mod-97",
+      sources: [
+        { label: "Grid protocol and results", href: protocol },
+      ],
+    },
+    {
+      title: "Bit 4 · What if we normalize the sum?",
+      paragraphs: [
+        "Imagine a two-channel skip of (2, 0) and an already scaled attention update of (0, 1). Their sum is (2, 1). Before reading on, try doubling both vectors. What changes about the sum, and what changes about its direction?",
+        "The sum becomes (4, 2). Its direction is the same, and it is twice as long. RMSNorm divides each component by the square root of the mean of their squares plus a small epsilon. For (2, 1), that divisor is about 1.58. For (4, 2), it is about 3.16. Both vectors come out near (1.26, 0.63). We use two channels here so you can do the arithmetic by hand. The actual model has 32.",
+        "Bit 4 does this after adding the attention update. The normalized sum supplies the FFN input and the skip around the FFN. A change in the size of the sum can therefore largely disappear at this junction, even when that change was created by the attention update.",
+        "Across 10,368 pairs, enabling bit 4 lowered mean peak accuracy by 9.88 percentage points. At depth 64 on seed 23, mask 7746 got all 4,656 answers at step 700. Add just bit 4, giving mask 7750, and the best score over the entire run is 102.",
+      ],
+    },
+    {
+      title: "Bit 32 · What if we normalize the skip?",
+      paragraphs: [
+        "Suppose the skip has RMS 2 and the scaled attention update has RMS ⅛. The update is one-sixteenth the size of the skip in RMS units. Before reading on, shrink the skip to RMS 1. What fraction is the update now?",
+        "It is one-eighth. The update stayed the same size while the incoming state became smaller at the addition. If the incoming state had RMS below 1, normalizing it could make the skip larger instead. In both cases, changing only the skip changes the balance between the two branches.",
+        "Bit 32 uses the normalized incoming state on that branch. At this block the attention projections still read the input their own switches select. The sum now carries a different state into the FFN, so later blocks can see a different input too.",
+        "Across the grid, bit 32 lowered mean peak accuracy by 9.79 percentage points. At the same depth and seed as before, turning on only bit 32 changes mask 7746 to 7778. Its best score is 101 of 4,656.",
+      ],
+    },
+    {
+      title: "Bit 256 · What if we normalize the scaled update?",
+      paragraphs: [
+        "At depth 128, imagine the output projection produces a vector with RMS 2. The depth multiplier is 1/16. The update that reaches the sum has RMS ⅛. Move RMSNorm between the multiplier and the sum. What is the update's RMS now?",
+        "It comes back to nearly 1. Flip the order, normalizing first and multiplying second, and the update arrives with RMS near 1/16. The multiplier is one divided by the square root of twice the number of blocks. The more blocks there are, the smaller it makes each write when applied last. RMSNorm after that multiplier largely cancels its effect on the update's magnitude when the update's RMS is large relative to the square root of epsilon.",
+        "Bit 256 puts RMSNorm after the multiplier. Its mean peak accuracy fell by 9.21 percentage points. Mask 7746 already normalizes before the multiplier. Adding bit 256 as well gives mask 8002, with a best score of 127 on the same seed and depth. All four runs in this comparison used the CPU.",
+      ],
+      sources: [
+        { label: "Scalar reference for the attention and FFN updates", href: cpuForward },
+      ],
+    },
+    {
+      title: "How far do the comparisons reach?",
+      paragraphs: [
+        "The bars describe width 32, one head, three seeds and a 1,000-update budget at a peak learning rate of 0.01. Changing the depth selector leaves 3,456 pairs for each bit. At depth 64 the post-gain norm has the largest mean drop, even though the sum norm ranks first when we pool the depths.",
+        "The queue divided the grid between CPU and GPU, whose rounding differs. In the subset where both members of a pair trained on CPU, the corresponding peak drops were 9.89, 9.87 and 9.28 percentage points. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
+        "The three switches all act at the residual addition. Attention also has a smaller junction inside it, where it decides how much of each value to pass along. That gives us another place to ask the same question about order and scale.",
+      ],
+      sources: [
+        { label: "Rust program for recomputing the paired comparisons", href: summary },
+      ],
+    },
+  ],
+};

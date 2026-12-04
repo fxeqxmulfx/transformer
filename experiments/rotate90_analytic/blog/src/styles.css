@@ -558,6 +558,24 @@ h1, h2, h3, p, figure { margin: 0; }
 .analysis-bar-track { grid-column: 1 / -1; }
 .analysis-bar-track > div { height: 100%; background: #368366; }
 .analysis-bar small { grid-column: 1 / -1; color: var(--muted); }
+.attention-norm-results { display: grid; gap: .35rem; }
+.attention-norm-bars { display: grid; gap: .6rem; list-style: none; margin: 0; padding: 0; }
+.attention-norm-track {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  height: .65rem;
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 25%), #eef1e9;
+  border-right: 1px solid var(--line);
+}
+.attention-norm-track > div { background: #97552b; }
+.attention-norm-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
 .analysis-note { color: var(--muted); font-size: .8rem; line-height: 1.4; }
 .logit-winner { display: block; color: var(--accent); font-weight: 650; }
 :is(.residual-rms-table, .readout-table) :is(th, td) { padding: .55rem clamp(.35rem, 1.5vw, .72rem); vertical-align: middle; }
