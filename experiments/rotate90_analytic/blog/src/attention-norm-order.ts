@@ -12,15 +12,21 @@ export const attentionNormOrder: Article = {
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-04T18:08:46Z",
+  updatedAt: "2026-12-04T18:12:20Z",
   minutes: 14,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri-Milli keeps Capri-Norm on the tied embedding rows, after ReLU, and after Down. For attention we choose mask 12290. It uses one RMS divisor for projected Q and K, RMSNorm on the score row before SSMax, and RMSNorm after the output projection. Both residual writes are normalized before the depth multiplier. The Q, K and V projections read the raw residual state.",
-        "Capri-Initialization gives each projection weight an independent centered Gaussian draw with variance 1/fan-in. Up and the four attention projections read D channels across all heads and use 1/D. Down reads H FFN channels and uses 1/H. The tied table uses 1/D from its row width. SSMax scales start at 1 and LeRoPE log-frequency offsets at 0.",
-        "With up to 10,000 updates, that layout solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine. The model graph opens on 12290 and displays runs from the original 1,000-update sweep.",
+        "Capri-Initialization gives each projection weight an independent centered Gaussian draw. Up and the four attention projections read the full model width d and use variance 1/d. Down reads H FFN channels and uses variance 1/H. The tied table uses 1/d from its row width. SSMax scales start at 1 and LeRoPE log-frequency offsets at 0.",
+        "Each attention head has width d / head_count. The score RMSNorm in the tested layout receives the dot products divided by √(d / head_count). With up to 10,000 updates, 12290 solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine.",
+      ],
+    },
+    {
+      title: "Follow one update through the graph",
+      paragraphs: [
+        "The graph opens on mask 12290. Its results come from the original 1,000-update sweep. Follow the attention update and the skip as they meet at the residual addition.",
       ],
       capriMilliGraph: "division",
     },
@@ -153,12 +159,12 @@ export const attentionNormOrder: Article = {
       ],
     },
     {
-      title: "Can we remove the division by √d?",
+      title: "Can we remove the head-width divisor?",
       paragraphs: [
         "Take two raw scores (6, −2) in a head with four channels. Dividing by √4 gives (3, −1), whose mean square is 5. Use ε = 1 for this example so we can do the arithmetic by hand. RMSNorm divides (3, −1) by √6. What ε would give the same normalized pair if we started from the raw scores?",
         "The raw scores have mean square 20. With ε = 4, RMSNorm divides them by √24, which is twice √6. Both the scores and their divisor are twice as large, so the normalized pair is the same.",
-        "Let s be the row of dot products for one query and its visible keys in one head, and let d be the head width. Write m for the mean of the squared scores in s. Dividing the scores by √d divides their mean square by d. RMSNorm with a positive ε then gives (s/√d) / √(m/d + ε). Multiply the numerator and denominator by √d to get s / √(m + dε). That is RMSNorm on the raw scores with epsilon dε.",
-        "Capri-Milli uses d = 32 and score ε = 0.00001. We can therefore remove the division by √d and use score ε = 0.00032. In exact arithmetic the normalized scores are identical, so the learned SSMax multiplier and softmax give the same attention weights. The rearrangement can change floating-point rounding.",
+        "Let s be the row of dot products for one query and its visible keys in one head. Write d_head = d / head_count for the width of that head, and m for the mean of the squared scores in s. Dividing the scores by √(d_head) divides their mean square by d_head. RMSNorm with a positive ε then gives (s / √(d_head)) / √(m / d_head + ε). Multiply the numerator and denominator by √(d_head) to get s / √(m + d_head × ε). That is RMSNorm on the raw scores with epsilon d_head × ε.",
+        "The division runs have d = 32, one head, and score ε = 0.00001. We can therefore remove the division by √32 and use score ε = 0.00032. In exact arithmetic the normalized scores are identical, so the learned SSMax multiplier and softmax give the same attention weights. The rearrangement can change floating-point rounding.",
       ],
       sources: [
         { label: "Lean: equality of score RMSNorm and SSMax weights", href: scoreNormalization },
@@ -270,7 +276,7 @@ export const attentionNormOrder: Article = {
       title: "Which layouts do these averages describe?",
       paragraphs: [
         "The original grid uses width 32, one head, three seeds and a 1,000-update budget at peak learning rate 0.01. For bit 2, its full-grid average includes every tested layout. The last row of its table holds the three residual norms off and the score norm before SSMax. The longer runs hold the rest of mask 12290 fixed for each comparison.",
-        "All division runs use the fan-in extension of Capri-Initialization. A matrix entry has variance 1/fan-in, where fan-in is the number of inputs to one output. He initialization uses 2/fan-in. The tied table uses 1/D based on its row width D. Up and the Q, K, V and output projections also use 1/D, and Down uses 1/H for FFN width H. Here D and H are both 32, so all of these Gaussian entries have variance 1/32.",
+        "All division runs apply Capri-Initialization to attention as well as the table and FFN. A matrix entry has variance 1 divided by its input width, the number of channels that feed one output. He initialization uses 2 divided by that width. The tied table uses 1/d based on its row width d. Up and the Q, K, V and output projections also use 1/d. Down uses 1/H for FFN width H. Here d and H are both 32, so all of these Gaussian entries have variance 1/32.",
         "The queue divided the grid between CPU and GPU, whose rounding differs. In the initial comparisons limited to CPU/CPU pairs, mean peak accuracy fell by 9.89 percentage points for the sum norm, 9.87 for the skip norm and 9.28 for the post-gain norm. The examples explain what the switches change in the forward pass. The sweep measures the effect on held-out answers, while the learning dynamics behind those effects remain open.",
       ],
       sources: [

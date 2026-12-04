@@ -491,7 +491,30 @@ h1, h2, h3, p, figure { margin: 0; }
   padding: .18rem;
   background: #f1f5ef;
 }
+.milli-division-graph {
+  --milli-wire: #668792;
+  --panel: #243d4d;
+  --line: #597384;
+  --accent: #e4edf0;
+  --muted: #b4c5ce;
+  border-color: #2f485a;
+  background: #142734;
+  color: var(--accent);
+}
 .milli-division-graph .milli-update { --milli-skip-width: clamp(5rem, 21vw, 8rem); }
+.milli-division-graph :is(.milli-stack, .milli-block, .milli-branch, .milli-division-controls, .milli-skip > span) {
+  border-color: #3a5364;
+  background: #192e3e;
+}
+.milli-division-graph :is(.milli-state, .milli-division-results li) {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.milli-division-graph .milli-pass-controls button[aria-pressed="true"] {
+  border-color: #dbffdd;
+  background: #b3efb9;
+  color: #143426;
+}
 .milli-division-controls {
   position: sticky;
   top: .45rem;
