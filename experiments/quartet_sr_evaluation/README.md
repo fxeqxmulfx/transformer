@@ -4,6 +4,104 @@ Source: arXiv:2601.22813v2, §3.1, §3.3, Algorithm 1, and Table 1. The
 original upward-scale repair is formalized in
 `src/Transformer/Quartet/Section3_SRCeilScale.lean`.
 
+## Sampling a whole NVFP4 group
+
+Can the best unbiased rounding of a block require three different scales?
+Take tensor scale 1 and measure each coordinate in units of `1/1024`.
+Consider three legal outputs whose first two coordinates are `(12,6)`,
+`(14,7)` and `(15,5)`, with zeros in the remaining fourteen. All three
+lie at squared distance `5/2` from `(13.5,5.5)`. An exhaustive integer
+check of every E4M3 scale and pair of signed codes shows these are the
+only closest outputs. The first can use group scales `{1,2,3,6}/512`,
+the second requires `7/512`, and the third requires `5/512`.
+
+Choose the input at their centroid, `(41/3,6)`. Drawing each word with
+probability one third reproduces both coordinates in expectation. For any
+random output with that mean, its expected squared distance to the center
+equals its expected squared error plus the fixed squared distance from the
+centroid to the center. The three-word law therefore attains the minimum.
+Equality requires using only these three nearest words, and the centroid
+requires all three. Every policy restricted to two group scales at this
+tensor scale incurs strictly greater error. [Exact integer regression](codebook_tests.rs)
+
+For a general rotated input block, assign a probability to each legal
+output. Minimize expected squared error subject to sixteen coordinate
+mean equations and total probability one. At a fixed tensor scale this
+is a finite linear program. Whenever the block fits the dynamic range,
+a feasible distribution exists, and an optimal basic solution uses at
+most seventeen words. One uniform draw selects one of those words. The
+stored output still has one E4M3 scale and sixteen E2M1 codes. Independent
+draws for the two operands give the exact expected backward dot product
+at any fixed common rotation in real arithmetic. Lean proves feasibility,
+the distance bound, its equality criterion, and the backward product.
+[Lean proofs](../../src/Transformer/Quartet/Section3_Codebook.lean)
+
+### Error on matched inputs
+
+The evaluation uses 20,000 independent pairs of standard Gaussian
+128-vectors, seed `20261204`. Each method receives the same vectors and
+rounding uniforms. Coordinate MSE integrates over the output probabilities.
+Dot-product MSE uses one independent rounding draw per group and operand.
+Parentheses give one standard error across pairs.
+
+| Backward quantizer | Coordinate MSE (SE) | Dot-product MSE (SE) |
+| --- | ---: | ---: |
+| Original MS-EDEN | 0.009298 (0.000008) | 2.355 (0.025) |
+| Previous unbiased two-scale repair | 0.012372 (0.000008) | 3.188 (0.033) |
+| Unbiased whole-group repair | 0.010051 (0.000007) | 2.605 (0.027) |
+
+The paired reductions from the two-scale repair are `0.002321 ± 0.000002`
+in coordinate MSE (18.8%) and `0.583 ± 0.042` in dot-product MSE (18.3%).
+Even with only the two tensor-scale candidates used by the previous repair,
+the whole-group search reaches coordinate MSE `0.010186`. The larger
+tensor-scale search accounts for the remaining decrease to `0.010051`.
+
+How much lower could an unbiased encoder go on these same inputs?
+Allow each output group to use *any* nonnegative real scale. This includes
+all positive tensor scales and all E4M3 group scales. For any center `c`,
+the squared distance to the nearest legal output, less the squared distance
+from the input to `c`, lower-bounds the expected squared block error.
+Optimizing centers numerically in this enlarged format gives a mean
+per-coordinate lower bound of **0.009521** (SE 0.000006). This leaves at
+most 5.3% further improvement over the whole-group result on the sample,
+subject to numerical precision. The bound exceeds MS-EDEN's measured error
+by `0.000223 ± 0.000005` in the paired comparison. It applies to encoders
+whose mean recovers each input at a fixed rotation, with the same FP4 group
+layout. The dot-product comparison is empirical. Training loss and packed
+GPU throughput remain unmeasured.
+
+### Search and reproduction
+
+The Rust reference searches all 126 positive finite group scales implicitly.
+At each simplex step it finds the nearest block to a dual center by rounding
+each coordinate to its nearest signed FP4 code at each candidate group scale.
+For the unrestricted-scale bound, a nearest code can change only as the
+shared scale crosses one of seven FP4 midpoints per nonzero coordinate.
+The evaluator sweeps those changes and projects the center onto each
+candidate direction. The reported numbers use binary64 arithmetic.
+[Reference solver](codebook.rs)
+
+For a nonzero 128-value chunk, use `T = max|y|/(6C)` and compare `C=256`,
+`C=448`, and `C=96,104,…,184`. Choose the tensor scale with the smallest
+sum of expected group errors before sampling. On numerical failure for a
+candidate group, use unbiased rounding at the upward group scale. Retain
+the previous two-scale policy if its expected error is lower. In this run
+one of 4,480,000 candidate group solves used the upward fallback. Every
+selected chunk used the new policy. The maximum coordinate mean residual
+over successful solves was `2.7e-15` or less. The largest difference
+between selected chunk MSE and its lower bound over the tested tensor
+scales was below `1.6e-16`. The search is a CPU reference for comparing
+quantizers and costs more encoder work than the two-scale method.
+
+Run from this directory. The last argument sets the worker count.
+
+```sh
+rustc --edition=2024 -O -C target-cpu=native scale_mixture.rs -o /tmp/quartet-codebook
+/tmp/quartet-codebook --codebook 20000 12
+rustc --edition=2024 -O --test scale_mixture.rs -o /tmp/quartet-codebook-tests
+/tmp/quartet-codebook-tests
+```
+
 ## Choosing between two E4M3 scales
 
 Can we keep one random draw per group and bring the error closer to MS-EDEN?

@@ -261,8 +261,9 @@ they differ, and what their archived runs found. Runs train into
 | [`synthetic_scaling`](synthetic_scaling) | 27 | Double descent in width on noisy parity, and copy across model sizes |
 
 [`quartet_sr_evaluation`](quartet_sr_evaluation) compares unbiased NVFP4
-backward quantizers with MS-EDEN. Its Rust evaluator measures two-scale
-rounding on matched Gaussian vectors and dot products.
+backward quantizers with MS-EDEN. Its Rust evaluator compares two-scale
+and whole-group rounding on matched Gaussian vectors and dot products,
+and computes a lower bound on conditionally unbiased FP4 group error.
 
 [`archive/`](archive) keeps the records of the three codebases the lab
 replaced: the reference GPTMini with its Tiny Shakespeare optimizer

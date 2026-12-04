@@ -1,4 +1,6 @@
 //! Paired comparison on rotated 128-vectors. Build with rustc --edition=2024 -O.
+mod codebook;
+mod codebook_evaluation;
 mod mixture_grid;
 use mixture_grid::{FP4, Grids, WEIGHTS};
 use std::array;
@@ -205,6 +207,10 @@ fn dot(x: &[f64; N], y: &[f64; N]) -> f64 {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--codebook") {
+        codebook_evaluation::run();
+        return;
+    }
     let samples: usize = std::env::args()
         .nth(1)
         .map_or(20000, |v| v.parse().expect("number of pairs"));
