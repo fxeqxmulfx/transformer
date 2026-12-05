@@ -60,10 +60,8 @@ impl Rounding {
     /// Both handwritten kernels target SM120a. Other devices use decoded
     /// products with the same Capri rounding decisions.
     pub(crate) fn default_nvfp4(self, sm: u32) -> (bool, Coins) {
-        match self {
-            Self::CapriNvfp4 | Self::CapriNvfp4Identity => (sm == 120, Coins::TwoPlusTwo),
-            _ => (false, Coins::Word24),
-        }
+        let native = sm == 120 && matches!(self, Self::CapriNvfp4 | Self::CapriNvfp4Identity);
+        (native, Coins::Word24)
     }
 
     pub(crate) fn is_capri(self) -> bool {

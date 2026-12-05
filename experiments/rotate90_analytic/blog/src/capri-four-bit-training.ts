@@ -9,14 +9,14 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T10:21:00Z",
+  updatedAt: "2026-12-05T10:24:23Z",
   minutes: 19,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The 24-bit draw reproduced every recorded accuracy value. Across the same 32 seeds, 24-bit had the lowest mean time with mixed weights (0.793 s), and the default 2+2 draw had the lowest mean time with all weights quantized (3.312 s).",
+        "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The 24-bit draw reproduced every recorded accuracy value. The default is now the 24-bit draw at both coverages. Across the same 32 seeds it had the lowest mean time with mixed weights (0.793 s). The optional 2+2 draw had the lowest mean time with all weights quantized (3.312 s).",
         "The draw controls how often the encoder selects each neighbor. Both choices still occupy four bits per weight. The 2+2 and 3+1 draws make identical choices, and both turn an ideal probability of 1/32 into 1/16. The exact-mean proof uses the ideal probability.",
         "In the earlier comparison with decoded operands, all ten mixed-precision methods solved every quotient on all 32 seeds within 1,000 epochs. With every weight use quantized, NVFP4 solved 32/32, MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, depending on the rotation.",
       ],
@@ -76,7 +76,7 @@ export const capriFourBitTraining: Article = {
       paragraphs: [
         "For an ordinary linear layer Y = XW, let Gᵢₖ be the incoming loss derivative for output entry Yᵢₖ. That output is the sum over j of XᵢⱼWⱼₖ. A small change to Xᵢⱼ contributes Wⱼₖ times that change. Multiplying by Gᵢₖ and summing over outputs k gives the input gradient (GWᵀ)ᵢⱼ. Changing Wⱼₖ instead contributes Xᵢⱼ times that change. Summing over examples i gives the weight gradient (XᵀG)ⱼₖ.",
         "Capri specifies the operands for those two backward products separately. The input gradient (Dgrad) uses the saved, decoded forward weight Ŵ. The weight gradient (Wgrad) uses the raw activation X that entered the projection. In Dgrad, apply the dot proof to row i of G and row j of Ŵ. The expected entry is ∑ₖ Gᵢₖ Ŵⱼₖ = (GŴᵀ)ᵢⱼ. In Wgrad, apply it to column j of X and column k of G. The expected entry is ∑ᵢ Xᵢⱼ Gᵢₖ = (XᵀG)ⱼₖ. This proves the two matrix identities entry by entry, conditional on the operands arriving at that multiplication.",
-        "These are the targets of the chosen backward rule. In particular, differentiating a deterministic nearest-code cast as an ordinary scalar function would give zero inside a fixed rounding cell at fixed scale. The trainer passes derivatives through that cast. Forward errors can also change X and G before the local proof begins. The theorem uses real arithmetic and fresh independent uniform draws. The GPU uses FP32 arithmetic and separately keyed pseudorandom draws. The reference uses 24 decision bits. The compressed default resolves the probability on a sixteen-rank grid. Training convergence and hardware rounding effects therefore need their own tests.",
+        "These are the targets of the chosen backward rule. In particular, differentiating a deterministic nearest-code cast as an ordinary scalar function would give zero inside a fixed rounding cell at fixed scale. The trainer passes derivatives through that cast. Forward errors can also change X and G before the local proof begins. The theorem uses real arithmetic and fresh independent uniform draws. The GPU uses FP32 arithmetic and separately keyed pseudorandom draws. By default the trainer uses 24 decision bits. The optional 2+2 draw resolves the probability on a sixteen-rank grid. Training convergence and hardware rounding effects therefore need their own tests.",
       ],
       sources: [
         { label: "Lean entry-product and backward dot theorems", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L71" },
@@ -88,7 +88,7 @@ export const capriFourBitTraining: Article = {
         "Return to the interval from l to h and let Δ = h − l. Rounding up moves by (1 − p)Δ and rounding down moves by −pΔ. Weighting their squares by p and 1 − p gives the variance V = p(1 − p)Δ² = (v − l)(h − v). It ranges from zero on a grid point to Δ²/4 at the midpoint, because 4p(1 − p) = 1 − (2p − 1)². This is the price of preserving the mean across a gap.",
         "For rotated scalar operands a and b, let Vₐ and Vᵦ be their rounding variances. Their rounded second moments are a² + Vₐ and b² + Vᵦ. Independence makes the second moment of their product the product of those two moments. Subtracting its squared mean a²b² leaves a²Vᵦ + b²Vₐ + VₐVᵦ.",
         "Condition on the tensors and signs. With independent draws across coordinates as well as across operands, different summands in one dot have zero covariance. Its variance is the sum of the preceding expression over the contraction. That also gives its mean squared error because its bias is zero. Averaging this conditional variance over signs gives the overall variance since the conditional mean is fixed. Rotation changes the gaps each entry encounters. The witness below lets us measure the size of that effect on one dot.",
-        "One hardware detail already matters before accounting for FP32 arithmetic. Suppose a magnitude chooses the upper neighbor when U < p, using a uniform draw from the lattice U = k/N for k = 0,…,N − 1, with N = 2²⁴ for the reference and N = 16 for the compressed default. Exactly ⌈Np⌉ choices pass that test. The difference between the realized probability and p is less than 1/N. With exact endpoint arithmetic, the resulting absolute scalar mean error is therefore less than Δ/N for a positive gap, and zero for an exactly represented value. This calculation isolates probability resolution. The GPU also rounds arithmetic operations and generates its draws from a seed.",
+        "One hardware detail already matters before accounting for FP32 arithmetic. Suppose a magnitude chooses the upper neighbor when U < p, using a uniform draw from the lattice U = k/N for k = 0,…,N − 1, with N = 2²⁴ for the default draw and N = 16 for the compressed 2+2 draw. Exactly ⌈Np⌉ choices pass that test. The difference between the realized probability and p is less than 1/N. With exact endpoint arithmetic, the resulting absolute scalar mean error is therefore less than Δ/N for a positive gap, and zero for an exactly represented value. This calculation isolates probability resolution. The GPU also rounds arithmetic operations and generates its draws from a seed.",
       ],
     },
     {
@@ -281,10 +281,10 @@ export const capriFourBitTraining: Article = {
       },
       closingParagraphs: [
         "Two-plus-two had the lowest mean time to solve in this replay. The isolated backward encoders for 2+2 and 3+1 both took about 1.55 µs. Fixed three-bit reduced that to about 1.34 µs, but needed more epochs on average. Timing a single conversion and timing a full solve answer different questions.",
-        "The Capri Micro trainer now selects 2+2 with --recipe=capri-nvfp4. On SM120 GPUs such as the RTX 5070 Ti, it uses native packed NVFP4 multiplication and pair conversion. On other supported CUDA devices, the same coin rule runs with decoded products. Select --rounding-coins=24 for the higher-resolution comparator, or combine it with --decoded-nvfp4 to replay the original decoded reference.",
+        "With --recipe=capri-nvfp4, the Capri Micro trainer uses 24-bit backward draws for both shared RHT and identity at either weight coverage. On SM120 GPUs such as the RTX 5070 Ti it uses native packed NVFP4 multiplication and pair conversion. Other supported CUDA devices use decoded products. Add --rounding-coins=2+2 to replay the compressed draw, or --decoded-nvfp4 to replay the original decoded 24-bit recipe.",
       ],
       sources: [
-        { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/630b1bba796b7fc4900b2f1c1dd915a557eae927/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
+        { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
         { label: "Matched native GPU results, encoder profiles and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/9db99d9e88a8cfc997c3685deb2ea3312b8f802d/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
       ],
     },

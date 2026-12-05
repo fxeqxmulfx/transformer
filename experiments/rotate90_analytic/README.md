@@ -2781,11 +2781,11 @@ and 0.6% lower on all weights. The separate encoder means differed by only
 0.006 µs at each coverage, with three-plus-one slightly faster. Fixed three-bit
 was about 13% faster in the encoder, yet it took more epochs to solve the
 table on average and had the longest mean training time at both coverages.
-`--recipe=capri-nvfp4` now selects two-plus-two. On SM120 it uses the
+`--recipe=capri-nvfp4` defaults to 24-bit backward rounding for both shared
+RHT and identity, at all weight coverages. On SM120 it uses the
 handwritten SM120a native multiply and pair converter. Other CUDA targets
-use decoded products with the same rounding rule. `--rounding-coins=24`
-selects the finer reference comparator with the automatically selected backend.
-Add `--decoded-nvfp4` to reproduce the original decoded 24-bit runs.
+use decoded products with the same rounding rule. Use `--rounding-coins=2+2`
+for the compressed draw or `--decoded-nvfp4` to replay the decoded 24-bit runs.
 `--native-nvfp4` explicitly selects packed multiplication with integer packing,
 and `--native-convert` explicitly selects packed multiplication with native
 pair conversion. Result filenames use the effective backend and coins, so an

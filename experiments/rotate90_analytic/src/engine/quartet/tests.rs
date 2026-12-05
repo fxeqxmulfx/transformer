@@ -2,11 +2,11 @@ use super::*;
 use crate::Arm;
 
 #[test]
-fn capri_default_keeps_two_plus_two_across_device_backends() {
+fn capri_defaults_to_24_bit_rounding_across_device_backends() {
     for mode in [Rounding::CapriNvfp4, Rounding::CapriNvfp4Identity] {
-        assert_eq!(mode.default_nvfp4(120), (true, Coins::TwoPlusTwo));
+        assert_eq!(mode.default_nvfp4(120), (true, Coins::Word24));
         for sm in [86, 100, 121] {
-            assert_eq!(mode.default_nvfp4(sm), (false, Coins::TwoPlusTwo));
+            assert_eq!(mode.default_nvfp4(sm), (false, Coins::Word24));
         }
     }
     for mode in [Rounding::Mosaic, Rounding::EdenMixed, Rounding::Nvidia] {
