@@ -140,6 +140,7 @@ impl ProductStack {
                     src.ptr(),
                     grad.ptr(),
                     rows as u32,
+                    gpu.rms_epsilon,
                 )?;
             } else {
                 gpu.dense.norm::<HIDDEN, BACK>(
@@ -148,6 +149,7 @@ impl ProductStack {
                     src.ptr(),
                     grad.ptr(),
                     rows as u32,
+                    gpu.rms_epsilon,
                 )?;
             }
         }

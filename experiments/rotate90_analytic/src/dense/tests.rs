@@ -266,9 +266,9 @@ fn gpu_gains_match_plain_rust() -> Result<()> {
 }
 
 /// A row norm of `WIDTH` columns, forward or back, in FP64.
-fn plain_norm(x: &[f32], g: &[f32], back: bool) -> Vec<f64> {
+fn plain_norm(x: &[f32], g: &[f32], back: bool, epsilon: f64) -> Vec<f64> {
     let mean = x.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / x.len() as f64;
-    let inv = (mean + 1e-5).sqrt().recip();
+    let inv = (mean + epsilon).sqrt().recip();
     let y: Vec<f64> = x.iter().map(|&v| f64::from(v) * inv).collect();
     if !back {
         return y;
@@ -280,9 +280,17 @@ fn plain_norm(x: &[f32], g: &[f32], back: bool) -> Vec<f64> {
         .collect()
 }
 
-fn check_norm<const WIDTH: usize, const BACK: bool>(cuda: &Cuda, kernels: &Kernels) -> Result<f64> {
+fn check_norm<const WIDTH: usize, const BACK: bool>(
+    cuda: &Cuda,
+    kernels: &Kernels,
+    epsilon: f64,
+) -> Result<f64> {
     const ROWS: usize = 37;
-    let (x, g) = (units(ROWS * WIDTH, 8), units(ROWS * WIDTH, 9));
+    let (mut x, g) = (units(ROWS * WIDTH, 8), units(ROWS * WIDTH, 9));
+    for value in &mut x[..WIDTH] {
+        *value *= 1e-3;
+    }
+    x[WIDTH..2 * WIDTH].fill(0.0);
     let (x_gpu, g_gpu) = (cuda.upload(&x)?, cuda.upload(&g)?);
     let out = cuda.upload(&vec![5.0f32; ROWS * WIDTH + WIDTH])?;
     unsafe {
@@ -292,6 +300,7 @@ fn check_norm<const WIDTH: usize, const BACK: bool>(cuda: &Cuda, kernels: &Kerne
             x_gpu.ptr(),
             g_gpu.ptr(),
             ROWS as u32,
+            epsilon,
         )?;
     }
     let got = out.read()?;
@@ -302,11 +311,16 @@ fn check_norm<const WIDTH: usize, const BACK: bool>(cuda: &Cuda, kernels: &Kerne
     let mut worst = 0.0f64;
     for row in 0..ROWS {
         let at = row * WIDTH..(row + 1) * WIDTH;
-        let want = plain_norm(&x[at.clone()], &g[at.clone()], BACK);
+        let want = plain_norm(&x[at.clone()], &g[at.clone()], BACK, epsilon);
         // Back, the subtraction cancels: the error is relative to the terms.
         let size = want.iter().map(|v| v.abs()).fold(0.0, f64::max);
         for (got, want) in got[at].iter().zip(&want) {
-            worst = worst.max(error(*got, *want, size));
+            if row == 1 && epsilon == 0.0 {
+                assert!(got.is_nan() && want.is_nan());
+            } else {
+                assert!(got.is_finite() && want.is_finite());
+                worst = worst.max(error(*got, *want, size));
+            }
         }
     }
     Ok(worst)
@@ -321,14 +335,18 @@ fn gpu_norms_match_plain_rust() -> Result<()> {
         ($($width:literal),*) => {
             [$((
                 $width,
-                check_norm::<$width, false>(&cuda, &kernels)?,
-                check_norm::<$width, true>(&cuda, &kernels)?,
+                check_norm::<$width, false>(&cuda, &kernels, crate::engine::DEFAULT_RMS_EPSILON)?,
+                check_norm::<$width, true>(&cuda, &kernels, crate::engine::DEFAULT_RMS_EPSILON)?,
             )),*]
         };
     }
     for (width, forward, back) in widths!(8, 11, 16, 22, 24, 32, 64, 97, 128, 256, 512) {
         println!("norm {width}: error {forward:.1e}, backward {back:.1e}");
         assert!(forward < 2e-6 && back < 1e-5, "{width}: {forward} {back}");
+    }
+    for epsilon in [0.0, 1e-6, 1e-4] {
+        assert!(check_norm::<16, false>(&cuda, &kernels, epsilon)? < 2e-6);
+        assert!(check_norm::<16, true>(&cuda, &kernels, epsilon)? < 1e-5);
     }
     Ok(())
 }

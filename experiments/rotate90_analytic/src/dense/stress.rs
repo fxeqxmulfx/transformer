@@ -424,6 +424,7 @@ fn stress_norm<const WIDTH: usize, const BACK: bool>(
                 source.ptr(),
                 grad.ptr(),
                 rows as u32,
+                crate::engine::DEFAULT_RMS_EPSILON,
             )?;
         }
         let got = out.floats("norm")?;

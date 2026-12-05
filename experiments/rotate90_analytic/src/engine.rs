@@ -34,6 +34,8 @@ fn warps(rows: usize) -> Grid {
     grid(rows * 32)
 }
 
+pub(crate) const DEFAULT_RMS_EPSILON: f64 = 1e-5;
+
 pub struct Engine {
     pub cuda: Cuda,
     pub params: F,
@@ -41,6 +43,7 @@ pub struct Engine {
     moments: F,
     variances: F,
     pub(crate) micro_silu: bool,
+    pub(crate) rms_epsilon: f64,
     pub(crate) narrow_products: bool,
     quartet: Option<quartet::Quartet>,
     tf32: Option<tf32::Tf32Products>,
@@ -126,6 +129,7 @@ impl Engine {
         }
         let mut result = Self {
             micro_silu: false,
+            rms_epsilon: DEFAULT_RMS_EPSILON,
             narrow_products: false,
             quartet: None,
             tf32: None,
@@ -484,14 +488,14 @@ impl Engine {
             let launch = warps(rows);
             let rows = rows as u32;
             match width {
-                8 => self.dense.norm::<8, BACK>(launch, dst, x, grad, rows)?,
-                16 => self.dense.norm::<16, BACK>(launch, dst, x, grad, rows)?,
-                24 => self.dense.norm::<24, BACK>(launch, dst, x, grad, rows)?,
-                32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows)?,
-                64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows)?,
-                128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows)?,
-                256 => self.dense.norm::<256, BACK>(launch, dst, x, grad, rows)?,
-                512 => self.dense.norm::<512, BACK>(launch, dst, x, grad, rows)?,
+                8 => self.dense.norm::<8, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                16 => self.dense.norm::<16, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                24 => self.dense.norm::<24, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                32 => self.dense.norm::<32, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                64 => self.dense.norm::<64, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                128 => self.dense.norm::<128, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                256 => self.dense.norm::<256, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
+                512 => self.dense.norm::<512, BACK>(launch, dst, x, grad, rows, self.rms_epsilon)?,
                 _ => unreachable!("unsupported engine width"),
             };
         }
@@ -672,6 +676,7 @@ impl Engine {
                     self.logits.ptr(),
                     self.logits.ptr(),
                     n as u32,
+                    self.rms_epsilon,
                 )?;
             }
         }
@@ -725,6 +730,7 @@ impl Engine {
                     self.logits.ptr(),
                     self.dlogits.ptr(),
                     n as u32,
+                    self.rms_epsilon,
                 )?;
             }
             &self.raw_logit_grad

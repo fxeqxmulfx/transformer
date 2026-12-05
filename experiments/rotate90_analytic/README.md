@@ -2128,6 +2128,21 @@ Check the proof and its axiom dependencies from the repository root.
 LAKE_ARTIFACT_CACHE=false lake env lean -DwarningAsError=true scripts/CapriMicroRMSEpsilon.lean
 ```
 
+The native Micro v1 command accepts `--rms-eps=VALUE` for every RMSNorm
+in training and scoring. Its default is `1e-5`. The last field of each
+trial sets AdamW epsilon independently. From the experiment directory,
+run the paired 200-epoch BF16 arm as follows. Add `--forward=tf32` for
+the corresponding TF32 arm. Use `anneal:20,10000` in place of
+`wsd:20:500,200` for the long cosine schedule.
+
+```sh
+for eps in 0 1e-6 1e-5 1e-4; do
+    target/release/rotate90-analytic capri-micro-v1-silu 16 8 16 runs/rms-epsilon \
+        11,17,23,31,47,71 wsd:20:500,200,0.1,0.01,0.01,0.9,0.98,1e-8 \
+        --rms-eps="$eps" --narrow --backward=tf32 --whole --full-table
+done
+```
+
 #### Reaching eight of nine with repaired Quartet II
 
 Can a repair solve the same seeds as the original MS-EDEN run without

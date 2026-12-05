@@ -273,6 +273,7 @@ pub mod kernels {
         src: *const f32,
         grad: *const f32,
         rows: u32,
+        epsilon: f64,
     ) {
         let (i, row, lane, at): (u32, u32, u32, u32);
         index(i);
@@ -307,7 +308,9 @@ pub mod kernels {
             add.u32(at, at, 32);
         }
         warp_sum(ss);
-        fma.rn.f32(ss, ss, 1.0 / (WIDTH as f32), 0.00001);
+        let eps32: f32;
+        cvt.rn.f32.f64(eps32, epsilon);
+        fma.rn.f32(ss, ss, 1.0 / (WIDTH as f32), eps32);
         sqrt.rn.f32(inv, ss);
         div.rn.f32(inv, 1.0, inv);
         // The squares of a finite row fit FP64 where their sum does not fit FP32. Its rows that
@@ -325,7 +328,7 @@ pub mod kernels {
                 fma.rn.f64(sum, wide, wide, sum);
             }
             warp_sum64(sum);
-            fma.rn.f64(sum, sum, 1f64 / (WIDTH as f64), 0.00001f64);
+            fma.rn.f64(sum, sum, 1f64 / (WIDTH as f64), epsilon);
             sqrt.rn.f64(sum, sum);
             div.rn.f64(sum, 1f64, sum);
             cvt.rn.f32.f64(inv, sum);
