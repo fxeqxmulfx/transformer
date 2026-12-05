@@ -185,6 +185,14 @@ micro_recipe() {
     "$bin" capri-micro-v1-silu 32 4 64 "$@" --narrow --full-table "${flags[@]}"
 }
 
+# Replay the decoded, 24-bit Capri control used in the original comparisons.
+micro_reference() {
+    case "$1" in
+        capri-nvfp4|capri-nvfp4-identity) micro_recipe "$@" --decoded-nvfp4 --rounding-coins=24 ;;
+        *) micro_recipe "$@" ;;
+    esac
+}
+
 nvfp4_sweep() {
     local comparison=$1
     local trial="wsd:20:500,200,0.035,0.03,0.03,$adam"
@@ -201,7 +209,7 @@ nvfp4_sweep() {
         seed=${seeds[i]}
         for ((slot=0; slot<${#recipes[@]}; slot++)); do
             arm=$(((i + slot) % ${#recipes[@]}))
-            micro_recipe "${recipes[arm]}" "$out" "$seed" "$trial"
+            micro_reference "${recipes[arm]}" "$out" "$seed" "$trial"
         done
     done
 }
@@ -220,7 +228,7 @@ mosaic_tune() {
     local selected=() name trial seed slot arm
     rustc --edition=2024 -O tools/mosaic_results.rs -o "$out/mosaic-results"
     for name in "${recipes[@]}"; do
-        micro_recipe "$name" "$out/tune" "$original" "${trials[@]}"
+        micro_reference "$name" "$out/tune" "$original" "${trials[@]}"
         trial=$("$out/mosaic-results" select "$out/tune/capri-micro-v1-silu-w32-d4-h64-narrow-$name-full.csv")
         selected+=("$trial")
     done
@@ -228,7 +236,7 @@ mosaic_tune() {
     for ((seed=63000; seed<63032; seed++)); do
         for ((slot=0; slot<4; slot++)); do
             arm=$(((seed + slot) % 4))
-            micro_recipe "${recipes[arm]}" "$out/confirm" "$seed" "${selected[arm]}"
+            micro_reference "${recipes[arm]}" "$out/confirm" "$seed" "${selected[arm]}"
         done
     done
 }
@@ -250,7 +258,7 @@ capri_coverage() {
             scope=${scopes[(i+slot)%${#scopes[@]}]}
             local flags=()
             if [[ $scope != recipe ]]; then flags=("--nvfp4-coverage=$scope"); fi
-            micro_recipe capri-nvfp4 "$out" "${seeds[i]}" "$trial" "${flags[@]}"
+            micro_reference capri-nvfp4 "$out" "${seeds[i]}" "$trial" "${flags[@]}"
         done
     done
 }
@@ -268,7 +276,7 @@ four_bit_ports() {
             arm=$(((seed-65000+slot)%arms))
             local flags=()
             if ((arm>=3 || epochs==400)); then flags=(--four-bit-coverage=all-weights); fi
-            micro_recipe "${recipes[arm%3]}" "$out" "$seed" "$trial" "${flags[@]}"
+            micro_reference "${recipes[arm%3]}" "$out" "$seed" "$trial" "${flags[@]}"
         done
     done
 }
@@ -289,7 +297,7 @@ four_bit_1000() {
             else
                 name=${comparisons[arm-12]}
             fi
-            micro_recipe "$name" "$out" "$seed" "$trial" "${flags[@]}"
+            micro_reference "$name" "$out" "$seed" "$trial" "${flags[@]}"
         done
     done
 }
@@ -305,7 +313,8 @@ native_nvfp4() {
             recipe=capri-nvfp4
             local flags=()
             if ((arm==2 || arm==3)); then recipe=mosaic; fi
-            if ((arm%2==0)); then flags+=(--native-nvfp4); fi
+            if ((arm%2==0)); then flags+=(--native-nvfp4); else flags+=(--decoded-nvfp4); fi
+            if [[ $recipe == capri-nvfp4 ]]; then flags+=(--rounding-coins=24); fi
             if ((arm>=4)); then flags+=(--four-bit-coverage=all-weights); fi
             micro_recipe "$recipe" "$out" "$seeds" "$trial" "${flags[@]}"
         done
@@ -340,7 +349,11 @@ native_conversion() {
             arm=$(((group+slot)%4))
             local flags=(--native-nvfp4)
             if ((arm%2)); then flags+=(--native-convert); fi
-            if ((arm>=2)); then flags+=(--four-bit-coverage=all-weights --rounding-coins=3+1); fi
+            if ((arm>=2)); then
+                flags+=(--four-bit-coverage=all-weights --rounding-coins=3+1)
+            else
+                flags+=(--rounding-coins=24)
+            fi
             micro_recipe capri-nvfp4 "$out" "$seeds" "$trial" "${flags[@]}"
         done
     done
@@ -368,9 +381,9 @@ mosaic_cross() {
     for ((seed=63000; seed<63032; seed++)); do
         for slot in 0 1; do
             if (((seed + slot) % 2 == 0)); then
-                micro_recipe capri-nvfp4 "$out" "$seed" "wsd:20:500,200,0.035,0.03,0.03,$adam"
+                micro_reference capri-nvfp4 "$out" "$seed" "wsd:20:500,200,0.035,0.03,0.03,$adam"
             else
-                micro_recipe capri-nvfp4-identity "$out" "$seed" "wsd:20:500,200,0.025,0.03,0.03,$adam"
+                micro_reference capri-nvfp4-identity "$out" "$seed" "wsd:20:500,200,0.025,0.03,0.03,$adam"
             fi
         done
     done

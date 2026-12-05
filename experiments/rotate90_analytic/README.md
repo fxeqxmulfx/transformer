@@ -2724,8 +2724,8 @@ took longer at both coverages (840 mixed or 1,080 all-weights launches per
 encoder). Thus these measurements establish the instruction bounds and byte
 equivalence and leave a timing advantage for the encoder unestablished. Both
 native-conversion processes peaked at 230 MiB in separate 100-epoch replays
-sampled by PID at 50 ms. The option is explicit. The default rounding source
-is still 24 bits. Select `--rounding-coins=3+1` for the lazy four-bit draw.
+sampled by PID at 50 ms. These measurements used explicit backend and coin
+choices. Select `--rounding-coins=3+1` for the three-plus-one draw.
 
 ```sh
 bash micro-v1-sweep.sh native_conversion runs/native-nvfp4-pair-conversion
@@ -2781,9 +2781,15 @@ and 0.6% lower on all weights. The separate encoder means differed by only
 0.006 µs at each coverage, with three-plus-one slightly faster. Fixed three-bit
 was about 13% faster in the encoder, yet it took more epochs to solve the
 table on average and had the longest mean training time at both coverages.
-The defaults still use the original 24-bit comparator. Both alternatives are
-available with `--native-convert` and `--rounding-coins=2+2` or
-`--rounding-coins=3`.
+`--recipe=capri-nvfp4` now selects two-plus-two. On SM120 it uses the
+handwritten SM120a native multiply and pair converter. Other CUDA targets
+use decoded products with the same rounding rule. `--rounding-coins=24`
+selects the finer reference comparator with the automatically selected backend.
+Add `--decoded-nvfp4` to reproduce the original decoded 24-bit runs.
+`--native-nvfp4` explicitly selects packed multiplication with integer packing,
+and `--native-convert` explicitly selects packed multiplication with native
+pair conversion. Result filenames use the effective backend and coins, so an
+implicit run resumes the matching explicit run.
 
 ```sh
 bash micro-v1-sweep.sh coin_alternatives runs/native-nvfp4-coin-alternatives

@@ -649,6 +649,7 @@ fn main() -> Result<()> {
             let mut coverage = None;
             let mut native = false;
             let mut native_convert = false;
+            let mut decoded = false;
             let mut coins = None;
             for flag in flags {
                 if let Some(value) = flag
@@ -674,7 +675,7 @@ fn main() -> Result<()> {
                         "3" => engine::Coins::Fixed3,
                         _ => return Err("select --rounding-coins=24|4|3+1|2+2|3".into()),
                     };
-                    if coins.replace((value, policy)).is_some() {
+                    if coins.replace(policy).is_some() {
                         return Err("select one rounding coin policy".into());
                     }
                     continue;
@@ -725,6 +726,7 @@ fn main() -> Result<()> {
                 match flag.strip_prefix("--random=") {
                     Some(search) => random = Some(search),
                     None if flag == "--native-nvfp4" => native = true,
+                    None if flag == "--decoded-nvfp4" => decoded = true,
                     None if flag == "--native-convert" => { native = true; native_convert = true; }
                     None if flag == "--forward46" => forward46 = true,
                     None if flag == "--full-table" => full_table = true,
@@ -734,14 +736,17 @@ fn main() -> Result<()> {
                     None => return Err(format!("unknown option {flag}").into()),
                 }
             }
+            if decoded && native {
+                return Err("choose either decoded or native NVFP4 products".into());
+            }
             if native_convert && !encoder.is_some_and(|(_, mode)| mode == engine::Rounding::CapriNvfp4) {
                 return Err("--native-convert requires --recipe=capri-nvfp4".into());
             }
             if coins.is_some() && !encoder.is_some_and(|(_, m)| m == engine::Rounding::CapriNvfp4) {
                 return Err("--rounding-coins requires --recipe=capri-nvfp4".into());
             }
-            if native && !encoder.is_some_and(|(_, m)| matches!(m, engine::Rounding::Mosaic | engine::Rounding::CapriNvfp4)) {
-                return Err("--native-nvfp4 requires --recipe=capri-nvfp4 or --recipe=mosaic".into());
+            if (native || decoded) && !encoder.is_some_and(|(_, m)| matches!(m, engine::Rounding::Mosaic | engine::Rounding::CapriNvfp4)) {
+                return Err("NVFP4 backend selection requires --recipe=capri-nvfp4 or --recipe=mosaic".into());
             }
             if let Some(rotation) = backward_rotation {
                 let (name, mode) =
@@ -786,12 +791,16 @@ fn main() -> Result<()> {
                 let kernel = if narrow { "-narrow" } else { "" };
                 let mut suffix = String::new();
                 if let Some((name, mode)) = encoder {
+                    let (default_convert, default_coins) = mode.default_nvfp4(lab.gpu.cuda.sm());
+                    let native_convert = native_convert || (default_convert && !native && !decoded);
+                    let native = native || native_convert;
+                    let coins = coins.unwrap_or(default_coins);
                     lab.gpu.set_rounding_backend(
                         mode,
                         forward46,
                         coverage.map_or(engine::Coverage::Recipe, |(_, policy)| policy),
                         native,
-                        coins.map_or(engine::Coins::Word24, |(_, policy)| policy),
+                        coins,
                     )?;
                     let forward = if forward46 { "-46" } else { "" };
                     let rotation = if backward_rotation == Some("identity") {
@@ -805,10 +814,9 @@ fn main() -> Result<()> {
                         lab.gpu.enable_native_conversion()?;
                         suffix.push_str("-cvt");
                     }
-                    if let Some((name, policy)) = coins
-                        && policy != engine::Coins::Word24
-                    {
-                        suffix.push_str(&format!("-coins-{name}"));
+                    if coins != engine::Coins::Word24 {
+                        suffix.push_str("-coins-");
+                        suffix.push_str(coins.label());
                     }
                     if let Some((scope, _)) = coverage {
                         suffix.push('-');
@@ -909,7 +917,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--native-nvfp4|--native-convert] [--rounding-coins=24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--decoded-nvfp4|--native-nvfp4|--native-convert] [--rounding-coins=24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

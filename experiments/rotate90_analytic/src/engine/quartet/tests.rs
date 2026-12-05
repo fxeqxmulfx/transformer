@@ -1,6 +1,19 @@
 use super::*;
 use crate::Arm;
 
+#[test]
+fn capri_default_keeps_two_plus_two_across_device_backends() {
+    for mode in [Rounding::CapriNvfp4, Rounding::CapriNvfp4Identity] {
+        assert_eq!(mode.default_nvfp4(120), (true, Coins::TwoPlusTwo));
+        for sm in [86, 100, 121] {
+            assert_eq!(mode.default_nvfp4(sm), (false, Coins::TwoPlusTwo));
+        }
+    }
+    for mode in [Rounding::Mosaic, Rounding::EdenMixed, Rounding::Nvidia] {
+        assert_eq!(mode.default_nvfp4(120), (false, Coins::Word24));
+    }
+}
+
 fn random_word(counter: u32, key: u32) -> u32 {
     let mut x = counter.wrapping_add(key);
     x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);

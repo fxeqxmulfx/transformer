@@ -15,6 +15,18 @@ pub(crate) enum Coins {
     Fixed3,
 }
 
+impl Coins {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Word24 => "24",
+            Self::Eager4 => "4",
+            Self::ThreePlusOne => "3+1",
+            Self::TwoPlusTwo => "2+2",
+            Self::Fixed3 => "3",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Coverage {
     Recipe,
@@ -45,6 +57,15 @@ pub(crate) enum Rounding {
 }
 
 impl Rounding {
+    /// Both handwritten kernels target SM120a. Other devices use decoded
+    /// products with the same Capri rounding decisions.
+    pub(crate) fn default_nvfp4(self, sm: u32) -> (bool, Coins) {
+        match self {
+            Self::CapriNvfp4 | Self::CapriNvfp4Identity => (sm == 120, Coins::TwoPlusTwo),
+            _ => (false, Coins::Word24),
+        }
+    }
+
     pub(crate) fn is_capri(self) -> bool {
         matches!(
             self,
