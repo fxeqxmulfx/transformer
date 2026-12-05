@@ -1,6 +1,7 @@
 import type { Article } from "./articles.ts";
 
 const snapshot = "https://github.com/fxeqxmulfx/transformer/blob/77f33fa7df2bd2fe0ec27446f4c697228801a5d5";
+const coverageSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/b44492d3429176d3ffc0c30a3b7bb85b46190f8b";
 
 export const capriNvfp4: Article = {
   id: "capri-nvfp4",
@@ -8,14 +9,14 @@ export const capriNvfp4: Article = {
   lead: "A backward dot product should be 0.1. What makes four-bit rounding return 0.1 on average, and does that help a model learn division?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T07:02:00Z",
-  minutes: 5,
+  updatedAt: "2026-12-05T07:26:31Z",
+  minutes: 13,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "At peak learning rate 0.035, Capri solved the entire modular-division table on 64/64 seeds across two new cohorts. Mosaic solved 62/64 and matched-precision Quartet II solved 60/64. Both took fewer epochs on average. Capri had solved 30/32 on an earlier cohort at the same rate. The rotation’s effect on training is still an open question.",
+        "On two 32-seed cohorts, with the final down projection and output head in BF16, Capri solved the entire modular-division table on 64/64 seeds. Mosaic solved 62/64 and matched-precision Quartet II solved 60/64. Both averaged fewer epochs. On a third cohort, the mixed Capri recipe solved 29/32 within 200 epochs. Quantizing every weight use, including the input lookup, gave 14/32. With a 400-epoch schedule those two recipes solved 32/32 and 29/32 respectively.",
       ],
     },
     {
@@ -27,30 +28,84 @@ export const capriNvfp4: Article = {
       ],
     },
     {
-      title: "What goes through the forward and backward passes?",
+      title: "Why try four as well as six in the forward pass?",
       paragraphs: [
-        "In the forward pass, Four Over Six groups 16 values at a time. It tries scaling the group peak to a nominal magnitude of four and to a nominal magnitude of six, rounds the values, and keeps the candidate with the smaller squared reconstruction error.",
-        "In the backward pass, the input gradient pairs the incoming gradient with the saved, decoded forward weight. The weight gradient pairs the raw forward activation with the incoming gradient. After rotation, each operand takes its own tensor maximum magnitude divided by 2,688, the product of the largest FP4 magnitude (6) and the largest E4M3 scale (448). Each nonzero group takes the smallest representable E4M3 scale that covers its peak. A zero group decodes to zero.",
-        "Coverage puts each value between two decoded FP4 neighbors. For a value x between distinct neighbors l and h, Capri picks h with probability (x − l)/(h − l) and l otherwise. Exact grid values stay fixed. That gives each rounded value mean x. Independent draws across the two operands preserve each coordinate product in expectation. Summing the products gives the input dot.",
-        "The Lean theorem conditions on the operands actually supplied to that multiplication. The saved forward weight can already differ from the original weight. The proof uses exact scale arithmetic and ideal independent coins. The GPU uses FP32 arithmetic and separately keyed 24-bit pseudorandom draws. The identity ablation skips the rotation and retains the same mean guarantee.",
+        "Take a group of 16 weights beginning (4, 3, 0, …). Suppose the largest magnitude elsewhere in the tensor is 2,688. The four-bit E2M1 magnitudes are 0, ½, 1, 1½, 2, 3, 4 and 6. Either sign is available. With a scale of 1 the group is exact. If we aim the peak at 6, the ideal scale is 4/6. Its nearest eight-bit scale is 11/16. The two weights now decode to 6 × 11/16 and 4 × 11/16, or 4⅛ and 2¾. Their total squared error is (⅛)² + (¼)² = 5/64. Four Over Six tries both and keeps the exact group.",
+        "For the general rule, write M for the tensor’s largest magnitude and m for the peak in a group of 16 along the contraction. A nonzero tensor has a common scale t = M/(6 × 448), which was 1 in our example. The second factor in a decoded scale is an E4M3 number. Its nonnegative grid contains j/512 for j = 0,…,7 and (1 + j/8) × 2ᵉ for j = 0,…,7 and e = −6,…,8, up to and including 448. The largest E2M1 magnitude is 6. Those two endpoints explain the divisor 2,688.",
+        "For each candidate cap c, either 4 or 6, round m/(ct) to the nearest E4M3 scale s and set d = ts. For each original entry vᵢ, the decoded candidate is zᵢ = d × nearest E2M1(vᵢ/d). The implementation chooses the even code at a midpoint and saturates at the grid endpoints. A zero candidate scale decodes the whole group to zero. An all-zero tensor also decodes to zero.",
+        "Let E₄ and E₆ be the sums of (vᵢ − zᵢ)² for the two candidates. If E₄ ≤ E₆, we keep the cap-four encoding and incur E₄. Otherwise we keep cap six and incur E₆. Thus the achieved error is exactly min(E₄, E₆) in each group. With t fixed the groups are disjoint, so adding their minima gives the smallest tensor error attainable with those two choices per group.",
+        "What does this tell us about the forward product? Let X and W be an activation and a weight matrix. Put hats on their decoded values, so the layer computes X̂Ŵ. Write A = X̂ − X and B = Ŵ − W. Multiplying out (X + A)(W + B) gives the exact error AW + XB + AB. For any matrix C, let ‖C‖ be the square root of the sum of its squared entries. Cauchy–Schwarz bounds each entry of a product CD squared by its row’s squared length times its column’s squared length. Summing gives ‖CD‖ ≤ ‖C‖‖D‖. Applying this and the triangle inequality gives 0 ≤ ‖X̂Ŵ − XW‖ ≤ ‖A‖‖W‖ + ‖X‖‖B‖ + ‖A‖‖B‖. The lower endpoint is attained when both operands are represented exactly.",
       ],
       sources: [
-        { label: "Lean proofs for covering scales and both backward dot products", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean" },
         { label: "Quartet II, §4.2 on forward quantization", href: "https://arxiv.org/abs/2601.22813v2" },
+        { label: "Lean calculation for the (4, 3) forward example", href: snapshot + "/src/Transformer/NvidiaNVFP4/Section4_Training.lean" },
+        { label: "GPU implementation of both forward candidates and their selection", href: snapshot + "/experiments/rotate90_analytic/src/engine/quartet_kernels.rs#L708" },
+      ],
+    },
+    {
+      title: "Why does the shared Hadamard transform preserve a dot?",
+      paragraphs: [
+        "With two coordinates, the transform sends (a, b) to ((a + b)/√2, (a − b)/√2). Try dotting that pair with the transformed (c, d). The cross terms cancel, leaving ac + bd. The 128-coordinate transform repeats this sum-and-difference operation across seven binary positions.",
+        "Number the 128 rows and columns by seven-bit strings. The entry Hᵢⱼ of the normalized Hadamard matrix is (−1) raised to the parity of the bitwise dot of i and j, divided by √128. In the dot of a column with itself, each term is 1/128, so the sum is 1. For distinct columns j and k, choose a bit where they differ. Pair each row i with the row obtained by flipping that bit. Exactly one of its two column signs changes, so the paired terms cancel. Each row occurs in one pair. Every off-diagonal dot is zero, which proves HᵀH = I.",
+        "The random part is a diagonal matrix D with entries +1 or −1. Multiplying by D flips selected input signs. Put R = HD. Its transpose times itself is DᵀHᵀHD = D² = I. Therefore (Rx)ᵀ(Ry) = xᵀy for every fixed choice of signs. The implementation draws one sign pattern per backward product and shares it across its rows, columns and 128-entry tiles. The last tile is padded on both sides with zeros before rotation. The original dot is the sum of the unpadded tile dots.",
+      ],
+      sources: [
+        { label: "Lean proof of the signed Hadamard dot-product identity", href: snapshot + "/src/Transformer/Quartet/Hadamard.lean#L184" },
+      ],
+    },
+    {
+      title: "Proof that one backward dot has the correct mean",
+      paragraphs: [
+        "Fix a row x, a column y, and all the other entries of their operand tensors. Fix the signs of their shared transform R as well. The target is xᵀy, the sum of their coordinate products. We will prove that the mean of the rounded dot equals xᵀy. All expectations below average only over fresh rounding coins.",
+        "First we need two neighbors for every value. In either rotated tensor, let M be its largest absolute entry. If M is zero, every entry decodes to zero. Otherwise set the tensor scale to t = M/(6 × 448). In a nonzero group of 16 let m be its peak. Choose the smallest positive E4M3 scale s at least m/(6t). That scale exists because m ≤ M gives m/(6t) ≤ 448, and 448 is available. Hence 6ts ≥ m. The signed FP4 grid at scale ts reaches both −6ts and +6ts, so every value in the group lies inside its range. A zero group decodes exactly.",
+        "Now fix one such value v. If it is on the grid, keep it. Otherwise let l < v < h be its two adjacent decoded values and put p = (v − l)/(h − l). The quantizer Q chooses h with probability p and l with probability 1 − p. Substituting p gives the mean.",
+        "E[Q(v)] = (1 − p)l + ph = l + p(h − l) = v.",
+        "Set a = Rx and b = Ry. For coordinate i, the left draw Qₗ(aᵢ) and right draw Qᵣ(bᵢ) are independent after fixing the tensors and R. Their expected product is therefore E[Qₗ(aᵢ)] E[Qᵣ(bᵢ)] = aᵢbᵢ. Summing this identity over the contraction gives",
+        "E[∑ᵢ Qₗ(aᵢ) Qᵣ(bᵢ)] = ∑ᵢ aᵢbᵢ = (Rx)ᵀ(Ry) = xᵀRᵀRy = xᵀy.",
+        "The last equality is the Hadamard identity we proved above. Summing the equalities over tiles gives the full dot, even when the two tensors have different global maxima. Setting R = I proves the identity ablation. Since the target xᵀy is the same for every sign pattern, averaging over the signs gives xᵀy again.",
+      ],
+      sources: [
+        { label: "Lean proof that a representable covering scale exists", href: snapshot + "/src/Transformer/Quartet/Section3_SRCeilScale.lean#L50" },
+        { label: "Lean proofs for the coordinate product, identity and shared-RHT dots", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L71" },
+      ],
+    },
+    {
+      title: "Which two gradients does that prove correct in expectation?",
+      paragraphs: [
+        "For an ordinary linear layer Y = XW, let Gᵢₖ be the incoming loss derivative for output entry Yᵢₖ. That output is the sum over j of XᵢⱼWⱼₖ. A small change to Xᵢⱼ contributes Wⱼₖ times that change. Multiplying by Gᵢₖ and summing over outputs k gives the input gradient (GWᵀ)ᵢⱼ. Changing Wⱼₖ instead contributes Xᵢⱼ times that change. Summing over examples i gives the weight gradient (XᵀG)ⱼₖ.",
+        "Capri specifies the operands for those two backward products separately. The input gradient (Dgrad) uses the saved, decoded forward weight Ŵ. The weight gradient (Wgrad) uses the raw activation X that entered the projection. In Dgrad, apply the dot proof to row i of G and row j of Ŵ. The expected entry is ∑ₖ Gᵢₖ Ŵⱼₖ = (GŴᵀ)ᵢⱼ. In Wgrad, apply it to column j of X and column k of G. The expected entry is ∑ᵢ Xᵢⱼ Gᵢₖ = (XᵀG)ⱼₖ. This proves the two matrix identities entry by entry, conditional on the operands arriving at that multiplication.",
+        "These are the targets of the chosen backward rule. In particular, differentiating a deterministic nearest-code cast as an ordinary scalar function would give zero inside a fixed rounding cell at fixed scale. The trainer passes derivatives through that cast. Forward errors can also change X and G before the local proof begins. The theorem uses real arithmetic and fresh independent uniform draws. The GPU uses FP32 arithmetic and separately keyed 24-bit pseudorandom draws. Training convergence and hardware rounding effects therefore need their own tests.",
+      ],
+      sources: [
+        { label: "Lean entry-product and backward dot theorems", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L71" },
+      ],
+    },
+    {
+      title: "How far can a single draw move?",
+      paragraphs: [
+        "Return to the interval from l to h and let Δ = h − l. Rounding up moves by (1 − p)Δ and rounding down moves by −pΔ. Weighting their squares by p and 1 − p gives the variance V = p(1 − p)Δ² = (v − l)(h − v). It ranges from zero on a grid point to Δ²/4 at the midpoint, because 4p(1 − p) = 1 − (2p − 1)². This is the price of preserving the mean across a gap.",
+        "For rotated scalar operands a and b, let Vₐ and Vᵦ be their rounding variances. Their rounded second moments are a² + Vₐ and b² + Vᵦ. Independence makes the second moment of their product the product of those two moments. Subtracting its squared mean a²b² leaves a²Vᵦ + b²Vₐ + VₐVᵦ.",
+        "Condition on the tensors and signs. With independent draws across coordinates as well as across operands, different summands in one dot have zero covariance. Its variance is the sum of the preceding expression over the contraction. That also gives its mean squared error because its bias is zero. Averaging this conditional variance over signs gives the overall variance since the conditional mean is fixed. Rotation changes the gaps each entry encounters. The witness below lets us measure the size of that effect on one dot.",
+        "One hardware detail already matters before accounting for FP32 arithmetic. Suppose a magnitude chooses the upper neighbor when U < p, using a uniform draw from the lattice U = k/N for k = 0,…,N − 1, with N = 2²⁴. Exactly ⌈Np⌉ choices pass that test. The difference between the realized probability and p is less than 1/N. With exact endpoint arithmetic, the resulting absolute scalar mean error is therefore less than Δ/2²⁴ for a positive gap, and zero for an exactly represented value. This calculation isolates probability resolution. The GPU also rounds arithmetic operations and generates its draws from a seed.",
       ],
     },
     {
       title: "One dot product distinguishes Capri from Mosaic",
       paragraphs: [
-        "Take a 128-entry gradient beginning (1, 0.1, 0, …) and a weight beginning (0, 1, 0, …). The weight picks out the second entry, so the dot is 0.1. Mosaic represents this weight exactly in both passes. Its MS-EDEN encoding of the gradient gives an expected dot of 101/510, about 0.19804. Lean verifies this for every shared sign pattern, averaging over the initial scale-rounding coins. Mosaic reuses a scale-coin pattern across steps in its main experiments.",
+        "Take a 128-entry gradient g beginning (1, 0.1, 0, …) and a weight w beginning (0, 1, 0, …). Their dot is exactly 0.1. Mosaic rotates both operands, applies MS-EDEN to g and Four Over Six to the other operand. We can do the entire calculation with two magnitudes.",
+        "Start with positive signs and write r = 1/(10√128). The first two Hadamard columns are constant and alternating, so the rotated gradient alternates between 11r and 9r. The rotated weight alternates between +1/√128 and −1/√128. Four Over Six preserves w before rotation and preserves these values afterward. In each case the only nonzero magnitude is the tensor peak, so the cap-six branch encodes it exactly as a 6.",
+        "Every 16-entry gradient group has the same peak 11r as the tensor. For this case MS-EDEN’s initial E4M3 group code is 256, and its tensor scale is 11r/(256c), where c = 6 × (16/17)/0.93 = 3200/527. Their product scales 11r to c ≈ 6.072 and 9r to 9c/11 ≈ 4.968. The nearest E2M1 codes are 6 and 4. The second magnitude falls just below the midpoint of 4 and 6.",
+        "MS-EDEN then corrects the scale so that the dot of the original group with the rescaled codes equals the group’s squared length. With eight copies of each magnitude, the common factor of eight cancels. The physical scale d satisfies d × (11r × 6 + 9r × 4) = (11r)² + (9r)². Hence d = 202r²/(102r) = 101r/51. In units of the tensor scale, this asks E4M3 to store 256c × 202/(11 × 102), between 256 and 288. Those are adjacent codes. Stochastic rounding between them has exactly the requested mean by the scalar proof above.",
+        "For positive signs the expected dot is therefore 64 × (6 − 4)d/√128 = 101/510. Does another sign choice rescue it? Let u and v be the signs on the two nonzero inputs and let ηᵢ alternate between +1 and −1. The rotated gradient is (10u + vηᵢ)r, its code is 5u + vηᵢ, and the rotated weight is vηᵢ/√128. Flipping signs or exchanging the two magnitudes leaves the corrected scale unchanged. Summing the products gives d × ∑ᵢ(5uvηᵢ + 1)/√128. The alternating part cancels, leaving 128d/√128 = 101/510 for every sign choice. The bias is 101/510 − 1/10 = 5/51.",
+        "The expectation here averages over the initially uniform scale coins. Mosaic reuses a scale-coin pattern across steps in its main experiments. One biased dot is sufficient to disprove a guarantee for every input. Its effect on a trained model is a separate measurement.",
       ],
       table: {
-        caption: "Weight-gradient dot over 2,048 GPU seeds. Each ± value is one Monte Carlo standard error.",
-        headings: ["Backward recipe", "Exact mean", "GPU mean ± SE"],
+        caption: "One dot in each backward layout over 2,048 GPU seeds. Each ± value is one Monte Carlo standard error.",
+        headings: ["Backward recipe", "Exact mean", "Dgrad GPU mean ± SE", "Wgrad GPU mean ± SE"],
         rows: [
-          ["Mosaic NVFP4", "101/510", "0.197919 ± 0.000076"],
-          ["Capri NVFP4 v1", "1/10", "0.100044 ± 0.000248"],
-          ["Identity ablation", "1/10", "0.100993 ± 0.000753"],
+          ["Mosaic NVFP4", "101/510", "0.197862 ± 0.000079", "0.197919 ± 0.000076"],
+          ["Capri NVFP4 v1", "1/10", "0.099954 ± 0.000251", "0.100044 ± 0.000248"],
+          ["Identity ablation", "1/10", "0.100749 ± 0.000749", "0.100993 ± 0.000753"],
         ],
       },
       closingParagraphs: [
@@ -58,6 +113,8 @@ export const capriNvfp4: Article = {
       ],
       sources: [
         { label: "Mosaic NVFP4 recipe, Table 1 and §4.1", href: "https://arxiv.org/abs/2610.24343v1" },
+        { label: "Lean calculation of the MS-EDEN mean for every sign pattern", href: snapshot + "/src/Transformer/Quartet/Section3_EdenVectorBias.lean" },
+        { label: "Lean proof of the 5/51 bias with Mosaic’s second operand", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L33" },
       ],
     },
     {
@@ -86,10 +143,35 @@ export const capriNvfp4: Article = {
       paragraphs: [
         "On nine historical seeds we tried four schedules for each recipe, selecting first by solve count and then by mean capped epochs. Capri with rotation selected peak rate 0.025. The identity ablation, Mosaic and Quartet selected 0.035. With those choices frozen, the second new cohort gave Capri 29/32 solves, identity and Quartet 30/32 each, and Mosaic 32/32.",
         "We then filled in the two missing rate–rotation combinations on those same seeds. At 0.025, rotation solved 29/32 and identity 28/32. At 0.035, they solved 32/32 and 30/32. That last rotation run contributes the second 32/32 cell above. The 64/64 result therefore describes a fixed-rate comparison. The nine-seed tuning rule produced a different outcome.",
-        "Both Capri modes have the same expected backward dot. What remains to measure is which matrices accumulate enough rounding variance for rotation to change the training trajectory.",
       ],
       sources: [
         { label: "Training protocol, per-cohort results and reproduction commands", href: snapshot + "/experiments/rotate90_analytic/README.md#capri-nvfp4-wip-and-mosaic-on-modular-division" },
+      ],
+    },
+    {
+      title: "Can every weight use NVFP4, including the input lookup?",
+      paragraphs: [
+        "Mosaic reports that its all-NVFP4 Nemotron-H 8B run diverged past 300 billion tokens. Its main recipe kept the final 15% of layers in BF16. Our four-block model lets us ask a narrower question. Can it still get all 9,312 quotients right when every trainable weight is used in four-bit form?",
+        "We tested three ways of running the same model. The mixed recipe keeps the last down projection and classifier in BF16. The second quantizes all nine projections, while the two input lookups still read full-precision normalized embedding rows. The third casts that tied table once per forward pass and uses the same decoded rows for both input tokens and for the classifier. This covers every forward weight use. The master weights, AdamW moments, normalization and accumulation use FP32. The lookup backward scatters its gradient to the selected normalized rows using a straight-through rule.",
+        "To see the lookup rule, let E be the normalized vocabulary table and Ê its decoded copy. A lookup of token a returns row Êₐ. If u is the derivative arriving at that row, its pairing with a small row change is ∑ⱼ uⱼ dÊₐⱼ. Only row a occurs, so the lookup contributes u to row a and zero to the others. Repeated tokens add their contributions. Passing that sum through the cast with the identity derivative sends it to E, where it adds to the classifier’s weight-gradient contribution before differentiation through row normalization.",
+        "All arms shared seeds 64000–64031, data splits, initialization, batch order, peak learning rate 0.035 and weight decay 0.03. The 400-epoch runs restarted from the same initializations. Both schedules used 20 warmup updates and ended with 500 cosine-decay updates. The longer schedule moved the start of decay from epoch 150 to epoch 350. The times below include evaluation and runs that reached the cap.",
+      ],
+      table: {
+        caption: "Perfect tables out of 32 fresh seeds and mean time per run on the RTX 5070 Ti. A dash marks an unmeasured setting.",
+        headings: ["FP4 coverage", "200 epochs", "Mean seconds", "400 epochs", "Mean seconds"],
+        rows: [
+          ["Seven projections", "29/32", "1.123", "32/32", "1.196"],
+          ["All nine projections", "23/32", "1.833", "—", "—"],
+          ["All nine and input lookup", "14/32", "1.957", "29/32", "3.501"],
+        ],
+      },
+      closingParagraphs: [
+        "At 200 epochs, 16 seeds solved only with mixed precision and one solved only with every weight use quantized (two-sided exact McNemar p = 0.000275). Mean capped epochs were 125.34, 181.22 and 194.75 in table order. On the nine historical seeds the respective solve counts were 9, 8 and 3.",
+        "With the longer schedule the mixed recipe averaged 138.38 epochs and the all-weights recipe averaged 366.69. Of the 29 all-weights successes, six reached a perfect table by epoch 350 and 23 during the final decay. On seed 64018 the first perfect checkpoint moved from epoch 178 on the short schedule to epoch 370 on the long one. Both runs used four bits for every forward weight, down to the two rows that supplied the input tokens.",
+      ],
+      sources: [
+        { label: "Mosaic’s BF16 layer experiment, Figure 2", href: "https://arxiv.org/abs/2610.24343v1" },
+        { label: "All-weights training results, precision policy and reproduction commands", href: coverageSnapshot + "/experiments/rotate90_analytic/README.md#can-capri-nvfp4-v1-use-four-bit-weights-in-every-layer" },
       ],
     },
   ],
