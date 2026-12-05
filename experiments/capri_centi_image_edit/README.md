@@ -2,28 +2,9 @@
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
 
-## Fetch the pairs
+## Historical MaskEdit inputs
 
-From this directory, run the following commands with Bash, curl, jq, GNU coreutils, awk and flock.
-
-```sh
-./fetch.sh --size             # Read the pinned Hub manifest and print the pilot size.
-./fetch.sh                    # Fetch and verify the two pilot files.
-./fetch.sh scene              # Expand the same files to the full natural-scene split.
-./fetch.sh --size all         # Inspect the total before opting into the larger download.
-```
-
-| Profile | Contents | Shards | Parquet bytes |
-| --- | --- | ---: | ---: |
-| `pilot` (default) | First scene train shard (96 pairs) and first scene test shard (96 pairs) | 2 | 959,942,625 |
-| `scene` | All 4,804 scene train and 800 scene test pairs | 60 | 28,139,496,955 |
-| `maskedit` | All scenes and both infographic configurations, 9,613 train and 1,600 test | 111 | 44,039,756,191 |
-| `magic-dev` | Independent evaluation on the 528 MagicBrush dev turns | 4 | 1,521,199,493 |
-| `all` | Full MaskEdit and MagicBrush dev | 115 | 45,560,955,684 |
-
-Each larger MaskEdit profile includes the pilot shards. Repeated runs verify and reuse existing files. Size is the compressed download on disk. The pilot row counts and column names were read from both Parquet footers. [MaskEdit files at the pinned revision](https://huggingface.co/datasets/ReyChiaro/MaskEdit-10k/tree/3e0c54f7a6aeca5fb3e12758cb93d0be14310f55/data) · [MagicBrush files at the pinned revision](https://huggingface.co/datasets/osunlp/MagicBrush/tree/6c254560879df7851233ea0fd2ae2a62764d0ef2/data)
-
-The default destination is `data/<owner>/<dataset>/data/...` beside the script. Use `--dest /path/to/datasets` to change the parent directory. The downloader caches pinned manifests in `.cache/`, resumes partial transfers, and publishes each file after its byte count and SHA-256 match the manifest. Both local directories are ignored by Git.
+The original pilot used the first scene train shard and the first scene test shard at the pinned MaskEdit revision. To replay it, place those two Parquet files under `data/ReyChiaro/MaskEdit-10k/data/scene/`. [Pinned scene shards](https://huggingface.co/datasets/ReyChiaro/MaskEdit-10k/tree/3e0c54f7a6aeca5fb3e12758cb93d0be14310f55/data/scene)
 
 ## Build the C++ and CUDA experiment
 
@@ -35,7 +16,6 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DTORCH_ROOT="$TORCH_ROOT" -DARROW_ROOT="$ARROW_ROOT"
 cmake --build build -j4
 build/centi-edit check
-./fetch.sh pilot
 build/centi-prepare data/ReyChiaro/MaskEdit-10k/data/scene data/prepared-16x8 16 8
 ```
 
