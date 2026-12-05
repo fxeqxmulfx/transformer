@@ -9,14 +9,15 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T08:28:00Z",
-  minutes: 16,
+  updatedAt: "2026-12-05T09:50:00Z",
+  minutes: 19,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "At a 1,000-epoch budget, all ten mixed-precision methods solved every quotient on all 32 paired seeds. Shared-RHT Capri NVFP4 averaged 1.06 s and matched-precision Quartet II averaged 1.09 s. With every weight use quantized, NVFP4 still solved 32/32 with either transform. MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, all during the final learning-rate decay.",
+        "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
+        "The Capri NVFP4 default now uses a four-bit rounding decision called 2+2. It makes exactly the same choices as 3+1, and both solved every quotient on all 32 paired seeds at both coverages. A target rounding probability of 1/32 becomes 1/16 in either implementation. Exact unbiasedness relies on the ideal probabilities.",
+        "In the earlier decoded comparison, at a 1,000-epoch budget, all ten mixed-precision methods solved every quotient on all 32 paired seeds. Shared-RHT Capri NVFP4 averaged 1.06 s and matched-precision Quartet II averaged 1.09 s. With every weight use quantized, NVFP4 still solved 32/32 with either transform. MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, all during the final learning-rate decay.",
       ],
     },
     {
@@ -54,9 +55,9 @@ export const capriFourBitTraining: Article = {
       ],
     },
     {
-      title: "Proof that one backward dot has the correct mean",
+      title: "Proof that one backward dot has the correct mean with ideal coins",
       paragraphs: [
-        "Fix a row x, a column y, and all the other entries of their operand tensors. Fix the signs of their shared transform R as well. The target is xᵀy, the sum of their coordinate products. We will prove that the mean of the rounded dot equals xᵀy. All expectations below average only over fresh rounding coins.",
+        "Fix a row x, a column y, and all the other entries of their operand tensors. Fix the signs of their shared transform R as well. The target is xᵀy, the sum of their coordinate products. We will prove that the mean of the rounded dot equals xᵀy. All expectations in this proof use fresh independent draws with the exact bracket probabilities.",
         "First we need two neighbors for every value. In either rotated tensor, let M be its largest absolute entry. If M is zero, every entry decodes to zero. Otherwise set the tensor scale to t = M/(6 × 448). In a nonzero group of 16 let m be its peak. Choose the smallest positive E4M3 scale s at least m/(6t). That scale exists because m ≤ M gives m/(6t) ≤ 448, and 448 is available. Hence 6ts ≥ m. The signed FP4 grid at scale ts reaches both −6ts and +6ts, so every value in the group lies inside its range. A zero group decodes exactly.",
         "Now fix one such value v. If it is on the grid, keep it. Otherwise let l < v < h be its two adjacent decoded values and put p = (v − l)/(h − l). The quantizer Q chooses h with probability p and l with probability 1 − p. Substituting p gives the mean.",
         "E[Q(v)] = (1 − p)l + ph = l + p(h − l) = v.",
@@ -74,7 +75,7 @@ export const capriFourBitTraining: Article = {
       paragraphs: [
         "For an ordinary linear layer Y = XW, let Gᵢₖ be the incoming loss derivative for output entry Yᵢₖ. That output is the sum over j of XᵢⱼWⱼₖ. A small change to Xᵢⱼ contributes Wⱼₖ times that change. Multiplying by Gᵢₖ and summing over outputs k gives the input gradient (GWᵀ)ᵢⱼ. Changing Wⱼₖ instead contributes Xᵢⱼ times that change. Summing over examples i gives the weight gradient (XᵀG)ⱼₖ.",
         "Capri specifies the operands for those two backward products separately. The input gradient (Dgrad) uses the saved, decoded forward weight Ŵ. The weight gradient (Wgrad) uses the raw activation X that entered the projection. In Dgrad, apply the dot proof to row i of G and row j of Ŵ. The expected entry is ∑ₖ Gᵢₖ Ŵⱼₖ = (GŴᵀ)ᵢⱼ. In Wgrad, apply it to column j of X and column k of G. The expected entry is ∑ᵢ Xᵢⱼ Gᵢₖ = (XᵀG)ⱼₖ. This proves the two matrix identities entry by entry, conditional on the operands arriving at that multiplication.",
-        "These are the targets of the chosen backward rule. In particular, differentiating a deterministic nearest-code cast as an ordinary scalar function would give zero inside a fixed rounding cell at fixed scale. The trainer passes derivatives through that cast. Forward errors can also change X and G before the local proof begins. The theorem uses real arithmetic and fresh independent uniform draws. The GPU uses FP32 arithmetic and separately keyed 24-bit pseudorandom draws. Training convergence and hardware rounding effects therefore need their own tests.",
+        "These are the targets of the chosen backward rule. In particular, differentiating a deterministic nearest-code cast as an ordinary scalar function would give zero inside a fixed rounding cell at fixed scale. The trainer passes derivatives through that cast. Forward errors can also change X and G before the local proof begins. The theorem uses real arithmetic and fresh independent uniform draws. The GPU uses FP32 arithmetic and separately keyed pseudorandom draws. The reference uses 24 decision bits. The compressed default resolves the probability on a sixteen-rank grid. Training convergence and hardware rounding effects therefore need their own tests.",
       ],
       sources: [
         { label: "Lean entry-product and backward dot theorems", href: snapshot + "/src/Transformer/MosaicNVFP4/Section4_Gradients.lean#L71" },
@@ -86,7 +87,20 @@ export const capriFourBitTraining: Article = {
         "Return to the interval from l to h and let Δ = h − l. Rounding up moves by (1 − p)Δ and rounding down moves by −pΔ. Weighting their squares by p and 1 − p gives the variance V = p(1 − p)Δ² = (v − l)(h − v). It ranges from zero on a grid point to Δ²/4 at the midpoint, because 4p(1 − p) = 1 − (2p − 1)². This is the price of preserving the mean across a gap.",
         "For rotated scalar operands a and b, let Vₐ and Vᵦ be their rounding variances. Their rounded second moments are a² + Vₐ and b² + Vᵦ. Independence makes the second moment of their product the product of those two moments. Subtracting its squared mean a²b² leaves a²Vᵦ + b²Vₐ + VₐVᵦ.",
         "Condition on the tensors and signs. With independent draws across coordinates as well as across operands, different summands in one dot have zero covariance. Its variance is the sum of the preceding expression over the contraction. That also gives its mean squared error because its bias is zero. Averaging this conditional variance over signs gives the overall variance since the conditional mean is fixed. Rotation changes the gaps each entry encounters. The witness below lets us measure the size of that effect on one dot.",
-        "One hardware detail already matters before accounting for FP32 arithmetic. Suppose a magnitude chooses the upper neighbor when U < p, using a uniform draw from the lattice U = k/N for k = 0,…,N − 1, with N = 2²⁴. Exactly ⌈Np⌉ choices pass that test. The difference between the realized probability and p is less than 1/N. With exact endpoint arithmetic, the resulting absolute scalar mean error is therefore less than Δ/2²⁴ for a positive gap, and zero for an exactly represented value. This calculation isolates probability resolution. The GPU also rounds arithmetic operations and generates its draws from a seed.",
+        "One hardware detail already matters before accounting for FP32 arithmetic. Suppose a magnitude chooses the upper neighbor when U < p, using a uniform draw from the lattice U = k/N for k = 0,…,N − 1, with N = 2²⁴ for the reference and N = 16 for the compressed default. Exactly ⌈Np⌉ choices pass that test. The difference between the realized probability and p is less than 1/N. With exact endpoint arithmetic, the resulting absolute scalar mean error is therefore less than Δ/N for a positive gap, and zero for an exactly represented value. This calculation isolates probability resolution. The GPU also rounds arithmetic operations and generates its draws from a seed.",
+      ],
+    },
+    {
+      title: "How many random bits does a backward round need?",
+      paragraphs: [
+        "Suppose five of sixteen ranks should round a magnitude up. Number the ranks from 0 to 15. The rule is to round up when the rank is below 5. Reading the first two bits tells us which group of four contains the rank. The whole group 0–3 rounds up, and both groups 8–11 and 12–15 round down. Only the group 4–7 needs its last two bits. In that group, rank 4 alone rounds up.",
+        "The same argument proves the rule for every cutoff. A cutoff divisible by four falls between groups. Every other cutoff splits exactly one of the four groups. With a uniform rank, the two-plus-two rule therefore requests 2 bits for an aligned cutoff and an average of 2 + 2 × ¼ = 2.5 bits otherwise. Three-plus-one first groups ranks into pairs. It requests 3 bits for an even cutoff and an average of 3 + ⅛ = 3.125 for an odd cutoff. Both rules return the same decision for every four-bit word. The GPU’s counter hash generates whole words, so these bit counts alone cannot predict elapsed time.",
+        "What if we always stop after three bits? Then only the ranks 0, 2, 4, …, 14 are possible. At cutoff 5, the larger magnitude wins in three of eight cases instead of five of sixteen. At every odd cutoff its probability increases by exactly 1/16. At every even cutoff the two counts agree.",
+        "Even the full four-bit decision has finite resolution. Inside a gap of width Δ, a target upper probability of 1/32 is exactly representable with a 24-bit draw. On the sixteen-rank grid, rank 0 rounds up and all other ranks round down, giving 1/16. The expected magnitude increases by Δ/32 in this example. Sharing the rotation and using independent operand coins cannot remove a scalar mean error of this kind.",
+      ],
+      sources: [
+        { label: "Lean proof of three-plus-one equivalence and its bit count", href: "https://github.com/fxeqxmulfx/transformer/blob/80e14445770a9f601901d20215d60c61e558bb0c/src/Transformer/CapriFourBit/ThreePlusOne.lean" },
+        { label: "Lean proofs for two-plus-two and the fixed three-bit excess probability", href: "https://github.com/fxeqxmulfx/transformer/blob/80e14445770a9f601901d20215d60c61e558bb0c/src/Transformer/CapriFourBit/TwoPlusTwo.lean" },
       ],
     },
     {
@@ -100,7 +114,7 @@ export const capriFourBitTraining: Article = {
         "The expectation here averages over the initially uniform scale coins. Mosaic reuses a scale-coin pattern across steps in its main experiments. One biased dot is sufficient to disprove a guarantee for every input. Its effect on a trained model is a separate measurement.",
       ],
       table: {
-        caption: "One dot in each backward layout over 2,048 GPU seeds. Each ± value is one Monte Carlo standard error.",
+        caption: "One dot in each backward layout over 2,048 GPU seeds using the 24-bit reference draws. The exact means use ideal coins. Each ± value is one Monte Carlo standard error.",
         headings: ["Backward recipe", "Exact mean", "Dgrad GPU mean ± SE", "Wgrad GPU mean ± SE"],
         rows: [
           ["Mosaic NVFP4", "101/510", "0.197862 ± 0.000079", "0.197919 ± 0.000076"],
@@ -195,7 +209,7 @@ export const capriFourBitTraining: Article = {
         ],
       },
       closingParagraphs: [
-        "We restarted the all-weights runs on the first nine seeds with a 400-epoch schedule. NVFP4 went from 5/9 solves on the short schedule to 9/9. MXFP4 went from 0/9 to 5/9, with all five perfect checkpoints between epochs 394 and 399. INT4 stayed at 0/9. Its median final checkpoint missed six of the 4,656 held-out quotients, and two missed just one. The backward dot has the correct mean in all three formats. Getting the last quotient right still depended on the grid and the training schedule.",
+        "We restarted the all-weights runs on the first nine seeds with a 400-epoch schedule. NVFP4 went from 5/9 solves on the short schedule to 9/9. MXFP4 went from 0/9 to 5/9, with all five perfect checkpoints between epochs 394 and 399. INT4 stayed at 0/9. Its median final checkpoint missed six of the 4,656 held-out quotients, and two missed just one. The ideal backward dot has the correct mean in all three formats. Getting the last quotient right still depended on the grid and the training schedule.",
       ],
     },
     {
@@ -248,6 +262,29 @@ export const capriFourBitTraining: Article = {
       ],
       sources: [
         { label: "Results from 512 GPU runs, trajectory checks and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/29635277398203109d53a6d8a859767321bae32c/experiments/rotate90_analytic/README.md#four-bit-training-with-a-1000-epoch-budget" },
+      ],
+    },
+    {
+      title: "Which draw solved the division table fastest on the RTX 5070 Ti?",
+      paragraphs: [
+        "We kept the model, the shared rotation, the native packed multiply and the optimizer schedule fixed. On each of the same 32 seeds, every draw solved all 9,312 equations before the 1,000-epoch cap at both weight coverages. Two-plus-two and three-plus-one had identical held-out accuracy at every recorded epoch and solved at the same epoch for every seed.",
+      ],
+      table: {
+        caption: "Mean epochs and seconds to solve modular division by 97 on seeds 65000–65031 with native E2M1 pair conversion. Mixed coverage keeps the final down projection and readout in BF16.",
+        headings: ["Backward draw", "Mixed epochs", "Mixed seconds", "All-weights epochs", "All-weights seconds"],
+        rows: [
+          ["3+1", "138.06", "1.0369", "491.94", "4.1159"],
+          ["2+2", "138.06", "1.0125", "491.94", "4.0925"],
+          ["Fixed 3", "159.25", "1.1806", "509.78", "4.2347"],
+        ],
+      },
+      closingParagraphs: [
+        "Two-plus-two had the lowest mean time to solve in this replay. The isolated backward encoders for 2+2 and 3+1 both took about 1.55 µs. Fixed three-bit reduced that to about 1.34 µs, but needed more epochs on average. Timing a single conversion and timing a full solve answer different questions.",
+        "The Capri Micro trainer now selects 2+2 with --recipe=capri-nvfp4. On SM120 GPUs such as the RTX 5070 Ti, it uses native packed NVFP4 multiplication and pair conversion. On other supported CUDA devices, the same coin rule runs with decoded products. Select --rounding-coins=24 for the higher-resolution comparator, or combine it with --decoded-nvfp4 to replay the original decoded reference.",
+      ],
+      sources: [
+        { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/630b1bba796b7fc4900b2f1c1dd915a557eae927/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
+        { label: "Matched native GPU results, encoder profiles and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/9db99d9e88a8cfc997c3685deb2ea3312b8f802d/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
       ],
     },
   ],
