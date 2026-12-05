@@ -59,10 +59,12 @@ fn compare(
                   scales: &mut CudaSlice<u8>,
                   tensor: &mut CudaSlice<f32>|
      -> Result<()> {
-        // Each lane owns 128 / threads inputs; grid and allocations cover exactly 128 inputs per row.
+        // Each lane owns 128 / threads inputs. A block holds at least one warp, so
+        // 16-thread rows pair up. Grid and allocations cover exactly 128 inputs per row.
+        let block = threads.max(32);
         let config = LaunchConfig {
-            grid_dim: (rows as u32, 1, 1),
-            block_dim: (threads, 1, 1),
+            grid_dim: (rows as u32 * threads / block, 1, 1),
+            block_dim: (block, 1, 1),
             shared_mem_bytes: 0,
         };
         unsafe {
@@ -236,14 +238,27 @@ fn main() -> Result<()> {
             ("quad4", "check_quad4", 0),
             ("quadfree", "check_free", 0),
         ],
-        _ => return Err("optional mode: short, pairs, hashes or quads".into()),
+        // Eight coordinates per thread from oct-draws.sh. oct24, oct16 and oct8
+        // reuse the draws of pow2, pair16 and quad8.
+        Some("octs") => &[
+            ("pow2", "reference", 0),
+            ("pair16", "check_pair16", 0),
+            ("quad8", "check_quad8", 0),
+            ("quad4", "check_quad4", 0),
+            ("oct24", "reference", 0),
+            ("oct16", "check_pair16", 0),
+            ("oct8", "check_quad8", 0),
+            ("oct4", "check_oct4", 0),
+            ("octfree", "check_free", 0),
+        ],
+        _ => return Err("optional mode: short, pairs, hashes, quads or octs".into()),
     };
     // Earlier modes keep their recorded eight samples per arm. The hash floor
     // adds operands large enough to amortize the launch.
     let (shapes, samples): (&[usize], usize) = match mode.as_deref() {
         Some("hashes") => (&[32, 512, 8192, 65536], 96),
         // This model's encoder scratch holds at most 2,048 rows of 128.
-        Some("quads") => (&[32, 512, 2048, 8192, 65536], 96),
+        Some("quads" | "octs") => (&[32, 512, 2048, 8192, 65536], 96),
         _ => (&[32, 512], 8 * cases.len()),
     };
     let arms = cases
@@ -254,7 +269,11 @@ fn main() -> Result<()> {
                 kernel: load(name)?,
                 oracle: load(oracle)?,
                 policy,
-                threads: if name.starts_with("quad") { 32 } else { 64 },
+                threads: match name {
+                    _ if name.starts_with("quad") => 32,
+                    _ if name.starts_with("oct") => 16,
+                    _ => 64,
+                },
             })
         })
         .collect::<Result<Vec<_>>>()?;

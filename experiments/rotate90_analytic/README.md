@@ -3226,7 +3226,8 @@ removes work. The edge fixture sends some divisions down their slow path, and
 a thread with four coordinates may wait on more of them.
 
 The crossover lies between 2,048 and 8,192 rows, and training with this
-model stays below it. Its operands have at most 2,048 rows, and the Nsight
+model stays below it. Its encoder scratch holds at most 2,048 rows, the
+launches in training cover at most 512 (next section), and the Nsight
 mean of 1.55 µs per launch is close to the 512-row time. Up to 2,048 rows,
 every four-coordinate encoder was slower than the production 24-bit encoder,
 including the one with no draw at all. A four-bit draw also changes the rounding
@@ -3238,7 +3239,8 @@ seeds at both coverages. On those eight seeds, their mean time to solve was
 longer than at 24 bits with mixed weights (0.8500 vs 0.6325 s) and shorter
 with all weights (3.4150 vs 3.6212 s). Eight bits also looked faster on that
 cohort, and the confirmation run above reversed it. The trainer keeps its
-24-bit draw and two-coordinate layout.
+24-bit draw and two-coordinate layout. The next section measures eight
+coordinates per thread.
 
 ```sh
 out=runs/sass-quad
@@ -3246,6 +3248,106 @@ bash tools/nvfp4_sass/assemble.sh "$out"
 bash tools/nvfp4_sass/hash-floor.sh "$out"
 bash tools/nvfp4_sass/quad-draws.sh "$out"
 cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" quads
+```
+
+#### Does a four-bit draw pay with eight coordinates per thread?
+
+With four coordinates per thread, a four-bit draw left 16 bits of its hash
+word unused, so it could not beat eight bits. Eight coordinates use the whole
+word. By `hash_bits_needed` and `hash_bits_suffice` with t = 8, one 32-bit
+word reaches every combination of eight k-bit ranks exactly when k ≤ 4. A
+thread then needs one hash call for four-bit draws, two for eight-bit, four for
+16-bit and at least six for 24-bit draws. `oct24` hashes once per coordinate.
+
+`tools/nvfp4_sass/oct-draws.sh` gives each 128-wide row 16 threads, and a
+32-thread block covers two rows. A thread loads eight FP32 values with two
+16-byte loads and stores four packed bytes with one 4-byte store. Two lanes
+share a scale, so a single shuffle completes the peak. The scale code and
+per-coordinate rounding function are those of `pow2`.
+
+| Eight-coordinate encoder | Hash calls per thread | Static instructions excluding NOP | Registers |
+| --- | ---: | ---: | ---: |
+| `oct24`: counters i…i+7, the same draws as `pow2` | 8 | 454 | 35 |
+| `oct16`: one word per byte, the same draws as `pair16` | 4 | 430 | 35 |
+| `oct8`: one byte per coordinate, the same draws as `quad8` | 2 | 430 | 35 |
+| `oct4`: one nibble per coordinate, all 32 bits used | 1 | 430 | 35 |
+| `octfree`: launch key, timing floor only | 0 | 398 | 33 |
+
+We timed all five in one rotation with `pow2`, `pair16`, `quad8` and `quad4`.
+The table omits `quad8`, which stayed within 1% of `quad4` at every size.
+
+| Rows × 128 | 2 coords, 24 bits | 2 coords, 16 bits | 4 coords, 4 bits | 8 coords, 24 bits | 8 coords, 16 bits | 8 coords, 8 bits | 8 coords, 4 bits | 8 coords, no hash |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1.3422 | 1.3103 | 1.4727 | 2.0463 | 1.9025 | 1.8246 | 1.7984 | 1.7425 |
+| 512 | 1.5340 | 1.4860 | 1.5985 | 2.1582 | 2.0169 | 1.9409 | 1.9180 | 1.8540 |
+| 2,048 | 2.8777 | 2.7503 | 3.1662 | 2.6293 | 2.4659 | 2.3825 | 2.3506 | 2.2700 |
+| 8,192 | 8.1807 | 7.7574 | 7.8220 | 6.4789 | 5.9711 | 5.7488 | 5.6525 | 5.3892 |
+| 65,536 | 58.3248 | 55.0204 | 49.6435 | 42.1849 | 38.0114 | 36.4429 | 35.4975 | 33.1420 |
+| 512, edge fixture | 2.2060 | 2.1580 | 2.7975 | 4.3820 | 4.2294 | 4.1596 | 4.1329 | 4.0463 |
+| 65,536, edge fixture | 80.4591 | 77.6049 | 90.3750 | 94.3372 | 90.0955 | 88.2513 | 87.4104 | 84.3873 |
+
+All times are medians in µs per launch, measured as in the previous sections.
+Every arm matched its oracle on all 1,289,502,720 codes. `oct24` reproduced
+every code of the 24-bit reference, `oct16` every code of `pair16` and `oct8`
+every code of `quad8`. The `oct4` oracle uses the two-coordinate layout,
+hashes the coordinate index divided by eight and takes that coordinate's
+nibble from the top of the word.
+
+Within this layout the hash count is visible at last. One hash call instead
+of two made four bits faster than eight by 1.2% at 512 rows and 2.6% at
+65,536 rows. Going from eight calls to one saved 11.1% and 15.9%.
+
+The layout again decides the comparison with the trainer. With the 24-bit
+draw held fixed, eight coordinates per thread took 52.5% longer than two at 32
+rows and 40.7% longer at 512, then 8.6% less time at 2,048 rows and 27.7% less
+at 65,536. Against `pow2`, the four-bit encoder was 34.0% slower at 32 rows
+and 25.0% slower at 512, then 18.3% faster at 2,048, 30.9% faster at 8,192
+and 39.1% faster at 65,536. The crossover moved below 2,048 rows; with four
+coordinates it lay between 2,048 and 8,192. On the edge fixture every
+eight-coordinate encoder was slower than `pow2` at every size. With four-bit
+draws it took 87.3% longer at 512 rows and 8.6% longer at 65,536. We have not
+profiled why. The latency reading of the previous section would apply with
+twice as many sequential rounding calls per thread.
+
+Which sizes does training launch? We traced three epochs of the 24-bit
+default on seed 65000 with the W32/D4/H64 SiLU model, shared RHT and native
+pair conversion. The trace recorded 840 `cover_pack` launches with mixed
+weights and 1,080 with all weights. Every launch covered 32 to 512 chunks of
+128 coordinates.
+
+| Chunks per launch | Mixed launches | Mixed mean µs | All-weights launches | All-weights mean µs |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 141 | 1.235 | 177 | 1.231 |
+| 48 | 21 | 1.216 | 27 | 1.218 |
+| 64 | 111 | 1.248 | 144 | 1.251 |
+| 97 | — | — | 3 | 1.248 |
+| 128 | 189 | 1.255 | 243 | 1.243 |
+| 256 | 189 | 1.314 | 216 | 1.314 |
+| 388 | — | — | 27 | 1.407 |
+| 512 | 189 | 1.488 | 243 | 1.496 |
+| All | 840 | 1.316 | 1,080 | 1.317 |
+
+The 2,048-row bound of the previous section is the encoder scratch, not a
+launch size. Training therefore stays on the slow side of the crossover. At
+32 and 512 rows the eight-coordinate four-bit encoder was 25–34% slower than
+`pow2` on the ordinary fixture.
+
+```sh
+out=runs/sass-oct
+bash tools/nvfp4_sass/assemble.sh "$out"
+bash tools/nvfp4_sass/hash-floor.sh "$out"
+bash tools/nvfp4_sass/quad-draws.sh "$out"
+bash tools/nvfp4_sass/oct-draws.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" octs
+```
+
+For the launch sizes, run the three-epoch Nsight command above with `coins=24`
+and read every launch instead of the summary:
+
+```sh
+nsys stats --report cuda_gpu_trace --format csv "$trace/profile.nsys-rep" |
+  awk -F, '$NF == "cover_pack" {n[$4]++; t[$4] += $2}
+    END {for (g in n) printf "%s chunks: %d launches, %.3f us\n", g, n[g], t[g] / n[g] / 1000}'
 ```
 
 #### Character recovery at the seed-11 and seed-17 checkpoints
