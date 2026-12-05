@@ -36,6 +36,7 @@ public import Transformer.AMSGradW
 public import Transformer.AdamBeyond
 public import Transformer.XSA
 public import Transformer.Quartet
+public import Transformer.NvidiaNVFP4.Section4_Training
 public import Transformer.GPTMini
 public import Transformer.GPTMini.Sparsemax
 public import Transformer.Precision
