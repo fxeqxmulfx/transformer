@@ -9,7 +9,7 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T09:50:00Z",
+  updatedAt: "2026-12-05T10:15:00Z",
   minutes: 19,
   sections: [
     {
@@ -285,6 +285,30 @@ export const capriFourBitTraining: Article = {
       sources: [
         { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/630b1bba796b7fc4900b2f1c1dd915a557eae927/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
         { label: "Matched native GPU results, encoder profiles and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/9db99d9e88a8cfc997c3685deb2ea3312b8f802d/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
+      ],
+    },
+    {
+      title: "Can we keep all 24 bits and still train faster?",
+      paragraphs: [
+        "On the RTX 5070 Ti, CUDA 13.5.37 accepts native nearest-even conversion of a pair of values to packed FP4. Its four-value stochastic instruction requires a different GPU target. Capri chooses the adjacent FP4 value in software, then uses the native pair instruction to pack two choices into one byte.",
+        "Shortening the draw leaves most of that work in place. For a 512 × 128 operand, the backward encoder took 1.611 µs with 24 bits, 1.615 µs with 16 and 1.616 µs with eight. Over 4,194,304 rounding decisions, the shorter draws changed 37 and 8,191 packed codes respectively.",
+        "The training trace pointed elsewhere. Each time Capri needed a fresh counter to find an operand’s largest magnitude, it launched a GPU kernel to write one zero. Clearing 256 counters together reduced 1,820 launches to eight in a three-epoch mixed run. Each operand still starts with a zero and receives the same 24-bit draw.",
+      ],
+      table: {
+        caption: "Mean seconds to solve all 9,312 equations on the same 32 seeds. All six configurations solved every seed within 1,000 epochs.",
+        headings: ["Capri configuration", "Mixed weights", "All weights"],
+        rows: [
+          ["24 bits, individual clears", "0.9697 s", "4.2534 s"],
+          ["24 bits, batched clears", "0.7928 s", "3.3937 s"],
+          ["2+2, batched clears", "0.8534 s", "3.3116 s"],
+        ],
+      },
+      closingParagraphs: [
+        "Batching cut the 24-bit mean time to solve by 18.2% with mixed weights and 20.2% with all weights. Every seed finished faster and reproduced its original accuracy curve. With batched clears, the 24-bit draw reached the answer first on average at mixed coverage. With all weights quantized, 2+2 took fewer epochs on average and finished first.",
+      ],
+      sources: [
+        { label: "Paired GPU timings, encoder measurements and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/3cb814afd80ec561e70476cb39d19136ec65348c/experiments/rotate90_analytic/README.md#can-the-24-bit-path-solve-the-table-faster" },
+        { label: "NVIDIA PTX conversion instructions and supported targets", href: "https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-cvt" },
       ],
     },
   ],
