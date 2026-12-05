@@ -25,7 +25,7 @@ fn uniform(counter: u32, key: u32) -> f32 {
     (random_word(counter, key) >> 8) as f32 / 16_777_216.0
 }
 
-fn grid8() -> Vec<f32> {
+pub(super) fn grid8() -> Vec<f32> {
     (0..=126)
         .map(|code| {
             if code < 8 {

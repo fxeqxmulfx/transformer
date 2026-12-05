@@ -1,0 +1,244 @@
+// Appended to native_cover.ptx so the fixed-scale candidates use the production
+// coin_word and choose_word. The harness substitutes a compile-time policy.
+// Inputs in the binary-scale experiment have normal-range tensor multipliers.
+.func (.param .f32 output) cover_pow2(.param .f32 input) {
+    .reg .b32 x;
+    ld.param.b32 x, [input];
+    max.u32 x, x, 0x00800000;
+    sub.u32 x, x, 1;
+    and.b32 x, x, 0x7f800000;
+    add.u32 x, x, 0x00800000;
+    st.param.b32 [output], x;
+    ret;
+}
+
+// For powers of two, the divisions/multiplications are exponent shifts, and
+// extracting the fractional part is exact in the normal range of interest.
+.func (.param .f32 output) binary_pick(.param .f32 input, .param .f32 physical,
+                                       .param .u32 word) {
+    .reg .f32 x, a, s, z, unit, invunit, pos, lower, fraction, code;
+    .reg .u32 r, cutoff;
+    .reg .pred p;
+    ld.param.f32 x, [input];
+    ld.param.f32 s, [physical];
+    ld.param.u32 r, [word];
+    abs.f32 a, x;
+    div.rn.f32 z, a, s;
+    setp.gt.f32 p, z, 2.0;
+    selp.f32 unit, 1.0, 0.5, p;
+    selp.f32 invunit, 1.0, 2.0, p;
+    setp.gt.f32 p, z, 4.0;
+    @p mov.f32 unit, 2.0;
+    @p mov.f32 invunit, 0.5;
+    mul.rn.f32 pos, z, invunit;
+    cvt.rmi.f32.f32 lower, pos;
+    sub.rn.f32 fraction, pos, lower;
+    mul.rn.f32 fraction, fraction, 0f4f800000; // 2^32
+    cvt.rpi.u32.f32 cutoff, fraction;
+    setp.lt.u32 p, r, cutoff;
+    @p add.rn.f32 lower, lower, 1.0;
+    mul.rn.f32 code, lower, unit;
+    copysign.f32 code, x, code;
+    st.param.f32 [output], code;
+    ret;
+}
+
+// Ideal stochastic rounding variance in tensor-scale units for one candidate.
+.func (.param .f32 output) scale_cost(.param .f32 scaled_abs, .param .f32 factor) {
+    .reg .f32 x, s, z, unit, invunit, pos, lo, frac;
+    .reg .pred p;
+    ld.param.f32 x, [scaled_abs];
+    ld.param.f32 s, [factor];
+    div.rn.f32 z, x, s;
+    setp.gt.f32 p, z, 2.0;
+    selp.f32 unit, 1.0, 0.5, p;
+    selp.f32 invunit, 1.0, 2.0, p;
+    setp.gt.f32 p, z, 4.0;
+    @p mov.f32 unit, 2.0;
+    @p mov.f32 invunit, 0.5;
+    mul.rn.f32 pos, z, invunit;
+    cvt.rmi.f32.f32 lo, pos;
+    sub.rn.f32 frac, pos, lo;
+    sub.rn.f32 lo, 1.0, frac;
+    mul.rn.f32 unit, unit, s;
+    mul.rn.f32 unit, unit, unit;
+    mul.rn.f32 frac, frac, lo;
+    mul.rn.f32 frac, frac, unit;
+    st.param.f32 [output], frac;
+    ret;
+}
+
+.visible .entry word_trial(.param .u64 codes_p, .param .u64 scales_p,
+    .param .u64 tensor_p, .param .u64 src_p, .param .u64 maximum_p,
+    .param .u32 key_p, .param .u32 panels_p, .param .u32 period_p) {
+    .reg .u64 base, addr;
+    .reg .u32 block, lane, i, j, key, mode, panels, period, panel, offset, bits, shift, word;
+    .reg .f32 x, ax, peak, peer, tensor, t, z, factor, alt, physical, unit, cost, other, code;
+    .reg .pred p, q;
+    .reg .b8 byte;
+    .reg .b16 fp8;
+    mov.u32 mode, POLICY;
+    mov.u32 block, %ctaid.x;
+    mov.u32 lane, %tid.x;
+    mad.lo.u32 i, block, 128, lane;
+    ld.param.u64 base, [src_p];
+    mad.wide.u32 addr, i, 4, base;
+    ld.global.f32 x, [addr];
+    abs.f32 ax, x;
+    mov.f32 peak, ax;
+    shfl.sync.bfly.b32 peer, peak, 1, 31, 0xffffffff;
+    max.f32 peak, peak, peer;
+    shfl.sync.bfly.b32 peer, peak, 2, 31, 0xffffffff;
+    max.f32 peak, peak, peer;
+    shfl.sync.bfly.b32 peer, peak, 4, 31, 0xffffffff;
+    max.f32 peak, peak, peer;
+    shfl.sync.bfly.b32 peer, peak, 8, 31, 0xffffffff;
+    max.f32 peak, peak, peer;
+    ld.param.u64 base, [maximum_p];
+    ld.global.f32 tensor, [base];
+    setp.eq.u32 p, mode, 4;
+    @!p div.rp.f32 tensor, tensor, 0f45280000; // stock: 6*448
+    @p div.rp.f32 tensor, tensor, 1536.0;      // binary scale: 6*256
+    @p call (tensor), cover_pow2, (tensor);
+    setp.eq.f32 p, tensor, 0.0;
+    selp.f32 t, 1.0, tensor, p;
+    div.rp.f32 z, peak, t;
+    div.rp.f32 z, z, 6.0;
+    min.f32 z, z, 448.0;
+    mov.b32 bits, z;
+    shr.u32 bits, bits, 23;
+    max.u32 bits, bits, 121;
+    sub.u32 bits, bits, 3;
+    shl.b32 bits, bits, 23;
+    mov.b32 unit, bits;
+    div.rn.f32 factor, z, unit;
+    cvt.rpi.f32.f32 factor, factor;
+    mul.rn.f32 factor, factor, unit;
+    max.f32 factor, factor, 0.001953125;
+    setp.eq.u32 p, mode, 4;
+    @p call (factor), cover_pow2, (factor);
+
+    // An alternate covering scale sets the peak near E2M1 code 4.
+    setp.ne.u32 p, mode, 3;
+    @p bra chosen;
+    div.rn.f32 alt, peak, t;
+    mul.rn.f32 alt, alt, 0.25;
+    max.f32 alt, alt, 0.001953125;
+    cvt.rn.satfinite.e4m3x2.f32 fp8, 0f00000000, alt;
+    { .reg .b32 halfpair; .reg .b16 lo, hi;
+      cvt.rn.f16x2.e4m3x2 halfpair, fp8;
+      mov.b32 {lo, hi}, halfpair;
+      cvt.f32.f16 alt, lo; }
+    // Keep coverage at the top of E4M3 and on the subnormal scale grid.
+    max.f32 alt, alt, factor;
+    div.rn.f32 z, ax, t;
+    call (cost), scale_cost, (z, factor);
+    call (other), scale_cost, (z, alt);
+    sub.rn.f32 cost, other, cost;
+    shfl.sync.bfly.b32 peer, cost, 1, 31, 0xffffffff;
+    add.rn.f32 cost, cost, peer;
+    shfl.sync.bfly.b32 peer, cost, 2, 31, 0xffffffff;
+    add.rn.f32 cost, cost, peer;
+    shfl.sync.bfly.b32 peer, cost, 4, 31, 0xffffffff;
+    add.rn.f32 cost, cost, peer;
+    shfl.sync.bfly.b32 peer, cost, 8, 31, 0xffffffff;
+    add.rn.f32 cost, cost, peer;
+    setp.lt.f32 p, cost, 0.0;
+    @p mov.f32 factor, alt;
+chosen:
+    mul.rp.f32 physical, factor, t;
+    mov.u32 offset, 0;
+    setp.lt.u32 p, mode, 2;
+    @p bra draw;
+    ld.param.u32 panels, [panels_p];
+    ld.param.u32 period, [period_p];
+    setp.eq.u32 p, panels, 1;
+    setp.eq.or.u32 p, period, 128, p;
+    @p bra have_period;
+    rem.u32 panel, block, panels;
+    add.u32 panel, panel, 1;
+    setp.ne.u32 p, panel, panels;
+    @p mov.u32 period, 128;
+have_period:
+    // Each padded replica uses the same word, phase-shifted by j / copies.
+    neg.s32 bits, period;
+    and.b32 offset, lane, bits;
+draw:
+    sub.u32 j, i, offset;
+    shr.u32 j, j, 3;
+    and.b32 shift, lane, 7;
+    ld.param.u32 key, [key_p];
+    mov.u32 word, 0;
+    setp.eq.u32 p, shift, 0;
+    @p call (word), coin_word, (j, key);
+    shfl.sync.idx.b32 word, word, 0, 0x181f, 0xffffffff;
+    shl.b32 bits, shift, 2;
+    setp.eq.u32 q, mode, 1;
+    @q and.b32 bits, bits, 24;
+    setp.eq.u32 p, mode, 5;
+    @p mov.u32 bits, 0;
+    shf.l.wrap.b32 word, word, word, bits;
+    and.b32 bits, shift, 1;
+    setp.ne.and.u32 p, bits, 0, q;
+    @p not.b32 word, word;
+    shl.b32 offset, offset, 25;
+    add.u32 word, word, offset;
+    // Randomized signed error diffusion: a cyclic shift by the exclusive sum
+    // of preceding signed quotas. Any deterministic prefix preserves the
+    // uniform marginal; choose_word makes the *final* production decision.
+    setp.ne.u32 p, mode, 5;
+    @p bra ranked;
+    div.rn.f32 z, ax, physical;
+    setp.gt.f32 p, z, 2.0;
+    selp.f32 unit, 1.0, 2.0, p;
+    setp.gt.f32 p, z, 4.0;
+    @p mov.f32 unit, 0.5;
+    mul.rn.f32 z, z, unit;
+    cvt.rmi.f32.f32 unit, z;
+    sub.rn.f32 z, z, unit;
+    mul.rn.f32 z, z, 0f4b800000;
+    cvt.rni.u32.f32 j, z;
+    shl.b32 j, j, 8;
+    setp.lt.f32 q, x, 0.0;
+    @q neg.s32 j, j;
+    mov.u32 bits, j;
+    shfl.sync.up.b32 key, bits, 1, 0x1800, 0xffffffff;
+    setp.ge.u32 p, shift, 1;
+    @p add.u32 bits, bits, key;
+    shfl.sync.up.b32 key, bits, 2, 0x1800, 0xffffffff;
+    setp.ge.u32 p, shift, 2;
+    @p add.u32 bits, bits, key;
+    shfl.sync.up.b32 key, bits, 4, 0x1800, 0xffffffff;
+    setp.ge.u32 p, shift, 4;
+    @p add.u32 bits, bits, key;
+    sub.u32 bits, bits, j;
+    add.u32 word, word, bits;
+    @!q not.b32 word, word;
+ranked:
+    setp.eq.u32 p, mode, 4;
+    @p call (code), binary_pick, (x, physical, word);
+    @!p call (code), choose_word, (x, physical, word);
+    setp.eq.f32 p, code, 0.0;
+    @p mov.f32 code, 0.0;
+    shfl.sync.bfly.b32 peer, code, 1, 31, 0xffffffff;
+    cvt.rn.satfinite.e2m1x2.f32 byte, peer, code;
+    and.b32 j, i, 1;
+    setp.eq.u32 p, j, 0;
+    shr.u32 j, i, 1;
+    ld.param.u64 base, [codes_p];
+    mad.wide.u32 addr, j, 1, base;
+    @p st.global.b8 [addr], byte;
+    setp.eq.f32 p, peak, 0.0;
+    @p mov.f32 factor, 0.0;
+    cvt.rn.satfinite.e4m3x2.f32 fp8, 0f00000000, factor;
+    and.b32 j, i, 15;
+    setp.eq.u32 p, j, 0;
+    shr.u32 j, i, 4;
+    ld.param.u64 base, [scales_p];
+    mad.wide.u32 addr, j, 1, base;
+    @p st.global.u8 [addr], fp8;
+    setp.eq.u32 p, i, 0;
+    ld.param.u64 base, [tensor_p];
+    @p st.global.f32 [base], tensor;
+    ret;
+}

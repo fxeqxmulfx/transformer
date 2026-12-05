@@ -1,0 +1,97 @@
+.visible .entry word_trial(.param .u64 codes_p, .param .u64 scales_p,
+    .param .u64 tensor_p, .param .u64 src_p, .param .u64 maximum_p,
+    .param .u32 key_p, .param .u32 panels_p, .param .u32 period_p) {
+    .reg .u64 base, address;
+    .reg .b32 i, j, byte_idx, block, lane, idx, key, exponent, period, panels, panel, offset, shift, word, w0, w1, mask;
+    .reg .f32 x0, x1, code0, code1, peak, other, tensor, factor, scale, z, unit, v;
+    .reg .b8 pair;
+    .reg .b16 fp8_pair;
+    .reg .pred p;
+    mov.u32 block, %ctaid.x;
+    mov.u32 lane, %tid.x;
+    mad.lo.u32 byte_idx, block, 64, lane;
+    shl.b32 i, byte_idx, 1;
+    ld.param.u64 base, [src_p];
+    mad.wide.u32 address, byte_idx, 8, base;
+    ld.global.v2.f32 {x0,x1}, [address];
+    abs.f32 peak, x0;
+    abs.f32 other, x1;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 1, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 2, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 4, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    ld.param.u64 base, [maximum_p];
+    ld.global.f32 tensor, [base];
+    div.rp.f32 tensor, tensor, 0f45280000; // 2688
+    ld.param.u64 base, [tensor_p];
+    setp.eq.u32 p, byte_idx, 0;
+    @p st.global.f32 [base], tensor;
+    mov.f32 factor, 0f00000000;
+    mov.f32 code0, 0f00000000;
+    mov.f32 code1, 0f00000000;
+    setp.eq.f32 p, peak, 0f00000000;
+    @p bra pack;
+    // E4M3 ceiling. The step is an exact power of two, bounded below by 2^-9.
+    div.rp.f32 z, peak, tensor;
+    div.rp.f32 z, z, 0f40c00000;
+    min.f32 z, z, 0f43e00000;
+    mov.b32 exponent, z;
+    shr.u32 exponent, exponent, 23;
+    max.u32 exponent, exponent, 121;
+    sub.u32 exponent, exponent, 3;
+    shl.b32 exponent, exponent, 23;
+    mov.b32 unit, exponent;
+    div.rn.f32 v, z, unit;
+    cvt.rpi.f32.f32 v, v;
+    mul.rn.f32 factor, v, unit;
+    mul.rp.f32 scale, factor, tensor;
+    ld.param.u32 key, [key_p];
+    // With one panel or a full-width final tile, the same mask works for every row.
+    ld.param.u32 period, [period_p];
+    ld.param.u32 panels, [panels_p];
+    setp.eq.u32 p, panels, 1;
+    setp.eq.or.u32 p, period, 128, p;
+    @p bra have_period;
+    rem.u32 panel, block, panels;
+    add.u32 panel, panel, 1;
+    setp.ne.u32 p, panel, panels;
+    @p mov.u32 period, 128;
+have_period:
+    neg.s32 offset, period;
+    and.b32 offset, offset, i;
+    and.b32 offset, offset, 127;
+    sub.u32 idx, i, offset;
+    shr.u32 idx, idx, 3;
+    and.b32 shift, i, 7;
+    mov.u32 word, 0;
+    setp.eq.u32 p, shift, 0;
+    @p call (word), coin_word, (idx, key);
+    activemask.b32 mask;
+    shfl.sync.idx.b32 word, word, 0, 0x1c1f, mask;
+    shl.b32 shift, shift, 2;
+    shf.l.wrap.b32 w0, word, word, shift;
+    shf.l.wrap.b32 w1, w0, w0, 4;
+    shl.b32 offset, offset, 25;
+    add.u32 w0, w0, offset;
+    add.u32 w1, w1, offset;
+    call (code0), choose_word, (x0, scale, w0);
+    call (code1), choose_word, (x1, scale, w1);
+pack:
+    // All 32 lanes convert a different byte. One issued conversion packs 64 values.
+    cvt.rn.satfinite.e2m1x2.f32 pair, code1, code0;
+    ld.param.u64 base, [codes_p];
+    mad.wide.u32 address, byte_idx, 1, base;
+    st.global.b8 [address], pair;
+    and.b32 idx, byte_idx, 7;
+    setp.eq.u32 p, idx, 0;
+    @!p ret;
+    cvt.rn.satfinite.e4m3x2.f32 fp8_pair, 0f00000000, factor;
+    ld.param.u64 base, [scales_p];
+    shr.u32 idx, byte_idx, 3;
+    mad.wide.u32 address, idx, 1, base;
+    st.global.u8 [address], fp8_pair;
+    ret;
+}

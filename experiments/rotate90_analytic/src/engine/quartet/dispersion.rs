@@ -5,7 +5,7 @@ use crate::engine::Stack;
 use crate::micro::{Lab, Trial};
 use std::num::NonZeroU16;
 
-const DRAWS: usize = 256;
+pub(super) const DRAWS: usize = 256;
 
 fn measure(
     q: &Quartet,
@@ -55,14 +55,7 @@ fn measure(
     Ok([variance, mse - variance, mse])
 }
 
-fn compare(
-    gpu: &Engine,
-    encoders: &[Quartet; 2],
-    lhs: &[f32],
-    rhs: &[f32],
-    shape: [usize; 3],
-    rotation: u32,
-) -> Result<[[f64; 3]; 2]> {
+pub(super) fn reference_dot(lhs: &[f32], rhs: &[f32], shape: [usize; 3]) -> Vec<f64> {
     let [m, n, k] = shape;
     assert_eq!((lhs.len(), rhs.len()), (m * k, k * n));
     let mut reference = vec![0.0; m * n];
@@ -73,6 +66,19 @@ fn compare(
             }
         }
     }
+    reference
+}
+
+fn compare(
+    gpu: &Engine,
+    encoders: &[Quartet; 2],
+    lhs: &[f32],
+    rhs: &[f32],
+    shape: [usize; 3],
+    rotation: u32,
+) -> Result<[[f64; 3]; 2]> {
+    let [m, n, _] = shape;
+    let reference = reference_dot(lhs, rhs, shape);
     let a = gpu.cuda.upload(lhs)?;
     let b = gpu.cuda.upload(rhs)?;
     let out = gpu.cuda.alloc::<f32>(m * n)?;
@@ -84,9 +90,7 @@ fn compare(
     Ok(scores)
 }
 
-#[test]
-#[ignore = "paired backward-product dispersion experiment, requires native SM120a NVFP4"]
-fn fitted_4x8_backward_dispersion() -> Result<()> {
+pub(super) fn baseline_lab() -> Result<Lab> {
     let mut lab = Lab::new(32, NonZeroU16::new(4).unwrap(), 64, P)?;
     lab.configure_v1(true);
     lab.gpu.narrow_products = true;
@@ -94,6 +98,14 @@ fn fitted_4x8_backward_dispersion() -> Result<()> {
     lab.gpu
         .set_rounding_backend(mode, false, Coverage::AllWeights, true, Coins::Word4x8)?;
     lab.gpu.enable_native_conversion()?;
+    Ok(lab)
+}
+
+#[test]
+#[ignore = "paired backward-product dispersion experiment, requires native SM120a NVFP4"]
+fn fitted_4x8_backward_dispersion() -> Result<()> {
+    let mut lab = baseline_lab()?;
+    let mode = Rounding::CapriNvfp4;
     let mut encoders = [
         Quartet::with_backend(&lab.gpu.cuda, mode, 512, true)?,
         Quartet::with_backend(&lab.gpu.cuda, mode, 512, true)?,
@@ -105,7 +117,46 @@ fn fitted_4x8_backward_dispersion() -> Result<()> {
     println!(
         "seed,epoch,batch,projection,pass,k,base_var,base_bias2,base_mse,fit_var,fit_bias2,fit_mse"
     );
-    for seed in 66000..66008 {
+    snapshots(&mut lab, 66000..66008, |gpu, sample| {
+        let [base, fit] = compare(
+            gpu,
+            &encoders,
+            sample.left,
+            sample.right,
+            sample.shape,
+            sample.rotation,
+        )?;
+        println!(
+            "{},{},{},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e}",
+            sample.label,
+            sample.pass,
+            sample.shape[2],
+            base[0],
+            base[1],
+            base[2],
+            fit[0],
+            fit[1],
+            fit[2]
+        );
+        Ok(())
+    })
+}
+
+pub(super) struct Sample<'a> {
+    pub label: String,
+    pub pass: &'static str,
+    pub shape: [usize; 3],
+    pub left: &'a [f32],
+    pub right: &'a [f32],
+    pub rotation: u32,
+}
+
+pub(super) fn snapshots(
+    lab: &mut Lab,
+    seeds: std::ops::Range<u32>,
+    mut visit: impl FnMut(&Engine, Sample<'_>) -> Result<()>,
+) -> Result<()> {
+    for seed in seeds {
         let split = Split::new(seed);
         for epoch in [2, 50] {
             // Same rate history as wsd:20:500,1000 through these two checkpoints.
@@ -147,11 +198,17 @@ fn fitted_4x8_backward_dispersion() -> Result<()> {
                             rows as u32 + slot as u32 * 1024,
                             seed ^ epoch,
                         );
-                        let [base, fit] = compare(&lab.gpu, &encoders, a, b, shape, rotation)?;
-                        println!(
-                            "{seed},{epoch},{rows},{name},{pass},{},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e}",
-                            shape[2], base[0], base[1], base[2], fit[0], fit[1], fit[2]
-                        );
+                        visit(
+                            &lab.gpu,
+                            Sample {
+                                label: format!("{seed},{epoch},{rows},{name}"),
+                                pass,
+                                shape,
+                                left: a,
+                                right: b,
+                                rotation,
+                            },
+                        )?;
                     }
                 }
             }

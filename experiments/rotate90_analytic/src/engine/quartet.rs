@@ -709,3 +709,6 @@ mod tests;
 
 #[cfg(test)]
 mod dispersion;
+
+#[cfg(test)]
+mod word_trials;

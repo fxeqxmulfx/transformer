@@ -3527,6 +3527,62 @@ cargo build --release --locked
 bash micro-v1-sweep.sh fitted_4x8 "$out/training"
 ```
 
+#### How far can one word take eight backward rounding decisions?
+
+Suppose the group scale is 3. The first two NVFP4 magnitudes decode to 0 and 1.5. To encode 0.5 with the correct mean, how often must the encoder return 1.5? Exactly one time in three. This bracket occurs with the production covering rule when the tensor peak is 2,688 and the 16-value group peak is 18. The stock four-bit comparison rounds up on 6 of 16 ranks and decodes to 0.5625 on average. The 24-bit comparison rounds up on 5,592,406 of 16,777,216 ranks and gives 0.5000000596.
+
+A deterministic decision on one uniform 32-bit word has probability `m/2^32` for an integer `m`. There is no such `m` for one third. Sharing bits, permuting ranks and carrying an error to the next lane all preserve this counting limit. A dot with an exactly represented unit vector in the opposite operand reads out the scalar error. Adaptive covering scales face a second limit. Put 6 and `2^-100` in one group. Any scale that covers 6 is at least 1, so a sign-preserving encoder gives the tiny coordinate either zero or at least 0.5. The smallest positive mean it can realize with one word is at least `2^-33`. These examples use exactly representable FP32 inputs and concern the rounding operation with the rotation fixed.
+
+There is still room to improve the mean and variance together. Rotate the same 32-bit word by four bits between coordinates and take the high 24 bits of each rotation. Each coordinate sees every 24-bit rank equally often. A padded 32-term Walsh panel has four identical copies of each transformed coordinate. Reuse the rank across copies and add 0, ¼, ½ and ¾ of a turn modulo one. Each copy keeps the same distribution. For example, at rounding probability ¼ exactly one of the four copies rounds up. Both operands use the production key offsets. The paired-lane kernel packs two codes per thread and shares each octet’s one hash through a warp shuffle.
+
+| Experimental draw | What changes from stock 4×8 | Normalized variance at 32 terms | At 512 terms |
+| --- | --- | ---: | ---: |
+| Stock | Eight disjoint four-bit ranks | 0.011104 | 0.020124 |
+| Rotate24 | Overlapping 24-bit windows of one word | 0.010998 | 0.019958 |
+| Anti24 | Adjacent coordinates use complementary ranks | 0.011002 | 0.019929 |
+| Strata24 / PairStrata24 | Rotate and evenly space ranks across padded copies, with scalar or paired packing | 0.003096 | 0.019958 |
+| Diffuse24 | Signed prefix sums of rounding probabilities shift a common rank within each octet, with padded-copy spacing | 0.003121 | 0.019973 |
+| FitTwo24 | Compare the first covering scale with a scale that places the peak near code 4, then use padded-copy spacing | 0.002957 | 0.017082 |
+| Binary32 | Power-of-two covering scales, all 32 rank bits and padded-copy spacing | 0.003517 | 0.023388 |
+
+The screen used the same 128 frozen first-block Up and Down products and 256 paired key draws per product as the fitted-scale experiment above. Each table cell averages 32 normalized product variances. Fitting two scales helped full panels, at a cost of up to 21% in the first encoder timing run. Signed diffusion preserves the coordinate marginals because its offset depends only on the input. Its effect on a dot depends on the signs and sizes of the opposite operand’s weights. Complementary errors can add when the weights have opposite signs.
+
+**What the bias calculation measures.** For each serialized scale and staged FP32 value, the CPU reference counts the ranks that pass the GPU’s strict FP32 comparison. It verifies the packed codes against the device and takes the exact mean over that finite rank grid. With independent uniform words for opposite operands, the mean of the ideal accumulated dot is the dot of the two decoded mean vectors. Relative to the staged dot, the normalized squared rounding bias averaged 0.00058–0.00064 across the four stock shapes and 4.5–6.1 × 10⁻¹⁵ with paired 24-bit ranks. This calculation separates quantization from FP32 rotation and MMA accumulation. The actual product measurements use the trainer’s two XOR-separated keys from a common step key. Their covariance and the hardware arithmetic are present in the measured variance and MSE. Distinct XOR constants alone do not prove independence.
+
+Power-of-two scaling makes the interval probability binary. Exact stochastic rounding at that scale still requires the probability times `2^32` to be an integer. Across 4,653,056 staged coordinate uses in the screen, 1,303 failed this test. The binary kernel rounds the probability up to the next multiple of `2^-32` in the normal operating range measured here. It also increased full-batch weight-gradient variance by 16.2%. The native regression checks both the one-third example and a tiny value on a binary scale.
+
+**Fresh model seeds.** We selected paired packing and tested seeds 66100–66107 with the same frozen-product protocol. All 128 new products had lower measured variance and MSE. These are first-block gradients from a stock-trained model.
+
+| Terms per dot | Stock variance | Paired 24-bit variance | Variance reduction | MSE reduction |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 0.011336 | 0.003148 | 72.24% | 73.71% |
+| 48 | 0.015449 | 0.008373 | 45.80% | 47.85% |
+| 64 | 0.014360 | 0.007890 | 45.06% | 47.29% |
+| 512 | 0.021509 | 0.021325 | 0.85% | 3.53% |
+
+**GPU cost.** On an RTX 5070 Ti we interleaved the encoder arms in rotating order. Each of 24 paired event measurements timed a CUDA Graph of 128 launches after warm-up. For each operand we took the median of its candidate/stock ratios. Across 32 captured operands and a 97-chunk odd-sized operand with zeros, the paired-lane kernel took 0.762–0.841 times stock’s time. An independent timing run gave 0.762–0.842. This times the encoder alone. End-to-end training with this candidate has not been measured.
+
+The layout matters as buffers grow. The table uses synthetic resident buffers of 128 values per chunk. The padded timing exercises the index arithmetic with period 32. The octet layout replaces only the rank calculation in the stock eight-values-per-thread kernel. The packed codes, scale bytes and tensor multipliers agree with the paired implementation in the full- and partial-panel regression fixtures.
+
+| Chunks | Paired layout / stock, full | Octet layout / stock, full | Octet layout / stock, padded |
+| ---: | ---: | ---: | ---: |
+| 389 | 0.797 | 0.996 | 1.0001 |
+| 8,192 | 1.475 | 0.989 | 0.9985 |
+| 65,536 | 1.652 | 0.989 | 1.0005 |
+
+The paired layout gives a speed margin on these Capri Micro operands. The octet layout brings large buffers close to stock timing, with a small measured excess on the largest padded fixture. Exact unbiasedness for arbitrary inputs and a universal speed guarantee both exceed the evidence for the experimental encoders.
+
+Run from the experiment directory with the pinned `GROKKING_SOURCE` checkout described above and an SM120a GPU. The experimental encoders are accessible through the native measurement harness. The training CLI keeps its existing policies.
+
+```sh
+out=runs/word-rounding
+mkdir -p "$out"
+cargo test --release --locked --offline single_word -- --ignored --nocapture --test-threads=1 > "$out/measure.log" 2>&1
+rustc --edition=2024 -O tools/word_rounding_results.rs -o "$out/results"
+"$out/results" "$out/measure.log"
+"$out/results" "$out/measure.log" holdout
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy
