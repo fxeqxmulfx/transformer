@@ -1,0 +1,36 @@
+import { send } from "../browser.ts";
+import { depths, sites, axisTicks, axisRange, count, effects } from "./attention-norm-effects.ts"
+
+<store-slice/depth select=(state => state.attentionNormDepth)/>
+<const/result=(effects[depth])/>
+<figure class="analysis-figure" aria-labelledby="attention-norm-effects-caption">
+  <figcaption id="attention-norm-effects-caption">How much accuracy drops when each bit is turned on</figcaption>
+  <div class="analysis-controls" role="group" aria-label="Depth">
+    <for|value| of=depths>
+      <button type="button" aria-pressed=(depth === value ? "true" : "false") onClick=(() => send({ type: "set-attention-norm-depth", depth: value }))>
+        ${value === "all" ? "All depths" : value}
+      </button>
+    </for>
+  </div>
+  <div class="attention-norm-results" aria-live="polite">
+    <ul class="attention-norm-bars" role="list" aria-label="Mean peak accuracy change, in percentage points">
+      <for|label, index| of=sites>
+        <const/loss=(-result.peakChange[index])/>
+        <li class="analysis-bar">
+          <span>${label}</span>
+          <strong>−${loss.toFixed(2)} pp</strong>
+          <div class="attention-norm-track" aria-hidden="true">
+            <div style=({ width: `${100 * loss / axisRange}%` })/>
+          </div>
+        </li>
+      </for>
+    </ul>
+    <div class="attention-norm-axis" aria-hidden="true">
+      <for|tick| of=axisTicks>
+        <span>${tick}</span>
+      </for>
+    </div>
+    <p class="analysis-note">Change in mean peak accuracy · percentage points</p>
+    <p class="analysis-note">${count.format(result.pairs)} pairs per bit. Perfect runs with the bit off → on · ${result.perfectOff} → 0.</p>
+  </div>
+</figure>

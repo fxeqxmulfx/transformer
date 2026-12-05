@@ -1,0 +1,60 @@
+import { findArticle, topics } from "../articles.ts"
+import type { Article } from "../articles.ts"
+import { pageHref } from "../core.ts"
+import AttentionEffects from "../figures/attention-norm-effects.marko" with { load: "render" }
+import MilliGraph from "../figures/capri-milli-graph.marko" with { load: "render" }
+import DivisionProof from "../figures/division-proof.marko" with { load: "render" }
+import DivisionTable from "../figures/division-table.marko" with { load: "render" }
+import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
+import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
+
+export interface Input { article: Article }
+static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC")
+<const/article=input.article/>
+<article class="reader">
+  <header class="reader-head">
+    <a class="return-link" href=pageHref(true, {page: "journal", filter: article.topic})>${topics[article.topic]}</a>
+    <h1>${article.title}</h1>
+    <p class="reader-lead">${article.lead}</p>
+    <p class="byline">
+      <span>Created <time datetime=article.createdAt>${utc(article.createdAt)}</time></span>
+      <span>Updated <time datetime=article.updatedAt>${utc(article.updatedAt)}</time></span>
+      <span>${article.minutes} min read</span>
+    </p>
+  </header>
+  <for|section| of=article.sections>
+    <section class="reader-section">
+      <h2>${section.title}</h2>
+      <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
+      <const/related=section.relatedArticle && findArticle(section.relatedArticle)/>
+      <if=related>
+        <p class="article-source"><a href=pageHref(true, {page: "article", id: related.id})>${related.title}</a></p>
+      </if>
+      <if=section.table>
+        <const/table=section.table/>
+        <div class="table-scroll" role="region" aria-label=table.caption tabindex=0>
+          <table class="article-table">
+            <caption>${table.caption}</caption>
+            <thead><tr><for|label| of=table.headings><th scope="col">${label}</th></for></tr></thead>
+            <tbody>
+              <for|[label, ...values]| of=table.rows>
+                <tr><th scope="row">${label}</th><for|value| of=values><td>${value}</td></for></tr>
+              </for>
+            </tbody>
+          </table>
+        </div>
+      </if>
+      <if=section.maskGrid><MaskGrid/></if>
+      <if=section.capriMilliGraph><MilliGraph view=(section.capriMilliGraph === "division" ? "CapriMilliDivisionGraph" : "CapriMilliGraph")/></if>
+      <if=section.attentionNormEffects><AttentionEffects/></if>
+      <if=section.divisionTable><DivisionTable view="DivisionTable"/></if>
+      <if=section.divisionProof><DivisionProof/></if>
+      <if=section.divisionTrace><DivisionTable view="DivisionTrace"/></if>
+      <if=section.residualComparison><ResidualScale kind=section.residualComparison/></if>
+      <for|paragraph| of=section.closingParagraphs><p>${paragraph}</p></for>
+      <for|source| of=section.sources>
+        <p class="article-source"><a href=source.href rel=(source.href.includes("/assets/") ? "enclosure" : undefined)>${source.label}</a></p>
+      </for>
+    </section>
+  </for>
+</article>

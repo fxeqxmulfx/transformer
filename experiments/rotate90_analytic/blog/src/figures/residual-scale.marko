@@ -1,0 +1,333 @@
+import type { ResidualComparisonKind } from "../core.ts";
+import { sweepDepths } from "../mask-settings.ts";
+import type { SweepDepth } from "../mask-settings.ts";
+import { send } from "../browser.ts";
+import { number, maximumRms, epsilon, type ValueControl, normalizedRms, normalizeCoordinate, additionOperands, classProbabilities, comparisons } from "./residual-scale.ts"
+
+export interface Input { kind: ResidualComparisonKind }
+
+<define/DepthControl|{ depth, onChange }: { depth: SweepDepth; onChange: (depth: SweepDepth) => void }|>
+  <label>
+    Depth
+    <select value=depth valueChange=((value) => onChange(Number(value) as SweepDepth))>
+      <for|value| of=sweepDepths>
+        <option value=value>${value}</option>
+      </for>
+    </select>
+  </label>
+</define>
+
+<define/UpdateSizeTable|{ input: inputRms, rows, outputLabel }: {
+  input: number;
+  rows: readonly (readonly [string, number])[];
+  outputLabel: string;
+}|>
+  <table class="article-table residual-rms-table" aria-label=outputLabel>
+    <thead>
+      <tr>
+        <th scope="col">Setting</th>
+        <th scope="col">Input RMS</th>
+        <th scope="col">${outputLabel}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <for|[label, output]| of=rows>
+        <tr>
+          <th scope="row">${label}</th>
+          <for|value, column| of=([inputRms, output])>
+            <const/rounded=(value.toFixed(4))/>
+            <td class=(column === 1 ? "residual-rms-highlighted" : undefined)>
+              <strong>${Number(rounded) === value ? rounded : `≈ ${rounded}`}</strong>
+              <div class="analysis-bar-track" aria-hidden="true">
+                <div style=({ width: `${100 * value / maximumRms}%` })/>
+              </div>
+            </td>
+          </for>
+        </tr>
+      </for>
+    </tbody>
+  </table>
+  <p class="analysis-note">All bars use the same RMS range, from 0 to ${maximumRms}.</p>
+</define>
+
+<define/ScaledUpdate|{ value: rms, onChange }: ValueControl|>
+  <store-slice/depth select=(state => state.comparisonDepths.scale)/>
+  <const/gain=(1 / Math.sqrt(2 * depth))/>
+  <figure class="analysis-figure">
+    <figcaption>How much does the multiplier shrink the update?</figcaption>
+    <div class="analysis-controls">
+      <label class="analysis-slider">
+        RMS entering scale · ${rms.toFixed(2)}
+        <input type="range" min="0" max=maximumRms step=".01" value=rms valueChange=((value) => onChange(Number(value)))/>
+      </label>
+      <DepthControl depth=depth onChange=((depth) => send({ type: "set-comparison-depth", kind: "scale", depth }))/>
+    </div>
+    <UpdateSizeTable input=rms rows=([["With scale", gain * rms], ["Without scale", rms]]) outputLabel="RMS after multiplier"/>
+  </figure>
+</define>
+
+<define/NormalizedAdditionOperand|{ operand, value: rms, onChange }: ValueControl & {
+  operand: keyof typeof additionOperands;
+}|>
+  <const/{ caption, input, output }=(additionOperands[operand])/>
+  <figure class="analysis-figure">
+    <figcaption>${caption}</figcaption>
+    <label class="analysis-slider">
+      ${input} · ${rms.toFixed(3)}
+      <input type="range" min="0" max=maximumRms step=".001" value=rms valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <UpdateSizeTable input=rms rows=([["RMSNorm off", rms], ["RMSNorm on", normalizedRms(rms)]]) outputLabel=output/>
+    <if=(operand === "skip")>
+      <p class="analysis-note">The FFN write has RMS 0.25 in both cases.</p>
+    </if>
+  </figure>
+</define>
+
+<define/NormalizedDownOutput|{ value: rms, onChange }: ValueControl|>
+  <store-slice/depth select=(state => state.comparisonDepths.beforeScale)/>
+  <const/gain=(1 / Math.sqrt(2 * depth))/>
+  <figure class="analysis-figure">
+    <figcaption>How large is the update just after scale?</figcaption>
+    <div class="analysis-controls">
+      <label class="analysis-slider">
+        RMS leaving Down · ${rms.toFixed(2)}
+        <input type="range" min="0" max=maximumRms step=".01" value=rms valueChange=((value) => onChange(Number(value)))/>
+      </label>
+      <DepthControl depth=depth onChange=((depth) => send({ type: "set-comparison-depth", kind: "beforeScale", depth }))/>
+    </div>
+    <UpdateSizeTable input=rms rows=([["RMSNorm off", gain * rms], ["RMSNorm on", gain * normalizedRms(rms)]]) outputLabel="RMS after scale"/>
+  </figure>
+</define>
+
+<define/LogitComparisonTable|{ raw, normalized, label, visibleClasses = raw.length }: {
+  raw: readonly number[];
+  normalized: readonly number[];
+  label: string;
+  visibleClasses?: number;
+}|>
+  <const/probability=(classProbabilities(raw))/>
+  <const/normalizedProbability=(classProbabilities(normalized))/>
+  <const/topScores=([raw, normalized].map((scores) => {
+    const max = Math.max(...scores);
+    const tied = scores.filter((score) => score === max).length > 1;
+    return { max, label: tied ? "Tied for first" : "Winner" };
+  }))/>
+  <div class="table-scroll" role="region" aria-label=label tabindex=0>
+    <table class="article-table">
+      <caption>Winner labels use unrounded logits</caption>
+      <thead>
+        <tr>
+          <th scope="col">Answer</th>
+          <th scope="col">Raw logit</th>
+          <th scope="col">Normalized logit</th>
+          <th scope="col">Probability off</th>
+          <th scope="col">Probability on</th>
+        </tr>
+      </thead>
+      <tbody>
+        <for|score, i| of=(raw.slice(0, visibleClasses))>
+          <tr>
+            <th scope="row">${i === 0 ? "0 (target)" : i}</th>
+            <for|value, column| of=([score, normalized[i]])>
+              <td>
+                ${value.toFixed(3)}
+                <if=(value === topScores[column].max)>
+                  <small class="logit-winner">${topScores[column].label}</small>
+                </if>
+              </td>
+            </for>
+            <td>${(100 * probability[i]).toFixed(2)}%</td>
+            <td>${(100 * normalizedProbability[i]).toFixed(2)}%</td>
+          </tr>
+        </for>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan=(3)>Target cross-entropy</th>
+          <td>${(-Math.log(probability[0])).toFixed(4)}</td>
+          <td>${(-Math.log(normalizedProbability[0])).toFixed(4)}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</define>
+
+<define/NormalizedLogits|{ value: multiplier, onChange }: ValueControl|>
+  <const/raw=([2 * multiplier, multiplier, 0])/>
+  <const/meanSquare=(raw.reduce((sum, score) => sum + score ** 2, 0) / raw.length)/>
+  <const/divisor=(Math.sqrt(meanSquare + epsilon))/>
+  <figure class="analysis-figure">
+    <figcaption>How does logit RMSNorm change three answer probabilities?</figcaption>
+    <label class="analysis-slider">
+      Raw score multiplier · ${multiplier.toFixed(2)}
+      <input type="range" min="0" max="4" step=".05" value=multiplier valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <p class="analysis-note">RMSNorm divisor · ${divisor.toFixed(4)}</p>
+    <LogitComparisonTable raw=raw normalized=(raw.map((score) => score / divisor)) label="Three-class softmax comparison"/>
+  </figure>
+</define>
+
+<define/NormalizedFinalState|{ value: second, onChange }: ValueControl|>
+  <const/raw=([2, 1, 0])/>
+  <const/divisor=(Math.sqrt((4 + second ** 2) / 2 + epsilon))/>
+  <figure class="analysis-figure">
+    <figcaption>Can a hidden coordinate change the logits without entering a class dot product?</figcaption>
+    <label class="analysis-slider">
+      Final state (2, ${second.toFixed(2)})
+      <input type="range" min="0" max="4" step=".05" value=second valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <p class="analysis-note">Final-state RMSNorm divisor · ${divisor.toFixed(4)}. Logit RMSNorm is off in this example.</p>
+    <LogitComparisonTable raw=raw normalized=(raw.map((score) => score / divisor)) label="Final-state RMSNorm readout comparison"/>
+  </figure>
+</define>
+
+<define/NormalizedEmbeddingRows|{ value: second, onChange }: ValueControl|>
+  <const/numeratorDivisor=(Math.sqrt(2 + epsilon))/>
+  <const/candidateDivisor=(Math.sqrt((9 + second ** 2) / 2 + epsilon))/>
+  <const/hiddenFirst=(2 / numeratorDivisor)/>
+  <const/otherLogits=(Array<number>(94).fill(0))/>
+  <const/raw=([4, 0, 6, ...otherLogits])/>
+  <const/normalized=([hiddenFirst ** 2, 0, hiddenFirst * 3 / candidateDivisor, ...otherLogits])/>
+  <figure class="analysis-figure">
+    <figcaption>Can normalizing the rows change the winner?</figcaption>
+    <label class="analysis-slider">
+      Candidate row E[2] · (3, ${second.toFixed(2)})
+      <input type="range" min="0" max="5" step=".05" value=second valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <p class="analysis-note">The operand rows are E[0] = (2, 0) and E[1] = (0, 0). Softmax includes all 97 classes. Classes 3–96 have zero logits and each has the same probability as class 1.</p>
+    <LogitComparisonTable raw=raw normalized=normalized visibleClasses=(3) label="Embedding-row RMSNorm with 97-class softmax"/>
+  </figure>
+</define>
+
+<define/TwoClassLogits|{ off, on, label }: {
+  off: readonly [number, number];
+  on: readonly [number, number];
+  label: string;
+}|>
+  <table class="article-table" aria-label=label>
+    <thead>
+      <tr>
+        <th scope="col">Class</th>
+        <th scope="col">Logit with RMSNorm off</th>
+        <th scope="col">Logit with RMSNorm on</th>
+      </tr>
+    </thead>
+    <tbody>
+      <for|answer, index| of=([0, 2])>
+        <tr>
+          <th scope="row">${answer}</th>
+          <td>${off[index].toFixed(3)}</td>
+          <td>${on[index].toFixed(3)}</td>
+        </tr>
+      </for>
+    </tbody>
+  </table>
+</define>
+
+<define/NormalizedFfnInput|{ value: downWeight, onChange }: ValueControl|>
+  <const/divisor=(Math.sqrt(4 / 32 + epsilon))/>
+  <const/secondScore=(4 * downWeight)/>
+  <figure class="analysis-figure">
+    <figcaption>Can moving the second coordinate change the winner?</figcaption>
+    <label class="analysis-slider">
+      Down weight to the second coordinate · ${downWeight.toFixed(2)}
+      <input type="range" min="0" max="1.5" step=".05" value=downWeight valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <TwoClassLogits off=([4, secondScore]) on=([4, secondScore / divisor]) label="FFN-input RMSNorm readout comparison"/>
+  </figure>
+</define>
+
+<define/NormalizedOperandSum|{ value: amplitude, onChange }: ValueControl|>
+  <const/scores=((input: number): readonly [number, number] =>
+    [amplitude * input, amplitude * normalizeCoordinate(input) / 8])/>
+  <figure class="analysis-figure">
+    <figcaption>Which class wins when the starting state is normalized?</figcaption>
+    <label class="analysis-slider">
+      Amplitude of rows 0 and 2 · ${amplitude.toFixed(2)}
+      <input type="range" min="0.05" max="1.5" step=".05" value=amplitude valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <TwoClassLogits off=(scores(amplitude)) on=(scores(normalizeCoordinate(amplitude))) label="Operand-sum RMSNorm readout comparison"/>
+  </figure>
+</define>
+
+<define/NormalizedAfterRelu|{ value: downWeight, onChange }: ValueControl|>
+  <const/off=(normalizeCoordinate(downWeight / 2) / 16)/>
+  <const/on=(normalizeCoordinate(downWeight * normalizeCoordinate(0.5)) / 16)/>
+  <figure class="analysis-figure">
+    <figcaption>Which class wins with the activation RMSNorm on?</figcaption>
+    <label class="analysis-slider">
+      Down weight · ${downWeight.toFixed(3)}
+      <input type="range" min="0" max="0.04" step=".001" value=downWeight valueChange=((value) => onChange(Number(value)))/>
+    </label>
+    <TwoClassLogits off=([0.25, off]) on=([0.25, on]) label="Post-ReLU RMSNorm readout comparison"/>
+  </figure>
+</define>
+
+<const/kind=input.kind/>
+<store-slice/value select=(state => state.comparisonValues[kind])/>
+<const/changeValue=((value: number) => send({ type: "set-comparison-value", kind, value }))/>
+<const/{ heading, byDepth, totals, clear, set, clearText, setText, rank }=(comparisons[kind])/>
+<if=(kind === "scale")>
+  <ScaledUpdate value=value onChange=changeValue/>
+</if>
+<if=(kind === "afterScale")>
+  <NormalizedAdditionOperand value=value onChange=changeValue operand="write"/>
+</if>
+<if=(kind === "beforeScale")>
+  <NormalizedDownOutput value=value onChange=changeValue/>
+</if>
+<if=(kind === "skip")>
+  <NormalizedAdditionOperand value=value onChange=changeValue operand="skip"/>
+</if>
+<if=(kind === "afterAddition")>
+  <NormalizedAdditionOperand value=value onChange=changeValue operand="sum"/>
+</if>
+<if=(kind === "logits")>
+  <NormalizedLogits value=value onChange=changeValue/>
+</if>
+<if=(kind === "finalState")>
+  <NormalizedFinalState value=value onChange=changeValue/>
+</if>
+<if=(kind === "embeddingRows")>
+  <NormalizedEmbeddingRows value=value onChange=changeValue/>
+</if>
+<if=(kind === "ffnInput")>
+  <NormalizedFfnInput value=value onChange=changeValue/>
+</if>
+<if=(kind === "operandSum")>
+  <NormalizedOperandSum value=value onChange=changeValue/>
+</if>
+<if=(kind === "afterRelu")>
+  <NormalizedAfterRelu value=value onChange=changeValue/>
+</if>
+<p>
+  Across ${number.format(totals.pairs)} pairs in the full width-32 ReLU sweep,${" "}
+  <strong>${number.format(totals.onlyClear + totals.both)}</strong>
+   runs ${clearText} reached 100%, compared with${" "}
+  <strong>${number.format(totals.onlySet + totals.both)}</strong>
+   ${setText}. The difference is ${number.format(Math.abs(totals.onlyClear - totals.onlySet))} perfect runs${rank ? `, ${rank}` : ""}.
+</p>
+<div class="table-scroll" role="region" aria-label=heading tabindex=0>
+  <table class="article-table">
+    <caption>Runs reaching 100% held-out accuracy within 1,000 updates</caption>
+    <thead>
+      <tr>
+        <th scope="col">Depth</th>
+        <th scope="col">Pairs</th>
+        <th scope="col">${clear}</th>
+        <th scope="col">${set}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <for|{ depth, pairs, onlyClear, onlySet, both }| of=byDepth>
+        <tr>
+          <th scope="row">${depth}</th>
+          <td>${number.format(pairs)}</td>
+          <td>${number.format(onlyClear + both)}</td>
+          <td>${number.format(onlySet + both)}</td>
+        </tr>
+      </for>
+    </tbody>
+  </table>
+</div>
+<p>Only the run ${clearText} reached 100% in ${number.format(totals.onlyClear)} pairs, only the run${" "}${setText} reached it in ${number.format(totals.onlySet)} pairs, and both did in ${number.format(totals.both)}.</p>

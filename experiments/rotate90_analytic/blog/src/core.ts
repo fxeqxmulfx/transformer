@@ -1,8 +1,8 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
-import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-results.ts";
-import type { SweepDepth } from "./mask-results.ts";
+import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
+import type { SweepDepth } from "./mask-settings.ts";
 
 export type Filter = Topic | "all";
 export type Route =
@@ -96,13 +96,17 @@ export function routeFromHash(hash: string): Route {
   return journal;
 }
 
-export function routeToHash(route: Route): string {
+export function pagePath(route: Route): string {
   switch (route.page) {
     case "journal":
-      return route.filter === "all" ? "#/" : "#/topic/" + route.filter;
+      return route.filter === "all" ? "/" : "/topic/" + route.filter + "/";
     case "article":
-      return "#/notes/" + route.id;
+      return "/notes/" + route.id + "/";
   }
+}
+
+export function routeToHash(route: Route): string {
+  return "#" + (pagePath(route).replace(/\/$/, "") || "/");
 }
 
 export function initialState(hash: string): State {
@@ -110,7 +114,7 @@ export function initialState(hash: string): State {
 }
 
 function navigate(state: State, route: Route): State {
-  if (routeToHash(state.route) === routeToHash(route)) return state;
+  if (pagePath(state.route) === pagePath(route)) return state;
   return { ...state, ...initialInteractions, route };
 }
 
@@ -158,4 +162,9 @@ export function transition(state: State, message: Message): State {
 
 export function articlesFor(filter: Filter) {
   return filter === "all" ? articles : articles.filter((article) => article.topic === filter);
+}
+
+/** A relative link works at the domain root and under the GitHub Pages project prefix. */
+export function pageHref(nested: boolean, route: Route) {
+  return (nested ? "../../" : "./") + pagePath(route).slice(1);
 }

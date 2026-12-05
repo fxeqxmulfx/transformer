@@ -1,0 +1,19 @@
+import type { State } from "../core.ts"
+import { initialState } from "../core.ts"
+import { browserStore } from "../browser.ts"
+
+export interface Input<Value> {
+  select: (state: State) => Value
+}
+
+<let/value=input.select(initialState(""))/>
+<script>
+  const store = browserStore();
+  const select = input.select;
+  value = select(store.getState());
+  $signal.onabort = store.subscribe((next, previous) => {
+    const selected = select(next);
+    if (selected !== select(previous)) value = selected;
+  });
+</script>
+<return=value/>

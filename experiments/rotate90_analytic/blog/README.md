@@ -1,40 +1,28 @@
 # Field Notes
 
-Field Notes is built with React, TypeScript and Vite. To reproduce the GitHub Pages build, use Node.js 24 and run these commands from the repository root.
+Field Notes uses Marko 6 and Marko Run’s static adapter. Each article and topic has its own HTML file, including the text, tables, default figures and navigation links. The journal and articles can be read with JavaScript disabled.
+
+From the repository root, use Node.js 24 and run:
 
 ```sh
 cd experiments/rotate90_analytic/blog
 npm ci
 npm test
 npm run build
+npm run preview
 ```
 
-`npm test` checks the core transitions and store subscriptions with Vitest.
-`npm run build` type-checks the app and writes the static site to `dist/`.
-From the same directory, run `npm run preview` to serve the build or `npm run dev` to work on the site with live updates.
+Open `/transformer/` on the preview server. The Pages workflow uploads `dist/public/`. For example, `notes/capri-four-bit-training/index.html` serves `/transformer/notes/capri-four-bit-training/`. The old `#/notes/capri-nvfp4` and `#/notes/capri-four-bit-training` bookmarks redirect there when JavaScript is enabled. To host at a different prefix, set `BASE_URL` when building and pass that same base to the preview server. Set `VITE_SITE_URL` to the public site URL, including its prefix and trailing slash, to change the canonical links.
 
-Vite bundles the Lean, Rust and Markdown files linked by the articles. When an article imports a repository file outside the blog, include its path in both the sparse checkout and the push filters in the [Pages workflow](../../../.github/workflows/field-notes.yml).
+Run `npm run dev` for live development at the domain root. The production build crawls the journal links, checks the TypeScript and Marko templates, verifies that each indexed page contains HTML, and resolves all local links against the deployment prefix.
 
-## State and effects
+## Article content and interactions
 
-```text
-button or browser history
-                │ typed Message
-                ▼
-             store.send
-                │ transition(state, message)
-                ▼
-           next snapshot
-          ┌─────┴─────┐
-          ▼           ▼
-        React      history
-```
+Edit the typed article data in `src/` and register new notes in `src/articles.ts`. Routes under `src/routes/` render the journal, topic lists and reader with native links. The article figures under `src/figures/` render at build time. Marko loads their interactive code on the pages that use them.
 
-- `src/core.ts` contains the navigation state, messages and pure transition.
-- `src/store.ts` applies transitions through a vanilla Zustand store. A consumer can subscribe without importing React or a browser API.
-- `src/browser.ts` adapts the address bar. Browser navigation enters through the same message path as button clicks.
-- React views and article figures subscribe to their own slices of the same Zustand store. Each control sends a typed message to the core.
-- Edit `src/articles.ts` to add or revise a note. Article links use hash routes, which work on a static server without rewrite rules.
+Each interactive page initializes a shared vanilla Zustand store from its static route. Controls send typed messages to the pure transition in `src/core.ts`. The `store-slice` tag subscribes to the part of the state a figure displays and releases that subscription on disposal. Browser effects, including fetching the optional division snapshot, live in `src/browser.ts`.
+
+Vite bundles the linked Lean, Rust and Markdown sources. When a new article imports a repository file outside the blog, include its path in both the sparse checkout and push filters in the [Pages workflow](../../../.github/workflows/field-notes.yml).
 
 The mask graph and scale comparison read the versioned
 `src/embedding-grid.csv` snapshot. It contains all 36,864 mask summaries

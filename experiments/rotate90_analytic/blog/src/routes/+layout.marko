@@ -1,0 +1,51 @@
+import "../styles.css"
+import { findArticle, topics, type Topic } from "../articles.ts"
+import { redirectBookmark } from "../bookmarks.ts"
+
+<const/article=("id" in $global.params ? findArticle($global.params.id) : undefined)/>
+<const/topic=("topic" in $global.params ? topics[$global.params.topic as Topic] : undefined)/>
+<const/path=$global.url.pathname/>
+<const/known=(article || topic || path === "/")/>
+<const/home=(path === "/" ? "./" : known ? "../../" : "../")/>
+<!doctype html>
+<html lang="en" data-route=$global.url.pathname.replace(/\/$/, "")>
+  <head>
+    <meta charset="utf-8"/>
+    <if=known>
+      <link rel="canonical" href=new URL(path.slice(1), import.meta.env.VITE_SITE_URL || "https://fxeqxmulfx.github.io/transformer/").href/>
+    </if>
+    <else><base href=(import.meta.env.BASE_URL + "404/")/></else>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="theme-color" content="#f7f8f3"/>
+    <meta name="description" content=(article?.lead ?? "A research journal on model behavior and the tools used to study it.")/>
+    <title>${article ? article.title + " | Field Notes" : topic ? topic + " | Field Notes" : "Field Notes"}</title>
+  </head>
+  <body>
+    <define/Wordmark>
+      <a class="wordmark" href=home>
+        <span class="mark" aria-hidden="true"><i/><i/><i/></span><span>Field Notes</span>
+      </a>
+    </define>
+    <header class="site-header">
+      <div class="site-shell masthead">
+        <Wordmark/>
+        <nav class="site-nav" aria-label="Main"><a href=home aria-current=(article ? undefined : "page")>Journal</a></nav>
+      </div>
+    </header>
+    <main class="site-shell main-content" tabindex=-1><${input.content}/></main>
+    <footer class="site-footer">
+      <div class="site-shell footer-line">
+        <Wordmark/>
+        <div class="footer-links">
+          <a href="https://github.com/fxeqxmulfx">Mikhail Borisov</a>
+          <a href="https://github.com/fxeqxmulfx/transformer">GitHub repository</a>
+        </div>
+      </div>
+    </footer>
+    <script>
+      const redirect = () => redirectBookmark(window, home);
+      redirect();
+      window.addEventListener("hashchange", redirect, { signal: $signal });
+    </script>
+  </body>
+</html>

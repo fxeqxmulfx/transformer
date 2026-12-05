@@ -25,8 +25,8 @@ export const capriMilli: Article = {
         "Capri-Initialization v1 draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
       ],
       sources: [
-        { label: "The SiLU example and division results", href: "#/notes/capri-milli-relu-to-silu" },
-        { label: "Part 2 and the attention normalization layout", href: "#/notes/capri-milli-attention-normalization-order" },
+        { label: "The SiLU example and division results", href: "../../notes/capri-milli-relu-to-silu/" },
+        { label: "Part 2 and the attention normalization layout", href: "../../notes/capri-milli-attention-normalization-order/" },
         { label: "Capri-Milli v1 in Lean", href: leanV1 },
       ],
     },
@@ -44,7 +44,7 @@ export const capriMilli: Article = {
         "The attention weights mix the values. RMSNorm after the output projection controls the size of that write before the depth gain γ scales it. The feed-forward branch reads the sum of the attention write and the skip, then makes its own scaled write. The two skip lines show which state each write is added to.",
       ],
       sources: [
-        { label: "Capri-Norm and mask 675", href: "#/notes/normalization-order-and-residual-scaling-matter" },
+        { label: "Capri-Norm and mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" },
         { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
         { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
       ],

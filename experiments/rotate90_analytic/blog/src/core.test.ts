@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { articlesFor, initialState, routeFromHash, routeToHash, transition } from "./core.ts";
-import { capriNormMask, embeddingNormBits, noResidualGain, preReluNorm } from "./mask-results.ts";
+import { capriNormMask, embeddingNormBits, noResidualGain, preReluNorm } from "./mask-settings.ts";
 import { createStore } from "./store.ts";
 
 const normalizationId = "normalization-order-and-residual-scaling-matter";

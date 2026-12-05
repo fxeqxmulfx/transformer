@@ -1,0 +1,32 @@
+import { topics } from "../articles.ts"
+import { articlesFor, pageHref } from "../core.ts"
+import type { Filter } from "../core.ts"
+
+export interface Input { filter: Filter }
+static const filters = ["all", "experiments", "methods"] as const
+<const/nested=input.filter !== "all"/>
+<section class="journal" aria-labelledby="notes-heading">
+  <header class="journal-head">
+    <h1 id="notes-heading">Notes</h1>
+    <nav class="journal-filters" aria-label="Filter by topic">
+      <for|filter| of=filters>
+        <a href=pageHref(nested, {page: "journal", filter})
+          aria-current=(input.filter === filter ? "page" : undefined)>
+          ${filter === "all" ? "All notes" : topics[filter]}
+        </a>
+      </for>
+    </nav>
+  </header>
+  <ul class="journal-list" role="list">
+    <for|article| of=articlesFor(input.filter)>
+      <li class="journal-row">
+        <a class="journal-entry" href=pageHref(nested, {page: "article", id: article.id})>
+          <span class="journal-title">${article.title}</span>
+          <span class="journal-preview">${article.lead}</span>
+        </a>
+        <a class="journal-tag" href=pageHref(nested, {page: "journal", filter: article.topic})
+          aria-current=(input.filter === article.topic ? "page" : undefined)>${topics[article.topic]}</a>
+      </li>
+    </for>
+  </ul>
+</section>

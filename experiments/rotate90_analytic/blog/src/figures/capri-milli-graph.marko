@@ -1,0 +1,323 @@
+server import { initialDivisionResults } from "./division-snapshot.server.ts"
+import { loadDivisionResults } from "../browser.ts"
+import type { DivisionAttentionMode, DivisionAttentionNormBit } from "../core.ts";
+import { heldOutCount, reportedSeeds, sweepDepths } from "../mask-settings.ts";
+import { send } from "../browser.ts";
+import { type Stage, attention, divisionHyperparameters, format, formatAccuracy, type DivisionGraphState } from "./capri-milli-graph.ts"
+
+export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
+
+<define/Flow|{ stages, label, horizontal = false }: {
+  stages: readonly Stage[];
+  label: string;
+  horizontal?: boolean;
+}|>
+  <ol class=(horizontal ? "milli-flow milli-flow-horizontal" : "milli-flow") role="list" aria-label=label>
+    <for|[name, detail]| of=stages>
+      <li class="milli-node">
+        <strong>${name}</strong>
+        <if=detail>
+          <small>
+            ${detail}
+            <if=(name === "Middle stack × p")>
+              <span class="milli-v1-feedback">
+                <span aria-hidden="true">↶</span>
+                On later passes, add the previous pass output × γ at each token before every middle block.
+              </span>
+            </if>
+          </small>
+        </if>
+      </li>
+    </for>
+  </ol>
+</define>
+
+<define/NormSwitch|{ bit, site, label = "RMSNorm", enabled, onClick }: {
+  bit: number;
+  site?: string;
+  label?: string;
+  enabled: boolean;
+  onClick: () => void;
+}|>
+  <button type="button" class="milli-node mask-norm milli-norm" aria-pressed=(enabled ? "true" : "false") onClick=onClick>
+    <span>
+      <strong>${label}</strong>
+      <if=site>
+        <small>${site}</small>
+      </if>
+    </span>
+    <span class="mask-node-control">
+      <code>${bit}</code>
+      <i aria-hidden="true"/>
+    </span>
+  </button>
+</define>
+
+<define/NormOptions|{ label, content }: { label: string; content: Marko.Body }|>
+  <div class="milli-norm-options" role="group" aria-label=label>
+    <div class="mask-fork mask-fork-split">
+      <${content}/>
+    </div>
+  </div>
+</define>
+
+<define/BlockGraph|{ division }: { division?: DivisionGraphState }|>
+  <const/mask=(division?.mask ?? 0)/>
+  <define/norm|{ bit, site, enabled = Boolean(mask & bit), displayBit = bit }: { bit: DivisionAttentionNormBit; site: string; enabled?: boolean; displayBit?: number }|>
+    <if=division>
+      <NormSwitch bit=displayBit site=site enabled=enabled onClick=(() => send({ type: "toggle-division-attention-norm", bit }))/>
+    </if>
+  </define>
+  <define/mode|{ setting, label, site }: { setting: DivisionAttentionMode; label: string; site?: string }|>
+    <if=division>
+      <const/enabled=((mask & setting.choice) === setting.choice)/>
+      <NormSwitch bit=setting.choice site=site label=label enabled=enabled onClick=(() => send(enabled
+          ? { type: "set-division-attention-mode", site: setting.site, choice: 0 }
+          : { type: "set-division-attention-mode", ...setting }))/>
+    </if>
+  </define>
+  <section class="milli-block" aria-labelledby="milli-block-heading">
+    <h3 id="milli-block-heading">Inside one Capri-Milli${division ? "" : " v1"} block</h3>
+    <div class="milli-node milli-state">
+      <strong>
+        Block input
+        <i>x</i>
+      </strong>
+    </div>
+    <section class="milli-update" aria-labelledby="milli-attention-heading">
+      <div class="milli-branch">
+        <h4 id="milli-attention-heading">1. Causal attention</h4>
+        <div class="milli-attention-paths">
+          <if=division>
+            <div class="milli-division-path" role="group" aria-label="Query and key path">
+              <${norm} bit=(1536) site="Q/K inputs" enabled=(Boolean(mask & 1) !== Boolean(mask & 1536))/>
+              <div class="milli-node">
+                <strong>Project Q and K</strong>
+              </div>
+              <NormOptions label="Projected query and key normalization">
+                <${mode} setting=({ site: "projected-qk", choice: 24 }) label="RMSNorm" site="Separate Q/K divisors"/>
+                <${mode} setting=({ site: "projected-qk", choice: 4096 }) label="RMSNorm" site="Shared Q/K divisor"/>
+              </NormOptions>
+              <div class="milli-node">
+                <strong>1D LeRoPE → causal scores</strong>
+              </div>
+              <NormOptions label="Score normalization order">
+                <${mode} setting=({ site: "scores", choice: 8192 }) label="RMSNorm → SSMax"/>
+                <${mode} setting=({ site: "scores", choice: 2048 }) label="SSMax → RMSNorm"/>
+              </NormOptions>
+              <if=((mask & (8192 | 2048)) === 0)>
+                <div class="milli-node">
+                  <strong>SSMax scaling</strong>
+                </div>
+              </if>
+              <div class="milli-node">
+                <strong>Softmax</strong>
+              </div>
+            </div>
+          </if>
+          <else>
+            <Flow stages=attention label="Compute attention weights from query and key"/>
+          </else>
+          <div class="milli-value-path">
+            <if=division>
+              <div class="milli-division-path" role="group" aria-label="Value path">
+                <${norm} bit=(1537) site="V input" enabled=(Boolean(mask & 1)) displayBit=(1)/>
+                <div class="milli-node">
+                  <strong>Project V</strong>
+                </div>
+                <${norm} bit=(64) site="Projected value head"/>
+              </div>
+            </if>
+            <else>
+              <div class="milli-node">
+                <strong>Project V</strong>
+              </div>
+            </else>
+          </div>
+        </div>
+        <div class="milli-node milli-attention-merge">
+          <strong>Weighted sum of V</strong>
+        </div>
+        <div class="milli-division-path milli-output-path" role="group" aria-label="Attention update path">
+          <${norm} bit=(128) site="Weighted value sum"/>
+          <div class="milli-node">
+            <strong>${division ? "Output projection" : "Output projection → RMSNorm"}</strong>
+          </div>
+          <${norm} bit=(2) site="Before depth gain"/>
+          <div class="milli-node">
+            <strong>Multiply by γ</strong>
+          </div>
+          <${norm} bit=(256) site="After depth gain"/>
+        </div>
+      </div>
+      <div class="milli-skip">
+        <if=division>
+          <${norm} bit=(32) site="Skip before addition"/>
+        </if>
+        <else>
+          <span>
+            Skip
+            <i>x</i>
+          </span>
+        </else>
+      </div>
+    </section>
+    <div class="milli-node milli-state">
+      <if=division>
+        <strong>Add attention update and skip</strong>
+      </if>
+      <else>
+        <strong>
+          Residual after attention
+          <i>y</i>
+        </strong>
+        <small>
+          <i>y</i>
+           =
+          <i>x</i>
+           + γ × normalized attention output
+        </small>
+      </else>
+    </div>
+    <${norm} bit=(4) site="After addition · output y"/>
+    <section class="milli-update" aria-labelledby="milli-ffn-heading">
+      <div class="milli-branch">
+        <h4 id="milli-ffn-heading">2. Feed-forward with Capri-Norm</h4>
+        <Flow stages=([
+            [`Up → ${division ? "ReLU" : "SiLU"} → RMSNorm`],
+            ["Down → RMSNorm", division ? undefined : "Scale the FFN write by γ"],
+          ]) label="Feed-forward operators in order"/>
+      </div>
+      <div class="milli-skip">
+        <span>
+          Skip
+          <i>y</i>
+        </span>
+      </div>
+    </section>
+    <div class="milli-node milli-state">
+      <strong>
+        Block output
+        <i>z</i>
+      </strong>
+      <small>
+        <i>z</i>
+         =
+        <i>y</i>
+         + γ × FFN output
+      </small>
+    </div>
+  </section>
+</define>
+
+<define/CapriMilliDivisionGraph>
+  <store-slice/division select=(state => state.divisionAttention)/>
+  <store-slice/loaded select=(state => state.divisionResults)/>
+  <const/initial=(import.meta.env.SSR ? initialDivisionResults() : null)/>
+  <const/results=(loaded === undefined ? initial : loaded)/>
+  <script>void loadDivisionResults();</script>
+  <const/{ depth, mask }=division/>
+  <div class="mask-grid milli-division-layout" role="region" aria-labelledby="milli-division-caption">
+    <aside class="mask-selection milli-division-controls" aria-label="Depth and results">
+      <output class="mask-id">
+        <span>Mask ID</span>
+        <strong>${mask}</strong>
+        <small>Capri-Milli · ${depth} blocks · ReLU</small>
+      </output>
+      <div class="mask-results">
+        <h3 id="milli-depth-accuracy">Mean peak accuracy across three seeds</h3>
+        <div class="milli-division-depths" role="group" aria-label="Depth in layers" aria-describedby="milli-depth-accuracy">
+          <for|layers| of=sweepDepths>
+            <const/correct=(reportedSeeds.map(seed => results?.[layers]?.[seed]?.[mask]?.[0]))/>
+            <const/meanAccuracy=(correct.every(count => count !== undefined)
+                ? formatAccuracy.format(correct.reduce((sum, count) => sum + count, 0) / (heldOutCount * correct.length))
+                : "—")/>
+            <button type="button" aria-pressed=(depth === layers ? "true" : "false") onClick=(() => send({ type: "set-division-attention-depth", depth: layers }))>
+              <span>${layers} blocks</span>
+              <strong>${meanAccuracy}</strong>
+            </button>
+          </for>
+        </div>
+      </div>
+      <div class="mask-results" aria-live="polite" aria-atomic="true">
+        <h3>Peak accuracy by seed</h3>
+        <if=results>
+          <ul class="milli-division-results" role="list">
+            <for|seed| of=reportedSeeds>
+              <const/run=(results[depth]?.[seed]?.[mask])/>
+              <li>
+                <span>Seed ${seed}</span>
+                <strong>${run ? formatAccuracy.format(run[0] / heldOutCount) : "—"}</strong>
+                <if=run>
+                  <small>
+                    Peak ${format.format(run[0])}/${format.format(heldOutCount)}
+                    <br/>
+                    ${run[2] ? "CPU" : "GPU"} · ${run[1] === null ? "1,000 updates" : `100% at step ${run[1]}`}
+                  </small>
+                </if>
+                <else>
+                  <small>Result unavailable</small>
+                </else>
+              </li>
+            </for>
+          </ul>
+        </if>
+        <else>
+          <p>${results === null ? "Saved run results unavailable." : "Loading saved runs…"}</p>
+        </else>
+      </div>
+    </aside>
+    <figure class="analysis-figure milli-graph milli-division-graph" aria-labelledby="milli-division-caption">
+      <figcaption id="milli-division-caption">Capri-Milli forward pass for division</figcaption>
+      <div class="milli-stack">
+        <Flow label="From operands to quotient" horizontal stages=([
+            ["Tokens a, b", "Normalize embedding rows"],
+            [`${depth} Capri-Milli blocks`, "One attention head · width 32"],
+            ["Tied logits at b", "Predict the quotient"],
+          ])/>
+      </div>
+      <BlockGraph division=division/>
+      <p class="milli-note">Each update uses the depth gain γ = 1/√(2 × ${depth}) before any post-gain norm.</p>
+    </figure>
+  </div>
+</define>
+
+<define/CapriMilliGraph>
+  <figure class="analysis-figure milli-graph" aria-labelledby="milli-graph-caption">
+    <figcaption id="milli-graph-caption">Capri-Milli v1 forward pass</figcaption>
+    <div class="milli-v1-overview">
+      <div class="milli-stack">
+        <Flow label="From operands to predicted quotient" stages=([
+            ["Input tokens a, b"],
+            ["Tied embedding table E", "Look up and RMS-normalize both rows"],
+            ["First block", "Save its output for every middle pass"],
+            ["Middle stack × p", "Blocks 2 through L − 1 with shared weights across passes."],
+            ["Last block", "Read the final state at b"],
+            ["Tied classifier", "Dot that state with every normalized row of E"],
+            ["Predicted quotient", "Take the highest-logit token"],
+          ])/>
+      </div>
+      <section class="milli-v1-settings" aria-labelledby="milli-v1-settings-heading">
+        <h3 id="milli-v1-settings-heading">Model hyperparameters for division</h3>
+        <dl>
+          <for|[name, value]| of=divisionHyperparameters>
+            <div>
+              <dt>${name}</dt>
+              <dd>${value}</dd>
+            </div>
+          </for>
+        </dl>
+        <p class="milli-note">For L ≥ 2, a forward pass applies 2 + p × (L − 2) blocks.</p>
+      </section>
+    </div>
+    <BlockGraph/>
+    <p class="milli-note">γ = 1/√(2L), where L is the number of stored blocks.</p>
+  </figure>
+</define>
+
+<if=input.view === "CapriMilliDivisionGraph">
+  <CapriMilliDivisionGraph/>
+</if>
+<if=input.view === "CapriMilliGraph">
+  <CapriMilliGraph/>
+</if>

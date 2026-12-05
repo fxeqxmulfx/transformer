@@ -1,0 +1,17 @@
+import { send } from "../browser.ts";
+import source from "../division-proof.ts?raw"
+
+static const code = `${source.replace(/^export /, "").trimEnd()}\n\nconsole.log(checkDivision97());`
+
+<store-slice/result select=(state => state.divisionProofResult)/>
+<div class="analysis-figure division-proof">
+  <pre tabindex=0 aria-label="JavaScript check">
+    <code>${code}</code>
+  </pre>
+  <div class="analysis-controls">
+    <button type="button" onClick=(() => send({ type: "run-division-proof" }))>
+      Run JavaScript
+    </button>
+    <output aria-live="polite">${result}</output>
+  </div>
+</div>

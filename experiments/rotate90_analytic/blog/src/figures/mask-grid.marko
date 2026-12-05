@@ -1,0 +1,266 @@
+import { maskForLayout } from "../core.ts";
+import { afterResidualGain, capriNormMask, combinedInputNorm, downOutputNorm, embeddingNormBits, ffnInputNorm, finalStateNorm, heldOutCount, logitsNorm, noResidualGain, postAdditionNorm, postReluNorm, preReluNorm, reportedSeeds, skipNorm, sweepCap, sweepDepths } from "../mask-settings.ts";
+import { maskResult } from "../mask-results.ts";
+import type { SweepDepth } from "../mask-settings.ts";
+import { send } from "../browser.ts";
+import { width, classCount, format, blockLayouts, stackNorms } from "./mask-grid.ts"
+
+<define/Operation|{ content, dimensions }: { content: Marko.Body; dimensions: string }|>
+  <div class="mask-node mask-operation">
+    <span>
+      <${content}/>
+    </span>
+    <small class="mask-dimensions">${dimensions}</small>
+  </div>
+</define>
+
+<define/GraphPair|{ split = false, content }: { split?: boolean; content: Marko.Body }|>
+  <div class=(split ? "mask-fork mask-fork-split" : "mask-fork")>
+    <${content}/>
+  </div>
+</define>
+
+<define/GraphMaskId|{ bits }: { bits: number }|>
+  <span class="mask-graph-id" aria-hidden="true">
+    Mask ID
+    <strong>${bits}</strong>
+  </span>
+</define>
+
+<define/ModelGraph|{ bits, depth }: {
+  bits: number;
+  depth: SweepDepth;
+
+}|>
+  <const/scaleLabelId="mask-residual-scale"/>
+  <const/channels=(`${width} channels`)/>
+  <const/projection=(`${width} → ${width}`)/>
+  <const/unitGain=(Boolean(bits & noResidualGain))/>
+  <define/norm|{ bit, label, switchedBits = bit }: { bit: number; label: string; switchedBits?: number }|>
+    <button class="mask-node mask-norm" type="button" aria-pressed=(Boolean(bits & bit) ? "true" : "false") aria-description=(switchedBits === embeddingNormBits ? "Toggles RMSNorm for all three embedding reads." : undefined) onClick=(() => send({ type: "toggle-mask-bit", bits: switchedBits }))>
+      <span>
+        RMSNorm
+        <small>${label}</small>
+      </span>
+      <span class="mask-node-control">
+        <code>${bit}</code>
+        <i aria-hidden="true"/>
+      </span>
+      <if=([combinedInputNorm, postReluNorm, downOutputNorm, postAdditionNorm].includes(bit))>
+        <GraphMaskId bits=bits/>
+      </if>
+    </button>
+  </define>
+  <div class="mask-graph" role="group" aria-label="Model data flow">
+    <section class="mask-stage" aria-label="Model input">
+      <div class="mask-stage-head">
+        <h3>Model input</h3>
+        <GraphMaskId bits=bits/>
+      </div>
+      <GraphPair>
+        <div class="mask-lane">
+          <Operation dimensions=channels>
+            Numerator E[a]
+          </Operation>
+          <${norm} bit=(1) label="Numerator embedding" switchedBits=embeddingNormBits/>
+        </div>
+        <div class="mask-lane">
+          <Operation dimensions=channels>
+            Denominator E[b]
+          </Operation>
+          <${norm} bit=(2) label="Denominator embedding" switchedBits=embeddingNormBits/>
+          <Operation dimensions=channels>
+            Rotate by J
+          </Operation>
+        </div>
+      </GraphPair>
+      <div class="mask-chain">
+        <Operation dimensions=channels>
+          Add operands
+        </Operation>
+        <${norm} bit=combinedInputNorm label="Combined input"/>
+      </div>
+    </section>
+    <section class="mask-stage" aria-label=(`Sequence of ${depth} residual blocks`)>
+      <div class="mask-stage-head">
+        <h3>Residual block</h3>
+        <div class="mask-choices" role="group" aria-label="Depth in layers">
+          <span aria-hidden="true">×</span>
+          <for|layers| of=sweepDepths>
+            <button type="button" aria-pressed=(depth === layers ? "true" : "false") onClick=(() => send({ type: "set-mask-depth", depth: layers }))>
+              ${layers}
+            </button>
+          </for>
+        </div>
+      </div>
+      <GraphPair split>
+        <div class="mask-lane">
+          <${norm} bit=ffnInputNorm label="FFN input"/>
+          <Operation dimensions=projection>
+            Up projection
+          </Operation>
+          <${norm} bit=preReluNorm label="Before ReLU"/>
+          <Operation dimensions=channels>
+            ReLU
+          </Operation>
+          <${norm} bit=postReluNorm label="After ReLU"/>
+          <Operation dimensions=projection>
+            Down projection
+          </Operation>
+          <${norm} bit=downOutputNorm label="After Down, before scaling"/>
+          <button class="mask-node mask-norm mask-gain" type="button" aria-labelledby=scaleLabelId aria-pressed=(!unitGain ? "true" : "false") onClick=(() => send({ type: "toggle-mask-bit", bits: noResidualGain }))>
+            <span>
+              <span id=scaleLabelId>Scale by 1/√(2 × ${depth})</span>
+              <small class="mask-dimensions">${channels}</small>
+            </span>
+            <span class="mask-node-control">
+              <code>${noResidualGain} ${unitGain ? "on" : "off"}</code>
+              <i aria-hidden="true"/>
+            </span>
+            <GraphMaskId bits=bits/>
+          </button>
+          <${norm} bit=afterResidualGain label="After residual scaling"/>
+        </div>
+        <div class="mask-lane">
+          <${norm} bit=skipNorm label=(`Skip before addition · ${width}`)/>
+          <GraphMaskId bits=bits/>
+        </div>
+      </GraphPair>
+      <div class="mask-chain">
+        <Operation dimensions=channels>
+          Residual addition
+        </Operation>
+        <${norm} bit=postAdditionNorm label="After residual addition"/>
+      </div>
+    </section>
+    <section class="mask-stage" aria-label="Readout">
+      <div class="mask-stage-head">
+        <h3>Readout</h3>
+      </div>
+      <GraphPair>
+        <div class="mask-lane">
+          <Operation dimensions=channels>
+            Final state
+          </Operation>
+          <${norm} bit=finalStateNorm label="Final hidden state"/>
+        </div>
+        <div class="mask-lane">
+          <Operation dimensions=(`${classCount} × ${width}`)>
+            Class embeddings E[q]
+          </Operation>
+          <${norm} bit=(128) label="Class embeddings" switchedBits=embeddingNormBits/>
+        </div>
+      </GraphPair>
+      <div class="mask-chain">
+        <GraphMaskId bits=bits/>
+        <Operation dimensions=(`${classCount} logits`)>
+          Dot product
+        </Operation>
+        <${norm} bit=logitsNorm label="Logits"/>
+        <Operation dimensions=(`One class, 0–${classCount - 1}`)>
+          Argmax
+        </Operation>
+      </div>
+    </section>
+  </div>
+</define>
+
+<define/NormPresets|{ bits }: { bits: number }|>
+  <table class="mask-presets">
+    <caption>
+      <span>RMSNorm presets</span>
+      <div class="mask-preset-controls">
+        <button type="button" aria-pressed=((bits & embeddingNormBits) === embeddingNormBits ? "true" : "false") aria-description="Toggles RMSNorm for the numerator, denominator, and class embedding rows." onClick=(() => send({ type: "toggle-mask-bit", bits: embeddingNormBits }))>
+          Normalize E
+        </button>
+        <button type="button" aria-pressed=(!(bits & noResidualGain) ? "true" : "false") aria-description="Toggles the depth-dependent residual gain." onClick=(() => send({ type: "toggle-mask-bit", bits: noResidualGain }))>
+          Scale
+        </button>
+      </div>
+    </caption>
+    <thead>
+      <tr>
+        <th scope="col">Layout</th>
+        <for|stack| of=stackNorms>
+          <th scope="col">${stack.name}</th>
+        </for>
+      </tr>
+    </thead>
+    <tbody>
+      <for|layout| of=blockLayouts>
+        <tr>
+          <th scope="row">${layout.name}</th>
+          <for|stack| of=stackNorms>
+            <const/layoutBits=(layout.bits | stack.bits)/>
+            <const/preset=(maskForLayout(bits, layoutBits))/>
+            <td>
+              <button type="button" aria-label=(`${layout.name} ${stack.name}, mask ${preset}`) aria-pressed=(bits === preset ? "true" : "false") onClick=(() => send({ type: "select-mask-layout", layout: layoutBits }))>
+                ${preset}
+              </button>
+            </td>
+          </for>
+        </tr>
+      </for>
+    </tbody>
+  </table>
+</define>
+
+<define/MaskResults|{ depth, mask }: { depth: SweepDepth; mask: number }|>
+  <div class="mask-results" aria-live="polite" aria-atomic="true">
+    <h3>Updates to 100%</h3>
+    <ul>
+      <for|seed| of=reportedSeeds>
+        <const/result=(maskResult(depth, seed, mask))/>
+        <const/firstPerfect=(result?.firstPerfect)/>
+        <li>
+          <span>Seed ${seed}</span>
+          <strong>${result ? firstPerfect === undefined ? "inf" : format.format(firstPerfect) : "—"}</strong>
+          <if=result>
+            <small>
+              Peak ${format.format(result.peakCorrect)}/${format.format(heldOutCount)}
+              <br/>
+              Cap ${format.format(sweepCap)}
+              <if=(result.nonfiniteAt !== undefined)>
+                <br/>
+                Nonfinite at ${format.format(result.nonfiniteAt)}
+              </if>
+            </small>
+          </if>
+          <else>
+            <small>No recorded run</small>
+          </else>
+        </li>
+      </for>
+    </ul>
+    <p>
+      <code>inf</code>
+       means the run ended without a perfect score.
+    </p>
+  </div>
+</define>
+
+<store-slice/{ bits, depth } select=(state => state.maskGrid)/>
+<const/weights=(2 * width * width)/>
+<div class="mask-grid" role="region" aria-label="Projected normalization grid">
+  <div class="mask-selection">
+    <output class="mask-id">
+      <span>Mask ID</span>
+      <strong>${bits}</strong>
+      <small>
+        Capri-Micro · ${depth} layers · ReLU
+        <br/>
+        FFN ${width} (×1) · ${format.format(weights)} weights per layer
+        <if=(Boolean(bits & noResidualGain))>
+          <br/>
+          Residual scaling off
+        </if>
+      </small>
+    </output>
+    <button class="mask-capri-norm" type="button" aria-label=(`Capri-Norm, mask ${capriNormMask}`) aria-pressed=(bits === capriNormMask ? "true" : "false") onClick=(() => send({ type: "reset-mask" }))>
+      Capri-Norm
+    </button>
+    <NormPresets bits=bits/>
+    <MaskResults depth=depth mask=bits/>
+  </div>
+  <ModelGraph bits=bits depth=depth/>
+</div>

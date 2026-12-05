@@ -69,7 +69,7 @@ export const capriMilliSilu: Article = {
       ],
       relatedArticle: "capri-milli-attention-ablations",
       sources: [
-        { label: "Part 2 and attention mask 12290", href: "#/notes/capri-milli-attention-normalization-order" },
+        { label: "Part 2 and attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" },
         { label: "Experiment protocol and reproduction commands", href: protocol },
       ],
     },

@@ -1,3 +1,6 @@
 /node_modules/
 /dist/
 /public/milli-division-results.json
+/.marko-run/
+/.marko/
+/tsconfig.tsbuildinfo

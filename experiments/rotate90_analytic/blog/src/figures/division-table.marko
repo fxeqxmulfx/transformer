@@ -1,0 +1,136 @@
+import { send } from "../browser.ts";
+import { numerators, denominators, quotient, windowAround, rowTicks, columnTicks, traces } from "./division-table.ts"
+
+export interface Input { view: "DivisionTable" | "DivisionTrace" }
+
+<define/DivisionTable>
+  <store-slice/{ numerator: a, denominator: b } select=(state => state.division)/>
+  <const/q=(quotient(a, b))/>
+  <const/rows=(windowAround(numerators, a))/>
+  <const/columns=(windowAround(denominators, b))/>
+  <div class="division-demo">
+    <div class="division-controls">
+      <label>
+        Numerator a
+        <select value=a valueChange=((value) => send({
+            type: "set-division", operands: { numerator: Number(value) },
+          }))>
+          <for|value| of=numerators>
+            <option value=value>${value}</option>
+          </for>
+        </select>
+      </label>
+      <label>
+        Denominator b
+        <select value=b valueChange=((value) => send({
+            type: "set-division", operands: { denominator: Number(value) },
+          }))>
+          <for|value| of=denominators>
+            <option value=value>${value}</option>
+          </for>
+        </select>
+      </label>
+      <output class="division-equation">
+        <span>
+          ${a} / ${b} mod 97 =
+          <strong>${q}</strong>
+        </span>
+        <small>${b} × ${q} = ${b * q} ≡ ${a} (mod 97)</small>
+      </output>
+    </div>
+    <table class="division-table">
+      <caption>Numerators down the rows, denominators across the columns</caption>
+      <thead>
+        <tr>
+          <th scope="col">a / b</th>
+          <for|col| of=columns>
+            <th scope="col" data-axis-selected=String(col === b)>${col}</th>
+          </for>
+        </tr>
+      </thead>
+      <tbody>
+        <for|row| of=rows>
+          <tr>
+            <th scope="row" data-axis-selected=String(row === a)>${row}</th>
+            <for|col| of=columns>
+              <td data-axis-selected=String(row === a || col === b)>
+                <button type="button" aria-label=(`${row} divided by ${col} equals ${quotient(row, col)} modulo 97`) aria-pressed=(row === a && col === b ? "true" : "false") onClick=(() => send({ type: "set-division", operands: { numerator: row, denominator: col } }))>
+                  ${quotient(row, col)}
+                </button>
+              </td>
+            </for>
+          </tr>
+        </for>
+      </tbody>
+    </table>
+  </div>
+</define>
+
+<define/DivisionTrace>
+  <store-slice/b select=(state => state.divisionTraceColumn)/>
+  <figure class="analysis-figure division-trace">
+    <figcaption>Where 49 and 1 appear</figcaption>
+    <ul class="division-trace-key" aria-label="Plot key">
+      <for|{ q }| of=traces>
+        <li>
+          <span class="division-trace-point" data-quotient=q aria-hidden="true"/>
+          Quotient ${q}
+        </li>
+      </for>
+    </ul>
+    <div class="division-trace-plot" aria-hidden="true">
+      <span class="division-trace-row-axis">Row a</span>
+      <div class="division-trace-grid">
+        <for|a| of=rowTicks>
+          <span class="division-trace-row" style=({ "grid-row": a + 1 })>
+            <span>${a}</span>
+          </span>
+        </for>
+        <for|column| of=columnTicks>
+          <span class="division-trace-column" style=({ "grid-column": column })>
+            <span>${column}</span>
+          </span>
+        </for>
+        <span class="division-trace-selected-column" style=({ "grid-column": b })/>
+        <for|{ q, rows }| of=traces>
+          <for|a, index| of=rows>
+            <span class="division-trace-point" data-quotient=q style=({ "grid-column": index + 1, "grid-row": a + 1 })/>
+          </for>
+        </for>
+      </div>
+      <span class="division-trace-column-axis">Column b · selected ${b}</span>
+    </div>
+    <div class="analysis-controls division-trace-controls">
+      <label>
+        Inspect column b
+        <select value=b valueChange=((value) => send({
+            type: "set-division-trace-column", column: Number(value),
+          }))>
+          <for|column| of=denominators>
+            <option value=column>${column}</option>
+          </for>
+        </select>
+      </label>
+      <output aria-live="polite" aria-atomic="true" class="division-trace-readout">
+        <for|{ q, rows }| of=traces>
+          <const/a=(rows[b - 1])/>
+          <span>
+            <span>
+              <strong>Quotient ${q}</strong>
+               · Row ${a}
+            </span>
+            ${" "}
+            <span>${a} ≡ ${b} × ${q} (mod 97)</span>
+          </span>
+        </for>
+      </output>
+    </div>
+  </figure>
+</define>
+
+<if=input.view === "DivisionTable">
+  <DivisionTable/>
+</if>
+<if=input.view === "DivisionTrace">
+  <DivisionTrace/>
+</if>

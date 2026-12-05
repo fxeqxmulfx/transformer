@@ -54,7 +54,7 @@ jobs:
       - run: npm run build
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: experiments/rotate90_analytic/blog/dist
+          path: experiments/rotate90_analytic/blog/dist/public
 
   deploy:
     needs: build
