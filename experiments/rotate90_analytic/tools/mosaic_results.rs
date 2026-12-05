@@ -10,6 +10,7 @@ struct Run {
     full: Option<usize>,
     last: usize,
     seconds: f64,
+    curve: Vec<usize>,
 }
 type Seeds = BTreeMap<u32, Run>;
 
@@ -60,7 +61,8 @@ fn read(file: &Path) -> BTreeMap<String, Seeds> {
                 Run {
                     full,
                     last,
-                    seconds
+                    seconds,
+                    curve,
                 }
             )
             .is_none(),
@@ -249,12 +251,132 @@ fn cross(confirmation: &Path, crossed: &Path) {
     }
 }
 
+/// Compare the common pre-decay trajectory across independently restarted budgets.
+fn check_prefix(
+    long: &Seeds,
+    short_file: &Path,
+    trial: &str,
+    end: usize,
+    seeds: std::ops::Range<u32>,
+) {
+    let mut trials = read(short_file);
+    assert_eq!(trials.len(), 1);
+    let short = trials.remove(trial).expect("wrong comparison schedule");
+    assert!(short.keys().copied().eq(seeds));
+    for (seed, run) in short {
+        assert!(
+            long[&seed]
+                .curve
+                .iter()
+                .take(end + 1)
+                .eq(run.curve.iter().take(end + 1)),
+            "{} seed {seed} diverged before epoch {end}",
+            short_file.display()
+        );
+    }
+}
+
+fn thousand(parent: &Path, check_prefixes: bool) {
+    const FORMATS: [&str; 3] = ["capri-nvfp4", "capri-mxfp4", "capri-int4"];
+    let trial = "wsd:20:500,1000,0.035,0.03,0.03,0.9,0.98,1e-8";
+    let long_trial = "wsd:20:500,400,0.035,0.03,0.03,0.9,0.98,1e-8";
+    let mut names: Vec<String> = ["mosaic", "quartet-mixed", "nvidia", "four-over-six-nvidia"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    for suffix in ["", "-identity", "-all-weights", "-identity-all-weights"] {
+        names.extend(FORMATS.map(|name| format!("{name}{suffix}")));
+    }
+    let mut arms = BTreeMap::new();
+    for name in &names {
+        let file = format!("{PREFIX}{name}-full.csv");
+        let mut trials = read(&parent.join("1000").join(&file));
+        assert_eq!(trials.len(), 1);
+        let rows = trials.remove(trial).expect("wrong 1000-epoch schedule");
+        assert!(rows.keys().copied().eq(65000..65032));
+        if check_prefixes && name.starts_with("capri-") && !name.contains("-identity") {
+            check_prefix(&rows, &parent.join(&file), COMMON, 150, 65000..65032);
+            if name.ends_with("-all-weights") {
+                check_prefix(
+                    &rows,
+                    &parent.join("long").join(&file),
+                    long_trial,
+                    350,
+                    65000..65009,
+                );
+            }
+        }
+        arms.insert(name.as_str(), rows);
+    }
+    // A tie on either measure is dominated only if the other one improves strictly.
+    let measurements: BTreeMap<_, _> = arms
+        .iter()
+        .map(|(&name, rows)| {
+            let solves = rows.values().filter(|r| r.full.is_some()).count();
+            let seconds = rows.values().map(|r| r.seconds).sum::<f64>() / rows.len() as f64;
+            (name, (solves, seconds))
+        })
+        .collect();
+    println!(
+        "recipe,by200,by400,by950,by1000,mean_capped_epochs,mean_seconds,control_only,recipe_only,paired_p,final_heldout_accuracy,coverage_frontier,control_fewer_epochs,recipe_fewer_epochs"
+    );
+    for name in names.iter().map(String::as_str) {
+        let rows = &arms[name];
+        let control = if name.ends_with("-all-weights") {
+            "capri-nvfp4-all-weights"
+        } else {
+            "capri-nvfp4"
+        };
+        let reference = &arms[control];
+        let only = |a: &Seeds, b: &Seeds| {
+            a.iter()
+                .filter(|(s, r)| r.full.is_some() && b[s].full.is_none())
+                .count()
+        };
+        let (left, right) = (only(reference, rows), only(rows, reference));
+        let by = |t| {
+            rows.values()
+                .filter(|r| r.full.is_some_and(|e| e <= t))
+                .count()
+        };
+        let n = rows.len() as f64;
+        let epochs = rows.values().map(|r| r.last).sum::<usize>() as f64 / n;
+        let fewer_epochs =
+            |a: &Seeds, b: &Seeds| a.iter().filter(|(s, r)| r.last < b[s].last).count();
+        let (solves, seconds) = measurements[name];
+        let heldout = rows.values().map(|r| r.curve[r.last]).sum::<usize>() as f64 / (n * 4656.0);
+        let all_weights = name.ends_with("-all-weights");
+        let frontier = !measurements.iter().any(|(other, &(count, time))| {
+            other.ends_with("-all-weights") == all_weights
+                && count >= solves
+                && time <= seconds
+                && (count > solves || time < seconds)
+        });
+        println!(
+            "{name},{},{},{},{},{epochs:.2},{seconds:.4},{left},{right},{:.6},{heldout:.8},{frontier},{},{}",
+            by(200),
+            by(400),
+            by(950),
+            by(1000),
+            exact_p(left, right),
+            fewer_epochs(reference, rows),
+            fewer_epochs(rows, reference)
+        );
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [mode, file] if mode == "select" => select(Path::new(file)),
         [mode, dir, cohort] if mode == "summary" => summary(Path::new(dir), cohort),
         [mode, confirm, extra] if mode == "cross" => cross(Path::new(confirm), Path::new(extra)),
-        _ => panic!("use select CSV, summary DIRECTORY COHORT, or cross CONFIRM_DIR CROSS_DIR"),
+        [mode, parent] if mode == "thousand" => thousand(Path::new(parent), false),
+        [mode, parent, flag] if mode == "thousand" && flag == "--check-prefixes" => {
+            thousand(Path::new(parent), true)
+        }
+        _ => panic!(
+            "use select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
+        ),
     }
 }

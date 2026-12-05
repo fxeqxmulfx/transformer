@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -180,7 +180,6 @@ micro_recipe() {
     local flags=("--recipe=$name")
     case "$name" in
         eden-46) flags=(--backward=eden --forward46) ;;
-        capri-nvfp4) flags=(--recipe=capri-nvfp4 --backward-rotation=rht) ;;
         capri-nvfp4-identity) flags=(--recipe=capri-nvfp4 --backward-rotation=identity) ;;
     esac
     "$bin" capri-micro-v1-silu 32 4 64 "$@" --narrow --full-table "${flags[@]}"
@@ -274,6 +273,27 @@ four_bit_ports() {
     done
 }
 
+four_bit_1000() {
+    local formats=(capri-nvfp4 capri-mxfp4 capri-int4)
+    local comparisons=(mosaic quartet-mixed nvidia four-over-six-nvidia)
+    local trial="wsd:20:500,1000,0.035,0.03,0.03,$adam"
+    local seed slot arm name
+    for ((seed=65000; seed<65032; seed++)); do
+        for ((slot=0; slot<16; slot++)); do
+            arm=$(((seed-65000+slot)%16))
+            local flags=()
+            if ((arm<12)); then
+                name=${formats[arm%3]}
+                if ((arm>=6)); then flags+=(--backward-rotation=identity); fi
+                if (((arm/3)%2)); then flags+=(--four-bit-coverage=all-weights); fi
+            else
+                name=${comparisons[arm-12]}
+            fi
+            micro_recipe "$name" "$out" "$seed" "$trial" "${flags[@]}"
+        done
+    done
+}
+
 mosaic_cross() {
     # Complete the two missing rotation-by-rate cells on the confirmation split.
     local seed slot
@@ -305,6 +325,7 @@ case "$mode" in
     historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
     capri_coverage_long) capri_coverage ;;
     four_bit_ports|four_bit_ports_long) four_bit_ports ;;
+    four_bit_1000) four_bit_1000 ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

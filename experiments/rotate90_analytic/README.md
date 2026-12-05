@@ -2535,6 +2535,91 @@ runs/capri-fourbit-ports/mosaic-results summary runs/capri-fourbit-ports/long po
 cargo test --release --locked engine::quartet::tests -- --ignored --nocapture --test-threads=1
 ```
 
+#### Four-bit training with a 1,000-epoch budget
+
+Does extending the constant-rate phase from epoch 150 to epoch 950 let
+more seeds reach a perfect division table? On seeds 65000–65031 we restarted all models
+from the same split, initialization and minibatch stream as the 200-epoch
+experiment. We held the architecture (W32/D4/H64, SiLU, 19,488 parameters),
+AdamW, LR 0.035, weight decay 0.03, 20-update warmup and final 500-update
+cosine decay fixed. There are ten updates per epoch. In this schedule the
+decay starts after epoch 950. Each run stops at the first checkpoint that
+solves all 4,656 training and 4,656 held-out equations or at the budget.
+
+Each of the 32 seeds runs 16 configurations in rotating order on one RTX
+5070 Ti. For Capri NVFP4, MXFP4 and symmetric INT4, we crossed shared RHT
+versus identity with mixed precision versus all nine projections and the
+tied input lookup quantized. Mosaic, matched-precision Quartet II, NVIDIA
+v2 and Four Over Six forward with NVIDIA backward use their own rules in
+the seven quantized residual projections and BF16 in the last Down and head.
+All reported seconds measure the decoded GPU trainer including evaluation.
+Epoch counts and elapsed times include unsuccessful runs at the cap.
+
+**487 of 512 runs reached a perfect table.** Every mixed method solved all 32
+seeds before the final decay. The table counts full solves by each epoch of
+the *same 1,000-epoch trajectory*. The 200- and 400-epoch experiments above
+started decaying earlier and have their own endpoints.
+
+| Weight coverage | Method and backward transform | By 200 | By 400 | By 950 | By 1,000 | Mean capped epochs | Mean seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed | Quartet II (matched precision) | 30 | 32 | 32 | 32 | 122.19 | 1.0913 |
+| Mixed | Mosaic | 29 | 32 | 32 | 32 | 136.38 | 1.2241 |
+| Mixed | NVIDIA v2 | 26 | 32 | 32 | 32 | 145.28 | 1.3375 |
+| Mixed | Four Over Six / NVIDIA | 27 | 32 | 32 | 32 | 143.84 | 1.2225 |
+| Mixed | Capri NVFP4 · shared RHT | 30 | 32 | 32 | 32 | 117.38 | 1.0575 |
+| Mixed | Capri NVFP4 · identity | 29 | 32 | 32 | 32 | 128.22 | 1.1472 |
+| Mixed | Capri MXFP4 · shared RHT | 20 | 31 | 32 | 32 | 188.25 | 1.4444 |
+| Mixed | Capri MXFP4 · identity | 20 | 29 | 32 | 32 | 195.88 | 1.5047 |
+| Mixed | Capri INT4 · shared RHT | 15 | 30 | 32 | 32 | 222.75 | 1.7022 |
+| Mixed | Capri INT4 · identity | 15 | 31 | 32 | 32 | 214.62 | 1.6534 |
+| All weights | Capri NVFP4 · shared RHT | 1 | 13 | 29 | 32 | 520.19 | 5.2606 |
+| All weights | Capri NVFP4 · identity | 0 | 13 | 31 | 32 | 465.22 | 4.6409 |
+| All weights | Capri MXFP4 · shared RHT | 0 | 0 | 0 | 29 | 988.41 | 8.3078 |
+| All weights | Capri MXFP4 · identity | 0 | 0 | 0 | 30 | 987.09 | 8.2603 |
+| All weights | Capri INT4 · shared RHT | 0 | 0 | 0 | 24 | 994.66 | 8.3344 |
+| All weights | Capri INT4 · identity | 0 | 0 | 0 | 20 | 994.28 | 8.3331 |
+
+At mixed coverage, shared-RHT Capri NVFP4 had the lowest observed mean
+time, 1.0575 s versus 1.0913 s for matched-precision Quartet II. Their
+mean epochs were 117.38 and 122.19. Capri finished earlier on 17 paired
+seeds and Quartet on 15. A 0.034 s mean gap on this GPU and seed cohort
+provides little basis for a general speed ranking.
+
+With every weight use quantized, Capri NVFP4 still solved 32/32 with
+either backward transform. Identity had the lowest observed mean time at
+this coverage (4.6409 s versus 5.2606 s with RHT). Identity finished in
+fewer epochs on 18 seeds and RHT on 14. These two NVFP4 rows, each within
+its own weight coverage, are the empirical speed–solve frontiers.
+
+For all-weights MXFP4 and INT4, every full solve occurred after epoch 950.
+MXFP4 reached 29/32 with RHT and 30/32 with identity. INT4 reached 24/32
+and 20/32. The INT4 totals hide considerable variation across paired
+seeds: ten solved only with RHT and six only with identity. The eight
+unsolved shared-RHT INT4 runs ended with one to seven held-out errors
+apiece. All 219 common-prefix comparisons passed (192 at the 200-epoch
+budget and 27 at the 400-epoch budget). The late solves motivate an
+earlier-decay experiment at the same budget to distinguish decay timing
+from elapsed training.
+
+The summary checks the seed, optimizer settings, stopping epoch and held-out
+accuracy curve for all 512 trials. The paired columns compare each method
+with shared-RHT Capri NVFP4 at the same coverage. Exact McNemar p-values
+are exploratory and unadjusted for multiple comparisons. The frontier column
+marks methods for which no method at the same coverage achieved at least as
+many full solves in at most the mean elapsed time, with one strict improvement.
+
+```sh
+bash micro-v1-sweep.sh four_bit_1000 runs/capri-fourbit-ports/1000
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/capri-fourbit-ports/mosaic-results
+runs/capri-fourbit-ports/mosaic-results thousand runs/capri-fourbit-ports
+```
+
+With the two shorter port sweeps present, append `--check-prefixes` to the
+last command. It checks every saved accuracy through the first stop or the
+start of decay in the shorter run. This covers six 200-epoch arms through
+epoch 150 on all 32 seeds and three 400-epoch arms through epoch 350 on
+the first nine seeds.
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy
