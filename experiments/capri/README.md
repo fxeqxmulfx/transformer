@@ -425,6 +425,17 @@ reductions whose grids have one to sixteen blocks a case (the frequency,
 position and SSMax gradients, the weight gradients and the projected-norm
 backward), and 22% to the held-out score. The `seconds` column is wall
 time with the batch sharing the GPU.
+The table comes from an ignored test, with the power read beside it:
+
+```bash
+cd experiments/capri
+nvidia-smi --query-gpu=power.draw --format=csv,noheader,nounits -lms 200 > runs/batch.power &
+BENCH_DEPTH=128 BENCH_PLACES=64 BENCH_BLOCKS=10 cargo test --release --locked --offline \
+    -- --ignored --nocapture batch::tests::bench
+kill %1
+```
+
+`BENCH_STREAMS=N` runs N streams of that many places at once.
 
 ```bash
 CORES=0 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-part2-fresh 10000 0.01 1
