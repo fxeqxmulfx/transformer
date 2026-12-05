@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import protocol from "../../../capri/README.md?url&no-inline";
+import microProtocol from "../../README.md?url&no-inline";
 import leanModel from "../../../../src/Transformer/CapriMilli.lean?url&no-inline";
 import leanV1 from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 import leanInit from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
@@ -14,7 +15,7 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-05T07:22:38Z",
+  updatedAt: "2026-12-05T21:03:42Z",
   minutes: 10,
   sections: [
     {
@@ -23,6 +24,7 @@ export const capriMilli: Article = {
         "Work in progress (WIP).",
         "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
         "Capri-Initialization v1 draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
+        "The published Milli division runs used FP32. The mixed-precision recipe proposed for Milli uses BF16 inputs for forward projections and TF32 inputs for their backward matrix products. Both accumulate in FP32. RMSNorm and AdamW also run in FP32, with a separate epsilon for each purpose.",
       ],
       sources: [
         { label: "The SiLU example and division results", href: "../../notes/capri-milli-relu-to-silu/" },
@@ -76,19 +78,47 @@ export const capriMilli: Article = {
         "For a score row s with mean square m, the score passed to SSMax is sᵢ / √(m + 10⁻⁸). The numerator is the raw dot product for visible key i. This is the complete score normalization in v1.",
       ],
       table: {
-        caption: "Epsilon added to the mean square at each RMSNorm site.",
-        headings: ["Site", "Epsilon"],
+        caption: "Where each epsilon enters a Capri-Milli v1 training step.",
+        headings: ["Site", "Epsilon", "FP32 denominator"],
         rows: [
-          ["Projected Q and K, shared per token and head", "2⁻²³"],
-          ["Raw scores over visible keys", "10⁻⁸"],
-          ["Tied embedding rows, attention output, after SiLU and after Down", "10⁻⁵"],
+          ["Projected Q and K, one divisor per token and head", "2⁻²³ ≈ 1.19 × 10⁻⁷", "√(joint mean square of Q and K + ε)"],
+          ["Raw attention scores over visible keys", "10⁻⁸", "√(mean squared score + ε)"],
+          ["Tied embedding rows, projected attention output, SiLU output and Down output", "10⁻⁵", "√(row mean square + ε)"],
+          ["AdamW update of each parameter", "10⁻⁸", "√v̂ + ε, where v̂ is the bias-corrected second moment"],
         ],
       },
       closingParagraphs: [
-        "Lean defines these constants over the real numbers. With round-to-nearest in FP32, 10⁻⁸ is representable, but adding it to a mean square of 1 rounds back to 1. The next FP32 number above 1 is 1 + 2⁻²³. In FP16, the smallest positive subnormal is 2⁻²⁴, so 10⁻⁸ itself rounds to zero. What matters for the denominator is the precision used to accumulate the squares and add epsilon.",
+        "Try the score epsilon at two scales. At mean square zero, adding 10⁻⁸ gives a divisor of about 10⁻⁴. At mean square one, the next FP32 number is 1 + 2⁻²³, so adding 10⁻⁸ rounds back to one. The precision of this addition stays FP32 when a preceding projection uses BF16 or TF32.",
+        "The published SiLU division comparison used a different score convention. Its runner first divided the dot products by √head_width and used 10⁻⁵ on that scaled row. The raw-score row in the table describes the v1 specification.",
       ],
       sources: [
         { label: "The score row and block definitions in Lean", href: leanV1 },
+        { label: "Capri-Milli division and AdamW settings", href: protocol },
+      ],
+    },
+    {
+      title: "Where do BF16, TF32 and FP32 enter a training step?",
+      paragraphs: [
+        "Follow a row through Up. In the mixed-precision recipe, the input and weight entries are rounded to BF16 for the forward product. The products accumulate into an FP32 row, which SiLU and RMSNorm can use directly. During backward, Up multiplies the incoming gradient by the transposed weights to get the input gradient. A second product uses the saved input and the incoming gradient to get the weight gradient. Both products take TF32 inputs and accumulate in FP32.",
+        "The width-16 Capri Micro division experiment tested this split on its FFN and tied classifier. The table gives the proposed extension to Milli, including its attention branch. The Milli division results reported in this article used FP32 for both passes.",
+      ],
+      table: {
+        caption: "Proposed mixed-precision recipe for Milli. Stored parameters, gradients and AdamW moments are FP32.",
+        headings: ["Operation", "Forward", "Backward or update"],
+        rows: [
+          ["Q, K, V, attention output, FFN Up and Down, and the tied classifier", "BF16 inputs, FP32 accumulation and output", "TF32 inputs for the input- and weight-gradient matrix products, FP32 accumulation and output"],
+          ["Attention dot products QKᵀ and weighted sum of values", "FP32 products and sums", "FP32 products and sums"],
+          ["RMSNorm, LeRoPE, SSMax and softmax, SiLU, residual and replay additions", "FP32 arithmetic and reductions", "FP32 derivatives and reductions"],
+          ["Cross-entropy and tied embeddings", "FP32 loss and normalized embedding lookup", "FP32 loss gradient and sum of lookup and classifier contributions to the tied table"],
+          ["AdamW", "FP32 master weights", "FP32 first and second moments, bias correction, weight decay and parameter update"],
+        ],
+      },
+      closingParagraphs: [
+        "The TF32-forward variant changes only the projection row of the table. It feeds TF32 operands to the forward matrix products and still returns FP32 sums. Both forward choices use the same FP32 normalization and optimizer denominators shown above.",
+      ],
+      sources: [
+        { label: "Capri Micro BF16 and TF32 kernels, controls and division results", href: microProtocol },
+        { label: "Capri-Milli FP32 training protocol", href: protocol },
       ],
     },
     {
@@ -142,7 +172,7 @@ export const capriMilli: Article = {
       title: "Which configuration did we test?",
       paragraphs: [
         "The ReLU-to-SiLU test used the dimensions shown above with one middle pass. It used batches of up to 512 examples and ran for up to 1,000 AdamW updates. The rate warmed up for ten updates and then stayed at one of the four tested values, 0.003, 0.005, 0.01 or 0.02.",
-        "The experiment used the division runner's score convention, which divides by the square root of the head width and then applies RMSNorm with epsilon 10⁻⁵. The results below are five experiments on the separate ReLU prototype.",
+        "The results below are five experiments on the separate ReLU prototype.",
       ],
       relatedArticle: "capri-milli-relu-to-silu",
     },
