@@ -425,18 +425,20 @@ impl Model<'_> {
             let (level, input, rows) = (level as u32, input as u32, rows as u32);
             let (incoming, outgoing) = (incoming as u32, outgoing as u32);
             let (accumulate, reset) = (u32::from(level > 0), u32::from(level as usize == last));
+            // The planes of the layers' gradients are tiled, those of the replay's kernels not.
+            let layouts = u32::from(level as usize != last) | accumulate << 1;
             // SAFETY: the map gives every plane of the update and of its reverse pass for `rows`
             // rows, and the weights and gradients of layer `level`, within each case's arena.
             unsafe {
                 if self.silu {
                     fused.reverse::<true>(
-                        each, arena, map, level, input, incoming, outgoing, accumulate, rows,
-                        root_d(), stride,
+                        each, arena, map, level, input, incoming, outgoing, accumulate, layouts,
+                        rows, root_d(), stride,
                     )
                 } else {
                     fused.reverse::<false>(
-                        each, arena, map, level, input, incoming, outgoing, accumulate, rows,
-                        root_d(), stride,
+                        each, arena, map, level, input, incoming, outgoing, accumulate, layouts,
+                        rows, root_d(), stride,
                     )
                 }?;
                 fused.reduce(jobs, arena, map, level, input, reset, rows, root_d(), stride)?;

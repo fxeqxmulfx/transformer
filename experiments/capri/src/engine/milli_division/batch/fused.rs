@@ -155,30 +155,97 @@ pub(super) mod device {
         st.global.f32([address], value);
     }
 
-    /// The `D` floats from float `P` of row `row` of a plane of rows of `W` floats at word
+    /// Where row `row` of a plane of rows of `W` floats at word `plane` begins in the fused
+    /// kernels' tiled layout: 32 rows a tile, and in a tile each four columns of its 32 rows one
+    /// after the other, so that a warp's 16-byte loads of its rows' columns read 512 bytes in a
+    /// run. Column `c` of the row is `32 c - 31 (c % 4)` floats on.
+    fn tile_at<const W: usize>(at: u32, plane: u32, row: u32) {
+        let (tile, lane): (u32, u32);
+        shr.u32(tile, row, 5);
+        and.b32(lane, row, 31);
+        mad.lo.u32(at, tile, 32 * W, plane);
+        mad.lo.u32(at, lane, 4, at);
+    }
+
+    /// The word of column `col` of row `row` of a tiled plane of rows of `W` floats at `plane`.
+    fn cell<const W: usize>(at: u32, plane: u32, row: u32, col: u32) {
+        let (quad, within): (u32, u32);
+        tile_at::<W>(at, plane, row);
+        shr.u32(quad, col, 2);
+        and.b32(within, col, 3);
+        mad.lo.u32(at, quad, 128, at);
+        add.u32(at, at, within);
+    }
+
+    /// The `D` floats from float `P` of row `row` of a tiled plane of rows of `W` floats at word
     /// `plane` of `base`.
     fn get<const W: usize, const P: usize>(v: [f32; D], base: u64, plane: u32, row: u32) {
         let at: u32;
-        mad.lo.u32(at, row, W, plane);
+        tile_at::<W>(at, plane, row);
         let address: u64;
         mad.wide.u32(address, at, 4, base);
         for q in 0..D / 4 {
             ld.global
                 .v4
-                .f32((v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]), [address + 4 * P + 16 * q]);
+                .f32((v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]), [address + 128 * P + 512 * q]);
         }
     }
 
     /// Stores `v` where `get` reads it.
     fn put<const W: usize, const P: usize>(base: u64, plane: u32, row: u32, v: [f32; D]) {
         let at: u32;
-        mad.lo.u32(at, row, W, plane);
+        tile_at::<W>(at, plane, row);
         let address: u64;
         mad.wide.u32(address, at, 4, base);
         for q in 0..D / 4 {
             st.global
                 .v4
-                .f32([address + 4 * P + 16 * q], (v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]));
+                .f32([address + 128 * P + 512 * q], (v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]));
+        }
+    }
+
+    /// Where `get_any` and `put_any` find a row: the address of its first four floats, and the
+    /// bytes from each four to the next.
+    fn row_at(address: u64, step: u64, base: u64, plane: u32, row: u32, tiled: pred) {
+        let (at, other): (u32, u32);
+        tile_at::<D>(at, plane, row);
+        mad.lo.u32(other, row, D, plane);
+        selp.b32(at, at, other, tiled);
+        mad.wide.u32(address, at, 4, base);
+        selp.b64(step, 512, 16, tiled);
+    }
+
+    /// Row `row` of a plane of rows of `D` floats at word `plane`: tiled where `tiled`, else the
+    /// rows one after the other, as the replay's own kernels lay them out.
+    fn get_any(v: [f32; D], base: u64, plane: u32, row: u32, tiled: pred) {
+        let (address, step, at): (u64, u64, u64);
+        row_at(address, step, base, plane, row, tiled);
+        for q in 0..D / 4 {
+            mad.lo.u64(at, step, q, address);
+            ld.global.v4.f32((v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]), [at]);
+        }
+    }
+
+    /// Stores `v` where `get_any` reads it.
+    fn put_any(base: u64, plane: u32, row: u32, v: [f32; D], tiled: pred) {
+        let (address, step, at): (u64, u64, u64);
+        row_at(address, step, base, plane, row, tiled);
+        for q in 0..D / 4 {
+            mad.lo.u64(at, step, q, address);
+            st.global.v4.f32([at], (v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]));
+        }
+    }
+
+    /// Row `row` of a plane of rows of `D` floats one after the other at word `plane`.
+    fn get_rows(v: [f32; D], base: u64, plane: u32, row: u32) {
+        let at: u32;
+        mad.lo.u32(at, row, D, plane);
+        let address: u64;
+        mad.wide.u32(address, at, 4, base);
+        for q in 0..D / 4 {
+            ld.global
+                .v4
+                .f32((v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]), [address + 16 * q]);
         }
     }
 
@@ -863,7 +930,7 @@ pub(super) mod device {
         add.u32(at, at, row);
         word(token, base, at);
         entry::<TABLE>(at, map);
-        get::<D, 0>(x, base, at, token);
+        get_rows(x, base, at, token);
         if OUTPUTS {
             keep::<EMBEDDED, D, 0>(valid, map, base, row, x);
         }
@@ -898,7 +965,13 @@ pub(super) mod device {
         for i in 0..D {
             mul.rn.f32(x[i], x[i], one);
         }
-        keep::<HIDDEN, D, 0>(valid, map, base, row, x);
+        note("`hidden` is the replay's, its rows one after the other");
+        let tiled: pred;
+        setp.ne.u32(tiled, row, row);
+        if valid {
+            entry::<HIDDEN>(at, map);
+            put_any(base, at, row, x, tiled);
+        }
     }
 
     /// The planes of layer `level` that the reverse pass reads, from its input at word `input`
@@ -1026,17 +1099,18 @@ pub(super) mod device {
         put::<W, P>(base, at, row, v);
     }
 
-    /// `v[0]` to `v[15]` from float `P` of row `row` of the `D`-float rows of map entry `I`.
+    /// Stores `v[0]` to `v[15]` from float `P` of row `row` of the tiled `D`-float rows of map
+    /// entry `I`.
     fn save_half<const I: usize, const P: usize>(map: u64, base: u64, row: u32, v: [f32; D]) {
         let at: u32;
         entry::<I>(at, map);
-        mad.lo.u32(at, row, D, at);
+        tile_at::<D>(at, at, row);
         let address: u64;
         mad.wide.u32(address, at, 4, base);
         for q in 0..4 {
             st.global
                 .v4
-                .f32([address + 4 * P + 16 * q], (v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]));
+                .f32([address + 128 * P + 512 * q], (v[4 * q], v[4 * q + 1], v[4 * q + 2], v[4 * q + 3]));
         }
     }
 
@@ -1382,9 +1456,17 @@ pub(super) mod device {
     /// `Model::backward`'s work on layer `level` for each row, after `planes` of the layer:
     /// from the gradient of the layer's output at word `incoming` to that of its input, which
     /// goes to word `outgoing`, added to +0 where `accumulate` is not zero, as `Model::backward`
-    /// adds it to a cleared plane. On the way it stores the planes that `reduce` reads. The
-    /// rows are a multiple of 32, so that a warp's rows are all the update's or none.
+    /// adds it to a cleared plane. Bits 0 and 1 of `layouts` say that the incoming and the
+    /// outgoing planes are tiled; else their rows lie one after the other. On the way it stores
+    /// the planes that `reduce` reads. The rows are a multiple of 32, so that a warp's rows are
+    /// all the update's or none.
+    ///
+    /// Four blocks an SM, as many as the weights in shared memory allow: the kernel waits on
+    /// memory more than it computes, and the warps of a fourth block hide more of that than the
+    /// few registers it spills cost.
     #[instances(false, true)]
+    #[maxntid(128)]
+    #[minnctapersm(4)]
     pub unsafe extern "ptx-kernel" fn reverse<const SILU: bool>(
         arena: *mut f32,
         table: *const u32,
@@ -1393,6 +1475,7 @@ pub(super) mod device {
         incoming: u32,
         outgoing: u32,
         accumulate: u32,
+        layouts: u32,
         rows: u32,
         root_d: f32,
         stride: u32,
@@ -1421,8 +1504,13 @@ pub(super) mod device {
         }
 
         let (a, b, c, d): ([f32; D], [f32; D], [f32; D], [f32; D]);
+        let (tiled_in, tiled_out): (pred, pred);
+        and.b32(at, layouts, 1);
+        setp.ne.u32(tiled_in, at, 0);
+        and.b32(at, layouts, 2);
+        setp.ne.u32(tiled_out, at, 0);
         note("the FFN: its residual gain, the RMSNorm of its write, its down and up projections");
-        get::<D, 0>(a, base, incoming, row);
+        get_any(a, base, incoming, row, tiled_in);
         entry::<DEPTH_GAIN>(at, map);
         scalar(gain, base, at);
         for i in 0..D {
@@ -1436,7 +1524,7 @@ pub(super) mod device {
         activation_back::<SILU>(a, a, b);
         save::<UP_GRADIENT, D, 0>(map, base, row, a);
         product_t::<UP_AT>(b, a, ws);
-        get::<D, 0>(a, base, incoming, row);
+        get_any(a, base, incoming, row, tiled_in);
         for i in 0..D {
             add.rn.f32(b[i], b[i], a[i]);
         }
@@ -1451,7 +1539,7 @@ pub(super) mod device {
             mul.rn.f32(b[i], b[i], one);
             selp.f32(b[i], a[i], b[i], on);
         }
-        put::<D, 0>(base, outgoing, row, b);
+        put_any(base, outgoing, row, b, tiled_out);
         has::<SCALED>(on, flags);
         fetch::<SCALED_WRITE, D, 0>(a, map, base, row);
         rms_back(a, a, b);
@@ -1639,7 +1727,7 @@ pub(super) mod device {
             selp.f32(a[i], z, a[i], on);
         }
         note("the skip: the sum's gradient, through the input norm where the skip reads it");
-        get::<D, 0>(b, base, outgoing, row);
+        get_any(b, base, outgoing, row, tiled_out);
         has::<SKIP>(on, flags);
         rms_back(c, c, b);
         for i in 0..D {
@@ -1652,7 +1740,7 @@ pub(super) mod device {
             add.rn.f32(z, 0.0, a[i]);
             selp.f32(a[i], z, a[i], on);
         }
-        put::<D, 0>(base, outgoing, row, a);
+        put_any(base, outgoing, row, a, tiled_out);
     }
 
     /// Threads of a block of `reduce`, and its jobs for each case: the six 32-by-32 tiles of
@@ -1660,8 +1748,11 @@ pub(super) mod device {
     /// matrices), the SSMax scale's gradient, the frequency gradient and the score scale's.
     pub const REDUCERS: usize = 256;
     pub const JOBS: usize = 9;
-    /// Rows of a chunk of the weight gradients' chains in shared memory.
+    /// Rows of a chunk of the weight gradients' chains in shared memory, and the floats from a
+    /// row there to the next: four more than a row's, so that the 16-byte stores of a tile's
+    /// column of rows fall in different banks.
     const CHUNK: usize = 32;
+    const PITCH: usize = D + 4;
 
     /// `acc[2 a + b]`, from +0: the chains over the `rows` rows in order of fused multiply-adds
     /// of `x[row][i0 + a]` and `y[row][j0 + b]`, as `sgemm_tn` adds them; `x` the plane of rows of
@@ -1689,27 +1780,29 @@ pub(super) mod device {
             mov.f32(acc[i], 0.0);
         }
         mov.u32(t, tid.x);
-        shr.u32(r, t, 3);
-        and.b32(c, t, 7);
+        and.b32(r, t, 31);
+        shr.u32(c, t, 5);
         shl.b32(c, c, 2);
         note("where this thread stages its four floats of a chunk, and reads its two of each row");
-        mad.lo.u32(fx, r, 4 * D, xs);
+        mad.lo.u32(fx, r, 4 * PITCH, xs);
         mad.lo.u32(fx, c, 4, fx);
-        mad.lo.u32(fy, r, 4 * D, ys);
+        mad.lo.u32(fy, r, 4 * PITCH, ys);
         mad.lo.u32(fy, c, 4, fy);
         shr.u32(xr, t, 4);
         mad.lo.u32(xr, xr, 8, xs);
         and.b32(yr, t, 15);
         mad.lo.u32(yr, yr, 8, ys);
-        mov.u32(row, r);
+        note("a chunk is a tile: thread `t` loads four floats `t` fours into it, the four
+            columns from `4 (t / 32)` of its row `t % 32`");
+        mov.u32(row, 0);
         label(chunk);
         mad.lo.u32(at, row, D, x);
-        add.u32(at, at, c);
+        mad.lo.u32(at, t, 4, at);
         mad.wide.u32(address, at, 4, base);
         ld.global.v4.f32((vx[0], vx[1], vx[2], vx[3]), [address]);
         mad.lo.u32(at, row, yw, y);
-        add.u32(at, at, yc);
-        add.u32(at, at, c);
+        mad.lo.u32(at, yc, 32, at);
+        mad.lo.u32(at, t, 4, at);
         mad.wide.u32(address, at, 4, base);
         ld.global.v4.f32((vy[0], vy[1], vy[2], vy[3]), [address]);
         for i in 0..4 {
@@ -1719,8 +1812,8 @@ pub(super) mod device {
         st.shared.v4.f32([fy], (vy[0], vy[1], vy[2], vy[3]));
         bar.sync(0);
         for s in 0..CHUNK {
-            ld.shared.v2.f32((fa[0], fa[1]), [xr + 4 * D * s]);
-            ld.shared.v2.f32((fb[0], fb[1]), [yr + 4 * D * s]);
+            ld.shared.v2.f32((fa[0], fa[1]), [xr + 4 * PITCH * s]);
+            ld.shared.v2.f32((fb[0], fb[1]), [yr + 4 * PITCH * s]);
             for a in 0..2 {
                 for b in 0..2 {
                     fma.rn.f32(acc[2 * a + b], fa[a], fb[b], acc[2 * a + b]);
@@ -1750,7 +1843,7 @@ pub(super) mod device {
         root_d: f32,
         stride: u32,
     ) {
-        let tiles: shared<[f32; 2 * CHUNK * D], 16>;
+        let tiles: shared<[f32; 2 * CHUNK * PITCH], 16>;
         let (base, map, address): (u64, u64, u64);
         let (flags, job, at, layer, shift, scale, x, y, yw, yc, w, xs, ys, t, lane, i0, j0): (
             u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32,
@@ -1805,17 +1898,15 @@ pub(super) mod device {
         let (g8, q8): ([f32; 8], [f32; 8]);
         let (gp, qp): (u32, u32);
         entry::<QUERY_GRADIENT>(gp, map);
-        add.u32(gp, gp, lane);
         entry::<ROTATED>(qp, map);
-        add.u32(qp, qp, lane);
         mov.f32(sum, 0.0);
         mov.u32(at, 0);
         label(ssmax_rows);
         for k in 0..8 {
             add.u32(w, at, k);
-            mad.lo.u32(x, w, D, gp);
+            cell::<D>(x, gp, w, lane);
             scalar(g8[k], base, x);
-            mad.lo.u32(x, w, QKV, qp);
+            cell::<QKV>(x, qp, w, lane);
             scalar(q8[k], base, x);
         }
         for k in 0..8 {
@@ -1878,7 +1969,6 @@ pub(super) mod device {
         and.b32(part, lane, 1);
         shr.u32(first, lane, 1);
         entry::<FREQUENCY_TERMS>(fp, map);
-        mad.lo.u32(fp, part, 16, fp);
         entry::<ANGLES>(ap, map);
         and.b32(at, first, 1);
         mad.lo.u32(ap, at, 16, ap);
@@ -1890,8 +1980,8 @@ pub(super) mod device {
             mov.f32(sum, 0.0);
             mov.u32(at, first);
             label(frequency_rows);
-            mad.lo.u32(x, at, D, fp);
-            add.u32(x, x, band);
+            mad.lo.u32(w, part, 16, band);
+            cell::<D>(x, fp, at, w);
             scalar(value, base, x);
             fma.rn.f32(sum, value, angle, sum);
             add.u32(at, at, 16);
@@ -1925,7 +2015,7 @@ pub(super) mod device {
         label(weights);
         note("a 32-by-32 tile of a weight gradient: its plane of inputs and of output gradients");
         mov.u32(xs, tiles);
-        add.u32(ys, xs, 4 * CHUNK * D);
+        add.u32(ys, xs, 4 * CHUNK * PITCH);
         shr.u32(i0, t, 4);
         shl.b32(i0, i0, 1);
         and.b32(j0, t, 15);
@@ -2098,6 +2188,9 @@ pub(super) fn map(
     let aligned: Vec<_> = aligned.into_iter().chain(weights).collect();
     if aligned.iter().any(|&(_, at)| at % 4 != 0) {
         return Err("a buffer of the fused kernels is not 16-byte aligned".into());
+    }
+    if !p.rows.is_multiple_of(32) {
+        return Err("the fused kernels' planes hold whole tiles of 32 rows".into());
     }
     let plane = (PLANE, p.rows * WIDTH);
     for (entry, at) in entries.into_iter().chain(aligned).chain(scales).chain([plane]) {
