@@ -2107,6 +2107,15 @@ seed 11 at epoch 107. The larger rate changed which seeds solved.
 At epoch 195 the LR 0.1 baseline had already decayed to 0.00245.
 The 10,000-epoch late-cooldown run was still at 0.1 then.
 
+With the 1,000-epoch cosine starting immediately after warmup, the
+following counts give full solves at any epoch and at the final epoch
+for the same six seeds and TF32 projections in both directions.
+
+| AdamW epsilon | LR 0.05, ever / final | LR 0.1, ever / final | LR 0.2, ever / final |
+| ---: | ---: | ---: | ---: |
+| 1e-8 | 4 / 3 | 5 / 2 | 2 / 0 |
+| 1e-5 | 3 / 2 | 2 / 0 | 3 / 0 |
+
 #### Choosing RMSNorm epsilon at W16
 
 For a row with mean square `s`, RMSNorm divides each coordinate by
@@ -2142,6 +2151,35 @@ for eps in 0 1e-6 1e-5 1e-4; do
         --rms-eps="$eps" --narrow --backward=tf32 --whole --full-table
 done
 ```
+
+All 48 paired runs completed 200 epochs. Each cell gives the number of
+seeds that solved all 9,312 rows at least once, followed by the number
+still perfect at epoch 200. The median counts correct held-out equations
+at epoch 200 out of 4,656. AdamW epsilon was `1e-8` throughout.
+
+| RMSNorm epsilon | BF16 full solves, ever / final | BF16 median held-out | TF32 full solves, ever / final | TF32 median held-out |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 2 / 2 | 4,303 | 0 / 0 | 4,252 |
+| 1e-6 | 2 / 2 | 4,635.5 | 0 / 0 | 3,843.5 |
+| 1e-5 | 2 / 2 | 3,182.5 | 1 / 1 | 4,619 |
+| 1e-4 | 2 / 2 | 3,925 | 2 / 1 | 3,681 |
+
+On BF16 seed 17, epsilon `1e-6` solved at epoch 176 and zero solved at
+180. The two larger values ended with 3,409 and 2,612 held-out answers,
+respectively. At `1e-5` seeds 23 and 71 solved. The matched
+default-epsilon reruns reproduced all recorded epoch counts
+for both forward modes.
+
+The 10,000-epoch cosine on the original BF16 seed 17 gave a different
+ordering. Each positive epsilon solved at least once and fitted every
+training example at epoch 10,000. This long epsilon comparison covers
+one seed.
+
+| RMSNorm epsilon | First perfect held-out epoch | First perfect full table | Final held-out / 4,656 |
+| ---: | ---: | ---: | ---: |
+| 1e-6 | 7,250 | 7,250 | 4,654 |
+| 1e-5 | 676 | 676 | 4,656 |
+| 1e-4 | 2,854 | 3,487 | 4,654 |
 
 #### Reaching eight of nine with repaired Quartet II
 
