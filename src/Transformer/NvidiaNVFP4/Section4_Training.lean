@@ -67,6 +67,35 @@ theorem normal_scale_clips (coin : ℚ) :
   simp only [gradient, hlo, hhi]
   norm_num
 
+/-- Squared reconstruction error on the entries of a forward block, using the
+fixed decode scale and deterministic E2M1 conversion (Appendix B.3). -/
+def blockError (xs : List ℚ) (scale : ℚ) : ℚ :=
+  (xs.map fun x => (weight scale x - x) ^ 2).sum
+
+/-- Forward Four Over Six (Quartet II §4.2) compared to the NVIDIA cap-six
+encoder (Appendix B). For the same block and tensor scale, the smaller-error
+choice can only reduce squared reconstruction error. This statement is about
+one forward operand, before multiplication. -/
+theorem four_over_six_error_le (xs : List ℚ) (four six : ℚ) :
+    blockError xs (if blockError xs four ≤ blockError xs six then four else six) ≤
+      blockError xs six := by
+  split_ifs with h
+  · exact h
+  · exact le_rfl
+
+/-- Strict forward example for Quartet II §4.2 versus NVFP4 Appendix B.
+At tensor peak 2688 the global decode scale is one. The 16-entry block has
+peak four, so the cap-four and cap-six ideal E4M3 scales are 1 and 2/3. -/
+theorem four_over_six_strict_block :
+    let xs : List ℚ := [4, 3] ++ List.replicate 14 0
+    blockError xs (nearestEven scaleValue 127 1) = 0 ∧
+      blockError xs (decodeScale 2688 4) = 5/64 := by
+  have h₄ : nearestEven scaleValue 127 1 = 1 := by decide +kernel
+  have h₆ : decodeScale 2688 4 = 11/16 := by decide +kernel
+  dsimp only
+  rw [h₄, h₆]
+  decide +kernel
+
 /-- Exact two-neighbour mean used in §4.4 when the input lies between two
 distinct decoded endpoints. -/
 theorem bracket_mean (lo x hi : ℚ) (h₁ : lo ≤ x) (h₂ : x ≤ hi) (h : lo < hi) :
