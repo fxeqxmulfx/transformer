@@ -40,6 +40,7 @@ public import Transformer.NvidiaNVFP4.Section4_Hybrid
 public import Transformer.MosaicNVFP4
 public import Transformer.CapriFourBit
 public import Transformer.CapriFourBit.RoundingCoins
+public import Transformer.CapriFourBit.ThreePlusOne
 public import Transformer.GPTMini
 public import Transformer.GPTMini.Sparsemax
 public import Transformer.Precision
