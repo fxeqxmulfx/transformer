@@ -6,6 +6,12 @@ on:
     paths:
       - '.github/workflows/field-notes.yml'
       - 'experiments/rotate90_analytic/blog/**'
+      - 'experiments/rotate90_analytic/README.md'
+      - 'experiments/capri_centi_image_edit/README.md'
+      - 'src/Transformer/CapriCenti/**'
+      - 'src/Transformer/Capri/Forward.lean'
+      - 'src/Transformer/Capri/Training.lean'
+      - 'src/Transformer/Rotate90/CapriMini/Training.lean'
       - 'experiments/capri/README.md'
       - 'experiments/capri/examples/milli_division_summary.rs'
       - 'experiments/capri/src/engine/milli_division/cpu/reference.rs'
@@ -35,6 +41,12 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /experiments/rotate90_analytic/blog/
+            /experiments/rotate90_analytic/README.md
+            /experiments/capri_centi_image_edit/README.md
+            /src/Transformer/CapriCenti/
+            /src/Transformer/Capri/Forward.lean
+            /src/Transformer/Capri/Training.lean
+            /src/Transformer/Rotate90/CapriMini/Training.lean
             /experiments/capri/README.md
             /experiments/capri/examples/milli_division_summary.rs
             /experiments/capri/src/engine/milli_division/cpu/reference.rs

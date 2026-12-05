@@ -26,6 +26,9 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
     <section class="reader-section">
       <h2>${section.title}</h2>
       <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
+      <if=section.pseudocode>
+        <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
+      </if>
       <const/related=section.relatedArticle && findArticle(section.relatedArticle)/>
       <if=related>
         <p class="article-source"><a href=pageHref(true, {page: "article", id: related.id})>${related.title}</a></p>

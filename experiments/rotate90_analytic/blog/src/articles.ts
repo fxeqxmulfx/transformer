@@ -1,3 +1,4 @@
+import { capriCenti } from "./capri-centi.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
 import { capriMilli } from "./capri-milli.ts";
@@ -26,6 +27,7 @@ export interface Article {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly string[];
+    readonly pseudocode?: string;
     readonly closingParagraphs?: readonly string[];
     readonly residualComparison?: ResidualComparisonKind;
     readonly maskGrid?: boolean;
@@ -45,6 +47,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
+  capriCenti,
   capriFourBitTraining,
   capriMilli,
   capriMilliSilu,
