@@ -1990,6 +1990,50 @@ cargo test --release --locked engine::quartet::tests -- --ignored --test-threads
 cargo test --release --locked gpu_projected_ffn_matches_scalar_forward_and_gradients -- --ignored
 ```
 
+#### BF16 forward and TF32 backward on W16/D4/H16 SiLU
+
+Can 3,600 weights still divide modulo 97 when both RMSNorm and AdamW use
+`epsilon = 1e-5`? The dense forward path rounds both inputs to each Up,
+Down and readout product to BF16 and accumulates in FP32. In backward,
+`--backward=tf32` rounds the FP32 operands of the input- and weight-gradient
+products to TF32 and uses native `m16n8k4` Tensor Core instructions with
+FP32 accumulators. `--backward=tf32-ffn` keeps both readout gradients
+in FP32. Both modes keep the residual stream, SiLU, normalization, softmax
+loss, embedding-gradient sums, master weights and AdamW moments in FP32.
+RMSNorm retains its existing FP64 fallback for an overflowing sum of squares.
+
+All runs used an RTX 5070 Ti, seeds 11, 17, 23, 31, 47 and 71, peak LR
+0.1, weight decay 0.01, and AdamW betas 0.9 and 0.98. Each seed trains on
+4,656 equations and is evaluated on the other 4,656 after every epoch.
+A full solve requires both halves to be perfect at the same epoch.
+
+| Schedule | AdamW epsilon | Backward products | Full solves | Seed 17 best held-out / 4,656 |
+| --- | ---: | --- | ---: | ---: |
+| 200 epochs, last 500 updates cosine | 1e-8 | FP32 | 1/6, epoch 195 | 4,656 |
+| 200 epochs, last 500 updates cosine | 1e-8 | TF32 FFN / FP32 readout | 0/6 | 4,655 |
+| 200 epochs, last 500 updates cosine | 1e-8 | TF32 | 0/6 | 4,655 |
+| 200 epochs, last 500 updates cosine | 1e-5 | FP32 | 0/6 | 4,494 |
+| 200 epochs, last 500 updates cosine | 1e-5 | TF32 FFN / FP32 readout | 0/6 | 3,600 |
+| 200 epochs, last 500 updates cosine | 1e-5 | TF32 | 0/6 | 3,050 |
+| 1,000 epochs, last 500 updates cosine | 1e-5 | FP32 | 1/6, epoch 994 | 4,656 |
+| 1,000 epochs, last 500 updates cosine | 1e-5 | TF32 FFN / FP32 readout | 0/6 | 3,853 |
+| 1,000 epochs, last 500 updates cosine | 1e-5 | TF32 | 0/6 | 4,098 |
+| 1,000 epochs, cosine after warmup | 1e-5 | TF32 | 1/6, epoch 629 | 4,656 |
+
+The two 1,000-epoch TF32 schedules use the same 20-update warmup. Starting
+the cosine immediately after warmup gave seed 17 a perfect table. Delaying
+it until epoch 950 gave a peak of 4,597 held-out answers across the six
+seeds. These comparisons vary the matrix products and keep the precision
+of the nonlinear operations fixed.
+
+```sh
+cargo build --release --locked
+cargo test --release --locked tf32_mma_rounds_both_factors_and_handles_partial_tiles -- --ignored
+target/release/rotate90-analytic capri-micro-v1-silu 16 4 16 runs/tf32-silu \
+    11,17,23,31,47,71 anneal:20,1000,0.1,0.01,0.01,0.9,0.98,1e-5 \
+    --narrow --backward=tf32 --full-table
+```
+
 #### Reaching eight of nine with repaired Quartet II
 
 Can a repair solve the same seeds as the original MS-EDEN run without

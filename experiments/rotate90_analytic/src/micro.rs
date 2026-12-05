@@ -342,6 +342,13 @@ impl Lab {
                 }
             }
         }
+        if whole && self.full_table {
+            let train_hits = self.gpu.batch_score(train)?.0;
+            println!(
+                "endpoint {} seed {seed} epoch {}: train {train_hits}/{}, heldout {}/{}",
+                trial.fields(), curve.len() - 1, train.len(), curve.last().unwrap(), heldout.len()
+            );
+        }
         Ok(Outcome {
             curve,
             heldout: heldout.len(),

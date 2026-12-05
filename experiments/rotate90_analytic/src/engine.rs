@@ -15,6 +15,7 @@ mod quartet;
 mod quartet_kernels;
 pub(crate) use quartet::{BlockGrid, Coins, Coverage, Rounding};
 mod stack;
+mod tf32;
 use stack::Stack;
 
 pub(crate) use projected::{
@@ -41,6 +42,7 @@ pub struct Engine {
     pub(crate) micro_silu: bool,
     pub(crate) narrow_products: bool,
     quartet: Option<quartet::Quartet>,
+    tf32_backward: Option<tf32::Tf32Backward>,
     arm: Arm,
     ops: ops::kernels::Kernels,
     dense: dense::kernels::Kernels,
@@ -125,6 +127,7 @@ impl Engine {
             micro_silu: false,
             narrow_products: false,
             quartet: None,
+            tf32_backward: None,
             params: cuda.upload(&initial)?,
             gradients: cuda.alloc(initial.len())?,
             moments: cuda.alloc(initial.len())?,
@@ -366,12 +369,21 @@ impl Engine {
         n: usize,
         k: usize,
     ) -> Result<()> {
+        if let Some(tf32) = &self.tf32_backward && slot < tf32.slots {
+            return tf32.multiply(out, a, b, m, n, k);
+        }
         match &self.quartet {
             Some(q) if !q.active(slot) => self.forward_mm(out, a, b, m, n, k),
             Some(q) if q.nvidia_backward() => q.nv_backward(self, wgrad, out, a, b, m, n, k),
             Some(q) => q.multiply(self, slot, wgrad, out, a, b, m, n, k),
             None => self.mm(out, a, b, m, n, k),
         }
+    }
+
+    pub(crate) fn enable_tf32_backward(&mut self, include_readout: bool) -> Result<()> {
+        let slots = 2 * self.arm.depth() + usize::from(include_readout);
+        self.tf32_backward = Some(tf32::Tf32Backward::new(&self.cuda, slots)?);
+        Ok(())
     }
 
     fn narrow_mm<const ROUND: bool>(
