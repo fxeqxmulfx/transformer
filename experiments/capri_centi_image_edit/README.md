@@ -43,6 +43,29 @@ Omit `--limit` to evaluate all 58,646 test images. Training uses the Centi AdamW
 
 The 16-wide check above completed 20 updates on 80 training examples and resumed from its first checkpoint. It recognized 15 of the 100 held-out images, with mean cross-entropy 3.11989 nats. A separate FP32 check compared every parameter gradient from chunked tile replay with direct autograd. Recognition quality for the full 512-wide profile remains unmeasured.
 
+### Width 128, eight layers, one pass
+
+This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local encoder and each regional readout visits all eight layers once. Epoch-mode training splits the six training partitions 80/20 by writer. The official HSF 4 test set is reserved for a separate final evaluation. Run the following from the experiment directory.
+
+```bash
+./fetch-sd19.sh
+profile=(--width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
+         --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-e10000/model.pt)
+build/centi-edit digit-train "${profile[@]}" --data data/nist-sd19
+```
+
+| Epoch-mode split | Images | Use |
+| --- | ---: | --- |
+| Train | 275,446 | Gradients and AdamW updates |
+| Validation | 68,861 | Accuracy and cross-entropy after each complete epoch |
+| Test (HSF 4) | 58,646 | Explicit `digit-eval` only |
+
+The loader reads writer IDs from the archive's `.mit` manifests. It selects whole writers totaling the nearest integer to 20% of the training pool, using a fixed seed (17) to order writers. Changing the model seed changes the training order while preserving membership. Running the download script on an existing installation extracts the small manifests from the cached ZIP.
+
+Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. On an RTX 5070 Ti, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time.
+
+Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-edit digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.

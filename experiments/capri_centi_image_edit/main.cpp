@@ -90,13 +90,15 @@ struct Alphabet {
 struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
-    bool resume = false;
+    int epochs = 0;
+    bool resume = false, explicitSteps = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate;
 };
 static Options parse(int argc, char **argv) {
     Options o;
+    bool explicitBudget = false;
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
         if (key == "--resume") {
@@ -124,11 +126,15 @@ static Options parse(int argc, char **argv) {
             double peak = std::stod(s, &end);
             require(end == s.size() && std::isfinite(peak) && peak >= 0, "Invalid peak learning rate");
             o.peakRate = peak;
-        } else if (key == "--steps")
+        } else if (key == "--steps") {
             o.steps = number(s);
-        else if (key == "--budget")
+            o.explicitSteps = true;
+        } else if (key == "--epochs")
+            o.epochs = number(s);
+        else if (key == "--budget") {
             o.budget = number(s);
-        else if (key == "--batch")
+            explicitBudget = true;
+        } else if (key == "--batch")
             o.batch = number(s);
         else if (key == "--seed")
             o.seed = number(s);
@@ -150,6 +156,9 @@ static Options parse(int argc, char **argv) {
             throw std::runtime_error("Unknown option: " + key);
     }
     o.cfg.validate();
+    require(!o.epochs || std::string_view(argv[1]).starts_with("digit-"),
+            "--epochs requires a digit operation");
+    require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
     return o;
 }
 static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
@@ -169,10 +178,10 @@ struct AdamWProfile {
     static constexpr double beta1 = 0.9;
     double peak = 0.001;
 
-    double rate(int budget, int k) const {
-        int warm = std::max(1, budget * warmupPercent / 100);
-        int cooldown = budget * cooldownPercent / 100;
-        int start = budget - cooldown;
+    double rate(int64_t budget, int64_t k) const {
+        int64_t warm = std::max<int64_t>(1, budget * warmupPercent / 100);
+        int64_t cooldown = budget * cooldownPercent / 100;
+        int64_t start = budget - cooldown;
         if (cooldown > 0 && k > start)
             return peak / 2 * (1 + std::cos(std::acos(-1.) * (std::min(k, budget) - start) / cooldown));
         return peak * std::min(1., double(k) / warm);
@@ -184,14 +193,14 @@ constexpr AdamWProfile pilotProfile{1, 2, 20, 0.95, 0.0001};
 struct Adam {
     AdamWProfile profile = centiProfile;
     std::vector<Tensor> m, v;
-    int k = 0;
+    int64_t k = 0, epochSize = 0;
     explicit Adam(EditModel &model) {
         for (auto &p : model.parameters()) {
             m.push_back(torch::zeros_like(p));
             v.push_back(torch::zeros_like(p));
         }
     }
-    void step(EditModel &model, int budget) {
+    void step(EditModel &model, int64_t budget) {
         torch::NoGradGuard guard;
         auto parameters = model.parameters();
         require(k < budget, "Update budget exhausted");
@@ -225,6 +234,11 @@ static void check_optimizer() {
                 close(centiProfile.rate(1000, 950), .0005) && centiProfile.rate(1000, 1000) == 0 &&
                 close(centiProfile.rate(9, 9), .001),
             "Unexpected Centi WSD phase boundary");
+    constexpr int64_t longBudget = 3443070000LL;
+    require(close(centiProfile.rate(longBudget, longBudget / 100), .001) &&
+                close(centiProfile.rate(longBudget, longBudget * 95 / 100), .0005) &&
+                centiProfile.rate(longBudget, longBudget) == 0,
+            "Unexpected multi-billion-update schedule");
     torch::NoGradGuard guard;
     Config cfg;
     cfg.d = 16;
@@ -251,7 +265,8 @@ static void check_optimizer() {
 static Tensor identity(const Options &o, int width, int height, int task) {
     const auto &c = o.cfg;
     return torch::tensor(std::vector<int64_t>{task, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
-                                              c.mixed, width, height, o.budget, o.batch, o.seed},
+                                              c.mixed, width, height, o.epochs ? o.epochs : o.budget,
+                                              o.batch, o.seed},
                          torch::kLong);
 }
 static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
@@ -264,6 +279,8 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     ar.write("peak_rate", torch::tensor(adam.profile.peak, torch::kFloat64));
     ar.write("alphabet", torch::tensor(a.ordered, torch::kLong));
     ar.write("step", torch::tensor(adam.k, torch::kLong));
+    if (adam.epochSize)
+        ar.write("epoch_size", torch::tensor(adam.epochSize, torch::kLong));
     for (size_t i = 0; i < adam.m.size(); ++i) {
         ar.write("m" + std::to_string(i), adam.m[i]);
         ar.write("v" + std::to_string(i), adam.v[i]);
@@ -304,7 +321,10 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     }
     ar.read("model", weights);
     model.load(weights);
-    adam.k = k.item<int>();
+    adam.k = k.item<int64_t>();
+    Tensor epochSize;
+    if (ar.try_read("epoch_size", epochSize))
+        adam.epochSize = epochSize.item<int64_t>();
     for (size_t i = 0; i < adam.m.size(); ++i) {
         ar.read("m" + std::to_string(i), adam.m[i]);
         ar.read("v" + std::to_string(i), adam.v[i]);
@@ -344,8 +364,30 @@ static std::pair<Tensor, Tensor> digit_batch(const std::vector<DigitExample> &ex
     }
     return {images.to(torch::kCUDA), labels.to(torch::kCUDA)};
 }
+static void evaluate_digits(EditModel &model, const Geometry &g,
+                            const std::vector<DigitExample> &examples, int batch, int limit,
+                            std::string_view split) {
+    torch::NoGradGuard guard;
+    int count = examples.size();
+    if (limit)
+        count = std::min(count, limit);
+    double total = 0;
+    int correct = 0;
+    for (int first = 0; first < count; first += batch) {
+        int n = std::min(batch, count - first);
+        auto [images, labels] = digit_batch(examples, first, n);
+        auto logits = model.digit_logits(images, g);
+        total += n * torch::nn::functional::cross_entropy(logits, labels).item<double>();
+        correct += logits.argmax(1).eq(labels).sum().item<int>();
+    }
+    require(count > 0 && std::isfinite(total), "Invalid digit evaluation");
+    std::cout << "split=" << split << " examples=" << count << " correct=" << correct
+              << " accuracy=" << double(correct) / count << " mean_loss=" << total / count << std::endl;
+}
 static int run_digits(const std::string &mode, const Options &o) {
     const bool training = mode == "digit-train", predicting = mode == "digit-predict";
+    const bool validating = mode == "digit-validation";
+    require(!validating || o.epochs, "digit-validation requires an epoch-mode checkpoint");
     require(!o.checkpoint.empty(), "Supply --checkpoint");
     require(!o.instruction && o.output.empty(), "Digit recognition returns one character on stdout");
     require(predicting == !o.source.empty(), "Use --source PNG with digit-predict");
@@ -357,7 +399,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
     Geometry g(digitSide, digitSide, o.cfg.tile, torch::kCUDA, 1);
-    auto config = identity(o, g.w, g.h, 2);
+    auto config = identity(o, g.w, g.h, o.epochs ? 3 : 2);
     prepare_checkpoint(o, training, model, adam, config, alphabet);
     if (predicting) {
         torch::NoGradGuard guard;
@@ -367,51 +409,67 @@ static int run_digits(const std::string &mode, const Options &o) {
         std::cout << char('0' + model.digit_logits(image, g).argmax(1).item<int>()) << '\n';
         return 0;
     }
-    auto examples = digit_split(o.data, training, o.seed);
-    std::cout << "geometry=128x128 tiles=" << g.count << " split=" << (training ? "train" : "hsf_4")
+    DigitHoldout holdout;
+    std::vector<DigitExample> examples;
+    if (o.epochs && (training || validating)) {
+        holdout = digit_holdout(o.data, o.seed);
+        std::cout << "train=" << holdout.train.size() << " validation=" << holdout.validation.size()
+                  << '\n';
+        examples = training ? std::move(holdout.train) : std::move(holdout.validation);
+    } else
+        examples = digit_split(o.data, training, o.seed);
+    std::string_view split = training ? "train" : validating ? "validation" : "hsf_4";
+    std::cout << "geometry=128x128 tiles=" << g.count << " split=" << split
               << " available=" << examples.size() << '\n';
     if (training) {
-        require(o.steps <= o.budget - adam.k, "Requested updates exceed remaining budget");
-        for (int step = 0; step < o.steps; ++step) {
-            auto [images, labels] = digit_batch(examples, size_t(adam.k) * o.batch, o.batch);
+        const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
+        const int64_t horizon = o.epochs ? perEpoch * o.epochs : o.budget;
+        if (o.epochs) {
+            require(!o.resume || adam.epochSize == rows, "Training split size differs from checkpoint");
+            adam.epochSize = rows;
+            std::cout << "epochs=" << o.epochs << " updates_per_epoch=" << perEpoch
+                      << " total_updates=" << horizon << std::endl;
+        }
+        const int64_t steps = o.epochs && !o.explicitSteps ? horizon - adam.k : o.steps;
+        require(steps >= 0 && steps <= horizon - adam.k, "Requested updates exceed remaining budget");
+        for (int64_t step = 0; step < steps; ++step) {
+            const int64_t epoch = adam.k / perEpoch, within = adam.k % perEpoch;
+            if (o.epochs && epoch > 0 && (step == 0 || within == 0))
+                shuffle_digits(examples, uint32_t(o.seed) + uint32_t(epoch));
+            const int64_t first = o.epochs ? within * o.batch : adam.k * o.batch % rows;
+            const int count = o.epochs ? std::min<int64_t>(o.batch, rows - first) : o.batch;
+            auto [images, labels] = digit_batch(examples, first, count);
             model.zero_grad();
             double mean = model.backward_digits(images, labels, g);
             require(std::isfinite(mean), "Nonfinite digit loss");
-            adam.step(model, o.budget);
-            save(o.checkpoint, model, adam, config, alphabet);
-            std::cout << "step=" << adam.k << " loss=" << mean
-                      << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;
+            adam.step(model, horizon);
+            if (!o.epochs || adam.k == 1 || adam.k % 100 == 0 || within + 1 == perEpoch ||
+                step + 1 == steps) {
+                save(o.checkpoint, model, adam, config, alphabet);
+                if (o.epochs)
+                    std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
+                              << " ";
+                std::cout << "step=" << adam.k << " loss=" << mean
+                          << " lr=" << adam.profile.rate(horizon, adam.k) << std::endl;
+            }
+            if (o.epochs && within + 1 == perEpoch)
+                evaluate_digits(model, g, holdout.validation, o.batch, 0, "validation");
         }
-    } else {
-        torch::NoGradGuard guard;
-        int count = examples.size();
-        if (o.limit)
-            count = std::min(count, o.limit);
-        double total = 0;
-        int correct = 0;
-        for (int first = 0; first < count; first += o.batch) {
-            int n = std::min(o.batch, count - first);
-            auto [images, labels] = digit_batch(examples, first, n);
-            auto logits = model.digit_logits(images, g);
-            total += n * torch::nn::functional::cross_entropy(logits, labels).item<double>();
-            correct += logits.argmax(1).eq(labels).sum().item<int>();
-        }
-        require(std::isfinite(total), "Nonfinite digit evaluation loss");
-        std::cout << "examples=" << count << " correct=" << correct
-                  << " accuracy=" << double(correct) / count << " mean_loss=" << total / count << '\n';
-    }
+    } else
+        evaluate_digits(model, g, examples, o.batch, o.limit, split);
     return 0;
 }
 int main(int argc, char **argv) try {
-    require(
-        argc >= 2,
-        "Usage: centi-edit digit-train|digit-eval|digit-predict|train|eval|generate|check [options]");
+    require(argc >= 2,
+            "Usage: centi-edit "
+            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|generate|check [options]");
     std::string mode = argv[1];
     auto o = parse(argc, argv);
     require(torch::cuda::is_available(), "CUDA device unavailable");
     at::globalContext().setFloat32MatmulPrecision("highest");
     torch::manual_seed(o.seed);
-    if (mode == "digit-train" || mode == "digit-eval" || mode == "digit-predict")
+    if (mode == "digit-train" || mode == "digit-validation" || mode == "digit-eval" ||
+        mode == "digit-predict")
         return run_digits(mode, o);
     if (mode == "check") {
         check_optimizer();
