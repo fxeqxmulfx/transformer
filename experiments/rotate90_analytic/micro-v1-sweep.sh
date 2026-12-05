@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -234,6 +234,20 @@ mosaic_tune() {
     done
 }
 
+mosaic_cross() {
+    # Complete the two missing rotation-by-rate cells on the confirmation split.
+    local seed slot
+    for ((seed=63000; seed<63032; seed++)); do
+        for slot in 0 1; do
+            if (((seed + slot) % 2 == 0)); then
+                micro_recipe capri-nvfp4 "$out" "$seed" "wsd:20:500,200,0.035,0.03,0.03,$adam"
+            else
+                micro_recipe capri-nvfp4-identity "$out" "$seed" "wsd:20:500,200,0.025,0.03,0.03,$adam"
+            fi
+        done
+    done
+}
+
 profile() {
 
     # A fresh directory is needed so the CSV resume logic actually trains during the trace.
@@ -248,7 +262,7 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|profile) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

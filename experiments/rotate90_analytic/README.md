@@ -2266,6 +2266,64 @@ comparison. Both controls averaged fewer epochs. These measurements concern
 modular division on a small model. The paper's 8B and 30B-A3B language
 model experiments ran up to one trillion tokens.
 
+We also ran both Capri modes in alternating order on all 73 seeds. Both
+used the same padding, per-coordinate rounding stream keys and optimizer.
+All 73 RHT learning curves replayed the original run exactly.
+
+| Capri backward rotation | Historical solves / 9 | Previous solves / 32 | Fresh by epoch 100 / 32 | By 150 | By 200 | Fresh mean capped epochs | Fresh mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shared RHT | 9 | 30 | 7 | 18 | 32 | 142.44 | 1.275 |
+| Identity | 9 | 31 | 11 | 21 | 30 | 125.06 | 1.118 |
+
+Rotation solved both fresh seeds missed by identity (exact paired p = 0.50).
+On the previous 32 seeds, one seed solved only with RHT and two only with
+identity (p = 1.00). Identity averaged fewer capped epochs in both cohorts.
+The two modes have the same expected dot. Their rounding variance and their
+training trajectories can differ.
+
+For a second confirmation we selected a schedule separately for each mode.
+On the original nine seeds we tried WSD at LR 0.025, 0.035 and 0.05,
+and a 20-update warmup followed by cosine decay at 0.05. Weight decay and
+the 200-epoch budget stayed fixed. Selection maximized full-table solves,
+then minimized the sum of capped epochs. All four selected recipes solved
+9/9. RHT selected WSD at 0.025 (106.67 mean epochs). Identity, Mosaic
+and Quartet selected WSD at 0.035 (116.89, 110.11 and 111.11 respectively).
+We froze these choices before testing on seeds 63000–63031 and rotated
+execution order across the four arms.
+
+| Frozen recipe | Peak LR | By epoch 100 / 32 | By 150 | By 200 | Mean capped epochs | Mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Matched-precision Quartet II | 0.035 | 14 | 28 | 30 | 111.50 | 0.953 |
+| Mosaic NVFP4 | 0.035 | 12 | 25 | 32 | 114.09 | 0.982 |
+| Capri, shared RHT | 0.025 | 10 | 21 | 29 | 127.84 | 1.102 |
+| Capri, identity | 0.035 | 8 | 25 | 30 | 127.25 | 1.088 |
+
+On this confirmation cohort, the observed frontier for solve count and
+mean runtime contained Quartet and Mosaic. Mosaic solved three seeds that
+the selected Capri RHT recipe missed (exact paired p = 0.25). RHT and
+identity solved 27 in common, two only with RHT and three only with
+identity (p = 1.00). The mathematical guarantee alone did not predict
+which recipe would reach a perfect classifier sooner.
+
+To isolate rotation from the rate choice, we added the two missing cells
+on the same 32 confirmation seeds. The table reports capped epochs,
+including failures.
+
+| Peak LR | RHT solves / 32 | RHT mean epochs | Identity solves / 32 | Identity mean epochs | RHT only / identity only |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.025 | 29 | 127.84 | 28 | 124.78 | 2 / 1 |
+| 0.035 | 32 | 116.06 | 30 | 127.25 | 2 / 0 |
+
+At fixed LR 0.035, RHT solved **64/64** across the two new cohorts.
+Identity solved 60/64, Mosaic 62/64 and Quartet 60/64. The paired
+RHT–identity comparison has four discordant seeds, all favoring RHT
+(two-sided exact p = 0.125). The RHT time on the second cohort was
+1.044 seconds per run, versus 1.088 for identity; these two timing cells
+came from separate interleaved sweeps. The nine-seed search favored 0.025
+for RHT, while the original 0.035 produced more solves on confirmation.
+The previous cohort's 30/32 RHT result at 0.035 still matters when
+judging how often the recipe will solve a new seed.
+
 The commands below reproduce the experiment with the build dependencies above.
 
 ```sh
@@ -2274,10 +2332,12 @@ cargo test --release --locked engine::quartet::tests -- --ignored --nocapture --
 bash micro-v1-sweep.sh mosaic runs/mosaic-mod97
 bash micro-v1-sweep.sh mosaic_rotation runs/mosaic-mod97/rotation
 bash micro-v1-sweep.sh mosaic_tune runs/mosaic-mod97/optimizer
+bash micro-v1-sweep.sh mosaic_cross runs/mosaic-mod97/optimizer/cross
 rustc --edition=2024 -O tools/mosaic_results.rs -o runs/mosaic-mod97/mosaic-results
 runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97 fresh
 runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97/rotation rotation-fresh
 runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97/optimizer/confirm confirm
+runs/mosaic-mod97/mosaic-results cross runs/mosaic-mod97/optimizer/confirm runs/mosaic-mod97/optimizer/cross
 ```
 
 A single run accepts `--recipe=capri-nvfp4 --backward-rotation=rht` (the

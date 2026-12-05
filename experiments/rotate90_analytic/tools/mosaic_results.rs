@@ -175,11 +175,47 @@ fn summary(dir: &Path, cohort: &str) {
     }
 }
 
+fn cross(confirmation: &Path, crossed: &Path) {
+    for lr in ["0.025", "0.035"] {
+        let mut statuses = Vec::new();
+        for (mode, selected_lr) in [("capri-nvfp4", "0.025"), ("capri-nvfp4-identity", "0.035")] {
+            let dir = if lr == selected_lr {
+                confirmation
+            } else {
+                crossed
+            };
+            let trials = read(&dir.join(format!("{PREFIX}{mode}-full.csv")));
+            assert_eq!(trials.len(), 1);
+            let (trial, runs) = trials.into_iter().next().unwrap();
+            assert_eq!(
+                trial,
+                format!("wsd:20:500,200,{lr},0.03,0.03,0.9,0.98,1e-8")
+            );
+            assert!(runs.keys().copied().eq(63000..63032));
+            let epochs = runs.values().map(|r| r.last).sum::<usize>() as f64 / 32.0;
+            let solved: Vec<_> = runs.values().map(|r| r.full.is_some()).collect();
+            println!(
+                "LR {lr}, {mode}: {}/32, mean capped epochs {epochs:.2}",
+                solved.iter().filter(|s| **s).count()
+            );
+            statuses.push(solved);
+        }
+        let pairs = || statuses[0].iter().copied().zip(statuses[1].iter().copied());
+        let rht = pairs().filter(|&(r, i)| r && !i).count();
+        let identity = pairs().filter(|&(r, i)| !r && i).count();
+        println!(
+            "RHT only / identity only {rht}/{identity}, exact McNemar p {:.6}",
+            exact_p(rht, identity)
+        );
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [mode, file] if mode == "select" => select(Path::new(file)),
         [mode, dir, cohort] if mode == "summary" => summary(Path::new(dir), cohort),
-        _ => panic!("use select CSV or summary DIRECTORY historical|previous|fresh|confirm"),
+        [mode, confirm, extra] if mode == "cross" => cross(Path::new(confirm), Path::new(extra)),
+        _ => panic!("use select CSV, summary DIRECTORY COHORT, or cross CONFIRM_DIR CROSS_DIR"),
     }
 }
