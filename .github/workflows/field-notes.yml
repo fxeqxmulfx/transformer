@@ -7,7 +7,10 @@ on:
       - '.github/workflows/field-notes.yml'
       - 'experiments/rotate90_analytic/blog/**'
       - 'experiments/capri/README.md'
+      - 'experiments/capri/examples/milli_division_summary.rs'
+      - 'experiments/capri/src/engine/milli_division/cpu/reference.rs'
       - 'src/Transformer/CapriMilli.lean'
+      - 'src/Transformer/CapriMilli/**'
       - 'src/Transformer/CapriInitialization/**'
       - 'src/Transformer/Rotate90/Scale/**'
       - 'src/Transformer/Rotate90/CapriMicro/**'
@@ -33,7 +36,10 @@ jobs:
           sparse-checkout: |
             /experiments/rotate90_analytic/blog/
             /experiments/capri/README.md
+            /experiments/capri/examples/milli_division_summary.rs
+            /experiments/capri/src/engine/milli_division/cpu/reference.rs
             /src/Transformer/CapriMilli.lean
+            /src/Transformer/CapriMilli/
             /src/Transformer/CapriInitialization/
             /src/Transformer/Rotate90/Scale/
             /src/Transformer/Rotate90/CapriMicro/

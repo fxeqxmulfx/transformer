@@ -1,15 +1,19 @@
 # Field Notes
 
-A local research blog built with React, TypeScript and Vite.
+Field Notes is built with React, TypeScript and Vite. To reproduce the GitHub Pages build, use Node.js 24 and run these commands from the repository root.
 
 ```sh
+cd experiments/rotate90_analytic/blog
 npm ci
-npm run dev
+npm test
+npm run build
 ```
 
-`npm run build` type-checks the app and produces a static site in `dist/`.
-`npm run preview` serves the production build locally.
 `npm test` checks the core transitions and store subscriptions with Vitest.
+`npm run build` type-checks the app and writes the static site to `dist/`.
+From the same directory, run `npm run preview` to serve the build or `npm run dev` to work on the site with live updates.
+
+Vite bundles the Lean, Rust and Markdown files linked by the articles. When an article imports a repository file outside the blog, include its path in both the sparse checkout and the push filters in the [Pages workflow](../../../.github/workflows/field-notes.yml).
 
 ## State and effects
 
