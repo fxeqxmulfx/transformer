@@ -1,0 +1,348 @@
+#include "model.hpp"
+#include "rgb.hpp"
+#include <iterator>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+using namespace centi;
+using torch::serialize::InputArchive;
+using torch::serialize::OutputArchive;
+
+static std::u32string scalars(const std::string &text) {
+    std::u32string result;
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<uint8_t>(text[i++]);
+        if (lead < 0x80) {
+            result.push_back(lead);
+            continue;
+        }
+        require(lead >= 0xc2 && lead <= 0xf4, "Invalid UTF-8 lead byte");
+        const int extra = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+        char32_t cp = lead & (0x7f >> (extra + 1));
+        require(text.size() - i >= size_t(extra), "Truncated UTF-8 instruction");
+        for (int j = 0; j < extra; ++j) {
+            const auto next = static_cast<uint8_t>(text[i++]);
+            require((next & 0xc0) == 0x80, "Invalid UTF-8 continuation");
+            cp = (cp << 6) | (next & 0x3f);
+        }
+        const char32_t minimum[] = {0, 0x80, 0x800, 0x10000};
+        require(cp >= minimum[extra] && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff),
+                "Invalid Unicode scalar");
+        result.push_back(cp);
+    }
+    return result;
+}
+class CheckpointLock {
+    int fd_;
+
+  public:
+    explicit CheckpointLock(const fs::path &path) {
+        if (!path.parent_path().empty())
+            fs::create_directories(path.parent_path());
+        fd_ = open((path.string() + ".lock").c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0666);
+        require(fd_ >= 0, "Cannot open checkpoint lock");
+        if (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+            close(fd_);
+            throw std::runtime_error("Another process is writing this checkpoint");
+        }
+    }
+    CheckpointLock(const CheckpointLock &) = delete;
+    ~CheckpointLock() {
+        close(fd_);
+    }
+};
+struct Alphabet {
+    std::map<char32_t, int64_t> ids;
+    std::vector<int64_t> ordered;
+    explicit Alphabet(const Data &train) {
+        for (const auto &row : train.rows)
+            for (auto c : scalars(row.text))
+                if (!ids.count(c)) {
+                    ids[c] = TextBase + ordered.size();
+                    ordered.push_back(c);
+                }
+    }
+    std::optional<Tensor> encode(const std::string &text) const {
+        std::vector<int64_t> tokens;
+        for (auto c : scalars(text)) {
+            auto it = ids.find(c);
+            if (it == ids.end())
+                return std::nullopt;
+            tokens.push_back(it->second);
+        }
+        return torch::tensor(tokens, torch::kLong).to(torch::kCUDA);
+    }
+};
+struct Options {
+    Config cfg;
+    int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
+    bool resume = false;
+    fs::path data, checkpoint, output, source;
+    std::optional<std::string> instruction;
+};
+static Options parse(int argc, char **argv) {
+    Options o;
+    for (int i = 2; i < argc; ++i) {
+        std::string key = argv[i];
+        if (key == "--resume") {
+            o.resume = true;
+            continue;
+        }
+        if (key == "--fp32") {
+            o.cfg.mixed = false;
+            continue;
+        }
+        require(i + 1 < argc, "Missing value for " + key);
+        std::string s = argv[++i];
+        if (key == "--data")
+            o.data = s;
+        else if (key == "--checkpoint")
+            o.checkpoint = s;
+        else if (key == "--output")
+            o.output = s;
+        else if (key == "--source")
+            o.source = s;
+        else if (key == "--instruction")
+            o.instruction = s;
+        else if (key == "--steps")
+            o.steps = number(s);
+        else if (key == "--budget")
+            o.budget = number(s);
+        else if (key == "--batch")
+            o.batch = number(s);
+        else if (key == "--seed")
+            o.seed = number(s);
+        else if (key == "--limit")
+            o.limit = number(s);
+        else if (key == "--width")
+            o.cfg.d = number(s);
+        else if (key == "--heads")
+            o.cfg.heads = number(s);
+        else if (key == "--depth")
+            o.cfg.depth = number(s);
+        else if (key == "--ffn")
+            o.cfg.inner = number(s);
+        else if (key == "--passes")
+            o.cfg.passes = number(s);
+        else if (key == "--tile")
+            o.cfg.tile = number(s, 128);
+        else
+            throw std::runtime_error("Unknown option: " + key);
+    }
+    o.cfg.validate();
+    return o;
+}
+static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
+    return torch::from_blob(const_cast<uint8_t *>(v.data()), {g.h, g.w, 3}, torch::kUInt8)
+        .to(torch::kCUDA);
+}
+static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor text) {
+    auto y = picture(ex.target, g);
+    auto scores = m.pixel_logits(picture(ex.source, g), y, text, g).reshape({-1, 256});
+    return torch::nn::functional::cross_entropy(
+        scores, g.tiles(y).flatten(),
+        torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
+}
+static double rate(int budget, int k) {
+    int warm = std::max(1, budget / 50), start = budget - budget / 5;
+    if (k > start)
+        return .0005 * (1 + std::cos(std::acos(-1.) * (k - start) / (budget - start)));
+    return .001 * std::min(1., double(k) / warm);
+}
+struct Adam {
+    std::vector<Tensor> m, v;
+    int k = 0;
+    explicit Adam(EditModel &model) {
+        for (auto &p : model.parameters()) {
+            m.push_back(torch::zeros_like(p));
+            v.push_back(torch::zeros_like(p));
+        }
+    }
+    void step(EditModel &model, int budget) {
+        torch::NoGradGuard guard;
+        auto parameters = model.parameters();
+        require(k < budget, "Update budget exhausted");
+        std::vector<Tensor> finite;
+        for (const auto &p : parameters) {
+            require(p.grad().defined(), "Missing parameter gradient");
+            finite.push_back(p.grad().isfinite().all());
+        }
+        require(torch::stack(finite).all().item<bool>(), "Nonfinite gradient");
+        auto freq = model.delta.grad();
+        freq.div_(freq.norm().clamp_min(1));
+        const double lr = rate(budget, ++k);
+        finite.clear();
+        for (size_t i = 0; i < m.size(); ++i) {
+            auto p = parameters[i], grad = p.grad();
+            m[i].mul_(.9).add_(grad, .1);
+            v[i].mul_(.95).addcmul_(grad, grad, .05);
+            if (!p.is_same(model.delta))
+                p.mul_(1 - lr * .0001);
+            auto den = v[i].sqrt().div_(std::sqrt(1 - std::pow(.95, k))).add_(1e-8);
+            p.addcdiv_(m[i], den, -lr / (1 - std::pow(.9, k)));
+            finite.push_back(v[i].isfinite().all() & m[i].isfinite().all() & p.isfinite().all());
+        }
+        require(torch::stack(finite).all().item<bool>(), "Nonfinite AdamW state");
+    }
+};
+static Tensor identity(const Options &o, const Data &d) {
+    const auto &c = o.cfg;
+    return torch::tensor(std::vector<int64_t>{1, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
+                                              c.mixed, d.width, d.height, o.budget, o.batch, o.seed},
+                         torch::kLong);
+}
+static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
+                 const Alphabet &a) {
+    OutputArchive ar, weights;
+    model.save(weights);
+    ar.write("model", weights);
+    ar.write("config", identity);
+    ar.write("alphabet", torch::tensor(a.ordered, torch::kLong));
+    ar.write("step", torch::tensor(adam.k, torch::kLong));
+    for (size_t i = 0; i < adam.m.size(); ++i) {
+        ar.write("m" + std::to_string(i), adam.m[i]);
+        ar.write("v" + std::to_string(i), adam.v[i]);
+    }
+    if (!path.parent_path().empty())
+        fs::create_directories(path.parent_path());
+    auto tmp = path.string() + ".tmp." + std::to_string(getpid());
+    try {
+        ar.save_to(tmp);
+        fs::rename(tmp, path);
+    } catch (...) {
+        fs::remove(tmp);
+        throw;
+    }
+}
+static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor identity,
+                 const Alphabet &a) {
+    InputArchive ar, weights;
+    ar.load_from(path.string());
+    Tensor cfg, alphabet, k;
+    ar.read("config", cfg);
+    ar.read("alphabet", alphabet);
+    ar.read("step", k);
+    require(cfg.cpu().equal(identity) && alphabet.cpu().equal(torch::tensor(a.ordered, torch::kLong)),
+            "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
+    ar.read("model", weights);
+    model.load(weights);
+    adam.k = k.item<int>();
+    for (size_t i = 0; i < adam.m.size(); ++i) {
+        ar.read("m" + std::to_string(i), adam.m[i]);
+        ar.read("v" + std::to_string(i), adam.v[i]);
+    }
+}
+static void write_png(const fs::path &file, Tensor rgb) {
+    rgb = rgb.to(torch::kCPU).contiguous();
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = rgb.size(1);
+    image.height = rgb.size(0);
+    image.format = PNG_FORMAT_RGB;
+    if (!file.parent_path().empty())
+        fs::create_directories(file.parent_path());
+    require(png_image_write_to_file(&image, file.c_str(), 0, rgb.data_ptr(), 0, nullptr), image.message);
+}
+int main(int argc, char **argv) try {
+    require(argc >= 2, "Usage: centi-edit train|eval|generate|check [options]");
+    std::string mode = argv[1];
+    auto o = parse(argc, argv);
+    require(torch::cuda::is_available(), "CUDA device unavailable");
+    at::globalContext().setFloat32MatmulPrecision("highest");
+    torch::manual_seed(o.seed);
+    if (mode == "check") {
+        check_projection(true);
+        check_projection(false);
+        check_edit_model();
+        require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
+        std::cout << "Passed projections, gradients, tile feedback, RGB loss and Unicode checks\n";
+        return 0;
+    }
+    require(mode == "train" || mode == "eval" || mode == "generate", "Unknown operation");
+    require(o.source.empty() == !o.instruction.has_value(),
+            "Supply --source and --instruction together");
+    require(o.source.empty() || mode == "generate", "Custom inputs require generate");
+    if (mode == "generate")
+        require(!o.output.empty() && !fs::exists(o.output), "Specify a new --output PNG path");
+    require(!o.data.empty() && !o.checkpoint.empty(), "Specify --data and --checkpoint");
+    std::optional<CheckpointLock> writer;
+    if (mode == "train")
+        writer.emplace(o.checkpoint);
+    auto train = read_data(o.data / "train.cen");
+    Alphabet alphabet(train);
+    EditModel model(o.cfg, alphabet.ordered.size());
+    Adam adam(model);
+    Geometry g(train.width, train.height, o.cfg.tile, torch::kCUDA);
+    if (o.resume || mode != "train")
+        load(o.checkpoint, model, adam, identity(o, train), alphabet);
+    else
+        require(!fs::exists(o.checkpoint), "Checkpoint already exists; use --resume");
+    std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
+              << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
+              << " depth=" << o.cfg.depth << " passes=" << o.cfg.passes << "\n";
+    if (mode == "train") {
+        require(o.steps <= o.budget - adam.k, "Requested updates exceed remaining budget");
+        for (int step = 0; step < o.steps; ++step) {
+            model.zero_grad();
+            double mean = 0;
+            for (int j = 0; j < o.batch; ++j) {
+                const auto &sample = train.rows[(size_t(adam.k) * o.batch + j) % train.rows.size()];
+                auto l = loss(model, g, sample, alphabet.encode(sample.text).value()) / o.batch;
+                mean += l.item<double>();
+                l.backward();
+            }
+            require(std::isfinite(mean), "Nonfinite loss");
+            adam.step(model, o.budget);
+            save(o.checkpoint, model, adam, identity(o, train), alphabet);
+            std::cout << "step=" << adam.k << " loss=" << mean << " lr=" << rate(o.budget, adam.k)
+                      << std::endl;
+        }
+    } else {
+        torch::NoGradGuard guard;
+        if (o.instruction) {
+            auto text = alphabet.encode(*o.instruction);
+            require(text.has_value(), "Instruction contains a character outside the training alphabet");
+            std::ifstream input(o.source, std::ios::binary);
+            require(input.good(), "Cannot open source PNG: " + o.source.string());
+            std::string bytes(std::istreambuf_iterator<char>{input}, {});
+            auto pixels = resized_png(bytes, g.w, g.h);
+            write_png(o.output, model.generate(picture(pixels, g), *text, g));
+            return 0;
+        }
+        auto test = read_data(o.data / "test.cen");
+        require(test.width == g.w && test.height == g.h, "Split geometry mismatch");
+        int used = 0, unknown = 0;
+        double total = 0;
+        for (auto &sample : test.rows) {
+            auto text = alphabet.encode(sample.text);
+            if (!text) {
+                ++unknown;
+                continue;
+            }
+            if (mode == "generate") {
+                write_png(o.output, model.generate(picture(sample.source, g), *text, g));
+                return 0;
+            }
+            double value = loss(model, g, sample, *text).item<double>();
+            require(std::isfinite(value), "Nonfinite evaluation loss");
+            total += value;
+            ++used;
+            if (o.limit && used >= o.limit)
+                break;
+        }
+        require(used > 0, "No encodable evaluation examples");
+        std::cout << "examples=" << used << " unseen=" << unknown << " mean_loss=" << total / used
+                  << "\n";
+    }
+    return 0;
+} catch (const std::exception &e) {
+    std::cerr << e.what() << "\n";
+    return 1;
+}

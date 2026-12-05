@@ -18,14 +18,14 @@ export const capriCenti: Article = {
   lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-05T22:48:00Z",
+  updatedAt: "2026-12-05T23:08:00Z",
   minutes: 14,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Imagine editing a 16-by-8 image. Two 8-by-8 tiles cover it. When Capri-Centi finishes the left tile, it returns those pixels to the user and encodes the same pixels into one row for planning the right tile. During training, the known left tile plays the same role. This gives us a way to supervise every RGB channel while keeping the regional sequence short.",
-        "One 512-wide checkpoint encodes tiles, plans their successors and draws their contents. It stores 16 blocks with a 2,048-wide SiLU feed-forward layer and reuses the middle 14 blocks for 32 passes. Lean specifies the model over real numbers. The BF16-forward, TF32-backward and FP32-reduction assignments below specify the proposed GPU implementation. Image-edit training quality and throughput on the RTX 5070 Ti are still unmeasured.",
+        "One 512-wide checkpoint encodes tiles, plans their successors and draws their contents. It stores 16 blocks with a 2,048-wide SiLU feed-forward layer and reuses the middle 14 blocks for 32 passes. Lean specifies the model over real numbers. The C++/CUDA experiment on an RTX 5070 Ti measured a first training loss of 1.30 × 10¹⁵ nats per RGB channel with 32 passes. The same initial weights and example gave 489.233 with one pass. Both exceed the uniform reference of ln(256) ≈ 5.55.",
       ],
       sources: [{ label: "Image-edit experiment and pinned data profiles", href: dataset }],
     },
@@ -45,7 +45,7 @@ export const capriCenti: Article = {
           ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). Positive image height and width come from the example."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
           ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
-          ["Dataset and run controls", "MaskEdit scene pilot: 96 train and 96 test pairs. Seed, paired crop or resize, batch size, update budget and mixed-generation step budget are supplied by the run. The published Centi profile fixes no epoch count."],
+          ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The mixed decoder takes a separate control-step budget."],
         ],
       },
       closingParagraphs: [
@@ -123,6 +123,7 @@ last(rows, points) = stack(rows, points)[last_index]
 readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       closingParagraphs: [
         "All three calls below use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
+        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The encoder and planner normalize their final rows, while the RGB classifier scores the raw row. On the pilot, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
       ],
       sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
     },
@@ -202,7 +203,7 @@ loop:
     {
       title: "Which arithmetic does the GPU use?",
       paragraphs: [
-        "Follow one row through Up. Keep its input X and master matrix W in FP32. Round temporary operands to BF16 for XW, accumulate in FP32 and pass the FP32 output to SiLU. The proposed backward products use TF32-capable FP32 matrix operations on the upstream gradient, the saved input and the master weights. TF32 is an execution mode for a product. The gradients and checkpoint remain FP32 arrays.",
+        "Follow one row through Up. Keep its input X and master matrix W in FP32. Round temporary operands to BF16 for XW, accumulate in FP32 and pass the FP32 output to SiLU. The native backward products use TF32-capable FP32 matrix operations on the upstream gradient, the saved input and the master weights. TF32 is an execution mode for a product. The gradients and checkpoint remain FP32 arrays.",
       ],
       pseudocode: `Linear(X, W):
     save FP32 X and W for the backward pass
@@ -217,7 +218,7 @@ RMS.backward(x, dy, eps):
     r = sqrt(mean(x*x) + eps)
     return dy/r - x * mean(x*dy)/r^3             # strict FP32 throughout`,
       table: {
-        caption: "Proposed Centi arithmetic on the RTX 5070 Ti",
+        caption: "Centi arithmetic on the RTX 5070 Ti",
         headings: ["Operation", "Forward or storage", "Backward or update"],
         rows: [
           ["Q/K/V/O, FFN Up/Down, candidate-row classifier", "BF16 operands, FP32 accumulation and output. Gather the allowed normalized table rows before projection.", "TF32 GEMMs for dX = dY Wᵀ and dW = Xᵀ dY, FP32 accumulation and output. Use strict FP32 GEMM when TF32 is unavailable."],
