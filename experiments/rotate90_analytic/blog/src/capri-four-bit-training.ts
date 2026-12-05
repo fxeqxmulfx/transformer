@@ -9,15 +9,16 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T10:15:00Z",
+  updatedAt: "2026-12-05T10:21:00Z",
   minutes: 19,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "The Capri NVFP4 default now uses a four-bit rounding decision called 2+2. It makes exactly the same choices as 3+1, and both solved every quotient on all 32 paired seeds at both coverages. A target rounding probability of 1/32 becomes 1/16 in either implementation. Exact unbiasedness relies on the ideal probabilities.",
-        "In the earlier decoded comparison, at a 1,000-epoch budget, all ten mixed-precision methods solved every quotient on all 32 paired seeds. Shared-RHT Capri NVFP4 averaged 1.06 s and matched-precision Quartet II averaged 1.09 s. With every weight use quantized, NVFP4 still solved 32/32 with either transform. MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, all during the final learning-rate decay.",
+        "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The 24-bit draw reproduced every recorded accuracy value. Across the same 32 seeds, 24-bit had the lowest mean time with mixed weights (0.793 s), and the default 2+2 draw had the lowest mean time with all weights quantized (3.312 s).",
+        "The draw controls how often the encoder selects each neighbor. Both choices still occupy four bits per weight. The 2+2 and 3+1 draws make identical choices, and both turn an ideal probability of 1/32 into 1/16. The exact-mean proof uses the ideal probability.",
+        "In the earlier comparison with decoded operands, all ten mixed-precision methods solved every quotient on all 32 seeds within 1,000 epochs. With every weight use quantized, NVFP4 solved 32/32, MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, depending on the rotation.",
       ],
     },
     {
@@ -265,7 +266,7 @@ export const capriFourBitTraining: Article = {
       ],
     },
     {
-      title: "Which draw solved the division table fastest on the RTX 5070 Ti?",
+      title: "Which compressed draw solved the division table fastest?",
       paragraphs: [
         "We kept the model, the shared rotation, the native packed multiply and the optimizer schedule fixed. On each of the same 32 seeds, every draw solved all 9,312 equations before the 1,000-epoch cap at both weight coverages. Two-plus-two and three-plus-one had identical held-out accuracy at every recorded epoch and solved at the same epoch for every seed.",
       ],
@@ -290,12 +291,13 @@ export const capriFourBitTraining: Article = {
     {
       title: "Can we keep all 24 bits and still train faster?",
       paragraphs: [
-        "On the RTX 5070 Ti, CUDA 13.5.37 accepts native nearest-even conversion of a pair of values to packed FP4. Its four-value stochastic instruction requires a different GPU target. Capri chooses the adjacent FP4 value in software, then uses the native pair instruction to pack two choices into one byte.",
-        "Shortening the draw leaves most of that work in place. For a 512 × 128 operand, the backward encoder took 1.611 µs with 24 bits, 1.615 µs with 16 and 1.616 µs with eight. Over 4,194,304 rounding decisions, the shorter draws changed 37 and 8,191 packed codes respectively.",
-        "The training trace pointed elsewhere. Each time Capri needed a fresh counter to find an operand’s largest magnitude, it launched a GPU kernel to write one zero. Clearing 256 counters together reduced 1,820 launches to eight in a three-epoch mixed run. Each operand still starts with a zero and receives the same 24-bit draw.",
+        "Why spend 24 random bits to store a four-bit weight? The random number decides which of two neighboring FP4 values to keep. Once that decision is made, Capri can discard the draw and pack two chosen values into a byte.",
+        "For the RTX 5070 Ti target (sm_120a), the CUDA 13.5.37 assembler accepts nearest-even conversion from FP32, FP16 or BF16 pairs to packed FP4. It also accepts the block-scaled NVFP4 matrix multiply with FP32 accumulation. It rejects the four-value stochastic conversion, cvt.rs.satfinite.e2m1x4.f32. The same instruction assembled for sm_100a, sm_103a and sm_107a in compile-only checks. On the 5070 Ti, Capri makes the stochastic choice in software and packs it with the native pair instruction.",
+        "Would taking fewer bits from the same hash make that choice cheaper? For a 512 × 128 operand, encoding took 1.611 µs per launch with 24 bits, 1.615 µs with 16 and 1.616 µs with eight. Against the 24-bit reference, the 16-bit draw changed 37 of 4,194,304 codes and the eight-bit draw changed 8,191. Neither shorter draw sped up the encoder at either tested size. The 8- and 16-bit runs measured the encoder alone.",
+        "The training trace showed where the GPU was spending time. Each time Capri needed an operand’s largest magnitude, it launched a GPU kernel to write one zero into a fresh counter. Clearing 256 counters per launch costs 1,016 extra bytes of scratch. Over three epochs, the number of clear launches fell from 1,820 to eight with mixed weights and from 2,340 to ten with all weights quantized. Each operand still starts with a zero and receives the same draw.",
       ],
       table: {
-        caption: "Mean seconds to solve all 9,312 equations on the same 32 seeds. All six configurations solved every seed within 1,000 epochs.",
+        caption: "Mean training and evaluation time to solve all 9,312 equations on the RTX 5070 Ti. The four-block, 19,488-parameter SiLU model solved all 32 seeds at each of the six settings within 1,000 epochs. Mixed coverage keeps the final down projection and readout in BF16.",
         headings: ["Capri configuration", "Mixed weights", "All weights"],
         rows: [
           ["24 bits, individual clears", "0.9697 s", "4.2534 s"],
@@ -304,7 +306,8 @@ export const capriFourBitTraining: Article = {
         ],
       },
       closingParagraphs: [
-        "Batching cut the 24-bit mean time to solve by 18.2% with mixed weights and 20.2% with all weights. Every seed finished faster and reproduced its original accuracy curve. With batched clears, the 24-bit draw reached the answer first on average at mixed coverage. With all weights quantized, 2+2 took fewer epochs on average and finished first.",
+        "With the 24-bit draw, batching made every seed faster at both coverages. Each run reached the same accuracy at every recorded epoch and solved the table at the same epoch as before.",
+        "Why does the fastest draw change between columns? With mixed weights, the batched trainer needed 129.38 epochs on average at 24 bits and 138.06 at 2+2. With all weights quantized, the two draws cost almost the same per epoch (6.721 and 6.732 ms), but 2+2 solved in 491.94 epochs on average and 24-bit took 504.94. On these seeds, the difference came from how many epochs it took to learn the last quotient.",
       ],
       sources: [
         { label: "Paired GPU timings, encoder measurements and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/3cb814afd80ec561e70476cb39d19136ec65348c/experiments/rotate90_analytic/README.md#can-the-24-bit-path-solve-the-table-faster" },
