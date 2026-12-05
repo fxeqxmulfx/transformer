@@ -2900,6 +2900,186 @@ For the launch counts, repeat the three-epoch Nsight command above with
 all weights append `--four-bit-coverage=all-weights`. Read the
 `clear_peak`, `clear_peaks` and `cover_pack` entries in `cuda_gpu_kern_sum`.
 
+#### Does editing SM120a machine code speed up the 24-bit encoder?
+
+The default 24-bit path in `cover_pack` tests whether to branch into the
+compressed policies. At policy zero the branch always falls through. Using
+CUDA 13.5.37, we assembled the production PTX at `67507f59a` for `sm_120a`,
+disassembled the cubin with `nvdisasm` and tried three changes on the RTX
+5070 Ti. Each row below ran the exact cubin that was disassembled.
+
+| Encoder | What changed | Static instructions excluding NOP | Registers | 32 × 128, µs | 512 × 128, µs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Reference | Runtime rounding-policy selection | 436 | 25 | 1.3920 | 1.5880 |
+| Direct SASS edit | Replace the conditional branch at 0x1690 with one NOP | 435 | 25 | 1.3903 | 1.5875 |
+| Fixed 24 | Give the assembler a constant 24-bit policy | 381 | 24 | 1.3580 | 1.5500 |
+| Fixed 24 + reciprocal | Also replace the E4M3 grid-step division with multiplication by its exact reciprocal | 374 | 25 | 1.3420 | 1.5340 |
+
+The count includes the kernel and all of its compiled helper routines. Only
+part of that code runs on any given input. The direct edit copies one 16-byte
+NOP from the same binary after checking the text section's SHA-256. The other
+two rows were assembled from PTX. All four still issue the native E2M1 pair
+conversion after the software stochastic decision.
+
+Why is the division a candidate? For finite normalized scale input bounded by
+448, the E4M3 step is a power of two from 2⁻⁹ through 2⁵. Its reciprocal is
+also exactly representable in FP32. If the step's biased FP32 exponent is E,
+the reciprocal's exponent is 254 − E. Constructing those bits and multiplying
+with round-to-nearest gives the same single-rounded quotient. The encoder
+uses its original upward-rounded divisions for the covering scale.
+
+The table gives median GPU time per launch for the ordinary fixture. Each
+trial replayed 128 different keys from a CUDA graph. We rotated the four arms
+across four warmups and 32 timed trials. A second fixture mixed zero panels,
+subnormals, neighboring FP32 values and widely separated group magnitudes.
+On that fixture the reference and fixed-24 reciprocal encoders took 2.0859
+and 1.9334 µs (32 rows), and 2.3681 and 2.2050 µs (512 rows). Across the two
+shapes, both fixtures and 66 verification keys, each candidate matched all
+9,191,424 FP4 codes, all E4M3 scale bytes and every FP32 tensor scale bit.
+The direct edit's timing difference was within the central spread of its
+repeated measurements.
+
+We also loaded the same binaries into the four-block SiLU trainer, rotated
+their order across seeds 65000–65007 and ran both weight coverages. Every arm
+solved each seed within 1,000 epochs. The four accuracy curves and stopping
+epochs matched exactly within each seed and coverage.
+
+| Mean seconds to solve | Reference | Direct SASS edit | Fixed 24 | Fixed 24 + reciprocal |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed weights | 0.5775 | 0.5887 | 0.5925 | 0.5887 |
+| All weights | 3.3137 | 3.3413 | 3.3725 | 3.3275 |
+
+The isolated encoder improved by 3.4–3.6% on ordinary inputs with the last
+variant. The training replay showed no reduction in mean time to solve.
+
+From the experiment directory, with `GROKKING_SOURCE` set as in the training
+instructions:
+
+```sh
+out=runs/sass-word24
+bash tools/nvfp4_sass/assemble.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out"
+bash tools/nvfp4_sass/training.sh "$out"
+rustc --edition=2024 -O tools/mosaic_results.rs -o "$out/results"
+"$out/results" sass "$out/train"
+```
+
+The training script stages the pinned trainer and an experiment-only Kernite
+loader in the output directory. This loader passes each cubin to the CUDA
+driver for `cover_pack` and uses the original PTX loader for every other
+kernel. Use a fresh output directory for fresh timing samples. The direct
+edit is specific to this compiled layout and to policy zero. [NVIDIA CUDA
+Binary Utilities](https://docs.nvidia.com/cuda/cuda-binary-utilities/index.html)
+
+#### What changes when the SASS draw uses fewer bits?
+
+For a keyed 32-bit hash word, the 24-bit encoder shifts away eight low bits
+and multiplies the resulting integer by 2⁻²⁴. In the specialized cubin above
+the shift and multiply each contain one immediate constant. We edited those
+constants directly to keep 16, 8, 4, 3, 2 or 1 high bits and divide by the
+corresponding power of two. This keeps the hash, instruction count, registers,
+control words and packed FP4 format identical. A one-bit draw has just two
+possible ranks. With the strict comparison, a target upper-endpoint probability
+of 1/8 becomes 1/2.
+
+We also assembled fixed-policy cubins for Capri's grouped draws. The prefix
+hash supplies three bits per coordinate within each group of eight. Eager
+four-bit always reads a fourth bit from a second hash. The 3+1 and 2+2
+policies can skip that hash when the prefix determines the result. All three
+implement the same rank decisions for each key. The fixed grouped three-bit
+policy skips the suffix entirely. These grouped policies use different hash
+counters from the per-coordinate draws above.
+
+| Draw | 32 × 128, µs | 512 × 128, µs | Changed vs 24 bits / 4,325,376 codes at 512 rows |
+| --- | ---: | ---: | ---: |
+| Per coordinate, 24 bits | 1.3425 | 1.5345 | 0 |
+| 16 bits | 1.3422 | 1.5347 | 38 |
+| 8 bits | 1.3422 | 1.5350 | 8,462 |
+| 4 bits | 1.3422 | 1.5355 | 134,837 |
+| 3 bits | 1.3420 | 1.5345 | 271,005 |
+| 2 bits | 1.3420 | 1.5345 | 548,081 |
+| 1 bit | 1.3425 | 1.5343 | 1,067,376 |
+| Grouped eager 4 | 1.4560 | 1.6942 | 1,462,198 |
+| Grouped 3+1 | 1.5495 | 1.7843 | 1,462,198 |
+| Grouped 2+2 | 1.5525 | 1.8044 | 1,462,198 |
+| Grouped fixed 3 | 1.3611 | 1.5679 | 1,469,305 |
+
+Times are medians on the ordinary fixture, with 88 measured graph replays
+per arm in rotating order. For the direct edits, we checked the packed bytes
+against a separately assembled reference using the original covering-scale
+division and the same rank width. For grouped policies we used the production
+encoder with the corresponding policy argument. Each candidate matched its
+reference over 9,191,424 codes across both fixtures and sizes. All scale
+bytes and tensor-scale bits also matched the 24-bit control. The count in the
+last column compares two seeded runs and includes the effect of different
+hash counters for the grouped encoders.
+
+Across eight paired seeds (65000–65007), every mixed run solved the full
+division table. At all-weights coverage one bit missed four seeds. Mean times
+include each run through its first full solution or the 1,000-epoch cap.
+
+| Draw | Mixed solves | Mixed seconds | All-weights solves | All-weights seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Per coordinate, 24 bits | 8/8 | 0.6325 | 8/8 | 3.6212 |
+| 16 bits | 8/8 | 0.7675 | 8/8 | 4.2000 |
+| 8 bits | 8/8 | 0.8200 | 8/8 | 2.6463 |
+| 4 bits | 8/8 | 0.8500 | 8/8 | 3.4150 |
+| 3 bits | 8/8 | 0.7313 | 8/8 | 3.1063 |
+| 2 bits | 8/8 | 0.6775 | 8/8 | 3.2812 |
+| 1 bit | 8/8 | 0.6675 | 4/8 | 5.3637 |
+| Grouped eager 4 | 8/8 | 0.8600 | 8/8 | 3.3112 |
+| Grouped 3+1 | 8/8 | 0.8550 | 8/8 | 3.3062 |
+| Grouped 2+2 | 8/8 | 0.8475 | 8/8 | 3.3100 |
+| Grouped fixed 3 | 8/8 | 1.0175 | 8/8 | 3.3750 |
+
+The three equivalent grouped four-bit policies matched every recorded
+accuracy and stopping epoch. Direct eight-bit averaged 383 epochs with all
+weights, versus 531 for 24 bits. The eight-bit encoder had the same measured
+cost per launch and the slightly higher aggregate training cost per epoch
+(6.909 vs 6.820 ms). One extra eight-bit observation outside the eight
+paired seeds was retained separately and excluded from this comparison.
+
+To check whether the eight-bit result held up, we selected it from that sweep
+and compared only 8 and 24 bits on the remaining 24 seeds (65008–65031) with
+all weights quantized. Both solved 24/24. Eight bits took 556.50 epochs and
+3.7650 s on average, versus 496.25 epochs and 3.3796 s for 24 bits. Eight
+bits finished in fewer epochs on nine seeds and more on fifteen. Across all
+32 paired seeds both solved 32/32, averaging 3.4853 s at eight bits and
+3.4400 s at 24 bits. The selection cohort's eight-bit advantage reversed on
+the confirmation cohort. The trainer continues to default to 24-bit draws.
+
+Can a short draw save actual hash instructions? Both coordinates in a packed
+byte share the same prefix-hash counter, since ⌊2j/8⌋ = ⌊(2j+1)/8⌋. They
+also share their suffix-hash counter within a group of 32. Hoisting the hashes
+out of the per-coordinate function preserves the selected bits for each
+coordinate. In the disassembly, the eager four-bit variant calls the hash
+twice per nonzero pair and the grouped three-bit variant calls it once,
+down from four and two respectively.
+
+| Grouped draw | 512 × 128 µs, original → reuse | Mixed seconds, original → reuse | All-weights seconds, original → reuse |
+| --- | ---: | ---: | ---: |
+| Eager 4 | 1.6963 → 1.5856 | 0.7700 → 0.7625 | 2.3250 → 2.3950 |
+| Fixed 3 | 1.5713 → 1.5065 | 1.2975 → 1.2875 | 2.6300 → 2.5200 |
+
+These encoder timings come from a separate rotated comparison, in which the
+24-bit encoder took 1.5359 µs. The solve timings are a four-seed replay
+(65000–65003) with matched accuracy curves for each original/reuse pair at
+both coverages. This preserves the grouped draw's training behavior even
+when that draw takes more epochs than the 24-bit policy.
+
+```sh
+# First run assemble.sh as above.
+bash tools/nvfp4_sass/short-draws.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" short
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" pairs
+bash tools/nvfp4_sass/training.sh "$out" short
+"$out/results" sass-short "$out/train-short"
+bash tools/nvfp4_sass/training.sh "$out" pairs
+"$out/results" sass-pairs "$out/train-pairs"
+bash tools/nvfp4_sass/training.sh "$out" confirm
+"$out/results" sass-confirm "$out/train-confirm"
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

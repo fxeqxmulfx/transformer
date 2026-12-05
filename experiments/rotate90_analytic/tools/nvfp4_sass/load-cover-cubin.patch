@@ -1,0 +1,18 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1130,2 +1130,12 @@
+             CString::new(ptx).map_err(|_| Error::new("cuModuleLoadDataEx", "the PTX has a NUL in it".into()))?;
++        // Experiment-only loader. The captured training graph launches the inspected cubin.
++        let cubin = if names == ["cover_pack"] {
++            let path = std::env::var_os("CAPRI_SASS_COVER")
++                .ok_or_else(|| Error::new("cover_pack", "missing experiment cubin".into()))?;
++            Some(std::fs::read(path).map_err(|e| Error::new("cover_pack", e.to_string()))?)
++        } else {
++            None
++        };
++        let module_image = cubin.as_ref().map_or_else(|| image.as_ptr().cast(), |b| b.as_ptr().cast());
++        // Both allocations live until the synchronous CUDA load returns.
+         let mut log = vec![0u8; 1 << 14];
+@@ -1139,1 +1149,1 @@
+-            (api.load_module)(&mut module, image.as_ptr().cast(), 2, options.as_mut_ptr(), values.as_mut_ptr())
++            (api.load_module)(&mut module, module_image, 2, options.as_mut_ptr(), values.as_mut_ptr())

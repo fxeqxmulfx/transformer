@@ -1,0 +1,219 @@
+//! Load the exact SM120a cubins examined by nvdisasm, including the single-slot SASS edit.
+use cudarc::driver::{
+    CudaContext, CudaFunction, CudaSlice, CudaStream, LaunchConfig, PushKernelArg,
+    sys::{CUevent_flags, CUgraphInstantiate_flags, CUstreamCaptureMode},
+};
+use cudarc::nvrtc::Ptx;
+use std::{error::Error, path::Path, sync::Arc};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const LAUNCHES: usize = 128;
+
+struct Arm {
+    name: &'static str,
+    kernel: CudaFunction,
+    oracle: CudaFunction,
+    policy: u32,
+}
+
+fn inputs(rows: usize, edges: bool) -> Vec<f32> {
+    (0..rows * 128)
+        .map(|i| {
+            if !edges {
+                return ((i * 97 % 2003) as f32 - 1001.0) / (1 + i / 16 % 37) as f32;
+            }
+            // Mix zero panels, subnormals, neighboring floats and widely separated group peaks.
+            if i / 128 % 11 == 0 {
+                return 0.0;
+            }
+            let exponent = [0, 2, 17, 90, 119, 125, 126, 127, 128, 130, 134][i / 16 % 11];
+            let fraction = [0, 1, 0x0f_ffff, 0x10_0000, 0x7f_ffff][i % 5];
+            f32::from_bits(((i as u32 & 1) << 31) | (exponent << 23) | fraction)
+        })
+        .collect()
+}
+
+fn compare(stream: &Arc<CudaStream>, arms: &[Arm], rows: usize, edges: bool) -> Result<()> {
+    let values = inputs(rows, edges);
+    let peak = values.iter().copied().map(f32::abs).fold(0.0, f32::max);
+    let src = stream.clone_htod(&values)?;
+    let maximum = stream.clone_htod(&[peak])?;
+    let mut codes = stream.alloc_zeros::<u8>(rows * 64)?;
+    let mut scales = stream.alloc_zeros::<u8>(rows * 8)?;
+    let mut tensor = stream.alloc_zeros::<f32>(1)?;
+    let config = LaunchConfig {
+        grid_dim: (rows as u32, 1, 1),
+        block_dim: (64, 1, 1),
+        shared_mem_bytes: 0,
+    };
+    let launch = |function: &CudaFunction,
+                  key: u32,
+                  policy: u32,
+                  codes: &mut CudaSlice<u8>,
+                  scales: &mut CudaSlice<u8>,
+                  tensor: &mut CudaSlice<f32>|
+     -> Result<()> {
+        // Each lane owns one output byte; grid and allocations cover exactly 128 inputs per row.
+        unsafe {
+            stream
+                .launch_builder(function)
+                .arg(codes)
+                .arg(scales)
+                .arg(tensor)
+                .arg(&src)
+                .arg(&maximum)
+                .arg(&key)
+                .arg(&policy)
+                .launch(config)?;
+        }
+        Ok(())
+    };
+    // Capture one graph per immutable cubin. All allocations outlive every replay.
+    let mut graphs = Vec::new();
+    stream.synchronize()?;
+    for arm in arms {
+        stream.begin_capture(CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL)?;
+        for key in 0..LAUNCHES {
+            launch(
+                &arm.kernel,
+                key as u32,
+                arm.policy,
+                &mut codes,
+                &mut scales,
+                &mut tensor,
+            )?;
+        }
+        graphs.push(
+            stream
+                .end_capture(CUgraphInstantiate_flags(0))?
+                .ok_or("empty graph")?,
+        );
+    }
+    let timing = Some(CUevent_flags::CU_EVENT_DEFAULT);
+    let mut times = vec![Vec::new(); arms.len()];
+    for round in 0..9 * arms.len() {
+        for offset in 0..arms.len() {
+            let arm = (round + offset) % arms.len();
+            let start = stream.record_event(timing)?;
+            graphs[arm].launch()?;
+            let end = stream.record_event(timing)?;
+            end.synchronize()?;
+            if round >= arms.len() {
+                times[arm].push(start.elapsed_ms(&end)? * 1000.0 / LAUNCHES as f32);
+            }
+        }
+    }
+    // Poison before every arm, so stale output from a previous launch cannot pass equality.
+    let mut keys: Vec<u32> = (65000..65064).collect();
+    keys.extend([0, u32::MAX]);
+    let mut read_output = |function: &CudaFunction, key, policy, poison| -> Result<_> {
+        stream.memcpy_htod(&vec![poison; rows * 64], &mut codes)?;
+        stream.memcpy_htod(&vec![poison; rows * 8], &mut scales)?;
+        stream.memcpy_htod(&[f32::from(poison)], &mut tensor)?;
+        launch(function, key, policy, &mut codes, &mut scales, &mut tensor)?;
+        Ok((
+            stream.clone_dtoh(&codes)?,
+            stream.clone_dtoh(&scales)?,
+            stream.clone_dtoh(&tensor)?[0].to_bits(),
+        ))
+    };
+    let mut changed = vec![0usize; arms.len()];
+    for &key in &keys {
+        let reference = read_output(&arms[0].oracle, key, 0, 0x35)?;
+        for (index, arm) in arms.iter().enumerate() {
+            let output = read_output(&arm.kernel, key, arm.policy, 0xca)?;
+            let expected = read_output(&arm.oracle, key, arm.policy, 0x35)?;
+            if output != expected || output.1 != reference.1 || output.2 != reference.2 {
+                return Err(format!(
+                    "{} mismatched at rows={rows} edges={edges} key={key}",
+                    arm.name
+                )
+                .into());
+            }
+            for (&a, &b) in output.0.iter().zip(&reference.0) {
+                let diff = a ^ b;
+                changed[index] += usize::from(diff & 15 != 0) + usize::from(diff >> 4 != 0);
+            }
+        }
+    }
+    for (arm, samples) in times.iter_mut().enumerate() {
+        samples.sort_by(f32::total_cmp);
+        let n = samples.len();
+        let median = (samples[n / 2 - 1] + samples[n / 2]) / 2.0;
+        println!(
+            "{rows},{edges},{},{median:.4},{:.4},{:.4},{},{}",
+            arms[arm].name,
+            samples[n / 4],
+            samples[3 * n / 4 - 1],
+            changed[arm],
+            keys.len() * rows * 128
+        );
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let dir = std::env::args_os()
+        .nth(1)
+        .ok_or("supply the cubin directory")?;
+    let ctx = CudaContext::new(0)?;
+    eprintln!("GPU: {}", ctx.name()?);
+    // All transfers, kernels, events and graphs use one stream.
+    unsafe {
+        ctx.disable_event_tracking();
+    }
+    let stream = ctx.new_stream()?;
+    let load = |name: &str| -> Result<_> {
+        let bytes = std::fs::read(Path::new(&dir).join(format!("{name}.cubin")))?;
+        Ok(ctx
+            .load_module(Ptx::from_binary(bytes))?
+            .load_function("cover_pack")?)
+    };
+    let cases: &[(&str, &str, u32)] = match std::env::args().nth(2).as_deref() {
+        None => &[
+            ("reference", "reference", 0),
+            ("branch_nop", "reference", 0),
+            ("fixed24", "reference", 0),
+            ("pow2", "reference", 0),
+        ],
+        Some("short") => &[
+            ("pow2", "reference", 0),
+            ("word16", "check16", 0),
+            ("word8", "check8", 0),
+            ("word4", "check4", 0),
+            ("word3", "check3", 0),
+            ("word2", "check2", 0),
+            ("word1", "check1", 0),
+            ("eager4", "reference", 1),
+            ("three_one", "reference", 2),
+            ("two_two", "reference", 4),
+            ("shared3", "reference", 3),
+        ],
+        Some("pairs") => &[
+            ("pow2", "reference", 0),
+            ("eager4", "reference", 1),
+            ("pair4", "reference", 1),
+            ("shared3", "reference", 3),
+            ("pair3", "reference", 3),
+        ],
+        _ => return Err("optional mode: short or pairs".into()),
+    };
+    let arms = cases
+        .iter()
+        .map(|&(name, oracle, policy)| -> Result<_> {
+            Ok(Arm {
+                name,
+                kernel: load(name)?,
+                oracle: load(oracle)?,
+                policy,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    println!("rows,edge_inputs,arm,median_us,q1_us,q3_us,changed_vs_word24,verified_codes");
+    for rows in [32, 512] {
+        for edges in [false, true] {
+            compare(&stream, &arms, rows, edges)?;
+        }
+    }
+    Ok(())
+}

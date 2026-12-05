@@ -366,6 +366,10 @@ fn thousand(parent: &Path, check_prefixes: bool) {
 }
 
 fn native_runs(dir: &Path, variant: &str, scope: &str) -> Seeds {
+    native_cohort(dir, variant, scope, 65000..65032)
+}
+
+fn native_cohort(dir: &Path, variant: &str, scope: &str, seeds: std::ops::Range<u32>) -> Seeds {
     let file = dir.join(format!(
         "{PREFIX}capri-nvfp4-native{variant}{scope}-full.csv"
     ));
@@ -374,7 +378,7 @@ fn native_runs(dir: &Path, variant: &str, scope: &str) -> Seeds {
     let rows = trials
         .remove("wsd:20:500,1000,0.035,0.03,0.03,0.9,0.98,1e-8")
         .expect("matched schedule");
-    assert!(rows.keys().copied().eq(65000..65032));
+    assert!(rows.keys().copied().eq(seeds));
     rows
 }
 
@@ -455,9 +459,86 @@ fn compare_peak_slots(dir: &Path) {
     }
 }
 
+fn compare_sass(dir: &Path) {
+    println!("coverage,encoder,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
+    for (coverage, suffix) in [("mixed", ""), ("all", "-all-weights")] {
+        let load = |name: &str| native_cohort(&dir.join(name), "-cvt", suffix, 65000..65008);
+        let baseline = load("reference");
+        native_row(coverage, "reference", &baseline);
+        for arm in ["branch_nop", "fixed24", "pow2"] {
+            let candidate = load(arm);
+            check_native_curves(&baseline, &candidate);
+            native_row(coverage, arm, &candidate);
+        }
+    }
+}
+
+fn compare_short_draws(dir: &Path) {
+    println!("coverage,draw,full_solves,by_200,total_epochs,mean_seconds_to_stop,ms_per_epoch");
+    for (coverage, suffix) in [("mixed", ""), ("all", "-all-weights")] {
+        let load = |name: &str, variant: &str| {
+            native_cohort(&dir.join(name), variant, suffix, 65000..65008)
+        };
+        let eager = load("eager4", "-cvt-coins-4");
+        for (name, variant) in [
+            ("pow2", "-cvt"),
+            ("word16", "-cvt"),
+            ("word8", "-cvt"),
+            ("word4", "-cvt"),
+            ("word3", "-cvt"),
+            ("word2", "-cvt"),
+            ("word1", "-cvt"),
+            ("eager4", "-cvt-coins-4"),
+            ("three_one", "-cvt-coins-3+1"),
+            ("two_two", "-cvt-coins-2+2"),
+            ("shared3", "-cvt-coins-3"),
+        ] {
+            let candidate = load(name, variant);
+            if matches!(name, "three_one" | "two_two") {
+                check_native_curves(&eager, &candidate);
+            }
+            native_row(coverage, name, &candidate);
+        }
+    }
+}
+
+fn compare_pair_hashes(dir: &Path) {
+    println!("coverage,draw,full_solves,by_200,total_epochs,mean_seconds_to_stop,ms_per_epoch");
+    for (coverage, suffix) in [("mixed", ""), ("all", "-all-weights")] {
+        for (original, reused, variant) in [
+            ("eager4", "pair4", "-cvt-coins-4"),
+            ("shared3", "pair3", "-cvt-coins-3"),
+        ] {
+            let load = |name: &str| native_cohort(&dir.join(name), variant, suffix, 65000..65004);
+            let baseline = load(original);
+            let candidate = load(reused);
+            check_native_curves(&baseline, &candidate);
+            native_row(coverage, original, &baseline);
+            native_row(coverage, reused, &candidate);
+        }
+    }
+}
+
+fn confirm_word8(dir: &Path) {
+    println!("coverage,draw,full_solves,by_200,total_epochs,mean_seconds_to_stop,ms_per_epoch");
+    let load = |name: &str| native_cohort(&dir.join(name), "-cvt", "-all-weights", 65008..65032);
+    let baseline = load("pow2");
+    let candidate = load("word8");
+    native_row("all", "pow2", &baseline);
+    native_row("all", "word8", &candidate);
+    let faster = candidate.iter().filter(|(seed, row)| row.last < baseline[seed].last).count();
+    let slower = candidate.iter().filter(|(seed, row)| row.last > baseline[seed].last).count();
+    eprintln!("8-bit epochs on paired confirmation seeds: {faster} fewer, {slower} more, {} ties",
+        candidate.len() - faster - slower);
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode, dir] if mode == "sass" => compare_sass(Path::new(dir)),
+        [mode, dir] if mode == "sass-short" => compare_short_draws(Path::new(dir)),
+        [mode, dir] if mode == "sass-pairs" => compare_pair_hashes(Path::new(dir)),
+        [mode, dir] if mode == "sass-confirm" => confirm_word8(Path::new(dir)),
         [mode, dir] if mode == "peak-slots" => compare_peak_slots(Path::new(dir)),
         [mode, dir] if mode == "alternatives" => compare_alternatives(Path::new(dir)),
         [mode, dir] if mode == "conversion" => compare_conversion(Path::new(dir)),
@@ -472,7 +553,7 @@ fn main() {
             thousand(Path::new(parent), true)
         }
         _ => panic!(
-            "use peak-slots DIRECTORY, alternatives DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
+            "use sass, sass-short, sass-pairs or sass-confirm DIRECTORY, peak-slots DIRECTORY, alternatives DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
         ),
     }
 }

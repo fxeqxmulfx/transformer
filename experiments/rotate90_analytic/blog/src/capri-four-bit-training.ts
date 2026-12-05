@@ -9,8 +9,8 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T10:24:23Z",
-  minutes: 19,
+  updatedAt: "2026-12-05T10:41:16Z",
+  minutes: 20,
   sections: [
     {
       title: "TL;DR",
@@ -312,6 +312,30 @@ export const capriFourBitTraining: Article = {
       sources: [
         { label: "Paired GPU timings, encoder measurements and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/3cb814afd80ec561e70476cb39d19136ec65348c/experiments/rotate90_analytic/README.md#can-the-24-bit-path-solve-the-table-faster" },
         { label: "NVIDIA PTX conversion instructions and supported targets", href: "https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-cvt" },
+      ],
+    },
+    {
+      title: "How much GPU work does a one-bit draw actually save?",
+      paragraphs: [
+        "Take the 24-bit encoder and open the program the RTX 5070 Ti actually executes. Two machine instructions tell us what a shorter draw would change. A shift keeps the top 24 bits of a 32-bit hash, and a multiply scales that integer by 2⁻²⁴. To make a one-bit draw we changed the shift to 31 and the multiplier to ½. The GPU still executes the same instructions, and each packed weight still occupies four bits.",
+        "On a 512 × 128 operand, all seven widths we tried, from one through 24 bits, took between 1.534 and 1.536 µs per launch. The one-bit edit changed 1,067,376 of 4,325,376 packed codes on the same inputs and keys. Suppose the target probability is 1/8. With one random bit the possible draws are zero and ½. Only zero falls below 1/8, so we pick the upper neighbor half the time.",
+        "The grouped 3+1 and 2+2 schemes take a different route. Several coordinates use different bits of the same hash word, and a second hash can supply the last bit. They made the same choices as the grouped eager four-bit encoder, which always computes the second hash. On the same operand, eager four-bit took 1.694 µs, 3+1 took 1.784 µs and 2+2 took 1.804 µs. Avoiding a hash on some coordinates has to pay for the extra decision on each GPU warp.",
+        "Two neighboring values in a packed byte already use the same hash word in the grouped three-bit scheme. Computing it once for the pair reduced encoder time from 1.571 to 1.507 µs while preserving every tested rounding decision. This is where a short draw saved GPU work. In a four-seed replay, all eight paired accuracy curves matched across mixed and all-weights coverage.",
+      ],
+      table: {
+        caption: "Mean seconds to solve all 9,312 divisions with all weights quantized. We chose eight bits after the first eight seeds, then ran that comparison on the remaining 24. Both draws solved every seed.",
+        headings: ["All-weights cohort", "24-bit draw", "8-bit draw"],
+        rows: [
+          ["First 8 seeds", "3.6212", "2.6463"],
+          ["Next 24 seeds", "3.3796", "3.7650"],
+          ["All 32 seeds", "3.4400", "3.4853"],
+        ],
+      },
+      closingParagraphs: [
+        "The first eight seeds made eight bits look faster. On the next 24, it took fewer epochs nine times and more epochs fifteen times. One-bit rounding also looked promising with mixed weights, solving all eight initial seeds, but solved only four of those seeds with all weights quantized. The trainer keeps its 24-bit default.",
+      ],
+      sources: [
+        { label: "Machine-code edits, cubin timings and modular-division replays", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#what-changes-when-the-sass-draw-uses-fewer-bits" },
       ],
     },
   ],
