@@ -32,7 +32,7 @@ private theorem hidden_diff (passes : MiddlePasses) (n : ℕ) (point : ℕ → A
     (fun i k => ((point i.val).get (axialBandAxis axes k) : ℝ))
     (fun w i => input w i.val) (fun i => hx i.val) passes (Fin.last n) j
 
-private theorem encode_diff (passes : MiddlePasses) (ids : Grid.Tokens s)
+theorem encodeBlock_differentiable (passes : MiddlePasses) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (data : ND.Tensor block (Token s)) (j : Channel s) :
     Differentiable ℝ (fun w => encodeBlock passes w ids block data j) := by
   apply (embeddingRow_differentiable ids.pastPatch j).add
@@ -42,7 +42,7 @@ private theorem encode_diff (passes : MiddlePasses) (ids : Grid.Tokens s)
   intro i a
   exact embeddingRow_differentiable _ a
 
-private theorem plan_diff {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens s)
+theorem planBlock_differentiable {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens s)
     (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
     (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
     Differentiable ℝ (fun w => planBlock passes w ids past (read w) point j) := by
@@ -55,7 +55,7 @@ private theorem plan_diff {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens 
   | none => exact embeddingRow_differentiable _ _
   | some entry => exact hr entry.2 a
 
-private theorem cell_diff (passes : MiddlePasses) (ids : Grid.Tokens s)
+theorem cellLogits_differentiable (passes : MiddlePasses) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Weights s → Row s ℝ)
     (hl : ∀ k, Differentiable ℝ (fun w => latent w k)) (prior : List (Token s)) (q : Token s) :
     Differentiable ℝ (fun w => cellLogits passes w ids block (latent w) prior q) := by
@@ -76,9 +76,9 @@ theorem teacherLogits_differentiable (passes : MiddlePasses) (ids : Grid.Tokens 
     (layout : ND.Layout axes) (ex : Example s layout) (cell : ND.Index layout.future) (q : Token s) :
     Differentiable ℝ (fun w => teacherLogits passes w ids layout ex cell q) := by
   unfold teacherLogits
-  apply cell_diff
+  apply cellLogits_differentiable
   intro k
-  exact plan_diff _ _ _ _ (encode_diff passes ids layout.block) _ k
+  exact planBlock_differentiable _ _ _ _ (encodeBlock_differentiable passes ids layout.block) _ k
 
 private theorem exampleLoss_diff (passes : MiddlePasses) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) :
@@ -109,18 +109,24 @@ noncomputable def gradient (passes : MiddlePasses) (w : Weights s) (ids : Grid.T
     (layout : ND.Layout axes) (batch : List (Example s layout)) : Weights s :=
   fun i => fderiv ℝ (fun v => objective passes v ids layout batch) w (Pi.single i 1)
 
+/-- Apply Capri's shared AdamW/WSD transition to batches of an ND task. -/
+noncomputable def trainWith {E : Type} (w : Weights s) (budget : ℕ+) (batches : List (List E))
+    (batchGradient : Weights s → List E → Weights s) :
+    Option (TrainState s) :=
+  batches.foldlM (fun st batch =>
+    if st.completed < (budget : ℕ) ∧ 0 < batch.length then
+      some (applyGradient .leRoPE budget st (batchGradient st.weights batch))
+    else none) (seedState w)
+
 /-- Run one shared AdamW/WSD update per nonempty minibatch within budget. -/
 noncomputable def train (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (budget : ℕ+) (batches : List (List (Example s layout))) :
     Option (TrainState s) :=
-  batches.foldlM (fun st batch =>
-    if st.completed < (budget : ℕ) ∧ batch ≠ [] then
-      some (applyGradient .leRoPE budget st (gradient passes st.weights ids layout batch))
-    else none) (seedState w)
+  trainWith w budget batches (fun v => gradient passes v ids layout)
 
 example (w : Weights s) (passes : MiddlePasses) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) :
     (train passes w ids layout 1 [[ex]]).isSome := by
-  simp [train, seedState, List.foldlM]
+  simp [train, trainWith, seedState, List.foldlM]
 
 end Transformer.CapriCenti
