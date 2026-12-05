@@ -14,12 +14,13 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-04T19:59:27Z",
+  updatedAt: "2026-12-05T06:10:25Z",
   minutes: 10,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
+        "Work in progress (WIP).",
         "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
         "Capri-Initialization v1 draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
       ],

@@ -26,13 +26,12 @@ export const normalizationOrder: Article = {
   lead: "Capri-Norm is mask 675 of Capri-Micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-05T06:08:22Z",
+  updatedAt: "2026-12-02T15:13:03Z",
   minutes: 38,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Work in progress (WIP).",
         "Capri-Norm is mask 675 of Capri-Micro, a 32-channel ReLU model for division modulo 97. It applies RMSNorm to the shared embedding rows, after ReLU, and after Down. Each block scales its write before adding it to the state.",
         "By 1,000 updates, Capri-Norm reached 100% held-out accuracy in 8 of 9 runs. On the same nine seed and depth combinations, the best Pre-Norm variant reached it in 2 runs, the best Post-Norm variant in 0, and the best Peri-Norm variant in 5. These are the same nine runs that picked each winner: Capri-Norm out of 4,096 masks, and each preset’s best out of its twelve variants. So the comparison flatters every winner, and Capri-Norm, picked from far more candidates, most of all. On twenty fresh seeds Capri-Norm reached 100% in 53 of 60 runs by 10,000 updates, but no preset was rerun on them.",
         "Masks 675 and 691 differ only in RMSNorm before ReLU. Each reached 100% in 81 of 90 runs by 10,000 updates. On runs both solved, 691 needed fewer updates on average on the ten seeds of the earlier steps, and 675 on twenty fresh seeds. Pooled, the two means differ by half an update. We kept 675 because skipping that RMSNorm leaves fewer operations in both CUDA passes. We counted the operations but didn’t time the two masks. None of the choices from step 9 on clears chance. If a switch did nothing, a split at least as uneven as the ones that decided steps 9–11 would turn up with probability 0.065 to 0.55. In real arithmetic, Lean bounds the sum of squared RMS values of the individual writes below ½.",

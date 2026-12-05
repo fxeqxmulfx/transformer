@@ -7,12 +7,13 @@ export const capriMilliSilu: Article = {
   lead: "SiLU lets a negative input carry a signal. Does that help Capri-Milli learn modular division?",
   topic: "experiments",
   createdAt: "2026-12-04T19:07:06Z",
-  updatedAt: "2026-12-04T19:27:57Z",
+  updatedAt: "2026-12-05T06:10:25Z",
   minutes: 3,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
+        "Work in progress (WIP).",
         "Capri-Milli v1 uses SiLU between Up and RMSNorm. At an input of −1, SiLU keeps a gradient path through the normalized channel. In 24 modular-division runs, SiLU reached 100% on seed 11 in 640 updates, 90 before ReLU at its best tested rate. The best three-seed mean peak in the sweep was 80.71% with ReLU and 52.36% with SiLU.",
       ],
     },
