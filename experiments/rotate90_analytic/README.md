@@ -2620,6 +2620,28 @@ start of decay in the shorter run. This covers six 200-epoch arms through
 epoch 150 on all 32 seeds and three 400-epoch arms through epoch 350 on
 the first nine seeds.
 
+#### Native packed NVFP4 on the RTX 5070 Ti
+
+On seeds 65000–65031, does a Tensor Core multiply reduce the cost of solving the division table? We replayed six arms in rotating groups of four seeds, using the W32/D4/H64 SiLU model, the 1,000-epoch schedule above, the shared RHT, and the original 24-bit rounding draws. Every arm solved all 9,312 equations on all 32 seeds. Timing includes evaluation and stops on a full solve. Milliseconds per epoch is total elapsed time divided by total epochs.
+
+| Recipe and coverage | Multiply | Mean epochs | Mean seconds to solve | ms/epoch | Peak process MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Capri mixed | Decoded | 117.38 | 1.037 | 8.84 | 238 |
+| Capri mixed | Native | 129.38 | 0.942 | 7.28 | 230 |
+| Capri all weights | Decoded | 520.19 | 5.133 | 9.87 | 238 |
+| Capri all weights | Native | 504.94 | 4.235 | 8.39 | 230 |
+| Mosaic mixed | Decoded | 136.38 | 1.206 | 8.84 | 238 |
+| Mosaic mixed | Native | 141.50 | 1.038 | 7.33 | 230 |
+
+Native all-weights Capri took 4.5 times as long per solve as native mixed Capri, with the same observed peak memory. The peak is from per-PID NVIDIA driver samples every 50 ms during the first four seeds of each arm. It includes the CUDA context, FP32 master weights, optimizer state and scratch buffers. All-weights coverage quantizes every weight use, including the tied lookup. Mixed coverage keeps the final Down and readout in BF16.
+
+The native encoder stores two signed E2M1 values per byte and one E4M3 scale per 16 values. The SM120a warp instruction accumulates 16-by-8-by-64 products into FP32. The kernel applies the two FP32 tensor factors after the contraction. This ordering can change a training trajectory relative to multiplying two decoded FP32 operands. A seeded GPU regression checks each operand and all three GEMMs against the decoded path, with zero groups, distinct scales, multiple contraction tiles and partial output tiles. In a separate three-epoch native Capri mixed trace, Nsight Systems recorded 910 calls to `packed_mm` at a mean 1.16 µs each. The assembled instruction is `OMMA.SF.16864.F32.E2M1.E2M1.UE4M3.4X`.
+
+```sh
+bash micro-v1-sweep.sh native_nvfp4 runs/native-nvfp4-sm120-32
+cargo test --release native_nvfp4_matches_decoded_operands_and_products -- --ignored
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

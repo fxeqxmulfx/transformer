@@ -19,6 +19,65 @@ pub mod kernels {
         mad.wide.u32(at, i, 4, p);
         st.global.f32([at], x);
     }
+    // Emit the chosen E2M1 code and exact E4M3 block factor. Each even lane
+    // stores both nibbles of a byte. Callers always supply whole half warps.
+    fn pack_codes(
+        data: u64,
+        scales: u64,
+        tensor_out: u64,
+        i: u32,
+        y: f32,
+        factor: f32,
+        tensor: f32,
+    ) {
+        let (code, peer, mask, offset, raw): (u32, u32, u32, u32, u32);
+        let mag: f32;
+        let at: u64;
+        let (yes, subnormal): (pred, pred);
+        abs.f32(mag, y);
+        add.rn.f32(mag, mag, mag);
+        cvt.rni.u32.f32(code, mag);
+        setp.gt.u32(yes, code, 4);
+        selp.u32(raw, 5, code, yes);
+        setp.gt.u32(yes, code, 6);
+        selp.u32(raw, 6, raw, yes);
+        setp.gt.u32(yes, code, 8);
+        selp.u32(raw, 7, raw, yes);
+        setp.lt.f32(yes, y, 0.0);
+        or.b32(code, raw, 8);
+        selp.u32(code, code, raw, yes);
+        activemask.b32(mask);
+        shfl.sync.bfly.b32(peer, code, 1, 31, mask);
+        shl.b32(peer, peer, 4);
+        or.b32(code, code, peer);
+        and.b32(offset, i, 1);
+        setp.eq.u32(yes, offset, 0);
+        if yes {
+            shr.u32(offset, i, 1);
+            mad.wide.u32(at, offset, 1, data);
+            st.global.u8([at], code);
+        }
+        and.b32(offset, i, 15);
+        setp.eq.u32(yes, offset, 0);
+        if yes {
+            // A normal E4M3 exponent has bias 7 versus 127 for FP32.
+            mov.b32(raw, factor);
+            shr.u32(raw, raw, 20);
+            sub.u32(raw, raw, 960);
+            mul.rn.f32(mag, factor, 512.0);
+            cvt.rni.u32.f32(peer, mag);
+            setp.lt.f32(subnormal, factor, 0.015625);
+            selp.u32(raw, peer, raw, subnormal);
+            shr.u32(offset, i, 4);
+            mad.wide.u32(at, offset, 1, scales);
+            st.global.u8([at], raw);
+        }
+        setp.eq.u32(yes, i, 0);
+        if yes {
+            st.global.f32([tensor_out], tensor);
+        }
+    }
+
     // A separate keyed counter space for signs, left coins and right coins.
     fn coin(u: f32, counter: u32, key: u32) {
         let (x, t): (u32, u32);
@@ -231,6 +290,9 @@ pub mod kernels {
     pub unsafe extern "ptx-kernel" fn encode<const EDEN: bool>(
         lo_out: *mut f32,
         hi_out: *mut f32,
+        data: u64,
+        scales: u64,
+        tensor_out: u64,
         src: *const f32,
         maximum: *const f32,
         key: u32,
@@ -266,24 +328,22 @@ pub mod kernels {
         setp.eq.u32(yes, half, 0);
         selp.u32(mask, 0x0000ffff, 0xffff0000, yes);
         ld.global.f32(mx, [maximum]);
+        let packed: pred;
+        setp.ne.u64(packed, data, 0);
+        div.rn.f32(t, mx, 1554.4592030360532);
         setp.eq.f32(yes, peak, 0.0);
         mov.f32(y, 0.0);
         if yes {
-            put(lo_out, i, y);
-            put(hi_out, i, y);
-            ret();
+            bra(zero_encode);
         }
         if EDEN {
-            div.rn.f32(t, mx, 1554.4592030360532); // 256 * (6 * 16/17) / 0.93
             div.rn.f32(z, peak, mx);
             mul.rn.f32(z, z, 256.0);
             fp8(lo, hi, z);
             nearest(scale, lo, hi, z);
             setp.eq.f32(yes, scale, 0.0);
             if yes {
-                put(lo_out, i, y);
-                put(hi_out, i, y);
-                ret();
+                bra(zero_encode);
             }
             mul.rn.f32(z, t, scale);
             div.rn.f32(z, ax, z);
@@ -318,6 +378,9 @@ pub mod kernels {
             shr.u32(j, i, 4);
             coin(u, j, key);
             draw(scale, lo, hi, z, u);
+            if packed {
+                bra(pack_eden);
+            }
             mul.rn.f32(y, y, t);
             mul.rn.f32(y, y, scale);
             put(lo_out, i, y);
@@ -340,6 +403,17 @@ pub mod kernels {
             put(lo_out, i, lo);
             put(hi_out, i, hi);
         }
+        ret();
+        label(zero_encode);
+        mov.f32(scale, 0.0);
+        if packed {
+            bra(pack_eden);
+        }
+        put(lo_out, i, y);
+        put(hi_out, i, y);
+        ret();
+        label(pack_eden);
+        pack_codes(data, scales, tensor_out, i, y, scale, t);
     }
 
     // Successor on the positive E4M3 grid (uniform spacing below the normal range).
@@ -360,11 +434,28 @@ pub mod kernels {
     /// coordinate and operand keys. Upward arithmetic protects endpoint
     /// coverage when an FP32 intermediate lies at a grid boundary.
     pub unsafe extern "ptx-kernel" fn covering_sr(
-        dst: *mut f32, src: *const f32, maximum: *const f32, key: u32,
+        dst: *mut f32,
+        data: u64,
+        scales: u64,
+        tensor_out: u64,
+        src: *const f32,
+        maximum: *const f32,
+        key: u32,
     ) {
         let i: u32;
-        let (x, ax, peak, peer, tensor, z, lo, hi, scale, u, y):
-            (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let (x, ax, peak, peer, tensor, z, lo, hi, scale, u, y): (
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+        );
         let yes: pred;
         index(i);
         get(x, src, i);
@@ -374,26 +465,45 @@ pub mod kernels {
             shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
             max.f32(peak, peak, peer);
         }
-        setp.eq.f32(yes, peak, 0.0);
-        if yes {
-            mov.f32(y, 0.0);
-            put(dst, i, y);
-            ret();
-        }
         ld.global.f32(tensor, [maximum]);
         div.rp.f32(tensor, tensor, 2688.0);
+        let packed: pred;
+        setp.ne.u64(packed, data, 0);
+        setp.eq.f32(yes, peak, 0.0);
+        let (factor, code_lo, code_hi): (f32, f32, f32);
+        if yes {
+            bra(zero_cover);
+        }
         div.rp.f32(z, peak, tensor);
         div.rp.f32(z, z, 6.0);
         fp8(lo, scale, z);
+        mov.f32(factor, scale);
         mul.rp.f32(scale, scale, tensor);
         div.rn.f32(z, ax, scale);
-        fp4(lo, hi, z);
-        mul.rn.f32(lo, lo, scale);
-        mul.rn.f32(hi, hi, scale);
+        fp4(code_lo, code_hi, z);
+        mul.rn.f32(lo, code_lo, scale);
+        mul.rn.f32(hi, code_hi, scale);
         coin(u, i, key);
         draw(y, lo, hi, ax, u);
+        if packed {
+            setp.eq.f32(yes, y, hi);
+            selp.f32(y, code_hi, code_lo, yes);
+            copysign.f32(y, x, y);
+            bra(pack_cover);
+        }
         copysign.f32(y, x, y);
         put(dst, i, y);
+        ret();
+        label(zero_cover);
+        mov.f32(y, 0.0);
+        mov.f32(factor, 0.0);
+        if packed {
+            bra(pack_cover);
+        }
+        put(dst, i, y);
+        ret();
+        label(pack_cover);
+        pack_codes(data, scales, tensor_out, i, y, factor, tensor);
     }
 
     // A zero-padded RHT repeats its first power-of-two span. A common uniform
@@ -522,7 +632,7 @@ pub mod kernels {
         put(out, i, y);
     }
 
-    fn decode_scale(scale: f32, peak: f32, tensor: f32, cap: f32) {
+    fn scale_factor(scale: f32, peak: f32, tensor: f32, cap: f32) {
         let (z, a, b, y, magnitude): (f32, f32, f32, f32, f32);
         let (bits, odd): (u32, u32);
         let (tie, first): (pred, pred);
@@ -544,10 +654,9 @@ pub mod kernels {
             setp.eq.and.f32(tie, magnitude, y, tie);
             selp.f32(scale, b, scale, tie);
         }
-        mul.rn.f32(scale, scale, tensor);
     }
 
-    fn nearest_element(y: f32, x: f32, scale: f32) {
+    fn nearest_code(y: f32, x: f32, scale: f32) {
         let (z, a, b, magnitude): (f32, f32, f32, f32);
         let (first, tie): (pred, pred);
         setp.eq.f32(first, scale, 0.0);
@@ -568,14 +677,12 @@ pub mod kernels {
         setp.eq.and.f32(tie, magnitude, z, tie);
         selp.f32(y, b, y, tie);
         copysign.f32(y, x, y);
-        mul.rn.f32(y, y, scale);
         label(done_code);
     }
 
-    fn forward_code(y: f32, x: f32, peak: f32, tensor: f32, cap: f32) {
-        let scale: f32;
-        decode_scale(scale, peak, tensor, cap);
-        nearest_element(y, x, scale);
+    fn nearest_element(y: f32, x: f32, scale: f32) {
+        nearest_code(y, x, scale);
+        mul.rn.f32(y, y, scale);
     }
 
     // Stage an operand as padded contraction rows. Each half warp optionally
@@ -643,7 +750,19 @@ pub mod kernels {
         key: u32,
     ) {
         let (i, row, col, base, rr, at): (u32, u32, u32, u32, u32, u32);
-        let (x, peak, peer, tensor, cap, scale, z, lo, hi, u, y): (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let (x, peak, peer, tensor, cap, scale, z, lo, hi, u, y): (
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+        );
         let yes: pred;
         index(i);
         div.u32(row, i, padded);
@@ -676,7 +795,8 @@ pub mod kernels {
         setp.eq.f32(yes, tensor, 0.0);
         selp.f32(tensor, 1.0, tensor, yes);
         mov.f32(cap, 6.0);
-        decode_scale(scale, peak, tensor, cap);
+        scale_factor(scale, peak, tensor, cap);
+        mul.rn.f32(scale, scale, tensor);
         if SR {
             mov.f32(y, 0.0);
             setp.eq.f32(yes, scale, 0.0);
@@ -707,6 +827,10 @@ pub mod kernels {
     #[instances(false, true)]
     pub unsafe extern "ptx-kernel" fn forward46<const RIGHT: bool>(
         dst: *mut f32,
+        data: u64,
+        scales: u64,
+        tensor_out: u64,
+        keep_decoded: u32,
         src: *const f32,
         maximum: *const f32,
         rows: u32,
@@ -742,8 +866,15 @@ pub mod kernels {
         let (c4, c6): (f32, f32);
         mov.f32(c4, 4.0);
         mov.f32(c6, 6.0);
-        forward_code(y4, x, peak, t, c4);
-        forward_code(y6, x, peak, t, c6);
+        let (s4, s6, f4, f6, code4, code6): (f32, f32, f32, f32, f32, f32);
+        scale_factor(f4, peak, t, c4);
+        scale_factor(f6, peak, t, c6);
+        mul.rn.f32(s4, f4, t);
+        mul.rn.f32(s6, f6, t);
+        nearest_code(code4, x, s4);
+        nearest_code(code6, x, s6);
+        mul.rn.f32(y4, code4, s4);
+        mul.rn.f32(y6, code6, s6);
         sub.rn.f32(e4, y4, x);
         mul.rn.f32(e4, e4, e4);
         sub.rn.f32(e6, y6, x);
@@ -756,6 +887,21 @@ pub mod kernels {
         }
         setp.le.f32(yes, e4, e6);
         selp.f32(x, y4, y6, yes);
+        let packed: pred;
+        setp.ne.u64(packed, data, 0);
+        setp.lt.and.u32(packed, row, rows, packed);
+        not.pred(packed, packed);
+        if packed {
+            bra(after_pack);
+        }
+        selp.f32(s4, f4, f6, yes);
+        selp.f32(v, code4, code6, yes);
+        pack_codes(data, scales, tensor_out, i, v, s4, t);
+        label(after_pack);
+        setp.eq.u32(yes, keep_decoded, 0);
+        if yes {
+            ret();
+        }
         setp.lt.u32(yes, col, k);
         setp.lt.and.u32(yes, row, rows, yes);
         if yes {
@@ -812,11 +958,27 @@ pub mod kernels {
     /// In backward the smallest covering E8M0 scale precedes independent SR.
     #[instances((false, false), (true, false), (false, true))]
     pub unsafe extern "ptx-kernel" fn capri_block<const RIGHT: bool, const SR: bool>(
-        dst: *mut f32, src: *const f32, rows: u32, k: u32, padded: u32, integer: u32, key: u32,
+        dst: *mut f32,
+        src: *const f32,
+        rows: u32,
+        k: u32,
+        padded: u32,
+        integer: u32,
+        key: u32,
     ) {
         let (i, row, col, at): (u32, u32, u32, u32);
-        let (x, ax, peak, peer, base, cap, ratio, z, y, max_units):
-            (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let (x, ax, peak, peer, base, cap, ratio, z, y, max_units): (
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+            f32,
+        );
         let yes: pred;
         index(i);
         div.u32(row, i, padded);

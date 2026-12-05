@@ -245,11 +245,22 @@ impl Engine {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn set_rounding(
         &mut self,
         mode: Rounding,
         forward46: bool,
         coverage: Coverage,
+    ) -> Result<()> {
+        self.set_rounding_backend(mode, forward46, coverage, false)
+    }
+
+    pub(crate) fn set_rounding_backend(
+        &mut self,
+        mode: Rounding,
+        forward46: bool,
+        coverage: Coverage,
+        native: bool,
     ) -> Result<()> {
         let Arm::CapriProjectedStack {
             width,
@@ -271,8 +282,12 @@ impl Engine {
                 "the shared FP4 table requires identical lookup and readout normalization".into(),
             );
         }
-        let mut q =
-            quartet::Quartet::new(&self.cuda, mode, self.vocabulary.max(width).max(hidden))?;
+        let mut q = quartet::Quartet::with_backend(
+            &self.cuda,
+            mode,
+            self.vocabulary.max(width).max(hidden),
+            native,
+        )?;
         q.coverage = coverage;
         if forward46 || mode.mixed_precision() {
             q.save_forward(

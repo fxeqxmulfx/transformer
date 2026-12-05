@@ -1,8 +1,9 @@
-//! Training-time comparisons for the Quartet backward encoders. All methods
-//! decode to FP32 before GEMM, so these timings measure software emulation.
+//! Four-bit training encoders and decoded or native matrix products.
+mod native;
 use super::{Address, Cuda, Engine, F, Result, grid, quartet_kernels::kernels};
 use crate::data::BATCH;
 use kernite_cuda::Grid;
+use native::{Native, Packed};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,13 +80,13 @@ struct Operand {
 }
 
 impl Operand {
-    fn new(cuda: &Cuda, entries: usize) -> Result<Self> {
+    fn new(cuda: &Cuda, entries: usize, native: bool) -> Result<Self> {
         Ok(Self {
             rotated: cuda.alloc(entries)?,
             peak: cuda.alloc(1)?,
-            low: cuda.alloc(entries)?,
-            high: cuda.alloc(entries)?,
-            decoded: cuda.alloc(entries)?,
+            low: cuda.alloc(if native { 1 } else { entries })?,
+            high: cuda.alloc(if native { 1 } else { entries })?,
+            decoded: cuda.alloc(if native { 1 } else { entries })?,
         })
     }
 }
@@ -93,6 +94,7 @@ impl Operand {
 pub(super) struct Quartet {
     kernel: kernels::Kernels,
     mode: Rounding,
+    native: Option<Native>,
     pub(super) coverage: Coverage,
     left: Operand,
     right: Operand,
@@ -104,7 +106,25 @@ pub(super) struct Quartet {
 }
 
 impl Quartet {
+    #[cfg(test)]
     pub(super) fn new(cuda: &Cuda, mode: Rounding, widest: usize) -> Result<Self> {
+        Self::with_backend(cuda, mode, widest, false)
+    }
+
+    pub(super) fn with_backend(
+        cuda: &Cuda,
+        mode: Rounding,
+        widest: usize,
+        native: bool,
+    ) -> Result<Self> {
+        if native
+            && !matches!(
+                mode,
+                Rounding::Mosaic | Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity
+            )
+        {
+            return Err("native NVFP4 requires a Mosaic or Capri NVFP4 recipe".into());
+        }
         let dimension = BATCH.max(widest);
         let panels = dimension.div_ceil(128);
         let entries = dimension * panels * 128;
@@ -112,10 +132,13 @@ impl Quartet {
             kernel: kernels::Kernels::load(cuda)?,
             mode,
             coverage: Coverage::Recipe,
-            left: Operand::new(cuda, entries)?,
-            right: Operand::new(cuda, entries)?,
-            gram: cuda.alloc(panels * 128 * 128)?,
-            transposed: cuda.alloc(entries)?,
+            native: native
+                .then(|| Native::new(cuda, entries, widest))
+                .transpose()?,
+            left: Operand::new(cuda, entries, native)?,
+            right: Operand::new(cuda, entries, native)?,
+            gram: cuda.alloc(if native { 1 } else { panels * 128 * 128 })?,
+            transposed: cuda.alloc(if native { 1 } else { entries })?,
             sequence: Cell::new(0),
             sign_key: Cell::new(0),
             saved: Vec::new(),
@@ -130,12 +153,25 @@ impl Quartet {
         hidden: usize,
         vocabulary: usize,
     ) -> Result<()> {
+        let activations = |features| {
+            if self.native.is_some() {
+                1
+            } else {
+                BATCH * features
+            }
+        };
         let mut saved = Vec::with_capacity(2 * depth + 1);
         for _ in 0..depth {
-            saved.push((cuda.alloc(BATCH * width)?, cuda.alloc(hidden * width)?));
-            saved.push((cuda.alloc(BATCH * hidden)?, cuda.alloc(width * hidden)?));
+            saved.push((cuda.alloc(activations(width))?, cuda.alloc(hidden * width)?));
+            saved.push((
+                cuda.alloc(activations(hidden))?,
+                cuda.alloc(width * hidden)?,
+            ));
         }
-        saved.push((cuda.alloc(BATCH * width)?, cuda.alloc(vocabulary * width)?));
+        saved.push((
+            cuda.alloc(activations(width))?,
+            cuda.alloc(vocabulary * width)?,
+        ));
         self.saved = saved;
         Ok(())
     }
@@ -172,8 +208,30 @@ impl Quartet {
         if self.mode == Rounding::Nvidia {
             return self.nv_forward(gpu, saved, out, a, b, m, n, k);
         }
-        self.cast_forward::<true>(saved.1.ptr(), b, self.right.peak.ptr(), n, k)?;
+        self.cast_forward::<true>(
+            saved.1.ptr(),
+            b,
+            self.right.peak.ptr(),
+            self.packed_weight(saved),
+            n,
+            k,
+            true,
+        )?;
         self.forward_with_saved_weight(gpu, saved, out, a, m, n, k)
+    }
+
+    fn packed_weight(&self, saved: &(F, F)) -> Option<&Packed> {
+        self.native.as_ref().map(|backend| {
+            if self
+                .saved
+                .last()
+                .is_some_and(|head| std::ptr::eq(head, saved))
+            {
+                &backend.head
+            } else {
+                &backend.right
+            }
+        })
     }
 
     fn cast_forward<const TRANSPOSE: bool>(
@@ -181,8 +239,10 @@ impl Quartet {
         dst: Address,
         src: Address,
         peak: Address,
+        packed: Option<&Packed>,
         rows: usize,
         k: usize,
+        keep_decoded: bool,
     ) -> Result<()> {
         if let Rounding::CapriBlock { grid: block, .. } = self.mode {
             let padded = k.next_multiple_of(32);
@@ -200,7 +260,8 @@ impl Quartet {
             }
             return Ok(());
         }
-        let padded = k.next_multiple_of(16);
+        let padded = k.next_multiple_of(if packed.is_some() { 64 } else { 16 });
+        let (data, scales, tensor) = Packed::addresses(packed);
         unsafe {
             self.kernel.clear_peak(Grid::new(1, 1), peak)?;
             self.kernel
@@ -208,6 +269,10 @@ impl Quartet {
             self.kernel.forward46::<TRANSPOSE>(
                 grid(rows * padded),
                 dst,
+                data,
+                scales,
+                tensor,
+                u32::from(keep_decoded),
                 src,
                 peak,
                 rows as u32,
@@ -224,7 +289,15 @@ impl Quartet {
             .saved
             .last()
             .expect("the tied head has a forward cache");
-        self.cast_forward::<false>(head.1.ptr(), src, self.right.peak.ptr(), rows, width)?;
+        self.cast_forward::<false>(
+            head.1.ptr(),
+            src,
+            self.right.peak.ptr(),
+            self.packed_weight(head),
+            rows,
+            width,
+            true,
+        )?;
         Ok(head)
     }
 
@@ -238,7 +311,18 @@ impl Quartet {
         n: usize,
         k: usize,
     ) -> Result<()> {
-        self.cast_forward::<false>(saved.0.ptr(), a, self.left.peak.ptr(), m, k)?;
+        self.cast_forward::<false>(
+            saved.0.ptr(),
+            a,
+            self.left.peak.ptr(),
+            self.native.as_ref().map(|v| &v.left),
+            m,
+            k,
+            self.native.is_none(),
+        )?;
+        if let Some(native) = &self.native {
+            return native.multiply(out, self.packed_weight(saved).unwrap(), m, n, k);
+        }
         unsafe {
             gpu.ops.transpose(
                 grid(n * k),
@@ -267,6 +351,11 @@ impl Quartet {
         rotation: u32,
         key: u32,
     ) -> Result<()> {
+        let (data, scales, tensor) = Packed::addresses(
+            self.native
+                .as_ref()
+                .map(|v| if RIGHT { &v.right } else { &v.left }),
+        );
         let blocks = (rows * panels) as u32;
         let launch = Grid::new(blocks, 128);
         assert!(rows * panels * 128 <= operand.rotated.len());
@@ -311,6 +400,10 @@ impl Quartet {
                 self.kernel.forward46::<false>(
                     launch,
                     operand.decoded.ptr(),
+                    data,
+                    scales,
+                    tensor,
+                    u32::from(self.native.is_none()),
                     operand.rotated.ptr(),
                     operand.peak.ptr(),
                     rows as u32,
@@ -321,6 +414,9 @@ impl Quartet {
                 self.kernel.covering_sr(
                     launch,
                     operand.decoded.ptr(),
+                    data,
+                    scales,
+                    tensor,
                     operand.rotated.ptr(),
                     operand.peak.ptr(),
                     key,
@@ -345,6 +441,9 @@ impl Quartet {
                     launch,
                     operand.decoded.ptr(),
                     operand.high.ptr(),
+                    data,
+                    scales,
+                    tensor,
                     operand.rotated.ptr(),
                     operand.peak.ptr(),
                     key,
@@ -354,6 +453,9 @@ impl Quartet {
                     launch,
                     operand.low.ptr(),
                     operand.high.ptr(),
+                    data,
+                    scales,
+                    tensor,
                     operand.rotated.ptr(),
                     operand.peak.ptr(),
                     key,
@@ -443,6 +545,9 @@ impl Quartet {
             self.pivot(&self.right, n, &self.left.decoded, m, panels, right_key)?;
         }
         let padded = panels * 128;
+        if let Some(native) = &self.native {
+            return native.multiply(out, &native.right, m, n, padded);
+        }
         // Right rows are contraction vectors for the encoder; GEMM reads their transpose.
         unsafe {
             gpu.ops.transpose(

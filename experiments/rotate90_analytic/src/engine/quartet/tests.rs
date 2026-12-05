@@ -845,3 +845,113 @@ fn capri_block_grids_match_codebook_and_tail_reference() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires native SM120a NVFP4"]
+fn native_nvfp4_matches_decoded_operands_and_products() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let (m, n, k) = (19, 13, 137);
+    let a: Vec<_> = (0..m * k)
+        .map(|i| {
+            if i / k == 0 || i % k / 16 == 3 {
+                0.0
+            } else {
+                ((i * 29 % 67) as f32 - 31.0) * (1 + i / k % 7) as f32 / 53.0
+            }
+        })
+        .collect();
+    let b: Vec<_> = (0..k * n)
+        .map(|i| {
+            if i % n == 11 {
+                0.0
+            } else {
+                ((i * 37 % 83) as f32 - 47.0) * (1 + i / n / 11) as f32 / 61.0
+            }
+        })
+        .collect();
+    let a = gpu.cuda.upload(&a)?;
+    let b = gpu.cuda.upload(&b)?;
+    let out = gpu.cuda.alloc::<f32>(m * n)?;
+    let expected = gpu.cuda.alloc::<f32>(m * n)?;
+    let unpack =
+        |p: &Packed, rows: usize, width: usize, padded: usize, decoded: &F| -> Result<()> {
+            let codes = p.codes.part(..rows * padded / 2).unwrap().read()?;
+            let scales = p.scales.part(..rows * padded / 16).unwrap().read()?;
+            let tensor = p.tensor.read()?[0];
+            let values = decoded.part(..rows * width).unwrap().read()?;
+            let fp8 = grid8();
+            let fp4 = [0., 0.5, 1., 1.5, 2., 3., 4., 6.];
+            for i in 0..rows * padded {
+                let code = (codes[i / 2] >> (4 * (i % 2))) & 15;
+                let v = fp4[(code & 7) as usize] * if code & 8 == 0 { 1. } else { -1. };
+                let actual = v * fp8[scales[i / 16] as usize] * tensor;
+                let target = if i % padded < width {
+                    values[i / padded * width + i % padded]
+                } else {
+                    0.
+                };
+                assert!(
+                    (actual - target).abs() <= 4e-7 * target.abs(),
+                    "operand {i}: {actual} != {target}"
+                );
+            }
+            Ok(())
+        };
+    for mode in [
+        Rounding::Mosaic,
+        Rounding::CapriNvfp4,
+        Rounding::CapriNvfp4Identity,
+    ] {
+        let mut reference = Quartet::new(&gpu.cuda, mode, k)?;
+        let mut packed = Quartet::with_backend(&gpu.cuda, mode, k, true)?;
+        for q in [&mut reference, &mut packed] {
+            q.save_forward(&gpu.cuda, k, 1, n, 97)?;
+            q.reset(65000);
+        }
+        let native = packed.native.as_ref().unwrap();
+        for pass in 0..3 {
+            for (q, dest) in [(&reference, &expected), (&packed, &out)] {
+                if pass == 0 {
+                    q.forward(
+                        &gpu,
+                        q.saved(0).unwrap(),
+                        dest.ptr(),
+                        a.ptr(),
+                        b.ptr(),
+                        m,
+                        n,
+                        k,
+                    )?;
+                } else {
+                    q.multiply(&gpu, 0, pass == 2, dest.ptr(), a.ptr(), b.ptr(), m, n, k)?;
+                }
+            }
+            let saved = reference.saved(0).unwrap();
+            let (width, padded, left, right) = if pass == 0 {
+                (k, k.next_multiple_of(64), &saved.0, &saved.1)
+            } else {
+                let padded = k.next_multiple_of(128);
+                (
+                    padded,
+                    padded,
+                    &reference.left.decoded,
+                    &reference.right.decoded,
+                )
+            };
+            unpack(&native.left, m, width, padded, left)?;
+            unpack(&native.right, n, width, padded, right)?;
+            let lhs = left.part(..m * width).unwrap().read()?;
+            let rhs = right.part(..n * width).unwrap().read()?;
+            for (i, (actual, target)) in out.read()?.into_iter().zip(expected.read()?).enumerate() {
+                let sum_abs: f32 = (0..width)
+                    .map(|j| (lhs[i / n * width + j] * rhs[i % n * width + j]).abs())
+                    .sum();
+                assert!(
+                    (actual - target).abs() <= 1e-5 * sum_abs,
+                    "{mode:?} pass {pass} at {i}: {actual} != {target}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

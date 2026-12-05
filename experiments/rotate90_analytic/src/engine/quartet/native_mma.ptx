@@ -1,0 +1,126 @@
+// SM120a warp MMA. A and B-transpose are row-major packed contraction
+// vectors. Each row has four UE4M3 scale bytes per 64 E2M1 nibbles.
+.version 8.8
+.target sm_120a
+.address_size 64
+
+.visible .entry packed_mm(
+    .param .u64 out_p, .param .u64 a_p, .param .u64 b_p,
+    .param .u64 sa_p, .param .u64 sb_p, .param .u64 ta_p, .param .u64 tb_p,
+    .param .u32 rows_p, .param .u32 cols_p, .param .u32 tiles_k_p
+) {
+    .reg .u32 rows, cols, tiles_k, tile, row, col, row8, lane, group, sub, subodd;
+    .reg .u32 i, j, index, tile_offset, shift;
+    .reg .b32 a0, a1, a2, a3, b0, b1, sa, sb;
+    .reg .u64 out, a, b, scale_a, scale_b, p, ar, ar8, br, asr, bsr;
+    .reg .f32 d0, d1, d2, d3, ta, tb;
+    .reg .b16 selector;
+    .reg .pred valid_a, valid_a8, valid_b, valid_s, go, store0, store1;
+    ld.param.u32 rows, [rows_p];
+    ld.param.u32 cols, [cols_p];
+    ld.param.u32 tiles_k, [tiles_k_p];
+    mov.u32 i, %ctaid.x;
+    mov.u32 j, %tid.x;
+    shr.u32 tile, j, 5;
+    mad.lo.u32 tile, i, 4, tile;
+    add.u32 i, cols, 7;
+    shr.u32 i, i, 3;
+    div.u32 row, tile, i;
+    rem.u32 col, tile, i;
+    shl.b32 row, row, 4;
+    shl.b32 col, col, 3;
+    setp.ge.u32 go, row, rows;
+    @go ret;
+    and.b32 lane, j, 31;
+    shr.u32 group, lane, 2;
+    and.b32 sub, lane, 3;
+    add.u32 row, row, group;
+    add.u32 row8, row, 8;
+    setp.lt.u32 valid_a, row, rows;
+    setp.lt.u32 valid_a8, row8, rows;
+    add.u32 j, col, group;
+    setp.lt.u32 valid_b, j, cols;
+    ld.param.u64 a, [a_p];
+    ld.param.u64 b, [b_p];
+    ld.param.u64 scale_a, [sa_p];
+    ld.param.u64 scale_b, [sb_p];
+    shl.b32 shift, sub, 2;
+    shl.b32 i, tiles_k, 5;
+    mad.lo.u32 index, row, i, shift;
+    cvt.u64.u32 p, index;
+    add.u64 ar, a, p;
+    mad.lo.u32 index, row8, i, shift;
+    cvt.u64.u32 p, index;
+    add.u64 ar8, a, p;
+    mad.lo.u32 index, j, i, shift;
+    cvt.u64.u32 p, index;
+    add.u64 br, b, p;
+    and.b32 subodd, sub, 1;
+    mad.lo.u32 i, subodd, 8, row;
+    setp.lt.u32 valid_s, i, rows;
+    mul.lo.u32 i, i, tiles_k;
+    mad.wide.u32 asr, i, 4, scale_a;
+    mul.lo.u32 j, j, tiles_k;
+    mad.wide.u32 bsr, j, 4, scale_b;
+    mov.f32 d0, 0f00000000;
+    mov.f32 d1, 0f00000000;
+    mov.f32 d2, 0f00000000;
+    mov.f32 d3, 0f00000000;
+    mov.u16 selector, 0;
+    mov.u32 tile_offset, 0;
+loop_k:
+    mov.b32 a0, 0;
+    mov.b32 a1, 0;
+    mov.b32 a2, 0;
+    mov.b32 a3, 0;
+    mov.b32 b0, 0;
+    mov.b32 b1, 0;
+    mov.b32 sa, 0;
+    mov.b32 sb, 0;
+    @valid_a ld.global.u32 a0, [ar];
+    @valid_a ld.global.u32 a2, [ar+16];
+    @valid_a8 ld.global.u32 a1, [ar8];
+    @valid_a8 ld.global.u32 a3, [ar8+16];
+    @valid_b ld.global.u32 b0, [br];
+    @valid_b ld.global.u32 b1, [br+16];
+    @valid_s ld.global.u32 sa, [asr];
+    @valid_b ld.global.u32 sb, [bsr];
+    mma.sync.aligned.kind::mxf4nvf4.block_scale.scale_vec::4X.m16n8k64.row.col.f32.e2m1.e2m1.f32.ue4m3
+        {d0,d1,d2,d3}, {a0,a1,a2,a3}, {b0,b1}, {d0,d1,d2,d3}, {sa}, {selector,selector}, {sb}, {selector,selector};
+    add.u64 ar, ar, 32;
+    add.u64 ar8, ar8, 32;
+    add.u64 br, br, 32;
+    add.u64 asr, asr, 4;
+    add.u64 bsr, bsr, 4;
+    add.u32 tile_offset, tile_offset, 1;
+    setp.lt.u32 go, tile_offset, tiles_k;
+    @go bra loop_k;
+
+    ld.param.u64 p, [ta_p];
+    ld.global.f32 ta, [p];
+    ld.param.u64 p, [tb_p];
+    ld.global.f32 tb, [p];
+    mul.rn.f32 ta, ta, tb;
+    ld.param.u64 out, [out_p];
+    mad.lo.u32 col, sub, 2, col;
+    setp.lt.u32 store0, col, cols;
+    add.u32 j, col, 1;
+    setp.lt.u32 store1, j, cols;
+    mad.lo.u32 index, row, cols, col;
+    mad.wide.u32 p, index, 4, out;
+    mul.rn.f32 d0, d0, ta;
+    mul.rn.f32 d1, d1, ta;
+    and.pred go, store0, valid_a;
+    @go st.global.f32 [p], d0;
+    and.pred go, store1, valid_a;
+    @go st.global.f32 [p+4], d1;
+    mad.lo.u32 index, row8, cols, col;
+    mad.wide.u32 p, index, 4, out;
+    mul.rn.f32 d2, d2, ta;
+    mul.rn.f32 d3, d3, ta;
+    and.pred go, store0, valid_a8;
+    @go st.global.f32 [p], d2;
+    and.pred go, store1, valid_a8;
+    @go st.global.f32 [p+4], d3;
+    ret;
+}
