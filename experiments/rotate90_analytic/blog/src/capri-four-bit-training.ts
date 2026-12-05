@@ -3,6 +3,7 @@ import type { Article } from "./articles.ts";
 const snapshot = "https://github.com/fxeqxmulfx/transformer/blob/77f33fa7df2bd2fe0ec27446f4c697228801a5d5";
 const coverageSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/b44492d3429176d3ffc0c30a3b7bb85b46190f8b";
 const dispersionSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/10494d97833be609c98a400e64729510beadbfcc/experiments/rotate90_analytic";
+const wordSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/2eb28c235a5abb264899cfd5c00d5c9324d7dec9/experiments/rotate90_analytic";
 
 export const capriFourBitTraining: Article = {
   id: "capri-four-bit-training",
@@ -10,8 +11,8 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T12:27:06Z",
-  minutes: 21,
+  updatedAt: "2026-12-05T12:58:00Z",
+  minutes: 23,
   sections: [
     {
       title: "TL;DR",
@@ -19,6 +20,7 @@ export const capriFourBitTraining: Article = {
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
         "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
         "The opt-in 4x8-fit draw reduced both rounding variance and mean squared error on all 128 backward products we measured. Variance fell 75.6% for 32-term activation-gradient dots and 19.2% for 512-term weight-gradient dots. All-weights training cost 12.3% more per epoch in a paired 100-epoch run.",
+        "A single shared word can also give every coordinate the existing 24-bit rounding probability. Spacing the draws across padded copies cut variance by 72% on held-out 32-term dots and 0.85% on full 512-term dots. Its paired encoder ran 16–24% faster at the measured Capri Micro sizes. Exact unbiasedness for arbitrary inputs would require probabilities such as one third, which a uniform 32-bit word cannot supply.",
         "In the earlier comparison with decoded operands, all ten mixed-precision methods solved every quotient on all 32 seeds within 1,000 epochs. With every weight use quantized, NVFP4 solved 32/32, MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, depending on the rotation.",
       ],
     },
@@ -395,6 +397,31 @@ export const capriFourBitTraining: Article = {
       sources: [
         { label: "Paired variance, mean squared error, timings and reproduction commands", href: dispersionSnapshot + "/README.md#L3453" },
         { label: "Scale selection and four-bit rounding in the GPU encoder", href: dispersionSnapshot + "/src/engine/quartet_kernels.rs#L603" },
+      ],
+    },
+    {
+      title: "What if every coordinate could read more of the same word?",
+      paragraphs: [
+        "Imagine the two available values are 0 and 1.5. How often should a coin choose 1.5 to encode 0.5? One time in three. A uniform 32-bit word has 4,294,967,296 possible outcomes. Divide that number by three and there is one outcome left over. Even spending the whole word on this one coordinate cannot make its mean exactly 0.5. In this bracket the default four-bit draw gives 0.5625 on average.",
+        "Now let each of the eight coordinates read 24 bits. Take the same word, rotate it four bits between coordinates and keep the top 24 each time. The windows overlap, yet every window sees all its possible values equally often. The mean in our example becomes 0.5000000596. On a 32-term dot the Hadamard panel produces four copies of each transformed coordinate. Space their ranks a quarter-turn apart. When the chance of rounding up is one quarter, exactly one copy rounds up on every draw.",
+      ],
+      table: {
+        caption: "Fresh confirmation on eight model seeds. Each row averages 32 frozen backward products, with 256 paired draws per product on the RTX 5070 Ti.",
+        headings: ["Terms per dot", "Stock variance", "Shared 24-bit windows with spaced copies", "MSE reduction"],
+        rows: [
+          ["32", "0.011336", "0.003148", "73.7%"],
+          ["48", "0.015449", "0.008373", "47.9%"],
+          ["64", "0.014360", "0.007890", "47.3%"],
+          ["512", "0.021509", "0.021325", "3.5%"],
+        ],
+      },
+      closingParagraphs: [
+        "All 128 held-out products had lower variance and mean squared error. The 512-term dot has four full panels and no copies to coordinate. Its variance fell only 0.85%. The larger drop in MSE reflects the finer probability grid as well.",
+        "On 32 captured operands and one odd-sized fixture, having each thread pack two values cut encoder time by 16–24%. At 65,536 chunks that same layout took 65% longer. Giving eight values to each thread brought the large-buffer runs within about 1.2% of stock. These timings cover the encoder alone. The candidate remains available in the experiment harness.",
+      ],
+      sources: [
+        { label: "GPU measurements, finite-word counterexamples and reproduction commands", href: wordSnapshot + "/README.md#how-far-can-one-word-take-eight-backward-rounding-decisions" },
+        { label: "GPU encoder and CPU comparison of individual rounding decisions", href: wordSnapshot + "/src/engine/quartet/word_trials" },
       ],
     },
   ],
