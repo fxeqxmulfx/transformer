@@ -474,21 +474,22 @@ The tests above pass unchanged, and so do the 161 runs of
 | With its weights in shared memory | 326 | 202 W |
 | With the fused reverse pass | 585 | 213 W |
 | With tiled planes and four `reverse` blocks an SM | 647 | 219 W |
+| Storing and reading only the planes a case uses | 700 | 215 W |
 
-The batch's arena is now 46 MB at depth 128. It keeps two planes of layer
-gradients in turn, not one a layer. With 64 places, depth 64 now gives 1,283
-case updates/s and depth 32 gives 2,465, against 363 and 710 before. With the
+The batch's arena is now 43 MB at depth 128. It keeps two planes of layer
+gradients in turn, not one a layer. With 64 places, depth 64 now gives 1,391
+case updates/s and depth 32 gives 2,716, against 363 and 710 before. With the
 fused reverse pass alone, 32 places at depth 128 gave 535 and 128 places 611,
 so a stream still takes 64 places.
 
-So why is the board still near 220 W? In an nsys profile of a block at depth
-128, one layer of the reverse pass takes 284 µs in `reverse`, 168 µs in
-`planes` and 158 µs in `reduce`, while the forward pass of an update takes
-9 ms. Under Nsight Compute the three launches of a layer move 199, 119 and
-115 MB through DRAM, at 68 to 74% of its peak throughput. At the board's
-896 GB/s those 433 MB alone take 483 µs, against the 610 µs measured. So the
+So why is the board still near 215 W? In an nsys profile of a block at depth
+128, one layer of the reverse pass takes 249 µs in `reverse`, 144 µs in
+`planes` and 159 µs in `reduce`, while the forward pass of an update takes
+9 ms. Under Nsight Compute the three launches of a layer move 162, 96 and
+112 MB through DRAM, at 62 to 70% of its peak throughput. At the board's
+896 GB/s those 370 MB alone take 413 µs, against the 552 µs measured. So the
 reverse pass is now mostly bound by DRAM, and the next gains are in bytes
-moved. Two changes brought it there:
+moved. Three changes brought it there:
 - **Tiled planes.** In the planes that only the fused kernels read, each tile
   of 32 rows keeps each four columns of its rows together. A warp's 16-byte
   loads then read 512 bytes in a run where they had touched 32 lines. Only
@@ -498,6 +499,14 @@ moved. Two changes brought it there:
   sixth of the SMs. Four blocks are as many as its weights in shared memory
   allow. Capping it at 128 registers spills a few bytes, but the fourth
   block's warps hide more of the wait. That took `reverse` from 327 to 284 µs.
+- **Only the planes a case uses.** `planes` had stored the attention's input
+  beside the rotated Q, K and V, though K and V are the same and Q differs
+  only by the SSMax scale, which `reverse` can apply again. It also stored
+  every projection, where only those that a norm takes back are needed.
+  `reverse` read the plane of each norm even when the case has no such norm,
+  and `selp` then threw the value away. A warp's rows are all one case's, so
+  a branch on the case's flags costs nothing. That took `planes` from 168 to
+  144 µs and `reverse` from 284 to 249 µs.
 
 Two other attempts did not pay. Fusing `planes` into `reverse`, so that the
 planes come back from cache, cost 254 registers or spills at 168, and saved

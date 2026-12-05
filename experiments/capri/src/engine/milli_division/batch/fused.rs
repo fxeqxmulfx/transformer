@@ -91,7 +91,6 @@ pub(super) mod device {
     /// reverse pass, and the FFN's down projection before its RMSNorm.
     pub const NORMALIZED_INPUT: usize = 15;
     pub const PROJECTIONS: usize = 16;
-    pub const ATTENTION_INPUT: usize = 17;
     pub const ROTATED: usize = 18;
     pub const PROBABILITIES: usize = 19;
     pub const SCORES: usize = 20;
@@ -693,10 +692,23 @@ pub(super) mod device {
         for i in 0..D {
             selp.f32(x[i], normalized[i], x[i], on);
         }
+        entry::<NORM_PARTS>(at, map);
+        word(bits, base, at);
+        let part: pred;
         if PLANES {
-            keep::<PROJECTIONS, QKV, 0>(valid, map, base, row, q);
-            keep::<PROJECTIONS, QKV, KEYS>(valid, map, base, row, k);
-            keep::<PROJECTIONS, QKV, VALUES>(valid, map, base, row, v);
+            note("a part's projection only where its norm, its own or the joint one, needs it");
+            has::<JOINT>(on, flags);
+            has::<1>(part, bits);
+            or.pred(part, part, on);
+            and.pred(part, part, valid);
+            keep::<PROJECTIONS, QKV, 0>(part, map, base, row, q);
+            has::<2>(part, bits);
+            or.pred(part, part, on);
+            and.pred(part, part, valid);
+            keep::<PROJECTIONS, QKV, KEYS>(part, map, base, row, k);
+            has::<4>(part, bits);
+            and.pred(part, part, valid);
+            keep::<PROJECTIONS, QKV, VALUES>(part, map, base, row, v);
         }
 
         note("the projected norms, the rotation and the SSMax scale");
@@ -704,9 +716,6 @@ pub(super) mod device {
         if !on {
             bra(rotation);
         }
-        entry::<NORM_PARTS>(at, map);
-        word(bits, base, at);
-        let part: pred;
         has::<JOINT>(on, flags);
         if on {
             bra(joint_norm);
@@ -749,12 +758,6 @@ pub(super) mod device {
             for i in 0..D {
                 mul.rn.f32(q[i], q[i], s);
             }
-        }
-        if PLANES {
-            and.pred(store, on, valid);
-            keep::<ATTENTION_INPUT, QKV, 0>(store, map, base, row, q);
-            keep::<ATTENTION_INPUT, QKV, KEYS>(store, map, base, row, k);
-            keep::<ATTENTION_INPUT, QKV, VALUES>(store, map, base, row, v);
         }
 
         note("the attention, into `q`");
@@ -1530,46 +1533,55 @@ pub(super) mod device {
         }
         note("the norms of the sum, of the scaled write and of the write, and the write's gain;
             the sum's gradient waits in the outgoing row for the skip");
+        note("each norm's plane is read only where the case takes that norm");
         has::<SUM>(on, flags);
-        fetch::<SUM_PLANE, D, 0>(a, map, base, row);
-        rms_back(a, a, b);
+        if on {
+            bra(sum_norm);
+        }
         entry::<ONE>(at, map);
         scalar(one, base, at);
         for i in 0..D {
             mul.rn.f32(b[i], b[i], one);
-            selp.f32(b[i], a[i], b[i], on);
         }
+        bra(summed);
+        label(sum_norm);
+        fetch::<SUM_PLANE, D, 0>(a, map, base, row);
+        rms_back(b, a, b);
+        label(summed);
         put_any(base, outgoing, row, b, tiled_out);
         has::<SCALED>(on, flags);
+        if !on {
+            bra(scaled_norm);
+        }
         fetch::<SCALED_WRITE, D, 0>(a, map, base, row);
-        rms_back(a, a, b);
+        rms_back(b, a, b);
+        label(scaled_norm);
         entry::<ATTENTION_GAIN>(at, map);
         scalar(gain, base, at);
         for i in 0..D {
-            selp.f32(b[i], a[i], b[i], on);
             mul.rn.f32(b[i], b[i], gain);
         }
         has::<WRITE>(on, flags);
-        fetch::<WRITE_PLANE, D, 0>(a, map, base, row);
-        rms_back(a, a, b);
-        for i in 0..D {
-            selp.f32(b[i], a[i], b[i], on);
+        if !on {
+            bra(write_norm);
         }
+        fetch::<WRITE_PLANE, D, 0>(a, map, base, row);
+        rms_back(b, a, b);
+        label(write_norm);
         save::<OUTPUT_GRADIENT, D, 0>(map, base, row, b);
         product_t::<OUT_AT>(a, b, ws);
         has::<CONTEXT>(on, flags);
-        fetch::<OUTPUT, D, 0>(b, map, base, row);
-        rms_back(b, b, a);
-        for i in 0..D {
-            selp.f32(a[i], b[i], a[i], on);
+        if !on {
+            bra(context_norm);
         }
+        fetch::<OUTPUT, D, 0>(b, map, base, row);
+        rms_back(a, b, a);
+        label(context_norm);
 
-        note("the attention, from the score input that the case's score norm reads");
+        note("the attention, from the rotated Q, K and V: the attention's own input but for the
+            SSMax scale of Q, which the key gradient applies again");
         let (score_input, partner, first_row, other_row, bits): (u32, u32, u32, u32, u32);
-        has::<BEFORE>(on, flags);
-        entry::<ATTENTION_INPUT>(score_input, map);
-        entry::<ROTATED>(at, map);
-        selp.u32(score_input, at, score_input, on);
+        entry::<ROTATED>(score_input, map);
         let (ds0, ds1, p0, p1): (f32, f32, f32, f32);
         scores_back(
             ds0, ds1, p0, p1, a, b, c, base, map, score_input, row, t, rows, flags, learned,
@@ -1597,10 +1609,13 @@ pub(super) mod device {
             selp.f32(b[i], b[i], z, second);
             add.rn.f32(b[i], 0.0, b[i]);
         }
-        fetch::<PROJECTIONS, QKV, VALUES>(c, map, base, row);
         has::<4>(part, bits);
-        and.pred(part, part, projected);
+        if !part {
+            bra(value_norm);
+        }
+        fetch::<PROJECTIONS, QKV, VALUES>(c, map, base, row);
         part_norm_back(b, c, part);
+        label(value_norm);
         save::<QKV_GRADIENT, QKV, VALUES>(map, base, row, b);
 
         note("Q's gradient from the keys' score gradients, kept before the SSMax scale");
@@ -1630,11 +1645,15 @@ pub(super) mod device {
         shfl.sync.idx.b32(ds_peer, ds0, partner, 31, 0xffffffff);
         get::<QKV, 0>(c, base, score_input, row);
         for i in 0..D {
+            mul.rn.f32(z, c[i], gain);
+            selp.f32(c[i], z, c[i], on);
             mul.rn.f32(z, ds_own, c[i]);
             add.rn.f32(b[i], 0.0, z);
         }
         get::<QKV, 0>(c, base, score_input, other_row);
         for i in 0..D {
+            mul.rn.f32(z, c[i], gain);
+            selp.f32(c[i], z, c[i], on);
             mul.rn.f32(z, ds_peer, c[i]);
             add.rn.f32(z, b[i], z);
             selp.f32(b[i], b[i], z, second);
@@ -1681,11 +1700,18 @@ pub(super) mod device {
         if on {
             bra(joint_norm);
         }
-        fetch::<PROJECTIONS, QKV, 0>(c, map, base, row);
         has::<1>(part, bits);
+        if !part {
+            bra(key_norm);
+        }
+        fetch::<PROJECTIONS, QKV, 0>(c, map, base, row);
         part_norm_back(a, c, part);
-        fetch::<PROJECTIONS, QKV, KEYS>(c, map, base, row);
+        label(key_norm);
         has::<2>(part, bits);
+        if !part {
+            bra(projected_qk);
+        }
+        fetch::<PROJECTIONS, QKV, KEYS>(c, map, base, row);
         part_norm_back(b, c, part);
         bra(projected_qk);
         label(joint_norm);
@@ -2155,7 +2181,6 @@ pub(super) fn map(
         (HIDDEN, p.hidden),
         (NORMALIZED_INPUT, p.normalized_input),
         (PROJECTIONS, p.qkv),
-        (ATTENTION_INPUT, p.attention_input),
         (ROTATED, p.rotated),
         (PROBABILITIES, p.probabilities),
         (SCORES, p.scores),
