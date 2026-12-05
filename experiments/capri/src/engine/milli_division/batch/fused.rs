@@ -903,7 +903,12 @@ pub(super) mod device {
     /// `Model::forward` from the embedding to the copy of the last layer's output, over the
     /// `rows` rows of a pass whose planes the map at `table` gives, with `layers` layers; with
     /// `OUTPUTS`, the embedded rows and each layer's output are stored for the reverse pass.
+    ///
+    /// Three blocks an SM: two had left its schedulers idle half the time, and four spill too
+    /// much.
     #[instances((false, false), (false, true), (true, false), (true, true))]
+    #[maxntid(128)]
+    #[minnctapersm(3)]
     pub unsafe extern "ptx-kernel" fn forward<const SILU: bool, const OUTPUTS: bool>(
         arena: *mut f32,
         table: *const u32,
@@ -912,10 +917,10 @@ pub(super) mod device {
         root_d: f32,
         stride: u32,
     ) {
-        let weights: shared<[f32; 2 * LAYER_WORDS], 16>;
+        let weights: shared<[f32; LAYER_WORDS], 16>;
         let (base, block): (u64, u64);
         let (flags, row, t, source, at, token, layer, plane): (u32, u32, u32, u32, u32, u32, u32, u32);
-        let (buffer, ws, parity): (u32, u32, u32);
+        let ws: u32;
         let learned: f32;
         let (valid, off, more): (pred, pred, pred);
         mov.u64(base, arena);
@@ -939,12 +944,11 @@ pub(super) mod device {
         }
         mov.u32(layer, 0);
         add.u64(block, map, 4 * BLOCKS);
-        mov.u32(buffer, weights);
-        note("a layer's weights go to one of two buffers in turn: a thread past the barrier of
-            layer `l + 1` stages layer `l + 2` where all have finished reading layer `l`");
+        mov.u32(ws, weights);
+        note("one buffer of weights, so that three blocks fit an SM: the block waits for all its
+            threads to finish the last layer before it stages the next");
         label(next);
-        and.b32(parity, layer, 1);
-        mad.lo.u32(ws, parity, 4 * LAYER_WORDS, buffer);
+        bar.sync(0);
         stage(ws, learned, base, block);
         bar.sync(0);
         layer::<SILU, false>(x, base, map, ws, learned, row, t, source, valid, rows, root_d, flags);

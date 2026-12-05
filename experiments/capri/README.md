@@ -476,6 +476,7 @@ The tests above pass unchanged, and so do the 161 runs of
 | With tiled planes and four `reverse` blocks an SM | 647 | 219 W |
 | Storing and reading only the planes a case uses | 700 | 215 W |
 | One pass for a split QKV matrix in `reduce` | 717 | 225 W |
+| Three forward blocks an SM | 732 | 232 W |
 
 The batch's arena is now 43 MB at depth 128. It keeps two planes of layer
 gradients in turn, not one a layer. With 64 places, depth 64 now gives 1,391
@@ -519,6 +520,13 @@ once the column holds an infinity or a NaN. So one pass now chains the input
 a part reads and only scans the other for values that are not finite, which
 keeps every bit even for a case that diverges. That took `reduce` from 159 to
 147 µs.
+
+The forward pass last. It had double-buffered each layer's weights, 48 KB a
+block, and with 220 registers two blocks fit an SM, whose schedulers then
+issued on under half their cycles. One buffer and a cap of 168 registers fit
+three, at the cost of a second barrier a layer and about 100 bytes of spill.
+That took the forward pass of an update from 8.5 to 7.4 ms and a score from
+73 to 62 ms. Four blocks an SM spill 700 bytes and are slower.
 
 Two other attempts did not pay. Fusing `planes` into `reverse`, so that the
 planes come back from cache, cost 254 registers or spills at 168, and saved
