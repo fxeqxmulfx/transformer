@@ -764,6 +764,136 @@ pub mod kernels {
         }
     }
 
+    // Base = max(2^-127, 2^(floor(log2(peak)) - 2)). In units of base,
+    // a normal group's peak lies in [4, 8). The minimum-scale clamp also
+    // handles zero and all FP32 subnormals without taking a logarithm.
+    fn block_base(base: f32, peak: f32) {
+        let bits: u32;
+        mov.b32(bits, peak);
+        shr.u32(bits, bits, 23);
+        max.u32(bits, bits, 2);
+        sub.u32(bits, bits, 2);
+        shl.b32(bits, bits, 23);
+        max.u32(bits, bits, 0x00400000);
+        mov.b32(base, bits);
+    }
+
+    // Nearest power of two to peak/cap, in base units. A midpoint rounds up.
+    fn nearest_block_scale(ratio: f32, peak_units: f32, base: f32, cap: f32) {
+        let cut: f32;
+        let yes: pred;
+        mul.rn.f32(cut, cap, 0.75);
+        setp.lt.f32(yes, peak_units, cut);
+        let bits: u32;
+        mov.b32(bits, base);
+        setp.gt.and.u32(yes, bits, 0x00400000, yes);
+        selp.f32(ratio, 0.5, 1.0, yes);
+        mul.rn.f32(cut, cap, 1.5);
+        setp.ge.f32(yes, peak_units, cut);
+        selp.f32(ratio, 2.0, ratio, yes);
+    }
+
+    fn block_candidate(y: f32, x: f32, ratio: f32, max_units: f32, integer: u32) {
+        let (z, iy, unit): (f32, f32, f32);
+        let yes: pred;
+        div.rn.f32(z, x, ratio);
+        mov.f32(unit, 1.0);
+        nearest_element(y, z, unit);
+        min.f32(iy, z, 7.0);
+        cvt.rni.f32.f32(iy, iy);
+        setp.ne.u32(yes, integer, 0);
+        selp.f32(y, iy, y, yes);
+        mul.rn.f32(y, y, ratio);
+        min.f32(y, y, max_units);
+    }
+
+    /// One warp per 32-entry block, with no tensor scale. In forward the
+    /// two nearest dyadic cap candidates compete on realized squared error.
+    /// In backward the smallest covering E8M0 scale precedes independent SR.
+    #[instances((false, false), (true, false), (false, true))]
+    pub unsafe extern "ptx-kernel" fn capri_block<const RIGHT: bool, const SR: bool>(
+        dst: *mut f32, src: *const f32, rows: u32, k: u32, padded: u32, integer: u32, key: u32,
+    ) {
+        let (i, row, col, at): (u32, u32, u32, u32);
+        let (x, ax, peak, peer, base, cap, ratio, z, y, max_units):
+            (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let yes: pred;
+        index(i);
+        div.u32(row, i, padded);
+        rem.u32(col, i, padded);
+        mov.f32(x, 0.0);
+        setp.lt.u32(yes, row, rows);
+        setp.lt.and.u32(yes, col, k, yes);
+        if yes {
+            if RIGHT {
+                mad.lo.u32(at, col, rows, row);
+            } else {
+                mad.lo.u32(at, row, k, col);
+            }
+            get(x, src, at);
+        }
+        abs.f32(ax, x);
+        mov.f32(peak, ax);
+        for s in 0..5 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        block_base(base, peak);
+        div.rn.f32(peak, peak, base);
+        div.rn.f32(ax, ax, base);
+        setp.ne.u32(yes, integer, 0);
+        selp.f32(cap, 7.0, 6.0, yes);
+        // OCP §5.1 permits a decoder-specific rule beyond finite FP32.
+        // This emulation saturates such decoded endpoints to max finite.
+        mov.b32(max_units, 0x7f7fffff);
+        div.rn.f32(max_units, max_units, base);
+        if SR {
+            setp.gt.f32(yes, peak, cap);
+            selp.f32(ratio, 2.0, 1.0, yes);
+            let (lo, hi, ilo, ihi, u): (f32, f32, f32, f32, f32);
+            div.rn.f32(z, ax, ratio);
+            fp4(lo, hi, z);
+            cvt.rmi.f32.f32(ilo, z);
+            add.rn.f32(ihi, ilo, 1.0);
+            min.f32(ihi, ihi, 7.0);
+            setp.ne.u32(yes, integer, 0);
+            selp.f32(lo, ilo, lo, yes);
+            selp.f32(hi, ihi, hi, yes);
+            mul.rn.f32(lo, lo, ratio);
+            mul.rn.f32(hi, hi, ratio);
+            min.f32(hi, hi, max_units);
+            coin(u, i, key);
+            draw(y, lo, hi, ax, u);
+        } else {
+            let (r4, y4, e4, ec, four): (f32, f32, f32, f32, f32);
+            mov.f32(four, 4.0);
+            nearest_block_scale(r4, peak, base, four);
+            nearest_block_scale(ratio, peak, base, cap);
+            block_candidate(y4, ax, r4, max_units, integer);
+            block_candidate(y, ax, ratio, max_units, integer);
+            sub.rn.f32(e4, y4, ax);
+            mul.rn.f32(e4, e4, e4);
+            sub.rn.f32(ec, y, ax);
+            mul.rn.f32(ec, ec, ec);
+            for s in 0..5 {
+                shfl.sync.bfly.b32(peer, e4, 1 << s, 31, 0xffffffff);
+                add.rn.f32(e4, e4, peer);
+                shfl.sync.bfly.b32(peer, ec, 1 << s, 31, 0xffffffff);
+                add.rn.f32(ec, ec, peer);
+            }
+            setp.le.f32(yes, e4, ec);
+            selp.f32(y, y4, y, yes);
+        }
+        mul.rn.f32(y, y, base);
+        copysign.f32(y, x, y);
+        setp.lt.u32(yes, row, rows);
+        setp.lt.and.u32(yes, col, k, yes);
+        if yes {
+            mad.lo.u32(at, row, k, col);
+            put(dst, at, y);
+        }
+    }
+
     /// Per-panel Gram of the reference operand's columns. Its diagonal gives
     /// the two lengths and its off-diagonal gives the pairing sign.
     pub unsafe extern "ptx-kernel" fn gram(

@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -256,6 +256,24 @@ capri_coverage() {
     done
 }
 
+four_bit_ports() {
+    local recipes=(capri-nvfp4 capri-mxfp4 capri-int4)
+    local epochs=200 arms=6 seed_end=65032
+    if [[ $mode == four_bit_ports_long ]]; then
+        epochs=400 arms=3 seed_end=65009
+    fi
+    local trial="wsd:20:500,$epochs,0.035,0.03,0.03,$adam"
+    local seed slot arm
+    for ((seed=65000; seed<seed_end; seed++)); do
+        for ((slot=0; slot<arms; slot++)); do
+            arm=$(((seed-65000+slot)%arms))
+            local flags=()
+            if ((arm>=3 || epochs==400)); then flags=(--four-bit-coverage=all-weights); fi
+            micro_recipe "${recipes[arm%3]}" "$out" "$seed" "$trial" "${flags[@]}"
+        done
+    done
+}
+
 mosaic_cross() {
     # Complete the two missing rotation-by-rate cells on the confirmation split.
     local seed slot
@@ -286,6 +304,7 @@ profile() {
 case "$mode" in
     historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
     capri_coverage_long) capri_coverage ;;
+    four_bit_ports|four_bit_ports_long) four_bit_ports ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

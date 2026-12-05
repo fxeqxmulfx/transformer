@@ -648,14 +648,17 @@ fn main() -> Result<()> {
             let mut backward_rotation = None;
             let mut coverage = None;
             for flag in flags {
-                if let Some(value) = flag.strip_prefix("--nvfp4-coverage=") {
+                if let Some(value) = flag
+                    .strip_prefix("--four-bit-coverage=")
+                    .or_else(|| flag.strip_prefix("--nvfp4-coverage="))
+                {
                     let policy = match value {
                         "all-projections" => engine::Coverage::AllProjections,
                         "all-weights" => engine::Coverage::AllWeights,
-                        _ => return Err("select --nvfp4-coverage=all-projections|all-weights".into()),
+                        _ => return Err("select --four-bit-coverage=all-projections|all-weights".into()),
                     };
                     if coverage.replace((value, policy)).is_some() {
-                        return Err("select one NVFP4 coverage".into());
+                        return Err("select one four-bit coverage".into());
                     }
                     continue;
                 }
@@ -672,6 +675,14 @@ fn main() -> Result<()> {
                     let mode = match name {
                         "mosaic" => engine::Rounding::Mosaic,
                         "capri-nvfp4" => engine::Rounding::CapriNvfp4,
+                        "capri-mxfp4" => engine::Rounding::CapriBlock {
+                            grid: engine::BlockGrid::Mxfp4,
+                            identity: false,
+                        },
+                        "capri-int4" => engine::Rounding::CapriBlock {
+                            grid: engine::BlockGrid::Int4,
+                            identity: false,
+                        },
                         "nvidia" => engine::Rounding::Nvidia,
                         "four-over-six-nvidia" => engine::Rounding::FourOverSixNvidia,
                         "quartet-mixed" => engine::Rounding::EdenMixed,
@@ -705,15 +716,12 @@ fn main() -> Result<()> {
                 }
             }
             if let Some(rotation) = backward_rotation {
-                if !matches!(encoder, Some((_, engine::Rounding::CapriNvfp4))) {
-                    return Err("--backward-rotation requires --recipe=capri-nvfp4".into());
-                }
-                if rotation == "identity" {
-                    encoder = Some(("capri-nvfp4-identity", engine::Rounding::CapriNvfp4Identity));
-                }
+                let (name, mode) =
+                    encoder.ok_or("--backward-rotation requires a Capri four-bit recipe")?;
+                encoder = Some((name, mode.with_rotation(rotation == "identity")?));
             }
-            if coverage.is_some() && !matches!(encoder, Some((_, engine::Rounding::CapriNvfp4 | engine::Rounding::CapriNvfp4Identity))) {
-                return Err("--nvfp4-coverage requires --recipe=capri-nvfp4".into());
+            if coverage.is_some() && !encoder.is_some_and(|(_, mode)| mode.is_capri()) {
+                return Err("--four-bit-coverage requires a Capri four-bit recipe".into());
             }
             let trials = match random {
                 Some(search) if trials.is_empty() => {
@@ -752,7 +760,12 @@ fn main() -> Result<()> {
                 if let Some((name, mode)) = encoder {
                     lab.gpu.set_rounding(mode, forward46, coverage.map_or(engine::Coverage::Recipe, |(_, policy)| policy))?;
                     let forward = if forward46 { "-46" } else { "" };
-                    suffix = format!("-{name}{forward}");
+                    let rotation = if backward_rotation == Some("identity") {
+                        "-identity"
+                    } else {
+                        ""
+                    };
+                    suffix = format!("-{name}{rotation}{forward}");
                     if let Some((scope, _)) = coverage {
                         suffix.push('-');
                         suffix.push_str(scope);
@@ -852,7 +865,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4 [--backward-rotation=rht|identity] [--nvfp4-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

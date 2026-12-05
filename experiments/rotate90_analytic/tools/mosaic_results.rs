@@ -99,12 +99,15 @@ fn exact_p(left: usize, right: usize) -> f64 {
 
 fn summary(dir: &Path, cohort: &str) {
     let coverage = cohort.starts_with("coverage-");
+    let ports = matches!(cohort, "ports-mixed" | "ports-all-weights" | "ports-long");
     let rotation = cohort.starts_with("rotation-");
     let cohort = cohort
         .trim_start_matches("coverage-")
         .trim_start_matches("rotation-");
     let mut common_seeds = HISTORICAL.to_vec();
-    if coverage && cohort == "long" {
+    if ports {
+        common_seeds = (65000..if cohort == "ports-long" { 65009 } else { 65032 }).collect();
+    } else if coverage && cohort == "long" {
         common_seeds = (64000..64032).collect();
     } else if coverage {
         common_seeds.extend(64000..64032);
@@ -114,13 +117,22 @@ fn summary(dir: &Path, cohort: &str) {
     }
     let seeds: Vec<_> = match cohort {
         "historical" => HISTORICAL.to_vec(),
+        "ports-mixed" | "ports-all-weights" | "ports-long" => common_seeds.clone(),
         "fresh" | "long" if coverage => (64000..64032).collect(),
         "previous" => (61000..61032).collect(),
         "fresh" => (62000..62032).collect(),
         "confirm" => (63000..63032).collect(),
         _ => panic!("unknown cohort {cohort}"),
     };
-    let recipes: &[&str] = if coverage && cohort == "long" {
+    let recipes: &[&str] = if cohort == "ports-mixed" {
+        &["capri-nvfp4", "capri-mxfp4", "capri-int4"]
+    } else if matches!(cohort, "ports-all-weights" | "ports-long") {
+        &[
+            "capri-nvfp4-all-weights",
+            "capri-mxfp4-all-weights",
+            "capri-int4-all-weights",
+        ]
+    } else if coverage && cohort == "long" {
         &["capri-nvfp4", "capri-nvfp4-all-weights"]
     } else if coverage {
         &[
@@ -152,7 +164,7 @@ fn summary(dir: &Path, cohort: &str) {
         assert_eq!(trials.len(), 1);
         let (trial, rows) = trials.into_iter().next().unwrap();
         if cohort != "confirm" {
-            let expected = if coverage && cohort == "long" {
+            let expected = if (coverage && cohort == "long") || cohort == "ports-long" {
                 "wsd:20:500,400,0.035,0.03,0.03,0.9,0.98,1e-8"
             } else {
                 COMMON
@@ -177,14 +189,15 @@ fn summary(dir: &Path, cohort: &str) {
             by(150),
             by(200)
         );
-        if coverage && cohort == "long" {
+        if (coverage && cohort == "long") || cohort == "ports-long" {
             println!("{name}: by 300/400 {}/{}", by(300), by(400));
         }
         arms.insert(name, rows);
     }
-    let capri = &arms["capri-nvfp4"];
+    let control = if ports { recipes[0] } else { "capri-nvfp4" };
+    let capri = &arms[control];
     for (name, other) in &arms {
-        if *name == "capri-nvfp4" {
+        if *name == control {
             continue;
         }
         let only = |a: &Seeds, b: &Seeds| {
@@ -195,7 +208,7 @@ fn summary(dir: &Path, cohort: &str) {
         };
         let (left, right) = (only(capri, other), only(other, capri));
         println!(
-            "Capri only / {name} only {left}/{right}, exact McNemar p {:.6}",
+            "{control} only / {name} only {left}/{right}, exact McNemar p {:.6}",
             exact_p(left, right)
         );
     }

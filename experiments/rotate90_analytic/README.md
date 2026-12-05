@@ -2427,6 +2427,114 @@ runs/capri-all-nvfp4/mosaic-results summary runs/capri-all-nvfp4 coverage-fresh
 runs/capri-all-nvfp4/mosaic-results summary runs/capri-all-nvfp4/long coverage-long
 ```
 
+#### Porting Capri to MXFP4 and symmetric block INT4
+
+Does the same backward estimator work with coarser scales or a uniform
+four-bit grid? Both ports use 32 consecutive entries along the contraction,
+one positive E8M0 power-of-two scale per block and no tensor scale.
+Capri MXFP4 uses the OCP E2M1 magnitudes 0, ½, 1, 1½, 2, 3, 4, 6.
+Capri INT4 uses signed two's-complement codes −7 through 7 with −8 unused.
+This is a custom symmetric block-INT4 encoding. Giving both ports the same
+scale format and group size isolates the change of element grid.
+[OCP MX v1.0, §§5.1–5.4](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf)
+
+Let `m` be the block peak and `C` the largest code magnitude (6 or 7).
+Forward tries two E8M0 scales, the powers of two nearest to `m/4` and
+`m/C`, with upward scale ties and nearest-even element ties. Each candidate
+may saturate. The lower squared reconstruction error wins, with ties going
+to cap four. Backward uses the least legal scale `s` with `Cs ≥ m` after
+the shared signed 128-point Hadamard transform. E8M0 exponents run from
+−127 through 127. A zero block decodes exactly. A sufficiently small
+nonzero block uses the minimum scale and rounds between zero and its first
+positive or negative code.
+
+The GPU obtains the covering scale from the peak's exponent. For nonzero
+`m`, take `b = max(2⁻¹²⁷, 2^(floor(log₂ m) − 2))`. Away from the minimum
+scale, `4 ≤ m/b < 8`. Since both caps lie strictly between 4 and 8,
+`b/2` cannot cover the block and `2b` always can. The least scale is
+therefore `b` if `m ≤ Cb`, otherwise `2b`. At the minimum, no smaller
+scale exists. Forward uses the same exponent and compares to the midpoints
+between adjacent powers to obtain its two nearest-scale candidates.
+
+For any two adjacent decoded values `l < x < h`, choose `h` with
+probability `(x−l)/(h−l)`. The mean is `l + (h−l)(x−l)/(h−l) = x`.
+Conditioning on the operands and shared rotation, independent draws on
+opposite sides make each expected product the product of the inputs.
+Summing recovers the rotated dot, and orthogonality recovers the original
+dot. Lean checks scale coverage and the complete expectation for a
+128-lane tile grouped by 32 when each rotated block peak fits the E8M0
+range. The targets are the saved decoded weight in Dgrad and the raw
+activation in Wgrad. The GPU uses separately keyed 24-bit pseudorandom
+draws, decoded FP32 operands and FP32 accumulation. For out-of-FP32 decoded
+values this implementation saturates at the largest finite FP32 magnitude.
+The theorem is for exact arithmetic with uniform coins.
+[Checked scale and backward proofs](../../src/Transformer/CapriFourBit.lean)
+
+On the 128-entry witness with target dot 0.1, 2,048 GPU seeds gave the
+following means. Each uncertainty is one Monte Carlo standard error.
+
+| Backward operands | Dgrad | Wgrad |
+| --- | ---: | ---: |
+| MXFP4 with shared rotation | 0.100247 ± 0.000384 | 0.099904 ± 0.000389 |
+| INT4 with shared rotation | 0.100100 ± 0.000212 | 0.100135 ± 0.000207 |
+| MXFP4 with identity | 0.100586 ± 0.001095 | 0.097595 ± 0.001143 |
+| INT4 with identity | 0.098999 ± 0.002702 | 0.096924 ± 0.002692 |
+
+The paired test uses fresh seeds 65000–65031, the same 19,488-parameter
+W32/D4/H64 SiLU model and the 200-epoch schedule above. Each seed runs all
+six arms in cyclic order. The mixed arms quantize seven residual projections.
+The all-weights arms quantize eight residual projections, the output head and
+both lookups from its tied table. All three formats use the shared rotation.
+One solve requires all 9,312 training and held-out equations correct at the
+same checkpoint. The learning rate and decay were frozen at the NVFP4
+settings. Times include evaluation and early stopping on the RTX 5070 Ti.
+
+| Format | Mixed solves / 32 | Mixed mean capped epochs | Mixed mean seconds | All-weights solves / 32 | All-weights mean capped epochs | All-weights mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NVFP4 | 30 | 111.25 | 0.988 | 17 | 193.00 | 1.919 |
+| MXFP4 | 24 | 150.31 | 1.144 | 2 | 199.97 | 1.660 |
+| Symmetric INT4 | 25 | 164.31 | 1.243 | 0 | 200.00 | 1.642 |
+
+Under mixed precision, seven seeds solved only with NVFP4 versus one only
+with MXFP4 (two-sided exact McNemar p = 0.0703). NVFP4 versus INT4 gave
+six versus one (p = 0.125). With all weights quantized the corresponding
+counts were 15 versus zero (p = 0.000061) and 17 versus zero (p = 0.000015).
+Both ports ran through the all-weights budget faster on average. At the
+200-epoch cap the median number of missed held-out quotients among failed
+runs was 11 for NVFP4, 56 for MXFP4 and 106.5 for INT4, out of 4,656.
+
+For a longer-budget check, we restarted the all-weights runs on the first
+nine paired seeds (65000–65008) and moved the final 500-update learning-rate
+decay from after epoch 150 to after epoch 350. All 27 curves replay their
+short-schedule held-out counts through epoch 150.
+
+| All weights, same nine seeds | Solves at 200 on short schedule | Solves at 400 on long schedule | Long mean capped epochs | Long mean seconds |
+| --- | ---: | ---: | ---: | ---: |
+| NVFP4 | 5/9 | 9/9 | 345.33 | 3.277 |
+| MXFP4 | 0/9 | 5/9 | 398.56 | 3.180 |
+| Symmetric INT4 | 0/9 | 0/9 | 400.00 | 3.198 |
+
+The five MXFP4 solves occurred between epochs 394 and 399. At epoch 400,
+the nine INT4 checkpoints missed 1–19 held-out quotients, with a median of
+six. Two were one answer short. All-weights MXFP4 therefore reached perfect
+accuracy on this task. All-weights INT4 came close under the two tested
+schedules. The shared backward-mean theorem alone predicts neither outcome.
+
+Run from the experiment directory after building the release binary.
+The default rotation is `rht`; `--backward-rotation=identity` selects the
+ablation. Each port also accepts `--four-bit-coverage=all-projections`
+and `--four-bit-coverage=all-weights`.
+
+```sh
+bash micro-v1-sweep.sh four_bit_ports runs/capri-fourbit-ports
+bash micro-v1-sweep.sh four_bit_ports_long runs/capri-fourbit-ports/long
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/capri-fourbit-ports/mosaic-results
+runs/capri-fourbit-ports/mosaic-results summary runs/capri-fourbit-ports ports-mixed
+runs/capri-fourbit-ports/mosaic-results summary runs/capri-fourbit-ports ports-all-weights
+runs/capri-fourbit-ports/mosaic-results summary runs/capri-fourbit-ports/long ports-long
+cargo test --release --locked engine::quartet::tests -- --ignored --nocapture --test-threads=1
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

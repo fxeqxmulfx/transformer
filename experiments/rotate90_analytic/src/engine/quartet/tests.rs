@@ -664,6 +664,22 @@ fn mosaic_and_repair_match_the_lean_dot_witness() -> Result<()> {
         Rounding::Mosaic,
         Rounding::CapriNvfp4,
         Rounding::CapriNvfp4Identity,
+        Rounding::CapriBlock {
+            grid: BlockGrid::Mxfp4,
+            identity: false,
+        },
+        Rounding::CapriBlock {
+            grid: BlockGrid::Int4,
+            identity: false,
+        },
+        Rounding::CapriBlock {
+            grid: BlockGrid::Mxfp4,
+            identity: true,
+        },
+        Rounding::CapriBlock {
+            grid: BlockGrid::Int4,
+            identity: true,
+        },
     ] {
         let q = Quartet::new(&gpu.cuda, mode, 128)?;
         for wgrad in [false, true] {
@@ -695,7 +711,11 @@ fn mosaic_and_repair_match_the_lean_dot_witness() -> Result<()> {
             let (left, right) = if wgrad { (&w, &g) } else { (&g, &w) };
             for (operand, raw) in [(&q.left, left), (&q.right, right)] {
                 let staged = operand.rotated.part(..128).unwrap().read()?;
-                assert_eq!(staged == raw.read()?, mode == Rounding::CapriNvfp4Identity);
+                let identity = matches!(
+                    mode,
+                    Rounding::CapriNvfp4Identity | Rounding::CapriBlock { identity: true, .. }
+                );
+                assert_eq!(staged == raw.read()?, identity);
             }
             if mode == Rounding::Mosaic {
                 let other = if wgrad { &q.left } else { &q.right };
@@ -704,6 +724,122 @@ fn mosaic_and_repair_match_the_lean_dot_witness() -> Result<()> {
                     other.decoded.part(..128).unwrap().read()?,
                     forward_reference(&rotated, 128)
                 );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn capri_block_grids_match_codebook_and_tail_reference() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let kernels = kernels::Kernels::load(&gpu.cuda)?;
+    // The two halves of a warp have different peaks but must share one scale.
+    // Also exercise short final blocks, midpoint ties and both FP32 extremes.
+    let k = 67usize;
+    let mut input: Vec<f32> = (0..3 * k)
+        .map(|i| ((i * 19 % 67) as f32 - 31.0) * if i % k < 16 { 0.125 } else { 0.25 })
+        .collect();
+    input[k..k + 32].fill(0.0);
+    input[k + 32..k + 64].fill(f32::from_bits(1));
+    input[2 * k..2 * k + 32].fill(-f32::MAX);
+    input[2 * k + 32..2 * k + 64].fill(5.25);
+    let scales: Vec<_> = (-127..=127).map(|e| 2f64.powi(e)).collect();
+    let source = gpu.cuda.upload(&input)?;
+    let transposed: Vec<_> = (0..3 * k).map(|i| input[(i % 3) * k + i / 3]).collect();
+    let right_source = gpu.cuda.upload(&transposed)?;
+    let out = gpu.cuda.alloc::<f32>(input.len())?;
+    let key = 871;
+    for integer in [false, true] {
+        let magnitudes = if integer {
+            [0., 1., 2., 3., 4., 5., 6., 7.]
+        } else {
+            [0., 0.5, 1., 1.5, 2., 3., 4., 6.]
+        };
+        let cap = magnitudes[7];
+        for sr in [false, true] {
+            let method = if sr {
+                kernels::Kernels::capri_block::<false, true>
+            } else {
+                kernels::Kernels::capri_block::<false, false>
+            };
+            unsafe {
+                method(
+                    &kernels,
+                    grid(3 * 96),
+                    out.ptr(),
+                    source.ptr(),
+                    3,
+                    k as u32,
+                    96,
+                    integer.into(),
+                    key,
+                )?
+            };
+            let actual = out.read()?;
+            if !sr {
+                unsafe {
+                    kernels.capri_block::<true, false>(
+                        grid(3 * 96),
+                        out.ptr(),
+                        right_source.ptr(),
+                        3,
+                        k as u32,
+                        96,
+                        integer.into(),
+                        key,
+                    )?;
+                }
+                assert_eq!(actual, out.read()?);
+            }
+            for (row, values) in input.chunks(k).enumerate() {
+                for (block, group) in values.chunks(32).enumerate() {
+                    let peak = group.iter().map(|v| f64::from(v.abs())).fold(0., f64::max);
+                    let nearest_scale = |nominal: f64| {
+                        *scales
+                            .iter()
+                            .rev()
+                            .min_by(|a, b| {
+                                (peak / nominal - **a)
+                                    .abs()
+                                    .total_cmp(&(peak / nominal - **b).abs())
+                            })
+                            .unwrap()
+                    };
+                    let decoded = |s: f64, j: usize| {
+                        let v = f64::from(group[j].abs());
+                        let levels = magnitudes.map(|code| (s * code).min(f64::from(f32::MAX)));
+                        let y = if sr {
+                            let lo = levels.into_iter().filter(|&z| z <= v).next_back().unwrap();
+                            let hi = levels.into_iter().find(|&z| z >= v).unwrap();
+                            let u = uniform((row * 96 + block * 32 + j) as u32, key) as f64;
+                            if u * (hi - lo) < v - lo { hi } else { lo }
+                        } else {
+                            let n = nearest_even(&magnitudes.map(|v| v as f32), (v / s) as f32);
+                            (f64::from(n) * s).min(f64::from(f32::MAX))
+                        };
+                        (y as f32).copysign(group[j])
+                    };
+                    let s = if sr {
+                        *scales.iter().find(|&&s| cap * s >= peak).unwrap()
+                    } else {
+                        let cost = |s| {
+                            (0..group.len())
+                                .map(|j| (f64::from(decoded(s, j)) - f64::from(group[j])).powi(2))
+                                .sum::<f64>()
+                        };
+                        let (four, full) = (nearest_scale(4.), nearest_scale(cap));
+                        if cost(four) <= cost(full) { four } else { full }
+                    };
+                    for j in 0..group.len() {
+                        assert_eq!(
+                            actual[row * k + block * 32 + j],
+                            decoded(s, j),
+                            "integer={integer} sr={sr} row={row} block={block} lane={j}"
+                        );
+                    }
+                }
             }
         }
     }

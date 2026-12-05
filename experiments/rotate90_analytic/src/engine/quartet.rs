@@ -13,6 +13,12 @@ pub(crate) enum Coverage {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BlockGrid {
+    Mxfp4,
+    Int4,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Rounding {
     Pivot,
     Lane,
@@ -25,19 +31,31 @@ pub(crate) enum Rounding {
     Mosaic,
     CapriNvfp4,
     CapriNvfp4Identity,
+    CapriBlock { grid: BlockGrid, identity: bool },
 }
 
 impl Rounding {
+    pub(crate) fn is_capri(self) -> bool {
+        matches!(
+            self,
+            Self::CapriNvfp4 | Self::CapriNvfp4Identity | Self::CapriBlock { .. }
+        )
+    }
+
+    pub(crate) fn with_rotation(self, identity: bool) -> Result<Self> {
+        match self {
+            Self::CapriNvfp4 if identity => Ok(Self::CapriNvfp4Identity),
+            Self::CapriNvfp4 => Ok(self),
+            Self::CapriBlock { grid, .. } => Ok(Self::CapriBlock { grid, identity }),
+            _ => Err("--backward-rotation requires a Capri four-bit recipe".into()),
+        }
+    }
+
     pub(crate) fn mixed_precision(self) -> bool {
         matches!(
             self,
-            Self::Nvidia
-                | Self::EdenMixed
-                | Self::FourOverSixNvidia
-                | Self::Mosaic
-                | Self::CapriNvfp4
-                | Self::CapriNvfp4Identity
-        )
+            Self::Nvidia | Self::EdenMixed | Self::FourOverSixNvidia | Self::Mosaic
+        ) || self.is_capri()
     }
 
     pub(crate) fn parse(name: &str) -> Result<Self> {
@@ -131,11 +149,7 @@ impl Quartet {
     }
 
     pub(super) fn raw_wgrad_activation(&self) -> bool {
-        self.nvidia_backward()
-            || matches!(
-                self.mode,
-                Rounding::Mosaic | Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity
-            )
+        self.nvidia_backward() || self.mode == Rounding::Mosaic || self.mode.is_capri()
     }
 
     pub(super) fn active(&self, slot: usize) -> bool {
@@ -170,6 +184,22 @@ impl Quartet {
         rows: usize,
         k: usize,
     ) -> Result<()> {
+        if let Rounding::CapriBlock { grid: block, .. } = self.mode {
+            let padded = k.next_multiple_of(32);
+            unsafe {
+                self.kernel.capri_block::<TRANSPOSE, false>(
+                    grid(rows * padded),
+                    dst,
+                    src,
+                    rows as u32,
+                    k as u32,
+                    padded as u32,
+                    u32::from(block == BlockGrid::Int4),
+                    0,
+                )?;
+            }
+            return Ok(());
+        }
         let padded = k.next_multiple_of(16);
         unsafe {
             self.kernel.clear_peak(Grid::new(1, 1), peak)?;
@@ -244,7 +274,10 @@ impl Quartet {
         unsafe {
             self.kernel
                 .clear_peak(Grid::new(1, 1), operand.peak.ptr())?;
-            let stage = if encoder == Rounding::CapriNvfp4Identity {
+            let stage = if matches!(
+                encoder,
+                Rounding::CapriNvfp4Identity | Rounding::CapriBlock { identity: true, .. }
+            ) {
                 kernels::Kernels::rotate::<RIGHT, false>
             } else {
                 kernels::Kernels::rotate::<RIGHT, true>
@@ -260,7 +293,19 @@ impl Quartet {
                 panels as u32,
                 rotation,
             )?;
-            if encoder == Rounding::Mosaic {
+            if let Rounding::CapriBlock { grid, .. } = encoder {
+                let padded = (panels * 128) as u32;
+                self.kernel.capri_block::<false, true>(
+                    launch,
+                    operand.decoded.ptr(),
+                    operand.rotated.ptr(),
+                    rows as u32,
+                    padded,
+                    padded,
+                    u32::from(grid == BlockGrid::Int4),
+                    key,
+                )?;
+            } else if encoder == Rounding::Mosaic {
                 // Already rotated, padded and contiguous, including the right operand.
                 let padded = (panels * 128) as u32;
                 self.kernel.forward46::<false>(

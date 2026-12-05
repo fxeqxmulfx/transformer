@@ -13,7 +13,7 @@ mod product;
 mod projected;
 mod quartet;
 mod quartet_kernels;
-pub(crate) use quartet::{Coverage, Rounding};
+pub(crate) use quartet::{BlockGrid, Coverage, Rounding};
 mod stack;
 use stack::Stack;
 
@@ -260,10 +260,8 @@ impl Engine {
         else {
             return Err("Quartet requires a projected Micro stack".into());
         };
-        if coverage != Coverage::Recipe
-            && !matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity)
-        {
-            return Err("changing NVFP4 coverage requires the Capri NVFP4 recipe".into());
+        if coverage != Coverage::Recipe && !mode.is_capri() {
+            return Err("changing four-bit coverage requires a Capri four-bit recipe".into());
         }
         let readout_norm = self.arm.normalizes_readout();
         if coverage == Coverage::AllWeights
