@@ -50,7 +50,6 @@ pub(super) struct Planes {
     pub branch: usize,
     pub normalized_write: usize,
     pub normalized_input: usize,
-    pub normalized_qkv: usize,
     pub context: usize,
     pub write: usize,
     pub scaled_write: usize,
@@ -86,7 +85,6 @@ impl Planes {
             branch: arena.take(plane),
             normalized_write: arena.take(plane),
             normalized_input: arena.take(plane),
-            normalized_qkv: arena.take(3 * plane),
             context: arena.take(plane),
             write: arena.take(plane),
             scaled_write: arena.take(plane),
@@ -107,47 +105,39 @@ impl Planes {
 /// The row buffers that only the reverse pass of an update uses.
 pub(super) struct Reverse {
     pub upstream: usize,
-    pub matrix_input: usize,
-    pub preactivation: usize,
-    pub ffn_activation: usize,
-    pub qkv: usize,
-    pub score_gradient: usize,
-    pub value_gradient: usize,
-    pub anchor_gradient: usize,
-    pub rotated_gradient: usize,
-    pub normalized_gradient: usize,
-    pub raw_qkv_gradient: usize,
+    /// The gradients of the down, up and output projections' outputs, and of the packed Q, K
+    /// and V, that the weight gradients read.
+    pub down_gradient: usize,
+    pub up_gradient: usize,
+    pub output_gradient: usize,
+    pub qkv_gradient: usize,
+    /// The query gradient before the SSMax scale, and the terms of the frequency gradient.
+    pub query_gradient: usize,
+    pub frequency_terms: usize,
     pub scale_gradient: usize,
     gradients: usize,
 }
 
 impl Reverse {
-    fn new(arena: &mut Arena, rows: usize, layers: usize) -> Self {
+    fn new(arena: &mut Arena, rows: usize) -> Self {
         let plane = rows * WIDTH;
         Self {
             upstream: arena.take(plane),
-            matrix_input: arena.take(plane),
-            preactivation: arena.take(plane),
-            ffn_activation: arena.take(plane),
-            qkv: arena.take(3 * plane),
-            score_gradient: arena.take(rows * LENGTH),
-            value_gradient: arena.take(plane),
-            anchor_gradient: arena.take(plane),
-            rotated_gradient: arena.take(3 * plane),
-            normalized_gradient: arena.take(3 * plane),
-            raw_qkv_gradient: arena.take(3 * plane),
+            down_gradient: arena.take(plane),
+            up_gradient: arena.take(plane),
+            output_gradient: arena.take(plane),
+            qkv_gradient: arena.take(3 * plane),
+            query_gradient: arena.take(plane),
+            frequency_terms: arena.take(plane),
             scale_gradient: arena.take(rows),
-            gradients: arena.take(layers * plane),
+            gradients: arena.take(2 * plane),
         }
     }
 
-    /// The adjoint of the residual output of layer `layer`, of an update of `TRAIN_ROWS` rows.
+    /// The adjoint of the residual output of layer `layer`, of an update of `TRAIN_ROWS` rows:
+    /// two planes in turn, since the reverse pass of a layer reads only the next layer's.
     pub fn gradient_of(&self, layer: usize) -> usize {
-        self.gradients + layer * TRAIN_ROWS * WIDTH
-    }
-
-    pub fn gradients(&self) -> usize {
-        self.gradients
+        self.gradients + layer % 2 * TRAIN_ROWS * WIDTH
     }
 }
 
@@ -176,7 +166,6 @@ pub(super) struct Layout {
     pub table_rows: usize,
     pub table_gradient: usize,
     pub transpose: usize,
-    pub weight_gradient: usize,
     pub base: usize,
     pub base_rope: usize,
     pub angles: usize,
@@ -214,7 +203,6 @@ impl Layout {
             table_rows: arena.take(VOCAB * WIDTH),
             table_gradient: arena.take(VOCAB * WIDTH),
             transpose: arena.take((VOCAB * WIDTH).max(3 * WIDTH * WIDTH)),
-            weight_gradient: arena.take(3 * WIDTH * WIDTH),
             base: arena.take(LENGTH * BANDS),
             base_rope: arena.take(2 * LENGTH * BANDS),
             angles: arena.take(LENGTH * BANDS),
@@ -222,14 +210,14 @@ impl Layout {
             held_out_tokens: arena.take(HELD_ROWS),
             held_out_labels: arena.take(HELD_ROWS),
             train: Planes::new(&mut Arena { words: 0 }, 0, 1),
-            reverse: Reverse::new(&mut Arena { words: 0 }, 0, 0),
+            reverse: Reverse::new(&mut Arena { words: 0 }, 0),
             score: Planes::new(&mut Arena { words: 0 }, 0, 1),
             words: 0,
         };
         let rows_start = arena.words;
         let mut update = Arena { words: rows_start };
         layout.train = Planes::new(&mut update, TRAIN_ROWS, layers);
-        layout.reverse = Reverse::new(&mut update, TRAIN_ROWS, layers);
+        layout.reverse = Reverse::new(&mut update, TRAIN_ROWS);
         let mut score = Arena { words: rows_start };
         layout.score = Planes::new(&mut score, HELD_ROWS, 2);
         layout.words = update.words.max(score.words);

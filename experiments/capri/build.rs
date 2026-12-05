@@ -460,19 +460,7 @@ fn main() {
         ("base_ops", pinned(rotary.join("base_ops.rs"))),
         ("rotary", pinned(rotary.join("rotary.rs"))),
         ("stable_loss", pinned(rotary.join("stable_loss.rs"))),
-        ("attention", projection_norms),
-        ("ordinary_forward", forward_with_gain.clone()),
-        ("ordinary_attention", backward_with_gain.clone()),
-        (
-            "ordinary_score_forward",
-            score_norm_forward(&forward_with_gain),
-        ),
-        (
-            "ordinary_score_backward",
-            score_norm_backward(&backward_with_gain),
-        ),
         ("kernels", local("kernels.rs")),
-        ("ssmax", local("ssmax.rs")),
         ("weight_gemm", local("weight_gemm.rs")),
     ];
     modules.push_str("/// Case-batched copies of the kernels the division grid launches.\n#[allow(dead_code, clippy::all)] mod batched {\n");

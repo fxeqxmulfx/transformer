@@ -365,7 +365,7 @@ So each GPU stream now trains a batch of cases of one depth at once. Each
 kernel of the replay is launched once for the whole batch, with one case
 per block row `ctaid.y`. Each case has an arena of its own: parameters,
 moments, rotary tables, held-out examples and row buffers, 50 MB at depth
-128 and 41 MB at depth 32. A pointer argument becomes the case's own by
+128 and 41 MB at depth 32 in the first version. A pointer argument becomes the case's own by
 adding the case's index times the arena's size. `build.rs` makes these
 batched kernels from the replay's kernel sources by a text transform
 (`build_cases.rs`), so each thread does the replay's arithmetic,
@@ -436,6 +436,60 @@ kill %1
 ```
 
 `BENCH_STREAMS=N` runs N streams of that many places at once.
+
+#### Fused layers
+
+The profile above says where the time went: each of the twenty-odd launches
+of a layer streams its row planes through DRAM. But a row of this model is
+only 32 floats, so one thread can hold it. `batch/fused.rs` does a layer's
+work for a row in one thread, with the layer's weights staged in shared
+memory:
+
+- `forward` takes a case's rows through every layer in one launch, a thread
+  to a row. An example's two rows are neighbouring lanes, so the second row
+  reads the first's key and value by a shuffle.
+- The reverse pass takes three launches a layer. `planes` recomputes the
+  layer's planes from its input. `reverse` takes each row's gradient from the
+  layer's output to its input, and stores the gradients the weight gradients
+  read. `reduce` adds the rows up.
+
+Why are the bits still the replay's? Each value takes the replay's operations
+in the replay's order:
+- A product of `sgemm` is a chain of fused multiply-adds over the inner index
+  from +0, so one thread can compute it alone.
+- A warp sum is a butterfly over lanes 1, 2, 4 and so on to 16, which leaves
+  in every lane the pairwise tree of the 32 terms. A thread adds the same tree
+  in the order its terms arrive, so few of them are live at once.
+- Each sum over an update's rows is a chain in row order in the replay's
+  kernels (`sgemm_tn`, `ssmax::backward`, `position_backward` and
+  `frequency_backward`), so `reduce` gives each chain to one thread.
+
+The tests above pass unchanged, and so do the 161 runs of
+`sanitize-milli-division.sh`. Measured as above, at depth 128 with 64 places:
+
+| Engine | Case updates/s | Median power |
+| --- | ---: | ---: |
+| Replay's kernels, batched | 182 | 224 W |
+| Fused forward | 303 | 195 W |
+| With its weights in shared memory | 326 | 202 W |
+| With the fused reverse pass | 585 | 213 W |
+
+The batch's arena is now 46 MB at depth 128. It keeps two planes of layer
+gradients in turn, not one a layer. With 64 places, depth 64 now gives 1,151
+case updates/s at 215 W and depth 32 gives 2,247 at 189 W, against 363 and
+710 before. At depth 128, 32 places give 535 and 128 give 611, so a stream
+still takes 64 places.
+
+So why is the board still near 210 W? In a profile of a block at depth 128,
+a layer of the reverse pass takes 328 µs in `reverse`, 200 µs in `planes`
+and 163 µs in `reduce`; the forward pass of an update takes 9 ms. Each case
+moves about 8 MB through DRAM per layer of the reverse pass, the planes that
+one launch writes and the next reads back. At 64 cases that is half a
+gigabyte a layer, which at the board's 896 GB/s is about 570 µs. That is near
+the 691 µs measured, while the arithmetic needs under a tenth of it. The
+next gains are in bytes moved, not in instructions.
+
+The grid's command:
 
 ```bash
 CORES=0 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-part2-fresh 10000 0.01 1

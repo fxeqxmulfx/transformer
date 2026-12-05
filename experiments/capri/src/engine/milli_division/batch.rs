@@ -11,6 +11,7 @@
 //! A held-out score reads all 4,656 examples as one batch of rows. Each row of the forward pass is
 //! the same function of its own two tokens whatever the batch, so its loss and prediction have the
 //! bits of the replay's ten chunks; the host adds them up in the replay's chunks.
+mod fused;
 mod layout;
 mod model;
 mod step;
@@ -147,6 +148,8 @@ pub(super) struct Batch<'s> {
     graphs: Vec<(usize, Graph)>,
     score: Option<Graph>,
     done: Event,
+    /// The maps of the fused kernels, of an update and of a score, one after the other.
+    maps: Buffer<u32>,
 }
 
 impl<'s> Batch<'s> {
@@ -165,7 +168,7 @@ impl<'s> Batch<'s> {
         let (values, weights, alpha, _) =
             Parameters::initial(shape(depth), 0, Position::LeRope, true, true)?;
         let layout = Layout::new(depth, values.len())?;
-        let blocks = weights
+        let blocks: Vec<Block> = weights
             .iter()
             .map(|b| Block {
                 qkv: b.qkv,
@@ -175,6 +178,9 @@ impl<'s> Batch<'s> {
                 score_scales: b.score_scales,
             })
             .collect();
+        let train = fused::map(&layout, &layout.train, &blocks, alpha)?;
+        let score = fused::map(&layout, &layout.score, &blocks, alpha)?;
+        let maps = cuda.upload(&[train, score].concat())?;
         let mut batch = Self {
             stream,
             depth,
@@ -198,6 +204,7 @@ impl<'s> Batch<'s> {
             graphs: Vec::new(),
             score: None,
             done: cuda.event()?,
+            maps,
             layout,
             cuda,
         };
@@ -246,6 +253,9 @@ impl<'s> Batch<'s> {
             base: self.arena.ptr().addr(),
             cases: self.cases as u32,
             silu: self.silu,
+            maps: [0, self.maps.len() / 2].map(|at| {
+                kernite_cuda::Ptr::new(self.maps.ptr().addr() + 4 * at as u64)
+            }),
         }
     }
 
