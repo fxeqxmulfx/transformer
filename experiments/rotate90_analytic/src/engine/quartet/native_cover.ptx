@@ -1,0 +1,173 @@
+// SM120a. One thread per pair of rotated coordinates, 16 coordinates per E4M3 scale.
+// The cutoff and random word use the same FP32 operations as the decoded
+// reference. Conversion to E2M1x2 packs two already chosen codebook values.
+.version 8.8
+.target sm_120a
+.address_size 64
+
+.func (.param .b32 result) coin_word(.param .b32 counter, .param .b32 key) {
+    .reg .b32 x, t;
+    ld.param.u32 x, [counter];
+    ld.param.u32 t, [key];
+    add.u32 x, x, t;
+    shr.u32 t, x, 16;
+    xor.b32 x, x, t;
+    mul.lo.u32 x, x, 0x7feb352d;
+    shr.u32 t, x, 15;
+    xor.b32 x, x, t;
+    mul.lo.u32 x, x, 0x846ca68b;
+    shr.u32 t, x, 16;
+    xor.b32 x, x, t;
+    st.param.b32 [result], x;
+    ret;
+}
+
+.func (.param .f32 result) choose_code(
+    .param .f32 val, .param .f32 physical, .param .u32 coordinate,
+    .param .u32 key_arg, .param .u32 policy_arg) {
+    .reg .f32 x, ax, z, scale, hi, lo, unit, invunit, v, u, lower, gap, residual, code;
+    .reg .b32 i, key, policy, idx, shift, word;
+    .reg .pred p, choose, choose_next, lazy;
+    ld.param.f32 x, [val];
+    ld.param.f32 scale, [physical];
+    ld.param.u32 i, [coordinate];
+    ld.param.u32 key, [key_arg];
+    ld.param.u32 policy, [policy_arg];
+    abs.f32 ax, x;
+    div.rn.f32 z, ax, scale;
+    // E2M1 upper/lower brackets are spaced by 0.5, 1, or 2. Strict
+    // breakpoints select the left interval at an exact codebook endpoint.
+    setp.gt.f32 p, z, 0f40000000;
+    selp.f32 unit, 0f3f800000, 0f3f000000, p;
+    selp.f32 invunit, 0f3f800000, 0f40000000, p;
+    setp.gt.f32 p, z, 0f40800000;
+    @p mov.f32 unit, 0f40000000;
+    @p mov.f32 invunit, 0f3f000000;
+    mul.rn.f32 hi, z, invunit;
+    cvt.rpi.f32.f32 hi, hi;
+    mul.rn.f32 hi, hi, unit;
+    min.f32 hi, hi, 0f40c00000;
+    max.f32 hi, hi, 0f3f000000;
+    sub.rn.f32 lo, hi, unit;
+    mul.rn.f32 lower, lo, scale;
+    mul.rn.f32 gap, hi, scale;
+    sub.rn.f32 gap, gap, lower;
+    sub.rn.f32 residual, ax, lower;
+
+    setp.ne.u32 p, policy, 0;
+    @p bra four_bits;
+    call.uni (word), coin_word, (i, key);
+    shr.u32 word, word, 8;
+    cvt.rn.f32.u32 u, word;
+    mul.rn.f32 u, u, 0f33800000;
+    bra draw;
+
+four_bits:
+    shr.u32 idx, i, 3;
+    shl.b32 idx, idx, 1;
+    call.uni (word), coin_word, (idx, key);
+    and.b32 shift, i, 7;
+    mad.lo.u32 shift, shift, 3, 8;
+    bfe.u32 word, word, shift, 3;
+    cvt.rn.f32.u32 u, word;
+    mul.rn.f32 u, u, 0f3e000000;
+    setp.eq.u32 lazy, policy, 2;
+    @!lazy bra suffix;
+    mul.rn.f32 v, gap, u;
+    setp.lt.f32 choose, v, residual;
+    add.rn.f32 v, u, 0f3d800000;
+    mul.rn.f32 v, gap, v;
+    setp.lt.f32 choose_next, v, residual;
+    xor.pred p, choose, choose_next;
+    @!p bra selected;
+suffix:
+    shr.u32 idx, i, 5;
+    mad.lo.u32 idx, idx, 2, 1;
+    call (word), coin_word, (idx, key);
+    and.b32 shift, i, 31;
+    bfe.u32 word, word, shift, 1;
+    cvt.rn.f32.u32 v, word;
+    fma.rn.f32 u, v, 0f3d800000, u;
+draw:
+    mul.rn.f32 v, gap, u;
+    setp.lt.f32 choose, v, residual;
+selected:
+    selp.f32 code, hi, lo, choose;
+    copysign.f32 code, x, code;
+    setp.eq.f32 p, code, 0f00000000;
+    @p mov.f32 code, 0f00000000;
+    st.param.f32 [result], code;
+    ret;
+}
+
+.visible .entry cover_pack(.param .u64 codes_p, .param .u64 scales_p,
+    .param .u64 tensor_p, .param .u64 src_p, .param .u64 maximum_p,
+    .param .u32 key_p, .param .u32 policy_p) {
+    .reg .u64 base, address;
+    .reg .b32 i, j, byte_idx, block, lane, idx, key, policy, exponent;
+    .reg .f32 x0, x1, code0, code1, peak, other, tensor, factor, scale, z, unit, v;
+    .reg .b8 pair;
+    .reg .b16 fp8_pair;
+    .reg .pred p;
+    mov.u32 block, %ctaid.x;
+    mov.u32 lane, %tid.x;
+    mad.lo.u32 byte_idx, block, 64, lane;
+    shl.b32 i, byte_idx, 1;
+    add.u32 j, i, 1;
+    ld.param.u64 base, [src_p];
+    mad.wide.u32 address, byte_idx, 8, base;
+    ld.global.v2.f32 {x0,x1}, [address];
+    abs.f32 peak, x0;
+    abs.f32 other, x1;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 1, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 2, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    shfl.sync.bfly.b32 other, peak, 4, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    ld.param.u64 base, [maximum_p];
+    ld.global.f32 tensor, [base];
+    div.rp.f32 tensor, tensor, 0f45280000; // 2688
+    ld.param.u64 base, [tensor_p];
+    setp.eq.u32 p, byte_idx, 0;
+    @p st.global.f32 [base], tensor;
+    mov.f32 factor, 0f00000000;
+    mov.f32 code0, 0f00000000;
+    mov.f32 code1, 0f00000000;
+    setp.eq.f32 p, peak, 0f00000000;
+    @p bra pack;
+    // E4M3 ceiling. The step is an exact power of two, bounded below by 2^-9.
+    div.rp.f32 z, peak, tensor;
+    div.rp.f32 z, z, 0f40c00000;
+    min.f32 z, z, 0f43e00000;
+    mov.b32 exponent, z;
+    shr.u32 exponent, exponent, 23;
+    max.u32 exponent, exponent, 121;
+    sub.u32 exponent, exponent, 3;
+    shl.b32 exponent, exponent, 23;
+    mov.b32 unit, exponent;
+    div.rn.f32 v, z, unit;
+    cvt.rpi.f32.f32 v, v;
+    mul.rn.f32 factor, v, unit;
+    mul.rp.f32 scale, factor, tensor;
+    ld.param.u32 key, [key_p];
+    ld.param.u32 policy, [policy_p];
+    call (code0), choose_code, (x0, scale, i, key, policy);
+    call (code1), choose_code, (x1, scale, j, key, policy);
+pack:
+    // All 32 lanes convert a different byte. One issued conversion packs 64 values.
+    cvt.rn.satfinite.e2m1x2.f32 pair, code1, code0;
+    ld.param.u64 base, [codes_p];
+    mad.wide.u32 address, byte_idx, 1, base;
+    st.global.b8 [address], pair;
+    and.b32 idx, byte_idx, 7;
+    setp.eq.u32 p, idx, 0;
+    @!p ret;
+    cvt.rn.satfinite.e4m3x2.f32 fp8_pair, 0f00000000, factor;
+    ld.param.u64 base, [scales_p];
+    shr.u32 idx, byte_idx, 3;
+    mad.wide.u32 address, idx, 1, base;
+    st.global.u8 [address], fp8_pair;
+    ret;
+}

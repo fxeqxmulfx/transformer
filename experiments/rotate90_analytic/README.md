@@ -2669,6 +2669,71 @@ rustc --edition=2024 -O tools/mosaic_results.rs -o runs/native-nvfp4-three-plus-
 runs/native-nvfp4-three-plus-one/results coins runs/native-nvfp4-three-plus-one runs/native-nvfp4-sm120-32
 ```
 
+#### Minimum native MMA and pair-conversion instructions
+
+How much of a Capri multiply is already at an instruction lower bound?
+For an M-by-N output and supplied contraction width K on SM120a, the aligned
+direct kernel issues exactly
+
+```text
+ceil(M / 16) × ceil(N / 8) × ceil(K / 64)
+```
+
+warp-level block-scaled MMA instructions. A 512-by-64 output with K = 32 takes
+256. The Lean proof uses a unit in a selected contraction panel. If a schedule
+misses that panel for a particular output tile, the output entry is zero where
+the reference entry is one. Capri enumerates each tile triple once, including
+partial edge tiles. For backward products K includes zero padding for the
+128-wide rotation. The lower bound applies to a dense direct schedule on that
+supplied width. Reusing structure in a particular rotated input can change the
+problem. The identity for arbitrary scalar entries is in exact arithmetic.
+
+The new `--native-convert` path uses handwritten SM120a PTX for the Capri
+backward encoder and the existing handwritten PTX for the multiply. Kernite
+runs the rotation and the forward quantizer. Each backward lane reads two
+rotated coordinates, uses the covering scale, rounds using the selected coins,
+then packs the two chosen values with `cvt.rn.satfinite.e2m1x2.f32`. The
+conversion itself consumes no randomness. A warp materializes 32 different
+bytes at once. A 128-value panel therefore takes two warp-level E2M1 pair
+conversions, the minimum if each byte must be produced by that instruction.
+Scale conversions, loads, the random generator and arithmetic have separate
+costs. These two bounds come from `Transformer.CapriFourBit.NativeMma`. They
+assume the documented instruction semantics. [NVIDIA PTX ISA](https://docs.nvidia.com/cuda/parallel-thread-execution/)
+
+CUDA 13.5 assembled the backward instruction to
+`F2FP.SATFINITE.E2M1.F32.PACK_AB_MERGE_C`. The assembler reported 25 registers and
+zero spills. The GPU regression compares the packed E2M1 bytes, E4M3 scales
+and FP32 tensor factors against the Kernite encoder at 24 bits, eager four
+bits, and three-plus-one. It exercises identity and shared RHT, partial panels,
+zero groups and widely varying scales. The paired training comparison selects
+mixed 24-bit and all-weights three-plus-one from the preceding experiment.
+
+Both encoders solved all 32 seeds at each coverage. Every saved held-out
+accuracy and every full-table stopping epoch agreed between encoders.
+
+| Coverage and coin | Backward encoder | Mean seconds to solve | ms/epoch | Mean encoder µs in separate trace |
+| --- | --- | ---: | ---: | ---: |
+| Mixed, 24-bit | Kernite integer packing | 0.9369 | 7.242 | 1.290 |
+| Mixed, 24-bit | Native pair conversion | 0.9134 | 7.060 | 1.317 |
+| All weights, three-plus-one | Kernite integer packing | 3.9184 | 7.965 | 1.380 |
+| All weights, three-plus-one | Native pair conversion | 3.8972 | 7.922 | 1.517 |
+
+The native converter's end-to-end means were 2.5% and 0.5% lower in this
+replay. In separate three-epoch Nsight traces the converter kernel itself
+took longer at both coverages (840 mixed or 1,080 all-weights launches per
+encoder). Thus these measurements establish the instruction bounds and byte
+equivalence and leave a timing advantage for the encoder unestablished. Both
+native-conversion processes peaked at 230 MiB in separate 100-epoch replays
+sampled by PID at 50 ms. The option is explicit. The default rounding source
+is still 24 bits. Select `--rounding-coins=3+1` for the lazy four-bit draw.
+
+```sh
+bash micro-v1-sweep.sh native_conversion runs/native-nvfp4-pair-conversion
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/native-nvfp4-pair-conversion/results
+runs/native-nvfp4-pair-conversion/results conversion runs/native-nvfp4-pair-conversion
+cargo test --release native_pair_conversion_matches_kernite_packed_bytes -- --ignored
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

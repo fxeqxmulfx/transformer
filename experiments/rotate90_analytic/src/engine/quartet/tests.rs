@@ -1020,3 +1020,49 @@ fn three_plus_one_rounding_matches_each_eager_decision() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires native SM120a NVFP4"]
+fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let (rows, k) = (27, 193);
+    let values: Vec<_> = (0..rows * k)
+        .map(|i| {
+            if i / k == 0 || (i % k) / 16 == 2 {
+                0.0
+            } else {
+                ((i * 97 % 127) as f32 - 68.0) * 2.0_f32.powi((i / k % 17) as i32 - 12)
+            }
+        })
+        .collect();
+    let src = gpu.cuda.upload(&values)?;
+    let mut plain = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
+    let mut cvt = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
+    cvt.enable_conversion(&gpu.cuda)?;
+    let panels = k.div_ceil(128);
+    for coins in [Coins::Word24, Coins::Eager4, Coins::ThreePlusOne] {
+        plain.coins = coins;
+        cvt.coins = coins;
+        for key in [0, 1, 17, 65000, u32::MAX] {
+            for mode in [Rounding::CapriNvfp4Identity, Rounding::CapriNvfp4] {
+                for q in [&plain, &cvt] {
+                    q.prepare::<false>(mode, &q.left, src.ptr(), rows, k, panels, key, key)?;
+                }
+                let a = &plain.native.as_ref().unwrap().left;
+                let b = &cvt.native.as_ref().unwrap().left;
+                let entries = rows * panels * 128;
+                assert_eq!(
+                    a.codes.part(..entries / 2).unwrap().read()?,
+                    b.codes.part(..entries / 2).unwrap().read()?,
+                    "{mode:?}, {coins:?}, {key}: packed E2M1"
+                );
+                assert_eq!(
+                    a.scales.part(..entries / 16).unwrap().read()?,
+                    b.scales.part(..entries / 16).unwrap().read()?
+                );
+                assert_eq!(a.tensor.read()?, b.tensor.read()?);
+            }
+        }
+    }
+    Ok(())
+}

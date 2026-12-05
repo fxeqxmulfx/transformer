@@ -32,6 +32,7 @@ impl Packed {
 
 pub(super) struct Native {
     module: Module,
+    cover: Option<Module>,
     pub(super) left: Packed,
     pub(super) right: Packed,
     // The tied table is cast before the stack and consumed after its last block.
@@ -42,10 +43,57 @@ impl Native {
     pub(super) fn new(cuda: &Cuda, entries: usize, widest: usize) -> Result<Self> {
         Ok(Self {
             module: Module::load(cuda, include_str!("native_mma.ptx"), &["packed_mm"], &[])?,
+            cover: None,
             left: Packed::new(cuda, entries)?,
             right: Packed::new(cuda, entries)?,
             head: Packed::new(cuda, widest * widest.next_multiple_of(64))?,
         })
+    }
+
+    pub(super) fn enable_conversion(&mut self, cuda: &Cuda) -> Result<()> {
+        self.cover = Some(Module::load(
+            cuda,
+            include_str!("native_cover.ptx"),
+            &["cover_pack"],
+            &[],
+        )?);
+        Ok(())
+    }
+
+    pub(super) fn cover(
+        &self,
+        packed: &Packed,
+        src: Address,
+        peak: Address,
+        key: u32,
+        coins: super::Coins,
+        blocks: u32,
+    ) -> Result<bool> {
+        let Some(module) = &self.cover else {
+            return Ok(false);
+        };
+        let policy = match coins {
+            super::Coins::Word24 => 0u32,
+            super::Coins::Eager4 => 1,
+            super::Coins::ThreePlusOne => 2,
+        };
+        let (codes, scales, tensor) = Packed::addresses(Some(packed));
+        unsafe {
+            module.launch(
+                0,
+                Grid::new(blocks, 64),
+                &[
+                    from_ref(&codes).cast(),
+                    from_ref(&scales).cast(),
+                    from_ref(&tensor).cast(),
+                    from_ref(&src).cast(),
+                    from_ref(&peak).cast(),
+                    from_ref(&key).cast(),
+                    from_ref(&policy).cast(),
+                ],
+            )?;
+        }
+        Ok(true)
     }
 
     pub(super) fn multiply(

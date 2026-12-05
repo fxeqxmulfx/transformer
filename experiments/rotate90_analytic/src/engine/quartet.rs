@@ -154,6 +154,19 @@ impl Quartet {
         })
     }
 
+    pub(super) fn enable_conversion(&mut self, cuda: &Cuda) -> Result<()> {
+        if !matches!(
+            self.mode,
+            Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity
+        ) {
+            return Err("native E2M1 conversion requires Capri NVFP4 backward".into());
+        }
+        self.native
+            .as_mut()
+            .ok_or("native conversion requires packed NVFP4")?
+            .enable_conversion(cuda)
+    }
+
     pub(super) fn save_forward(
         &mut self,
         cuda: &Cuda,
@@ -420,6 +433,19 @@ impl Quartet {
                     padded,
                 )?;
             } else if matches!(encoder, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
+                if let Some(native) = &self.native {
+                    let packed = if RIGHT { &native.right } else { &native.left };
+                    if native.cover(
+                        packed,
+                        operand.rotated.ptr(),
+                        operand.peak.ptr(),
+                        key,
+                        self.coins,
+                        blocks,
+                    )? {
+                        return Ok(());
+                    }
+                }
                 let round = match self.coins {
                     Coins::Word24 => kernels::Kernels::covering_sr::<false, false>,
                     Coins::Eager4 => kernels::Kernels::covering_sr::<true, false>,

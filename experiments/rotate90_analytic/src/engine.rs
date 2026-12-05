@@ -309,6 +309,13 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn enable_native_conversion(&mut self) -> Result<()> {
+        self.quartet
+            .as_mut()
+            .ok_or("native conversion requires a rounding recipe")?
+            .enable_conversion(&self.cuda)
+    }
+
     pub(crate) fn reset_rounding(&self, seed: u32) {
         if let Some(q) = &self.quartet {
             q.reset(seed);

@@ -365,53 +365,73 @@ fn thousand(parent: &Path, check_prefixes: bool) {
     }
 }
 
-// Eager four-bit and three-plus-one consume exactly the same rank for
-// each coordinate. Their complete accuracy curves should therefore agree.
+fn native_runs(dir: &Path, variant: &str, scope: &str) -> Seeds {
+    let file = dir.join(format!(
+        "{PREFIX}capri-nvfp4-native{variant}{scope}-full.csv"
+    ));
+    let mut trials = read(&file);
+    assert_eq!(trials.len(), 1);
+    let rows = trials
+        .remove("wsd:20:500,1000,0.035,0.03,0.03,0.9,0.98,1e-8")
+        .expect("matched schedule");
+    assert!(rows.keys().copied().eq(65000..65032));
+    rows
+}
+
+fn check_native_curves(baseline: &Seeds, candidate: &Seeds) {
+    for (seed, row) in baseline {
+        assert_eq!(
+            row.curve, candidate[seed].curve,
+            "seed {seed}: accuracy curve"
+        );
+        assert_eq!(row.full, candidate[seed].full, "seed {seed}: full table");
+    }
+}
+
+fn native_row(coverage: &str, name: &str, runs: &Seeds) {
+    let epochs: usize = runs.values().map(|r| r.last).sum();
+    let time: f64 = runs.values().map(|r| r.seconds).sum();
+    let solves = runs.values().filter(|r| r.full.is_some()).count();
+    let early = runs
+        .values()
+        .filter(|r| r.full.is_some_and(|e| e <= 200))
+        .count();
+    println!(
+        "{coverage},{name},{solves},{early},{epochs},{:.4},{:.3}",
+        time / runs.len() as f64,
+        1000.0 * time / epochs as f64
+    );
+}
+
+// Eager four-bit and three-plus-one consume exactly the same rank for each coordinate.
 fn compare_coins(compressed: &Path, reference: &Path) {
-    let trial = "wsd:20:500,1000,0.035,0.03,0.03,0.9,0.98,1e-8";
     println!("coverage,coins,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
-    for (coverage, suffix) in [("mixed", ""), ("all", "-all-weights")] {
-        let load = |directory: &Path, coins: &str| {
-            let filename = format!("{PREFIX}capri-nvfp4-native{coins}{suffix}-full.csv");
-            let mut trials = read(&directory.join(filename));
-            assert_eq!(trials.len(), 1);
-            let rows = trials.remove(trial).expect("matched schedule");
-            assert!(rows.keys().copied().eq(65000..65032));
-            rows
-        };
-        let regular = load(reference, "");
-        let eager = load(compressed, "-coins-4");
-        let lazy = load(compressed, "-coins-3+1");
-        for (seed, row) in &eager {
-            assert_eq!(
-                row.curve, lazy[seed].curve,
-                "{coverage} seed {seed}: accuracy curve"
-            );
-            assert_eq!(
-                row.full, lazy[seed].full,
-                "{coverage} seed {seed}: full table"
-            );
-        }
+    for (coverage, scope) in [("mixed", ""), ("all", "-all-weights")] {
+        let regular = native_runs(reference, "", scope);
+        let eager = native_runs(compressed, "-coins-4", scope);
+        let lazy = native_runs(compressed, "-coins-3+1", scope);
+        check_native_curves(&eager, &lazy);
         for (name, runs) in [("24", regular), ("4", eager), ("3+1", lazy)] {
-            let epochs: usize = runs.values().map(|r| r.last).sum();
-            let time: f64 = runs.values().map(|r| r.seconds).sum();
-            let solves = runs.values().filter(|r| r.full.is_some()).count();
-            let early = runs
-                .values()
-                .filter(|r| r.full.is_some_and(|e| e <= 200))
-                .count();
-            println!(
-                "{coverage},{name},{solves},{early},{epochs},{:.4},{:.3}",
-                time / runs.len() as f64,
-                1000.0 * time / epochs as f64
-            );
+            native_row(coverage, name, &runs);
         }
+    }
+}
+
+fn compare_conversion(dir: &Path) {
+    println!("coverage,encoder,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
+    for (coverage, scope) in [("mixed-24", ""), ("all-3+1", "-coins-3+1-all-weights")] {
+        let packed = native_runs(dir, "", scope);
+        let converted = native_runs(dir, "-cvt", scope);
+        check_native_curves(&packed, &converted);
+        native_row(coverage, "integer", &packed);
+        native_row(coverage, "cvt", &converted);
     }
 }
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode, dir] if mode == "conversion" => compare_conversion(Path::new(dir)),
         [mode, coins, native] if mode == "coins" => {
             compare_coins(Path::new(coins), Path::new(native))
         }
@@ -423,7 +443,7 @@ fn main() {
             thousand(Path::new(parent), true)
         }
         _ => panic!(
-            "use coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
+            "use conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
         ),
     }
 }
