@@ -2,6 +2,7 @@ import type { Article } from "./articles.ts";
 
 const snapshot = "https://github.com/fxeqxmulfx/transformer/blob/77f33fa7df2bd2fe0ec27446f4c697228801a5d5";
 const coverageSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/b44492d3429176d3ffc0c30a3b7bb85b46190f8b";
+const dispersionSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/10494d97833be609c98a400e64729510beadbfcc/experiments/rotate90_analytic";
 
 export const capriFourBitTraining: Article = {
   id: "capri-four-bit-training",
@@ -9,15 +10,15 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T11:52:56Z",
-  minutes: 20,
+  updatedAt: "2026-12-05T12:27:06Z",
+  minutes: 21,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
         "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
-        "The draw controls how often the encoder selects each neighbor. Both choices still occupy four bits per weight. The 2+2 and 3+1 draws make identical choices, and both turn an ideal probability of 1/32 into 1/16. The exact-mean proof uses the ideal probability.",
+        "The opt-in 4x8-fit draw reduced both rounding variance and mean squared error on all 128 backward products we measured. Variance fell 75.6% for 32-term activation-gradient dots and 19.2% for 512-term weight-gradient dots. All-weights training cost 12.3% more per epoch in a paired 100-epoch run.",
         "In the earlier comparison with decoded operands, all ten mixed-precision methods solved every quotient on all 32 seeds within 1,000 epochs. With every weight use quantized, NVFP4 solved 32/32, MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, depending on the rotation.",
       ],
     },
@@ -367,6 +368,33 @@ export const capriFourBitTraining: Article = {
         { label: "Eight coordinates per thread: timings, verification and launch sizes", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#does-a-four-bit-draw-pay-with-eight-coordinates-per-thread" },
         { label: "The 4x8 default: trainer kernels and paired training", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#what-changes-with-the-4x8-default" },
         { label: "Lean proof that one word serves eight independent four-bit draws", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/CapriFourBit/OctNibbles.lean" },
+      ],
+    },
+    {
+      title: "Can four-bit draws make a backward dot fluctuate less?",
+      paragraphs: [
+        "Take the Down projection’s 32-term activation gradient. Capri pads its 32 inputs with zeros for a 128-point Hadamard transform. Each transformed value then appears four times. Suppose one of those values should round to its upper neighbor a quarter of the time. With independent draws, sometimes none of its four copies round up and sometimes several do. Can we arrange for exactly one to round up while each copy still has a one-in-four chance?",
+        "Start with one random rank from 0 to 15. Give the four copies that rank plus 0, 4, 8 and 12, wrapping around at 16. If the starting rank is 6, the copies get 6, 10, 14 and 2. Only 2 is in the bottom quarter. Every starting rank puts exactly one copy there, and each copy takes its turn. The opposite operand gets a separately keyed draw.",
+        "The fitted encoder also changes how each coordinate rounds. It tests up to eight covering scales for each group of 16 values and chooses the one with the smallest expected sum of squared rounding errors. It compares the target probability with the midpoint of each rank interval. For a probability of 0.26, the default rounds up on five of the sixteen ranks. The midpoint rule rounds up on four, giving 0.25. These choices fit individual values. To see what happens to their dot product, we measured it.",
+        "We took the first block’s Up and Down projections from eight all-weights training runs at epochs 2 and 50, using batches of 48 and 512 examples. For each of the 128 backward products, we held the operands and rotation fixed and ran both encoders with the same 256 pairs of rounding keys. Each trial produced one packed NVFP4 matrix product on the RTX 5070 Ti.",
+      ],
+      table: {
+        caption: "Sum of the output entries’ rounding variances divided by the sum of squared entries in the reference product, computed in 64-bit arithmetic. Each row averages 32 products with equal weight.",
+        headings: ["Backward product", "Terms per dot", "4x8 variance", "4x8-fit variance", "Reduction"],
+        rows: [
+          ["Down activation gradient", "32", "0.011104", "0.002713", "75.6%"],
+          ["Up activation gradient", "64", "0.014358", "0.006485", "54.8%"],
+          ["Weight gradient, short batch", "48", "0.015151", "0.006837", "54.9%"],
+          ["Weight gradient, full batch", "512", "0.020124", "0.016262", "19.2%"],
+        ],
+      },
+      closingParagraphs: [
+        "The 512-term dot fills four complete panels. It has no padded copies to coordinate, yet fitting the scales and centering the ranks still reduced its variance by 19.2%. A tighter spread could have left the dots clustered around a worse answer. We checked the squared distance from the reference as well. Both variance and mean squared error fell on every paired product.",
+        "Use --recipe=capri-nvfp4 --rounding-coins=4x8-fit to try it. In eight paired all-weights runs of 100 epochs each, the default took 6.30 ms per epoch and the fitted draw took 7.08 ms. Whether the more accurate gradients earn that time back on the way to a perfect division table is still open.",
+      ],
+      sources: [
+        { label: "Paired variance, mean squared error, timings and reproduction commands", href: dispersionSnapshot + "/README.md#L3453" },
+        { label: "Scale selection and four-bit rounding in the GPU encoder", href: dispersionSnapshot + "/src/engine/quartet_kernels.rs#L603" },
       ],
     },
   ],
