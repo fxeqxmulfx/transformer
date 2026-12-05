@@ -3080,6 +3080,83 @@ bash tools/nvfp4_sass/training.sh "$out" confirm
 "$out/results" sass-confirm "$out/train-confirm"
 ```
 
+#### Can a shorter draw remove a hash?
+
+The width edits above changed two immediate constants and nothing else, so
+the GPU had the same work at every width. Where could a short draw save time?
+In the 24-bit encoder, each thread with a nonzero group evaluates the keyed
+hash twice, once for each coordinate of its packed byte, and keeps 24 of the
+32 bits each time. At 16 bits per coordinate, one word holds both draws.
+
+The `pair16` encoder hashes the byte index once. The even coordinate takes the
+high 16 bits and the odd coordinate the low 16. To bound what any width could
+save, the `free` encoder removes the hash: every coordinate uses the launch
+key as its word. That is not stochastic rounding, since every coordinate gets
+the same draw. It only times an encoder whose draw costs nothing. Both start
+from the fixed-24 reciprocal PTX (`pow2`, 374 instructions) and change only
+the draw.
+
+| Encoder | Hash calls per byte | Static instructions excluding NOP | Registers |
+| --- | ---: | ---: | ---: |
+| 24 bits (`pow2`) | 2 | 374 | 25 |
+| 16-bit pair (`pair16`) | 1 | 366 | 25 |
+| No hash (`free`, timing floor) | 0 | 350 | 24 |
+
+| Rows × 128 | 24 bits, µs | 16-bit pair, µs | No hash, µs | Pair vs 24 | No hash vs 24 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1.3420 | 1.3100 | 1.2620 | −2.4% | −6.0% |
+| 512 | 1.5340 | 1.4860 | 1.4429 | −3.1% | −5.9% |
+| 8,192 | 8.2516 | 7.8190 | 7.5153 | −5.2% | −8.9% |
+| 65,536 | 58.294 | 54.995 | 52.663 | −5.7% | −9.7% |
+
+The table gives medians on the ordinary fixture from 96 rotated replays per
+arm, each of a CUDA graph with 128 launches. On the edge fixture at 512 rows
+the three encoders took 2.2060, 2.1576 and 2.1102 µs. The two larger shapes
+amortize the launch and show the hash's share of the arithmetic. Each
+candidate matched its own oracle on all 1,254,899,712 codes from 66 keys, both
+fixtures and four shapes. The oracles start from the reference PTX with the
+original scale division and runtime dispatch. They draw inside the
+per-coordinate function: `pair16`'s oracle hashes the coordinate index
+divided by two and selects its half. All scale bytes and tensor-scale bits
+matched the 24-bit control. The 16-bit pair hashes different counters from the
+24-bit encoder. At 512 rows on the ordinary fixture it changed 1,459,138 of
+4,325,376 codes, so it is a different random stream, not a perturbation of
+the 24-bit one.
+
+Could a draw narrower than 16 bits remove more? Not with one byte per thread.
+`Transformer.CapriFourBit.pair_hash_words` proves that reaching every pair of
+k-bit ranks takes one 32-bit word for each k from 1 to 16, and two for each k
+from 17 to 32. A warp issues each hash instruction for its 32 lanes at once.
+`warp_hash_sequences` gives the same thresholds for one or two issued hash
+sequences per warp, even if lanes exchange words by shuffles. The 16-bit pair
+already reaches the minimum. `pairDraw_high_count` proves that its two
+decisions are independent and have exact 16-bit probabilities when the word
+is uniform. The width edits above confirm the other half: with the hash count
+fixed, widths from 1 to 24 bits cost the same. A narrower draw could save more
+only if one thread encoded more than two coordinates. That layout also changes
+the loads, stores and occupancy, so we did not test it. At this layout, the gap
+between the 16-bit pair and the no-hash floor is 0.043 µs per 512-row launch.
+
+What would the pair save in training? The three-epoch Nsight traces above
+count 280 encoder launches per epoch with mixed weights and 360 with all
+weights. At 0.048 µs per launch the pair would save about 13 and 17 µs per
+epoch: 0.22% of 6.128 ms and 0.26% of 6.721 ms. Even a free draw would save
+about 0.4–0.5%. This estimate assumes that every launch costs as much as a
+512-row launch and lies on the critical path. The Nsight mean of 1.55 µs per
+launch is close to the 512-row time. We did not replay training: two arms with
+the same encoder cost earlier differed by 1.3% per epoch (6.909 vs 6.820 ms),
+and time to solve depends mostly on how many epochs the random stream needs.
+The trainer keeps its 24-bit default. A shorter draw is faster only when it
+removes a hash evaluation. At one byte per thread, that happens at 16 bits and
+at no narrower width.
+
+```sh
+out=runs/sass-hash-floor
+bash tools/nvfp4_sass/assemble.sh "$out"
+bash tools/nvfp4_sass/hash-floor.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" hashes
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

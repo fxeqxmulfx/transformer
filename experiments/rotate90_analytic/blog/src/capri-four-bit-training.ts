@@ -9,7 +9,7 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T10:41:16Z",
+  updatedAt: "2026-12-05T11:08:49Z",
   minutes: 20,
   sections: [
     {
@@ -336,6 +336,19 @@ export const capriFourBitTraining: Article = {
       ],
       sources: [
         { label: "Machine-code edits, cubin timings and modular-division replays", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#what-changes-when-the-sass-draw-uses-fewer-bits" },
+      ],
+    },
+    {
+      title: "Can a shorter draw skip a hash instead?",
+      paragraphs: [
+        "Changing the width left every machine instruction in place, so it could never have been faster. Where is the work a shorter draw might remove? Each GPU thread encodes one packed byte, which holds two coordinates, and calls the keyed hash once for each. The hash returns 32 bits, and the 24-bit draw keeps 24 of them. Before reading on, try to answer: what is the widest draw for which one hash call can serve both coordinates?",
+        "Sixteen bits. Give the high half of one word to the even coordinate and the low half to the odd one. On the 512 × 128 operand that encoder took 1.486 µs per launch, against 1.534 µs for 24 bits, or 3.1% less. To see how much any draw could save, we also removed the hash and let every coordinate reuse the launch key. That is no longer stochastic rounding, since every coordinate gets the same draw, but it marks a floor: 1.443 µs.",
+        "Would one bit, or four, go lower still? Not in this layout. Two k-bit ranks need 2k random bits, and one hash supplies 32. Lean proves that every width from 1 to 16 bits needs exactly one 32-bit word per byte, and every width from 17 to 32 needs two. A warp issues each hash instruction for all 32 lanes at once. The same thresholds hold per warp even if lanes trade words by shuffles. Sixteen bits already sits at the minimum. Lean also proves that, for a uniform word, the two halves give independent decisions with exact 16-bit probabilities.",
+        "So a short draw can be faster, but only because it removes a hash call. The saving is also small where it matters. Training launches the encoder about 280 times per epoch with mixed weights. At 0.048 µs per launch that is about 13 µs of a 6.1 ms epoch, near 0.2%, less than the 1.3% by which two runs with identical encoder costs already differed. The trainer keeps its 24-bit default. For a narrower draw to pay, one thread would have to encode more than two coordinates, and that would change the rest of the kernel as well.",
+      ],
+      sources: [
+        { label: "Hash-removal timings, verification and commands", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#can-a-shorter-draw-remove-a-hash" },
+        { label: "Lean proof of the hash-word thresholds", href: "https://github.com/fxeqxmulfx/transformer/blob/main/src/Transformer/CapriFourBit/HashWords.lean" },
       ],
     },
   ],

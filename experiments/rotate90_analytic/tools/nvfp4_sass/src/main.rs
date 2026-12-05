@@ -33,7 +33,13 @@ fn inputs(rows: usize, edges: bool) -> Vec<f32> {
         .collect()
 }
 
-fn compare(stream: &Arc<CudaStream>, arms: &[Arm], rows: usize, edges: bool) -> Result<()> {
+fn compare(
+    stream: &Arc<CudaStream>,
+    arms: &[Arm],
+    rows: usize,
+    edges: bool,
+    samples: usize,
+) -> Result<()> {
     let values = inputs(rows, edges);
     let peak = values.iter().copied().map(f32::abs).fold(0.0, f32::max);
     let src = stream.clone_htod(&values)?;
@@ -91,7 +97,7 @@ fn compare(stream: &Arc<CudaStream>, arms: &[Arm], rows: usize, edges: bool) -> 
     }
     let timing = Some(CUevent_flags::CU_EVENT_DEFAULT);
     let mut times = vec![Vec::new(); arms.len()];
-    for round in 0..9 * arms.len() {
+    for round in 0..arms.len() + samples {
         for offset in 0..arms.len() {
             let arm = (round + offset) % arms.len();
             let start = stream.record_event(timing)?;
@@ -169,7 +175,8 @@ fn main() -> Result<()> {
             .load_module(Ptx::from_binary(bytes))?
             .load_function("cover_pack")?)
     };
-    let cases: &[(&str, &str, u32)] = match std::env::args().nth(2).as_deref() {
+    let mode = std::env::args().nth(2);
+    let cases: &[(&str, &str, u32)] = match mode.as_deref() {
         None => &[
             ("reference", "reference", 0),
             ("branch_nop", "reference", 0),
@@ -196,7 +203,19 @@ fn main() -> Result<()> {
             ("shared3", "reference", 3),
             ("pair3", "reference", 3),
         ],
-        _ => return Err("optional mode: short or pairs".into()),
+        // Oracles for these arms come from hash-floor.sh. `free` is a timing floor only.
+        Some("hashes") => &[
+            ("pow2", "reference", 0),
+            ("pair16", "check_pair16", 0),
+            ("free", "check_free", 0),
+        ],
+        _ => return Err("optional mode: short, pairs or hashes".into()),
+    };
+    // Earlier modes keep their recorded eight samples per arm. The hash floor
+    // adds operands large enough to amortize the launch.
+    let (shapes, samples): (&[usize], usize) = match mode.as_deref() {
+        Some("hashes") => (&[32, 512, 8192, 65536], 96),
+        _ => (&[32, 512], 8 * cases.len()),
     };
     let arms = cases
         .iter()
@@ -210,9 +229,9 @@ fn main() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     println!("rows,edge_inputs,arm,median_us,q1_us,q3_us,changed_vs_word24,verified_codes");
-    for rows in [32, 512] {
+    for &rows in shapes {
         for edges in [false, true] {
-            compare(&stream, &arms, rows, edges)?;
+            compare(&stream, &arms, rows, edges, samples)?;
         }
     }
     Ok(())
