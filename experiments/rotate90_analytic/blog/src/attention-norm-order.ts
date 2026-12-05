@@ -8,11 +8,11 @@ import initializationLaw from "../../../../src/Transformer/CapriInitialization/L
 
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
-  title: "Normalization order and residual scaling matter — Part 2",
+  title: "Normalization order and residual scaling matter — Part 2 (WIP)",
   lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-05T06:10:25Z",
+  updatedAt: "2026-12-05T07:22:38Z",
   minutes: 17,
   sections: [
     {

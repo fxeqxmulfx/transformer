@@ -10,11 +10,11 @@ import readoutDerivative from "../../../../src/Transformer/CapriMilli/V1/Readout
 
 export const capriMilli: Article = {
   id: "capri-milli-attention-ablations",
-  title: "Capri-Milli v1",
+  title: "Capri-Milli v1 (WIP)",
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-05T06:10:25Z",
+  updatedAt: "2026-12-05T07:22:38Z",
   minutes: 10,
   sections: [
     {

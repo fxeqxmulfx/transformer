@@ -3,11 +3,11 @@ import protocol from "../../../capri/README.md?url&no-inline";
 
 export const capriMilliSilu: Article = {
   id: "capri-milli-relu-to-silu",
-  title: "From ReLU to SiLU in Capri-Milli",
+  title: "From ReLU to SiLU in Capri-Milli (WIP)",
   lead: "SiLU lets a negative input carry a signal. Does that help Capri-Milli learn modular division?",
   topic: "experiments",
   createdAt: "2026-12-04T19:07:06Z",
-  updatedAt: "2026-12-05T06:10:25Z",
+  updatedAt: "2026-12-05T07:22:38Z",
   minutes: 3,
   sections: [
     {
