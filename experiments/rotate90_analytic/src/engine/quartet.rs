@@ -7,6 +7,13 @@ use native::{Native, Packed};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Coins {
+    Word24,
+    Eager4,
+    ThreePlusOne,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Coverage {
     Recipe,
     AllProjections,
@@ -95,6 +102,7 @@ pub(super) struct Quartet {
     kernel: kernels::Kernels,
     mode: Rounding,
     native: Option<Native>,
+    pub(super) coins: Coins,
     pub(super) coverage: Coverage,
     left: Operand,
     right: Operand,
@@ -132,6 +140,7 @@ impl Quartet {
             kernel: kernels::Kernels::load(cuda)?,
             mode,
             coverage: Coverage::Recipe,
+            coins: Coins::Word24,
             native: native
                 .then(|| Native::new(cuda, entries, widest))
                 .transpose()?,
@@ -411,7 +420,13 @@ impl Quartet {
                     padded,
                 )?;
             } else if matches!(encoder, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
-                self.kernel.covering_sr(
+                let round = match self.coins {
+                    Coins::Word24 => kernels::Kernels::covering_sr::<false, false>,
+                    Coins::Eager4 => kernels::Kernels::covering_sr::<true, false>,
+                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true>,
+                };
+                round(
+                    &self.kernel,
                     launch,
                     operand.decoded.ptr(),
                     data,

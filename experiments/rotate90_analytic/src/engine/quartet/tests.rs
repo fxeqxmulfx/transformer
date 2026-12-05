@@ -1,11 +1,15 @@
 use super::*;
 use crate::Arm;
 
-fn uniform(counter: u32, key: u32) -> f32 {
+fn random_word(counter: u32, key: u32) -> u32 {
     let mut x = counter.wrapping_add(key);
     x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
     x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
-    ((x ^ (x >> 16)) >> 8) as f32 / 16_777_216.0
+    x ^ (x >> 16)
+}
+
+fn uniform(counter: u32, key: u32) -> f32 {
+    (random_word(counter, key) >> 8) as f32 / 16_777_216.0
 }
 
 fn grid8() -> Vec<f32> {
@@ -951,6 +955,67 @@ fn native_nvfp4_matches_decoded_operands_and_products() -> Result<()> {
                     "{mode:?} pass {pass} at {i}: {actual} != {target}"
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn three_plus_one_rounding_matches_each_eager_decision() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let kernels = kernels::Kernels::load(&gpu.cuda)?;
+    let src: Vec<f32> = (0..128)
+        .map(|i| {
+            if i < 16 {
+                0.0
+            } else if i >= 112 {
+                2688.0
+            } else if i % 16 == 15 {
+                6.0
+            } else {
+                let mag = 0.5 + (i % 33) as f32 / 64.0;
+                if i % 2 == 0 { mag } else { -mag }
+            }
+        })
+        .collect();
+    let data = gpu.cuda.upload(&src)?;
+    let peak = gpu.cuda.upload(&[2688.0_f32])?;
+    let out = gpu.cuda.alloc::<f32>(128)?;
+    for key in 0..64 {
+        let expected: Vec<f32> = src
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| {
+                if !(0.5..=1.0).contains(&x.abs()) {
+                    return x;
+                }
+                let i = i as u32;
+                let top = (random_word(2 * (i / 8), key) >> (8 + 3 * (i % 8))) & 7;
+                let last = (random_word(2 * (i / 32) + 1, key) >> (i % 32)) & 1;
+                let u = (2 * top + last) as f32 / 16.0;
+                let mag: f32 = if 0.5 * u < x.abs() - 0.5 { 1.0 } else { 0.5 };
+                mag.copysign(x)
+            })
+            .collect();
+        for round in [
+            kernels::Kernels::covering_sr::<true, false>,
+            kernels::Kernels::covering_sr::<true, true>,
+        ] {
+            unsafe {
+                round(
+                    &kernels,
+                    Grid::new(1, 128),
+                    out.ptr(),
+                    0,
+                    0,
+                    0,
+                    data.ptr(),
+                    peak.ptr(),
+                    key,
+                )?;
+            }
+            assert_eq!(out.read()?, expected, "key {key}");
         }
     }
     Ok(())

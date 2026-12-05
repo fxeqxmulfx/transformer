@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, three_plus_one, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -312,6 +312,23 @@ native_nvfp4() {
     done
 }
 
+three_plus_one() {
+    local trial="wsd:20:500,1000,0.035,0.03,0.03,$adam"
+    local group slot arm first seeds coins
+    for ((group=0; group<8; group++)); do
+        first=$((65000+4*group))
+        seeds=$(seq -s, "$first" "$((first+3))")
+        for ((slot=0; slot<4; slot++)); do
+            arm=$(((group+slot)%4))
+            coins=4
+            if ((arm%2)); then coins=3+1; fi
+            local flags=(--native-nvfp4 "--rounding-coins=$coins")
+            if ((arm>=2)); then flags+=(--four-bit-coverage=all-weights); fi
+            micro_recipe capri-nvfp4 "$out" "$seeds" "$trial" "${flags[@]}"
+        done
+    done
+}
+
 mosaic_cross() {
     # Complete the two missing rotation-by-rate cells on the confirmation split.
     local seed slot
@@ -343,7 +360,7 @@ case "$mode" in
     historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
     capri_coverage_long) capri_coverage ;;
     four_bit_ports|four_bit_ports_long) four_bit_ports ;;
-    four_bit_1000|native_nvfp4) "$mode" ;;
+    four_bit_1000|native_nvfp4|three_plus_one) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

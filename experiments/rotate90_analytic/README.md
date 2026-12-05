@@ -2642,6 +2642,33 @@ bash micro-v1-sweep.sh native_nvfp4 runs/native-nvfp4-sm120-32
 cargo test --release native_nvfp4_matches_decoded_operands_and_products -- --ignored
 ```
 
+#### Three random bits plus an optional fourth bit
+
+Can we spend fewer random bits on a Capri backward round while preserving the sixteen possible decisions of a four-bit draw? Consider an upper-endpoint cutoff of 5. With ranks 0 through 15, the upper endpoint wins for 0 through 4. A three-bit prefix groups the ranks into pairs. Pairs (0,1) and (2,3) always choose the upper endpoint. Only (4,5) needs its last bit. An even cutoff splits no pair.
+
+Lean proves that three-plus-one returns the eager four-bit choice for every prefix and suffix. A uniform prefix requests exactly 3 bits on average for an even cutoff and 25/8 = 3.125 bits for an odd one. This is a count of bits requested from a lazy source. On the GPU a keyed integer hash supplies eight three-bit prefixes per word and a separate counter family supplies 32 suffix bits per word. Lanes in a warp can take different branches. Fewer requested bits do not translate directly into fewer GPU instructions.
+
+Relative to the original 24-bit strict comparison, discarding the low twenty bits rounds the upper-endpoint probability up to the next sixteenth. For example, a target of 1/32 becomes 1/16. The increase in the mean magnitude is at most 1,048,575 / 16,777,216 of one bracket width. The runtime rounds magnitudes and restores signs, so this bias points away from zero. The finite-word theorems in `Transformer.CapriFourBit.RoundingCoins` give the bound and the eager/lazy coupling. The 24-bit generator uses a different stream of pseudorandom words. The paired experiment compares the implemented policies with the same initialization, dataset and optimizer schedule.
+
+On the RTX 5070 Ti, all six native Capri shared-RHT arms solved all 9,312 equations on all 32 seeds. The eager and lazy four-bit arms had identical held-out accuracy at every saved epoch and identical full-table stopping epochs on every seed at both coverages. The 24-bit row comes from the preceding native sweep.
+
+| Weight coverage | Rounding draw | Full solves | By epoch 200 | Mean epochs | Mean seconds to solve | ms/epoch |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 24-bit | 32/32 | 27 | 129.38 | 0.9422 | 7.283 |
+| Mixed | Eager four-bit | 32/32 | 26 | 138.06 | 0.9769 | 7.076 |
+| Mixed | Three-plus-one | 32/32 | 26 | 138.06 | 1.0047 | 7.277 |
+| All weights | 24-bit | 32/32 | 1 | 504.94 | 4.2350 | 8.387 |
+| All weights | Eager four-bit | 32/32 | 2 | 491.94 | 4.0722 | 8.278 |
+| All weights | Three-plus-one | 32/32 | 2 | 491.94 | 4.0547 | 8.242 |
+
+The lazy version took 2.8% longer than eager on mixed coverage and 0.4% less time on all weights. In separate three-epoch traces with identical inputs, the backward covering-scale encoder averaged 1.31 µs eager and 1.37 µs lazy across 840 launches each. The bit-saving proof establishes a property of the coin source. These timings show no consistent training speedup.
+
+```sh
+bash micro-v1-sweep.sh three_plus_one runs/native-nvfp4-three-plus-one
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/native-nvfp4-three-plus-one/results
+runs/native-nvfp4-three-plus-one/results coins runs/native-nvfp4-three-plus-one runs/native-nvfp4-sm120-32
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

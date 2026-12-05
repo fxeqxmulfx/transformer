@@ -79,8 +79,8 @@ pub mod kernels {
     }
 
     // A separate keyed counter space for signs, left coins and right coins.
-    fn coin(u: f32, counter: u32, key: u32) {
-        let (x, t): (u32, u32);
+    fn random_word(x: u32, counter: u32, key: u32) {
+        let t: u32;
         add.u32(x, counter, key);
         shr.u32(t, x, 16);
         xor.b32(x, x, t);
@@ -90,6 +90,11 @@ pub mod kernels {
         mul.lo.u32(x, x, 0x846ca68b);
         shr.u32(t, x, 16);
         xor.b32(x, x, t);
+    }
+
+    fn coin(u: f32, counter: u32, key: u32) {
+        let x: u32;
+        random_word(x, counter, key);
         shr.u32(x, x, 8);
         cvt.rn.f32.u32(u, x);
         mul.rn.f32(u, u, 0.000000059604644775390625);
@@ -433,7 +438,8 @@ pub mod kernels {
     /// First covering E4M3 scale, then stochastic E2M1 with separate
     /// coordinate and operand keys. Upward arithmetic protects endpoint
     /// coverage when an FP32 intermediate lies at a grid boundary.
-    pub unsafe extern "ptx-kernel" fn covering_sr(
+    #[instances((false, false), (true, false), (true, true))]
+    pub unsafe extern "ptx-kernel" fn covering_sr<const FOUR: bool, const LAZY: bool>(
         dst: *mut f32,
         data: u64,
         scales: u64,
@@ -483,8 +489,49 @@ pub mod kernels {
         fp4(code_lo, code_hi, z);
         mul.rn.f32(lo, code_lo, scale);
         mul.rn.f32(hi, code_hi, scale);
-        coin(u, i, key);
-        draw(y, lo, hi, ax, u);
+        if FOUR {
+            // Even counters provide eight three-bit prefixes per word. Odd
+            // counters provide 32 suffix bits. Eager and lazy use identical
+            // fields, independent of the path taken by any earlier lane.
+            let (counter, word, shift, rank, bit): (u32, u32, u32, u32, u32);
+            let (other, high_at_zero, high_at_one): (f32, f32, f32);
+            shr.u32(counter, i, 3);
+            shl.b32(counter, counter, 1);
+            random_word(word, counter, key);
+            and.b32(shift, i, 7);
+            mad.lo.u32(shift, shift, 3, 8);
+            shr.u32(rank, word, shift);
+            and.b32(rank, rank, 7);
+            cvt.rn.f32.u32(u, rank);
+            mul.rn.f32(u, u, 0.125);
+            if LAZY {
+                // Use the same FP32 strict test at both ends of the pair.
+                add.rn.f32(other, u, 0.0625);
+                draw(high_at_zero, lo, hi, ax, u);
+                draw(high_at_one, lo, hi, ax, other);
+                mov.f32(y, high_at_zero);
+                setp.eq.f32(yes, high_at_zero, high_at_one);
+                if yes { bra(done_draw); }
+            }
+            shr.u32(counter, i, 5);
+            mad.lo.u32(counter, counter, 2, 1);
+            random_word(word, counter, key);
+            and.b32(shift, i, 31);
+            shr.u32(bit, word, shift);
+            and.b32(bit, bit, 1);
+            if LAZY {
+                setp.eq.u32(yes, bit, 0);
+                selp.f32(y, high_at_zero, high_at_one, yes);
+            } else {
+                cvt.rn.f32.u32(other, bit);
+                fma.rn.f32(u, other, 0.0625, u);
+                draw(y, lo, hi, ax, u);
+            }
+        } else {
+            coin(u, i, key);
+            draw(y, lo, hi, ax, u);
+        }
+        label(done_draw);
         if packed {
             setp.eq.f32(yes, y, hi);
             selp.f32(y, code_hi, code_lo, yes);

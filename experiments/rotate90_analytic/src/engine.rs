@@ -13,7 +13,7 @@ mod product;
 mod projected;
 mod quartet;
 mod quartet_kernels;
-pub(crate) use quartet::{BlockGrid, Coverage, Rounding};
+pub(crate) use quartet::{BlockGrid, Coins, Coverage, Rounding};
 mod stack;
 use stack::Stack;
 
@@ -252,7 +252,7 @@ impl Engine {
         forward46: bool,
         coverage: Coverage,
     ) -> Result<()> {
-        self.set_rounding_backend(mode, forward46, coverage, false)
+        self.set_rounding_backend(mode, forward46, coverage, false, Coins::Word24)
     }
 
     pub(crate) fn set_rounding_backend(
@@ -261,7 +261,13 @@ impl Engine {
         forward46: bool,
         coverage: Coverage,
         native: bool,
+        coins: Coins,
     ) -> Result<()> {
+        if coins != Coins::Word24
+            && !matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity)
+        {
+            return Err("compressed rounding coins require Capri NVFP4".into());
+        }
         let Arm::CapriProjectedStack {
             width,
             depth,
@@ -289,6 +295,7 @@ impl Engine {
             native,
         )?;
         q.coverage = coverage;
+        q.coins = coins;
         if forward46 || mode.mixed_precision() {
             q.save_forward(
                 &self.cuda,
