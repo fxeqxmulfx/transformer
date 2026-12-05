@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -174,23 +174,62 @@ paired64() {
     done
 }
 
-nvfp4() {
+micro_recipe() {
+    local name=$1
+    shift
+    local flags=("--recipe=$name")
+    case "$name" in
+        eden-46) flags=(--backward=eden --forward46) ;;
+        capri-nvfp4) flags=(--recipe=capri-nvfp4 --backward-rotation=rht) ;;
+        capri-nvfp4-identity) flags=(--recipe=capri-nvfp4 --backward-rotation=identity) ;;
+    esac
+    "$bin" capri-micro-v1-silu 32 4 64 "$@" --narrow --full-table "${flags[@]}"
+}
+
+nvfp4_sweep() {
+    local comparison=$1
     local trial="wsd:20:500,200,0.035,0.03,0.03,$adam"
     local seeds=(11 17 23 31 47 71 101 137 181)
     local i slot seed arm
     for ((i=61000; i<61032; i++)); do seeds+=("$i"); done
+    local recipes=(eden-46 quartet-mixed nvidia)
+    if [[ $comparison == mosaic || $comparison == rotation ]]; then
+        recipes=(four-over-six-nvidia quartet-mixed nvidia mosaic capri-nvfp4)
+        for ((i=62000; i<62032; i++)); do seeds+=("$i"); done
+        if [[ $comparison == rotation ]]; then recipes=(capri-nvfp4 capri-nvfp4-identity); fi
+    fi
     for i in "${!seeds[@]}"; do
         seed=${seeds[i]}
-        for ((slot=0; slot<3; slot++)); do
-            arm=$(((i + slot) % 3))
-            local flags=()
-            case $arm in
-                0) flags=(--backward=eden --forward46) ;;
-                1) flags=(--recipe=quartet-mixed) ;;
-                2) flags=(--recipe=nvidia) ;;
-            esac
-            "$bin" capri-micro-v1-silu 32 4 64 "$out" "$seed" "$trial" \
-                --narrow --full-table "${flags[@]}"
+        for ((slot=0; slot<${#recipes[@]}; slot++)); do
+            arm=$(((i + slot) % ${#recipes[@]}))
+            micro_recipe "${recipes[arm]}" "$out" "$seed" "$trial"
+        done
+    done
+}
+
+nvfp4() { nvfp4_sweep original; }
+mosaic() { nvfp4_sweep mosaic; }
+mosaic_rotation() { nvfp4_sweep rotation; }
+
+mosaic_tune() {
+    local original=11,17,23,31,47,71,101,137,181
+    local recipes=(quartet-mixed mosaic capri-nvfp4 capri-nvfp4-identity)
+    local trials=("wsd:20:500,200,0.035,0.03,0.03,$adam"
+                 "wsd:20:500,200,0.025,0.03,0.03,$adam"
+                 "wsd:20:500,200,0.05,0.03,0.03,$adam"
+                 "anneal:20,200,0.05,0.03,0.03,$adam")
+    local selected=() name trial seed slot arm
+    rustc --edition=2024 -O tools/mosaic_results.rs -o "$out/mosaic-results"
+    for name in "${recipes[@]}"; do
+        micro_recipe "$name" "$out/tune" "$original" "${trials[@]}"
+        trial=$("$out/mosaic-results" select "$out/tune/capri-micro-v1-silu-w32-d4-h64-narrow-$name-full.csv")
+        selected+=("$trial")
+    done
+    # Interleave fresh runs after selecting every schedule on the original nine seeds.
+    for ((seed=63000; seed<63032; seed++)); do
+        for ((slot=0; slot<4; slot++)); do
+            arm=$(((seed + slot) % 4))
+            micro_recipe "${recipes[arm]}" "$out/confirm" "$seed" "${selected[arm]}"
         done
     done
 }
@@ -209,7 +248,7 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|profile) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

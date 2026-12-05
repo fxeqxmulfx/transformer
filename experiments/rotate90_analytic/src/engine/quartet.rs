@@ -14,9 +14,25 @@ pub(crate) enum Rounding {
     Eden,
     Nvidia,
     EdenMixed,
+    FourOverSixNvidia,
+    Mosaic,
+    CapriNvfp4,
+    CapriNvfp4Identity,
 }
 
 impl Rounding {
+    pub(crate) fn mixed_precision(self) -> bool {
+        matches!(
+            self,
+            Self::Nvidia
+                | Self::EdenMixed
+                | Self::FourOverSixNvidia
+                | Self::Mosaic
+                | Self::CapriNvfp4
+                | Self::CapriNvfp4Identity
+        )
+    }
+
     pub(crate) fn parse(name: &str) -> Result<Self> {
         match name {
             "pivot" => Ok(Self::Pivot),
@@ -101,13 +117,21 @@ impl Quartet {
         self.saved.get(slot).filter(|_| self.active(slot))
     }
 
-    pub(super) fn nvidia(&self) -> bool {
-        self.mode == Rounding::Nvidia
+    pub(super) fn nvidia_backward(&self) -> bool {
+        matches!(self.mode, Rounding::Nvidia | Rounding::FourOverSixNvidia)
+    }
+
+    pub(super) fn raw_wgrad_activation(&self) -> bool {
+        self.nvidia_backward()
+            || matches!(
+                self.mode,
+                Rounding::Mosaic | Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity
+            )
     }
 
     pub(super) fn active(&self, slot: usize) -> bool {
         // The final Down map and tied output head retain high precision.
-        !matches!(self.mode, Rounding::Nvidia | Rounding::EdenMixed) || slot + 2 < self.saved.len()
+        !self.mode.mixed_precision() || slot + 2 < self.saved.len()
     }
 
     pub(super) fn forward(
@@ -121,7 +145,7 @@ impl Quartet {
         n: usize,
         k: usize,
     ) -> Result<()> {
-        if self.nvidia() {
+        if self.mode == Rounding::Nvidia {
             return self.nv_forward(gpu, saved, out, a, b, m, n, k);
         }
         let padded = k.next_multiple_of(16);
@@ -168,6 +192,7 @@ impl Quartet {
 
     fn prepare<const RIGHT: bool>(
         &self,
+        encoder: Rounding,
         operand: &Operand,
         src: Address,
         rows: usize,
@@ -183,7 +208,13 @@ impl Quartet {
         unsafe {
             self.kernel
                 .clear_peak(Grid::new(1, 1), operand.peak.ptr())?;
-            self.kernel.rotate::<RIGHT>(
+            let stage = if encoder == Rounding::CapriNvfp4Identity {
+                kernels::Kernels::rotate::<RIGHT, false>
+            } else {
+                kernels::Kernels::rotate::<RIGHT, true>
+            };
+            stage(
+                &self.kernel,
                 launch,
                 operand.rotated.ptr(),
                 operand.peak.ptr(),
@@ -193,8 +224,28 @@ impl Quartet {
                 panels as u32,
                 rotation,
             )?;
-            if matches!(self.mode, Rounding::Variance | Rounding::Stratified) {
-                let tail_period = if self.mode == Rounding::Stratified {
+            if encoder == Rounding::Mosaic {
+                // Already rotated, padded and contiguous, including the right operand.
+                let padded = (panels * 128) as u32;
+                self.kernel.forward46::<false>(
+                    launch,
+                    operand.decoded.ptr(),
+                    operand.rotated.ptr(),
+                    operand.peak.ptr(),
+                    rows as u32,
+                    padded,
+                    padded,
+                )?;
+            } else if matches!(encoder, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
+                self.kernel.covering_sr(
+                    launch,
+                    operand.decoded.ptr(),
+                    operand.rotated.ptr(),
+                    operand.peak.ptr(),
+                    key,
+                )?;
+            } else if matches!(encoder, Rounding::Variance | Rounding::Stratified) {
+                let tail_period = if encoder == Rounding::Stratified {
                     ((k - 1) % 128 + 1).next_power_of_two() as u32
                 } else {
                     128
@@ -208,7 +259,7 @@ impl Quartet {
                     tail_period,
                     key,
                 )?;
-            } else if matches!(self.mode, Rounding::Eden | Rounding::EdenMixed) {
+            } else if matches!(encoder, Rounding::Eden | Rounding::EdenMixed) {
                 self.kernel.encode::<true>(
                     launch,
                     operand.decoded.ptr(),
@@ -226,7 +277,7 @@ impl Quartet {
                     operand.peak.ptr(),
                     key,
                 )?;
-                if self.mode == Rounding::Lane {
+                if encoder == Rounding::Lane {
                     self.kernel.independent(
                         launch,
                         operand.decoded.ptr(),
@@ -278,6 +329,8 @@ impl Quartet {
     pub(super) fn multiply(
         &self,
         gpu: &Engine,
+        slot: usize,
+        wgrad: bool,
         out: Address,
         a: Address,
         b: Address,
@@ -287,10 +340,23 @@ impl Quartet {
     ) -> Result<()> {
         let step = self.sequence.get().wrapping_add(0x9e3779b9);
         self.sequence.set(step);
-        let (left_key, right_key) = (step ^ 0x243f6a88, step ^ 0xb7e15162);
+        let (left_mode, right_mode, key) = if self.mode == Rounding::Mosaic {
+            // Section 4.1 reuses the corrected-scale rounding pattern; the
+            // rotation itself still resamples. One pattern per layer and GEMM.
+            let key =
+                self.sign_key.get() ^ (slot as u32).wrapping_mul(0x85ebca6b) ^ u32::from(wgrad);
+            if wgrad {
+                (Rounding::Mosaic, Rounding::Eden, key)
+            } else {
+                (Rounding::Eden, Rounding::Mosaic, key)
+            }
+        } else {
+            (self.mode, self.mode, step)
+        };
+        let (left_key, right_key) = (key ^ 0x243f6a88, key ^ 0xb7e15162);
         let panels = k.div_ceil(128);
-        self.prepare::<false>(&self.left, a, m, k, panels, step, left_key)?;
-        self.prepare::<true>(&self.right, b, n, k, panels, step, right_key)?;
+        self.prepare::<false>(left_mode, &self.left, a, m, k, panels, step, left_key)?;
+        self.prepare::<true>(right_mode, &self.right, b, n, k, panels, step, right_key)?;
         if self.mode == Rounding::Pivot {
             self.pivot(&self.left, m, &self.right.rotated, n, panels, left_key)?;
             self.pivot(&self.right, n, &self.left.decoded, m, panels, right_key)?;

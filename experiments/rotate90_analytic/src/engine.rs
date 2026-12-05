@@ -257,7 +257,7 @@ impl Engine {
         };
         let mut q =
             quartet::Quartet::new(&self.cuda, mode, self.vocabulary.max(width).max(hidden))?;
-        if forward46 || matches!(mode, Rounding::Nvidia | Rounding::EdenMixed) {
+        if forward46 || mode.mixed_precision() {
             q.save_forward(
                 &self.cuda,
                 width,
@@ -279,7 +279,7 @@ impl Engine {
     fn saved_left(&self, slot: usize, raw: Address) -> Address {
         self.quartet
             .as_ref()
-            .filter(|q| !q.nvidia())
+            .filter(|q| !q.raw_wgrad_activation())
             .and_then(|q| q.saved(slot))
             .map_or(raw, |s| s.0.ptr())
     }
@@ -322,8 +322,8 @@ impl Engine {
     ) -> Result<()> {
         match &self.quartet {
             Some(q) if !q.active(slot) => self.forward_mm(out, a, b, m, n, k),
-            Some(q) if q.nvidia() => q.nv_backward(self, wgrad, out, a, b, m, n, k),
-            Some(q) => q.multiply(self, out, a, b, m, n, k),
+            Some(q) if q.nvidia_backward() => q.nv_backward(self, wgrad, out, a, b, m, n, k),
+            Some(q) => q.multiply(self, slot, wgrad, out, a, b, m, n, k),
             None => self.mm(out, a, b, m, n, k),
         }
     }

@@ -2179,6 +2179,115 @@ Build the proof at the repository root with
 The local paper is `papers/arXiv-2509.25149v2/paper.pdf`, SHA-256
 `8f0a2eeab9cdd71c36af759922f7e41a43c00cc6fc3cd8525e23b2c8d0d82565`.
 
+#### Capri NVFP4 (WIP) and Mosaic on modular division
+
+Can a backward dot be unbiased even though the forward pass rounds to
+nearest? Take a true dot of 0.1. With an incoming gradient of
+`e₀ + 0.1 e₁` and a transposed weight of `e₁`, Mosaic returns **101/510
+in expectation**, about 0.19804. Four Over Six represents the forward
+weight and its rotated backward copy exactly on this example. The bias
+of 5/51 comes from the MS-EDEN gradient. The same construction applies
+to a weight-gradient entry. Lean verifies the mean for each of the shared
+128-point Hadamard sign patterns, averaging over the initial uniform scale
+coins. The paper reuses a scale-coin pattern across steps in its main
+experiments. The expectation here averages over that initial draw.
+[Mosaic recipe, Table 1 and §4.1](https://arxiv.org/abs/2610.24343v1) ·
+[Lean counterexample](../../src/Transformer/MosaicNVFP4/Section4_Gradients.lean)
+
+**Capri NVFP4 (WIP)** keeps the Four Over Six forward pass. Within each
+16-value group it tries nominal caps four and six and selects the encoding
+with the smaller squared error. In backward, Dgrad uses the incoming
+gradient and the saved, decoded forward weight. Wgrad uses the raw forward
+activation and the incoming gradient. For either product, the two operands
+undergo the same signed Hadamard rotation along the contraction axis or
+both use the identity. Each tensor then uses its own maximum divided by
+2,688. Each nonzero group takes the first E4M3 scale large enough for its
+peak to fit inside the E2M1 range. Each value rounds to one of its two
+neighboring codes, with independent coins across operands in the model.
+
+Covering the peak makes the original value the mean of that two-point draw.
+Independence gives the product of the means at each coordinate. Summing
+recovers the supplied dot, and a shared orthogonal transform preserves that
+dot for every sign pattern. Lean checks this with both rotation settings,
+including coordinate products from tensors of different sizes with their
+own global maxima. The guarantee concerns one backward multiplication
+conditioned on its operands. The deterministic forward approximation still
+changes the weights and activation trajectory. The GPU implementation uses
+FP32 arithmetic and seeded, separately keyed 24-bit pseudorandom draws.
+[Lean proofs for both modes](../../src/Transformer/MosaicNVFP4/Section4_Gradients.lean)
+
+The CUDA witness used 2,048 run seeds per row and measured a single dot.
+The numbers after ± are one Monte Carlo standard error.
+
+| Backward recipe | Lean expectation | Dgrad GPU mean ± SE | Wgrad GPU mean ± SE |
+| --- | ---: | ---: | ---: |
+| Mosaic | 101/510 | 0.197862 ± 0.000079 | 0.197919 ± 0.000076 |
+| Capri, shared RHT | 1/10 | 0.099954 ± 0.000251 | 0.100044 ± 0.000248 |
+| Capri, identity | 1/10 | 0.100749 ± 0.000749 | 0.100993 ± 0.000753 |
+
+The literal **Four Over Six forward + NVIDIA backward** hybrid retains
+NVIDIA's 16-point Wgrad rotation and round-to-nearest activation. On
+`x = e₀ + e₁/8` and `g = e₁`, every sign pattern and rounding draw yields
+3/16 for a dot of 1/8. The relevant forward activations are represented
+exactly. Lean also exhibits two forward weight groups whose decoded values
+cannot share a single reverse-direction NVFP4 scale after transposition.
+[Lean hybrid analysis](../../src/Transformer/NvidiaNVFP4/Section4_Hybrid.lean)
+
+All arms trained the same four-block SiLU model with Capri Initialization v1,
+width 32, FFN width 64, and 19,488 parameters. Seven of its eight residual
+projections use the specified recipe. The final Down projection and the tied
+output head use BF16 operands. A solve requires all 9,312 valid `(a,b)`
+pairs to be correct at one checkpoint, including all 4,656 held-out pairs.
+We cap failures at 200 epochs in the means. The RTX 5070 Ti decodes FP4
+before GEMM and accumulates in FP32. Seconds measure this trainer, including
+evaluation and early stopping. Packed Tensor Core throughput requires a
+separate measurement.
+
+For Mosaic we used the paper's resampled 128-point RHT on both backward
+products, MS-EDEN on the gradient, and Four Over Six on the other operand.
+We keyed the fixed scale pattern by run, layer and GEMM and used the raw
+transposed activation in Wgrad. All five arms shared WSD with peak LR 0.035,
+20 warmup updates, 500 final cosine updates and weight decay 0.03. Seeds
+11–181 are the nine historical runs, 61000–61031 are the previous control
+cohort, and 62000–62031 were fresh. All 41 earlier control curves replayed
+exactly for NVIDIA and matched-precision Quartet.
+
+| Recipe | Historical solves / 9 | Previous solves / 32 | Fresh by epoch 100 / 32 | By 150 | By 200 | Fresh mean capped epochs | Fresh mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Matched-precision Quartet II | 9 | 31 | 11 | 20 | 30 | 126.78 | 1.110 |
+| NVIDIA v2 | 9 | 30 | 4 | 14 | 30 | 150.06 | 1.353 |
+| Four Over Six + NVIDIA backward | 9 | 27 | 7 | 19 | 29 | 137.78 | 1.158 |
+| Mosaic NVFP4 | 9 | 30 | 11 | 18 | 30 | 126.25 | 1.123 |
+| Capri NVFP4 (WIP), RHT | 9 | 30 | 7 | 18 | 32 | 142.44 | 1.261 |
+
+On the fresh seeds, Capri with RHT solved two more than Mosaic and two more
+than Quartet. The two-sided exact paired McNemar p-value was 0.50 for each
+comparison. Both controls averaged fewer epochs. These measurements concern
+modular division on a small model. The paper's 8B and 30B-A3B language
+model experiments ran up to one trillion tokens.
+
+The commands below reproduce the experiment with the build dependencies above.
+
+```sh
+cargo build --release --locked
+cargo test --release --locked engine::quartet::tests -- --ignored --nocapture --test-threads=1
+bash micro-v1-sweep.sh mosaic runs/mosaic-mod97
+bash micro-v1-sweep.sh mosaic_rotation runs/mosaic-mod97/rotation
+bash micro-v1-sweep.sh mosaic_tune runs/mosaic-mod97/optimizer
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/mosaic-mod97/mosaic-results
+runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97 fresh
+runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97/rotation rotation-fresh
+runs/mosaic-mod97/mosaic-results summary runs/mosaic-mod97/optimizer/confirm confirm
+```
+
+A single run accepts `--recipe=capri-nvfp4 --backward-rotation=rht` (the
+default) or `--recipe=capri-nvfp4 --backward-rotation=identity`. Identity
+skips both the signs and the butterflies. The experiment keeps 128-wide
+padding and the same kernel layout for both modes. From the repository root
+run `LAKE_ARTIFACT_CACHE=false lake build Transformer.MosaicNVFP4`. The
+local copy of the paper is `papers/arXiv-2610.24343/paper.pdf`, SHA-256
+`602f2a7300dd510f97535653117b310638c081ab2f4fcbd7227c289d6784ccfe`.
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

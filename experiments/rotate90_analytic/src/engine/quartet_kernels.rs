@@ -44,8 +44,8 @@ pub mod kernels {
 
     /// One block per operand row and 128-wide panel. Both sides use the same
     /// signs for a given contraction coordinate. Store rows in panel order.
-    #[instances(false, true)]
-    pub unsafe extern "ptx-kernel" fn rotate<const RIGHT: bool>(
+    #[instances((false, true), (true, true), (false, false), (true, false))]
+    pub unsafe extern "ptx-kernel" fn rotate<const RIGHT: bool, const APPLY: bool>(
         dst: *mut f32,
         peak: *mut f32,
         src: *const f32,
@@ -85,32 +85,34 @@ pub mod kernels {
             }
             get(x, src, at);
         }
-        coin(u, lane, key);
-        setp.lt.f32(yes, u, 0.5);
-        if yes {
-            neg.f32(x, x);
-        }
-        mov.u32(base, tile);
-        mad.lo.u32(own, lane, 4, base);
-        for s in 0..7 {
-            if s < 5 {
-                shfl.sync.bfly.b32(y, x, 1 << s, 31, 0xffffffff);
-            } else {
-                st.shared.f32([own], x);
-                bar.sync(0);
-                xor.b32(peer, lane, 1 << s);
-                mad.lo.u32(other, peer, 4, base);
-                ld.shared.f32(y, [other]);
-                bar.sync(0);
-            }
-            and.b32(bits, lane, 1 << s);
-            setp.ne.u32(yes, bits, 0);
+        if APPLY {
+            coin(u, lane, key);
+            setp.lt.f32(yes, u, 0.5);
             if yes {
                 neg.f32(x, x);
             }
-            add.rn.f32(x, y, x);
+            mov.u32(base, tile);
+            mad.lo.u32(own, lane, 4, base);
+            for s in 0..7 {
+                if s < 5 {
+                    shfl.sync.bfly.b32(y, x, 1 << s, 31, 0xffffffff);
+                } else {
+                    st.shared.f32([own], x);
+                    bar.sync(0);
+                    xor.b32(peer, lane, 1 << s);
+                    mad.lo.u32(other, peer, 4, base);
+                    ld.shared.f32(y, [other]);
+                    bar.sync(0);
+                }
+                and.b32(bits, lane, 1 << s);
+                setp.ne.u32(yes, bits, 0);
+                if yes {
+                    neg.f32(x, x);
+                }
+                add.rn.f32(x, y, x);
+            }
+            mul.rn.f32(x, x, 0.08838834764831845);
         }
-        mul.rn.f32(x, x, 0.08838834764831845);
         mad.lo.u32(at, id, 128, lane);
         put(dst, at, x);
         abs.f32(x, x);
@@ -352,6 +354,46 @@ pub mod kernels {
         mov.b32(unit, bits);
         add.rn.f32(next, current, unit);
         min.f32(next, next, 448.0);
+    }
+
+    /// First covering E4M3 scale, then stochastic E2M1 with separate
+    /// coordinate and operand keys. Upward arithmetic protects endpoint
+    /// coverage when an FP32 intermediate lies at a grid boundary.
+    pub unsafe extern "ptx-kernel" fn covering_sr(
+        dst: *mut f32, src: *const f32, maximum: *const f32, key: u32,
+    ) {
+        let i: u32;
+        let (x, ax, peak, peer, tensor, z, lo, hi, scale, u, y):
+            (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let yes: pred;
+        index(i);
+        get(x, src, i);
+        abs.f32(ax, x);
+        mov.f32(peak, ax);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        setp.eq.f32(yes, peak, 0.0);
+        if yes {
+            mov.f32(y, 0.0);
+            put(dst, i, y);
+            ret();
+        }
+        ld.global.f32(tensor, [maximum]);
+        div.rp.f32(tensor, tensor, 2688.0);
+        div.rp.f32(z, peak, tensor);
+        div.rp.f32(z, z, 6.0);
+        fp8(lo, scale, z);
+        mul.rp.f32(scale, scale, tensor);
+        div.rn.f32(z, ax, scale);
+        fp4(lo, hi, z);
+        mul.rn.f32(lo, lo, scale);
+        mul.rn.f32(hi, hi, scale);
+        coin(u, i, key);
+        draw(y, lo, hi, ax, u);
+        copysign.f32(y, x, y);
+        put(dst, i, y);
     }
 
     // A zero-padded RHT repeats its first power-of-two span. A common uniform

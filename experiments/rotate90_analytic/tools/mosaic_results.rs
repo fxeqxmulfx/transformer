@@ -1,0 +1,185 @@
+//! Validate the modular-division sweep, select on historical seeds, and report paired outcomes.
+use std::collections::BTreeMap;
+use std::path::Path;
+
+const HISTORICAL: [u32; 9] = [11, 17, 23, 31, 47, 71, 101, 137, 181];
+const COMMON: &str = "wsd:20:500,200,0.035,0.03,0.03,0.9,0.98,1e-8";
+const PREFIX: &str = "capri-micro-v1-silu-w32-d4-h64-narrow-";
+
+struct Run {
+    full: Option<usize>,
+    last: usize,
+    seconds: f64,
+}
+type Seeds = BTreeMap<u32, Run>;
+
+fn read(file: &Path) -> BTreeMap<String, Seeds> {
+    let data =
+        std::fs::read_to_string(file).unwrap_or_else(|err| panic!("{}: {err}", file.display()));
+    let mut lines = data.lines();
+    assert_eq!(
+        lines.next(),
+        Some(
+            "schedule,epochs,lr,wd,embedding_wd,beta1,beta2,epsilon,seed,first99,first100,best_epoch,best_correct,last_epoch,seconds,curve,train_at_first100,first_full"
+        )
+    );
+    let mut trials = BTreeMap::<String, Seeds>::new();
+    for line in lines {
+        let f: Vec<_> = line.split(',').collect();
+        assert_eq!(f.len(), 18);
+        let number = |i: usize| f[i].parse::<usize>().unwrap();
+        let optional = |i: usize| (!f[i].is_empty()).then(|| number(i));
+        let curve: Vec<usize> = f[15]
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        let last = number(13);
+        let full = optional(17);
+        let first = curve.iter().position(|v| *v == 4656);
+        assert_eq!(curve.len(), last + 1);
+        assert_eq!(curve.iter().max(), Some(&number(12)));
+        assert!(curve.iter().all(|&v| v <= 4656));
+        assert_eq!(first, optional(10));
+        if let Some(epoch) = full {
+            assert_eq!(epoch, last);
+            assert_eq!(curve[epoch], 4656);
+            if first == full {
+                assert_eq!(optional(16), Some(4656));
+            }
+        } else {
+            assert_eq!(last, number(1));
+        }
+        assert!(last <= number(1));
+        let seconds: f64 = f[14].parse().unwrap();
+        assert!(seconds.is_finite() && seconds > 0.0);
+        let seed = u32::try_from(number(8)).unwrap();
+        let runs = trials.entry(f[..8].join(",")).or_default();
+        assert!(
+            runs.insert(
+                seed,
+                Run {
+                    full,
+                    last,
+                    seconds
+                }
+            )
+            .is_none(),
+            "duplicate seed {seed}"
+        );
+    }
+    trials
+}
+
+fn select(file: &Path) {
+    let trials = read(file);
+    assert_eq!(trials.len(), 4);
+    let (_, _, trial) = trials
+        .iter()
+        .map(|(trial, rows)| {
+            assert!(rows.keys().copied().eq(HISTORICAL));
+            let failed = rows.values().filter(|r| r.full.is_none()).count();
+            let epochs: usize = rows.values().map(|r| r.last).sum();
+            (failed, epochs, trial)
+        })
+        .min()
+        .unwrap();
+    println!("{trial}");
+}
+
+fn exact_p(left: usize, right: usize) -> f64 {
+    let n = left + right;
+    let mut mass = 0.5_f64.powi(n as i32);
+    let mut tail = mass;
+    for k in 1..=left.min(right) {
+        mass *= (n + 1 - k) as f64 / k as f64;
+        tail += mass;
+    }
+    (2.0 * tail).min(1.0)
+}
+
+fn summary(dir: &Path, cohort: &str) {
+    let rotation = cohort.starts_with("rotation-");
+    let cohort = cohort.strip_prefix("rotation-").unwrap_or(cohort);
+    let mut common_seeds = HISTORICAL.to_vec();
+    common_seeds.extend(61000..61032);
+    common_seeds.extend(62000..62032);
+    let seeds: Vec<_> = match cohort {
+        "historical" => HISTORICAL.to_vec(),
+        "previous" => (61000..61032).collect(),
+        "fresh" => (62000..62032).collect(),
+        "confirm" => (63000..63032).collect(),
+        _ => panic!("unknown cohort {cohort}"),
+    };
+    let recipes: &[&str] = if rotation {
+        &["capri-nvfp4", "capri-nvfp4-identity"]
+    } else if cohort == "confirm" {
+        &[
+            "quartet-mixed",
+            "mosaic",
+            "capri-nvfp4",
+            "capri-nvfp4-identity",
+        ]
+    } else {
+        &[
+            "quartet-mixed",
+            "mosaic",
+            "capri-nvfp4",
+            "four-over-six-nvidia",
+            "nvidia",
+        ]
+    };
+    let mut arms = BTreeMap::new();
+    for &name in recipes {
+        let trials = read(&dir.join(format!("{PREFIX}{name}-full.csv")));
+        assert_eq!(trials.len(), 1);
+        let (trial, rows) = trials.into_iter().next().unwrap();
+        if cohort != "confirm" {
+            assert_eq!(trial, COMMON);
+            assert!(rows.keys().copied().eq(common_seeds.iter().copied()));
+        } else {
+            assert!(rows.keys().copied().eq(seeds.iter().copied()));
+        }
+        let by = |epoch| {
+            seeds
+                .iter()
+                .filter(|s| rows[s].full.is_some_and(|v| v <= epoch))
+                .count()
+        };
+        let n = seeds.len() as f64;
+        let epochs = seeds.iter().map(|s| rows[s].last).sum::<usize>() as f64 / n;
+        let seconds = seeds.iter().map(|s| rows[s].seconds).sum::<f64>() / n;
+        println!(
+            "{name}: by 100/150/200 {}/{}/{}, mean epochs {epochs:.2}, mean seconds {seconds:.4}, {trial}",
+            by(100),
+            by(150),
+            by(200)
+        );
+        arms.insert(name, rows);
+    }
+    let capri = &arms["capri-nvfp4"];
+    for (name, other) in &arms {
+        if *name == "capri-nvfp4" {
+            continue;
+        }
+        let only = |a: &Seeds, b: &Seeds| {
+            seeds
+                .iter()
+                .filter(|s| a[s].full.is_some() && b[s].full.is_none())
+                .count()
+        };
+        let (left, right) = (only(capri, other), only(other, capri));
+        println!(
+            "Capri only / {name} only {left}/{right}, exact McNemar p {:.6}",
+            exact_p(left, right)
+        );
+    }
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [mode, file] if mode == "select" => select(Path::new(file)),
+        [mode, dir, cohort] if mode == "summary" => summary(Path::new(dir), cohort),
+        _ => panic!("use select CSV or summary DIRECTORY historical|previous|fresh|confirm"),
+    }
+}

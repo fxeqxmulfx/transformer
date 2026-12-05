@@ -99,7 +99,17 @@ fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
         Rounding::Stratified,
     ] {
         let q = Quartet::new(&gpu.cuda, mode, k)?;
-        q.multiply(&gpu, output.ptr(), left.ptr(), right.ptr(), m, n, k)?;
+        q.multiply(
+            &gpu,
+            0,
+            false,
+            output.ptr(),
+            left.ptr(),
+            right.ptr(),
+            m,
+            n,
+            k,
+        )?;
         let key = q.sequence.get();
         let rotated = q.left.rotated.part(..m * 256).unwrap().read()?;
         for (index, &actual) in rotated.iter().enumerate() {
@@ -196,7 +206,17 @@ fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
             let mut mean = vec![0.0; m * n];
             let mut m2 = vec![0.0; m * n];
             for trial in 1..=512 {
-                q.multiply(&gpu, output.ptr(), left.ptr(), right.ptr(), m, n, k)?;
+                q.multiply(
+                    &gpu,
+                    0,
+                    false,
+                    output.ptr(),
+                    left.ptr(),
+                    right.ptr(),
+                    m,
+                    n,
+                    k,
+                )?;
                 for (i, v) in output.read()?.into_iter().enumerate() {
                     let delta = f64::from(v) - mean[i];
                     mean[i] += delta / f64::from(trial);
@@ -237,7 +257,17 @@ fn check_two_coordinate_product(gpu: &Engine, t: f64, axis: usize) -> Result<()>
         let q = Quartet::new(&gpu.cuda, mode, x.len())?;
         let mut products = Vec::with_capacity(draws);
         for _ in 0..draws {
-            q.multiply(gpu, output.ptr(), left.ptr(), right.ptr(), 1, 1, x.len())?;
+            q.multiply(
+                gpu,
+                0,
+                false,
+                output.ptr(),
+                left.ptr(),
+                right.ptr(),
+                1,
+                1,
+                x.len(),
+            )?;
             products.push(f64::from(output.read()?[0]));
         }
         let (mean, mean_se) = moments(&products);
@@ -451,5 +481,166 @@ fn nvidia_wgrad_rotation_and_dgrad_reuse() -> Result<()> {
     q.nv_backward(&gpu, false, out.ptr(), dy.ptr(), weight.ptr(), 2, 2, 2)?;
     let expected: Vec<_> = weight.read()?.into_iter().map(|x| 6. * x).collect();
     assert_eq!(out.read()?, expected);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn four_over_six_nvidia_matches_the_two_parent_paths() -> Result<()> {
+    let mut gpu = crate::micro::Lab::new(16, std::num::NonZeroU16::new(4).unwrap(), 16, 97)?.gpu;
+    gpu.set_rounding(Rounding::FourOverSixNvidia, false)?;
+    let (m, n, k) = (17, 16, 16);
+    let values = |len, step| {
+        (0..len)
+            .map(|i| ((i * step % 113) as f32 - 56.0) / 19.0)
+            .collect::<Vec<_>>()
+    };
+    let x = values(m * k, 31);
+    let w = values(k * n, 23);
+    let wt: Vec<_> = (0..n * k).map(|i| w[(i % k) * n + i / k]).collect();
+    let x_gpu = gpu.cuda.upload(&x)?;
+    let w_gpu = gpu.cuda.upload(&w)?;
+    let dy = gpu.cuda.upload(&values(m * n, 7))?;
+    let y = gpu.cuda.alloc(m * n)?;
+    gpu.linear(0, y.ptr(), x_gpu.ptr(), w_gpu.ptr(), m, n, k)?;
+
+    let hybrid = gpu.quartet.as_ref().unwrap();
+    let (saved_x, saved_w) = hybrid.saved(0).unwrap();
+    let rounded_x = forward_reference(&x, k);
+    let rounded_w = forward_reference(&wt, k);
+    assert_ne!(rounded_x, x);
+    assert_ne!(rounded_w, wt);
+    assert_eq!(saved_x.part(..m * k).unwrap().read()?, rounded_x);
+    assert_eq!(saved_w.read()?, rounded_w);
+    assert!(hybrid.active(6) && !hybrid.active(7) && !hybrid.active(8));
+
+    let reference = Quartet::new(&gpu.cuda, Rounding::Nvidia, k)?;
+    let expected_w = gpu.cuda.upload(&rounded_w)?;
+    let dx = gpu.cuda.alloc(m * k)?;
+    let dx_ref = gpu.cuda.alloc(m * k)?;
+    let dw = gpu.cuda.alloc(k * n)?;
+    let dw_ref = gpu.cuda.alloc(k * n)?;
+    gpu.reset_rounding(41);
+    reference.reset(41);
+    gpu.backward_mm(
+        0,
+        false,
+        dx.ptr(),
+        dy.ptr(),
+        gpu.saved_right(0, gpu.transpose(w_gpu.ptr(), k, n)?),
+        m,
+        k,
+        n,
+    )?;
+    reference.nv_backward(
+        &gpu,
+        false,
+        dx_ref.ptr(),
+        dy.ptr(),
+        expected_w.ptr(),
+        m,
+        k,
+        n,
+    )?;
+    assert_eq!(dx.read()?, dx_ref.read()?);
+
+    gpu.backward_mm(
+        0,
+        true,
+        dw.ptr(),
+        gpu.transpose(gpu.saved_left(0, x_gpu.ptr()), m, k)?,
+        dy.ptr(),
+        k,
+        n,
+        m,
+    )?;
+    reference.nv_backward(
+        &gpu,
+        true,
+        dw_ref.ptr(),
+        gpu.transpose(x_gpu.ptr(), m, k)?,
+        dy.ptr(),
+        k,
+        n,
+        m,
+    )?;
+    assert_eq!(dw.read()?, dw_ref.read()?);
+
+    // On the Lean Wgrad witness, every rotation returns 3/16 for a dot of 1/8.
+    let mut x = [0_f32; 16];
+    x[0] = 1.0;
+    x[1] = 0.125;
+    let mut g = [0_f32; 16];
+    g[1] = 1.0;
+    let x = gpu.cuda.upload(&x)?;
+    let g = gpu.cuda.upload(&g)?;
+    let dot = gpu.cuda.alloc::<f32>(1)?;
+    for seed in 1..=32 {
+        gpu.reset_rounding(seed);
+        gpu.backward_mm(0, true, dot.ptr(), x.ptr(), g.ptr(), 1, 1, 16)?;
+        assert!((dot.read()?[0] - 3.0 / 16.0).abs() < 1e-6);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn mosaic_and_repair_match_the_lean_dot_witness() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let mut g = [0_f32; 128];
+    g[0] = 1.0;
+    g[1] = 0.1;
+    let mut w = [0_f32; 128];
+    w[1] = 1.0;
+    let g = gpu.cuda.upload(&g)?;
+    let w = gpu.cuda.upload(&w)?;
+    let out = gpu.cuda.alloc::<f32>(1)?;
+    for mode in [
+        Rounding::Mosaic,
+        Rounding::CapriNvfp4,
+        Rounding::CapriNvfp4Identity,
+    ] {
+        let q = Quartet::new(&gpu.cuda, mode, 128)?;
+        for wgrad in [false, true] {
+            let (a, b) = if wgrad {
+                (w.ptr(), g.ptr())
+            } else {
+                (g.ptr(), w.ptr())
+            };
+            let (mut mean, mut m2) = (0.0, 0.0);
+            for seed in 1..=2048 {
+                // A fresh run seed samples a new fixed Mosaic scale-coin pattern.
+                q.reset(seed);
+                q.multiply(&gpu, 0, wgrad, out.ptr(), a, b, 1, 1, 128)?;
+                let value = f64::from(out.read()?[0]);
+                let d = value - mean;
+                mean += d / f64::from(seed);
+                m2 += d * (value - mean);
+            }
+            let se = (m2 / (2047.0 * 2048.0)).sqrt();
+            let expected = if mode == Rounding::Mosaic {
+                101.0 / 510.0
+            } else {
+                0.1
+            };
+            println!(
+                "{mode:?} wgrad={wgrad} witness mean {mean:.7}, SE {se:.7}, target {expected:.7}"
+            );
+            assert!((mean - expected).abs() < 6.0 * se + 1e-6);
+            let (left, right) = if wgrad { (&w, &g) } else { (&g, &w) };
+            for (operand, raw) in [(&q.left, left), (&q.right, right)] {
+                let staged = operand.rotated.part(..128).unwrap().read()?;
+                assert_eq!(staged == raw.read()?, mode == Rounding::CapriNvfp4Identity);
+            }
+            if mode == Rounding::Mosaic {
+                let other = if wgrad { &q.left } else { &q.right };
+                let rotated = other.rotated.part(..128).unwrap().read()?;
+                assert_eq!(
+                    other.decoded.part(..128).unwrap().read()?,
+                    forward_reference(&rotated, 128)
+                );
+            }
+        }
+    }
     Ok(())
 }
