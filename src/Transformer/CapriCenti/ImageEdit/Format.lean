@@ -48,19 +48,22 @@ def promptPoint (offset : ℕ) : AxialPoint 4 := #v[-1, (offset : ℤ), 0, 0]
 def symbol {a : Alphabet} (g : Geometry) (offset : ℕ) (token : Token (shape a)) : Located a g :=
   (promptPoint offset, .symbol token)
 
-def sourcePrefix {a : Alphabet} (g : Geometry) (im : Image g) (instruction : Instruction a) : List (Located a g) :=
+def conditioning {a : Alphabet} (g : Geometry) (im : Image g) (instruction : Instruction a) : List (Located a g) :=
   let blocks := historyBlocks g.layout (sourceTokens a g im) (ids a).padding
   [symbol g 0 (Boundary.sourceStart.token a)] ++ blocks.map (fun b => (b.1, .tile b.2)) ++
     [symbol g 1 (Boundary.sourceEnd.token a), symbol g 2 (Boundary.textStart.token a)] ++
     instruction.zipIdx.map (fun (ch, i) => symbol g (i + 3) (textToken a ch)) ++
-    [symbol g (instruction.length + 3) (Boundary.textEnd.token a), symbol g (instruction.length + 4) (Boundary.targetStart.token a)]
+    [symbol g (instruction.length + 3) (Boundary.textEnd.token a)]
+
+def sourcePrefix {a : Alphabet} (g : Geometry) (im : Image g) (instruction : Instruction a) : List (Located a g) :=
+  conditioning g im instruction ++ [symbol g (instruction.length + 4) (Boundary.targetStart.token a)]
 
 /-- The source prefix has one row per source tile, one per Unicode scalar,
 and five delimiters up to and including target start. -/
 theorem sourcePrefix_length {a : Alphabet} (g : Geometry) (im : Image g) (instruction : Instruction a) :
     (sourcePrefix g im instruction).length =
       (gridVolume (ND.blocksOf g.layout.history g.layout.block) : ℕ) + instruction.length + 5 := by
-  simp [sourcePrefix, historyBlocks, List.length_zipIdx]
+  simp [sourcePrefix, conditioning, historyBlocks, List.length_zipIdx]
   omega
 
 noncomputable def readEntry {a : Alphabet} (g : Geometry) (regionW localW : Weights (shape a)) : Entry a g → Row (shape a) ℝ

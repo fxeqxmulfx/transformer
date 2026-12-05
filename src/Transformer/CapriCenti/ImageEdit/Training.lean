@@ -20,15 +20,17 @@ open Capri
 
 variable {a : Alphabet}
 
+def earlierTiles (a : Alphabet) (g : Geometry) (target : Image g) (i : BlockNumber g.layout) : List (Located a g) :=
+  List.ofFn fun k : Fin i.val => locateFuture a g target (k.castLT (k.isLt.trans i.isLt))
+
 def teacherContext (g : Geometry) (ex : Pair a g) (i : BlockNumber g.layout) : List (Located a g) :=
-  sourcePrefix g ex.source ex.instruction ++ List.ofFn fun k : Fin i.val =>
-    locateFuture a g ex.target (k.castLT (k.isLt.trans i.isLt))
+  sourcePrefix g ex.source ex.instruction ++ earlierTiles a g ex.target i
 
 /-- Each successive target block adds exactly its predecessor to the mixed prefix. -/
 theorem teacherContext_succ (g : Geometry) (ex : Pair a g) (i : BlockNumber g.layout)
     (hi : i.val + 1 < (gridVolume (ND.blocksOf g.layout.future g.layout.block) : ℕ)) :
     teacherContext g ex ⟨i.val + 1, hi⟩ = teacherContext g ex i ++ [locateFuture a g ex.target i] := by
-  unfold teacherContext
+  unfold teacherContext earlierTiles
   rw [List.ofFn_succ', List.concat_eq_append, List.append_assoc]
   rfl
 
@@ -41,16 +43,20 @@ extents receive exactly the same conditioning for any image and encoded instruct
 theorem firstPlan_eq (w : Weights (shape a)) (g : Geometry) (ex : Pair a g) :
     teacherPlan w g ex 0 =
       planBlock passes w (ids a) (encodedPrefix w w g ex.source ex.instruction) id (g.layout.futurePoint 0) := by
-  unfold teacherPlan teacherContext encodedPrefix
+  unfold teacherPlan teacherContext earlierTiles encodedPrefix
   simp only [Fin.val_zero, List.ofFn_zero, List.append_nil, planBlock_encoded]
 
-noncomputable def logits (w : Weights (shape a)) (g : Geometry) (ex : Pair a g)
+noncomputable def imageLogits (w : Weights (shape a)) (g : Geometry) (target : Image g)
+    (plan : BlockNumber g.layout → Row (shape a) ℝ)
     (y : Fin (g.height : ℕ)) (x : Fin (g.width : ℕ)) (c : Fin 3) : Byte → ℝ :=
   let cell := targetIndex g y x c
   let i := ND.ordinal _ (ND.blockIndex g.layout.future g.layout.block cell)
-  let tile := forecastBlock g.layout (targetTokens a g ex.target) (ids a).padding i
+  let tile := forecastBlock g.layout (targetTokens a g target) (ids a).padding i
   let j := ND.ordinal _ (ND.localIndex g.layout.future g.layout.block cell)
-  fun b => cellLogits passes w (ids a) g.layout.block (teacherPlan w g ex i) (cellPrefix g.layout.block tile.2 j) (rgb a b)
+  fun b => cellLogits passes w (ids a) g.layout.block (plan i) (cellPrefix g.layout.block tile.2 j) (rgb a b)
+
+noncomputable def logits (w : Weights (shape a)) (g : Geometry) (ex : Pair a g) :=
+  imageLogits w g ex.target (teacherPlan w g ex)
 
 /-- Cross-entropy over the 256 tied RGB rows, summed over physical target channels. -/
 noncomputable def exampleLoss (w : Weights (shape a)) (g : Geometry) (ex : Pair a g) : ℝ :=
@@ -64,7 +70,7 @@ local encoder and local readout in the same checkpoint. -/
 theorem logits_differentiable (g : Geometry) (ex : Pair a g) (y : Fin (g.height : ℕ))
     (x : Fin (g.width : ℕ)) (c : Fin 3) (q : Byte) :
     Differentiable ℝ (fun w => logits w g ex y x c q) := by
-  unfold logits
+  unfold logits imageLogits
   apply cellLogits_differentiable
   intro k
   unfold teacherPlan
@@ -105,7 +111,7 @@ noncomputable def train (w : Weights (shape a)) (g : Geometry) (budget : ℕ+) (
 theorem exampleLoss_zero (g : Geometry) (ex : Pair a g) :
     exampleLoss 0 g ex = (g.height : ℕ) * ((g.width : ℕ) * (3 * Real.log 256)) := by
   have hz (y x c q) : logits 0 g ex y x c q = 0 := by
-    simp [logits, cellLogits, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, Landscape.Neural.rmsNorm]
+    simp [logits, imageLogits, cellLogits, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, Landscape.Neural.rmsNorm]
   have ce (y x c) : Landscape.Neural.crossEntropy (logits 0 g ex y x c) (ex.target y x c) =
       Real.log 256 := by
     rw [show logits 0 g ex y x c = fun _ => 0 from funext (hz y x c)]

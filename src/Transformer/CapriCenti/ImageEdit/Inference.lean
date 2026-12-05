@@ -56,12 +56,20 @@ theorem rollout_length (w : Weights (shape a)) (training : ND.TrainingExtents 4)
       (gridVolume (ND.blocksOf g.layout.future g.layout.block) : ℕ) :=
   (drawFrom_feedback ..).1.trans List.length_finRange
 
+/-- Join the emitted tiles after an arbitrary regional prefix. -/
+noncomputable def tokensFrom (rw lw : Weights (shape a)) (g : Geometry) (ctx : Context (shape a) 4) :
+    ND.Tensor g.layout.future (Token (shape a)) :=
+  let r := drawFrom passes rw lw (ids a) g.layout (List.finRange _) ctx
+  ND.join g.layout.future g.layout.block fun p =>
+    r.generated[(ND.ordinal _ p).val]'(by
+      rw [(drawFrom_feedback ..).1, List.length_finRange]
+      exact (ND.ordinal _ p).isLt)
+
 noncomputable def outputToken (w : Weights (shape a)) (training : ND.TrainingExtents 4) (g : Geometry)
     (im : Image g) (instruction : Instruction a) : ND.Tensor g.layout.future (Token (shape a)) :=
-  ND.join g.layout.future g.layout.block fun p =>
-    (rollout w training g im instruction).generated[(ND.ordinal _ p).val]'(by
-      rw [rollout_length]
-      exact (ND.ordinal _ p).isLt)
+  let rw := axialYarnWeights training.region g.layout.region (1 / 10) w
+  let lw := axialYarnWeights training.block g.layout.block (1 / 10) w
+  tokensFrom rw lw g (encodedPrefix rw lw g im instruction)
 
 private theorem choose_rgb (scores : Token (shape a) → ℝ) : (Grid.chooseCell (ids a) scores).val < 256 := by
   classical
@@ -99,26 +107,22 @@ private theorem drawn_at (rw lw : Weights (shape a)) (g : Geometry) (sites : Lis
 
 /-- Every uncropped target cell comes from the RGB palette. Special markers
 and the edge padding cannot occur in the returned image. -/
-theorem outputToken_rgb (w : Weights (shape a)) (training : ND.TrainingExtents 4) (g : Geometry)
-    (im : Image g) (instruction : Instruction a) (cell : ND.Index g.layout.future) :
-    (outputToken w training g im instruction cell).val < 256 := by
+theorem tokensFrom_rgb (rw lw : Weights (shape a)) (g : Geometry) (ctx : Context (shape a) 4)
+    (cell : ND.Index g.layout.future) : (tokensFrom rw lw g ctx cell).val < 256 := by
   let d := g.layout.future
   let block := g.layout.block
   let p := ND.blockIndex d block cell
   let q := ND.localIndex d block cell
   let i := ND.ordinal _ p
-  let rw := axialYarnWeights training.region g.layout.region (1 / 10) w
-  let lw := axialYarnWeights training.block block (1 / 10) w
-  let ctx := encodedPrefix rw lw g im instruction
   have hs : (List.finRange (gridVolume (ND.blocksOf d block) : ℕ))[i.val]? = some i := by
     rw [List.getElem?_eq_getElem (by simp)]
     simp
   obtain ⟨latent, hd⟩ := drawn_at rw lw g (List.finRange _) ctx i.val i hs
-  have hi : i.val < (rollout w training g im instruction).generated.length := by
-    rw [rollout_length]; exact i.isLt
-  change (rollout w training g im instruction).generated[i.val]? = _ at hd
+  let r := drawFrom passes rw lw (ids a) g.layout (List.finRange _) ctx
+  have hi : i.val < r.generated.length := by
+    rw [(drawFrom_feedback ..).1, List.length_finRange]; exact i.isLt
   rw [List.getElem?_eq_getElem hi, Option.some.injEq, (ND.ordinal _).symm_apply_apply] at hd
-  change ((rollout w training g im instruction).generated[i.val] q).val < 256
+  change (r.generated[i.val] q).val < 256
   rw [hd, drawBlock_cell]
   have valid : ND.validCell d block p q := by
     intro a
@@ -127,6 +131,10 @@ theorem outputToken_rgb (w : Weights (shape a)) (training : ND.TrainingExtents 4
     exact (cell a).isLt
   rw [ite_eq_left valid]
   exact choose_rgb _
+
+theorem outputToken_rgb (w : Weights (shape a)) (training : ND.TrainingExtents 4) (g : Geometry)
+    (im : Image g) (instruction : Instruction a) (cell : ND.Index g.layout.future) :
+    (outputToken w training g im instruction cell).val < 256 := tokensFrom_rgb ..
 
 /-- The public output is an H by W by 3 array of bytes. -/
 noncomputable def generate (w : Weights (shape a)) (training : ND.TrainingExtents 4) (g : Geometry)
