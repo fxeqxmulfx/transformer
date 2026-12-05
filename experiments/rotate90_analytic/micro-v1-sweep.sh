@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -136,6 +136,28 @@ quant_capacity() {
     done
 }
 
+repair() {
+    local original=11,17,23,31,47,71,101,137,181
+    local confirm=211,223,227,229,233,239,241,251,257
+    local base="anneal:20,200,0.05,0.03,0.03,$adam"
+    local selected_short="wsd:20:500,200,0.035,0.03,0.03,$adam"
+    local selected_long="anneal:30,400,0.035,0.03,0.03,$adam"
+    local model=("$bin" capri-micro-v1-silu 32 4 64)
+    local flags=(--narrow --full-table --forward46)
+    "${model[@]}" "$out/tune" "$original" --backward=lane "${flags[@]}" \
+        "anneal:20,200,0.035,0.03,0.03,$adam" "anneal:20,200,0.065,0.03,0.03,$adam" \
+        "anneal:20,200,0.04,0.06,0.06,$adam" "anneal:20,200,0.035,0.1,0.1,$adam" \
+        "wsd:20:1800,400,0.05,0.03,0.03,$adam"
+    for encoder in eden lane variance stratified; do
+        local directory=tune
+        if [[ $encoder == variance || $encoder == stratified ]]; then directory=encode; fi
+        "${model[@]}" "$out/$directory" "$original" "--backward=$encoder" "${flags[@]}" \
+            "$base" "$selected_short" "$selected_long"
+        "${model[@]}" "$out/confirm" "$confirm" "--backward=$encoder" "${flags[@]}" \
+            "$base" "$selected_short" "$selected_long"
+    done
+}
+
 profile() {
     # A fresh directory is needed so the CSV resume logic actually trains during the trace.
     local dir
@@ -149,7 +171,7 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|profile) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

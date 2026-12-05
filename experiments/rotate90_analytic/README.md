@@ -1990,6 +1990,87 @@ cargo test --release --locked engine::quartet::tests -- --ignored --test-threads
 cargo test --release --locked gpu_projected_ffn_matches_scalar_forward_and_gradients -- --ignored
 ```
 
+#### Reaching eight of nine with repaired Quartet II
+
+Can a repair solve the same seeds as the original MS-EDEN run without
+increasing the size of the model? We kept W32/D4/H64 (19,488 weights),
+SiLU, Capri Initialization v1, Four Over Six forward, and the original
+per-seed splits. Success is the first epoch with all 9,312 equations
+correct. Every trial gets one initialization per seed. There are ten AdamW
+updates per epoch.
+
+**The independent lane repair reached 8/9 in 200 epochs.** Use peak LR
+0.035, weight decay 0.03 for every weight, AdamW betas 0.9 and 0.98, and
+epsilon `1e-8`. Warm up over 20 updates, hold the LR constant, then
+apply the cosine cooldown over the last 500 updates (`wsd:20:500`).
+The historical seeds that solved first did so at epochs 143–184. Seed
+137 reached 4,635 of 4,656 held-out equations. On a separate cohort of nine seeds, the same recipe solved
+9/9 at epochs 118–186. A 400-epoch cosine after 30 warmup updates,
+with the same LR and decay, solved 9/9 in each cohort. Its latest solve
+was epoch 326. Seed 137 solved at epoch 97 under that schedule. Original MS-EDEN also solved both cohorts with the
+400-epoch recipe.
+
+The historical cohort is 11, 17, 23, 31, 47, 71, 101, 137 and 181.
+We used this cohort to compare optimizer settings. The confirmation seeds
+are 211, 223, 227, 229, 233, 239, 241, 251 and 257. The trainer uses the
+same seed for initialization, split and sampling across encoders. The
+counts below refer to full-table successes under one setting, with no
+restarts or per-seed selection.
+
+Each cell shows solves on the historical nine followed by solves on the
+confirmation nine. The original 200-epoch cosine used LR 0.05. Both
+retuned columns use LR 0.035. All three use weight decay 0.03.
+
+| Backward encoder | Original cosine, 200 epochs | Hold + cosine, 200 epochs | Retuned cosine, 400 epochs |
+| --- | ---: | ---: | ---: |
+| Original MS-EDEN | 8, 8 | 9, 6 | 9, 9 |
+| Independent lane repair | 5, 7 | **8, 9** | **9, 9** |
+| Minimum-variance scale among eight candidates | 4, 6 | 8, 7 | 9, 8 |
+| Same scales with stratified rounding of repeated lanes | 7, 6 | **8, 8** | 8, 8 |
+
+At the short tuned setting the lane repair averaged 1.72 s per attempt
+on the RTX 5070 Ti, including its miss and all evaluation. The stratified
+variant averaged 1.66 s. These are decoded FP32 software-emulation timings.
+The short schedule was selected on the historical lane results. A cosine
+after warmup at the same LR and decay had solved 6/9 in 200 epochs on
+those seeds.
+
+The `variance` encoder ports the CPU `lane-8` rule to the GPU. If adjacent
+decoded values are `a ≤ x ≤ b`, stochastic rounding with mean `x` has
+expected squared error `(x−a)(b−x)`. For each group of 16 values the encoder
+sums that quantity for eight consecutive covering E4M3 scales, selects the
+lowest-cost scale, and then draws the FP4 values. Choosing the scale before
+any draw preserves the coordinate mean in real arithmetic with ideal
+uniform coins. The kernel uses FP32 and keyed 24-bit draws.
+[CPU rounding experiment](../quartet_sr_evaluation/README.md)
+
+The `stratified` variant shares rounding randomness across exact repeats
+in a zero-padded Hadamard panel. For example, padding a contraction of 32
+to length 128 produces four copies of every transformed value. The copies
+use `u`, `u+1/4`, `u+1/2` and `u+3/4` modulo one. Each coordinate keeps
+its uniform marginal, and the number of upward roundings differs from its
+expectation by less than one when the four brackets agree. The two matrix
+operands use separate rounding keys. Full panels keep independent lane
+draws. CUDA tests compare decoded values with a scalar reference and
+check the product on incomplete and zero panels.
+
+For a single repaired full-table run on the seed that the 200-epoch lane
+recipe missed, run the 400-epoch recipe from this directory.
+
+```sh
+target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 runs/lane-replay 137 \
+    anneal:30,400,0.035,0.03,0.03,0.9,0.98,1e-8 --backward=lane --forward46 --narrow --full-table
+```
+
+Run the historical and confirmation comparisons after building the Rust
+release binary as above. The CSVs record the entire
+held-out curve, training hits at the first perfect held-out epoch, and
+the first full-table epoch.
+
+```sh
+./micro-v1-sweep.sh repair runs/quartet-eight
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy
