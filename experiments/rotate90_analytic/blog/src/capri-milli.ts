@@ -29,7 +29,7 @@ export const capriMilli: Article = {
       sources: [
         { label: "The SiLU example and division results", href: "../../notes/capri-milli-relu-to-silu/" },
         { label: "Part 2 and the attention normalization layout", href: "../../notes/capri-milli-attention-normalization-order/" },
-        { label: "Capri-Milli block in Lean with the earlier SSMax multiplier", href: leanV1 },
+        { label: "Capri-Milli v1 in Lean", href: leanV1 },
       ],
     },
     {
@@ -90,7 +90,7 @@ export const capriMilli: Article = {
       },
       closingParagraphs: [
         "Try the score epsilon at two scales. At mean square zero, adding 10⁻⁸ gives a divisor of about 10⁻⁴. At mean square one, the next FP32 number is 1 + 2⁻²³, so adding 10⁻⁸ rounds back to one. The precision of this addition stays FP32 when a preceding projection uses BF16 or TF32.",
-        "The published SiLU division comparison first divided the dot products by √head_width and used 10⁻⁵ on that scaled row. Its runner and the linked Lean attention definition both use the earlier SSMax multiplier s × ln(n + 1), where n + 1 counts visible keys.",
+        "The published SiLU division comparison first divided the dot products by √head_width and used 10⁻⁵ on that scaled row. Its runner used the earlier SSMax multiplier s × ln(n + 1), where n + 1 counts visible keys. The Lean v1 model uses s × ln(n + e).",
       ],
       sources: [
         { label: "The score row and block definitions in Lean", href: leanV1 },

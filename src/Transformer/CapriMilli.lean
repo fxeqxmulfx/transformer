@@ -8,8 +8,9 @@ public import Transformer.Rotate90.Scale.ProjectedFirstTwelve
 # Capri-Milli
 
 A causal decoder in real arithmetic using Capri's 1D Q/K RMSNorm
-and LeRoPE attention (arXiv:2607.10134v1, §3.1). SSMax uses the visible
-prefix length (arXiv:2501.19399v1, §3, Eq. `ssmax_impl`). At inference,
+and LeRoPE attention (arXiv:2607.10134v1, §3.1). The SSMax logits use
+the position factor `ln(t + e)` on zero-based query row `t` (Field Notes,
+“Capri-Milli v1”). At inference,
 full YaRN adapts the learned frequencies and the pre-softmax gain using
 the document length (LeRoPE Appendix D.2).
 

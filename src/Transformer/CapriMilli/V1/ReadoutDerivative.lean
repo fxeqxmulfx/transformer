@@ -109,7 +109,7 @@ private theorem attention_diff (l : Layer s) (t : ℕ)
     exact Differentiable.fun_sum (fun i _ =>
       (queryKey_diff l h t hx i).1.fun_mul (queryKey_diff l h u.val (hv u) i).2)
   let logits (h : Head s) (w : Weights s) (u : Fin (t + 1)) :=
-    w (.scoreScale l h) * Real.log ((t : ℝ) + 1) * rmsNorm (1 / 100000000) (scores h w) u
+    w (.scoreScale l h) * Capri.ssmaxRowLog t * rmsNorm (1 / 100000000) (scores h w) u
   have dl (h : Head s) (u : Fin (t + 1)) : Differentiable ℝ (fun w => logits h w u) := by
     have hf := weight_diff (.scoreScale l h)
     have hr := rms_diff (by norm_num : (0 : ℝ) < 1 / 100000000) (ds h) u

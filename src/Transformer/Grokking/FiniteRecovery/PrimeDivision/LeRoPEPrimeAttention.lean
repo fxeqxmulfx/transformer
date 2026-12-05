@@ -2,13 +2,14 @@ module
 
 public import Transformer.Grokking.FiniteRecovery.PrimeDivision.AttentionLawComparison
 public import Transformer.MHC.PeriRMS.Scores
+public import Transformer.Capri.Defs
 
 /-!
 # A sampled LeRoPE, Q/K RMSNorm and SSMax head
 
 Capri.Block normalizes the projected query and keys before their
 position-dependent rotations and uses the learned scale times
-log(N)/sqrt(d). We hold this head fixed and sample independent
+log(i + e)/sqrt(d) on zero-based query row i. We hold this head fixed and sample independent
 signed prime-product keys. The shifted exponential preserves all
 normalized weights and gives a unit bound for Bernstein's inequality.
 -/
@@ -30,7 +31,7 @@ and the learned SSMax scale. Compare Capri.positionedHead and Capri.headScores. 
 noncomputable def primeLeRoPESSMaxQKScore97 {d : ℕ} (eps scale : ℝ)
     (θ : Fin (d / 2) → ℝ) (query : Head d) (key : Units97 → Head d)
     (i : ℕ) (j : Fin (i + 1)) (q : Units97) : ℝ :=
-  Real.log ((i : ℝ) + 1) * ((scale / Real.sqrt (d : ℝ)) *
+  Transformer.Capri.ssmaxRowLog i * ((scale / Real.sqrt (d : ℝ)) *
     inner ℝ (rotatedQK eps (fun k => (i : ℝ) * θ k) query)
       (rotatedQK eps (fun k => (j.val : ℝ) * θ k) (key q)))
 
@@ -39,23 +40,25 @@ theorem abs_primeLeRoPESSMaxQKScore97_le {d : ℕ} (hd : 0 < d) {eps : ℝ} (he 
     (scale : ℝ) (θ : Fin (d / 2) → ℝ) (query : Head d) (key : Units97 → Head d)
     (i : ℕ) (j : Fin (i + 1)) (q : Units97) :
     |primeLeRoPESSMaxQKScore97 eps scale θ query key i j q| ≤
-      Real.log ((i : ℝ) + 1) * (|scale| * Real.sqrt (d : ℝ)) := by
+      Transformer.Capri.ssmaxRowLog i * (|scale| * Real.sqrt (d : ℝ)) := by
   have hd' : 0 < (d : ℝ) := Nat.cast_pos.mpr hd
   have hs := Real.sqrt_pos.mpr hd'
   have hco : |scale / Real.sqrt (d : ℝ)| * (d : ℝ) = |scale| * Real.sqrt (d : ℝ) := by
     rw [abs_div, abs_of_pos hs]
     field_simp [hs.ne']
     rw [Real.sq_sqrt hd'.le]
-  simpa only [primeLeRoPESSMaxQKScore97, hco] using
-    ssmax_score eps (scale / Real.sqrt (d : ℝ)) he hd i
-      (fun k => (i : ℝ) * θ k) (fun k => (j.val : ℝ) * θ k) query (key q)
+  have hlog : 0 ≤ Transformer.Capri.ssmaxRowLog i :=
+    (by norm_num : (0 : ℝ) ≤ 1).trans (Transformer.Capri.one_le_ssmaxRowLog i)
+  rw [primeLeRoPESSMaxQKScore97, abs_mul, abs_of_nonneg hlog, ← hco]
+  exact mul_le_mul_of_nonneg_left (normalized_score eps (scale / Real.sqrt (d : ℝ)) he hd
+    (fun k => (i : ℝ) * θ k) (fun k => (j.val : ℝ) * θ k) query (key q)) hlog
 
 /-- Subtract the same score envelope from all logits before exponentiation. -/
 noncomputable def primeLeRoPESSMaxQKWeight97 {d : ℕ} (eps scale : ℝ)
     (θ : Fin (d / 2) → ℝ) (query : Head d) (key : Units97 → Head d)
     (i : ℕ) (j : Fin (i + 1)) (q : Units97) : ℝ :=
   Real.exp (primeLeRoPESSMaxQKScore97 eps scale θ query key i j q -
-    Real.log ((i : ℝ) + 1) * (|scale| * Real.sqrt (d : ℝ)))
+    Transformer.Capri.ssmaxRowLog i * (|scale| * Real.sqrt (d : ℝ)))
 
 /-- The common exponential shift leaves the exact normalized head output unchanged. -/
 theorem primeLeRoPESSMaxQKWeight97_ratio_eq {d : ℕ} (eps scale : ℝ)
@@ -65,7 +68,7 @@ theorem primeLeRoPESSMaxQKWeight97_ratio_eq {d : ℕ} (eps scale : ℝ)
     let E := fun j => Real.exp (primeLeRoPESSMaxQKScore97 eps scale θ query key i j (keys j))
     ((∑ j, W j * V j) / ∑ j, W j) = (∑ j, E j * V j) / ∑ j, E j := by
   dsimp only
-  let C := Real.exp (-(Real.log ((i : ℝ) + 1) * (|scale| * Real.sqrt (d : ℝ))))
+  let C := Real.exp (-(Transformer.Capri.ssmaxRowLog i * (|scale| * Real.sqrt (d : ℝ))))
   let E (j : Fin (i + 1)) := Real.exp (primeLeRoPESSMaxQKScore97 eps scale θ query key i j (keys j))
   have hW (j : Fin (i + 1)) :
       primeLeRoPESSMaxQKWeight97 eps scale θ query key i j (keys j) = C * E j := by

@@ -37,11 +37,27 @@ example (scores : Fin 2 → ℝ) :
     rmsNorm 1 (fun j => scores j / Real.sqrt 4) = rmsNorm 4 scores := by
   simpa only [mul_one] using scoreRMSNorm_removeHeadScale (by norm_num : (0 : ℝ) < 4) 1 scores
 
-/-- Bit 8192 in the Part 2 sweep applies the learned SSMax scale times the
-log of the visible prefix length after score RMSNorm. -/
+/-- Score RMSNorm followed by SSMax in Field Notes “Capri-Milli v1”. There
+are `t + 1` visible keys on query row `t`; its multiplier is `scale * ln(t + e)`. -/
 noncomputable def beforeSSMaxWeights {t : ℕ} (eps scale : ℝ)
     (scores : Fin (t + 1) → ℝ) : Fin (t + 1) → ℝ :=
-  softmax (fun j => scale * Real.log ((t : ℝ) + 1) * rmsNorm eps scores j)
+  softmax (fun j => scale * Capri.ssmaxRowLog t * rmsNorm eps scores j)
+
+/-- On the second query, the logit gap determines the odds of its two visible
+keys with position factor `ln(1 + e)` (Field Notes “Where does a token go?”). -/
+theorem secondRow_weight_ratio (eps scale : ℝ) (scores : Fin 2 → ℝ) :
+    beforeSSMaxWeights eps scale scores 1 / beforeSSMaxWeights eps scale scores 0 =
+      Real.exp (scale * Real.log (1 + Real.exp 1) *
+        (rmsNorm eps scores 1 - rmsNorm eps scores 0)) := by
+  let z := fun j => scale * Capri.ssmaxRowLog 1 * rmsNorm eps scores j
+  have hsum : 0 < ∑ j, Real.exp (z j) :=
+    Finset.sum_pos (fun j _ => Real.exp_pos (z j)) Finset.univ_nonempty
+  change (Real.exp (z 1) / _) / (Real.exp (z 0) / _) = _
+  rw [show scale * Real.log (1 + Real.exp 1) *
+      (rmsNorm eps scores 1 - rmsNorm eps scores 0) = z 1 - z 0 by
+    simp [z, Capri.ssmaxRowLog, mul_sub], Real.exp_sub]
+  change (_ / ∑ j, Real.exp (z j)) / (_ / ∑ j, Real.exp (z j)) = _
+  field_simp [hsum.ne', (Real.exp_pos (z 0)).ne']
 
 /-- Part 2's change of epsilon preserves every attention weight in bit 8192,
 including the effect of the learned SSMax scale. -/

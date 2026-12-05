@@ -9,7 +9,8 @@ public import Transformer.CapriMilli.ScoreNormalization
 Real-arithmetic forward pass for Field Notes “Capri-Milli v1”, “Where does a
 token go?”. The middle stack uses the specified positive pass count.
 A block uses mask 12290 for attention and SiLU for the feed-forward activation.
-Raw dot products enter score RMSNorm with epsilon `10⁻⁸`. Initialization
+Raw dot products enter score RMSNorm with epsilon `10⁻⁸`, then SSMax uses
+the learned head gain times `ln(t + e)` on zero-based query row `t`. Initialization
 uses the division experiment's independent fan-in draws.
 -/
 

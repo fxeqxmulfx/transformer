@@ -6,7 +6,7 @@ public import Transformer.Capri.Defs
 # Attention and the mask-92 ReLU block
 
 Sources: `experiments/capri/src/engine{.rs,/attention.rs,/ssmax.rs,/relative.rs}`.
-SSMax is applied over visible keys only. The optional Inkling bias is
+Capri uses the Milli v1 factor `ln(t + e)` on zero-based row `t`, over its `t + 1` visible keys. The optional Inkling bias is
 added after the content gain. The value path uses its projected coordinates.
 -/
 
@@ -50,7 +50,7 @@ noncomputable def headScores (op : Ops A) (mode : Position) (w : Weights s A)
     (visible : Fin (t + 1) → Row s A) : Fin (t + 1) → A :=
   let q := positionedHead op mode w t
     (project op query (fun i j => w (.matrix l 0 i (h, j))))
-  let gain := op.div (op.mul (w (.scoreScale l h)) (op.constant (Real.log (t + 1))))
+  let gain := op.div (op.mul (w (.scoreScale l h)) (op.constant (ssmaxRowLog t)))
     (op.constant (Real.sqrt s.headWidth))
   let relative := relativeQuery op w l query h
   fun u =>

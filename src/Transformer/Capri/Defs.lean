@@ -129,6 +129,23 @@ noncomputable def realOps : Ops ℝ where
   relu := max 0
   capOne := min 1
 
+/-- The SSMax position factor on zero-based query row n in Field Notes “Capri-Milli v1”. -/
+noncomputable def ssmaxRowLog (n : ℕ) : ℝ := Real.log ((n : ℝ) + Real.exp 1)
+
+/-- At the first query the head gain itself multiplies the score. -/
+@[simp] theorem ssmaxRowLog_zero : ssmaxRowLog 0 = 1 := by
+  simp [ssmaxRowLog]
+
+/-- The position factor strictly increases along the causal sequence. -/
+theorem ssmaxRowLog_strictMono : StrictMono ssmaxRowLog := by
+  intro i j hij
+  unfold ssmaxRowLog
+  exact Real.log_lt_log (by positivity) (by gcongr)
+
+/-- Every query retains at least the first row's unit position factor. -/
+theorem one_le_ssmaxRowLog (n : ℕ) : 1 ≤ ssmaxRowLog n := by
+  simpa only [ssmaxRowLog_zero] using ssmaxRowLog_strictMono.monotone (Nat.zero_le n)
+
 /-- Mask 92 normalizes token rows. Q/K use the binary32 epsilon separately. -/
 noncomputable def rowEps : ℝ := 1 / 100000
 noncomputable def qkEps : ℝ := 1 / 8388608
