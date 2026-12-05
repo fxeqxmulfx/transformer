@@ -37,6 +37,7 @@ public import Transformer.AdamBeyond
 public import Transformer.XSA
 public import Transformer.Quartet
 public import Transformer.NvidiaNVFP4.Section4_Hybrid
+public import Transformer.MosaicNVFP4
 public import Transformer.GPTMini
 public import Transformer.GPTMini.Sparsemax
 public import Transformer.Precision
