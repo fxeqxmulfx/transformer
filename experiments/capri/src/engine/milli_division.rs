@@ -7,8 +7,7 @@ mod step;
 
 use super::{
     MILLI_ATTENTION_MASK_BITS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
-    MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
-    Result,
+    MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_MODES, Result,
 };
 use crate::random::Random;
 use kernite_cuda::Cuda;
@@ -90,33 +89,34 @@ pub(crate) fn run(
 
 fn grid_mask(mask: u16, tie_qk_inputs: bool) -> bool {
     const BOTH: u16 = MILLI_QUERY_NORM | MILLI_KEY_NORM;
-    const SCORES: u16 = MILLI_SCORE_NORM_AFTER | MILLI_SCORE_NORM_BEFORE;
     const INPUT_FLIPS: u16 = MILLI_QUERY_INPUT_FLIP | MILLI_KEY_INPUT_FLIP;
     matches!(
         mask & (BOTH | MILLI_JOINT_QK_NORM),
         0 | BOTH | MILLI_JOINT_QK_NORM
-    ) && mask & SCORES != SCORES
+    ) && (mask & MILLI_SCORE_MODES).count_ones() <= 1
         && (!tie_qk_inputs || matches!(mask & INPUT_FLIPS, 0 | INPUT_FLIPS))
 }
 
 fn grid_cases(bits: u64, tie_qk_inputs: bool) -> impl Iterator<Item = Case> {
-    let mask_count = 1u16 << bits;
-    let current = bits == u64::from(MILLI_ATTENTION_MASK_BITS);
+    let last_mask = ((1u32 << bits) - 1) as u16;
     DEPTHS.iter().rev().flat_map(move |&depth| {
         SEEDS.iter().flat_map(move |&seed| {
-            (0..mask_count)
-                .filter(move |&mask| !current || grid_mask(mask, tie_qk_inputs))
+            (0..=last_mask)
+                .filter(move |&mask| bits < 14 || grid_mask(mask, tie_qk_inputs))
                 .map(move |mask| Case { mask, depth, seed })
         })
     })
 }
 
 #[test]
-fn grid_crosses_tied_qk_inputs_with_three_qk_output_and_score_modes() {
+fn grid_crosses_tied_inputs_qk_modes_score_orders_and_residual_gains() {
+    use super::{
+        MILLI_NO_DEPTH_GAIN, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE, MILLI_SCORE_NORM_BOTH,
+    };
     let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS), true)
         .filter(|case| case.depth == 128 && case.seed == 11)
         .collect();
-    assert_eq!(cases.len(), 2304);
+    assert_eq!(cases.len(), 6144);
     assert!(!cases.iter().any(|case| matches!(case.mask & 24, 8 | 16)));
     assert!(
         !cases
@@ -125,8 +125,19 @@ fn grid_crosses_tied_qk_inputs_with_three_qk_output_and_score_modes() {
     );
     for inputs in [0, 1, 1536, 1537] {
         for qk in [0, 24, MILLI_JOINT_QK_NORM] {
-            for scores in [0, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE] {
-                assert!(cases.iter().any(|case| case.mask == (inputs | qk | scores)));
+            for scores in [
+                0,
+                MILLI_SCORE_NORM_AFTER,
+                MILLI_SCORE_NORM_BEFORE,
+                MILLI_SCORE_NORM_BOTH,
+            ] {
+                for gain in [0, MILLI_NO_DEPTH_GAIN] {
+                    assert!(
+                        cases
+                            .iter()
+                            .any(|case| case.mask == (inputs | qk | scores | gain))
+                    );
+                }
             }
         }
     }

@@ -190,6 +190,10 @@ fn check_gradient(mask: u16) {
             *v += random.gauss(0.0, 0.05) as f32;
         }
     }
+    if mask & 32768 != 0 {
+        // Probe both sides of zero where the second norm is sensitive to the SSMax scale.
+        model.values[model.scales..].copy_from_slice(&[0.0, -0.005]);
+    }
     model.refresh();
     let examples = batch(2 * TILE, 9);
     let loss = model.backprop(&examples);
@@ -263,6 +267,8 @@ gradients! {
     gradient_of_the_score_norm_after_scaling: 2048,
     gradient_of_the_joint_query_key_norm: 4096,
     gradient_of_the_score_norm_before_scaling: 8192,
+    gradient_without_depth_gain: 12290 | 16384,
+    gradient_of_both_score_norms_without_depth_gain: 32768 | 16384 | 4096 | 2,
     gradient_of_the_last_grid_mask: 14311,
     gradient_of_separate_norms_and_scores_after: 2137,
     gradient_of_joint_norms_and_scores_after: 6145,

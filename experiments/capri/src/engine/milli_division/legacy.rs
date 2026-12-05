@@ -1,6 +1,6 @@
 //! Collect cases shared with earlier versions of the grid.
 use super::{MILLI_ATTENTION_MASK_BITS, MODULUS, Result, grid_cases};
-use crate::engine::{MILLI_ATTENTION_MASKS, MILLI_KEY_NORM, MILLI_QUERY_NORM};
+use crate::engine::{MILLI_KEY_NORM, MILLI_QUERY_NORM};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -17,7 +17,8 @@ pub(super) fn covers(mask: u16, source_bits: u64) -> bool {
         3 => (BOTH..BOTH + 8).contains(&mask),
         5 => mask < 32,
         12 => mask < 4096,
-        bits if bits == u64::from(MILLI_ATTENTION_MASK_BITS) => mask < MILLI_ATTENTION_MASKS,
+        14 => mask < 1 << 14,
+        bits if bits == u64::from(MILLI_ATTENTION_MASK_BITS) => true,
         _ => false,
     }
 }
@@ -55,7 +56,9 @@ pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) ->
         return Err("expected a separate source directory for reuse".into());
     }
     let source_bits = source_mask_bits(&source)?;
-    if !matches!(source_bits, 3 | 5 | 12) && source_bits != u64::from(MILLI_ATTENTION_MASK_BITS) {
+    if !matches!(source_bits, 3 | 5 | 12 | 14)
+        && source_bits != u64::from(MILLI_ATTENTION_MASK_BITS)
+    {
         return Err("reuse expects a source from a supported Capri-Milli division grid".into());
     }
     let checksum = fs::read_to_string(source.join("binary.sha256"))?;
@@ -90,7 +93,7 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
     let tie_qk_inputs = manifest_data["target_tie_qk_inputs"]
         .as_bool()
         .unwrap_or(false);
-    if !matches!(target_bits, 5 | 12) && target_bits != u64::from(MILLI_ATTENTION_MASK_BITS) {
+    if !matches!(target_bits, 5 | 12 | 14) && target_bits != u64::from(MILLI_ATTENTION_MASK_BITS) {
         return Err("unrecognized mask layout in the reuse manifest".into());
     }
     let source = Path::new(
@@ -238,6 +241,12 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
     assert_eq!(prepare(&newest, &next, 10_000, 0.01)?, 12);
     assert_eq!(collect(&newest)?, 9215);
     assert!(newest.join("d128-s11-m27/result.json").is_file());
+    // Model a completed 14-bit source and check that collection reserves only its old masks.
+    fs::write(newest.join(MASK_BITS_FILE), "14\n")?;
+    let imported = newest.join("d128-s11-m27/result.json");
+    let mut record: Value = serde_json::from_reader(File::open(&imported)?)?;
+    record["mask_bits"] = json!(14);
+    fs::write(imported, serde_json::to_vec(&record)?)?;
     let tied = root.join("tied");
     fs::create_dir(&tied)?;
     fs::write(

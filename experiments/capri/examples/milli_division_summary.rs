@@ -9,11 +9,11 @@ const RESIDUAL_NORMS: u64 = 4 | 32 | 256;
 const QK_INPUT_FLIPS: u64 = 512 | 1024;
 const V_INPUT_FLIP: u64 = QK_INPUT_FLIPS | 1;
 const QK_PROJECTED_MODES: u64 = 24 | 4096;
-const SCORE_MODES: u64 = 2048 | 8192;
+const SCORE_MODES: u64 = 2048 | 8192 | 32768;
 const HELD_OUT: u64 = 4656;
 
 // Q/K inputs use bit 1 XOR bits 512+1024, while V input uses bit 1.
-const FACTORS: [(&str, &[u64]); 10] = [
+const FACTORS: [(&str, &[u64]); 11] = [
     ("output before depth gain", &[0, 2]),
     ("residual sum", &[0, 4]),
     ("skip", &[0, 32]),
@@ -23,7 +23,8 @@ const FACTORS: [(&str, &[u64]); 10] = [
     ("Q/K inputs", &[0, QK_INPUT_FLIPS]),
     ("V input", &[0, V_INPUT_FLIP]),
     ("projected Q/K", &[0, 24, 4096]),
-    ("scores", &[0, 2048, 8192]),
+    ("scores", &[0, 2048, 8192, 32768]),
+    ("disable residual depth gain", &[0, 16384]),
 ];
 
 #[derive(Clone, Copy)]
@@ -34,7 +35,7 @@ struct Run {
     cpu: bool,
 }
 
-fn read_run(dir: &Path, depth: u64, seed: u64, mask: u64) -> Result<Run> {
+fn read_run(dir: &Path, depth: u64, seed: u64, mask: u64, mask_bits: u64) -> Result<Run> {
     let path = dir.join(format!("d{depth}-s{seed}-m{mask}/result.json"));
     let result: Value = serde_json::from_reader(fs::File::open(&path)?)?;
     let number = |key| {
@@ -46,7 +47,7 @@ fn read_run(dir: &Path, depth: u64, seed: u64, mask: u64) -> Result<Run> {
         ("depth", depth),
         ("seed", seed),
         ("mask", mask),
-        ("mask_bits", 14),
+        ("mask_bits", mask_bits),
         ("held_out", HELD_OUT),
         ("budget", 1000),
     ] {
@@ -87,17 +88,28 @@ fn read_run(dir: &Path, depth: u64, seed: u64, mask: u64) -> Result<Run> {
 type Grid = BTreeMap<(u64, u64, u64), Run>;
 
 fn load_grid(dir: &Path) -> Result<Grid> {
+    let mask_bits = match fs::read_to_string(dir.join("mask-bits")) {
+        Ok(bits) => bits.trim().parse()?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 14,
+        Err(e) => return Err(e.into()),
+    };
+    if !matches!(mask_bits, 14 | 16) {
+        return Err(format!("unsupported tied-input grid width {mask_bits}").into());
+    }
     let mut grid = Grid::new();
     for depth in DEPTHS {
         for seed in SEEDS {
-            for mask in 0..1 << 14 {
+            for mask in 0..1 << mask_bits {
                 if !matches!(mask & QK_PROJECTED_MODES, 0 | 24 | 4096)
                     || !matches!(mask & QK_INPUT_FLIPS, 0 | QK_INPUT_FLIPS)
-                    || mask & SCORE_MODES == SCORE_MODES
+                    || (mask & SCORE_MODES).count_ones() > 1
                 {
                     continue;
                 }
-                grid.insert((depth, seed, mask), read_run(dir, depth, seed, mask)?);
+                grid.insert(
+                    (depth, seed, mask),
+                    read_run(dir, depth, seed, mask, mask_bits)?,
+                );
             }
         }
     }
@@ -201,7 +213,10 @@ fn compare(grid: &Grid, required_off: u64, required_on: u64) {
                     {
                         continue;
                     }
-                    let right = grid[&(depth, seed, partner)];
+                    // Historical grids omit the new residual gain and the double score norm.
+                    let Some(&right) = grid.get(&(depth, seed, partner)) else {
+                        continue;
+                    };
                     if right.cpu == left.cpu {
                         if left.cpu {
                             cpu.add(left, right);
@@ -273,15 +288,15 @@ fn main() -> Result<()> {
             .count();
         println!("First perfect by update {cutoff}: {count}");
     }
-    let mut ranking: Vec<_> = (0..1 << 14)
-        .filter_map(|mask| {
-            grid.get(&(32, 11, mask))?;
+    let mut ranking: Vec<_> = grid
+        .range((32, 11, 0)..=(32, 11, u64::MAX))
+        .map(|(&(_, _, mask), _)| {
             let runs = DEPTHS
                 .into_iter()
                 .flat_map(|d| SEEDS.map(|s| grid[&(d, s, mask)]));
             let perfect = runs.clone().filter(|r| r.first_perfect.is_some()).count();
             let peak = runs.map(|r| r.best).sum::<u64>();
-            Some((std::cmp::Reverse((perfect, peak)), mask))
+            (std::cmp::Reverse((perfect, peak)), mask)
         })
         .collect();
     ranking.sort_unstable();

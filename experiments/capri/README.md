@@ -216,10 +216,10 @@ position, scaled by `1 / sqrt(2 * layers)`.
 ### Attention normalization on division modulo 97
 
 Where does RMSNorm help when a separate attention write is added to the
-Capri-Norm FFN? The division grid crosses eight binary switches and two
-three-way choices for the Q/K and score norms.
+Capri-Norm FFN? The expanded division grid crosses nine binary switches, three
+projected Q/K modes and four score normalization orders.
 
-| Bit | RMSNorm location |
+| Bit | Effect in a division block |
 | --- | --- |
 | 1 | Default input RMSNorm for all three QKV projections |
 | 2 | On the output of the attention projection, before the depth gain |
@@ -233,6 +233,8 @@ three-way choices for the Q/K and score norms.
 | 2048 | Across visible-key scores, after SSMax scaling and before softmax |
 | 4096 | One RMS divisor for the concatenated Q and K projections of each token and head |
 | 8192 | Across visible-key scores before the learned SSMax scale and length multiplier |
+| 16384 | Set the attention and FFN residual write gains to 1 |
+| 32768 | Apply score RMSNorm before SSMax and again after SSMax, before softmax |
 
 The grid ties the Q and K input norms and switches V independently. For
 this part of the mask, 0 leaves all inputs raw, 1536 normalizes Q and K, 1537
@@ -246,7 +248,11 @@ In the before-scaling score mode, RMSNorm reads the dot products divided
 by the square root of the head width. SSMax then multiplies the result
 by the learned scale and the log of the visible prefix length. In the
 after-scaling mode, RMSNorm reads the fully scaled scores.
-The grid uses zero, 2048 or 8192 for the score norm.
+The grid encodes the score orders as 0, 2048, 8192 and 32768. The last
+mode uses epsilon `1e-5` at each normalization. For an individual run,
+setting both 2048 and 8192 also enables this order. Each grid layout has
+one canonical mask. Bit 16384 changes the usual `1 / sqrt(2 * layers)`
+multiplier to 1 for both writes.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.
@@ -272,14 +278,16 @@ initialization, every ten updates, and at the budget if needed. Stop on
 The run directory contains the curve and a JSON summary per case, with
 the best accuracy, first perfect step and stopping reason.
 
-Each depth and seed has 2,304 masks. From the repository root, run the
-entire 20,736-case grid in a fresh directory.
+The original 14-bit sweep had 2,304 masks per depth and seed. The expanded
+sweep trains all 6,144 masks for each of the nine depth/seed pairs, for
+55,296 runs. To train every case from initialization on one GPU stream,
+run this command from the repository root with a fresh output directory.
 
 ```bash
-bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-qk-score-modes 1000 0.01
+CORES=0 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-part2-fresh 1000 0.01 1
 ```
 
-Reuse a previous run with the same update budget and learning rate while
+For a separate reuse experiment, supply a previous run with the same update budget and learning rate while
 it is training or after it finishes. The original 72-case grid always
 normalized Q and K, so its masks 0–7 map to 24–31. In the later grids,
 every retained mask keeps its number. The reuse mode
@@ -375,8 +383,7 @@ with the central differences of a plain FP64 model of the same network.
 Planting a sign error in the frequency gradient or dropping a value-path
 term fails every mask.
 
-How fast is a core? We timed mask 14311, which turns on every norm the
-grid has, at depth 128. On one core, an update of 512 examples takes
+How fast is a core? We timed mask 14311 from the original grid at depth 128. On one core, an update of 512 examples takes
 0.156 s and a held-out score 0.33 s, or 1.9 s per ten updates and their
 score. The update's products come to 6.4 GFLOP, so the update runs at
 about 41 GFLOP/s. The product kernel alone reaches 76 GFLOP/s. That is
@@ -410,7 +417,7 @@ instrumented standard library, including a test of the queue on graph-engine
 cores and GPU threads together. On the code this section describes, all
 146 runs are clean, and the script takes under four minutes with 28 jobs.
 
-#### Results at 1,000 updates
+#### Original 14-bit results at 1,000 updates
 
 **TL;DR** — All 196 perfect runs left the attention skip, residual sum,
 and output after depth gain unnormalized. Among the layouts left, output

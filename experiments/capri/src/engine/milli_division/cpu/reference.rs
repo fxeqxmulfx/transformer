@@ -36,7 +36,7 @@ fn dot(x: &[f64], y: &[f64]) -> f64 {
 /// The mean loss of `batch` for `model`'s mask and depth at the parameters `values`, in its layout.
 pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
     let f = &model.flags;
-    let gain = 1.0 / (2.0 * model.depth as f64).sqrt();
+    let gain = f64::from(model.gain);
     let ssmax = std::f64::consts::LN_2 / WIDTH as f64;
     let root = (WIDTH as f64).sqrt();
     let table: Vec<Vector> = (0..VOCAB)
@@ -85,7 +85,8 @@ pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
             let k1 = rotate(&k1, &theta);
             let logits: [f64; 2] = match f.score {
                 None => [&k0, &k1].map(|k| dot(&q1, k) * scale * root * ssmax),
-                Some(before) => {
+                Some(order) => {
+                    let before = order.before_scale();
                     let query: Vector = if before {
                         q1.clone()
                     } else {
@@ -94,14 +95,20 @@ pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
                     let r = [&k0, &k1]
                         .map(|k| dot(&query, k) * if before { 1.0 / root } else { ssmax });
                     let normalized = rms(&r, 1e-5);
-                    [0, 1].map(|j| {
+                    let scaled = [0, 1].map(|j| {
                         normalized[j]
                             * if before {
                                 scale * ssmax * WIDTH as f64
                             } else {
                                 1.0
                             }
-                    })
+                    });
+                    if order == super::ScoreNormOrder::Both {
+                        let normalized = rms(&scaled, 1e-5);
+                        [normalized[0], normalized[1]]
+                    } else {
+                        scaled
+                    }
                 }
             };
             let m = logits[0].max(logits[1]);

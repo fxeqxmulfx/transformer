@@ -41,8 +41,43 @@ const MILLI_KEY_INPUT_FLIP: u16 = 1024;
 const MILLI_SCORE_NORM_AFTER: u16 = 2048;
 const MILLI_JOINT_QK_NORM: u16 = 4096;
 const MILLI_SCORE_NORM_BEFORE: u16 = 8192;
-const MILLI_ATTENTION_MASK_BITS: u8 = 14;
-const MILLI_ATTENTION_MASKS: u16 = 1 << MILLI_ATTENTION_MASK_BITS;
+const MILLI_NO_DEPTH_GAIN: u16 = 16384;
+const MILLI_SCORE_NORM_BOTH: u16 = 32768;
+const MILLI_SCORE_MODES: u16 =
+    MILLI_SCORE_NORM_BEFORE | MILLI_SCORE_NORM_AFTER | MILLI_SCORE_NORM_BOTH;
+const MILLI_ATTENTION_MASK_BITS: u8 = u16::BITS as u8;
+
+/// Discriminants are also the order codes in the generated CUDA kernels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum ScoreNormOrder {
+    After = 0,
+    Before = 1,
+    Both = 2,
+}
+
+impl ScoreNormOrder {
+    fn from_mask(mask: u16) -> Option<Self> {
+        match mask & MILLI_SCORE_MODES {
+            0 => None,
+            MILLI_SCORE_NORM_AFTER => Some(Self::After),
+            MILLI_SCORE_NORM_BEFORE => Some(Self::Before),
+            _ => Some(Self::Both),
+        }
+    }
+
+    fn before_scale(self) -> bool {
+        matches!(self, Self::Before | Self::Both)
+    }
+}
+
+fn milli_residual_gain(mask: u16, depth: usize) -> f32 {
+    if mask & MILLI_NO_DEPTH_GAIN != 0 {
+        1.0
+    } else {
+        (2.0 * depth as f32).sqrt().recip()
+    }
+}
 
 #[derive(Clone, Copy)]
 enum RotaryContext<'a, const D: usize = 2> {
@@ -489,21 +524,10 @@ impl Engine {
     }
 
     fn milli_attention_norms(shape: Shape, seed: u32, mask: u16) -> Result<Self> {
-        if mask >= MILLI_ATTENTION_MASKS {
-            return Err(format!(
-                "expected attention norm mask 0 through {}",
-                MILLI_ATTENTION_MASKS - 1
-            )
-            .into());
-        }
+        let score_order = ScoreNormOrder::from_mask(mask);
         let joint_qk = mask & MILLI_JOINT_QK_NORM != 0;
-        let score_before = mask & MILLI_SCORE_NORM_BEFORE != 0;
-        let score_after = mask & MILLI_SCORE_NORM_AFTER != 0;
         if joint_qk && mask & (MILLI_QUERY_NORM | MILLI_KEY_NORM) != 0 {
             return Err("joint Q/K RMSNorm and separate Q/K RMSNorm are alternative modes".into());
-        }
-        if score_before && score_after {
-            return Err("score RMSNorm can be enabled before or after SSMax scaling".into());
         }
         let qk_norm = [mask & MILLI_QUERY_NORM != 0, mask & MILLI_KEY_NORM != 0];
         let mut engine = Self::build(
@@ -547,10 +571,11 @@ impl Engine {
         if joint_qk {
             engine.attention.enable_joint_qk(&engine.cuda)?;
         }
-        if score_before || score_after {
+        engine.scale = milli_residual_gain(mask, shape.layers);
+        if let Some(order) = score_order {
             engine
                 .attention
-                .enable_score_norm(&engine.cuda, shape, score_before)?;
+                .enable_score_norm(&engine.cuda, shape, order)?;
         }
         Ok(engine)
     }
@@ -616,7 +641,7 @@ impl Engine {
             hidden: cuda.alloc(rows * shape.width)?,
             logit_gradient: cuda.alloc(logits)?,
             losses: cuda.alloc(rows)?,
-            scale: (2.0 * shape.layers as f32).sqrt().recip(),
+            scale: milli_residual_gain(0, shape.layers),
             cuda,
         })
     }
@@ -1591,8 +1616,9 @@ impl Engine {
             let skip_gradient = if self.attention_norms.skip {
                 // SAFETY: the input and both gradient buffers cover the active rows.
                 unsafe {
-                    self.norm
-                        .rms::<true, false, false, false>(warp, branch, x, midpoint, w as u32, inverse)?;
+                    self.norm.rms::<true, false, false, false>(
+                        warp, branch, x, midpoint, w as u32, inverse,
+                    )?;
                 }
                 branch
             } else {

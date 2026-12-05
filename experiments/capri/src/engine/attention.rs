@@ -7,7 +7,8 @@ use crate::{
 use kernite_cuda::{Buffer, Cuda, Grid};
 
 use super::{
-    Batch, F, P, Point, Position, Result, Shape, axial, grid, kernels, relative, ssmax, warps,
+    Batch, F, P, Point, Position, Result, ScoreNormOrder, Shape, axial, grid, kernels, relative,
+    ssmax, warps,
 };
 
 pub(super) struct HeadScales {
@@ -70,7 +71,7 @@ struct ScoreNorm {
     backward: ordinary_score_backward::kernels::Kernels,
     scores: F,
     inverse: F,
-    before_scale: bool,
+    order: ScoreNormOrder,
     scale_gradient: F,
     rows: kernels::device::Kernels,
 }
@@ -168,7 +169,7 @@ impl Attention {
         &mut self,
         cuda: &Cuda,
         shape: Shape,
-        before_scale: bool,
+        order: ScoreNormOrder,
     ) -> Result<()> {
         if self.masked.is_some() || self.relative_forward.is_some() {
             return Err(
@@ -179,8 +180,10 @@ impl Attention {
             forward: ordinary_score_forward::kernels::Kernels::load(cuda)?,
             backward: ordinary_score_backward::kernels::Kernels::load(cuda)?,
             scores: cuda.alloc(shape.attention_size())?,
-            inverse: cuda.alloc(shape.rows() * shape.heads)?,
-            before_scale,
+            inverse: cuda.alloc(
+                shape.rows() * shape.heads * if order == ScoreNormOrder::Both { 2 } else { 1 },
+            )?,
+            order,
             scale_gradient: cuda.alloc(shape.rows() * shape.heads)?,
             rows: kernels::device::Kernels::load(cuda)?,
         });
@@ -195,12 +198,19 @@ impl Attention {
     pub(super) fn score_norm_before_scale(&self) -> bool {
         self.score_norm
             .as_ref()
-            .is_some_and(|norm| norm.before_scale)
+            .is_some_and(|norm| norm.order.before_scale())
     }
 
     #[cfg(test)]
     pub(super) fn has_score_norm(&self) -> bool {
         self.score_norm.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn score_norm_on_both_sides(&self) -> bool {
+        self.score_norm
+            .as_ref()
+            .is_some_and(|norm| norm.order == ScoreNormOrder::Both)
     }
 
     fn norm_parts(&self) -> u32 {
@@ -367,7 +377,7 @@ impl Attention {
                             trace.probabilities.ptr(),
                             score_norm.scores.ptr(),
                             score_norm.inverse.ptr(),
-                            u32::from(before_scale),
+                            score_norm.order as u32,
                             scales,
                             self.logit_gain,
                             score_input,
@@ -469,7 +479,7 @@ impl Attention {
                             self.score_grad.ptr(),
                             score_norm.scores.ptr(),
                             score_norm.inverse.ptr(),
-                            u32::from(before_scale),
+                            score_norm.order as u32,
                             scales.values,
                             score_norm.scale_gradient.ptr(),
                             self.logit_gain,
@@ -527,8 +537,10 @@ impl Attention {
                         length,
                         total_heads as u32,
                     )?;
-                    if let Some(score_norm) =
-                        self.score_norm.as_ref().filter(|norm| norm.before_scale)
+                    if let Some(score_norm) = self
+                        .score_norm
+                        .as_ref()
+                        .filter(|norm| norm.order.before_scale())
                     {
                         score_norm.rows.position_backward(
                             grid(heads),

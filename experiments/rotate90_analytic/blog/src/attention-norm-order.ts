@@ -9,17 +9,17 @@ import initializationLaw from "../../../../src/Transformer/CapriInitialization/L
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
   title: "Normalization order and residual scaling matter — Part 2 (WIP)",
-  lead: "These results are provisional and will be refined as further experiments are completed. Which choices from the sweep of 20,736 Capri-Milli runs hold up after 10,000 updates?",
+  lead: "Does normalization help in the same places when the depth multiplier is switched off? The original 20,736 runs give us a comparison. The expanded sweep starts every layout from initialization.",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-05T07:22:38Z",
+  updatedAt: "2026-12-05T14:30:27Z",
   minutes: 17,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Work in progress (WIP).",
-        "Capri-Milli keeps Capri-Norm on the tied embedding rows, after ReLU, and after Down. For attention we choose mask 12290. It uses one RMS divisor for projected Q and K, RMSNorm on the score row before SSMax, and RMSNorm after the output projection. Both residual writes are normalized before the depth multiplier. The Q, K and V projections read the raw residual state.",
+        "The planned GPU sweep crosses both residual gains with all four score normalization orders. Each of its 6,144 layouts starts from initialization at three depths and three seeds. The results below come from the earlier experiments.",
+        "Capri-Milli keeps Capri-Norm on the tied embedding rows, after ReLU, and after Down. The earlier long-run comparison favored attention mask 12290. It uses one RMS divisor for projected Q and K, RMSNorm on the score row before SSMax, and RMSNorm after the output projection. Both residual writes are normalized before the depth multiplier. The Q, K and V projections read the raw residual state.",
         "Capri-Initialization gives each projection weight an independent centered Gaussian draw. Up and the four attention projections read the full model width d and use variance 1/d. Down reads H FFN channels and uses variance 1/H. The tied table uses 1/d from its row width. SSMax scales start at 1 and LeRoPE log-frequency offsets at 0.",
         "Each attention head has width d / head_count. The score RMSNorm in the tested layout receives the dot products divided by √(d / head_count). With up to 10,000 updates, 12290 solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine.",
       ],
@@ -27,7 +27,7 @@ export const attentionNormOrder: Article = {
     {
       title: "Follow one update through the graph",
       paragraphs: [
-        "The graph opens on mask 12290. Its results come from the original 1,000-update sweep. Follow the attention update and the skip as they meet at the residual addition.",
+        "The graph opens on mask 0 with all optional switches off. The accuracy figures come from the original 1,000-update sweep. Follow the attention update and the skip as they meet at the residual addition. Two switches extend the graph beyond that sweep. Bit 16384 sets the attention and FFN residual gains to 1. Bit 32768 normalizes the scores on both sides of SSMax. At depth 128, try the first switch and watch the residual multiplier change from 1/16 to 1.",
       ],
       capriMilliGraph: "division",
     },
@@ -250,7 +250,7 @@ export const attentionNormOrder: Article = {
       title: "What do we keep after the top five?",
       paragraphs: [
         "We fix bit 2 on as the fifth choice. Its mean peak gain is positive at all three depths, and the matched count of perfect runs rises from 34 to 63. With bit 2 on, the first three masks keep their places, 8219 moves to fourth, and 8194 enters in fifth.",
-        "This leaves 48 masks, or 432 runs. The remaining settings act on Q and K before or after their projections, and at three points in the value path. The working layout uses raw inputs to Q, K and V and a shared divisor for projected Q and K. We can test the V input and the shared divisor separately by changing one site at a time.",
+        "This leaves 48 masks, or 432 runs. The remaining settings act on Q and K before or after their projections, and at three points in the value path. Mask 12290 uses raw inputs to Q, K and V and a shared divisor for projected Q and K. We can test the V input and the shared divisor separately by changing one site at a time.",
       ],
     },
     {
@@ -266,7 +266,7 @@ export const attentionNormOrder: Article = {
       paragraphs: [
         "Take two input rows (2, 0) and (0, 1). For this example, let the V projection copy its input and give both tokens attention weight ½. Their raw weighted sum is (1, ½). What changes if we normalize each input first?",
         "With epsilon set to zero, the inputs become (√2, 0) and (0, √2), so the weighted sum becomes (√2/2, √2/2). Normalizing each token separately erases the factor of two between the input rows in this example. The sum changes direction, and a later RMSNorm can change its length but cannot restore that direction.",
-        "The effect on training varies with the pair. At depth 64 on seed 23, mask 13827 with V input RMSNorm reaches 100% at step 790, and 12290 peaks at 779 correct answers. Both runs use CPU. The longer comparison pools all nine pairs to choose the working setting.",
+        "The effect on training varies with the pair. At depth 64 on seed 23, mask 13827 with V input RMSNorm reaches 100% at step 790, and 12290 peaks at 779 correct answers. Both runs use CPU. The longer comparison pools all nine pairs to compare the two settings.",
       ],
     },
     {
@@ -283,7 +283,7 @@ export const attentionNormOrder: Article = {
         "Suppose the weighted sum is (1, 1) and the output projection doubles its first coordinate. At depth 128 the multiplier is 1/16. Before reading on, try placing RMSNorm on either side of the output projection. What RMS reaches the residual addition?",
         "Set epsilon to zero for this calculation. The weighted sum has RMS 1, so a norm before projection leaves it at (1, 1). The projection turns it into (2, 1), with RMS √(5/2), so the scaled write reaches the addition with RMS about 0.099. With the norm after projection, the multiplier acts on a vector of RMS 1 and the addition receives RMS 1/16, or 0.0625. This is the scale that the depth multiplier sets in mask 12290.",
         "In the 1,000-update grid, putting RMSNorm after the output projection gives a mean peak of 50.96% for mask 12290. Moving it before the projection gives 31.11% for mask 12416. At depth 64 on seed 23, both runs use CPU and the norm before the projection gives 26.78% against 16.73% after it.",
-        "Keeping both norms gives three perfect runs and a mean peak of 47.16%. Keeping the norm after the projection alone gives two perfect runs and a higher mean peak. We keep the output norm in the working layout and leave the weighted sum raw.",
+        "Keeping both norms gives three perfect runs and a mean peak of 47.16%. Keeping the norm after the projection alone gives two perfect runs and a higher mean peak. Mask 12290 keeps the output norm and leaves the weighted sum raw.",
       ],
     },
     {
@@ -296,14 +296,14 @@ export const attentionNormOrder: Article = {
         caption: "Two changes to mask 12290, each tested on nine matched pairs. Both cutoffs use the same learning curves.",
         headings: ["Mask", "Change to 12290", "Perfect by 1,000", "Perfect by 10,000", "Mean peak by 10,000"],
         rows: [
-          ["12290", "Working layout", "3/9", "6/9", "86.80%"],
+          ["12290", "Earlier comparison baseline", "3/9", "6/9", "86.80%"],
           ["13827", "V input RMSNorm", "2/9", "5/9", "75.25%"],
           ["8218", "Separate Q/K divisors", "0/9", "3/9", "52.32%"],
         ],
       },
       closingParagraphs: [
         "The extra updates yield three more perfect runs for each mask. With separate Q/K divisors, the three that reach 100% all get there later than their shared-divisor partners. In the other six pairs, the shared divisor reaches a higher peak.",
-        "For the V input, try depth 128. On seed 11, normalizing V before its projection reaches 100%, and the raw input peaks at 64.52%. On seed 23, the raw input gets 4,655 of 4,656 answers and the normalized input peaks at 24.72%. The mean peak across all nine pairs favors the raw input, which leaves 12290 as our working choice for the next comparisons.",
+        "For the V input, try depth 128. On seed 11, normalizing V before its projection reaches 100%, and the raw input peaks at 64.52%. On seed 23, the raw input gets 4,655 of 4,656 answers and the normalized input peaks at 24.72%. Mean peak across these nine pairs favors the raw input. The expanded sweep tests both V input settings with each residual gain and score normalization order.",
       ],
       sources: [
         { label: "Paired 10,000-update protocols and per-depth results", href: protocol },

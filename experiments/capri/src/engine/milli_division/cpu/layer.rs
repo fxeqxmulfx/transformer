@@ -3,12 +3,12 @@
 //! tokens, LeRoPE and SSMax. Lanes 0..16 hold the first token of each example and 16..32 its second, so the second
 //! token's keys are lane `e` and lane `16 + e`.
 
-use super::Flags;
 use super::kernels::{Product, product, transpose};
 use super::ops::{
     HALF, LANES, Lanes, NO_NORM, Norm, Plane, ZERO, axpy, exp, relu_rms, relu_rms_back, rms,
     rms_back, rms_back_scaled, scale,
 };
+use super::{Flags, ScoreNormOrder};
 use std::ops::Range;
 
 /// The epsilon of the residual RMS norms, and that of the per-head Q, K and V norms.
@@ -106,7 +106,7 @@ pub(super) struct Scratch {
     qs: [[f32; HALF]; 32],
     p: [[f32; HALF]; 2],
     score: [[f32; HALF]; 2],
-    score_sq: [f32; HALF],
+    post_score_inv: [f32; HALF],
     score_inv: [f32; HALF],
     out: Plane,
     out_norm: Norm,
@@ -151,7 +151,7 @@ impl Scratch {
             qs: [[0.0; HALF]; 32],
             p: [[0.0; HALF]; 2],
             score: [[0.0; HALF]; 2],
-            score_sq: [1.0; HALF],
+            post_score_inv: [1.0; HALF],
             score_inv: [1.0; HALF],
             out: ZERO,
             out_norm: NO_NORM,
@@ -310,7 +310,7 @@ pub(super) fn forward(
         if nk { &s.att[32..64] } else { &s.qkv[32..64] },
         r,
     );
-    let query_scale = if f.score == Some(true) {
+    let query_scale = if f.score.is_some_and(ScoreNormOrder::before_scale) {
         1.0
     } else {
         w.scale * root_d()
@@ -399,8 +399,8 @@ fn scores(f: &Flags, w: &Weights, s: &mut Scratch) {
                 l1[e] = d1[e] * GAIN;
             }
         }
-        Some(before) => {
-            let (gain, scale) = if before {
+        Some(order) => {
+            let (gain, scale) = if order.before_scale() {
                 (1.0 / root_d(), w.scale * GAIN * 32.0)
             } else {
                 (GAIN, 1.0)
@@ -409,12 +409,19 @@ fn scores(f: &Flags, w: &Weights, s: &mut Scratch) {
                 let (r0, r1) = (d0[e] * gain, d1[e] * gain);
                 let sq = r1.mul_add(r1, r0 * r0) / 2.0 + 1e-5;
                 let inv = 1.0 / sq.sqrt();
-                s.score_sq[e] = sq;
                 s.score_inv[e] = inv;
                 s.score[0][e] = r0 * inv;
                 s.score[1][e] = r1 * inv;
                 l0[e] = s.score[0][e] * scale;
                 l1[e] = s.score[1][e] * scale;
+                if order == ScoreNormOrder::Both {
+                    let post_inv = (l1[e].mul_add(l1[e], l0[e] * l0[e]) * 0.5 + EPS)
+                        .sqrt()
+                        .recip();
+                    s.post_score_inv[e] = post_inv;
+                    l0[e] *= post_inv;
+                    l1[e] *= post_inv;
+                }
             }
         }
     }
@@ -562,10 +569,20 @@ fn attention_back(f: &Flags, w: &Weights, r: &Rope, s: &mut Scratch, dw: &mut Gr
                 ds0[e] = g0 * GAIN;
                 ds1[e] = g1 * GAIN;
             }
-            Some(before) => {
+            Some(order) => {
+                let before = order.before_scale();
                 let (n0, n1) = (s.score[0][e], s.score[1][e]);
-                let projection = g0.mul_add(n0, g1 * n1);
                 let factor = GAIN * 32.0;
+                let (g0, g1) = if order == ScoreNormOrder::Both {
+                    let inv = s.post_score_inv[e];
+                    let scale = w.scale * factor;
+                    let (z0, z1) = (n0 * scale * inv, n1 * scale * inv);
+                    let mean = g0.mul_add(z0, g1 * z1) * 0.5;
+                    ((g0 - z0 * mean) * inv, (g1 - z1 * mean) * inv)
+                } else {
+                    (g0, g1)
+                };
+                let projection = g0.mul_add(n0, g1 * n1);
                 let gain = if before {
                     w.scale * factor / root_d()
                 } else {
@@ -581,7 +598,7 @@ fn attention_back(f: &Flags, w: &Weights, r: &Rope, s: &mut Scratch, dw: &mut Gr
         }
     }
     // The score query's and the keys' gradients, in the rotated frame; `t2` holds Q's, `t3` K's.
-    let before = f.score == Some(true);
+    let before = f.score.is_some_and(ScoreNormOrder::before_scale);
     let query_scale = if before { 1.0 } else { w.scale * root_d() };
     // Sums over the features go lane by lane, which the compiler vectorizes, and over the lanes at the end.
     let mut scale_gradient = [0.0f32; HALF];

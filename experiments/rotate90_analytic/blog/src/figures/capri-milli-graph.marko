@@ -1,6 +1,6 @@
 server import { initialDivisionResults } from "./division-snapshot.server.ts"
 import { loadDivisionResults } from "../browser.ts"
-import type { DivisionAttentionMode, DivisionAttentionNormBit } from "../core.ts";
+import { divisionScoreModes, type DivisionAttentionMode, type DivisionAttentionBit } from "../core.ts";
 import { heldOutCount, reportedSeeds, sweepDepths } from "../mask-settings.ts";
 import { send } from "../browser.ts";
 import { type Stage, attention, divisionHyperparameters, format, formatAccuracy, type DivisionGraphState } from "./capri-milli-graph.ts"
@@ -63,9 +63,9 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
 
 <define/BlockGraph|{ division }: { division?: DivisionGraphState }|>
   <const/mask=(division?.mask ?? 0)/>
-  <define/norm|{ bit, site, enabled = Boolean(mask & bit), displayBit = bit }: { bit: DivisionAttentionNormBit; site: string; enabled?: boolean; displayBit?: number }|>
+  <define/norm|{ bit, site, enabled = Boolean(mask & bit), displayBit = bit }: { bit: DivisionAttentionBit; site: string; enabled?: boolean; displayBit?: number }|>
     <if=division>
-      <NormSwitch bit=displayBit site=site enabled=enabled onClick=(() => send({ type: "toggle-division-attention-norm", bit }))/>
+      <NormSwitch bit=displayBit site=site enabled=enabled onClick=(() => send({ type: "toggle-division-attention-bit", bit }))/>
     </if>
   </define>
   <define/mode|{ setting, label, site }: { setting: DivisionAttentionMode; label: string; site?: string }|>
@@ -104,8 +104,9 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
               <NormOptions label="Score normalization order">
                 <${mode} setting=({ site: "scores", choice: 8192 }) label="RMSNorm → SSMax"/>
                 <${mode} setting=({ site: "scores", choice: 2048 }) label="SSMax → RMSNorm"/>
+                <${mode} setting=({ site: "scores", choice: 32768 }) label="RMSNorm → SSMax → RMSNorm"/>
               </NormOptions>
-              <if=((mask & (8192 | 2048)) === 0)>
+              <if=((mask & divisionScoreModes) === 0)>
                 <div class="milli-node">
                   <strong>SSMax scaling</strong>
                 </div>
@@ -145,7 +146,7 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
           </div>
           <${norm} bit=(2) site="Before depth gain"/>
           <div class="milli-node">
-            <strong>Multiply by γ</strong>
+            <strong>${mask & 16384 ? "Unit gain (γ = 1)" : "Multiply by γ"}</strong>
           </div>
           <${norm} bit=(256) site="After depth gain"/>
         </div>
@@ -204,7 +205,7 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
         <i>z</i>
          =
         <i>y</i>
-         + γ × FFN output
+         ${mask & 16384 ? "+ FFN output" : "+ γ × FFN output"}
       </small>
     </div>
   </section>
@@ -256,7 +257,7 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
                   </small>
                 </if>
                 <else>
-                  <small>Result unavailable</small>
+                  <small>${mask & (16384 | 32768) ? "Outside the original sweep" : "Result unavailable"}</small>
                 </else>
               </li>
             </for>
@@ -276,8 +277,9 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
             ["Tied logits at b", "Predict the quotient"],
           ])/>
       </div>
+      <NormSwitch bit=(16384) label="Disable depth scaling" site="Attention and FFN residual writes" enabled=(Boolean(mask & 16384)) onClick=(() => send({ type: "toggle-division-attention-bit", bit: 16384 }))/>
+      <p class="milli-note">Both residual writes use γ = ${mask & 16384 ? "1" : `1/√(2 × ${depth})`}.</p>
       <BlockGraph division=division/>
-      <p class="milli-note">Each update uses the depth gain γ = 1/√(2 × ${depth}) before any post-gain norm.</p>
     </figure>
   </div>
 </define>

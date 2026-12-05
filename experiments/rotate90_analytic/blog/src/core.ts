@@ -25,11 +25,11 @@ const comparisonValues = {
 
 export type ResidualComparisonKind = keyof typeof comparisonValues;
 export type AttentionNormDepth = "all" | SweepDepth;
-export type DivisionAttentionNormBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537;
+export type DivisionAttentionBit = 2 | 4 | 32 | 64 | 128 | 256 | 1536 | 1537 | 16384;
 export type DivisionAttentionMode =
   | { site: "projected-qk"; choice: 0 | 24 | 4096 }
-  | { site: "scores"; choice: 0 | 2048 | 8192 };
-const divisionScoreModes = 2048 | 8192;
+  | { site: "scores"; choice: 0 | 2048 | 8192 | 32768 };
+export const divisionScoreModes = 2048 | 8192 | 32768;
 type DivisionRun = readonly [bestCorrect: number, firstPerfect: number | null, cpu: boolean];
 export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Readonly<Record<number, DivisionRun>>>>>>;
 type DepthComparison = "scale" | "beforeScale";
@@ -56,7 +56,7 @@ export type Message =
   | { type: "set-division"; operands: Partial<State["division"]> }
   | { type: "set-division-trace-column"; column: number }
   | { type: "set-attention-norm-depth"; depth: AttentionNormDepth }
-  | { type: "toggle-division-attention-norm"; bit: DivisionAttentionNormBit }
+  | { type: "toggle-division-attention-bit"; bit: DivisionAttentionBit }
   | ({ type: "set-division-attention-mode" } & DivisionAttentionMode)
   | { type: "set-division-attention-depth"; depth: SweepDepth }
   | { type: "load-division-results"; results: DivisionResults | null }
@@ -72,7 +72,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
   attentionNormDepth: "all",
-  divisionAttention: { mask: 12290, depth: 64 },
+  divisionAttention: { mask: 0, depth: 64 },
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
@@ -138,7 +138,7 @@ export function transition(state: State, message: Message): State {
       return { ...state, divisionTraceColumn: message.column };
     case "set-attention-norm-depth":
       return { ...state, attentionNormDepth: message.depth };
-    case "toggle-division-attention-norm": {
+    case "toggle-division-attention-bit": {
       const division = state.divisionAttention;
       return { ...state, divisionAttention: { ...division, mask: division.mask ^ message.bit } };
     }

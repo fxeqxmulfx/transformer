@@ -19,9 +19,9 @@ mod tests;
 
 use super::{Case, Device, Example, MODULUS};
 use crate::engine::{
-    MILLI_ATTENTION_MASKS, MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM,
-    MILLI_QUERY_INPUT_FLIP, MILLI_QUERY_NORM, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
-    Parameters, Position, Result, Shape, adamw_corrections,
+    MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM, MILLI_QUERY_INPUT_FLIP,
+    MILLI_QUERY_NORM, Parameters, Position, Result, ScoreNormOrder, Shape, adamw_corrections,
+    milli_residual_gain,
 };
 use crate::training::DECAY;
 use kernels::{Product, product, transpose};
@@ -56,28 +56,16 @@ pub(super) struct Flags {
     pub context: bool,
     pub scaled: bool,
     pub joint: bool,
-    /// The score norm, before the SSMax scale (`true`) or after it.
-    pub score: Option<bool>,
+    pub score: Option<ScoreNormOrder>,
 }
 
 impl Flags {
     /// The sites of `mask`, which `Engine::milli_attention_norms` accepts.
     pub fn new(mask: u16) -> Result<Flags> {
-        if mask >= MILLI_ATTENTION_MASKS {
-            return Err(format!(
-                "expected attention norm mask 0 through {}",
-                MILLI_ATTENTION_MASKS - 1
-            )
-            .into());
-        }
         let bit = |b: u16| mask & b != 0;
         let joint = bit(MILLI_JOINT_QK_NORM);
-        let (before, after) = (bit(MILLI_SCORE_NORM_BEFORE), bit(MILLI_SCORE_NORM_AFTER));
         if joint && bit(MILLI_QUERY_NORM | MILLI_KEY_NORM) {
             return Err("joint Q/K RMSNorm and separate Q/K RMSNorm are alternative modes".into());
-        }
-        if before && after {
-            return Err("score RMSNorm can be enabled before or after SSMax scaling".into());
         }
         let parts = if bit(1) { 7 } else { 0 }
             ^ u32::from(bit(MILLI_QUERY_INPUT_FLIP))
@@ -94,7 +82,7 @@ impl Flags {
             context: bit(128),
             scaled: bit(256),
             joint,
-            score: (before || after).then_some(before),
+            score: ScoreNormOrder::from_mask(mask),
         })
     }
 }
@@ -141,7 +129,7 @@ pub(super) struct Model {
     flags: Flags,
     runs: Vec<Run>,
     depth: usize,
-    /// `1 / sqrt(2 depth)`, the gain of each residual write.
+    /// The gain shared by the attention and FFN residual writes.
     gain: f32,
     /// The GPU's layout of the parameters, but each matrix as its output rows of 32 inputs: the token table, the
     /// frequencies from `alpha`, the blocks from `blocks`, the SSMax scales from `scales`.
@@ -226,7 +214,7 @@ impl Model {
             runs: layer::runs(&flags),
             flags,
             depth,
-            gain: (2.0 * depth as f32).sqrt().recip(),
+            gain: milli_residual_gain(mask, depth),
             values,
             gradient: vec![0.0; count],
             first: vec![0.0; count],

@@ -197,7 +197,7 @@ fn reference_with_geometry<const D: usize>(
     let d = c.head_width();
     let bands = d / 2;
     let alpha = engine.parameters.alpha;
-    let scale = (2.0 * c.layers as f64).sqrt().recip();
+    let scale = f64::from(engine.scale);
     let milli = engine.milli.is_some();
     let table: Vec<_> = weights[..c.vocab * width]
         .chunks_exact(width)
@@ -357,6 +357,9 @@ fn reference_with_geometry<const D: usize>(
                     if before_scale {
                         scores.iter_mut().for_each(|score| *score *= scale);
                     }
+                    if engine.attention.score_norm_on_both_sides() {
+                        rms(&mut scores, 1e-5);
+                    }
                     let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let masses: Vec<_> = scores.iter().map(|value| (value - max).exp()).collect();
                     let total = masses.iter().sum::<f64>();
@@ -465,6 +468,8 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 4096 | 2048,
                 8192,
                 8192 | 24,
+                32768,
+                32768 | 16384 | 4096 | 2,
                 8192 | 4096 | 64,
                 (4095 ^ 24 ^ 2048) | 4096 | 8192,
             ])
@@ -514,8 +519,26 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 bits & 256 != 0
             );
             assert_eq!(engine.attention.has_joint_qk(), bits & 4096 != 0);
-            assert_eq!(engine.attention.has_score_norm(), bits & (2048 | 8192) != 0);
-            assert_eq!(engine.attention.score_norm_before_scale(), bits & 8192 != 0);
+            assert_eq!(
+                engine.attention.has_score_norm(),
+                bits & (2048 | 8192 | 32768) != 0
+            );
+            assert_eq!(
+                engine.attention.score_norm_before_scale(),
+                bits & (8192 | 32768) != 0
+            );
+            assert_eq!(
+                engine.attention.score_norm_on_both_sides(),
+                bits & 32768 != 0
+            );
+            assert_eq!(
+                engine.scale,
+                if bits & 16384 != 0 {
+                    1.0
+                } else {
+                    (2.0 * shape.layers as f32).sqrt().recip()
+                }
+            );
         }
         let mut weights = engine.weights()?;
         if norms.is_some() {
@@ -523,6 +546,12 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 &weights,
                 shared_initialization.get_or_insert_with(|| weights.clone())
             );
+        }
+        if matches!(norms, Some(32768)) {
+            for block in &engine.blocks {
+                weights[block.score_scales] = -0.005;
+            }
+            engine.parameters.values.write(&weights)?;
         }
         if norms == Some(8192 | 4096 | 64) {
             for block in &engine.blocks {

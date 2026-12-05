@@ -70,15 +70,15 @@ describe("normalization graph", () => {
 });
 
 describe("article figures", () => {
-  it("starts on the working mask and lets every normalization switch change it", () => {
+  it("starts with the optional sites off and lets every switch change the mask", () => {
     const initial = initialState(attentionNorm);
-    expect(initial.divisionAttention).toEqual({ depth: 64, mask: 12290 });
-    for (const bit of [2, 4, 32, 64, 128, 256, 1536, 1537] as const) {
-      const toggled = transition(initial, { type: "toggle-division-attention-norm", bit });
-      expect(toggled.divisionAttention.mask).toBe(12290 ^ bit);
+    expect(initial.divisionAttention).toEqual({ depth: 64, mask: 0 });
+    for (const bit of [2, 4, 32, 64, 128, 256, 1536, 1537, 16384] as const) {
+      const toggled = transition(initial, { type: "toggle-division-attention-bit", bit });
+      expect(toggled.divisionAttention.mask).toBe(bit);
     }
     const after = transition(initial, { type: "set-division-attention-mode", site: "scores", choice: 2048 });
-    expect(after.divisionAttention.mask).toBe(4096 | 2048 | 2);
+    expect(after.divisionAttention.mask).toBe(2048);
     expect(after.attentionNormDepth).toBe("all");
     const journal = transition(after, { type: "show-journal" });
     expect(transition(journal, { type: "location-changed", hash: attentionNorm }).divisionAttention).toEqual(initial.divisionAttention);
@@ -86,16 +86,18 @@ describe("article figures", () => {
 
   it("chooses exclusive projected Q/K and score modes and keeps input switches independent", () => {
     const initial = initialState(attentionNorm);
-    const valueInput = transition(initial, { type: "toggle-division-attention-norm", bit: 1537 });
+    const valueInput = transition(initial, { type: "toggle-division-attention-bit", bit: 1537 });
     expect(valueInput.divisionAttention.mask & 1537).toBe(1537);
-    const queryInput = transition(valueInput, { type: "toggle-division-attention-norm", bit: 1536 });
+    const queryInput = transition(valueInput, { type: "toggle-division-attention-bit", bit: 1536 });
     expect(queryInput.divisionAttention.mask & 1537).toBe(1);
     const separated = transition(queryInput, { type: "set-division-attention-mode", site: "projected-qk", choice: 24 });
     expect(separated.divisionAttention.mask & (24 | 4096)).toBe(24);
     const after = transition(separated, { type: "set-division-attention-mode", site: "scores", choice: 2048 });
     expect(after.divisionAttention.mask & (2048 | 8192)).toBe(2048);
-    const raw = transition(after, { type: "set-division-attention-mode", site: "scores", choice: 0 });
-    expect(raw.divisionAttention.mask & (2048 | 8192)).toBe(0);
+    const both = transition(after, { type: "set-division-attention-mode", site: "scores", choice: 32768 });
+    expect(both.divisionAttention.mask & (2048 | 8192 | 32768)).toBe(32768);
+    const raw = transition(both, { type: "set-division-attention-mode", site: "scores", choice: 0 });
+    expect(raw.divisionAttention.mask & (2048 | 8192 | 32768)).toBe(0);
     expect(raw.divisionAttention.mask & (24 | 4096)).toBe(24);
   });
 

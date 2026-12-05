@@ -52,14 +52,15 @@ fn score_norm_forward(source: &str) -> String {
     let source = replace(
         source,
         "        prob: *mut f32,",
-        "        prob: *mut f32,\n        normalized_scores: *mut f32,\n        score_inverse: *mut f32,\n        before_scale: u32,\n        scales: *const f32,\n        logit_gain: f32,",
+        "        prob: *mut f32,\n        normalized_scores: *mut f32,\n        score_inverse: *mut f32,\n        score_order: u32,\n        scales: *const f32,\n        logit_gain: f32,",
     );
     let source = replace(
         &source,
         "        label(scores);",
         r#"        let (energy, inverse, scale, lowest): (f32, f32, f32, f32);
-        let pre: pred;
-        setp.ne.u32(pre, before_scale, 0);
+        let (pre, both): (pred, pred);
+        setp.ne.u32(pre, score_order, 0);
+        setp.eq.u32(both, score_order, 2);
         mov.f32(energy, 0.0);
         mov.f32(scale, 1.0);
         mov.f32(lowest, f32::INFINITY);
@@ -102,6 +103,36 @@ fn score_norm_forward(source: &str) -> String {
         if lead {
             store(score_inverse, id, inverse);
         }
+        let post_inverse: f32;
+        mov.f32(post_inverse, 1.0);
+        let skip_post: pred;
+        not.pred(skip_post, both);
+        if skip_post {
+            bra(post_done);
+        }
+        // RMSNorm again on the scaled, normalized visible scores.
+        mov.f32(energy, 0.0);
+        mov.u32(key, 0);
+        label(post_energy);
+        add.u32(at, scorebase, key);
+        load(p, prob, at);
+        mul.rn.f32(p, p, inverse);
+        mul.rn.f32(p, p, scale);
+        fma.rn.f32(energy, p, p, energy);
+        add.u32(key, key, 1);
+        setp.le.u32(more, key, t);
+        if more {
+            bra(post_energy);
+        }
+        div.rn.f32(energy, energy, v);
+        add.rn.f32(energy, energy, 0.00001);
+        rsqrt.approx.f32(post_inverse, energy);
+        mul.rn.f32(max, max, post_inverse);
+        if lead {
+            add.u32(at, head_count, id);
+            store(score_inverse, at, post_inverse);
+        }
+        label(post_done);
         mov.f32(total, 0.0);"#,
     );
     let source = replace(
@@ -113,6 +144,9 @@ fn score_norm_forward(source: &str) -> String {
         mul.rn.f32(p, p, inverse);
         if pre {
             mul.rn.f32(p, p, scale);
+        }
+        if both {
+            mul.rn.f32(p, p, post_inverse);
         }"#,
     );
     replace(
@@ -127,6 +161,9 @@ fn score_norm_forward(source: &str) -> String {
         }
         if pre {
             mul.rn.f32(p, p, scale);
+        }
+        if both {
+            mul.rn.f32(p, p, post_inverse);
         }"#,
     )
 }
@@ -135,7 +172,7 @@ fn score_norm_backward(source: &str) -> String {
     let source = replace(
         source,
         "        ds: *mut f32,",
-        "        ds: *mut f32,\n        normalized_scores: *const f32,\n        score_inverse: *const f32,\n        before_scale: u32,\n        scales: *const f32,\n        scale_gradient: *mut f32,\n        logit_gain: f32,",
+        "        ds: *mut f32,\n        normalized_scores: *const f32,\n        score_inverse: *const f32,\n        score_order: u32,\n        scales: *const f32,\n        scale_gradient: *mut f32,\n        logit_gain: f32,",
     );
     // After the softmax adjoint, RMSNorm's adjoint subtracts the mean
     // projection onto the normalized scores and multiplies by inverse RMS.
@@ -143,8 +180,9 @@ fn score_norm_backward(source: &str) -> String {
         &source,
         "        // Two passes avoid rounding the intermediate dP dot products to FP32.\n        for pass in 0..2 {",
         r#"        let (projection, norm_score, inverse, visible, scale_factor): (f32, f32, f32, f32, f32);
-        let pre: pred;
-        setp.ne.u32(pre, before_scale, 0);
+        let (pre, both): (pred, pred);
+        setp.ne.u32(pre, score_order, 0);
+        setp.eq.u32(both, score_order, 2);
         mov.f32(scale_factor, 0.0);
         if pre {
             mul.rn.f32(scale_factor, gain, D as f32);
@@ -154,6 +192,22 @@ fn score_norm_backward(source: &str) -> String {
             mul.rn.f32(gain, learned, scale_factor);
             sqrt.rn.f32(learned, D as f32);
             div.rn.f32(gain, gain, learned);
+        }
+        let (scaled_unit, post_inverse, radial): (f32, f32, f32);
+        mov.f32(scaled_unit, 0.0);
+        mov.f32(post_inverse, 1.0);
+        mov.f32(radial, 1.0);
+        if both {
+            // If n is the first normalized row, the second norm outputs scaled_unit * n.
+            // Its scale derivative along n is epsilon * post_inverse^3, including at scale zero.
+            add.u32(at, head_count, id);
+            load(post_inverse, score_inverse, at);
+            load(scaled_unit, scales, h);
+            mul.rn.f32(scaled_unit, scaled_unit, scale_factor);
+            mul.rn.f32(scaled_unit, scaled_unit, post_inverse);
+            mul.rn.f32(radial, 0.00001, post_inverse);
+            mul.rn.f32(radial, radial, post_inverse);
+            mul.rn.f32(radial, radial, post_inverse);
         }
         mov.f32(projection, 0.0);
         load(inverse, score_inverse, id);
@@ -170,6 +224,15 @@ fn score_norm_backward(source: &str) -> String {
                 } else {
                 div.rn.f32(z, projection, visible);
                 mul.rn.f32(z, z, norm_score);
+                if both {
+                    // Apply the outer RMS adjoint, then its projection along n for the inner adjoint.
+                    let post_component: f32;
+                    mul.rn.f32(post_component, z, scaled_unit);
+                    mul.rn.f32(post_component, post_component, scaled_unit);
+                    sub.rn.f32(s, s, post_component);
+                    mul.rn.f32(s, s, post_inverse);
+                    mul.rn.f32(z, z, radial);
+                }
                 sub.rn.f32(s, s, z);
                 mul.rn.f32(s, s, inverse);
                 mul.rn.f32(dsval, s, gain);"#,
@@ -188,8 +251,11 @@ fn score_norm_backward(source: &str) -> String {
         let lead: pred;
         setp.eq.u32(lead, lane, 0);
         and.pred(lead, lead, pre);
+        mul.rn.f32(z, projection, scale_factor);
+        if both {
+            mul.rn.f32(z, z, radial);
+        }
         if lead {
-            mul.rn.f32(z, projection, scale_factor);
             store(scale_gradient, id, z);
         }"#,
     )
