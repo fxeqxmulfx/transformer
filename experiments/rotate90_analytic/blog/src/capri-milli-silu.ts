@@ -7,7 +7,7 @@ export const capriMilliSilu: Article = {
   lead: "SiLU lets a negative input carry a signal. Does that help Capri-Milli learn modular division?",
   topic: "experiments",
   createdAt: "2026-12-04T19:07:06Z",
-  updatedAt: "2026-12-05T07:22:38Z",
+  updatedAt: "2026-12-05T21:27:07Z",
   minutes: 3,
   sections: [
     {
@@ -31,7 +31,8 @@ export const capriMilliSilu: Article = {
     {
       title: "Does the extra gradient help with division?",
       paragraphs: [
-        "We reran division modulo 97 with 32 blocks of width 32, one head, one pass and attention mask 12290. Both arms use the division runner's score convention, dividing by the square root of the head width before score RMSNorm with epsilon 10⁻⁵. Within each seed, the runs shared the initial weights, data split and minibatch order. The CUDA AdamW schedule warmed up over ten updates to 0.01 and held that rate.",
+        "We reran division modulo 97 with 32 blocks of width 32, one head, one pass and attention mask 12290. Within each seed, the FP32 runs shared the initial weights, data split and minibatch order. AdamW used ε = 10⁻⁸ and warmed up over ten updates to a constant learning rate of 0.01.",
+        "The division runner divided the dot products by √head_width, applied score RMSNorm with ε = 10⁻⁵, then multiplied by s × ln(n + 1). Here s is the learned head gain and n is the zero-based query row. In the current Milli v1 specification, raw dot products go through score RMSNorm with ε = 10⁻⁸ and the multiplier is s × ln(n + e), with e ≈ 2.71828. Both activation arms in this comparison used the runner’s convention.",
         "All runs used an RTX 5070 Ti. We scored the 4,656 held-out examples every ten updates. A run stopped at its first perfect checkpoint or at 1,000 updates. The table gives the best scored checkpoint for each run.",
       ],
       table: {

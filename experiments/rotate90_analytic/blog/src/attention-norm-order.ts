@@ -12,7 +12,7 @@ export const attentionNormOrder: Article = {
   lead: "Does normalization help in the same places when the attention write uses a multiplier of 1? The original 20,736 runs give us a comparison. The expanded sweep starts every layout from initialization.",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
-  updatedAt: "2026-12-05T14:30:27Z",
+  updatedAt: "2026-12-05T21:27:07Z",
   minutes: 17,
   sections: [
     {
@@ -140,8 +140,9 @@ export const attentionNormOrder: Article = {
     {
       title: "Bit 8192 · Can SSMax sharpen scores after RMSNorm?",
       paragraphs: [
-        "Take the same pair of scores, 3 and −3, this time before SSMax. RMSNorm brings them close to 1 and −1. With two visible keys, SSMax multiplies both by s × ln(2), where s is the learned scale and ln(2) is the natural logarithm of the number of visible keys. What happens to the stronger key's weight when s goes from 1 to 2?",
+        "Take the same pair of scores, 3 and −3, this time before SSMax. RMSNorm brings them close to 1 and −1. The measured sweep used s × ln(n + 1), where s is the learned head gain and n is the zero-based query row. Two keys are visible on row 1, giving a multiplier of s × ln(2). What happens to the stronger key's weight when s goes from 1 to 2?",
         "With s = 1, the gap is about 2 × ln(2). Exponentiating that gap gives odds of 4 to 1, so the stronger key gets about 80% of the weight. With s = 2, the gap doubles. The odds become 16 to 1 and the weight rises to about 94.1%. Doing RMSNorm first lets the learned scale push the weight past the 88.1% ceiling we found for bit 2048.",
+        "The current Capri-Milli v1 rule is s × ln(n + e), where e is Euler’s number. On the same row with s = 1, the gap is about 2 × ln(1 + e). That gives odds of about 13.8 to 1 and a weight of 93.3%. This is a calculation on the example scores. The measured accuracies below come from the earlier sweep.",
         "With the three residual norms off, bit 8192 gained 10.96 percentage points in mean peak accuracy in 864 pairs against runs without a score norm. Split those pairs by depth and the largest gain comes from 32 blocks.",
       ],
       table: {

@@ -16,7 +16,7 @@ export const embeddingScale: Article = {
   lead: "Capri-Micro draws its embedding table with standard deviation √2/√width. Capri-Norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
-  updatedAt: "2026-12-04T17:57:28Z",
+  updatedAt: "2026-12-05T21:27:07Z",
   minutes: 15,
   sections: [
     {
@@ -157,11 +157,12 @@ export const embeddingScale: Article = {
           ["Down", "Variance 1/H", "1/64"],
           ["Q, K, V and attention output in retrieval", "Standard deviation 0.02", "0.02"],
           ["Q, K, V and attention output in the division grid", "Variance 1/D", "1/32"],
-          ["SSMax head scales", "Start at 1", "1"],
+          ["Learned SSMax head gain s", "Start at 1", "1"],
           ["LeRoPE log-frequency offsets", "Start at 0", "0"],
         ],
       },
       closingParagraphs: [
+        "With the current Capri-Milli v1 rule, the initial s = 1 gives a score multiplier of ln(n + e) on zero-based query row n. The first row starts at ln(e) = 1 and the second at ln(1 + e) ≈ 1.3133.",
         "Take a draw with the original attention standard deviation and multiply its table, Up and Down by √2. Lean proves this gives Capri’s He initialization law. At the original RMSNorm ε of 10⁻⁵, the larger weights give the same Capri-Milli logits as the smaller weights at ε = 5 × 10⁻⁶ in the table, post-ReLU and post-Down norms. The identity holds through replay and full YaRN. Q/K normalization uses its own ε.",
         "For training, Lean sets those three RMSNorm epsilons to zero. To match the He trajectory with the smaller draws, divide the learning rate for the table, Up and Down by √2 and multiply their weight decay and Adam ε by √2. The comparison uses the same attention settings on both sides. The GPU comparison above was on Capri-Micro. The Capri-Milli attention tests use Capri-Initialization in every arm.",
       ],
