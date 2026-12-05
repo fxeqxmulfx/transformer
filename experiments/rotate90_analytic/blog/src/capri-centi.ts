@@ -14,7 +14,7 @@ import dataset from "../../../capri_centi_image_edit/README.md?url&no-inline";
 
 export const capriCenti: Article = {
   id: "capri-centi",
-  title: "Capri-Centi",
+  title: "Capri-Centi WIP",
   lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
