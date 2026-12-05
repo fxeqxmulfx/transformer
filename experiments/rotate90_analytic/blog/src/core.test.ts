@@ -14,9 +14,10 @@ const milli = "#/notes/" + milliId;
 const siluId = "capri-milli-relu-to-silu";
 const silu = "#/notes/" + siluId;
 const division = "#/notes/modular-division-mod-97";
+const nvfp4Id = "capri-nvfp4";
 
 describe("navigation", () => {
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", attentionNorm, silu, milli, normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + nvfp4Id, attentionNorm, silu, milli, normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -28,9 +29,9 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(journal).toEqual([nvfp4Id, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, siluId, attentionNormId, normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual([embeddingId, "modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([nvfp4Id, embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {
