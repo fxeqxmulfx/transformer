@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, three_plus_one, native_conversion, coin_alternatives, nibble_default, peak_slots, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, three_plus_one, native_conversion, coin_alternatives, nibble_default, fitted_4x8, peak_slots, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -392,6 +392,21 @@ nibble_default() {
     done
 }
 
+# Equal work for both encoders. Timings include the trainer's epoch evaluations.
+fitted_4x8() {
+    local trial="hold:20,100,0.035,0.03,0.03,$adam"
+    local seed coins
+    for ((seed=65999; seed<66008; seed++)); do
+        local dest="$out/measured" policies=(4x8 4x8-fit)
+        if ((seed == 65999)); then dest="$out/warmup"; fi
+        if ((seed % 2)); then policies=(4x8-fit 4x8); fi
+        for coins in "${policies[@]}"; do
+            micro_recipe capri-nvfp4 "$dest" "$seed" "$trial" --whole \
+                --four-bit-coverage=all-weights --native-convert "--rounding-coins=$coins"
+        done
+    done
+}
+
 # Compare binaries from before and after peak scratch reuse without changing the 24-bit draw.
 peak_slots() {
     local base=${CAPRI_REFERENCE_BIN:?set CAPRI_REFERENCE_BIN to the pre-change executable}
@@ -452,7 +467,7 @@ case "$mode" in
     historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
     capri_coverage_long) capri_coverage ;;
     four_bit_ports|four_bit_ports_long) four_bit_ports ;;
-    four_bit_1000|native_nvfp4|three_plus_one|native_conversion|coin_alternatives|nibble_default|peak_slots) "$mode" ;;
+    four_bit_1000|native_nvfp4|three_plus_one|native_conversion|coin_alternatives|nibble_default|fitted_4x8|peak_slots) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

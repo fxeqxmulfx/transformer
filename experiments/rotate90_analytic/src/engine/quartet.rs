@@ -11,6 +11,8 @@ pub(crate) enum Coins {
     Word24,
     /// One hash word per eight coordinates, four bits each, highest nibble first.
     Word4x8,
+    /// Fit covering scales and stratify midpoint ranks across padded RHT copies.
+    Fitted4x8,
     Eager4,
     ThreePlusOne,
     TwoPlusTwo,
@@ -22,6 +24,7 @@ impl Coins {
         match self {
             Self::Word24 => "24",
             Self::Word4x8 => "4x8",
+            Self::Fitted4x8 => "4x8-fit",
             Self::Eager4 => "4",
             Self::ThreePlusOne => "3+1",
             Self::TwoPlusTwo => "2+2",
@@ -478,6 +481,45 @@ impl Quartet {
                     padded,
                     padded,
                 )?;
+            } else if self.coins == Coins::Fitted4x8 {
+                let conversion = self
+                    .native
+                    .as_ref()
+                    .and_then(|native| native.cover.as_ref());
+                let tail_period = if encoder == Rounding::CapriNvfp4 {
+                    ((k - 1) % 128 + 1).next_power_of_two().max(8)
+                } else {
+                    128
+                };
+                let dst = if conversion.is_some() {
+                    operand.rotated.ptr()
+                } else {
+                    operand.decoded.ptr()
+                };
+                self.kernel.fitted_4x8(
+                    launch,
+                    dst,
+                    data,
+                    scales,
+                    tensor,
+                    operand.rotated.ptr(),
+                    peak,
+                    key,
+                    panels as u32,
+                    tail_period as u32,
+                    u32::from(conversion.is_some()),
+                )?;
+                if let Some(module) = conversion {
+                    let codes = dst.addr();
+                    module.launch(
+                        2,
+                        Grid::new(blocks, 64),
+                        &[
+                            std::ptr::from_ref(&data).cast(),
+                            std::ptr::from_ref(&codes).cast(),
+                        ],
+                    )?;
+                }
             } else if matches!(encoder, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity) {
                 if let Some(native) = &self.native {
                     let packed = if RIGHT { &native.right } else { &native.left };
@@ -495,6 +537,7 @@ impl Quartet {
                 let round = match self.coins {
                     Coins::Word24 => kernels::Kernels::covering_sr::<false, false, false, false>,
                     Coins::Word4x8 => kernels::Kernels::covering_sr::<false, false, false, true>,
+                    Coins::Fitted4x8 => unreachable!("handled by fitted_4x8"),
                     Coins::Eager4 => kernels::Kernels::covering_sr::<true, false, false, false>,
                     Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true, false, false>,
                     Coins::Fixed3 => kernels::Kernels::covering_sr::<true, false, true, false>,
@@ -663,3 +706,6 @@ mod nvidia;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dispersion;

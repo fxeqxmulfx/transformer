@@ -139,6 +139,22 @@ impl ProjectedStack {
         &self.layers.last().expect("stack depth is positive").output
     }
 
+    // Operands still resident after backpropagating through the first block.
+    #[cfg(test)]
+    pub(super) fn first_layer_operands<'a>(&'a self, raw: &'a F) -> [(&'a F, &'a F); 2] {
+        let block = &self.layers[0];
+        [
+            (self.ffn_input(block, raw), &self.hidden_grad),
+            (
+                block
+                    .normalized_activation
+                    .as_ref()
+                    .unwrap_or(&block.activated),
+                &self.write_grad,
+            ),
+        ]
+    }
+
     fn ffn_input<'a>(&self, block: &'a Block, state: &'a F) -> &'a F {
         if self.normalize_input {
             block.normalized.as_ref().unwrap()

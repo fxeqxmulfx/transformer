@@ -14,7 +14,7 @@ fn capri_defaults_to_4x8_rounding_across_device_backends() {
     }
 }
 
-fn random_word(counter: u32, key: u32) -> u32 {
+pub(super) fn random_word(counter: u32, key: u32) -> u32 {
     let mut x = counter.wrapping_add(key);
     x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
     x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
@@ -914,14 +914,17 @@ fn native_nvfp4_matches_decoded_operands_and_products() -> Result<()> {
             }
             Ok(())
         };
-    for mode in [
-        Rounding::Mosaic,
-        Rounding::CapriNvfp4,
-        Rounding::CapriNvfp4Identity,
+    for (mode, coins) in [
+        (Rounding::Mosaic, Coins::Word24),
+        (Rounding::CapriNvfp4, Coins::Word24),
+        (Rounding::CapriNvfp4Identity, Coins::Word24),
+        (Rounding::CapriNvfp4, Coins::Fitted4x8),
+        (Rounding::CapriNvfp4Identity, Coins::Fitted4x8),
     ] {
         let mut reference = Quartet::new(&gpu.cuda, mode, k)?;
         let mut packed = Quartet::with_backend(&gpu.cuda, mode, k, true)?;
         for q in [&mut reference, &mut packed] {
+            q.coins = coins;
             q.save_forward(&gpu.cuda, k, 1, n, 97)?;
             q.reset(65000);
         }
@@ -1105,6 +1108,7 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
         for coins in [
             Coins::Word24,
             Coins::Word4x8,
+            Coins::Fitted4x8,
             Coins::Eager4,
             Coins::ThreePlusOne,
             Coins::TwoPlusTwo,
@@ -1133,6 +1137,90 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn fitted_4x8_matches_exhaustive_midpoint_reference() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let kernels = kernels::Kernels::load(&gpu.cuda)?;
+    let fp4 = [0., 0.5, 1., 1.5, 2., 3., 4., 6.];
+    let fp8 = grid8();
+    let input: Vec<f32> = (0..512)
+        .map(|i| {
+            if i / 16 == 0 {
+                return 0.0;
+            }
+            if i / 16 == 1 {
+                return 1536.0;
+            }
+            let j = if i % 256 < 128 {
+                i
+            } else {
+                i / 256 * 256 + 128 + i % 32
+            };
+            ((j * 67 % 173) as f32 - 93.0) / 32.0
+        })
+        .collect();
+    let src = gpu.cuda.upload(&input)?;
+    let max = gpu.cuda.upload(&[1536.0_f32])?; // Tensor multiplier exactly 1.
+    let out = gpu.cuda.alloc::<f32>(input.len())?;
+    let rounded = |value: f32, scale: f32, rank: u32| {
+        let (lo, hi) = bracket(&fp4, value.abs() / scale);
+        let (lo, hi) = (lo * scale, hi * scale);
+        let high = (hi - lo) * ((rank as f32 + 0.5) / 16.0) < value.abs() - lo;
+        (if high { hi } else { lo }).copysign(value)
+    };
+    let factors: Vec<_> = input
+        .chunks_exact(16)
+        .map(|group| {
+            let peak = group.iter().map(|v| v.abs()).fold(0.0, f32::max);
+            let start = fp8.partition_point(|&s| s * 6.0 < peak).max(1);
+            fp8.iter()
+                .skip(start)
+                .take(8)
+                .copied()
+                .min_by_key(|&s| {
+                    let mut loss = 0.0_f64;
+                    for &v in group {
+                        for rank in 0..16 {
+                            loss += f64::from(rounded(v, s, rank) - v).powi(2);
+                        }
+                    }
+                    loss.to_bits()
+                })
+                .unwrap()
+        })
+        .collect();
+    for key in [0, 1, 17, 65000, u32::MAX] {
+        unsafe {
+            kernels.fitted_4x8(
+                Grid::new(4, 128),
+                out.ptr(),
+                0,
+                0,
+                0,
+                src.ptr(),
+                max.ptr(),
+                key,
+                2,
+                32,
+                0,
+            )?;
+        }
+        let expected: Vec<_> = input
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                let replica = if i % 256 < 128 { 0 } else { (i % 128) / 32 };
+                let hash = random_word(((i - replica * 32) / 8) as u32, key);
+                let rank = (((hash >> (28 - 4 * (i % 8))) & 15) + 4 * replica as u32) & 15;
+                rounded(v, factors[i / 16], rank)
+            })
+            .collect();
+        assert_eq!(out.read()?, expected, "key {key}");
     }
     Ok(())
 }

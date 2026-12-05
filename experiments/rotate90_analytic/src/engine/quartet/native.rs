@@ -32,7 +32,7 @@ impl Packed {
 
 pub(super) struct Native {
     module: Module,
-    cover: Option<Module>,
+    pub(super) cover: Option<Module>,
     pub(super) left: Packed,
     pub(super) right: Packed,
     // The tied table is cast before the stack and consumed after its last block.
@@ -54,7 +54,7 @@ impl Native {
         self.cover = Some(Module::load(
             cuda,
             include_str!("native_cover.ptx"),
-            &["cover_pack", "cover_pack8"],
+            &["cover_pack", "cover_pack8", "pack_chosen_pairs"],
             &[],
         )?);
         Ok(())
@@ -82,6 +82,7 @@ impl Native {
             super::Coins::Fixed3 => (0, Grid::new(blocks, 64), 3),
             super::Coins::TwoPlusTwo => (0, Grid::new(blocks, 64), 4),
             super::Coins::Word4x8 => (1, Grid::new(blocks.div_ceil(2), 32), blocks),
+            super::Coins::Fitted4x8 => return Ok(false),
         };
         let (codes, scales, tensor) = Packed::addresses(Some(packed));
         unsafe {

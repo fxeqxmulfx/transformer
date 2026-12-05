@@ -3450,6 +3450,83 @@ For the encoder traces, run the three-epoch Nsight command above with
 `coins=4x8` and read its launches as in the previous section, with
 `cover_pack8` in place of `cover_pack` in the filter.
 
+#### How much can the 4×8 draw reduce backward dot-product error?
+
+On the 32-term Down activation gradient, the default encoder returned dots
+with mean normalized rounding variance 0.01110. The opt-in
+`--rounding-coins=4x8-fit` reduced that to 0.00271. Both used one packed
+NVFP4 matrix product per gradient. The fitted encoder also reduced variance
+on the 512-term weight gradient, where there were no padded copies to exploit.
+
+The fitted encoder changes three choices in the backward pass.
+
+- It sets the tensor multiplier to the operand peak divided by 1,536, rounded
+  up in FP32. This leaves room above E4M3 factor 256 for the group containing
+  the peak. For each 16 values it tests the first covering E4M3 factor and
+  the next seven, up to 448. It selects the one with the least sum of
+  expected squared coordinate errors for the four-bit draw. This is a local
+  objective. Dot-product variance is measured separately.
+- Each octet still takes eight four-bit ranks from a keyed 32-bit word.
+  Rank `r` selects the larger magnitude when `(r + 0.5)/16 < p`, where
+  `p` is the position in the bracket. In exact arithmetic the upper-endpoint
+  probability is the nearest multiple of 1/16 to `p`, with ties rounded
+  down. A gap of size Δ therefore has absolute scalar mean error at most
+  Δ/32 under a uniform rank.
+- If the final 128-wide Walsh panel has zero padding, its transformed
+  coordinates repeat at the next power of two covering its input length.
+  The encoder reuses a base rank across copies, adding evenly spaced offsets
+  modulo 16. For 32 inputs the four copies get offsets 0, 4, 8 and 12.
+  Each copy retains its marginal rounding probability, while their sum
+  fluctuates less. The minimum period used is eight lanes. Full panels and
+  identity rotation use separate octet words throughout. Opposite operands
+  keep their separate keys.
+
+**Paired GPU measurement.** We trained the original all-weights 4×8 Capri
+Micro (W32/D4/H64, SiLU) on seeds 66000–66007. At epochs 2 and 50 we took a
+512-example batch and a 48-example batch from each seed's training split.
+From the first block we captured the Up and Down projection operands for both
+activation gradients (Dgrad) and weight gradients (Wgrad). For each of the
+128 matrix products, both encoders saw identical operands, the same fixed
+shared rotation, and the same 256 pairs of rounding keys. The comparison uses
+the trainer's native packed multiply on the RTX 5070 Ti and a binary64
+reference product of the input FP32 operands.
+
+| Backward product | Terms per dot | Normalized variance, 4×8 → fitted | Variance reduction | Normalized MSE, 4×8 → fitted |
+| --- | ---: | ---: | ---: | ---: |
+| Down Dgrad | 32 | 0.011104 → 0.002713 | 75.6% | 0.011747 → 0.002805 |
+| Up Dgrad | 64 | 0.014358 → 0.006485 | 54.8% | 0.014954 → 0.006544 |
+| Wgrad, short batch | 48 | 0.015151 → 0.006837 | 54.9% | 0.015748 → 0.006899 |
+| Wgrad, full batch | 512 | 0.020124 → 0.016262 | 19.2% | 0.020705 → 0.016304 |
+
+For each product we summed the entrywise sample variances across the output
+matrix and divided by its reference squared Frobenius norm. MSE uses the
+same denominator. Each table row averages 32 products with equal weight.
+The fitted encoder lowered both scores in all 128 comparisons. The difference
+between MSE and variance estimates normalized squared bias. Its row means
+fell from 0.00058–0.00064 to 0.000042–0.000093. Averaging each shape within
+each model seed first, the variance reduction ranged from 18.8% to 19.8%
+across seeds for the full-batch Wgrad and from 74.6% to 76.0% for Down Dgrad.
+These measurements cover the sampled checkpoints, batches, and rotations.
+
+**Training cost.** Eight paired all-weights runs, alternating encoder order
+by seed after a separate warm-up seed, took 6.30 ms/epoch for the default
+and 7.08 ms/epoch for the fitted encoder (+12.3%). Both ran all 100 epochs
+and evaluated the same tables. This fixed-budget timing measures the cost
+per epoch. The experiment leaves `4x8-fit` opt-in.
+
+From the experiment directory with `GROKKING_SOURCE` configured as above:
+
+```sh
+out=runs/4x8-dispersion
+mkdir -p "$out"
+cargo test --release --locked fitted_4x8_backward_dispersion -- --ignored --nocapture > "$out/paired.log"
+awk -F, '/^66[0-9]+,/ { g=$5 " " $6; n[g]++; for(i=7;i<=12;i++) sum[g,i]+=$i }
+  END { for(g in n) { printf "%s (%d products)",g,n[g]; for(i=7;i<=12;i++) printf " %.8f",sum[g,i]/n[g]; print "" } }' "$out/paired.log" | sort
+cargo test --release --locked engine::quartet::tests -- --include-ignored --test-threads=1
+cargo build --release --locked
+bash micro-v1-sweep.sh fitted_4x8 "$out/training"
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

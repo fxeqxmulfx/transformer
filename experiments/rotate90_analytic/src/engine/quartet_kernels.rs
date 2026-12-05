@@ -33,7 +33,7 @@ pub mod kernels {
         let (code, peer, mask, offset, raw): (u32, u32, u32, u32, u32);
         let mag: f32;
         let at: u64;
-        let (yes, subnormal): (pred, pred);
+        let yes: pred;
         abs.f32(mag, y);
         add.rn.f32(mag, mag, mag);
         cvt.rni.u32.f32(code, mag);
@@ -57,6 +57,14 @@ pub mod kernels {
             mad.wide.u32(at, offset, 1, data);
             st.global.u8([at], code);
         }
+        pack_scale(scales, tensor_out, i, factor, tensor);
+    }
+
+    fn pack_scale(scales: u64, tensor_out: u64, i: u32, factor: f32, tensor: f32) {
+        let (offset, raw, peer): (u32, u32, u32);
+        let mag: f32;
+        let at: u64;
+        let (yes, subnormal): (pred, pred);
         and.b32(offset, i, 15);
         setp.eq.u32(yes, offset, 0);
         if yes {
@@ -585,6 +593,125 @@ pub mod kernels {
         put(dst, i, y);
         ret();
         label(pack_cover);
+        pack_codes(data, scales, tensor_out, i, y, factor, tensor);
+    }
+
+    /// Fit each group of 16 before drawing any coins. Score eight covering E4M3
+    /// factors by their expected squared coordinate error on the midpoint rank grid.
+    /// Each octet gets eight four-bit ranks. Padded Walsh copies use equally spaced
+    /// shifts of the original ranks, preserving each lane's marginal distribution.
+    pub unsafe extern "ptx-kernel" fn fitted_4x8(
+        dst: *mut f32, data: u64, scales: u64, tensor_out: u64, src: *const f32,
+        maximum: *const f32, key: u32, panels: u32, tail_period: u32, convert: u32,
+    ) {
+        let (i, block, lane, panel, period, replica, counter, rank, shift, word): (
+            u32, u32, u32, u32, u32, u32, u32, u32, u32, u32,
+        );
+        let (x, ax, peak, peer, tensor, safe_tensor, scale, factor, physical,
+            z, level, lo, hi, low_error, high_error, q, cost, best, u, y): (
+            f32, f32, f32, f32, f32, f32, f32, f32, f32, f32,
+            f32, f32, f32, f32, f32, f32, f32, f32, f32, f32,
+        );
+        let yes: pred;
+        index(i);
+        get(x, src, i);
+        abs.f32(ax, x);
+        mov.f32(peak, ax);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        ld.global.f32(tensor, [maximum]);
+        // Leave headroom above the largest group's first covering factor (256).
+        div.rp.f32(tensor, tensor, 1536.0);
+        setp.eq.f32(yes, tensor, 0.0);
+        selp.f32(safe_tensor, 1.0, tensor, yes);
+        div.rp.f32(z, peak, safe_tensor);
+        div.rp.f32(z, z, 6.0);
+        fp8(lo, scale, z);
+        max.f32(scale, scale, 0.001953125);
+        div.rn.f32(z, ax, safe_tensor);
+        mov.f32(best, 1.0e30);
+        mov.f32(factor, scale);
+        for candidate in 0..8 {
+            div.rn.f32(level, z, scale);
+            fp4(lo, hi, level);
+            mul.rn.f32(low_error, lo, scale);
+            sub.rn.f32(low_error, z, low_error);
+            mul.rn.f32(high_error, hi, scale);
+            sub.rn.f32(high_error, high_error, z);
+            add.rn.f32(level, low_error, high_error);
+            div.rn.f32(q, low_error, level);
+            // Exactly count the r with (r + 1/2)/16 < p, up to FP32 arithmetic.
+            fma.rn.f32(q, q, 16.0, -0.5);
+            cvt.rpi.f32.f32(q, q);
+            mul.rn.f32(q, q, 0.0625);
+            mul.rn.f32(low_error, low_error, low_error);
+            mul.rn.f32(high_error, high_error, high_error);
+            sub.rn.f32(cost, 1.0, q);
+            mul.rn.f32(cost, cost, low_error);
+            fma.rn.f32(cost, q, high_error, cost);
+            for s in 0..4 {
+                shfl.sync.bfly.b32(peer, cost, 1 << s, 31, 0xffffffff);
+                add.rn.f32(cost, cost, peer);
+            }
+            setp.lt.f32(yes, cost, best);
+            selp.f32(factor, scale, factor, yes);
+            min.f32(best, cost, best);
+            next_scale(scale, scale);
+        }
+        mul.rp.f32(physical, factor, safe_tensor);
+        div.rn.f32(z, ax, physical);
+        fp4(lo, hi, z);
+
+        mov.u32(block, ctaid.x);
+        rem.u32(panel, block, panels);
+        add.u32(panel, panel, 1);
+        setp.eq.u32(yes, panel, panels);
+        selp.u32(period, tail_period, 128, yes);
+        and.b32(lane, i, 127);
+        div.u32(replica, lane, period);
+        mul.lo.u32(shift, replica, period);
+        sub.u32(counter, i, shift);
+        shr.u32(counter, counter, 3);
+        and.b32(lane, i, 7);
+        mov.u32(word, 0);
+        setp.eq.u32(yes, lane, 0);
+        if yes { random_word(word, counter, key); }
+        shfl.sync.idx.b32(word, word, 0, 0x181f, 0xffffffff);
+        shl.b32(lane, lane, 2);
+        shl.b32(rank, word, lane);
+        shr.u32(rank, rank, 28);
+        shr.u32(shift, shift, 3);
+        add.u32(rank, rank, shift);
+        and.b32(rank, rank, 15);
+        cvt.rn.f32.u32(u, rank);
+        fma.rn.f32(u, u, 0.0625, 0.03125);
+        mul.rn.f32(low_error, lo, physical);
+        mul.rn.f32(high_error, hi, physical);
+        sub.rn.f32(high_error, high_error, low_error);
+        sub.rn.f32(low_error, ax, low_error);
+        mul.rn.f32(high_error, high_error, u);
+        setp.lt.f32(yes, high_error, low_error);
+        selp.f32(y, hi, lo, yes);
+        copysign.f32(y, x, y);
+        setp.eq.f32(yes, peak, 0.0);
+        selp.f32(factor, 0.0, factor, yes);
+        setp.eq.u64(yes, data, 0);
+        if yes {
+            mul.rn.f32(y, y, physical);
+            put(dst, i, y);
+            ret();
+        }
+        setp.eq.u32(yes, convert, 0);
+        if yes { bra(fitted_integer_pack); }
+        // Once a warp has read its input, reuse that storage for its chosen codes.
+        setp.eq.f32(yes, y, 0.0);
+        selp.f32(y, 0.0, y, yes);
+        put(dst, i, y);
+        pack_scale(scales, tensor_out, i, factor, tensor);
+        ret();
+        label(fitted_integer_pack);
         pack_codes(data, scales, tensor_out, i, y, factor, tensor);
     }
 

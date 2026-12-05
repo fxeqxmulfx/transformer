@@ -354,3 +354,22 @@ pack:
     st.global.u8 [address], fp8_pair;
     ret;
 }
+
+// Each pair has already selected its E2M1 endpoints in fitted_4x8.
+.visible .entry pack_chosen_pairs(.param .u64 dst_p, .param .u64 src_p) {
+    .reg .u64 base, address;
+    .reg .u32 block, lane, i;
+    .reg .f32 a, b;
+    .reg .b8 pair;
+    mov.u32 block, %ctaid.x;
+    mov.u32 lane, %tid.x;
+    mad.lo.u32 i, block, 64, lane;
+    ld.param.u64 base, [src_p];
+    mad.wide.u32 address, i, 8, base;
+    ld.global.v2.f32 {a,b}, [address];
+    cvt.rn.satfinite.e2m1x2.f32 pair, b, a;
+    ld.param.u64 base, [dst_p];
+    mad.wide.u32 address, i, 1, base;
+    st.global.b8 [address], pair;
+    ret;
+}
