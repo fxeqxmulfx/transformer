@@ -1,5 +1,6 @@
 #include "model.hpp"
 #include "rgb.hpp"
+#include "sd19.hpp"
 #include <iterator>
 #include <algorithm>
 #include <cmath>
@@ -61,6 +62,12 @@ class CheckpointLock {
 struct Alphabet {
     std::map<char32_t, int64_t> ids;
     std::vector<int64_t> ordered;
+    explicit Alphabet(std::u32string_view chars) {
+        for (auto c : chars) {
+            ids[c] = TextBase + ordered.size();
+            ordered.push_back(c);
+        }
+    }
     explicit Alphabet(const Data &train) {
         for (const auto &row : train.rows)
             for (auto c : scalars(row.text))
@@ -241,10 +248,10 @@ static void check_optimizer() {
                 model.delta[0].item<double>() == 2,
             "Unexpected AdamW moment, bias correction or grouped decay");
 }
-static Tensor identity(const Options &o, const Data &d) {
+static Tensor identity(const Options &o, int width, int height, int task) {
     const auto &c = o.cfg;
-    return torch::tensor(std::vector<int64_t>{1, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
-                                              c.mixed, d.width, d.height, o.budget, o.batch, o.seed},
+    return torch::tensor(std::vector<int64_t>{task, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
+                                              c.mixed, width, height, o.budget, o.batch, o.seed},
                          torch::kLong);
 }
 static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
@@ -303,6 +310,17 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
         ar.read("v" + std::to_string(i), adam.v[i]);
     }
 }
+static void prepare_checkpoint(const Options &o, bool training, EditModel &model, Adam &adam,
+                               Tensor config, const Alphabet &alphabet) {
+    if (o.resume || !training) {
+        load(o.checkpoint, model, adam, config, alphabet);
+        require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
+    } else {
+        require(!fs::exists(o.checkpoint), "Checkpoint already exists; use --resume");
+        if (o.peakRate)
+            adam.profile.peak = *o.peakRate;
+    }
+}
 static void write_png(const fs::path &file, Tensor rgb) {
     rgb = rgb.to(torch::kCPU).contiguous();
     png_image image{};
@@ -314,21 +332,96 @@ static void write_png(const fs::path &file, Tensor rgb) {
         fs::create_directories(file.parent_path());
     require(png_image_write_to_file(&image, file.c_str(), 0, rgb.data_ptr(), 0, nullptr), image.message);
 }
+static std::pair<Tensor, Tensor> digit_batch(const std::vector<DigitExample> &examples, size_t first,
+                                             int count) {
+    auto images = torch::empty({count, digitSide, digitSide}, torch::kUInt8);
+    auto labels = torch::empty({count}, torch::kLong);
+    for (int i = 0; i < count; ++i) {
+        const auto &sample = examples[(first + i) % examples.size()];
+        auto pixels = read_digit_png(sample.file);
+        std::copy(pixels.begin(), pixels.end(), images.data_ptr<uint8_t>() + size_t(i) * pixels.size());
+        labels.data_ptr<int64_t>()[i] = sample.label;
+    }
+    return {images.to(torch::kCUDA), labels.to(torch::kCUDA)};
+}
+static int run_digits(const std::string &mode, const Options &o) {
+    const bool training = mode == "digit-train", predicting = mode == "digit-predict";
+    require(!o.checkpoint.empty(), "Supply --checkpoint");
+    require(!o.instruction && o.output.empty(), "Digit recognition returns one character on stdout");
+    require(predicting == !o.source.empty(), "Use --source PNG with digit-predict");
+    require(predicting || !o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
+    std::optional<CheckpointLock> writer;
+    if (training)
+        writer.emplace(o.checkpoint);
+    Alphabet alphabet(U"0123456789");
+    EditModel model(o.cfg, alphabet.ordered.size());
+    Adam adam(model);
+    Geometry g(digitSide, digitSide, o.cfg.tile, torch::kCUDA, 1);
+    auto config = identity(o, g.w, g.h, 2);
+    prepare_checkpoint(o, training, model, adam, config, alphabet);
+    if (predicting) {
+        torch::NoGradGuard guard;
+        auto pixels = read_digit_png(o.source);
+        auto image =
+            torch::from_blob(pixels.data(), {1, digitSide, digitSide}, torch::kUInt8).to(torch::kCUDA);
+        std::cout << char('0' + model.digit_logits(image, g).argmax(1).item<int>()) << '\n';
+        return 0;
+    }
+    auto examples = digit_split(o.data, training, o.seed);
+    std::cout << "geometry=128x128 tiles=" << g.count << " split=" << (training ? "train" : "hsf_4")
+              << " available=" << examples.size() << '\n';
+    if (training) {
+        require(o.steps <= o.budget - adam.k, "Requested updates exceed remaining budget");
+        for (int step = 0; step < o.steps; ++step) {
+            auto [images, labels] = digit_batch(examples, size_t(adam.k) * o.batch, o.batch);
+            model.zero_grad();
+            double mean = model.backward_digits(images, labels, g);
+            require(std::isfinite(mean), "Nonfinite digit loss");
+            adam.step(model, o.budget);
+            save(o.checkpoint, model, adam, config, alphabet);
+            std::cout << "step=" << adam.k << " loss=" << mean
+                      << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;
+        }
+    } else {
+        torch::NoGradGuard guard;
+        int count = examples.size();
+        if (o.limit)
+            count = std::min(count, o.limit);
+        double total = 0;
+        int correct = 0;
+        for (int first = 0; first < count; first += o.batch) {
+            int n = std::min(o.batch, count - first);
+            auto [images, labels] = digit_batch(examples, first, n);
+            auto logits = model.digit_logits(images, g);
+            total += n * torch::nn::functional::cross_entropy(logits, labels).item<double>();
+            correct += logits.argmax(1).eq(labels).sum().item<int>();
+        }
+        require(std::isfinite(total), "Nonfinite digit evaluation loss");
+        std::cout << "examples=" << count << " correct=" << correct
+                  << " accuracy=" << double(correct) / count << " mean_loss=" << total / count << '\n';
+    }
+    return 0;
+}
 int main(int argc, char **argv) try {
-    require(argc >= 2, "Usage: centi-edit train|eval|generate|check [options]");
+    require(
+        argc >= 2,
+        "Usage: centi-edit digit-train|digit-eval|digit-predict|train|eval|generate|check [options]");
     std::string mode = argv[1];
     auto o = parse(argc, argv);
     require(torch::cuda::is_available(), "CUDA device unavailable");
     at::globalContext().setFloat32MatmulPrecision("highest");
     torch::manual_seed(o.seed);
+    if (mode == "digit-train" || mode == "digit-eval" || mode == "digit-predict")
+        return run_digits(mode, o);
     if (mode == "check") {
         check_optimizer();
         check_projection(true);
         check_projection(false);
         check_edit_model();
+        check_digits();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout
-            << "Passed AdamW, WSD, projections, gradients, tile feedback, RGB loss and Unicode checks\n";
+        std::cout << "Passed AdamW, WSD, projections, gradients, tile feedback, RGB loss, digit "
+                     "gradients and Unicode checks\n";
         return 0;
     }
     require(mode == "train" || mode == "eval" || mode == "generate", "Unknown operation");
@@ -346,14 +439,8 @@ int main(int argc, char **argv) try {
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
     Geometry g(train.width, train.height, o.cfg.tile, torch::kCUDA);
-    if (o.resume || mode != "train") {
-        load(o.checkpoint, model, adam, identity(o, train), alphabet);
-        require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
-    } else {
-        require(!fs::exists(o.checkpoint), "Checkpoint already exists; use --resume");
-        if (o.peakRate)
-            adam.profile.peak = *o.peakRate;
-    }
+    auto config = identity(o, train.width, train.height, 1);
+    prepare_checkpoint(o, mode == "train", model, adam, config, alphabet);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
               << " depth=" << o.cfg.depth << " passes=" << o.cfg.passes << "\n";
@@ -375,7 +462,7 @@ int main(int argc, char **argv) try {
             }
             require(std::isfinite(mean), "Nonfinite loss");
             adam.step(model, o.budget);
-            save(o.checkpoint, model, adam, identity(o, train), alphabet);
+            save(o.checkpoint, model, adam, config, alphabet);
             std::cout << "step=" << adam.k << " loss=" << mean
                       << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;
         }

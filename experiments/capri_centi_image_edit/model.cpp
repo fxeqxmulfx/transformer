@@ -15,13 +15,13 @@ void Config::validate() const {
             "Each head needs an even channel count and at least four rotary bands");
     require(depth >= 3 && passes >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
-Geometry::Geometry(int width, int height, int side, torch::Device dev)
-    : w(width), h(height), tile(side), nx((w + side - 1) / side), ny((h + side - 1) / side),
-      slots(side * side * 3), count(nx * ny) {
+Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
+    : w(width), h(height), channels(channels), tile(side), nx((w + side - 1) / side),
+      ny((h + side - 1) / side), slots(side * side * channels), count(nx * ny) {
     std::vector<int64_t> idx, local_coords, sp, tp;
     for (int y = 0; y < side; ++y)
         for (int x = 0; x < side; ++x)
-            for (int c = 0; c < 3; ++c)
+            for (int c = 0; c < channels; ++c)
                 local_coords.insert(local_coords.end(), {0, y, x, c});
     for (int by = 0; by < ny; ++by)
         for (int bx = 0; bx < nx; ++bx) {
@@ -29,8 +29,8 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev)
             tp.insert(tp.end(), {1, by, bx, 0});
             for (int y = by * side; y < (by + 1) * side; ++y)
                 for (int x = bx * side; x < (bx + 1) * side; ++x)
-                    for (int c = 0; c < 3; ++c)
-                        idx.push_back(y < h && x < w ? (y * w + x) * 3 + c : -1);
+                    for (int c = 0; c < channels; ++c)
+                        idx.push_back(y < h && x < w ? (y * w + x) * channels + c : -1);
         }
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);
@@ -46,9 +46,9 @@ Tensor Geometry::tiles(Tensor im) const {
         .masked_fill(valid.logical_not(), Pad);
 }
 Tensor Geometry::join(Tensor data) const {
-    auto out = torch::empty({h * w * 3}, data.options());
+    auto out = torch::empty({h * w * channels}, data.options());
     out.index_copy_(0, indices.masked_select(valid), data.masked_select(valid));
-    return out.reshape({h, w, 3}).to(torch::kUInt8);
+    return out.reshape({h, w, channels}).to(torch::kUInt8);
 }
 EditModel::EditModel(Config c, int64_t chars) : cfg(c) {
     c.validate();
@@ -165,6 +165,55 @@ Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto pos = torch::cat({g.local, g.local.narrow(0, 0, 1)}).unsqueeze(0);
     return row(Past) + rms(stack(embedding(tokens), pos).select(1, g.slots));
 }
+static Tensor digit_tiles(Tensor images, const Geometry &g) {
+    const int64_t batch = images.size(0);
+    return images.reshape({batch, -1})
+        .index_select(1, g.indices.clamp_min(0).flatten())
+        .to(torch::kLong)
+        .reshape({batch, g.count, g.slots})
+        .masked_fill(g.valid.logical_not(), Pad)
+        .reshape({batch * g.count, g.slots});
+}
+Tensor EditModel::digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk) {
+    std::vector<Tensor> summaries;
+    for (auto &part : tiles.split(chunk))
+        summaries.push_back(encode(part, g));
+    return torch::cat(summaries).reshape({-1, g.count, cfg.d});
+}
+// The host opens a one-character text answer. Only the ten digit rows are eligible.
+Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
+    auto batch = summaries.size(0);
+    auto device = summaries.device();
+    auto markers = embedding(longs({Src, EndSrc, Txt, Next}, device)).expand({batch, 4, cfg.d});
+    auto rows = torch::cat({markers.narrow(1, 0, 1), summaries, markers.slice(1, 1)}, 1);
+    auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
+    auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
+    auto query = rms(stack(rows, pos).select(1, rows.size(1) - 1));
+    return linear(query, rms(table.narrow(0, TextBase, 10)).t(), cfg.mixed);
+}
+Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
+    return digit_readout(digit_summaries(digit_tiles(images, g), g, 128), g);
+}
+double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
+    auto tiles = digit_tiles(images, g);
+    const int64_t chunk = cfg.passes > 1 && cfg.d >= 256 ? 32 : 128;
+    Tensor summaries;
+    {
+        torch::NoGradGuard guard;
+        summaries = digit_summaries(tiles, g, chunk);
+    }
+    // Differentiate the regional call once, then propagate its adjoints through
+    // each local encoder chunk at the same weights before the optimizer update.
+    summaries.requires_grad_(true);
+    auto loss = torch::nn::functional::cross_entropy(digit_readout(summaries, g), labels);
+    loss.backward();
+    auto adjoints = summaries.grad().reshape({-1, cfg.d});
+    for (int64_t start = 0; start < tiles.size(0); start += chunk) {
+        auto end = std::min(start + chunk, tiles.size(0));
+        encode(tiles.slice(0, start, end), g).backward(adjoints.slice(0, start, end));
+    }
+    return loss.item<double>();
+}
 std::pair<Tensor, Tensor> EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
     auto opt = text.options();
     auto make = [&](std::initializer_list<int64_t> ids) {
@@ -218,7 +267,8 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
         auto z = rms(stack(query, pts.unsqueeze(0)).select(1, query.size(1) - 1));
         auto prior = torch::empty({1, 0}, text.options());
         for (int j = 0; j < g.slots; ++j) {
-            int y = (i / g.nx) * g.tile + (j / 3) / g.tile, x = (i % g.nx) * g.tile + (j / 3) % g.tile;
+            int y = (i / g.nx) * g.tile + (j / g.channels) / g.tile,
+                x = (i % g.nx) * g.tile + (j / g.channels) % g.tile;
             auto id =
                 (y < g.h && x < g.w)
                     ? linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.mixed).argmax(-1, true)
@@ -232,6 +282,29 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
         }
     }
     return g.join(torch::cat(output));
+}
+void check_digits() {
+    Config c;
+    c.d = 16;
+    c.heads = 2;
+    c.inner = 32;
+    c.depth = 3;
+    c.passes = 1;
+    c.tile = 2;
+    c.mixed = false;
+    EditModel model(c, 10);
+    Geometry g(17, 17, c.tile, torch::kCUDA, 1);
+    auto images = torch::randint(256, {2, g.h, g.w}, g.indices.options().dtype(torch::kUInt8));
+    auto labels = longs({0, 9}, torch::kCUDA);
+    auto scores = model.digit_logits(images, g);
+    TORCH_CHECK(scores.size(0) == 2 && scores.size(1) == 10, "Unexpected digit output shape");
+    auto loss = torch::nn::functional::cross_entropy(scores, labels);
+    auto params = model.parameters();
+    auto direct = torch::autograd::grad({loss}, params);
+    auto value = model.backward_digits(images, labels, g);
+    TORCH_CHECK(std::abs(value - loss.item<double>()) < 1e-5, "Digit loss replay mismatch");
+    for (size_t i = 0; i < params.size(); ++i)
+        TORCH_CHECK(torch::allclose(params[i].grad(), direct[i], 2e-4, 2e-5), "Digit gradient mismatch");
 }
 void check_edit_model() {
     torch::NoGradGuard guard;

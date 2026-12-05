@@ -1,8 +1,51 @@
-# Capri-Centi instruction-guided image editing
+# Capri-Centi image experiments
 
-Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
+## Recognizing a native 128 × 128 handwritten digit
+
+Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The final normalized row scores the ten digit character rows of the shared embedding table. The loss is cross-entropy over those ten scores.
+
+Run this from the experiment directory to download and extract the data. The Bash script uses curl, sha256sum, flock and unzip. A second invocation can resume an interrupted transfer or reuse the completed dataset. An optional argument overrides the destination.
+
+```sh
+./fetch-sd19.sh
+```
+
+The official `by_class.zip` download is 1,031,576,378 bytes (984 MiB). The script verifies SHA-256 and extracts only the digit classes from the individual HSF partitions. NIST also ships aggregate directories that duplicate those samples. On the local filesystem the 402,953 extracted PNGs occupy 1.6 GiB, or 2.6 GiB including the ZIP. The loader indexes paths and decodes only the requested batch. [NIST distribution and documentation](https://www.nist.gov/srd/nist-special-database-19)
+
+| Split | Writer partitions | Images |
+| --- | --- | ---: |
+| Train | HSF 0, 1, 2, 3, 6, 7 | 344,307 |
+| Test | HSF 4 | 58,646 |
+
+Build the digit classifier with CMake, CUDA LibTorch and the system libpng package. For the RTX 5070 Ti use CUDA architecture 120. Set `TORCH_ROOT` to the native LibTorch prefix.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_MASKEDIT_PREPARE=OFF \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=120 \
+  -DTORCH_ROOT="$TORCH_ROOT"
+cmake --build build --target centi-edit -j4
+build/centi-edit check
+```
+
+These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the five model overrides (`--width` through `--passes`) to select the 512-wide, 8-head, 16-layer, FFN-2,048, 32-pass profile. Training recomputes local tile activations in chunks during backward. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
+
+```bash
+data=data/nist-sd19
+run=(--checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
+     --width 16 --heads 2 --depth 3 --ffn 32 --passes 1)
+build/centi-edit digit-train "${run[@]}" --data "$data" --steps 1
+build/centi-edit digit-train "${run[@]}" --data "$data" --resume --steps 19
+build/centi-edit digit-eval "${run[@]}" --data "$data" --limit 100
+build/centi-edit digit-predict "${run[@]}" --source "$data/by_class/30/hsf_4/hsf_4_00000.png"
+```
+
+Omit `--limit` to evaluate all 58,646 test images. Training uses the Centi AdamW schedule described below. The pilot peak learning rate is 0.001 and can be set with `--lr` on the first run.
+
+The 16-wide check above completed 20 updates on 80 training examples and resumed from its first checkpoint. It recognized 15 of the 100 held-out images, with mean cross-entropy 3.11989 nats. A separate FP32 check compared every parameter gradient from chunked tile replay with direct autograd. Recognition quality for the full 512-wide profile remains unmeasured.
 
 ## Historical MaskEdit inputs
+
+Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
 
 The original pilot used the first scene train shard and the first scene test shard at the pinned MaskEdit revision. To replay it, place those two Parquet files under `data/ReyChiaro/MaskEdit-10k/data/scene/`. [Pinned scene shards](https://huggingface.co/datasets/ReyChiaro/MaskEdit-10k/tree/3e0c54f7a6aeca5fb3e12758cb93d0be14310f55/data/scene)
 
@@ -13,7 +56,7 @@ The two native programs use C++20, CMake 3.24+, a CUDA-enabled LibTorch distribu
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=120 \
-  -DTORCH_ROOT="$TORCH_ROOT" -DARROW_ROOT="$ARROW_ROOT"
+  -DTORCH_ROOT="$TORCH_ROOT" -DBUILD_MASKEDIT_PREPARE=ON -DARROW_ROOT="$ARROW_ROOT"
 cmake --build build -j4
 build/centi-edit check
 build/centi-prepare data/ReyChiaro/MaskEdit-10k/data/scene data/prepared-16x8 16 8

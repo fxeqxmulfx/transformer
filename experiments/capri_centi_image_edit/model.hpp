@@ -14,9 +14,9 @@ struct Config {
 };
 Tensor linear(Tensor x, Tensor w, bool mixed);
 struct Geometry {
-    int w, h, tile, nx, ny, slots, count;
+    int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, local, source_points, target_points;
-    Geometry(int width, int height, int side, torch::Device device);
+    Geometry(int width, int height, int side, torch::Device device, int channels = 3);
     Tensor tiles(Tensor image) const;
     Tensor join(Tensor ids) const;
 };
@@ -31,11 +31,16 @@ struct EditModel : torch::nn::Module {
     std::pair<Tensor, Tensor> prompt(Tensor src, Tensor text, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g);
     Tensor generate(Tensor src, Tensor text, const Geometry &g);
+    Tensor digit_logits(Tensor images, const Geometry &g);
+    double backward_digits(Tensor images, Tensor labels, const Geometry &g);
 
   private:
+    Tensor digit_readout(Tensor summaries, const Geometry &g);
+    Tensor digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk);
     Tensor cell_rows(Tensor latent, Tensor prior, const Geometry &g);
     Tensor row(int64_t id);
 };
 void check_projection(bool mixed);
 void check_edit_model();
+void check_digits();
 } // namespace centi
