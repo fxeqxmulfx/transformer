@@ -2811,6 +2811,32 @@ nsys profile --trace=cuda --sample=none --cpuctxsw=none -o "$trace/profile" \
 nsys stats --report cuda_gpu_kern_sum --format csv "$trace/profile.nsys-rep" | rg cover_pack
 ```
 
+#### Which NVFP4 instructions does CUDA 13.5 assemble?
+
+On the RTX 5070 Ti the target is `sm_120a`. With CUDA 13.5.37, the assembler
+accepts the following operations used to convert or multiply NVFP4 data.
+
+| Operation | SM120a assembler result |
+| --- | --- |
+| Two FP32 values, packed FP16 or packed BF16 to two E2M1 codes, round to nearest even | Accepted |
+| Two E2M1 codes to packed FP16 or BF16 | Accepted |
+| Two FP32 values to E4M3 scale bytes, round to nearest even | Accepted |
+| Block-scaled E2M1 matrix multiply with UE4M3 scales and FP32 accumulation, m16n8k64 | Accepted |
+| Two FP32 values to E2M1 with round toward zero | Rejected |
+| Four FP32 values to E2M1 with stochastic rounding and supplied random bits | Rejected |
+
+The same compiler accepts the four-value stochastic instruction
+`cvt.rs.satfinite.e2m1x4.f32` for `sm_100a`, `sm_103a` and `sm_107a`.
+These three checks used the assembler only. On SM120a, Capri makes its own
+stochastic decision, then the native nearest-even pair converter packs the
+already selected codes. A 24-bit draw is part of the rounding rule and costs
+no extra bits in the packed weight. [NVIDIA PTX conversion instructions](https://docs.nvidia.com/cuda/parallel-thread-execution/#data-movement-and-conversion-instructions-cvt)
+
+```sh
+PTXAS=/usr/local/cuda/bin/ptxas bash tools/probe_nvfp4_ptx.sh sm_120a
+PTXAS=/usr/local/cuda/bin/ptxas bash tools/probe_nvfp4_ptx.sh sm_100a
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy
