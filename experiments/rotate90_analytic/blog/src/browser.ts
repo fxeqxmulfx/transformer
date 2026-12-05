@@ -13,6 +13,12 @@ export function startBrowser(host: Window) {
   const store = createStore(initial);
   let readingLocation = false;
   let requestedDivisionResults = false;
+  function replaceArticleAlias(route: Route) {
+    if (route.page !== "article") return;
+    const hash = routeToHash(route);
+    if (host.location.hash !== hash) host.history.replaceState(host.history.state, "", hash);
+  }
+  replaceArticleAlias(initial.route);
   host.document.title = titleFor(initial.route);
 
   async function loadDivisionResults(route: Route) {
@@ -40,6 +46,7 @@ export function startBrowser(host: Window) {
     readingLocation = true;
     try {
       store.send({ type: "location-changed", hash: host.location.hash });
+      replaceArticleAlias(store.getState().route);
     } finally {
       readingLocation = false;
     }

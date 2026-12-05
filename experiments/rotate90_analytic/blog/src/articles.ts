@@ -2,7 +2,7 @@ import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
 import { capriMilli } from "./capri-milli.ts";
 import { capriMilliSilu } from "./capri-milli-silu.ts";
-import { capriNvfp4 } from "./capri-nvfp4.ts";
+import { capriFourBitTraining } from "./capri-four-bit-training.ts";
 import { modularDivision } from "./modular-division.ts";
 import { normalizationOrder } from "./normalization-order.ts";
 import type { ResidualComparisonKind } from "./core.ts";
@@ -45,7 +45,7 @@ export interface Article {
 }
 
 export const articles: readonly Article[] = [
-  capriNvfp4,
+  capriFourBitTraining,
   capriMilli,
   capriMilliSilu,
   attentionNormOrder,

@@ -1,5 +1,6 @@
 # [Field Notes](https://fxeqxmulfx.github.io/transformer/)
 
+- [Capri Four-Bit Training (WIP)](https://fxeqxmulfx.github.io/transformer/#/notes/capri-four-bit-training)
 - [Capri-Milli v1 (WIP)](https://fxeqxmulfx.github.io/transformer/#/notes/capri-milli-attention-ablations)
 - [From ReLU to SiLU in Capri-Milli (WIP)](https://fxeqxmulfx.github.io/transformer/#/notes/capri-milli-relu-to-silu)
 - [Normalization order and residual scaling matter — Part 2 (WIP)](https://fxeqxmulfx.github.io/transformer/#/notes/capri-milli-attention-normalization-order)

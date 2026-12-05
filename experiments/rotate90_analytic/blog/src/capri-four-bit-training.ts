@@ -3,14 +3,14 @@ import type { Article } from "./articles.ts";
 const snapshot = "https://github.com/fxeqxmulfx/transformer/blob/77f33fa7df2bd2fe0ec27446f4c697228801a5d5";
 const coverageSnapshot = "https://github.com/fxeqxmulfx/transformer/blob/b44492d3429176d3ffc0c30a3b7bb85b46190f8b";
 
-export const capriNvfp4: Article = {
-  id: "capri-nvfp4",
-  title: "Capri NVFP4 v1 (WIP)",
-  lead: "A backward dot product should be 0.1. What makes four-bit rounding return 0.1 on average, and does that help a model learn division?",
+export const capriFourBitTraining: Article = {
+  id: "capri-four-bit-training",
+  title: "Capri Four-Bit Training (WIP)",
+  lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T07:26:31Z",
-  minutes: 13,
+  updatedAt: "2026-12-05T07:51:20Z",
+  minutes: 14,
   sections: [
     {
       title: "TL;DR",
@@ -172,6 +172,30 @@ export const capriNvfp4: Article = {
       sources: [
         { label: "Mosaic’s BF16 layer experiment, Figure 2", href: "https://arxiv.org/abs/2610.24343v1" },
         { label: "All-weights training results, precision policy and reproduction commands", href: coverageSnapshot + "/experiments/rotate90_analytic/README.md#can-capri-nvfp4-v1-use-four-bit-weights-in-every-layer" },
+      ],
+    },
+    {
+      title: "Does the proof survive a change to MXFP4 or INT4?",
+      paragraphs: [
+        "Suppose a block peaks at 7. MXFP4 has a largest element code of 6 and restricts the block scale to a power of two. Scale 1 would clip the peak, so the backward encoder takes scale 2. At this scale the neighboring values around 7 are 6 and 8. A fair coin preserves 7 in the mean. On the symmetric INT4 grid the largest code is 7. Scale 1 covers the same block, and 7 is exact. At a small value such as ¼, MXFP4’s first positive code at scale 1 is ½, while INT4’s is 1. Which grid has the smaller gap depends on the value and the block that contains it.",
+        "Both ports use 32 adjacent entries per block and one E8M0 scale, whose finite values are powers of two from 2⁻¹²⁷ through 2¹²⁷. MXFP4 uses the standard E2M1 grid. Our custom INT4 port uses all integers from −7 through 7. Forward compares candidates aimed at 4 and 6 for MXFP4, or 4 and 7 for INT4. Backward picks the smallest legal covering scale after the shared rotation, then rounds independently on both operands. For each fixed block peak in the covering range the same two-neighbor calculation gives the correct scalar mean. Multiplying the two means and summing proves the dot result for both formats. Lean checks the entire 128-entry contraction with four 32-entry blocks.",
+      ],
+      sources: [
+        { label: "OCP Microscaling Formats v1.0, §§5.2–5.4", href: "https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf" },
+        { label: "Lean proofs for the MXFP4 and INT4 ports", href: "https://github.com/fxeqxmulfx/transformer/blob/d347686f66176121b619a827f7e8e4f96258cb55/src/Transformer/CapriFourBit.lean" },
+        { label: "Paired GPU results and reproduction commands for all three formats", href: "https://github.com/fxeqxmulfx/transformer/blob/e088eb6d20ba61aeece99b7356a9f6e033fe261b/experiments/rotate90_analytic/README.md#porting-capri-to-mxfp4-and-symmetric-block-int4" },
+      ],
+      table: {
+        caption: "Full-table solves on 32 fresh paired seeds (65000–65031), with the same 200-epoch schedule and shared rotation.",
+        headings: ["Format", "Mixed solves", "Mixed mean epochs", "All-weights solves", "All-weights mean epochs"],
+        rows: [
+          ["NVFP4", "30/32", "111.25", "17/32", "193.00"],
+          ["MXFP4", "24/32", "150.31", "2/32", "199.97"],
+          ["Symmetric INT4", "25/32", "164.31", "0/32", "200.00"],
+        ],
+      },
+      closingParagraphs: [
+        "We restarted the all-weights runs on the first nine seeds with a 400-epoch schedule. NVFP4 went from 5/9 solves on the short schedule to 9/9. MXFP4 went from 0/9 to 5/9, with all five perfect checkpoints between epochs 394 and 399. INT4 stayed at 0/9. Its median final checkpoint missed six of the 4,656 held-out quotients, and two missed just one. The backward dot has the correct mean in all three formats. Getting the last quotient right still depended on the grid and the training schedule.",
       ],
     },
   ],
