@@ -1,17 +1,25 @@
-//! Native TF32 products for the backward pass. One warp computes a 16-by-8
+//! Native TF32 projection products. One warp computes a 16-by-8
 //! output tile. Boundary lanes supply zeros to the warp-wide MMA.
 use super::{Address, Cuda, Grid, Result};
 
-pub(super) struct Tf32Backward {
-    kernels: kernels::Kernels,
-    pub slots: usize,
+pub(crate) enum Tf32Gradients {
+    Off,
+    Ffn,
+    All,
 }
 
-impl Tf32Backward {
-    pub fn new(cuda: &Cuda, slots: usize) -> Result<Self> {
+pub(super) struct Tf32Products {
+    kernels: kernels::Kernels,
+    pub forward: bool,
+    pub backward_slots: usize,
+}
+
+impl Tf32Products {
+    pub fn new(cuda: &Cuda, forward: bool, backward_slots: usize) -> Result<Self> {
         Ok(Self {
             kernels: kernels::Kernels::load(cuda)?,
-            slots,
+            forward,
+            backward_slots,
         })
     }
 
@@ -126,7 +134,7 @@ mod tests {
     #[ignore = "requires an NVIDIA GPU with TF32 Tensor Cores"]
     fn tf32_mma_rounds_both_factors_and_handles_partial_tiles() -> Result<()> {
         let cuda = Cuda::new()?;
-        let mma = Tf32Backward::new(&cuda, 1)?;
+        let mma = Tf32Products::new(&cuda, true, 1)?;
         for (m, n, k) in [(16, 16, 512), (48, 16, 97), (97, 16, 48), (19, 13, 7)] {
             // Small multiples of 1/8 have exactly summable products. Each
             // perturbation changes the FP32 value but rounds back in TF32.

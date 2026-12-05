@@ -644,6 +644,7 @@ fn main() -> Result<()> {
             let mut narrow = false;
             let mut encoder = None;
             let mut tf32 = None;
+            let mut forward_tf32 = false;
             let mut forward46 = false;
             let mut full_table = false;
             let mut backward_rotation = None;
@@ -736,12 +737,16 @@ fn main() -> Result<()> {
                     None if flag == "--decoded-nvfp4" => decoded = true,
                     None if flag == "--native-convert" => { native = true; native_convert = true; }
                     None if flag == "--forward46" => forward46 = true,
+                    None if flag == "--forward=tf32" => forward_tf32 = true,
                     None if flag == "--full-table" => full_table = true,
                     None if flag == "--narrow" => narrow = true,
                     None if flag == "--race" => race = true,
                     None if flag == "--whole" => whole = true,
                     None => return Err(format!("unknown option {flag}").into()),
                 }
+            }
+            if forward_tf32 && (cmd == "capri-micro" || forward46 || encoder.is_some()) {
+                return Err("--forward=tf32 requires dense Micro v1 projections".into());
             }
             if decoded && native {
                 return Err("choose either decoded or native NVFP4 products".into());
@@ -797,9 +802,20 @@ fn main() -> Result<()> {
                 lab.configure_v1(cmd.ends_with("silu"));
                 let kernel = if narrow { "-narrow" } else { "" };
                 let mut suffix = String::new();
-                if let Some(name) = tf32 {
-                    lab.gpu.enable_tf32_backward(name == "tf32")?;
-                    suffix = format!("-{name}");
+                if forward_tf32 || tf32.is_some() {
+                    let gradients = match tf32 {
+                        Some("tf32") => engine::Tf32Gradients::All,
+                        Some(_) => engine::Tf32Gradients::Ffn,
+                        None => engine::Tf32Gradients::Off,
+                    };
+                    lab.gpu.enable_tf32(forward_tf32, gradients)?;
+                    if forward_tf32 {
+                        suffix.push_str("-fwd-tf32");
+                    }
+                    if let Some(name) = tf32 {
+                        suffix.push('-');
+                        suffix.push_str(name);
+                    }
                 }
                 if let Some((name, mode)) = encoder {
                     let (default_convert, default_coins) = mode.default_nvfp4(lab.gpu.cuda.sm());
@@ -929,7 +945,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=tf32|tf32-ffn | --backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--decoded-nvfp4|--native-nvfp4|--native-convert] [--rounding-coins=4x8|4x8-fit|24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--forward=tf32] [--backward=tf32|tf32-ffn | --backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--decoded-nvfp4|--native-nvfp4|--native-convert] [--rounding-coins=4x8|4x8-fit|24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

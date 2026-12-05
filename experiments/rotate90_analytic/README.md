@@ -2034,6 +2034,46 @@ target/release/rotate90-analytic capri-micro-v1-silu 16 4 16 runs/tf32-silu \
     --narrow --backward=tf32 --full-table
 ```
 
+**10,000 epochs on all six seeds.** These runs train to the last update
+even after a perfect table. The trainer scores the held-out half after
+every epoch, checks the training half at each perfect held-out epoch, and
+scores both halves at the endpoint. Both epsilons are `1e-5`. Extending
+the budget stretches the cosine for `anneal:20` and postpones the final
+500-update cooldown to the end of epoch 9,950 for `wsd:20:500`.
+
+With TF32 on all backward projections and the cosine immediately after
+warmup, seeds 17 and 47 first solved at epochs 6,204 and 2,775. Both
+finished perfect. Their held-out scores first stayed perfect through the
+end from epochs 9,137 and 8,637, respectively.
+
+| Seed | First full solve | Final training / 4,656 | Final held-out / 4,656 |
+| ---: | ---: | ---: | ---: |
+| 11 | — | 4,612 | 4,433 |
+| 17 | 6,204 | 4,656 | 4,656 |
+| 23 | — | 4,630 | 4,514 |
+| 31 | — | 4,584 | 4,342 |
+| 47 | 2,775 | 4,656 | 4,656 |
+| 71 | — | 4,653 | 4,627 |
+
+```sh
+target/release/rotate90-analytic capri-micro-v1-silu 16 4 16 runs/tf32-silu-10000 \
+    17,11,23,31,47,71 anneal:20,10000,0.1,0.01,0.01,0.9,0.98,1e-5 \
+    --narrow --backward=tf32 --full-table --whole
+```
+
+At eight blocks, each FFN still has width 16 and the model has 5,648
+weights. The residual multiplier is now 1/4, following the same
+`1/sqrt(2D)` rule. With the 10,000-epoch cosine, BF16 forward and TF32
+backward, four of six seeds solved and finished perfect. Their first
+full-table epochs were 2,944 (seed 11), 689 (23), 1,708 (31) and 409
+(47). Seeds 17 and 71 finished at 4,530 and 4,440 held-out answers.
+
+`--forward=tf32` runs every Up, Down and classifier product on the same
+native TF32 Tensor Core kernel used by `--backward=tf32`. Both training
+and evaluation use the selected forward. The dense BF16 comparison uses
+BF16 operands with a sequential FP32 dot product. The comparison therefore
+changes both operand precision and the order of accumulation.
+
 #### Reaching eight of nine with repaired Quartet II
 
 Can a repair solve the same seeds as the original MS-EDEN run without

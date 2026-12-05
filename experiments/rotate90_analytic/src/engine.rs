@@ -16,6 +16,7 @@ mod quartet_kernels;
 pub(crate) use quartet::{BlockGrid, Coins, Coverage, Rounding};
 mod stack;
 mod tf32;
+pub(crate) use tf32::Tf32Gradients;
 use stack::Stack;
 
 pub(crate) use projected::{
@@ -42,7 +43,7 @@ pub struct Engine {
     pub(crate) micro_silu: bool,
     pub(crate) narrow_products: bool,
     quartet: Option<quartet::Quartet>,
-    tf32_backward: Option<tf32::Tf32Backward>,
+    tf32: Option<tf32::Tf32Products>,
     arm: Arm,
     ops: ops::kernels::Kernels,
     dense: dense::kernels::Kernels,
@@ -127,7 +128,7 @@ impl Engine {
             micro_silu: false,
             narrow_products: false,
             quartet: None,
-            tf32_backward: None,
+            tf32: None,
             params: cuda.upload(&initial)?,
             gradients: cuda.alloc(initial.len())?,
             moments: cuda.alloc(initial.len())?,
@@ -350,6 +351,9 @@ impl Engine {
         n: usize,
         k: usize,
     ) -> Result<()> {
+        if let Some(tf32) = &self.tf32 && tf32.forward {
+            return tf32.multiply(out, a, b, m, n, k);
+        }
         if let Some(q) = &self.quartet
             && let Some(s) = q.saved(slot)
         {
@@ -369,7 +373,7 @@ impl Engine {
         n: usize,
         k: usize,
     ) -> Result<()> {
-        if let Some(tf32) = &self.tf32_backward && slot < tf32.slots {
+        if let Some(tf32) = &self.tf32 && slot < tf32.backward_slots {
             return tf32.multiply(out, a, b, m, n, k);
         }
         match &self.quartet {
@@ -380,9 +384,13 @@ impl Engine {
         }
     }
 
-    pub(crate) fn enable_tf32_backward(&mut self, include_readout: bool) -> Result<()> {
-        let slots = 2 * self.arm.depth() + usize::from(include_readout);
-        self.tf32_backward = Some(tf32::Tf32Backward::new(&self.cuda, slots)?);
+    pub(crate) fn enable_tf32(&mut self, forward: bool, gradients: Tf32Gradients) -> Result<()> {
+        let slots = match gradients {
+            Tf32Gradients::Off => 0,
+            Tf32Gradients::Ffn => 2 * self.arm.depth(),
+            Tf32Gradients::All => 2 * self.arm.depth() + 1,
+        };
+        self.tf32 = Some(tf32::Tf32Products::new(&self.cuda, forward, slots)?);
         Ok(())
     }
 

@@ -44,7 +44,7 @@ fn logits(
     (width, hidden, vocabulary): (usize, usize, usize),
     mask: Placement,
     [a, b, _]: Row,
-    round: bool,
+    factor: impl Fn(f64) -> f64,
     silu: bool,
 ) -> Vec<f64> {
     let (embeddings, blocks) = weights.split_at(vocabulary * width);
@@ -55,13 +55,6 @@ fn logits(
     let mut state: Vec<_> = (0..width)
         .map(|i| a[i] + if i % 2 == 0 { -b[i + 1] } else { b[i - 1] })
         .collect();
-    let factor = |x: f64| {
-        if round {
-            f64::from(f32::from(bf16::from_f32(x as f32)))
-        } else {
-            x
-        }
-    };
     let product = |row: &[f64], matrix: &[f64], columns: usize| {
         (0..columns)
             .map(|j| {
@@ -113,7 +106,7 @@ fn loss(
     let total: f64 = rows
         .iter()
         .map(|&row| {
-            let z = logits(weights, shape, mask, row, false, silu);
+            let z = logits(weights, shape, mask, row, std::convert::identity, silu);
             let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             max - z[row[2] as usize] + z.iter().map(|x| (x - max).exp()).sum::<f64>().ln()
         })
@@ -172,9 +165,10 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
         let shape = (width, hidden, vocabulary);
         let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
         gpu.forward(&rows)?;
+        let bf16_factor = |x: f64| f64::from(f32::from(bf16::from_f32(x as f32)));
         let expected = rows
             .iter()
-            .flat_map(|&row| logits(&weights, shape, mask, row, true, silu));
+            .flat_map(|&row| logits(&weights, shape, mask, row, bf16_factor, silu));
         for (actual, expected) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
             assert!(
                 (f64::from(actual) - expected).abs() < 2e-3,
@@ -214,6 +208,35 @@ fn gpu_projected_ffn_matches_scalar_forward_and_gradients() -> Result<()> {
                 group[1],
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires an NVIDIA GPU with TF32 Tensor Cores"]
+fn gpu_tf32_forward_matches_scalar_silu_logits() -> Result<()> {
+    let arm = Arm::CapriProjectedStack {
+        depth: 8u16.try_into()?,
+        width: 16,
+        hidden: 16,
+        mask: CAPRI_NORM,
+    };
+    let mut gpu = Engine::new(arm, 17)?;
+    gpu.micro_silu = true;
+    gpu.enable_tf32(true, super::super::Tf32Gradients::All)?;
+    let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2]];
+    let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
+    // cvt.rna.tf32.f32 rounds halfway values away from zero.
+    let tf32 = |x: f64| f64::from(f32::from_bits(((x as f32).to_bits() + 0x1000) & !0x1fff));
+    let expected = rows
+        .iter()
+        .flat_map(|&row| logits(&weights, (16, 16, P), CAPRI_NORM, row, tf32, true));
+    gpu.forward(&rows)?;
+    for (actual, reference) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
+        assert!(
+            (f64::from(actual) - reference).abs() < 0.01,
+            "{actual} versus {reference}"
+        );
     }
     Ok(())
 }
