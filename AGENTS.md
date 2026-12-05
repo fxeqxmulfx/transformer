@@ -39,8 +39,8 @@ fetches missing ones; read them there, not on the web). Experiments are in
 
 ## Local compute
 
-- An NVIDIA GPU is available: GeForce RTX 3050 Laptop GPU, 4 GiB VRAM,
-  verified on 2026-10-19. Use it for suitable experiments.
+- The current training GPU is a GeForce RTX 5070 Ti (16,303 MiB reported by
+  `nvidia-smi` on 2026-12-05). Use it for suitable experiments.
 - A sandboxed `nvidia-smi` can fail to communicate with the driver. Check
   with an authorized elevated query before concluding that CUDA is unavailable;
   GPU training may need the same execution context.

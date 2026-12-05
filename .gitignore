@@ -51,5 +51,7 @@ dist/
 /experiments/archive/synthetic_trainers/runs/
 /experiments/runs
 /experiments/*/data
+# Pinned Hub file manifests used by the image edit downloader.
+/experiments/capri_centi_image_edit/.cache/
 # The modules that scripts/CapriNanoGridModules.lean writes.
 /scripts/CapriNanoGrid/Run/
