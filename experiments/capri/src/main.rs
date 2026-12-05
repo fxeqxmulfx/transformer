@@ -242,7 +242,7 @@ fn main() -> Result<()> {
             )
         }
         [command, out, steps, rate, streams, options @ ..] if command == "milli-division-grid" => {
-            let (mut cores, mut reuse, mut silu) = (None, None, false);
+            let (mut cores, mut reuse, mut silu) = (None, None, true);
             let mut options = options.iter();
             while let Some(flag) = options.next() {
                 let value = options.next().ok_or("expected a value after each option")?;

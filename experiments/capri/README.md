@@ -258,11 +258,12 @@ gives the attention write a gain of 1 and the FFN write a gain of 1/16.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.
-The FFN is Up, then ReLU, then RMSNorm, then Down. `--activation silu`
-(the run script's `ACTIVATION=silu`) puts SiLU in place of ReLU. The CPU
-engine has no SiLU, so such a grid runs on the GPU alone. Each summary
-records its activation, and `--reuse` takes only cases of the grid's own
-activation; a summary without the field is ReLU.
+The FFN is Up, then SiLU, then RMSNorm, then Down. The grids run before
+2026-12-05 used ReLU in place of SiLU; `--activation relu` (the run
+script's `ACTIVATION=relu`) trains them again, and only such a grid can use
+the CPU cores, whose engine has no SiLU. Each summary records its
+activation, and `--reuse` takes only cases of the grid's own activation; a
+summary without the field is ReLU.
 The two-token input is `[a, b]`. Only the final token predicts the quotient.
 Each seed (11, 17, 23) shuffles the 9,312 divisions and splits them evenly.
 The train split, held-out split, minibatch order and initial weights are

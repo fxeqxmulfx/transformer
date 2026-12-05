@@ -22,8 +22,8 @@ mkdir -- "$out"
 sha256sum target/release/capri > "$out/binary.sha256"
 # One process trains a batch of cases of one depth at once on each of WORKERS CUDA
 # streams, and writes each case's curve, summary and log as one process per case
-# did. The FFNs use ReLU, and the grid also takes every core of the CPU, or CORES
-# cores; ACTIVATION=silu puts SiLU in their place, which only the GPU runs.
+# did. The FFNs use SiLU, which only the GPU runs; ACTIVATION=relu trains the
+# earlier ReLU grid, which also takes every core of the CPU, or CORES cores.
 cores=()
 if [[ -n ${CORES:-} ]]; then
     cores=(--cores "$CORES")
