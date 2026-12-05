@@ -340,6 +340,128 @@ pub mod kernels {
         }
     }
 
+    // Successor on the positive E4M3 grid (uniform spacing below the normal range).
+    fn next_scale(next: f32, current: f32) {
+        let bits: u32;
+        let unit: f32;
+        mov.b32(bits, current);
+        shr.u32(bits, bits, 23);
+        max.u32(bits, bits, 121);
+        sub.u32(bits, bits, 3);
+        shl.b32(bits, bits, 23);
+        mov.b32(unit, bits);
+        add.rn.f32(next, current, unit);
+        min.f32(next, next, 448.0);
+    }
+
+    // A zero-padded RHT repeats its first power-of-two span. A common uniform
+    // shifted cyclically by j/copies remains uniform at every replica j.
+    fn replica_coin(u: f32, i: u32, period: u32, key: u32) {
+        let (lane, replica, counter): (u32, u32, u32);
+        let (offset, cut): (f32, f32);
+        let wrap: pred;
+        and.b32(lane, i, 127);
+        div.u32(replica, lane, period);
+        mul.lo.u32(replica, replica, period);
+        sub.u32(counter, i, replica);
+        coin(u, counter, key);
+        cvt.rn.f32.u32(offset, replica);
+        mul.rn.f32(offset, offset, 0.0078125);
+        sub.rn.f32(cut, 1.0, offset);
+        setp.ge.f32(wrap, u, cut);
+        if wrap {
+            sub.rn.f32(u, u, cut);
+        } else {
+            add.rn.f32(u, u, offset);
+        }
+    }
+
+    /// Fit one covering scale per group before sampling. Among eight adjacent
+    /// E4M3 scales minimize the sum of the exact two-point rounding variances.
+    pub unsafe extern "ptx-kernel" fn variance_round(
+        out: *mut f32,
+        src: *const f32,
+        maximum: *const f32,
+        panels: u32,
+        tail_period: u32,
+        key: u32,
+    ) {
+        let (i, panel, period): (u32, u32, u32);
+        let (x, ax, peak, peer, tensor, scale, physical, z, lo, hi,
+            a, b, cost, best, chosen, u, y): (
+            f32, f32, f32, f32, f32, f32, f32, f32, f32, f32,
+            f32, f32, f32, f32, f32, f32, f32,
+        );
+        let yes: pred;
+        index(i);
+        get(x, src, i);
+        abs.f32(ax, x);
+        mov.f32(peak, ax);
+        for s in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        // Complete all warp shuffles even when the other half warp is zero.
+        ld.global.f32(tensor, [maximum]);
+        div.rn.f32(tensor, tensor, 768.0);
+        setp.eq.f32(yes, tensor, 0.0);
+        if yes {
+            mov.f32(y, 0.0);
+            put(out, i, y);
+            ret();
+        }
+        mul.rn.f32(z, tensor, 6.0);
+        div.rn.f32(z, peak, z);
+        fp8(lo, scale, z);
+        max.f32(scale, scale, 0.001953125);
+        mul.rn.f32(physical, scale, tensor);
+        mul.rn.f32(z, physical, 6.0);
+        setp.lt.f32(yes, z, peak);
+        if yes {
+            next_scale(scale, scale);
+        }
+        // Work in tensor-scale units to keep group costs comparable in FP32.
+        div.rn.f32(z, ax, tensor);
+        mov.f32(best, 1.0e30);
+        mov.f32(chosen, scale);
+        for candidate in 0..8 {
+            div.rn.f32(a, z, scale);
+            fp4(lo, hi, a);
+            mul.rn.f32(a, lo, scale);
+            mul.rn.f32(b, hi, scale);
+            sub.rn.f32(a, z, a);
+            sub.rn.f32(b, b, z);
+            mul.rn.f32(cost, a, b);
+            for s in 0..4 {
+                shfl.sync.bfly.b32(peer, cost, 1 << s, 31, 0xffffffff);
+                add.rn.f32(cost, cost, peer);
+            }
+            setp.lt.f32(yes, cost, best);
+            selp.f32(chosen, scale, chosen, yes);
+            min.f32(best, best, cost);
+            next_scale(scale, scale);
+        }
+        mul.rn.f32(physical, chosen, tensor);
+        div.rn.f32(z, ax, physical);
+        fp4(lo, hi, z);
+        mul.rn.f32(lo, lo, physical);
+        mul.rn.f32(hi, hi, physical);
+        mov.u32(panel, ctaid.x);
+        rem.u32(panel, panel, panels);
+        add.u32(panel, panel, 1);
+        setp.eq.u32(yes, panel, panels);
+        selp.u32(period, tail_period, 128, yes);
+        replica_coin(u, i, period, key);
+        setp.lt.f32(yes, x, 0.0);
+        if yes {
+            neg.f32(y, hi);
+            neg.f32(hi, lo);
+            mov.f32(lo, y);
+        }
+        draw(y, lo, hi, x, u);
+        put(out, i, y);
+    }
+
     pub unsafe extern "ptx-kernel" fn independent(
         out: *mut f32,
         src: *const f32,

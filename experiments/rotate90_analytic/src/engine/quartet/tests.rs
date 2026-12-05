@@ -38,6 +38,28 @@ fn nearest(grid: &[f32], x: f32, negative: bool) -> f32 {
     }
 }
 
+// Scalar reference over the actual representable FP8 scales. The cost of
+// rounding x into [a,b] with its prescribed mean is (x-a)(b-x).
+fn variance_scale(group: &[f32], tensor: f32, fp4: &[f32], fp8: &[f32]) -> f32 {
+    let peak = group.iter().map(|x| x.abs()).fold(0.0, f32::max);
+    let expected_error = |scale: f32| {
+        group
+            .iter()
+            .map(|x| {
+                let magnitude = x.abs();
+                let (a, b) = bracket(fp4, magnitude / scale);
+                f64::from(magnitude - a * scale) * f64::from(b * scale - magnitude)
+            })
+            .sum::<f64>()
+    };
+    fp8.iter()
+        .map(|s| *s * tensor)
+        .filter(|s| *s > 0.0 && 6.0 * s >= peak)
+        .take(8)
+        .min_by(|a, b| expected_error(*a).total_cmp(&expected_error(*b)))
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
 fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
@@ -69,7 +91,13 @@ fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
         .collect();
     let fp4 = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
     let fp8 = grid8();
-    for mode in [Rounding::Pivot, Rounding::Lane, Rounding::Eden] {
+    for mode in [
+        Rounding::Pivot,
+        Rounding::Lane,
+        Rounding::Eden,
+        Rounding::Variance,
+        Rounding::Stratified,
+    ] {
         let q = Quartet::new(&gpu.cuda, mode, k)?;
         q.multiply(&gpu, output.ptr(), left.ptr(), right.ptr(), m, n, k)?;
         let key = q.sequence.get();
@@ -121,10 +149,38 @@ fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
                 }
             } else {
                 let t = peak / 768.0;
-                let factor = bracket(&fp8, top / (6.0 * t)).1 * t;
-                for (&x, &v) in group.iter().zip(codes) {
+                let fitted = matches!(mode, Rounding::Variance | Rounding::Stratified);
+                let factor = if fitted {
+                    variance_scale(group, t, &fp4, &fp8)
+                } else {
+                    bracket(&fp8, top / (6.0 * t)).1 * t
+                };
+                for (lane, (&x, &v)) in group.iter().zip(codes).enumerate() {
                     let (lo, hi) = bracket(&fp4, x.abs() / factor);
-                    assert!(v == lo.copysign(x) * factor || v == hi.copysign(x) * factor);
+                    let (low, high) = (lo * factor, hi * factor);
+                    assert!(low <= x.abs() && x.abs() <= high);
+                    assert!(
+                        v == low.copysign(x) || v == high.copysign(x),
+                        "{mode:?} group {g}"
+                    );
+                    if fitted {
+                        let index = g * 16 + lane;
+                        // k=129 has a full first panel and a period-one last panel.
+                        let offset = if mode == Rounding::Stratified && index / 128 % 2 == 1 {
+                            index % 128
+                        } else {
+                            0
+                        };
+                        let base = uniform((index - offset) as u32, key ^ 0x243f6a88);
+                        let u = (f64::from(base) + offset as f64 / 128.0).fract() as f32;
+                        let (low, high) = if x < 0.0 { (-high, -low) } else { (low, high) };
+                        let expected = if u * (high - low) < x - low {
+                            high
+                        } else {
+                            low
+                        };
+                        assert_eq!(v, expected, "{mode:?} group {g}, lane {lane}");
+                    }
                 }
             }
         }

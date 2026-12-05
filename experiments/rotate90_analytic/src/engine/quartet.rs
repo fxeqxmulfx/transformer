@@ -9,6 +9,8 @@ use std::cell::Cell;
 pub(crate) enum Rounding {
     Pivot,
     Lane,
+    Variance,
+    Stratified,
     Eden,
 }
 
@@ -17,6 +19,8 @@ impl Rounding {
         match name {
             "pivot" => Ok(Self::Pivot),
             "lane" => Ok(Self::Lane),
+            "variance" => Ok(Self::Variance),
+            "stratified" => Ok(Self::Stratified),
             "eden" => Ok(Self::Eden),
             _ => Err(format!("unknown backward encoder {name}").into()),
         }
@@ -172,7 +176,22 @@ impl Quartet {
                 panels as u32,
                 rotation,
             )?;
-            if self.mode == Rounding::Eden {
+            if matches!(self.mode, Rounding::Variance | Rounding::Stratified) {
+                let tail_period = if self.mode == Rounding::Stratified {
+                    ((k - 1) % 128 + 1).next_power_of_two() as u32
+                } else {
+                    128
+                };
+                self.kernel.variance_round(
+                    launch,
+                    operand.decoded.ptr(),
+                    operand.rotated.ptr(),
+                    operand.peak.ptr(),
+                    panels as u32,
+                    tail_period,
+                    key,
+                )?;
+            } else if self.mode == Rounding::Eden {
                 self.kernel.encode::<true>(
                     launch,
                     operand.decoded.ptr(),
