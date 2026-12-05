@@ -47,8 +47,6 @@ The 16-wide check above completed 20 updates on 80 training examples and resumed
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
 
-The original pilot used the first scene train shard and the first scene test shard at the pinned MaskEdit revision. To replay it, place those two Parquet files under `data/ReyChiaro/MaskEdit-10k/data/scene/`. [Pinned scene shards](https://huggingface.co/datasets/ReyChiaro/MaskEdit-10k/tree/3e0c54f7a6aeca5fb3e12758cb93d0be14310f55/data/scene)
-
 ## Build the C++ and CUDA experiment
 
 The two native programs use C++20, CMake 3.24+, a CUDA-enabled LibTorch distribution, cuBLAS, libpng and the Arrow/Parquet C++ libraries. The measured runs used CUDA 13.5, LibTorch 2.13.0+cu130, Arrow 25 and a GeForce RTX 5070 Ti. Point `TORCH_ROOT` at the directory containing `include/` and `lib/`. For a non-system Arrow installation, set `ARROW_ROOT` to the prefix containing its headers and shared libraries.
