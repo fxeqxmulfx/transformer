@@ -390,7 +390,7 @@ fn check_against_the_gpu(mask: u16) {
         .unwrap()
         .stream_apart(false)
         .unwrap();
-    let mut gpu = Gpu::new(case, &stream).unwrap();
+    let mut gpu = Gpu::with_activation(case, &stream, false).unwrap();
     let mut cpu = super::Core::new(case).unwrap();
     let (train, held_out) = split(case.seed);
     let work: Vec<_> = (0..20)

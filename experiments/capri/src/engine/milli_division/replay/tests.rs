@@ -204,7 +204,7 @@ fn check_small(mask: u16) -> Result<()> {
         seed: 17,
     };
     let stream = Cuda::new()?.stream_apart(false)?;
-    let mut gpu = Gpu::new(case, &stream)?;
+    let mut gpu = Gpu::with_activation(case, &stream, false)?;
     let (train, held_out) = split(case.seed);
     let (correct, loss) = gpu.score(&held_out)?;
     assert!(correct <= held_out.len() && loss.is_finite());

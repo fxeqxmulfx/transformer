@@ -1,6 +1,9 @@
 //! Compile the same pinned GPT primitives and scoring code as the real rotary model.
 use std::{env, fs, path::PathBuf, process::Command};
 
+#[path = "build_cases.rs"]
+mod cases;
+
 const REVISION: &str = "5a37c515639f23037d191b0659a5a0853984328d";
 
 fn replace(source: &str, needle: &str, with: &str) -> String {
@@ -306,7 +309,8 @@ fn main() {
     println!("cargo:rerun-if-changed={}", attention.display());
     let source = fs::read_to_string(attention).unwrap();
     let path = out.join("attention.rs");
-    fs::write(&path, with_projection_norm_parts(&source)).unwrap();
+    let projection_norms = with_projection_norm_parts(&source);
+    fs::write(&path, &projection_norms).unwrap();
     modules.push_str(&format!(
         "#[allow(dead_code, clippy::all)] #[path={path:?}] mod attention;\n"
     ));
@@ -418,8 +422,8 @@ fn main() {
             "ordinary_score_backward",
             score_norm_backward(&backward_with_gain),
         ),
-        ("ordinary_forward", forward_with_gain),
-        ("ordinary_attention", backward_with_gain),
+        ("ordinary_forward", forward_with_gain.clone()),
+        ("ordinary_attention", backward_with_gain.clone()),
         (
             "ordinary_masked_forward",
             with_softmax(&masked_forward, "gain"),
@@ -444,5 +448,39 @@ fn main() {
         .split_once("\n}\n")
         .expect("unterminated pinned loss oracle");
     modules.push_str(&format!("#[cfg(test)] mod loss_precision {{{body}\n}}\n"));
+    let local = |name: &str| {
+        let path = PathBuf::from("src/engine").join(name);
+        println!("cargo:rerun-if-changed={}", path.display());
+        fs::read_to_string(path).unwrap()
+    };
+    println!("cargo:rerun-if-changed=build_cases.rs");
+    let pinned = |path: PathBuf| fs::read_to_string(path).unwrap();
+    let batched = [
+        ("gemm", pinned(suite.join("gemm.rs"))),
+        ("base_ops", pinned(rotary.join("base_ops.rs"))),
+        ("rotary", pinned(rotary.join("rotary.rs"))),
+        ("stable_loss", pinned(rotary.join("stable_loss.rs"))),
+        ("attention", projection_norms),
+        ("ordinary_forward", forward_with_gain.clone()),
+        ("ordinary_attention", backward_with_gain.clone()),
+        (
+            "ordinary_score_forward",
+            score_norm_forward(&forward_with_gain),
+        ),
+        (
+            "ordinary_score_backward",
+            score_norm_backward(&backward_with_gain),
+        ),
+        ("kernels", local("kernels.rs")),
+        ("ssmax", local("ssmax.rs")),
+        ("weight_gemm", local("weight_gemm.rs")),
+    ];
+    modules.push_str("/// Case-batched copies of the kernels the division grid launches.\n#[allow(dead_code, clippy::all)] mod batched {\n");
+    for (name, source) in batched {
+        let path = out.join(format!("batched_{name}.rs"));
+        fs::write(&path, cases::batched(&source, cases::specs(name))).unwrap();
+        modules.push_str(&format!("    #[path={path:?}] pub mod {name};\n"));
+    }
+    modules.push_str("}\n");
     fs::write(out.join("upstream.rs"), modules).unwrap();
 }

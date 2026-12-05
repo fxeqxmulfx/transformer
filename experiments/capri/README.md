@@ -258,6 +258,11 @@ gives the attention write a gain of 1 and the FFN write a gain of 1/16.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.
+The FFN is Up, then ReLU, then RMSNorm, then Down. `--activation silu`
+(the run script's `ACTIVATION=silu`) puts SiLU in place of ReLU. The CPU
+engine has no SiLU, so such a grid runs on the GPU alone. Each summary
+records its activation, and `--reuse` takes only cases of the grid's own
+activation; a summary without the field is ReLU.
 The two-token input is `[a, b]`. Only the final token predicts the quotient.
 Each seed (11, 17, 23) shuffles the 9,312 divisions and splits them evenly.
 The train split, held-out split, minibatch order and initial weights are
@@ -311,9 +316,10 @@ cd experiments/capri
 target/release/capri milli-division-collect runs/milli-division-qk-score-modes-10k
 ```
 
-One process trains four cases at once on the GPU, each on its own CUDA
-stream, and one on each CPU core, as the next subsection describes. An
-optional fourth argument sets how many streams. The deepest cases start first.
+Before the batches of the next subsection, one process trained a case on
+each CUDA stream, four by default, and one on each CPU core, as the
+subsection after it describes. An optional fourth argument sets how many
+streams. The deepest cases start first.
 Each case keeps its own weights, batches and kernels. For the original 72
 cases, we verified that the metric columns were bitwise identical at 60
 updates with one, two, four and eight workers. The `seconds` column is wall
@@ -344,6 +350,84 @@ first 45 seconds of an eight-worker grid at 30 updates, all 42 finished
 cases matched separate single-case runs of the previous binary. Curves
 matched, and summaries matched except for `seconds`. Capturing the graphs
 adds about 0.15 s to a depth-32 case and 0.36 s to a depth-128 case.
+
+#### Many cases per launch
+
+Why does a faster GPU not finish the grid sooner? One depth-128 case
+gives each kernel too few blocks to fill the RTX 5070 Ti: its weight
+gradients run in one to three blocks, and an update is some 9,000 small
+kernels. Alone it trains 36 updates a second while the board draws about
+65 W of its 300 W limit. More streams helped only about 2.4 times,
+because the launches themselves queue up.
+
+So each GPU stream now trains a batch of cases of one depth at once. Each
+kernel of the replay is launched once for the whole batch, with one case
+per block row `ctaid.y`. Each case has an arena of its own: parameters,
+moments, rotary tables, held-out examples and row buffers, 50 MB at depth
+128 and 41 MB at depth 32. A pointer argument becomes the case's own by
+adding the case's index times the arena's size. `build.rs` makes these
+batched kernels from the replay's kernel sources by a text transform
+(`build_cases.rs`), so each thread does the replay's arithmetic,
+instruction for instruction.
+
+The cases of a batch have different masks, so each arena starts with the
+case's flags and scalars. A kernel that only some masks need is still
+launched for the whole batch, and a block whose case lacks its flag
+returns at once. Where the replay picks a buffer by mask, the batched
+kernel takes both and picks one per case. The residual gains, the
+projected-norm parts and the score order are per-case scalars.
+
+A case enters at the start of a block of ten updates. An epoch is exactly
+ten updates, nine of 512 examples and one of 48, so all cases of a launch
+have batches of one size, and two update graphs cover every launch. A
+case that is done leaves its place at the end of its block, and the next
+case of the queue takes the place at the next block. The held-out score
+runs all 4,656 examples as one launch of 9,312 rows. A row's loss and
+prediction depend only on its own example, so they have the replay's bits,
+and the host adds them up in the replay's ten chunks.
+
+Are the bits the replay's? Ignored tests train 16 masks, which between
+them reach every site and mode, in one depth-3 batch for 25 updates with
+SiLU, and two with ReLU. Another loads cases into a running batch at
+blocks 0, 1 and 2. Every loss, score and final weight matches a separate
+replay of the same case bit for bit. A third test trains 14 cases of two
+depths on a stream of three places. Every log, curve and summary matches
+`train` on the replay of each case alone, except `seconds`.
+
+How many places should a stream have? We timed blocks of a score and ten
+updates of SiLU cases at depth 128, with masks spread over the grid and the
+GPU clock not pinned, and read the board power from `nvidia-smi` every 200 ms.
+
+| Places | Case updates/s | Median power |
+| ---: | ---: | ---: |
+| 1 | 36 | 65 W |
+| 4 | 97 | 74 W |
+| 8 | 146 | 152 W |
+| 16 | 166 | 190 W |
+| 32 | 178 | 207 W |
+| 64 | 182 | 224 W |
+| 128 | 175 | 232 W |
+
+Depth 32 gives 143 updates/s alone and 710 with 64 places. Depth 64 gives
+363 with 64 places. Two streams of 32 places gave 168 updates/s at depth
+128, and four of 16 gave 163, so a stream takes 64 places, or fewer if the
+batches would not fit in nine tenths of the free memory. That is about
+4.8 times the replay's 37.7 updates/s with four streams. In the first
+minute of the command below, 64 depth-128 cases reached update 180
+together, at 223 W and 3.7 GB of device memory.
+
+Why does the board stay below 300 W? At 64 places a kernel's row planes no
+longer fit in the 48 MB L2, so the products and the elementwise kernels
+stream from DRAM, whose fills ran at about 830 GB/s in the same profile.
+Over three blocks, 22% of the kernel time went to the products, 19% to
+reductions whose grids have one to sixteen blocks a case (the frequency,
+position and SSMax gradients, the weight gradients and the projected-norm
+backward), and 22% to the held-out score. The `seconds` column is wall
+time with the batch sharing the GPU.
+
+```bash
+CORES=0 bash experiments/capri/run-milli-attention-norms.sh runs/milli-division-part2-fresh 10000 0.01 1
+```
 
 #### The CPU beside the GPU
 
@@ -402,8 +486,8 @@ streams, counted over 40-second windows of 100-update cases, so the two
 figures are not measured alike. We have not timed the cores and the GPU
 together, or the whole grid.
 
-The run script's fourth argument still sets the GPU streams, and
-`CORES=N` limits the cores (0, or at least 2). One case runs on the CPU
+The run script's fourth argument still sets the GPU streams, and in a
+ReLU grid `CORES=N` limits the cores (0, or at least 2). One case runs on the CPU
 with `capri milli-division-norms MASK DEPTH SEED UPDATES PEAK_RATE
 NEW_DIR --cpu`.
 
@@ -411,13 +495,14 @@ NEW_DIR --cpu`.
 to a process. valgrind's memcheck runs the CPU engine's tests; its kernels
 are assembly that no compiler instruments. compute-sanitizer's memcheck
 runs every GPU test of the grid. Racecheck takes 14 minutes for one of the
-25-update replay tests. So racecheck, initcheck and synccheck run seven
+25-update replay tests. So racecheck, initcheck and synccheck run nine
 small cases instead: a score and an update by each graph of a depth-1 case
-per mask, about 12 s each, and the clipping kernel's test.
+per mask, about 12 s each, the same for a batch of two depth-1 cases, and
+the clipping kernel's test.
 AddressSanitizer and ThreadSanitizer run the grid's Rust tests with an
 instrumented standard library, including a test of the queue on graph-engine
 cores and GPU threads together. On the code this section describes, all
-146 runs are clean, and the script takes under four minutes with 28 jobs.
+161 runs are clean, and the script takes about seven minutes with 28 jobs.
 
 #### Original 14-bit results at 1,000 updates
 

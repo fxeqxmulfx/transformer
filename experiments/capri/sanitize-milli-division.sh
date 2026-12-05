@@ -42,8 +42,10 @@ plain=$(binary test)
 cpu=(milli_division::cpu::tests::)
 # memcheck takes seconds for each GPU test; racecheck takes minutes for each update, so the
 # slower tools run the small cases, a score and an update by each graph of a depth-1 case.
-gpu=(milli_division::replay::tests:: milli_division::cpu::tests::gpu_agrees)
-small=(milli_division::replay::tests::small_case milli_division::replay::tests::clip)
+gpu=(milli_division::replay::tests:: milli_division::cpu::tests::gpu_agrees
+    milli_division::batch::tests::a_ milli_division::batch::tests::small milli_division::grid::tests::a_)
+small=(milli_division::replay::tests::small_case milli_division::replay::tests::clip
+    milli_division::batch::tests::small)
 
 {
 for filter in "${cpu[@]}"; do tests "$plain" "$filter"; done |

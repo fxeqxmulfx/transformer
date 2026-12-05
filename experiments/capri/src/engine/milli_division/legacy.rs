@@ -52,7 +52,18 @@ fn source_mask_bits(source: &Path) -> Result<u64> {
     Ok(3)
 }
 
-pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) -> Result<u64> {
+/// The activation of the FFNs of a record or a manifest: ReLU unless it says otherwise, as before SiLU.
+fn activation(record: &Value) -> &str {
+    record["activation"].as_str().unwrap_or("relu")
+}
+
+pub(super) fn prepare(
+    out: &Path,
+    source: &Path,
+    budget: u32,
+    peak_rate: f32,
+    silu: bool,
+) -> Result<u64> {
     let source = source.canonicalize()?;
     if source == out.canonicalize()? {
         return Err("expected a separate source directory for reuse".into());
@@ -77,6 +88,7 @@ pub(super) fn prepare(out: &Path, source: &Path, budget: u32, peak_rate: f32) ->
         "source_mask_bits": source_bits,
         "target_mask_bits": MILLI_ATTENTION_MASK_BITS,
         "target_tie_qk_inputs": true,
+        "activation": if silu { "silu" } else { "relu" },
     });
     let pending = out.join("legacy-reuse.tmp");
     fs::write(&pending, serde_json::to_vec_pretty(&manifest)?)?;
@@ -134,6 +146,7 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
             || record["budget"] != manifest_data["budget"]
             || record["peak_rate"] != manifest_data["peak_rate"]
             || record["held_out"] != MODULUS * (MODULUS - 1) / 2
+            || activation(&record) != activation(&manifest_data)
         {
             return Err(format!(
                 "legacy case {} does not match this grid",
@@ -194,7 +207,7 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
     )?;
     fs::write(original.join("curve.csv"), "original curve\n")?;
     fs::write(source.join("d128-s11-m3.log"), "original log\n")?;
-    prepare(&out, &source, 10_000, 0.01)?;
+    prepare(&out, &source, 10_000, 0.01, false)?;
     assert_eq!(collect(&out)?, 72);
     assert!(!expanded.exists());
 
@@ -208,6 +221,12 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
     assert!(!expanded.exists());
 
     record["budget"] = json!(10000);
+    fs::write(&original_result, serde_json::to_vec(&record)?)?;
+    // A SiLU grid takes no ReLU case.
+    prepare(&out, &source, 10_000, 0.01, true)?;
+    assert!(collect(&out).is_err());
+    assert!(!expanded.exists());
+    prepare(&out, &source, 10_000, 0.01, false)?;
     let original_bytes = serde_json::to_vec(&record)?;
     fs::write(&original_result, &original_bytes)?;
     assert_eq!(collect(&out)?, 71);
@@ -231,7 +250,7 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
     let mut earlier = imported;
     earlier["mask_bits"] = json!(5);
     fs::write(expanded.join("result.json"), serde_json::to_vec(&earlier)?)?;
-    assert_eq!(prepare(&next, &out, 10_000, 0.01)?, 5);
+    assert_eq!(prepare(&next, &out, 10_000, 0.01, false)?, 5);
     assert_eq!(collect(&next)?, 143);
     let transferred: Value =
         serde_json::from_reader(File::open(next.join("d128-s11-m27/result.json"))?)?;
@@ -250,7 +269,7 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
         next.join("d128-s11-m27/result.json"),
         serde_json::to_vec(&earlier)?,
     )?;
-    assert_eq!(prepare(&newest, &next, 10_000, 0.01)?, 12);
+    assert_eq!(prepare(&newest, &next, 10_000, 0.01, false)?, 12);
     assert_eq!(collect(&newest)?, 9215);
     assert!(newest.join("d128-s11-m27/result.json").is_file());
     // Model a completed 14-bit source and check that collection reserves only its old masks.
@@ -265,7 +284,7 @@ fn collection_waits_for_the_result_and_keeps_the_legacy_case_intact() -> Result<
         newest.join("binary.sha256"),
         fs::read(source.join("binary.sha256"))?,
     )?;
-    assert_eq!(prepare(&tied, &newest, 10_000, 0.01)?, 14);
+    assert_eq!(prepare(&tied, &newest, 10_000, 0.01, false)?, 14);
     assert_eq!(collect(&tied)?, 20735);
     assert!(tied.join("d128-s11-m27/result.json").is_file());
     fs::remove_dir_all(root)?;

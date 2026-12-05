@@ -242,18 +242,25 @@ fn main() -> Result<()> {
             )
         }
         [command, out, steps, rate, streams, options @ ..] if command == "milli-division-grid" => {
-            let (mut cores, mut reuse) = (None, None);
+            let (mut cores, mut reuse, mut silu) = (None, None, false);
             let mut options = options.iter();
             while let Some(flag) = options.next() {
                 let value = options.next().ok_or("expected a value after each option")?;
                 match flag.as_str() {
                     "--cores" => cores = Some(value.parse()?),
                     "--reuse" => reuse = Some(Path::new(value)),
+                    "--activation" => {
+                        silu = match value.as_str() {
+                            "silu" => true,
+                            "relu" => false,
+                            _ => return Err("expected --activation silu or relu".into()),
+                        }
+                    }
                     _ => return Err(format!("unknown option {flag}").into()),
                 }
             }
             engine::milli_division::run_grid(
-                Path::new(out), (steps.parse()?, rate.parse()?), streams.parse()?, cores, reuse,
+                Path::new(out), (steps.parse()?, rate.parse()?), streams.parse()?, cores, reuse, silu,
             )
         }
         [command, out] if command == "milli-division-collect" => {
@@ -317,6 +324,6 @@ fn main() -> Result<()> {
         [command, seed, steps, context, out] if command == "niah-position" => {
             niah::run_position_comparison(seed.parse()?, steps.parse()?, context.parse()?, Path::new(out))
         }
-        _ => Err("usage: capri milli-division-norms MASK DEPTH SEED UPDATES PEAK_RATE NEW_DIR [--cpu|--silu] | capri milli-division-grid DIR UPDATES PEAK_RATE GPU_STREAMS [--cores N] [--reuse LEGACY_DIR] | capri milli-division-collect DIR | capri milli-retrieval SEED STEPS CONTEXT NEW_DIR ARM LAYERS | capri milli-relay SEED STEPS NEW_DIR | capri milli-position SEED STEPS NEW_DIR LAG | capri milli-probes SEED NEW_DIR | capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
+        _ => Err("usage: capri milli-division-norms MASK DEPTH SEED UPDATES PEAK_RATE NEW_DIR [--cpu|--silu] | capri milli-division-grid DIR UPDATES PEAK_RATE GPU_STREAMS [--cores N] [--reuse LEGACY_DIR] [--activation silu|relu] | capri milli-division-collect DIR | capri milli-retrieval SEED STEPS CONTEXT NEW_DIR ARM LAYERS | capri milli-relay SEED STEPS NEW_DIR | capri milli-position SEED STEPS NEW_DIR LAG | capri milli-probes SEED NEW_DIR | capri train CASE SEED STEPS NEW_DIR [LAYERS [FFN_WIDTH [MIDDLE_PASSES]]] | capri replay DIR | capri lerope-test SEED STEPS CONTEXT NEW_DIR | capri niah-lerope SEED STEPS CONTEXT NEW_DIR | capri yarn-retrieval SEED STEPS TRAIN_CONTEXT NEW_DIR | capri axial-retrieval SEED STEPS NEW_DIR | capri axial-yarn SEED STEPS NEW_DIR | capri axial-video 3|4 SEED STEPS NEW_DIR | capri forecast-grid lgt|mash|mash-half SEED STEPS_PER_GRID NEW_DIR | capri recursive-tiles SEED STEPS NEW_DIR LAYERS WIDTH | capri position-read SEED STEPS NEW_DIR [TARGET_LAG [CONTEXT [DISTRACTOR_LAG]]] | capri position-relay SEED STEPS NEW_DIR LAYERS PASSES [copy|bit] | capri niah-queries SEED STEPS CONTEXT NEW_DIR | capri niah-query-swap DIR | capri niah-position SEED STEPS CONTEXT NEW_DIR | capri audio COMMAND | capri av-5d SEED STEPS NEW_DIR | capri diffcapri CODEC SEED STEPS NEW_DIR | capri volume-choice SEED STEPS NEW_DIR".into()),
     }
 }

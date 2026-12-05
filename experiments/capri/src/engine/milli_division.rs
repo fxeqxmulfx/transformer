@@ -1,4 +1,5 @@
 //! Factorial ablation of RMSNorm sites in Capri-Milli attention.
+mod batch;
 mod cpu;
 mod grid;
 mod legacy;
@@ -163,98 +164,198 @@ trait Device {
 /// curve and the summary go to `out`, and a line of each score to `log`.
 fn train(
     case: Case,
-    (budget, peak_rate): (u32, f32),
+    run: (u32, f32),
     out: &Path,
     device: &mut dyn Device,
     log: &mut dyn Write,
 ) -> Result<()> {
-    let Case { mask, depth, seed } = case;
-    let (train, held_out) = split(seed);
-    let mut sampler = Random::words(&[seed, 0x62617463]);
-    let mut order: Vec<_> = (0..train.len()).collect();
-    let mut start = order.len();
-    fs::create_dir(out)?;
-    let mut curve = BufWriter::new(File::create(out.join("curve.csv"))?);
-    writeln!(
-        curve,
-        "step,train_batch_loss,held_out_correct,held_out_loss,seconds"
-    )?;
-    let started = Instant::now();
-    let mut best = 0;
-    let mut last = 0;
-    let mut first_perfect = None;
-    let mut status = "budget";
-    let mut steps = 0;
-    let mut batch_loss = None;
-    'run: loop {
-        let (correct, loss) = device.score(&held_out)?;
-        if !loss.is_finite() {
-            status = "nonfinite_held_out_loss";
+    let mut run = Run::new(case, run, out)?;
+    loop {
+        let score = device.score(&run.held_out)?;
+        if run.scored(score, log)? {
             break;
         }
-        last = correct;
-        best = best.max(correct);
-        let shown = batch_loss.map_or_else(String::new, |loss: f64| loss.to_string());
-        let seconds = started.elapsed().as_secs_f64();
-        writeln!(curve, "{steps},{shown},{correct},{loss},{seconds:.3}")?;
-        curve.flush()?;
+        let (first, work) = run.work();
+        let outcomes = device.updates(first, &work)?;
+        if run.updated(first, work.len(), &outcomes)? {
+            break;
+        }
+    }
+    run.finish(device.gpu(), device.activation())
+}
+
+/// A case in training: its data and batch order, its curve, and what it has reached. `train`
+/// takes it through its scores and updates in turn; a batch takes many through theirs at once.
+struct Run {
+    case: Case,
+    budget: u32,
+    peak_rate: f32,
+    held_out: Vec<Example>,
+    batches: Batches,
+    out: std::path::PathBuf,
+    curve: BufWriter<File>,
+    started: Instant,
+    best: usize,
+    last: usize,
+    first_perfect: Option<u32>,
+    status: &'static str,
+    steps: u32,
+    batch_loss: Option<f64>,
+}
+
+impl Run {
+    /// The case at initialization, its directory `out` made with the header of its curve.
+    fn new(case: Case, (budget, peak_rate): (u32, f32), out: &Path) -> Result<Self> {
+        let (train, held_out) = split(case.seed);
+        let batches = Batches::new(case.seed, train);
+        fs::create_dir(out)?;
+        let mut curve = BufWriter::new(File::create(out.join("curve.csv"))?);
+        writeln!(
+            curve,
+            "step,train_batch_loss,held_out_correct,held_out_loss,seconds"
+        )?;
+        Ok(Self {
+            case,
+            budget,
+            peak_rate,
+            held_out,
+            batches,
+            out: out.to_path_buf(),
+            curve,
+            started: Instant::now(),
+            best: 0,
+            last: 0,
+            first_perfect: None,
+            status: "budget",
+            steps: 0,
+            batch_loss: None,
+        })
+    }
+
+    /// Takes the held-out score of the current step: correct answers and mean loss. Says whether
+    /// the case is done: a loss that is not finite, a perfect score, or the budget.
+    fn scored(&mut self, (correct, loss): (usize, f64), log: &mut dyn Write) -> Result<bool> {
+        let Case { mask, depth, seed } = self.case;
+        if !loss.is_finite() {
+            self.status = "nonfinite_held_out_loss";
+            return Ok(true);
+        }
+        self.last = correct;
+        self.best = self.best.max(correct);
+        let shown = self
+            .batch_loss
+            .map_or_else(String::new, |loss: f64| loss.to_string());
+        let seconds = self.started.elapsed().as_secs_f64();
+        let steps = self.steps;
+        writeln!(self.curve, "{steps},{shown},{correct},{loss},{seconds:.3}")?;
+        self.curve.flush()?;
         writeln!(
             log,
             "mask {mask}, depth {depth}, seed {seed}, step {steps}: {correct}/{} ({seconds:.1}s)",
-            held_out.len()
+            self.held_out.len()
         )?;
-        if correct == held_out.len() {
-            status = "perfect";
-            first_perfect = Some(steps);
-            break;
+        if correct == self.held_out.len() {
+            self.status = "perfect";
+            self.first_perfect = Some(steps);
+            return Ok(true);
         }
-        if steps == budget {
-            break;
-        }
-        // The updates up to the next score, which comes every ten and at the budget.
-        let updates = steps + 1..=((steps / SLOTS as u32 + 1) * SLOTS as u32).min(budget);
-        let mut work = Vec::with_capacity(SLOTS);
-        for step in updates.clone() {
-            if start == order.len() {
-                sampler.shuffle(&mut order);
-                start = 0;
-            }
-            let end = (start + BATCH).min(order.len());
-            let batch: Vec<_> = order[start..end].iter().map(|&i| train[i]).collect();
-            start = end;
-            work.push((batch, peak_rate * step.min(10) as f32 / 10.0));
-        }
-        let (first, last_step) = (*updates.start(), *updates.end());
-        let outcomes = device.updates(first, &work)?;
-        for (step, (loss, finite_frequencies)) in updates.zip(outcomes) {
-            steps = step;
+        Ok(steps == self.budget)
+    }
+
+    /// The updates up to the next score, which comes every ten and at the budget: the first one,
+    /// one-based, and each one's batch and rate.
+    fn work(&mut self) -> (u32, Vec<(Vec<Example>, f32)>) {
+        let steps = self.steps;
+        let updates = steps + 1..=((steps / SLOTS as u32 + 1) * SLOTS as u32).min(self.budget);
+        let work = updates
+            .map(|step| (self.batches.next(), rate(self.peak_rate, step)))
+            .collect();
+        (steps + 1, work)
+    }
+
+    /// Takes the mean loss and frequency check of each of the `count` updates from `first`, in
+    /// order, as far as the device gave them. Says whether the case is done: a value that is not
+    /// finite.
+    fn updated(&mut self, first: u32, count: usize, outcomes: &[(f64, bool)]) -> Result<bool> {
+        let last_step = first + count as u32 - 1;
+        for (step, &(loss, finite_frequencies)) in (first..=last_step).zip(outcomes) {
+            self.steps = step;
             if !loss.is_finite() {
-                status = "nonfinite_train_loss";
-                break 'run;
+                self.status = "nonfinite_train_loss";
+                return Ok(true);
             }
             if !finite_frequencies {
-                status = "nonfinite_frequency_gradient";
-                break 'run;
+                self.status = "nonfinite_frequency_gradient";
+                return Ok(true);
             }
-            batch_loss = Some(loss);
+            self.batch_loss = Some(loss);
         }
-        if steps != last_step {
+        if self.steps != last_step {
             return Err("the device left out updates that were finite".into());
         }
+        Ok(false)
     }
-    let gpu = device.gpu();
-    let gains = super::ResidualGains::new(mask, depth);
-    let result = json!({
-        "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
-        "seed": seed, "budget": budget, "peak_rate": peak_rate,
-        "activation": device.activation(),
-        "attention_residual_gain": gains.attention, "ffn_residual_gain": gains.depth,
-        "status": status, "step": steps, "first_perfect": first_perfect,
-        "best_correct": best, "last_correct": last, "held_out": held_out.len(),
-        "seconds": started.elapsed().as_secs_f64(),
-        "device": if gpu.is_some() { "gpu" } else { "cpu" }, "gpu": gpu,
-    });
-    fs::write(out.join("result.tmp"), serde_json::to_vec_pretty(&result)?)?;
-    fs::rename(out.join("result.tmp"), out.join("result.json"))?;
-    Ok(())
+
+    /// Writes the case's summary, for a run on the GPU `gpu`, or on the CPU, with `activation`.
+    fn finish(mut self, gpu: Option<String>, activation: &str) -> Result<()> {
+        let Case { mask, depth, seed } = self.case;
+        self.curve.flush()?;
+        let gains = super::ResidualGains::new(mask, depth);
+        let result = json!({
+            "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
+            "seed": seed, "budget": self.budget, "peak_rate": self.peak_rate,
+            "activation": activation,
+            "attention_residual_gain": gains.attention, "ffn_residual_gain": gains.depth,
+            "status": self.status, "step": self.steps, "first_perfect": self.first_perfect,
+            "best_correct": self.best, "last_correct": self.last, "held_out": self.held_out.len(),
+            "seconds": self.started.elapsed().as_secs_f64(),
+            "device": if gpu.is_some() { "gpu" } else { "cpu" }, "gpu": gpu,
+        });
+        fs::write(
+            self.out.join("result.tmp"),
+            serde_json::to_vec_pretty(&result)?,
+        )?;
+        fs::rename(self.out.join("result.tmp"), self.out.join("result.json"))?;
+        Ok(())
+    }
+}
+
+/// The rate of update `step`, one-based: ten updates of linear warmup to `peak_rate`.
+fn rate(peak_rate: f32, step: u32) -> f32 {
+    peak_rate * step.min(10) as f32 / 10.0
+}
+
+/// The minibatches of a training split, each epoch in an order its seed shuffles: `BATCH`
+/// examples, and the rest of the epoch as the last.
+struct Batches {
+    train: Vec<Example>,
+    sampler: Random,
+    order: Vec<usize>,
+    start: usize,
+}
+
+impl Batches {
+    fn new(seed: u32, train: Vec<Example>) -> Self {
+        let order: Vec<_> = (0..train.len()).collect();
+        Self {
+            train,
+            sampler: Random::words(&[seed, 0x62617463]),
+            start: order.len(),
+            order,
+        }
+    }
+
+    fn next(&mut self) -> Vec<Example> {
+        if self.start == self.order.len() {
+            self.sampler.shuffle(&mut self.order);
+            self.start = 0;
+        }
+        let end = (self.start + BATCH).min(self.order.len());
+        let batch = self.order[self.start..end]
+            .iter()
+            .map(|&i| self.train[i])
+            .collect();
+        self.start = end;
+        batch
+    }
 }

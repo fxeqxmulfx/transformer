@@ -1,10 +1,13 @@
-//! The grid's cases on the cores of the CPU and the streams of the GPU at once. The cores are the places of a kernite
-//! graph engine, a thread on the first CPU of each core, whose case's memory is on the core's node. Each stream has a
-//! thread on the second CPU of a core, which sleeps while its stream works. All take the next case of one queue, the
-//! deepest first, so that the last to start are the shortest.
+//! The grid's cases on the streams of the GPU and, for ReLU, the cores of the CPU at once. Each stream has a thread on
+//! the second CPU of a core, which sleeps while its stream works, and trains a batch of cases of one depth at once. The
+//! cores are the places of a kernite graph engine, a thread on the first CPU of each core, whose case's memory is on the
+//! core's node; their engine has no SiLU. All take the next case of one queue, the deepest first, so that the last to
+//! start are the shortest.
+use super::batch::Batch;
 use super::cpu::Core;
-use super::replay::Gpu;
-use super::{Case, Device, MILLI_ATTENTION_MASK_BITS, check, collect, grid_cases, legacy, train};
+use super::{
+    Case, DEPTHS, Device, MILLI_ATTENTION_MASK_BITS, check, collect, grid_cases, legacy, train,
+};
 use crate::engine::Result;
 use kernite_cpu::{Grid, SPIN, launch};
 use kernite_cuda::Cuda;
@@ -27,6 +30,9 @@ struct Queue {
     failures: AtomicUsize,
     out: PathBuf,
     run: (u32, f32),
+    /// The FFN's activation, SiLU or ReLU, and the places of a stream's batch.
+    silu: bool,
+    places: usize,
 }
 
 impl Queue {
@@ -54,10 +60,14 @@ impl Queue {
         }
     }
 
-    /// Serves the queue on a stream of the GPU of its own. Without one, it leaves the cases to the others.
+    /// Serves the queue on a stream of the GPU of its own, in batches. Without one, it leaves the cases to the others.
     fn serve_gpu(&self) {
         match Cuda::new().and_then(|cuda| cuda.stream_apart(false)) {
-            Ok(stream) => self.serve(|case| Ok(Box::new(Gpu::new(case, &stream)?))),
+            Ok(stream) => {
+                if let Err(e) = self.serve_batches(&stream) {
+                    eprintln!("A GPU stream failed, so the other workers take its cases: {e}");
+                }
+            }
             Err(e) => eprintln!("No GPU stream, so the other workers take its cases: {e}"),
         }
     }
@@ -91,21 +101,47 @@ fn drivers(nodes: &mut [Node], count: usize) -> Result<Vec<usize>> {
     Ok(taken)
 }
 
-/// Runs the grid in `out` on `cores` cores of the CPU, all where it is `None`, and `streams` streams of the GPU. The
-/// cores come from both nodes in turn; their number is 0 or at least 2.
+/// How many cases a stream trains at once. A batch of 32 cases keeps the RTX 5070 Ti busy at every depth, and 64 is
+/// a little faster still; more is not (see the README).
+const PLACES: usize = 64;
+
+/// The places of a stream's batch: `PLACES`, or fewer if the batches of `streams` streams at the greatest depth would
+/// not fit in nine tenths of the GPU's free memory.
+fn places(streams: usize) -> Result<usize> {
+    let (free, _) = Cuda::new()?.memory()?;
+    let deepest = Batch::case_bytes(DEPTHS.into_iter().max().ok_or("a grid without depths")?)?;
+    let places = PLACES.min(free / 10 * 9 / streams.max(1) / deepest);
+    if places == 0 {
+        return Err("no room on the GPU for a batch".into());
+    }
+    Ok(places)
+}
+
+/// Runs the grid in `out`, its FFNs with SiLU where `silu` says and otherwise ReLU, on `streams` streams of the GPU
+/// and, for ReLU, on `cores` cores of the CPU, all where it is `None`. The cores come from both nodes in turn; their
+/// number is 0 or at least 2. The CPU has no SiLU: a SiLU grid takes no cores.
 pub(crate) fn run_grid(
     out: &Path,
     (budget, peak_rate): (u32, f32),
     streams: usize,
     cores: Option<usize>,
     reuse: Option<&Path>,
+    silu: bool,
 ) -> Result<()> {
     check(budget, peak_rate)?;
+    let cores = match (silu, cores) {
+        (true, None | Some(0)) => Some(0),
+        (true, Some(_)) => {
+            return Err("the CPU engine has no SiLU: a SiLU grid runs on the GPU alone".into());
+        }
+        (false, cores) => cores,
+    };
     if cores == Some(1) || (cores == Some(0) && streams == 0) {
         return Err("expected no cores and a stream, or at least two cores".into());
     }
+    let places = if streams == 0 { 1 } else { places(streams)? };
     let source_bits = if let Some(source) = reuse {
-        let bits = legacy::prepare(out, source, budget, peak_rate)?;
+        let bits = legacy::prepare(out, source, budget, peak_rate, silu)?;
         collect(out)?;
         bits
     } else {
@@ -136,6 +172,8 @@ pub(crate) fn run_grid(
         failures: AtomicUsize::new(0),
         out: out.to_path_buf(),
         run: (budget, peak_rate),
+        silu,
+        places,
     });
     let devices = Devices {
         core: |case| Ok(Box::new(Core::new(case)?)),
@@ -192,5 +230,6 @@ fn spread(
     })
 }
 
+mod stream;
 #[cfg(test)]
 mod tests;

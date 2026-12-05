@@ -329,8 +329,10 @@ pub(super) struct Gpu<'a> {
 }
 
 impl<'a> Gpu<'a> {
-    pub(super) fn new(case: Case, stream: &'a Stream) -> Result<Self> {
-        Self::with_activation(case, stream, false)
+    /// The case's parameters now, for tests.
+    #[cfg(test)]
+    pub(super) fn weights(&self) -> Result<Vec<f32>> {
+        self.engine.weights()
     }
 
     pub(super) fn with_activation(case: Case, stream: &'a Stream, silu: bool) -> Result<Self> {
