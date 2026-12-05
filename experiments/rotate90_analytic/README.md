@@ -2107,6 +2107,27 @@ seed 11 at epoch 107. The larger rate changed which seeds solved.
 At epoch 195 the LR 0.1 baseline had already decayed to 0.00245.
 The 10,000-epoch late-cooldown run was still at 0.1 then.
 
+#### Choosing RMSNorm epsilon at W16
+
+For a row with mean square `s`, RMSNorm divides each coordinate by
+`sqrt(s + eps)`. A maximum local gain `G > 0` at every possible row
+requires and suffices for `eps >= 1/G²`, for positive epsilon. Equality
+in the Jacobian bound occurs at the zero row. On a nonzero row, the
+fraction of the ideal normalized length retained is `sqrt(s/(s + eps))`.
+Retaining at least a fraction `k > 0` requires and suffices for
+`eps <= s/k² - s`. For example, a row of RMS 0.01 retains at least 99%
+at epsilon `1e-6` and falls below 99% at `1e-5`. With zero epsilon,
+opposite constant rows of arbitrarily small magnitude still produce a
+gap of two in each normalized coordinate. These statements describe
+one real-valued normalization in the forward or backward calculation.
+[Lean proof and examples](../../scripts/CapriMicroRMSEpsilon.lean)
+
+Check the proof and its axiom dependencies from the repository root.
+
+```sh
+LAKE_ARTIFACT_CACHE=false lake env lean -DwarningAsError=true scripts/CapriMicroRMSEpsilon.lean
+```
+
 #### Reaching eight of nine with repaired Quartet II
 
 Can a repair solve the same seeds as the original MS-EDEN run without
