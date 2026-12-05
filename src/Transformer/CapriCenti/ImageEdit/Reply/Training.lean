@@ -81,9 +81,10 @@ theorem objective_differentiable (batch : List (Example a g)) :
   | nil => exact differentiable_const _
   | cons ex xs ih => exact (lossFrom_differentiable ex.target _).add ih
 
-noncomputable def train (w : Weights (shape a)) (budget : ℕ+) (batches : List (List (Example a g))) :
+noncomputable def train (w : Weights (shape a)) (budget : ℕ+) (batches : List (List (Example a g)))
+    (peak : ℝ := 1 / 1000) :
     Option (TrainState (shape a)) :=
-  trainWith w budget batches fun v batch i => fderiv ℝ (fun u => objective u batch) v (Pi.single i 1)
+  trainWith w budget batches (fun v batch i => fderiv ℝ (fun u => objective u batch) v (Pi.single i 1)) peak
 
 example (w : Weights (shape a)) (ex : Example a g) : (train w 1 [[ex]]).isSome := by
   simp [train, trainWith, seedState, List.foldlM]

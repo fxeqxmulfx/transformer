@@ -103,9 +103,10 @@ theorem objective_differentiable (g : Geometry) (batch : List (Pair a g)) :
   | nil => exact differentiable_const _
   | cons ex rest ih => exact (each ex).add ih
 
-noncomputable def train (w : Weights (shape a)) (g : Geometry) (budget : ℕ+) (batches : List (List (Pair a g))) :
+noncomputable def train (w : Weights (shape a)) (g : Geometry) (budget : ℕ+) (batches : List (List (Pair a g)))
+    (peak : ℝ := 1 / 1000) :
     Option (TrainState (shape a)) :=
-  trainWith w budget batches fun v batch i => fderiv ℝ (fun u => objective u g batch) v (Pi.single i 1)
+  trainWith w budget batches (fun v batch i => fderiv ℝ (fun u => objective u g batch) v (Pi.single i 1)) peak
 
 /-- The zero-checkpoint loss counts exactly three targets per physical pixel. -/
 theorem exampleLoss_zero (g : Geometry) (ex : Pair a g) :

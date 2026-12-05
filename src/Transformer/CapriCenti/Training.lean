@@ -10,8 +10,8 @@ public import Transformer.Capri.Training
 All three neural calls use one checkpoint. At the training extents the two
 axial YaRN views are the identity. The training objective is differentiable
 through the local encoder, regional planner, local decoder and tied readout.
-The optimizer uses Capri's AdamW/WSD transition and one pair of moments
-per active shared coordinate.
+The optimizer uses one pair of moments per active shared coordinate.
+The Centi profile uses β₂ = 0.98, 1% warmup and 10% cosine cooldown.
 -/
 
 @[expose] public section
@@ -109,20 +109,39 @@ noncomputable def gradient (passes : MiddlePasses) (w : Weights s) (ids : Grid.T
     (layout : ND.Layout axes) (batch : List (Example s layout)) : Weights s :=
   fun i => fderiv ℝ (fun v => objective passes v ids layout batch) w (Pi.single i 1)
 
-/-- Apply Capri's shared AdamW/WSD transition to batches of an ND task. -/
+/-- Field Notes “Capri-Centi WIP”, optimizer table. The one-based rate
+warms up over 1% of updates (at least one), holds at the supplied peak and decays to
+zero over the final 10%, rounding both phase lengths down. -/
+noncomputable def optimizerRate (peak : ℝ) (budget step : ℕ) : ℝ :=
+  let warm := max 1 (budget / 100)
+  let cooldown := budget / 10
+  let start := budget - cooldown
+  if 0 < cooldown ∧ start < step then
+    peak / 2 * (1 + Real.cos (Real.pi * (min step budget - start : ℕ) / cooldown))
+  else peak * min 1 ((step : ℝ) / warm)
+
+example (peak : ℝ) : optimizerRate peak 1000 1 = peak * (1 / 10) ∧ optimizerRate peak 1000 10 = peak ∧
+    optimizerRate peak 1000 900 = peak ∧ optimizerRate peak 1000 1000 = 0 ∧
+    optimizerRate peak 9 9 = peak := by
+  norm_num [optimizerRate, Real.cos_pi]
+
+/-- Field Notes “Capri-Centi WIP”, optimizer step. Centi uses the shared AdamW
+transition with β₂ = 0.98, weight decay 0.1 outside the frequency group
+and its own one-based WSD rate. The default peak reproduces the pilot CLI convention. -/
 noncomputable def trainWith {E : Type} (w : Weights s) (budget : ℕ+) (batches : List (List E))
-    (batchGradient : Weights s → List E → Weights s) :
+    (batchGradient : Weights s → List E → Weights s) (peak : ℝ := 1 / 1000) :
     Option (TrainState s) :=
   batches.foldlM (fun st batch =>
     if st.completed < (budget : ℕ) ∧ 0 < batch.length then
-      some (applyGradient .leRoPE budget st (batchGradient st.weights batch))
+      some (applyGradientAt .leRoPE (49 / 50) (1 / 10) (optimizerRate peak budget (st.completed + 1))
+        st (batchGradient st.weights batch))
     else none) (seedState w)
 
 /-- Run one shared AdamW/WSD update per nonempty minibatch within budget. -/
 noncomputable def train (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
-    (layout : ND.Layout axes) (budget : ℕ+) (batches : List (List (Example s layout))) :
+    (layout : ND.Layout axes) (budget : ℕ+) (batches : List (List (Example s layout))) (peak : ℝ := 1 / 1000) :
     Option (TrainState s) :=
-  trainWith w budget batches (fun v => gradient passes v ids layout)
+  trainWith w budget batches (fun v => gradient passes v ids layout) peak
 
 example (w : Weights s) (passes : MiddlePasses) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) :

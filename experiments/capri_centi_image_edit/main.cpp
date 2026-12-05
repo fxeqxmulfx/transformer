@@ -86,6 +86,7 @@ struct Options {
     bool resume = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
+    std::optional<double> peakRate;
 };
 static Options parse(int argc, char **argv) {
     Options o;
@@ -111,7 +112,12 @@ static Options parse(int argc, char **argv) {
             o.source = s;
         else if (key == "--instruction")
             o.instruction = s;
-        else if (key == "--steps")
+        else if (key == "--lr") {
+            size_t end = 0;
+            double peak = std::stod(s, &end);
+            require(end == s.size() && std::isfinite(peak) && peak >= 0, "Invalid peak learning rate");
+            o.peakRate = peak;
+        } else if (key == "--steps")
             o.steps = number(s);
         else if (key == "--budget")
             o.budget = number(s);
@@ -150,13 +156,26 @@ static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor tex
         scores, g.tiles(y).flatten(),
         torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
 }
-static double rate(int budget, int k) {
-    int warm = std::max(1, budget / 50), start = budget - budget / 5;
-    if (k > start)
-        return .0005 * (1 + std::cos(std::acos(-1.) * (k - start) / (budget - start)));
-    return .001 * std::min(1., double(k) / warm);
-}
+struct AdamWProfile {
+    int version, warmupPercent, cooldownPercent;
+    double beta2, weightDecay;
+    static constexpr double beta1 = 0.9;
+    double peak = 0.001;
+
+    double rate(int budget, int k) const {
+        int warm = std::max(1, budget * warmupPercent / 100);
+        int cooldown = budget * cooldownPercent / 100;
+        int start = budget - cooldown;
+        if (cooldown > 0 && k > start)
+            return peak / 2 * (1 + std::cos(std::acos(-1.) * (std::min(k, budget) - start) / cooldown));
+        return peak * std::min(1., double(k) / warm);
+    }
+};
+constexpr AdamWProfile centiProfile{2, 1, 10, 0.98, 0.1};
+constexpr AdamWProfile pilotProfile{1, 2, 20, 0.95, 0.0001};
+
 struct Adam {
+    AdamWProfile profile = centiProfile;
     std::vector<Tensor> m, v;
     int k = 0;
     explicit Adam(EditModel &model) {
@@ -177,21 +196,51 @@ struct Adam {
         require(torch::stack(finite).all().item<bool>(), "Nonfinite gradient");
         auto freq = model.delta.grad();
         freq.div_(freq.norm().clamp_min(1));
-        const double lr = rate(budget, ++k);
+        const double lr = profile.rate(budget, ++k);
         finite.clear();
         for (size_t i = 0; i < m.size(); ++i) {
             auto p = parameters[i], grad = p.grad();
-            m[i].mul_(.9).add_(grad, .1);
-            v[i].mul_(.95).addcmul_(grad, grad, .05);
+            m[i].mul_(profile.beta1).add_(grad, 1 - profile.beta1);
+            v[i].mul_(profile.beta2).addcmul_(grad, grad, 1 - profile.beta2);
             if (!p.is_same(model.delta))
-                p.mul_(1 - lr * .0001);
-            auto den = v[i].sqrt().div_(std::sqrt(1 - std::pow(.95, k))).add_(1e-8);
-            p.addcdiv_(m[i], den, -lr / (1 - std::pow(.9, k)));
+                p.mul_(1 - lr * profile.weightDecay);
+            auto den = v[i].sqrt().div_(std::sqrt(1 - std::pow(profile.beta2, k))).add_(1e-8);
+            p.addcdiv_(m[i], den, -lr / (1 - std::pow(profile.beta1, k)));
             finite.push_back(v[i].isfinite().all() & m[i].isfinite().all() & p.isfinite().all());
         }
         require(torch::stack(finite).all().item<bool>(), "Nonfinite AdamW state");
     }
 };
+static void check_optimizer() {
+    auto close = [](double actual, double expected) { return std::abs(actual - expected) < 1e-7; };
+    require(close(centiProfile.rate(1000, 1), .0001) && close(centiProfile.rate(1000, 10), .001) &&
+                close(centiProfile.rate(1000, 900), .001) &&
+                close(centiProfile.rate(1000, 950), .0005) && centiProfile.rate(1000, 1000) == 0 &&
+                close(centiProfile.rate(9, 9), .001),
+            "Unexpected Centi WSD phase boundary");
+    torch::NoGradGuard guard;
+    Config cfg;
+    cfg.d = 16;
+    cfg.heads = 2;
+    cfg.inner = 32;
+    cfg.depth = 3;
+    EditModel model(cfg, 1);
+    for (auto &p : model.parameters()) {
+        p.fill_(2);
+        p.mutable_grad() = torch::zeros_like(p);
+    }
+    model.table.grad()[0][0].fill_(2);
+    Adam adam(model);
+    adam.profile.peak = .02;
+    adam.step(model, 1000);
+    const double decayed = 2 * (1 - .002 * .1);
+    require(close(adam.m.front()[0][0].item<double>(), .2) &&
+                close(adam.v.front()[0][0].item<double>(), .08) &&
+                close(model.table[0][1].item<double>(), decayed) &&
+                close(model.table[0][0].item<double>(), decayed - .002 * 2 / (2 + 1e-8)) &&
+                model.delta[0].item<double>() == 2,
+            "Unexpected AdamW moment, bias correction or grouped decay");
+}
 static Tensor identity(const Options &o, const Data &d) {
     const auto &c = o.cfg;
     return torch::tensor(std::vector<int64_t>{1, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
@@ -204,6 +253,8 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     model.save(weights);
     ar.write("model", weights);
     ar.write("config", identity);
+    ar.write("optimizer_version", torch::tensor(adam.profile.version, torch::kLong));
+    ar.write("peak_rate", torch::tensor(adam.profile.peak, torch::kFloat64));
     ar.write("alphabet", torch::tensor(a.ordered, torch::kLong));
     ar.write("step", torch::tensor(adam.k, torch::kLong));
     for (size_t i = 0; i < adam.m.size(); ++i) {
@@ -231,6 +282,19 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     ar.read("step", k);
     require(cfg.cpu().equal(identity) && alphabet.cpu().equal(torch::tensor(a.ordered, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
+    Tensor version;
+    int profileId =
+        ar.try_read("optimizer_version", version) ? version.item<int>() : pilotProfile.version;
+    require(profileId == centiProfile.version || profileId == pilotProfile.version,
+            "Unknown checkpoint optimizer version");
+    adam.profile = profileId == centiProfile.version ? centiProfile : pilotProfile;
+    if (version.defined()) {
+        Tensor peak;
+        ar.read("peak_rate", peak);
+        adam.profile.peak = peak.item<double>();
+        require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
+                "Invalid checkpoint peak LR");
+    }
     ar.read("model", weights);
     model.load(weights);
     adam.k = k.item<int>();
@@ -258,11 +322,13 @@ int main(int argc, char **argv) try {
     at::globalContext().setFloat32MatmulPrecision("highest");
     torch::manual_seed(o.seed);
     if (mode == "check") {
+        check_optimizer();
         check_projection(true);
         check_projection(false);
         check_edit_model();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout << "Passed projections, gradients, tile feedback, RGB loss and Unicode checks\n";
+        std::cout
+            << "Passed AdamW, WSD, projections, gradients, tile feedback, RGB loss and Unicode checks\n";
         return 0;
     }
     require(mode == "train" || mode == "eval" || mode == "generate", "Unknown operation");
@@ -280,14 +346,23 @@ int main(int argc, char **argv) try {
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
     Geometry g(train.width, train.height, o.cfg.tile, torch::kCUDA);
-    if (o.resume || mode != "train")
+    if (o.resume || mode != "train") {
         load(o.checkpoint, model, adam, identity(o, train), alphabet);
-    else
+        require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
+    } else {
         require(!fs::exists(o.checkpoint), "Checkpoint already exists; use --resume");
+        if (o.peakRate)
+            adam.profile.peak = *o.peakRate;
+    }
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
               << " depth=" << o.cfg.depth << " passes=" << o.cfg.passes << "\n";
     if (mode == "train") {
+        std::cout << "AdamW beta1=" << adam.profile.beta1 << " beta2=" << adam.profile.beta2
+                  << " wd=" << adam.profile.weightDecay
+                  << " frequency_wd=0 warmup=" << adam.profile.warmupPercent
+                  << "% cooldown=" << adam.profile.cooldownPercent << "% peak_lr=" << adam.profile.peak
+                  << "\n";
         require(o.steps <= o.budget - adam.k, "Requested updates exceed remaining budget");
         for (int step = 0; step < o.steps; ++step) {
             model.zero_grad();
@@ -301,8 +376,8 @@ int main(int argc, char **argv) try {
             require(std::isfinite(mean), "Nonfinite loss");
             adam.step(model, o.budget);
             save(o.checkpoint, model, adam, identity(o, train), alphabet);
-            std::cout << "step=" << adam.k << " loss=" << mean << " lr=" << rate(o.budget, adam.k)
-                      << std::endl;
+            std::cout << "step=" << adam.k << " loss=" << mean
+                      << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;
         }
     } else {
         torch::NoGradGuard guard;

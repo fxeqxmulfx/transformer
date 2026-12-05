@@ -7323,7 +7323,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exampleLoss_value`](src/Transformer/Capri/Primal.lean#L185) | theorem | proved |
 | [`objective_value`](src/Transformer/Capri/Primal.lean#L195) | theorem | proved |
 
-**[Transformer.Capri.Training](src/Transformer/Capri/Training.lean)** — 153 lines
+**[Transformer.Capri.Training](src/Transformer/Capri/Training.lean)** — 158 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7338,11 +7338,12 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`seedState`](src/Transformer/Capri/Training.lean#L81) | def |  |
 | [`clipGradient`](src/Transformer/Capri/Training.lean#L86) | def |  |
 | [`weightDecay`](src/Transformer/Capri/Training.lean#L92) | def |  |
-| [`applyGradient`](src/Transformer/Capri/Training.lean#L98) | def |  |
-| [`step`](src/Transformer/Capri/Training.lean#L109) | def |  |
-| [`step_inactive`](src/Transformer/Capri/Training.lean#L118) | theorem | proved |
-| [`oneTarget`](src/Transformer/Capri/Training.lean#L128) | def |  |
-| [`train`](src/Transformer/Capri/Training.lean#L144) | def |  |
+| [`applyGradientAt`](src/Transformer/Capri/Training.lean#L99) | def |  |
+| [`applyGradient`](src/Transformer/Capri/Training.lean#L109) | def |  |
+| [`step`](src/Transformer/Capri/Training.lean#L114) | def |  |
+| [`step_inactive`](src/Transformer/Capri/Training.lean#L123) | theorem | proved |
+| [`oneTarget`](src/Transformer/Capri/Training.lean#L133) | def |  |
+| [`train`](src/Transformer/Capri/Training.lean#L149) | def |  |
 
 **[Transformer.Capri.VolumeChoice](src/Transformer/Capri/VolumeChoice.lean)** — 133 lines
 
@@ -7763,7 +7764,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exampleLoss_zero`](src/Transformer/CapriCenti/Objective.lean#L93) | theorem | proved |
 | [`exampleLayout`](src/Transformer/CapriCenti/Objective.lean#L104) | def |  |
 
-**[Transformer.CapriCenti.Training](src/Transformer/CapriCenti/Training.lean)** — 132 lines
+**[Transformer.CapriCenti.Training](src/Transformer/CapriCenti/Training.lean)** — 151 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7775,8 +7776,9 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exampleLoss_diff`](src/Transformer/CapriCenti/Training.lean#L83) | theorem | proved |
 | [`objective_differentiable`](src/Transformer/CapriCenti/Training.lean#L96) | theorem | proved |
 | [`gradient`](src/Transformer/CapriCenti/Training.lean#L108) | def |  |
-| [`trainWith`](src/Transformer/CapriCenti/Training.lean#L113) | def |  |
-| [`train`](src/Transformer/CapriCenti/Training.lean#L122) | def |  |
+| [`optimizerRate`](src/Transformer/CapriCenti/Training.lean#L115) | def |  |
+| [`trainWith`](src/Transformer/CapriCenti/Training.lean#L131) | def |  |
+| [`train`](src/Transformer/CapriCenti/Training.lean#L141) | def |  |
 
 ### `Transformer.CapriCenti.ImageEdit`
 
@@ -7816,7 +7818,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`outputToken_rgb`](src/Transformer/CapriCenti/ImageEdit/Inference.lean#L135) | theorem | proved |
 | [`generate`](src/Transformer/CapriCenti/ImageEdit/Inference.lean#L140) | def |  |
 
-**[Transformer.CapriCenti.ImageEdit.Training](src/Transformer/CapriCenti/ImageEdit/Training.lean)** — 132 lines
+**[Transformer.CapriCenti.ImageEdit.Training](src/Transformer/CapriCenti/ImageEdit/Training.lean)** — 133 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7832,8 +7834,8 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`logits_differentiable`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L70) | theorem | proved |
 | [`objective_differentiable`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L85) | theorem | proved |
 | [`train`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L106) | def |  |
-| [`exampleLoss_zero`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L111) | theorem | proved |
-| [`small`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L123) | def |  |
+| [`exampleLoss_zero`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L112) | theorem | proved |
+| [`small`](src/Transformer/CapriCenti/ImageEdit/Training.lean#L124) | def |  |
 
 **[Transformer.CapriCenti.ImageEdit.Vocabulary](src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean)** — 134 lines
 
@@ -7907,7 +7909,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`first_image_logits`](src/Transformer/CapriCenti/ImageEdit/Reply/Protocol.lean#L109) | theorem | proved |
 | [`drawImage`](src/Transformer/CapriCenti/ImageEdit/Reply/Protocol.lean#L114) | def |  |
 
-**[Transformer.CapriCenti.ImageEdit.Reply.Training](src/Transformer/CapriCenti/ImageEdit/Reply/Training.lean)** — 91 lines
+**[Transformer.CapriCenti.ImageEdit.Reply.Training](src/Transformer/CapriCenti/ImageEdit/Reply/Training.lean)** — 92 lines
 
 | declaration | kind | status |
 | --- | --- | --- |

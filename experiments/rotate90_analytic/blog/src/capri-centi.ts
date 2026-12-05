@@ -6,7 +6,7 @@ import calls from "../../../../src/Transformer/CapriCenti/Blocks.lean?url&no-inl
 import format from "../../../../src/Transformer/CapriCenti/ImageEdit/Format.lean?url&no-inline";
 import initialization from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
 import optimizer from "../../../../src/Transformer/Capri/Training.lean?url&no-inline";
-import schedule from "../../../../src/Transformer/Rotate90/CapriMini/Training.lean?url&no-inline";
+import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?url&no-inline";
 import imageTraining from "../../../../src/Transformer/CapriCenti/ImageEdit/Training.lean?url&no-inline";
 import replyLoss from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean?url&no-inline";
 import replyGeneration from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean?url&no-inline";
@@ -18,7 +18,7 @@ export const capriCenti: Article = {
   lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-05T23:08:00Z",
+  updatedAt: "2026-12-05T23:19:00Z",
   minutes: 14,
   sections: [
     {
@@ -45,7 +45,7 @@ export const capriCenti: Article = {
           ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). Positive image height and width come from the example."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
           ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
-          ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The mixed decoder takes a separate control-step budget."],
+          ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],
         ],
       },
       closingParagraphs: [
@@ -246,16 +246,16 @@ RMS.backward(x, dy, eps):
           ["Embedding, tile summary, planner, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). The cell classifier reads the raw final hidden row."],
           ["Q/K within a head", "εqk = 2⁻²³ ≈ 1.19209 × 10⁻⁷", "One divisor from the 128 squared Q and K components."],
           ["Raw visible score row", "εscore = 10⁻⁸", "RMS denominator before s × ln(n + e)."],
-          ["AdamW", "β₁ = 0.9, β₂ = 0.95, εadam = 10⁻⁸", "Bias-corrected denominator √v̂ + εadam."],
-          ["Decoupled decay and clipping", "λ = 10⁻⁴ for active non-frequency coordinates; λδ = 0", "Clip the L2 norm of the 32 shared frequency gradients to 1 after accumulation."],
-          ["WSD schedule", "Peak η = 0.001; positive budget B in updates", "Warm up for max(1, floor(B/50)) updates, hold to B − floor(B/5), then cosine decay to zero when there is a cooldown."],
+          ["AdamW", "β₁ = 0.9, β₂ = 0.98, εadam = 10⁻⁸", "Bias-corrected denominator √v̂ + εadam."],
+          ["Decoupled decay and clipping", "λ = 0.1 for the tied table, projection matrices and SSMax head gains. λδ = 0 for LeRoPE offsets.", "Clip the L2 norm of the 32 shared frequency gradients to 1 after accumulation."],
+          ["WSD schedule", "Peak η is a run parameter (--lr). The best value remains open. B counts optimizer updates.", "Linear warmup for 1% of B (at least one update), hold at peak through B − floor(B/10), then cosine decay over the final 10%. Phase lengths round down."],
         ],
       },
-      pseudocode: `optimizer_step(batch, k):                       # k = completed updates + 1
+      pseudocode: `optimizer_step(batch, k, peak):                       # k = completed updates + 1
     loss = fixed_image_mean(batch) or mixed_reply_mean(batch)
     g = backward(loss)                          # sum all shared uses, in FP32
     g.delta /= max(1, norm2(g.delta))
-    warm = max(1, floor(B / 50)); start = B - floor(B / 5)
+    warm = max(1, floor(B / 100)); start = B - floor(B / 10)
     eta = peak * min(1, k / warm)
     if k > start: eta = peak * (1 + cos(pi * (k-start)/(B-start))) / 2
     for each active parameter w:
@@ -264,9 +264,10 @@ RMS.backward(x, dy, eps):
         mhat = m/(1-beta1^k); vhat = v/(1-beta2^k)
         w = (1-eta*decay[w])*w - eta*mhat/(sqrt(vhat)+eps_adam)`,
       closingParagraphs: [
+        "With a budget of 1,000 updates, step 1 uses one tenth of the peak and step 10 reaches it. Step 900 still uses the full peak. Step 950 uses half and step 1,000 reaches zero. The native trainer saves the peak with the optimizer state. Its CLI default of 0.001 comes from the pilot.",
         "A concrete first check is possible before fitting a single image. Set the checkpoint to zero and send one pixel through teacher forcing. Its three target channels each contribute ln 256. Then ask the mixed-reply model to choose a format. Its very first prediction contributes ln 2. Those two numbers test which rows of the shared table actually entered each softmax.",
       ],
-      sources: [{ label: "Capri AdamW groups, clipping and update", href: optimizer }, { label: "One-based warmup and cosine schedule", href: schedule }],
+      sources: [{ label: "Capri AdamW groups, clipping and update", href: optimizer }, { label: "Centi AdamW profile and one-based WSD schedule", href: centiTraining }],
     },
   ],
 };

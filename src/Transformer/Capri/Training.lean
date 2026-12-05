@@ -89,21 +89,26 @@ noncomputable def clipGradient (mode : Position) (g : Weights s) : Weights s :=
     | .frequency .. => if mode.clipsFrequency ∧ 1 < norm then g i / norm else g i
     | _ => g i
 
-noncomputable def weightDecay (mode : Position) (i : Coordinate s) : ℝ :=
+noncomputable def weightDecay (mode : Position) (i : Coordinate s) (decay : ℝ := 1 / 10000) : ℝ :=
   match i with
-  | .frequency .. => if mode.clipsFrequency then 0 else 1 / 10000
-  | _ => 1 / 10000
+  | .frequency .. => if mode.clipsFrequency then 0 else decay
+  | _ => decay
 
-/-- Apply one summed minibatch adjoint with the shared AdamW state. -/
-noncomputable def applyGradient (mode : Position) (budget : ℕ+) (state : TrainState s)
+/-- Apply a summed minibatch adjoint at the supplied rate, with β₁ = 0.9
+and the selected second-moment decay. -/
+noncomputable def applyGradientAt (mode : Position) (beta2 decay lr : ℝ) (state : TrainState s)
     (gradient : Weights s) : TrainState s :=
-  let lr := rate budget (state.completed + 1)
   let g := clipGradient mode gradient
   ⟨state.completed + 1, fun i =>
     if i.active mode then
-      Grokking.AdamW.scalarNativeStep (9 / 10) (19 / 20) (1 / 100000000)
-        (weightDecay mode i) lr (state.coordinates i) (g i)
+      Grokking.AdamW.scalarNativeStep (9 / 10) beta2 (1 / 100000000)
+        (weightDecay mode i decay) lr (state.coordinates i) (g i)
     else state.coordinates i⟩
+
+/-- Capri's native WSD profile uses β₂ = 0.95. -/
+noncomputable def applyGradient (mode : Position) (budget : ℕ+) (state : TrainState s)
+    (gradient : Weights s) : TrainState s :=
+  applyGradientAt mode (19 / 20) (1 / 10000) (rate budget (state.completed + 1)) state gradient
 
 /-- Advance one minibatch using the selected total middle-pass budget. -/
 noncomputable def step (mode : Position) (budget : ℕ+) (state : TrainState s)
@@ -122,7 +127,7 @@ theorem step_inactive (mode : Position) (budget : ℕ+) (state next : TrainState
   unfold step at h
   split at h
   · cases h
-    simp only [applyGradient, inactive, Bool.false_eq_true, ↓reduceIte]
+    simp only [applyGradient, applyGradientAt, inactive, Bool.false_eq_true, ↓reduceIte]
   · cases h
 
 private def oneTarget : Example tinyTrain :=

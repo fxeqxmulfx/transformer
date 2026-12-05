@@ -43,7 +43,7 @@ The preparation step reads the three required Parquet columns in batches, decode
 
 ```sh
 data=data/prepared-16x8
-ckpt=runs/pilot-cuda-512/checkpoint.pt
+ckpt=runs/centi-wsd/checkpoint.pt
 build/centi-edit train --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
 build/centi-edit eval --data "$data" --checkpoint "$ckpt" --limit 1
 build/centi-edit train --data "$data" --checkpoint "$ckpt" --resume --steps 1
@@ -52,13 +52,15 @@ build/centi-edit generate --data "$data" --checkpoint "$ckpt" \
   --source input.png --instruction 'make the car red' --output runs/my-edit.png
 ```
 
-`--steps` counts additional AdamW updates. `--budget` sets the schedule horizon. Defaults are 100 budgeted updates, one update per invocation, seed 17 and one training example per update. The optimizer reads successive training rows cyclically. A batch larger than one accumulates per-example gradients before updating. Each completed update atomically saves the FP32 weights, both moments, step, alphabet and run configuration. Repeat any nondefault training settings when loading a checkpoint. `--fp32` selects strict FP32 projections for a control run.
+New runs use FP32 AdamW with β₁ = 0.9, β₂ = 0.98 and ε = 1e-8. Decoupled weight decay is 0.1 for the tied table, projection matrices and head gains. The frequency offsets have zero decay and their joint gradient norm is clipped to 1. Set the peak learning rate with `--lr`. The best peak for MaskEdit remains open. The CLI defaults to the pilot value of 0.001. For a budget B, the one-based schedule warms up linearly for max(1, floor(B/100)) updates and cools down to zero with a cosine over the last floor(B/10). The intervening updates use the peak. With fewer than ten updates the cooldown length is zero.
+
+`--steps` counts additional AdamW updates. `--budget` sets the schedule horizon. Defaults are 100 budgeted updates, one update per invocation, seed 17 and one training example per update. The optimizer reads successive training rows cyclically. A batch larger than one accumulates per-example gradients before updating. Each completed update atomically saves the FP32 weights, both moments, step, alphabet, optimizer profile and peak rate. Resuming restores the saved profile, including the historical profile for an original pilot checkpoint. Repeat any nondefault training settings when loading a checkpoint. `--fp32` selects strict FP32 projections for a control run.
 
 Evaluation without `--limit` visits the whole test split and reports mean channel cross-entropy in nats, eligible examples and examples with unseen characters. Generation defaults to the first encodable held-out pair. An explicit source PNG is resized to the training geometry, and every character in the instruction must belong to the saved alphabet. The greedy decoder recomputes local prefixes one byte at a time. The two-tile geometry exercises both local and regional feedback on a single GPU.
 
 ## What happened on the RTX 5070 Ti?
 
-Both 512-wide runs below used the same initialized weights, seed, first training pair, BF16 forward projections, TF32 backward projections and FP32 reductions. Only the pass count changed between them. The first training loss was measured before the optimizer changed the weights.
+The measurements below used the original pilot optimizer (β₂ = 0.95, weight decay 0.0001, warmup 2%, cooldown 20%, peak LR 0.001). Both 512-wide runs below used the same initialized weights, seed, first training pair, BF16 forward projections, TF32 backward projections and FP32 reductions. Only the pass count changed between them. The first training loss was measured before the optimizer changed the weights.
 
 | Run | Image and model | Measured channel cross-entropy |
 | --- | --- | ---: |
