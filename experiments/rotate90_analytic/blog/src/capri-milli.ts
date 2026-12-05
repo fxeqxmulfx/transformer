@@ -15,21 +15,21 @@ export const capriMilli: Article = {
   lead: "Follow a token through the v1 block, from its attention scores to the SiLU feed-forward update.",
   topic: "experiments",
   createdAt: "2026-12-02T14:23:00Z",
-  updatedAt: "2026-12-05T21:03:42Z",
+  updatedAt: "2026-12-05T21:16:47Z",
   minutes: 10,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Work in progress (WIP).",
-        "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸ before SSMax. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
+        "Capri-Milli v1 runs its first and last blocks once and applies the middle stack p times. Its attention branch jointly normalizes projected Q and K, applies LeRoPE, then normalizes the raw dot products with ε = 10⁻⁸. On query row n, counted from zero, SSMax multiplies those scores by s × ln(n + e) before softmax, where s is the learned head gain and e is Euler’s number. RMSNorm follows the attention output projection. The feed-forward path is Up → SiLU → RMSNorm → Down → RMSNorm. Input lookup and output logits share RMS-normalized embedding rows.",
         "Capri-Initialization v1 draws centered Gaussian entries with variance 1/d for the tied table, Up and the attention matrices, and 1/H for Down. Here d is the residual width and H is the feed-forward width.",
         "The published Milli division runs used FP32. The mixed-precision recipe proposed for Milli uses BF16 inputs for forward projections and TF32 inputs for their backward matrix products. Both accumulate in FP32. RMSNorm and AdamW also run in FP32, with a separate epsilon for each purpose.",
       ],
       sources: [
         { label: "The SiLU example and division results", href: "../../notes/capri-milli-relu-to-silu/" },
         { label: "Part 2 and the attention normalization layout", href: "../../notes/capri-milli-attention-normalization-order/" },
-        { label: "Capri-Milli v1 in Lean", href: leanV1 },
+        { label: "Capri-Milli block in Lean with the earlier SSMax multiplier", href: leanV1 },
       ],
     },
     {
@@ -42,7 +42,8 @@ export const capriMilli: Article = {
         "The division configuration stores 32 blocks, so the middle stack has 30. With one middle pass, the model applies 32 blocks. Three middle passes would give 1 + 3 × 30 + 1 = 92 applications using the same stored blocks. The pass count p includes the first pass.",
         "Each pass starts from the saved first-block output. From the second pass onward, each middle block also receives the previous pass's final middle state at the same token, scaled by γ. The residual gain uses the number L of stored blocks, so it is 1/8 in both examples.",
         "Suppose one token projects to a query (3, 4) and a key (0, 2) in one head. Their lengths are 5 and 2. Take the mean of the four squared coordinates, add a small constant and take the square root. Divide both vectors by that number, about 2.69, and the query remains two and a half times as long as the key.",
-        "LeRoPE rotates those vectors before we take the dot products. A head has d / head_count coordinates. For one query, collect its raw dot products with the visible keys into a row. Apply RMSNorm to that row, then multiply by the learned head gain and the natural log of the visible key count before softmax.",
+        "LeRoPE rotates those vectors before we take the dot products. For query row n, collect the scores of keys 0 through n and apply RMSNorm across that row. SSMax multiplies every normalized score in the row by s × ln(n + e), then takes softmax over those keys.",
+        "In the division prompt [a, b], a is row 0. Its multiplier is s × ln(e) = s, and its only key gets weight 1. At b, row 1, two keys compete and the multiplier is s × ln(1 + e) ≈ 1.3133s. Here e ≈ 2.71828 is the base of the natural logarithm.",
         "The attention weights mix the values. RMSNorm after the output projection controls the size of that write before the depth gain γ scales it. The feed-forward branch reads the sum of the attention write and the skip, then makes its own scaled write. The two skip lines show which state each write is added to.",
       ],
       sources: [
@@ -75,7 +76,7 @@ export const capriMilli: Article = {
       title: "What does epsilon do to the score row?",
       paragraphs: [
         "Suppose every visible key gives a score of zero. The mean square of the scores is also zero. Add 10⁻⁸ before the square root and the divisor is 10⁻⁴, so all normalized scores stay at zero and softmax gives equal weights.",
-        "For a score row s with mean square m, the score passed to SSMax is sᵢ / √(m + 10⁻⁸). The numerator is the raw dot product for visible key i. This is the complete score normalization in v1.",
+        "For a score row with mean square m, the score passed to SSMax is rᵢ / √(m + 10⁻⁸), where rᵢ is the raw dot product for visible key i.",
       ],
       table: {
         caption: "Where each epsilon enters a Capri-Milli v1 training step.",
@@ -89,7 +90,7 @@ export const capriMilli: Article = {
       },
       closingParagraphs: [
         "Try the score epsilon at two scales. At mean square zero, adding 10⁻⁸ gives a divisor of about 10⁻⁴. At mean square one, the next FP32 number is 1 + 2⁻²³, so adding 10⁻⁸ rounds back to one. The precision of this addition stays FP32 when a preceding projection uses BF16 or TF32.",
-        "The published SiLU division comparison used a different score convention. Its runner first divided the dot products by √head_width and used 10⁻⁵ on that scaled row. The raw-score row in the table describes the v1 specification.",
+        "The published SiLU division comparison first divided the dot products by √head_width and used 10⁻⁵ on that scaled row. Its runner and the linked Lean attention definition both use the earlier SSMax multiplier s × ln(n + 1), where n + 1 counts visible keys.",
       ],
       sources: [
         { label: "The score row and block definitions in Lean", href: leanV1 },
@@ -202,9 +203,9 @@ export const capriMilli: Article = {
       ],
     },
     {
-      title: "How many copies of a weaker key can you ignore?",
+      title: "How many copies of a weaker key could the prototype ignore?",
       paragraphs: [
-        "A target has a score 1.2 above each of six distractors. With the query itself visible, there are eight keys. The query's value carries neither answer. Multiply the gap by the natural log of 8 and softmax gives the target about 12 times the weight of one distractor, enough to beat six copies that carry the opposite answer. What happens when there are 126 copies?",
+        "The prototype used the visible-key count in its logarithm. A target has a score 1.2 above each of six distractors. With the query itself visible, there are eight keys. The query's value carries neither answer. Multiply the gap by the natural log of 8 and softmax gives the target about 12 times the weight of one distractor, enough to beat six copies that carry the opposite answer. What happens when there are 126 copies?",
         "For a sixteenfold stretch, the probe's YaRN gain is (1 + 0.1 × ln(16))², about 1.63, in both arms. Keeping the original length multiplier of ln(8) gives the target about 59 times the weight of one copy. Replacing it with ln(128), as in Ken M. Nakanishi's Scalable-Softmax (SSMax), raises that ratio to about 13,300. The two ratios fall on opposite sides of 126.",
         "The one-block probe uses prescribed weights and slow rotary bands to keep the unscaled gap near 1.2. Both arms got 64/64 at length 8 on every seed. At length 128, SSMax got 64/64 and the matched constant multiplier got 0/64 in each seed. The trained lag-one comparison below also isolates the length multiplier. Both trained arms learn a head gain and are evaluated without YaRN.",
       ],

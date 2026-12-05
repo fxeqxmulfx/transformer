@@ -8,7 +8,7 @@ const attention: readonly Stage[] = [
   ["1D LeRoPE", "Rotate Q and K with learned frequencies"],
   ["Raw causal dot products"],
   ["Score RMSNorm", "Across the visible keys · ε = 10⁻⁸"],
-  ["SSMax", "Scale by the head gain and log of the visible key count, then softmax"],
+  ["SSMax", "Multiply by s × ln(n + e), then softmax · s = head gain, n = zero-based query row"],
 ]
 
 const divisionHyperparameters = [
