@@ -11,6 +11,8 @@ pub(crate) enum Coins {
     Word24,
     Eager4,
     ThreePlusOne,
+    TwoPlusTwo,
+    Fixed3,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -447,9 +449,11 @@ impl Quartet {
                     }
                 }
                 let round = match self.coins {
-                    Coins::Word24 => kernels::Kernels::covering_sr::<false, false>,
-                    Coins::Eager4 => kernels::Kernels::covering_sr::<true, false>,
-                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true>,
+                    Coins::Word24 => kernels::Kernels::covering_sr::<false, false, false>,
+                    Coins::Eager4 => kernels::Kernels::covering_sr::<true, false, false>,
+                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true, false>,
+                    Coins::Fixed3 => kernels::Kernels::covering_sr::<true, false, true>,
+                    Coins::TwoPlusTwo => kernels::Kernels::covering_sr::<true, true, true>,
                 };
                 round(
                     &self.kernel,

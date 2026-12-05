@@ -962,7 +962,7 @@ fn native_nvfp4_matches_decoded_operands_and_products() -> Result<()> {
 
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
-fn three_plus_one_rounding_matches_each_eager_decision() -> Result<()> {
+fn compressed_rounding_matches_the_cpu_rank_decisions() -> Result<()> {
     let gpu = Engine::new(Arm::Abmod32, 11)?;
     let kernels = kernels::Kernels::load(&gpu.cuda)?;
     let src: Vec<f32> = (0..128)
@@ -983,25 +983,30 @@ fn three_plus_one_rounding_matches_each_eager_decision() -> Result<()> {
     let peak = gpu.cuda.upload(&[2688.0_f32])?;
     let out = gpu.cuda.alloc::<f32>(128)?;
     for key in 0..64 {
-        let expected: Vec<f32> = src
-            .iter()
-            .enumerate()
-            .map(|(i, &x)| {
-                if !(0.5..=1.0).contains(&x.abs()) {
-                    return x;
-                }
-                let i = i as u32;
-                let top = (random_word(2 * (i / 8), key) >> (8 + 3 * (i % 8))) & 7;
-                let last = (random_word(2 * (i / 32) + 1, key) >> (i % 32)) & 1;
-                let u = (2 * top + last) as f32 / 16.0;
-                let mag: f32 = if 0.5 * u < x.abs() - 0.5 { 1.0 } else { 0.5 };
-                mag.copysign(x)
-            })
-            .collect();
-        for round in [
-            kernels::Kernels::covering_sr::<true, false>,
-            kernels::Kernels::covering_sr::<true, true>,
-        ] {
+        let expected = |fixed_three: bool| {
+            src.iter()
+                .enumerate()
+                .map(|(i, &x)| {
+                    if !(0.5..=1.0).contains(&x.abs()) {
+                        return x;
+                    }
+                    let i = i as u32;
+                    let top = (random_word(2 * (i / 8), key) >> (8 + 3 * (i % 8))) & 7;
+                    let last = (random_word(2 * (i / 32) + 1, key) >> (i % 32)) & 1;
+                    let rank = 2 * top + if fixed_three { 0 } else { last };
+                    let u = rank as f32 / 16.0;
+                    let mag: f32 = if 0.5 * u < x.abs() - 0.5 { 1.0 } else { 0.5 };
+                    mag.copysign(x)
+                })
+                .collect::<Vec<f32>>()
+        };
+        for (lazy, shorter) in [(false, false), (true, false), (true, true), (false, true)] {
+            let round = match (lazy, shorter) {
+                (false, false) => kernels::Kernels::covering_sr::<true, false, false>,
+                (true, false) => kernels::Kernels::covering_sr::<true, true, false>,
+                (true, true) => kernels::Kernels::covering_sr::<true, true, true>,
+                (false, true) => kernels::Kernels::covering_sr::<true, false, true>,
+            };
             unsafe {
                 round(
                     &kernels,
@@ -1015,7 +1020,7 @@ fn three_plus_one_rounding_matches_each_eager_decision() -> Result<()> {
                     key,
                 )?;
             }
-            assert_eq!(out.read()?, expected, "key {key}");
+            assert_eq!(out.read()?, expected(shorter && !lazy), "key {key}");
         }
     }
     Ok(())
@@ -1040,7 +1045,13 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
     let mut cvt = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
     cvt.enable_conversion(&gpu.cuda)?;
     let panels = k.div_ceil(128);
-    for coins in [Coins::Word24, Coins::Eager4, Coins::ThreePlusOne] {
+    for coins in [
+        Coins::Word24,
+        Coins::Eager4,
+        Coins::ThreePlusOne,
+        Coins::TwoPlusTwo,
+        Coins::Fixed3,
+    ] {
         plain.coins = coins;
         cvt.coins = coins;
         for key in [0, 1, 17, 65000, u32::MAX] {

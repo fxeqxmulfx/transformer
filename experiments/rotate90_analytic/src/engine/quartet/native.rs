@@ -76,6 +76,8 @@ impl Native {
             super::Coins::Word24 => 0u32,
             super::Coins::Eager4 => 1,
             super::Coins::ThreePlusOne => 2,
+            super::Coins::Fixed3 => 3,
+            super::Coins::TwoPlusTwo => 4,
         };
         let (codes, scales, tensor) = Packed::addresses(Some(packed));
         unsafe {

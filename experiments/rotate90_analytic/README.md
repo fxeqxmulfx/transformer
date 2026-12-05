@@ -2734,6 +2734,77 @@ runs/native-nvfp4-pair-conversion/results conversion runs/native-nvfp4-pair-conv
 cargo test --release native_pair_conversion_matches_kernite_packed_bytes -- --ignored
 ```
 
+#### How many rounding bits does native Capri NVFP4 need?
+
+At a cutoff of five, four-bit stochastic rounding picks the larger magnitude
+for five of the sixteen possible ranks. Read the first two bits of the rank.
+They tell us which group of four contains it. Ranks 0–3 always pick the larger
+magnitude, and ranks 8–15 always pick the smaller one. Only the group 4–7
+needs its last two bits. Skipping the fourth bit altogether gives a different
+answer. The three-bit comparator picks the larger magnitude in three of eight
+cases, increasing its probability from 5/16 to 6/16.
+
+`Transformer.CapriFourBit.TwoPlusTwo` proves both statements for every
+cutoff. With uniform bits and a cutoff between 0 and 16, two-plus-two requests
+2 bits for a multiple of four and 2.5 bits on average otherwise. It returns
+the same decision as eager four-bit and three-plus-one for each input word.
+Fixed three-bit increases the probability by 1/16 at every odd cutoff and
+agrees at every even cutoff. The direction refers to magnitude before the
+implementation restores the sign. All three policies approximate the ideal
+rounding probability on a finite grid.
+
+The RTX 5070 Ti implementation shares the same counter-hash fields across
+policies, so the four-bit decisions can be replayed exactly. In two-plus-two
+the first hash already contains the third bit. Only the fourth bit can
+require a second hash. The proof counts bits this decision rule requests from an ideal lazy source.
+The measurements include actual hash instructions, warp branches and packing.
+
+We replayed seeds 65000–65031 with the W32/D4/H64 SiLU model, shared RHT,
+native pair conversion and identical 1,000-epoch schedules. Training stopped
+when all 9,312 modular-division equations were correct. Every arm solved
+32 of 32 seeds. The last column times the backward encoder alone in separate
+three-epoch Nsight traces on seed 65000 (840 mixed or 1,080 all-weights calls).
+
+| Weight coverage | Rounding draw | Solved by epoch 200 | Mean epochs to solve | Mean seconds to solve | ms/epoch | Mean encoder µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 3+1 | 26/32 | 138.06 | 1.0369 | 7.510 | 1.551 |
+| Mixed | 2+2 | 26/32 | 138.06 | 1.0125 | 7.334 | 1.557 |
+| Mixed | Fixed 3 | 25/32 | 159.25 | 1.1806 | 7.414 | 1.343 |
+| All weights | 3+1 | 2/32 | 491.94 | 4.1159 | 8.367 | 1.552 |
+| All weights | 2+2 | 2/32 | 491.94 | 4.0925 | 8.319 | 1.558 |
+| All weights | Fixed 3 | 0/32 | 509.78 | 4.2347 | 8.307 | 1.344 |
+
+Two-plus-two and three-plus-one had identical held-out accuracy at every
+recorded epoch and identical stopping epochs on all 64 seed/coverage pairs.
+Two-plus-two's measured mean time to solve was 2.4% lower on mixed coverage
+and 0.6% lower on all weights. The separate encoder means differed by only
+0.006 µs at each coverage, with three-plus-one slightly faster. Fixed three-bit
+was about 13% faster in the encoder, yet it took more epochs to solve the
+table on average and had the longest mean training time at both coverages.
+The defaults still use the original 24-bit comparator. Both alternatives are
+available with `--native-convert` and `--rounding-coins=2+2` or
+`--rounding-coins=3`.
+
+```sh
+bash micro-v1-sweep.sh coin_alternatives runs/native-nvfp4-coin-alternatives
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/native-nvfp4-coin-alternatives/results
+runs/native-nvfp4-coin-alternatives/results alternatives runs/native-nvfp4-coin-alternatives
+```
+
+To repeat a three-epoch encoder trace, use a fresh output directory and set
+`coins` to the desired policy. Append `--four-bit-coverage=all-weights` to the
+training command for the all-weights trace.
+
+```sh
+coins=2+2
+trace=$(mktemp -d)
+nsys profile --trace=cuda --sample=none --cpuctxsw=none -o "$trace/profile" \
+  target/release/rotate90-analytic capri-micro-v1-silu 32 4 64 "$trace" 65000 \
+  wsd:2:2,3,0.035,0.03,0.03,0.9,0.98,1e-8 --narrow --full-table \
+  --recipe=capri-nvfp4 --native-convert "--rounding-coins=$coins"
+nsys stats --report cuda_gpu_kern_sum --format csv "$trace/profile.nsys-rep" | rg cover_pack
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

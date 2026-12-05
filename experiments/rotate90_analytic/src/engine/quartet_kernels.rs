@@ -438,8 +438,8 @@ pub mod kernels {
     /// First covering E4M3 scale, then stochastic E2M1 with separate
     /// coordinate and operand keys. Upward arithmetic protects endpoint
     /// coverage when an FP32 intermediate lies at a grid boundary.
-    #[instances((false, false), (true, false), (true, true))]
-    pub unsafe extern "ptx-kernel" fn covering_sr<const FOUR: bool, const LAZY: bool>(
+    #[instances((false, false, false), (true, false, false), (true, true, false), (true, false, true), (true, true, true))]
+    pub unsafe extern "ptx-kernel" fn covering_sr<const SMALL: bool, const LAZY: bool, const SHORTER: bool>(
         dst: *mut f32,
         data: u64,
         scales: u64,
@@ -489,7 +489,7 @@ pub mod kernels {
         fp4(code_lo, code_hi, z);
         mul.rn.f32(lo, code_lo, scale);
         mul.rn.f32(hi, code_hi, scale);
-        if FOUR {
+        if SMALL {
             // Even counters provide eight three-bit prefixes per word. Odd
             // counters provide 32 suffix bits. Eager and lazy use identical
             // fields, independent of the path taken by any earlier lane.
@@ -504,10 +504,26 @@ pub mod kernels {
             and.b32(rank, rank, 7);
             cvt.rn.f32.u32(u, rank);
             mul.rn.f32(u, u, 0.125);
+            if SHORTER {
+                if !LAZY {
+                    draw(y, lo, hi, ax, u);
+                    bra(done_draw);
+                }
+            }
             if LAZY {
-                // Use the same FP32 strict test at both ends of the pair.
-                add.rn.f32(other, u, 0.0625);
-                draw(high_at_zero, lo, hi, ax, u);
+                // Both endpoints of the still-possible rank interval use the
+                // same strict FP32 test as the full comparator.
+                let first: f32;
+                if SHORTER {
+                    and.b32(word, rank, 6);
+                    cvt.rn.f32.u32(first, word);
+                    mul.rn.f32(first, first, 0.125);
+                    add.rn.f32(other, first, 0.1875);
+                } else {
+                    mov.f32(first, u);
+                    add.rn.f32(other, u, 0.0625);
+                }
+                draw(high_at_zero, lo, hi, ax, first);
                 draw(high_at_one, lo, hi, ax, other);
                 mov.f32(y, high_at_zero);
                 setp.eq.f32(yes, high_at_zero, high_at_one);
@@ -520,13 +536,15 @@ pub mod kernels {
             shr.u32(bit, word, shift);
             and.b32(bit, bit, 1);
             if LAZY {
-                setp.eq.u32(yes, bit, 0);
-                selp.f32(y, high_at_zero, high_at_one, yes);
-            } else {
-                cvt.rn.f32.u32(other, bit);
-                fma.rn.f32(u, other, 0.0625, u);
-                draw(y, lo, hi, ax, u);
+                if !SHORTER {
+                    setp.eq.u32(yes, bit, 0);
+                    selp.f32(y, high_at_zero, high_at_one, yes);
+                    bra(done_draw);
+                }
             }
+            cvt.rn.f32.u32(other, bit);
+            fma.rn.f32(u, other, 0.0625, u);
+            draw(y, lo, hi, ax, u);
         } else {
             coin(u, i, key);
             draw(y, lo, hi, ax, u);

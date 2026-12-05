@@ -25,7 +25,7 @@
 .func (.param .f32 result) choose_code(
     .param .f32 val, .param .f32 physical, .param .u32 coordinate,
     .param .u32 key_arg, .param .u32 policy_arg) {
-    .reg .f32 x, ax, z, scale, hi, lo, unit, invunit, v, u, lower, gap, residual, code;
+    .reg .f32 x, ax, z, scale, hi, lo, unit, invunit, v, u, lower, gap, residual, code, other_endpoint;
     .reg .b32 i, key, policy, idx, shift, word;
     .reg .pred p, choose, choose_next, lazy;
     ld.param.f32 x, [val];
@@ -71,11 +71,21 @@ four_bits:
     bfe.u32 word, word, shift, 3;
     cvt.rn.f32.u32 u, word;
     mul.rn.f32 u, u, 0f3e000000;
+    setp.eq.u32 p, policy, 3;
+    @p bra draw; // Fixed three-bit rank has no suffix.
+    setp.eq.u32 p, policy, 1;
+    @p bra suffix; // Eager four-bit comparator.
     setp.eq.u32 lazy, policy, 2;
-    @!lazy bra suffix;
-    mul.rn.f32 v, gap, u;
-    setp.lt.f32 choose, v, residual;
-    add.rn.f32 v, u, 0f3d800000;
+    mov.f32 v, u;
+    @lazy bra interval;
+    and.b32 word, word, 6;
+    cvt.rn.f32.u32 v, word;
+    mul.rn.f32 v, v, 0f3e000000;
+interval:
+    mul.rn.f32 other_endpoint, gap, v;
+    setp.lt.f32 choose, other_endpoint, residual;
+    @lazy add.rn.f32 v, v, 0f3d800000;
+    @!lazy add.rn.f32 v, v, 0f3e400000; // Three ranks above the first (3/16).
     mul.rn.f32 v, gap, v;
     setp.lt.f32 choose_next, v, residual;
     xor.pred p, choose, choose_next;
