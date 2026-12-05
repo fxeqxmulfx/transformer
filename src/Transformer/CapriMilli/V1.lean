@@ -18,7 +18,7 @@ uses the division experiment's independent fan-in draws.
 
 namespace Transformer.CapriMilli.V1
 
-open Capri (Shape Weights Head HeadChannel Layer MiddlePasses Row Token addWrite baseFrequency
+open Capri (Shape Weights Band Head HeadChannel Layer MiddlePasses Row Token addWrite baseFrequency
   dot embedRow gain project qkEps realOps rowEps runStack)
 open Landscape.Neural (rmsNorm silu)
 
@@ -34,35 +34,45 @@ noncomputable abbrev initializationLaw (shape : Shape) :=
 noncomputable def embeddingRow (w : Weights s) (token : Token s) : Row s ℝ :=
   rmsNorm rowEps (embedRow w token)
 
-/-- The learned split-half LeRoPE rotation at one token position. -/
-noncomputable def rotateHead (w : Weights s) (t : ℕ)
+/-- The learned split-half LeRoPE rotation with a coordinate for each band. -/
+noncomputable def rotateHeadAt (w : Weights s) (position : Band s → ℝ)
     (x : HeadChannel s → ℝ) : HeadChannel s → ℝ := fun (side, j) =>
-  let θ := (t : ℝ) * (baseFrequency s j * Real.exp (w (.frequency j)))
+  let θ := position j * (baseFrequency s j * Real.exp (w (.frequency j)))
   if side = 0 then Real.cos θ * x (0, j) - Real.sin θ * x (1, j)
   else Real.sin θ * x (0, j) + Real.cos θ * x (1, j)
 
+/-- Milli uses the same sequence position for every rotary band. -/
+noncomputable abbrev rotateHead (w : Weights s) (t : ℕ) := rotateHeadAt w (fun _ => t)
+
 /-- Bit 4096 uses one divisor for the projected queries and keys of each
 token and head. LeRoPE then rotates each member of the pair. -/
-noncomputable def queryKey (w : Weights s) (l : Layer s) (h : Head s)
-    (t : ℕ) (x : Row s ℝ) : (HeadChannel s → ℝ) × (HeadChannel s → ℝ) :=
+noncomputable def queryKeyAt (w : Weights s) (l : Layer s) (h : Head s)
+    (position : Band s → ℝ) (x : Row s ℝ) : (HeadChannel s → ℝ) × (HeadChannel s → ℝ) :=
   let q := project realOps x (fun i j => w (.matrix l 0 i (h, j)))
   let k := project realOps x (fun i j => w (.matrix l 1 i (h, j)))
   let mean := (dot realOps q q + dot realOps k k) / (2 * (s.headWidth : ℝ))
   let divisor := Real.sqrt (mean + qkEps)
-  (rotateHead w t (fun j => q j / divisor), rotateHead w t (fun j => k j / divisor))
+  (rotateHeadAt w position (fun j => q j / divisor), rotateHeadAt w position (fun j => k j / divisor))
+
+noncomputable abbrev queryKey (w : Weights s) (l : Layer s) (h : Head s) (t : ℕ) :=
+  queryKeyAt w l h (fun _ => t)
 
 /-- Bits 8192 and 2. RMS-normalize the raw score row before SSMax, mix the
 values, and RMS-normalize the projected attention write. -/
-noncomputable def attentionWrite (w : Weights s) (l : Layer s) (t : ℕ)
+noncomputable def attentionWriteAt (w : Weights s) (l : Layer s) (t : ℕ)
+    (position : Fin (t + 1) → Band s → ℝ)
     (x : Row s ℝ) (visible : Fin (t + 1) → Row s ℝ) : Row s ℝ :=
   let value (u : Fin (t + 1)) := project realOps (visible u) (fun i j => w (.matrix l 2 i j))
   let mix : Row s ℝ := fun (h, i) =>
-    let q := (queryKey w l h t x).1
+    let q := (queryKeyAt w l h (position (Fin.last t)) x).1
     let scores := fun u : Fin (t + 1) =>
-      dot realOps q (queryKey w l h u.val (visible u)).2
+      dot realOps q (queryKeyAt w l h (position u) (visible u)).2
     let weights := beforeSSMaxWeights (1 / 100000000) (w (.scoreScale l h)) scores
     ∑ u, weights u * value u (h, i)
   rmsNorm rowEps (project realOps mix (fun i j => w (.matrix l 3 i j)))
+
+noncomputable abbrev attentionWrite (w : Weights s) (l : Layer s) (t : ℕ) :=
+  attentionWriteAt w l t (fun i _ => i.val)
 
 /-- The feed-forward update reads Up, SiLU, RMSNorm, Down and RMSNorm in order. -/
 noncomputable def ffnWrite (w : Weights s) (l : Layer s) (x : Row s ℝ) : Row s ℝ :=
@@ -71,18 +81,25 @@ noncomputable def ffnWrite (w : Weights s) (l : Layer s) (x : Row s ℝ) : Row s
   rmsNorm rowEps (project realOps activated (fun i j => w (.ffnDown l i j)))
 
 /-- Both writes use the depth gain and are added to their own residual inputs. -/
-noncomputable def block (w : Weights s) (l : Layer s)
+noncomputable def blockAt (position : Fin (document : ℕ) → Band s → ℝ) (w : Weights s) (l : Layer s)
     (x : Fin (document : ℕ) → Row s ℝ) (t : Fin (document : ℕ)) : Row s ℝ :=
   let afterAttention := addWrite realOps (gain s) (x t)
-    (attentionWrite w l t.val (x t) (fun u => x (u.castLE t.isLt)))
+    (attentionWriteAt w l t.val (fun u => position (u.castLE t.isLt))
+      (x t) (fun u => x (u.castLE t.isLt)))
   addWrite realOps (gain s) afterAttention (ffnWrite w l afterAttention)
+
+noncomputable abbrev block (w : Weights s) := blockAt (document := document) (fun t _ => t.val) w
 
 /-- Run the boundary blocks once and reuse the middle stack for the given
 number of passes. Later passes read the previous pass's raw output. -/
-noncomputable def forward (passes : MiddlePasses) (w : Weights s)
+noncomputable def forwardAt (position : Fin (document : ℕ) → Band s → ℝ)
+    (passes : MiddlePasses) (w : Weights s)
     (tokens : Fin (document : ℕ) → Token s) (t : Fin (document : ℕ)) : Token s → ℝ :=
   let input := fun i => embeddingRow w (tokens i)
-  let hidden := runStack realOps (block w) id passes input
+  let hidden := runStack realOps (blockAt position w) id passes input
   fun token => dot realOps (hidden t) (embeddingRow w token)
+
+noncomputable abbrev forward (passes : MiddlePasses) (w : Weights s) :=
+  forwardAt (document := document) (fun t _ => t.val) passes w
 
 end Transformer.CapriMilli.V1

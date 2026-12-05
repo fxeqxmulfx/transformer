@@ -87,7 +87,7 @@ private theorem inactiveBlock (m v : ℝ) (l : Layer divisionShape)
     (h : l ≠ lastLayer divisionShape) (x : DivisionStream) :
     block (document := 2) (valueLineWeights m v) l x = x := by
   funext t j
-  simp [block, attentionWrite, valueLineWeights, h, project, rmsNorm, addWrite, realOps, ffn_zero]
+  simp [block, blockAt, attentionWriteAt, valueLineWeights, h, project, rmsNorm, addWrite, realOps, ffn_zero]
 
 private theorem layerFold_eq (m v : ℝ) (ls : List (Layer divisionShape))
     (h : ∀ l ∈ ls, l ≠ lastLayer divisionShape) (x : DivisionStream) :
@@ -127,7 +127,7 @@ private theorem finalAttention (m v : ℝ) :
     funext j
     simpa [w, l, valueLineWeights] using project_constant (32 * embeddingAmplitude * v) m j
   change attentionWrite w l 0 _ _ = _
-  unfold attentionWrite
+  unfold attentionWrite attentionWriteAt
   simp only [sum_single_key, keyWeight, one_mul, hv]
   rw [ho]
   exact funext (rms_constant _ _)
@@ -138,7 +138,11 @@ private theorem valueLineLogit_eq (m v : ℝ) :
   have hfirst : firstLayer divisionShape ≠ lastLayer divisionShape := by decide
   have oneLayer : ¬ (divisionShape.layers : ℕ) = 1 := by decide
   have hasMiddle : 2 < (divisionShape.layers : ℕ) := by decide
-  unfold valueLineLogit forward Capri.runStack
+  let w := valueLineWeights m v
+  change dot realOps (Capri.runStack realOps (block (document := 2) w) id 1
+    (fun _ => embeddingRow w 0) 0) (embeddingRow w 0) = _
+  dsimp only [w]
+  unfold Capri.runStack
   rw [ite_eq_right oneLayer, ite_eq_left hasMiddle, show ((1 : Capri.MiddlePasses) : ℕ) - 1 = 0 by decide,
     InklingLoop.passes, middleFold_eq, inactiveBlock _ _ _ hfirst]
   have he : (fun _ : Fin ((2 : ℕ+) : ℕ) => embeddingRow (valueLineWeights m v) 0) =
@@ -149,7 +153,7 @@ private theorem valueLineLogit_eq (m v : ℝ) :
     (fun _ => embeddingRow (valueLineWeights m v) 0) 0)
     (embeddingRow (valueLineWeights m v) 0) = _
   rw [he, funext (embedding_eq m v 0)]
-  unfold block
+  unfold block blockAt
   dsimp only
   rw [ffn_zero]
   change (∑ j : Channel divisionShape, (embeddingAmplitude + gain divisionShape *

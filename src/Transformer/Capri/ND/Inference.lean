@@ -30,7 +30,7 @@ structure Rollout (s : Shape) (axes : ℕ+) (block : AxialExtent axes) where
 noncomputable def encodeBlock (w : Weights s) (ids : Grid.Tokens s)
     (training block : AxialExtent axes) (passes : MiddlePasses)
     (data : Tensor block (Token s)) : Row s ℝ :=
-  let input : Input s axes := ⟨block, fun i => data ((ordinal block).symm i)⟩
+  let input := Input.ofTensor block data
   embedRow w ids.pastPatch + input.summarize w training ids.summary passes
 
 noncomputable def drawBlock (w : Weights s) (ids : Grid.Tokens s) (training d block : AxialExtent axes)

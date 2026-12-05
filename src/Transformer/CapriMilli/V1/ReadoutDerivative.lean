@@ -64,7 +64,7 @@ private theorem rotate_diff (t : ℕ) {x : Weights s → HeadChannel s → ℝ}
     Differentiable ℝ (fun w => rotateHead w t (x w) i) := by
   rcases i with ⟨side, j⟩
   have hw := weight_diff (.frequency (s := s) j)
-  unfold rotateHead
+  unfold rotateHead rotateHeadAt
   by_cases h : side = 0
   · simp only [h, ite_true]
     fun_prop
@@ -125,7 +125,7 @@ private theorem attention_diff (l : Layer s) (t : ℕ)
   have dv (u) (i : Channel s) : Differentiable ℝ
       (fun w => project realOps (v w u) (fun a b => w (.matrix l 2 a b)) i) :=
     project_diff (hv u) (fun a b => weight_diff (.matrix l 2 a b)) i
-  unfold attentionWrite
+  unfold attentionWrite attentionWriteAt
   apply rms_diff rowEps_pos _ j
   intro i
   apply project_diff _ (fun a b => weight_diff (.matrix l 3 a b))
@@ -205,7 +205,7 @@ private theorem stack_diff (tokens : Fin (document : ℕ) → Capri.Token s)
 theorem forward_differentiable (passes : Capri.MiddlePasses)
     (tokens : Fin (document : ℕ) → Capri.Token s) (t : Fin (document : ℕ)) (q : Capri.Token s) :
     Differentiable ℝ (fun w : Weights s => forward passes w tokens t q) := by
-  unfold forward dot realOps
+  unfold forward forwardAt dot realOps
   dsimp only
   exact Differentiable.fun_sum (fun i _ => (stack_diff tokens passes t i).mul (embedding_diff q i))
 
@@ -222,7 +222,7 @@ private theorem zero_stack (passes : Capri.MiddlePasses) (tokens : Fin (document
   have hb (l : Layer s) (x : Fin (document : ℕ) → Row s ℝ) :
       block (0 : Weights s) l x = x := by
     funext t i
-    simp [block, attentionWrite, ffnWrite, project, realOps, rmsNorm, addWrite]
+    simp [block, blockAt, attentionWriteAt, ffnWrite, project, realOps, rmsNorm, addWrite]
   have hf (ls : List (Layer s)) (m : Fin (document : ℕ) → Option (Row s ℝ))
       (hm : Capri.addMessage realOps z m = z) :
       ls.foldl (fun x l => block (0 : Weights s) l (Capri.addMessage realOps x m)) z = z := by
