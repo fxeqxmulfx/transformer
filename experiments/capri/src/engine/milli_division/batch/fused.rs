@@ -1783,29 +1783,44 @@ pub(super) mod device {
     /// `acc[2 a + b]`, from +0: the chains over the `rows` rows in order of fused multiply-adds
     /// of `x[row][i0 + a]` and `y[row][j0 + b]`, as `sgemm_tn` adds them; `x` the plane of rows of
     /// `D` floats at word `x`, `y` the columns from `yc` of the plane of rows of `yw` floats at
-    /// word `y`, read as +0 where `zero`. `i0` and `j0` are this thread's: twice `tid.x / 16` and
-    /// twice `tid.x % 16`. The chunks go through shared memory at `xs` and `ys`.
+    /// word `y`. `i0` and `j0` are this thread's: twice `tid.x / 16` and twice `tid.x % 16`. The
+    /// chunks go through shared memory at `xs` and `ys`.
+    ///
+    /// On the way it reads the same columns of the plane at word `other`, and `zero[a]` is what
+    /// the chains of column `i0 + a` of that plane with +0 would give: +0 while the column is
+    /// finite, for +0 plus either zero is +0, and NaN once it holds an infinity or a NaN: the
+    /// GPU gives the same NaN from either, and so does the sum with it. The 32 words at `flags`
+    /// in shared memory carry the columns' news between the threads.
     fn chains(
         acc: [f32; 4],
+        zero: [f32; 2],
         base: u64,
         x: u32,
+        other: u32,
         y: u32,
         yw: u32,
         yc: u32,
-        zero: pred,
         rows: u32,
         xs: u32,
         ys: u32,
+        flags: u32,
     ) {
         let (t, r, c, at, row, fx, fy, xr, yr): (u32, u32, u32, u32, u32, u32, u32, u32, u32);
         let address: u64;
-        let (vx, vy): ([f32; 4], [f32; 4]);
+        let (vx, vy, vo, e): ([f32; 4], [f32; 4], [f32; 4], [f32; 4]);
         let (fa, fb): ([f32; 2], [f32; 2]);
-        let more: pred;
+        let (more, finite): (pred, pred);
         for i in 0..4 {
             mov.f32(acc[i], 0.0);
+            mov.f32(e[i], 0.0);
         }
         mov.u32(t, tid.x);
+        note("the flags start clear; the chunks' barriers order this before any thread sets one");
+        setp.lt.u32(more, t, 32);
+        if more {
+            mad.lo.u32(at, t, 4, flags);
+            st.shared.u32([at], 0);
+        }
         and.b32(r, t, 31);
         shr.u32(c, t, 5);
         shl.b32(c, c, 2);
@@ -1831,8 +1846,14 @@ pub(super) mod device {
         mad.lo.u32(at, t, 4, at);
         mad.wide.u32(address, at, 4, base);
         ld.global.v4.f32((vy[0], vy[1], vy[2], vy[3]), [address]);
+        mad.lo.u32(at, row, D, other);
+        mad.lo.u32(at, t, 4, at);
+        mad.wide.u32(address, at, 4, base);
+        ld.global.v4.f32((vo[0], vo[1], vo[2], vo[3]), [address]);
+        note("`v - v` is +0 for a finite `v` and NaN else, and a NaN stays");
         for i in 0..4 {
-            selp.f32(vy[i], 0.0, vy[i], zero);
+            sub.rn.f32(vo[i], vo[i], vo[i]);
+            add.rn.f32(e[i], e[i], vo[i]);
         }
         st.shared.v4.f32([fx], (vx[0], vx[1], vx[2], vx[3]));
         st.shared.v4.f32([fy], (vy[0], vy[1], vy[2], vy[3]));
@@ -1852,6 +1873,27 @@ pub(super) mod device {
         if more {
             bra(chunk);
         }
+        note("a thread that met a value that is not finite in column `c + i` sets its flag");
+        for i in 0..4 {
+            setp.eq.f32(finite, e[i], 0.0);
+            if !finite {
+                add.u32(at, c, i);
+                mad.lo.u32(at, at, 4, flags);
+                st.shared.u32([at], 1);
+            }
+        }
+        bar.sync(0);
+        let (flag, nan): (u32, f32);
+        mov.f32(nan, 0.0);
+        div.rn.f32(nan, nan, nan);
+        shr.u32(at, t, 4);
+        shl.b32(at, at, 1);
+        mad.lo.u32(at, at, 4, flags);
+        for a in 0..2 {
+            ld.shared.u32(flag, [at + 4 * a]);
+            setp.eq.u32(finite, flag, 0);
+            selp.f32(zero[a], 0.0, nan, finite);
+        }
     }
 
     /// `Model::backward`'s sums over the rows of an update for layer `level`, after `reverse`:
@@ -1870,9 +1912,10 @@ pub(super) mod device {
         stride: u32,
     ) {
         let tiles: shared<[f32; 2 * CHUNK * PITCH], 16>;
+        let nonfinite: shared<[u32; 32], 4>;
         let (base, map, address): (u64, u64, u64);
-        let (flags, job, at, layer, shift, scale, x, y, yw, yc, w, xs, ys, t, lane, i0, j0): (
-            u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32,
+        let (flags, job, at, layer, shift, scale, x, y, yw, yc, w, xs, ys, t, lane, i0, j0, other): (
+            u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32,
         );
         let (off, on, zero, all, split, take, more, lead, first_thread): (
             pred, pred, pred, pred, pred, pred, pred, pred, pred,
@@ -1899,7 +1942,6 @@ pub(super) mod device {
         entry::<GRADIENT_SHIFT>(shift, map);
         let (sum, value, angle, peer): (f32, f32, f32, f32);
         let acc: [f32; 4];
-        let second: [f32; 4];
         setp.lt.u32(on, job, 6);
         if on {
             bra(weights);
@@ -1987,7 +2029,7 @@ pub(super) mod device {
         note("warp `w` takes bands `2 w` and `2 w + 1`; lane `l` chains the terms `l`, `l + 32`, ...:
             part `l % 2` of rows `l / 2`, `l / 2 + 16`, ...");
         let (band, part, first, fp, ap): (u32, u32, u32, u32, u32);
-        let accumulate: pred;
+        let (accumulate, inside): (pred, pred);
         setp.eq.u32(accumulate, reset, 0);
         and.pred(accumulate, accumulate, lead);
         shr.u32(band, t, 5);
@@ -2005,12 +2047,25 @@ pub(super) mod device {
             scalar(angle, base, ap);
             mov.f32(sum, 0.0);
             mov.u32(at, first);
+            note("eight of the lane's rows a step, all loaded before the chain takes them; past
+                the update's rows a step reads its last row again and adds nothing");
+            let last: u32;
+            sub.u32(last, rows, 1);
             label(frequency_rows);
             mad.lo.u32(w, part, 16, band);
-            cell::<D>(x, fp, at, w);
-            scalar(value, base, x);
-            fma.rn.f32(sum, value, angle, sum);
-            add.u32(at, at, 16);
+            for k in 0..8 {
+                add.u32(y, at, 16 * k);
+                min.u32(y, y, last);
+                cell::<D>(x, fp, y, w);
+                scalar(g8[k], base, x);
+            }
+            for k in 0..8 {
+                add.u32(y, at, 16 * k);
+                setp.lt.u32(inside, y, rows);
+                fma.rn.f32(value, g8[k], angle, sum);
+                selp.f32(sum, value, sum, inside);
+            }
+            add.u32(at, at, 128);
             setp.lt.u32(more, at, rows);
             if more {
                 bra(frequency_rows);
@@ -2061,14 +2116,16 @@ pub(super) mod device {
         setp.ne.u32(take, w, 0);
         and.pred(take, take, split);
         or.pred(take, take, all);
-        entry::<NORMALIZED_INPUT>(x, map);
-        selp.u32(x, x, input, all);
+        note("a split matrix's part reads one input, and its chains of the other input with +0, which
+            the replay adds, come from that input's scan");
+        entry::<NORMALIZED_INPUT>(at, map);
+        selp.u32(x, at, input, take);
+        selp.u32(other, input, at, take);
         entry::<QKV_GRADIENT>(y, map);
         mov.u32(yw, QKV);
         shl.b32(yc, job, 5);
-        and.pred(zero, take, split);
         mov.u32(w, QKV);
-        or.pred(more, split, split);
+        mov.pred(more, split);
         bra(passes);
 
         label(square);
@@ -2077,7 +2134,6 @@ pub(super) mod device {
         mov.u32(yc, 0);
         mov.u32(x, 0);
         mov.u32(y, 0);
-        setp.ne.u32(zero, t, t);
         setp.eq.u32(on, job, 3);
         if on {
             has::<CONTEXT>(more, flags);
@@ -2101,28 +2157,21 @@ pub(super) mod device {
         }
         mov.u32(w, D);
         setp.ne.u32(more, t, t);
+        mov.u32(other, x);
 
-        note("one chain of the tile, or for a split QKV matrix, the raw input's and then the
-            normalized input's, added: `linear_backward`, `weight_gradient` and `add`");
+        note("one chain of the tile, and for a split QKV matrix, the other input's added, in
+            either order the same bits: `linear_backward`, `weight_gradient` and `add`");
         label(passes);
-        let pass: u32;
-        mov.u32(pass, 0);
-        for i in 0..4 {
-            mov.f32(acc[i], 0.0);
-        }
-        label(chain_pass);
-        chains(second, base, x, y, yw, yc, zero, rows, xs, ys);
-        setp.eq.u32(on, pass, 0);
-        for i in 0..4 {
-            add.rn.f32(value, acc[i], second[i]);
-            selp.f32(acc[i], second[i], value, on);
-        }
-        and.pred(on, on, more);
-        if on {
-            entry::<NORMALIZED_INPUT>(x, map);
-            not.pred(zero, zero);
-            add.u32(pass, pass, 1);
-            bra(chain_pass);
+        let zeros: [f32; 2];
+        let flags_at: u32;
+        mov.u32(flags_at, nonfinite);
+        chains(acc, zeros, base, x, other, y, yw, yc, rows, xs, ys, flags_at);
+        if more {
+            for a in 0..2 {
+                for b in 0..2 {
+                    add.rn.f32(acc[2 * a + b], acc[2 * a + b], zeros[a]);
+                }
+            }
         }
 
         label(store);

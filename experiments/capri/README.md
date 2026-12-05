@@ -475,6 +475,7 @@ The tests above pass unchanged, and so do the 161 runs of
 | With the fused reverse pass | 585 | 213 W |
 | With tiled planes and four `reverse` blocks an SM | 647 | 219 W |
 | Storing and reading only the planes a case uses | 700 | 215 W |
+| One pass for a split QKV matrix in `reduce` | 717 | 225 W |
 
 The batch's arena is now 43 MB at depth 128. It keeps two planes of layer
 gradients in turn, not one a layer. With 64 places, depth 64 now gives 1,391
@@ -507,6 +508,17 @@ moved. Three changes brought it there:
   and `selp` then threw the value away. A warp's rows are all one case's, so
   a branch on the case's flags costs nothing. That took `planes` from 168 to
   144 µs and `reverse` from 284 to 249 µs.
+
+`reduce` then got one more change. When a case's Q, K and V read different
+inputs, the replay takes each input's weight gradient over all three parts,
+with the gradient of the parts that read the other input set to zero, and
+adds the two. `reduce` had chained both, so those tiles took twice the rows
+of the others and set the kernel's length. The chain against zeros is +0 as
+long as its input column is finite, for +0 plus either zero is +0, and NaN
+once the column holds an infinity or a NaN. So one pass now chains the input
+a part reads and only scans the other for values that are not finite, which
+keeps every bit even for a case that diverges. That took `reduce` from 159 to
+147 µs.
 
 Two other attempts did not pay. Fusing `planes` into `reverse`, so that the
 planes come back from cache, cost 254 registers or spills at 168, and saved
