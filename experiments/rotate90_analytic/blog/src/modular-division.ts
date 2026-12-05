@@ -6,12 +6,13 @@ export const modularDivision: Article = {
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",
-  updatedAt: "2026-12-02T11:53:00Z",
+  updatedAt: "2026-12-05T06:08:22Z",
   minutes: 5,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
+        "Work in progress (WIP).",
         "For a numerator a from 0 to 96 and a nonzero denominator b from 1 to 96, the quotient is the unique residue q for which b × q leaves remainder a when divided by 97.",
       ],
     },
