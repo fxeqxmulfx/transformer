@@ -179,6 +179,11 @@ fn batch(n: usize, seed: u32) -> Vec<[u32; 3]> {
 /// differences: at every frequency and SSMax scale, and at parameters drawn from each matrix and the table.
 fn check_gradient(mask: u16) {
     let mut model = Model::new(mask, 2, 11).unwrap();
+    assert_eq!(model.gains.depth, 0.5);
+    assert_eq!(
+        model.gains.attention,
+        if mask & 16384 != 0 { 1.0 } else { 0.5 }
+    );
     // Away from the initialization, so that each gradient has a size of its own.
     let mut random = Random::new(u32::from(mask) + 1);
     for (i, v) in model.values.iter_mut().enumerate() {
@@ -267,8 +272,8 @@ gradients! {
     gradient_of_the_score_norm_after_scaling: 2048,
     gradient_of_the_joint_query_key_norm: 4096,
     gradient_of_the_score_norm_before_scaling: 8192,
-    gradient_without_depth_gain: 12290 | 16384,
-    gradient_of_both_score_norms_without_depth_gain: 32768 | 16384 | 4096 | 2,
+    gradient_without_attention_depth_gain: 12290 | 16384,
+    gradient_of_both_score_norms_without_attention_depth_gain: 32768 | 16384 | 4096 | 2,
     gradient_of_the_last_grid_mask: 14311,
     gradient_of_separate_norms_and_scores_after: 2137,
     gradient_of_joint_norms_and_scores_after: 6145,

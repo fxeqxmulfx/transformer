@@ -111,7 +111,8 @@ fn grid_cases(bits: u64, tie_qk_inputs: bool) -> impl Iterator<Item = Case> {
 #[test]
 fn grid_crosses_tied_inputs_qk_modes_score_orders_and_residual_gains() {
     use super::{
-        MILLI_NO_DEPTH_GAIN, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE, MILLI_SCORE_NORM_BOTH,
+        MILLI_NO_ATTENTION_DEPTH_GAIN, MILLI_SCORE_NORM_AFTER, MILLI_SCORE_NORM_BEFORE,
+        MILLI_SCORE_NORM_BOTH,
     };
     let cases: Vec<_> = grid_cases(u64::from(MILLI_ATTENTION_MASK_BITS), true)
         .filter(|case| case.depth == 128 && case.seed == 11)
@@ -131,7 +132,7 @@ fn grid_crosses_tied_inputs_qk_modes_score_orders_and_residual_gains() {
                 MILLI_SCORE_NORM_BEFORE,
                 MILLI_SCORE_NORM_BOTH,
             ] {
-                for gain in [0, MILLI_NO_DEPTH_GAIN] {
+                for gain in [0, MILLI_NO_ATTENTION_DEPTH_GAIN] {
                     assert!(
                         cases
                             .iter()
@@ -242,10 +243,12 @@ fn train(
         }
     }
     let gpu = device.gpu();
+    let gains = super::ResidualGains::new(mask, depth);
     let result = json!({
         "mask": mask, "mask_bits": MILLI_ATTENTION_MASK_BITS, "depth": depth,
         "seed": seed, "budget": budget, "peak_rate": peak_rate,
         "activation": device.activation(),
+        "attention_residual_gain": gains.attention, "ffn_residual_gain": gains.depth,
         "status": status, "step": steps, "first_perfect": first_perfect,
         "best_correct": best, "last_correct": last, "held_out": held_out.len(),
         "seconds": started.elapsed().as_secs_f64(),

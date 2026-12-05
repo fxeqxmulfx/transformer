@@ -146,7 +146,7 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
           </div>
           <${norm} bit=(2) site="Before depth gain"/>
           <div class="milli-node">
-            <strong>${mask & 16384 ? "Unit gain (γ = 1)" : "Multiply by γ"}</strong>
+            <strong>${mask & 16384 ? "Unit gain (× 1)" : "Multiply by γ"}</strong>
           </div>
           <${norm} bit=(256) site="After depth gain"/>
         </div>
@@ -205,7 +205,7 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
         <i>z</i>
          =
         <i>y</i>
-         ${mask & 16384 ? "+ FFN output" : "+ γ × FFN output"}
+         + γ × FFN output
       </small>
     </div>
   </section>
@@ -277,8 +277,8 @@ export interface Input { view: "CapriMilliGraph" | "CapriMilliDivisionGraph" }
             ["Tied logits at b", "Predict the quotient"],
           ])/>
       </div>
-      <NormSwitch bit=(16384) label="Disable depth scaling" site="Attention and FFN residual writes" enabled=(Boolean(mask & 16384)) onClick=(() => send({ type: "toggle-division-attention-bit", bit: 16384 }))/>
-      <p class="milli-note">Both residual writes use γ = ${mask & 16384 ? "1" : `1/√(2 × ${depth})`}.</p>
+      <NormSwitch bit=(16384) label="Disable attention depth scaling" site="Attention residual write" enabled=(Boolean(mask & 16384)) onClick=(() => send({ type: "toggle-division-attention-bit", bit: 16384 }))/>
+      <p class="milli-note">The depth multiplier is γ = 1/√(2 × ${depth}). The attention write uses ${mask & 16384 ? "1" : "γ"} and the FFN write uses γ.</p>
       <BlockGraph division=division/>
     </figure>
   </div>

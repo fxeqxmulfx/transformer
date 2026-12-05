@@ -8,7 +8,7 @@ use super::ops::{
     HALF, LANES, Lanes, NO_NORM, Norm, Plane, ZERO, axpy, exp, relu_rms, relu_rms_back, rms,
     rms_back, rms_back_scaled, scale,
 };
-use super::{Flags, ScoreNormOrder};
+use super::{Flags, ResidualGains, ScoreNormOrder};
 use std::ops::Range;
 
 /// The epsilon of the residual RMS norms, and that of the per-head Q, K and V norms.
@@ -84,12 +84,12 @@ pub(super) fn runs(flags: &Flags) -> Vec<Run> {
     runs
 }
 
-/// What every block of a pass shares: the mask's sites, the QKV runs, the rotation and the residual gain.
+/// What every block of a pass shares: the mask's sites, the QKV runs, the rotation and the residual gains.
 pub(super) struct Context<'a> {
     pub flags: &'a Flags,
     pub runs: &'a [Run],
     pub rope: &'a Rope,
-    pub gain: f32,
+    pub gains: ResidualGains,
 }
 
 /// What the forward pass leaves for the reverse pass, and the reverse pass's own planes.
@@ -278,7 +278,7 @@ pub(super) fn forward(
     s: &mut Scratch,
     next: Option<&mut Plane>,
 ) {
-    let (f, r, gain) = (c.flags, c.rope, c.gain);
+    let (f, r) = (c.flags, c.rope);
     if f.input_norm {
         s.n_norm = rms(&mut s.n, x, EPS);
     }
@@ -341,9 +341,9 @@ pub(super) fn forward(
         s.write_norm = rms(&mut s.branch, &s.write, EPS);
     }
     let branch = if f.write { &s.branch } else { &s.write };
-    let mut residual = gain;
+    let mut residual = c.gains.attention;
     if f.scaled {
-        scale(&mut s.scaled, branch, gain);
+        scale(&mut s.scaled, branch, c.gains.attention);
         s.scaled_norm = rms(&mut s.branch2, &s.scaled, EPS);
         residual = 1.0;
     }
@@ -359,7 +359,7 @@ pub(super) fn forward(
     forward_product(&mut s.down, w.down, &s.act);
     s.down_norm = rms(&mut s.dn, &s.down, EPS);
     if let Some(next) = next {
-        axpy(next, gain, &s.dn, mid);
+        axpy(next, c.gains.depth, &s.dn, mid);
     }
 }
 
@@ -450,9 +450,9 @@ pub(super) fn backward(
     g: &mut Plane,
     dw: &mut Gradients,
 ) {
-    let (f, r, gain) = (c.flags, c.rope, c.gain);
+    let (f, r) = (c.flags, c.rope);
     // The FFN, from its normalized write. Each residual gain enters the RMS adjoint after it.
-    rms_back_scaled(&mut s.t2, &s.down, &s.down_norm, g, gain, false);
+    rms_back_scaled(&mut s.t2, &s.down, &s.down_norm, g, c.gains.depth, false);
     transpose(flat_mut(&mut s.rows), flat(&s.act), 32);
     weight_product(dw.down, &s.t2, &s.rows, 0..LANES);
     input_product(&mut s.t3, w.down, &s.t2, 0..2, false);
@@ -471,6 +471,7 @@ pub(super) fn backward(
         copy(&mut s.dsum, g);
     }
     // The attention's write: `t2` takes the gradient of the output product.
+    let gain = c.gains.attention;
     match (f.scaled, f.write) {
         (true, true) => {
             rms_back_scaled(&mut s.t3, &s.scaled, &s.scaled_norm, &s.dsum, gain, false);

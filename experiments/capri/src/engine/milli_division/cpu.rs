@@ -20,8 +20,8 @@ mod tests;
 use super::{Case, Device, Example, MODULUS};
 use crate::engine::{
     MILLI_JOINT_QK_NORM, MILLI_KEY_INPUT_FLIP, MILLI_KEY_NORM, MILLI_QUERY_INPUT_FLIP,
-    MILLI_QUERY_NORM, Parameters, Position, Result, ScoreNormOrder, Shape, adamw_corrections,
-    milli_residual_gain,
+    MILLI_QUERY_NORM, Parameters, Position, ResidualGains, Result, ScoreNormOrder, Shape,
+    adamw_corrections,
 };
 use crate::training::DECAY;
 use kernels::{Product, product, transpose};
@@ -129,8 +129,7 @@ pub(super) struct Model {
     flags: Flags,
     runs: Vec<Run>,
     depth: usize,
-    /// The gain shared by the attention and FFN residual writes.
-    gain: f32,
+    gains: ResidualGains,
     /// The GPU's layout of the parameters, but each matrix as its output rows of 32 inputs: the token table, the
     /// frequencies from `alpha`, the blocks from `blocks`, the SSMax scales from `scales`.
     values: Vec<f32>,
@@ -214,7 +213,7 @@ impl Model {
             runs: layer::runs(&flags),
             flags,
             depth,
-            gain: milli_residual_gain(mask, depth),
+            gains: ResidualGains::new(mask, depth),
             values,
             gradient: vec![0.0; count],
             first: vec![0.0; count],
@@ -291,7 +290,7 @@ impl Model {
             flags,
             runs,
             rope,
-            gain,
+            gains,
             values,
             blocks,
             scales,
@@ -314,7 +313,7 @@ impl Model {
             flags,
             runs,
             rope,
-            gain: *gain,
+            gains: *gains,
         };
         let mut input = 0;
         for l in 0..*depth {
@@ -336,7 +335,7 @@ impl Model {
             flags,
             runs,
             rope,
-            gain,
+            gains,
             values,
             gradient,
             alpha,
@@ -352,7 +351,7 @@ impl Model {
             flags,
             runs,
             rope,
-            gain: *gain,
+            gains: *gains,
         };
         let (low, high) = gradient.split_at_mut(*blocks);
         let alpha: &mut [f32; BANDS] = (&mut low[*alpha..])

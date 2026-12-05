@@ -1,6 +1,8 @@
 //! Collect cases shared with earlier versions of the grid.
 use super::{MILLI_ATTENTION_MASK_BITS, MODULUS, Result, grid_cases};
-use crate::engine::{MILLI_KEY_NORM, MILLI_QUERY_NORM};
+use crate::engine::{
+    MILLI_KEY_NORM, MILLI_NO_ATTENTION_DEPTH_GAIN, MILLI_QUERY_NORM, ResidualGains,
+};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -135,6 +137,16 @@ pub(crate) fn collect(out: &Path) -> Result<usize> {
         {
             return Err(format!(
                 "legacy case {} does not match this grid",
+                original_result.display()
+            )
+            .into());
+        }
+        if case.mask & MILLI_NO_ATTENTION_DEPTH_GAIN != 0
+            && record["ffn_residual_gain"].as_f64().map(|gain| gain as f32)
+                != Some(ResidualGains::new(case.mask, case.depth).depth)
+        {
+            return Err(format!(
+                "{}: incompatible FFN gain for attention-only bit 16384",
                 original_result.display()
             )
             .into());

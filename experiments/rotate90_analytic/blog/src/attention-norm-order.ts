@@ -9,7 +9,7 @@ import initializationLaw from "../../../../src/Transformer/CapriInitialization/L
 export const attentionNormOrder: Article = {
   id: "capri-milli-attention-normalization-order",
   title: "Normalization order and residual scaling matter — Part 2 (WIP)",
-  lead: "Does normalization help in the same places when the depth multiplier is switched off? The original 20,736 runs give us a comparison. The expanded sweep starts every layout from initialization.",
+  lead: "Does normalization help in the same places when the attention write uses a multiplier of 1? The original 20,736 runs give us a comparison. The expanded sweep starts every layout from initialization.",
   topic: "experiments",
   createdAt: "2026-12-04T15:44:16Z",
   updatedAt: "2026-12-05T14:30:27Z",
@@ -18,7 +18,7 @@ export const attentionNormOrder: Article = {
     {
       title: "TL;DR",
       paragraphs: [
-        "The planned GPU sweep crosses both residual gains with all four score normalization orders. Each of its 6,144 layouts starts from initialization at three depths and three seeds. The results below come from the earlier experiments.",
+        "The planned GPU sweep crosses both attention residual gains with all four score normalization orders. Each of its 6,144 layouts starts from initialization at three depths and three seeds. The results below come from the earlier experiments.",
         "Capri-Milli keeps Capri-Norm on the tied embedding rows, after ReLU, and after Down. The earlier long-run comparison favored attention mask 12290. It uses one RMS divisor for projected Q and K, RMSNorm on the score row before SSMax, and RMSNorm after the output projection. Both residual writes are normalized before the depth multiplier. The Q, K and V projections read the raw residual state.",
         "Capri-Initialization gives each projection weight an independent centered Gaussian draw. Up and the four attention projections read the full model width d and use variance 1/d. Down reads H FFN channels and uses variance 1/H. The tied table uses 1/d from its row width. SSMax scales start at 1 and LeRoPE log-frequency offsets at 0.",
         "Each attention head has width d / head_count. The score RMSNorm in the tested layout receives the dot products divided by √(d / head_count). With up to 10,000 updates, 12290 solves every held-out division in six of nine runs. Adding RMSNorm on the V input gives five of nine. Switching to separate Q/K divisors gives three of nine.",
@@ -27,7 +27,7 @@ export const attentionNormOrder: Article = {
     {
       title: "Follow one update through the graph",
       paragraphs: [
-        "The graph opens on mask 0 with all optional switches off. The accuracy figures come from the original 1,000-update sweep. Follow the attention update and the skip as they meet at the residual addition. Two switches extend the graph beyond that sweep. Bit 16384 sets the attention and FFN residual gains to 1. Bit 32768 normalizes the scores on both sides of SSMax. At depth 128, try the first switch and watch the residual multiplier change from 1/16 to 1.",
+        "The graph opens on mask 0 with all optional switches off. The accuracy figures come from the original 1,000-update sweep. Follow the attention update and the skip as they meet at the residual addition. Two switches extend the graph beyond that sweep. Bit 16384 sets the attention residual gain to 1. The FFN write uses the depth multiplier in every layout. Bit 32768 normalizes the scores on both sides of SSMax. At depth 128, try the first switch and watch the attention multiplier change from 1/16 to 1.",
       ],
       capriMilliGraph: "division",
     },

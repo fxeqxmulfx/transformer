@@ -24,7 +24,7 @@ const FACTORS: [(&str, &[u64]); 11] = [
     ("V input", &[0, V_INPUT_FLIP]),
     ("projected Q/K", &[0, 24, 4096]),
     ("scores", &[0, 2048, 8192, 32768]),
-    ("disable residual depth gain", &[0, 16384]),
+    ("disable attention depth gain", &[0, 16384]),
 ];
 
 #[derive(Clone, Copy)]
@@ -54,6 +54,16 @@ fn read_run(dir: &Path, depth: u64, seed: u64, mask: u64, mask_bits: u64) -> Res
         if number(key)? != expected {
             return Err(format!("{}: unexpected {key}", path.display()).into());
         }
+    }
+    if mask & 16384 != 0
+        && result["ffn_residual_gain"].as_f64().map(|gain| gain as f32)
+            != Some((2.0 * depth as f32).sqrt().recip())
+    {
+        return Err(format!(
+            "{}: expected the attention-only depth gain ablation",
+            path.display()
+        )
+        .into());
     }
     let best = number("best_correct")?;
     let last = number("last_correct")?;

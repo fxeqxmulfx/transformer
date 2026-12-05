@@ -36,7 +36,8 @@ fn dot(x: &[f64], y: &[f64]) -> f64 {
 /// The mean loss of `batch` for `model`'s mask and depth at the parameters `values`, in its layout.
 pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
     let f = &model.flags;
-    let gain = f64::from(model.gain);
+    let attention_gain = f64::from(model.gains.attention);
+    let ffn_gain = (2.0 * model.depth as f64).sqrt().recip();
     let ssmax = std::f64::consts::LN_2 / WIDTH as f64;
     let root = (WIDTH as f64).sqrt();
     let table: Vec<Vector> = (0..VOCAB)
@@ -131,11 +132,17 @@ pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
                 let branch = if f.write { rms(&write, 1e-5) } else { write };
                 let (branch, residual) = if f.scaled {
                     (
-                        rms(&branch.iter().map(|v| v * gain).collect::<Vector>(), 1e-5),
+                        rms(
+                            &branch
+                                .iter()
+                                .map(|v| v * attention_gain)
+                                .collect::<Vector>(),
+                            1e-5,
+                        ),
                         1.0,
                     )
                 } else {
-                    (branch, gain)
+                    (branch, attention_gain)
                 };
                 let base = if f.skip { &n[t] } else { &x[t] };
                 let sum: Vector = base
@@ -147,7 +154,11 @@ pub(super) fn loss(model: &Model, values: &[f64], batch: &[Example]) -> f64 {
                 let pre = apply(values, at + 4 * SQUARE, WIDTH, &mid);
                 let act = rms(&pre.iter().map(|v| v.max(0.0)).collect::<Vector>(), 1e-5);
                 let down = rms(&apply(values, at + 5 * SQUARE, WIDTH, &act), 1e-5);
-                x[t] = mid.iter().zip(&down).map(|(m, d)| m + gain * d).collect();
+                x[t] = mid
+                    .iter()
+                    .zip(&down)
+                    .map(|(m, d)| m + ffn_gain * d)
+                    .collect();
             }
         }
         let logits: Vector = table.iter().map(|row| dot(row, &x[1])).collect();

@@ -197,7 +197,7 @@ fn reference_with_geometry<const D: usize>(
     let d = c.head_width();
     let bands = d / 2;
     let alpha = engine.parameters.alpha;
-    let scale = f64::from(engine.scale);
+    let scale = (2.0 * c.layers as f64).sqrt().recip();
     let milli = engine.milli.is_some();
     let table: Vec<_> = weights[..c.vocab * width]
         .chunks_exact(width)
@@ -379,7 +379,8 @@ fn reference_with_geometry<const D: usize>(
                 if engine.attention_norms.skip {
                     rms(row, 1e-5);
                 }
-                att.iter_mut().for_each(|value| *value *= scale);
+                att.iter_mut()
+                    .for_each(|value| *value *= f64::from(engine.gains.attention));
                 if engine.attention_norms.scaled_write.is_some() {
                     rms(&mut att, 1e-5);
                 }
@@ -532,7 +533,7 @@ fn milli_forward_and_adjoint_match_scalar_ablation_references() -> Result<()> {
                 bits & 32768 != 0
             );
             assert_eq!(
-                engine.scale,
+                engine.gains.attention,
                 if bits & 16384 != 0 {
                     1.0
                 } else {

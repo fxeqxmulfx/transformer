@@ -233,7 +233,7 @@ projected Q/K modes and four score normalization orders.
 | 2048 | Across visible-key scores, after SSMax scaling and before softmax |
 | 4096 | One RMS divisor for the concatenated Q and K projections of each token and head |
 | 8192 | Across visible-key scores before the learned SSMax scale and length multiplier |
-| 16384 | Set the attention and FFN residual write gains to 1 |
+| 16384 | Set the attention residual write gain to 1 |
 | 32768 | Apply score RMSNorm before SSMax and again after SSMax, before softmax |
 
 The grid ties the Q and K input norms and switches V independently. For
@@ -252,7 +252,9 @@ The grid encodes the score orders as 0, 2048, 8192 and 32768. The last
 mode uses epsilon `1e-5` at each normalization. For an individual run,
 setting both 2048 and 8192 also enables this order. Each grid layout has
 one canonical mask. Bit 16384 changes the usual `1 / sqrt(2 * layers)`
-multiplier to 1 for both writes.
+multiplier to 1 for the attention write. The FFN write uses
+`1 / sqrt(2 * layers)` in every layout. At depth 128, setting this bit
+gives the attention write a gain of 1 and the FFN write a gain of 1/16.
 
 The grid uses one head, width 32, FFN width 32, depths 32, 64 and 128,
 and no replay. SSMax and 1D LeRoPE are enabled in all arms.

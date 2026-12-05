@@ -41,7 +41,7 @@ const MILLI_KEY_INPUT_FLIP: u16 = 1024;
 const MILLI_SCORE_NORM_AFTER: u16 = 2048;
 const MILLI_JOINT_QK_NORM: u16 = 4096;
 const MILLI_SCORE_NORM_BEFORE: u16 = 8192;
-const MILLI_NO_DEPTH_GAIN: u16 = 16384;
+const MILLI_NO_ATTENTION_DEPTH_GAIN: u16 = 16384;
 const MILLI_SCORE_NORM_BOTH: u16 = 32768;
 const MILLI_SCORE_MODES: u16 =
     MILLI_SCORE_NORM_BEFORE | MILLI_SCORE_NORM_AFTER | MILLI_SCORE_NORM_BOTH;
@@ -71,11 +71,23 @@ impl ScoreNormOrder {
     }
 }
 
-fn milli_residual_gain(mask: u16, depth: usize) -> f32 {
-    if mask & MILLI_NO_DEPTH_GAIN != 0 {
-        1.0
-    } else {
-        (2.0 * depth as f32).sqrt().recip()
+#[derive(Clone, Copy)]
+struct ResidualGains {
+    /// Gain of the attention output before the optional post-gain RMSNorm.
+    attention: f32,
+    /// Depth gain for the FFN output and any middle-pass replay.
+    depth: f32,
+}
+
+impl ResidualGains {
+    fn new(mask: u16, layers: usize) -> Self {
+        let depth = (2.0 * layers as f32).sqrt().recip();
+        let attention = if mask & MILLI_NO_ATTENTION_DEPTH_GAIN != 0 {
+            1.0
+        } else {
+            depth
+        };
+        Self { attention, depth }
     }
 }
 
@@ -481,7 +493,7 @@ pub struct Engine {
     hidden: F,
     logit_gradient: F,
     losses: F,
-    scale: f32,
+    gains: ResidualGains,
 }
 
 impl Engine {
@@ -571,7 +583,7 @@ impl Engine {
         if joint_qk {
             engine.attention.enable_joint_qk(&engine.cuda)?;
         }
-        engine.scale = milli_residual_gain(mask, shape.layers);
+        engine.gains = ResidualGains::new(mask, shape.layers);
         if let Some(order) = score_order {
             engine
                 .attention
@@ -641,7 +653,7 @@ impl Engine {
             hidden: cuda.alloc(rows * shape.width)?,
             logit_gradient: cuda.alloc(logits)?,
             losses: cuda.alloc(rows)?,
-            scale: milli_residual_gain(0, shape.layers),
+            gains: ResidualGains::new(0, shape.layers),
             cuda,
         })
     }
@@ -832,7 +844,7 @@ impl Engine {
                 output,
                 x,
                 message,
-                self.scale,
+                self.gains.depth,
                 count as u32,
             )?;
         }
@@ -965,7 +977,7 @@ impl Engine {
                     inverse,
                 )?;
             }
-            let mut gain = self.scale;
+            let mut gain = self.gains.attention;
             if let Some(scaled) = &norms.scaled_write {
                 self.norm.residual::<true>(
                     grid(rows * w),
@@ -1247,7 +1259,7 @@ impl Engine {
                     x,
                     self.ffn_input(),
                     write,
-                    self.scale,
+                    self.gains.depth,
                     count,
                 )?;
             }
@@ -1448,7 +1460,7 @@ impl Engine {
                     branch,
                     incoming,
                     incoming,
-                    self.scale,
+                    self.gains.depth,
                     count,
                 )?;
             }
@@ -1544,7 +1556,7 @@ impl Engine {
                     branch,
                     attention_sum_grad,
                     attention_sum_grad,
-                    self.scale,
+                    self.gains.attention,
                     count,
                 )?;
             }
@@ -1636,7 +1648,7 @@ impl Engine {
                         branch,
                         upstream,
                         upstream,
-                        self.scale,
+                        self.gains.depth,
                         count,
                     )?;
                     if self.milli.is_none() {
