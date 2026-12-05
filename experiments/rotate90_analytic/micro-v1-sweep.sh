@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -234,6 +234,28 @@ mosaic_tune() {
     done
 }
 
+capri_coverage() {
+    local scopes=(recipe all-projections all-weights)
+    local seeds=(11 17 23 31 47 71 101 137 181)
+    local epochs=200
+    if [[ $mode == capri_coverage_long ]]; then
+        scopes=(recipe all-weights)
+        seeds=()
+        epochs=400
+    fi
+    local trial="wsd:20:500,$epochs,0.035,0.03,0.03,$adam"
+    local i slot scope seed
+    for ((seed=64000; seed<64032; seed++)); do seeds+=("$seed"); done
+    for i in "${!seeds[@]}"; do
+        for ((slot=0; slot<${#scopes[@]}; slot++)); do
+            scope=${scopes[(i+slot)%${#scopes[@]}]}
+            local flags=()
+            if [[ $scope != recipe ]]; then flags=("--nvfp4-coverage=$scope"); fi
+            micro_recipe capri-nvfp4 "$out" "${seeds[i]}" "$trial" "${flags[@]}"
+        done
+    done
+}
+
 mosaic_cross() {
     # Complete the two missing rotation-by-rate cells on the confirmation split.
     local seed slot
@@ -262,7 +284,8 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
+    capri_coverage_long) capri_coverage ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

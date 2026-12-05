@@ -486,9 +486,74 @@ fn nvidia_wgrad_rotation_and_dgrad_reuse() -> Result<()> {
 
 #[test]
 #[ignore = "requires NVIDIA CUDA"]
+fn capri_coverage_uses_the_requested_weight_in_lookup_readout_and_backward() -> Result<()> {
+    let width = 24;
+    let vocab = 97;
+    let mut gpu =
+        crate::micro::Lab::new(width, std::num::NonZeroU16::new(4).unwrap(), 32, vocab)?.gpu;
+    let rows = [[3, 5, 20], [7, 11, 80], [96, 96, 1]];
+    for coverage in [
+        Coverage::Recipe,
+        Coverage::AllProjections,
+        Coverage::AllWeights,
+    ] {
+        gpu.set_rounding(Rounding::CapriNvfp4, false, coverage)?;
+        gpu.forward(&rows)?;
+        let q = gpu.quartet.as_ref().unwrap();
+        let slots: usize = if coverage == Coverage::Recipe { 7 } else { 9 };
+        assert_eq!(
+            (0..9).filter(|&s| q.saved(s).is_some()).collect::<Vec<_>>(),
+            (0..slots).collect::<Vec<_>>()
+        );
+        let normalized = gpu.embedding.read()?;
+        let quantized = forward_reference(&normalized, width);
+        assert_ne!(normalized, quantized);
+        let lookup = if coverage == Coverage::AllWeights {
+            &quantized
+        } else {
+            &normalized
+        };
+        let raw = gpu.raw.part(..rows.len() * width).unwrap().read()?;
+        for (r, &[a, b, _]) in rows.iter().enumerate() {
+            for j in 0..width {
+                let v = lookup[b as usize * width + (j ^ 1)];
+                assert_eq!(
+                    raw[r * width + j],
+                    lookup[a as usize * width + j] + if j % 2 == 0 { -v } else { v }
+                );
+            }
+        }
+        if let Some((head_input, head_weight)) = q.saved(8) {
+            assert_eq!(head_weight.read()?, quantized);
+            let x = head_input.part(..rows.len() * width).unwrap().read()?;
+            let logits = gpu.read_logits(rows.len())?;
+            for (r, features) in x.chunks_exact(width).enumerate() {
+                for (j, weight) in quantized.chunks_exact(width).enumerate() {
+                    let expected: f32 = features.iter().zip(weight).map(|(a, b)| a * b).sum();
+                    assert!((logits[r * vocab + j] - expected).abs() < 2e-4);
+                }
+            }
+        }
+        let before = q.sequence.get();
+        gpu.backward(rows.len())?;
+        let delta = gpu
+            .quartet
+            .as_ref()
+            .unwrap()
+            .sequence
+            .get()
+            .wrapping_sub(before);
+        assert_eq!(delta, (2 * slots as u32).wrapping_mul(0x9e3779b9));
+        assert!(gpu.gradients.read()?.iter().all(|v| v.is_finite()));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
 fn four_over_six_nvidia_matches_the_two_parent_paths() -> Result<()> {
     let mut gpu = crate::micro::Lab::new(16, std::num::NonZeroU16::new(4).unwrap(), 16, 97)?.gpu;
-    gpu.set_rounding(Rounding::FourOverSixNvidia, false)?;
+    gpu.set_rounding(Rounding::FourOverSixNvidia, false, Coverage::Recipe)?;
     let (m, n, k) = (17, 16, 16);
     let values = |len, step| {
         (0..len)

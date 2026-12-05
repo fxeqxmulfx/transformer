@@ -98,19 +98,37 @@ fn exact_p(left: usize, right: usize) -> f64 {
 }
 
 fn summary(dir: &Path, cohort: &str) {
+    let coverage = cohort.starts_with("coverage-");
     let rotation = cohort.starts_with("rotation-");
-    let cohort = cohort.strip_prefix("rotation-").unwrap_or(cohort);
+    let cohort = cohort
+        .trim_start_matches("coverage-")
+        .trim_start_matches("rotation-");
     let mut common_seeds = HISTORICAL.to_vec();
-    common_seeds.extend(61000..61032);
-    common_seeds.extend(62000..62032);
+    if coverage && cohort == "long" {
+        common_seeds = (64000..64032).collect();
+    } else if coverage {
+        common_seeds.extend(64000..64032);
+    } else {
+        common_seeds.extend(61000..61032);
+        common_seeds.extend(62000..62032);
+    }
     let seeds: Vec<_> = match cohort {
         "historical" => HISTORICAL.to_vec(),
+        "fresh" | "long" if coverage => (64000..64032).collect(),
         "previous" => (61000..61032).collect(),
         "fresh" => (62000..62032).collect(),
         "confirm" => (63000..63032).collect(),
         _ => panic!("unknown cohort {cohort}"),
     };
-    let recipes: &[&str] = if rotation {
+    let recipes: &[&str] = if coverage && cohort == "long" {
+        &["capri-nvfp4", "capri-nvfp4-all-weights"]
+    } else if coverage {
+        &[
+            "capri-nvfp4",
+            "capri-nvfp4-all-projections",
+            "capri-nvfp4-all-weights",
+        ]
+    } else if rotation {
         &["capri-nvfp4", "capri-nvfp4-identity"]
     } else if cohort == "confirm" {
         &[
@@ -134,7 +152,12 @@ fn summary(dir: &Path, cohort: &str) {
         assert_eq!(trials.len(), 1);
         let (trial, rows) = trials.into_iter().next().unwrap();
         if cohort != "confirm" {
-            assert_eq!(trial, COMMON);
+            let expected = if coverage && cohort == "long" {
+                "wsd:20:500,400,0.035,0.03,0.03,0.9,0.98,1e-8"
+            } else {
+                COMMON
+            };
+            assert_eq!(trial, expected);
             assert!(rows.keys().copied().eq(common_seeds.iter().copied()));
         } else {
             assert!(rows.keys().copied().eq(seeds.iter().copied()));
@@ -154,6 +177,9 @@ fn summary(dir: &Path, cohort: &str) {
             by(150),
             by(200)
         );
+        if coverage && cohort == "long" {
+            println!("{name}: by 300/400 {}/{}", by(300), by(400));
+        }
         arms.insert(name, rows);
     }
     let capri = &arms["capri-nvfp4"];

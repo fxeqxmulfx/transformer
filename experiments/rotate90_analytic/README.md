@@ -2348,6 +2348,85 @@ run `LAKE_ARTIFACT_CACHE=false lake build Transformer.MosaicNVFP4`. The
 local copy of the paper is `papers/arXiv-2610.24343/paper.pdf`, SHA-256
 `602f2a7300dd510f97535653117b310638c081ab2f4fcbd7227c289d6784ccfe`.
 
+#### Can Capri NVFP4 v1 use four-bit weights in every layer?
+
+The Mosaic study reports divergence past 300 billion tokens when all
+layers of Nemotron-H 8B used NVFP4. Its main recipe keeps the last 15% of
+layers in BF16. Here the precision boundary can be tested on a four-block
+modular-division model. The tied vocabulary table appears twice, once
+when looking up the two inputs and again as the output classifier.
+[Mosaic, §4 and Figure 2](https://arxiv.org/abs/2610.24343v1)
+
+All arms use Capri's Four Over Six forward and shared 128-point RHT with
+covering scales and independent stochastic rounding on both backward
+operands of each FP4 projection. The mixed control uses BF16 operands on
+the last Down projection and the tied head. The all-projections arm
+quantizes both, bringing the total to nine, and reads the original
+normalized table for the input lookup. The all-weights arm casts that
+table once per forward pass and uses the very same decoded rows for
+both input lookups and for the head. Its backward pass uses the saved
+head weight for Dgrad and passes lookup gradients through the cast to the
+underlying normalized rows (a straight-through estimator).
+
+Every trainable weight is used in NVFP4 form in the all-weights forward
+pass. Master weights, AdamW moments, normalization and matrix accumulation
+use FP32. As above, the RTX 5070 Ti trainer decodes before multiplication.
+The Lean conditional-mean guarantee applies at each backward matrix product.
+It does not remove forward rounding errors or establish convergence.
+
+The three arms share the split, initialization, batch order, optimizer,
+and seed for rounding. Adding quantized backward products consumes more
+draws in the step sequence. The two full-projection arms consume the same
+number of draws. Runs alternate in a rotating order and stop when all
+9,312 answers are correct at one checkpoint or the budget expires. The
+200-epoch comparison uses the nine historical seeds and a fresh cohort
+64000–64031. Historical mixed-control trajectories reproduced all nine
+earlier held-out curves. The 400-epoch comparison restarts from the same
+fresh initializations and moves the final 500-update cosine decay to the
+end of the longer budget. Both schedules warm up for 20 updates with peak
+rate 0.035 and weight decay 0.03.
+
+| Coverage | Historical solves / 9 | Fresh by epoch 100 / 32 | By 150 | By 200 | Fresh mean capped epochs | Fresh mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed control | 9 | 11 | 23 | 29 | 125.34 | 1.123 |
+| All nine projections | 8 | 0 | 2 | 23 | 181.22 | 1.833 |
+| All nine plus tied lookup | 3 | 0 | 0 | 14 | 194.75 | 1.957 |
+
+At 200 epochs, 16 fresh seeds solved only under mixed precision and one
+only under all-weights (two-sided exact McNemar p = 0.000275). Comparing
+the two nine-projection arms, 12 solved only with the original lookup and
+three only with the quantized lookup. The 14 strict successes first solved
+between epochs 174 and 200. Of the 18 unsuccessful strict runs, nine missed
+at most ten held-out quotients at the last epoch and four missed over a
+thousand. Each held-out check covers 4,656 quotients.
+
+| 400-epoch schedule on the same fresh seeds | By epoch 200 / 32 | By 300 | By 400 | Mean capped epochs | Mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed control | 29 | 29 | 32 | 138.38 | 1.196 |
+| All nine plus tied lookup | 0 | 1 | 29 | 366.69 | 3.501 |
+
+All 32 trajectories in each arm replayed their corresponding 200-budget
+curves up to epoch 150 or an earlier solve. In the longer schedule the
+cosine decay began after epoch 350. Of the 29 strict successes, six
+reached a perfect checkpoint by epoch 350 and 23 during decay. Mixed
+precision solved all three seeds the strict arm missed (paired p = 0.25).
+These runs establish feasibility with every forward weight use quantized
+on modular division, with a substantial cost in time to a perfect table.
+
+Use these commands after building the Rust trainer. The default precision
+policy is the mixed control. The two wider settings are selected with
+`--recipe=capri-nvfp4 --nvfp4-coverage=all-projections` or
+`--recipe=capri-nvfp4 --nvfp4-coverage=all-weights`.
+
+```sh
+bash micro-v1-sweep.sh capri_coverage runs/capri-all-nvfp4
+bash micro-v1-sweep.sh capri_coverage_long runs/capri-all-nvfp4/long
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/capri-all-nvfp4/mosaic-results
+runs/capri-all-nvfp4/mosaic-results summary runs/capri-all-nvfp4 coverage-historical
+runs/capri-all-nvfp4/mosaic-results summary runs/capri-all-nvfp4 coverage-fresh
+runs/capri-all-nvfp4/mosaic-results summary runs/capri-all-nvfp4/long coverage-long
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

@@ -6,6 +6,13 @@ use kernite_cuda::Grid;
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Coverage {
+    Recipe,
+    AllProjections,
+    AllWeights,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Rounding {
     Pivot,
     Lane,
@@ -68,6 +75,7 @@ impl Operand {
 pub(super) struct Quartet {
     kernel: kernels::Kernels,
     mode: Rounding,
+    pub(super) coverage: Coverage,
     left: Operand,
     right: Operand,
     gram: F,
@@ -85,6 +93,7 @@ impl Quartet {
         Ok(Self {
             kernel: kernels::Kernels::load(cuda)?,
             mode,
+            coverage: Coverage::Recipe,
             left: Operand::new(cuda, entries)?,
             right: Operand::new(cuda, entries)?,
             gram: cuda.alloc(panels * 128 * 128)?,
@@ -130,8 +139,9 @@ impl Quartet {
     }
 
     pub(super) fn active(&self, slot: usize) -> bool {
-        // The final Down map and tied output head retain high precision.
-        !self.mode.mixed_precision() || slot + 2 < self.saved.len()
+        self.coverage != Coverage::Recipe
+            || !self.mode.mixed_precision()
+            || slot + 2 < self.saved.len()
     }
 
     pub(super) fn forward(
@@ -148,32 +158,58 @@ impl Quartet {
         if self.mode == Rounding::Nvidia {
             return self.nv_forward(gpu, saved, out, a, b, m, n, k);
         }
+        self.cast_forward::<true>(saved.1.ptr(), b, self.right.peak.ptr(), n, k)?;
+        self.forward_with_saved_weight(gpu, saved, out, a, m, n, k)
+    }
+
+    fn cast_forward<const TRANSPOSE: bool>(
+        &self,
+        dst: Address,
+        src: Address,
+        peak: Address,
+        rows: usize,
+        k: usize,
+    ) -> Result<()> {
         let padded = k.next_multiple_of(16);
-        // Preserve both dequantized operands until their two backward products.
         unsafe {
-            for (src, len, peak) in [(a, m * k, &self.left.peak), (b, n * k, &self.right.peak)] {
-                self.kernel.clear_peak(Grid::new(1, 1), peak.ptr())?;
-                self.kernel
-                    .abspeak(grid(len), peak.ptr(), src, len as u32)?;
-            }
-            self.kernel.forward46::<false>(
-                grid(m * padded),
-                saved.0.ptr(),
-                a,
-                self.left.peak.ptr(),
-                m as u32,
+            self.kernel.clear_peak(Grid::new(1, 1), peak)?;
+            self.kernel
+                .abspeak(grid(rows * k), peak, src, (rows * k) as u32)?;
+            self.kernel.forward46::<TRANSPOSE>(
+                grid(rows * padded),
+                dst,
+                src,
+                peak,
+                rows as u32,
                 k as u32,
                 padded as u32,
             )?;
-            self.kernel.forward46::<true>(
-                grid(n * padded),
-                saved.1.ptr(),
-                b,
-                self.right.peak.ptr(),
-                n as u32,
-                k as u32,
-                padded as u32,
-            )?;
+        }
+        Ok(())
+    }
+
+    /// Cast the normalized vocabulary rows once for both lookup and readout.
+    pub(super) fn tied_table(&self, src: Address, rows: usize, width: usize) -> Result<&(F, F)> {
+        let head = self
+            .saved
+            .last()
+            .expect("the tied head has a forward cache");
+        self.cast_forward::<false>(head.1.ptr(), src, self.right.peak.ptr(), rows, width)?;
+        Ok(head)
+    }
+
+    pub(super) fn forward_with_saved_weight(
+        &self,
+        gpu: &Engine,
+        saved: &(F, F),
+        out: Address,
+        a: Address,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<()> {
+        self.cast_forward::<false>(saved.0.ptr(), a, self.left.peak.ptr(), m, k)?;
+        unsafe {
             gpu.ops.transpose(
                 grid(n * k),
                 self.transposed.ptr(),

@@ -13,7 +13,7 @@ mod product;
 mod projected;
 mod quartet;
 mod quartet_kernels;
-pub(crate) use quartet::Rounding;
+pub(crate) use quartet::{Coverage, Rounding};
 mod stack;
 use stack::Stack;
 
@@ -245,7 +245,12 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn set_rounding(&mut self, mode: Rounding, forward46: bool) -> Result<()> {
+    pub(crate) fn set_rounding(
+        &mut self,
+        mode: Rounding,
+        forward46: bool,
+        coverage: Coverage,
+    ) -> Result<()> {
         let Arm::CapriProjectedStack {
             width,
             depth,
@@ -255,8 +260,22 @@ impl Engine {
         else {
             return Err("Quartet requires a projected Micro stack".into());
         };
+        if coverage != Coverage::Recipe
+            && !matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity)
+        {
+            return Err("changing NVFP4 coverage requires the Capri NVFP4 recipe".into());
+        }
+        let readout_norm = self.arm.normalizes_readout();
+        if coverage == Coverage::AllWeights
+            && self.arm.operand_norms() != (readout_norm, readout_norm)
+        {
+            return Err(
+                "the shared FP4 table requires identical lookup and readout normalization".into(),
+            );
+        }
         let mut q =
             quartet::Quartet::new(&self.cuda, mode, self.vocabulary.max(width).max(hidden))?;
+        q.coverage = coverage;
         if forward46 || mode.mixed_precision() {
             q.save_forward(
                 &self.cuda,
@@ -530,13 +549,23 @@ impl Engine {
         if self.arm.normalizes_readout() || norm_a || norm_b {
             self.rms(&self.embedding, self.params.ptr(), self.vocabulary)?;
         }
+        let tied = self
+            .quartet
+            .as_ref()
+            .filter(|q| q.coverage == Coverage::AllWeights)
+            .map(|q| {
+                q.tied_table(self.readout_table(), self.vocabulary, width)
+                    .map(|head| (q, head))
+            })
+            .transpose()?;
+        let lookup = |norm| tied.map_or_else(|| self.table(norm), |(_, head)| head.1.ptr());
         // All ids are below the vocabulary. The activation buffers hold BATCH full rows.
         unsafe {
             self.lookup.embed(
                 grid(n * width),
                 self.raw.ptr(),
-                self.table(norm_a),
-                self.table(norm_b),
+                lookup(norm_a),
+                lookup(norm_b),
                 self.tokens.ptr(),
                 (n * width) as u32,
                 width as u32,
@@ -551,15 +580,27 @@ impl Engine {
         if self.arm.has_final_norm() {
             self.rms(&self.hidden, last.ptr(), n)?;
         }
-        self.linear(
-            2 * self.arm.depth(),
-            self.logits.ptr(),
-            self.classifier_input().ptr(),
-            self.transpose(self.readout_table(), self.vocabulary, width)?,
-            n,
-            self.vocabulary,
-            width,
-        )?;
+        if let Some((q, head)) = tied {
+            q.forward_with_saved_weight(
+                self,
+                head,
+                self.logits.ptr(),
+                self.classifier_input().ptr(),
+                n,
+                self.vocabulary,
+                width,
+            )?;
+        } else {
+            self.linear(
+                2 * self.arm.depth(),
+                self.logits.ptr(),
+                self.classifier_input().ptr(),
+                self.transpose(self.readout_table(), self.vocabulary, width)?,
+                n,
+                self.vocabulary,
+                width,
+            )?;
+        }
         if matches!(self.arm, Arm::ArgandStack { .. }) {
             self.half_readout(&self.logits, &self.logits, n)?;
         } else if self.arm.grid_site(Placement::LOGITS) {
