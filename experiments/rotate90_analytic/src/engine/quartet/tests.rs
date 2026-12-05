@@ -217,6 +217,65 @@ fn quartet_rotation_brackets_and_decoded_products() -> Result<()> {
     Ok(())
 }
 
+fn check_two_coordinate_product(gpu: &Engine, t: f64, axis: usize) -> Result<()> {
+    let mut x = [0.0_f32; 128];
+    let mut y = [0.0_f32; 128];
+    x[0] = 1.0;
+    x[1] = t as f32;
+    y[axis] = 1.0;
+    let left = gpu.cuda.upload(&x)?;
+    let right = gpu.cuda.upload(&y)?;
+    let output = gpu.cuda.alloc::<f32>(1)?;
+    let draws = 4096;
+    let moments = |values: &[f64]| {
+        let n = values.len() as f64;
+        let mean = values.iter().sum::<f64>() / n;
+        let ss = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+        (mean, (ss / (n * (n - 1.0))).sqrt())
+    };
+    for mode in [Rounding::Eden, Rounding::Lane] {
+        let q = Quartet::new(&gpu.cuda, mode, x.len())?;
+        let mut products = Vec::with_capacity(draws);
+        for _ in 0..draws {
+            q.multiply(gpu, output.ptr(), left.ptr(), right.ptr(), 1, 1, x.len())?;
+            products.push(f64::from(output.read()?[0]));
+        }
+        let (mean, mean_se) = moments(&products);
+        let exact = if axis == 1 { t } else { 0.0 };
+        let squared: Vec<_> = products.iter().map(|p| (p - exact).powi(2)).collect();
+        let (mse, mse_se) = moments(&squared);
+        let expected = if mode == Rounding::Lane || axis == 2 {
+            exact
+        } else {
+            (1.0 + t * t) / (5.0 + t)
+        };
+        println!(
+            "axis={axis} t={t} {mode:?} mean {mean:.8} (SE {mean_se:.8}), MSE {mse:.8} (SE {mse_se:.8})"
+        );
+        assert!((mean - expected).abs() < 6.0 * mean_se + 1e-6);
+        if mode == Rounding::Eden && axis == 2 {
+            assert!(mse < 1e-12);
+        } else if mode == Rounding::Lane && t == 0.1 {
+            let predicted_mse = t * (1.0 - 5.0 * t) / (3.0 * x.len() as f64);
+            assert!((mse - predicted_mse).abs() < 6.0 * mse_se + 1e-7);
+        }
+    }
+    Ok(())
+}
+
+/// At t=1/10 this is the product in Section3_EdenGemm. The two endpoints
+/// check the predicted means. The t=1/10 runs also check product risk.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn quartet_two_coordinate_witness() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    for t in [0.1, 0.15] {
+        check_two_coordinate_product(&gpu, t, 1)?;
+    }
+    check_two_coordinate_product(&gpu, 0.1, 2)?;
+    Ok(())
+}
+
 fn nearest_even(grid: &[f32], x: f32) -> f32 {
     let (lo, hi) = bracket(grid, x);
     let odd = grid.iter().position(|&v| v == lo).unwrap() % 2 != 0;

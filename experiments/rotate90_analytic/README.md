@@ -2071,6 +2071,42 @@ the first full-table epoch.
 ./micro-v1-sweep.sh repair runs/quartet-eight
 ```
 
+#### A paired comparison on 64 fresh division seeds
+
+Does the lane repair beat MS-EDEN once the optimizer choice is fixed
+before training? We froze two 200-epoch recipes from the preceding
+18-seed experiment. MS-EDEN's better observed recipe used peak LR 0.05
+and a cosine after 20 warmup updates (16/18 solves). The lane repair's
+better recipe used LR 0.035, 20 warmup updates, and a final 500-update
+cosine (17/18). Their comparison is the primary one. We also crossed
+both encoders with both recipes to compare rounding at a common schedule.
+
+Seeds 50000 through 50063 each supply the same split, initial weights and
+minibatches to all four arms. Width 32, four blocks, FFN width 64, Four
+Over Six forward, and weight decay 0.03 are common to all arms. Each
+seed gets one run per combination. We count success only when all 9,312
+equations are correct at one checkpoint. Execution order rotates through
+the four timing positions. Mean elapsed time includes capped failures.
+The primary two-sided exact McNemar test counts seeds solved by only
+one of the two selected recipes. The two same-schedule comparisons are
+descriptive.
+
+| Encoder | Cosine solves | Mean seconds | Hold + cosine solves | Mean seconds |
+| --- | ---: | ---: | ---: | ---: |
+| MS-EDEN | 42/64 | 1.661 | 58/64 | 1.716 |
+| Lane repair | 41/64 | 1.748 | 56/64 | 1.807 |
+
+The selected lane recipe solved 18 seeds missed by the selected MS-EDEN
+recipe and missed four that MS-EDEN solved (38 both, four neither, exact
+paired p = 0.00434). Holding the schedule fixed, MS-EDEN solved one more
+seed under cosine (p = 1.00) and two more under hold + cosine (p = 0.727).
+The schedule accounts for the observed advantage over the original recipe.
+Times are for decoded FP32 GEMMs on the RTX 5070 Ti.
+
+```sh
+./micro-v1-sweep.sh paired64 runs/quartet-paired64
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

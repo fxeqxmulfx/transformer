@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -158,6 +158,22 @@ repair() {
     done
 }
 
+paired64() {
+    local cosine="anneal:20,200,0.05,0.03,0.03,$adam"
+    local hold="wsd:20:500,200,0.035,0.03,0.03,$adam"
+    local encoders=(eden lane eden lane)
+    local schedules=("$cosine" "$cosine" "$hold" "$hold")
+    local seed slot arm
+    # Each configuration occupies each timing position equally often.
+    for ((seed=50000; seed<50064; seed++)); do
+        for ((slot=0; slot<4; slot++)); do
+            arm=$(((seed + slot) % 4))
+            "$bin" capri-micro-v1-silu 32 4 64 "$out" "$seed" "${schedules[arm]}" \
+                --narrow --full-table --forward46 "--backward=${encoders[arm]}"
+        done
+    done
+}
+
 profile() {
     # A fresh directory is needed so the CSV resume logic actually trains during the trace.
     local dir
@@ -171,7 +187,7 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|profile) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

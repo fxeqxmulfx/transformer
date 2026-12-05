@@ -698,6 +698,67 @@ the variance is `15/16` for independent entry draws. A shared draw moves all
 fifteen together, giving variance `225/16`. This tradeoff matters even
 though both dot products have the correct mean.
 
+### Single-draw error on the two-coordinate product
+
+How much single-draw noise does the independent lane repair pay to recover
+the mean on this witness? Take `x = e₀ + e₁/10`, `y = e₁` and
+`c = 1/√128`. For every sign seed the rotated `y` entries have magnitude
+`c`. Half of the rotated `x` entries have magnitude `1.1c` and half
+`0.9c`. Each 16-value group has eight of each magnitude. The GPU lane
+policy uses tensor scale `max|operand|/(6·128)` and the first covering
+E4M3 group scale. In exact arithmetic every group scale on these operands
+is 128. Therefore all entries of `y` and the larger entries of `x` are
+represented exactly.
+
+The smaller entries use the FP4 codes 4 and 6. In units of `c` the
+dequantized magnitudes are `11/15` and `11/10`, bracketing `9/10`.
+Selecting the upper with probability `5/11` gives mean `9/10` and
+variance `(9/10 − 11/15)(11/10 − 9/10) = 1/30` in those units.
+Multiplication by the exact right operand gives variance `c⁴/30`
+per uncertain product term. The 64 independent rounding coins give
+**dot-product MSE `64c⁴/30 = 1/7680`**. This derivation uses ideal
+uniform draws and exact arithmetic.
+
+For MS-EDEN the Lean witness gives mean `101/510`. Its squared bias alone
+is `(101/510 − 1/10)² = 25/2601`. Thus its single-draw MSE is at least
+73.8 times the lane repair's on this input. This is an input-specific
+comparison. The Gaussian coordinate-MSE experiment above favors MS-EDEN.
+[Exact mean of the original product](../../src/Transformer/Quartet/Section3_EdenGemm.lean) · [Nonclipping stochastic rounding](../../src/Transformer/Quartet/Section3_SRCeilScale.lean)
+
+The win persists for `x = e₀ + t e₁` throughout `1/10 ≤ t ≤ 3/20`.
+In units of `c` the input magnitudes are `1+t` and `1−t`. The provisional
+MS-EDEN grid maximum is `s = 3200/527`. The two normalized magnitudes
+`s` and `s(1−t)/(1+t)` round to codes 6 and 4 throughout the interval.
+The group correction gives the expected multiplier on those codes, in
+units of `c`, as
+`[(1+t)²+(1−t)²]/[6(1+t)+4(1−t)] = (1+t²)/(5+t)`.
+The corresponding FP8 scale lies within range on both operands. The
+right operand has exact mean. Half the products have positive sign and
+half negative, so the expected dot product is this same multiplier.
+Subtracting the target `t` gives bias `(1−5t)/(5+t)`.
+
+For lane rounding the smaller magnitude has neighbors `2(1+t)/3` and
+`1+t` in units of `c`. Its two distances are `(1−5t)/3` and `2t`.
+Summing the 64 independent contributions as above gives dot-product
+MSE `t(1−5t)/(3·128)`. Dividing MS-EDEN's squared bias by that MSE
+gives `384(1−5t)/(t(5+t)²)`. The numerator decreases and the positive
+denominator increases, so the smallest lower bound on this interval is
+at `t = 3/20`, where it still exceeds 24 in exact arithmetic.
+
+Change only the right operand to `e₂` at `t=1/10`. Within a 16-entry
+group the two MS-EDEN codes repeat every two positions, while the signs
+of the rotated right operand reverse after each pair. Every group dot
+cancels for every draw. MS-EDEN is exact, while independent lane rounding
+again gives MSE 1/7680. Neither method minimizes error on both products.
+
+On 4,096 CUDA draws per pair at `t=1/10`, MS-EDEN and lane gave MSE
+0.009632 and 0.0001334 against `e₁`, and 0 and 0.0001288 against `e₂`.
+At `t=3/20` the lane mean was 0.15027 but its measured MSE was 0.0001744
+(SE 0.0000039), above the real-arithmetic prediction 0.00009766. In FP32
+the quotient used by the covering scale can cross an E4M3 boundary. The
+interval bound above applies to ideal scale arithmetic. Reproduce in
+`experiments/rotate90_analytic` with `cargo test --release --locked quartet_two_coordinate_witness -- --ignored --nocapture`.
+
 ## Speed and cost
 
 Each 128-entry chunk uses 128 random draws in the independently rounded SR
