@@ -3157,6 +3157,97 @@ bash tools/nvfp4_sass/hash-floor.sh "$out"
 cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" hashes
 ```
 
+#### Does a four-bit draw pay with four coordinates per thread?
+
+With two coordinates per thread, 16 bits already reach one hash call. A
+narrower draw can only remove more hash calls if a thread encodes more
+coordinates. We therefore wrote a second layout for `cover_pack`. Each row of
+128 coordinates gets 32 threads instead of 64. A thread loads four FP32
+values with one 16-byte load and stores two packed bytes with one 2-byte
+store. Four lanes now share a scale, so the peak reduction needs two shuffles
+instead of three. The scale code and per-coordinate rounding function are
+those of `pow2`. With four coordinates, `hash_bits_needed` and
+`hash_bits_suffice` (t = 4) say that one 32-bit word suffices exactly when
+k ≤ 8. Four-bit and eight-bit draws therefore need the same one hash call.
+
+| Four-coordinate encoder | Hash calls per thread | Static instructions excluding NOP | Registers |
+| --- | ---: | ---: | ---: |
+| `quad24`: counters i…i+3, the same draws as `pow2` | 4 | 398 | 29 |
+| `quad16`: one word per byte, the same draws as `pair16` | 2 | 390 | 25 |
+| `quad8`: one byte of one word per coordinate | 1 | 390 | 27 |
+| `quad4`: one nibble per coordinate, 16 bits unused | 1 | 390 | 25 |
+| `quadfree`: launch key, timing floor only | 0 | 366 | 28 |
+
+We timed all five in one rotation with the three two-coordinate encoders
+from the previous section.
+
+| Rows × 128 | 2 coords, 24 bits | 2 coords, 16 bits | 4 coords, 24 bits | 4 coords, 16 bits | 4 coords, 8 bits | 4 coords, 4 bits | 4 coords, no hash |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 1.3419 | 1.3092 | 1.5665 | 1.5038 | 1.4699 | 1.4727 | 1.4230 |
+| 512 | 1.5340 | 1.4860 | 1.6945 | 1.6302 | 1.5983 | 1.6000 | 1.5511 |
+| 2,048 | 2.8805 | 2.7646 | 3.3736 | 3.2370 | 3.1617 | 3.1743 | 3.0517 |
+| 8,192 | 8.2615 | 7.8290 | 8.2727 | 7.9654 | 7.8536 | 7.9166 | 7.4319 |
+| 65,536 | 58.308 | 55.008 | 54.645 | 51.165 | 49.363 | 49.649 | 46.858 |
+| 512, edge fixture | 2.2060 | 2.1582 | 2.8820 | 2.8145 | 2.7841 | 2.7902 | 2.7348 |
+| 65,536, edge fixture | 80.458 | 77.620 | 95.147 | 91.874 | 90.106 | 90.375 | 87.732 |
+
+All times are medians in µs per launch, measured as in the previous section.
+The 2,048-row shape is the largest operand that this model's encoder scratch
+holds: `BATCH` = 512 rows times four 128-wide panels.
+Every arm matched its oracle on all 1,289,502,720 codes. The oracles all use the
+two-coordinate layout, which also checks the new indexing. `quad24`
+reproduced every code of the 24-bit reference, and `quad16` every code of
+`pair16`. The oracles for `quad8` and `quad4` hash the coordinate index
+divided by four and take that coordinate's 8 or 4 bits.
+
+Four bits were no faster than eight. At 512 rows they took 1.6000 and
+1.5983 µs, and at 65,536 rows 49.649 and 49.363 µs. Both use one hash call,
+and the four-bit variant spends one more mask per coordinate in its PTX.
+
+The layout decides the outcome. With the draws held fixed at 24 bits, four
+coordinates per thread took 10.5% longer at 512 rows (1.6945 vs 1.5340 µs),
+17.1% longer at 2,048 rows and 6.3% less time at 65,536 rows. Within the new
+layout, dropping from four hash calls to one saved 5.7% at 512 rows. That did
+not recover the layout's cost. Compared with the production 24-bit encoder,
+the four-bit encoder was 9.7% slower at 32 rows, 4.3% slower at 512 rows and
+10.2% slower at 2,048 rows. Against the 16-bit pair it was 7.7% and 14.8%
+slower at 512 and 2,048 rows. Only for ordinary inputs at 8,192 rows and above
+did it gain on the 24-bit encoder: 4.2% faster at 8,192 rows and 14.9% faster
+at 65,536. Against the 16-bit pair that is 1.1% slower and 9.7% faster. On the
+edge fixture, the four-coordinate layout was slower at every tested size,
+12.3% slower at 65,536 rows with four-bit draws.
+
+We have not profiled why. A plausible reading is that small launches are
+limited by latency. Halving the threads and making each run four rounding
+calls in sequence lengthens every warp's critical path when there are too few
+warps to hide it. Large ordinary launches are limited by throughput instead.
+There, sharing one load, peak reduction and scale over four coordinates
+removes work. The edge fixture sends some divisions down their slow path, and
+a thread with four coordinates may wait on more of them.
+
+The crossover lies between 2,048 and 8,192 rows, and training with this
+model stays below it. Its operands have at most 2,048 rows, and the Nsight
+mean of 1.55 µs per launch is close to the 512-row time. Up to 2,048 rows,
+every four-coordinate encoder was slower than the production 24-bit encoder,
+including the one with no draw at all. A four-bit draw also changes the rounding
+rule. Its upper-endpoint probability moves in steps of 1/16.
+`RoundingCoins.fixed_mean_error` bounds its excess mean over the 24-bit draw
+by (2²⁰ − 1)/2²⁴ of the bracket, just under 1/16. A cutoff of one 24-bit rank
+reaches that value. The earlier per-coordinate four-bit runs solved 8/8
+seeds at both coverages. On those eight seeds, their mean time to solve was
+longer than at 24 bits with mixed weights (0.8500 vs 0.6325 s) and shorter
+with all weights (3.4150 vs 3.6212 s). Eight bits also looked faster on that
+cohort, and the confirmation run above reversed it. The trainer keeps its
+24-bit draw and two-coordinate layout.
+
+```sh
+out=runs/sass-quad
+bash tools/nvfp4_sass/assemble.sh "$out"
+bash tools/nvfp4_sass/hash-floor.sh "$out"
+bash tools/nvfp4_sass/quad-draws.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" quads
+```
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

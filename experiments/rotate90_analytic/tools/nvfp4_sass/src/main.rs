@@ -14,7 +14,11 @@ struct Arm {
     kernel: CudaFunction,
     oracle: CudaFunction,
     policy: u32,
+    /// Kernel threads per 128-wide row. Every oracle uses the two-coordinate layout.
+    threads: u32,
 }
+
+const ORACLE_THREADS: u32 = 64;
 
 fn inputs(rows: usize, edges: bool) -> Vec<f32> {
     (0..rows * 128)
@@ -47,19 +51,20 @@ fn compare(
     let mut codes = stream.alloc_zeros::<u8>(rows * 64)?;
     let mut scales = stream.alloc_zeros::<u8>(rows * 8)?;
     let mut tensor = stream.alloc_zeros::<f32>(1)?;
-    let config = LaunchConfig {
-        grid_dim: (rows as u32, 1, 1),
-        block_dim: (64, 1, 1),
-        shared_mem_bytes: 0,
-    };
     let launch = |function: &CudaFunction,
+                  threads: u32,
                   key: u32,
                   policy: u32,
                   codes: &mut CudaSlice<u8>,
                   scales: &mut CudaSlice<u8>,
                   tensor: &mut CudaSlice<f32>|
      -> Result<()> {
-        // Each lane owns one output byte; grid and allocations cover exactly 128 inputs per row.
+        // Each lane owns 128 / threads inputs; grid and allocations cover exactly 128 inputs per row.
+        let config = LaunchConfig {
+            grid_dim: (rows as u32, 1, 1),
+            block_dim: (threads, 1, 1),
+            shared_mem_bytes: 0,
+        };
         unsafe {
             stream
                 .launch_builder(function)
@@ -82,6 +87,7 @@ fn compare(
         for key in 0..LAUNCHES {
             launch(
                 &arm.kernel,
+                arm.threads,
                 key as u32,
                 arm.policy,
                 &mut codes,
@@ -112,11 +118,19 @@ fn compare(
     // Poison before every arm, so stale output from a previous launch cannot pass equality.
     let mut keys: Vec<u32> = (65000..65064).collect();
     keys.extend([0, u32::MAX]);
-    let mut read_output = |function: &CudaFunction, key, policy, poison| -> Result<_> {
+    let mut read_output = |function: &CudaFunction, threads, key, policy, poison| -> Result<_> {
         stream.memcpy_htod(&vec![poison; rows * 64], &mut codes)?;
         stream.memcpy_htod(&vec![poison; rows * 8], &mut scales)?;
         stream.memcpy_htod(&[f32::from(poison)], &mut tensor)?;
-        launch(function, key, policy, &mut codes, &mut scales, &mut tensor)?;
+        launch(
+            function,
+            threads,
+            key,
+            policy,
+            &mut codes,
+            &mut scales,
+            &mut tensor,
+        )?;
         Ok((
             stream.clone_dtoh(&codes)?,
             stream.clone_dtoh(&scales)?,
@@ -125,10 +139,10 @@ fn compare(
     };
     let mut changed = vec![0usize; arms.len()];
     for &key in &keys {
-        let reference = read_output(&arms[0].oracle, key, 0, 0x35)?;
+        let reference = read_output(&arms[0].oracle, ORACLE_THREADS, key, 0, 0x35)?;
         for (index, arm) in arms.iter().enumerate() {
-            let output = read_output(&arm.kernel, key, arm.policy, 0xca)?;
-            let expected = read_output(&arm.oracle, key, arm.policy, 0x35)?;
+            let output = read_output(&arm.kernel, arm.threads, key, arm.policy, 0xca)?;
+            let expected = read_output(&arm.oracle, ORACLE_THREADS, key, arm.policy, 0x35)?;
             if output != expected || output.1 != reference.1 || output.2 != reference.2 {
                 return Err(format!(
                     "{} mismatched at rows={rows} edges={edges} key={key}",
@@ -209,12 +223,27 @@ fn main() -> Result<()> {
             ("pair16", "check_pair16", 0),
             ("free", "check_free", 0),
         ],
-        _ => return Err("optional mode: short, pairs or hashes".into()),
+        // Four coordinates per thread from quad-draws.sh, with the two-coordinate
+        // controls in the same rotation. quad24 and quad16 reuse the draws of
+        // pow2 and pair16; the shorter draws have their own oracles.
+        Some("quads") => &[
+            ("pow2", "reference", 0),
+            ("pair16", "check_pair16", 0),
+            ("free", "check_free", 0),
+            ("quad24", "reference", 0),
+            ("quad16", "check_pair16", 0),
+            ("quad8", "check_quad8", 0),
+            ("quad4", "check_quad4", 0),
+            ("quadfree", "check_free", 0),
+        ],
+        _ => return Err("optional mode: short, pairs, hashes or quads".into()),
     };
     // Earlier modes keep their recorded eight samples per arm. The hash floor
     // adds operands large enough to amortize the launch.
     let (shapes, samples): (&[usize], usize) = match mode.as_deref() {
         Some("hashes") => (&[32, 512, 8192, 65536], 96),
+        // This model's encoder scratch holds at most 2,048 rows of 128.
+        Some("quads") => (&[32, 512, 2048, 8192, 65536], 96),
         _ => (&[32, 512], 8 * cases.len()),
     };
     let arms = cases
@@ -225,6 +254,7 @@ fn main() -> Result<()> {
                 kernel: load(name)?,
                 oracle: load(oracle)?,
                 policy,
+                threads: if name.starts_with("quad") { 32 } else { 64 },
             })
         })
         .collect::<Result<Vec<_>>>()?;
