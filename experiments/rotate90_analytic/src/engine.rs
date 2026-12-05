@@ -16,7 +16,7 @@ mod quartet_kernels;
 pub(crate) use quartet::{BlockGrid, Coins, Coverage, Rounding};
 mod stack;
 mod tf32;
-pub(crate) use tf32::Tf32Gradients;
+pub(crate) use tf32::{MmaFactors, Tf32Gradients};
 use stack::Stack;
 
 pub(crate) use projected::{
@@ -351,7 +351,14 @@ impl Engine {
         n: usize,
         k: usize,
     ) -> Result<()> {
-        if let Some(tf32) = &self.tf32 && tf32.forward {
+        if let Some(tf32) = &self.tf32 && let Some(factors) = tf32.forward {
+            let (a, b) = match factors {
+                MmaFactors::Tf32 => (a, b),
+                MmaFactors::Bf16 => self.round_bf16_pair(
+                    self.rounded_operands.as_ref().ok_or("BF16 MMA requires a projected stack")?,
+                    a, b, m, n, k,
+                )?,
+            };
             return tf32.multiply(out, a, b, m, n, k);
         }
         if let Some(q) = &self.quartet
@@ -384,7 +391,7 @@ impl Engine {
         }
     }
 
-    pub(crate) fn enable_tf32(&mut self, forward: bool, gradients: Tf32Gradients) -> Result<()> {
+    pub(crate) fn enable_tf32(&mut self, forward: Option<MmaFactors>, gradients: Tf32Gradients) -> Result<()> {
         let slots = match gradients {
             Tf32Gradients::Off => 0,
             Tf32Gradients::Ffn => 2 * self.arm.depth(),
@@ -427,12 +434,19 @@ impl Engine {
         n: usize,
         k: usize,
     ) -> Result<()> {
-        let Some([left, right]) = &self.rounded_operands else {
+        let Some(buffers) = &self.rounded_operands else {
             return self.mm(out, a, b, m, n, k);
         };
         if self.narrow_products && n <= 128 && k <= 512 {
             return self.narrow_mm::<true>(out, a, b, m, n, k);
         }
+        let (a, b) = self.round_bf16_pair(buffers, a, b, m, n, k)?;
+        self.mm(out, a, b, m, n, k)
+    }
+
+    fn round_bf16_pair(
+        &self, [left, right]: &[F; 2], a: Address, b: Address, m: usize, n: usize, k: usize,
+    ) -> Result<(Address, Address)> {
         let pairs = [(left, a, m * k), (right, b, k * n)];
         for (dst, src, count) in pairs {
             assert!(count <= dst.len());
@@ -441,7 +455,7 @@ impl Engine {
                     .round_bf16(grid(count), dst.ptr(), src, count as u32)?;
             }
         }
-        self.mm(out, left.ptr(), right.ptr(), m, n, k)
+        Ok((left.ptr(), right.ptr()))
     }
 
     fn transpose(&self, src: Address, rows: usize, cols: usize) -> Result<Address> {

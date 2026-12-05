@@ -223,20 +223,25 @@ fn gpu_tf32_forward_matches_scalar_silu_logits() -> Result<()> {
     };
     let mut gpu = Engine::new(arm, 17)?;
     gpu.micro_silu = true;
-    gpu.enable_tf32(true, super::super::Tf32Gradients::All)?;
+    use super::super::{MmaFactors, Tf32Gradients};
     let rows = [[7, 7, 1], [0, 9, 0], [6, 3, 2]];
     let weights: Vec<_> = gpu.params.read()?.into_iter().map(f64::from).collect();
     // cvt.rna.tf32.f32 rounds halfway values away from zero.
-    let tf32 = |x: f64| f64::from(f32::from_bits(((x as f32).to_bits() + 0x1000) & !0x1fff));
-    let expected = rows
-        .iter()
-        .flat_map(|&row| logits(&weights, (16, 16, P), CAPRI_NORM, row, tf32, true));
-    gpu.forward(&rows)?;
-    for (actual, reference) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
-        assert!(
-            (f64::from(actual) - reference).abs() < 0.01,
-            "{actual} versus {reference}"
-        );
+    let tf32: fn(f64) -> f64 =
+        |x| f64::from(f32::from_bits(((x as f32).to_bits() + 0x1000) & !0x1fff));
+    let bf16: fn(f64) -> f64 = |x| f64::from(f32::from(bf16::from_f32(x as f32)));
+    for (factors, round) in [(MmaFactors::Tf32, tf32), (MmaFactors::Bf16, bf16)] {
+        gpu.enable_tf32(Some(factors), Tf32Gradients::All)?;
+        let expected = rows
+            .iter()
+            .flat_map(|&row| logits(&weights, (16, 16, P), CAPRI_NORM, row, round, true));
+        gpu.forward(&rows)?;
+        for (actual, reference) in gpu.read_logits(rows.len())?.into_iter().zip(expected) {
+            assert!(
+                (f64::from(actual) - reference).abs() < 0.01,
+                "{actual} versus {reference}"
+            );
+        }
     }
     Ok(())
 }

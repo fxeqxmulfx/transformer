@@ -2074,6 +2074,39 @@ and evaluation use the selected forward. The dense BF16 comparison uses
 BF16 operands with a sequential FP32 dot product. The comparison therefore
 changes both operand precision and the order of accumulation.
 
+To control for the matrix kernel, `--forward=bf16-mma` first rounds each
+operand to BF16, then passes its exact FP32 expansion to the same TF32 MMA
+kernel. All finite BF16 factors in these runs are representable in TF32.
+Comparing the two native modes holds the accumulation algorithm fixed.
+Comparing the BF16-input modes holds operand rounding fixed.
+
+On D8 seed 17, the 10,000-epoch cosine with both epsilons at `1e-5`
+ended at 4,530/4,656 held-out answers with BF16 sequential products,
+4,654 with the same BF16 inputs on MMA, and 4,652 with TF32 inputs on
+MMA. All three fit every training row at the endpoint. Only the middle
+run solved the whole table, first at epoch 3,052. Changing the matrix
+kernel with operand rounding fixed was sufficient to change whether
+this seed ever solved.
+
+**Learning rate and AdamW epsilon at D8.** With TF32 forward and backward,
+each cell below used the same six seeds, ten updates per epoch, weight
+decay 0.01, AdamW betas 0.9 and 0.98, and RMSNorm epsilon `1e-5`.
+The 200-epoch schedule warmed up for 20 updates, held the peak through
+epoch 150 and ended with a 500-update cosine. Runs continued through
+epoch 200. The entries count full solves at any epoch.
+
+| AdamW epsilon | Peak LR 0.05 | Peak LR 0.1 | Peak LR 0.2 |
+| ---: | ---: | ---: | ---: |
+| 1e-8 | 3/6 | 1/6 | 0/6 |
+| 1e-5 | 2/6 | 2/6 | 2/6 |
+
+At `1e-8`, the three LR 0.05 solves first appeared at epochs 184, 174
+and 175 for seeds 11, 31 and 47. Seeds 31 and 47 were still perfect
+at epoch 200. At `1e-5`, LR 0.2 gave the earliest solve of this grid,
+seed 11 at epoch 107. The larger rate changed which seeds solved.
+At epoch 195 the LR 0.1 baseline had already decayed to 0.00245.
+The 10,000-epoch late-cooldown run was still at 0.1 then.
+
 #### Reaching eight of nine with repaired Quartet II
 
 Can a repair solve the same seeds as the original MS-EDEN run without
