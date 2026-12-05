@@ -9,14 +9,14 @@ export const capriFourBitTraining: Article = {
   lead: "A backward dot product should be 0.1. Can NVFP4, MXFP4 and INT4 all return 0.1 on average, and which of them learns every quotient modulo 97?",
   topic: "methods",
   createdAt: "2026-12-05T07:02:00Z",
-  updatedAt: "2026-12-05T07:51:20Z",
-  minutes: 14,
+  updatedAt: "2026-12-05T08:28:00Z",
+  minutes: 16,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "On two 32-seed cohorts, with the final down projection and output head in BF16, Capri solved the entire modular-division table on 64/64 seeds. Mosaic solved 62/64 and matched-precision Quartet II solved 60/64. Both averaged fewer epochs. On a third cohort, the mixed Capri recipe solved 29/32 within 200 epochs. Quantizing every weight use, including the input lookup, gave 14/32. With a 400-epoch schedule those two recipes solved 32/32 and 29/32 respectively.",
+        "At a 1,000-epoch budget, all ten mixed-precision methods solved every quotient on all 32 paired seeds. Shared-RHT Capri NVFP4 averaged 1.06 s and matched-precision Quartet II averaged 1.09 s. With every weight use quantized, NVFP4 still solved 32/32 with either transform. MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, all during the final learning-rate decay.",
       ],
     },
     {
@@ -196,6 +196,58 @@ export const capriFourBitTraining: Article = {
       },
       closingParagraphs: [
         "We restarted the all-weights runs on the first nine seeds with a 400-epoch schedule. NVFP4 went from 5/9 solves on the short schedule to 9/9. MXFP4 went from 0/9 to 5/9, with all five perfect checkpoints between epochs 394 and 399. INT4 stayed at 0/9. Its median final checkpoint missed six of the 4,656 held-out quotients, and two missed just one. The backward dot has the correct mean in all three formats. Getting the last quotient right still depended on the grid and the training schedule.",
+      ],
+    },
+    {
+      title: "What changes when the model has 1,000 epochs?",
+      paragraphs: [
+        "On seed 65000, all-weights INT4 with a shared rotation first solved the entire division table at epoch 986. Its identity counterpart reached the same point at epoch 992. Neither had solved this seed under the 400-epoch schedule. Was that slow finish typical?",
+        "We restarted all sixteen methods on the same 32 seeds as the 200-epoch format comparison. Each used the four-block, 19,488-parameter SiLU model, AdamW at learning rate 0.035 and weight decay 0.03. There were ten updates per epoch. After a 20-update warmup, the rate stayed constant through epoch 950, then decayed over the final 500 updates. Each run stopped at the first checkpoint that got all 9,312 equations right, or at epoch 1,000.",
+        "Start with mixed precision. Seven residual projections used the four-bit rule under test. The last down projection and tied output head used BF16, and the input lookup read the normalized embedding rows in FP32. Every method solved every seed before decay. The count by epoch 400 shows which ones needed the extra time.",
+      ],
+      table: {
+        caption: "Mixed precision on seeds 65000–65031. Each count uses the same 1,000-epoch schedule. Mean seconds include training and evaluation on one RTX 5070 Ti.",
+        headings: ["Method", "By 400", "By 950", "By 1,000", "Mean epochs", "Mean seconds"],
+        rows: [
+          ["Quartet II (matched precision)", "32/32", "32/32", "32/32", "122.19", "1.0913"],
+          ["Mosaic", "32/32", "32/32", "32/32", "136.38", "1.2241"],
+          ["NVIDIA v2", "32/32", "32/32", "32/32", "145.28", "1.3375"],
+          ["Four Over Six / NVIDIA", "32/32", "32/32", "32/32", "143.84", "1.2225"],
+          ["Capri NVFP4 · shared RHT", "32/32", "32/32", "32/32", "117.38", "1.0575"],
+          ["Capri NVFP4 · identity", "32/32", "32/32", "32/32", "128.22", "1.1472"],
+          ["Capri MXFP4 · shared RHT", "31/32", "32/32", "32/32", "188.25", "1.4444"],
+          ["Capri MXFP4 · identity", "29/32", "32/32", "32/32", "195.88", "1.5047"],
+          ["Capri INT4 · shared RHT", "30/32", "32/32", "32/32", "222.75", "1.7022"],
+          ["Capri INT4 · identity", "31/32", "32/32", "32/32", "214.62", "1.6534"],
+        ],
+      },
+      closingParagraphs: [
+        "Shared-RHT Capri NVFP4 had the lowest mean time on this cohort. Its 117.38 mean epochs were close to Quartet II’s 122.19. On paired seeds, Capri finished in fewer epochs 17 times and Quartet 15 times. The timing gap was about 34 milliseconds per run in a trainer that decodes the four-bit operands before multiplication.",
+      ],
+    },
+    {
+      title: "Can all four-bit weights recover the last quotient?",
+      paragraphs: [
+        "Now quantize the last down projection, the tied output head and the input lookup too. Keep the optimizer’s master weights, moments, normalization and accumulation in FP32. At epoch 950, both NVFP4 variants had solved most seeds. Across the four all-weights MXFP4 and INT4 variants, the number of perfect tables was still zero.",
+      ],
+      table: {
+        caption: "All forward weight uses quantized, on the same 32 seeds. An unsuccessful run contributes 1,000 epochs and its full elapsed time to the means.",
+        headings: ["Method", "By 400", "By 950", "By 1,000", "Mean capped epochs", "Mean seconds"],
+        rows: [
+          ["Capri NVFP4 · shared RHT", "13/32", "29/32", "32/32", "520.19", "5.2606"],
+          ["Capri NVFP4 · identity", "13/32", "31/32", "32/32", "465.22", "4.6409"],
+          ["Capri MXFP4 · shared RHT", "0/32", "0/32", "29/32", "988.41", "8.3078"],
+          ["Capri MXFP4 · identity", "0/32", "0/32", "30/32", "987.09", "8.2603"],
+          ["Capri INT4 · shared RHT", "0/32", "0/32", "24/32", "994.66", "8.3344"],
+          ["Capri INT4 · identity", "0/32", "0/32", "20/32", "994.28", "8.3331"],
+        ],
+      },
+      closingParagraphs: [
+        "The final 50 epochs brought shared-RHT MXFP4 to 29/32 and INT4 to 24/32. With identity these counts were 30/32 and 20/32. For INT4, ten seeds succeeded only with RHT and six only with identity. The eight shared-RHT runs that missed a perfect table ended just one to seven held-out quotients short.",
+        "At all-weights coverage, NVFP4 with identity took the least mean time to achieve 32/32. Shared RHT reached the same count. Rotating the operands preserves the exact dot product, while the element grid and the rotation change the noise seen by the optimizer. The late solves leave a concrete question: how many epochs would those last quotients need if decay began sooner at the same total budget?",
+      ],
+      sources: [
+        { label: "Results from 512 GPU runs, trajectory checks and reproduction commands", href: "https://github.com/fxeqxmulfx/transformer/blob/29635277398203109d53a6d8a859767321bae32c/experiments/rotate90_analytic/README.md#four-bit-training-with-a-1000-epoch-budget" },
       ],
     },
   ],
