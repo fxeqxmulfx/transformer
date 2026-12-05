@@ -1,0 +1,118 @@
+module
+
+public import Transformer.CapriCenti.Input
+public import Transformer.Capri.ND.Inference
+
+/-!
+# Capri-Centi block encoding, planning and local readout
+
+Port of the three shared-weight calls in `Capri.ND.Inference` to the
+Centi stack. Both summary calls RMS-normalize their final hidden row. The
+local decoder uses Centi's normalized tied table and raw final hidden row.
+Markers occupy sequence rows, including for the zero-based SSMax factor.
+-/
+
+@[expose] public section
+
+namespace Transformer.CapriCenti
+
+open Capri
+open CapriMilli.V1 (embeddingRow blockAt)
+open Landscape.Neural (rmsNorm)
+
+variable {s : Shape} {axes : ℕ+}
+
+/-- Run Centi on row embeddings up to and including the query at n.
+The axial point and the causal row can vary independently. -/
+noncomputable def lastHidden (passes : MiddlePasses) (w : Weights s) (n : ℕ)
+    (point : ℕ → AxialPoint axes) (input : ℕ → Row s ℝ) : Row s ℝ :=
+  let position (i : Fin (n + 1)) (j : Band s) : ℝ := (point i.val).get (axialBandAxis axes j)
+  runStack realOps (blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) position w) id passes
+    (fun i => input i.val) (Fin.last n)
+
+/-- Read the summary marker after every token of the padded block. -/
+noncomputable def encodeBlock (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
+    (block : AxialExtent axes) (data : ND.Tensor block (Token s)) : Row s ℝ :=
+  let input := ND.Input.ofTensor block data
+  let volume := (gridVolume block : ℕ)
+  let point := fun i => rasterPoint block (if i < volume then i else 0)
+  embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden passes w volume point
+    (fun i => embeddingRow w (input.tokenAt ids.summary i)))
+
+/-- Query the regional context at the next block's coordinate. Rollout reads
+stored rows. Teacher forcing encodes each earlier target with the same weights. -/
+noncomputable def planBlock {B : Type} (passes : MiddlePasses) (w : Weights s)
+    (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
+    (query : AxialPoint axes) : Row s ℝ :=
+  let point := fun i => (past[i]?.map Prod.fst).getD query
+  let input := fun i => (past[i]?.map (fun entry => read entry.2)).getD (embeddingRow w ids.nextPatch)
+  rmsNorm rowEps (lastHidden passes w past.length point input)
+
+/-- Pre-encoding the context as in rollout or encoding its blocks on lookup
+as in teacher forcing gives the same regional query result. -/
+theorem planBlock_encoded {B : Type} (passes : MiddlePasses) (w : Weights s)
+    (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
+    (query : AxialPoint axes) :
+    planBlock passes w ids (past.map (fun e => (e.1, read e.2))) id query =
+      planBlock passes w ids past read query := by
+  simp [planBlock, Option.map_map, Function.comp_def]
+
+/-- Given the already emitted cells, predict the next cell. The latent and
+cell-start marker occupy the first two rows. In both generation and training
+the query uses the coordinate of the cell to be predicted. -/
+noncomputable def cellLogits (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
+    (block : AxialExtent axes) (latent : Row s ℝ) (prior : List (Token s)) : Token s → ℝ :=
+  let input : ℕ → Row s ℝ
+    | 0 => embeddingRow w ids.drawLatent + latent
+    | 1 => embeddingRow w ids.cellStart
+    | k + 2 => embeddingRow w (prior[k]?.getD ids.padding)
+  let row := lastHidden passes w (prior.length + 1) (fun i => rasterPoint block (i - 1)) input
+  fun q => dot realOps row (embeddingRow w q)
+
+abbrev BlockNumber (layout : ND.Layout axes) :=
+  Fin (gridVolume (ND.blocksOf layout.future layout.block) : ℕ)
+
+abbrev LocatedBlock (s : Shape) {axes : ℕ+} (block : AxialExtent axes) :=
+  AxialPoint axes × ND.Tensor block (Token s)
+
+/-- Tile the observed and forecast parts separately at their shared time boundary. -/
+def historyBlocks (layout : ND.Layout axes) (history : ND.Tensor layout.history (Token s))
+    (padding : Token s) : List (LocatedBlock s layout.block) :=
+  let extent := ND.blocksOf layout.history layout.block
+  let tiles := ND.split layout.history layout.block history padding
+  List.ofFn fun i : Fin (gridVolume extent : ℕ) =>
+    (rasterPoint extent i.val, tiles ((ND.ordinal extent).symm i))
+
+def forecastBlock (layout : ND.Layout axes) (future : ND.Tensor layout.future (Token s))
+    (padding : Token s) (i : BlockNumber layout) : LocatedBlock s layout.block :=
+  (layout.futurePoint i, ND.split layout.future layout.block future padding
+    ((ND.ordinal (ND.blocksOf layout.future layout.block)).symm i))
+
+/-- Use the true prefix through row i-1 and reserve the target at i for loss. -/
+def cellPrefix (block : AxialExtent axes) (data : ND.Tensor block (Token s))
+    (i : Fin (gridVolume block : ℕ)) : List (Token s) :=
+  List.ofFn fun k : Fin i.val => (ND.Input.ofTensor block data).tokens (k.castLT (k.isLt.trans i.isLt))
+
+/-- Capri-Centi local teacher forcing. Any two tensors agreeing strictly
+before a query yield identical next-cell distributions at a fixed latent. -/
+theorem cellLogits_prefix (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
+    (block : AxialExtent axes) (latent : Row s ℝ) (x y : ND.Tensor block (Token s))
+    (i : Fin (gridVolume block : ℕ)) (h : ∀ q, ND.ordinal block q < i → x q = y q) :
+    cellLogits passes w ids block latent (cellPrefix block x i) =
+      cellLogits passes w ids block latent (cellPrefix block y i) := by
+  apply congrArg (cellLogits passes w ids block latent)
+  unfold cellPrefix
+  congr 1
+  funext k
+  apply h
+  change (ND.ordinal block) ((ND.ordinal block).symm (k.castLT (k.isLt.trans i.isLt))) < i
+  rw [(ND.ordinal block).apply_symm_apply]
+  exact k.isLt
+
+example (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
+    (block : AxialExtent axes) (latent : Row s ℝ) (x y : ND.Tensor block (Token s)) :
+    cellLogits passes w ids block latent (cellPrefix block x 0) =
+      cellLogits passes w ids block latent (cellPrefix block y 0) :=
+  cellLogits_prefix _ _ _ _ _ _ _ _ (fun _ h => (Nat.not_lt_zero _ h).elim)
+
+end Transformer.CapriCenti
