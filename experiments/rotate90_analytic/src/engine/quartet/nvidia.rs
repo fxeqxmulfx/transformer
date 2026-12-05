@@ -25,11 +25,10 @@ impl Quartet {
                 padded as u32,
                 self.sign_key.get(),
             )?;
-            self.kernel
-                .clear_peak(Grid::new(1, 1), operand.peak.ptr())?;
+            let peak = self.fresh_peak()?;
             self.kernel.abspeak(
                 grid(size),
-                operand.peak.ptr(),
+                peak,
                 operand.rotated.ptr(),
                 size as u32,
             )?;
@@ -37,7 +36,7 @@ impl Quartet {
                 grid(size),
                 dst,
                 operand.rotated.ptr(),
-                operand.peak.ptr(),
+                peak,
                 rows as u32,
                 padded as u32,
                 out_cols as u32,

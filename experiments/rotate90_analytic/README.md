@@ -2837,6 +2837,69 @@ PTXAS=/usr/local/cuda/bin/ptxas bash tools/probe_nvfp4_ptx.sh sm_120a
 PTXAS=/usr/local/cuda/bin/ptxas bash tools/probe_nvfp4_ptx.sh sm_100a
 ```
 
+#### Can the 24-bit path solve the table faster?
+
+Each time Capri measured an operand's peak, it launched a kernel to clear one
+four-byte counter. The native trainer now clears 256 counters in one launch,
+uses each counter once, then clears the batch again on the same CUDA stream.
+The scratch allocation grows from 8 to 1,024 bytes. Every operand still gets
+a fresh zero, the same scale and the same random draw.
+
+On the RTX 5070 Ti we timed six runs for each seed from 65000 through 65031,
+rotating their order in groups of four seeds. All used shared RHT, native packed
+NVFP4 and the same four-block SiLU model (width 32, FFN 64), with at most 1,000
+epochs to solve all 9,312 equations. Mixed coverage keeps the last down projection
+and readout in BF16. All-weights covers both with NVFP4 as well.
+
+| Coverage | Peak clearing / rounding bits | Solves by epoch 200 | Solves by epoch 1,000 | Mean seconds to solve | Aggregate ms/epoch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mixed | Individual / 24 | 27 | 32 | 0.9697 | 7.495 |
+| Mixed | Batched / 24 | 27 | 32 | 0.7928 | 6.128 |
+| Mixed | Batched / 2+2 | 26 | 32 | 0.8534 | 6.182 |
+| All weights | Individual / 24 | 1 | 32 | 4.2534 | 8.424 |
+| All weights | Batched / 24 | 1 | 32 | 3.3937 | 6.721 |
+| All weights | Batched / 2+2 | 2 | 32 | 3.3116 | 6.732 |
+
+At 24 bits, every recorded accuracy and stopping epoch matched between the two
+binaries. All 32 seeds ran faster at both coverages. Mean time to solve fell by
+18.2% with mixed weights and 20.2% with all weights. In a three-epoch Nsight
+Systems trace of seed 65000 the number of clear launches fell from 1,820 to 8
+(mixed) and from 2,340 to 10 (all weights). The backward packing kernel kept
+the same launch counts, 840 and 1,080 respectively.
+
+Could a shorter draw help by itself? We kept the coordinate hash and encoder
+fixed, changing only the number of high bits retained and their probability
+grid. The timings are CUDA-event medians from 15 rotated trials of a graph
+containing 128 encoder launches. The last two columns count individual packed
+codes that differed from the 24-bit reference on 64 keys.
+
+| Draw bits | µs/launch, 32 × 128 | µs/launch, 512 × 128 | Changed / 262,144 | Changed / 4,194,304 |
+| ---: | ---: | ---: | ---: | ---: |
+| 24 | 1.4245 | 1.6107 | 0 | 0 |
+| 16 | 1.4260 | 1.6148 | 3 | 37 |
+| 8 | 1.4313 | 1.6162 | 513 | 8,191 |
+
+Truncating this hash gave no observed encoder speedup at either size. The
+8- and 16-bit measurements cover encoding only. Time to solve was measured
+for the 24-bit and compressed 2+2 trainers above.
+
+Build the reference at `bd3ac9a3a` in a separate checkout with the same release
+build as the current trainer. From this experiment directory, run:
+
+```sh
+cargo build --release --locked --offline
+export CAPRI_REFERENCE_BIN=/absolute/path/to/reference/target/release/rotate90-analytic
+bash micro-v1-sweep.sh peak_slots runs/native-nvfp4-peak-slots-32
+rustc --edition=2024 -O tools/mosaic_results.rs -o /tmp/capri-results
+/tmp/capri-results peak-slots runs/native-nvfp4-peak-slots-32
+cargo run --release --locked --offline --example nvfp4_coin_widths
+```
+
+For the launch counts, repeat the three-epoch Nsight command above with
+`coins=24` and a fresh output directory for each binary and coverage. For
+all weights append `--four-bit-coverage=all-weights`. Read the
+`clear_peak`, `clear_peaks` and `cover_pack` entries in `cuda_gpu_kern_sum`.
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

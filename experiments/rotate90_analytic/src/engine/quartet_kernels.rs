@@ -100,10 +100,13 @@ pub mod kernels {
         mul.rn.f32(u, u, 0.000000059604644775390625);
     }
 
-    pub unsafe extern "ptx-kernel" fn clear_peak(peak: *mut f32) {
+    /// Launched with one block and exactly one thread per scratch slot.
+    pub unsafe extern "ptx-kernel" fn clear_peaks(peaks: *mut f32) {
+        let lane: u32;
         let v: f32;
+        mov.u32(lane, tid.x);
         mov.f32(v, 0.0);
-        st.global.f32([peak], v);
+        put(peaks, lane, v);
     }
 
     /// One block per operand row and 128-wide panel. Both sides use the same

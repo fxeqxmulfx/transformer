@@ -103,7 +103,6 @@ impl Rounding {
 
 struct Operand {
     rotated: F,
-    peak: F,
     low: F,
     high: F,
     decoded: F,
@@ -113,7 +112,6 @@ impl Operand {
     fn new(cuda: &Cuda, entries: usize, native: bool) -> Result<Self> {
         Ok(Self {
             rotated: cuda.alloc(entries)?,
-            peak: cuda.alloc(1)?,
             low: cuda.alloc(if native { 1 } else { entries })?,
             high: cuda.alloc(if native { 1 } else { entries })?,
             decoded: cuda.alloc(if native { 1 } else { entries })?,
@@ -123,6 +121,8 @@ impl Operand {
 
 pub(super) struct Quartet {
     kernel: kernels::Kernels,
+    peaks: F,
+    next_peak: Cell<usize>,
     mode: Rounding,
     native: Option<Native>,
     pub(super) coins: Coins,
@@ -159,8 +159,17 @@ impl Quartet {
         let dimension = BATCH.max(widest);
         let panels = dimension.div_ceil(128);
         let entries = dimension * panels * 128;
+        let peak_slots = if native
+            && matches!(mode, Rounding::CapriNvfp4 | Rounding::CapriNvfp4Identity)
+        {
+            256
+        } else {
+            1
+        };
         Ok(Self {
             kernel: kernels::Kernels::load(cuda)?,
+            peaks: cuda.alloc(peak_slots)?,
+            next_peak: Cell::new(peak_slots),
             mode,
             coverage: Coverage::Recipe,
             coins: Coins::Word24,
@@ -175,6 +184,21 @@ impl Quartet {
             sign_key: Cell::new(0),
             saved: Vec::new(),
         })
+    }
+
+    /// Each reduction and its consumers run in order on the training stream.
+    /// Queue the next batch of zeros only after the last consumer of the old batch.
+    fn fresh_peak(&self) -> Result<Address> {
+        let mut slot = self.next_peak.get();
+        if slot == self.peaks.len() {
+            unsafe {
+                self.kernel
+                    .clear_peaks(Grid::new(1, slot as u32), self.peaks.ptr())?;
+            }
+            slot = 0;
+        }
+        self.next_peak.set(slot + 1);
+        Ok(self.peaks.at(slot).unwrap())
     }
 
     pub(super) fn enable_conversion(&mut self, cuda: &Cuda) -> Result<()> {
@@ -256,7 +280,6 @@ impl Quartet {
         self.cast_forward::<true>(
             saved.1.ptr(),
             b,
-            self.right.peak.ptr(),
             self.packed_weight(saved),
             n,
             k,
@@ -283,7 +306,6 @@ impl Quartet {
         &self,
         dst: Address,
         src: Address,
-        peak: Address,
         packed: Option<&Packed>,
         rows: usize,
         k: usize,
@@ -308,7 +330,7 @@ impl Quartet {
         let padded = k.next_multiple_of(if packed.is_some() { 64 } else { 16 });
         let (data, scales, tensor) = Packed::addresses(packed);
         unsafe {
-            self.kernel.clear_peak(Grid::new(1, 1), peak)?;
+            let peak = self.fresh_peak()?;
             self.kernel
                 .abspeak(grid(rows * k), peak, src, (rows * k) as u32)?;
             self.kernel.forward46::<TRANSPOSE>(
@@ -337,7 +359,6 @@ impl Quartet {
         self.cast_forward::<false>(
             head.1.ptr(),
             src,
-            self.right.peak.ptr(),
             self.packed_weight(head),
             rows,
             width,
@@ -359,7 +380,6 @@ impl Quartet {
         self.cast_forward::<false>(
             saved.0.ptr(),
             a,
-            self.left.peak.ptr(),
             self.native.as_ref().map(|v| &v.left),
             m,
             k,
@@ -406,8 +426,7 @@ impl Quartet {
         assert!(rows * panels * 128 <= operand.rotated.len());
         // Each block owns 128 outputs; only an integer maximum is shared across blocks.
         unsafe {
-            self.kernel
-                .clear_peak(Grid::new(1, 1), operand.peak.ptr())?;
+            let peak = self.fresh_peak()?;
             let stage = if matches!(
                 encoder,
                 Rounding::CapriNvfp4Identity | Rounding::CapriBlock { identity: true, .. }
@@ -420,7 +439,7 @@ impl Quartet {
                 &self.kernel,
                 launch,
                 operand.rotated.ptr(),
-                operand.peak.ptr(),
+                peak,
                 src,
                 rows as u32,
                 k as u32,
@@ -450,7 +469,7 @@ impl Quartet {
                     tensor,
                     u32::from(self.native.is_none()),
                     operand.rotated.ptr(),
-                    operand.peak.ptr(),
+                    peak,
                     rows as u32,
                     padded,
                     padded,
@@ -461,7 +480,7 @@ impl Quartet {
                     if native.cover(
                         packed,
                         operand.rotated.ptr(),
-                        operand.peak.ptr(),
+                        peak,
                         key,
                         self.coins,
                         blocks,
@@ -484,7 +503,7 @@ impl Quartet {
                     scales,
                     tensor,
                     operand.rotated.ptr(),
-                    operand.peak.ptr(),
+                    peak,
                     key,
                 )?;
             } else if matches!(encoder, Rounding::Variance | Rounding::Stratified) {
@@ -497,7 +516,7 @@ impl Quartet {
                     launch,
                     operand.decoded.ptr(),
                     operand.rotated.ptr(),
-                    operand.peak.ptr(),
+                    peak,
                     panels as u32,
                     tail_period,
                     key,
@@ -511,7 +530,7 @@ impl Quartet {
                     scales,
                     tensor,
                     operand.rotated.ptr(),
-                    operand.peak.ptr(),
+                    peak,
                     key,
                 )?;
             } else {
@@ -523,7 +542,7 @@ impl Quartet {
                     scales,
                     tensor,
                     operand.rotated.ptr(),
-                    operand.peak.ptr(),
+                    peak,
                     key,
                 )?;
                 if encoder == Rounding::Lane {

@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, three_plus_one, native_conversion, coin_alternatives, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, mosaic, mosaic_rotation, mosaic_tune, mosaic_cross, capri_coverage, capri_coverage_long, four_bit_ports, four_bit_ports_long, four_bit_1000, native_nvfp4, three_plus_one, native_conversion, coin_alternatives, peak_slots, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -375,6 +375,35 @@ coin_alternatives() {
     done
 }
 
+# Compare binaries from before and after peak scratch reuse without changing the 24-bit draw.
+peak_slots() {
+    local base=${CAPRI_REFERENCE_BIN:?set CAPRI_REFERENCE_BIN to the pre-change executable}
+    local trial="wsd:20:500,1000,0.035,0.03,0.03,$adam"
+    local group slot arm first seeds exe label coins
+    for label in previous current; do
+        exe=$bin
+        if [[ $label == previous ]]; then exe=$base; fi
+        "$exe" capri-micro-v1-silu 32 4 64 "$out/warmup/$label" 64999 \
+            "wsd:2:2,3,0.035,0.03,0.03,$adam" --recipe=capri-nvfp4 --native-convert --rounding-coins=24 --narrow --full-table
+    done
+    for ((group=0; group<8; group++)); do
+        first=$((65000+4*group))
+        seeds=$(seq -s, "$first" "$((first+3))")
+        for ((slot=0; slot<6; slot++)); do
+            arm=$(((group+slot)%6))
+            label=current
+            exe=$bin
+            coins=24
+            if ((arm%3==0)); then label=previous; exe=$base; fi
+            if ((arm%3==2)); then coins=2+2; fi
+            local flags=(--native-convert "--rounding-coins=$coins")
+            if ((arm>=3)); then flags+=(--four-bit-coverage=all-weights); fi
+            "$exe" capri-micro-v1-silu 32 4 64 "$out/$label" "$seeds" "$trial" \
+                --recipe=capri-nvfp4 --narrow --full-table "${flags[@]}"
+        done
+    done
+}
+
 mosaic_cross() {
     # Complete the two missing rotation-by-rate cells on the confirmation split.
     local seed slot
@@ -406,7 +435,7 @@ case "$mode" in
     historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|mosaic|mosaic_rotation|mosaic_tune|mosaic_cross|capri_coverage|profile) "$mode" ;;
     capri_coverage_long) capri_coverage ;;
     four_bit_ports|four_bit_ports_long) four_bit_ports ;;
-    four_bit_1000|native_nvfp4|three_plus_one|native_conversion|coin_alternatives) "$mode" ;;
+    four_bit_1000|native_nvfp4|three_plus_one|native_conversion|coin_alternatives|peak_slots) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

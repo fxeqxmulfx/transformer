@@ -1041,6 +1041,26 @@ fn compressed_rounding_matches_the_cpu_rank_decisions() -> Result<()> {
 
 #[test]
 #[ignore = "requires native SM120a NVFP4"]
+fn native_peak_slots_clear_before_first_use_and_reuse() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let q = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, 32, true)?;
+    let value = gpu.cuda.upload(&[-3.75_f32])?;
+    let count = q.peaks.len();
+    for i in 0..count {
+        let peak = q.fresh_peak()?;
+        assert_eq!(peak.addr(), q.peaks.at(i).unwrap().addr());
+        unsafe {
+            q.kernel.abspeak(Grid::new(1, 32), peak, value.ptr(), 1)?;
+        }
+    }
+    assert_eq!(q.peaks.read()?, vec![3.75; count]);
+    assert_eq!(q.fresh_peak()?.addr(), q.peaks.ptr().addr());
+    assert_eq!(q.peaks.read()?, vec![0.0; count]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires native SM120a NVFP4"]
 fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
     let gpu = Engine::new(Arm::Abmod32, 11)?;
     let (rows, k) = (27, 193);
@@ -1055,6 +1075,9 @@ fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
         .collect();
     let src = gpu.cuda.upload(&values)?;
     let mut plain = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
+    // The reference clears its scalar for every reduction, as in the original trainer.
+    plain.peaks = gpu.cuda.alloc(1)?;
+    plain.next_peak.set(1);
     let mut cvt = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
     cvt.enable_conversion(&gpu.cuda)?;
     let panels = k.div_ceil(128);

@@ -441,9 +441,24 @@ fn compare_alternatives(dir: &Path) {
     }
 }
 
+fn compare_peak_slots(dir: &Path) {
+    println!("coverage,configuration,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
+    for (coverage, scope) in [("mixed", ""), ("all", "-all-weights")] {
+        let previous = native_runs(&dir.join("previous"), "-cvt", scope);
+        let current = native_runs(&dir.join("current"), "-cvt", scope);
+        let compressed = native_runs(&dir.join("current"), "-cvt-coins-2+2", scope);
+        check_native_curves(&previous, &current);
+        assert!(previous.iter().all(|(seed, r)| r.last == current[seed].last));
+        native_row(coverage, "previous-24", &previous);
+        native_row(coverage, "current-24", &current);
+        native_row(coverage, "current-2+2", &compressed);
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode, dir] if mode == "peak-slots" => compare_peak_slots(Path::new(dir)),
         [mode, dir] if mode == "alternatives" => compare_alternatives(Path::new(dir)),
         [mode, dir] if mode == "conversion" => compare_conversion(Path::new(dir)),
         [mode, coins, native] if mode == "coins" => {
@@ -457,7 +472,7 @@ fn main() {
             thousand(Path::new(parent), true)
         }
         _ => panic!(
-            "use alternatives DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
+            "use peak-slots DIRECTORY, alternatives DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
         ),
     }
 }
