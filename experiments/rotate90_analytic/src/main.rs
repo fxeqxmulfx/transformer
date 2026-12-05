@@ -669,11 +669,12 @@ fn main() -> Result<()> {
                 if let Some(value) = flag.strip_prefix("--rounding-coins=") {
                     let policy = match value {
                         "24" => engine::Coins::Word24,
+                        "4x8" => engine::Coins::Word4x8,
                         "4" => engine::Coins::Eager4,
                         "3+1" => engine::Coins::ThreePlusOne,
                         "2+2" => engine::Coins::TwoPlusTwo,
                         "3" => engine::Coins::Fixed3,
-                        _ => return Err("select --rounding-coins=24|4|3+1|2+2|3".into()),
+                        _ => return Err("select --rounding-coins=4x8|24|4|3+1|2+2|3".into()),
                     };
                     if coins.replace(policy).is_some() {
                         return Err("select one rounding coin policy".into());
@@ -814,6 +815,7 @@ fn main() -> Result<()> {
                         lab.gpu.enable_native_conversion()?;
                         suffix.push_str("-cvt");
                     }
+                    // Runs before the 4x8 default carry no suffix: keep 24 unmarked.
                     if coins != engine::Coins::Word24 {
                         suffix.push_str("-coins-");
                         suffix.push_str(coins.label());
@@ -917,7 +919,7 @@ fn main() -> Result<()> {
             run(arm, seed.parse()?, cap, eval_every, Path::new(output), AdamW::from_args(optimizer, arm)?)
         }
         _ => Err(
-            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--decoded-nvfp4|--native-nvfp4|--native-convert] [--rounding-coins=24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
+            "usage: rotate90-analytic check | capri-nhop SEED UPDATES NEW_DIRECTORY [LAYERS [SCALE_DEPTH [mini|capri]]] | capri-mini DEPTH SEED CAP DIRECTORY [FFN_WIDTH] | capri-micro-inits WIDTH DEPTH NEW_CSV TRIAL [--seeds=SEED,...] [INITIALIZATION ...] | capri-micro-v1-{silu,relu} WIDTH DEPTH FFN_WIDTH OUT_DIR SEEDS TRIAL... [--narrow] [--full-table] [--backward=pivot|lane|variance|stratified|eden [--forward46] | --recipe=nvidia|quartet-mixed|four-over-six-nvidia|mosaic|capri-nvfp4|capri-mxfp4|capri-int4 [--decoded-nvfp4|--native-nvfp4|--native-convert] [--rounding-coins=4x8|24|4|3+1|2+2|3] [--backward-rotation=rht|identity] [--four-bit-coverage=all-projections|all-weights]] | capri-micro WIDTH DEPTH FFN_WIDTH TABLE SEED[,SEED] (--random=SEARCH_SEED,COUNT,EPOCHS | TRIAL ...) [--race] [--whole] [--task=ROWS] | capri-projected-norms-grid SEED DIRECTORY [CAP] [--depths D,D] [--activations relu,silu,swiglu] [--ffn-width WIDTH] [--reuse DIRECTORY] | capri-embedding-report DIRECTORY | capri-projected-norms DEPTH SEED CAP DIRECTORY FFN_WIDTH [MASK ...] (FFN_WIDTH 32, 64, 128 or 256, or 96 for the SwiGLU masks) | capri-sgd DEPTH SEED CAP DIRECTORY LR [WIDTH] | capri-adamw WIDTH DEPTH SEED CAP DIRECTORY SCHEDULE BETA1 BETA2 EPSILON PEAK_LR WEIGHT_DECAY [EMBEDDING_DECAY] [--training-seed SEED] [--train-rows ROWS] | capri-wsd DEPTH SEED CAP DIRECTORY [PEAK_LR WEIGHT_DECAY [WIDTH]] | rotate90 DEPTH SEED CAP DIRECTORY [MASK] | stack DEPTH SEED CAP NEW_CSV | rotate90-argand DEPTH SEED CAP NEW_CSV [MASK] | sweep SEED CAP DIRECTORY | sweep-depth DEPTH SEED CAP DIRECTORY | sweep-depth-masks DEPTH SEED CAP DIRECTORY SCALE_DEPTH MASK [MASK ...] | sweep-reset SEED CAP DIRECTORY | initial-readout SEED | dump-w32 CHECKPOINT | ARM SEED CAP EVAL_EVERY NEW_CSV [LR WEIGHT_DECAY [EMBEDDING_DECAY]]"
                 .into(),
         ),
     }

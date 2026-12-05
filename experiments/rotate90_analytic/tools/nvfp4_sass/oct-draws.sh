@@ -7,6 +7,7 @@
 #   oct8    two hashes, one per four coordinates: the same draws as quad8
 #   oct4    one hash per thread, one nibble per coordinate, all 32 bits used
 #   octfree no hash (timing floor, not stochastic rounding)
+#   production.cubin   the trainer's native_cover.ptx: cover_pack and cover_pack8
 # Run assemble.sh, hash-floor.sh and quad-draws.sh on the same directory first.
 set -euo pipefail
 out=${1:?supply the directory produced by assemble.sh, hash-floor.sh and quad-draws.sh}
@@ -173,3 +174,12 @@ for arm in oct24 oct16 oct8 oct4 octfree check_oct4; do
     awk '/^[[:space:]]*\/\*[0-9a-f]+\*\// && !/ NOP ;/ {n++} END {print n}' "$out/$arm.sass"
     grep -o 'Used [0-9]* registers' "$out/$arm.resources"
 done
+
+# The trainer's encoders, cover_pack and the 4x8 default cover_pack8, from one
+# module for the `production` mode of the timing harness.
+"$cuda/ptxas" -arch=sm_120a -v "$(dirname "$0")/../../src/engine/quartet/native_cover.ptx" \
+    -o "$out/production.cubin" 2> "$out/production.resources"
+"$cuda/nvdisasm" -c "$out/production.cubin" > "$out/production.sass"
+awk '/^[[:space:]]*\.text\./ {entry = $1} /^[[:space:]]*\/\*[0-9a-f]+\*\// && !/ NOP ;/ {n[entry]++}
+    END {for (e in n) printf "production %s static non-NOP instruction slots: %d\n", e, n[e]}' "$out/production.sass"
+grep -o 'Used [0-9]* registers' "$out/production.resources"

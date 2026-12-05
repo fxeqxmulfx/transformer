@@ -54,7 +54,7 @@ impl Native {
         self.cover = Some(Module::load(
             cuda,
             include_str!("native_cover.ptx"),
-            &["cover_pack"],
+            &["cover_pack", "cover_pack8"],
             &[],
         )?);
         Ok(())
@@ -72,18 +72,22 @@ impl Native {
         let Some(module) = &self.cover else {
             return Ok(false);
         };
-        let policy = match coins {
-            super::Coins::Word24 => 0u32,
-            super::Coins::Eager4 => 1,
-            super::Coins::ThreePlusOne => 2,
-            super::Coins::Fixed3 => 3,
-            super::Coins::TwoPlusTwo => 4,
+        // cover_pack: one 64-thread block per 128-wide chunk, the policy as last
+        // argument. cover_pack8: one warp per two chunks, the chunk count as last
+        // argument, which bounds an odd final chunk.
+        let (kernel, grid, last) = match coins {
+            super::Coins::Word24 => (0, Grid::new(blocks, 64), 0u32),
+            super::Coins::Eager4 => (0, Grid::new(blocks, 64), 1),
+            super::Coins::ThreePlusOne => (0, Grid::new(blocks, 64), 2),
+            super::Coins::Fixed3 => (0, Grid::new(blocks, 64), 3),
+            super::Coins::TwoPlusTwo => (0, Grid::new(blocks, 64), 4),
+            super::Coins::Word4x8 => (1, Grid::new(blocks.div_ceil(2), 32), blocks),
         };
         let (codes, scales, tensor) = Packed::addresses(Some(packed));
         unsafe {
             module.launch(
-                0,
-                Grid::new(blocks, 64),
+                kernel,
+                grid,
                 &[
                     from_ref(&codes).cast(),
                     from_ref(&scales).cast(),
@@ -91,7 +95,7 @@ impl Native {
                     from_ref(&src).cast(),
                     from_ref(&peak).cast(),
                     from_ref(&key).cast(),
-                    from_ref(&policy).cast(),
+                    from_ref(&last).cast(),
                 ],
             )?;
         }

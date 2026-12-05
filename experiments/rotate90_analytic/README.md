@@ -2781,15 +2781,20 @@ and 0.6% lower on all weights. The separate encoder means differed by only
 0.006 µs at each coverage, with three-plus-one slightly faster. Fixed three-bit
 was about 13% faster in the encoder, yet it took more epochs to solve the
 table on average and had the longest mean training time at both coverages.
-`--recipe=capri-nvfp4` defaults to 24-bit backward rounding for both shared
-RHT and identity, at all weight coverages. On SM120 it uses the
-handwritten SM120a native multiply and pair converter. Other CUDA targets
-use decoded products with the same rounding rule. Use `--rounding-coins=2+2`
-for the compressed draw or `--decoded-nvfp4` to replay the decoded 24-bit runs.
+`--recipe=capri-nvfp4` defaults to the `4x8` backward rounding for both shared
+RHT and identity, at all weight coverages: one hash word per eight
+coordinates, four bits each (“What changes with the `4x8` default?” below).
+It defaulted to 24-bit draws until 2026-12-05. On SM120 it uses the
+handwritten SM120a native multiply and the eight-coordinate converter
+`cover_pack8`. Other CUDA targets use decoded products with the same rounding
+rule. Use `--rounding-coins=24` for the earlier 24-bit draw,
+`--rounding-coins=2+2` for the compressed draw or `--decoded-nvfp4
+--rounding-coins=24` to replay the decoded 24-bit runs.
 `--native-nvfp4` explicitly selects packed multiplication with integer packing,
 and `--native-convert` explicitly selects packed multiplication with native
 pair conversion. Result filenames use the effective backend and coins, so an
-implicit run resumes the matching explicit run.
+implicit run resumes the matching explicit run. A 24-bit run carries no coins
+suffix, as before, and a default run carries `-coins-4x8`.
 
 ```sh
 bash micro-v1-sweep.sh coin_alternatives runs/native-nvfp4-coin-alternatives
@@ -2902,7 +2907,7 @@ all weights append `--four-bit-coverage=all-weights`. Read the
 
 #### Does editing SM120a machine code speed up the 24-bit encoder?
 
-The default 24-bit path in `cover_pack` tests whether to branch into the
+The 24-bit path in `cover_pack`, then the default, tests whether to branch into the
 compressed policies. At policy zero the branch always falls through. Using
 CUDA 13.5.37, we assembled the production PTX at `67507f59a` for `sm_120a`,
 disassembled the cubin with `nvdisasm` and tried three changes on the RTX
@@ -3046,7 +3051,7 @@ all weights quantized. Both solved 24/24. Eight bits took 556.50 epochs and
 bits finished in fewer epochs on nine seeds and more on fifteen. Across all
 32 paired seeds both solved 32/32, averaging 3.4853 s at eight bits and
 3.4400 s at 24 bits. The selection cohort's eight-bit advantage reversed on
-the confirmation cohort. The trainer continues to default to 24-bit draws.
+the confirmation cohort. The trainer continued to default to 24-bit draws.
 
 Can a short draw save actual hash instructions? Both coordinates in a packed
 byte share the same prefix-hash counter, since ⌊2j/8⌋ = ⌊(2j+1)/8⌋. They
@@ -3146,7 +3151,7 @@ about 0.4–0.5%. This estimate assumes that every launch costs as much as a
 launch is close to the 512-row time. We did not replay training: two arms with
 the same encoder cost earlier differed by 1.3% per epoch (6.909 vs 6.820 ms),
 and time to solve depends mostly on how many epochs the random stream needs.
-The trainer keeps its 24-bit default. A shorter draw is faster only when it
+The trainer kept its 24-bit default. A shorter draw is faster only when it
 removes a hash evaluation. At one byte per thread, that happens at 16 bits and
 at no narrower width.
 
@@ -3238,9 +3243,9 @@ reaches that value. The earlier per-coordinate four-bit runs solved 8/8
 seeds at both coverages. On those eight seeds, their mean time to solve was
 longer than at 24 bits with mixed weights (0.8500 vs 0.6325 s) and shorter
 with all weights (3.4150 vs 3.6212 s). Eight bits also looked faster on that
-cohort, and the confirmation run above reversed it. The trainer keeps its
+cohort, and the confirmation run above reversed it. The trainer kept its
 24-bit draw and two-coordinate layout. The next section measures eight
-coordinates per thread.
+coordinates per thread, the layout of the later `4x8` default.
 
 ```sh
 out=runs/sass-quad
@@ -3349,6 +3354,101 @@ nsys stats --report cuda_gpu_trace --format csv "$trace/profile.nsys-rep" |
   awk -F, '$NF == "cover_pack" {n[$4]++; t[$4] += $2}
     END {for (g in n) printf "%s chunks: %d launches, %.3f us\n", g, n[g], t[g] / n[g] / 1000}'
 ```
+
+#### What changes with the `4x8` default?
+
+On 2026-12-05 the eight-coordinate four-bit draw became the Capri NVFP4
+default at both weight coverages, `--rounding-coins=4x8`, despite the
+slower encoder at this model's launch sizes. Coordinate i takes the
+(i mod 8)-th nibble, counted from the top, of the keyed hash word for counter
+⌊i/8⌋, and selects its upper endpoint when rank/16 lies below its rounding
+probability. The four-bit policies `4`, `3+1` and `2+2` use the same strict
+sixteen-rank comparison with different hash fields. Each coordinate's
+probability is the same, while individual decisions differ.
+
+On SM120a the trainer runs `cover_pack8` from
+`src/engine/quartet/native_cover.ptx`. It is `oct4` except for its last
+argument, which is the chunk count instead of a policy. A 32-thread block
+covers two chunks, so an odd chunk count leaves half of the last block idle.
+Those lanes load nothing, join the full-warp shuffle with zero peaks and
+store nothing. Training does launch such counts: the all-weights trace ran 49
+blocks for its 97-chunk operands. Other GPUs use the `NIBBLE` instance of the
+decoded `covering_sr`, which takes the same nibble.
+`compressed_rounding_matches_the_cpu_rank_decisions` checks the decoded
+kernel against a CPU implementation of the rule for 64 keys, and
+`native_pair_conversion_matches_kernite_packed_bytes` checks that
+`cover_pack8` writes the decoded kernel's bytes at 54 and 27 chunks.
+
+The `production` mode of the timing harness loads both trainer encoders from
+that PTX file and adds two odd shapes. Every code matched: the trainer's
+`cover_pack` reproduced the 24-bit reference and `cover_pack8` reproduced
+`oct4`.
+
+| Rows × 128 | `pow2` | Trainer 24-bit `cover_pack` | Trainer `4x8` `cover_pack8` | `4x8` against 24-bit |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 1.3420 | 1.3957 | 1.8069 | +29.5% |
+| 97 | 1.3583 | 1.4215 | 1.8380 | +29.3% |
+| 389 | 1.4769 | 1.5375 | 1.8901 | +22.9% |
+| 512 | 1.5343 | 1.5980 | 1.9340 | +21.0% |
+| 2,048 | 2.8790 | 3.0235 | 2.3793 | −21.3% |
+| 8,192 | 8.2845 | 8.7572 | 5.7730 | −34.1% |
+| 65,536 | 58.6110 | 62.1556 | 35.9855 | −42.1% |
+| 512, edge fixture | 2.2112 | 2.3820 | 4.1745 | +75.3% |
+| 65,536, edge fixture | 80.4930 | 89.5055 | 88.0972 | −1.6% |
+
+The trainer's 24-bit encoder took 4–11% longer than `pow2`: it selects its
+policy at run time and divides by the E4M3 grid step. `cover_pack8` has a
+single policy and inherits the exact reciprocal of `pow2`, so part of its
+gain on large operands comes from those two changes rather than the layout.
+Three-epoch Nsight traces of training recorded the same 840 and 1,080
+launches as the 24-bit census. The mean `cover_pack8` launch took 1.671 µs
+with mixed weights and 1.674 µs with all weights, 27% longer than the 1.316
+and 1.317 µs of `cover_pack`.
+
+We replayed seeds 65000–65031 at both coverages with the `nibble_default`
+lane, which interleaves the two draws across groups of four seeds. Every arm
+solved 32 of 32 seeds. Both 24-bit arms reproduced the mean epochs recorded
+for the batched trainer (129.38 and 504.94).
+
+| Weight coverage | Rounding draw | Solved by epoch 200 | Mean epochs to solve | Mean seconds to solve | ms/epoch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mixed | 24 bits | 27/32 | 129.38 | 0.7200 | 5.565 |
+| Mixed | `4x8` | 31/32 | 128.31 | 0.7247 | 5.648 |
+| All weights | 24 bits | 1/32 | 504.94 | 3.0737 | 6.087 |
+| All weights | `4x8` | 0/32 | 505.81 | 3.0981 | 6.125 |
+
+Each epoch took 1.5% longer with mixed weights and 0.6% longer with all
+weights. If every encoder launch lay on the critical path, the traces would
+predict 0.10 ms (1.8%) and 0.13 ms (2.1%); the measured increases were 0.083
+and 0.038 ms. The draw did not move the number of epochs in a consistent
+direction: `4x8` finished in fewer epochs on 15 of 32 mixed seeds and 17 of
+32 all-weights seeds. Mean time to solve rose by 0.7% and 0.8%.
+
+`Transformer.CapriFourBit.OctNibbles` proves the finite-word facts behind the
+draw. `oct_hash_words` says that w words reach every combination of eight
+k-bit ranks exactly when k ≤ 4w. `octDraw_bijective` says that the eight
+nibbles of one word cover every combination of eight four-bit ranks once.
+`octDraw_high_count` counts, for any eight cutoffs, the words on which all
+eight coordinates select their upper endpoints: the product of the fixed
+four-bit counts. Under a uniform word the eight decisions are therefore
+independent. `octDraw_marginal` gives each coordinate alone the fixed
+four-bit comparator's probability, so `RoundingCoins.fixed_mean_error` bounds
+its excess mean over the 24-bit draw by (2²⁰ − 1)/2²⁴ of the bracket. These
+statements assume uniform words; the GPU hashes a counter with a key.
+
+```sh
+bash micro-v1-sweep.sh nibble_default runs/capri-nibble-default
+rustc --edition=2024 -O tools/mosaic_results.rs -o runs/capri-nibble-default/results
+runs/capri-nibble-default/results nibbles runs/capri-nibble-default
+# After the commands of the previous section on the same directory:
+out=runs/sass-oct
+bash tools/nvfp4_sass/oct-draws.sh "$out"
+cargo run --release --locked --offline --manifest-path tools/nvfp4_sass/Cargo.toml -- "$out" production
+```
+
+For the encoder traces, run the three-epoch Nsight command above with
+`coins=4x8` and read its launches as in the previous section, with
+`cover_pack8` in place of `cover_pack` in the filter.
 
 #### Character recovery at the seed-11 and seed-17 checkpoints
 

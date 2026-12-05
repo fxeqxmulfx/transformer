@@ -441,8 +441,8 @@ pub mod kernels {
     /// First covering E4M3 scale, then stochastic E2M1 with separate
     /// coordinate and operand keys. Upward arithmetic protects endpoint
     /// coverage when an FP32 intermediate lies at a grid boundary.
-    #[instances((false, false, false), (true, false, false), (true, true, false), (true, false, true), (true, true, true))]
-    pub unsafe extern "ptx-kernel" fn covering_sr<const SMALL: bool, const LAZY: bool, const SHORTER: bool>(
+    #[instances((false, false, false, false), (true, false, false, false), (true, true, false, false), (true, false, true, false), (true, true, true, false), (false, false, false, true))]
+    pub unsafe extern "ptx-kernel" fn covering_sr<const SMALL: bool, const LAZY: bool, const SHORTER: bool, const NIBBLE: bool>(
         dst: *mut f32,
         data: u64,
         scales: u64,
@@ -549,7 +549,21 @@ pub mod kernels {
             fma.rn.f32(u, other, 0.0625, u);
             draw(y, lo, hi, ax, u);
         } else {
-            coin(u, i, key);
+            if NIBBLE {
+                // The 4x8 policy of the native cover_pack8: one word per eight
+                // coordinates, coordinate i taking nibble i mod 8 from the top.
+                let (counter, word, shift): (u32, u32, u32);
+                shr.u32(counter, i, 3);
+                random_word(word, counter, key);
+                and.b32(shift, i, 7);
+                shl.b32(shift, shift, 2);
+                shl.b32(word, word, shift);
+                shr.u32(word, word, 28);
+                cvt.rn.f32.u32(u, word);
+                mul.rn.f32(u, u, 0.0625);
+            } else {
+                coin(u, i, key);
+            }
             draw(y, lo, hi, ax, u);
         }
         label(done_draw);

@@ -1,4 +1,5 @@
-// SM120a. One thread per pair of rotated coordinates, 16 coordinates per E4M3 scale.
+// SM120a. cover_pack: one thread per pair of rotated coordinates. cover_pack8: one
+// thread per eight, for the 4x8 policy. Both use 16 coordinates per E4M3 scale.
 // The cutoff and random word use the same FP32 operations as the decoded
 // reference. Conversion to E2M1x2 packs two already chosen codebook values.
 .version 8.8
@@ -177,6 +178,178 @@ pack:
     cvt.rn.satfinite.e4m3x2.f32 fp8_pair, 0f00000000, factor;
     ld.param.u64 base, [scales_p];
     shr.u32 idx, byte_idx, 3;
+    mad.wide.u32 address, idx, 1, base;
+    st.global.u8 [address], fp8_pair;
+    ret;
+}
+
+// The 4x8 rounding policy draws one keyed hash word per eight coordinates;
+// coordinate i takes nibble i mod 8 counted from the top. `word` arrives with
+// its four-bit rank r in the top bits, so the shift by 8 and the 2^-24 scale
+// give exactly r/16, as in the 24-bit path.
+.func (.param .f32 result) choose_word(
+    .param .f32 val, .param .f32 physical, .param .u32 word_arg) {
+    .reg .f32 x, ax, z, scale, hi, lo, unit, invunit, v, u, lower, gap, residual, code;
+    .reg .b32 word;
+    .reg .pred p, choose;
+    ld.param.f32 x, [val];
+    ld.param.f32 scale, [physical];
+    ld.param.u32 word, [word_arg];
+    abs.f32 ax, x;
+    div.rn.f32 z, ax, scale;
+    setp.gt.f32 p, z, 0f40000000;
+    selp.f32 unit, 0f3f800000, 0f3f000000, p;
+    selp.f32 invunit, 0f3f800000, 0f40000000, p;
+    setp.gt.f32 p, z, 0f40800000;
+    @p mov.f32 unit, 0f40000000;
+    @p mov.f32 invunit, 0f3f000000;
+    mul.rn.f32 hi, z, invunit;
+    cvt.rpi.f32.f32 hi, hi;
+    mul.rn.f32 hi, hi, unit;
+    min.f32 hi, hi, 0f40c00000;
+    max.f32 hi, hi, 0f3f000000;
+    sub.rn.f32 lo, hi, unit;
+    mul.rn.f32 lower, lo, scale;
+    mul.rn.f32 gap, hi, scale;
+    sub.rn.f32 gap, gap, lower;
+    sub.rn.f32 residual, ax, lower;
+    shr.u32 word, word, 8;
+    cvt.rn.f32.u32 u, word;
+    mul.rn.f32 u, u, 0f33800000;
+    mul.rn.f32 v, gap, u;
+    setp.lt.f32 choose, v, residual;
+    selp.f32 code, hi, lo, choose;
+    copysign.f32 code, x, code;
+    setp.eq.f32 p, code, 0f00000000;
+    @p mov.f32 code, 0f00000000;
+    st.param.f32 [result], code;
+    ret;
+}
+
+// One warp per block covers two 128-wide chunks, 16 threads per chunk and
+// eight coordinates per thread. A thread past `chunks` loads nothing: its
+// whole 16-coordinate scale group is zero, so it reaches `pack` and stores nothing.
+.visible .entry cover_pack8(.param .u64 codes_p, .param .u64 scales_p,
+    .param .u64 tensor_p, .param .u64 src_p, .param .u64 maximum_p,
+    .param .u32 key_p, .param .u32 chunks_p) {
+    .reg .u64 base, address;
+    .reg .b32 oct, block, lane, idx, key, limit, exponent, h;
+    .reg .b32 w0, w1, w2, w3, w4, w5, w6, w7;
+    .reg .f32 x0, x1, x2, x3, x4, x5, x6, x7, code0, code1, code2, code3, code4, code5, code6, code7;
+    .reg .f32 peak, other, tensor, factor, scale, z, unit, v;
+    .reg .b8 pair0, pair1, pair2, pair3;
+    .reg .b16 fp8_pair;
+    .reg .pred p, valid;
+    mov.u32 block, %ctaid.x;
+    mov.u32 lane, %tid.x;
+    mad.lo.u32 oct, block, 32, lane;
+    ld.param.u32 limit, [chunks_p];
+    shl.b32 limit, limit, 4;
+    setp.lt.u32 valid, oct, limit;
+    mov.f32 x0, 0f00000000;
+    mov.f32 x1, 0f00000000;
+    mov.f32 x2, 0f00000000;
+    mov.f32 x3, 0f00000000;
+    mov.f32 x4, 0f00000000;
+    mov.f32 x5, 0f00000000;
+    mov.f32 x6, 0f00000000;
+    mov.f32 x7, 0f00000000;
+    ld.param.u64 base, [src_p];
+    mad.wide.u32 address, oct, 32, base;
+    @valid ld.global.v4.f32 {x0,x1,x2,x3}, [address];
+    @valid ld.global.v4.f32 {x4,x5,x6,x7}, [address+16];
+    abs.f32 peak, x0;
+    abs.f32 other, x1;
+    max.f32 peak, peak, other;
+    abs.f32 other, x2;
+    max.f32 peak, peak, other;
+    abs.f32 other, x3;
+    max.f32 peak, peak, other;
+    abs.f32 other, x4;
+    max.f32 peak, peak, other;
+    abs.f32 other, x5;
+    max.f32 peak, peak, other;
+    abs.f32 other, x6;
+    max.f32 peak, peak, other;
+    abs.f32 other, x7;
+    max.f32 peak, peak, other;
+    // Sixteen coordinates per scale: two lanes.
+    shfl.sync.bfly.b32 other, peak, 1, 31, 0xffffffff;
+    max.f32 peak, peak, other;
+    ld.param.u64 base, [maximum_p];
+    ld.global.f32 tensor, [base];
+    div.rp.f32 tensor, tensor, 0f45280000; // 2688
+    ld.param.u64 base, [tensor_p];
+    setp.eq.u32 p, oct, 0;
+    @p st.global.f32 [base], tensor;
+    mov.f32 factor, 0f00000000;
+    mov.f32 code0, 0f00000000;
+    mov.f32 code1, 0f00000000;
+    mov.f32 code2, 0f00000000;
+    mov.f32 code3, 0f00000000;
+    mov.f32 code4, 0f00000000;
+    mov.f32 code5, 0f00000000;
+    mov.f32 code6, 0f00000000;
+    mov.f32 code7, 0f00000000;
+    setp.eq.f32 p, peak, 0f00000000;
+    @p bra pack;
+    // E4M3 ceiling as in cover_pack. The step is a normal power of two
+    // 2^(E-127), so multiplying by 2^(127-E), whose biased exponent is
+    // 254 - E, rounds the quotient exactly as dividing by the step does.
+    div.rp.f32 z, peak, tensor;
+    div.rp.f32 z, z, 0f40c00000;
+    min.f32 z, z, 0f43e00000;
+    mov.b32 exponent, z;
+    shr.u32 exponent, exponent, 23;
+    max.u32 exponent, exponent, 121;
+    sub.u32 exponent, exponent, 3;
+    shl.b32 exponent, exponent, 23;
+    mov.b32 unit, exponent;
+    sub.u32 exponent, 0x7f000000, exponent;
+    mov.b32 v, exponent;
+    mul.rn.f32 v, z, v;
+    cvt.rpi.f32.f32 v, v;
+    mul.rn.f32 factor, v, unit;
+    mul.rp.f32 scale, factor, tensor;
+    ld.param.u32 key, [key_p];
+    call (h), coin_word, (oct, key);
+    and.b32 w0, h, 0xf0000000;
+    shl.b32 w1, h, 4;
+    and.b32 w1, w1, 0xf0000000;
+    shl.b32 w2, h, 8;
+    and.b32 w2, w2, 0xf0000000;
+    shl.b32 w3, h, 12;
+    and.b32 w3, w3, 0xf0000000;
+    shl.b32 w4, h, 16;
+    and.b32 w4, w4, 0xf0000000;
+    shl.b32 w5, h, 20;
+    and.b32 w5, w5, 0xf0000000;
+    shl.b32 w6, h, 24;
+    and.b32 w6, w6, 0xf0000000;
+    shl.b32 w7, h, 28;
+    call (code0), choose_word, (x0, scale, w0);
+    call (code1), choose_word, (x1, scale, w1);
+    call (code2), choose_word, (x2, scale, w2);
+    call (code3), choose_word, (x3, scale, w3);
+    call (code4), choose_word, (x4, scale, w4);
+    call (code5), choose_word, (x5, scale, w5);
+    call (code6), choose_word, (x6, scale, w6);
+    call (code7), choose_word, (x7, scale, w7);
+pack:
+    @!valid ret;
+    cvt.rn.satfinite.e2m1x2.f32 pair0, code1, code0;
+    cvt.rn.satfinite.e2m1x2.f32 pair1, code3, code2;
+    cvt.rn.satfinite.e2m1x2.f32 pair2, code5, code4;
+    cvt.rn.satfinite.e2m1x2.f32 pair3, code7, code6;
+    ld.param.u64 base, [codes_p];
+    mad.wide.u32 address, oct, 4, base;
+    st.global.v4.b8 [address], {pair0, pair1, pair2, pair3};
+    and.b32 idx, oct, 1;
+    setp.eq.u32 p, idx, 0;
+    @!p ret;
+    cvt.rn.satfinite.e4m3x2.f32 fp8_pair, 0f00000000, factor;
+    ld.param.u64 base, [scales_p];
+    shr.u32 idx, oct, 1;
     mad.wide.u32 address, idx, 1, base;
     st.global.u8 [address], fp8_pair;
     ret;

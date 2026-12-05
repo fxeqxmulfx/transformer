@@ -9,6 +9,8 @@ use std::cell::Cell;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Coins {
     Word24,
+    /// One hash word per eight coordinates, four bits each, highest nibble first.
+    Word4x8,
     Eager4,
     ThreePlusOne,
     TwoPlusTwo,
@@ -19,6 +21,7 @@ impl Coins {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Word24 => "24",
+            Self::Word4x8 => "4x8",
             Self::Eager4 => "4",
             Self::ThreePlusOne => "3+1",
             Self::TwoPlusTwo => "2+2",
@@ -58,10 +61,13 @@ pub(crate) enum Rounding {
 
 impl Rounding {
     /// Both handwritten kernels target SM120a. Other devices use decoded
-    /// products with the same Capri rounding decisions.
+    /// products with the same Capri rounding decisions. Capri NVFP4 draws
+    /// four bits per coordinate from one hash word per eight coordinates.
     pub(crate) fn default_nvfp4(self, sm: u32) -> (bool, Coins) {
-        let native = sm == 120 && matches!(self, Self::CapriNvfp4 | Self::CapriNvfp4Identity);
-        (native, Coins::Word24)
+        match self {
+            Self::CapriNvfp4 | Self::CapriNvfp4Identity => (sm == 120, Coins::Word4x8),
+            _ => (false, Coins::Word24),
+        }
     }
 
     pub(crate) fn is_capri(self) -> bool {
@@ -487,11 +493,12 @@ impl Quartet {
                     }
                 }
                 let round = match self.coins {
-                    Coins::Word24 => kernels::Kernels::covering_sr::<false, false, false>,
-                    Coins::Eager4 => kernels::Kernels::covering_sr::<true, false, false>,
-                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true, false>,
-                    Coins::Fixed3 => kernels::Kernels::covering_sr::<true, false, true>,
-                    Coins::TwoPlusTwo => kernels::Kernels::covering_sr::<true, true, true>,
+                    Coins::Word24 => kernels::Kernels::covering_sr::<false, false, false, false>,
+                    Coins::Word4x8 => kernels::Kernels::covering_sr::<false, false, false, true>,
+                    Coins::Eager4 => kernels::Kernels::covering_sr::<true, false, false, false>,
+                    Coins::ThreePlusOne => kernels::Kernels::covering_sr::<true, true, false, false>,
+                    Coins::Fixed3 => kernels::Kernels::covering_sr::<true, false, true, false>,
+                    Coins::TwoPlusTwo => kernels::Kernels::covering_sr::<true, true, true, false>,
                 };
                 round(
                     &self.kernel,

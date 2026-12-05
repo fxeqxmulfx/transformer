@@ -2,11 +2,11 @@ use super::*;
 use crate::Arm;
 
 #[test]
-fn capri_defaults_to_24_bit_rounding_across_device_backends() {
+fn capri_defaults_to_4x8_rounding_across_device_backends() {
     for mode in [Rounding::CapriNvfp4, Rounding::CapriNvfp4Identity] {
-        assert_eq!(mode.default_nvfp4(120), (true, Coins::Word24));
+        assert_eq!(mode.default_nvfp4(120), (true, Coins::Word4x8));
         for sm in [86, 100, 121] {
-            assert_eq!(mode.default_nvfp4(sm), (false, Coins::Word24));
+            assert_eq!(mode.default_nvfp4(sm), (false, Coins::Word4x8));
         }
     }
     for mode in [Rounding::Mosaic, Rounding::EdenMixed, Rounding::Nvidia] {
@@ -996,29 +996,49 @@ fn compressed_rounding_matches_the_cpu_rank_decisions() -> Result<()> {
     let peak = gpu.cuda.upload(&[2688.0_f32])?;
     let out = gpu.cuda.alloc::<f32>(128)?;
     for key in 0..64 {
-        let expected = |fixed_three: bool| {
+        // Every policy here compares a four-bit rank r with the strict test r/16 < p.
+        let expected = |rank: &dyn Fn(u32) -> u32| {
             src.iter()
                 .enumerate()
                 .map(|(i, &x)| {
                     if !(0.5..=1.0).contains(&x.abs()) {
                         return x;
                     }
-                    let i = i as u32;
-                    let top = (random_word(2 * (i / 8), key) >> (8 + 3 * (i % 8))) & 7;
-                    let last = (random_word(2 * (i / 32) + 1, key) >> (i % 32)) & 1;
-                    let rank = 2 * top + if fixed_three { 0 } else { last };
-                    let u = rank as f32 / 16.0;
+                    let u = rank(i as u32) as f32 / 16.0;
                     let mag: f32 = if 0.5 * u < x.abs() - 0.5 { 1.0 } else { 0.5 };
                     mag.copysign(x)
                 })
                 .collect::<Vec<f32>>()
         };
+        let grouped = |fixed_three: bool| {
+            move |i: u32| {
+                let top = (random_word(2 * (i / 8), key) >> (8 + 3 * (i % 8))) & 7;
+                let last = (random_word(2 * (i / 32) + 1, key) >> (i % 32)) & 1;
+                2 * top + if fixed_three { 0 } else { last }
+            }
+        };
+        // 4x8: one word per eight coordinates, highest nibble first.
+        let nibble = |i: u32| (random_word(i / 8, key) >> (28 - 4 * (i % 8))) & 15;
+        unsafe {
+            kernels::Kernels::covering_sr::<false, false, false, true>(
+                &kernels,
+                Grid::new(1, 128),
+                out.ptr(),
+                0,
+                0,
+                0,
+                data.ptr(),
+                peak.ptr(),
+                key,
+            )?;
+        }
+        assert_eq!(out.read()?, expected(&nibble), "4x8, key {key}");
         for (lazy, shorter) in [(false, false), (true, false), (true, true), (false, true)] {
             let round = match (lazy, shorter) {
-                (false, false) => kernels::Kernels::covering_sr::<true, false, false>,
-                (true, false) => kernels::Kernels::covering_sr::<true, true, false>,
-                (true, true) => kernels::Kernels::covering_sr::<true, true, true>,
-                (false, true) => kernels::Kernels::covering_sr::<true, false, true>,
+                (false, false) => kernels::Kernels::covering_sr::<true, false, false, false>,
+                (true, false) => kernels::Kernels::covering_sr::<true, true, false, false>,
+                (true, true) => kernels::Kernels::covering_sr::<true, true, true, false>,
+                (false, true) => kernels::Kernels::covering_sr::<true, false, true, false>,
             };
             unsafe {
                 round(
@@ -1033,7 +1053,7 @@ fn compressed_rounding_matches_the_cpu_rank_decisions() -> Result<()> {
                     key,
                 )?;
             }
-            assert_eq!(out.read()?, expected(shorter && !lazy), "key {key}");
+            assert_eq!(out.read()?, expected(&grouped(shorter && !lazy)), "key {key}");
         }
     }
     Ok(())
@@ -1063,51 +1083,54 @@ fn native_peak_slots_clear_before_first_use_and_reuse() -> Result<()> {
 #[ignore = "requires native SM120a NVFP4"]
 fn native_pair_conversion_matches_kernite_packed_bytes() -> Result<()> {
     let gpu = Engine::new(Arm::Abmod32, 11)?;
-    let (rows, k) = (27, 193);
-    let values: Vec<_> = (0..rows * k)
-        .map(|i| {
-            if i / k == 0 || (i % k) / 16 == 2 {
-                0.0
-            } else {
-                ((i * 97 % 127) as f32 - 68.0) * 2.0_f32.powi((i / k % 17) as i32 - 12)
-            }
-        })
-        .collect();
-    let src = gpu.cuda.upload(&values)?;
-    let mut plain = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
-    // The reference clears its scalar for every reduction, as in the original trainer.
-    plain.peaks = gpu.cuda.alloc(1)?;
-    plain.next_peak.set(1);
-    let mut cvt = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
-    cvt.enable_conversion(&gpu.cuda)?;
-    let panels = k.div_ceil(128);
-    for coins in [
-        Coins::Word24,
-        Coins::Eager4,
-        Coins::ThreePlusOne,
-        Coins::TwoPlusTwo,
-        Coins::Fixed3,
-    ] {
-        plain.coins = coins;
-        cvt.coins = coins;
-        for key in [0, 1, 17, 65000, u32::MAX] {
-            for mode in [Rounding::CapriNvfp4Identity, Rounding::CapriNvfp4] {
-                for q in [&plain, &cvt] {
-                    q.prepare::<false>(mode, &q.left, src.ptr(), rows, k, panels, key, key)?;
+    // 27 rows of 193 give 54 chunks; 27 rows of 100 give 27, an odd tail for cover_pack8.
+    for (rows, k) in [(27, 193), (27, 100)] {
+        let values: Vec<_> = (0..rows * k)
+            .map(|i| {
+                if i / k == 0 || (i % k) / 16 == 2 {
+                    0.0
+                } else {
+                    ((i * 97 % 127) as f32 - 68.0) * 2.0_f32.powi((i / k % 17) as i32 - 12)
                 }
-                let a = &plain.native.as_ref().unwrap().left;
-                let b = &cvt.native.as_ref().unwrap().left;
-                let entries = rows * panels * 128;
-                assert_eq!(
-                    a.codes.part(..entries / 2).unwrap().read()?,
-                    b.codes.part(..entries / 2).unwrap().read()?,
-                    "{mode:?}, {coins:?}, {key}: packed E2M1"
-                );
-                assert_eq!(
-                    a.scales.part(..entries / 16).unwrap().read()?,
-                    b.scales.part(..entries / 16).unwrap().read()?
-                );
-                assert_eq!(a.tensor.read()?, b.tensor.read()?);
+            })
+            .collect();
+        let src = gpu.cuda.upload(&values)?;
+        let mut plain = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
+        // The reference clears its scalar for every reduction, as in the original trainer.
+        plain.peaks = gpu.cuda.alloc(1)?;
+        plain.next_peak.set(1);
+        let mut cvt = Quartet::with_backend(&gpu.cuda, Rounding::CapriNvfp4, k, true)?;
+        cvt.enable_conversion(&gpu.cuda)?;
+        let panels = k.div_ceil(128);
+        for coins in [
+            Coins::Word24,
+            Coins::Word4x8,
+            Coins::Eager4,
+            Coins::ThreePlusOne,
+            Coins::TwoPlusTwo,
+            Coins::Fixed3,
+        ] {
+            plain.coins = coins;
+            cvt.coins = coins;
+            for key in [0, 1, 17, 65000, u32::MAX] {
+                for mode in [Rounding::CapriNvfp4Identity, Rounding::CapriNvfp4] {
+                    for q in [&plain, &cvt] {
+                        q.prepare::<false>(mode, &q.left, src.ptr(), rows, k, panels, key, key)?;
+                    }
+                    let a = &plain.native.as_ref().unwrap().left;
+                    let b = &cvt.native.as_ref().unwrap().left;
+                    let entries = rows * panels * 128;
+                    assert_eq!(
+                        a.codes.part(..entries / 2).unwrap().read()?,
+                        b.codes.part(..entries / 2).unwrap().read()?,
+                        "{mode:?}, {coins:?}, {key}: packed E2M1"
+                    );
+                    assert_eq!(
+                        a.scales.part(..entries / 16).unwrap().read()?,
+                        b.scales.part(..entries / 16).unwrap().read()?
+                    );
+                    assert_eq!(a.tensor.read()?, b.tensor.read()?);
+                }
             }
         }
     }

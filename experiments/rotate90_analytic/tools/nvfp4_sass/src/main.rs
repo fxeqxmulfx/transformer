@@ -16,6 +16,14 @@ struct Arm {
     policy: u32,
     /// Kernel threads per 128-wide row. Every oracle uses the two-coordinate layout.
     threads: u32,
+    /// The trainer's `cover_pack8` takes the chunk count where `cover_pack` takes its policy.
+    chunks: bool,
+}
+
+impl Arm {
+    fn last(&self, rows: usize) -> u32 {
+        if self.chunks { rows as u32 } else { self.policy }
+    }
 }
 
 const ORACLE_THREADS: u32 = 64;
@@ -60,10 +68,10 @@ fn compare(
                   tensor: &mut CudaSlice<f32>|
      -> Result<()> {
         // Each lane owns 128 / threads inputs. A block holds at least one warp, so
-        // 16-thread rows pair up. Grid and allocations cover exactly 128 inputs per row.
+        // 16-thread rows pair up; an odd final row leaves half a block idle.
         let block = threads.max(32);
         let config = LaunchConfig {
-            grid_dim: (rows as u32 * threads / block, 1, 1),
+            grid_dim: ((rows as u32 * threads).div_ceil(block), 1, 1),
             block_dim: (block, 1, 1),
             shared_mem_bytes: 0,
         };
@@ -91,7 +99,7 @@ fn compare(
                 &arm.kernel,
                 arm.threads,
                 key as u32,
-                arm.policy,
+                arm.last(rows),
                 &mut codes,
                 &mut scales,
                 &mut tensor,
@@ -143,7 +151,7 @@ fn compare(
     for &key in &keys {
         let reference = read_output(&arms[0].oracle, ORACLE_THREADS, key, 0, 0x35)?;
         for (index, arm) in arms.iter().enumerate() {
-            let output = read_output(&arm.kernel, arm.threads, key, arm.policy, 0xca)?;
+            let output = read_output(&arm.kernel, arm.threads, key, arm.last(rows), 0xca)?;
             let expected = read_output(&arm.oracle, ORACLE_THREADS, key, arm.policy, 0x35)?;
             if output != expected || output.1 != reference.1 || output.2 != reference.2 {
                 return Err(format!(
@@ -185,11 +193,15 @@ fn main() -> Result<()> {
         ctx.disable_event_tracking();
     }
     let stream = ctx.new_stream()?;
+    // The trainer's two encoders share production.cubin; every other arm is its own cubin.
     let load = |name: &str| -> Result<_> {
-        let bytes = std::fs::read(Path::new(&dir).join(format!("{name}.cubin")))?;
-        Ok(ctx
-            .load_module(Ptx::from_binary(bytes))?
-            .load_function("cover_pack")?)
+        let (file, function) = match name {
+            "prod24" => ("production", "cover_pack"),
+            "prod4x8" => ("production", "cover_pack8"),
+            _ => (name, "cover_pack"),
+        };
+        let bytes = std::fs::read(Path::new(&dir).join(format!("{file}.cubin")))?;
+        Ok(ctx.load_module(Ptx::from_binary(bytes))?.load_function(function)?)
     };
     let mode = std::env::args().nth(2);
     let cases: &[(&str, &str, u32)] = match mode.as_deref() {
@@ -251,7 +263,14 @@ fn main() -> Result<()> {
             ("oct4", "check_oct4", 0),
             ("octfree", "check_free", 0),
         ],
-        _ => return Err("optional mode: short, pairs, hashes, quads or octs".into()),
+        // The trainer's encoders from native_cover.ptx: 24-bit cover_pack and the
+        // 4x8 default cover_pack8, which must reproduce oct4.
+        Some("production") => &[
+            ("pow2", "reference", 0),
+            ("prod24", "reference", 0),
+            ("prod4x8", "check_oct4", 0),
+        ],
+        _ => return Err("optional mode: short, pairs, hashes, quads, octs or production".into()),
     };
     // Earlier modes keep their recorded eight samples per arm. The hash floor
     // adds operands large enough to amortize the launch.
@@ -259,6 +278,8 @@ fn main() -> Result<()> {
         Some("hashes") => (&[32, 512, 8192, 65536], 96),
         // This model's encoder scratch holds at most 2,048 rows of 128.
         Some("quads" | "octs") => (&[32, 512, 2048, 8192, 65536], 96),
+        // Odd chunk counts exercise the idle half block of cover_pack8.
+        Some("production") => (&[32, 97, 389, 512, 2048, 8192, 65536], 96),
         _ => (&[32, 512], 8 * cases.len()),
     };
     let arms = cases
@@ -271,9 +292,10 @@ fn main() -> Result<()> {
                 policy,
                 threads: match name {
                     _ if name.starts_with("quad") => 32,
-                    _ if name.starts_with("oct") => 16,
+                    _ if name.starts_with("oct") || name == "prod4x8" => 16,
                     _ => 64,
                 },
+                chunks: name == "prod4x8",
             })
         })
         .collect::<Result<Vec<_>>>()?;

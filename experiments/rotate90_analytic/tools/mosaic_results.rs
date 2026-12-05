@@ -445,6 +445,15 @@ fn compare_alternatives(dir: &Path) {
     }
 }
 
+// The 4x8 default against 24-bit draws, both through native pair conversion.
+fn compare_nibbles(dir: &Path) {
+    println!("coverage,coins,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
+    for (coverage, scope) in [("mixed", ""), ("all", "-all-weights")] {
+        native_row(coverage, "24", &native_runs(dir, "-cvt", scope));
+        native_row(coverage, "4x8", &native_runs(dir, "-cvt-coins-4x8", scope));
+    }
+}
+
 fn compare_peak_slots(dir: &Path) {
     println!("coverage,configuration,full_solves,by_200,total_epochs,mean_seconds,ms_per_epoch");
     for (coverage, scope) in [("mixed", ""), ("all", "-all-weights")] {
@@ -541,6 +550,7 @@ fn main() {
         [mode, dir] if mode == "sass-confirm" => confirm_word8(Path::new(dir)),
         [mode, dir] if mode == "peak-slots" => compare_peak_slots(Path::new(dir)),
         [mode, dir] if mode == "alternatives" => compare_alternatives(Path::new(dir)),
+        [mode, dir] if mode == "nibbles" => compare_nibbles(Path::new(dir)),
         [mode, dir] if mode == "conversion" => compare_conversion(Path::new(dir)),
         [mode, coins, native] if mode == "coins" => {
             compare_coins(Path::new(coins), Path::new(native))
@@ -553,7 +563,7 @@ fn main() {
             thousand(Path::new(parent), true)
         }
         _ => panic!(
-            "use sass, sass-short, sass-pairs or sass-confirm DIRECTORY, peak-slots DIRECTORY, alternatives DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
+            "use sass, sass-short, sass-pairs or sass-confirm DIRECTORY, peak-slots DIRECTORY, alternatives DIRECTORY, nibbles DIRECTORY, conversion DIRECTORY, coins COMPRESSED_DIR NATIVE_DIR, select CSV, summary DIRECTORY COHORT, cross CONFIRM_DIR CROSS_DIR, or thousand PORTS_DIRECTORY [--check-prefixes]"
         ),
     }
 }
