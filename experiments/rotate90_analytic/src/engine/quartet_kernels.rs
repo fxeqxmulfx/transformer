@@ -480,8 +480,8 @@ pub mod kernels {
         put(out, i, y);
     }
 
-    fn forward_code(y: f32, x: f32, peak: f32, tensor: f32, cap: f32) {
-        let (z, a, b, scale, magnitude): (f32, f32, f32, f32, f32);
+    fn decode_scale(scale: f32, peak: f32, tensor: f32, cap: f32) {
+        let (z, a, b, y, magnitude): (f32, f32, f32, f32, f32);
         let (bits, odd): (u32, u32);
         let (tie, first): (pred, pred);
         mul.rn.f32(z, tensor, cap);
@@ -503,6 +503,11 @@ pub mod kernels {
             selp.f32(scale, b, scale, tie);
         }
         mul.rn.f32(scale, scale, tensor);
+    }
+
+    fn nearest_element(y: f32, x: f32, scale: f32) {
+        let (z, a, b, magnitude): (f32, f32, f32, f32);
+        let (first, tie): (pred, pred);
         setp.eq.f32(first, scale, 0.0);
         mov.f32(y, 0.0);
         if first {
@@ -523,6 +528,136 @@ pub mod kernels {
         copysign.f32(y, x, y);
         mul.rn.f32(y, y, scale);
         label(done_code);
+    }
+
+    fn forward_code(y: f32, x: f32, peak: f32, tensor: f32, cap: f32) {
+        let scale: f32;
+        decode_scale(scale, peak, tensor, cap);
+        nearest_element(y, x, scale);
+    }
+
+    // Stage an operand as padded contraction rows. Each half warp optionally
+    // applies the same normalized signed Walsh map to a 16-value Wgrad block.
+    #[instances((false, false), (true, false), (false, true), (true, true))]
+    pub unsafe extern "ptx-kernel" fn nv_stage<const TRANSPOSE: bool, const ROTATE: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        rows: u32,
+        cols: u32,
+        padded: u32,
+        sign_key: u32,
+    ) {
+        let (i, row, col, at, lane, bit): (u32, u32, u32, u32, u32, u32);
+        let (x, peer): (f32, f32);
+        let yes: pred;
+        index(i);
+        div.u32(row, i, padded);
+        rem.u32(col, i, padded);
+        setp.lt.u32(yes, row, rows);
+        setp.lt.and.u32(yes, col, cols, yes);
+        mov.f32(x, 0.0);
+        if yes {
+            if TRANSPOSE {
+                mad.lo.u32(at, col, rows, row);
+            } else {
+                mad.lo.u32(at, row, cols, col);
+            }
+            get(x, src, at);
+        }
+        if ROTATE {
+            and.b32(lane, col, 15);
+            coin(peer, lane, sign_key);
+            setp.lt.f32(yes, peer, 0.5);
+            if yes {
+                neg.f32(x, x);
+            }
+            for s in 0..4 {
+                shfl.sync.bfly.b32(peer, x, 1 << s, 31, 0xffffffff);
+                and.b32(bit, lane, 1 << s);
+                setp.ne.u32(yes, bit, 0);
+                if yes {
+                    neg.f32(x, x);
+                }
+                add.rn.f32(x, peer, x);
+            }
+            mul.rn.f32(x, x, 0.25);
+        }
+        setp.lt.u32(yes, row, rows);
+        if yes {
+            put(dst, i, x);
+        }
+    }
+
+    // Appendix B uses one global maximum and RTNE on the E4M3 scale.
+    // The staged input has zeros in incomplete contraction tiles.
+    #[instances((false, false), (true, false), (false, true))]
+    pub unsafe extern "ptx-kernel" fn nv_quant<const TILE: bool, const SR: bool>(
+        dst: *mut f32,
+        src: *const f32,
+        maximum: *const f32,
+        rows: u32,
+        padded: u32,
+        out_cols: u32,
+        key: u32,
+    ) {
+        let (i, row, col, base, rr, at): (u32, u32, u32, u32, u32, u32);
+        let (x, peak, peer, tensor, cap, scale, z, lo, hi, u, y): (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32);
+        let yes: pred;
+        index(i);
+        div.u32(row, i, padded);
+        rem.u32(col, i, padded);
+        mov.f32(x, 0.0);
+        setp.lt.u32(yes, row, rows);
+        if yes {
+            get(x, src, i);
+        }
+        abs.f32(peak, x);
+        if TILE {
+            and.b32(base, row, 0xfffffff0);
+            for s in 0..16 {
+                add.u32(rr, base, s);
+                setp.lt.u32(yes, rr, rows);
+                if yes {
+                    mad.lo.u32(at, rr, padded, col);
+                    get(peer, src, at);
+                    abs.f32(peer, peer);
+                    max.f32(peak, peak, peer);
+                }
+            }
+        }
+        for s in 0..4 {
+            shfl.sync.bfly.b32(peer, peak, 1 << s, 31, 0xffffffff);
+            max.f32(peak, peak, peer);
+        }
+        ld.global.f32(tensor, [maximum]);
+        div.rn.f32(tensor, tensor, 2688.0);
+        setp.eq.f32(yes, tensor, 0.0);
+        selp.f32(tensor, 1.0, tensor, yes);
+        mov.f32(cap, 6.0);
+        decode_scale(scale, peak, tensor, cap);
+        if SR {
+            mov.f32(y, 0.0);
+            setp.eq.f32(yes, scale, 0.0);
+            if yes {
+                bra(done_nv_sr);
+            }
+            abs.f32(z, x);
+            div.rn.f32(z, z, scale);
+            fp4(lo, hi, z);
+            coin(u, i, key);
+            draw(y, lo, hi, z, u);
+            copysign.f32(y, x, y);
+            mul.rn.f32(y, y, scale);
+            label(done_nv_sr);
+        } else {
+            nearest_element(y, x, scale);
+        }
+        setp.lt.u32(yes, row, rows);
+        setp.lt.and.u32(yes, col, out_cols, yes);
+        if yes {
+            mad.lo.u32(at, row, out_cols, col);
+            put(dst, at, y);
+        }
     }
 
     /// One physical 16-value group per half warp. Right contraction vectors

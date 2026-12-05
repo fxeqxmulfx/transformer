@@ -12,6 +12,8 @@ pub(crate) enum Rounding {
     Variance,
     Stratified,
     Eden,
+    Nvidia,
+    EdenMixed,
 }
 
 impl Rounding {
@@ -55,6 +57,7 @@ pub(super) struct Quartet {
     gram: F,
     transposed: F,
     sequence: Cell<u32>,
+    sign_key: Cell<u32>,
     saved: Vec<(F, F)>,
 }
 
@@ -71,6 +74,7 @@ impl Quartet {
             gram: cuda.alloc(panels * 128 * 128)?,
             transposed: cuda.alloc(entries)?,
             sequence: Cell::new(0),
+            sign_key: Cell::new(0),
             saved: Vec::new(),
         })
     }
@@ -94,7 +98,16 @@ impl Quartet {
     }
 
     pub(super) fn saved(&self, slot: usize) -> Option<&(F, F)> {
-        self.saved.get(slot)
+        self.saved.get(slot).filter(|_| self.active(slot))
+    }
+
+    pub(super) fn nvidia(&self) -> bool {
+        self.mode == Rounding::Nvidia
+    }
+
+    pub(super) fn active(&self, slot: usize) -> bool {
+        // The final Down map and tied output head retain high precision.
+        !matches!(self.mode, Rounding::Nvidia | Rounding::EdenMixed) || slot + 2 < self.saved.len()
     }
 
     pub(super) fn forward(
@@ -108,6 +121,9 @@ impl Quartet {
         n: usize,
         k: usize,
     ) -> Result<()> {
+        if self.nvidia() {
+            return self.nv_forward(gpu, saved, out, a, b, m, n, k);
+        }
         let padded = k.next_multiple_of(16);
         // Preserve both dequantized operands until their two backward products.
         unsafe {
@@ -146,6 +162,7 @@ impl Quartet {
     }
 
     pub(super) fn reset(&self, seed: u32) {
+        self.sign_key.set(seed ^ 0xa511e9b3);
         self.sequence.set(seed.wrapping_mul(0x85ebca6b));
     }
 
@@ -191,7 +208,7 @@ impl Quartet {
                     tail_period,
                     key,
                 )?;
-            } else if self.mode == Rounding::Eden {
+            } else if matches!(self.mode, Rounding::Eden | Rounding::EdenMixed) {
                 self.kernel.encode::<true>(
                     launch,
                     operand.decoded.ptr(),
@@ -299,6 +316,8 @@ impl Quartet {
         )
     }
 }
+
+mod nvidia;
 
 #[cfg(test)]
 mod tests;

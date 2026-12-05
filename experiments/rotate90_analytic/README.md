@@ -2107,6 +2107,78 @@ Times are for decoded FP32 GEMMs on the RTX 5070 Ti.
 ./micro-v1-sweep.sh paired64 runs/quartet-paired64
 ```
 
+#### NVIDIA NVFP4 and Quartet II on the same four-block model
+
+Does the NVIDIA training recipe solve more modular divisions when the optimizer,
+initial weights, train/held-out split, minibatches, and scoring rule are shared?
+We used SiLU Capri Micro v1, W32/D4/H64, 19,488 parameters, and the 200-epoch
+hold-and-cosine recipe above (peak LR 0.035, WD 0.03). The nine historical seeds
+are reported separately from seeds 61000–61031. Three arms run in rotating order.
+A solve requires all 4,656 training and 4,656 held-out equations correct at the
+same epoch. Means include runs that reach the cap. The primary comparison is
+the number of fresh-seed solves using the same high-precision layer placement.
+
+| Training recipe | Quantized residual maps | Tied readout | Quantized products |
+| --- | --- | --- | --- |
+| Quartet II baseline | All 8 | Four Over Six | Four Over Six forward, MS-EDEN backward |
+| Quartet II, matched precision | First 7 | BF16 | Same Quartet encoders |
+| NVIDIA v2 | First 7 | BF16 | Forward weights RTNE on 16×16 tiles, activations RTNE on 1×16 groups. Dgrad reuses the forward weight and stochastically rounds the incoming gradient. Wgrad rotates the raw transposed activation and output gradient in blocks of 16, then uses RTNE and SR respectively. |
+
+The final Down projection is the one high-precision residual map (1/8).
+The tied embedding/output head also uses high precision, following §4.1.
+BF16 GEMM operands with FP32 accumulation are used for those exempt maps in
+both passes. Both mixed arms retain the trainer's FP32 master weights, residual
+and activation buffers and AdamW state. Each model seed fixes one 16-sign
+vector for every NVIDIA Wgrad product in its run. Appendix B scaling uses
+tensor maximum divided by 2,688 and RTNE for each E4M3 scale. These are
+decoded GPU implementations with FP32 accumulation. Training time includes
+evaluation and early stopping and does not measure packed Tensor Core throughput.
+The paper's 12B comparison used an FP8 baseline. This experiment uses modular
+division to compare the two FP4 methods directly.
+[NVIDIA paper, §§4.1–4.4 and Appendices B–C](https://arxiv.org/html/2509.25149v2)
+
+| Recipe | Historical solved / 9 | Fresh solved by epoch 100 / 32 | By epoch 150 | By epoch 200 | Fresh mean capped epochs | Fresh mean seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Quartet II baseline | 9 | 2 | 4 | 30 | 166.31 | 1.691 |
+| Quartet II, matched precision | 9 | 10 | 23 | 31 | 119.50 | 1.074 |
+| NVIDIA v2 | 9 | 9 | 20 | 30 | 128.44 | 1.178 |
+
+Against the baseline, NVIDIA solved two fresh seeds missed by Quartet and
+missed two solved by Quartet. It reached its stopping epoch earlier on 27/32.
+Against matched-precision Quartet, NVIDIA solved 30 of the same seeds, missed
+one additional seed, and both missed one (two-sided exact McNemar p = 1.00).
+NVIDIA stopped earlier on 16, later on 15, and tied on one. At this schedule
+keeping the last Down and head in BF16 made a larger difference to speed
+than switching between the two remaining FP4 recipes. The results leave
+the population solve-rate ordering uncertain. A replay of seed 61000 from
+the final build reproduced every epoch's held-out count and the full-table
+stopping epoch in all three arms.
+
+The Lean module proves that 2D weight quantization commutes with transpose
+and that the shared block Hadamard map preserves the real dot product before
+rounding. It also gives a normal-range clipping witness. If the tensor peak
+is 2,688 and the group peak 1,542, Eq. 3 stores 256 for an ideal scale of
+257. The largest FP4 code is 6, so every coin returns 1,536. The two-point
+rounding mean equals its target when the target lies between the endpoints.
+On the forward side, for the same tensor scale, Four Over Six can always pick
+NVIDIA's cap-six candidate for a 1×16 activation group. For the group
+`[4, 3, 0, …, 0]` at tensor peak 2,688, its cap-four branch is exact while
+NVIDIA incurs squared error 5/64.
+[Checked arithmetic and comparison](../../src/Transformer/NvidiaNVFP4/Section4_Training.lean)
+
+To reproduce from the experiment directory, use the build dependencies above.
+
+```sh
+cargo build --release --locked
+cargo test --release --locked engine::quartet::tests -- --ignored --nocapture --test-threads=1
+bash micro-v1-sweep.sh nvfp4 runs/nvidia-v2-micro
+```
+
+Build the proof at the repository root with
+`LAKE_ARTIFACT_CACHE=false lake build Transformer.NvidiaNVFP4.Section4_Training`.
+The local paper is `papers/arXiv-2509.25149v2/paper.pdf`, SHA-256
+`8f0a2eeab9cdd71c36af759922f7e41a43c00cc6fc3cd8525e23b2c8d0d82565`.
+
 #### Character recovery at the seed-11 and seed-17 checkpoints
 
 Does the first perfect classifier also reconstruct the character table to the accuracy

@@ -249,6 +249,8 @@ impl ProjectedStack {
                 .as_ref()
                 .unwrap_or(&block.activated);
             gpu.backward_mm(
+                2 * layer + 1,
+                true,
                 gpu.gradients.at(block.down).unwrap(),
                 gpu.transpose(
                     gpu.saved_left(2 * layer + 1, down_input.ptr()),
@@ -261,6 +263,8 @@ impl ProjectedStack {
                 rows,
             )?;
             gpu.backward_mm(
+                2 * layer + 1,
+                false,
                 self.hidden_grad.ptr(),
                 self.write_grad.ptr(),
                 gpu.saved_right(
@@ -301,6 +305,8 @@ impl ProjectedStack {
                 )?;
             }
             gpu.backward_mm(
+                2 * layer,
+                true,
                 gpu.gradients.at(block.up).unwrap(),
                 gpu.transpose(
                     gpu.saved_left(2 * layer, self.ffn_input(block, input).ptr()),
@@ -313,6 +319,8 @@ impl ProjectedStack {
                 rows,
             )?;
             gpu.backward_mm(
+                2 * layer,
+                false,
                 gpu.dinput.ptr(),
                 self.hidden_grad.ptr(),
                 gpu.saved_right(

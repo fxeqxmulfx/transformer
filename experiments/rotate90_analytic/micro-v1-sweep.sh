@@ -2,7 +2,7 @@
 # Reproduce the four-block modular-division experiments. Each CSV resumes by trial and seed.
 set -euo pipefail
 cd "$(dirname "$0")"
-mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, profile, or all}
+mode=${1:?select historical, tune, capacity, quartet, schedule, validate, aspect, quant_capacity, repair, paired64, nvfp4, profile, or all}
 out=${2:?provide the results directory}
 mkdir -p "$out"
 bin=target/release/rotate90-analytic
@@ -174,7 +174,29 @@ paired64() {
     done
 }
 
+nvfp4() {
+    local trial="wsd:20:500,200,0.035,0.03,0.03,$adam"
+    local seeds=(11 17 23 31 47 71 101 137 181)
+    local i slot seed arm
+    for ((i=61000; i<61032; i++)); do seeds+=("$i"); done
+    for i in "${!seeds[@]}"; do
+        seed=${seeds[i]}
+        for ((slot=0; slot<3; slot++)); do
+            arm=$(((i + slot) % 3))
+            local flags=()
+            case $arm in
+                0) flags=(--backward=eden --forward46) ;;
+                1) flags=(--recipe=quartet-mixed) ;;
+                2) flags=(--recipe=nvidia) ;;
+            esac
+            "$bin" capri-micro-v1-silu 32 4 64 "$out" "$seed" "$trial" \
+                --narrow --full-table "${flags[@]}"
+        done
+    done
+}
+
 profile() {
+
     # A fresh directory is needed so the CSV resume logic actually trains during the trace.
     local dir
     dir=$(mktemp -d "$out/profile.XXXXXX")
@@ -187,7 +209,7 @@ profile() {
 }
 
 case "$mode" in
-    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|profile) "$mode" ;;
+    historical|tune|capacity|quartet|schedule|validate|aspect|quant_capacity|repair|paired64|nvfp4|profile) "$mode" ;;
     all) historical; tune; capacity; quartet; schedule; validate; aspect; quant_capacity ;;
     *) echo "unknown sweep: $mode" >&2; exit 2 ;;
 esac

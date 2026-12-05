@@ -257,7 +257,7 @@ impl Engine {
         };
         let mut q =
             quartet::Quartet::new(&self.cuda, mode, self.vocabulary.max(width).max(hidden))?;
-        if forward46 {
+        if forward46 || matches!(mode, Rounding::Nvidia | Rounding::EdenMixed) {
             q.save_forward(
                 &self.cuda,
                 width,
@@ -279,6 +279,7 @@ impl Engine {
     fn saved_left(&self, slot: usize, raw: Address) -> Address {
         self.quartet
             .as_ref()
+            .filter(|q| !q.nvidia())
             .and_then(|q| q.saved(slot))
             .map_or(raw, |s| s.0.ptr())
     }
@@ -310,6 +311,8 @@ impl Engine {
 
     fn backward_mm(
         &self,
+        slot: usize,
+        wgrad: bool,
         out: Address,
         a: Address,
         b: Address,
@@ -318,6 +321,8 @@ impl Engine {
         k: usize,
     ) -> Result<()> {
         match &self.quartet {
+            Some(q) if !q.active(slot) => self.forward_mm(out, a, b, m, n, k),
+            Some(q) if q.nvidia() => q.nv_backward(self, wgrad, out, a, b, m, n, k),
             Some(q) => q.multiply(self, out, a, b, m, n, k),
             None => self.mm(out, a, b, m, n, k),
         }
@@ -625,6 +630,8 @@ impl Engine {
             &self.dlogits
         };
         self.backward_mm(
+            2 * self.arm.depth(),
+            false,
             self.dhidden.ptr(),
             dlogits.ptr(),
             self.saved_right(2 * self.arm.depth(), self.readout_table()),
@@ -633,6 +640,8 @@ impl Engine {
             self.vocabulary,
         )?;
         self.backward_mm(
+            2 * self.arm.depth(),
+            true,
             readout_grad,
             self.transpose(dlogits.ptr(), n, self.vocabulary)?,
             self.saved_left(2 * self.arm.depth(), self.classifier_input().ptr()),
@@ -830,7 +839,12 @@ impl Engine {
         self.apply_adamw_scalars(optimizer, plan, scalars)
     }
 
-    fn apply_adamw_scalars(&self, optimizer: AdamW, plan: AdamWPlan, scalars: Scalars) -> Result<()> {
+    fn apply_adamw_scalars(
+        &self,
+        optimizer: AdamW,
+        plan: AdamWPlan,
+        scalars: Scalars,
+    ) -> Result<()> {
         let entries = self.vocabulary * self.arm.width();
         for (start, count, decay) in [
             (0, entries, optimizer.embedding_decay),

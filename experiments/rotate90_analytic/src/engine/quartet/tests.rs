@@ -368,3 +368,88 @@ fn quartet_forward46_saves_both_factors() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn nvidia_tiles_and_gradient_clipping() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let q = Quartet::new(&gpu.cuda, Rounding::Nvidia, 35)?;
+    let (rows, cols) = (19, 35);
+    let w: Vec<_> = (0..rows * cols)
+        .map(|i| ((i * 37 % 103) as f32 - 50.0) * (1 + i / (cols * 16)) as f32)
+        .collect();
+    let wt: Vec<_> = (0..rows * cols)
+        .map(|i| w[(i % rows) * cols + i / rows])
+        .collect();
+    let src = gpu.cuda.upload(&wt)?;
+    let raw = gpu.cuda.upload(&w)?;
+    let out = gpu.cuda.alloc(w.len())?;
+    q.nv_quantize::<true, false, true, false>(&q.left, src.ptr(), out.ptr(), rows, cols, cols, 0)?;
+    let actual = out.read()?;
+    q.nv_quantize::<true, false, true, false>(&q.left, raw.ptr(), out.ptr(), cols, rows, rows, 0)?;
+    let transposed = out.read()?;
+    let tensor = w.iter().map(|v| v.abs()).fold(0.0, f32::max) / 2688.0;
+    for i in 0..w.len() {
+        let (r, c) = (i / cols, i % cols);
+        let r0 = r / 16 * 16;
+        let c0 = c / 16 * 16;
+        let mut peak = 0.0_f32;
+        for j in r0..rows.min(r0 + 16) {
+            for x in &w[j * cols + c0..j * cols + cols.min(c0 + 16)] {
+                peak = peak.max(x.abs());
+            }
+        }
+        let scale = tensor * nearest_even(&grid8(), peak / (6.0 * tensor));
+        let code = nearest_even(&[0., 0.5, 1., 1.5, 2., 3., 4., 6.], w[i].abs() / scale);
+        assert_eq!(actual[i], code.copysign(w[i]) * scale);
+        assert_eq!(actual[i], transposed[c * rows + r]);
+    }
+    let mut g = [0.0_f32; 32];
+    g[0] = 2688.0;
+    g[1] = -2240.0;
+    g[16] = 1542.0;
+    let g = gpu.cuda.upload(&g)?;
+    for key in 0..16 {
+        q.nv_quantize::<false, false, false, true>(&q.left, g.ptr(), out.ptr(), 1, 32, 32, key)?;
+        let v = out.part(..32).unwrap().read()?;
+        assert_eq!((v[0], v[16]), (2688.0, 1536.0));
+        let expected = if uniform(1, key) < 0.5 {
+            -2688.0
+        } else {
+            -1792.0
+        };
+        assert_eq!(v[1], expected);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn nvidia_wgrad_rotation_and_dgrad_reuse() -> Result<()> {
+    let gpu = Engine::new(Arm::Abmod32, 11)?;
+    let q = Quartet::new(&gpu.cuda, Rounding::Nvidia, 17)?;
+    q.reset(19);
+    // An impulse rotates to sixteen signed quarters. The tail impulse checks
+    // zero padding and the orientation of the right contraction operand.
+    let (m, n, k) = (3, 2, 17);
+    let mut a = vec![0.; m * k];
+    let mut b = vec![0.; k * n];
+    for (i, j) in [0, 11, 16].into_iter().enumerate() {
+        a[i * k + j] = 1.0;
+    }
+    b[11 * n] = 1.;
+    b[16 * n + 1] = -1.;
+    let a = gpu.cuda.upload(&a)?;
+    let b = gpu.cuda.upload(&b)?;
+    let out = gpu.cuda.alloc(m * n)?;
+    q.nv_backward(&gpu, true, out.ptr(), a.ptr(), b.ptr(), m, n, k)?;
+    assert_eq!(out.read()?, [0., 0., 1., 0., 0., -1.]);
+    // An arbitrary second operand exposes any Dgrad weight requantization.
+    let dy = gpu.cuda.upload(&[6., 0., 0., 6.])?;
+    let weight = gpu.cuda.upload(&[0.271f32, 1.234, -0.152, 0.725])?;
+    let out = gpu.cuda.alloc(4)?;
+    q.nv_backward(&gpu, false, out.ptr(), dy.ptr(), weight.ptr(), 2, 2, 2)?;
+    let expected: Vec<_> = weight.read()?.into_iter().map(|x| 6. * x).collect();
+    assert_eq!(out.read()?, expected);
+    Ok(())
+}
