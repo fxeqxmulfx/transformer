@@ -2068,6 +2068,19 @@ backward, four of six seeds solved and finished perfect. Their first
 full-table epochs were 2,944 (seed 11), 689 (23), 1,708 (31) and 409
 (47). Seeds 17 and 71 finished at 4,530 and 4,440 held-out answers.
 
+Across the 10,000-epoch controls, each entry counts complete-table solves
+at any epoch and at the final epoch out of the same six seeds. Both
+epsilons are `1e-5`. The late cosine spans the final 500 updates.
+
+| Forward | Backward | LR schedule | Four blocks, ever / final | Eight blocks, ever / final |
+| --- | --- | --- | ---: | ---: |
+| BF16 | FP32 | Late cosine | 1 / 1 | 5 / 3 |
+| BF16 | TF32 FFN, FP32 readout | Late cosine | 0 / 0 | 6 / 5 |
+| BF16 | TF32 | Late cosine | 0 / 0 | 6 / 4 |
+| BF16 | TF32 | Cosine after warmup | 2 / 2 | 4 / 4 |
+| TF32 | TF32 | Late cosine | — | 5 / 2 |
+| TF32 | TF32 | Cosine after warmup | — | 4 / 2 |
+
 `--forward=tf32` runs every Up, Down and classifier product on the same
 native TF32 Tensor Core kernel used by `--backward=tf32`. Both training
 and evaluation use the selected forward. The dense BF16 comparison uses
@@ -2115,6 +2128,19 @@ for the same six seeds and TF32 projections in both directions.
 | ---: | ---: | ---: | ---: |
 | 1e-8 | 4 / 3 | 5 / 2 | 2 / 0 |
 | 1e-5 | 3 / 2 | 2 / 0 | 3 / 0 |
+
+With AdamW epsilon fixed at `1e-8`, RMSNorm epsilon at `1e-5` and
+TF32 backward throughout, the two forward modes solved all six seeds
+on the 10,000-epoch cosine. BF16 still solved three complete tables at
+the final epoch and TF32 solved two. The same seeds and splits gave
+the following results at the shorter budgets.
+
+| Budget and peak LR | BF16 forward, ever / final | TF32 forward, ever / final |
+| --- | ---: | ---: |
+| 200 epochs, late cosine, LR 0.05 | 1 / 1 | 3 / 2 |
+| 200 epochs, late cosine, LR 0.1 | 2 / 2 | 1 / 1 |
+| 1,000 epochs, cosine after warmup, LR 0.1 | 4 / 2 | 5 / 2 |
+| 10,000 epochs, cosine after warmup, LR 0.1 | 6 / 3 | 6 / 2 |
 
 #### Choosing RMSNorm epsilon at W16
 
