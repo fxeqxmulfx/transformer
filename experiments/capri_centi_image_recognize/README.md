@@ -90,6 +90,45 @@ Five changes, none of which alters the function being trained:
 | `--test-each-epoch` | Also evaluate HSF 4 whenever validation runs. |
 | `--eval-every N` | Validate after every Nth epoch and after the last (default 1). |
 
+### Toward 99% on HSF 4
+
+What is the smallest model that classifies at least 99% of the 58,646 HSF 4 images correctly? The input stays the native 128 × 128 bitmap: compressing the digit is the model's job, not the host's. The other choices are open: width, heads, depth, FFN, passes, batch, learning rate, number of updates, GEMM precision, chunk and tile size.
+
+The target is demanding. HSF 4 was written by a different population of writers, which NIST describes as statistically harder to recognize ([NISTIR 5959](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=900805)). Cireşan et al. used this split (344,307 training and 58,646 test digits) for committees of convolutional networks trained on distorted copies of the images ([ICDAR 2011](https://www.academia.edu/13477964/Convolutional_Neural_Network_Committees_For_Handwritten_Character_Classification)). No distortion or other augmentation is used here.
+
+Every run below uses seed 17, batches of 256, the Centi AdamW profile and BF16 / TF32 projections. The learning rate and the SUMMARY normalization were chosen on writer-held-out validation. Validation overstates HSF 4 accuracy, so later runs also log HSF 4 every fifth epoch, and those numbers were seen when the next widths and budgets were chosen. At 99%, one HSF 4 accuracy has a binomial standard error of 0.04 points. The queues under `queues/` hold every run's options; `./summarize-digits.sh` tabulates `runs/size`.
+
+```bash
+grep -v '^#' queues/size/e30.queue | xargs -P 2 -L 1 ./train-digits.sh
+./summarize-digits.sh runs/size
+```
+
+Three epochs at width 32, four layers and an FFN of 64 (41,712 weights) compare the learning rate and the RMSNorm of each tile's SUMMARY row, the open question in `model.cpp`:
+
+| Peak LR | Validation, `rms` | Validation, `raw` | HSF 4, `rms` | HSF 4, `raw` |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.001 | 97.94% | 98.13% | | |
+| 0.003 | 98.82% | 99.10% | 95.82% | 96.56% |
+| 0.01 | 98.79% | 98.96% | | |
+
+Without the RMSNorm the classifier was better at every learning rate, by 0.18–0.29 validation points, and by 0.74 points on HSF 4 at 0.003. All later runs use `--summary-norm raw`. The weights column counts the whole table; the digit task reads only 18 of its 279 rows (pixel values 0 and 255, since the PNGs are 1-bit, SUMMARY, PAST, SRC, /SRC, TXT, NEXT and the ten digits), so the second count drops the other 261 rows.
+
+| Width / heads / depth / FFN | Weights (read) | Epochs | Peak LR | Validation | HSF 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 / 1 / 3 / 16 | 3,775 (1,687) | 100 | 0.01 | 97.35% | 92.22% |
+| 32 / 2 / 4 / 64 | 41,712 (33,360) | 3 | 0.003 | 99.10% | 96.56% |
+| 32 / 2 / 4 / 64 | 41,712 (33,360) | 15 | 0.003 | 99.47% | 97.93% |
+| 32 / 2 / 4 / 64 | 41,712 (33,360) | 30 | 0.003 | 99.59% | 98.15% |
+| 64 / 4 / 4 / 128 | 148,952 (132,248) | 10 | 0.003 | 99.56% | 98.14% |
+
+What these runs show so far:
+
+1. **Validation is not the target.** The HSF 4 error is 2.9 (width 8) to 4.5 (width 32, 30 epochs) times the validation error. The digits are not placed differently. In samples of 500 per partition, the trimmed bounding boxes of HSF 4, 6 and 7 are centered at (64.7, 64.7) to within 0.1 pixel, and HSF 0 at (61.8, 62.7). HSF 4 digits are 29.0 pixels wide on average against 31.8–34.0 elsewhere, at similar heights. The difference is in the writing.
+2. **Most of a run's HSF 4 accuracy arrives in the cooldown.** At the constant peak rate, HSF 4 moves by about a point from one evaluation to the next. From the last evaluation before the cooldown (the final tenth of the schedule) to the end, HSF 4 rose by 2.0 to 3.8 points.
+3. **Epochs help with diminishing returns.** At width 32, going from 3 to 15 epochs gained 1.37 points on HSF 4, and from 15 to 30 another 0.22.
+4. **Small widths learn slowly and want a higher rate.** After three epochs, width 16 and three layers reached 97.67% validation at 0.01 against 95.61% at 0.003. At 0.01, width 8 with four layers fell back to chance (loss 2.30 near update 1,000) before recovering to 60.48%.
+5. **Power stays well under the cap.** With five to seven trainings sharing the GPU for 70 minutes, the board drew a median of 200 W, 215 W at the 99th percentile and at most 223 W. Its limit is 300 W. The kernels are bound by latency, not by power.
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
