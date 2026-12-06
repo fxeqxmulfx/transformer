@@ -84,13 +84,16 @@ noncomputable def ffnWrite (w : Weights s) (l : Layer s) (x : Row s ℝ) : Row s
   let activated := rmsNorm rowEps (fun j => silu (up j))
   rmsNorm rowEps (project realOps activated (fun i j => w (.ffnDown l i j)))
 
-/-- Both writes use the depth gain and are added to their own residual inputs. -/
-noncomputable def blockAtWith (base : Band s → ℝ) (qkε scoreε : ℝ) (position : Fin (document : ℕ) → Band s → ℝ) (w : Weights s) (l : Layer s)
+/-- Milli v1 and Centi, attention and FFN residual writes with a shared stack gain. -/
+noncomputable def blockAtWithGain (γ : ℝ) (base : Band s → ℝ) (qkε scoreε : ℝ) (position : Fin (document : ℕ) → Band s → ℝ) (w : Weights s) (l : Layer s)
     (x : Fin (document : ℕ) → Row s ℝ) (t : Fin (document : ℕ)) : Row s ℝ :=
-  let afterAttention := addWrite realOps (gain s) (x t)
+  let afterAttention := addWrite realOps γ (x t)
     (attentionWriteAtWith base qkε scoreε w l t.val (fun u => position (u.castLE t.isLt))
       (x t) (fun u => x (u.castLE t.isLt)))
-  addWrite realOps (gain s) afterAttention (ffnWrite w l afterAttention)
+  addWrite realOps γ afterAttention (ffnWrite w l afterAttention)
+
+/-- The Milli v1 reference uses its physical-depth gain. -/
+noncomputable abbrev blockAtWith := @blockAtWithGain s document (gain s)
 
 noncomputable abbrev blockAt (position : Fin (document : ℕ) → Band s → ℝ) (w : Weights s) :=
   blockAtWith (baseFrequency s) qkEps (1 / 100000000) position w

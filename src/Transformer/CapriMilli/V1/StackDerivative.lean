@@ -145,14 +145,14 @@ private theorem ffn_diff (l : Layer s) {x : Weights s → Row s ℝ}
     (fun i => hs.comp (hu i)) j) (fun a b => weight_diff (.ffnDown l a b))) j
 
 /-- Capri-Milli v1, attention and feed-forward residual writes. Each block is differentiable
-for a weight-dependent input residual. -/
+for a weight-dependent input residual and any fixed stack gain. -/
 theorem blockAtWith_differentiable (base : Capri.Band s → ℝ) {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε)
     (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
     {x : Weights s → Fin (document : ℕ) → Row s ℝ}
-    (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) :
-    Differentiable ℝ (fun w => blockAtWith base qkε scoreε position w l (x w) t j) := by
+    (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) (γ : ℝ := gain s) :
+    Differentiable ℝ (fun w => blockAtWithGain γ base qkε scoreε position w l (x w) t j) := by
   have ha (i) := attention_diff base hqk hscore l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
-  let y := fun w i => x w t i + gain s * attentionWriteAtWith base qkε scoreε w l t.val (fun u => position (u.castLE t.isLt)) (x w t)
+  let y := fun w i => x w t i + γ * attentionWriteAtWith base qkε scoreε w l t.val (fun u => position (u.castLE t.isLt)) (x w t)
     (fun u => x w (u.castLE t.isLt)) i
   have hy (i) : Differentiable ℝ (fun w => y w i) := (hx t i).add ((ha i).const_mul _)
   exact (hy j).add ((ffn_diff l hy j).const_mul _)

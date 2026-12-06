@@ -19,35 +19,35 @@ open Capri
 
 variable {s : Shape} {axes : ℕ+}
 
-noncomputable def drawPrefixWith (choose : ℕ → (Token s → ℝ) → Token s) (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def drawPrefixWith (choose : ℕ → (Token s → ℝ) → Token s) (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (d block : AxialExtent axes) (p : ND.Index (ND.blocksOf d block)) (latent : Row s ℝ) :
     (n : ℕ) → Vector (Token s) n
   | 0 => #v[]
   | n + 1 =>
-    let prior := drawPrefixWith choose loops w ids d block p latent n
+    let prior := drawPrefixWith choose stack w ids d block p latent n
     let next := if h : n < (gridVolume block : ℕ) then
       if ND.validCell d block p ((ND.ordinal block).symm ⟨n, h⟩) then
-        choose n (cellLogits loops w ids block latent prior.toList)
+        choose n (cellLogits stack w ids block latent prior.toList)
       else ids.padding
     else ids.padding
     prior.push next
 
-noncomputable abbrev drawPrefix (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s) :=
-  drawPrefixWith (axes := axes) (fun _ => Grid.chooseCell ids) loops w ids
+noncomputable abbrev drawPrefix (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s) :=
+  drawPrefixWith (axes := axes) (fun _ => Grid.chooseCell ids) stack w ids
 
 /-- Draw every valid cell from the permitted vocabulary. Padded cells are
 fixed and occupy their ordinary raster rows in the local causal prefix. -/
-noncomputable def drawBlock (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def drawBlock (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (d block : AxialExtent axes) (p : ND.Index (ND.blocksOf d block)) (latent : Row s ℝ) :
     ND.Tensor block (Token s) :=
-  let data := drawPrefix loops w ids d block p latent (gridVolume block : ℕ)
+  let data := drawPrefix stack w ids d block p latent (gridVolume block : ℕ)
   fun q => data[(ND.ordinal block q).val]
 
-private theorem drawPrefix_agree (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+private theorem drawPrefix_agree (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (d block : AxialExtent axes) (p : ND.Index (ND.blocksOf d block)) (latent : Row s ℝ)
     {j m n : ℕ} (hj : j < m) (hmn : m ≤ n) :
-    (drawPrefix loops w ids d block p latent n)[j]'(hj.trans_le hmn) =
-      (drawPrefix loops w ids d block p latent m)[j] := by
+    (drawPrefix stack w ids d block p latent n)[j]'(hj.trans_le hmn) =
+      (drawPrefix stack w ids d block p latent m)[j] := by
   induction n, hmn using Nat.le_induction with
   | base => rfl
   | succ n h ih => simpa only [drawPrefix, drawPrefixWith, Vector.getElem_push_lt (hj.trans_le h)] using ih
@@ -55,66 +55,66 @@ private theorem drawPrefix_agree (loops : ℕ+) (w : Weights s) (ids : Grid.Toke
 /-- At every valid site the emitted token is the decoder's choice on the
 actual emitted prefix, using the same local logits that enter teacher loss.
 At every artificial site the returned block contains the specified padding. -/
-theorem drawBlock_cell (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+theorem drawBlock_cell (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (d block : AxialExtent axes) (p : ND.Index (ND.blocksOf d block)) (latent : Row s ℝ)
     (q : ND.Index block) :
-    let data := drawBlock loops w ids d block p latent
+    let data := drawBlock stack w ids d block p latent
     data q = if ND.validCell d block p q then
-      Grid.chooseCell ids (cellLogits loops w ids block latent (cellPrefix block data (ND.ordinal block q)))
+      Grid.chooseCell ids (cellLogits stack w ids block latent (cellPrefix block data (ND.ordinal block q)))
     else ids.padding := by
   let i := ND.ordinal block q
-  let data := drawBlock loops w ids d block p latent
-  have prior : cellPrefix block data i = (drawPrefix loops w ids d block p latent i.val).toList := by
+  let data := drawBlock stack w ids d block p latent
+  have prior : cellPrefix block data i = (drawPrefix stack w ids d block p latent i.val).toList := by
     apply List.ext_getElem (by simp [cellPrefix])
     intro k hk _
     have hk' : k < i.val := by simpa [cellPrefix] using hk
     simp only [cellPrefix, List.getElem_ofFn, ND.Input.ofTensor, data, drawBlock,
       Equiv.apply_symm_apply, Vector.getElem_toList]
-    exact drawPrefix_agree loops w ids d block p latent hk' i.isLt.le
+    exact drawPrefix_agree stack w ids d block p latent hk' i.isLt.le
   change data q = if _ then Grid.chooseCell ids (cellLogits _ _ _ _ _ (cellPrefix block data i)) else _
   rw [prior]
-  change (drawPrefix loops w ids d block p latent (gridVolume block : ℕ))[i.val] = _
-  rw [drawPrefix_agree loops w ids d block p latent (Nat.lt_succ_self i.val) i.isLt]
+  change (drawPrefix stack w ids d block p latent (gridVolume block : ℕ))[i.val] = _
+  rw [drawPrefix_agree stack w ids d block p latent (Nat.lt_succ_self i.val) i.isLt]
   simp only [drawPrefix, drawPrefixWith, Vector.getElem_push_eq, dite_eq_left i.isLt]
   change (if ND.validCell d block p ((ND.ordinal block).symm (ND.ordinal block q)) then _ else _) = _
   rw [(ND.ordinal block).symm_apply_apply]
 
 abbrev Context (s : Shape) (axes : ℕ+) := List (AxialPoint axes × Row s ℝ)
 
-noncomputable def initialContext (loops : ℕ+) (localW : Weights s) (ids : Grid.Tokens s)
+noncomputable def initialContext (stack : StackConfig) (localW : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (history : ND.Tensor layout.history (Token s)) : Context s axes :=
   (historyBlocks layout history ids.padding).map
-    (fun entry => (entry.1, encodeBlock loops localW ids layout.block entry.2))
+    (fun entry => (entry.1, encodeBlock stack localW ids layout.block entry.2))
 
 /-- Continue from an existing context. Each drawn block is retained in the
 returned tensor list and immediately encoded for the next regional query. -/
-noncomputable def drawFromWith (loops : ℕ+) (regionW localW : Weights s)
+noncomputable def drawFromWith (stack : StackConfig) (regionW localW : Weights s)
     (ids : Grid.Tokens s) (layout : ND.Layout axes)
     (emit : BlockNumber layout → Row s ℝ → ND.Tensor layout.block (Token s)) :
     List (BlockNumber layout) → Context s axes → ND.Rollout s axes layout.block
   | [], ctx => ⟨[], ctx⟩
   | i :: rest, ctx =>
     let point := layout.futurePoint i
-    let latent := planBlock loops regionW ids ctx id point
+    let latent := planBlock stack regionW ids ctx id point
     let data := emit i latent
-    let more := drawFromWith loops regionW localW ids layout emit rest
-      (ctx ++ [(point, encodeBlock loops localW ids layout.block data)])
+    let more := drawFromWith stack regionW localW ids layout emit rest
+      (ctx ++ [(point, encodeBlock stack localW ids layout.block data)])
     ⟨data :: more.generated, more.context⟩
 
-noncomputable abbrev drawFrom (loops : ℕ+) (regionW localW : Weights s)
+noncomputable abbrev drawFrom (stack : StackConfig) (regionW localW : Weights s)
     (ids : Grid.Tokens s) (layout : ND.Layout axes) :=
-  drawFromWith loops regionW localW ids layout fun i =>
-    drawBlock loops localW ids layout.future layout.block ((ND.ordinal _).symm i)
+  drawFromWith stack regionW localW ids layout fun i =>
+    drawBlock stack localW ids layout.future layout.block ((ND.ordinal _).symm i)
 
 /-- Over an entire rollout the context is exactly the starting prefix followed by
 the re-encodings of the emitted blocks, paired with the matching query points. -/
-theorem drawFromWith_feedback (loops : ℕ+) (regionW localW : Weights s)
+theorem drawFromWith_feedback (stack : StackConfig) (regionW localW : Weights s)
     (ids : Grid.Tokens s) (layout : ND.Layout axes) (emit : BlockNumber layout → Row s ℝ → ND.Tensor layout.block (Token s))
     (order : List (BlockNumber layout))
     (ctx : Context s axes) :
-    let r := drawFromWith loops regionW localW ids layout emit order ctx
+    let r := drawFromWith stack regionW localW ids layout emit order ctx
     r.generated.length = order.length ∧ r.context = ctx ++
-      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock loops localW ids layout.block))) := by
+      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock stack localW ids layout.block))) := by
   induction order generalizing ctx with
   | nil => simp [drawFromWith]
   | cons i rest ih =>
@@ -126,49 +126,49 @@ theorem drawFromWith_feedback (loops : ℕ+) (regionW localW : Weights s)
 
 /-- Over an entire rollout the context is exactly the starting prefix followed by
 the re-encodings of the emitted blocks, paired with the matching query points. -/
-theorem drawFrom_feedback (loops : ℕ+) (regionW localW : Weights s)
+theorem drawFrom_feedback (stack : StackConfig) (regionW localW : Weights s)
     (ids : Grid.Tokens s) (layout : ND.Layout axes) (order : List (BlockNumber layout))
     (ctx : Context s axes) :
-    let r := drawFrom loops regionW localW ids layout order ctx
+    let r := drawFrom stack regionW localW ids layout order ctx
     r.generated.length = order.length ∧ r.context = ctx ++
-      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock loops localW ids layout.block))) :=
+      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock stack localW ids layout.block))) :=
   drawFromWith_feedback ..
 
-noncomputable def rollout (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def rollout (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (training : ND.TrainingExtents axes) (layout : ND.Layout axes)
     (history : ND.Tensor layout.history (Token s)) : ND.Rollout s axes layout.block :=
   let regionW := axialYarnWeights training.region layout.region (1 / 10) w
   let localW := axialYarnWeights training.block layout.block (1 / 10) w
-  drawFrom loops regionW localW ids layout (List.finRange _) (initialContext loops localW ids layout history)
+  drawFrom stack regionW localW ids layout (List.finRange _) (initialContext stack localW ids layout history)
 
 /-- As in Capri.Grid.Inference, the shared training checkpoint is exactly
 the inference checkpoint whenever both axial views fit their training extents. -/
-theorem rollout_of_le (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+theorem rollout_of_le (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (training : ND.TrainingExtents axes) (layout : ND.Layout axes) (history : ND.Tensor layout.history (Token s))
     (hr : ∀ a, (layout.region a : ℕ) ≤ (training.region a : ℕ))
     (hb : ∀ a, (layout.block a : ℕ) ≤ (training.block a : ℕ)) :
-    rollout loops w ids training layout history =
-      drawFrom loops w w ids layout (List.finRange _) (initialContext loops w ids layout history) := by
+    rollout stack w ids training layout history =
+      drawFrom stack w w ids layout (List.finRange _) (initialContext stack w ids layout history) := by
   unfold rollout
   rw [axialYarnWeights_of_le _ _ _ _ hr, axialYarnWeights_of_le _ _ _ _ hb]
 
 /-- Blockwise ND inference emits exactly one block per site of the forecast tiling. -/
-theorem rollout_length (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+theorem rollout_length (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (training : ND.TrainingExtents axes) (layout : ND.Layout axes) (history : ND.Tensor layout.history (Token s)) :
-    (rollout loops w ids training layout history).generated.length =
+    (rollout stack w ids training layout history).generated.length =
       (gridVolume (ND.blocksOf layout.future layout.block) : ℕ) := by
   unfold rollout
   exact (drawFrom_feedback ..).1.trans List.length_finRange
 
 /-- Join the complete output tiling. The length proof supplies every lookup.
 The output type selects exactly the real forecast cells, cropping edge padding. -/
-noncomputable def generate (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def generate (stack : StackConfig) (w : Weights s) (ids : Grid.Tokens s)
     (training : ND.TrainingExtents axes) (layout : ND.Layout axes)
     (history : ND.Tensor layout.history (Token s)) : ND.Tensor layout.future (Token s) :=
-  let r := rollout loops w ids training layout history
+  let r := rollout stack w ids training layout history
   ND.join layout.future layout.block fun p =>
     r.generated[(ND.ordinal _ p).val]'(by
-      rw [show r.generated.length = _ from rollout_length loops w ids training layout history]
+      rw [show r.generated.length = _ from rollout_length stack w ids training layout history]
       exact (ND.ordinal _ p).isLt)
 
 private def edge : ND.Layout 3 := ⟨![1, 1, 1], 3, ![2, 1, 1]⟩

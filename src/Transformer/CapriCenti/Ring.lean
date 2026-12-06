@@ -38,6 +38,32 @@ example (loops : ℕ+) : (ringSchedule ⟨2, 1, 2, 4, 8, none⟩ loops).length =
 /-- Field Notes, middle-block ring. A four-block stack traversed twice visits six logical depths. -/
 example : (ringSchedule ⟨2, 1, 2, 4, 8, none⟩ 2).map Fin.val = [0, 1, 2, 1, 2, 3] := by decide
 
+/-- Field Notes, middle-block ring. Training scales both writes by the number of
+executions. Inference loads the saved gain and may select a different turn count. -/
+structure StackConfig where
+  turns : ℕ+
+  checkpointGain : Option ℝ := none
+
+instance : Coe ℕ+ StackConfig := ⟨fun turns => ⟨turns, none⟩⟩
+
+instance (n : ℕ) : OfNat StackConfig (n + 1) := ⟨⟨⟨n + 1, Nat.succ_pos n⟩, none⟩⟩
+
+noncomputable def StackConfig.gamma (cfg : StackConfig) (s : Shape) : ℝ :=
+  cfg.checkpointGain.getD (1 / Real.sqrt (2 * ((ringSchedule s cfg.turns).length : ℝ)))
+
+/-- Field Notes, middle-block ring. A single training turn visits each stored layer once. -/
+theorem gamma_one (s : Shape) : (1 : StackConfig).gamma s = gain s := by
+  change 1 / Real.sqrt (2 * ((ringSchedule s 1).length : ℝ)) = 1 / Real.sqrt (2 * (s.layers : ℕ))
+  suffices h : (ringSchedule s 1).length = (s.layers : ℕ) by rw [h]
+  by_cases depth : 2 ≤ (s.layers : ℕ)
+  · rw [ringSchedule_length s 1 depth]
+    change 2 + 1 * ((s.layers : ℕ) - 2) = _
+    omega
+  · have small : (s.layers : ℕ) < 2 := Nat.lt_of_not_ge depth
+    have pos : 0 < (s.layers : ℕ) := s.layers.property
+    have one : (s.layers : ℕ) = 1 := by omega
+    simp [ringSchedule, one]
+
 /-- Apply every visit to the residual left by its predecessor, reusing the block at its physical index. -/
 def ringStack {s : Shape} {X : Type} (loops : ℕ+) (step : Layer s → X → X) (x : X) : X :=
   (ringSchedule s loops).foldl (fun state l => step l state) x

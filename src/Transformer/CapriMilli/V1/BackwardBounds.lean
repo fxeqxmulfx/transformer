@@ -87,7 +87,7 @@ private theorem inactiveBlock (m v : ℝ) (l : Layer divisionShape)
     (h : l ≠ lastLayer divisionShape) (x : DivisionStream) :
     block (document := 2) (valueLineWeights m v) l x = x := by
   funext t j
-  simp [block, blockAt, blockAtWith, attentionWriteAtWith, valueLineWeights, h, project, rmsNorm, addWrite, realOps, ffn_zero]
+  simp [block, blockAt, blockAtWith, blockAtWithGain, attentionWriteAtWith, valueLineWeights, h, project, rmsNorm, addWrite, realOps, ffn_zero]
 
 private theorem layerFold_eq (m v : ℝ) (ls : List (Layer divisionShape))
     (h : ∀ l ∈ ls, l ≠ lastLayer divisionShape) (x : DivisionStream) :
@@ -153,7 +153,7 @@ private theorem valueLineLogit_eq (m v : ℝ) :
     (fun _ => embeddingRow (valueLineWeights m v) 0) 0)
     (embeddingRow (valueLineWeights m v) 0) = _
   rw [he, funext (embedding_eq m v 0)]
-  unfold block blockAt blockAtWith
+  unfold block blockAt blockAtWith blockAtWithGain
   dsimp only
   rw [ffn_zero]
   change (∑ j : Channel divisionShape, (embeddingAmplitude + gain divisionShape *

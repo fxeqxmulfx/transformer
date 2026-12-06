@@ -588,6 +588,13 @@ Tensor EditModel::stack(Tensor x, Tensor pos) {
 Tensor EditModel::stack_last(Tensor x, Tensor pos) {
     return run_stack(x, pos, true).select(1, 0);
 }
+double EditModel::stack_gain() const {
+    if (inferenceGamma)
+        return *inferenceGamma;
+    const double totalExecutions = 2 + double(cfg.middleLoops) * (cfg.depth - 2);
+    return 1 / std::sqrt(2 * totalExecutions);
+}
+
 // A visit takes the residual left by the immediately preceding visit.
 template <typename Visit>
 static void visit_layers(const Config &cfg, Visit visit) {
@@ -606,7 +613,7 @@ Tensor EditModel::cached_rows(KVCache &cache, Tensor x, Tensor positions) {
     TORCH_CHECK(added > 0 && positions.size(0) == added && positions.size(1) == 2);
     auto theta = rotary_angles(delta, positions.unsqueeze(0), dh);
     const auto eps = attention_epsilon(false);
-    const double gamma = 1 / std::sqrt(2. * cfg.depth);
+    const double gamma = stack_gain();
     size_t visit = 0;
     visit_layers(cfg, [&](int l) {
         if (visit == cache.visits->size())
@@ -636,7 +643,7 @@ Tensor EditModel::cached_rows(KVCache &cache, Tensor x, Tensor positions) {
     return x;
 }
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
-    auto gamma = 1 / std::sqrt(2. * cfg.depth);
+    const double gamma = stack_gain();
     auto step = [&](Tensor z, int l, bool last = false) {
         // A fused short block saves only its input, as the checkpoint would.
         if (!torch::GradMode::is_enabled() || !cfg.recompute ||
@@ -886,7 +893,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
 // main rows get exactly stack(x); branch i gets the last row of stack over the first
 // base + i main rows followed by y_i.
 std::pair<Tensor, Tensor> EditModel::run_branched(Tensor x, Tensor xpos, Tensor y, Tensor ypos, int64_t base) {
-    const auto gamma = 1 / std::sqrt(2. * cfg.depth);
+    const double gamma = stack_gain();
     auto step = [&](std::pair<Tensor, Tensor> z, int l) {
         auto branch = branch_block(z.second, z.first, layers[l], delta, xpos, ypos, base, cfg.heads, cfg.inner,
                                    gamma, cfg.precision, cfg.fused, !cfg.prefixTiles);
@@ -1345,14 +1352,17 @@ void check_edit_model() {
     // Compare every entry point and shared-weight gradients to an explicitly unrolled schedule.
     auto rows = model.embedding(longs({Text, TextBase, EndText, Image}, torch::kCUDA)).unsqueeze(0);
     auto positions = g.local.narrow(0, 0, 4).unsqueeze(0);
-    for (int turns : {1, 2}) {
+    for (auto [turns, frozen] : {std::pair{1, false}, {2, false}, {1, true}}) {
+        if (frozen)
+            model.inferenceGamma = model.stack_gain(); // The preceding training schedule used six visits.
         model.cfg.middleLoops = turns;
         const auto order = turns == 1 ? std::vector<int>{0, 1, 2, 3} : std::vector<int>{0, 1, 2, 1, 2, 3};
         torch::AutoGradMode grad(true);
         auto reference = rows;
+        const double gamma = 1 / std::sqrt(2. * (frozen ? 6 : order.size()));
         for (int layer : order)
             reference = block(reference, model.layers[layer], model.delta, positions, c.heads, c.inner,
-                              1 / std::sqrt(2. * c.depth), c.precision, false, false, true);
+                              gamma, c.precision, false, false, true);
         auto actual = model.stack(rows, positions);
         auto last = reference.select(1, 3);
         auto [main, branch] = model.run_branched(rows, positions, rows.narrow(1, 3, 1), positions.narrow(1, 3, 1), 3);
@@ -1365,6 +1375,7 @@ void check_edit_model() {
         for (size_t l = 0; l < model.layers.size(); ++l)
             TORCH_CHECK(torch::allclose(actualGrad[l], expectedGrad[l], 5e-4, 1e-4), "Middle ring gradient mismatch");
     }
+    model.inferenceGamma.reset();
     auto text = longs({TextBase, TextBase + 1}, torch::kCUDA);
     auto out = model.generate(image, text, g);
     auto replay = model.pixel_logits(image, out, text, g);
@@ -1394,7 +1405,7 @@ void check_edit_model() {
         auto x = torch::randn({1, 3, c.d}, model.table.options()).requires_grad_(true);
         auto w = model.layers.front(), f = model.delta;
         auto p = g.local.narrow(0, 0, 3).unsqueeze(0);
-        const double gamma = 1 / std::sqrt(2. * c.depth);
+        const double gamma = model.stack_gain();
         auto ref = block(x, w, f, p, c.heads, c.inner, gamma, Precision::Fp32, false);
         auto actual = BlockCheckpoint::apply(x, w, f, p, c.heads, c.inner, gamma, int64_t(0), false, false, false);
         auto dy = torch::randn_like(actual);

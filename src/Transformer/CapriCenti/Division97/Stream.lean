@@ -45,10 +45,10 @@ def equationEvents {g : Geometry} (textFirst : Bool) (source drawing : Image g)
      else imageEvents drawing cfg ++ numberEvents numbers)
 
 noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst : Bool)
-    (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) :=
+    (source drawing : Image g) (numbers : List Residue) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) :=
   let initial : CapriCenti.Stream.Context profile :=
     CapriCenti.Stream.seedImage (embeddingRow raw (kindId 0))
-  CapriCenti.Stream.run loops (effective raw) (streamTables raw) initial
+  CapriCenti.Stream.run stack (effective raw) (streamTables raw) initial
     (equationEvents textFirst source drawing numbers cfg)
 
 end Transformer.CapriCenti.Division97

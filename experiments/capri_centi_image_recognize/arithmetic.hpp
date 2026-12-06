@@ -793,12 +793,10 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     ar.read("alphabet", chars);
     require(config.dim() == 1 && config.size(0) >= layout.numel(), "Invalid checkpoint configuration");
     config = config.cpu();
-    check_stream_protocol(config);
-    require(config.narrow(0, 0, layout.numel()).equal(layout) &&
-                chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
-            "Checkpoint image-caption protocol, geometry or alphabet mismatch");
+    check_model_config(config.narrow(0, 0, layout.numel()), layout, false);
+    require(chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)), "Checkpoint alphabet mismatch");
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
-    load_model(ar, model);
+    load_model(ar, model, config, o, false);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");
@@ -913,14 +911,18 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     DivisionCorpus corpus(o.data, false, o.panelSide, o.splitSeed, o.renderSeed);
     const int64_t perEpoch = (corpus.size - 1) / o.batch + 1;
     const int64_t updates = o.epochs * perEpoch;
-    std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
+    auto report = [&](int64_t turns) {
+        std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
-              << " middle_loops=" << o.cfg.middleLoops << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
+              << " middle_loops=" << turns << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
               << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
               << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
               << (o.cfg.operands ? "_operands" : "") << std::endl;
-    if (plan)
+    };
+    if (plan) {
+        report(o.cfg.middleLoops);
         return 0;
+    }
     std::optional<CheckpointLock> writer;
     if (train)
         writer.emplace(o.checkpoint);
@@ -932,6 +934,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     auto config = torch::cat({layout, torch::tensor(dataConfig, torch::kLong)});
     if (!bench)
         prepare_checkpoint(o, train, model, adam, config, vocabulary);
+    report(model.cfg.middleLoops);
     adam.profile.warmupCap = 1000;
     ArithmeticTask task{model, g};
     if (bench) {

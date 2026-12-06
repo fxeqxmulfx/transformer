@@ -71,7 +71,7 @@ private theorem rowRMS_addWrite_le (x y : Row s ℝ) :
 theorem block_rowRMS_le (w : Weights s) (l : Layer s)
     (x : Fin (document : ℕ) → Row s ℝ) (t : Fin (document : ℕ)) :
     rowRMS (block w l x t) ≤ rowRMS (x t) + 2 * gain s := by
-  unfold block blockAt blockAtWith
+  unfold block blockAt blockAtWith blockAtWithGain
   dsimp only
   apply (rowRMS_addWrite_le _ _).trans
   have ha := rowRMS_addWrite_le (x t)

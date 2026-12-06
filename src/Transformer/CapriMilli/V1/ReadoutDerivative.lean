@@ -57,7 +57,7 @@ private theorem zero_stack (passes : Capri.MiddlePasses) (tokens : Fin (document
   have hb (l : Layer s) (x : Fin (document : ℕ) → Row s ℝ) :
       block (0 : Weights s) l x = x := by
     funext t i
-    simp [block, blockAt, blockAtWith, attentionWriteAtWith, ffnWrite, project, realOps, rmsNorm, addWrite]
+    simp [block, blockAt, blockAtWith, blockAtWithGain, attentionWriteAtWith, ffnWrite, project, realOps, rmsNorm, addWrite]
   have hf (ls : List (Layer s)) (m : Fin (document : ℕ) → Option (Row s ℝ))
       (hm : Capri.addMessage realOps z m = z) :
       ls.foldl (fun x l => block (0 : Weights s) l (Capri.addMessage realOps x m)) z = z := by

@@ -97,6 +97,7 @@ struct Options {
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
     int epochs = 0, evalBatch = 256, logEvery = 100, evalEvery = 1;
     bool resume = false, explicitSteps = false, testEachEpoch = false, trainSplit = false;
+    bool explicitMiddleLoops = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate, weightDecay;
@@ -224,9 +225,10 @@ static Options parse(int argc, char **argv) {
             o.cfg.d = number(s);
         else if (key == "--heads")
             o.cfg.heads = number(s);
-        else if (key == "--middle-loops")
+        else if (key == "--middle-loops") {
             o.cfg.middleLoops = number(s);
-        else if (key == "--depth")
+            o.explicitMiddleLoops = true;
+        } else if (key == "--depth")
             o.cfg.depth = number(s);
         else if (key == "--ffn")
             o.cfg.inner = number(s);
@@ -385,12 +387,15 @@ static void check_optimizer() {
                 model.delta[0].item<double>() == 2,
             "Unexpected AdamW moment, bias correction or grouped decay");
 }
+static int ring_version(int64_t loops) {
+    return loops > 1 ? 4000 : 0;
+}
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
     // Families 3300 and 3700 anchor the summary grid to each image opening.
-    // Adding 200 identifies multi-turn rings independently of the stream family.
+    // Multi-turn rings with execution-count scaling have a distinct checkpoint family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    std::vector<int64_t> fields{task + (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    std::vector<int64_t> fields{task + (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + ring_version(c.middleLoops),
             c.d,
             c.heads,
             c.depth,
@@ -418,6 +423,7 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     model.save(weights);
     ar.write("model", weights);
     ar.write("config", identity);
+    ar.write("residual_gain", torch::tensor(model.stack_gain(), torch::kFloat64));
     ar.write("optimizer_version", torch::tensor(adam.profile.version, torch::kLong));
     ar.write("peak_rate", torch::tensor(adam.profile.peak, torch::kFloat64));
     ar.write("weight_decay", torch::tensor(adam.profile.weightDecay, torch::kFloat64));
@@ -449,15 +455,45 @@ static void check_stream_protocol(Tensor config) {
     require(!(family >= 25 && family <= 31 && family % 2 == 1),
             "Zero-origin tile grid: use revision 18f4cc48c or train an image-anchored checkpoint");
 }
-static void load_model(InputArchive &archive, EditModel &model) {
+// A checkpoint records the training schedule. Inference may override its traversal count.
+static void check_model_config(Tensor stored, Tensor expected, bool training) {
+    require(stored.dim() == 1 && stored.numel() > 5, "Invalid checkpoint configuration");
+    check_stream_protocol(stored);
+    const auto family = stored[0].item<int64_t>() / 100;
+    const auto turns = stored[5].item<int64_t>();
+    require(turns > 0, "Invalid checkpoint middle-loop count");
+    const bool legacyRing = family == 2 || family == 35 || family == 39;
+    if (!training) {
+        expected = expected.clone();
+        expected[0] += (legacyRing && turns > 1 ? 200 : ring_version(turns))
+                       - ring_version(expected[5].item<int64_t>());
+        expected[5] = turns;
+    } else {
+        require(!legacyRing, "Multi-turn checkpoint with stored-depth residual scaling: resume at revision 76164d8b8");
+    }
+    require(stored.equal(expected), "Checkpoint geometry, architecture or training configuration mismatch");
+}
+static void load_model(InputArchive &archive, EditModel &model, Tensor stored, const Options &o, bool training) {
+    if (!training) {
+        if (!o.explicitMiddleLoops)
+            model.cfg.middleLoops = stored[5].item<int64_t>();
+        Tensor gamma;
+        if (archive.try_read("residual_gain", gamma))
+            model.inferenceGamma = gamma.item<double>();
+        else {
+            require(stored[0].item<int64_t>() < 4000, "Missing checkpoint residual gain");
+            model.inferenceGamma = 1 / std::sqrt(2. * model.cfg.depth); // Historical checkpoints used physical depth.
+        }
+        require(std::isfinite(*model.inferenceGamma) && *model.inferenceGamma > 0, "Invalid checkpoint residual gain");
+    }
     InputArchive weights;
     archive.read("model", weights);
     model.load(weights);
 }
-static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor identity,
+static void load(const Options &o, bool training, EditModel &model, Adam &adam, Tensor identity,
                  const std::vector<int64_t> &vocabulary) {
     InputArchive ar;
-    ar.load_from(path.string());
+    ar.load_from(o.checkpoint.string());
     Tensor cfg, alphabet, k;
     ar.read("config", cfg);
     ar.read("alphabet", alphabet);
@@ -468,9 +504,8 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     require(tag / 100 != 1 && tag / 100 != 3, "This checkpoint uses four-axis contextual tiles (revision aa377fce5)");
     require(cfg[5].item<int64_t>() == 1 || tag >= 200,
             "This checkpoint uses the historical additive replay");
-    check_stream_protocol(cfg);
-    require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
-            "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
+    check_model_config(cfg, identity, training);
+    require(alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)), "Checkpoint training alphabet mismatch");
     Tensor version;
     int profileId =
         ar.try_read("optimizer_version", version) ? version.item<int>() : pilotProfile.version;
@@ -487,7 +522,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
         require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
                 "Invalid checkpoint peak LR");
     }
-    load_model(ar, model);
+    load_model(ar, model, cfg, o, training);
     adam.k = k.item<int64_t>();
     Tensor epochSize;
     if (ar.try_read("epoch_size", epochSize))
@@ -500,7 +535,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
 static void prepare_checkpoint(const Options &o, bool training, EditModel &model, Adam &adam,
                                Tensor config, const std::vector<int64_t> &vocabulary) {
     if (o.resume || !training) {
-        load(o.checkpoint, model, adam, config, vocabulary);
+        load(o, training, model, adam, config, vocabulary);
         require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
         require(!o.weightDecay || *o.weightDecay == adam.profile.weightDecay, "--wd differs from checkpoint");
     } else {
@@ -700,7 +735,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     }
     std::string_view split = training ? "train" : validating ? "validation" : "hsf_4";
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count << " tile=" << o.cfg.tile
-              << " middle_loops=" << o.cfg.middleLoops << " split=" << split << " available=" << examples.size()
+              << " middle_loops=" << model.cfg.middleLoops << " split=" << split << " available=" << examples.size()
               << " parameters=" << model.parameter_count()
               << " precision=" << precision_name(o.cfg.precision) << " tile_encoder="
               << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "summary-rms" : "summary-raw"))
@@ -867,7 +902,8 @@ int main(int argc, char **argv) try {
     prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
-              << " depth=" << o.cfg.depth << " middle_loops=" << o.cfg.middleLoops << "\n";
+              << " depth=" << o.cfg.depth << " middle_loops=" << model.cfg.middleLoops
+              << " gamma=" << model.stack_gain() << "\n";
     if (mode == "train") {
         std::cout << "AdamW beta1=" << adam.profile.beta1 << " beta2=" << adam.profile.beta2
                   << " wd=" << adam.profile.weightDecay

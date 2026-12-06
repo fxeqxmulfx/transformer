@@ -2,6 +2,7 @@
 #include <torch/torch.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include "records.hpp"
 
 namespace centi {
@@ -110,6 +111,8 @@ struct KVCache {
 };
 struct EditModel : torch::nn::Module {
     Config cfg;
+    std::optional<double> inferenceGamma; // Fixed by the checkpoint, independently of the inference schedule.
+    double stack_gain() const;
     Tensor table, delta, numberTable, typeTable;
     Tensor replyIds; // Source and neutral reply markers on the device.
     std::vector<Tensor> layers;

@@ -6,9 +6,7 @@
 # Every RMSNorm uses eps = 1e-5, including Q/K and scores. AdamW uses 1e-8. The FFN intermediate width is FFN_INNER_DIM.
 # All ranges below use zero-based row numbers; slice stops are exclusive.
 
-gamma = 1 / sqrt(2 * BLOCK_COUNT)
-
-BLOCK(X[T, FFN_DIM], pos[T, 2], layer):
+BLOCK(X[T, FFN_DIM], pos[T, 2], layer, gamma):
     Q, K, V = [reshape(X @ W, [T, HEAD_COUNT, HEAD_DIM]) for W in (Wq[layer], Wk[layer], Wv[layer])]
     for each row t and head h:
         q, k = Q[t,h], K[t,h]                          # each [HEAD_DIM]
@@ -27,12 +25,17 @@ BLOCK(X[T, FFN_DIM], pos[T, 2], layer):
     return Y + gamma * RMSNorm(U @ Wdown[layer])       # [T, FFN_DIM]
 
 STACK(entries):
+    if training:
+        TOTAL_EXECUTIONS = 2 + MIDDLE_LOOP_COUNT * (BLOCK_COUNT - 2)
+        gamma = 1 / sqrt(2 * TOTAL_EXECUTIONS)        # saved with the checkpoint
+    else:
+        gamma = checkpoint.residual_gain              # inference may use a different MIDDLE_LOOP_COUNT
     X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 2]
-    X = BLOCK(X, pos, 0)
+    X = BLOCK(X, pos, 0, gamma)
     repeat MIDDLE_LOOP_COUNT times:                   # positive model setting, default 1
         for layer from 1 through BLOCK_COUNT-2:
-            X = BLOCK(X, pos, layer)                  # [T, FFN_DIM], same weights on each visit
-    return BLOCK(X, pos, BLOCK_COUNT-1)               # [T, FFN_DIM]
+            X = BLOCK(X, pos, layer, gamma)           # [T, FFN_DIM], same weights on each visit
+    return BLOCK(X, pos, BLOCK_COUNT-1, gamma)        # [T, FFN_DIM]
 
 # Two tied 16-row tables: E[high] = E_byte[0:16], E[low] = E_byte[16:32].
 digit(high, byte) = byte >> 4

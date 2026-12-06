@@ -48,17 +48,17 @@ example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
 
 /-- The native fixed-output objective uses the mean of the summed high and low losses per byte and one global
 closure CE per image. The instruction and output opener are supplied. -/
-noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
+noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let tables := streamTables a w
   let marker := fun k => embeddingRow w (reserved a k)
   let initial : CapriCenti.Stream.Context (shape a) := CapriCenti.Stream.seedImage (marker 266)
-  let (source, observed) := CapriCenti.Stream.run loops w tables initial ((streamTiles g pair.source cfg).map .tile)
-  let (closed, sourceEnd) := CapriCenti.Stream.globalTokenStep loops w tables.control source 3
+  let (source, observed) := CapriCenti.Stream.run stack w tables initial ((streamTiles g pair.source cfg).map .tile)
+  let (closed, sourceEnd) := CapriCenti.Stream.globalTokenStep stack w tables.control source 3
   let text := pair.instruction.foldl (fun ctx id => CapriCenti.Stream.pushGlobal ctx (embeddingRow w (textToken a id)))
     (CapriCenti.Stream.pushGlobal closed (marker 264))
   let opened := CapriCenti.Stream.pushGlobal (CapriCenti.Stream.pushGlobal text (marker 265)) (marker 266)
-  let (drawn, predicted) := CapriCenti.Stream.run loops w tables opened.openImage ((streamTiles g pair.target cfg).map .tile)
-  let targetEnd := (CapriCenti.Stream.globalTokenStep loops w tables.control drawn 3).2
+  let (drawn, predicted) := CapriCenti.Stream.run stack w tables opened.openImage ((streamTiles g pair.target cfg).map .tile)
+  let targetEnd := (CapriCenti.Stream.globalTokenStep stack w tables.control drawn 3).2
   (observed.sum + predicted.sum) / ((g.height : ℝ) * (g.width : ℝ) * 3) + sourceEnd + targetEnd
 
 end Transformer.CapriCenti.ImageEdit

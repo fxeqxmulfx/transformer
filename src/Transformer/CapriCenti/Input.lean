@@ -51,28 +51,28 @@ theorem bandPosition_ordinal (d : AxialExtent axes) (p : ND.Index d) (j : Band s
   norm_cast
 
 /-- Tied token logits at a raster row, using the original checkpoint weights. -/
-noncomputable def forward (loops : ℕ+) (w : Weights s) (input : ND.Input s axes)
+noncomputable def forward (stack : StackConfig) (w : Weights s) (input : ND.Input s axes)
     (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  let h := ringStack loops (CapriMilli.V1.blockAtWith (baseFrequency s) rowEps rowEps (bandPosition input.extent) w)
+  let h := ringStack stack.turns (CapriMilli.V1.blockAtWithGain (stack.gamma s) (baseFrequency s) rowEps rowEps (bandPosition input.extent) w)
     (fun i => CapriMilli.V1.embeddingRow w (input.tokens i))
   fun q => dot realOps (h t) (CapriMilli.V1.embeddingRow w q)
 
 /-- Coordinate-indexed entry point for the same logits on a dense token tensor. -/
-noncomputable def forwardTensor (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
+noncomputable def forwardTensor (stack : StackConfig) (w : Weights s) (d : AxialExtent axes)
     (cells : ND.Tensor d (Token s)) (p : ND.Index d) : Token s → ℝ :=
-  forward loops w (ND.Input.ofTensor d cells) (ND.ordinal d p)
+  forward stack w (ND.Input.ofTensor d cells) (ND.ordinal d p)
 
 /-- With axial YaRN, each band uses the training and inference extent of its axis. -/
-noncomputable def forwardYarn (loops : ℕ+) (w : Weights s) (training : AxialExtent axes)
+noncomputable def forwardYarn (stack : StackConfig) (w : Weights s) (training : AxialExtent axes)
     (input : ND.Input s axes) (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  forward loops (axialYarnWeights training input.extent (1 / 10) w) input t
+  forward stack (axialYarnWeights training input.extent (1 / 10) w) input t
 
 /-- Capri axial YaRN, Appendix D.2. The direct and inference readouts coincide
 when every input extent fits its training extent. -/
-theorem forwardYarn_of_le (loops : ℕ+) (w : Weights s) (training : AxialExtent axes)
+theorem forwardYarn_of_le (stack : StackConfig) (w : Weights s) (training : AxialExtent axes)
     (input : ND.Input s axes) (t : Fin (gridVolume input.extent : ℕ))
     (fits : ∀ a, (input.extent a : ℕ) ≤ (training a : ℕ)) :
-    forwardYarn loops w training input t = forward loops w input t := by
+    forwardYarn stack w training input t = forward stack w input t := by
   unfold forwardYarn
   rw [axialYarnWeights_of_le _ _ _ _ fits]
 
@@ -95,18 +95,18 @@ theorem forward_one_axis (w : Weights s) (input : ND.Input s 1)
     rw [axis, Fin.prod_univ_one]
     simp [Nat.mod_eq_of_lt hi]
   unfold forward
-  rw [coord, ringStack_one_eq_milli]
+  rw [coord, gamma_one, show (1 : StackConfig).turns = 1 from rfl, ringStack_one_eq_milli]
   rfl
 
 /-- Centi input specification, causal mask. For a fixed extent, subsequent
 cells cannot affect the logits at row t, on every turn of the middle-block ring. -/
-theorem forward_agree (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
+theorem forward_agree (stack : StackConfig) (w : Weights s) (d : AxialExtent axes)
     (x y : Fin (gridVolume d : ℕ) → Token s) (t : Fin (gridVolume d : ℕ))
     (samePrefix : ∀ i ≤ t, x i = y i) :
-    forward loops w (⟨d, x⟩ : ND.Input s axes) t =
-      forward loops w (⟨d, y⟩ : ND.Input s axes) t := by
+    forward stack w (⟨d, x⟩ : ND.Input s axes) t =
+      forward stack w (⟨d, y⟩ : ND.Input s axes) t := by
   let positions : Set (Fin (gridVolume d : ℕ)) := {i | i ≤ t}
-  let step := CapriMilli.V1.blockAtWith (baseFrequency s) rowEps rowEps (bandPosition d) w
+  let step := CapriMilli.V1.blockAtWithGain (stack.gamma s) (baseFrequency s) rowEps rowEps (bandPosition d) w
   have blockAgree (l : Layer s) (a b : Fin (gridVolume d : ℕ) → Row s ℝ)
       (agree : Set.EqOn a b positions) : Set.EqOn (step l a) (step l b) positions := by
     intro j hj
@@ -115,9 +115,9 @@ theorem forward_agree (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
       funext u
       apply agree
       exact le_trans (Nat.le_of_lt_succ u.isLt) (show j.val ≤ t.val from hj)
-    unfold step CapriMilli.V1.blockAtWith
+    unfold step CapriMilli.V1.blockAtWithGain
     rw [agree hj, visible]
-  have same := ringStack_eqOn loops step positions blockAgree
+  have same := ringStack_eqOn stack.turns step positions blockAgree
     (fun i => CapriMilli.V1.embeddingRow w (x i)) (fun i => CapriMilli.V1.embeddingRow w (y i))
     (fun i hi => congrArg (CapriMilli.V1.embeddingRow w) (samePrefix i hi))
   exact congrArg (fun row q => dot realOps row (CapriMilli.V1.embeddingRow w q)) (same (le_rfl : t ≤ t))

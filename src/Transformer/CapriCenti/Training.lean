@@ -35,10 +35,10 @@ theorem lastHiddenWith_differentiable (base : Band s → ℝ) {qkε scoreε : �
   have diff (ls : List (Layer s)) (state : Weights s → Fin (n + 1) → Row s ℝ)
       (hs : ∀ t c, Differentiable ℝ (fun w => state w t c)) :
       ∀ t c, Differentiable ℝ (fun w => ls.foldl
-        (fun x l => CapriMilli.V1.blockAtWith (document := ⟨n + 1, Nat.succ_pos n⟩) base qkε scoreε pos w l x) (state w) t c) := by
+        (fun x l => CapriMilli.V1.blockAtWithGain (document := ⟨n + 1, Nat.succ_pos n⟩) (StackConfig.gamma loops s) base qkε scoreε pos w l x) (state w) t c) := by
     induction ls generalizing state with
     | nil => exact hs
-    | cons l ls ih => exact ih _ (CapriMilli.V1.blockAtWith_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩) base hqk hscore pos l hs)
+    | cons l ls ih => exact ih _ (CapriMilli.V1.blockAtWith_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩) base hqk hscore pos l hs · · (StackConfig.gamma loops s))
   exact diff (ringSchedule s loops) start (fun i => hx i.val) (Fin.last n) j
 
 example (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint 2)
