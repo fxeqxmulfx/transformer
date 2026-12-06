@@ -32,11 +32,19 @@
   svg text { fill: var(--muted); font-size: 11px; }
   .tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.15); z-index: 2; font-variant-numeric: tabular-nums; }
   .error { color: var(--bad); }
+  .gpu { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+  .gpu .card { padding: 10px 12px; }
+  .big { font-size: 24px; font-variant-numeric: tabular-nums; }
+  .meter { height: 6px; background: var(--grid); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .meter > div { height: 100%; background: var(--held); }
+  .history { grid-column: 1 / -1; }
+  .history svg { height: 120px; }
 </style>
 </head>
 <body>
 <h1>Division mod 97: training runs</h1>
-<div class="muted">Data from each run's train.log, <span id="generated">not loaded yet</span>; the page refreshes every minute. Chance is 1 in 97 (1.03%, or ln 97 = 4.57 nats); the target is 99% held out.</div>
+<div class="muted">Live from each run's train.log and nvidia-smi: <span id="generated">not loaded yet</span>. Training logs gain a line every 100 updates. Chance is 1 in 97 (1.03%, or ln 97 = 4.57 nats); the target is 99% held out.</div>
+<div class="gpu" id="gpu"></div>
 <div class="bar">
   <select id="metric" aria-label="Metric">
     <option value="accuracy">Sampled accuracy (%)</option>
@@ -136,14 +144,67 @@ function chart(card, run, metric, yMax) {
   svg.addEventListener('pointerleave', () => { tip.hidden = true; });
 }
 
-function render() {
+function card(title, value, sub, share) {
+  const c = el('div', { class: 'card' });
+  c.append(el('div', { class: 'muted' }, title), el('div', { class: 'big' }, value), el('div', { class: 'muted' }, sub));
+  if (share !== undefined) {
+    const meter = el('div', { class: 'meter' }), fill = el('div');
+    fill.style.width = `${Math.max(0, Math.min(100, 100 * share))}%`;
+    meter.append(fill);
+    c.append(meter);
+  }
+  return c;
+}
+
+// Power over the history kept by division-site.sh, against the board's limit.
+function history(box, rows, limit) {
+  const width = Math.max(300, box.clientWidth - 24), height = 120, m = { t: 6, r: 10, b: 20, l: 40 };
+  const t0 = rows[0][0], t1 = Math.max(rows.at(-1)[0], t0 + 60);
+  const x = (t) => m.l + (t - t0) / (t1 - t0) * (width - m.l - m.r), y = (w) => height - m.b - w / limit * (height - m.t - m.b);
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': 'GPU power over time' });
+  for (const w of ticks(0, limit, 3)) {
+    svg.append(el('line', { x1: m.l, x2: width - m.r, y1: y(w), y2: y(w), stroke: 'var(--grid)' }));
+    svg.append(el('text', { x: m.l - 6, y: y(w) + 4, 'text-anchor': 'end' }, `${w} W`));
+  }
+  svg.append(el('line', { x1: m.l, x2: width - m.r, y1: y(limit), y2: y(limit), stroke: 'var(--bad)', 'stroke-dasharray': '4 3' }));
+  for (const t of [t0, (t0 + t1) / 2, t1])
+    svg.append(el('text', { x: x(t), y: height - 4, 'text-anchor': t === t0 ? 'start' : t === t1 ? 'end' : 'middle' },
+      new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+  svg.append(el('path', { d: rows.map((r, i) => `${i ? 'L' : 'M'}${x(r[0])},${y(Math.min(r[1], limit))}`).join(''), fill: 'none', stroke: 'var(--held)', 'stroke-width': 1.5 }));
+  box.append(svg);
+}
+
+function renderGpu() {
+  const box = document.getElementById('gpu');
+  const g = data.gpu;
+  if (!g) {
+    box.replaceChildren(el('div', { class: 'error' }, 'nvidia-smi gave no reading'));
+    return;
+  }
+  const rows = data.history || [];
+  const recent = rows.filter((r) => r[0] >= rows.at(-1)[0] - 600);
+  const mean = recent.reduce((s, r) => s + r[1], 0) / Math.max(1, recent.length);
+  const h = el('div', { class: 'card history' });
+  h.append(el('div', { class: 'muted' }, `Power, last ${duration(rows.length > 1 ? rows.at(-1)[0] - rows[0][0] : 0)}`));
+  box.replaceChildren(
+    card('Power', `${fmt(g.power, 0)} W`, `of ${fmt(g.limit, 0)} W · ${fmt(mean, 0)} W over 10 min`, g.power / g.limit),
+    card('Utilization', `${g.util}%`, 'busy time, last sample', g.util / 100),
+    card('Memory', `${fmt(g.memory / 1024, 1)} GiB`, `of ${fmt(g.total / 1024, 1)} GiB`, g.memory / g.total),
+    card('Temperature', `${fmt(g.temperature, 0)} °C`, `${(data.processes || []).filter((p) => p.run !== 'other').length} training processes`),
+    h);
+  if (rows.length > 1) history(h, rows, g.limit);
+}
+
+// Charts redraw only when a log, the selection or the width changed, so that a tooltip survives
+// the refresh.
+let drawn = '';
+function render(force) {
   if (!data) return;
   const metric = document.getElementById('metric').value, which = document.getElementById('which').value;
-  document.getElementById('generated').textContent = `generated ${new Date(data.generated).toLocaleString()}`;
   const runs = data.runs.filter((r) => which === 'all' || r.running).sort((a, b) => (b.running - a.running) || a.name.localeCompare(b.name));
   const table = document.getElementById('status');
   const head = el('tr');
-  for (const h of ['run', 'reply', 'lr', 'wd', 'epoch', 'eq/s', 'left', 'held-out', 'train', 'final (4,656)']) head.append(el('th', {}, h));
+  for (const h of ['run', 'reply', 'lr', 'wd', 'epoch', 'eq/s', 'left', 'GPU MiB', 'held-out', 'train', 'final (4,656)']) head.append(el('th', {}, h));
   table.replaceChildren(head);
   for (const r of runs) {
     const last = (split) => r.monitors.filter((m) => m.split === split).at(-1);
@@ -154,39 +215,52 @@ function render() {
     if (r.running) name.append(el('span', { class: 'live' }, ' ●'));
     tr.append(name, el('td', {}, r.reply.replace('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
       el('td', {}, `${fmt(r.epoch, 1)} / ${r.epochs}`), el('td', {}, fmt(r.examples_per_s, 0)), el('td', {}, left),
+      el('td', {}, (data.processes || []).filter((p) => p.run === r.name).map((p) => p.memory).join(' + ') || ''),
       el('td', {}, h ? `${h.correct}/${h.examples}` : '—'), el('td', {}, t ? `${t.correct}/${t.examples}` : '—'),
       el('td', {}, r.final ? `${r.final.correct} (${fmt(100 * r.final.correct / r.final.examples)}%)` : '—'));
     table.append(tr);
   }
+  const grid = document.getElementById('charts');
+  const signature = JSON.stringify([metric, which, grid.clientWidth, runs.map((r) => [r.name, r.running, r.steps.length, r.monitors.length])]);
+  if (!force && signature === drawn) return;
+  drawn = signature;
   const values = runs.flatMap((r) => series(r, metric).flatMap((s) => s.points.map((p) => p.y))).filter(Number.isFinite);
   const yMax = metric === 'accuracy' ? Math.max(5, ...values) * 1.1
     : metric === 'monitor' ? Math.max(Math.log(97), ...values) * 1.08
     : Math.min(Math.max(Math.log(97) * 1.5, ...values), 12);
-  const grid = document.getElementById('charts');
   grid.replaceChildren();
   const cards = runs.map((r) => {
-    const card = el('div', { class: 'card' });
-    card.append(el('h3', {}, r.name), el('p', { class: 'muted' }, `${r.reply.replace('_', '-')} · lr ${r.lr} · wd ${r.wd} · micro ${r.micro} · ${r.running ? 'running' : 'stopped'}`));
-    grid.append(card);
-    return [card, r];
+    const c = el('div', { class: 'card' });
+    c.append(el('h3', {}, r.name), el('p', { class: 'muted' }, `${r.reply.replace('_', '-')} · lr ${r.lr} · wd ${r.wd} · micro ${r.micro} · ${r.running ? 'running' : 'stopped'}`));
+    grid.append(c);
+    return [c, r];
   });
-  for (const [card, r] of cards) chart(card, r, metric, yMax);
+  for (const [c, r] of cards) chart(c, r, metric, yMax);
+}
+
+function age() {
+  if (!data) return;
+  const s = Math.max(0, Math.round((Date.now() - new Date(data.generated)) / 1000));
+  document.getElementById('generated').textContent = `updated ${s < 90 ? `${s} s` : duration(s)} ago`;
 }
 
 async function load() {
   try {
     const response = await fetch(`data.json?${Date.now()}`, { cache: 'no-store' });
     data = await response.json();
-    render();
+    renderGpu();
+    render(false);
+    age();
   } catch (e) {
     document.getElementById('generated').replaceChildren(el('span', { class: 'error' }, `could not load data.json (${e.message})`));
   }
 }
-document.getElementById('metric').addEventListener('change', render);
-document.getElementById('which').addEventListener('change', render);
-window.addEventListener('resize', () => { clearTimeout(window.resizeTimer); window.resizeTimer = setTimeout(render, 150); });
+document.getElementById('metric').addEventListener('change', () => render(true));
+document.getElementById('which').addEventListener('change', () => render(true));
+window.addEventListener('resize', () => { clearTimeout(window.resizeTimer); window.resizeTimer = setTimeout(() => { if (data) { renderGpu(); render(true); } }, 150); });
 load();
-setInterval(load, 60000);
+setInterval(load, 10000);
+setInterval(age, 1000);
 </script>
 </body>
 </html>

@@ -1,20 +1,53 @@
 #!/usr/bin/env bash
 # Usage: division-site.sh data   write runs/division97-typed-search/site/data.json once
 #        division-site.sh serve [PORT]   serve the site on 127.0.0.1:PORT (default 8097),
-#                                        refreshing data.json every minute
-# The site plots every division run under runs/division97-typed-search from its train.log:
-# progress, the sampled monitors (heldout, trainsample) and the answer loss of each logged
-# training batch. data.json is generated; division-site/index.html is the page.
+#                                        refreshing data.json every REFRESH seconds (10)
+# The site monitors the GPU (power, utilization, memory per run) and plots every division run
+# under runs/division97-typed-search from its train.log: progress, the sampled monitors
+# (heldout, trainsample) and the answer loss of each logged training batch. data.json is
+# generated; division-site/index.html is the page.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 root=runs/division97-typed-search
 site=$root/site
 
+# The GPU now, the training processes on it, and the last two hours of power, utilization and
+# memory (one sample per refresh, kept in gpu-history.csv), as JSON fields.
+gpu() {
+    local line power limit util mem total temp
+    line=$(nvidia-smi --query-gpu=power.draw,power.limit,utilization.gpu,memory.used,memory.total,temperature.gpu \
+        --format=csv,noheader,nounits 2>/dev/null | head -n 1) || true
+    if [[ -z $line ]]; then
+        printf '"gpu":null,"processes":[],"history":[],'
+        return
+    fi
+    IFS=', ' read -r power limit util mem total temp <<<"$line"
+    printf '%s,%s,%s,%s\n' "$(date +%s)" "$power" "$util" "$mem" >>"$site/gpu-history.csv"
+    tail -n 720 "$site/gpu-history.csv" >"$site/gpu-history.tmp" && mv "$site/gpu-history.tmp" "$site/gpu-history.csv"
+    printf '"gpu":{"power":%s,"limit":%s,"util":%s,"memory":%s,"total":%s,"temperature":%s},' \
+        "$power" "$limit" "$util" "$mem" "$total" "$temp"
+    printf '"processes":['
+    local first=1 pid used checkpoint
+    while IFS=', ' read -r pid used; do
+        [[ -n $pid ]] || continue
+        # A trainer names its run by --checkpoint RUN/model.pt.
+        checkpoint=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | awk 'take { print; exit } $0 == "--checkpoint" { take = 1 }') || true
+        ((first)) || printf ','
+        first=0
+        printf '{"pid":%s,"memory":%s,"run":"%s"}' "$pid" "$used" "$(basename -- "$(dirname -- "${checkpoint:-other/x}")")"
+    done < <(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>/dev/null || true)
+    printf '],"history":['
+    awk -F, '{ printf "%s[%s,%s,%s,%s]", (NR > 1 ? "," : ""), $1, $2, $3, $4 }' "$site/gpu-history.csv"
+    printf '],'
+}
+
 data() {
     mkdir -p "$site"
     local tmp=$site/data.json.tmp
     {
-        printf '{"generated":"%s","runs":[' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf '{"generated":"%s",' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        gpu
+        printf '"runs":['
         local first=1
         for log in "$root"/*/train.log; do
             [[ -f $log ]] || continue
@@ -84,7 +117,7 @@ serve)
     port=${2:-8097}
     data
     cp division-site/index.html "$site/index.html"
-    (while sleep 60; do data || true; done) &
+    (while sleep "${REFRESH:-10}"; do data || true; done) &
     refresher=$!
     trap 'kill $refresher 2>/dev/null' EXIT
     echo "Serving http://127.0.0.1:$port/ from $site"
