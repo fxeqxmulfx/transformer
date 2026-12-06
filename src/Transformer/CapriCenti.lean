@@ -16,7 +16,8 @@ public import Transformer.CapriCenti.Training
 
 Ring composes the first block, a positive number of turns through the shared middle blocks,
 and the last block. Each visit reads the preceding residual matrix. Stream formalizes
-the typed causal sequence used for contextual tiles.
+the typed causal sequence with a 1D ordinal for every global row, 2D pixel offsets
+anchored at the next global index and a shared RMSNorm epsilon of 10⁻⁵.
 DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,
 regional planner, mixed-reply grammar and their proofs remain available for

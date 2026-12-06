@@ -44,20 +44,20 @@ def digitTile (im : Image) (k : Fin 256) : Stream.Tile :=
   let cell (j : Fin 64) : Stream.Cell :=
     let y : Fin 128 := ⟨k.val / 16 * 8 + j.val / 8, by have := k.isLt; have := j.isLt; omega⟩
     let x : Fin 128 := ⟨k.val % 16 * 8 + j.val % 8, by omega⟩
-    (#v[0, (j.val / 8 : ℕ), (j.val % 8 : ℕ), 0], im y x)
-  ⟨#v[0, (k.val / 16 : ℕ), (k.val % 16 : ℕ), 0], cell 0, List.ofFn fun j : Fin 63 => cell j.succ⟩
+    (#v[(j.val / 8 : ℕ), (j.val % 8 : ℕ)], im y x)
+  ⟨cell 0, List.ofFn fun j : Fin 63 => cell j.succ⟩
 
 noncomputable def readImage (w : Weights shape) (im : Image) (loops : ℕ+ := 1) :
     Stream.Context shape × List ℝ :=
-  let initial : Stream.Context shape := ⟨[], (ImageEdit.promptPoint 0, embeddingRow w 266)⟩
+  let initial : Stream.Context shape := ⟨[], (Stream.globalPoint 0, embeddingRow w 266)⟩
   Stream.run loops w (tables w) initial (List.ofFn fun k : Fin 256 => .tile (digitTile im k))
 
 /-- Source byte losses and the five-way image closure. The fixed digit task
 supplies TEXT as its next input. That row predicts the single digit. -/
 noncomputable def hidden (w : Weights shape) (im : Image) (loops : ℕ+ := 1) : Row shape ℝ :=
   let image := (readImage w im loops).1
-  let closed := Stream.push image (ImageEdit.promptPoint 1, embeddingRow w 267)
-  Stream.hidden loops w (Stream.push closed (ImageEdit.promptPoint 2, embeddingRow w 264))
+  let closed := Stream.pushGlobal image (embeddingRow w 267)
+  Stream.hidden loops w (Stream.pushGlobal closed (embeddingRow w 264))
 
 /-- SD19 native digit readout. Each digit competes through its tied row against the raw TEXT state. -/
 noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) : ℝ :=
@@ -69,7 +69,7 @@ noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (loops 
 /-- Native digit objective: mean source byte CE plus one closure CE and one digit CE. -/
 noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) : ℝ :=
   let (g, bytes) := readImage w im loops
-  let close := Stream.tokenStep loops w (tables w).control g (ImageEdit.promptPoint 1) 3
+  let close := Stream.globalTokenStep loops w (tables w).control g 3
   bytes.sum / 16384 + close.2 + loss w im d loops
 
 /-- Capri-Centi WIP, SD19 readout. All ten digit logits vanish at the zero

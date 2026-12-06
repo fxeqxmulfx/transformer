@@ -24,20 +24,34 @@ open Landscape.Neural (crossEntropy sum_exp_pos)
 
 variable {s : Shape} {axes : ℕ+}
 
-private theorem hidden_diff (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint axes)
+/-- Typed stream and isolated encoder. A ring preserves differentiability at any positive attention epsilons. -/
+theorem lastHiddenWith_differentiable {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε)
+    (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint axes)
     (input : Weights s → ℕ → Row s ℝ)
     (hx : ∀ i j, Differentiable ℝ (fun w => input w i j)) (j : Channel s) :
-    Differentiable ℝ (fun w => lastHidden loops w n point (input w) j) := by
+    Differentiable ℝ (fun w => lastHiddenWith qkε scoreε loops w n point (input w) j) := by
   let pos (i : Fin (n + 1)) (k : Band s) : ℝ := (point i.val).get (axialBandAxis axes k)
   let start := fun (w : Weights s) (i : Fin (n + 1)) => input w i.val
   have diff (ls : List (Layer s)) (state : Weights s → Fin (n + 1) → Row s ℝ)
       (hs : ∀ t c, Differentiable ℝ (fun w => state w t c)) :
       ∀ t c, Differentiable ℝ (fun w => ls.foldl
-        (fun x l => CapriMilli.V1.blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) pos w l x) (state w) t c) := by
+        (fun x l => CapriMilli.V1.blockAtWith (document := ⟨n + 1, Nat.succ_pos n⟩) qkε scoreε pos w l x) (state w) t c) := by
     induction ls generalizing state with
     | nil => exact hs
-    | cons l ls ih => exact ih _ (blockAt_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩) pos l hs)
+    | cons l ls ih => exact ih _ (CapriMilli.V1.blockAtWith_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩) hqk hscore pos l hs)
   exact diff (ringSchedule s loops) start (fun i => hx i.val) (Fin.last n) j
+
+example (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint axes)
+    (input : Weights s → ℕ → Row s ℝ)
+    (hx : ∀ i j, Differentiable ℝ (fun w => input w i j)) (j : Channel s) :
+    Differentiable ℝ (fun w => lastHiddenWith rowEps rowEps loops w n point (input w) j) :=
+  lastHiddenWith_differentiable (by norm_num [rowEps]) (by norm_num [rowEps]) _ _ _ _ hx j
+
+private theorem hidden_diff (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint axes)
+    (input : Weights s → ℕ → Row s ℝ)
+    (hx : ∀ i j, Differentiable ℝ (fun w => input w i j)) (j : Channel s) :
+    Differentiable ℝ (fun w => lastHidden loops w n point (input w) j) :=
+  lastHiddenWith_differentiable (by norm_num [qkEps]) (by norm_num) _ _ _ _ hx j
 
 theorem encodeBlock_differentiable (loops : ℕ+) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (data : ND.Tensor block (Token s)) (j : Channel s) :
@@ -145,7 +159,7 @@ example (peak : ℝ) : optimizerRate peak 1000 1 = peak * (1 / 10) ∧ optimizer
 
 /-- Field Notes “Capri-Centi WIP”, optimizer step. Centi uses the shared AdamW
 transition with β₂ = 0.98, weight decay 0.1 outside the frequency group
-and its own one-based WSD rate. The default peak reproduces the pilot CLI convention. -/
+and ε = 10⁻⁸ after the bias-corrected square root, with its own one-based WSD rate. The default peak reproduces the pilot CLI convention. -/
 noncomputable def trainWith {E : Type} (w : Weights s) (budget : ℕ+) (batches : List (List E))
     (batchGradient : Weights s → List E → Weights s) (peak : ℝ := 1 / 1000) :
     Option (TrainState s) :=

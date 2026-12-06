@@ -26,13 +26,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T21:22:17Z",
+  updatedAt: "2026-12-06T21:35:31Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -44,6 +44,7 @@ export const capriCenti: Article = {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
         "Take a two-byte tile after a question. The last question or image-marker row predicts the first byte. With that byte in view, the model predicts the second. The row at the second byte has now seen both. Normalize it and keep it beside the question. What does the next tile see? The whole question and that new row.",
+        "Suppose the prefix has 100 rows. Every band of row 99 uses position 99. The first pixel of the tile uses (100, 100), one step farther on both axes. What does its right neighbor see? Its position is (100, 101). Even frequency bands still read 100, and odd bands read 101. Red, green and blue share that position and occupy successive causal rows. The completed tile takes global index 100. If another tile follows, it starts at (101, 101).",
         "A 128 × 128 digit contributes 256 such rows. IMAGE, the tiles, END_IMAGE and TEXT make 259 global positions before the digit. In a drawing, sampling replaces the known bytes one by one; the image-closing control is scored after the last tile. The listing also preserves the exact earlier model used for the measured HSF 4 trace.",
       ],
       centiFigure: "architecture",
@@ -185,8 +186,8 @@ export const capriCenti: Article = {
           ["Residual width and heads", "d = 512. Eight heads of 64 channels, with 32 split-half rotary bands per head."],
           ["Stack depth", "L = 16 stored blocks. With P turns, blocks 0 and 15 run once and blocks 1 through 14 run P times: 2 + 14P evaluations."],
           ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. The attention and feed-forward residuals each use γ = 1/√(2L) ≈ 0.176777."],
-          ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Band j uses axis j mod rank. SSMax uses a learned scalar per stored layer and head."],
-          ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). One positive height and width apply to every image throughout training and generation with a checkpoint."],
+          ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Within a tile, even bands use y and odd bands use x. SSMax uses a learned scalar per stored layer and head."],
+          ["Rank and geometry", "The core accepts positive ND extents. The typed RGB stream uses the ordinal for every global entry and (N + y, N + x) for bytes of a tile opened after N entries. An 8 × 8 RGB tile holds 192 successive bytes. The historical editor used (frame, y, x, channel). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
           ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
           ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],
@@ -228,7 +229,7 @@ export const capriCenti: Article = {
         "In the pseudocode X is a sequence of row vectors. RMS(Z, ε) divides each row by √(mean(Z²) + ε). Linear denotes a learned projection.",
       ],
       closingParagraphs: [
-        "Centi uses the attention normalization sites of Milli v1, mask 12290 from Part 2. Bit 4096 gives Q and K their joint divisor, bit 8192 normalizes the visible score row before SSMax, and bit 2 normalizes the output projection before the residual gain. Milli v1 takes raw dot products into the score RMS with ε = 10⁻⁸. The earlier Part 2 sweep divided the dot products by the square root of the head width first. The ND input supplies a position per rotary band.",
+        "Centi uses the attention normalization sites of Milli v1, mask 12290 from Part 2. Bit 4096 gives Q and K their joint divisor, bit 8192 normalizes the visible score row before SSMax, and bit 2 normalizes the output projection before the residual gain. Centi takes raw dot products into the score RMS with ε = 10⁻⁵. The Milli v1 reference used ε = 10⁻⁸ there. The earlier Part 2 sweep divided the dot products by the square root of the head width first. Global positions use the same ordinal for every band.",
       ],
       sources: [{ label: "Part 2, attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" }, { label: "Shared Milli v1 block and row readout", href: block }],
     },
@@ -296,9 +297,9 @@ export const capriCenti: Article = {
         caption: "Numerical and optimizer hyperparameters",
         headings: ["Site", "Value", "Where it enters"],
         rows: [
-          ["Embedding, tile summary, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). Each classifier reads its raw final hidden row."],
-          ["Q/K within a head", "εqk = 2⁻²³ ≈ 1.19209 × 10⁻⁷", "One divisor from the 128 squared Q and K components."],
-          ["Raw visible score row", "εscore = 10⁻⁸", "RMS denominator before s × ln(n + e)."],
+          ["Embedding, tile summary, attention write, activated Up, Down", "εrms = 10⁻⁵", "√(row mean square + εrms). Each classifier reads its raw final hidden row."],
+          ["Q/K within a head", "εrms = 10⁻⁵", "One divisor from the 128 squared Q and K components."],
+          ["Raw visible score row", "εrms = 10⁻⁵", "RMS denominator before s × ln(n + e)."],
           ["AdamW", "β₁ = 0.9, β₂ = 0.98, εadam = 10⁻⁸", "Bias-corrected denominator √v̂ + εadam."],
           ["Decoupled decay and clipping", "λ = 0.1 for the tied table, projection matrices and SSMax head gains. λδ = 0 for LeRoPE offsets.", "Clip the L2 norm of the 32 shared frequency gradients to 1 after accumulation."],
           ["WSD schedule", "Peak η is a run parameter (--lr). The best value remains open. B counts optimizer updates.", "Linear warmup for 1% of B (at least one update), hold at peak through B − floor(B/10), then cosine decay over the final 10%. Phase lengths round down."],

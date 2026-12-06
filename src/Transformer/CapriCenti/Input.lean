@@ -53,7 +53,7 @@ theorem bandPosition_ordinal (d : AxialExtent axes) (p : ND.Index d) (j : Band s
 /-- Tied token logits at a raster row, using the original checkpoint weights. -/
 noncomputable def forward (loops : ℕ+) (w : Weights s) (input : ND.Input s axes)
     (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  let h := ringStack loops (CapriMilli.V1.blockAt (bandPosition input.extent) w)
+  let h := ringStack loops (CapriMilli.V1.blockAtWith rowEps rowEps (bandPosition input.extent) w)
     (fun i => CapriMilli.V1.embeddingRow w (input.tokens i))
   fun q => dot realOps (h t) (CapriMilli.V1.embeddingRow w q)
 
@@ -77,10 +77,10 @@ theorem forwardYarn_of_le (loops : ℕ+) (w : Weights s) (training : AxialExtent
   rw [axialYarnWeights_of_le _ _ _ _ fits]
 
 /-- Centi input specification, rank one. All bands rotate by the sequence
-position, so every logit equals the Milli v1 logit when the ring makes one turn. -/
+position. One turn with the uniform Centi epsilon agrees with the one-axis reference at that epsilon. -/
 theorem forward_one_axis (w : Weights s) (input : ND.Input s 1)
     (t : Fin (gridVolume input.extent : ℕ)) :
-    forward 1 w input t = CapriMilli.V1.forward 1 w input.tokens t := by
+    forward 1 w input t = CapriMilli.V1.forwardAtWith rowEps rowEps (fun i _ => i.val) 1 w input.tokens t := by
   have coord : bandPosition (s := s) input.extent = fun i _ => (i.val : ℝ) := by
     funext i j
     have hi : i.val < (input.extent 0 : ℕ) := by
@@ -106,7 +106,7 @@ theorem forward_agree (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
     forward loops w (⟨d, x⟩ : ND.Input s axes) t =
       forward loops w (⟨d, y⟩ : ND.Input s axes) t := by
   let positions : Set (Fin (gridVolume d : ℕ)) := {i | i ≤ t}
-  let step := CapriMilli.V1.blockAt (bandPosition d) w
+  let step := CapriMilli.V1.blockAtWith rowEps rowEps (bandPosition d) w
   have blockAgree (l : Layer s) (a b : Fin (gridVolume d : ℕ) → Row s ℝ)
       (agree : Set.EqOn a b positions) : Set.EqOn (step l a) (step l b) positions := by
     intro j hj
@@ -115,7 +115,7 @@ theorem forward_agree (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
       funext u
       apply agree
       exact le_trans (Nat.le_of_lt_succ u.isLt) (show j.val ≤ t.val from hj)
-    unfold step CapriMilli.V1.blockAt
+    unfold step CapriMilli.V1.blockAtWith
     rw [agree hj, visible]
   have same := ringStack_eqOn loops step positions blockAgree
     (fun i => CapriMilli.V1.embeddingRow w (x i)) (fun i => CapriMilli.V1.embeddingRow w (y i))

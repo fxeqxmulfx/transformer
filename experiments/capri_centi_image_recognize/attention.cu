@@ -3,11 +3,11 @@
 // Input qkv is [sequences, n, 3, heads, dh] (the row-major output of x times [Wq|Wk|Wv]),
 // theta is [n, dh / 2] (rotary angles shared by all sequences), gain is [heads].
 // For each sequence, head and row i, with lo/hi the two halves of a head:
-//   inv_i  = rsqrt((|q_i|^2 + |k_i|^2) / (2 dh) + 2^-23)
+//   inv_i  = rsqrt((|q_i|^2 + |k_i|^2) / (2 dh) + eps.qk)
 //   q~_i   = R(theta_i) inv_i q_i,  k~_i = R(theta_i) inv_i k_i,
 //            R rotates each pair (lo_b, hi_b) by theta_ib
 //   raw_ij = q~_i . k~_j                         (j <= i)
-//   r_i    = rsqrt(sum_{j<=i} raw_ij^2 / (i + 1) + 1e-8)
+//   r_i    = rsqrt(sum_{j<=i} raw_ij^2 / (i + 1) + eps.scores)
 //   s_ij   = raw_ij r_i gain log(i + e)
 //   o_i    = sum_j softmax_j(s_ij) v_j
 // One block handles one (sequence, head). Lanes of a warp share the keys of a row (or the
@@ -16,6 +16,7 @@
 // pass (dk~ and dv), recomputing the scores, then goes back through the rotation and the
 // shared QK scale. It writes dqkv in the layout of qkv, a theta partial per block and a
 // gain partial per block; the caller sums the partials.
+#include "norm_eps.hpp"
 #include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
@@ -71,6 +72,7 @@ template <int D, typename Put> __device__ void reduce_store(float (&v)[D], Put p
     }
 }
 struct Shape {
+    centi::AttentionEpsilon eps;
     int n, heads, d, first; // queries are rows first..n-1; keys and values are all rows
     __device__ size_t qkv(int s, int i, int part, int h, int dh) const {
         return ((size_t(s) * n + i) * 3 + part) * d + h * dh;
@@ -88,7 +90,7 @@ __device__ void prepare(const float *qkv, const float *theta, const Shape &sh, i
         float sq = 0;
         for (int e = lane; e < D; e += 32)
             sq += q[e] * q[e] + k[e] * k[e];
-        const float inv = rsqrtf(warp_sum(sq) / float(2 * D) + 1.f / 8388608.f);
+        const float inv = rsqrtf(warp_sum(sq) / float(2 * D) + sh.eps.qk);
         for (int b = lane; b < B; b += 32) {
             float sn, cs;
             sincosf(theta[i * B + b], &sn, &cs);
@@ -123,7 +125,7 @@ template <int P> struct Row {
     float a, m, scale, r, c;
 };
 // Scores and probabilities of row i; lane holds keys j = lane + 32 t.
-template <int P, int D> __device__ Row<P> scores(const float (&q)[D], const float *ks, int i, float gain) {
+template <int P, int D> __device__ Row<P> scores(const float (&q)[D], const float *ks, int i, float gain, float scoreEps) {
     constexpr int S = D + 1;
     Row<P> row;
     const int lane = threadIdx.x & 31;
@@ -136,7 +138,7 @@ template <int P, int D> __device__ Row<P> scores(const float (&q)[D], const floa
         row.raw[t] = acc;
         sq = fmaf(acc, acc, sq);
     }
-    row.r = rsqrtf(warp_sum(sq) / float(i + 1) + 1e-8f);
+    row.r = rsqrtf(warp_sum(sq) / float(i + 1) + scoreEps);
     row.c = gain * logf(float(i) + E);
     row.a = row.r * row.c;
     float m = -INFINITY;
@@ -173,7 +175,7 @@ __global__ void __launch_bounds__(32 * W) forward_kernel(const float *qkv, const
     for (int i = sh.first + warp; i < sh.n; i += W) {
         float q[D];
         load_row<D>(q, qs + i * S);
-        Row<P> row = scores<P, D>(q, ks, i, g);
+        Row<P> row = scores<P, D>(q, ks, i, g, sh.eps.scores);
         float acc[D] = {};
 #pragma unroll
         for (int t = 0; t < P; ++t) {
@@ -219,7 +221,7 @@ __global__ void __launch_bounds__(32 * W)
         float q[D], go[D];
         load_row<D>(q, qs + i * S);
         load_row<D>(go, dos + i * S);
-        Row<P> row = scores<P, D>(q, ks, i, g);
+        Row<P> row = scores<P, D>(q, ks, i, g, sh.eps.scores);
         float ds[P], pd = 0;
 #pragma unroll
         for (int t = 0; t < P; ++t) {
@@ -411,7 +413,7 @@ __device__ float rotate_row(const float *qkv, const float *theta, const Shape &s
 #pragma unroll
     for (int e = 0; e < D; ++e)
         sq = fmaf(q[e], q[e], fmaf(k[e], k[e], sq));
-    const float inv = rsqrtf(sq / float(2 * D) + 1.f / 8388608.f);
+    const float inv = rsqrtf(sq / float(2 * D) + sh.eps.qk);
 #pragma unroll
     for (int b = 0; b < B; ++b) {
         float sn, cs;
@@ -427,7 +429,7 @@ __device__ float rotate_row(const float *qkv, const float *theta, const Shape &s
 // Scale a_i = r_i gain log(i + e) and max m_i of the scores of row i (pass one).
 template <int D>
 __device__ void row_scale(const float (&q)[D], const float *ks, int i, float gain, float &r, float &c,
-                          float &a, float &m) {
+                          float &a, float &m, float scoreEps) {
     float sq = 0, hi = -INFINITY, lo = INFINITY;
     for (int j = 0; j <= i; ++j) {
         const float raw = dot4<D>(q, ks + j * D);
@@ -435,7 +437,7 @@ __device__ void row_scale(const float (&q)[D], const float *ks, int i, float gai
         hi = fmaxf(hi, raw);
         lo = fminf(lo, raw);
     }
-    r = rsqrtf(sq / float(i + 1) + 1e-8f);
+    r = rsqrtf(sq / float(i + 1) + scoreEps);
     c = gain * logf(float(i) + E);
     a = r * c;
     m = a >= 0 ? a * hi : a * lo; // max_j raw_ij a, exactly: rounding is monotonic
@@ -456,7 +458,7 @@ __global__ void row_forward_kernel(const float *qkv, const float *theta, const f
     if (i < sh.first || i >= sh.n)
         return;
     float r, c, a, m;
-    row_scale<D>(q, ks, i, gain[h], r, c, a, m);
+    row_scale<D>(q, ks, i, gain[h], r, c, a, m, sh.eps.scores);
     float l = 0, acc[D] = {};
     for (int j = 0; j <= i; ++j) {
         const float e = __expf(dot4<D>(q, ks + j * D) * a - m);
@@ -501,7 +503,7 @@ __global__ void row_backward_kernel(const float *qkv, const float *theta, const 
         load4<D>(q, qs + i * D);
         load4<D>(go, dos + i * D);
         float r, c, a, m;
-        row_scale<D>(q, ks, i, gain[h], r, c, a, m);
+        row_scale<D>(q, ks, i, gain[h], r, c, a, m, sh.eps.scores);
         float l = 0, edp = 0, edpraw = 0, eraw = 0;
         for (int j = 0; j <= i; ++j) {
             const float raw = dot4<D>(q, ks + j * D), dp = dot4<D>(go, vs + j * D);
@@ -624,7 +626,7 @@ __global__ void row_backward_rows_kernel(const float *qkv, const float *theta, c
         float go[D];
         load4<D>(go, dout + (size_t(s) * (n - sh.first) + i - sh.first) * sh.d + h * D);
         float r, c, a, m;
-        row_scale<D>(q, ks, i, gain[h], r, c, a, m);
+        row_scale<D>(q, ks, i, gain[h], r, c, a, m, sh.eps.scores);
         float l = 0, edp = 0, edpraw = 0, eraw = 0;
         for (int j = 0; j <= i; ++j) {
             const float raw = dot4<D>(q, ks + j * D), dp = dot4<D>(go, vs + j * D);
@@ -842,12 +844,13 @@ template <typename F> void dispatch(int n, int dh, F f) {
 // base + i main rows, so it reads main keys 0 .. base + i - 1 and its own key, and its score
 // scale uses the row index base + i, as in one causal sequence. Main rows are keys only.
 struct Branch {
+    centi::AttentionEpsilon eps;
     int n, m, heads, d, base; // main key rows, branch rows, heads, model width, first prefix
     __device__ Shape main() const {
-        return {n, heads, d, 0};
+        return {eps, n, heads, d, 0};
     }
     __device__ Shape rows() const {
-        return {m, heads, d, 0};
+        return {eps, m, heads, d, 0};
     }
 };
 template <int D> __device__ float dot_regs(const float (&x)[D], const float (&y)[D]) {
@@ -861,7 +864,7 @@ template <int D> __device__ float dot_regs(const float (&x)[D], const float (&y)
 // and itself.
 template <int D>
 __device__ void branch_scale(const float (&q)[D], const float (&k)[D], const float *ks, int L, float gain,
-                             float &r, float &c, float &a, float &m) {
+                             float &r, float &c, float &a, float &m, float scoreEps) {
     float sq = 0, hi = -INFINITY, lo = INFINITY;
     for (int j = 0; j <= L; ++j) {
         const float raw = j < L ? dot4<D>(q, ks + j * D) : dot_regs<D>(q, k);
@@ -869,7 +872,7 @@ __device__ void branch_scale(const float (&q)[D], const float (&k)[D], const flo
         hi = fmaxf(hi, raw);
         lo = fminf(lo, raw);
     }
-    r = rsqrtf(sq / float(L + 1) + 1e-8f);
+    r = rsqrtf(sq / float(L + 1) + scoreEps);
     c = gain * logf(float(L) + E);
     a = r * c;
     m = a >= 0 ? a * hi : a * lo;
@@ -925,7 +928,7 @@ __global__ void branch_forward_kernel(const float *mqkv, const float *mtheta, co
         rotate_row<D>(bqkv, btheta, sh.rows(), s, i, h, q, k, v);
         const int L = sh.base + i;
         float r, c, a, m;
-        branch_scale<D>(q, k, ks, L, gain[h], r, c, a, m);
+        branch_scale<D>(q, k, ks, L, gain[h], r, c, a, m, sh.eps.scores);
         float l = 0, acc[D] = {};
         for (int j = 0; j < L; ++j) {
             const float e = __expf(dot4<D>(q, ks + j * D) * a - m);
@@ -977,7 +980,7 @@ __global__ void branch_backward_kernel(const float *mqkv, const float *mtheta, c
         load4<D>(go, dos + i * D);
         const int L = sh.base + i;
         float r, c, a, m;
-        branch_scale<D>(q, k, ks, L, gain[h], r, c, a, m);
+        branch_scale<D>(q, k, ks, L, gain[h], r, c, a, m, sh.eps.scores);
         float l = 0, edp = 0, edpraw = 0, eraw = 0;
         for (int j = 0; j <= L; ++j) {
             const float raw = j < L ? dot4<D>(q, ks + j * D) : dot_regs<D>(q, k);
@@ -1105,8 +1108,8 @@ bool centi_attention_supported(int n, int dh) {
     return width && n <= 288 && backward_bytes(n, dh) + 64 <= size_t(shared_limit());
 }
 void centi_attention_forward(const float *qkv, const float *theta, const float *gain, float *o,
-                             int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
-    const Shape sh{n, heads, heads * dh, first};
+                             int sequences, int n, int heads, int dh, int first, cudaStream_t stream, bool isolated) {
+    const Shape sh{centi::attention_epsilon(isolated), n, heads, heads * dh, first};
     auto run = [&](auto k) { k.forward(qkv, theta, gain, o, sequences, sh, stream); };
     if (row_kernels(dh))
         dispatch_rows(dh, run);
@@ -1116,8 +1119,8 @@ void centi_attention_forward(const float *qkv, const float *theta, const float *
 }
 void centi_attention_backward(const float *qkv, const float *theta, const float *gain,
                               const float *dout, float *dqkv, float *dtheta, float *dgain, float *scratch,
-                              int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
-    const Shape sh{n, heads, heads * dh, first};
+                              int sequences, int n, int heads, int dh, int first, cudaStream_t stream, bool isolated) {
+    const Shape sh{centi::attention_epsilon(isolated), n, heads, heads * dh, first};
     auto run = [&](auto k) {
         k.backward(qkv, theta, gain, dout, dqkv, dtheta, dgain, scratch, sequences, sh, stream);
     };
@@ -1132,8 +1135,8 @@ bool centi_branch_supported(int n, int m, int dh) {
 }
 void centi_branch_forward(const float *mqkv, const float *mtheta, const float *bqkv, const float *btheta,
                           const float *gain, float *o, int sequences, int n, int m, int heads, int dh, int base,
-                          cudaStream_t stream) {
-    const Branch sh{n, m, heads, heads * dh, base};
+                          cudaStream_t stream, bool isolated) {
+    const Branch sh{centi::attention_epsilon(isolated), n, m, heads, heads * dh, base};
     if (dh == 8)
         branch_forward<8>(mqkv, mtheta, bqkv, btheta, gain, o, sequences, sh, stream);
     else
@@ -1143,8 +1146,8 @@ void centi_branch_forward(const float *mqkv, const float *mtheta, const float *b
 void centi_branch_backward(const float *mqkv, const float *mtheta, const float *bqkv, const float *btheta,
                            const float *gain, const float *dout, float *dmqkv, float *dbqkv, float *dmtheta,
                            float *dbtheta, float *dgain, int sequences, int n, int m, int heads, int dh, int base,
-                           cudaStream_t stream) {
-    const Branch sh{n, m, heads, heads * dh, base};
+                           cudaStream_t stream, bool isolated) {
+    const Branch sh{centi::attention_epsilon(isolated), n, m, heads, heads * dh, base};
     if (dh == 8)
         branch_backward<8>(mqkv, mtheta, bqkv, btheta, gain, dout, dmqkv, dbqkv, dmtheta, dbtheta, dgain,
                            sequences, sh, stream);

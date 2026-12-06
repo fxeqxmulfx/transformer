@@ -6,7 +6,7 @@
       <ol class="milli-flow" role="list">
         <li class="milli-node"><strong>Start from the global prefix</strong><small>Every earlier text token, delimiter and completed tile has one row.</small></li>
         <li class="milli-node"><strong>Append 64 real pixels</strong><small>The opening prefix predicts the first byte. Each byte predicts the next.</small></li>
-        <li class="milli-node milli-state"><strong>Read the final pixel row</strong><small>It has seen the prefix and all 64 pixels. RMSNorm gives the one row kept at this tile’s grid position.</small></li>
+        <li class="milli-node milli-state"><strong>Read the final pixel row</strong><small>It has seen the prefix and all 64 pixels. RMSNorm gives the one row kept at the next 1D global index.</small></li>
         <li class="milli-node"><strong>Begin the next tile</strong><small>It can now read the first tile. Only the global prefix persists.</small></li>
         <li class="milli-node"><strong>Close the image</strong><small>After 256 tiles the global row predicts END_IMAGE. TEXT opens the one-digit response.</small></li>
       </ol>
@@ -19,7 +19,7 @@
           <h4>Causal self-attention</h4>
           <ol class="milli-flow" role="list">
             <li class="milli-node"><strong>Project Q, K, V</strong><small>4 heads × 16 channels</small></li>
-            <li class="milli-node"><strong>Normalize Q and K jointly</strong><small>Rotate pairs by position</small></li>
+            <li class="milli-node"><strong>Normalize Q and K jointly</strong><small>Global row i uses i on all bands. Pixel (y, x) uses (N + y, N + x) after N global rows.</small></li>
             <li class="milli-node"><strong>Score visible keys</strong><small>Dot products → score RMSNorm → head gain × ln(row + e) → softmax</small></li>
             <li class="milli-node"><strong>Mix values, join heads</strong><small>Output projection → RMSNorm → scale by γ</small></li>
           </ol>

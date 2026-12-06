@@ -71,15 +71,15 @@ private theorem rotate_diff (position : Capri.Band s → ℝ) {x : Weights s →
   · simp only [h, ite_false]
     fun_prop
 
-private theorem queryKey_diff (l : Layer s) (h : Head s) (position : Capri.Band s → ℝ)
+private theorem queryKey_diff {qkε : ℝ} (hqk : 0 < qkε) (l : Layer s) (h : Head s) (position : Capri.Band s → ℝ)
     {x : Weights s → Row s ℝ} (hx : ∀ j, Differentiable ℝ (fun w => x w j)) (i : HeadChannel s) :
-    Differentiable ℝ (fun w => (queryKeyAt w l h position (x w)).1 i) ∧
-      Differentiable ℝ (fun w => (queryKeyAt w l h position (x w)).2 i) := by
+    Differentiable ℝ (fun w => (queryKeyAtWith qkε w l h position (x w)).1 i) ∧
+      Differentiable ℝ (fun w => (queryKeyAtWith qkε w l h position (x w)).2 i) := by
   let part (r : Capri.MatrixRole) (w : Weights s) :=
     project realOps (x w) (fun j k => w (.matrix l r j (h, k)))
   let energy (w : Weights s) :=
     (dot realOps (part 0 w) (part 0 w) + dot realOps (part 1 w) (part 1 w)) /
-      (2 * (s.headWidth : ℝ)) + qkEps
+      (2 * (s.headWidth : ℝ)) + qkε
   have dp (r) (j) : Differentiable ℝ (fun w => part r w j) :=
     project_diff hx (fun j k => weight_diff (.matrix l r j (h, k))) j
   have de : Differentiable ℝ energy := by
@@ -90,33 +90,32 @@ private theorem queryKey_diff (l : Layer s) (h : Head s) (position : Capri.Band 
       Finset.sum_nonneg fun _ _ => mul_self_nonneg _
     have hk : 0 ≤ dot realOps (part 1 w) (part 1 w) :=
       Finset.sum_nonneg fun _ _ => mul_self_nonneg _
-    have he : 0 < qkEps := by norm_num [qkEps]
     unfold energy
     positivity
   have dn (r) (j) : Differentiable ℝ (fun w => part r w j / Real.sqrt (energy w)) :=
     div_diff (dp r j) (de.sqrt fun w => (hp w).ne') (fun w => (Real.sqrt_pos.mpr (hp w)).ne')
   exact ⟨rotate_diff position (dn 0) i, rotate_diff position (dn 1) i⟩
 
-private theorem attention_diff (l : Layer s) (t : ℕ) (position : Fin (t + 1) → Capri.Band s → ℝ)
+private theorem attention_diff {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε) (l : Layer s) (t : ℕ) (position : Fin (t + 1) → Capri.Band s → ℝ)
     {x : Weights s → Row s ℝ} {v : Weights s → Fin (t + 1) → Row s ℝ}
     (hx : ∀ i, Differentiable ℝ (fun w => x w i))
     (hv : ∀ u i, Differentiable ℝ (fun w => v w u i)) (j : Channel s) :
-    Differentiable ℝ (fun w => attentionWriteAt w l t position (x w) (v w) j) := by
+    Differentiable ℝ (fun w => attentionWriteAtWith qkε scoreε w l t position (x w) (v w) j) := by
   let scores (h : Head s) (w : Weights s) (u : Fin (t + 1)) :=
-    dot realOps (queryKeyAt w l h (position (Fin.last t)) (x w)).1 (queryKeyAt w l h (position u) (v w u)).2
+    dot realOps (queryKeyAtWith qkε w l h (position (Fin.last t)) (x w)).1 (queryKeyAtWith qkε w l h (position u) (v w u)).2
   have ds (h : Head s) (u : Fin (t + 1)) : Differentiable ℝ (fun w => scores h w u) := by
     unfold scores dot realOps
     exact Differentiable.fun_sum (fun i _ =>
-      (queryKey_diff l h (position (Fin.last t)) hx i).1.fun_mul (queryKey_diff l h (position u) (hv u) i).2)
+      (queryKey_diff hqk l h (position (Fin.last t)) hx i).1.fun_mul (queryKey_diff hqk l h (position u) (hv u) i).2)
   let logits (h : Head s) (w : Weights s) (u : Fin (t + 1)) :=
-    w (.scoreScale l h) * Capri.ssmaxRowLog t * rmsNorm (1 / 100000000) (scores h w) u
+    w (.scoreScale l h) * Capri.ssmaxRowLog t * rmsNorm scoreε (scores h w) u
   have dl (h : Head s) (u : Fin (t + 1)) : Differentiable ℝ (fun w => logits h w u) := by
     have hf := weight_diff (.scoreScale l h)
-    have hr := rmsNorm_differentiable (by norm_num : (0 : ℝ) < 1 / 100000000) (ds h) u
+    have hr := rmsNorm_differentiable hscore (ds h) u
     unfold logits
     exact (hf.fun_mul (differentiable_const _)).fun_mul hr
   have dm (h : Head s) (u : Fin (t + 1)) : Differentiable ℝ
-      (fun w => beforeSSMaxWeights (1 / 100000000) (w (.scoreScale l h)) (scores h w) u) := by
+      (fun w => beforeSSMaxWeights scoreε (w (.scoreScale l h)) (scores h w) u) := by
     change Differentiable ℝ (fun w => Real.exp (logits h w u) / ∑ i, Real.exp (logits h w i))
     have hn (i) := (dl h i).exp
     have hd : Differentiable ℝ (fun w => ∑ i, Real.exp (logits h w i)) := by fun_prop
@@ -125,13 +124,13 @@ private theorem attention_diff (l : Layer s) (t : ℕ) (position : Fin (t + 1) �
   have dv (u) (i : Channel s) : Differentiable ℝ
       (fun w => project realOps (v w u) (fun a b => w (.matrix l 2 a b)) i) :=
     project_diff (hv u) (fun a b => weight_diff (.matrix l 2 a b)) i
-  unfold attentionWriteAt
+  unfold attentionWriteAtWith
   apply rmsNorm_differentiable rowEps_pos _ j
   intro i
   apply project_diff _ (fun a b => weight_diff (.matrix l 3 a b))
   intro k
   change Differentiable ℝ (fun w => ∑ u,
-    beforeSSMaxWeights (1 / 100000000) (w (.scoreScale l k.1)) (scores k.1 w) u *
+    beforeSSMaxWeights scoreε (w (.scoreScale l k.1)) (scores k.1 w) u *
       project realOps (v w u) (fun a b => w (.matrix l 2 a b)) k)
   exact Differentiable.fun_sum (fun u _ => (dm k.1 u).mul (dv u k))
 
@@ -147,15 +146,22 @@ private theorem ffn_diff (l : Layer s) {x : Weights s → Row s ℝ}
 
 /-- Capri-Milli v1, attention and feed-forward residual writes. Each block is differentiable
 for a weight-dependent input residual. -/
-theorem blockAt_differentiable (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
+theorem blockAtWith_differentiable {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε)
+    (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
     {x : Weights s → Fin (document : ℕ) → Row s ℝ}
     (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) :
-    Differentiable ℝ (fun w => blockAt position w l (x w) t j) := by
-  have ha (i) := attention_diff l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
-  let y := fun w i => x w t i + gain s * attentionWriteAt w l t.val (fun u => position (u.castLE t.isLt)) (x w t)
+    Differentiable ℝ (fun w => blockAtWith qkε scoreε position w l (x w) t j) := by
+  have ha (i) := attention_diff hqk hscore l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
+  let y := fun w i => x w t i + gain s * attentionWriteAtWith qkε scoreε w l t.val (fun u => position (u.castLE t.isLt)) (x w t)
     (fun u => x w (u.castLE t.isLt)) i
   have hy (i) : Differentiable ℝ (fun w => y w i) := (hx t i).add ((ha i).const_mul _)
   exact (hy j).add ((ffn_diff l hy j).const_mul _)
+
+theorem blockAt_differentiable (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
+    {x : Weights s → Fin (document : ℕ) → Row s ℝ}
+    (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) :
+    Differentiable ℝ (fun w => blockAt position w l (x w) t j) :=
+  blockAtWith_differentiable (by norm_num [qkEps]) (by norm_num) position l hx t j
 
 example (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
     (tokens : Fin (document : ℕ) → Capri.Token s) (t : Fin (document : ℕ)) (j : Channel s) :

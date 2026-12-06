@@ -71,7 +71,7 @@ private theorem rowRMS_addWrite_le (x y : Row s ℝ) :
 theorem block_rowRMS_le (w : Weights s) (l : Layer s)
     (x : Fin (document : ℕ) → Row s ℝ) (t : Fin (document : ℕ)) :
     rowRMS (block w l x t) ≤ rowRMS (x t) + 2 * gain s := by
-  unfold block blockAt
+  unfold block blockAt blockAtWith
   dsimp only
   apply (rowRMS_addWrite_le _ _).trans
   have ha := rowRMS_addWrite_le (x t)
@@ -194,7 +194,7 @@ theorem forward_abs_le (w : Weights s) (tokens : Fin (document : ℕ) → Token 
       ‖(WithLp.toLp 2 x : EuclideanSpace ℝ (Channel s))‖ *
       ‖(WithLp.toLp 2 y : EuclideanSpace ℝ (Channel s))‖ := by
     apply le_of_sq_le_sq _ (by positivity)
-    simpa [forward, forwardAt, x, y, dot, realOps, mul_pow] using hdot
+    simpa [forward, forwardAt, forwardAtWith, block, blockAt, x, y, dot, realOps, mul_pow] using hdot
   refine habs.trans ?_
   calc
     _ ≤ (finalRMSBound s passes * Real.sqrt s.width) * (1 * Real.sqrt s.width) :=
@@ -206,6 +206,6 @@ theorem forward_abs_le (w : Weights s) (tokens : Fin (document : ℕ) → Token 
 theorem forward_zero_weights (passes : MiddlePasses)
     (tokens : Fin (document : ℕ) → Token s) (t : Fin (document : ℕ)) (q : Token s) :
     forward passes (fun _ => 0) tokens t q = 0 := by
-  simp [forward, forwardAt, embeddingRow, Capri.embedRow, rmsNorm, dot, realOps]
+  simp [forward, forwardAt, forwardAtWith, embeddingRow, Capri.embedRow, rmsNorm, dot, realOps]
 
 end Transformer.CapriMilli.V1

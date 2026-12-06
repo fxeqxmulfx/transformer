@@ -15,6 +15,7 @@
 // eight consecutive lanes fall in distinct banks. The FP32 GEMMs (tile.cuh) give each thread a
 // few rows, a fixed stride apart, by four adjacent columns; the TF32 ones give each warp 16 rows
 // by 16 columns. Both read the weights through the read-only cache.
+#include "norm_eps.hpp"
 #include "tile.cuh"
 #include <type_traits>
 
@@ -161,7 +162,7 @@ __device__ void residual_rows(const float *X, const float *A, float *Y, int ld, 
 #pragma unroll
         for (int e = 0; e < C; ++e)
             ss = fmaf(a[e], a[e], ss);
-        const float ra = rsqrtf(quad_sum(ss) / float(W) + 1e-5f);
+        const float ra = rsqrtf(quad_sum(ss) / float(W) + centi::rmsEpsilon);
         if (!live)
             return;
         float x[C];
@@ -193,7 +194,7 @@ template <int W> __device__ void gate_rows(const float *Hh, float *U, int ld, in
             s[e] = silu(s[e], sigma);
             ss = fmaf(s[e], s[e], ss);
         }
-        const float ru = rsqrtf(quad_sum(ss) / float(W) + 1e-5f);
+        const float ru = rsqrtf(quad_sum(ss) / float(W) + centi::rmsEpsilon);
         if (!live)
             return;
 #pragma unroll
@@ -215,7 +216,7 @@ __device__ void output_rows(const float *Y, const float *Cc, int ld, float *out,
 #pragma unroll
         for (int e = 0; e < C; ++e)
             ss = fmaf(c[e], c[e], ss);
-        const float rc = gamma * rsqrtf(quad_sum(ss) / float(W) + 1e-5f);
+        const float rc = gamma * rsqrtf(quad_sum(ss) / float(W) + centi::rmsEpsilon);
         if (r < first || r >= n)
             return;
         float y[C];
@@ -254,7 +255,7 @@ __device__ void output_backward_rows(float *Cc, float *DY, int ld, const float *
             ss = fmaf(c[e], c[e], ss);
             gc = fmaf(gv[e], c[e], gc);
         }
-        const float rc = rsqrtf(quad_sum(ss) / float(W) + 1e-5f);
+        const float rc = rsqrtf(quad_sum(ss) / float(W) + centi::rmsEpsilon);
         const float k = rc * rc * rc * quad_sum(gc) / float(W);
         if (!live)
             return;
@@ -281,7 +282,7 @@ template <int W> __device__ void gate_backward_rows(const float *Hh, float *G, i
             ss = fmaf(s[e], s[e], ss);
             gs = fmaf(g[e], s[e], gs);
         }
-        const float ru = rsqrtf(quad_sum(ss) / float(W) + 1e-5f);
+        const float ru = rsqrtf(quad_sum(ss) / float(W) + centi::rmsEpsilon);
         const float k = ru * ru * ru * quad_sum(gs) / float(W);
         if (!live)
             return;
@@ -334,7 +335,7 @@ template <int D> __device__ void load_rows(float *XS, int ld, const float *x, in
 }
 // q~ and k~ of rows 0 .. n - 1 in place; their shared scale per (head, row) into invs if given.
 // trig holds cos theta [n][B], then sin theta [n][B].
-template <class T> __device__ void rotate_rows(float *QS, const float *trig, float *invs, int n, int NP) {
+template <class T> __device__ void rotate_rows(float *QS, const float *trig, float *invs, int n, int NP, centi::AttentionEpsilon eps) {
     for (int item = threadIdx.x; item < n * T::H; item += blockDim.x) {
         const int r = item % n, h = item / n;
         float *qp = QS + r * T::LQ + h * T::DH, *kp = qp + T::D;
@@ -344,7 +345,7 @@ template <class T> __device__ void rotate_rows(float *QS, const float *trig, flo
 #pragma unroll
         for (int e = 0; e < T::DH; ++e)
             sq = fmaf(q[e], q[e], fmaf(k[e], k[e], sq));
-        const float inv = rsqrtf(sq / float(2 * T::DH) + 1.f / 8388608.f);
+        const float inv = rsqrtf(sq / float(2 * T::DH) + eps.qk);
 #pragma unroll
         for (int b = 0; b < T::B; ++b) {
             const float cs = __ldg(trig + r * T::B + b), sn = __ldg(trig + (n + r) * T::B + b);
@@ -393,7 +394,7 @@ template <int N> __device__ void store_part(float *p, const float (&v)[N], int q
 // log(i + e) as well.
 template <class T>
 __device__ void row_scale(const float (&q)[T::DH], const float *ks, int i, int last, int lane, float gain, float &r,
-                          float &c, float &a, float &m) {
+                          float &c, float &a, float &m, centi::AttentionEpsilon eps) {
     float sq = 0, hi = -INFINITY, lo = INFINITY;
     for (int j = lane; j <= last; j += 4) {
         const float raw = dot<T::DH>(q, ks + j * T::LQ);
@@ -404,20 +405,20 @@ __device__ void row_scale(const float (&q)[T::DH], const float *ks, int i, int l
     sq = quad_sum(sq);
     hi = quad_max(hi);
     lo = quad_min(lo);
-    r = rsqrtf(sq / float(i + 1) + 1e-8f);
+    r = rsqrtf(sq / float(i + 1) + eps.scores);
     c = gain * logf(float(i) + E);
     a = r * c;
     m = a >= 0 ? a * hi : a * lo;
 }
 // Attention outputs of rows first .. n - 1 into AS.
-template <class T> __device__ void attend(const float *QS, float *AS, const float *gain, int first, int n) {
+template <class T> __device__ void attend(const float *QS, float *AS, const float *gain, int first, int n, centi::AttentionEpsilon eps) {
     const int nq = n - first;
     per_item(nq * T::H, [&](int item, int lane, bool live) {
         const int i = live ? first + item % nq : first, h = live ? item / nq : 0, last = live ? i : -1;
         const float *ks = QS + T::D + h * T::DH, *vs = QS + 2 * T::D + h * T::DH;
         float q[T::DH], acc[T::DH] = {}, r, c, a, m, l = 0;
         load<T::DH>(q, QS + i * T::LQ + h * T::DH);
-        row_scale<T>(q, ks, i, last, lane, __ldg(gain + h), r, c, a, m);
+        row_scale<T>(q, ks, i, last, lane, __ldg(gain + h), r, c, a, m, eps);
         for (int j = lane; j <= last; j += 4) {
             const float e = __expf(dot<T::DH>(q, ks + j * T::LQ) * a - m);
             l += e;
@@ -433,7 +434,7 @@ template <class T> __device__ void attend(const float *QS, float *AS, const floa
 // statistics (a, m, 1/l, pd, bb) into STAT [heads][rows][5], gain terms into DGS [heads][rows].
 template <class T>
 __device__ void attention_rows_backward(const float *QS, const float *GO, float *DQ, float *STAT, float *DGS,
-                                        const float *gain, int first, int n, int NP) {
+                                        const float *gain, int first, int n, int NP, centi::AttentionEpsilon eps) {
     const int nq = n - first;
     per_item(nq * T::H, [&](int item, int lane, bool live) {
         const int i = live ? first + item % nq : first, h = live ? item / nq : 0, last = live ? i : -1;
@@ -441,7 +442,7 @@ __device__ void attention_rows_backward(const float *QS, const float *GO, float 
         float q[T::DH], go[T::DH], dq[T::DH] = {}, r, c, a, m;
         load<T::DH>(q, QS + i * T::LQ + h * T::DH);
         load<T::DH>(go, GO + i * T::LD + h * T::DH);
-        row_scale<T>(q, ks, i, last, lane, __ldg(gain + h), r, c, a, m);
+        row_scale<T>(q, ks, i, last, lane, __ldg(gain + h), r, c, a, m, eps);
         float l = 0, edp = 0, edpraw = 0, eraw = 0;
         for (int j = lane; j <= last; j += 4) {
             const float raw = dot<T::DH>(q, ks + j * T::LQ), dp = dot<T::DH>(go, vs + j * T::LQ);
@@ -608,7 +609,7 @@ __device__ void tile_scores(float (&s)[KeyTiles][4], const float *Q, const float
 // The causal softmax scale of the lane's rows i[0], i[1] (see row_scale): a and m, with r and
 // c = gain log(i + e). Rows at or past n get a = m = 0.
 __device__ void tile_scale(const float (&s)[KeyTiles][4], const int (&i)[2], int n, float gain, float (&r)[2],
-                           float (&c)[2], float (&a)[2], float (&m)[2]) {
+                           float (&c)[2], float (&a)[2], float (&m)[2], centi::AttentionEpsilon eps) {
     const int t = threadIdx.x & 3;
     float sq[2] = {}, hi[2] = {-INFINITY, -INFINITY}, lo[2] = {INFINITY, INFINITY};
 #pragma unroll
@@ -628,14 +629,14 @@ __device__ void tile_scale(const float (&s)[KeyTiles][4], const int (&i)[2], int
         hi[row] = quad_max(hi[row]);
         lo[row] = quad_min(lo[row]);
         const bool live = i[row] < n;
-        r[row] = rsqrtf(sq[row] / float(i[row] + 1) + 1e-8f);
+        r[row] = rsqrtf(sq[row] / float(i[row] + 1) + eps.scores);
         c[row] = gain * logf(float(i[row]) + E);
         a[row] = live ? r[row] * c[row] : 0.f;
         m[row] = live ? (a[row] >= 0 ? a[row] * hi[row] : a[row] * lo[row]) : 0.f;
     }
 }
 // Attention outputs of rows first .. n - 1 into AS.
-template <class T> __device__ void attend_tc(const float *QS, float *AS, const float *gain, int first, int n) {
+template <class T> __device__ void attend_tc(const float *QS, float *AS, const float *gain, int first, int n, centi::AttentionEpsilon eps) {
     const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3, tiles = (n - first + 15) / 16;
     for (int task = threadIdx.x >> 5; task < tiles * T::H; task += blockDim.x >> 5) {
         const int h = task / tiles, m0 = first + 16 * (task % tiles), last = min(m0 + 15, n - 1);
@@ -643,7 +644,7 @@ template <class T> __device__ void attend_tc(const float *QS, float *AS, const f
         const float *Q = QS + h * T::DH, *K = Q + T::D, *V = Q + 2 * T::D;
         float s[KeyTiles][4], r[2], c[2], a[2], m[2], l[2] = {};
         tile_scores<T>(s, Q, K, m0, last, n);
-        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m);
+        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m, eps);
 #pragma unroll
         for (int kt = 0; kt < KeyTiles; ++kt)
 #pragma unroll
@@ -680,7 +681,7 @@ template <class T> __device__ void attend_tc(const float *QS, float *AS, const f
 // attention_rows_backward on tensor cores.
 template <class T>
 __device__ void attention_rows_backward_tc(const float *QS, const float *GO, float *DQ, float *STAT, float *DGS,
-                                           const float *gain, int first, int n, int NP) {
+                                           const float *gain, int first, int n, int NP, centi::AttentionEpsilon eps) {
     const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3, tiles = (n - first + 15) / 16;
     for (int task = threadIdx.x >> 5; task < tiles * T::H; task += blockDim.x >> 5) {
         const int h = task / tiles, m0 = first + 16 * (task % tiles), last = min(m0 + 15, n - 1);
@@ -688,7 +689,7 @@ __device__ void attention_rows_backward_tc(const float *QS, const float *GO, flo
         const float *Q = QS + h * T::DH, *K = Q + T::D, *V = Q + 2 * T::D, *G = GO + h * T::DH;
         float s[KeyTiles][4], dp[KeyTiles][4], r[2], c[2], a[2], m[2];
         tile_scores<T>(s, Q, K, m0, last, n);
-        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m);
+        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m, eps);
         {
             uint32_t a0[4], a1[4];
             load_a(a0, G, T::LD, m0, 0, 0, n);
@@ -876,7 +877,7 @@ template <class T> constexpr bool TcAttention = T::Tc && T::DH == 16;
 template <class T>
 __global__ void __launch_bounds__(Threads)
     block_forward_kernel(const float *x, const float *pack, const float *trig, const float *gain, float *out, int n,
-                         int first, float gamma) {
+                         int first, float gamma, centi::AttentionEpsilon eps) {
     extern __shared__ float4 smem4[];
     const int NP = (n + 3) & ~3, r0 = first & ~3, s = blockIdx.x;
     float *XS = reinterpret_cast<float *>(smem4), *QS = XS + NP * T::LD, *AS = QS + NP * T::LQ;
@@ -884,13 +885,13 @@ __global__ void __launch_bounds__(Threads)
     __syncthreads();
     project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP, [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
     __syncthreads();
-    rotate_rows<T>(QS, trig, nullptr, n, NP);
+    rotate_rows<T>(QS, trig, nullptr, n, NP, eps);
     clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
     __syncthreads();
     if constexpr (TcAttention<T>)
-        attend_tc<T>(QS, AS, gain, first, n);
+        attend_tc<T>(QS, AS, gain, first, n, eps);
     else
-        attend<T>(QS, AS, gain, first, n);
+        attend<T>(QS, AS, gain, first, n, eps);
     __syncthreads();
     float *A = QS; // the output projection, [rows][LD]
     project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP, [&](int r, int c, float4 v) { st4(A + r * T::LD + c, v); });
@@ -925,7 +926,7 @@ template <class T> struct Layout {
 template <class T>
 __global__ void __launch_bounds__(Owners<T>::Threads)
     block_backward_kernel(const float *x, const float *dout, const float *pack, const float *packT, const float *trig,
-                          const float *gain, float *dx, float *partial, int sequences, int n, int first, float gamma) {
+                          const float *gain, float *dx, float *partial, int sequences, int n, int first, float gamma, centi::AttentionEpsilon eps) {
     extern __shared__ float4 smem4[];
     float *sm = reinterpret_cast<float *>(smem4);
     const Layout<T> lay(n);
@@ -948,13 +949,13 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP,
                          [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
         __syncthreads();
-        rotate_rows<T>(QS, trig, INV, n, NP);
+        rotate_rows<T>(QS, trig, INV, n, NP, eps);
         clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
         __syncthreads();
         if constexpr (TcAttention<T>)
-            attend_tc<T>(QS, AS, gain, first, n);
+            attend_tc<T>(QS, AS, gain, first, n, eps);
         else
-            attend<T>(QS, AS, gain, first, n);
+            attend<T>(QS, AS, gain, first, n, eps);
         __syncthreads();
         project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP,
                          [&](int r, int c, float4 v) { st4(NS + r * T::LD + c, v); });
@@ -992,9 +993,9 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
                          [&](int r, int c, float4 v) { st4(YS + r * T::LD + c, v); });
         __syncthreads();
         if constexpr (TcAttention<T>)
-            attention_rows_backward_tc<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
+            attention_rows_backward_tc<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP, eps);
         else
-            attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
+            attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP, eps);
         __syncthreads();
         if constexpr (TcAttention<T>)
             attention_cols_backward_tc<T>(QS, YS, DQ, STAT, INV, trig, DQKV, DTS, first, n, NP);
@@ -1054,18 +1055,18 @@ template <class T> struct Kernels {
         return sequences < most ? sequences : most;
     }
     static void forward(const float *x, const float *pack, const float *trig, const float *gain, float *out,
-                        int sequences, int n, int first, float gamma, cudaStream_t stream) {
+                        int sequences, int n, int first, float gamma, cudaStream_t stream, centi::AttentionEpsilon eps) {
         const size_t bytes = forward_bytes(n);
         check(cudaFuncSetAttribute(block_forward_kernel<T>, cudaFuncAttributeMaxDynamicSharedMemorySize, int(bytes)));
-        block_forward_kernel<T><<<sequences, Threads, bytes, stream>>>(x, pack, trig, gain, out, n, first, gamma);
+        block_forward_kernel<T><<<sequences, Threads, bytes, stream>>>(x, pack, trig, gain, out, n, first, gamma, eps);
     }
     static void backward(const float *x, const float *dout, const float *pack, const float *packT,
                          const float *trig, const float *gain, float *dx, float *partial, int sequences, int n,
-                         int first, float gamma, cudaStream_t stream) {
+                         int first, float gamma, cudaStream_t stream, centi::AttentionEpsilon eps) {
         const size_t bytes = backward_bytes(n);
         const int blocks = grid(sequences, n);
         block_backward_kernel<T><<<blocks, Owners<T>::Threads, bytes, stream>>>(x, dout, pack, packT, trig, gain, dx, partial,
-                                                                    sequences, n, first, gamma);
+                                                                    sequences, n, first, gamma, eps);
     }
 };
 template <bool Tc> using W32F64H2 = Dims<32, 64, 2, Tc>;
@@ -1104,16 +1105,16 @@ int centi_block_partials(int sequences, int n, int d, int inner, int heads, bool
 // trig: cos theta [n][B], then sin theta [n][B] of the rotary angles.
 void centi_block_forward(const float *x, const float *pack, const float *trig, const float *gain, float *out,
                          int sequences, int n, int first, int d, int inner, int heads, float gamma, bool tf32,
-                         cudaStream_t stream) {
+                         cudaStream_t stream, bool isolated) {
     dispatch(d, inner, heads, tf32,
-             [&](auto k) { k.forward(x, pack, trig, gain, out, sequences, n, first, gamma, stream); });
+             [&](auto k) { k.forward(x, pack, trig, gain, out, sequences, n, first, gamma, stream, centi::attention_epsilon(isolated)); });
     check(cudaGetLastError());
 }
 void centi_block_backward(const float *x, const float *dout, const float *pack, const float *packT,
                           const float *trig, const float *gain, float *dx, float *partial, int sequences, int n,
-                          int first, int d, int inner, int heads, float gamma, bool tf32, cudaStream_t stream) {
+                          int first, int d, int inner, int heads, float gamma, bool tf32, cudaStream_t stream, bool isolated) {
     dispatch(d, inner, heads, tf32, [&](auto k) {
-        k.backward(x, dout, pack, packT, trig, gain, dx, partial, sequences, n, first, gamma, stream);
+        k.backward(x, dout, pack, packT, trig, gain, dx, partial, sequences, n, first, gamma, stream, centi::attention_epsilon(isolated));
     });
     check(cudaGetLastError());
 }

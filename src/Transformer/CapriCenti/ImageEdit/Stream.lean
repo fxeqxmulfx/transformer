@@ -26,11 +26,9 @@ def streamTables (a : Alphabet) (w : Weights (shape a)) : CapriCenti.Stream.Tabl
 /-- A real RGB channel has local rotary coordinates and a pixel address in
 the configured raster. The same address space is shared by all images. -/
 abbrev RasterSite (g : Geometry) :=
-  AxialPoint 4 × (Fin (g.height : ℕ) × Fin (g.width : ℕ) × Fin 3)
+  AxialPoint 2 × (Fin (g.height : ℕ) × Fin (g.width : ℕ) × Fin 3)
 
 structure TileSites (g : Geometry) where
-  tileY : ℕ
-  tileX : ℕ
   first : RasterSite g
   rest : List (RasterSite g)
 
@@ -48,44 +46,47 @@ def rasterPlan (g : Geometry) : List (TileSites g) :=
           if hy : ty * th + dy < height then
             if hx : tx * tw + dx < width then
               (List.finRange 3).map fun c =>
-                (#v[0, (dy : ℤ), (dx : ℤ), (c.val : ℤ)], ⟨_, hy⟩, ⟨_, hx⟩, c)
+                (#v[(dy : ℤ), (dx : ℤ)], ⟨_, hy⟩, ⟨_, hx⟩, c)
             else []
           else []
       match cells with
       | [] => none
-      | first :: rest => some ⟨ty, tx, first, rest⟩
+      | first :: rest => some ⟨first, rest⟩
 
-def streamTiles (g : Geometry) (frame : ℤ) (im : Image g) : List CapriCenti.Stream.Tile :=
+def streamTiles (g : Geometry) (im : Image g) : List CapriCenti.Stream.Tile :=
   let read := fun (p : RasterSite g) => (p.1, im p.2.1 p.2.2.1 p.2.2.2)
   (rasterPlan g).map fun tile =>
-    ⟨#v[frame, (tile.tileY : ℤ), (tile.tileX : ℤ), 0], read tile.first, tile.rest.map read⟩
+    ⟨read tile.first, tile.rest.map read⟩
 
 /-- Fixed-size stream, "One typed stream" in the native README. The number of
 real byte targets in every tile is determined by the configured raster. -/
-theorem streamTiles_byteCounts (g : Geometry) (frame : ℤ) (im : Image g) :
-    (streamTiles g frame im).map (fun t => (t.first :: t.rest).length) =
+theorem streamTiles_byteCounts (g : Geometry) (im : Image g) :
+    (streamTiles g im).map (fun t => (t.first :: t.rest).length) =
       (rasterPlan g).map (fun t => 1 + t.rest.length) := by
   simp [streamTiles, List.map_map, Function.comp_def, Nat.add_comm]
 
 /-- A three-pixel RGB row in two-pixel tiles has six then three training targets. -/
-example : ((streamTiles ⟨1, 3, 2, 2⟩ 0 (fun _ _ _ => 0)).map
+example : ((streamTiles ⟨1, 3, 2, 2⟩ (fun _ _ _ => 0)).map
     (fun t => (t.first :: t.rest).length)) = [6, 3] := by decide
+
+/-- Two adjacent RGB pixels have six causal rows and two rotary positions. -/
+example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
+    (tile.first :: tile.rest).map Prod.fst) =
+    [#v[0, 0], #v[0, 0], #v[0, 0], #v[0, 1], #v[0, 1], #v[0, 1]] := rfl
 
 /-- The native fixed-output objective uses one mean byte CE and one global
 closure CE per image. The instruction and output opener are supplied. -/
 noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (loops : ℕ+ := 1) : ℝ :=
   let tables := streamTables a w
-  let marker := fun offset k => (promptPoint offset, embeddingRow w (reserved a k))
-  let initial : CapriCenti.Stream.Context (shape a) := ⟨[], marker 0 266⟩
-  let (source, observed) := CapriCenti.Stream.run loops w tables initial ((streamTiles g 0 pair.source).map .tile)
-  let (closed, sourceEnd) := CapriCenti.Stream.tokenStep loops w tables.control source (promptPoint 1) 3
-  let text := pair.instruction.zipIdx.foldl (fun ctx (id, i) =>
-    CapriCenti.Stream.push ctx (promptPoint (3 + i), embeddingRow w (textToken a id)))
-    (CapriCenti.Stream.push closed (marker 2 264))
-  let n := pair.instruction.length
-  let opened := CapriCenti.Stream.push (CapriCenti.Stream.push text (marker (n + 3) 265)) (marker (n + 4) 266)
-  let (drawn, predicted) := CapriCenti.Stream.run loops w tables opened ((streamTiles g 1 pair.target).map .tile)
-  let targetEnd := (CapriCenti.Stream.tokenStep loops w tables.control drawn (promptPoint (n + 5)) 3).2
+  let marker := fun k => embeddingRow w (reserved a k)
+  let initial : CapriCenti.Stream.Context (shape a) := ⟨[], (CapriCenti.Stream.globalPoint 0, marker 266)⟩
+  let (source, observed) := CapriCenti.Stream.run loops w tables initial ((streamTiles g pair.source).map .tile)
+  let (closed, sourceEnd) := CapriCenti.Stream.globalTokenStep loops w tables.control source 3
+  let text := pair.instruction.foldl (fun ctx id => CapriCenti.Stream.pushGlobal ctx (embeddingRow w (textToken a id)))
+    (CapriCenti.Stream.pushGlobal closed (marker 264))
+  let opened := CapriCenti.Stream.pushGlobal (CapriCenti.Stream.pushGlobal text (marker 265)) (marker 266)
+  let (drawn, predicted) := CapriCenti.Stream.run loops w tables opened ((streamTiles g pair.target).map .tile)
+  let targetEnd := (CapriCenti.Stream.globalTokenStep loops w tables.control drawn 3).2
   (observed.sum + predicted.sum) / ((g.height : ℝ) * (g.width : ℝ) * 3) + sourceEnd + targetEnd
 
 end Transformer.CapriCenti.ImageEdit

@@ -18,18 +18,21 @@ Markers occupy sequence rows, including for the zero-based SSMax factor.
 namespace Transformer.CapriCenti
 
 open Capri
-open CapriMilli.V1 (embeddingRow blockAt)
+open CapriMilli.V1 (embeddingRow)
 open Landscape.Neural (rmsNorm)
 
 variable {s : Shape} {axes : ℕ+}
 
 /-- Run Centi on row embeddings up to and including the query at n.
 The axial point and the causal row can vary independently. -/
-noncomputable def lastHidden (loops : ℕ+) (w : Weights s) (n : ℕ)
+noncomputable def lastHiddenWith (qkε scoreε : ℝ) (loops : ℕ+) (w : Weights s) (n : ℕ)
     (point : ℕ → AxialPoint axes) (input : ℕ → Row s ℝ) : Row s ℝ :=
   let position (i : Fin (n + 1)) (j : Band s) : ℝ := (point i.val).get (axialBandAxis axes j)
-  ringStack loops (blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) position w)
+  ringStack loops (CapriMilli.V1.blockAtWith (document := ⟨n + 1, Nat.succ_pos n⟩) qkε scoreε position w)
     (fun i => input i.val) (Fin.last n)
+
+/-- The isolated SUMMARY profiles use the original Milli v1 attention denominators. -/
+noncomputable abbrev lastHidden := @lastHiddenWith s axes qkEps (1 / 100000000)
 
 /-- Read the summary marker after every token of the padded block. -/
 noncomputable def encodeBlock (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)

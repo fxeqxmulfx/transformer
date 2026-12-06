@@ -1,51 +1,53 @@
 # One example. FFN_DIM = HEAD_COUNT * HEAD_DIM is the model width.
-# Each persistent entry is (vector[FFN_DIM], rotary_position[4]).
-# pos[t] gives the four rotary coordinates of row t. Causal order is row order.
+# A persistent row at index i has one ordinal; use (i,i) in the two-column position table.
+# For a local byte, pos[t] = (N+y,N+x), with N fixed at tile entry. R, G and B share a position; row order is causal.
 # RMSNorm(X, eps) = X / sqrt(mean(X², last dimension, keep dimension) + eps).
-# Default eps = 1e-5. The FFN intermediate width is FFN_INNER_DIM.
+# Every RMSNorm uses eps = 1e-5, including Q/K and scores. AdamW uses 1e-8. The FFN intermediate width is FFN_INNER_DIM.
 # All ranges below use zero-based row numbers; slice stops are exclusive.
 
 gamma = 1 / sqrt(2 * BLOCK_COUNT)
 
-BLOCK(X[T, FFN_DIM], pos[T, 4], layer):
+BLOCK(X[T, FFN_DIM], pos[T, 2], layer):
     Q, K, V = [reshape(X @ W, [T, HEAD_COUNT, HEAD_DIM]) for W in (Wq[layer], Wk[layer], Wv[layer])]
     for each row t and head h:
         q, k = Q[t,h], K[t,h]                          # each [HEAD_DIM]
-        r = sqrt((sum(q²) + sum(k²)) / (2*HEAD_DIM) + 2^-23)
+        r = sqrt((sum(q²) + sum(k²)) / (2*HEAD_DIM) + 1e-5)
         Q[t,h], K[t,h] = q/r, k/r
         for j from 0 through HEAD_DIM/2 - 1:
-            angle = pos[t,j mod 4] * 10000^(-2*j/HEAD_DIM) * exp(delta[j])
+            angle = pos[t,j mod 2] * 10000^(-2*j/HEAD_DIM) * exp(delta[j])
             rotate coordinates (j, j+HEAD_DIM/2) of Q[t,h] and K[t,h] by angle
     for each row t and head h:
         scores = K[:t+1,h] @ Q[t,h]                    # [t+1]
-        a = softmax(gain[layer,h] * ln(t + e) * RMSNorm(scores, 1e-8))
+        a = softmax(gain[layer,h] * ln(t + e) * RMSNorm(scores, 1e-5))
         A[t,h] = a @ V[:t+1,h]                        # [HEAD_DIM]
     Y = X + gamma * RMSNorm(reshape(A,[T,FFN_DIM]) @ Wo[layer])
     U = RMSNorm(SiLU(Y @ Wup[layer]))                  # [T, FFN_INNER_DIM]
     return Y + gamma * RMSNorm(U @ Wdown[layer])       # [T, FFN_DIM]
 
 STACK(entries):
-    X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 4]
+    X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 2]
     X = BLOCK(X, pos, 0)
     repeat MIDDLE_LOOP_COUNT times:                   # positive model setting, default 1
         for layer from 1 through BLOCK_COUNT-2:
             X = BLOCK(X, pos, layer)                  # [T, FFN_DIM], same weights on each visit
     return BLOCK(X, pos, BLOCK_COUNT-1)               # [T, FFN_DIM]
 
-GENERATE_TILE(G, bytes[K], local_position[K]):
+GENERATE_TILE(G, bytes[K], local_position[K,2]):
     N = length(G)
-    local = G ++ zip(RMSNorm(E_byte[bytes]), local_position)
+    local = G ++ zip(RMSNorm(E_byte[bytes]), [(N+y,N+x) for (y,x) in local_position])
     H = STACK(local)                                  # [N+K, FFN_DIM]
     logits = H[N-1:N+K-1] @ RMSNorm(E_byte).T          # [K, 256]
     return CE_per_row(logits, bytes), H[N+K-1]         # [K], [FFN_DIM]
 
-GENERATE_TILE_STEPWISE(G, local_position[K], choose):
-    local = G
+GENERATE_TILE_STEPWISE(G, local_position[K,2], choose):
+    N = length(G)
+    local = copy(G)
     for j in 0..K-1:
         logits = STACK(local)[-1] @ RMSNorm(E_byte).T  # [256]
         byte[j] = choose(logits)
         loss[j] = logsumexp(logits) - logits[byte[j]]
-        local.append((RMSNorm(E_byte[byte[j]]), local_position[j]))
+        y,x = local_position[j]
+        local.append((RMSNorm(E_byte[byte[j]]), (N+y,N+x)))
     return byte, loss, STACK(local)[-1]                # includes the last emitted byte
 
 # Model configuration, shared by training examples, prompts and generated replies.
@@ -67,7 +69,8 @@ STREAM(G, events):
                     bytes, loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(G, tile.local_positions, choose)
                     write bytes at tile.addresses in the output image
                 record loss
-                G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (event.frame, tile.y, tile.x, 0)))
+                N = length(G)
+                G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (N,N)))
             # The next global decision scores the image-closing control.
         else:
             h = STACK(G)[-1]                          # [FFN_DIM]
@@ -76,7 +79,7 @@ STREAM(G, events):
             id = supplied token if given, else choose(logits)
             record CE(logits, id) if supervised
             # A division numeric payload also scores CONTENT from this same h.
-            G.append((RMSNorm(table[id]), event.position))
+            G.append((RMSNorm(table[id]), (length(G), length(G))))
     return G, recorded losses
 
 # A second tile immediately reads the updated G. END_IMAGE is a separate

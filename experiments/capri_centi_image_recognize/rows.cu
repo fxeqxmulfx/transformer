@@ -2,6 +2,7 @@
 //   residual: out = x + gamma * a * r,  r = rsqrt(mean(a^2) + 1e-5)
 //   gate:     u = s * r,  s = silu(h),  r = rsqrt(mean(s^2) + 1e-5)
 // and their backward passes. Matches `x * rsqrt(x.square().mean(-1) + 1e-5)` in model.cpp.
+#include "norm_eps.hpp"
 #include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
@@ -27,7 +28,7 @@ __global__ void residual_forward(const float *x, const float *a, float *out, lon
     float sq = 0;
     for (int c = lane; c < cols; c += 32)
         sq += ar[c] * ar[c];
-    const float r = gamma * rsqrtf(warp_sum(sq) / float(cols) + 1e-5f);
+    const float r = gamma * rsqrtf(warp_sum(sq) / float(cols) + centi::rmsEpsilon);
     for (int c = lane; c < cols; c += 32)
         out[row * cols + c] = x[row * cols + c] + r * ar[c];
 }
@@ -44,7 +45,7 @@ __global__ void residual_backward(const float *a, const float *g, float *da, lon
         sq += ar[c] * ar[c];
         ga += gr[c] * ar[c];
     }
-    const float r = rsqrtf(warp_sum(sq) / float(cols) + 1e-5f);
+    const float r = rsqrtf(warp_sum(sq) / float(cols) + centi::rmsEpsilon);
     const float k = r * r * r * warp_sum(ga) / float(cols);
     for (int c = lane; c < cols; c += 32)
         da[row * cols + c] = gamma * (r * gr[c] - k * ar[c]);
@@ -60,7 +61,7 @@ __global__ void gate_forward(const float *h, float *u, long rows, int cols) {
         const float s = silu(hr[c], sigma);
         sq += s * s;
     }
-    const float r = rsqrtf(warp_sum(sq) / float(cols) + 1e-5f);
+    const float r = rsqrtf(warp_sum(sq) / float(cols) + centi::rmsEpsilon);
     for (int c = lane; c < cols; c += 32)
         u[row * cols + c] = r * silu(hr[c], sigma);
 }
@@ -77,7 +78,7 @@ __global__ void gate_backward(const float *h, const float *g, float *dh, long ro
         sq += s * s;
         gs += gr[c] * s;
     }
-    const float r = rsqrtf(warp_sum(sq) / float(cols) + 1e-5f);
+    const float r = rsqrtf(warp_sum(sq) / float(cols) + centi::rmsEpsilon);
     const float k = r * r * r * warp_sum(gs) / float(cols);
     for (int c = lane; c < cols; c += 32) {
         const float hv = hr[c], s = silu(hv, sigma);

@@ -26,28 +26,28 @@ def streamTables (raw : Weights profile) : CapriCenti.Stream.Tables profile 97 5
   control k := embedRow raw (kindId k)
 
 /-- A text segment contains either the quotient alone or a, b and the quotient.
-Only global controls and numbers advance the prompt offset. -/
-def numberEvents (offset : ℕ) (numbers : List Residue) : List StreamEvent :=
-  [.control (promptPoint offset) 3] ++
-  numbers.zipIdx.map (fun (q, i) => .payload (promptPoint (offset + 1 + i)) 1 q) ++
-  [.control (promptPoint (offset + 1 + numbers.length)) 4]
+Each event, including a completed tile, advances the global index. -/
+def numberEvents (numbers : List Residue) : List StreamEvent :=
+  [.control 3] ++
+  numbers.map (fun q => .payload 1 q) ++
+  [.control 4]
 
-def imageEvents {g : Geometry} (offset : ℕ) (drawing : Image g) : List StreamEvent :=
-  [.control (promptPoint offset) 0] ++ (streamTiles g 1 drawing).map .tile ++
-    [.control (promptPoint (offset + 1)) 2]
+def imageEvents {g : Geometry} (drawing : Image g) : List StreamEvent :=
+  [.control 0] ++ (streamTiles g drawing).map .tile ++
+    [.control 2]
 
 /-- The task seeds IMAGE_BEGIN at offset zero. At input closure the next event
 is the first response delimiter. Both segment orders use identical tile events. -/
 def equationEvents {g : Geometry} (textFirst : Bool) (source drawing : Image g)
     (numbers : List Residue) : List StreamEvent :=
-  (streamTiles g 0 source).map .tile ++ [.control (promptPoint 1) 2] ++
-    (if textFirst then numberEvents 2 numbers ++ imageEvents (4 + numbers.length) drawing
-     else imageEvents 2 drawing ++ numberEvents 4 numbers)
+  (streamTiles g source).map .tile ++ [.control 2] ++
+    (if textFirst then numberEvents numbers ++ imageEvents drawing
+     else imageEvents drawing ++ numberEvents numbers)
 
 noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst : Bool)
     (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) :=
   let initial : CapriCenti.Stream.Context profile :=
-    ⟨[], (promptPoint 0, embeddingRow raw (kindId 0))⟩
+    ⟨[], (CapriCenti.Stream.globalPoint 0, embeddingRow raw (kindId 0))⟩
   CapriCenti.Stream.run loops (effective raw) (streamTables raw) initial
     (equationEvents textFirst source drawing numbers)
 

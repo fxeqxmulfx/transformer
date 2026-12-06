@@ -43,7 +43,7 @@ Tensor rms(Tensor x);
 Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
-    Tensor indices, valid, local, source_points, target_points;
+    Tensor indices, valid, local, tileXY, source_points, target_points;
     std::vector<Tensor> realSlots; // Ordered non-padding slot indices per tile, on device.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
     Geometry(int width, int height, int side, torch::Device device, int channels = 3);
@@ -106,14 +106,14 @@ struct EditModel : torch::nn::Module {
     // An undefined text tensor omits the instruction segment. Request afterImage to continue
     // the same prefix with a caption after the last teacher-forced or generated tile.
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr);
-    // Persistent normalized input rows [B,N,d] and shared positions [N,4]. Every tile forks this prefix.
+    // Persistent normalized input rows [B,N,d] and global indices (i,i) [N,2]. Every tile forks this prefix.
     RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr);
     Tensor boundary_logits(const RegionContext &ctx);
-    Tensor append_tokens(RegionContext &ctx, Tensor ids, Tensor positions, bool predict = false);
+    Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false);
     Tensor close_image_loss(const RegionContext &ctx);
-    Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile, Tensor gridPoints,
+    Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile,
                      bool predictors = true);
-    Tensor sample_tile(RegionContext &ctx, const Geometry &g, int tile, Tensor gridPoints,
+    Tensor sample_tile(RegionContext &ctx, const Geometry &g, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);

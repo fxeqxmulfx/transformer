@@ -1,3 +1,4 @@
+#include "norm_eps.hpp"
 #include "model.hpp"
 #include "rgb.hpp"
 #include "sd19.hpp"
@@ -325,7 +326,7 @@ struct Adam {
             v[i].mul_(profile.beta2).addcmul_(grad, grad, 1 - profile.beta2);
             if (!p.is_same(model.delta))
                 p.mul_(1 - lr * profile.weightDecay);
-            auto den = v[i].sqrt().div_(std::sqrt(1 - std::pow(profile.beta2, k))).add_(1e-8);
+            auto den = v[i].sqrt().div_(std::sqrt(1 - std::pow(profile.beta2, k))).add_(centi::adamEpsilon);
             p.addcdiv_(m[i], den, -lr / (1 - std::pow(profile.beta1, k)));
             finite.push_back(v[i].isfinite().all() & m[i].isfinite().all() & p.isfinite().all());
         }
@@ -377,8 +378,9 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    // Multi-turn rings have distinct tags from historical additive-replay checkpoints.
-    return {task + (c.prefixTiles ? 100 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    // Prefix family 500 uses anchored 2D positions and one RMS epsilon. The previous family was 100.
+    // Adding 200 identifies multi-turn rings independently of the stream family.
+    return {task + (c.prefixTiles ? 500 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -435,7 +437,9 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     ar.read("step", k);
     cfg = cfg.cpu();
     require(cfg.dim() == 1 && cfg.numel() > 5, "Invalid checkpoint configuration");
-    require(cfg[5].item<int64_t>() == 1 || cfg[0].item<int64_t>() >= 200,
+    const auto tag = cfg[0].item<int64_t>();
+    require(tag / 100 != 1 && tag / 100 != 3, "This checkpoint uses four-axis contextual tiles (revision aa377fce5)");
+    require(cfg[5].item<int64_t>() == 1 || tag >= 200,
             "This checkpoint uses the historical additive replay");
     require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");

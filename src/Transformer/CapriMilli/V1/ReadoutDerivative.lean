@@ -40,7 +40,7 @@ example (position : Fin 2 → Capri.Band s → ℝ) (token : Fin 2 → Capri.Tok
 theorem forward_differentiable (passes : Capri.MiddlePasses)
     (tokens : Fin (document : ℕ) → Capri.Token s) (t : Fin (document : ℕ)) (q : Capri.Token s) :
     Differentiable ℝ (fun w : Weights s => forward passes w tokens t q) := by
-  unfold forward forwardAt dot realOps
+  unfold forward forwardAt forwardAtWith dot realOps
   dsimp only
   exact Differentiable.fun_sum (fun i _ => (stack_diff tokens passes t i).mul (embeddingRow_differentiable q i))
 
@@ -57,7 +57,7 @@ private theorem zero_stack (passes : Capri.MiddlePasses) (tokens : Fin (document
   have hb (l : Layer s) (x : Fin (document : ℕ) → Row s ℝ) :
       block (0 : Weights s) l x = x := by
     funext t i
-    simp [block, blockAt, attentionWriteAt, ffnWrite, project, realOps, rmsNorm, addWrite]
+    simp [block, blockAt, blockAtWith, attentionWriteAtWith, ffnWrite, project, realOps, rmsNorm, addWrite]
   have hf (ls : List (Layer s)) (m : Fin (document : ℕ) → Option (Row s ℝ))
       (hm : Capri.addMessage realOps z m = z) :
       ls.foldl (fun x l => block (0 : Weights s) l (Capri.addMessage realOps x m)) z = z := by

@@ -1,3 +1,4 @@
+#include "norm_eps.hpp"
 #include "model.hpp"
 #include <torch/csrc/autograd/custom_function.h>
 #include <c10/cuda/CUDAStream.h>
@@ -5,13 +6,13 @@
 
 namespace centi {
 using torch::indexing::Slice;
-Tensor rms(Tensor x) { return x * torch::rsqrt(x.square().mean(-1, true) + 1e-5); }
+Tensor rms(Tensor x) { return x * torch::rsqrt(x.square().mean(-1, true) + rmsEpsilon); }
 static Tensor longs(const std::vector<int64_t> &v, torch::Device dev) {
     return torch::tensor(v, torch::TensorOptions().dtype(torch::kInt64)).to(dev);
 }
 void Config::validate() const {
     require(d > 0 && heads > 0 && d % (2 * heads) == 0 && d / (2 * heads) >= 4,
-            "Each head needs an even channel count and at least four rotary bands");
+            "Head width must be even and at least four channels (two rotary bands)");
     require(depth >= 3 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
@@ -41,6 +42,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);
     local = longs(local_coords, dev).reshape({slots, 4});
+    tileXY = local.narrow(1, 1, 2); // All channels of a pixel have the same tile-local position.
     source_points = longs(sp, dev).reshape({count, 4});
     target_points = longs(tp, dev).reshape({count, 4});
     auto marks = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, dev).view({4, 4});
@@ -108,9 +110,9 @@ int64_t EditModel::parameter_count() const {
 
 bool centi_attention_supported(int n, int dh);
 void centi_attention_forward(const float *, const float *, const float *, float *, int, int, int, int, int,
-                             cudaStream_t);
+                             cudaStream_t, bool isolated);
 void centi_attention_backward(const float *, const float *, const float *, const float *, float *,
-                              float *, float *, float *, int, int, int, int, int, cudaStream_t);
+                              float *, float *, float *, int, int, int, int, int, cudaStream_t, bool isolated);
 bool centi_attention_split(int n, int dh);
 void centi_residual_forward(const float *, const float *, float *, long, int, float, cudaStream_t);
 void centi_residual_backward(const float *, const float *, float *, long, int, float, cudaStream_t);
@@ -119,9 +121,9 @@ void centi_gate_backward(const float *, const float *, float *, long, int, cudaS
 bool centi_block_supported(int n, int d, int inner, int heads);
 int centi_block_partials(int sequences, int n, int d, int inner, int heads, bool tf32);
 void centi_block_forward(const float *, const float *, const float *, const float *, float *, int, int, int, int, int,
-                         int, float, bool, cudaStream_t);
+                         int, float, bool, cudaStream_t, bool isolated);
 void centi_block_backward(const float *, const float *, const float *, const float *, const float *, const float *,
-                          float *, float *, int, int, int, int, int, int, float, bool, cudaStream_t);
+                          float *, float *, int, int, int, int, int, int, float, bool, cudaStream_t, bool isolated);
 bool centi_gather_supported(int V, int d);
 int centi_gather_partials(long M, int V);
 void centi_gather_backward(const float *, const int64_t *, float *, long, int, int, cudaStream_t);
@@ -133,10 +135,10 @@ void centi_cell_loss_backward(const float *, const float *, const float *, const
                               const float *, float *, float *, long, int, bool, cudaStream_t);
 bool centi_branch_supported(int, int, int);
 void centi_branch_forward(const float *, const float *, const float *, const float *, const float *, float *, int,
-                          int, int, int, int, int, cudaStream_t);
+                          int, int, int, int, int, cudaStream_t, bool isolated);
 void centi_branch_backward(const float *, const float *, const float *, const float *, const float *,
                            const float *, float *, float *, float *, float *, float *, int, int, int, int, int,
-                           int, cudaStream_t);
+                           int, cudaStream_t, bool isolated);
 namespace centi {
 using Ctx = torch::autograd::AutogradContext;
 using Vars = torch::autograd::variable_list;
@@ -204,7 +206,7 @@ void check_gather() {
 }
 // Rotated queries and keys and the values, all [b, n, heads, dh]. Queries are the rows
 // first..n-1; returns their outputs, [b, n - first, heads, dh].
-static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int64_t first = 0) {
+static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int64_t first, float scoreEps) {
     const auto n = q.size(1), heads = q.size(2);
     q = q.narrow(1, first, n - first).transpose(1, 2);
     k = k.transpose(1, 2);
@@ -213,7 +215,7 @@ static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int
     auto rows = torch::arange(first, n, q.options()), cols = torch::arange(n, q.options());
     auto mask = cols.unsqueeze(0) > rows.unsqueeze(1);
     raw = raw.masked_fill(mask, 0);
-    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (rows + 1).view({1, 1, -1, 1}) + 1e-8);
+    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (rows + 1).view({1, 1, -1, 1}) + scoreEps);
     scores = scores * gain.view({1, heads, 1, 1}) * (rows + std::exp(1.)).log().view({1, 1, -1, 1});
     return scores.masked_fill(mask, -INFINITY).softmax(-1).matmul(v).transpose(1, 2);
 }
@@ -221,14 +223,15 @@ static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int
 // every sequence ([n, dh/2]) to the concatenated head outputs [b, n, d]. See attention.cu.
 class FusedAttention : public torch::autograd::Function<FusedAttention> {
   public:
-    static Tensor forward(Ctx *ctx, Tensor qkv, Tensor theta, Tensor gain, int64_t heads, int64_t first) {
+    static Tensor forward(Ctx *ctx, Tensor qkv, Tensor theta, Tensor gain, int64_t heads, int64_t first, bool isolated) {
         qkv = qkv.contiguous();
         theta = theta.contiguous();
         gain = gain.contiguous();
         const int b = qkv.size(0), n = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads;
         auto o = torch::empty({b, n - first, d}, qkv.options());
         centi_attention_forward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
-                                o.data_ptr<float>(), b, n, heads, dh, first, stream());
+                                o.data_ptr<float>(), b, n, heads, dh, first, stream(), isolated);
+        ctx->saved_data["isolated"] = isolated;
         ctx->save_for_backward({qkv, theta, gain});
         ctx->saved_data["heads"] = heads;
         ctx->saved_data["first"] = first;
@@ -249,8 +252,8 @@ class FusedAttention : public torch::autograd::Function<FusedAttention> {
         centi_attention_backward(qkv.data_ptr<float>(), s[1].data_ptr<float>(), s[2].data_ptr<float>(),
                                  dout.data_ptr<float>(), dqkv.data_ptr<float>(), dtheta.data_ptr<float>(),
                                  dgain.data_ptr<float>(), scratch.defined() ? scratch.data_ptr<float>() : nullptr,
-                                 b, n, heads, dh, first, stream());
-        return {dqkv, dtheta.sum(0), dgain.sum(0), Tensor(), Tensor()};
+                                 b, n, heads, dh, first, stream(), ctx->saved_data["isolated"].toBool());
+        return {dqkv, dtheta.sum(0), dgain.sum(0), Tensor(), Tensor(), Tensor()};
     }
 };
 // Attention of branch rows over main-row prefixes (branch_block) from the projections
@@ -258,7 +261,7 @@ class FusedAttention : public torch::autograd::Function<FusedAttention> {
 class BranchAttention : public torch::autograd::Function<BranchAttention> {
   public:
     static Tensor forward(Ctx *ctx, Tensor mqkv, Tensor bqkv, Tensor mtheta, Tensor btheta, Tensor gain,
-                          int64_t heads, int64_t base) {
+                          int64_t heads, int64_t base, bool isolated) {
         mqkv = mqkv.contiguous();
         bqkv = bqkv.contiguous();
         mtheta = mtheta.contiguous();
@@ -268,7 +271,8 @@ class BranchAttention : public torch::autograd::Function<BranchAttention> {
         auto o = torch::empty({b, m, d}, bqkv.options());
         centi_branch_forward(mqkv.data_ptr<float>(), mtheta.data_ptr<float>(), bqkv.data_ptr<float>(),
                              btheta.data_ptr<float>(), gain.data_ptr<float>(), o.data_ptr<float>(), b, n, m, heads,
-                             d / heads, base, stream());
+                             d / heads, base, stream(), isolated);
+        ctx->saved_data["isolated"] = isolated;
         ctx->save_for_backward({mqkv, bqkv, mtheta, btheta, gain});
         ctx->saved_data["heads"] = heads;
         ctx->saved_data["base"] = base;
@@ -287,8 +291,8 @@ class BranchAttention : public torch::autograd::Function<BranchAttention> {
         centi_branch_backward(mqkv.data_ptr<float>(), s[2].data_ptr<float>(), bqkv.data_ptr<float>(),
                               s[3].data_ptr<float>(), s[4].data_ptr<float>(), dout.data_ptr<float>(),
                               dm.data_ptr<float>(), db.data_ptr<float>(), dmtheta.data_ptr<float>(),
-                              dbtheta.data_ptr<float>(), dgain.data_ptr<float>(), b, n, m, heads, dh, base, stream());
-        return {dm, db, dmtheta.sum(0), dbtheta.sum(0), dgain.sum(0), Tensor(), Tensor()};
+                              dbtheta.data_ptr<float>(), dgain.data_ptr<float>(), b, n, m, heads, dh, base, stream(), ctx->saved_data["isolated"].toBool());
+        return {dm, db, dmtheta.sum(0), dbtheta.sum(0), dgain.sum(0), Tensor(), Tensor(), Tensor()};
     }
 };
 // out = x + gamma rms(a), row-wise over the last dimension.
@@ -340,7 +344,7 @@ class Gate : public torch::autograd::Function<Gate> {
 static Tensor rotary_angles(Tensor delta, Tensor pos, int64_t dh) {
     auto j = torch::arange(dh / 2, pos.options().dtype(torch::kInt64));
     auto freq = torch::exp(delta - j.to(torch::kFloat32) * (2 * std::log(10000.) / dh));
-    return pos.index_select(-1, j.remainder(4)).to(torch::kFloat32) * freq;
+    return pos.index_select(-1, j.remainder(pos.size(-1))).to(torch::kFloat32) * freq;
 }
 // The QKV projection of rows [b, n, d] as [b, n, 3, heads, dh] in the stored matrix order.
 static Tensor project_qkv(Tensor x, Tensor p, int64_t heads, Precision precision) {
@@ -351,10 +355,10 @@ static Tensor project_qkv(Tensor x, Tensor p, int64_t heads, Precision precision
 }
 // Rotated queries and keys and the values of projected rows, each [b, n, heads, dh], with
 // the RMS scale that a query and key of the same row share.
-static std::array<Tensor, 3> rotated_qkv(Tensor parts, Tensor theta) {
+static std::array<Tensor, 3> rotated_qkv(Tensor parts, Tensor theta, float qkEps) {
     const auto dh = parts.size(-1), bands = dh / 2;
     auto q = parts.select(2, 0), k = parts.select(2, 1), v = parts.select(2, 2);
-    auto inv = torch::rsqrt((q.square().sum(-1, true) + k.square().sum(-1, true)) / (2 * dh) + 1. / 8388608.);
+    auto inv = torch::rsqrt((q.square().sum(-1, true) + k.square().sum(-1, true)) / (2 * dh) + qkEps);
     auto angle = theta.unsqueeze(-2);
     auto cs = angle.cos(), sn = angle.sin();
     auto rotate = [&](Tensor y) {
@@ -405,7 +409,7 @@ static Tensor block_pack(Tensor p, int64_t d, int64_t inner, bool transposed) {
 class ShortBlock : public torch::autograd::Function<ShortBlock> {
   public:
     static Tensor forward(Ctx *ctx, Tensor x, Tensor p, Tensor theta, int64_t heads, int64_t inner, double gamma,
-                          int64_t first, bool tf32) {
+                          int64_t first, bool tf32, bool isolated) {
         x = x.contiguous();
         p = p.contiguous();
         theta = theta.contiguous();
@@ -414,7 +418,8 @@ class ShortBlock : public torch::autograd::Function<ShortBlock> {
         auto pack = block_pack(p, d, inner, false), trig = torch::cat({theta.cos(), theta.sin()});
         centi_block_forward(x.data_ptr<float>(), pack.data_ptr<float>(), trig.data_ptr<float>(),
                             p.data_ptr<float>() + 4 * d * d + 2 * d * inner, out.data_ptr<float>(), b, n, first, d,
-                            inner, heads, gamma, tf32, stream());
+                            inner, heads, gamma, tf32, stream(), isolated);
+        ctx->saved_data["isolated"] = isolated;
         ctx->save_for_backward({x, p, theta});
         ctx->saved_data["heads"] = heads;
         ctx->saved_data["inner"] = inner;
@@ -441,33 +446,34 @@ class ShortBlock : public torch::autograd::Function<ShortBlock> {
                              packT.data_ptr<float>(), trig.data_ptr<float>(),
                              p.data_ptr<float>() + 4 * d * d + 2 * d * inner, dx.data_ptr<float>(),
                              partial.data_ptr<float>(), b, n, first, d, inner, heads,
-                             ctx->saved_data["gamma"].toDouble(), tf32, stream());
+                             ctx->saved_data["gamma"].toDouble(), tf32, stream(), ctx->saved_data["isolated"].toBool());
         auto total = partial.sum(0);
         auto dqkv = total.narrow(0, 0, 3 * d * d).view({d, 3, d}).permute({1, 0, 2}).reshape({-1});
         auto dp = torch::cat({dqkv, total.narrow(0, 3 * d * d, weights - 3 * d * d),
                               total.narrow(0, weights + n * bands, heads)});
         return {dx, dp, total.narrow(0, weights, n * bands).view({n, bands}), Tensor(), Tensor(), Tensor(),
-                Tensor(), Tensor()};
+                Tensor(), Tensor(), Tensor()};
     }
 };
 // One block. With `last`, only the final row is returned: keys and values still come from
 // every row, while the query, output projection and FFN run for that row alone.
 static Tensor block(Tensor x, Tensor p, Tensor delta, Tensor pos, int64_t heads, int64_t inner,
-                    double gamma, Precision precision, bool fused, bool last = false) {
+                    double gamma, Precision precision, bool fused, bool last = false, bool isolated = false) {
     const auto b = x.size(0), n = x.size(1), d = x.size(2), dh = d / heads;
     const int64_t first = last ? n - 1 : 0;
     if (short_block(n, d, inner, heads, precision, fused, pos))
         return ShortBlock::apply(x, p, rotary_angles(delta, pos, dh).select(0, 0), heads, inner, gamma, first,
-                                 precision == Precision::Tf32);
+                                 precision == Precision::Tf32, isolated);
+    const auto eps = attention_epsilon(isolated);
     auto qkv = project_qkv(x, p, heads, precision);
     auto theta = rotary_angles(delta, pos, dh); // [1 or b, n, bands]
     auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads);
     Tensor att;
     if (fused && pos.size(0) == 1 && centi_attention_supported(n, dh)) {
-        att = FusedAttention::apply(qkv.view({b, n, 3 * d}), theta.select(0, 0), gain, heads, first);
+        att = FusedAttention::apply(qkv.view({b, n, 3 * d}), theta.select(0, 0), gain, heads, first, isolated);
     } else {
-        auto [q, k, v] = rotated_qkv(qkv, theta);
-        att = attention_reference(q, k, v, gain, first).reshape({b, n - first, d});
+        auto [q, k, v] = rotated_qkv(qkv, theta, eps.qk);
+        att = attention_reference(q, k, v, gain, first, eps.scores).reshape({b, n - first, d});
     }
     if (last) {
         x = x.narrow(1, first, 1);
@@ -479,7 +485,7 @@ static Tensor block(Tensor x, Tensor p, Tensor delta, Tensor pos, int64_t heads,
 // itself, exactly as the row after them in one causal sequence would: its score scale counts
 // base + i + 1 visible rows and its index is base + i. Main rows are not changed.
 static Tensor branch_block(Tensor y, Tensor x, Tensor p, Tensor delta, Tensor xpos, Tensor ypos, int64_t base,
-                           int64_t heads, int64_t inner, double gamma, Precision precision, bool fused) {
+                           int64_t heads, int64_t inner, double gamma, Precision precision, bool fused, bool isolated = false) {
     const auto b = y.size(0), m = y.size(1), d = y.size(2), dh = d / heads;
     const auto n = base + m - 1;
     auto mainQkv = project_qkv(x.narrow(1, 0, n), p, heads, precision);
@@ -489,11 +495,12 @@ static Tensor branch_block(Tensor y, Tensor x, Tensor p, Tensor delta, Tensor xp
     if (fused && xpos.size(0) == 1 && ypos.size(0) == 1 && centi_branch_supported(n, m, dh)) {
         auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads);
         auto att = BranchAttention::apply(mainQkv.view({b, n, 3 * d}), branchQkv.view({b, m, 3 * d}),
-                                          mainTheta.select(0, 0), branchTheta.select(0, 0), gain, heads, base);
+                                          mainTheta.select(0, 0), branchTheta.select(0, 0), gain, heads, base, isolated);
         return block_tail(y, att, p, inner, gamma, precision, fused);
     }
-    auto [qm, km, vm] = rotated_qkv(mainQkv, mainTheta);
-    auto [qb, kb, vb] = rotated_qkv(branchQkv, branchTheta);
+    const auto eps = attention_epsilon(isolated);
+    auto [qm, km, vm] = rotated_qkv(mainQkv, mainTheta, eps.qk);
+    auto [qb, kb, vb] = rotated_qkv(branchQkv, branchTheta, eps.qk);
     qb = qb.transpose(1, 2); // [b, heads, m, dh]
     auto rawMain = qb.matmul(km.permute({0, 2, 3, 1}));
     auto rawSelf = (qb * kb.transpose(1, 2)).sum(-1, true);
@@ -501,7 +508,7 @@ static Tensor branch_block(Tensor y, Tensor x, Tensor p, Tensor delta, Tensor xp
     auto hidden = torch::arange(n, y.options()).unsqueeze(0) >= index.unsqueeze(1);
     auto raw = torch::cat({rawMain.masked_fill(hidden, 0), rawSelf}, -1);
     auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads);
-    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (index + 1).view({1, 1, -1, 1}) + 1e-8);
+    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (index + 1).view({1, 1, -1, 1}) + eps.scores);
     scores = scores * gain.view({1, heads, 1, 1}) * (index + std::exp(1.)).log().view({1, 1, -1, 1});
     auto mask = torch::cat({hidden, torch::zeros({m, 1}, hidden.options())}, 1);
     auto weights = scores.masked_fill(mask, -INFINITY).softmax(-1);
@@ -513,7 +520,8 @@ static Tensor branch_block(Tensor y, Tensor x, Tensor p, Tensor delta, Tensor xp
 class BlockCheckpoint : public torch::autograd::Function<BlockCheckpoint> {
   public:
     static Tensor forward(Ctx *ctx, Tensor x, Tensor w, Tensor f, Tensor pos, int64_t heads,
-                          int64_t inner, double gamma, int64_t precision, bool fused, bool last) {
+                          int64_t inner, double gamma, int64_t precision, bool fused, bool last, bool isolated) {
+        ctx->saved_data["isolated"] = isolated;
         ctx->save_for_backward({x, w, f, pos});
         ctx->saved_data["last"] = last;
         ctx->saved_data["heads"] = heads;
@@ -521,7 +529,7 @@ class BlockCheckpoint : public torch::autograd::Function<BlockCheckpoint> {
         ctx->saved_data["gamma"] = gamma;
         ctx->saved_data["precision"] = precision;
         ctx->saved_data["fused"] = fused;
-        return block(x, w, f, pos, heads, inner, gamma, Precision(precision), fused, last);
+        return block(x, w, f, pos, heads, inner, gamma, Precision(precision), fused, last, isolated);
     }
     static Vars backward(Ctx *ctx, Vars dy) {
         auto s = ctx->get_saved_variables();
@@ -532,9 +540,9 @@ class BlockCheckpoint : public torch::autograd::Function<BlockCheckpoint> {
         auto y = block(inputs[0], inputs[1], inputs[2], s[3], ctx->saved_data["heads"].toInt(),
                        ctx->saved_data["inner"].toInt(), ctx->saved_data["gamma"].toDouble(),
                        Precision(ctx->saved_data["precision"].toInt()),
-                       ctx->saved_data["fused"].toBool(), ctx->saved_data["last"].toBool());
+                       ctx->saved_data["fused"].toBool(), ctx->saved_data["last"].toBool(), ctx->saved_data["isolated"].toBool());
         auto grads = torch::autograd::grad({y}, inputs, {dy[0]});
-        grads.resize(10);
+        grads.resize(11);
         return grads;
     }
 };
@@ -560,9 +568,9 @@ Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
         // A fused short block saves only its input, as the checkpoint would.
         if (!torch::GradMode::is_enabled() || !cfg.recompute ||
             short_block(z.size(1), cfg.d, cfg.inner, cfg.heads, cfg.precision, cfg.fused, pos))
-            return block(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.precision, cfg.fused, last);
+            return block(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.precision, cfg.fused, last, !cfg.prefixTiles);
         return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma,
-                                      int64_t(cfg.precision), cfg.fused, last);
+                                      int64_t(cfg.precision), cfg.fused, last, !cfg.prefixTiles);
     };
     visit_layers(cfg, [&](int l) { x = step(x, l, lastOnly && l == cfg.depth - 1); });
     return x;
@@ -682,15 +690,16 @@ RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tens
     };
     auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Text}), text, make({EndText, Image})})
                                   : make({Src, EndSrc, typeTable.defined() ? Next : Image});
+    if (cfg.prefixTiles) {
+        auto ctx = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss);
+        auto suffix = torch::cat({make({EndImage}), symbols.slice(0, 2)});
+        append_tokens(ctx, suffix.unsqueeze(0));
+        return {ctx.first.squeeze(0), ctx.second};
+    }
     auto offsets = torch::arange(symbols.numel(), opt);
     auto points = torch::stack(
         {torch::full_like(offsets, -1), offsets, torch::zeros_like(offsets), torch::zeros_like(offsets)},
         1);
-    if (cfg.prefixTiles) {
-        auto [ctx, pos] = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss);
-        auto suffix = torch::cat({make({EndImage}), symbols.slice(0, 2)});
-        return {torch::cat({ctx.squeeze(0), embedding(suffix)}), torch::cat({pos, points.slice(0, 1)})};
-    }
     auto e = embedding(symbols);
     return {torch::cat({e.narrow(0, 0, 1), encode(g.tiles(src), g), e.slice(0, 1)}),
             torch::cat({points.narrow(0, 0, 1), g.source_points, points.slice(0, 1)})};
@@ -711,13 +720,12 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
         RegionContext ctx{base.unsqueeze(0), points};
         std::vector<Tensor> rows;
         for (int i = 0; i < g.count; ++i)
-            rows.push_back(read_tile(ctx, tiles[i].unsqueeze(0), g, i, g.target_points));
+            rows.push_back(read_tile(ctx, tiles[i].unsqueeze(0), g, i));
         if (auxiliaryLoss)
             *auxiliaryLoss = *auxiliaryLoss + close_image_loss(ctx);
         if (afterImage) {
-            auto nextPoint = points.slice(0, -1) + longs({0, 1, 0, 0}, points.device());
-            *afterImage = {torch::cat({ctx.first.squeeze(0), row(EndImage).unsqueeze(0)}),
-                           torch::cat({ctx.second, nextPoint})};
+            append_tokens(ctx, longs({EndImage}, points.device()).view({1, 1}));
+            *afterImage = {ctx.first.squeeze(0), ctx.second};
         }
         return linear(torch::cat(rows), image_rows().t(), cfg.precision);
     }
@@ -762,14 +770,13 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
     if (cfg.prefixTiles) {
         RegionContext prefix{ctx.unsqueeze(0), pos};
         for (int i = 0; i < g.count; ++i)
-            output.push_back(sample_tile(prefix, g, i, g.target_points, select));
+            output.push_back(sample_tile(prefix, g, i, select));
         auto token = select(boundary_logits(prefix)).flatten() + Text;
         if (closingToken)
             *closingToken = token;
         if (afterImage) {
-            auto nextPoint = pos.slice(0, -1) + longs({0, 1, 0, 0}, pos.device());
-            *afterImage = {torch::cat({prefix.first.squeeze(0), embedding(token)}),
-                           torch::cat({prefix.second, nextPoint})};
+            append_tokens(prefix, token.view({1, 1}));
+            *afterImage = {prefix.first.squeeze(0), prefix.second};
         }
         return g.join(torch::cat(output));
     }
@@ -804,13 +811,13 @@ std::pair<Tensor, Tensor> EditModel::run_branched(Tensor x, Tensor xpos, Tensor 
     const auto gamma = 1 / std::sqrt(2. * cfg.depth);
     auto step = [&](std::pair<Tensor, Tensor> z, int l) {
         auto branch = branch_block(z.second, z.first, layers[l], delta, xpos, ypos, base, cfg.heads, cfg.inner,
-                                   gamma, cfg.precision, cfg.fused);
+                                   gamma, cfg.precision, cfg.fused, !cfg.prefixTiles);
         if (!torch::GradMode::is_enabled() || !cfg.recompute)
             return std::pair{block(z.first, layers[l], delta, xpos, cfg.heads, cfg.inner, gamma, cfg.precision,
-                                   cfg.fused),
+                                   cfg.fused, false, !cfg.prefixTiles),
                              branch};
         return std::pair{BlockCheckpoint::apply(z.first, layers[l], delta, xpos, cfg.heads, cfg.inner, gamma,
-                                                int64_t(cfg.precision), cfg.fused, false),
+                                                int64_t(cfg.precision), cfg.fused, false, !cfg.prefixTiles),
                          branch};
     };
     std::pair<Tensor, Tensor> rows{x, y};
@@ -1267,7 +1274,7 @@ void check_edit_model() {
         auto reference = rows;
         for (int layer : order)
             reference = block(reference, model.layers[layer], model.delta, positions, c.heads, c.inner,
-                              1 / std::sqrt(2. * c.depth), c.precision, false);
+                              1 / std::sqrt(2. * c.depth), c.precision, false, false, true);
         auto actual = model.stack(rows, positions);
         auto last = reference.select(1, 3);
         auto [main, branch] = model.run_branched(rows, positions, rows.narrow(1, 3, 1), positions.narrow(1, 3, 1), 3);
@@ -1311,7 +1318,7 @@ void check_edit_model() {
         auto p = g.local.narrow(0, 0, 3).unsqueeze(0);
         const double gamma = 1 / std::sqrt(2. * c.depth);
         auto ref = block(x, w, f, p, c.heads, c.inner, gamma, Precision::Fp32, false);
-        auto actual = BlockCheckpoint::apply(x, w, f, p, c.heads, c.inner, gamma, int64_t(0), false, false);
+        auto actual = BlockCheckpoint::apply(x, w, f, p, c.heads, c.inner, gamma, int64_t(0), false, false, false);
         auto dy = torch::randn_like(actual);
         auto direct = torch::autograd::grad({ref}, {x, w, f}, {dy});
         auto recomputed = torch::autograd::grad({actual}, {x, w, f}, {dy});
@@ -1333,6 +1340,26 @@ namespace centi {
 // The fused block (attention, residual and gate kernels) against the LibTorch reference.
 void check_attention() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    // Small Q/K and scores expose either epsilon changing independently.
+    {
+        constexpr int dh = 8;
+        constexpr double a = 1e-5;
+        auto qkv = torch::zeros({1, 2, 3, 1, dh}, opt);
+        qkv.select(2, 0).fill_(a);
+        qkv.select(2, 1).select(1, 0).fill_(a);
+        qkv.select(2, 1).select(1, 1).fill_(-a);
+        qkv.select(2, 2).select(1, 0).fill_(1);
+        auto theta = torch::zeros({2, dh / 2}, opt);
+        auto out = FusedAttention::apply(qkv.reshape({1, 2, 3 * dh}), theta, torch::ones({1}, opt), 1, 0, false);
+        const double score = dh * a * a / (a * a + 1e-5);
+        const double z = std::log(1 + std::exp(1.)) * score / std::sqrt(score * score + 1e-5);
+        TORCH_CHECK(std::abs(out[0][1][0].item<double>() - 1 / (1 + std::exp(-2 * z))) < 1e-6,
+                    "Both attention RMS denominators must use 1e-5");
+        auto pos = torch::tensor({5, 8, 7, 7}, opt.dtype(torch::kLong)).reshape({1, 2, 2});
+        auto angles = rotary_angles(torch::zeros({dh / 2}, opt), pos, dh);
+        auto expected = torch::tensor({5., .8, .05, .008, 7., .7, .07, .007}, opt).reshape_as(angles);
+        TORCH_CHECK(torch::allclose(angles, expected), "Local bands alternate y and x; global bands use the ordinal");
+    }
     for (auto [b, n, d, heads, inner] : {std::tuple{3, 65, 16, 2, 32}, {2, 260, 32, 2, 64}, {2, 260, 16, 2, 32}, {2, 398, 32, 2, 64}, {2, 700, 16, 2, 32},
                                          {2, 90, 48, 3, 96}, {1, 7, 64, 1, 128}, {2, 33, 32, 1, 32}}) {
         const int dh = d / heads;
@@ -1398,13 +1425,13 @@ void bench_attention(int sequences, int n, int heads, int dh, int first, int rep
     };
     const float forward = time([&] {
         centi_attention_forward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
-                                o.data_ptr<float>(), sequences, n, heads, dh, first, stream());
+                                o.data_ptr<float>(), sequences, n, heads, dh, first, stream(), false);
     });
     const float backward = time([&] {
         centi_attention_backward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
                                  dout.data_ptr<float>(), dqkv.data_ptr<float>(), dtheta.data_ptr<float>(),
                                  dgain.data_ptr<float>(), scratch.defined() ? scratch.data_ptr<float>() : nullptr,
-                                 sequences, n, heads, dh, first, stream());
+                                 sequences, n, heads, dh, first, stream(), false);
     });
     std::cout << "sequences=" << sequences << " n=" << n << " heads=" << heads << " dh=" << dh
               << " first=" << first << " forward_ms=" << forward << " backward_ms=" << backward << std::endl;
