@@ -194,3 +194,35 @@ describe("digit recognition playback", () => {
     expect(trace()).toEqual({ step: 0, playing: false });
   });
 });
+
+describe("illustrated reply playback", () => {
+  it("keeps the two timelines independent and can pause, complete and replay a reply", () => {
+    const store = createStore(initialState("#/notes/capri-centi"));
+    const image = () => store.getState().replyTraces.image;
+    const mixed = () => store.getState().replyTraces.mixed;
+    const initialImage = image();
+    const control = (action: "toggle" | "tick" | "previous" | "next" | "tick-stage") =>
+      store.send({ type: "control-reply", kind: "mixed", action });
+    control("toggle");
+    control("tick");
+    expect(mixed().frame).toBe(1);
+    control("toggle");
+    control("tick");
+    expect(mixed()).toEqual({ frame: 1, playing: false });
+    control("next");
+    expect(mixed().frame).toBe(47);
+    control("previous");
+    expect(mixed().frame).toBe(23);
+    control("toggle");
+    for (let i = 0; i < 9; i++) control("tick-stage");
+    expect(mixed()).toEqual({ frame: 215, playing: false });
+    store.send({ type: "set-reply-modulus", modulus: 7 });
+    expect(store.getState().replyModulus).toBe(7);
+    expect(mixed().frame).toBe(215);
+    store.send({ type: "set-reply-modulus", modulus: 0 });
+    expect(store.getState().replyModulus).toBe(7);
+    control("toggle");
+    expect(mixed()).toEqual({ frame: 0, playing: true });
+    expect(image()).toBe(initialImage);
+  });
+});

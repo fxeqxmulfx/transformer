@@ -20,7 +20,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T09:51:00Z",
+  updatedAt: "2026-12-06T10:00:00Z",
   minutes: 18,
   sections: [
     {
@@ -30,7 +30,8 @@ export const capriCenti: Article = {
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
-        { label: "Explore hypothetical image and mixed replies", href: "#image-answer" },
+        { label: "Watch two RGB tiles being drawn", href: "#image-answer" },
+        { label: "Read two digits and draw their sum modulo m", href: "#mixed-input-output" },
       ],
     },
     {
@@ -67,14 +68,15 @@ export const capriCenti: Article = {
       sources: [{ label: "Source image and instruction layout", href: format }, { label: "Image generation and segment boundaries", href: replyGeneration }],
     },
     {
-      title: "What if both sides went text → image → text?",
+      title: "What would the sum of two handwritten digits look like modulo ten?",
       paragraphs: [
-        "Suppose someone introduces a picture, shows it, then asks a question about it. The order matters. In this example “the left tile” refers back to the picture between the two pieces of text. The current input format accepts one source image followed by one instruction. Accepting text on both sides of that image would extend the input format. The mixed-reply protocol already describes the output sequence illustrated here.",
+        "Read the two handwritten digits below. What picture should come back if the instruction says “draw their sum modulo ten”? Press Play to follow two recorded model predictions into a browser-drawn answer. Then try modulus seven with the same handwriting.",
       ],
       centiFigure: "mixed-reply",
       closingParagraphs: [
-        "On the proposed input side, the caller would supply all three segments in order. Each text character would occupy one row. The picture would contribute two tile summaries between SRC and /SRC. After the final /TXT, the first answer query could attend to the introduction, the picture and the request together.",
-        "On the output side, the model chooses TXT and emits the introduction one character at a time. It chooses /TXT to end the text, then IMAGE to open the picture. The two tiles are drawn as above. After the caller appends /IMAGE, the model chooses TXT again. Its final caption can read the summaries of the tiles it just drew as well as the original request. One more /TXT closes the caption, and END_ANSWER ends the reply.",
+        "The picture pairs two original 128 × 128 scans from NIST HSF 4. We ran the 30-epoch, width-64 classifier separately on the known left and right crops. Its recorded predictions were 7 and 8. The animation then computes the sum and paints the remainder with a bitmap font. These last two steps run in the browser. An end-to-end model that learns the arithmetic and draws the answer itself is hypothetical.",
+        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 256 × 128 picture of the numeral 5 in 8 × 8 tiles. After /IMAGE it opens TXT again for the caption, closes it with /TXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
+        "The input in this example goes text → image → text. The current input format takes one source image followed by an instruction. Letting text come before the picture as well would extend that format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
       sources: [{ label: "Current input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
     },
