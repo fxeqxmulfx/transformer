@@ -355,9 +355,11 @@ class MicroStep {
 };
 // The first `count` held-out examples, drawn in batches of `batch` from a fresh stream
 // (the renders depend on where batches are cut) and regrouped in groups of `group`.
+// The first count equations of the held-out split, or of the training split if !heldout, in
+// batches of group.
 static std::vector<DivisionBatch> held_out(const Options &o, size_t count, size_t batch, size_t group,
-                                           const Geometry &g) {
-    DivisionCorpus held(o.data, true, o.panelSide, o.splitSeed, o.renderSeed);
+                                           const Geometry &g, bool heldout = true) {
+    DivisionCorpus held(o.data, heldout, o.panelSide, o.splitSeed, o.renderSeed);
     count = std::min(count, held.size);
     std::vector<DivisionBatch> parts;
     for (size_t done = 0; done < count;) {
@@ -744,9 +746,13 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                   << " beta2=" << adam.profile.beta2 << " warmup=" << adam.profile.warmupPercent
                   << "% (at most " << adam.profile.warmupCap << ") cooldown=" << adam.profile.cooldownPercent
                   << "% micro=" << o.micro << std::endl;
-        std::vector<DivisionBatch> monitor;
-        if (o.limit)
+        // Sampled accuracy on training equations tells memorization of the table apart from no
+        // learning at all, before any held-out answer comes right.
+        std::vector<DivisionBatch> monitor, trained;
+        if (o.limit) {
             monitor = held_out(o, o.limit, heldOutDraw, o.evalBatch, g);
+            trained = held_out(o, o.limit, heldOutDraw, o.evalBatch, g, false);
+        }
         // Every training kernel runs on one side stream, which CUDA graphs require.
         c10::cuda::CUDAStreamGuard onStream(at::cuda::getStreamFromPool());
         const int microSize = std::min(o.micro, o.batch);
@@ -784,12 +790,16 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
             }
             if (evaluate) {
                 auto s = score_held_out(task, monitor, o.sampleSeed, o.rowsPerCall, nullptr);
+                auto t = score_held_out(task, trained, o.sampleSeed, o.rowsPerCall, nullptr);
                 c10::cuda::CUDACachingAllocator::emptyCache(); // leave the memory to other runs
                 std::cout << "heldout step=" << adam.k << " epoch=" << adam.k / perEpoch
                           << " examples=" << s.examples << " control_loss=" << s.typeLoss
                           << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
                           << " text_correct=" << s.text << " accuracy=" << double(s.text) / s.examples
                           << " exact_images=" << s.exact << std::endl;
+                std::cout << "trainsample step=" << adam.k << " epoch=" << adam.k / perEpoch
+                          << " examples=" << t.examples << " text_loss=" << t.textLoss << " text_correct=" << t.text
+                          << " accuracy=" << double(t.text) / t.examples << " exact_images=" << t.exact << std::endl;
             }
         }
         return 0;
