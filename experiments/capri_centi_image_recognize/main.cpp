@@ -326,14 +326,14 @@ static void check_optimizer() {
                 model.delta[0].item<double>() == 2,
             "Unexpected AdamW moment, bias correction or grouped decay");
 }
+static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
+    return {task, c.d, c.heads, c.depth, c.inner, c.passes, c.tile, int64_t(c.precision), width, height};
+}
 static Tensor identity(const Options &o, int width, int height, int task) {
-    const auto &c = o.cfg;
-    std::vector<int64_t> fields{task,           c.d,    c.heads, c.depth,
-                                c.inner,        c.passes, c.tile, int64_t(c.precision),
-                                width,          height, o.epochs ? o.epochs : o.budget,
-                                o.batch,        o.seed};
+    auto fields = model_shape(o.cfg, width, height, task);
+    fields.insert(fields.end(), {o.epochs ? o.epochs : o.budget, o.batch, o.seed});
     // Later architecture switches are appended only when they differ from the original model.
-    if (!c.summaryNorm)
+    if (!o.cfg.summaryNorm)
         fields.push_back(1000);
     return torch::tensor(fields, torch::kLong);
 }

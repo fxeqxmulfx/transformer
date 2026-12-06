@@ -224,11 +224,19 @@ let first = train.next_batch(64)?;
 let next = train.next_batch(128)?;
 ```
 
-The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the prompt `divide mod 97` and the source and target RGB images. The generator check covered all 9,312 equations.
+The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the source and target RGB images with a zero-length instruction. The per-example text file supplies the caption. The generator check covered all 9,312 equations.
 
-### Training the caption, drawing and image reader together
+### An image-only expression, followed by a drawing and a caption
 
-The joint arithmetic trainer runs field division modulo 97. From the experiment directory, use the same CUDA LibTorch CMake configuration as the digit classifier, with the arithmetic option enabled:
+Given a picture of `7 / 2`, can the model draw 52 and then write `result 52`? The operand and slash panels form one RGB input. Field division modulo 97 is fixed for the run. The model first receives the source tile summaries and the boundary markers. Its reply contains an image segment followed by a text segment.
+
+```text
+<SRC> expression tiles </SRC>  <IMAGE> answer tiles </IMAGE>  <TXT> result 52 </TXT>
+```
+
+The model draws one tile at a time and appends its embedding to the regional context. After the last tile it opens the text segment in that same context. Each character can attend to both the source and the completed drawing. During training, teacher forcing supplies the preceding target RGB bytes, tiles and caption characters. The loss is the sum of the mean RGB-channel cross-entropy and the mean caption-token cross-entropy, including the text terminator. At inference the context contains the model's own emitted pixels and characters.
+
+From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
 ```bash
 cmake -S . -B build -DBUILD_CENTI_ARITHMETIC=ON
@@ -236,23 +244,14 @@ cmake --build build --target centi-recognize -j4
 BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
 ```
 
-This starts from random weights, reads the SD19 partitions directly and draws a fresh visual batch for each optimizer update. With four equations per batch, one epoch takes 1,164 updates. The default profile uses width 32, two heads, depth three, one pass, 32-pixel numeral panels, and RMSNorm on each tile's SUMMARY. Set `BATCH` and `EPOCHS` for the desired run. `./train-arithmetic.sh plan` prints its update count. The checkpoint is `runs/division97-joint/model.pt`. Set `RUN_DIR` for a separate run. Use `resume` with the original profile to recover the next batch, including its scan choices.
+One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-image-text/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. This protocol starts a new checkpoint because the sequence order and output vocabulary have changed.
 
-Given the expression and the instruction `divide mod 97`, the first pass predicts the caption (for example, `result 52`) and then the RGB drawing. Training supplies the correct prefixes to the caption and pixel losses. The trainer also generates a complete answer from the model's own caption and pixels. The second pass sees just the finished drawing. It uses the same model weights to score the 97 possible numbers and an unreadable class.
+The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct captions, exact RGB matches and the number of examples where both match. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, writes the generated PNG and prints the caption that followed it.
 
-```text
-joint loss = caption cross-entropy + RGB cross-entropy
-           + ½ (reading loss on the generated image + reading loss on the clean target)
-```
-
-The clean target has its known arithmetic label. An exact reproduction inherits that label. Other generated images receive a visual label by comparison with a fixed gallery drawn exclusively from the training partitions. Each number has four handwritten and four synthetic references. A unique class with foreground intersection over union of at least 0.85 wins. A tie or a lower overlap yields the unreadable label. This conservative rule can reject valid unfamiliar handwriting. Greedy pixel choices stop the gradient at the generated raster. Both passes contribute gradients to the same optimizer update.
-
-The full command finishes with 32 held-out equations. `./train-arithmetic.sh eval` evaluates all 4,656 unless `EVAL_LIMIT` is set. An example counts toward `joint_correct` when the caption and reader both predict the expected number and the drawing either matches the target exactly or receives that number from the gallery. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` writes the generated image and prints the caption, the second-pass reading and whether they agree. The retired modulo-seven checkpoint format and its results are recorded at commit `59ff58009`.
-
-| GPU startup check from random weights | Observation |
+| GPU startup check | Observation |
 | --- | --- |
-| Default 32-pixel panels, batch four, one update | Caption loss 30.5345, RGB loss 1.01931, reading loss 19.2226, joint loss 50.7764. |
-| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates including a checkpoint resume. On the first two held-out equations, the model predicted zero correct captions and zero correct readings. |
+| Default 32-pixel panels, batch four, one update from scratch | Mean RGB loss 0.999021, caption loss 24.45 and joint loss 25.449. |
+| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates with a checkpoint resume. On two held-out equations, zero exact pictures and zero correct captions. |
 
 ## Historical MaskEdit inputs
 

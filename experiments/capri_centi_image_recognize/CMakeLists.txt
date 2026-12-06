@@ -37,7 +37,7 @@ foreach(component torch torch_cuda torch_cpu c10_cuda c10)
 endforeach()
 target_link_libraries(centi-recognize PRIVATE CUDA::cublas CUDA::cudart PNG::PNG)
 
-option(BUILD_CENTI_ARITHMETIC "Enable lazy division modulo 97 and joint readback training" OFF)
+option(BUILD_CENTI_ARITHMETIC "Enable image-only field division modulo 97 with image-then-text replies" OFF)
 if(BUILD_CENTI_ARITHMETIC)
   find_program(CARGO_EXECUTABLE cargo REQUIRED)
   set(raster_lib "${CMAKE_CURRENT_BINARY_DIR}/rust/release/libcenti_sum_data.a")

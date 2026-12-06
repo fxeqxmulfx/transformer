@@ -361,23 +361,16 @@ Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
     return digit_logits(digit_batch(images, Tensor(), g), g);
 }
-Tensor EditModel::readback_logits(Tensor images, const Geometry &g, int classes) {
-    auto summaries = digit_summaries(digit_batch(images, Tensor(), g), g);
-    return digit_readout(summaries, g, table.size(0) - classes, classes);
-}
-Tensor EditModel::answer_text_logits(const std::pair<Tensor, Tensor> &context, Tensor prefix,
-                                     Tensor choices) {
-    // Replace the pending IMAGE opener with TXT, followed by the preceding reply characters.
-    auto &[rows, positions] = context;
-    auto before = rows.size(0) - 1;
-    auto reply = torch::cat({row(Txt).unsqueeze(0), embedding(prefix)});
+Tensor EditModel::caption_logits(const RegionContext &afterImage, Tensor prefix, Tensor choices) {
+    auto &[rows, positions] = afterImage;
+    auto reply = torch::cat({embedding(longs({EndImage, Txt}, prefix.device())), embedding(prefix)});
     auto offset = torch::arange(reply.size(0), prefix.options());
-    auto relative = torch::stack({torch::zeros_like(offset), offset, torch::zeros_like(offset),
-                                  torch::zeros_like(offset)}, 1);
-    auto coords = positions.select(0, before) + relative;
-    auto x = torch::cat({rows.narrow(0, 0, before), reply}).unsqueeze(0);
-    auto pos = torch::cat({positions.narrow(0, 0, before), coords}).unsqueeze(0);
-    auto hidden = stack(x, pos).squeeze(0).narrow(0, before, reply.size(0));
+    // Source tiles have axis 0, answer tiles axis 1, and the trailing text axis 2.
+    auto coords = torch::stack({torch::full_like(offset, 2), offset, torch::zeros_like(offset),
+                                torch::zeros_like(offset)}, 1);
+    auto x = torch::cat({rows, reply}).unsqueeze(0);
+    auto pos = torch::cat({positions, coords}).unsqueeze(0);
+    auto hidden = stack(x, pos).squeeze(0).narrow(0, rows.size(0) + 1, prefix.size(0) + 1);
     return linear(hidden, embedding(choices).t(), cfg.precision);
 }
 double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
@@ -418,12 +411,13 @@ Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
     }
     return loss.detach();
 }
-std::pair<Tensor, Tensor> EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
-    auto opt = text.options();
+RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
+    auto opt = g.indices.options();
     auto make = [&](std::initializer_list<int64_t> ids) {
-        return longs(std::vector<int64_t>(ids), text.device());
+        return longs(std::vector<int64_t>(ids), src.device());
     };
-    auto symbols = torch::cat({make({Src, EndSrc, Txt}), text, make({EndTxt, Image})});
+    auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Txt}), text, make({EndTxt, Image})})
+                                  : make({Src, EndSrc, Image});
     auto e = embedding(symbols);
     auto offsets = torch::arange(symbols.numel(), opt);
     auto points = torch::stack(
@@ -440,12 +434,16 @@ Tensor EditModel::cell_rows(Tensor latent, Tensor prior, const Geometry &g) {
     auto pos = torch::cat({g.local.narrow(0, 0, 1), g.local.narrow(0, 0, n + 1)}).unsqueeze(0);
     return stack(x, pos).slice(1, 1);
 }
-Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g) {
+Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage) {
     auto [base, points] = prompt(src, text, g);
     auto tiles = g.tiles(dst);
     Tensor earlier;
-    if (g.count > 1)
+    if (afterImage) {
+        earlier = encode(tiles, g);
+        *afterImage = {torch::cat({base, earlier}), torch::cat({points, g.target_points})};
+    } else if (g.count > 1) {
         earlier = encode(tiles.narrow(0, 0, g.count - 1), g);
+    }
     std::vector<Tensor> contexts, positions;
     for (int i = 0; i < g.count; ++i) {
         auto x = i ? torch::cat({base, earlier.narrow(0, 0, i)}) : base;
@@ -460,7 +458,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     auto rows = cell_rows(latent, tiles.narrow(1, 0, g.slots - 1), g);
     return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.precision);
 }
-Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
+Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage) {
     torch::NoGradGuard guard;
     auto [ctx, pos] = prompt(src, text, g);
     std::vector<Tensor> output;
@@ -469,22 +467,24 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});
         auto z = stack(query, pts.unsqueeze(0)).select(1, query.size(1) - 1);
-        auto prior = torch::empty({1, 0}, text.options());
+        auto prior = torch::empty({1, 0}, g.indices.options());
         for (int j = 0; j < g.slots; ++j) {
             int y = (i / g.nx) * g.tile + (j / g.channels) / g.tile,
                 x = (i % g.nx) * g.tile + (j / g.channels) % g.tile;
             auto id =
                 (y < g.h && x < g.w)
                     ? linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.precision).argmax(-1, true)
-                    : torch::full({1, 1}, Pad, text.options());
+                    : torch::full({1, 1}, Pad, g.indices.options());
             prior = torch::cat({prior, id}, 1);
         }
         output.push_back(prior);
-        if (i + 1 < g.count) {
+        if (afterImage || i + 1 < g.count) {
             ctx = torch::cat({ctx, encode(prior, g)});
             pos = pts;
         }
     }
+    if (afterImage)
+        *afterImage = {ctx, pos};
     return g.join(torch::cat(output));
 }
 void check_digits() {

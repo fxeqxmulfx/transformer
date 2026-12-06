@@ -4,6 +4,7 @@
 
 namespace centi {
 using torch::Tensor;
+using RegionContext = std::pair<Tensor, Tensor>; // Embedded sequence rows and their axial positions.
 constexpr int Pad = 256, Summary = 257, Past = 258, Next = 259, Draw = 260, Start = 261;
 constexpr int Src = 262, EndSrc = 263, Txt = 264, EndTxt = 265, Image = 266, EndImage = 267,
               EndAnswer = 268, TextBase = 269;
@@ -48,15 +49,15 @@ struct EditModel : torch::nn::Module {
     Tensor stack(Tensor x, Tensor pos);
     Tensor stack_last(Tensor x, Tensor pos);
     Tensor encode(Tensor tiles, const Geometry &g);
-    std::pair<Tensor, Tensor> prompt(Tensor src, Tensor text, const Geometry &g);
-    Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g);
-    Tensor generate(Tensor src, Tensor text, const Geometry &g);
+    // An undefined text tensor omits the instruction segment. Request afterImage to continue
+    // the same prefix with a caption after the last teacher-forced or generated tile.
+    RegionContext prompt(Tensor src, Tensor text, const Geometry &g);
+    Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr);
+    Tensor generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr);
     DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
     Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);
-    // The final table rows represent the configured residues and one unreadable class.
-    Tensor readback_logits(Tensor images, const Geometry &g, int classes);
-    Tensor answer_text_logits(const std::pair<Tensor, Tensor> &context, Tensor prefix, Tensor choices);
+    Tensor caption_logits(const RegionContext &afterImage, Tensor prefix, Tensor choices);
     Tensor backward_digits(const DigitBatch &batch, const Geometry &g);
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
 

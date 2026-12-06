@@ -129,7 +129,7 @@ fn styles(count: usize, offset: usize, role: usize, rng: &mut Rng) -> Vec<bool> 
     mask
 }
 
-pub const PROMPT: &str = "divide mod 97";
+pub const PROMPT: &str = "";
 
 pub struct Batches {
     equations: Equations,

@@ -3,18 +3,19 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mode=${1:-plan}
 trainer=build/centi-recognize
-profile=(--data "${SD19_ROOT:-data/nist-sd19}" --panel-side "${PANEL_SIDE:-32}"
+profile=(--panel-side "${PANEL_SIDE:-32}"
          --split-seed "${SPLIT_SEED:-11}" --render-seed "${RENDER_SEED:-17}" --seed 17
          --width 32 --heads 2 --depth 3 --ffn 64 --passes 1 --tile 4 --summary-norm rms
          --batch "${BATCH:-4}" --epochs "${EPOCHS:-1}")
+if [[ $mode != predict ]]; then profile+=(--data "${SD19_ROOT:-data/nist-sd19}"); fi
 case "$mode" in
   plan) exec "$trainer" arithmetic-plan "${profile[@]}" ;;
   smoke)
     mkdir -p runs
-    run=$(mktemp -d runs/division97-joint-smoke-XXXXXX)
+    run=$(mktemp -d runs/division97-image-text-smoke-XXXXXX)
     profile+=(--epochs 2)
     ;;
-  full|resume|eval|predict) run=${RUN_DIR:-runs/division97-joint} ;;
+  full|resume|eval|predict) run=${RUN_DIR:-runs/division97-image-text} ;;
   *) echo 'Usage: train-arithmetic.sh [plan|smoke|full|resume|eval|predict SOURCE NEW_PNG]' >&2; exit 2 ;;
 esac
 mkdir -p "$run"

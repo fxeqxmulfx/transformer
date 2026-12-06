@@ -1,7 +1,7 @@
 //! Bridge between the Rust batch sampler and the native CUDA model. The caller owns the
 //! raster buffers and releases the opaque stream after its last use.
-use super::{Batches, Example, Numeral, Split};
-use crate::{Error, Rng};
+use super::{Batches, Example, Split};
+use crate::Error;
 use std::ffi::{c_char, CStr, OsStr};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -118,44 +118,5 @@ unsafe extern "C" fn centi_div97_example(
     let target = example.target_rgb();
     ptr::copy_nonoverlapping(source.as_ptr(), src, source.len());
     ptr::copy_nonoverlapping(target.as_ptr(), dst, target.len());
-    true
-}
-
-// Generate independently labeled reference numerals without consuming an equation or batch.
-// The caller passes the training stream and space for 97 * variants * side² grayscale bytes.
-#[no_mangle]
-unsafe extern "C" fn centi_div97_gallery(
-    stream: &Stream,
-    variants: usize,
-    dst: *mut u8,
-    error: *mut c_char,
-) -> bool {
-    let data = &stream.data;
-    let mut rng = Rng(data.render_seed ^ 0x67616c6c657279);
-    for value in 0..97 {
-        for variant in 0..variants {
-            match Numeral::draw(
-                value,
-                variant % 2 == 1,
-                &data.root,
-                &data.files,
-                data.side,
-                &mut rng,
-            ) {
-                Ok(glyph) => {
-                    let start = (value as usize * variants + variant) * glyph.pixels.len();
-                    ptr::copy_nonoverlapping(
-                        glyph.pixels.as_ptr(),
-                        dst.add(start),
-                        glyph.pixels.len(),
-                    );
-                }
-                Err(cause) => {
-                    report(error, cause);
-                    return false;
-                }
-            }
-        }
-    }
     true
 }

@@ -9,12 +9,10 @@ void centi_div97_close(CentiDiv97 *);
 bool centi_div97_skip(CentiDiv97 *, size_t, size_t, char *);
 size_t centi_div97_batch(CentiDiv97 *, size_t, char *);
 bool centi_div97_example(const CentiDiv97 *, size_t, uint32_t *, uint8_t *, uint8_t *);
-bool centi_div97_gallery(const CentiDiv97 *, size_t, uint8_t *, char *);
 }
 
 namespace centi {
 constexpr int Modulus = 97;
-constexpr char ArithmeticInstruction[] = "divide mod 97";
 struct DivisionExample {
     std::array<uint32_t, 3> equation;
     Sample sample;
@@ -46,19 +44,12 @@ class DivisionCorpus {
     }
     DivisionExample example(size_t i) const {
         DivisionExample ex;
-        ex.sample.text = ArithmeticInstruction;
         ex.sample.source.resize(9 * side * side);
         ex.sample.target.resize(ex.sample.source.size());
         require(centi_div97_example(stream.get(), i, ex.equation.data(), ex.sample.source.data(),
                                     ex.sample.target.data()),
                 "Division example outside current batch");
         return ex;
-    }
-    std::vector<uint8_t> gallery(size_t variants) {
-        std::vector<uint8_t> out(Modulus * variants * side * side);
-        const bool ok = centi_div97_gallery(stream.get(), variants, out.data(), error.data());
-        require(ok, error.data());
-        return out;
     }
 };
 } // namespace centi
