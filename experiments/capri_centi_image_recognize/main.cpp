@@ -95,7 +95,7 @@ struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
     int epochs = 0, evalBatch = 256, logEvery = 100;
-    bool resume = false, explicitSteps = false;
+    bool resume = false, explicitSteps = false, testEachEpoch = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate;
@@ -119,6 +119,10 @@ static Options parse(int argc, char **argv) {
         }
         if (key == "--all-tiles") {
             o.cfg.distinct = false;
+            continue;
+        }
+        if (key == "--test-each-epoch") {
+            o.testEachEpoch = true;
             continue;
         }
         if (key == "--store-blocks") {
@@ -541,13 +545,16 @@ static int run_digits(const std::string &mode, const Options &o) {
     }
     const auto loading = Clock::now();
     DigitHoldout holdout;
-    std::vector<DigitExample> examples;
+    std::vector<DigitExample> examples, test;
     DigitPixels pixels;
     if (o.epochs && (training || validating)) {
         holdout = digit_holdout(o.data, o.seed);
         std::cout << "train=" << holdout.train.size() << " validation=" << holdout.validation.size()
                   << '\n';
-        if (training)
+        if (training && o.testEachEpoch) {
+            test = digit_split(o.data, false, o.seed);
+            pixels = decode_digits({&holdout.train, &holdout.validation, &test});
+        } else if (training)
             pixels = decode_digits({&holdout.train, &holdout.validation});
         else
             pixels = decode_digits({&holdout.validation});
@@ -623,8 +630,11 @@ static int run_digits(const std::string &mode, const Options &o) {
                           << " images_per_second=" << seen / elapsed
                           << " distinct_tiles=" << model.lastDistinct << "/" << count * g.count << std::endl;
             }
-            if (o.epochs && within + 1 == perEpoch)
-                evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
+            if (o.epochs && within + 1 == perEpoch) {
+                    evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
+                if (o.testEachEpoch)
+                    evaluate_digits(model, g, test, pixels, o.evalBatch, 0, "hsf_4");
+            }
         }
     } else
         evaluate_digits(model, g, examples, pixels, o.evalBatch, o.limit, split);
