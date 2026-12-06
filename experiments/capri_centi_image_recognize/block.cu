@@ -546,6 +546,331 @@ __device__ void attention_cols_backward(const float *QS, const float *GO, const 
     });
 }
 
+
+// Attention on tensor cores (TF32, head width 16). A warp takes one head and a tile of 16 query
+// rows (or keys): with g = lane / 4 and t = lane % 4 a lane holds rows g and g + 8 of the tile
+// and, of each block of 8 scores, columns 2t and 2t + 1. A score block goes back into mma as a
+// left operand without moving: a product sums over its inner index in any order, so the right
+// operand takes its rows in the order 2t, 2t + 1 that matches the left operand's columns t, t + 4.
+constexpr int KeyTiles = (MaxRows + 7) / 8;
+// p[row][col], or 0 outside rows lo .. hi - 1.
+__device__ float at(const float *p, int ld, int row, int col, int lo, int hi) {
+    return row >= lo && row < hi ? p[row * ld + col] : 0.f;
+}
+// Left operand: the 16 x 8 block at rows r, columns c of M.
+__device__ void load_a(uint32_t (&a)[4], const float *M, int ld, int r, int c, int lo, int hi) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3;
+    a[0] = tf32(at(M, ld, r + g, c + t, lo, hi));
+    a[1] = tf32(at(M, ld, r + g + 8, c + t, lo, hi));
+    a[2] = tf32(at(M, ld, r + g, c + t + 4, lo, hi));
+    a[3] = tf32(at(M, ld, r + g + 8, c + t + 4, lo, hi));
+}
+// Right operand M^T for the 8 x 8 block at rows r, columns c of M.
+__device__ void load_bt(uint32_t &b0, uint32_t &b1, const float *M, int ld, int r, int c, int lo, int hi) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3;
+    b0 = tf32(at(M, ld, r + g, c + t, lo, hi));
+    b1 = tf32(at(M, ld, r + g, c + t + 4, lo, hi));
+}
+// Right operand M for the 8 x 8 block at rows r, columns c, rows in the score-block order.
+__device__ void load_bp(uint32_t &b0, uint32_t &b1, const float *M, int ld, int r, int c, int lo, int hi) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3;
+    b0 = tf32(at(M, ld, r + 2 * t, c + g, lo, hi));
+    b1 = tf32(at(M, ld, r + 2 * t + 1, c + g, lo, hi));
+}
+// A score block (product layout) as a left operand.
+__device__ void score_a(uint32_t (&a)[4], const float (&s)[4]) {
+    a[0] = tf32(s[0]);
+    a[1] = tf32(s[2]);
+    a[2] = tf32(s[1]);
+    a[3] = tf32(s[3]);
+}
+// Raw scores of query rows m0 .. m0 + 15 against key blocks 0 .. last / 8: s[kt] in product
+// layout, zero past last / 8.
+template <class T>
+__device__ void tile_scores(float (&s)[KeyTiles][4], const float *Q, const float *K, int m0, int last, int n) {
+    uint32_t a0[4], a1[4];
+    load_a(a0, Q, T::LQ, m0, 0, 0, n);
+    load_a(a1, Q, T::LQ, m0, 8, 0, n);
+#pragma unroll
+    for (int kt = 0; kt < KeyTiles; ++kt) {
+        s[kt][0] = s[kt][1] = s[kt][2] = s[kt][3] = 0;
+        if (8 * kt <= last) {
+            uint32_t b0, b1;
+            load_bt(b0, b1, K, T::LQ, 8 * kt, 0, 0, n);
+            mma(s[kt], a0, b0, b1);
+            load_bt(b0, b1, K, T::LQ, 8 * kt, 8, 0, n);
+            mma(s[kt], a1, b0, b1);
+        }
+    }
+}
+// The causal softmax scale of the lane's rows i[0], i[1] (see row_scale): a and m, with r and
+// c = gain log(i + e). Rows at or past n get a = m = 0.
+__device__ void tile_scale(const float (&s)[KeyTiles][4], const int (&i)[2], int n, float gain, float (&r)[2],
+                           float (&c)[2], float (&a)[2], float (&m)[2]) {
+    const int t = threadIdx.x & 3;
+    float sq[2] = {}, hi[2] = {-INFINITY, -INFINITY}, lo[2] = {INFINITY, INFINITY};
+#pragma unroll
+    for (int kt = 0; kt < KeyTiles; ++kt)
+#pragma unroll
+        for (int e = 0; e < 4; ++e) {
+            const int row = e >> 1, j = 8 * kt + 2 * t + (e & 1);
+            if (j <= i[row]) {
+                sq[row] = fmaf(s[kt][e], s[kt][e], sq[row]);
+                hi[row] = fmaxf(hi[row], s[kt][e]);
+                lo[row] = fminf(lo[row], s[kt][e]);
+            }
+        }
+#pragma unroll
+    for (int row = 0; row < 2; ++row) {
+        sq[row] = quad_sum(sq[row]);
+        hi[row] = quad_max(hi[row]);
+        lo[row] = quad_min(lo[row]);
+        const bool live = i[row] < n;
+        r[row] = rsqrtf(sq[row] / float(i[row] + 1) + 1e-8f);
+        c[row] = gain * logf(float(i[row]) + E);
+        a[row] = live ? r[row] * c[row] : 0.f;
+        m[row] = live ? (a[row] >= 0 ? a[row] * hi[row] : a[row] * lo[row]) : 0.f;
+    }
+}
+// Attention outputs of rows first .. n - 1 into AS.
+template <class T> __device__ void attend_tc(const float *QS, float *AS, const float *gain, int first, int n) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3, tiles = (n - first + 15) / 16;
+    for (int task = threadIdx.x >> 5; task < tiles * T::H; task += blockDim.x >> 5) {
+        const int h = task / tiles, m0 = first + 16 * (task % tiles), last = min(m0 + 15, n - 1);
+        const int i[2] = {m0 + g, m0 + g + 8};
+        const float *Q = QS + h * T::DH, *K = Q + T::D, *V = Q + 2 * T::D;
+        float s[KeyTiles][4], r[2], c[2], a[2], m[2], l[2] = {};
+        tile_scores<T>(s, Q, K, m0, last, n);
+        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m);
+#pragma unroll
+        for (int kt = 0; kt < KeyTiles; ++kt)
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+                const int row = e >> 1, j = 8 * kt + 2 * t + (e & 1);
+                s[kt][e] = j <= i[row] && i[row] < n ? __expf(s[kt][e] * a[row] - m[row]) : 0.f;
+                l[row] += s[kt][e];
+            }
+        float o[2][4] = {};
+#pragma unroll
+        for (int kt = 0; kt < KeyTiles; ++kt)
+            if (8 * kt <= last) {
+                uint32_t p[4], b0, b1;
+                score_a(p, s[kt]);
+#pragma unroll
+                for (int nt = 0; nt < 2; ++nt) {
+                    load_bp(b0, b1, V, T::LQ, 8 * kt, 8 * nt, 0, n);
+                    mma(o[nt], p, b0, b1);
+                }
+            }
+#pragma unroll
+        for (int row = 0; row < 2; ++row) {
+            const float il = 1.f / quad_sum(l[row]);
+            if (i[row] < n)
+#pragma unroll
+                for (int nt = 0; nt < 2; ++nt) {
+                    float *out = AS + i[row] * T::LD + h * T::DH + 8 * nt + 2 * t;
+                    out[0] = o[nt][2 * row] * il;
+                    out[1] = o[nt][2 * row + 1] * il;
+                }
+        }
+    }
+}
+// attention_rows_backward on tensor cores.
+template <class T>
+__device__ void attention_rows_backward_tc(const float *QS, const float *GO, float *DQ, float *STAT, float *DGS,
+                                           const float *gain, int first, int n, int NP) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3, tiles = (n - first + 15) / 16;
+    for (int task = threadIdx.x >> 5; task < tiles * T::H; task += blockDim.x >> 5) {
+        const int h = task / tiles, m0 = first + 16 * (task % tiles), last = min(m0 + 15, n - 1);
+        const int i[2] = {m0 + g, m0 + g + 8};
+        const float *Q = QS + h * T::DH, *K = Q + T::D, *V = Q + 2 * T::D, *G = GO + h * T::DH;
+        float s[KeyTiles][4], dp[KeyTiles][4], r[2], c[2], a[2], m[2];
+        tile_scores<T>(s, Q, K, m0, last, n);
+        tile_scale(s, i, n, __ldg(gain + h), r, c, a, m);
+        {
+            uint32_t a0[4], a1[4];
+            load_a(a0, G, T::LD, m0, 0, 0, n);
+            load_a(a1, G, T::LD, m0, 8, 0, n);
+#pragma unroll
+            for (int kt = 0; kt < KeyTiles; ++kt) {
+                dp[kt][0] = dp[kt][1] = dp[kt][2] = dp[kt][3] = 0;
+                if (8 * kt <= last) {
+                    uint32_t b0, b1;
+                    load_bt(b0, b1, V, T::LQ, 8 * kt, 0, 0, n);
+                    mma(dp[kt], a0, b0, b1);
+                    load_bt(b0, b1, V, T::LQ, 8 * kt, 8, 0, n);
+                    mma(dp[kt], a1, b0, b1);
+                }
+            }
+        }
+        float l[2] = {}, edp[2] = {}, edpraw[2] = {}, eraw[2] = {};
+#pragma unroll
+        for (int kt = 0; kt < KeyTiles; ++kt)
+#pragma unroll
+            for (int e = 0; e < 4; ++e) {
+                const int row = e >> 1, j = 8 * kt + 2 * t + (e & 1);
+                const float x = j <= i[row] && i[row] < n ? __expf(s[kt][e] * a[row] - m[row]) : 0.f;
+                l[row] += x;
+                edp[row] = fmaf(x, dp[kt][e], edp[row]);
+                edpraw[row] = fmaf(x * dp[kt][e], s[kt][e], edpraw[row]);
+                eraw[row] = fmaf(x, s[kt][e], eraw[row]);
+            }
+        float il[2], pd[2], dsraw[2], bb[2];
+#pragma unroll
+        for (int row = 0; row < 2; ++row) {
+            il[row] = 1.f / quad_sum(l[row]);
+            pd[row] = quad_sum(edp[row]) * il[row];
+            dsraw[row] = (quad_sum(edpraw[row]) - pd[row] * quad_sum(eraw[row])) * il[row];
+            bb[row] = dsraw[row] * c[row] * r[row] * r[row] * r[row] / float(i[row] + 1);
+        }
+        // dS = P (dP - pd) a - bb raw, block by block (P recomputed from the raw scores), and
+        // dq~ = dS K.
+        float dq[2][4] = {};
+#pragma unroll
+        for (int kt = 0; kt < KeyTiles; ++kt)
+            if (8 * kt <= last) {
+                float x[4];
+#pragma unroll
+                for (int e = 0; e < 4; ++e) {
+                    const int row = e >> 1, j = 8 * kt + 2 * t + (e & 1);
+                    const float p = __expf(s[kt][e] * a[row] - m[row]) * il[row];
+                    x[e] = j <= i[row] && i[row] < n ? p * (dp[kt][e] - pd[row]) * a[row] - bb[row] * s[kt][e] : 0.f;
+                }
+                uint32_t ds[4], b0, b1;
+                score_a(ds, x);
+#pragma unroll
+                for (int nt = 0; nt < 2; ++nt) {
+                    load_bp(b0, b1, K, T::LQ, 8 * kt, 8 * nt, 0, n);
+                    mma(dq[nt], ds, b0, b1);
+                }
+            }
+#pragma unroll
+        for (int row = 0; row < 2; ++row) {
+            if (i[row] >= n)
+                continue;
+#pragma unroll
+            for (int nt = 0; nt < 2; ++nt) {
+                float *out = DQ + i[row] * T::LD + h * T::DH + 8 * nt + 2 * t;
+                out[0] = dq[nt][2 * row];
+                out[1] = dq[nt][2 * row + 1];
+            }
+            if (t == 0) {
+                DGS[h * NP + i[row]] = dsraw[row] * r[row] * logf(float(i[row]) + E);
+                float *st = STAT + (h * NP + i[row]) * 5;
+                st[0] = a[row];
+                st[1] = m[row];
+                st[2] = il[row];
+                st[3] = pd[row];
+                st[4] = bb[row];
+            }
+        }
+    }
+}
+// attention_cols_backward on tensor cores: a warp takes one head and 16 keys, and walks the
+// blocks of 8 queries that see them. Lane bands 2t and 2t + 1 (dims b and b + 8) of its two key
+// rows go back through the rotation locally.
+template <class T>
+__device__ void attention_cols_backward_tc(const float *QS, const float *GO, const float *DQ, const float *STAT,
+                                           const float *INV, const float *trig, float *DQKV, float *DTS, int first,
+                                           int n, int NP) {
+    const int g = (threadIdx.x & 31) >> 2, t = threadIdx.x & 3, tiles = (n + 15) / 16;
+    for (int task = threadIdx.x >> 5; task < tiles * T::H; task += blockDim.x >> 5) {
+        const int h = task / tiles, k0 = 16 * (task % tiles);
+        const int j[2] = {k0 + g, k0 + g + 8};
+        const float *Q = QS + h * T::DH, *K = Q + T::D, *V = Q + 2 * T::D, *G = GO + h * T::DH;
+        uint32_t ka[2][4], va[2][4];
+#pragma unroll
+        for (int ks = 0; ks < 2; ++ks) {
+            load_a(ka[ks], K, T::LQ, k0, 8 * ks, 0, n);
+            load_a(va[ks], V, T::LQ, k0, 8 * ks, 0, n);
+        }
+        float dk[2][4] = {}, dv[2][4] = {};
+        for (int q0 = max(k0, first) & ~7; q0 < n; q0 += 8) {
+            // Transposed scores and dP of the 16 keys against queries q0 .. q0 + 7.
+            float st[4] = {}, dpt[4] = {};
+#pragma unroll
+            for (int ks = 0; ks < 2; ++ks) {
+                uint32_t b0, b1;
+                load_bt(b0, b1, Q, T::LQ, q0, 8 * ks, first, n);
+                mma(st, ka[ks], b0, b1);
+                load_bt(b0, b1, G, T::LD, q0, 8 * ks, first, n);
+                mma(dpt, va[ks], b0, b1);
+            }
+            float p[4], ds[4];
+#pragma unroll
+            for (int f = 0; f < 2; ++f) {
+                const int i = q0 + 2 * t + f;
+                const bool q = i >= first && i < n;
+                const float *s5 = STAT + (h * NP + min(i, NP - 1)) * 5;
+                const float ai = q ? s5[0] : 0.f, mi = q ? s5[1] : 0.f, il = q ? s5[2] : 0.f;
+                const float pd = q ? s5[3] : 0.f, bb = q ? s5[4] : 0.f;
+#pragma unroll
+                for (int row = 0; row < 2; ++row) {
+                    const int e = 2 * row + f;
+                    const bool live = q && i >= j[row] && j[row] < n;
+                    p[e] = live ? __expf(st[e] * ai - mi) * il : 0.f;
+                    ds[e] = live ? p[e] * (dpt[e] - pd) * ai - bb * st[e] : 0.f;
+                }
+            }
+            uint32_t pa[4], da[4];
+            score_a(pa, p);
+            score_a(da, ds);
+#pragma unroll
+            for (int nt = 0; nt < 2; ++nt) {
+                uint32_t b0, b1;
+                load_bp(b0, b1, Q, T::LQ, q0, 8 * nt, first, n);
+                mma(dk[nt], da, b0, b1);
+                load_bp(b0, b1, G, T::LD, q0, 8 * nt, first, n);
+                mma(dv[nt], pa, b0, b1);
+            }
+        }
+#pragma unroll
+        for (int row = 0; row < 2; ++row) {
+            const int jr = j[row], jc = min(jr, n - 1);
+            float uq[2][2], uk[2][2], pq[2][2], pk[2][2], dth[2], part = 0;
+#pragma unroll
+            for (int f = 0; f < 2; ++f) {
+                const int b = 2 * t + f, e = 2 * row + f;
+                const float tql = Q[jc * T::LQ + b], tqh = Q[jc * T::LQ + b + T::B];
+                const float tkl = K[jc * T::LQ + b], tkh = K[jc * T::LQ + b + T::B];
+                const bool dq = jr >= first && jr < n;
+                const float gql = dq ? DQ[jr * T::LD + h * T::DH + b] : 0.f;
+                const float gqh = dq ? DQ[jr * T::LD + h * T::DH + b + T::B] : 0.f;
+                const float gkl = dk[0][e], gkh = dk[1][e];
+                const float cs = __ldg(trig + jc * T::B + b), sn = __ldg(trig + (n + jc) * T::B + b);
+                dth[f] = -gql * tqh + gqh * tql - gkl * tkh + gkh * tkl;
+                uq[f][0] = cs * gql + sn * gqh;
+                uq[f][1] = -sn * gql + cs * gqh;
+                uk[f][0] = cs * gkl + sn * gkh;
+                uk[f][1] = -sn * gkl + cs * gkh;
+                pq[f][0] = cs * tql + sn * tqh;
+                pq[f][1] = -sn * tql + cs * tqh;
+                pk[f][0] = cs * tkl + sn * tkh;
+                pk[f][1] = -sn * tkl + cs * tkh;
+                part += uq[f][0] * pq[f][0] + uq[f][1] * pq[f][1] + uk[f][0] * pk[f][0] + uk[f][1] * pk[f][1];
+            }
+            // Back through the shared scale inv: the projection off the scaled vector.
+            const float Gs = quad_sum(part) / float(2 * T::DH);
+            if (jr >= n)
+                continue;
+            const float inv = INV[h * NP + jr];
+            float *o = DQKV + jr * T::LQ + h * T::DH;
+#pragma unroll
+            for (int f = 0; f < 2; ++f) {
+                const int b = 2 * t + f, e = 2 * row + f;
+                o[b] = inv * (uq[f][0] - Gs * pq[f][0]);
+                o[b + T::B] = inv * (uq[f][1] - Gs * pq[f][1]);
+                o[T::D + b] = inv * (uk[f][0] - Gs * pk[f][0]);
+                o[T::D + b + T::B] = inv * (uk[f][1] - Gs * pk[f][1]);
+                o[2 * T::D + b] = dv[0][e];
+                o[2 * T::D + b + T::B] = dv[1][e];
+                DTS[(h * NP + jr) * T::B + b] = dth[f];
+            }
+        }
+    }
+}
+// The scalar or the tensor-core attention, by T.
+template <class T> constexpr bool TcAttention = T::Tc && T::DH == 16;
 template <class T>
 __global__ void __launch_bounds__(Threads)
     block_forward_kernel(const float *x, const float *pack, const float *trig, const float *gain, float *out, int n,
@@ -560,7 +885,10 @@ __global__ void __launch_bounds__(Threads)
     rotate_rows<T>(QS, trig, nullptr, n, NP);
     clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
     __syncthreads();
-    attend<T>(QS, AS, gain, first, n);
+    if constexpr (TcAttention<T>)
+        attend_tc<T>(QS, AS, gain, first, n);
+    else
+        attend<T>(QS, AS, gain, first, n);
     __syncthreads();
     float *A = QS; // the output projection, [rows][LD]
     project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP, [&](int r, int c, float4 v) { st4(A + r * T::LD + c, v); });
@@ -621,7 +949,10 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         rotate_rows<T>(QS, trig, INV, n, NP);
         clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
         __syncthreads();
-        attend<T>(QS, AS, gain, first, n);
+        if constexpr (TcAttention<T>)
+            attend_tc<T>(QS, AS, gain, first, n);
+        else
+            attend<T>(QS, AS, gain, first, n);
         __syncthreads();
         project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP,
                          [&](int r, int c, float4 v) { st4(NS + r * T::LD + c, v); });
@@ -658,9 +989,15 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         project<T, T::D, T::D>(NS, T::LD, packT + T::OOUT, r0, NP,
                          [&](int r, int c, float4 v) { st4(YS + r * T::LD + c, v); });
         __syncthreads();
-        attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
+        if constexpr (TcAttention<T>)
+            attention_rows_backward_tc<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
+        else
+            attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
         __syncthreads();
-        attention_cols_backward<T>(QS, YS, DQ, STAT, INV, trig, DQKV, DTS, first, n, NP);
+        if constexpr (TcAttention<T>)
+            attention_cols_backward_tc<T>(QS, YS, DQ, STAT, INV, trig, DQKV, DTS, first, n, NP);
+        else
+            attention_cols_backward<T>(QS, YS, DQ, STAT, INV, trig, DQKV, DTS, first, n, NP);
         for (int t = threadIdx.x; t < (NP - n) * (T::Q / 4); t += blockDim.x)
             st4(DQKV + (n + t / (T::Q / 4)) * T::LQ + 4 * (t % (T::Q / 4)), make_float4(0, 0, 0, 0));
         __syncthreads();
