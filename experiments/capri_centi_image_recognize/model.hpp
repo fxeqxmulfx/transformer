@@ -89,6 +89,8 @@ struct EditModel : torch::nn::Module {
                              bool cellLogits = true);
     Tensor encode_rows(Tensor distinct, const Geometry &g);
     // Tagged stream in tile order, between opening and closing regional positions. Pad follows TEXT_END.
+    // At every step select sees the five control scores of every row, then the RGB and the numeric
+    // scores of every row; a row keeps the payload its segment asks for and discards the other.
     Tensor sample_replies(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select,
                           int64_t rowsPerCall);
     Tensor image_rows();
@@ -112,6 +114,7 @@ void check_branch();
 void check_short_block();
 void check_cell_losses();
 void check_gather();
+void check_sample_token();
 void check_edit_model();
 void check_digits();
 void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat);

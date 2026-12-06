@@ -172,6 +172,19 @@ static Tensor gather_rows(Tensor rows, Tensor ids) {
         return GatherRows::apply(rows, ids).reshape(s);
     return rows.index_select(0, ids.reshape({-1})).reshape(s);
 }
+// sample_token against torch::multinomial from the same generator state: the one-sample path of
+// the LibTorch in use draws the same exponentials, so the tokens agree exactly.
+void check_sample_token() {
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    auto logits = 3 * torch::randn({4099, 261}, opt);
+    logits.select(1, 7).fill_(-INFINITY); // a token that can never be drawn
+    torch::manual_seed(23);
+    auto ref = torch::multinomial(logits.softmax(-1), 1);
+    torch::manual_seed(23);
+    auto got = sample_token(logits);
+    TORCH_CHECK(got.equal(ref), "sample_token differs from torch::multinomial");
+    TORCH_CHECK(!got.eq(7).any().item<bool>(), "sample_token drew a token of probability zero");
+}
 // The fused gather gradient against index_select's.
 void check_gather() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
@@ -712,8 +725,13 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
 Tensor most_likely_token(const Tensor &logits) {
     return logits.argmax(-1, true);
 }
+// One draw from softmax(logits) per row: the row's argmax of p / E with E ~ Exp(1) independent
+// (the smallest of independent exponentials E_i / p_i falls on i with probability p_i). This is
+// torch::multinomial's one-sample path without its input checks, which read values back to
+// the host and so stall the sampler on every token.
 Tensor sample_token(const Tensor &logits) {
-    return torch::multinomial(logits.softmax(-1), 1);
+    auto p = logits.softmax(-1);
+    return p.div(torch::empty_like(p).exponential_()).argmax(-1, true);
 }
 Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage,
                            TokenSelector select) {
@@ -875,12 +893,12 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
         id.masked_fill_(kind.eq(int64_t(ReplyType::ImageBegin)), Image);
         id.masked_fill_(kind.eq(int64_t(ReplyType::TextBegin)), Text);
         id.masked_fill_(live.logical_not(), Pad);
+        // Every row draws a payload from each table and keeps the one its segment asks for, so
+        // that no step waits for the host.
         auto fill = [&](int64_t active, const Tensor &lookup, int64_t offset) {
-            auto i = (live & kind.eq(int64_t(ReplyType::Content)) & segment.eq(active)).nonzero().flatten();
-            if (i.numel()) {
-                auto value = select(linear(hidden.index_select(0, i), lookup, cfg.precision)).squeeze(1);
-                id.index_copy_(0, i, value + offset);
-            }
+            auto use = live & kind.eq(int64_t(ReplyType::Content)) & segment.eq(active);
+            auto value = select(linear(hidden, lookup, cfg.precision)).squeeze(1);
+            id = torch::where(use, value + offset, id);
         };
         fill(1, rgb, 0);
         fill(2, numbers, TextBase);

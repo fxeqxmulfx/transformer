@@ -741,12 +741,13 @@ int main(int argc, char **argv) try {
         check_short_block();
         check_cell_losses();
         check_gather();
+        check_sample_token();
         check_edit_model();
         check_digits();
         check_host_batch();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout << "Passed AdamW, WSD, projections, fused attention, blocks, cell losses and gathers, gradients, "
-                     "tile feedback, RGB loss, digit gradients and Unicode checks\n";
+        std::cout << "Passed AdamW, WSD, projections, fused attention, blocks, cell losses, gathers and sampling, "
+                     "gradients, tile feedback, RGB loss, digit gradients and Unicode checks\n";
         return 0;
     }
     require(mode == "train" || mode == "eval" || mode == "eval-generated" || mode == "generate",

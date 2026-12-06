@@ -525,10 +525,14 @@ static void check_arithmetic_learning() {
                 id = int64_t(tail[position - n - 1]);
             }
         } else if (classes == 256) {
+            if (position < 1 || position > n) // a draw the reply discards
+                return torch::zeros({1, 1}, opt);
             expected = localValues[position - 1];
             id = gold[position - 1].item<int64_t>();
         } else {
-            require(classes == Quotients && position == n + 3, "Wrong payload vocabulary");
+            require(classes == Quotients, "Wrong payload vocabulary");
+            if (position != n + 3)
+                return torch::zeros({1, 1}, opt);
             expected = teacher.numbers[0];
             id = 50;
         }
@@ -552,8 +556,8 @@ static void check_arithmetic_learning() {
                 shortReply.numbers == std::vector<int64_t>{50},
             "An early IMAGE_END, TEXT or TEXT_END was overwritten by the raster schedule");
     auto malformed = [](const Tensor &scores) {
-        // CONTENT outside any segment carries no value and is never silently converted to IMAGE.
-        require(scores.size(-1) == 5, "A bare CONTENT incorrectly requested a payload");
+        // CONTENT outside any segment carries no value and is never silently converted to IMAGE:
+        // the payloads drawn for it are discarded.
         return torch::full({scores.size(0), 1}, int64_t(ReplyType::Content), scores.options().dtype(torch::kLong));
     };
     auto invalid = decode_reply(model.sample_replies(src, g, malformed, 4096).cpu()[0]);
