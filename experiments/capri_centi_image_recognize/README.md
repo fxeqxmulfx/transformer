@@ -123,7 +123,7 @@ At seed 17 alone, the classifier without the RMSNorm validated higher at every l
 | Mean of the five | 3 | 98.86% | 98.90% | 96.05% | 96.05% |
 | 17 | 15 | 99.54% | 99.46% | 97.95% | 97.80% |
 
-Over the five seeds, dropping the norm changed validation accuracy by +0.04 points (standard error 0.10) and HSF 4 accuracy by −0.01 points (standard error 0.30), and the sign flips from seed to seed. The seed alone moves HSF 4 by 1.56 points after three epochs (95.06% to 96.62%). Rounding alone moves it: the same seed and options without the norm gave 97.93% for 15 epochs in the size search and 97.80% in the recheck, and in between only the summation order of the attention kernels changed. No difference between the two is measured, so the default stays `rms`, as in the Lean `encodeBlock`. The weights column counts the whole table; the digit task reads only 18 of its 279 rows (pixel values 0 and 255, since the PNGs are 1-bit, SUMMARY, PAST, SRC, /SRC, TXT, NEXT and the ten digits), so the second count drops the other 261 rows.
+Over the five seeds, dropping the norm changed validation accuracy by +0.04 points (standard error 0.10) and HSF 4 accuracy by −0.01 points (standard error 0.30), and the sign flips from seed to seed. The seed alone moves HSF 4 by 1.56 points after three epochs (95.06% to 96.62%). Rounding alone moves it: the same seed and options without the norm gave 97.93% for 15 epochs in the size search and 97.80% in the recheck, and in between only the summation order of the attention kernels changed. No difference between the two is measured, so the default stays `rms`, as in the Lean `encodeBlock`. The weights column counts the whole table; the digit task reads only 18 of its 279 rows (pixel values 0 and 255, since the PNGs are 1-bit, SUMMARY, PAST, SRC, /SRC, TEXT, NEXT and the ten digits), so the second count drops the other 261 rows.
 
 | Width / heads / depth / FFN | Weights (read) | Epochs | Peak LR | Validation | HSF 4 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -192,7 +192,7 @@ done
 
 ## Image batches for Capri-Micro's division table modulo 97
 
-What should the answer picture show for `7 / 2`? Doubling 52 gives 104, which leaves 7 modulo 97. The image generator therefore pairs the expression with the caption `result 52` and a drawing of 52. In general the label is the unique number `q` from 0 through 96 for which `b × q mod 97 = a`. The numerator can be any of the 97 residues and the denominator any of the 96 nonzero residues.
+What should the answer picture show for `7 / 2`? Doubling 52 gives 104, which leaves 7 modulo 97. The image generator therefore pairs the expression with the single text token `52` and a drawing of 52. In general the label is the unique number `q` from 0 through 96 for which `b × q mod 97 = a`. The numerator can be any of the 97 residues and the denominator any of the 96 nonzero residues.
 
 The generator first selects equations, then selects handwriting or renders a synthetic numeral independently for each of the three numeric roles. A number with more scans has the same chance of entering a batch as any other occurrence in the shuffled equation list. Each handwritten decimal digit comes from a random scan of its class. A handwritten 52 joins a 5 and a 2 from the same partition pool. Synthetic numerals vary in slant and raster scale. The slash is a separate generated panel.
 
@@ -224,19 +224,21 @@ let first = train.next_batch(64)?;
 let next = train.next_batch(128)?;
 ```
 
-The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the source and target RGB images with a zero-length instruction. The per-example text file supplies the caption. The generator check covered all 9,312 equations.
+The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the source and target RGB images with a zero-length instruction. The per-example text file stores the decimal spelling of the single numeric token. The generator check covered all 9,312 equations.
 
-### An image-only expression, followed by a drawing and a caption
+### Drawing the quotient and emitting one number
 
-Given a picture of `7 / 2`, can the model draw 52 and then write `result 52`? The operand and slash panels form one RGB input. Field division modulo 97 is fixed for the run. The model first receives the source tile summaries and the boundary markers. Its reply contains an image segment followed by a text segment.
+For a picture of `7 / 2`, what should mark the end of the drawing of 52? The model learns that decision. The training reply has the following form. Each `b` is one RGB byte in tile order, and the final `52` is one token.
 
 ```text
-<SRC> expression tiles </SRC>  <IMAGE> answer tiles </IMAGE>  <TXT> result 52 </TXT>
+IMAGE_BEGIN CONTENT(b₁) … CONTENT(bₙ) IMAGE_END TEXT_BEGIN CONTENT(52) TEXT_END
 ```
 
-The model draws one tile at a time and appends its embedding to the regional context. After the last tile it opens the text segment in that same context. Each character can attend to both the source and the completed drawing. During training, teacher forcing supplies the preceding target RGB bytes, tiles and caption characters. The loss is the sum of the mean RGB-channel cross-entropy and the mean caption-token cross-entropy, including the text terminator. At inference each physical RGB byte and each caption token is sampled from the model’s full softmax distribution at temperature one. The next step sees the sampled value. Each digit in `52` is a separate text token. At each text step the 17 characters compete with the terminator. The host opens text after the final tile and allows up to nine characters. The model can close the caption at any step.
+At every physical position the same classifier scores five controls. A sampled `CONTENT` emits a byte from the 256-way image distribution inside an image and one residue from the 97-way text distribution inside text. A delimiter needs only its control score. Three trainable tables store image embeddings (including raster and source markers), numeric text embeddings, and the five control embeddings. Each payload row adds the CONTENT embedding before RMS normalization. Input lookup and value prediction use the same normalized row. The four delimiters feed their control embeddings back into the network.
 
-Lean specifies the [image-only prefix and image-to-caption decoder](../../src/Transformer/CapriCenti/Division97/Protocol.lean) and the [joint training objective](../../src/Transformer/CapriCenti/Division97/Training.lean). Replaying the emitted tiles gives the same caption logits at every text prefix. At zero weights the two mean losses sum to `ln(256) + ln(18)`, including the caption terminator.
+During training the model receives the true preceding tokens. For an image with N physical RGB bytes, the loss sums N + 5 control cross-entropies, N byte cross-entropies and one numeric cross-entropy. Padded slots have zero weight. The optimizer and the logs sum over all examples in each batch. For a standard 96 × 32 RGB drawing, N = 9,216. At uniform logits the expected loss per example is (N + 5) ln(5) + N ln(256) + ln(97). [Lean objective](../../src/Transformer/CapriCenti/Division97/Training.lean)
+
+Generation samples the first control from the source context, then uses the tile decoder at the raster positions and the regional stack at the four trailing positions. Every position can select any control. The open segment follows the sampled delimiters across tile boundaries, and TEXT_END stops the stream. The limit is N + 5 decisions. A CONTENT between segments records a format error. If IMAGE_END arrives early, prediction reports the emitted byte count. A PNG requires a closed drawing with exactly N bytes. Evaluation scores the numeric answer and the exact drawing separately. A joint match also requires the correct segment order and a closed answer. [Control and vocabulary](../../src/Transformer/CapriCenti/Division97/Protocol.lean) · [Generation](../../src/Transformer/CapriCenti/Division97/Generation.lean)
 
 From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
@@ -246,14 +248,11 @@ cmake --build build --target centi-recognize -j4
 BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
 ```
 
-One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-image-text/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. This protocol starts a new checkpoint because the sequence order and output vocabulary have changed.
+One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-typed/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. The typed protocol uses a new checkpoint identity and directory. Earlier character-caption checkpoints belong to their original trainer.
 
-The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct captions, exact RGB matches and the number of examples where both match. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, writes the generated PNG and prints the caption that followed it. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
+The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
 
-| GPU startup check | Observation |
-| --- | --- |
-| Default 32-pixel panels, batch four, one update from scratch | Mean RGB loss 0.999021, caption loss 24.45 and joint loss 25.449. |
-| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates with a checkpoint resume. Softmax sampling on two held-out equations gave zero exact pictures and zero correct captions. Two predictions at seed 17 reproduced the same PNG and text. Seed 19 changed the PNG. |
+The native `check` replays the supervised stream against generation logits, including padded edge tiles and the numeric token 50. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. On the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
 ## Historical MaskEdit inputs
 
@@ -314,7 +313,7 @@ Use `source`, `edit_instruction` and `target` from MaskEdit. The instruction nam
 Convert both images to RGB8 with matching height and width. Apply any paired crop or resize identically. Each example uses this regional sequence.
 
 ```text
-<SRC> source tiles </SRC> <TXT> instruction characters </TXT> <TARGET> edited tiles </TARGET>
+<SRC> source tiles </SRC> <TEXT> instruction characters </TEXT> <TARGET> edited tiles </TARGET>
 ```
 
 The Lean profile uses width 512, eight 64-channel heads, 16 layers, an FFN of width 2,048, and 32 passes through the middle of the stack. An image tile of shape `1 × 8 × 8 × 3` holds up to 192 integer channel values from 0 to 255. Each source tile becomes one regional embedding. The table has 256 RGB rows, 13 marker rows (six grid markers, six segment delimiters, and end-of-answer), and one row per active text character. For the English experiment build the character inventory from the training instructions and save its exact order with the checkpoint. The compact encoder reports an unseen character. The formal Unicode profile accepts every scalar directly. For example, `한글` occupies two token positions, `日本語` three, and the decomposed jamo `한` three.
@@ -323,7 +322,7 @@ For each target tile, the first local decoder row is the sum of the raw regional
 
 ## When the model chooses the answer format
 
-The mixed-reply model sees the source and instruction through `</TXT>`. The next token is supervised. For format, text and boundary decisions, the raw regional query scores the eligible RMS-normalized rows of the shared embedding table. RGB values use the same rule at the local decoder output.
+The mixed-reply model sees the source and instruction through `</TEXT>`. The next token is supervised. For format, text and boundary decisions, the raw regional query scores the eligible RMS-normalized rows of the shared embedding table. RGB values use the same rule at the local decoder output.
 
 | Position | Candidates in the softmax |
 | --- | --- |
@@ -332,7 +331,7 @@ The mixed-reply model sees the source and instruction through `</TXT>`. The next
 | Each physical RGB channel | Integers 0 through 255 |
 | Between completed segments | `<TEXT>`, `<IMAGE>`, `<END_ANSWER>` |
 
-`<IMAGE>` and `<TARGET>` name the same opening row, and `<TEXT>` reuses the instruction’s `<TXT>` row. Each corresponding closing marker is also shared. Each image in an answer uses the declared height and width and a local coordinate grid. After the last channel the host closes the image and the model chooses whether to continue. Completed tiles, emitted characters and markers remain in the regional prefix for later segments.
+`<IMAGE>` and `<TARGET>` name the same opening row, and `<TEXT>` reuses the instruction’s `<TEXT>` row. Each corresponding closing marker is also shared. Each image in an answer uses the declared height and width and a local coordinate grid. After the last channel the host closes the image and the model chooses whether to continue. Completed tiles, emitted characters and markers remain in the regional prefix for later segments.
 
 For one text character followed by a one-pixel image, uniform logits give a total loss of **ln 2 + 2 ln(A + 1) + 3 ln 256 + 2 ln 3**, with A active text characters. The two three-way decisions start the image after the text and end the answer after the image. Lean proves this identity for arbitrary image dimensions and differentiates the full teacher-forced loss through the shared checkpoint. The mixed training objective averages total loss per reply. The greedy decoder uses the same legal candidates and returns a complete answer when it reaches end-of-answer within its control-step budget. [Protocol](../../src/Transformer/CapriCenti/ImageEdit/Reply/Protocol.lean) · [Loss](../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean) · [Mixed training](../../src/Transformer/CapriCenti/ImageEdit/Reply/Training.lean) · [Mixed generation](../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean)
 

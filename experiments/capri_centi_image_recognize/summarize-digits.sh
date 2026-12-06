@@ -4,7 +4,7 @@
 # validation accuracy, training seconds, last HSF 4 accuracy (from --test-each-epoch or
 # ./train-digits.sh --test).
 # The task reads 18 of the 279 table rows: pixel values 0 and 255 (SD19 PNGs are 1-bit;
-# 128 / 8 leaves no PAD), SUMMARY, PAST, SRC, /SRC, TXT, NEXT and the ten digits.
+# 128 / 8 leaves no PAD), SUMMARY, PAST, SRC, /SRC, TEXT, NEXT and the ten digits.
 cd "$(dirname "$0")"
 printf "%-36s %8s %8s %6s %9s %9s %8s %9s\n" run weights used evals final best seconds hsf_4
 for dir in "${@:-runs/size}"; do

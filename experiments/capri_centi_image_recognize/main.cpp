@@ -362,7 +362,7 @@ static Tensor identity(const Options &o, int width, int height, int task) {
     return torch::tensor(fields, torch::kLong);
 }
 static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
-                 const Alphabet &a) {
+                 const std::vector<int64_t> &vocabulary) {
     OutputArchive ar, weights;
     model.save(weights);
     ar.write("model", weights);
@@ -370,7 +370,7 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     ar.write("optimizer_version", torch::tensor(adam.profile.version, torch::kLong));
     ar.write("peak_rate", torch::tensor(adam.profile.peak, torch::kFloat64));
     ar.write("weight_decay", torch::tensor(adam.profile.weightDecay, torch::kFloat64));
-    ar.write("alphabet", torch::tensor(a.ordered, torch::kLong));
+    ar.write("alphabet", torch::tensor(vocabulary, torch::kLong));
     ar.write("step", torch::tensor(adam.k, torch::kLong));
     if (adam.epochSize)
         ar.write("epoch_size", torch::tensor(adam.epochSize, torch::kLong));
@@ -390,14 +390,14 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     }
 }
 static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor identity,
-                 const Alphabet &a) {
+                 const std::vector<int64_t> &vocabulary) {
     InputArchive ar, weights;
     ar.load_from(path.string());
     Tensor cfg, alphabet, k;
     ar.read("config", cfg);
     ar.read("alphabet", alphabet);
     ar.read("step", k);
-    require(cfg.cpu().equal(identity) && alphabet.cpu().equal(torch::tensor(a.ordered, torch::kLong)),
+    require(cfg.cpu().equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
     int profileId =
@@ -427,9 +427,9 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     }
 }
 static void prepare_checkpoint(const Options &o, bool training, EditModel &model, Adam &adam,
-                               Tensor config, const Alphabet &alphabet) {
+                               Tensor config, const std::vector<int64_t> &vocabulary) {
     if (o.resume || !training) {
-        load(o.checkpoint, model, adam, config, alphabet);
+        load(o.checkpoint, model, adam, config, vocabulary);
         require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
         require(!o.weightDecay || *o.weightDecay == adam.profile.weightDecay, "--wd differs from checkpoint");
     } else {
@@ -590,7 +590,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     Adam adam(model);
     Geometry g(digitSide, digitSide, o.cfg.tile, torch::kCUDA, 1);
     auto config = identity(o, g.w, g.h, o.epochs ? 3 : 2);
-    prepare_checkpoint(o, training, model, adam, config, alphabet);
+    prepare_checkpoint(o, training, model, adam, config, alphabet.ordered);
     if (predicting) {
         torch::NoGradGuard guard;
         auto pixels = read_digit_png(o.source);
@@ -675,7 +675,7 @@ static int run_digits(const std::string &mode, const Options &o) {
                 const double mean = loss.item<double>();
                 require(std::isfinite(mean), "Nonfinite digit loss");
                 adam.verify();
-                save(o.checkpoint, model, adam, config, alphabet);
+                save(o.checkpoint, model, adam, config, alphabet.ordered);
                 if (o.epochs)
                     std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
                               << " ";
@@ -731,7 +731,7 @@ int main(int argc, char **argv) try {
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
         check_arithmetic_learning();
-        check_arithmetic_batch();
+        std::cout << "Passed typed division controls, summed losses, gradients and sampled-prefix replay\n";
 #endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})
@@ -763,7 +763,7 @@ int main(int argc, char **argv) try {
     Adam adam(model);
     Geometry g(train.width, train.height, o.cfg.tile, torch::kCUDA);
     auto config = identity(o, train.width, train.height, 1);
-    prepare_checkpoint(o, mode == "train", model, adam, config, alphabet);
+    prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
               << " depth=" << o.cfg.depth << " passes=" << o.cfg.passes << "\n";
@@ -786,7 +786,7 @@ int main(int argc, char **argv) try {
             require(std::isfinite(mean), "Nonfinite loss");
             adam.step(model, o.budget);
             adam.verify();
-            save(o.checkpoint, model, adam, config, alphabet);
+            save(o.checkpoint, model, adam, config, alphabet.ordered);
             std::cout << "step=" << adam.k << " loss=" << mean
                       << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;
         }

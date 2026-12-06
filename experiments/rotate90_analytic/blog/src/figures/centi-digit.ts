@@ -17,7 +17,7 @@ export const digitSteps = [
   {
     label: "NEXT",
     title: "Look again at the whole page",
-    detail: "SRC opens the image and /SRC closes it. Between them sit 256 tile summaries in reading order. TXT opens a one-character text answer. NEXT is the last of the 260 rows. After the same four blocks run again, that row scores digits 0 through 9.",
+    detail: "SRC opens the image and /SRC closes it. Between them sit 256 tile summaries in reading order. TEXT opens a one-character text answer. NEXT is the last of the 260 rows. After the same four blocks run again, that row scores digits 0 through 9.",
   },
   {
     label: "Digit",

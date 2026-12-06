@@ -118,7 +118,7 @@ impl Example {
         triptych([&white, &self.answer.pixels, &white], self.side)
     }
     pub fn answer_text(&self) -> String {
-        format!("result {}", self.equation[2])
+        self.equation[2].to_string()
     }
 }
 

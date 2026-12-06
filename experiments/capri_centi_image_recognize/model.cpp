@@ -38,7 +38,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     local = longs(local_coords, dev).reshape({slots, 4});
     source_points = longs(sp, dev).reshape({count, 4});
     target_points = longs(tp, dev).reshape({count, 4});
-    auto marks = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0}, dev).view({3, 4});
+    auto marks = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, dev).view({4, 4});
     prompt_points = torch::cat({marks.narrow(0, 0, 1), source_points, marks.slice(0, 1)});
 }
 Tensor Geometry::tiles(Tensor im) const {
@@ -53,13 +53,19 @@ Tensor Geometry::join(Tensor data) const {
     out.index_copy_(0, indices.masked_select(valid), data.masked_select(valid));
     return out.reshape({h, w, channels}).to(torch::kUInt8);
 }
-EditModel::EditModel(Config c, int64_t chars) : cfg(c) {
+EditModel::EditModel(Config c, int64_t chars, Vocabulary vocabulary) : cfg(c) {
     c.validate();
     auto opt = torch::TensorOptions().device(torch::kCUDA).dtype(torch::kFloat32);
-    table =
-        register_parameter("embeddings", torch::randn({TextBase + chars, c.d}, opt) / std::sqrt(c.d));
+    const int64_t imageRows = vocabulary == Vocabulary::TypedDivision ? EndSrc + 1 : TextBase + chars;
+    table = register_parameter("embeddings", torch::randn({imageRows, c.d}, opt) / std::sqrt(c.d));
     delta = register_parameter("log_frequency", torch::zeros({c.d / (2 * c.heads)}, opt));
-    replyIds = longs({Src, EndSrc, Image, EndImage, Txt}, torch::kCUDA);
+    if (vocabulary == Vocabulary::TypedDivision) {
+        TORCH_CHECK(chars == 0, "Typed division uses a fixed numeric vocabulary");
+        numberTable =
+            register_parameter("number_embeddings", torch::randn({Quotients, c.d}, opt) / std::sqrt(c.d));
+        typeTable = register_parameter("type_embeddings", torch::randn({5, c.d}, opt) / std::sqrt(c.d));
+        replyIds = longs({Src, EndSrc, Next, Image}, torch::kCUDA);
+    }
     int64_t wide = 4 * c.d * c.d + c.d * c.inner, down = c.inner * c.d;
     for (int i = 0; i < c.depth; ++i) {
         auto w =
@@ -68,9 +74,22 @@ EditModel::EditModel(Config c, int64_t chars) : cfg(c) {
         layers.push_back(register_parameter("block_" + std::to_string(i), w));
     }
 }
+Tensor EditModel::image_rows() {
+    auto bytes = table.narrow(0, 0, 256);
+    return rms(typeTable.defined() ? bytes + typeTable[int64_t(ReplyType::Content)] : bytes);
+}
+Tensor EditModel::number_rows() { return rms(numberTable + typeTable[int64_t(ReplyType::Content)]); }
 Tensor EditModel::embedding(Tensor ids) {
     auto s = ids.sizes().vec();
     s.push_back(cfg.d);
+    if (typeTable.defined()) {
+        // Packed IDs are used only on the wire. Delimiters look up their type embeddings.
+        auto kind = [&](ReplyType k) { return rms(typeTable[int64_t(k)]).unsqueeze(0); };
+        auto rows = torch::cat({image_rows(), rms(table.slice(0, 256, Text)), kind(ReplyType::TextBegin),
+                                kind(ReplyType::TextEnd), kind(ReplyType::ImageBegin), kind(ReplyType::ImageEnd),
+                                kind(ReplyType::Content), number_rows()});
+        return rows.index_select(0, ids.flatten()).reshape(s);
+    }
     return rms(table.index_select(0, ids.reshape({-1})).reshape(s));
 }
 Tensor EditModel::row(int64_t id) {
@@ -450,11 +469,11 @@ Tensor EditModel::digit_summaries(const DigitBatch &batch, const Geometry &g) {
         summaries.push_back(encode(part, g));
     return torch::cat(summaries).index_select(0, batch.inverse).reshape({-1, g.count, cfg.d});
 }
-// Read the ten digit rows at NEXT following the source and TXT marker.
+// Read the ten digit rows at NEXT following the source and TEXT marker.
 Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto batch = summaries.size(0);
     auto device = summaries.device();
-    auto markers = embedding(longs({Src, EndSrc, Txt, Next}, device)).expand({batch, 4, cfg.d});
+    auto markers = embedding(longs({Src, EndSrc, Text, Next}, device)).expand({batch, 4, cfg.d});
     auto rows = torch::cat({markers.narrow(1, 0, 1), summaries, markers.slice(1, 1)}, 1);
     auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
     auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
@@ -466,18 +485,6 @@ Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
     return digit_logits(digit_batch(images, Tensor(), g), g);
-}
-Tensor EditModel::caption_logits(const RegionContext &afterImage, Tensor prefix, Tensor choices) {
-    auto &[rows, positions] = afterImage;
-    auto reply = torch::cat({embedding(longs({EndImage, Txt}, prefix.device())), embedding(prefix)});
-    auto offset = torch::arange(reply.size(0), prefix.options());
-    // Source tiles have axis 0, answer tiles axis 1, and the trailing text axis 2.
-    auto coords = torch::stack({torch::full_like(offset, 2), offset, torch::zeros_like(offset),
-                                torch::zeros_like(offset)}, 1);
-    auto x = torch::cat({rows, reply}).unsqueeze(0);
-    auto pos = torch::cat({positions, coords}).unsqueeze(0);
-    auto hidden = stack(x, pos).squeeze(0).narrow(0, rows.size(0) + 1, prefix.size(0) + 1);
-    return linear(hidden, embedding(choices).t(), cfg.precision);
 }
 double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
     return backward_digits(digit_batch(images, labels, g), g).item<double>();
@@ -522,8 +529,8 @@ RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
     auto make = [&](std::initializer_list<int64_t> ids) {
         return longs(std::vector<int64_t>(ids), src.device());
     };
-    auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Txt}), text, make({EndTxt, Image})})
-                                  : make({Src, EndSrc, Image});
+    auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Text}), text, make({EndText, Image})})
+                                  : make({Src, EndSrc, typeTable.defined() ? Next : Image});
     auto e = embedding(symbols);
     auto offsets = torch::arange(symbols.numel(), opt);
     auto points = torch::stack(
@@ -562,7 +569,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     auto i = torch::arange(g.count, tiles.options());
     auto latent = hidden.index({i, i + base.size(0)});
     auto rows = cell_rows(latent, tiles.narrow(1, 0, g.slots - 1), g);
-    return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.precision);
+    return linear(rows, image_rows().t(), cfg.precision);
 }
 Tensor most_likely_token(const Tensor &logits) {
     return logits.argmax(-1, true);
@@ -575,7 +582,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
     torch::NoGradGuard guard;
     auto [ctx, pos] = prompt(src, text, g);
     std::vector<Tensor> output;
-    const auto lookup = rms(table.narrow(0, 0, 256)).t();
+    const auto lookup = image_rows().t();
     for (int i = 0; i < g.count; ++i) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});
@@ -645,8 +652,8 @@ Tensor batch_tiles(Tensor images, const Geometry &g) {
         .reshape({b, g.count, g.slots})
         .masked_fill(g.valid.logical_not(), Pad);
 }
-// Positions of /IMAGE, TXT and caption characters: axis 2, offsets first .. first + n - 1.
-static Tensor caption_points(int64_t first, int64_t n, torch::Device dev) {
+// Regional continuation positions following the raster slots.
+static Tensor tail_points(int64_t first, int64_t n, torch::Device dev) {
     auto offset = torch::arange(first, first + n, torch::TensorOptions(torch::kInt64).device(dev));
     return torch::stack({torch::full_like(offset, 2), offset, torch::zeros_like(offset), torch::zeros_like(offset)},
                         1);
@@ -657,32 +664,36 @@ Tensor EditModel::encode_rows(Tensor distinct, const Geometry &g) {
         parts.push_back(encode(part, g));
     return torch::cat(parts);
 }
-ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor captions, Tensor choices, const Geometry &g) {
+ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g) {
     auto [distinct, inverse] =
         distinct_tiles(torch::cat({batch_tiles(src, g), batch_tiles(dst, g)}, 1).view({-1, g.slots}), cfg.distinct);
-    return reply_logits(distinct, inverse, dst, captions, choices, g);
+    return reply_logits(distinct, inverse, dst, answers, g);
 }
-ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor captions, Tensor choices,
+ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers,
                                     const Geometry &g) {
-    const int64_t b = dst.size(0), n = g.count, d = cfg.d, base = n + 3, text = captions.size(1);
+    const int64_t b = dst.size(0), n = g.count, d = cfg.d, base = n + 4;
     auto target = batch_tiles(dst, g);
     lastDistinct = distinct.size(0);
     auto summaries = encode_rows(distinct, g).index_select(0, inverse).view({b, 2 * n, d});
     auto marks = embedding(replyIds).unsqueeze(0);
     auto mark = [&](int64_t i, int64_t k) { return marks.narrow(1, i, k).expand({b, k, d}); };
-    // One causal sequence: the prompt, every target tile, /IMAGE, TXT and the caption.
-    auto rows = torch::cat({mark(0, 1), summaries.narrow(1, 0, n), mark(1, 2), summaries.narrow(1, n, n),
-                            mark(3, 2), embedding(captions)},
+    auto rows = torch::cat({mark(0, 1), summaries.narrow(1, 0, n), mark(1, 3), summaries.narrow(1, n, n),
+                            mark(2, 1), embedding(torch::full_like(answers, EndImage)).unsqueeze(1),
+                            embedding(torch::full_like(answers, Text)).unsqueeze(1),
+                            embedding(answers + TextBase).unsqueeze(1)},
                            1);
-    auto points =
-        torch::cat({g.prompt_points, g.target_points, caption_points(0, text + 2, dst.device())}).unsqueeze(0);
+    auto points = torch::cat({g.prompt_points, g.target_points, tail_points(0, 4, dst.device())}).unsqueeze(0);
     // The NEXT row of tile i continues the prompt and the first i target tiles.
     auto next = row(Next).view({1, 1, d}).expand({b, n, d});
     auto [hidden, latent] = run_branched(rows, points, next, g.target_points.unsqueeze(0), base);
-    auto caption = linear(hidden.narrow(1, base + n + 1, text + 1), embedding(choices).t(), cfg.precision);
+    auto tail = hidden.narrow(1, base + n, 4);
+    auto numbers = linear(tail.select(1, 2), number_rows().t(), cfg.precision);
+    auto types = rms(typeTable).t();
     auto cells = cell_rows(latent.reshape({b * n, d}), target.view({b * n, g.slots}).narrow(1, 0, g.slots - 1), g);
-    auto pixels = linear(cells, rms(table.narrow(0, 0, 256)).t(), cfg.precision);
-    return {pixels.view({b, n, g.slots, 256}), caption};
+    auto pixels = linear(cells, image_rows().t(), cfg.precision);
+    return {pixels.view({b, n, g.slots, 256}), numbers,
+            linear(cells, types, cfg.precision).view({b, n, g.slots, 5}),
+            linear(hidden.select(1, base - 2), types, cfg.precision), linear(tail, types, cfg.precision)};
 }
 // The last row of stack(x, pos), in calls of at most `rowsPerCall` rows.
 Tensor EditModel::stack_last_chunked(Tensor x, Tensor pos, int64_t rowsPerCall) {
@@ -694,8 +705,8 @@ Tensor EditModel::stack_last_chunked(Tensor x, Tensor pos, int64_t rowsPerCall) 
         parts.push_back(stack_last(part, pos));
     return torch::cat(parts);
 }
-SampledReplies EditModel::sample_replies(Tensor src, Tensor choices, int64_t maxText, const Geometry &g,
-                                         TokenSelector select, int64_t rowsPerCall) {
+Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
+                                 const std::function<Tensor(const Tensor &)> &select, int64_t rowsPerCall) {
     torch::NoGradGuard guard;
     const int64_t b = src.size(0), d = cfg.d;
     auto dev = src.device();
@@ -704,45 +715,70 @@ SampledReplies EditModel::sample_replies(Tensor src, Tensor choices, int64_t max
     auto mark = [&](int64_t i, int64_t k) { return marks.narrow(1, i, k).expand({b, k, d}); };
     auto source = encode_tiles(batch_tiles(src, g).view({-1, g.slots}), g).view({b, g.count, d});
     auto ctx = torch::cat({mark(0, 1), source, mark(1, 2)}, 1);
-    auto pos = g.prompt_points;
-    const auto lookup = rms(table.narrow(0, 0, 256)).t();
+    auto pos = g.prompt_points.narrow(0, 0, g.count + 3);
+    const auto rgb = image_rows().t(), numbers = number_rows().t(), types = rms(typeTable).t();
+    const int64_t physical = int64_t(g.h) * g.w * 3;
+    auto stream = torch::full({b, physical + 5}, Pad, opt);
+    auto live = torch::ones({b}, opt.dtype(torch::kBool));
+    // 0 = between segments, 1 = image, 2 = text.
+    auto segment = torch::zeros({b}, opt);
+    int64_t step = 0;
+    // The type selects the payload table at every position, including the regional
+    // positions. Delimiters have no payload. Finished rows stay padded.
+    auto emit = [&](const Tensor &hidden) {
+        auto kind = select(linear(hidden, types, cfg.precision)).squeeze(1);
+        // A bare CONTENT outside a segment is recorded as a format error.
+        auto id = torch::full_like(kind, BareContent);
+        id.masked_fill_(kind.eq(int64_t(ReplyType::ImageEnd)), EndImage);
+        id.masked_fill_(kind.eq(int64_t(ReplyType::TextEnd)), EndText);
+        id.masked_fill_(kind.eq(int64_t(ReplyType::ImageBegin)), Image);
+        id.masked_fill_(kind.eq(int64_t(ReplyType::TextBegin)), Text);
+        id.masked_fill_(live.logical_not(), Pad);
+        auto fill = [&](int64_t active, const Tensor &lookup, int64_t offset) {
+            auto i = (live & kind.eq(int64_t(ReplyType::Content)) & segment.eq(active)).nonzero().flatten();
+            if (i.numel()) {
+                auto value = select(linear(hidden.index_select(0, i), lookup, cfg.precision)).squeeze(1);
+                id.index_copy_(0, i, value + offset);
+            }
+        };
+        fill(1, rgb, 0);
+        fill(2, numbers, TextBase);
+        segment.masked_fill_(id.eq(Image), 1);
+        segment.masked_fill_(id.eq(Text), 2);
+        segment.masked_fill_(id.eq(EndImage), 0);
+        stream.select(1, step++).copy_(id);
+        live = live & kind.ne(int64_t(ReplyType::TextEnd));
+        return id.unsqueeze(1);
+    };
+    auto first = emit(stack_last_chunked(ctx, pos.unsqueeze(0), rowsPerCall));
+    if (!live.any().item<bool>())
+        return stream;
+    ctx = torch::cat({ctx, embedding(first)}, 1);
+    pos = g.prompt_points;
     auto valid = g.valid.cpu();
     auto next = row(Next).view({1, 1, d}).expand({b, 1, d});
-    std::vector<Tensor> tiles;
     for (int i = 0; i < g.count; ++i) {
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});
         auto z = stack_last_chunked(torch::cat({ctx, next}, 1), pts.unsqueeze(0), rowsPerCall);
         auto prior = torch::empty({b, 0}, opt);
         for (int j = 0; j < g.slots; ++j) {
-            auto id = valid[i][j].item<bool>()
-                          ? select(linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.precision))
-                          : torch::full({b, 1}, Pad, opt);
-            prior = torch::cat({prior, id}, 1);
+            auto token = valid[i][j].item<bool>() ? emit(cell_rows(z, prior, g).select(1, j))
+                                                  : torch::full({b, 1}, Pad, opt);
+            prior = torch::cat({prior, token}, 1);
         }
-        tiles.push_back(prior);
+        if (!live.any().item<bool>())
+            return stream;
         ctx = torch::cat({ctx, encode_tiles(prior, g).unsqueeze(1)}, 1);
         pos = pts;
     }
-    auto drawn = torch::stack(tiles, 1); // [b, count, slots]
-    auto images = torch::empty({b, g.h * g.w * 3}, opt);
-    images.index_copy_(1, g.indices.masked_select(g.valid), drawn.masked_select(g.valid).view({b, -1}));
-    // The caption continues the same context; the terminator is the last choice.
-    const int64_t end = choices.size(0) - 1;
-    auto picked = torch::full({b, maxText + 1}, -1, opt);
-    auto open = torch::ones({b}, opt.dtype(torch::kBool));
-    auto prefix = torch::empty({b, 0}, opt);
-    ctx = torch::cat({ctx, mark(3, 2)}, 1);
-    pos = torch::cat({pos, caption_points(0, 2, dev)});
-    for (int64_t t = 0; t <= maxText; ++t) {
-        auto hidden = stack_last_chunked(torch::cat({ctx, embedding(prefix)}, 1),
-                                         torch::cat({pos, caption_points(2, t, dev)}).unsqueeze(0), rowsPerCall);
-        auto id = select(linear(hidden, embedding(choices).t(), cfg.precision)).squeeze(1);
-        picked.select(1, t).copy_(torch::where(open, id, torch::full_like(id, -1)));
-        open = open & id.ne(end);
-        if (t < maxText)
-            prefix = torch::cat({prefix, choices.index_select(0, id.clamp_max(end - 1)).unsqueeze(1)}, 1);
+    ctx = torch::cat({ctx, next}, 1);
+    for (int i = 0; i < 4; ++i) {
+        pos = torch::cat({pos, tail_points(i, 1, dev)});
+        auto token = emit(stack_last_chunked(ctx, pos.unsqueeze(0), rowsPerCall));
+        if (i < 3)
+            ctx = torch::cat({ctx, embedding(token)}, 1);
     }
-    return {images.view({b, g.h, g.w, 3}).to(torch::kUInt8), picked, open.logical_not()};
+    return stream;
 }
 // The branch attention kernel against the LibTorch reference, in value and gradient.
 void check_branch() {

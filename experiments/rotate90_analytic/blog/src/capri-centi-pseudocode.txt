@@ -51,7 +51,7 @@ digit_logits(images):
     unique, inverse = distinct tiles across the batch, with index map
     rows = gather([encode(t) for t in unique], inverse)
     for each image and its 256 gathered rows:
-        X = [embed(SRC)] ++ rows ++ embed([/SRC, TXT, NEXT])
+        X = [embed(SRC)] ++ rows ++ embed([/SRC, TEXT, NEXT])
         mark(i) = (-1,i,0,0)
         pos = [mark(0)] ++ [(0,y,x,0) for each tile in raster order]
               ++ [mark(1), mark(2), mark(3)]
@@ -116,7 +116,7 @@ image_segment(prefix, geometry):
 
 reply(source, instruction, mode):
     prefix = SRC, encoded source tiles at (0,tile_y,tile_x,0), /SRC,
-             TXT, instruction characters, /TXT
+             TEXT, instruction characters, /TEXT
     if mode is fixed image:
         append IMAGE to prefix
         return image_segment(prefix, geometry)
@@ -127,14 +127,14 @@ reply(source, instruction, mode):
             emit image_segment(prefix, geometry)
             state = between
             continue
-        allowed = {TXT, IMAGE} for first, {TXT, IMAGE, END_ANSWER} for between,
-                  {active characters and /TXT} for text
+        allowed = {TEXT, IMAGE} for first, {TEXT, IMAGE, END_ANSWER} for between,
+                  {active characters and /TEXT} for text
         t = choose(scores(next(prefix, next marker position), allowed), allowed)
         if t is END_ANSWER: return completed reply
         append t to prefix
-        if t is TXT: state = text
+        if t is TEXT: state = text
         if t is IMAGE: state = image
-        if t is /TXT: state = between
+        if t is /TEXT: state = between
         if t is a character: emit t
 # Fixed-image training averages loss per real channel.
 # Mixed-reply training sums each reply's decisions and averages over replies.

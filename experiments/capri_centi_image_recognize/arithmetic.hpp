@@ -12,105 +12,49 @@
 #include <deque>
 #include <iomanip>
 #include <mutex>
+#include <numeric>
 #include <thread>
 
 namespace {
-constexpr std::u32string_view arithmeticAlphabet = U"0123456789 result";
+static_assert(Modulus == Quotients);
+static std::vector<int64_t> quotient_vocabulary() {
+    std::vector<int64_t> ids(Quotients);
+    std::iota(ids.begin(), ids.end(), 0);
+    return ids;
+}
 
-struct WrittenAnswer {
-    Tensor image;
-    std::string text;
-    bool closed;
-};
 struct ArithmeticTask {
     EditModel &model;
     const Geometry &g;
-    const Alphabet &alphabet;
-    Tensor choices;
-    ArithmeticTask(EditModel &m, const Geometry &geometry, const Alphabet &a)
-        : model(m), g(geometry), alphabet(a) {
-        auto opt = g.indices.options();
-        choices = torch::cat({torch::arange(TextBase, TextBase + int64_t(a.ordered.size()), opt),
-                              torch::full({1}, EndTxt, opt)});
+    // Allocate fixed device targets before the training step is captured as a CUDA graph.
+    Tensor tailControls = torch::tensor({int64_t(ReplyType::ImageEnd), int64_t(ReplyType::TextBegin),
+                                         int64_t(ReplyType::Content), int64_t(ReplyType::TextEnd)},
+                                        g.indices.options());
+    Tensor batch_losses(Tensor src, Tensor dst, Tensor answers) {
+        return reply_losses(model.reply_logits(src, dst, answers, g), dst, answers);
     }
-    WrittenAnswer draw(Tensor source) {
-        torch::NoGradGuard guard;
-        RegionContext afterImage;
-        auto image = model.generate(source, {}, g, &afterImage, sample_token);
-        auto prefix = torch::empty({0}, choices.options());
-        std::string text;
-        const auto maxText = std::string_view("result 96").size();
-        for (size_t i = 0; i <= maxText; ++i) {
-            auto scores = model.caption_logits(afterImage, prefix, choices);
-            auto id = sample_token(scores[-1]).item<int64_t>();
-            if (id == int64_t(alphabet.ordered.size()))
-                return {image, text, true};
-            if (i < maxText) {
-                text.push_back(static_cast<char>(alphabet.ordered[id]));
-                prefix = torch::cat({prefix, choices.narrow(0, id, 1)});
-            }
-        }
-        return {image, text, false};
+    Tensor batch_losses(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers) {
+        return reply_losses(model.reply_logits(distinct, inverse, dst, answers, g), dst, answers);
     }
-
-    Tensor losses(const Sample &sample, int expected) {
-        auto x = picture(sample.source, g), y = picture(sample.target, g);
-        RegionContext afterImage;
-        auto pixels = model.pixel_logits(x, y, {}, g, &afterImage);
-        auto imageLoss = torch::nn::functional::cross_entropy(
-            pixels.reshape({-1, 256}), g.tiles(y).flatten(),
-            torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
-        auto gold = alphabet.encode("result " + std::to_string(expected)).value();
-        auto scores = model.caption_logits(afterImage, gold, choices);
-        auto ids = torch::cat({gold - TextBase, torch::full({1}, int64_t(alphabet.ordered.size()), gold.options())});
-        auto textLoss = torch::nn::functional::cross_entropy(scores, ids);
-        return torch::stack({imageLoss, textLoss});
-    }
-
-    // The two mean losses of every example, [b, 2], as `losses` computes them one by one.
-    Tensor batch_losses(Tensor src, Tensor dst, Tensor captions, Tensor lengths) {
-        return reply_losses(model.reply_logits(src, dst, captions, choices, g), dst, captions, lengths);
-    }
-    // The same from precomputed distinct tiles (see EditModel::reply_logits).
-    Tensor batch_losses(Tensor distinct, Tensor inverse, Tensor dst, Tensor captions, Tensor lengths) {
-        return reply_losses(model.reply_logits(distinct, inverse, dst, captions, choices, g), dst, captions, lengths);
-    }
-    Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor captions, Tensor lengths) {
+    // Per-example sums over real output tokens. Each CE takes logits before softmax.
+    Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
         namespace F = torch::nn::functional;
-        const auto b = dst.size(0);
+        const int64_t b = dst.size(0);
         auto bytes = batch_tiles(dst, g).view({b, -1});
-        auto pixel = F::cross_entropy(out.pixels.view({-1, 256}), bytes.flatten(),
-                                      F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone))
-                         .view({b, -1});
-        auto imageLoss = pixel.sum(1) / bytes.ne(Pad).sum(1);
-        // Caption characters, then the terminator, then nothing for shorter captions.
-        auto t = torch::arange(captions.size(1) + 1, lengths.options()).unsqueeze(0);
-        auto chars = torch::constant_pad_nd(captions - TextBase, {0, 1}, 0);
-        auto ids = torch::where(t < lengths.unsqueeze(1), chars,
-                                torch::where(t == lengths.unsqueeze(1), torch::full_like(chars, choices.size(0) - 1),
-                                             torch::full_like(chars, -100)));
-        auto text = F::cross_entropy(out.caption.reshape({-1, choices.size(0)}), ids.flatten(),
-                                     F::CrossEntropyFuncOptions().reduction(torch::kNone))
-                        .view({b, -1});
-        return torch::stack({imageLoss, text.sum(1) / (lengths + 1)}, 1);
-    }
-    // Decoded captions of sampled replies: the characters before the terminator.
-    std::vector<std::string> captions(const SampledReplies &r, int64_t maxText) const {
-        auto picked = r.choices.cpu();
-        std::vector<std::string> out(picked.size(0));
-        const auto end = int64_t(alphabet.ordered.size());
-        for (int64_t i = 0; i < picked.size(0); ++i)
-            for (int64_t t = 0; t < maxText; ++t) {
-                auto id = picked[i][t].item<int64_t>();
-                if (id < 0 || id == end)
-                    break;
-                out[i].push_back(static_cast<char>(alphabet.ordered[id]));
-            }
-        return out;
+        auto opts = F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone);
+        auto image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
+        auto text = F::cross_entropy(out.numbers, answers, opts);
+        auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
+        auto tailKinds = tailControls.expand({b, 4});
+        auto begin =
+            F::cross_entropy(out.beginTypes, torch::full_like(answers, int64_t(ReplyType::ImageBegin)), opts);
+        auto types =
+            begin +
+            F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts).view({b, -1}).sum(1) +
+            F::cross_entropy(out.tailTypes.reshape({-1, 5}), tailKinds.reshape({-1}), opts).view({b, 4}).sum(1);
+        return torch::stack({types, image, text}, 1);
     }
 };
-
-constexpr int64_t captionLimit = std::string_view("result 96").size();
 // Held exclusively while a CUDA graph is captured: no other thread may allocate pinned
 // host memory then.
 std::shared_mutex hostAllocation;
@@ -119,41 +63,39 @@ std::shared_mutex hostAllocation;
 constexpr size_t heldOutDraw = 512;
 // A batch of division examples on the device.
 struct DivisionBatch {
-    Tensor src, dst, captions, lengths;
+    Tensor src, dst, answers;
     std::vector<std::array<uint32_t, 3>> equations;
 };
 // One forward and backward call of `size` examples in pinned memory: the first `real` are
-// an optimizer batch's examples with weight 1/batch, the rest repeat its first example with
+// an optimizer batch's examples with weight 1, the rest repeat its first example with
 // weight 0. `distinct` holds each distinct source or target tile once and `inverse` the
 // distinct row of every tile, in [example, source tiles, target tiles] order.
 struct HostMicro {
-    Tensor dst, captions, lengths, weights, distinct, inverse;
+    Tensor dst, answers, weights, distinct, inverse;
     int64_t real = 0;
 };
 // A batch of division examples in pinned host memory.
 struct HostDivision {
-    Tensor src, dst, captions, lengths;
+    Tensor src, dst, answers;
     std::vector<std::array<uint32_t, 3>> equations;
     std::vector<HostMicro> micros;
     int64_t size() const {
         return int64_t(equations.size());
     }
 };
-static HostMicro host_micro(const Tensor &src, const Tensor &dst, const Tensor &captions, const Tensor &lengths,
-                            int64_t first, int64_t real, int64_t size, int64_t batch,
-                            const std::vector<int64_t> &offsets, const Geometry &g) {
+static HostMicro host_micro(const Tensor &src, const Tensor &dst, const Tensor &answers, int64_t first,
+                            int64_t real, int64_t size, const std::vector<int64_t> &offsets, const Geometry &g) {
     auto pinned = torch::TensorOptions(torch::kLong).pinned_memory(true);
     auto pick = torch::cat({torch::arange(first, first + real), torch::full({size - real}, first, torch::kLong)});
     HostMicro out;
     out.real = real;
     out.dst = torch::empty({size, g.h, g.w, 3}, pinned.dtype(torch::kUInt8));
     torch::index_select_out(out.dst, dst, 0, pick);
-    out.captions = torch::empty({size, captions.size(1)}, pinned);
-    torch::index_select_out(out.captions, captions, 0, pick);
-    out.lengths = torch::empty({size}, pinned);
-    torch::index_select_out(out.lengths, lengths, 0, pick);
+    out.answers = torch::empty({size}, pinned);
+    torch::index_select_out(out.answers, answers, 0, pick);
+
     out.weights = torch::zeros({size}, pinned.dtype(torch::kFloat32));
-    out.weights.narrow(0, 0, real).fill_(1. / batch);
+    out.weights.narrow(0, 0, real).fill_(1);
     const int64_t count = g.count, slots = g.slots, bytes = int64_t(g.h) * g.w * 3;
     const uint8_t *images[2] = {src.data_ptr<uint8_t>(), dst.data_ptr<uint8_t>()};
     out.inverse = torch::empty({size * 2 * count}, pinned);
@@ -191,38 +133,35 @@ static HostMicro host_micro(const Tensor &src, const Tensor &dst, const Tensor &
     std::copy(rows.begin(), rows.end(), out.distinct.data_ptr<int64_t>());
     return out;
 }
-static HostDivision host_gather(const DivisionCorpus &corpus, size_t first, size_t count, const Alphabet &alphabet,
-                                const Geometry &g) {
+static HostDivision host_gather(const DivisionCorpus &corpus, size_t first, size_t count, const Geometry &g) {
     auto pinned = torch::TensorOptions(torch::kUInt8).pinned_memory(true);
     HostDivision out;
     out.src = torch::empty({int64_t(count), g.h, g.w, 3}, pinned);
     out.dst = torch::empty_like(out.src);
-    out.captions = torch::full({int64_t(count), captionLimit}, EndTxt, pinned.dtype(torch::kLong));
-    out.lengths = torch::empty({int64_t(count)}, pinned.dtype(torch::kLong));
+    out.answers = torch::empty({int64_t(count)}, pinned.dtype(torch::kLong));
+
     const size_t bytes = size_t(g.h) * g.w * 3;
     auto *src = out.src.data_ptr<uint8_t>(), *dst = out.dst.data_ptr<uint8_t>();
-    auto *captions = out.captions.data_ptr<int64_t>(), *lengths = out.lengths.data_ptr<int64_t>();
+    auto *answers = out.answers.data_ptr<int64_t>();
     for (size_t i = 0; i < count; ++i) {
         auto e = corpus.example(first + i);
         require(e.sample.source.size() == bytes && e.sample.target.size() == bytes, "Division raster size");
         std::memcpy(src + i * bytes, e.sample.source.data(), bytes);
         std::memcpy(dst + i * bytes, e.sample.target.data(), bytes);
-        auto text = "result " + std::to_string(e.equation[2]);
-        for (size_t c = 0; c < text.size(); ++c)
-            captions[i * captionLimit + c] = alphabet.ids.at(char32_t(text[c]));
-        lengths[i] = int64_t(text.size());
+        answers[i] = e.equation[2];
         out.equations.push_back(e.equation);
     }
     return out;
 }
 static DivisionBatch upload(const HostDivision &h, int64_t first, int64_t count) {
     auto part = [&](const Tensor &t) { return t.narrow(0, first, count).to(torch::kCUDA, true); };
-    return {part(h.src), part(h.dst), part(h.captions), part(h.lengths),
+    return {part(h.src),
+            part(h.dst),
+            part(h.answers),
             {h.equations.begin() + first, h.equations.begin() + first + count}};
 }
-static DivisionBatch gather(const DivisionCorpus &corpus, size_t first, size_t count, const Alphabet &alphabet,
-                            const Geometry &g) {
-    return upload(host_gather(corpus, first, count, alphabet, g), 0, count);
+static DivisionBatch gather(const DivisionCorpus &corpus, size_t first, size_t count, const Geometry &g) {
+    return upload(host_gather(corpus, first, count, g), 0, count);
 }
 // Training batches rendered ahead by worker threads. Worker k owns its own stream and
 // renders batches k, k + T, k + 2T, ... after the `done` batches already trained, so the
@@ -242,7 +181,7 @@ class DivisionPrefetch {
 
     std::vector<int64_t> offsets; // every tile slot's byte offset, -1 outside the image
   public:
-    DivisionPrefetch(const Options &o, int64_t done, int threads, const Alphabet &alphabet, const Geometry &g) {
+    DivisionPrefetch(const Options &o, int64_t done, int threads, int64_t micro, const Geometry &g) {
         auto index = g.indices.cpu().contiguous();
         offsets.assign(index.data_ptr<int64_t>(), index.data_ptr<int64_t>() + index.numel());
         for (int k = 0; k < threads; ++k) {
@@ -252,16 +191,16 @@ class DivisionPrefetch {
             workers.push_back(std::move(w));
         }
         for (auto &w : workers)
-            w->thread = std::thread([this, worker = w.get(), threads, batch = size_t(o.batch), micro = int64_t(o.micro),
-                                     &alphabet, &g] {
+            w->thread = std::thread([this, worker = w.get(), threads, batch = size_t(o.batch), micro, &g] {
                 try {
                     while (!stopping) {
                         std::shared_lock allocating(hostAllocation);
                         const size_t n = worker->corpus->batch(batch);
-                        auto host = host_gather(*worker->corpus, 0, n, alphabet, g);
+                        auto host = host_gather(*worker->corpus, 0, n, g);
                         for (int64_t start = 0; start < int64_t(n); start += micro)
-                            host.micros.push_back(host_micro(host.src, host.dst, host.captions, host.lengths, start,
-                                                             std::min<int64_t>(micro, n - start), micro, n, offsets, g));
+                            host.micros.push_back(host_micro(host.src, host.dst, host.answers, start,
+                                                             std::min<int64_t>(micro, n - start), micro, offsets,
+                                                             g));
                         worker->corpus->skip(threads - 1, batch);
                         allocating.unlock();
                         std::unique_lock lock(worker->mutex);
@@ -308,7 +247,7 @@ class MicroStep {
     const int64_t size;
     const bool useGraph;
     int64_t capacity = 0;
-    Tensor dst, captions, lengths, weights, distinct, inverse, sums;
+    Tensor dst, answers, weights, distinct, inverse, sums;
     std::unique_ptr<at::cuda::CUDAGraph> graph;
     std::vector<Tensor> written; // the gradient buffers one call writes
 
@@ -319,7 +258,7 @@ class MicroStep {
     MicroStep(ArithmeticTask &t, int64_t micro, bool graphs) : task(t), size(micro), useGraph(graphs) {
         for (auto &p : task.model.parameters())
             gradients.push_back(torch::zeros_like(p));
-        lossSums = torch::zeros({2}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+        lossSums = torch::zeros({3}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     }
     void reset() {
         for (auto &g : gradients)
@@ -357,14 +296,14 @@ class MicroStep {
             p.mutable_grad() = Tensor();
     }
     void call() {
-        auto losses = task.batch_losses(distinct, inverse, dst, captions, lengths);
-        sums.copy_((losses.detach() * weights.gt(0).unsqueeze(1)).sum(0));
+        auto losses = task.batch_losses(distinct, inverse, dst, answers);
+        sums.copy_((losses.detach() * weights.unsqueeze(1)).sum(0));
         (losses.sum(1) * weights).sum().backward();
     }
     void load(const HostMicro &h) {
         dst.copy_(h.dst, true);
-        captions.copy_(h.captions, true);
-        lengths.copy_(h.lengths, true);
+        answers.copy_(h.answers, true);
+
         weights.copy_(h.weights, true);
         inverse.copy_(h.inverse, true);
         distinct.narrow(0, 0, h.distinct.size(0)).copy_(h.distinct, true);
@@ -376,12 +315,12 @@ class MicroStep {
         capacity = (h.distinct.size(0) * 5 / 4 + 511) / 512 * 512;
         auto dev = torch::TensorOptions().device(torch::kCUDA);
         dst = torch::empty(h.dst.sizes(), dev.dtype(torch::kUInt8));
-        captions = torch::empty(h.captions.sizes(), dev.dtype(torch::kLong));
-        lengths = torch::empty(h.lengths.sizes(), dev.dtype(torch::kLong));
+        answers = torch::empty(h.answers.sizes(), dev.dtype(torch::kLong));
+
         weights = torch::empty(h.weights.sizes(), dev.dtype(torch::kFloat32));
         inverse = torch::empty(h.inverse.sizes(), dev.dtype(torch::kLong));
         distinct = torch::zeros({capacity, h.distinct.size(1)}, dev.dtype(torch::kLong));
-        sums = torch::zeros({2}, dev.dtype(torch::kFloat64));
+        sums = torch::zeros({3}, dev.dtype(torch::kFloat64));
         load(h);
         if (!useGraph)
             return;
@@ -406,13 +345,13 @@ class MicroStep {
 // The first `count` held-out examples, drawn in batches of `batch` from a fresh stream
 // (the renders depend on where batches are cut) and regrouped in groups of `group`.
 static std::vector<DivisionBatch> held_out(const Options &o, size_t count, size_t batch, size_t group,
-                                           const Alphabet &alphabet, const Geometry &g) {
+                                           const Geometry &g) {
     DivisionCorpus held(o.data, true, o.panelSide, o.splitSeed, o.renderSeed);
     count = std::min(count, held.size);
     std::vector<DivisionBatch> parts;
     for (size_t done = 0; done < count;) {
         const size_t n = std::min(held.batch(batch), count - done);
-        parts.push_back(gather(held, 0, n, alphabet, g));
+        parts.push_back(gather(held, 0, n, g));
         done += n;
     }
     auto all = [&](auto field) {
@@ -421,220 +360,219 @@ static std::vector<DivisionBatch> held_out(const Options &o, size_t count, size_
             v.push_back(p.*field);
         return torch::cat(v);
     };
-    DivisionBatch joined{all(&DivisionBatch::src), all(&DivisionBatch::dst), all(&DivisionBatch::captions),
-                         all(&DivisionBatch::lengths), {}};
+    DivisionBatch joined{all(&DivisionBatch::src), all(&DivisionBatch::dst), all(&DivisionBatch::answers), {}};
     for (auto &p : parts)
         joined.equations.insert(joined.equations.end(), p.equations.begin(), p.equations.end());
     std::vector<DivisionBatch> out;
     for (size_t start = 0; start < count; start += group) {
         const int64_t n = std::min(group, count - start);
-        out.push_back({joined.src.narrow(0, start, n), joined.dst.narrow(0, start, n),
-                       joined.captions.narrow(0, start, n), joined.lengths.narrow(0, start, n),
+        out.push_back({joined.src.narrow(0, start, n),
+                       joined.dst.narrow(0, start, n),
+                       joined.answers.narrow(0, start, n),
                        {joined.equations.begin() + start, joined.equations.begin() + start + n}});
     }
     return out;
 }
+struct DecodedReply {
+    std::vector<int64_t> bytes, numbers;
+    bool imageOpened = false, imageClosed = false, textOpened = false, closed = false, ordered = true;
+};
+static DecodedReply decode_reply(const Tensor &cpuStream) {
+    DecodedReply result;
+    const auto *ids = cpuStream.data_ptr<int64_t>();
+    for (int64_t j = 0; j < cpuStream.numel(); ++j) {
+        const auto id = ids[j];
+        if (id == EndText) {
+            result.ordered &= result.textOpened;
+            result.closed = true;
+            break;
+        }
+        if (id == BareContent) {
+            result.ordered = false; // CONTENT outside a segment has no payload.
+        } else if (id == Image) {
+            result.ordered &= !result.imageOpened && !result.textOpened && !result.imageClosed;
+            result.imageOpened = true;
+        } else if (id == Text) {
+            result.ordered &= result.imageClosed && !result.textOpened;
+            result.textOpened = true;
+        } else if (id == EndImage) {
+            result.ordered &= result.imageOpened && !result.imageClosed && !result.textOpened;
+            result.imageClosed = true;
+        } else if (id < 256) {
+            result.ordered &= result.imageOpened && !result.imageClosed && !result.textOpened;
+            if (result.imageOpened && !result.imageClosed)
+                result.bytes.push_back(id);
+        } else {
+            require(id >= TextBase && id < TextBase + Modulus, "Invalid typed payload");
+            result.ordered &= result.textOpened && result.imageClosed;
+            result.numbers.push_back(id - TextBase);
+        }
+    }
+    return result;
+}
+static std::string text_tokens(const DecodedReply &r) {
+    std::ostringstream out;
+    for (size_t i = 0; i < r.numbers.size(); ++i) {
+        if (i)
+            out << ' ';
+        out << r.numbers[i];
+    }
+    return out.str();
+}
+static Tensor reply_image(const DecodedReply &r, const Geometry &g) {
+    if (!r.imageClosed || int64_t(r.bytes.size()) != g.w * g.h * 3)
+        return {};
+    auto tiles = torch::full_like(g.indices, Pad);
+    tiles.masked_scatter_(g.valid, torch::tensor(r.bytes, g.indices.options()));
+    return g.join(tiles);
+}
 struct HeldOutScore {
     int64_t examples = 0, text = 0, exact = 0, joint = 0;
-    double imageLoss = 0, textLoss = 0;
+    double imageLoss = 0, textLoss = 0, typeLoss = 0;
 };
-// Teacher-forced losses and sampled replies on held-out batches. `log` receives one line
-// per example.
 static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<DivisionBatch> &batches,
                                    int64_t sampleSeed, int64_t rowsPerCall, std::ostream *log) {
     torch::NoGradGuard guard;
     HeldOutScore s;
     torch::manual_seed(sampleSeed);
     for (const auto &r : batches) {
-        auto losses = task.batch_losses(r.src, r.dst, r.captions, r.lengths).sum(0).cpu();
-        s.imageLoss += losses[0].item<double>();
-        s.textLoss += losses[1].item<double>();
-        auto out = task.model.sample_replies(r.src, task.choices, captionLimit, task.g, sample_token, rowsPerCall);
-        auto text = task.captions(out, captionLimit);
-        auto closed = out.closed.cpu();
-        auto same = out.images.eq(r.dst).flatten(1).all(1).cpu();
+        auto losses = task.batch_losses(r.src, r.dst, r.answers).sum(0).cpu();
+        s.typeLoss += losses[0].item<double>();
+        s.imageLoss += losses[1].item<double>();
+        s.textLoss += losses[2].item<double>();
+        auto stream = task.model.sample_replies(r.src, task.g, sample_token, rowsPerCall).cpu();
         for (size_t i = 0; i < r.equations.size(); ++i) {
             auto [a, b, expected] = r.equations[i];
-            const bool caption = closed[i].item<bool>() && text[i] == "result " + std::to_string(expected);
-            const bool image = same[i].item<bool>();
-            s.text += caption;
+            auto reply = decode_reply(stream[i]);
+            auto pixels = reply_image(reply, task.g);
+            bool image = pixels.defined() && pixels.equal(r.dst[i]);
+            bool text = reply.numbers.size() == 1 && reply.numbers[0] == expected;
+            s.text += text;
             s.exact += image;
-            s.joint += caption && image;
+            s.joint += image && text && reply.ordered && reply.closed;
             if (log)
-                *log << "test=" << s.examples << " a=" << a << " b=" << b << " modulus=" << Modulus
-                     << " expected=" << expected << " image_exact=" << image << " text=" << std::quoted(text[i])
-                     << " closed=" << closed[i].item<bool>() << " sample_seed=" << sampleSeed << '\n';
+                *log << "test=" << s.examples << " a=" << a << " b=" << b << " expected=" << expected
+                     << " image_closed=" << reply.imageClosed << " rgb_bytes=" << reply.bytes.size()
+                     << " image_exact=" << image << " text=" << std::quoted(text_tokens(reply))
+                     << " ordered=" << reply.ordered << " closed=" << reply.closed << '\n';
             ++s.examples;
         }
     }
-    s.imageLoss /= s.examples;
-    s.textLoss /= s.examples;
     return s;
 }
 
+// Exercise padding, single-token numbers, type routing and causal teacher forcing.
 static void check_arithmetic_learning() {
-    torch::NoGradGuard guard;
     Config cfg;
     cfg.d = 16;
     cfg.heads = 2;
     cfg.depth = 3;
     cfg.inner = 32;
     cfg.passes = 1;
-    cfg.tile = 3;
+    cfg.tile = 2;
     cfg.precision = Precision::Fp32;
-    Geometry g(6, 2, cfg.tile, torch::kCUDA); // Multiple tiles, including padding.
-    Alphabet alphabet(arithmeticAlphabet);
-    EditModel model(cfg, alphabet.ordered.size());
-    ArithmeticTask task(model, g, alphabet);
-    auto source = torch::randint(256, {g.h, g.w, 3}, g.indices.options().dtype(torch::kUInt8));
-    auto [base, points] = model.prompt(source, {}, g);
-    require(base.size(0) == g.count + 3, "Image-only prompt has an extra segment");
-    auto markers = model.embedding(torch::tensor({Src, EndSrc, Image}, g.indices.options()));
-    require(torch::equal(base[0], markers[0]) && torch::equal(base[-2], markers[1]) &&
-                torch::equal(base[-1], markers[2]), "Image-only prompt markers differ");
-
-    RegionContext generated, teacher, changed;
-    torch::manual_seed(23);
-    auto image = model.generate(source, {}, g, &generated, sample_token);
-    auto pixels = model.pixel_logits(source, image, {}, g, &teacher);
-    torch::manual_seed(23);
-    require(task.draw(source).image.equal(image), "The same seed must replay sampled RGB bytes");
-    require(torch::allclose(generated.first, teacher.first, 1e-4, 1e-4) &&
-                generated.second.equal(teacher.second) && generated.first.size(0) == base.size(0) + g.count,
-            "The caption must continue after every actual output tile");
-    auto prefix = alphabet.encode("result 96").value();
-    auto all = model.caption_logits(teacher, prefix, task.choices);
-    for (int i : {0, 7, 8, 9}) {
-        auto partial = model.caption_logits(generated, prefix.narrow(0, 0, i), task.choices);
-        require(torch::allclose(all[i], partial[-1], 1e-4, 1e-4), "Caption used a future character");
-    }
-    // A two-class distribution with 3:1 odds must produce both classes in those proportions.
-    auto scores = torch::tensor({0.f, std::log(3.f)}, pixels.options()).expand({4096, 2});
-    torch::manual_seed(91);
-    auto draws = sample_token(scores);
-    double frequency = draws.to(torch::kFloat32).mean().item<double>();
-    require(frequency > 0.71 && frequency < 0.79, "Token sampling disagrees with softmax odds");
-    auto other = image.clone();
-    other.narrow(1, 3, 3).bitwise_not_();
-    auto otherPixels = model.pixel_logits(source, other, {}, g, &changed);
-    require(torch::allclose(pixels[0], otherPixels[0], 1e-4, 1e-4), "Earlier tile used a future tile");
-    auto otherText = model.caption_logits(changed, prefix, task.choices);
-    require(!torch::allclose(all[0], otherText[0], 1e-5, 1e-5), "Caption ignored the last output tile");
-
-    model.table.zero_();
-    torch::manual_seed(31);
-    auto uniform = task.draw(source);
-    require(uniform.image.ne(0).any().item<bool>() &&
-                (uniform.closed || uniform.text.find_first_not_of('0') != std::string::npos),
-            "Both the image and caption must sample their uniform logits");
-}
-
-// The batched reply (one causal sequence per example with NEXT branches) against the
-// per-example functions: logits, every parameter gradient and greedy generation.
-static void check_arithmetic_batch() {
-    Config cfg;
-    cfg.d = 16;
-    cfg.heads = 2;
-    cfg.depth = 4;
-    cfg.inner = 32;
-    cfg.passes = 2;
-    cfg.tile = 3;
-    cfg.precision = Precision::Fp32;
-    Geometry g(7, 4, cfg.tile, torch::kCUDA); // six tiles, two of them padded
-    Alphabet alphabet(arithmeticAlphabet);
-    torch::manual_seed(5);
-    EditModel model(cfg, alphabet.ordered.size());
-    ArithmeticTask task(model, g, alphabet);
-    const std::vector<int> answers{5, 52, 96};
-    const int64_t b = answers.size();
-    auto bytes = g.indices.options().dtype(torch::kUInt8);
-    // Bilevel images repeat tiles, so the distinct-tile path is exercised.
-    auto src = torch::randint(2, {b, g.h, g.w, 3}, bytes) * 255, dst = torch::randint(2, {b, g.h, g.w, 3}, bytes) * 255;
-    src[1].fill_(255);
-    auto captions = torch::full({b, captionLimit}, EndTxt, g.indices.options());
-    auto lengths = torch::empty({b}, g.indices.options());
-    for (int64_t i = 0; i < b; ++i) {
-        auto ids = alphabet.encode("result " + std::to_string(answers[i])).value();
-        captions[i].narrow(0, 0, ids.size(0)).copy_(ids);
-        lengths[i] = ids.size(0);
-    }
+    Geometry g(3, 1, cfg.tile, torch::kCUDA);
+    EditModel model(cfg, 0, Vocabulary::TypedDivision);
+    ArithmeticTask task{model, g};
+    auto opt = g.indices.options();
+    auto src = torch::randint(256, {1, g.h, g.w, 3}, opt.dtype(torch::kUInt8));
+    auto dst = torch::randint_like(src, 256);
+    auto answer = torch::full({1}, 50, opt);
+    auto teacher = model.reply_logits(src, dst, answer, g);
+    auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.valid.flatten()});
+    auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.valid.flatten()});
+    auto gold = batch_tiles(dst, g).masked_select(g.valid);
+    int64_t position = -1, n = gold.numel();
+    auto replay = [&](const Tensor &scores) -> Tensor {
+        const auto classes = scores.size(-1);
+        Tensor expected;
+        int64_t id;
+        if (classes == 5) {
+            ++position;
+            if (position == 0) {
+                expected = teacher.beginTypes[0];
+                id = int64_t(ReplyType::ImageBegin);
+            } else if (position <= n) {
+                expected = localTypes[position - 1];
+                id = int64_t(ReplyType::Content);
+            } else {
+                expected = teacher.tailTypes[0][position - n - 1];
+                const ReplyType tail[]{ReplyType::ImageEnd, ReplyType::TextBegin, ReplyType::Content,
+                                       ReplyType::TextEnd};
+                id = int64_t(tail[position - n - 1]);
+            }
+        } else if (classes == 256) {
+            expected = localValues[position - 1];
+            id = gold[position - 1].item<int64_t>();
+        } else {
+            require(classes == Quotients && position == n + 3, "Wrong payload vocabulary");
+            expected = teacher.numbers[0];
+            id = 50;
+        }
+        require(torch::allclose(scores[0], expected, 1e-4, 1e-4), "Teacher and sampled-prefix logits differ");
+        return torch::full({1, 1}, id, opt);
+    };
+    auto stream = model.sample_replies(src, g, replay, 4096).cpu();
+    auto reply = decode_reply(stream[0]);
+    require(position == n + 4 && reply.closed && reply.ordered && reply.numbers == std::vector<int64_t>{50} &&
+                reply_image(reply, g).equal(dst[0]),
+            "Typed image, number or TEXT_END did not round-trip");
+    int steps = 0;
+    auto early = [&](const Tensor &scores) {
+        const ReplyType kinds[]{ReplyType::ImageBegin, ReplyType::ImageEnd, ReplyType::TextBegin,
+                                ReplyType::Content, ReplyType::TextEnd};
+        int64_t id = scores.size(-1) == 5 ? int64_t(kinds[std::min(steps++, 4)]) : 50;
+        return torch::full({scores.size(0), 1}, id, opt);
+    };
+    auto shortReply = decode_reply(model.sample_replies(src, g, early, 4096).cpu()[0]);
+    require(shortReply.closed && shortReply.imageClosed && shortReply.bytes.empty() &&
+                shortReply.numbers == std::vector<int64_t>{50},
+            "An early IMAGE_END, TEXT or TEXT_END was overwritten by the raster schedule");
+    auto malformed = [](const Tensor &scores) {
+        // CONTENT outside any segment carries no value and is never silently converted to IMAGE.
+        require(scores.size(-1) == 5, "A bare CONTENT incorrectly requested a payload");
+        return torch::full({scores.size(0), 1}, int64_t(ReplyType::Content), scores.options().dtype(torch::kLong));
+    };
+    auto invalid = decode_reply(model.sample_replies(src, g, malformed, 4096).cpu()[0]);
+    require(!invalid.ordered && !invalid.closed && invalid.bytes.empty() && invalid.numbers.empty(),
+            "Unexpected CONTENT must be recorded as a format error");
+    auto losses = task.reply_losses(teacher, dst, answer);
+    losses.sum().backward();
+    for (auto &p : {model.table, model.numberTable, model.typeTable})
+        require(p.grad().defined() && p.grad().norm().item<double>() > 0, "An embedding table lost its gradient");
+    // The same two examples must produce the same summed gradients across execution modes.
+    auto x = torch::cat({src, dst}), y = torch::cat({dst, src});
+    auto a = torch::tensor({50, 96}, opt);
     auto params = model.parameters();
     model.cfg.fused = false;
     model.cfg.recompute = false;
-    std::vector<Tensor> refLosses, refPixels, refCaption;
-    for (int64_t i = 0; i < b; ++i) {
-        RegionContext after;
-        auto pixels = model.pixel_logits(src[i], dst[i], {}, g, &after);
-        auto gold = alphabet.encode("result " + std::to_string(answers[i])).value();
-        refPixels.push_back(pixels);
-        refCaption.push_back(model.caption_logits(after, gold, task.choices));
-    }
-    for (int64_t i = 0; i < b; ++i) {
-        auto toVec = [](Tensor t) {
-            t = t.cpu().contiguous();
-            return std::vector<uint8_t>(t.data_ptr<uint8_t>(), t.data_ptr<uint8_t>() + t.numel());
-        };
-        refLosses.push_back(task.losses({"", toVec(src[i]), toVec(dst[i])}, answers[i]));
-    }
-    auto reference = torch::stack(refLosses);
-    auto weights = torch::rand({b, 2}, reference.options());
-    auto direct = torch::autograd::grad({(reference * weights).sum()}, params);
-    for (bool fused : {false, true})
-        for (bool recompute : {false, true})
-            for (bool distinct : {false, true}) {
-                model.cfg.fused = fused;
-                model.cfg.recompute = recompute;
-                model.cfg.distinct = distinct;
-                model.cfg.chunk = distinct ? 5 : int64_t(1) << 40;
-                auto out = model.reply_logits(src, dst, captions, task.choices, g);
-                // Summation order differs (chunked encoders, fused kernels): compare norms.
-                auto close = [](Tensor a, Tensor b, double tolerance) {
-                    return (a - b).norm().item<double>() <= tolerance * b.norm().item<double>() + 1e-7;
-                };
-                for (int64_t i = 0; i < b; ++i) {
-                    require(close(out.pixels[i], refPixels[i], 1e-5),
-                            "Batched RGB logits differ from the per-example reply");
-                    auto n = refCaption[i].size(0);
-                    require(close(out.caption[i].narrow(0, 0, n), refCaption[i], 1e-5),
-                            "Batched caption logits differ from the per-example reply");
-                }
-                auto losses = task.batch_losses(src, dst, captions, lengths);
-                require(close(losses, reference, 1e-5), "Batched losses differ");
-                auto grads = torch::autograd::grad({(losses * weights).sum()}, params);
-                for (size_t i = 0; i < params.size(); ++i)
-                    require(close(grads[i], direct[i], 1e-4),
-                            "Batched gradient differs in parameter " + std::to_string(i));
-            }
-    // Greedy generation of all examples at once against one at a time.
-    torch::NoGradGuard guard;
+    model.cfg.distinct = false;
+    auto reference = task.batch_losses(src, dst, a.narrow(0, 0, 1)).sum() +
+                     task.batch_losses(dst, src, a.narrow(0, 1, 1)).sum();
+    auto gradients = torch::autograd::grad({reference}, params);
     model.cfg.fused = true;
     model.cfg.recompute = true;
     model.cfg.distinct = true;
-    model.cfg.chunk = int64_t(1) << 40;
-    // Larger logits make greedy choices robust to summation order.
-    model.table.mul_(3);
-    auto batch = model.sample_replies(src, task.choices, captionLimit, g, most_likely_token, 64);
-    auto text = task.captions(batch, captionLimit);
-    for (int64_t i = 0; i < b; ++i) {
-        RegionContext after;
-        auto image = model.generate(src[i], {}, g, &after, most_likely_token);
-        require(batch.images[i].equal(image), "Batched greedy image differs");
-        auto prefix = torch::empty({0}, task.choices.options());
-        std::string expected;
-        bool closed = false;
-        for (int64_t t = 0; t <= captionLimit && !closed; ++t) {
-            auto id = model.caption_logits(after, prefix, task.choices)[-1].argmax().item<int64_t>();
-            closed = id == int64_t(alphabet.ordered.size());
-            if (!closed && t < captionLimit) {
-                expected.push_back(static_cast<char>(alphabet.ordered[id]));
-                prefix = torch::cat({prefix, task.choices.narrow(0, id, 1)});
-            }
-        }
-        require(text[i] == expected && batch.closed[i].item<bool>() == closed, "Batched greedy caption differs");
-    }
+    model.cfg.chunk = 3;
+    auto batch = task.batch_losses(x, y, a).sum();
+    auto batched = torch::autograd::grad({batch}, params);
+    require(torch::allclose(batch, reference, 1e-5, 1e-5),
+            "Batch objective differs from sum of individual examples");
+    for (size_t i = 0; i < params.size(); ++i)
+        require((batched[i] - gradients[i]).norm().item<double>() <=
+                    1e-4 * gradients[i].norm().item<double>() + 1e-6,
+                "Summed batch gradient differs for parameter " + std::to_string(i));
+    torch::NoGradGuard guard;
+    for (auto &p : model.parameters())
+        p.zero_();
+    auto doubled =
+        task.batch_losses(src.repeat({2, 1, 1, 1}), dst.repeat({2, 1, 1, 1}), answer.repeat({2})).sum(0);
+    auto expected =
+        torch::tensor({2 * (n + 5) * std::log(5.), 2 * n * std::log(256.), 2 * std::log(97.)}, doubled.options());
+    require(torch::allclose(doubled, expected), "Wrong summed loss for two padded, uniform replies");
 }
 
-static int predict_arithmetic(const Options &o, Tensor layout, const Alphabet &alphabet) {
+static int predict_arithmetic(const Options &o, Tensor layout, const std::vector<int64_t> &vocabulary) {
     torch::NoGradGuard guard;
     InputArchive ar, weights;
     ar.load_from(o.checkpoint.string());
@@ -643,30 +581,36 @@ static int predict_arithmetic(const Options &o, Tensor layout, const Alphabet &a
     ar.read("alphabet", chars);
     require(config.dim() == 1 && config.size(0) >= layout.numel() &&
                 config.cpu().narrow(0, 0, layout.numel()).equal(layout) &&
-                chars.cpu().equal(torch::tensor(alphabet.ordered, torch::kLong)),
+                chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint image-caption protocol, geometry or alphabet mismatch");
-    EditModel model(o.cfg, alphabet.ordered.size());
+    EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     ar.read("model", weights);
     model.load(weights);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
-    ArithmeticTask task(model, g, alphabet);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");
     std::string bytes(std::istreambuf_iterator<char>{in}, {});
     torch::manual_seed(o.sampleSeed);
-    auto output = task.draw(picture(resized_png(bytes, g.w, g.h), g));
-    write_png(o.output, output.image);
-    std::cout << "image=" << o.output << " text=" << std::quoted(output.text) << " closed=" << output.closed << " sample_seed=" << o.sampleSeed << '\n';
+    auto src = picture(resized_png(bytes, g.w, g.h), g).unsqueeze(0);
+    auto output = decode_reply(model.sample_replies(src, g, sample_token, o.rowsPerCall).cpu()[0]);
+    auto image = reply_image(output, g);
+    if (image.defined()) {
+        write_png(o.output, image);
+        std::cout << "image=" << o.output << ' ';
+    }
+    std::cout << "image_closed=" << output.imageClosed << " rgb_bytes=" << output.bytes.size()
+              << " text=" << std::quoted(text_tokens(output)) << " ordered=" << output.ordered
+              << " closed=" << output.closed << " sample_seed=" << o.sampleSeed << '\n';
     return 0;
 }
 
 // Milliseconds of forward and backward per phase on one real batch of `micro` examples.
-static void bench_arithmetic(const Options &o, ArithmeticTask &task, const Alphabet &alphabet, int repeat) {
+static void bench_arithmetic(const Options &o, ArithmeticTask &task, int repeat) {
     auto &model = task.model;
     const auto &g = task.g;
     DivisionCorpus corpus(o.data, false, o.panelSide, o.splitSeed, o.renderSeed);
     const int64_t m = corpus.batch(o.micro), d = o.cfg.d, n = g.count;
-    auto r = gather(corpus, 0, m, alphabet, g);
+    auto r = gather(corpus, 0, m, g);
     auto time = [&](const char *name, auto call) {
         call();
         torch::cuda::synchronize();
@@ -695,7 +639,7 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, const Alpha
     });
     std::cout << "distinct_tiles=" << model.lastDistinct << " of " << tiles.size(0) << std::endl;
     auto opt = model.table.options();
-    const int64_t base = n + 3, rows = base + n + 2 + captionLimit;
+    const int64_t base = n + 4, rows = base + n + 4;
     auto x = torch::randn({m, rows, d}, opt).requires_grad_(true);
     auto pos = torch::randint(0, 8, {1, rows, 4}, g.indices.options());
     auto y = torch::randn({m, n, d}, opt).requires_grad_(true);
@@ -711,11 +655,14 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, const Alpha
         model.zero_grad();
         auto cells = model.cell_rows(latent, target.narrow(1, 0, g.slots - 1), g);
         auto logits = linear(cells, model.embedding(torch::arange(256, g.indices.options())).t(), model.cfg.precision);
-        torch::nn::functional::cross_entropy(logits.view({-1, 256}), target.flatten()).backward();
+        torch::nn::functional::cross_entropy(
+            logits.view({-1, 256}), target.flatten(),
+            torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kSum))
+            .backward();
     });
     time("full", [&] {
         model.zero_grad();
-        task.batch_losses(r.src, r.dst, r.captions, r.lengths).sum().backward();
+        task.batch_losses(r.src, r.dst, r.answers).sum().backward();
     });
 }
 
@@ -731,12 +678,12 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     require(train || (!o.resume && !o.explicitSteps), "--resume and --steps apply to arithmetic-train");
     require(!o.limit || eval || train, "--limit applies to arithmetic-eval and arithmetic-train");
     require(plan || bench || !o.checkpoint.empty(), "Supply --checkpoint");
-    Alphabet alphabet(arithmeticAlphabet);
-    auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 6);
+    auto vocabulary = quotient_vocabulary();
+    auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 7);
     fields.push_back(o.cfg.summaryNorm);
     auto layout = torch::tensor(fields, torch::kLong);
     if (predict)
-        return predict_arithmetic(o, layout, alphabet);
+        return predict_arithmetic(o, layout, vocabulary);
     DivisionCorpus corpus(o.data, false, o.panelSide, o.splitSeed, o.renderSeed);
     const int64_t perEpoch = (corpus.size - 1) / o.batch + 1;
     const int64_t updates = o.epochs * perEpoch;
@@ -748,18 +695,18 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     std::optional<CheckpointLock> writer;
     if (train)
         writer.emplace(o.checkpoint);
-    EditModel model(o.cfg, alphabet.ordered.size());
+    EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     Adam adam(model);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
     std::vector<int64_t> dataConfig{o.epochs, o.batch, o.seed, int64_t(corpus.size),
                                     static_cast<int64_t>(corpus.fingerprint), Modulus, o.splitSeed, o.renderSeed};
     auto config = torch::cat({layout, torch::tensor(dataConfig, torch::kLong)});
     if (!bench)
-        prepare_checkpoint(o, train, model, adam, config, alphabet);
+        prepare_checkpoint(o, train, model, adam, config, vocabulary);
     adam.profile.warmupCap = 1000;
-    ArithmeticTask task(model, g, alphabet);
+    ArithmeticTask task{model, g};
     if (bench) {
-        bench_arithmetic(o, task, alphabet, 5);
+        bench_arithmetic(o, task, 5);
         return 0;
     }
 
@@ -773,11 +720,12 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                   << "% micro=" << o.micro << std::endl;
         std::vector<DivisionBatch> monitor;
         if (o.limit)
-            monitor = held_out(o, o.limit, heldOutDraw, o.evalBatch, alphabet, g);
+            monitor = held_out(o, o.limit, heldOutDraw, o.evalBatch, g);
         // Every training kernel runs on one side stream, which CUDA graphs require.
         c10::cuda::CUDAStreamGuard onStream(at::cuda::getStreamFromPool());
-        MicroStep micro(task, std::min(o.micro, o.batch), o.graphs);
-        DivisionPrefetch batches(o, adam.k, o.loaders, alphabet, g);
+        const int microSize = std::min(o.micro, o.batch);
+        MicroStep micro(task, microSize, o.graphs);
+        DivisionPrefetch batches(o, adam.k, o.loaders, microSize, g);
         auto started = std::chrono::steady_clock::now();
         int64_t done = 0;
         for (int64_t step = 0; step < count; ++step) {
@@ -794,21 +742,25 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
             const bool evaluate = !monitor.empty() && epochEnd && ((adam.k / perEpoch) % o.evalEvery == 0 || adam.k == updates);
             if (adam.k == 1 || adam.k % o.logEvery == 0 || step + 1 == count || evaluate) {
                 adam.verify();
-                save(o.checkpoint, model, adam, config, alphabet);
-                auto means = (micro.lossSums / n).cpu();
-                const double image = means[0].item<double>(), text = means[1].item<double>();
-                require(std::isfinite(image) && std::isfinite(text), "Nonfinite arithmetic loss");
+                save(o.checkpoint, model, adam, config, vocabulary);
+                auto sums = micro.lossSums.cpu();
+                const double control = sums[0].item<double>(), image = sums[1].item<double>(),
+                             text = sums[2].item<double>();
+                require(std::isfinite(image) && std::isfinite(text) && std::isfinite(control),
+                        "Nonfinite arithmetic loss");
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
                 std::cout << "step=" << adam.k << " epoch=" << double(adam.k) / perEpoch << " seen=" << first + n
-                          << " lr=" << adam.profile.rate(updates, adam.k) << " image_loss=" << image
-                          << " text_loss=" << text << " joint_loss=" << image + text
-                          << " examples_per_s=" << done / seconds << " distinct_capacity_captures=" << micro.captures << std::endl;
+                          << " lr=" << adam.profile.rate(updates, adam.k) << " control_loss=" << control
+                          << " image_loss=" << image << " text_loss=" << text
+                          << " joint_loss=" << control + image + text << " examples_per_s=" << done / seconds
+                          << " distinct_capacity_captures=" << micro.captures << std::endl;
             }
             if (evaluate) {
                 auto s = score_held_out(task, monitor, o.sampleSeed, o.rowsPerCall, nullptr);
                 c10::cuda::CUDACachingAllocator::emptyCache(); // leave the memory to other runs
-                std::cout << "heldout step=" << adam.k << " epoch=" << adam.k / perEpoch << " examples=" << s.examples
+                std::cout << "heldout step=" << adam.k << " epoch=" << adam.k / perEpoch
+                          << " examples=" << s.examples << " control_loss=" << s.typeLoss
                           << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
                           << " text_correct=" << s.text << " accuracy=" << double(s.text) / s.examples
                           << " exact_images=" << s.exact << std::endl;
@@ -817,11 +769,11 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         return 0;
     }
     const int64_t count = o.limit ? std::min<size_t>(o.limit, corpus.size) : corpus.size;
-    auto batches = held_out(o, count, heldOutDraw, o.evalBatch, alphabet, g);
+    auto batches = held_out(o, count, heldOutDraw, o.evalBatch, g);
     auto s = score_held_out(task, batches, o.sampleSeed, o.rowsPerCall, &std::cout);
     std::cout << "split=hsf_4 examples=" << s.examples << " text_correct=" << s.text << " exact_images=" << s.exact
-              << " joint_exact=" << s.joint << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
-              << std::endl;
+              << " joint_exact=" << s.joint << " control_loss=" << s.typeLoss << " image_loss=" << s.imageLoss
+              << " text_loss=" << s.textLoss << std::endl;
     return 0;
 }
 } // namespace

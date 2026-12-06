@@ -8,7 +8,7 @@
         <li class="milli-node"><strong>Local input · 65 rows</strong><small>64 pixel embeddings, then SUMMARY</small></li>
         <li class="milli-node milli-state"><strong>Shared stack · blocks 1–4</strong><small>One call per distinct tile, at in-tile positions</small></li>
         <li class="milli-node"><strong>Keep the last row</strong><small>Add the PAST embedding to the raw SUMMARY. Gather all 256 tiles in raster order.</small></li>
-        <li class="milli-node"><strong>Regional input · 260 rows</strong><small>SRC → 256 tile rows → /SRC → TXT → NEXT</small></li>
+        <li class="milli-node"><strong>Regional input · 260 rows</strong><small>SRC → 256 tile rows → /SRC → TEXT → NEXT</small></li>
         <li class="milli-node milli-state"><strong>Shared stack · blocks 1–4</strong><small>The same weights, now at regional positions</small></li>
         <li class="milli-node"><strong>Raw NEXT · 64 numbers</strong><small>Dot with ten normalized rows of the input table</small></li>
         <li class="milli-node"><strong>Digit with the highest score</strong><small>During training, all ten scores enter cross-entropy.</small></li>

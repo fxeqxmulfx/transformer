@@ -16,10 +16,10 @@ case "$mode" in
   plan) exec "$trainer" arithmetic-plan "${profile[@]}" ;;
   smoke)
     mkdir -p runs
-    run=$(mktemp -d runs/division97-image-text-smoke-XXXXXX)
+    run=$(mktemp -d runs/division97-typed-smoke-XXXXXX)
     profile+=(--epochs 2)
     ;;
-  full|resume|eval|predict) run=${RUN_DIR:-runs/division97-image-text} ;;
+  full|resume|eval|predict) run=${RUN_DIR:-runs/division97-typed} ;;
   *) echo 'Usage: train-arithmetic.sh [plan|smoke|full|resume|eval] [OPTIONS] | predict SOURCE NEW_PNG' >&2; exit 2 ;;
 esac
 mkdir -p "$run"

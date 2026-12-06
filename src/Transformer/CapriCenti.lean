@@ -15,6 +15,6 @@ and the teacher-forced ND cross-entropy with its AdamW update. ImageEdit
 specializes this loop to character-conditioned RGB translation. Its reply
 protocol learns the format and boundaries of mixed text and image answers.
 DigitRecognition instantiates the ten-way tied readout for grayscale SD19.
-Division97 draws the quotient from an image-only expression, then captions the
-completed drawing in the same context and trains both outputs together.
+Division97 learns the type of every reply token. It draws the quotient from
+an image-only expression and emits the numeric answer as a single token.
 -/

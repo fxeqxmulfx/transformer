@@ -53,7 +53,7 @@ export const capriCenti: Article = {
       ],
       centiFigure: "digit-trace",
       closingParagraphs: [
-        "Where do the 260 rows come from? SRC marks the start of the image. Next come 256 summaries, one vector of 64 numbers for each 8 × 8 tile, from left to right and top to bottom. /SRC marks the end of the image. TXT opens a text answer. For this task the caller asks for one digit. At NEXT, the last row, the model can see tiles from both the top bar and the descending stroke. It scores the ten possible characters and gives 7 the highest score.",
+        "Where do the 260 rows come from? SRC marks the start of the image. Next come 256 summaries, one vector of 64 numbers for each 8 × 8 tile, from left to right and top to bottom. /SRC marks the end of the image. TEXT opens a text answer. For this task the caller asks for one digit. At NEXT, the last row, the model can see tiles from both the top bar and the descending stroke. It scores the ten possible characters and gives 7 the highest score.",
       ],
     },
     {
@@ -63,7 +63,7 @@ export const capriCenti: Article = {
       ],
       centiFigure: "image-reply",
       closingParagraphs: [
-        "Read the input in order. SRC and /SRC enclose two source summaries. TXT and /TXT enclose the instruction, one row per character. If the caller requires an image, it supplies IMAGE to start the reply. If the format is open, the model scores TXT and IMAGE at this point. Follow the case where it chooses IMAGE.",
+        "Read the input in order. SRC and /SRC enclose two source summaries. TEXT and /TEXT enclose the instruction, one row per character. If the caller requires an image, it supplies IMAGE to start the reply. If the format is open, the model scores TEXT and IMAGE at this point. Follow the case where it chooses IMAGE.",
         "At the left tile’s position, NEXT gathers the source and instruction into one planning vector. The local decoder adds DRAW to that vector and reads START to predict the first red-channel value. Suppose it chooses 255. With that byte in view it chooses the green value 0, then the blue value 0. Those three choices make one red pixel. Each choice has 256 possible byte values.",
         "An 8 × 8 tile takes 192 such choices. Once the left tile is complete, its pixels go into the output and its encoded summary returns to the regional sequence. The right tile’s NEXT can now read what the model actually drew on the left. After both tiles, the caller knows all 384 bytes are present and appends /IMAGE. A fixed-image reply is complete. In the mixed protocol the model can now finish with END_ANSWER or open another segment.",
       ],
@@ -77,7 +77,7 @@ export const capriCenti: Article = {
       centiFigure: "mixed-reply",
       closingParagraphs: [
         "Look at the three panels. The outer two are original 128 × 128 scans from NIST HSF 4. The middle one shows the plus sign from the experiment’s stroke generator with seed 17. We ran the 30-epoch, width-64 classifier separately on the left and right scans. Its recorded predictions were 7 and 8. The browser then adds the readings and draws the expected remainder with a bitmap font.",
-        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 256 × 128 picture of the numeral 5 in 8 × 8 tiles. After /IMAGE it opens TXT again for the caption, closes it with /TXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
+        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 256 × 128 picture of the numeral 5 in 8 × 8 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
         "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
         "The input in the animation goes text → image → text. The native pilot takes one source image followed by an instruction and produces one image. Letting text come before the picture as well would extend that input format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
@@ -86,11 +86,11 @@ export const capriCenti: Article = {
     {
       title: "What should a picture of 7 divided by 2 produce modulo 97?",
       paragraphs: [
-        "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. Only then does the model write the caption “result 52”. The three input panels show a 7, a slash and a 2. The same modulus applies to every example.",
-        "As each tile is drawn, its summary joins the original expression in the regional context. After the final tile, the caller closes IMAGE and opens TXT. That TXT row predicts the first character. Each byte and each character is sampled from the probabilities the model assigns at that step. In the caption, 5 and 2 are two successive tokens. The caption can use both the operands and the drawing, so a correct caption alone cannot tell us whether the drawing is legible.",
-        "Training scores the RGB bytes and the caption, including its closing marker. Each example contributes the mean loss for its bytes plus the mean loss for its text. A startup run exercised generation and checkpoint resume. Accuracy on the 4,656 held-out equations after full training is still unmeasured.",
+        "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. The text answer is also 52, one token in a vocabulary of 97 numbers.",
+        "Imagine the model has drawn the last blue channel of the last pixel. It can choose CONTENT again, as it did for the preceding bytes, or close the drawing with IMAGE_END. For the intended answer it then opens TEXT_BEGIN. Now CONTENT draws from the number table, and the next control is TEXT_END. An early IMAGE_END leaves a shorter drawing even if the model gets the number right.",
+        "A 96 × 32 drawing contains 9,216 RGB bytes. Training charges 9,221 control predictions, including the four delimiters, then 9,216 byte values and one number. The optimizer adds these losses across the batch.",
       ],
-      sources: [{ label: "Division experiment and startup results", href: dataset }, { label: "Image and caption generation in Lean", href: divisionProtocol }, { label: "Joint training objective in Lean", href: divisionTraining }],
+      sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Typed division protocol in Lean", href: divisionProtocol }, { label: "Joint training objective in Lean", href: divisionTraining }],
     },
     {
       title: "The task · Which digit did the writer mean?",

@@ -78,7 +78,7 @@ fn check_stream(root: &Path) -> Result<(), Error> {
         assert_eq!(e.source_rgb(), again.source_rgb());
         assert_eq!(e.target_rgb(), again.target_rgb());
         assert_eq!(e.answer.scans, again.answer.scans);
-        assert_eq!(e.answer_text(), format!("result {}", e.equation[2]));
+        assert_eq!(e.answer_text(), e.equation[2].to_string());
     }
     let different = open(81)?.next_batch(9)?;
     for (e, changed) in first.iter().chain(&second).zip(&different) {

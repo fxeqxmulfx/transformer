@@ -31,12 +31,12 @@ export interface Input { kind: ReplyKind }
 }|>
   <const/n=Math.floor(text.length * progress)/>
   <li data-active=String(active)>
-    <code>TXT</code>
+    <code>TEXT</code>
     <span class="reply-text">
       <span aria-hidden="true">${text}</span>
       <span><mark>${text.slice(0, n)}</mark><if=supplied>${text.slice(n)}</if></span>
     </span>
-    <code data-pending=String(progress < 1)>/TXT</code>
+    <code data-pending=String(progress < 1)>/TEXT</code>
   </li>
 </define>
 
