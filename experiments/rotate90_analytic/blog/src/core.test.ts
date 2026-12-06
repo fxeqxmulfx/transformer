@@ -170,3 +170,27 @@ describe("Zustand store", () => {
     expect(store.getInitialState()).toBe(initial);
   });
 });
+
+describe("digit recognition playback", () => {
+  it("pauses on selection, ignores stale ticks, stops on the score and replays from the bitmap", () => {
+    const store = createStore(initialState("#/notes/capri-centi"));
+    const toggle = () => store.send({ type: "toggle-digit-playback" });
+    const tick = () => store.send({ type: "advance-digit-playback" });
+    const trace = () => store.getState().digitTrace;
+    toggle();
+    tick();
+    expect(trace()).toEqual({ step: 1, playing: true });
+    store.send({ type: "select-digit-step", step: 3 });
+    tick();
+    expect(trace()).toEqual({ step: 3, playing: false });
+    toggle();
+    tick();
+    tick();
+    expect(trace()).toEqual({ step: 4, playing: false });
+    toggle();
+    expect(trace()).toEqual({ step: 0, playing: true });
+    toggle();
+    tick();
+    expect(trace()).toEqual({ step: 0, playing: false });
+  });
+});

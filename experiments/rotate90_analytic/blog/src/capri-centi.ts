@@ -20,7 +20,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T08:51:00Z",
+  updatedAt: "2026-12-06T09:35:00Z",
   minutes: 18,
   sections: [
     {
@@ -28,6 +28,7 @@ export const capriCenti: Article = {
       paragraphs: [
         "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
+      sources: [{ label: "Follow one digit through the model", href: "#digit-recognition" }],
     },
     {
       title: "How does a patch of ink reach the answer?",
@@ -38,6 +39,13 @@ export const capriCenti: Article = {
       centiFigure: "architecture",
       pseudocode,
       sources: [{ label: "Causal Transformer block", href: block }, { label: "Tiling and shared stack calls", href: calls }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+    },
+    {
+      title: "Follow a handwritten seven through the model",
+      paragraphs: [
+        "Would the bend in this pen stroke tell you the digit on its own? Follow one tile from a NIST test image, then watch what changes when the same four blocks see the full page. The values come from the width-64 model after 30 epochs.",
+      ],
+      centiFigure: "digit-trace",
     },
     {
       title: "The task · Which digit did the writer mean?",

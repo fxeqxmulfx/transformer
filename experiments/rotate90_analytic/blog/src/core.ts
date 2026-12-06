@@ -1,6 +1,7 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
+import { digitSteps } from "./figures/centi-digit.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
@@ -35,6 +36,7 @@ export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Re
 type DepthComparison = "scale" | "beforeScale";
 export interface State {
   readonly route: Route;
+  readonly digitTrace: { readonly step: number; readonly playing: boolean };
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
@@ -47,6 +49,9 @@ export interface State {
 }
 
 export type Message =
+  | { type: "select-digit-step"; step: number }
+  | { type: "toggle-digit-playback" }
+  | { type: "advance-digit-playback" }
   | { type: "show-journal"; filter?: Filter }
   | { type: "location-changed"; hash: string }
   | { type: "toggle-mask-bit"; bits: number }
@@ -68,6 +73,7 @@ export type Send = (message: Message) => void;
 
 const journal: Route = { page: "journal", filter: "all" };
 const initialInteractions: Omit<State, "route" | "divisionResults"> = {
+  digitTrace: { step: 0, playing: false },
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
@@ -120,6 +126,18 @@ function navigate(state: State, route: Route): State {
 
 export function transition(state: State, message: Message): State {
   switch (message.type) {
+    case "select-digit-step":
+      if (!Number.isInteger(message.step) || !digitSteps[message.step]) return state;
+      return { ...state, digitTrace: { step: message.step, playing: false } };
+    case "toggle-digit-playback": {
+      const { step, playing } = state.digitTrace;
+      return { ...state, digitTrace: { step: step === digitSteps.length - 1 ? 0 : step, playing: !playing } };
+    }
+    case "advance-digit-playback": {
+      if (!state.digitTrace.playing) return state;
+      const step = state.digitTrace.step + 1;
+      return { ...state, digitTrace: { step, playing: step < digitSteps.length - 1 } };
+    }
     case "show-journal":
       return navigate(state, { page: "journal", filter: message.filter ?? "all" });
     case "location-changed":
