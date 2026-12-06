@@ -68,4 +68,5 @@ void check_projection(Precision precision);
 void check_attention();
 void check_edit_model();
 void check_digits();
+void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat);
 } // namespace centi

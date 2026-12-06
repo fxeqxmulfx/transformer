@@ -646,8 +646,15 @@ static int run_digits(const std::string &mode, const Options &o) {
 int main(int argc, char **argv) try {
     require(argc >= 2,
             "Usage: centi-recognize "
-            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|generate|check [options]");
+            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|generate|check [options] | "
+            "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
     std::string mode = argv[1];
+    if (mode == "bench-attention") {
+        require(argc == 8, "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
+        bench_attention(std::stoi(argv[2]), std::stoi(argv[3]), std::stoi(argv[4]), std::stoi(argv[5]),
+                        std::stoi(argv[6]), std::stoi(argv[7]));
+        return 0;
+    }
     auto o = parse(argc, argv);
     require(torch::cuda::is_available(), "CUDA device unavailable");
     at::globalContext().setFloat32MatmulPrecision("highest");

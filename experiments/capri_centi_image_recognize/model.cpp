@@ -585,7 +585,7 @@ namespace centi {
 // The fused block (attention, residual and gate kernels) against the LibTorch reference.
 void check_attention() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
-    for (auto [b, n, d, heads, inner] : {std::tuple{3, 65, 16, 2, 32}, {2, 260, 32, 2, 64},
+    for (auto [b, n, d, heads, inner] : {std::tuple{3, 65, 16, 2, 32}, {2, 260, 32, 2, 64}, {2, 260, 16, 2, 32},
                                          {2, 90, 48, 3, 96}, {1, 7, 64, 1, 128}, {2, 33, 32, 1, 32}}) {
         const int dh = d / heads;
         TORCH_CHECK(centi_attention_supported(n, dh), "Fused attention unavailable for a checked shape");
@@ -615,5 +615,46 @@ void check_attention() {
         }
         }
     }
+}
+} // namespace centi
+namespace centi {
+// Milliseconds per fused attention forward and backward call on random data.
+void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat) {
+    TORCH_CHECK(centi_attention_supported(n, dh), "Fused attention unavailable for this shape");
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    auto qkv = torch::randn({sequences, n, 3 * heads * dh}, opt);
+    auto theta = torch::randn({n, dh / 2}, opt);
+    auto gain = torch::rand({heads}, opt) + 0.5;
+    auto o = torch::empty({sequences, n - first, heads * dh}, opt);
+    auto dout = torch::randn_like(o), dqkv = torch::empty_like(qkv);
+    auto dtheta = torch::empty({sequences * heads, n, dh / 2}, opt), dgain = torch::empty({sequences, heads}, opt);
+    auto time = [&](auto call) {
+        for (int i = 0; i < 3; ++i)
+            call();
+        cudaEvent_t start, stop;
+        cudaEventCreate(&start);
+        cudaEventCreate(&stop);
+        cudaEventRecord(start, stream());
+        for (int i = 0; i < repeat; ++i)
+            call();
+        cudaEventRecord(stop, stream());
+        cudaEventSynchronize(stop);
+        float ms = 0;
+        cudaEventElapsedTime(&ms, start, stop);
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+        return ms / repeat;
+    };
+    const float forward = time([&] {
+        centi_attention_forward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
+                                o.data_ptr<float>(), sequences, n, heads, dh, first, stream());
+    });
+    const float backward = time([&] {
+        centi_attention_backward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
+                                 dout.data_ptr<float>(), dqkv.data_ptr<float>(), dtheta.data_ptr<float>(),
+                                 dgain.data_ptr<float>(), sequences, n, heads, dh, first, stream());
+    });
+    std::cout << "sequences=" << sequences << " n=" << n << " heads=" << heads << " dh=" << dh
+              << " first=" << first << " forward_ms=" << forward << " backward_ms=" << backward << std::endl;
 }
 } // namespace centi

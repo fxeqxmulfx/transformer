@@ -356,6 +356,277 @@ size_t forward_bytes(int n, int dh) {
 size_t backward_bytes(int n, int dh) {
     return sizeof(float) * (4 * n * (dh + 1) + 6 * n + warps(n) * 2 * dh);
 }
+// Thread-per-row kernels for head widths 8 and 16. Thread i owns row i: its head vectors
+// stay in registers while it loops over the other rows in shared memory. Every active lane
+// of a warp reads the same row at once (a broadcast), so no shuffles are needed until the
+// block sums its gain partial. The row pass folds the softmax statistics into three running
+// sums: with e_ij = exp(s_ij - m_i) and l_i = sum_j e_ij,
+//   pd_i = sum_j e_ij dp_ij / l_i,   sum_j ds_ij raw_ij = (sum_j e_ij dp_ij raw_ij - pd_i sum_j e_ij raw_ij) / l_i.
+template <int D> __device__ void load4(float (&r)[D], const float *src) {
+#pragma unroll
+    for (int e = 0; e < D; e += 4) {
+        const float4 x = *reinterpret_cast<const float4 *>(src + e);
+        r[e] = x.x;
+        r[e + 1] = x.y;
+        r[e + 2] = x.z;
+        r[e + 3] = x.w;
+    }
+}
+template <int D> __device__ void store4(float *dst, const float (&r)[D]) {
+#pragma unroll
+    for (int e = 0; e < D; e += 4)
+        *reinterpret_cast<float4 *>(dst + e) = make_float4(r[e], r[e + 1], r[e + 2], r[e + 3]);
+}
+template <int D> __device__ float dot4(const float (&r)[D], const float *src) {
+    float acc[4] = {};
+#pragma unroll
+    for (int e = 0; e < D; e += 4) {
+        const float4 x = *reinterpret_cast<const float4 *>(src + e);
+        acc[0] = fmaf(r[e], x.x, acc[0]);
+        acc[1] = fmaf(r[e + 1], x.y, acc[1]);
+        acc[2] = fmaf(r[e + 2], x.z, acc[2]);
+        acc[3] = fmaf(r[e + 3], x.w, acc[3]);
+    }
+    return (acc[0] + acc[1]) + (acc[2] + acc[3]);
+}
+template <int D> __device__ void axpy4(float (&acc)[D], float a, const float *src) {
+#pragma unroll
+    for (int e = 0; e < D; e += 4) {
+        const float4 x = *reinterpret_cast<const float4 *>(src + e);
+        acc[e] = fmaf(a, x.x, acc[e]);
+        acc[e + 1] = fmaf(a, x.y, acc[e + 1]);
+        acc[e + 2] = fmaf(a, x.z, acc[e + 2]);
+        acc[e + 3] = fmaf(a, x.w, acc[e + 3]);
+    }
+}
+// Row i of one head: q~ and k~ (normalized by the shared QK scale, then rotated) and v.
+template <int D>
+__device__ float rotate_row(const float *qkv, const float *theta, const Shape &sh, int s, int i, int h,
+                            float (&q)[D], float (&k)[D], float (&v)[D]) {
+    constexpr int B = D / 2;
+    load4<D>(q, qkv + sh.qkv(s, i, 0, h, D));
+    load4<D>(k, qkv + sh.qkv(s, i, 1, h, D));
+    load4<D>(v, qkv + sh.qkv(s, i, 2, h, D));
+    float sq = 0;
+#pragma unroll
+    for (int e = 0; e < D; ++e)
+        sq = fmaf(q[e], q[e], fmaf(k[e], k[e], sq));
+    const float inv = rsqrtf(sq / float(2 * D) + 1.f / 8388608.f);
+#pragma unroll
+    for (int b = 0; b < B; ++b) {
+        float sn, cs;
+        sincosf(theta[i * B + b], &sn, &cs);
+        const float ql = q[b] * inv, qh = q[b + B] * inv, kl = k[b] * inv, kh = k[b + B] * inv;
+        q[b] = cs * ql - sn * qh;
+        q[b + B] = sn * ql + cs * qh;
+        k[b] = cs * kl - sn * kh;
+        k[b + B] = sn * kl + cs * kh;
+    }
+    return inv;
+}
+// Scale a_i = r_i gain log(i + e) and max m_i of the scores of row i (pass one).
+template <int D>
+__device__ void row_scale(const float (&q)[D], const float *ks, int i, float gain, float &r, float &c,
+                          float &a, float &m) {
+    float sq = 0, hi = -INFINITY, lo = INFINITY;
+    for (int j = 0; j <= i; ++j) {
+        const float raw = dot4<D>(q, ks + j * D);
+        sq = fmaf(raw, raw, sq);
+        hi = fmaxf(hi, raw);
+        lo = fminf(lo, raw);
+    }
+    r = rsqrtf(sq / float(i + 1) + 1e-8f);
+    c = gain * logf(float(i) + E);
+    a = r * c;
+    m = a >= 0 ? a * hi : a * lo; // max_j raw_ij a, exactly: rounding is monotonic
+}
+template <int D>
+__global__ void row_forward_kernel(const float *qkv, const float *theta, const float *gain, float *o,
+                                   Shape sh) {
+    extern __shared__ float4 smem4[];
+    float *ks = reinterpret_cast<float *>(smem4), *vs = ks + sh.n * D;
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads, i = threadIdx.x;
+    float q[D], k[D], v[D];
+    if (i < sh.n) {
+        rotate_row<D>(qkv, theta, sh, s, i, h, q, k, v);
+        store4<D>(ks + i * D, k);
+        store4<D>(vs + i * D, v);
+    }
+    __syncthreads();
+    if (i < sh.first || i >= sh.n)
+        return;
+    float r, c, a, m;
+    row_scale<D>(q, ks, i, gain[h], r, c, a, m);
+    float l = 0, acc[D] = {};
+    for (int j = 0; j <= i; ++j) {
+        const float e = __expf(dot4<D>(q, ks + j * D) * a - m);
+        l += e;
+        axpy4<D>(acc, e, vs + j * D);
+    }
+    const float scale = 1.f / l;
+#pragma unroll
+    for (int e = 0; e < D; ++e)
+        acc[e] *= scale;
+    store4<D>(o + (size_t(s) * (sh.n - sh.first) + i - sh.first) * sh.d + h * D, acc);
+}
+template <int D>
+__global__ void row_backward_kernel(const float *qkv, const float *theta, const float *gain,
+                                    const float *dout, float *dqkv, float *dtheta, float *dgain, Shape sh) {
+    constexpr int B = D / 2;
+    extern __shared__ float4 smem4[];
+    const int n = sh.n, area = n * D;
+    float *qs = reinterpret_cast<float *>(smem4), *ks = qs + area, *vs = ks + area, *dos = vs + area;
+    float *A = dos + area, *M = A + n, *L = M + n, *Dd = L + n, *Bb = Dd + n;
+    __shared__ float partial[32];
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads, i = threadIdx.x;
+    float inv = 0;
+    if (i < n) {
+        float q[D], k[D], v[D];
+        inv = rotate_row<D>(qkv, theta, sh, s, i, h, q, k, v);
+        store4<D>(qs + i * D, q);
+        store4<D>(ks + i * D, k);
+        store4<D>(vs + i * D, v);
+        if (i >= sh.first) {
+            float go[D];
+            load4<D>(go, dout + (size_t(s) * (n - sh.first) + i - sh.first) * sh.d + h * D);
+            store4<D>(dos + i * D, go);
+        }
+    }
+    __syncthreads();
+    // Row pass: softmax statistics and dq~ of row i, parked in the q slot of dqkv.
+    float dgainRow = 0;
+    float *dqo = dqkv + sh.qkv(s, i < n ? i : 0, 0, h, D);
+    if (i >= sh.first && i < n) {
+        float q[D], go[D], dq[D] = {};
+        load4<D>(q, qs + i * D);
+        load4<D>(go, dos + i * D);
+        float r, c, a, m;
+        row_scale<D>(q, ks, i, gain[h], r, c, a, m);
+        float l = 0, edp = 0, edpraw = 0, eraw = 0;
+        for (int j = 0; j <= i; ++j) {
+            const float raw = dot4<D>(q, ks + j * D), dp = dot4<D>(go, vs + j * D);
+            const float e = __expf(raw * a - m);
+            l += e;
+            edp = fmaf(e, dp, edp);
+            edpraw = fmaf(e * dp, raw, edpraw);
+            eraw = fmaf(e, raw, eraw);
+        }
+        const float il = 1.f / l, pd = edp * il, dsraw = (edpraw - pd * eraw) * il;
+        dgainRow = dsraw * r * logf(float(i) + E);
+        const float bb = dsraw * c * r * r * r / float(i + 1);
+        for (int j = 0; j <= i; ++j) {
+            const float raw = dot4<D>(q, ks + j * D), dp = dot4<D>(go, vs + j * D);
+            const float p = __expf(raw * a - m) * il;
+            axpy4<D>(dq, p * (dp - pd) * a - bb * raw, ks + j * D);
+        }
+        store4<D>(dqo, dq);
+        A[i] = a;
+        M[i] = m;
+        L[i] = il;
+        Dd[i] = pd;
+        Bb[i] = bb;
+    } else if (i < n) {
+        float zero[D] = {};
+        store4<D>(dqo, zero); // rows before `first` have no query
+    }
+    const float t = warp_sum(dgainRow);
+    if ((i & 31) == 0)
+        partial[i >> 5] = t;
+    __syncthreads();
+    if (i == 0) {
+        float total = 0;
+        for (int w = 0; w < int(blockDim.x >> 5); ++w)
+            total += partial[w];
+        dgain[blockIdx.x] = total;
+    }
+    if (i >= n)
+        return;
+    // Column pass: dk~ and dv of key j = i. The loop start is uniform over the warp, so
+    // its active lanes read the same query row.
+    const int j = i, start = j > sh.first ? j : sh.first;
+    const int warpStart = (j & ~31) > sh.first ? (j & ~31) : sh.first;
+    float k[D], v[D], dk[D] = {}, dv[D] = {};
+    load4<D>(k, ks + j * D);
+    load4<D>(v, vs + j * D);
+    for (int row = warpStart; row < n; ++row) {
+        if (row < start)
+            continue;
+        const float *qi = qs + row * D, *goi = dos + row * D;
+        const float raw = dot4<D>(k, qi), dp = dot4<D>(v, goi);
+        const float ai = A[row], p = __expf(raw * ai - M[row]) * L[row];
+        axpy4<D>(dk, p * (dp - Dd[row]) * ai - Bb[row] * raw, qi);
+        axpy4<D>(dv, p, goi);
+    }
+    // Back through the rotation and the shared QK scale.
+    float tq[D], gq[D], gqo[D], gko[D];
+    load4<D>(tq, qs + j * D);
+    load4<D>(gq, dqo);
+    float G = 0;
+#pragma unroll
+    for (int b = 0; b < B; ++b) {
+        float sn, cs;
+        sincosf(theta[j * B + b], &sn, &cs);
+        const float gql = gq[b], gqh = gq[b + B], gkl = dk[b], gkh = dk[b + B];
+        const float tql = tq[b], tqh = tq[b + B], tkl = k[b], tkh = k[b + B];
+        dtheta[(size_t(blockIdx.x) * n + j) * B + b] = -gql * tqh + gqh * tql - gkl * tkh + gkh * tkl;
+        // Unrotated gradients and normalized vectors, kept in the output arrays for now.
+        gqo[b] = cs * gql + sn * gqh;
+        gqo[b + B] = -sn * gql + cs * gqh;
+        gko[b] = cs * gkl + sn * gkh;
+        gko[b + B] = -sn * gkl + cs * gkh;
+        tq[b] = cs * tql + sn * tqh;
+        tq[b + B] = -sn * tql + cs * tqh;
+        k[b] = cs * tkl + sn * tkh;
+        k[b + B] = -sn * tkl + cs * tkh;
+    }
+#pragma unroll
+    for (int e = 0; e < D; ++e)
+        G += gqo[e] * tq[e] + gko[e] * k[e];
+    G /= float(2 * D);
+#pragma unroll
+    for (int e = 0; e < D; ++e) {
+        gqo[e] = inv * (gqo[e] - G * tq[e]);
+        gko[e] = inv * (gko[e] - G * k[e]);
+    }
+    store4<D>(dqo, gqo);
+    store4<D>(dqkv + sh.qkv(s, j, 1, h, D), gko);
+    store4<D>(dqkv + sh.qkv(s, j, 2, h, D), dv);
+}
+size_t row_forward_bytes(int n, int dh) {
+    return sizeof(float) * 2 * n * dh;
+}
+size_t row_backward_bytes(int n, int dh) {
+    return sizeof(float) * (4 * n * dh + 5 * n);
+}
+// Thread-per-row kernels: head widths 8 and 16, up to 1,024 rows within shared memory.
+bool row_kernels(int dh) {
+    return dh == 8 || dh == 16;
+}
+template <int D> struct RowKernels {
+    static void forward(const float *qkv, const float *theta, const float *gain, float *o, int sequences,
+                        Shape sh, cudaStream_t stream) {
+        const size_t bytes = row_forward_bytes(sh.n, D);
+        check(cudaFuncSetAttribute(row_forward_kernel<D>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                   int(bytes)));
+        row_forward_kernel<D><<<sequences * sh.heads, 32 * ((sh.n + 31) / 32), bytes, stream>>>(qkv, theta,
+                                                                                               gain, o, sh);
+    }
+    static void backward(const float *qkv, const float *theta, const float *gain, const float *dout,
+                         float *dqkv, float *dtheta, float *dgain, int sequences, Shape sh,
+                         cudaStream_t stream) {
+        const size_t bytes = row_backward_bytes(sh.n, D);
+        check(cudaFuncSetAttribute(row_backward_kernel<D>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                   int(bytes)));
+        row_backward_kernel<D><<<sequences * sh.heads, 32 * ((sh.n + 31) / 32), bytes, stream>>>(
+            qkv, theta, gain, dout, dqkv, dtheta, dgain, sh);
+    }
+};
+template <typename F> void dispatch_rows(int dh, F f) {
+    if (dh == 8)
+        return f(RowKernels<8>{});
+    return f(RowKernels<16>{});
+}
+
 template <int P, int D, int W> struct Kernels {
     static void forward(const float *qkv, const float *theta, const float *gain, float *o, int sequences,
                         Shape sh, cudaStream_t stream) {
@@ -408,21 +679,29 @@ bool centi_attention_supported(int n, int dh) {
         check(cudaDeviceGetAttribute(&bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin, device));
         return bytes;
     }();
-    const bool width = dh == 8 || dh == 16 || dh == 32 || dh == 64;
+    if (row_kernels(dh))
+        return n <= 1024 && row_backward_bytes(n, dh) + 192 <= size_t(limit);
+    const bool width = dh == 32 || dh == 64;
     return width && n <= 288 && backward_bytes(n, dh) + 64 <= size_t(limit);
 }
 void centi_attention_forward(const float *qkv, const float *theta, const float *gain, float *o,
                              int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
     const Shape sh{n, heads, heads * dh, first};
-    dispatch(n, dh, [&](auto k) { k.forward(qkv, theta, gain, o, sequences, sh, stream); });
+    auto run = [&](auto k) { k.forward(qkv, theta, gain, o, sequences, sh, stream); };
+    if (row_kernels(dh))
+        dispatch_rows(dh, run);
+    else
+        dispatch(n, dh, run);
     check(cudaGetLastError());
 }
 void centi_attention_backward(const float *qkv, const float *theta, const float *gain,
                               const float *dout, float *dqkv, float *dtheta, float *dgain,
                               int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
     const Shape sh{n, heads, heads * dh, first};
-    dispatch(n, dh, [&](auto k) {
-        k.backward(qkv, theta, gain, dout, dqkv, dtheta, dgain, sequences, sh, stream);
-    });
+    auto run = [&](auto k) { k.backward(qkv, theta, gain, dout, dqkv, dtheta, dgain, sequences, sh, stream); };
+    if (row_kernels(dh))
+        dispatch_rows(dh, run);
+    else
+        dispatch(n, dh, run);
     check(cudaGetLastError());
 }
