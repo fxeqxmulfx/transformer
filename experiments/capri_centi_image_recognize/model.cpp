@@ -989,9 +989,10 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
 // The branch attention kernel against the LibTorch reference, in value and gradient.
 void check_branch() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
-    // Bases 195 and 199 are the image-first and text-first regional calls of 96 x 32 replies.
-    for (auto [b, base, m, d, heads] :
-         {std::tuple{2, 7, 6, 16, 2}, {2, 195, 192, 32, 2}, {1, 199, 192, 32, 2}, {1, 5, 4, 32, 4}}) {
+    // Bases 196 and 199 are the image-first and text-first regional calls of 96 x 32 replies;
+    // width 128 with eight heads keeps the 16-channel head kernels.
+    for (auto [b, base, m, d, heads] : {std::tuple{2, 7, 6, 16, 2}, {2, 196, 192, 32, 2}, {1, 199, 192, 32, 2},
+                                        {1, 199, 192, 128, 8}, {1, 5, 4, 32, 4}}) {
         const int inner = 2 * d, n = base + m - 1 + 4;
         TORCH_CHECK(centi_branch_supported(base + m - 1, m, d / heads), "Branch kernel unavailable");
         auto x = torch::randn({b, n, d}, opt).requires_grad_(true);
