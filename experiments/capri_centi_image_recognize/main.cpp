@@ -3,6 +3,9 @@
 #include "sd19.hpp"
 #include <iterator>
 #include <chrono>
+#include <future>
+#include <string_view>
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -218,6 +221,7 @@ struct Adam {
     AdamWProfile profile = centiProfile;
     std::vector<Tensor> m, v;
     int64_t k = 0, epochSize = 0;
+    Tensor healthy; // on the device: every gradient and moment finite since verify()
     explicit Adam(EditModel &model) {
         for (auto &p : model.parameters()) {
             m.push_back(torch::zeros_like(p));
@@ -233,7 +237,7 @@ struct Adam {
             require(p.grad().defined(), "Missing parameter gradient");
             finite.push_back(p.grad().isfinite().all());
         }
-        require(torch::stack(finite).all().item<bool>(), "Nonfinite gradient");
+        auto gradients = torch::stack(finite).all();
         auto freq = model.delta.grad();
         freq.div_(freq.norm().clamp_min(1));
         const double lr = profile.rate(budget, ++k);
@@ -248,7 +252,14 @@ struct Adam {
             p.addcdiv_(m[i], den, -lr / (1 - std::pow(profile.beta1, k)));
             finite.push_back(v[i].isfinite().all() & m[i].isfinite().all() & p.isfinite().all());
         }
-        require(torch::stack(finite).all().item<bool>(), "Nonfinite AdamW state");
+        auto ok = gradients & torch::stack(finite).all();
+        healthy = healthy.defined() ? healthy & ok : ok;
+    }
+    // The finiteness checks stay on the device between saves; a nonfinite update is never saved.
+    void verify() {
+        if (healthy.defined())
+            require(healthy.item<bool>(), "Nonfinite gradient or AdamW state");
+        healthy = Tensor();
     }
 };
 static void check_optimizer() {
@@ -278,6 +289,7 @@ static void check_optimizer() {
     Adam adam(model);
     adam.profile.peak = .02;
     adam.step(model, 1000);
+    adam.verify();
     const double decayed = 2 * (1 - .002 * .1);
     require(close(adam.m.front()[0][0].item<double>(), .2) &&
                 close(adam.v.front()[0][0].item<double>(), .08) &&
@@ -380,17 +392,91 @@ static void write_png(const fs::path &file, Tensor rgb) {
         fs::create_directories(file.parent_path());
     require(png_image_write_to_file(&image, file.c_str(), 0, rgb.data_ptr(), 0, nullptr), image.message);
 }
-static std::pair<Tensor, Tensor> digit_batch(const std::vector<DigitExample> &examples,
-                                             const DigitPixels &pixels, size_t first, int count) {
-    const int side = pixels.side;
-    auto images = torch::empty({count, side, side}, torch::TensorOptions(torch::kUInt8).pinned_memory(true));
-    auto labels = torch::empty({count}, torch::TensorOptions(torch::kLong).pinned_memory(true));
+// The pixel offset of every slot of every tile ([count * slots], -1 outside the image).
+struct TileLayout {
+    int count, slots;
+    std::vector<int64_t> offsets;
+    explicit TileLayout(const Geometry &g) : count(g.count), slots(g.slots) {
+        auto index = g.indices.cpu().contiguous();
+        offsets.assign(index.data_ptr<int64_t>(), index.data_ptr<int64_t>() + index.numel());
+    }
+};
+// A digit batch on the host, in pinned memory. Tiles with equal tokens share one row:
+// the local encoder sees nothing else of a tile, so they have equal summaries.
+struct HostBatch {
+    Tensor distinct, inverse, labels;
+    DigitBatch upload() const {
+        return {distinct.to(torch::kCUDA, true), inverse.to(torch::kCUDA, true),
+                labels.to(torch::kCUDA, true)};
+    }
+};
+static HostBatch host_batch(const std::vector<DigitExample> &examples, const DigitPixels &pixels,
+                            const TileLayout &layout, size_t first, int count, bool distinct) {
+    const auto pinned = torch::TensorOptions(torch::kLong).pinned_memory(true);
+    const int slots = layout.slots;
+    const size_t perImage = size_t(layout.count) * slots, total = size_t(count) * layout.count;
+    std::vector<uint16_t> tokens(size_t(count) * perImage);
+    auto labels = torch::empty({count}, pinned);
     for (int i = 0; i < count; ++i) {
         const auto &sample = examples[(first + i) % examples.size()];
-        std::copy_n(pixels.at(sample.slot), side * side, images.data_ptr<uint8_t>() + size_t(i) * side * side);
+        const uint8_t *image = pixels.at(sample.slot);
+        uint16_t *out = tokens.data() + i * perImage;
+        for (size_t t = 0; t < perImage; ++t)
+            out[t] = layout.offsets[t] < 0 ? uint16_t(Pad) : image[layout.offsets[t]];
         labels.data_ptr<int64_t>()[i] = sample.label;
     }
-    return {images.to(torch::kCUDA, true), labels.to(torch::kCUDA, true)};
+    auto inverse = torch::empty({int64_t(total)}, pinned);
+    auto *row = inverse.data_ptr<int64_t>();
+    std::vector<size_t> owners; // first tile of each distinct row
+    std::unordered_map<std::string_view, int64_t> seen;
+    seen.reserve(distinct ? total / 4 : 0);
+    for (size_t t = 0; t < total; ++t) {
+        if (!distinct) {
+            row[t] = int64_t(t);
+            owners.push_back(t);
+            continue;
+        }
+        std::string_view key(reinterpret_cast<const char *>(tokens.data() + t * slots),
+                             slots * sizeof(uint16_t));
+        auto [at, fresh] = seen.try_emplace(key, int64_t(owners.size()));
+        if (fresh)
+            owners.push_back(t);
+        row[t] = at->second;
+    }
+    auto rows = torch::empty({int64_t(owners.size()), slots}, pinned);
+    auto *ids = rows.data_ptr<int64_t>();
+    for (size_t r = 0; r < owners.size(); ++r)
+        std::copy_n(tokens.data() + owners[r] * slots, slots, ids + r * slots);
+    return {rows, inverse, labels};
+}
+// Host-built batches against encoding every tile of the same images on the device.
+static void check_host_batch() {
+    Config c;
+    c.d = 16;
+    c.heads = 2;
+    c.inner = 32;
+    c.depth = 3;
+    c.passes = 1;
+    c.precision = Precision::Fp32;
+    EditModel model(c, 10);
+    Geometry g(digitSide, digitSide, c.tile, torch::kCUDA, 1);
+    DigitPixels pixels{std::vector<uint8_t>(3 * digitSide * digitSide)};
+    std::mt19937 rng(5);
+    for (auto &p : pixels.data)
+        p = rng() % 64 == 0 ? 0 : 255; // mostly blank tiles, as in SD19
+    std::vector<DigitExample> rows{{"a", 3, 0}, {"b", 7, 1}, {"c", 0, 2}};
+    auto host = host_batch(rows, pixels, TileLayout(g), 0, 3, true).upload();
+    require(host.distinct.size(0) < 3 * g.count && host.labels.cpu().equal(torch::tensor({3, 7, 0})),
+            "Host digit batch layout");
+    auto images = torch::from_blob(pixels.data.data(), {3, digitSide, digitSide}, torch::kUInt8).to(torch::kCUDA);
+    torch::NoGradGuard guard;
+    auto onDevice = model.digit_logits(images, g);
+    model.cfg.distinct = false;
+    auto every = model.digit_logits(images, g);
+    model.cfg.distinct = true;
+    auto viaHost = model.digit_logits(host, g);
+    require(torch::allclose(viaHost, every, 1e-5, 1e-6) && torch::allclose(onDevice, every, 1e-5, 1e-6),
+            "Distinct tiles change the digit logits");
 }
 using Clock = std::chrono::steady_clock;
 static double seconds_since(Clock::time_point start) {
@@ -400,19 +486,27 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
                             const DigitPixels &pixels, int batch, int limit, std::string_view split) {
     torch::NoGradGuard guard;
     const auto start = Clock::now();
+    const TileLayout layout(g);
     int count = examples.size();
     if (limit)
         count = std::min(count, limit);
     auto total = torch::zeros({}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     auto correct = torch::zeros({}, torch::TensorOptions(torch::kLong).device(torch::kCUDA));
+    auto load = [&](int first) {
+        return host_batch(examples, pixels, layout, first, std::min(batch, count - first), model.cfg.distinct);
+    };
+    auto next = std::async(std::launch::async, load, 0);
     for (int first = 0; first < count; first += batch) {
-        int n = std::min(batch, count - first);
-        auto [images, labels] = digit_batch(examples, pixels, first, n);
-        auto logits = model.digit_logits(images, g);
+        auto batchOnHost = next.get();
+        if (first + batch < count)
+            next = std::async(std::launch::async, load, first + batch);
+        auto data = batchOnHost.upload();
+        auto logits = model.digit_logits(data, g);
         total += torch::nn::functional::cross_entropy(
-                     logits, labels, torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kSum))
+                     logits, data.labels,
+                     torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kSum))
                      .to(torch::kFloat64);
-        correct += logits.argmax(1).eq(labels).sum();
+        correct += logits.argmax(1).eq(data.labels).sum();
     }
     const double loss = total.item<double>();
     const int64_t right = correct.item<int64_t>();
@@ -482,21 +576,43 @@ static int run_digits(const std::string &mode, const Options &o) {
         const int64_t steps = o.epochs && !o.explicitSteps ? horizon - adam.k : o.steps;
         require(steps >= 0 && steps <= horizon - adam.k, "Requested updates exceed remaining budget");
         const auto start = Clock::now();
+        const TileLayout layout(g);
+        const int64_t startUpdate = adam.k;
+        struct Planned {
+            HostBatch batch;
+            int64_t epoch, within, first;
+            int count;
+        };
+        // Batches are prepared one update ahead on another thread, which alone touches
+        // `examples` during training: it reshuffles at each epoch boundary as before.
+        auto plan = [&](int64_t k) {
+            const int64_t epoch = k / perEpoch, within = k % perEpoch;
+            if (o.epochs && epoch > 0 && (k == startUpdate || within == 0))
+                shuffle_digits(examples, uint32_t(o.seed) + uint32_t(epoch));
+            const int64_t first = o.epochs ? within * o.batch : k * o.batch % rows;
+            const int count = o.epochs ? std::min<int64_t>(o.batch, rows - first) : o.batch;
+            return Planned{host_batch(examples, pixels, layout, first, count, o.cfg.distinct), epoch, within,
+                           first, count};
+        };
+        std::future<Planned> next;
+        if (steps > 0)
+            next = std::async(std::launch::async, plan, adam.k);
         int64_t seen = 0;
         for (int64_t step = 0; step < steps; ++step) {
-            const int64_t epoch = adam.k / perEpoch, within = adam.k % perEpoch;
-            if (o.epochs && epoch > 0 && (step == 0 || within == 0))
-                shuffle_digits(examples, uint32_t(o.seed) + uint32_t(epoch));
-            const int64_t first = o.epochs ? within * o.batch : adam.k * o.batch % rows;
-            const int count = o.epochs ? std::min<int64_t>(o.batch, rows - first) : o.batch;
-            auto [images, labels] = digit_batch(examples, pixels, first, count);
+            auto planned = next.get();
+            if (step + 1 < steps)
+                next = std::async(std::launch::async, plan, adam.k + 1);
+            const auto [epoch, within, first, count] =
+                std::tuple{planned.epoch, planned.within, planned.first, planned.count};
             model.zero_grad();
-            double mean = model.backward_digits(images, labels, g);
-            require(std::isfinite(mean), "Nonfinite digit loss");
+            auto loss = model.backward_digits(planned.batch.upload(), g);
             adam.step(model, horizon);
             seen += count;
             if (!o.epochs || adam.k == 1 || adam.k % o.logEvery == 0 || within + 1 == perEpoch ||
                 step + 1 == steps) {
+                const double mean = loss.item<double>();
+                require(std::isfinite(mean), "Nonfinite digit loss");
+                adam.verify();
                 save(o.checkpoint, model, adam, config, alphabet);
                 if (o.epochs)
                     std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
@@ -533,6 +649,7 @@ int main(int argc, char **argv) try {
         check_attention();
         check_edit_model();
         check_digits();
+        check_host_batch();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
         std::cout << "Passed AdamW, WSD, projections, fused attention, gradients, tile feedback, RGB loss, digit "
                      "gradients and Unicode checks\n";
@@ -576,6 +693,7 @@ int main(int argc, char **argv) try {
             }
             require(std::isfinite(mean), "Nonfinite loss");
             adam.step(model, o.budget);
+            adam.verify();
             save(o.checkpoint, model, adam, config, alphabet);
             std::cout << "step=" << adam.k << " loss=" << mean
                       << " lr=" << adam.profile.rate(o.budget, adam.k) << std::endl;

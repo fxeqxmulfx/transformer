@@ -18,7 +18,7 @@ struct Config {
     // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
     bool summaryNorm = true;
     // Execution only, not part of a checkpoint's identity.
-    bool fused = true;           // fused attention kernel for sequences of at most 128 rows
+    bool fused = true;           // raw CUDA attention, residual and gate kernels
     int64_t chunk = 1LL << 40;   // tiles encoded per call
     bool recompute = true;       // replay each block in backward instead of storing it
     bool distinct = true;        // encode each distinct tile of a digit batch once
@@ -31,6 +31,11 @@ struct Geometry {
     Geometry(int width, int height, int side, torch::Device device, int channels = 3);
     Tensor tiles(Tensor image) const;
     Tensor join(Tensor ids) const;
+};
+// A digit batch as its distinct tiles (token rows), the distinct row of every tile in
+// image-major order, and the labels.
+struct DigitBatch {
+    Tensor distinct, inverse, labels;
 };
 struct EditModel : torch::nn::Module {
     Config cfg;
@@ -46,12 +51,15 @@ struct EditModel : torch::nn::Module {
     std::pair<Tensor, Tensor> prompt(Tensor src, Tensor text, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g);
     Tensor generate(Tensor src, Tensor text, const Geometry &g);
+    DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
+    Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);
+    Tensor backward_digits(const DigitBatch &batch, const Geometry &g);
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
 
   private:
     Tensor digit_readout(Tensor summaries, const Geometry &g);
-    Tensor digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk);
+    Tensor digit_summaries(const DigitBatch &batch, const Geometry &g);
     Tensor cell_rows(Tensor latent, Tensor prior, const Geometry &g);
     Tensor row(int64_t id);
     Tensor run_stack(Tensor x, Tensor pos, bool lastOnly);

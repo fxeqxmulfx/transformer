@@ -332,13 +332,16 @@ static std::pair<Tensor, Tensor> distinct_tiles(Tensor tiles, bool enabled) {
     auto [rows, exact, unused] = at::unique_dim(tiles, 0, true, true, false);
     return {rows, exact};
 }
-Tensor EditModel::digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk) {
-    auto [distinct, inverse] = distinct_tiles(tiles, cfg.distinct);
-    lastDistinct = distinct.size(0);
+DigitBatch EditModel::digit_batch(Tensor images, Tensor labels, const Geometry &g) {
+    auto [distinct, inverse] = distinct_tiles(digit_tiles(images, g), cfg.distinct);
+    return {distinct, inverse, labels};
+}
+Tensor EditModel::digit_summaries(const DigitBatch &batch, const Geometry &g) {
+    lastDistinct = batch.distinct.size(0);
     std::vector<Tensor> summaries;
-    for (auto &part : distinct.split(chunk))
+    for (auto &part : batch.distinct.split(cfg.chunk))
         summaries.push_back(encode(part, g));
-    return torch::cat(summaries).index_select(0, inverse).reshape({-1, g.count, cfg.d});
+    return torch::cat(summaries).index_select(0, batch.inverse).reshape({-1, g.count, cfg.d});
 }
 // The host opens a one-character text answer. Only the ten digit rows are eligible.
 Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
@@ -351,19 +354,29 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto hidden = stack_last(rows, pos);
     return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.precision);
 }
+Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
+    return digit_readout(digit_summaries(batch, g), g);
+}
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
-    return digit_readout(digit_summaries(digit_tiles(images, g), g, cfg.chunk), g);
+    return digit_logits(digit_batch(images, Tensor(), g), g);
 }
 double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
-    auto [distinct, inverse] = distinct_tiles(digit_tiles(images, g), cfg.distinct);
+    return backward_digits(digit_batch(images, labels, g), g).item<double>();
+}
+// Mean cross-entropy of the batch, left on the device; gradients accumulate in .grad().
+Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
+    const auto &distinct = batch.distinct;
     lastDistinct = distinct.size(0);
     const int64_t chunk = cfg.chunk;
-    auto spread = [&](Tensor local) { return local.index_select(0, inverse).reshape({-1, g.count, cfg.d}); };
+    auto spread = [&](Tensor local) {
+        return local.index_select(0, batch.inverse).reshape({-1, g.count, cfg.d});
+    };
     if (chunk >= distinct.size(0)) {
         // One local call for the whole batch: autograd runs straight through it.
-        auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(encode(distinct, g)), g), labels);
+        auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(encode(distinct, g)), g),
+                                                         batch.labels);
         loss.backward();
-        return loss.item<double>();
+        return loss.detach();
     }
     Tensor local;
     {
@@ -376,14 +389,14 @@ double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &
     // Differentiate the regional call once, then propagate the summed adjoints of each
     // distinct tile through the local encoder chunk by chunk, at the same weights.
     local.requires_grad_(true);
-    auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(local), g), labels);
+    auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(local), g), batch.labels);
     loss.backward();
     auto adjoints = local.grad();
     for (int64_t start = 0; start < distinct.size(0); start += chunk) {
         auto end = std::min(start + chunk, distinct.size(0));
         encode(distinct.slice(0, start, end), g).backward(adjoints.slice(0, start, end));
     }
-    return loss.item<double>();
+    return loss.detach();
 }
 std::pair<Tensor, Tensor> EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
     auto opt = text.options();
