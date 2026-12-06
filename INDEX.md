@@ -7722,7 +7722,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`cellPrefix`](src/Transformer/CapriCenti/Blocks.lean#L128) | def |  |
 | [`cellLogits_prefix`](src/Transformer/CapriCenti/Blocks.lean#L134) | theorem | proved |
 
-**[Transformer.CapriCenti.DigitRecognition](src/Transformer/CapriCenti/DigitRecognition.lean)** — 78 lines
+**[Transformer.CapriCenti.DigitRecognition](src/Transformer/CapriCenti/DigitRecognition.lean)** — 79 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7733,13 +7733,13 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`ids`](src/Transformer/CapriCenti/DigitRecognition.lean#L28) | def |  |
 | [`digitToken`](src/Transformer/CapriCenti/DigitRecognition.lean#L32) | def |  |
 | [`tables`](src/Transformer/CapriCenti/DigitRecognition.lean#L36) | def |  |
-| [`digitTiles`](src/Transformer/CapriCenti/DigitRecognition.lean#L42) | def |  |
-| [`readImage`](src/Transformer/CapriCenti/DigitRecognition.lean#L45) | def |  |
-| [`hidden`](src/Transformer/CapriCenti/DigitRecognition.lean#L52) | def |  |
-| [`logits`](src/Transformer/CapriCenti/DigitRecognition.lean#L58) | def |  |
-| [`loss`](src/Transformer/CapriCenti/DigitRecognition.lean#L61) | def |  |
-| [`trainingLoss`](src/Transformer/CapriCenti/DigitRecognition.lean#L66) | def |  |
-| [`loss_zero`](src/Transformer/CapriCenti/DigitRecognition.lean#L73) | theorem | proved |
+| [`digitTiles`](src/Transformer/CapriCenti/DigitRecognition.lean#L43) | def |  |
+| [`readImage`](src/Transformer/CapriCenti/DigitRecognition.lean#L46) | def |  |
+| [`hidden`](src/Transformer/CapriCenti/DigitRecognition.lean#L53) | def |  |
+| [`logits`](src/Transformer/CapriCenti/DigitRecognition.lean#L59) | def |  |
+| [`loss`](src/Transformer/CapriCenti/DigitRecognition.lean#L62) | def |  |
+| [`trainingLoss`](src/Transformer/CapriCenti/DigitRecognition.lean#L67) | def |  |
+| [`loss_zero`](src/Transformer/CapriCenti/DigitRecognition.lean#L74) | theorem | proved |
 
 **[Transformer.CapriCenti.Inference](src/Transformer/CapriCenti/Inference.lean)** — 194 lines
 
@@ -7809,7 +7809,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`exampleLoss_zero`](src/Transformer/CapriCenti/Objective.lean#L93) | theorem | proved |
 | [`exampleLayout`](src/Transformer/CapriCenti/Objective.lean#L104) | def |  |
 
-**[Transformer.CapriCenti.Planes](src/Transformer/CapriCenti/Planes.lean)** — 134 lines
+**[Transformer.CapriCenti.Planes](src/Transformer/CapriCenti/Planes.lean)** — 137 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7823,12 +7823,12 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`plane`](src/Transformer/CapriCenti/Planes.lean#L57) | def |  |
 | [`pack`](src/Transformer/CapriCenti/Planes.lean#L59) | def |  |
 | [`planes_pack`](src/Transformer/CapriCenti/Planes.lean#L63) | theorem | proved |
-| [`readPlane`](src/Transformer/CapriCenti/Planes.lean#L86) | def |  |
-| [`drawPlane`](src/Transformer/CapriCenti/Planes.lean#L96) | def |  |
-| [`plane_replay`](src/Transformer/CapriCenti/Planes.lean#L105) | theorem | proved |
-| [`read`](src/Transformer/CapriCenti/Planes.lean#L114) | def |  |
-| [`draw`](src/Transformer/CapriCenti/Planes.lean#L119) | def |  |
-| [`generated_replay`](src/Transformer/CapriCenti/Planes.lean#L126) | theorem | proved |
+| [`readPass`](src/Transformer/CapriCenti/Planes.lean#L86) | def |  |
+| [`drawPass`](src/Transformer/CapriCenti/Planes.lean#L96) | def |  |
+| [`pass_replay`](src/Transformer/CapriCenti/Planes.lean#L105) | theorem | proved |
+| [`read`](src/Transformer/CapriCenti/Planes.lean#L116) | def |  |
+| [`draw`](src/Transformer/CapriCenti/Planes.lean#L121) | def |  |
+| [`generated_replay`](src/Transformer/CapriCenti/Planes.lean#L128) | theorem | proved |
 
 **[Transformer.CapriCenti.Raster](src/Transformer/CapriCenti/Raster.lean)** — 156 lines
 
@@ -7862,37 +7862,41 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`ringStack_one_eq_milli`](src/Transformer/CapriCenti/Ring.lean#L84) | theorem | proved |
 | [`ringStack_eqOn`](src/Transformer/CapriCenti/Ring.lean#L96) | theorem | proved |
 
-**[Transformer.CapriCenti.Stream](src/Transformer/CapriCenti/Stream.lean)** — 200 lines
+**[Transformer.CapriCenti.Stream](src/Transformer/CapriCenti/Stream.lean)** — 233 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`Entry`](src/Transformer/CapriCenti/Stream.lean#L25) | abbrev |  |
-| [`Context`](src/Transformer/CapriCenti/Stream.lean#L28) | structure |  |
-| [`Context.openImage`](src/Transformer/CapriCenti/Stream.lean#L34) | def |  |
-| [`push`](src/Transformer/CapriCenti/Stream.lean#L36) | def |  |
-| [`globalPoint`](src/Transformer/CapriCenti/Stream.lean#L39) | def |  |
-| [`seedImage`](src/Transformer/CapriCenti/Stream.lean#L42) | def |  |
-| [`tilePoint`](src/Transformer/CapriCenti/Stream.lean#L45) | def |  |
-| [`tilePoint_origin`](src/Transformer/CapriCenti/Stream.lean#L49) | theorem | proved |
-| [`tilePoint_sub`](src/Transformer/CapriCenti/Stream.lean#L54) | theorem | proved |
-| [`pushGlobal`](src/Transformer/CapriCenti/Stream.lean#L62) | def |  |
-| [`hidden`](src/Transformer/CapriCenti/Stream.lean#L65) | def |  |
-| [`Tables`](src/Transformer/CapriCenti/Stream.lean#L70) | structure |  |
-| [`logits`](src/Transformer/CapriCenti/Stream.lean#L75) | def |  |
-| [`Cell`](src/Transformer/CapriCenti/Stream.lean#L78) | abbrev |  |
-| [`tokenStep`](src/Transformer/CapriCenti/Stream.lean#L81) | def |  |
-| [`globalTokenStep`](src/Transformer/CapriCenti/Stream.lean#L85) | def |  |
-| [`tileStep`](src/Transformer/CapriCenti/Stream.lean#L90) | def |  |
-| [`conditionBorder`](src/Transformer/CapriCenti/Stream.lean#L95) | def |  |
-| [`anchored_replay`](src/Transformer/CapriCenti/Stream.lean#L103) | theorem | proved |
-| [`commitTile`](src/Transformer/CapriCenti/Stream.lean#L113) | def |  |
-| [`Tile`](src/Transformer/CapriCenti/Stream.lean#L118) | structure |  |
-| [`advance`](src/Transformer/CapriCenti/Stream.lean#L133) | def |  |
-| [`advance_global`](src/Transformer/CapriCenti/Stream.lean#L154) | theorem | proved |
-| [`run`](src/Transformer/CapriCenti/Stream.lean#L164) | def |  |
-| [`Context.positions`](src/Transformer/CapriCenti/Stream.lean#L173) | def |  |
-| [`run_tile_grid`](src/Transformer/CapriCenti/Stream.lean#L176) | theorem | proved |
-| [`run_length`](src/Transformer/CapriCenti/Stream.lean#L189) | theorem | proved |
+| [`Entry`](src/Transformer/CapriCenti/Stream.lean#L26) | abbrev |  |
+| [`Context`](src/Transformer/CapriCenti/Stream.lean#L29) | structure |  |
+| [`Context.openImage`](src/Transformer/CapriCenti/Stream.lean#L35) | def |  |
+| [`push`](src/Transformer/CapriCenti/Stream.lean#L37) | def |  |
+| [`globalPoint`](src/Transformer/CapriCenti/Stream.lean#L40) | def |  |
+| [`seedImage`](src/Transformer/CapriCenti/Stream.lean#L43) | def |  |
+| [`tilePoint`](src/Transformer/CapriCenti/Stream.lean#L46) | def |  |
+| [`tilePoint_origin`](src/Transformer/CapriCenti/Stream.lean#L50) | theorem | proved |
+| [`tilePoint_sub`](src/Transformer/CapriCenti/Stream.lean#L55) | theorem | proved |
+| [`pushGlobal`](src/Transformer/CapriCenti/Stream.lean#L63) | def |  |
+| [`hidden`](src/Transformer/CapriCenti/Stream.lean#L66) | def |  |
+| [`Tables`](src/Transformer/CapriCenti/Stream.lean#L74) | structure |  |
+| [`logits`](src/Transformer/CapriCenti/Stream.lean#L80) | def |  |
+| [`Cell`](src/Transformer/CapriCenti/Stream.lean#L83) | abbrev |  |
+| [`tokenStep`](src/Transformer/CapriCenti/Stream.lean#L86) | def |  |
+| [`globalTokenStep`](src/Transformer/CapriCenti/Stream.lean#L90) | def |  |
+| [`tileStep`](src/Transformer/CapriCenti/Stream.lean#L95) | def |  |
+| [`byteStep`](src/Transformer/CapriCenti/Stream.lean#L100) | def |  |
+| [`conditionBorder`](src/Transformer/CapriCenti/Stream.lean#L105) | def |  |
+| [`Encoding.Chooser`](src/Transformer/CapriCenti/Stream.lean#L116) | abbrev |  |
+| [`readFresh`](src/Transformer/CapriCenti/Stream.lean#L120) | def |  |
+| [`drawFresh`](src/Transformer/CapriCenti/Stream.lean#L126) | def |  |
+| [`anchored_replay`](src/Transformer/CapriCenti/Stream.lean#L135) | theorem | proved |
+| [`commitTile`](src/Transformer/CapriCenti/Stream.lean#L146) | def |  |
+| [`Tile`](src/Transformer/CapriCenti/Stream.lean#L151) | structure |  |
+| [`advance`](src/Transformer/CapriCenti/Stream.lean#L166) | def |  |
+| [`advance_global`](src/Transformer/CapriCenti/Stream.lean#L187) | theorem | proved |
+| [`run`](src/Transformer/CapriCenti/Stream.lean#L197) | def |  |
+| [`Context.positions`](src/Transformer/CapriCenti/Stream.lean#L206) | def |  |
+| [`run_tile_grid`](src/Transformer/CapriCenti/Stream.lean#L209) | theorem | proved |
+| [`run_length`](src/Transformer/CapriCenti/Stream.lean#L222) | theorem | proved |
 
 **[Transformer.CapriCenti.Training](src/Transformer/CapriCenti/Training.lean)** — 183 lines
 
@@ -7956,16 +7960,16 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`emit`](src/Transformer/CapriCenti/Division97/Protocol.lean#L113) | def |  |
 | [`tailScores`](src/Transformer/CapriCenti/Division97/Protocol.lean#L126) | def |  |
 
-**[Transformer.CapriCenti.Division97.Stream](src/Transformer/CapriCenti/Division97/Stream.lean)** — 54 lines
+**[Transformer.CapriCenti.Division97.Stream](src/Transformer/CapriCenti/Division97/Stream.lean)** — 55 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`StreamEvent`](src/Transformer/CapriCenti/Division97/Stream.lean#L21) | abbrev |  |
 | [`streamTables`](src/Transformer/CapriCenti/Division97/Stream.lean#L23) | def |  |
-| [`numberEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L30) | def |  |
-| [`imageEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L35) | def |  |
-| [`equationEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L41) | def |  |
-| [`scoreStream`](src/Transformer/CapriCenti/Division97/Stream.lean#L47) | def |  |
+| [`numberEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L31) | def |  |
+| [`imageEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L36) | def |  |
+| [`equationEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L42) | def |  |
+| [`scoreStream`](src/Transformer/CapriCenti/Division97/Stream.lean#L48) | def |  |
 
 **[Transformer.CapriCenti.Division97.Training](src/Transformer/CapriCenti/Division97/Training.lean)** — 93 lines
 
@@ -8020,15 +8024,15 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`outputToken_rgb`](src/Transformer/CapriCenti/ImageEdit/Inference.lean#L135) | theorem | proved |
 | [`generate`](src/Transformer/CapriCenti/ImageEdit/Inference.lean#L140) | def |  |
 
-**[Transformer.CapriCenti.ImageEdit.Stream](src/Transformer/CapriCenti/ImageEdit/Stream.lean)** — 64 lines
+**[Transformer.CapriCenti.ImageEdit.Stream](src/Transformer/CapriCenti/ImageEdit/Stream.lean)** — 65 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`streamTables`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L21) | def |  |
-| [`rasterPlan`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L27) | def |  |
-| [`streamTiles`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L30) | def |  |
-| [`streamTiles_byteCounts`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L35) | theorem | proved |
-| [`streamLoss`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L51) | def |  |
+| [`rasterPlan`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L28) | def |  |
+| [`streamTiles`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L31) | def |  |
+| [`streamTiles_byteCounts`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L36) | theorem | proved |
+| [`streamLoss`](src/Transformer/CapriCenti/ImageEdit/Stream.lean#L52) | def |  |
 
 **[Transformer.CapriCenti.ImageEdit.Training](src/Transformer/CapriCenti/ImageEdit/Training.lean)** — 134 lines
 

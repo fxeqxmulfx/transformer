@@ -2,7 +2,7 @@
   <figcaption id="centi-architecture-caption">Capri-Centi uses one Transformer stack at two spatial scales</figcaption>
   <div class="centi-architecture">
     <section class="milli-block" aria-labelledby="centi-image-path">
-      <h3 id="centi-image-path">Reading two successive tiles</h3>
+      <h3 id="centi-image-path">Reading two successive grayscale tiles</h3>
       <ol class="milli-flow" role="list">
         <li class="milli-node"><strong>Start from the global prefix</strong><small>Every earlier text token, delimiter and completed tile has one row.</small></li>
         <li class="milli-node"><strong>Read the first window</strong><small>Choose every channel’s high four bits, then its low four bits in the same raster order.</small></li>

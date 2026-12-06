@@ -397,7 +397,9 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
     // Families 3300 and 3700 anchor the summary grid to each image opening.
     // Multi-turn rings with execution-count scaling have a distinct checkpoint family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    std::vector<int64_t> fields{task + (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + ring_version(c.middleLoops),
+    const bool rgbStream = c.prefixTiles && (task == 1 || task == 8);
+    const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (rgbStream ? 8000 : 0);
+    std::vector<int64_t> fields{task + streamVersion + ring_version(c.middleLoops),
             c.d,
             c.heads,
             c.depth,
@@ -449,9 +451,13 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     }
 }
 static void check_stream_protocol(Tensor config) {
-    const auto family = config[0].item<int64_t>() / 100;
+    const auto tag = config[0].item<int64_t>();
+    const auto family = tag / 100;
+    const bool rgb = tag % 100 == 1 || tag % 100 == 8;
+    require(!(rgb && (family == 33 || family == 35 || family == 37 || family == 39 || family == 73 || family == 77)),
+            "Two-pass RGB checkpoint: use revision 875cb3c15 or train a single-pass RGB checkpoint");
     require(!(family >= 5 && family <= 15 && family % 2 == 1),
-            "Single-pass byte checkpoint: use revision b7633e028 or train a two-phase checkpoint");
+            "Historical rotary convention: use revision b7633e028 to load this checkpoint");
     require(!(family >= 17 && family <= 23 && family % 2 == 1),
             "Diagonal tile-summary checkpoint: use revision b0838e760 or train a 2D-grid checkpoint");
     require(!(family >= 25 && family <= 31 && family % 2 == 1),
@@ -852,7 +858,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, image-anchored tile positions, two-phase causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, image-anchored tile positions, single-pass RGB and two-phase grayscale causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

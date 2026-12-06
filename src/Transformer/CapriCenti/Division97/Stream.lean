@@ -7,7 +7,7 @@ public import Transformer.CapriCenti.Division97.Protocol
 # Typed tile stream for division modulo 97
 
 Source: `capri_centi_image_recognize`, “One typed stream”. Opening an image
-selects the coarse and fine 16-way alphabets for the run's fixed height and width. Each global
+selects the shared 256-way RGB alphabet for the run's fixed height and width. Each global
 numeric payload scores CONTENT and one residue from the same predecessor.
 -/
 
@@ -21,6 +21,7 @@ open CapriMilli.V1 (embeddingRow)
 abbrev StreamEvent := CapriCenti.Stream.Event 97 5
 
 def streamTables (raw : Weights profile) : CapriCenti.Stream.Tables profile 97 5 where
+  encoding := .rgbBytes
   bytes b := embedRow raw (byteId b)
   text n := embedRow raw (numberId n)
   control k := embedRow raw (kindId k)

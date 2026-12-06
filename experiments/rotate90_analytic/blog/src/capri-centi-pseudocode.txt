@@ -42,41 +42,47 @@ STACK(entries):
         X = BLOCK(X, pos, BLOCK_COUNT-1, gamma)
     return X                                          # [T, FFN_DIM]
 
-# Two tied 16-row tables: E[high] = E_byte[0:16], E[low] = E_byte[16:32].
-digit(high, byte) = byte >> 4
-digit(low, byte)  = byte & 15
+# RGB shares one 256-row table across R, G and B. SD19 uses two 16-row slices.
+passes = [byte] if CHANNELS == 3 else [high, low]
+E[byte] = E_byte[0:256]
+E[high], E[low] = E_byte[0:16], E_byte[16:32]
+symbol(byte, b) = b
+symbol(high, b) = b >> 4
+symbol(low, b)  = b & 15
 
-PLANE_ROWS(phase, image, sites, N):
-    return [(RMSNorm(E[phase][digit(phase, image[s.address])]), (N+s.y,N+s.x)) for s in sites]
+TILE_ROWS(pass, image, sites, N):
+    return [(RMSNorm(E[pass][symbol(pass, image[s.address])]), (N+s.y,N+s.x)) for s in sites]
 
 GENERATE_TILE(G, image, tile):                        # teacher forcing
     N = length(G)
-    B = G ++ PLANE_ROWS(high, image, tile.known, N) ++ PLANE_ROWS(low, image, tile.known, N)
+    B = G ++ concat(TILE_ROWS(p, image, tile.known, N) for p in passes)
+    H = STACK(B ++ concat(TILE_ROWS(p, image, tile.fresh, N) for p in passes))
     K = length(tile.fresh)
-    H = STACK(B ++ PLANE_ROWS(high, image, tile.fresh, N) ++ PLANE_ROWS(low, image, tile.fresh, N))
     start = length(B) - 1
-    for phase in [high, low]:
-        logits = H[start:start+K] @ RMSNorm(E[phase]).T
-        costs[phase] = CE_per_row(logits, digit(phase, image[tile.fresh.addresses]))
+    costs = zeros(K)
+    for p in passes:
+        logits = H[start:start+K] @ RMSNorm(E[p]).T
+        costs += CE_per_row(logits, symbol(p, image[tile.fresh.addresses]))
         start += K
-    return costs[high] + costs[low], H[-1]             # summed per physical byte
+    return costs, H[-1]
 
 # APPEND projects new rows at each execution visit and keeps rotated K and unrotated V.
 GENERATE_TILE_STEPWISE(global_cache, image, tile, choose):
     N = global_cache.length
     local = fork_cursor(global_cache)
-    for phase in [high, low]:
-        APPEND(local, PLANE_ROWS(phase, image, tile.known, N)) if tile.known
-    for phase in [high, low]:
+    for p in passes:
+        APPEND(local, TILE_ROWS(p, image, tile.known, N)) if tile.known
+    costs = zeros(length(tile.fresh))
+    for p in passes:
         for i, s in enumerate(tile.fresh):
-            logits = local.last @ RMSNorm(E[phase]).T
-            d = choose(logits)
-            digits[phase,i] = d
-            costs[phase,i] = logsumexp(logits) - logits[d]
-            APPEND(local, (RMSNorm(E[phase][d]), (N+s.y,N+s.x)))
-    for i, s in enumerate(tile.fresh):
-        image[s.address] = (digits[high,i] << 4) | digits[low,i]
-    return costs[high] + costs[low], local.last
+            logits = local.last @ RMSNorm(E[p]).T
+            value = choose(logits)
+            costs[i] += logsumexp(logits) - logits[value]
+            APPEND(local, (RMSNorm(E[p][value]), (N+s.y,N+s.x)))
+            if p == byte: image[s.address] = value
+            if p == high: image[s.address] = value << 4
+            if p == low:  image[s.address] |= value
+    return costs, local.last
 
 # Use the same schedule for every source and generated image.
 # A balanced grid of n windows along L pixels with overlap o starts window i

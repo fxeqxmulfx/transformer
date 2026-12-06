@@ -742,17 +742,7 @@ static void check_prefix_division(bool textFirst, bool operands) {
     auto dst = 244 - 27 * src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
     auto gold = model.reply_logits(src, dst, answers, g);
     auto bytes = batch_tiles(dst, g).masked_select(g.targets);
-    std::vector<Tensor> phaseScores, phaseTargets;
-    auto tiles = batch_tiles(dst, g);
-    for (int tile = 0; tile < g.count; ++tile) {
-        auto scores = gold.pixels[0][tile].index_select(0, g.newSlots[tile]);
-        auto values = tiles[0][tile].index_select(0, g.newSlots[tile]);
-        phaseScores.push_back(scores.select(1, 0));
-        phaseScores.push_back(scores.select(1, 1));
-        phaseTargets.push_back(values.bitwise_right_shift(4));
-        phaseTargets.push_back(values.bitwise_and(15));
-    }
-    auto scores = torch::cat(phaseScores), targets = torch::cat(phaseTargets);
+    auto scores = gold.pixels[0].reshape({-1, 256}).index({g.targets.flatten()});
     auto controls = torch::cat({gold.headTypes, gold.tailTypes}, 1).squeeze(0);
     auto kinds = torch::cat({task.headControls, task.tailControls}).cpu();
     int64_t control = 0, byte = 0, number = 0;
@@ -763,9 +753,9 @@ static void check_prefix_division(bool textFirst, bool operands) {
             expected = controls[control];
             id = kinds[control++].to(logits.device());
             break;
-        case 16:
+        case 256:
             expected = scores[byte];
-            id = targets[byte++];
+            id = bytes[byte++];
             break;
         default:
             expected = gold.numbers[0][number];
@@ -779,7 +769,7 @@ static void check_prefix_division(bool textFirst, bool operands) {
     auto sampled = model.sample_replies(src, g, replay, 4096);
     auto decoded = decode_reply(sampled[0].cpu(), textFirst);
     require(decoded.closed && decoded.ordered && decoded.numbers.back() == 55 &&
-                reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == 2 * bytes.numel(),
+                reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == bytes.numel(),
             "Typed prefix replay failed");
     task.reply_losses(gold, dst, answers).sum().backward();
     for (auto p : model.parameters())

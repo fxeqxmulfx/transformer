@@ -34,6 +34,7 @@ def digitToken (d : Fin 10) : Token shape := Fin.natAdd 269 d
 /-- Digit profile of the shared stream tables. Control rows 264..268 are
 TEXT, END_TEXT, IMAGE, END_IMAGE and END_ANSWER. -/
 def tables (w : Weights shape) : Stream.Tables shape 10 5 where
+  encoding := .grayPlanes
   bytes b := embedRow w (byteToken b)
   text d := embedRow w (digitToken d)
   control i := embedRow w ⟨264 + i.val, by have := i.isLt; change _ < 279; omega⟩

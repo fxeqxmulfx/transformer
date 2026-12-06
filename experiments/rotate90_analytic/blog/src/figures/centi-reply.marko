@@ -44,19 +44,18 @@ export interface Input { kind: ReplyKind }
   <li data-active=String(active)>
     <code>IMAGE</code>
     <div class="reply-picture">
-      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "Coarse colors fill each tile before the fine pass refines them")>
+      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, in raster order")>
         <for|progress, index| of=[left, right]>
           <div class="reply-pixels">
             <if=source><i style=({ "background-color": index ? "white" : "blue" })/></if>
             <else>
-              <i style=({ "background-color": index ? "#f0f0f0" : "#f00000", "clip-path": rasterClip(Math.floor(64 * Math.min(1, 2 * progress)), 8, 8) })/>
-              <i style=({ "background-color": index ? "white" : "red", "clip-path": rasterClip(Math.floor(64 * Math.max(0, 2 * progress - 1)), 8, 8) })/>
+              <i style=({ "background-color": index ? "white" : "red", "clip-path": rasterClip(Math.floor(64 * progress), 8, 8) })/>
             </else>
           </div>
         </for>
         <if=(source && active && left < 1)><i class="reply-scan" style=({ left: (left * 98) + "%" })/></if>
       </div>
-      <small>${source ? "Blue · White" : `${Math.floor(left * 384) + Math.floor(right * 384)} / 768 nibble decisions`}</small>
+      <small>${source ? "Blue · White" : `${Math.floor(left * 192) + Math.floor(right * 192)} / 384 channel bytes`}</small>
     </div>
     <code data-pending=String(right < 1)>/IMAGE</code>
   </li>
@@ -136,7 +135,7 @@ export interface Input { kind: ReplyKind }
     <if=(scene.stage === "first" || scene.stage === "second")><span>Recorded isolated checkpoint · 256 summaries → NEXT → 10 digit scores</span></if>
     <else-if=(scene.stage === "operator")><span>Two strokes with independently sampled lengths, widths and slopes</span></else-if>
     <else-if=(mixed && (scene.stage === "reduce" || scene.progress("reduce") === 1))><span>${sum} = ${Math.floor(sum / modulus)} × ${modulus} + ${remainder}</span></else-if>
-    <else-if=(scene.stage === "left" || scene.stage === "right")><span>${scene.progress(scene.stage) < 0.5 ? "Coarse pass · upper four bits" : "Fine pass · lower four bits"}</span></else-if>
+    <else-if=(scene.stage === "left" || scene.stage === "right")><span>One byte each for red, green and blue</span></else-if>
   </div>
   <div class="reply-controls">
     <button type="button" class="reply-play" onClick=(() => send({ type: "control-reply", kind: input.kind, action: "toggle" }))>${playing ? "Pause" : trace.frame === scene.count * framesPerStage - 1 ? "Replay" : "Play"}</button>

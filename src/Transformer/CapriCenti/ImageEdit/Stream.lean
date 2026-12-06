@@ -8,7 +8,7 @@ public import Transformer.CapriCenti.Raster
 
 Source: the native experiment, “One typed stream”. Source and output use the
 same fixed height and width throughout a model run. The same tile schedule,
-coarse and fine readouts and image delimiters apply every time an image opens. The supplied instruction conditions the output.
+256-way byte readout and image delimiters apply every time an image opens. The supplied instruction conditions the output.
 -/
 
 @[expose] public section
@@ -19,6 +19,7 @@ open Capri
 open CapriMilli.V1 (embeddingRow)
 
 def streamTables (a : Alphabet) (w : Weights (shape a)) : CapriCenti.Stream.Tables (shape a) a.size 5 where
+  encoding := .rgbBytes
   bytes b := embedRow w (rgb a b)
   text i := embedRow w (textToken a i)
   control k := embedRow w (reserved a ⟨264 + k.val, by have := k.isLt; omega⟩)
@@ -41,12 +42,12 @@ theorem streamTiles_byteCounts (g : Geometry) (im : Image g) (cfg : Raster.Setti
 example : ((streamTiles ⟨1, 3, 2, 2⟩ (fun _ _ _ => 0)).map
     (fun t => (t.first :: t.rest).length)) = [6, 3] := by decide
 
-/-- Two adjacent RGB pixels have six channel addresses at two spatial positions per phase. -/
+/-- Two adjacent RGB pixels have six channel addresses at two spatial positions. -/
 example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
     (tile.first :: tile.rest).map Prod.fst) =
     [#v[0, 0], #v[0, 0], #v[0, 0], #v[0, 1], #v[0, 1], #v[0, 1]] := rfl
 
-/-- The native STREAM objective sums both nibble losses of each fresh source and target byte
+/-- The native STREAM objective sums one categorical loss per fresh source and target byte
 and one global closure loss per image. The instruction and output opener are supplied. -/
 noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let tables := streamTables a w
