@@ -7,7 +7,8 @@
 // computes their pixel logits into shared memory, and one warp per row forms the softmaxes.
 // The backward pass recomputes the logits, overwrites them with the logit gradients, and
 // multiplies back: the cell gradients go out directly, and each CTA sums the table gradients
-// over its rows in a fixed order into a partial row that the caller adds up.
+// over its rows in a fixed order into a partial row that the caller adds up. With Tc the products
+// run on tensor cores in TF32 (Precision::Tf32), otherwise in FP32 on CUDA cores.
 #include "tile.cuh"
 #include <cstdint>
 
@@ -95,8 +96,17 @@ __device__ void softmax_rows(float *G, const float *C, const float *Ty, const in
             g[V + lane] = lane < Types ? gt * (__expf(lt - lset) - (lane == target ? 1.f : 0.f)) : 0.f;
     }
 }
+// The pixel logits of the chunk C into G.
+template <bool Tc> __device__ void logits(const float *C, const float *tableT, float *G) {
+    const auto put = [&](int r, int c, float4 v) { st4(G + r * LG + c, v); };
+    if constexpr (Tc)
+        mma_gemm<D, V>(C, LC, tableT, 0, Rows, put);
+    else
+        gemm<D, V, 4>(C, LC, tableT, 0, Rows, put);
+}
 // Per row of `cells` [M][D]: the pixel and control losses into loss [M][2]. tableT is the
 // transposed image table [D][V], types the control table [Types][D].
+template <bool Tc>
 __global__ void __launch_bounds__(Threads)
     cell_loss_forward(const float *cells, const float *tableT, const float *types, const int64_t *bytes, float *loss,
                       long M, int target) {
@@ -108,7 +118,7 @@ __global__ void __launch_bounds__(Threads)
         const long first = chunk * Rows;
         load_cells(C, cells, first, M);
         __syncthreads();
-        gemm<D, V, 4>(C, LC, tableT, 0, Rows, [&](int r, int c, float4 v) { st4(G + r * LG + c, v); });
+        logits<Tc>(C, tableT, G);
         __syncthreads();
         softmax_rows<false>(G, C, Ty, bytes, nullptr, loss, first, M, target);
         __syncthreads();
@@ -117,6 +127,7 @@ __global__ void __launch_bounds__(Threads)
 // Cell gradients dcells [M][D] and, per CTA, the partial [image rows V x D | control rows
 // Types x D] of the table gradients, from the loss gradients grad [M][2]. all is [K][D]: the
 // image rows, the control rows and zero rows.
+template <bool Tc>
 __global__ void __launch_bounds__(Threads)
     cell_loss_backward(const float *cells, const float *tableT, const float *all, const float *types,
                        const int64_t *bytes, const float *grad, float *dcells, float *partial, long M, int target) {
@@ -124,36 +135,61 @@ __global__ void __launch_bounds__(Threads)
     float *C = reinterpret_cast<float *>(smem4), *G = C + Rows * LC, *Ty = G + Rows * LG;
     for (int t = threadIdx.x; t < Types * D; t += Threads)
         Ty[(t / D) * LC + t % D] = types[t];
-    // This thread's share of the image-table gradient: values 8 cg .. 8 cg + 7, dimensions
-    // 4 kg .. 4 kg + 3; threads below Types D also own one control-table entry.
-    const int cg = threadIdx.x / 8, kg = threadIdx.x % 8;
+    // This thread's share of the image-table gradient, 32 values: in FP32 values 8 cg .. 8 cg + 7
+    // by dimensions 4 kg .. 4 kg + 3; in TF32 the warp's rows 32 w .. 32 w + 31 by all 32
+    // dimensions, as eight product tiles acc[4 mt + nt] (see tile.cuh). Threads below Types D
+    // also own one control-table entry.
+    const int cg = threadIdx.x / 8, kg = threadIdx.x % 8, w = threadIdx.x >> 5, g = (threadIdx.x & 31) >> 2;
+    const int t = threadIdx.x & 3;
     float acc[8][4] = {}, accType = 0;
     for (long chunk = blockIdx.x; chunk * Rows < M; chunk += gridDim.x) {
         const long first = chunk * Rows;
         load_cells(C, cells, first, M);
         __syncthreads();
-        gemm<D, V, 4>(C, LC, tableT, 0, Rows, [&](int r, int c, float4 v) { st4(G + r * LG + c, v); });
+        logits<Tc>(C, tableT, G);
         __syncthreads();
         softmax_rows<true>(G, C, Ty, bytes, grad, nullptr, first, M, target);
         __syncthreads();
-        gemm<K, D, 1>(G, LG, all, 0, Rows, [&](int r, int c, float4 v) {
+        const auto put = [&](int r, int c, float4 v) {
             if (first + r < M)
                 st4(dcells + (first + r) * D + c, v);
-        });
-        for (int r = 0; r < Rows; ++r) {
-            const float4 g0 = ld4(G + r * LG + 8 * cg), g1 = ld4(G + r * LG + 8 * cg + 4);
-            const float4 c = ld4(C + r * LC + 4 * kg);
+        };
+        if constexpr (Tc) {
+            mma_gemm<K, D>(G, LG, all, 0, Rows, put);
+            for (int k = 0; k < Rows; k += 8) {
+                uint32_t a[2][4];
 #pragma unroll
-            for (int e = 0; e < 4; ++e) {
-                const float a = lane4(g0, e), b = lane4(g1, e);
-                acc[e][0] = fmaf(a, c.x, acc[e][0]);
-                acc[e][1] = fmaf(a, c.y, acc[e][1]);
-                acc[e][2] = fmaf(a, c.z, acc[e][2]);
-                acc[e][3] = fmaf(a, c.w, acc[e][3]);
-                acc[e + 4][0] = fmaf(b, c.x, acc[e + 4][0]);
-                acc[e + 4][1] = fmaf(b, c.y, acc[e + 4][1]);
-                acc[e + 4][2] = fmaf(b, c.z, acc[e + 4][2]);
-                acc[e + 4][3] = fmaf(b, c.w, acc[e + 4][3]);
+                for (int mt = 0; mt < 2; ++mt) {
+                    const float *ga = G + (k + t) * LG + 32 * w + 16 * mt + g, *gb = ga + 4 * LG;
+                    a[mt][0] = tf32(ga[0]);
+                    a[mt][1] = tf32(ga[8]);
+                    a[mt][2] = tf32(gb[0]);
+                    a[mt][3] = tf32(gb[8]);
+                }
+#pragma unroll
+                for (int nt = 0; nt < 4; ++nt) {
+                    const uint32_t b0 = tf32(C[(k + t) * LC + 8 * nt + g]), b1 = tf32(C[(k + t + 4) * LC + 8 * nt + g]);
+                    mma(acc[nt], a[0], b0, b1);
+                    mma(acc[4 + nt], a[1], b0, b1);
+                }
+            }
+        } else {
+            gemm<K, D, 1>(G, LG, all, 0, Rows, put);
+            for (int r = 0; r < Rows; ++r) {
+                const float4 g0 = ld4(G + r * LG + 8 * cg), g1 = ld4(G + r * LG + 8 * cg + 4);
+                const float4 c = ld4(C + r * LC + 4 * kg);
+#pragma unroll
+                for (int e = 0; e < 4; ++e) {
+                    const float a = lane4(g0, e), b = lane4(g1, e);
+                    acc[e][0] = fmaf(a, c.x, acc[e][0]);
+                    acc[e][1] = fmaf(a, c.y, acc[e][1]);
+                    acc[e][2] = fmaf(a, c.z, acc[e][2]);
+                    acc[e][3] = fmaf(a, c.w, acc[e][3]);
+                    acc[e + 4][0] = fmaf(b, c.x, acc[e + 4][0]);
+                    acc[e + 4][1] = fmaf(b, c.y, acc[e + 4][1]);
+                    acc[e + 4][2] = fmaf(b, c.z, acc[e + 4][2]);
+                    acc[e + 4][3] = fmaf(b, c.w, acc[e + 4][3]);
+                }
             }
         }
         if (threadIdx.x < Types * D)
@@ -162,9 +198,22 @@ __global__ void __launch_bounds__(Threads)
         __syncthreads();
     }
     float *mine = partial + size_t(blockIdx.x) * Partial;
+    if constexpr (Tc) {
 #pragma unroll
-    for (int e = 0; e < 8; ++e)
-        st4(mine + (8 * cg + e) * D + 4 * kg, make_float4(acc[e][0], acc[e][1], acc[e][2], acc[e][3]));
+        for (int mt = 0; mt < 2; ++mt)
+#pragma unroll
+            for (int nt = 0; nt < 4; ++nt) {
+                float *o = mine + (32 * w + 16 * mt + g) * D + 8 * nt + 2 * t;
+                o[0] = acc[4 * mt + nt][0];
+                o[1] = acc[4 * mt + nt][1];
+                o[8 * D] = acc[4 * mt + nt][2];
+                o[8 * D + 1] = acc[4 * mt + nt][3];
+            }
+    } else {
+#pragma unroll
+        for (int e = 0; e < 8; ++e)
+            st4(mine + (8 * cg + e) * D + 4 * kg, make_float4(acc[e][0], acc[e][1], acc[e][2], acc[e][3]));
+    }
     if (threadIdx.x < Types * D)
         mine[V * D + threadIdx.x] = accType;
 }
@@ -184,23 +233,24 @@ bool centi_cell_loss_supported(int d) {
 }
 // CTAs of the backward pass, which is the number of partial rows it writes, each of
 // (256 + 5) d floats.
-int centi_cell_loss_partials(long M) {
-    return grid(cell_loss_backward, M);
+int centi_cell_loss_partials(long M, bool tf32) {
+    return tf32 ? grid(cell_loss_backward<true>, M) : grid(cell_loss_backward<false>, M);
 }
 void centi_cell_loss_forward(const float *cells, const float *tableT, const float *types, const int64_t *bytes,
-                             float *loss, long M, int target, cudaStream_t stream) {
+                             float *loss, long M, int target, bool tf32, cudaStream_t stream) {
     if (M == 0)
         return;
-    cell_loss_forward<<<grid(cell_loss_forward, M), Threads, Bytes, stream>>>(cells, tableT, types, bytes, loss, M,
-                                                                              target);
+    const auto kernel = tf32 ? cell_loss_forward<true> : cell_loss_forward<false>;
+    kernel<<<grid(kernel, M), Threads, Bytes, stream>>>(cells, tableT, types, bytes, loss, M, target);
     check(cudaGetLastError());
 }
 void centi_cell_loss_backward(const float *cells, const float *tableT, const float *all, const float *types,
                               const int64_t *bytes, const float *grad, float *dcells, float *partial, long M,
-                              int target, cudaStream_t stream) {
+                              int target, bool tf32, cudaStream_t stream) {
     if (M == 0)
         return;
-    cell_loss_backward<<<grid(cell_loss_backward, M), Threads, Bytes, stream>>>(cells, tableT, all, types, bytes,
-                                                                                grad, dcells, partial, M, target);
+    const auto kernel = tf32 ? cell_loss_backward<true> : cell_loss_backward<false>;
+    kernel<<<grid(kernel, M), Threads, Bytes, stream>>>(cells, tableT, all, types, bytes, grad, dcells, partial, M,
+                                                        target);
     check(cudaGetLastError());
 }

@@ -57,8 +57,10 @@ struct ReplyLogits {
 };
 // Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]
 // and the control cross-entropy against `target` over the control rows [5, d], both 0 where
-// the byte is Pad; [M, 2]. Fused on the GPU (loss.cu) for width 32.
-Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target);
+// the byte is Pad; [M, 2]. Fused on the GPU (loss.cu) for width 32, its products in TF32 under
+// Precision::Tf32 and in FP32 otherwise.
+Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target,
+                   Precision precision);
 struct EditModel : torch::nn::Module {
     Config cfg;
     Tensor table, delta, numberTable, typeTable;

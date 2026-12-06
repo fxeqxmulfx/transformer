@@ -120,11 +120,11 @@ void centi_block_forward(const float *, const float *, const float *, const floa
 void centi_block_backward(const float *, const float *, const float *, const float *, const float *, const float *,
                           float *, float *, int, int, int, int, int, int, float, bool, cudaStream_t);
 bool centi_cell_loss_supported(int d);
-int centi_cell_loss_partials(long M);
-void centi_cell_loss_forward(const float *, const float *, const float *, const int64_t *, float *, long, int,
+int centi_cell_loss_partials(long M, bool tf32);
+void centi_cell_loss_forward(const float *, const float *, const float *, const int64_t *, float *, long, int, bool,
                              cudaStream_t);
 void centi_cell_loss_backward(const float *, const float *, const float *, const float *, const int64_t *,
-                              const float *, float *, float *, long, int, cudaStream_t);
+                              const float *, float *, float *, long, int, bool, cudaStream_t);
 bool centi_branch_supported(int, int, int);
 void centi_branch_forward(const float *, const float *, const float *, const float *, const float *, float *, int,
                           int, int, int, int, int, cudaStream_t);
@@ -935,7 +935,8 @@ void check_short_block() {
 // See cell_losses. Saves the cells and both tables; the backward pass recomputes the logits.
 class CellLoss : public torch::autograd::Function<CellLoss> {
   public:
-    static Tensor forward(Ctx *ctx, Tensor cells, Tensor image, Tensor types, Tensor bytes, int64_t target) {
+    static Tensor forward(Ctx *ctx, Tensor cells, Tensor image, Tensor types, Tensor bytes, int64_t target,
+                          bool tf32) {
         cells = cells.contiguous();
         image = image.contiguous();
         types = types.contiguous();
@@ -944,9 +945,10 @@ class CellLoss : public torch::autograd::Function<CellLoss> {
         auto loss = torch::empty({M, 2}, cells.options());
         auto tableT = image.t().contiguous();
         centi_cell_loss_forward(cells.data_ptr<float>(), tableT.data_ptr<float>(), types.data_ptr<float>(),
-                                bytes.data_ptr<int64_t>(), loss.data_ptr<float>(), M, target, stream());
+                                bytes.data_ptr<int64_t>(), loss.data_ptr<float>(), M, target, tf32, stream());
         ctx->save_for_backward({cells, image, types, bytes});
         ctx->saved_data["target"] = target;
+        ctx->saved_data["tf32"] = tf32;
         return loss;
     }
     static Vars backward(Ctx *ctx, Vars dy) {
@@ -957,14 +959,15 @@ class CellLoss : public torch::autograd::Function<CellLoss> {
         auto tableT = image.t().contiguous();
         auto all = torch::cat({image, types, torch::zeros({3, d}, image.options())});
         auto dcells = torch::empty_like(cells);
-        auto partial = torch::empty({centi_cell_loss_partials(M), (256 + 5) * d}, cells.options());
+        const bool tf32 = ctx->saved_data["tf32"].toBool();
+        auto partial = torch::empty({centi_cell_loss_partials(M, tf32), (256 + 5) * d}, cells.options());
         centi_cell_loss_backward(cells.data_ptr<float>(), tableT.data_ptr<float>(), all.data_ptr<float>(),
                                  types.data_ptr<float>(), bytes.data_ptr<int64_t>(), grad.data_ptr<float>(),
                                  dcells.data_ptr<float>(), partial.data_ptr<float>(), M,
-                                 ctx->saved_data["target"].toInt(), stream());
+                                 ctx->saved_data["target"].toInt(), tf32, stream());
         auto total = partial.sum(0);
         return {dcells, total.narrow(0, 0, 256 * d).view({256, d}), total.narrow(0, 256 * d, 5 * d).view({5, d}),
-                Tensor(), Tensor()};
+                Tensor(), Tensor(), Tensor()};
     }
 };
 static Tensor cell_losses_reference(Tensor cells, Tensor image, Tensor types, Tensor bytes, int64_t target) {
@@ -975,24 +978,27 @@ static Tensor cell_losses_reference(Tensor cells, Tensor image, Tensor types, Te
                          F::cross_entropy(cells.matmul(types.t()), kinds, opts)},
                         1);
 }
-Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target) {
+Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target,
+                   Precision precision) {
     TORCH_CHECK(imageRows.size(0) == 256 && typeRows.size(0) == 5, "cell_losses takes 256 image and 5 control rows");
     if (cells.is_cuda() && centi_cell_loss_supported(cells.size(1)))
-        return CellLoss::apply(cells, imageRows, typeRows, bytes, target);
+        return CellLoss::apply(cells, imageRows, typeRows, bytes, target, precision == Precision::Tf32);
     return cell_losses_reference(cells, imageRows, typeRows, bytes, target);
 }
-// The fused cell losses (loss.cu) against LibTorch cross-entropies, in value and gradient.
+// The fused cell losses (loss.cu) against LibTorch cross-entropies, in value and gradient. TF32
+// cases stay within TF32 rounding: observed relative errors are about 1e-4 forward and 1e-3 in
+// the gradients.
 void check_cell_losses() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
-    for (long M : {1L, 77L, 4099L}) {
+    for (auto [M, tf32] : {std::pair{1L, false}, {77L, false}, {4099L, false}, {77L, true}, {4099L, true}}) {
         auto cells = (3 * torch::randn({M, 32}, opt)).requires_grad_(true);
         auto image = torch::randn({256, 32}, opt).requires_grad_(true);
         auto types = torch::randn({5, 32}, opt).requires_grad_(true);
         auto bytes = torch::randint(0, 257, {M}, opt.dtype(torch::kInt64)); // 256 is Pad
         auto ref = cell_losses_reference(cells, image, types, bytes, 1);
-        auto got = cell_losses(cells, image, types, bytes, 1);
+        auto got = cell_losses(cells, image, types, bytes, 1, tf32 ? Precision::Tf32 : Precision::Fp32);
         const double err = (got - ref).norm().item<double>() / ref.norm().clamp_min(1e-12).item<double>();
-        TORCH_CHECK(err <= 1e-5, "Fused cell loss forward mismatch ", err, " at M=", M);
+        TORCH_CHECK(err <= (tf32 ? 1e-3 : 1e-5), "Fused cell loss forward mismatch ", err, " at M=", M);
         auto dy = torch::rand_like(ref);
         auto refGrad = torch::autograd::grad({ref}, {cells, image, types}, {dy});
         auto gotGrad = torch::autograd::grad({got}, {cells, image, types}, {dy});
@@ -1000,8 +1006,8 @@ void check_cell_losses() {
             const double e = (gotGrad[i] - refGrad[i]).norm().item<double>(), scale = refGrad[i].norm().item<double>();
             // A saturated softmax leaves p - 1 a few ulps from zero, an error of order ulp |cell|.
             const double floor = 1e-6 * cells.norm().item<double>();
-            TORCH_CHECK(e <= 1e-5 * scale + floor, "Fused cell loss gradient mismatch in input ", i, ": ", e, " of ",
-                        scale, " at M=", M);
+            TORCH_CHECK(e <= (tf32 ? 1e-2 : 1e-5) * scale + floor, "Fused cell loss gradient mismatch in input ", i,
+                        ": ", e, " of ", scale, " at M=", M);
         }
     }
 }

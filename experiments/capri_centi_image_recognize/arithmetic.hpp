@@ -51,7 +51,7 @@ struct ArithmeticTask {
         } else {
             // Both cell cross-entropies of every decoder row, without materializing the logits.
             auto both = cell_losses(out.cells, model.image_rows(), model.type_rows(), bytes.flatten(),
-                                    int64_t(ReplyType::Content))
+                                    int64_t(ReplyType::Content), model.cfg.precision)
                             .view({b, -1, 2})
                             .sum(1);
             image = both.select(1, 0);
@@ -678,7 +678,7 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, int repeat)
         model.zero_grad();
         auto cells = model.cell_rows(latent, target.narrow(1, 0, g.slots - 1), g);
         cell_losses(cells.reshape({-1, d}), model.image_rows(), model.type_rows(), target.flatten(),
-                    int64_t(ReplyType::Content))
+                    int64_t(ReplyType::Content), model.cfg.precision)
             .sum()
             .backward();
     });
