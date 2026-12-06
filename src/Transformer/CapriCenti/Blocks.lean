@@ -7,9 +7,9 @@ public import Transformer.Capri.ND.Inference
 # Capri-Centi block encoding, planning and local readout
 
 Port of the three shared-weight calls in `Capri.ND.Inference` to the
-Centi stack. Tile summaries and the latent passed to the local decoder use
-row RMSNorm. Every classifier uses the raw final hidden row and the
-normalized tied table, following Capri-Norm mask 675 (bit 64 off).
+Centi stack. Tile summaries use row RMSNorm. The local decoder receives
+the raw final row of the regional planner. Every classifier uses the raw
+final hidden row and the normalized tied table, following Capri-Norm mask 675 (bit 64 off).
 Markers occupy sequence rows, including for the zero-based SSMax factor.
 -/
 
@@ -37,6 +37,7 @@ noncomputable def encodeBlock (passes : MiddlePasses) (w : Weights s) (ids : Gri
   let input := ND.Input.ofTensor block data
   let volume := (gridVolume block : ℕ)
   let point := fun i => rasterPoint block (if i < volume then i else 0)
+  -- TODO: Compare SD19 validation accuracy with and without RMSNorm on the SUMMARY row.
   embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden passes w volume point
     (fun i => embeddingRow w (input.tokenAt ids.summary i)))
 
@@ -49,12 +50,12 @@ noncomputable def regionalHidden {B : Type} (passes : MiddlePasses) (w : Weights
   let input := fun i => (past[i]?.map (fun entry => read entry.2)).getD (embeddingRow w ids.nextPatch)
   lastHidden passes w past.length point input
 
-/-- Capri-Centi WIP, tile planner. Normalize the regional row when it is
-passed as the conditioning latent to the local cell decoder. -/
-noncomputable def planBlock {B : Type} (passes : MiddlePasses) (w : Weights s)
+/-- Capri-Centi WIP, tile planner. The conditioning latent is the final
+regional NEXT row at the target tile's coordinate. -/
+noncomputable abbrev planBlock {B : Type} (passes : MiddlePasses) (w : Weights s)
     (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
     (query : AxialPoint axes) : Row s ℝ :=
-  rmsNorm rowEps (regionalHidden passes w ids past read query)
+  regionalHidden passes w ids past read query
 
 /-- Normalization order, Part 1, steps 7–8 (mask 675), as in Milli v1:
 score a candidate by the raw hidden row and its normalized tied embedding. -/

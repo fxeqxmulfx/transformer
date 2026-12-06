@@ -19,14 +19,14 @@ export const capriCenti: Article = {
   lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T00:00:00Z",
+  updatedAt: "2026-12-06T00:09:31Z",
   minutes: 14,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
         "Imagine editing a 16-by-8 image. Two 8-by-8 tiles cover it. When Capri-Centi finishes the left tile, it returns those pixels to the user and encodes the same pixels into one row for planning the right tile. During training, the known left tile plays the same role. This gives us a way to supervise every RGB channel while keeping the regional sequence short.",
-        "One 512-wide checkpoint encodes tiles, plans their successors and draws their contents. It stores 16 blocks with a 2,048-wide SiLU feed-forward layer and reuses the middle 14 blocks for 32 passes. Lean specifies the model over real numbers. The C++/CUDA experiment on an RTX 5070 Ti measured a first training loss of 1.30 × 10¹⁵ nats per RGB channel with 32 passes. The same initial weights and example gave 489.233 with one pass. Both exceed the uniform reference of ln(256) ≈ 5.55.",
+        "One 512-wide checkpoint encodes tiles, plans their successors and draws their contents. It stores 16 blocks with a 2,048-wide SiLU feed-forward layer and reuses the middle 14 blocks for 32 passes. Lean specifies the model over real numbers. The original MaskEdit pilot normalized the planner output before decoding each tile. On an RTX 5070 Ti it measured a first training loss of 1.30 × 10¹⁵ nats per RGB channel with 32 passes. The same initial weights and example gave 489.233 with one pass. Both exceed the uniform reference of ln(256) ≈ 5.55.",
       ],
       sources: [{ label: "Image-edit experiment and pinned data profiles", href: dataset }],
     },
@@ -124,7 +124,7 @@ last(rows, points) = stack(rows, points)[last_index]
 readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       closingParagraphs: [
         "All three calls below use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
-        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The tile encoder normalizes its summary, and the planner normalizes the latent it passes into the local image decoder. The RGB classifier scores the decoder’s raw final row. On the pilot, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
+        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The tile encoder normalizes its summary. At the next tile’s coordinate the planner passes its raw NEXT row to the local image decoder. The RGB classifier scores the decoder’s raw final row. In the original pilot with a normalized planner output, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
       ],
       sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
     },
@@ -132,6 +132,8 @@ readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       title: "How does the right tile see the left one?",
       paragraphs: [
         "In the 16-by-8 example the regional stream starts with a source marker, two source summaries, a source-end marker, the delimited instruction and a target-start marker. Each summary reads all 192 local slots and then one summary token. Its local coordinates restart at the tile origin. The tile itself has a coordinate in the regional grid. Text and delimiters use the line (−1, offset, 0, 0).",
+        "Centi inherits the encoder’s summary normalization from Capri’s ND tile representation. For the left tile it adds the normalized SUMMARY state to Erow(PAST_PATCH). To draw the right tile it adds the raw regional NEXT state to Erow(DRAW_LATENT).",
+        "TODO (NIST SD19): Compare digit validation accuracy with and without RMSNorm on the tile’s SUMMARY row, using the same writer split and training settings.",
       ],
       pseudocode: `encode(tile):
     rows = Erow(tile.ids in raster order) ++ [Erow(SUMMARY)]
@@ -149,7 +151,7 @@ cell_scores(latent, prior):
 
 image(past, geometry, teacher_target_or_absent):
     for target tile in block-raster order:
-        z = RMS(regional_hidden(past, tile.regional_point), eps_row)
+        z = regional_hidden(past, tile.regional_point)
         prior = []
         for local slot in raster order, channel varying fastest:
             if slot outside geometry: prior.append(PAD); continue
@@ -253,7 +255,7 @@ RMS.backward(x, dy, eps):
         caption: "Numerical and optimizer hyperparameters",
         headings: ["Site", "Value", "Where it enters"],
         rows: [
-          ["Embedding, tile summary, image decoder conditioning latent, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). Each classifier reads its raw final hidden row."],
+          ["Embedding, tile summary, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). Each classifier reads its raw final hidden row."],
           ["Q/K within a head", "εqk = 2⁻²³ ≈ 1.19209 × 10⁻⁷", "One divisor from the 128 squared Q and K components."],
           ["Raw visible score row", "εscore = 10⁻⁸", "RMS denominator before s × ln(n + e)."],
           ["AdamW", "β₁ = 0.9, β₂ = 0.98, εadam = 10⁻⁸", "Bias-corrected denominator √v̂ + εadam."],

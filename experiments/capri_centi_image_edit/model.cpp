@@ -163,6 +163,7 @@ Tensor EditModel::stack(Tensor x, Tensor pos) {
 Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto tokens = torch::cat({tiles, torch::full({tiles.size(0), 1}, Summary, tiles.options())}, 1);
     auto pos = torch::cat({g.local, g.local.narrow(0, 0, 1)}).unsqueeze(0);
+    // TODO: Compare SD19 validation accuracy with and without RMSNorm on the SUMMARY row.
     return row(Past) + rms(stack(embedding(tokens), pos).select(1, g.slots));
 }
 static Tensor digit_tiles(Tensor images, const Geometry &g) {
@@ -252,7 +253,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     }
     auto hidden = stack(torch::stack(contexts), torch::stack(positions));
     auto i = torch::arange(g.count, tiles.options());
-    auto latent = rms(hidden.index({i, i + base.size(0)}));
+    auto latent = hidden.index({i, i + base.size(0)});
     auto rows = cell_rows(latent, tiles.narrow(1, 0, g.slots - 1), g);
     return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.mixed);
 }
@@ -264,7 +265,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
     for (int i = 0; i < g.count; ++i) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});
-        auto z = rms(stack(query, pts.unsqueeze(0)).select(1, query.size(1) - 1));
+        auto z = stack(query, pts.unsqueeze(0)).select(1, query.size(1) - 1);
         auto prior = torch::empty({1, 0}, text.options());
         for (int j = 0; j < g.slots; ++j) {
             int y = (i / g.nx) * g.tile + (j / g.channels) / g.tile,
@@ -336,6 +337,19 @@ void check_edit_model() {
     auto text = longs({TextBase, TextBase + 1}, torch::kCUDA);
     auto out = model.generate(image, text, g);
     auto replay = model.pixel_logits(image, out, text, g);
+    // Compute the first RGB prediction directly from the planner's final NEXT row.
+    auto [context, points] = model.prompt(image, text, g);
+    auto next = model.embedding(longs({Next}, torch::kCUDA));
+    auto regional = model.stack(torch::cat({context, next}).unsqueeze(0),
+                                torch::cat({points, g.target_points.narrow(0, 0, 1)}).unsqueeze(0));
+    auto decoderInput = model.embedding(longs({Draw, Start}, torch::kCUDA));
+    decoderInput[0].add_(regional[0][context.size(0)]);
+    auto origin = g.local.narrow(0, 0, 1);
+    auto firstCell = model.stack(decoderInput.unsqueeze(0), torch::cat({origin, origin}).unsqueeze(0));
+    auto rgb = model.embedding(torch::arange(256, g.indices.options()));
+    auto expected = firstCell[0][1].matmul(rgb.t());
+    TORCH_CHECK(torch::allclose(replay[0][0], expected, 1e-5, 1e-5),
+                "RGB decoder must receive the raw regional NEXT row");
     TORCH_CHECK(replay.argmax(-1).masked_select(g.valid).equal(g.tiles(out).masked_select(g.valid)),
                 "Greedy output differs from teacher forcing on the emitted image");
     auto changed = out.clone();

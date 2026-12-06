@@ -64,7 +64,7 @@ theorem planBlock_differentiable {B : Type} (passes : MiddlePasses) (ids : Grid.
     (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
     (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
     Differentiable ℝ (fun w => planBlock passes w ids past (read w) point j) :=
-  rmsNorm_differentiable (by norm_num [rowEps]) (regionalHidden_differentiable _ _ _ _ hr point) j
+  regionalHidden_differentiable passes ids past read hr point j
 
 theorem cellLogits_differentiable (passes : MiddlePasses) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Weights s → Row s ℝ)

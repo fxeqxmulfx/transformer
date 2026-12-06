@@ -7698,24 +7698,24 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.CapriCenti](src/Transformer/CapriCenti.lean)** — 17 lines, aggregator
 
-**[Transformer.CapriCenti.Blocks](src/Transformer/CapriCenti/Blocks.lean)** — 137 lines
+**[Transformer.CapriCenti.Blocks](src/Transformer/CapriCenti/Blocks.lean)** — 138 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`lastHidden`](src/Transformer/CapriCenti/Blocks.lean#L28) | def |  |
 | [`encodeBlock`](src/Transformer/CapriCenti/Blocks.lean#L35) | def |  |
-| [`regionalHidden`](src/Transformer/CapriCenti/Blocks.lean#L45) | def |  |
-| [`planBlock`](src/Transformer/CapriCenti/Blocks.lean#L54) | def |  |
-| [`tiedLogit`](src/Transformer/CapriCenti/Blocks.lean#L61) | def |  |
-| [`tiedLogit_scale`](src/Transformer/CapriCenti/Blocks.lean#L66) | theorem | proved |
-| [`planBlock_encoded`](src/Transformer/CapriCenti/Blocks.lean#L72) | theorem | proved |
-| [`cellLogits`](src/Transformer/CapriCenti/Blocks.lean#L82) | def |  |
-| [`BlockNumber`](src/Transformer/CapriCenti/Blocks.lean#L91) | abbrev |  |
-| [`LocatedBlock`](src/Transformer/CapriCenti/Blocks.lean#L94) | abbrev |  |
-| [`historyBlocks`](src/Transformer/CapriCenti/Blocks.lean#L98) | def |  |
-| [`forecastBlock`](src/Transformer/CapriCenti/Blocks.lean#L105) | def |  |
-| [`cellPrefix`](src/Transformer/CapriCenti/Blocks.lean#L111) | def |  |
-| [`cellLogits_prefix`](src/Transformer/CapriCenti/Blocks.lean#L117) | theorem | proved |
+| [`regionalHidden`](src/Transformer/CapriCenti/Blocks.lean#L46) | def |  |
+| [`planBlock`](src/Transformer/CapriCenti/Blocks.lean#L55) | abbrev |  |
+| [`tiedLogit`](src/Transformer/CapriCenti/Blocks.lean#L62) | def |  |
+| [`tiedLogit_scale`](src/Transformer/CapriCenti/Blocks.lean#L67) | theorem | proved |
+| [`planBlock_encoded`](src/Transformer/CapriCenti/Blocks.lean#L73) | theorem | proved |
+| [`cellLogits`](src/Transformer/CapriCenti/Blocks.lean#L83) | def |  |
+| [`BlockNumber`](src/Transformer/CapriCenti/Blocks.lean#L92) | abbrev |  |
+| [`LocatedBlock`](src/Transformer/CapriCenti/Blocks.lean#L95) | abbrev |  |
+| [`historyBlocks`](src/Transformer/CapriCenti/Blocks.lean#L99) | def |  |
+| [`forecastBlock`](src/Transformer/CapriCenti/Blocks.lean#L106) | def |  |
+| [`cellPrefix`](src/Transformer/CapriCenti/Blocks.lean#L112) | def |  |
+| [`cellLogits_prefix`](src/Transformer/CapriCenti/Blocks.lean#L118) | theorem | proved |
 
 **[Transformer.CapriCenti.DigitRecognition](src/Transformer/CapriCenti/DigitRecognition.lean)** — 58 lines
 
