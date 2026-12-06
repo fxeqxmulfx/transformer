@@ -6,7 +6,7 @@ public import Transformer.Landscape.Neural.Loss
 /-!
 # Capri-Centi on a single handwritten digit
 
-Source: the NIST SD19 profile of `experiments/capri_centi_image_edit` and
+Source: the NIST SD19 profile of `experiments/capri_centi_image_recognize` and
 Field Notes “Capri-Centi WIP”. The host opens one text segment after the
 grayscale source. The ten digit tokens share the normalized embedding table
 with input symbols. The classifier follows Part 1, mask 675, bit 64 off.

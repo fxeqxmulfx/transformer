@@ -461,7 +461,7 @@ static int run_digits(const std::string &mode, const Options &o) {
 }
 int main(int argc, char **argv) try {
     require(argc >= 2,
-            "Usage: centi-edit "
+            "Usage: centi-recognize "
             "digit-train|digit-validation|digit-eval|digit-predict|train|eval|generate|check [options]");
     std::string mode = argv[1];
     auto o = parse(argc, argv);

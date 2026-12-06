@@ -1,4 +1,4 @@
-# Capri-Centi image experiments
+# Capri-Centi image recognition
 
 ## Recognizing a native 128 × 128 handwritten digit
 
@@ -23,8 +23,8 @@ Build the digit classifier with CMake, CUDA LibTorch and the system libpng packa
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_MASKEDIT_PREPARE=OFF \
   -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=120 \
   -DTORCH_ROOT="$TORCH_ROOT"
-cmake --build build --target centi-edit -j4
-build/centi-edit check
+cmake --build build --target centi-recognize -j4
+build/centi-recognize check
 ```
 
 These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the five model overrides (`--width` through `--passes`) to select the 512-wide, 8-head, 16-layer, FFN-2,048, 32-pass profile. Training recomputes local tile activations in chunks during backward. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
@@ -33,10 +33,10 @@ These Bash commands run a small end-to-end check with full-resolution images. Ke
 data=data/nist-sd19
 run=(--checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
      --width 16 --heads 2 --depth 3 --ffn 32 --passes 1)
-build/centi-edit digit-train "${run[@]}" --data "$data" --steps 1
-build/centi-edit digit-train "${run[@]}" --data "$data" --resume --steps 19
-build/centi-edit digit-eval "${run[@]}" --data "$data" --limit 100
-build/centi-edit digit-predict "${run[@]}" --source "$data/by_class/30/hsf_4/hsf_4_00000.png"
+build/centi-recognize digit-train "${run[@]}" --data "$data" --steps 1
+build/centi-recognize digit-train "${run[@]}" --data "$data" --resume --steps 19
+build/centi-recognize digit-eval "${run[@]}" --data "$data" --limit 100
+build/centi-recognize digit-predict "${run[@]}" --source "$data/by_class/30/hsf_4/hsf_4_00000.png"
 ```
 
 Omit `--limit` to evaluate all 58,646 test images. Training uses the Centi AdamW schedule described below. The pilot peak learning rate is 0.001 and can be set with `--lr` on the first run.
@@ -51,7 +51,7 @@ This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local e
 ./fetch-sd19.sh
 profile=(--width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
          --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-mask675-e10000/model.pt)
-build/centi-edit digit-train "${profile[@]}" --data data/nist-sd19
+build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
 ```
 
 | Epoch-mode split | Images | Use |
@@ -64,7 +64,7 @@ The loader reads writer IDs from the archive's `.mit` manifests. It selects whol
 
 Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. On an RTX 5070 Ti, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time.
 
-Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-edit digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
+Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-recognize digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
 
 ## Historical MaskEdit inputs
 
@@ -79,7 +79,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=120 \
   -DTORCH_ROOT="$TORCH_ROOT" -DBUILD_MASKEDIT_PREPARE=ON -DARROW_ROOT="$ARROW_ROOT"
 cmake --build build -j4
-build/centi-edit check
+build/centi-recognize check
 build/centi-prepare data/ReyChiaro/MaskEdit-10k/data/scene data/prepared-16x8 16 8
 ```
 
@@ -88,11 +88,11 @@ The preparation step reads the three required Parquet columns in batches, decode
 ```sh
 data=data/prepared-16x8
 ckpt=runs/centi-wsd/checkpoint.pt
-build/centi-edit train --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
-build/centi-edit eval --data "$data" --checkpoint "$ckpt" --limit 1
-build/centi-edit train --data "$data" --checkpoint "$ckpt" --resume --steps 1
-build/centi-edit generate --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
-build/centi-edit generate --data "$data" --checkpoint "$ckpt" \
+build/centi-recognize train --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
+build/centi-recognize eval --data "$data" --checkpoint "$ckpt" --limit 1
+build/centi-recognize train --data "$data" --checkpoint "$ckpt" --resume --steps 1
+build/centi-recognize generate --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
+build/centi-recognize generate --data "$data" --checkpoint "$ckpt" \
   --source input.png --instruction 'make the car red' --output runs/my-edit.png
 ```
 

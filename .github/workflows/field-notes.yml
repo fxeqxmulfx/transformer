@@ -7,7 +7,7 @@ on:
       - '.github/workflows/field-notes.yml'
       - 'experiments/rotate90_analytic/blog/**'
       - 'experiments/rotate90_analytic/README.md'
-      - 'experiments/capri_centi_image_edit/README.md'
+      - 'experiments/capri_centi_image_recognize/README.md'
       - 'src/Transformer/CapriCenti/**'
       - 'src/Transformer/Capri/Forward.lean'
       - 'src/Transformer/Capri/Training.lean'
@@ -42,7 +42,7 @@ jobs:
           sparse-checkout: |
             /experiments/rotate90_analytic/blog/
             /experiments/rotate90_analytic/README.md
-            /experiments/capri_centi_image_edit/README.md
+            /experiments/capri_centi_image_recognize/README.md
             /src/Transformer/CapriCenti/
             /src/Transformer/Capri/Forward.lean
             /src/Transformer/Capri/Training.lean

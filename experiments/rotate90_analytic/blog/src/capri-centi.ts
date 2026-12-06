@@ -11,7 +11,7 @@ import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?
 import imageTraining from "../../../../src/Transformer/CapriCenti/ImageEdit/Training.lean?url&no-inline";
 import replyLoss from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean?url&no-inline";
 import replyGeneration from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean?url&no-inline";
-import dataset from "../../../capri_centi_image_edit/README.md?url&no-inline";
+import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 
 export const capriCenti: Article = {
   id: "capri-centi",
