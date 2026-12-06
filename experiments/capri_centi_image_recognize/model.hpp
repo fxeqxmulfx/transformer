@@ -62,7 +62,7 @@ struct EditModel : torch::nn::Module {
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
 
   private:
-    Tensor digit_readout(Tensor summaries, const Geometry &g, int64_t first = TextBase, int64_t count = 10);
+    Tensor digit_readout(Tensor summaries, const Geometry &g);
     Tensor digit_summaries(const DigitBatch &batch, const Geometry &g);
     Tensor cell_rows(Tensor latent, Tensor prior, const Geometry &g);
     Tensor row(int64_t id);

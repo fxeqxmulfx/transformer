@@ -344,8 +344,8 @@ Tensor EditModel::digit_summaries(const DigitBatch &batch, const Geometry &g) {
         summaries.push_back(encode(part, g));
     return torch::cat(summaries).index_select(0, batch.inverse).reshape({-1, g.count, cfg.d});
 }
-// Read the selected class rows at NEXT following the source and TXT marker.
-Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g, int64_t first, int64_t count) {
+// Read the ten digit rows at NEXT following the source and TXT marker.
+Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto batch = summaries.size(0);
     auto device = summaries.device();
     auto markers = embedding(longs({Src, EndSrc, Txt, Next}, device)).expand({batch, 4, cfg.d});
@@ -353,7 +353,7 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g, int64_t fir
     auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
     auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
     auto hidden = stack_last(rows, pos);
-    return linear(hidden, rms(table.narrow(0, first, count)).t(), cfg.precision);
+    return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.precision);
 }
 Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
     return digit_readout(digit_summaries(batch, g), g);
