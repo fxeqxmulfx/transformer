@@ -57,7 +57,7 @@ def pushGlobal (g : Context s) (row : Row s ℝ) : Context s :=
 
 noncomputable def hidden (loops : ℕ+) (w : Weights s) (g : Context s) : Row s ℝ :=
   let atRow := fun i : ℕ => g.past[i]?.getD g.last
-  lastHiddenWith rowEps rowEps loops w g.past.length (fun i => (atRow i).1) (fun i => (atRow i).2)
+  lastHiddenWith (pairedBaseFrequency s) rowEps rowEps loops w g.past.length (fun i => (atRow i).1) (fun i => (atRow i).2)
 
 /-- The supplied raw rows may be separate parameter tables or slices of a shared table. -/
 structure Tables (s : Shape) (chars controls : ℕ) where

@@ -23,16 +23,29 @@ open Landscape.Neural (rmsNorm)
 
 variable {s : Shape} {axes : ℕ+}
 
+/-- One typed stream, axial LeRoPE. Bands 2k and 2k+1 use the same base
+angular frequency, with separate learned offsets for y and x. -/
+noncomputable def pairedBaseFrequency (s : Shape) (j : Band s) : ℝ :=
+  (10000 : ℝ) ^ (-(4 * ((j.val / 2 : ℕ) : ℝ)) / s.headWidth)
+
+/-- One typed stream, axial LeRoPE. The two bands of every complete y/x pair
+give equal phase increments for a unit step at zero learned offset. -/
+theorem pairedBaseFrequency_eq (s : Shape) (k : Fin ((s.bands : ℕ) / 2)) :
+    pairedBaseFrequency s ⟨2 * k.val, by omega⟩ =
+      pairedBaseFrequency s ⟨2 * k.val + 1, by omega⟩ := by
+  have h : 2 * k.val / 2 = (2 * k.val + 1) / 2 := by omega
+  simp only [pairedBaseFrequency, h]
+
 /-- Run Centi on row embeddings up to and including the query at n.
 The axial point and the causal row can vary independently. -/
-noncomputable def lastHiddenWith (qkε scoreε : ℝ) (loops : ℕ+) (w : Weights s) (n : ℕ)
+noncomputable def lastHiddenWith (base : Band s → ℝ) (qkε scoreε : ℝ) (loops : ℕ+) (w : Weights s) (n : ℕ)
     (point : ℕ → AxialPoint axes) (input : ℕ → Row s ℝ) : Row s ℝ :=
   let position (i : Fin (n + 1)) (j : Band s) : ℝ := (point i.val).get (axialBandAxis axes j)
-  ringStack loops (CapriMilli.V1.blockAtWith (document := ⟨n + 1, Nat.succ_pos n⟩) qkε scoreε position w)
+  ringStack loops (CapriMilli.V1.blockAtWith (document := ⟨n + 1, Nat.succ_pos n⟩) base qkε scoreε position w)
     (fun i => input i.val) (Fin.last n)
 
 /-- The isolated SUMMARY profiles use the original Milli v1 attention denominators. -/
-noncomputable abbrev lastHidden := @lastHiddenWith s axes qkEps (1 / 100000000)
+noncomputable abbrev lastHidden := @lastHiddenWith s axes (baseFrequency s) qkEps (1 / 100000000)
 
 /-- Read the summary marker after every token of the padded block. -/
 noncomputable def encodeBlock (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)

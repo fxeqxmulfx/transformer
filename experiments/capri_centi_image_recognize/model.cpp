@@ -12,7 +12,8 @@ static Tensor longs(const std::vector<int64_t> &v, torch::Device dev) {
 }
 void Config::validate() const {
     require(d > 0 && heads > 0 && d % (2 * heads) == 0 && d / (2 * heads) >= 4,
-            "Head width must be even and at least four channels (two rotary bands)");
+            "Head width must be even and at least eight channels");
+    require(!prefixTiles || (d / heads) % 4 == 0, "2D LeRoPE needs a multiple of four channels per head");
     require(depth >= 3 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
@@ -343,7 +344,10 @@ class Gate : public torch::autograd::Function<Gate> {
 // Rotary angles [1 or b, n, bands] of the axial positions.
 static Tensor rotary_angles(Tensor delta, Tensor pos, int64_t dh) {
     auto j = torch::arange(dh / 2, pos.options().dtype(torch::kInt64));
-    auto freq = torch::exp(delta - j.to(torch::kFloat32) * (2 * std::log(10000.) / dh));
+    // The typed stream has two axes. Its y/x pair shares the even band's base.
+    // Four-column positions belong to the archived isolated encoder.
+    auto baseIndex = pos.size(-1) == 2 ? j - j.remainder(2) : j;
+    auto freq = torch::exp(delta - baseIndex.to(torch::kFloat32) * (2 * std::log(10000.) / dh));
     return pos.index_select(-1, j.remainder(pos.size(-1))).to(torch::kFloat32) * freq;
 }
 // The QKV projection of rows [b, n, d] as [b, n, 3, heads, dh] in the stored matrix order.
@@ -1355,10 +1359,16 @@ void check_attention() {
         const double z = std::log(1 + std::exp(1.)) * score / std::sqrt(score * score + 1e-5);
         TORCH_CHECK(std::abs(out[0][1][0].item<double>() - 1 / (1 + std::exp(-2 * z))) < 1e-6,
                     "Both attention RMS denominators must use 1e-5");
-        auto pos = torch::tensor({5, 8, 7, 7}, opt.dtype(torch::kLong)).reshape({1, 2, 2});
+        auto pos = torch::tensor({7, 7, 8, 7, 7, 8}, opt.dtype(torch::kLong)).reshape({1, 3, 2});
         auto angles = rotary_angles(torch::zeros({dh / 2}, opt), pos, dh);
-        auto expected = torch::tensor({5., .8, .05, .008, 7., .7, .07, .007}, opt).reshape_as(angles);
-        TORCH_CHECK(torch::allclose(angles, expected), "Local bands alternate y and x; global bands use the ordinal");
+        auto expected = torch::tensor({7., 7., .07, .07, 8., 7., .08, .07, 7., 8., .07, .08}, opt).reshape_as(angles);
+        TORCH_CHECK(torch::allclose(angles, expected), "Unit steps on y and x must use the same base frequencies");
+        auto delta = torch::tensor({0., std::log(2.), std::log(3.), 0.}, opt).requires_grad_(true);
+        auto learned = rotary_angles(delta, pos, dh);
+        TORCH_CHECK(torch::allclose(learned, expected * torch::tensor({1., 2., 3., 1.}, opt)),
+                    "Paired base frequencies must retain independent learned offsets");
+        TORCH_CHECK(torch::allclose(torch::autograd::grad({learned.sum()}, {delta})[0], learned.sum({0, 1})),
+                    "Each log-frequency gradient must use its own angles");
     }
     for (auto [b, n, d, heads, inner] : {std::tuple{3, 65, 16, 2, 32}, {2, 260, 32, 2, 64}, {2, 260, 16, 2, 32}, {2, 398, 32, 2, 64}, {2, 700, 16, 2, 32},
                                          {2, 90, 48, 3, 96}, {1, 7, 64, 1, 128}, {2, 33, 32, 1, 32}}) {

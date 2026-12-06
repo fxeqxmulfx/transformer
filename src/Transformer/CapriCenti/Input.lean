@@ -53,7 +53,7 @@ theorem bandPosition_ordinal (d : AxialExtent axes) (p : ND.Index d) (j : Band s
 /-- Tied token logits at a raster row, using the original checkpoint weights. -/
 noncomputable def forward (loops : ℕ+) (w : Weights s) (input : ND.Input s axes)
     (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  let h := ringStack loops (CapriMilli.V1.blockAtWith rowEps rowEps (bandPosition input.extent) w)
+  let h := ringStack loops (CapriMilli.V1.blockAtWith (baseFrequency s) rowEps rowEps (bandPosition input.extent) w)
     (fun i => CapriMilli.V1.embeddingRow w (input.tokens i))
   fun q => dot realOps (h t) (CapriMilli.V1.embeddingRow w q)
 
@@ -106,7 +106,7 @@ theorem forward_agree (loops : ℕ+) (w : Weights s) (d : AxialExtent axes)
     forward loops w (⟨d, x⟩ : ND.Input s axes) t =
       forward loops w (⟨d, y⟩ : ND.Input s axes) t := by
   let positions : Set (Fin (gridVolume d : ℕ)) := {i | i ≤ t}
-  let step := CapriMilli.V1.blockAtWith rowEps rowEps (bandPosition d) w
+  let step := CapriMilli.V1.blockAtWith (baseFrequency s) rowEps rowEps (bandPosition d) w
   have blockAgree (l : Layer s) (a b : Fin (gridVolume d : ℕ) → Row s ℝ)
       (agree : Set.EqOn a b positions) : Set.EqOn (step l a) (step l b) positions := by
     intro j hj

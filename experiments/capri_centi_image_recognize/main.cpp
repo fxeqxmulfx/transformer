@@ -378,9 +378,9 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    // Prefix family 500 uses anchored 2D positions and one RMS epsilon. The previous family was 100.
+    // Family 900 pairs the base frequencies of the anchored 2D stream.
     // Adding 200 identifies multi-turn rings independently of the stream family.
-    return {task + (c.prefixTiles ? 500 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    return {task + (c.prefixTiles ? 900 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -427,9 +427,28 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
         throw;
     }
 }
+// Upgrade the in-memory identity before the usual full configuration check.
+static bool upgrade_rotary_tag(Tensor config) {
+    const auto tag = config[0].item<int64_t>();
+    if (tag / 100 != 5 && tag / 100 != 7)
+        return false;
+    config[0].fill_(tag + 400);
+    return true;
+}
+static void load_model(InputArchive &archive, EditModel &model, bool oldRotary) {
+    InputArchive weights;
+    archive.read("model", weights);
+    model.load(weights);
+    if (oldRotary) {
+        // Preserve the old effective frequencies. The delta group has zero weight decay,
+        // and a constant translation in log space preserves its gradients and Adam moments.
+        torch::NoGradGuard guard;
+        model.delta.slice(0, 1, model.delta.numel(), 2).sub_(std::log(10000.) / model.delta.numel());
+    }
+}
 static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor identity,
                  const std::vector<int64_t> &vocabulary) {
-    InputArchive ar, weights;
+    InputArchive ar;
     ar.load_from(path.string());
     Tensor cfg, alphabet, k;
     ar.read("config", cfg);
@@ -441,6 +460,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     require(tag / 100 != 1 && tag / 100 != 3, "This checkpoint uses four-axis contextual tiles (revision aa377fce5)");
     require(cfg[5].item<int64_t>() == 1 || tag >= 200,
             "This checkpoint uses the historical additive replay");
+    const bool oldRotary = upgrade_rotary_tag(cfg);
     require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
@@ -459,8 +479,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
         require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
                 "Invalid checkpoint peak LR");
     }
-    ar.read("model", weights);
-    model.load(weights);
+    load_model(ar, model, oldRotary);
     adam.k = k.item<int64_t>();
     Tensor epochSize;
     if (ar.try_read("epoch_size", epochSize))

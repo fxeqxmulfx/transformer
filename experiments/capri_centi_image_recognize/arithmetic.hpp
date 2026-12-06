@@ -776,18 +776,19 @@ static void check_prefix_division(bool textFirst, bool operands) {
 
 static int predict_arithmetic(const Options &o, Tensor layout, const std::vector<int64_t> &vocabulary) {
     torch::NoGradGuard guard;
-    InputArchive ar, weights;
+    InputArchive ar;
     ar.load_from(o.checkpoint.string());
     Tensor config, chars;
     ar.read("config", config);
     ar.read("alphabet", chars);
-    require(config.dim() == 1 && config.size(0) >= layout.numel() &&
-                config.cpu().narrow(0, 0, layout.numel()).equal(layout) &&
+    require(config.dim() == 1 && config.size(0) >= layout.numel(), "Invalid checkpoint configuration");
+    config = config.cpu();
+    const bool oldRotary = upgrade_rotary_tag(config);
+    require(config.narrow(0, 0, layout.numel()).equal(layout) &&
                 chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint image-caption protocol, geometry or alphabet mismatch");
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
-    ar.read("model", weights);
-    model.load(weights);
+    load_model(ar, model, oldRotary);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");

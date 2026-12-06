@@ -1,4 +1,5 @@
 # One example. FFN_DIM = HEAD_COUNT * HEAD_DIM is the model width.
+# HEAD_DIM is divisible by 4, with HEAD_DIM/4 rotary bands per axis.
 # A persistent row at index i has one ordinal; use (i,i) in the two-column position table.
 # For a local byte, pos[t] = (N+y,N+x), with N fixed at tile entry. R, G and B share a position; row order is causal.
 # RMSNorm(X, eps) = X / sqrt(mean(X², last dimension, keep dimension) + eps).
@@ -14,7 +15,8 @@ BLOCK(X[T, FFN_DIM], pos[T, 2], layer):
         r = sqrt((sum(q²) + sum(k²)) / (2*HEAD_DIM) + 1e-5)
         Q[t,h], K[t,h] = q/r, k/r
         for j from 0 through HEAD_DIM/2 - 1:
-            angle = pos[t,j mod 2] * 10000^(-2*j/HEAD_DIM) * exp(delta[j])
+            k = floor(j/2)                            # band index within its axis
+            angle = pos[t,j mod 2] * 10000^(-4*k/HEAD_DIM) * exp(delta[j])
             rotate coordinates (j, j+HEAD_DIM/2) of Q[t,h] and K[t,h] by angle
     for each row t and head h:
         scores = K[:t+1,h] @ Q[t,h]                    # [t+1]
