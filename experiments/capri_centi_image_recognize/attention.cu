@@ -110,12 +110,13 @@ template <int D> __device__ void load_row(float (&r)[D], const float *src) {
     for (int e = 0; e < D; ++e)
         r[e] = src[e];
 }
+// Four independent partial sums shorten the dependent FMA chain.
 template <int D> __device__ float dot(const float (&r)[D], const float *src) {
-    float acc = 0;
+    float acc[4] = {};
 #pragma unroll
     for (int e = 0; e < D; ++e)
-        acc = fmaf(r[e], src[e], acc);
-    return acc;
+        acc[e % 4] = fmaf(r[e], src[e], acc[e % 4]);
+    return (acc[0] + acc[1]) + (acc[2] + acc[3]);
 }
 template <int P> struct Row {
     float raw[P], p[P];
