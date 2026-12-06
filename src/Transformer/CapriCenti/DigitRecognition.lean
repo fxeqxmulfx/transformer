@@ -1,7 +1,7 @@
 module
 
 public import Transformer.CapriCenti.ImageEdit.Format
-public import Transformer.CapriCenti.Stream
+public import Transformer.CapriCenti.Raster
 
 /-!
 # Capri-Centi on a single handwritten digit
@@ -38,44 +38,39 @@ def tables (w : Weights shape) : Stream.Tables shape 10 5 where
   text d := embedRow w (digitToken d)
   control i := embedRow w ⟨264 + i.val, by have := i.isLt; change _ < 279; omega⟩
 
-/-- Read the 8 × 8 pixels of tile number k in raster order, using native local
-and global rotary coordinates. Every SD19 tile is full. -/
-def digitTile (im : Image) (k : Fin 256) : Stream.Tile :=
-  let cell (j : Fin 64) : Stream.Cell :=
-    let y : Fin 128 := ⟨k.val / 16 * 8 + j.val / 8, by have := k.isLt; have := j.isLt; omega⟩
-    let x : Fin 128 := ⟨k.val % 16 * 8 + j.val % 8, by omega⟩
-    (#v[(j.val / 8 : ℕ), (j.val % 8 : ℕ)], im y x)
-  ⟨cell 0, List.ofFn fun j : Fin 63 => cell j.succ⟩
+/-- The SD19 raster uses one channel and nominal 8-by-8 windows. -/
+def digitTiles (im : Image) (cfg : Raster.Settings) :=
+  (Raster.plan 128 128 1 8 8 cfg).map (Raster.teacherTile fun p => im p.1 p.2.1)
 
-noncomputable def readImage (w : Weights shape) (im : Image) (loops : ℕ+ := 1) :
+noncomputable def readImage (w : Weights shape) (im : Image) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) :
     Stream.Context shape × List ℝ :=
   let initial : Stream.Context shape := ⟨[], (Stream.globalPoint 0, embeddingRow w 266)⟩
-  Stream.run loops w (tables w) initial (List.ofFn fun k : Fin 256 => .tile (digitTile im k))
+  Stream.run loops w (tables w) initial ((digitTiles im cfg).map .tile)
 
 /-- Source byte losses and the five-way image closure. The fixed digit task
 supplies TEXT as its next input. That row predicts the single digit. -/
-noncomputable def hidden (w : Weights shape) (im : Image) (loops : ℕ+ := 1) : Row shape ℝ :=
-  let image := (readImage w im loops).1
+noncomputable def hidden (w : Weights shape) (im : Image) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : Row shape ℝ :=
+  let image := (readImage w im loops cfg).1
   let closed := Stream.pushGlobal image (embeddingRow w 267)
   Stream.hidden loops w (Stream.pushGlobal closed (embeddingRow w 264))
 
 /-- SD19 native digit readout. Each digit competes through its tied row against the raw TEXT state. -/
-noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) : ℝ :=
-  tiedLogit w (hidden w im loops) (digitToken d)
+noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
+  tiedLogit w (hidden w im loops cfg) (digitToken d)
 
-noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (loops : ℕ+ := 1) : ℝ :=
-  crossEntropy (fun d => logits w im d loops) label
+noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
+  crossEntropy (fun d => logits w im d loops cfg) label
 
 /-- Native digit objective: mean source byte CE plus one closure CE and one digit CE. -/
-noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) : ℝ :=
-  let (g, bytes) := readImage w im loops
+noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
+  let (g, bytes) := readImage w im loops cfg
   let close := Stream.globalTokenStep loops w (tables w).control g 3
-  bytes.sum / 16384 + close.2 + loss w im d loops
+  bytes.sum / 16384 + close.2 + loss w im d loops cfg
 
 /-- Capri-Centi WIP, SD19 readout. All ten digit logits vanish at the zero
 checkpoint, giving the uniform cross-entropy for every image and label. -/
-theorem loss_zero (im : Image) (label : Fin 10) (loops : ℕ+ := 1) : loss 0 im label loops = Real.log 10 := by
-  have hz (d : Fin 10) : logits 0 im d loops = 0 := by
+theorem loss_zero (im : Image) (label : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : loss 0 im label loops cfg = Real.log 10 := by
+  have hz (d : Fin 10) : logits 0 im d loops cfg = 0 := by
     simp [logits, tiedLogit, dot, realOps, embeddingRow, embedRow, Landscape.Neural.rmsNorm]
   simp [loss, crossEntropy, hz]
 

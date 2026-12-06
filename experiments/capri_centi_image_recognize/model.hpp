@@ -19,6 +19,8 @@ Precision parse_precision(const std::string &name);
 const char *precision_name(Precision p);
 struct Config {
     int64_t d = 512, heads = 8, depth = 16, inner = 2048, tile = 8;
+    int tileOverlap = -1, tileRows = 0, tileCols = 0; // Auto overlap and grid counts by default.
+    int overlap() const { return tileOverlap < 0 ? int(prefixTiles && tile > 1) : tileOverlap; }
     int64_t middleLoops = 1; // Number of complete traversals of the interior blocks.
     Precision precision = Precision::Mixed;
     // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
@@ -43,10 +45,12 @@ Tensor rms(Tensor x);
 Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
-    Tensor indices, valid, local, tileXY, source_points, target_points;
-    std::vector<Tensor> realSlots; // Ordered non-padding slot indices per tile, on device.
+    Tensor indices, valid, targets, local, tileXY, source_points, target_points;
+    std::vector<Tensor> knownSlots, newSlots; // Raster order within each group.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
-    Geometry(int width, int height, int side, torch::Device device, int channels = 3);
+    Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0, int rows = 0, int cols = 0);
+    Geometry(int width, int height, const Config &cfg, torch::Device device, int channels = 3)
+        : Geometry(width, height, cfg.tile, device, channels, cfg.overlap(), cfg.tileRows, cfg.tileCols) {}
     Tensor tiles(Tensor image) const;
     Tensor join(Tensor ids) const;
 };
@@ -113,7 +117,7 @@ struct EditModel : torch::nn::Module {
     Tensor close_image_loss(const RegionContext &ctx);
     Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile,
                      bool predictors = true);
-    Tensor sample_tile(RegionContext &ctx, const Geometry &g, int tile,
+    Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);

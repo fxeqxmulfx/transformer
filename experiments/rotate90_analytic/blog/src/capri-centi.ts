@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
+import raster from "../../../../src/Transformer/CapriCenti/Raster.lean?url&no-inline";
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
@@ -26,13 +27,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T21:35:31Z",
+  updatedAt: "2026-12-06T22:19:41Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile reads the global prefix and copies the shared edge from its neighbours before predicting its new pixels. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -46,11 +47,20 @@ export const capriCenti: Article = {
         "Take a two-byte tile after a question. The last question or image-marker row predicts the first byte. With that byte in view, the model predicts the second. The row at the second byte has now seen both. Normalize it and keep it beside the question. What does the next tile see? The whole question and that new row.",
         "Suppose the prefix has 100 rows. Every band of row 99 uses position 99. The first pixel of the tile uses (100, 100), one step farther on both axes. What does its right neighbor see? Its position is (100, 101). Even frequency bands still read 100, and odd bands read 101. Red, green and blue share that position and occupy successive causal rows. The completed tile takes global index 100. If another tile follows, it starts at (101, 101).",
         "How far does one pixel turn a head with eight channels? At initialization a step to the right turns the two x bands by 1 and 0.01 radians. A step down turns the two y bands by exactly those angles. Each band has its own learned multiplier, so the two axes can acquire different frequencies during training.",
-        "A 128 × 128 digit contributes 256 such rows. IMAGE, the tiles, END_IMAGE and TEXT make 259 global positions before the digit. In a drawing, sampling replaces the known bytes one by one; the image-closing control is scored after the last tile. The listing also preserves the exact earlier model used for the measured HSF 4 trace.",
+        "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. In a drawing, the model samples each new byte once and the image-closing control is scored after the last tile. The listing also preserves the exact earlier model used for the measured HSF 4 trace.",
       ],
       centiFigure: "architecture",
       pseudocode,
       sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream and tile replay in Lean", href: stream }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+    },
+    {
+      title: "What does the next tile know about the seam?",
+      paragraphs: [
+        "Draw a diagonal across a 15 × 15 image with two windows in each direction. Look at the lower-right 8 × 8 window. Its top row and left column already exist on the canvas. How many pixels can it still choose? The two edges share their corner, so 15 pixels are fixed and the other 49 form a 7 × 7 square.",
+        "The decoder reads all 15 fixed pixels first, in raster order, then draws the 49 new ones. For RGB that means 45 given bytes followed by 147 predictions. During training the same 45 boundary bytes come from the provided image. During generation they come from the picture drawn so far. Each physical byte contributes one loss, in the first tile that owns it.",
+        "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The lower-right window now has an 8 × 8 square of new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
+      ],
+      sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
     },
     {
       title: "Follow a handwritten seven through the historical classifier",
@@ -83,7 +93,7 @@ export const capriCenti: Article = {
       centiFigure: "mixed-reply",
       closingParagraphs: [
         "Look at the three panels. The outer two are original 128 × 128 scans from NIST HSF 4. The middle one shows the plus sign from the experiment’s stroke generator with seed 17. We ran the 30-epoch, width-64 classifier separately on the left and right scans. Its recorded predictions were 7 and 8. The browser then adds the readings and draws the expected remainder with a bitmap font.",
-        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 384 × 128 picture of the numeral 5, matching the three input panels laid side by side. At 8 × 8 pixels per tile, both pictures contain 48 × 16 = 768 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
+        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 384 × 128 picture of the numeral 5, matching the three input panels laid side by side. The illustrated disjoint 8 × 8 layout gives each picture 48 × 16 = 768 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
         "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
         "The animation reads text → image → text. The historical native pilot put its one source image before the instruction and produced one image. The current typed stream can put text on either side of a picture, on input or output. Each tile reads the prefix accumulated up to that tile. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
@@ -188,7 +198,7 @@ export const capriCenti: Article = {
           ["Stack depth", "L = 16 stored blocks. With P turns, blocks 0 and 15 run once and blocks 1 through 14 run P times: 2 + 14P evaluations."],
           ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. The attention and feed-forward residuals each use γ = 1/√(2L) ≈ 0.176777."],
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Within a tile, bands 2k and 2k+1 use y and x respectively and share base frequency 10,000^(−4k/HEAD_DIM). SSMax uses a learned scalar per stored layer and head."],
-          ["Rank and geometry", "The core accepts positive ND extents. The typed RGB stream uses the ordinal for every global entry and (N + y, N + x) for bytes of a tile opened after N entries. An 8 × 8 RGB tile holds 192 successive bytes. The historical editor used (frame, y, x, channel). One positive height and width apply to every image throughout training and generation with a checkpoint."],
+          ["Rank and geometry", "The core accepts positive ND extents. The typed RGB stream uses the ordinal for every global entry and (N + y, N + x) for bytes of a tile opened after N entries. An 8 × 8 RGB window contains 192 bytes including its fixed border. The historical editor used (frame, y, x, channel). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
           ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
           ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],

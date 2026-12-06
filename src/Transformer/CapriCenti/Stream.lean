@@ -120,19 +120,26 @@ noncomputable def tileByteStep (loops : ℕ+) (w : Weights s) (bytes : Fin 256 �
     (origin : ℕ) (localCtx : Context s) (cell : Cell) : Context s × ℝ :=
   tokenStep loops w bytes localCtx (tilePoint origin cell.1) cell.2
 
+/-- One typed stream, overlapping tiles. Append all known border bytes at the original
+tile origin before predicting the interior. These rows carry no local loss. -/
+noncomputable def conditionBorder (bytes : Fin 256 → Row s ℝ) (g : Context s) (known : List Cell) :=
+  known.foldl (fun ctx c => push ctx (tilePoint (g.past.length + 1) c.1, rmsNorm rowEps (bytes c.2))) g
+
 /-- At the same anchored positions, replaying the emitted bytes reproduces the full
 local context (including its final byte) and every byte's cross-entropy. -/
 theorem anchored_replay (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (choose : Context s → AxialPoint 2 → Fin 256) (g : Context s) (offsets : List (AxialPoint 2)) :
+    (choose : Context s → AxialPoint 2 → Fin 256) (g : Context s) (known : List Cell) (offsets : List (AxialPoint 2)) :
     let step := tileByteStep loops w bytes (g.past.length + 1)
-    let emitted := generateCells step choose g offsets
-    readCells step g emitted.1 = emitted.2 :=
-  generated_replay _ choose g offsets
+    let localCtx := conditionBorder bytes g known
+    let emitted := generateCells step choose localCtx offsets
+    readCells step localCtx emitted.1 = emitted.2 :=
+  generated_replay _ choose _ offsets
 
 /-- A tile is nonempty. The final byte has already been scored when its row is read back. -/
 structure Tile where
   first : Cell
   rest : List Cell
+  known : List Cell
 
 inductive Event (chars controls : ℕ) where
   | text (id : Fin chars)
@@ -155,7 +162,7 @@ noncomputable def advance (loops : ℕ+) (w : Weights s) (v : Tables s chars con
     (next, [loss])
   | .tile t =>
     let step := tileByteStep loops w v.bytes (g.past.length + 1)
-    let (last, losses) := readCells step g (t.first :: t.rest)
+    let (last, losses) := readCells step (conditionBorder v.bytes g t.known) (t.first :: t.rest)
     (pushGlobal g (rmsNorm rowEps (hidden loops w last)), losses)
 
 /-- Typed stream, global indexing. Text, controls, payloads and completed tiles

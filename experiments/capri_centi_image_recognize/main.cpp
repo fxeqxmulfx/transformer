@@ -228,6 +228,12 @@ static Options parse(int argc, char **argv) {
             o.cfg.inner = number(s);
         else if (key == "--tile")
             o.cfg.tile = number(s, 128);
+        else if (key == "--tile-overlap")
+            o.cfg.tileOverlap = s == "0" ? 0 : number(s, 127);
+        else if (key == "--tile-rows")
+            o.cfg.tileRows = number(s);
+        else if (key == "--tile-cols")
+            o.cfg.tileCols = number(s);
         else if (key == "--precision")
             o.cfg.precision = parse_precision(s);
         else if (key == "--summary-norm") {
@@ -270,7 +276,7 @@ static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor tex
     Tensor auxiliary;
     auto scores = m.pixel_logits(picture(ex.source, g), y, text, g, nullptr, &auxiliary).reshape({-1, 256});
     auto output = torch::nn::functional::cross_entropy(
-        scores, g.tiles(y).flatten(), torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
+        scores, g.tiles(y).masked_fill(~g.targets, Pad).flatten(), torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
     return auxiliary.defined() ? output + auxiliary.mean() : output;
 }
 struct AdamWProfile {
@@ -380,7 +386,8 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
     // The first field versions the stream semantics even when every weight shape matches.
     // Family 900 pairs the base frequencies of the anchored 2D stream.
     // Adding 200 identifies multi-turn rings independently of the stream family.
-    return {task + (c.prefixTiles ? 900 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
+    std::vector<int64_t> fields{task + (customGrid ? 1300 : c.prefixTiles ? 900 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -390,6 +397,9 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
             int64_t(c.precision),
             width,
             height};
+    if (customGrid)
+        fields.insert(fields.end(), {c.overlap(), c.tileRows, c.tileCols});
+    return fields;
 }
 static Tensor identity(const Options &o, int width, int height, int task) {
     auto fields = model_shape(o.cfg, width, height, task);
@@ -658,7 +668,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     Alphabet alphabet(U"0123456789");
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
-    Geometry g(digitSide, digitSide, o.cfg.tile, torch::kCUDA, 1);
+    Geometry g(digitSide, digitSide, o.cfg, torch::kCUDA, 1);
     auto config = identity(o, g.w, g.h, o.epochs ? 3 : 2);
     prepare_checkpoint(o, training, model, adam, config, alphabet.ordered);
     if (predicting) {
@@ -843,7 +853,7 @@ int main(int argc, char **argv) try {
     Alphabet alphabet(train);
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
-    Geometry g(train.width, train.height, o.cfg.tile, torch::kCUDA);
+    Geometry g(train.width, train.height, o.cfg, torch::kCUDA);
     auto config = identity(o, train.width, train.height, 1);
     prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count

@@ -34,30 +34,36 @@ STACK(entries):
             X = BLOCK(X, pos, layer)                  # [T, FFN_DIM], same weights on each visit
     return BLOCK(X, pos, BLOCK_COUNT-1)               # [T, FFN_DIM]
 
-GENERATE_TILE(G, bytes[K], local_position[K,2]):
+BORDER_PREFIX(G, image, tile):
     N = length(G)
-    local = G ++ zip(RMSNorm(E_byte[bytes]), [(N+y,N+x) for (y,x) in local_position])
-    H = STACK(local)                                  # [N+K, FFN_DIM]
-    logits = H[N-1:N+K-1] @ RMSNorm(E_byte).T          # [K, 256]
-    return CE_per_row(logits, bytes), H[N+K-1]         # [K], [FFN_DIM]
+    return G ++ [(RMSNorm(E_byte[image[s.address]]), (N+s.y,N+s.x)) for s in tile.known]
 
-GENERATE_TILE_STEPWISE(G, local_position[K,2], choose):
-    N = length(G)
-    local = copy(G)
-    for j in 0..K-1:
-        logits = STACK(local)[-1] @ RMSNorm(E_byte).T  # [256]
-        byte[j] = choose(logits)
-        loss[j] = logsumexp(logits) - logits[byte[j]]
-        y,x = local_position[j]
-        local.append((RMSNorm(E_byte[byte[j]]), (N+y,N+x)))
-    return byte, loss, STACK(local)[-1]                # includes the last emitted byte
+GENERATE_TILE(G, image, tile):
+    B = BORDER_PREFIX(G, image, tile)
+    bytes = image[tile.fresh.addresses]
+    H = STACK(B ++ embed_at(bytes, tile.fresh.local_positions + length(G)))
+    logits = H[length(B)-1:-1] @ RMSNorm(E_byte).T
+    return CE_per_row(logits, bytes), H[-1]
 
-# Model configuration, shared by training examples, prompts and generated replies.
-# IMAGE_HEIGHT and IMAGE_WIDTH are positive constants. Each slot carries its
-# in-tile position and its address in image[IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS].
-raster = tile_grid(IMAGE_HEIGHT, IMAGE_WIDTH, TILE_HEIGHT, TILE_WIDTH, CHANNELS)
-# len(raster) = ceil(IMAGE_HEIGHT/TILE_HEIGHT) * ceil(IMAGE_WIDTH/TILE_WIDTH)
-# Edge slots outside the raster are omitted.
+GENERATE_TILE_STEPWISE(G, image, tile, choose):
+    B = BORDER_PREFIX(G, image, tile)
+    losses = []
+    for s in tile.fresh:
+        logits = STACK(B)[-1] @ RMSNorm(E_byte).T
+        id = choose(logits)
+        image[s.address] = id
+        losses.append(logsumexp(logits) - logits[id])
+        B.append((RMSNorm(E_byte[id]), (length(G)+s.y,length(G)+s.x)))
+    return losses, STACK(B)[-1]
+
+# Use the same schedule for every source and generated image.
+# A balanced grid of n windows along L pixels with overlap o starts window i
+# at floor(i*(L-o)/n). It stops at start(i+1)+o, or L for the last window.
+# In the default grid, n is the least count fitting the maximum window size.
+# Automatic disjoint tiling retains fixed strides and clips the last window.
+raster = tile_grid(IMAGE_HEIGHT, IMAGE_WIDTH, TILE_ROWS, TILE_COLS, TILE_OVERLAP)
+# In each window, top and left overlaps are known; their corner occurs once.
+# Both known and fresh lists use raster order, channels fastest.
 
 STREAM(G, events):
     for event in events:
@@ -66,10 +72,9 @@ STREAM(G, events):
                 require shape(event.image) == [IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS]
             for tile in raster:                       # same plan for every image
                 if bytes are supplied:
-                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.image[tile.addresses], tile.local_positions)
+                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.image, tile)
                 else:
-                    bytes, loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(G, tile.local_positions, choose)
-                    write bytes at tile.addresses in the output image
+                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(G, output_image, tile, choose)
                 record loss
                 N = length(G)
                 G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (N,N)))
@@ -87,7 +92,7 @@ STREAM(G, events):
 # A second tile immediately reads the updated G. END_IMAGE is a separate
 # control event following the last tile. Text can precede or follow any image.
 # For SD19 the host seeds IMAGE and supplies TEXT after the learned image closure.
-# 1 + 256 tiles + 1 + 1 = 259 global rows before the digit. The objective is
+# 1 + 361 tiles + 1 + 1 = 364 global rows before the digit. The objective is
 # mean CE over the 16,384 bytes + one image-closure CE + one digit CE.
 
 # Historical isolated SUMMARY checkpoint and measured training run follow.

@@ -48,7 +48,7 @@ struct ArithmeticTask {
     Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
         namespace F = torch::nn::functional;
         const int64_t b = dst.size(0);
-        auto bytes = batch_tiles(dst, g).view({b, -1});
+        auto bytes = batch_tiles(dst, g).masked_fill(~g.targets, Pad).view({b, -1});
         auto opts = F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone);
         const int64_t numbers = out.numbers.size(1);
         auto text = F::cross_entropy(out.numbers.select(1, numbers - 1), answers.select(1, 2), opts);
@@ -488,7 +488,7 @@ static Tensor reply_image(const DecodedReply &r, const Geometry &g) {
     if (!r.imageClosed || int64_t(r.bytes.size()) != g.w * g.h * 3)
         return {};
     auto tiles = torch::full_like(g.indices, Pad);
-    tiles.masked_scatter_(g.valid, torch::tensor(r.bytes, g.indices.options()));
+    tiles.masked_scatter_(g.targets, torch::tensor(r.bytes, g.indices.options()));
     return g.join(tiles);
 }
 struct HeldOutScore {
@@ -579,9 +579,9 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
         content.copy_(saved);
     }
     auto teacher = model.reply_logits(src, dst, answer, g);
-    auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.valid.flatten()});
-    auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.valid.flatten()});
-    auto gold = batch_tiles(dst, g).masked_select(g.valid);
+    auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.targets.flatten()});
+    auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.targets.flatten()});
+    auto gold = batch_tiles(dst, g).masked_select(g.targets);
     // Decisions in stream order: H regional, n raster, T regional. The text's CONTENT decisions are
     // the regional decisions order.numbers() of head then tail.
     int64_t position = -1, n = gold.numel();
@@ -723,15 +723,15 @@ static void check_prefix_division(bool textFirst, bool operands) {
     c.precision = Precision::Fp32;
     c.textFirst = textFirst;
     c.operands = operands;
-    Geometry g(3, 1, c.tile, torch::kCUDA);
+    Geometry g(3, 1, c, torch::kCUDA);
     EditModel model(c, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
     auto opt = g.indices.options();
     auto src = torch::arange(9, opt).reshape({1, 1, 3, 3});
     auto dst = 8 - src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
     auto gold = model.reply_logits(src, dst, answers, g);
-    auto bytes = batch_tiles(dst, g).masked_select(g.valid);
-    auto scores = gold.pixels.reshape({-1, 256}).index({g.valid.flatten()});
+    auto bytes = batch_tiles(dst, g).masked_select(g.targets);
+    auto scores = gold.pixels.reshape({-1, 256}).index({g.targets.flatten()});
     auto controls = torch::cat({gold.headTypes, gold.tailTypes}, 1).squeeze(0);
     auto kinds = torch::cat({task.headControls, task.tailControls}).cpu();
     int64_t control = 0, byte = 0, number = 0;
@@ -789,7 +789,7 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
             "Checkpoint image-caption protocol, geometry or alphabet mismatch");
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     load_model(ar, model, oldRotary);
-    Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
+    Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");
     std::string bytes(std::istreambuf_iterator<char>{in}, {});
@@ -916,7 +916,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         writer.emplace(o.checkpoint);
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     Adam adam(model);
-    Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
+    Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     std::vector<int64_t> dataConfig{o.epochs, o.batch, o.seed, int64_t(corpus.size),
                                     static_cast<int64_t>(corpus.fingerprint), Modulus, o.splitSeed, o.renderSeed};
     auto config = torch::cat({layout, torch::tensor(dataConfig, torch::kLong)});

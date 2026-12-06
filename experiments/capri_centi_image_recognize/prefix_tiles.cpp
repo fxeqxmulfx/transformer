@@ -37,28 +37,34 @@ static Tensor tile_points(const RegionContext &global, const Geometry &g, Tensor
 // byte's own hidden row becomes the one persistent entry for the completed tile.
 Tensor EditModel::read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile,
                             bool predictors) {
-    auto slots = g.realSlots[tile];
+    const auto &fresh = g.newSlots[tile];
+    auto slots = torch::cat({g.knownSlots[tile], fresh});
     auto values = ids.index_select(1, slots);
     auto local = embedding(values);
     auto rows = torch::cat({ctx.first, local}, 1);
     auto points = torch::cat({ctx.second, tile_points(ctx, g, slots)});
     auto hidden =
         predictors ? stack(rows, points.unsqueeze(0)) : stack_last(rows, points.unsqueeze(0)).unsqueeze(1);
-    auto start = ctx.first.size(1) - 1;
+    auto start = ctx.first.size(1) + g.knownSlots[tile].numel() - 1;
     ctx.first = torch::cat({ctx.first, rms(hidden.slice(1, -1))}, 1);
     ctx.second = torch::cat({ctx.second, global_points(ctx.second.size(0), 1, slots.options())});
     if (!predictors)
         return {};
-    auto scoresFrom = hidden.narrow(1, start, slots.numel());
-    if (slots.numel() == g.slots)
+    auto scoresFrom = hidden.narrow(1, start, fresh.numel());
+    if (fresh.numel() == g.slots)
         return scoresFrom;
-    return torch::zeros({ids.size(0), g.slots, cfg.d}, hidden.options()).index_copy(1, slots, scoresFrom);
+    return torch::zeros({ids.size(0), g.slots, cfg.d}, hidden.options()).index_copy(1, fresh, scoresFrom);
 }
 
-Tensor EditModel::sample_tile(RegionContext &ctx, const Geometry &g, int tile,
+Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, int tile,
                               const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss) {
     auto rows = ctx.first, points = ctx.second;
-    auto slots = g.realSlots[tile];
+    const auto &known = g.knownSlots[tile], &slots = g.newSlots[tile];
+    if (known.numel()) {
+        auto border = canvas.index_select(1, g.indices[tile].index_select(0, known));
+        rows = torch::cat({rows, embedding(border)}, 1);
+        points = torch::cat({points, tile_points(ctx, g, known)});
+    }
     auto local = tile_points(ctx, g, slots);
     const auto byteRows = image_rows().t();
     std::vector<Tensor> bytes, losses;
@@ -77,7 +83,9 @@ Tensor EditModel::sample_tile(RegionContext &ctx, const Geometry &g, int tile,
     ctx.second = torch::cat({ctx.second, global_points(ctx.second.size(0), 1, slots.options())});
     if (byteLoss)
         *byteLoss = torch::cat(losses, 1);
-    return torch::full({rows.size(0), g.slots}, Pad, slots.options()).index_copy(1, slots, torch::cat(bytes, 1));
+    auto emitted = torch::cat(bytes, 1);
+    canvas.index_copy_(1, g.indices[tile].index_select(0, slots), emitted);
+    return emitted;
 }
 
 RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss) {
@@ -93,7 +101,7 @@ RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor 
         auto predictors = read_tile(ctx, ids, g, i, sourceLoss != nullptr);
         if (sourceLoss) {
             auto logits = linear(predictors, lookup, cfg.precision);
-            auto ce = F::cross_entropy(logits.transpose(1, 2), ids,
+            auto ce = F::cross_entropy(logits.transpose(1, 2), ids.masked_fill(~g.targets[i], Pad),
                                        F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone));
             total = total + ce.sum(1);
         }
@@ -184,9 +192,10 @@ Tensor EditModel::sample_prefix_reply(Tensor src, const Geometry &g,
                 imageOpen = true;
                 if (cfg.imageWeight == 0 || limit - used < g.h * g.w * g.channels)
                     break;
+                auto canvas = torch::empty({1, int64_t(g.h) * g.w * g.channels}, opt);
                 for (int i = 0; i < g.count; ++i) {
                     auto tile =
-                        sample_tile(ctx, g, i, select).index_select(1, g.realSlots[i]).flatten();
+                        sample_tile(ctx, canvas, g, i, select).flatten();
                     result[b].narrow(0, used, tile.numel()).copy_(tile);
                     used += tile.numel();
                 }
@@ -210,7 +219,7 @@ void check_prefix_tiles() {
     c.tile = 2;
     c.precision = Precision::Fp32;
     EditModel model(c, 10);
-    Geometry g(3, 1, c.tile, torch::kCUDA);
+    Geometry g(3, 3, c, torch::kCUDA);
     auto opt = g.indices.options();
     auto xy = torch::tensor({0,0, 0,0, 0,0, 0,1, 0,1, 0,1, 1,0, 1,0, 1,0, 1,1, 1,1, 1,1}, opt).view({12, 2});
     TORCH_CHECK(g.tileXY.equal(xy), "RGB channels must share tile-local (y,x)");
@@ -218,19 +227,25 @@ void check_prefix_tiles() {
     auto prefix = model.embedding(markers).unsqueeze(0);
     auto pos = global_points(0, markers.numel(), opt);
     RegionContext teacher{prefix, pos}, sampled = teacher;
-    auto tiles = g.tiles(torch::arange(9, opt).reshape({1, 3, 3}));
+    auto pixels = torch::arange(27, opt).reshape({3, 3, 3});
+    auto tiles = g.tiles(pixels);
+    TORCH_CHECK(g.count == 4 && g.knownSlots[3].numel() == 9 && g.targets.sum().item<int>() == 27,
+                "The last tile reuses three RGB pixels and owns one");
+    auto canvas = torch::full({1, 27}, -1, opt);
     for (int image = 0; image < 2; ++image) {
         for (int i = 0; i < g.count; ++i) {
             auto ids = tiles[i].unsqueeze(0);
-            auto values = ids.index_select(1, g.realSlots[i]);
+            auto values = ids.index_select(1, g.newSlots[i]);
             const int64_t n = teacher.first.size(1);
-            const auto expectedPoints = xy.index_select(0, g.realSlots[i]) + n;
+            auto order = torch::cat({g.knownSlots[i], g.newSlots[i]});
+            auto allValues = ids.index_select(1, order);
+            const auto expectedPoints = xy.index_select(0, order) + n;
             TORCH_CHECK(expectedPoints[0][0].item<int64_t>() == n && expectedPoints[0][1].item<int64_t>() == n,
                         "Tile origin must equal its global insertion index");
             auto raw =
-                model.stack(torch::cat({teacher.first, model.embedding(values)}, 1),
+                model.stack(torch::cat({teacher.first, model.embedding(allValues)}, 1),
                             torch::cat({teacher.second, expectedPoints}).unsqueeze(0));
-            auto hidden = model.read_tile(teacher, ids, g, i).index_select(1, g.realSlots[i]);
+            auto hidden = model.read_tile(teacher, ids, g, i).index_select(1, g.newSlots[i]);
             auto scores = linear(hidden, model.image_rows().t(), c.precision);
             auto loss = -scores.log_softmax(-1).gather(2, values.unsqueeze(-1)).squeeze(-1);
             int64_t j = 0;
@@ -239,8 +254,8 @@ void check_prefix_tiles() {
                 return values.narrow(1, j++, 1);
             };
             Tensor replayLoss;
-            auto emitted = model.sample_tile(sampled, g, i, replay, &replayLoss);
-            TORCH_CHECK(emitted.equal(ids) && torch::allclose(replayLoss, loss, 1e-4, 1e-4), "Prefix byte losses");
+            auto emitted = model.sample_tile(sampled, canvas, g, i, replay, &replayLoss);
+            TORCH_CHECK(emitted.equal(values) && torch::allclose(replayLoss, loss, 1e-4, 1e-4), "Prefix byte losses");
             auto last = raw.select(1, raw.size(1) - 1);
             auto normalized = last / (last.square().mean(-1, true) + 1e-5).sqrt();
             TORCH_CHECK(torch::allclose(teacher.first.select(1, teacher.first.size(1) - 1), normalized) &&
@@ -248,6 +263,7 @@ void check_prefix_tiles() {
                             sampled.second.equal(teacher.second) && teacher.second.equal(global_points(0, n + 1, opt)),
                         "Tile must persist one normalized final real row");
         }
+        TORCH_CHECK(canvas.equal(pixels.reshape({1, -1})), "Replay must fill every pixel once");
         auto suffix = torch::tensor({EndImage, Text, TextBase + 1, EndText, Image}, opt).unsqueeze(0);
         for (auto ctx : {&teacher, &sampled})
             model.append_tokens(*ctx, suffix);
@@ -262,12 +278,13 @@ void check_prefix_tiles() {
     torch::AutoGradMode enable(true);
     auto objective = [&](bool sequential) {
         RegionContext ctx{model.embedding(markers).unsqueeze(0), pos};
+        auto replayCanvas = torch::full_like(canvas, -1);
         for (int i = 0; i < g.count; ++i) {
             auto ids = tiles[i].unsqueeze(0);
             if (sequential) {
-                auto values = ids.index_select(1, g.realSlots[i]);
+                auto values = ids.index_select(1, g.newSlots[i]);
                 int j = 0;
-                model.sample_tile(ctx, g, i,
+                model.sample_tile(ctx, replayCanvas, g, i,
                                   [&](const Tensor &) { return values.narrow(1, j++, 1); });
             } else {
                 model.read_tile(ctx, ids, g, i);

@@ -14,32 +14,62 @@ void Config::validate() const {
     require(d > 0 && heads > 0 && d % (2 * heads) == 0 && d / (2 * heads) >= 4,
             "Head width must be even and at least eight channels");
     require(!prefixTiles || (d / heads) % 4 == 0, "2D LeRoPE needs a multiple of four channels per head");
+    require(overlap() >= 0 && (tileRows && tileCols || overlap() < tile),
+            "Overlap must be smaller than the automatic tile side");
+    require(prefixTiles || (!overlap() && !tileRows && !tileCols), "Historical SUMMARY uses its fixed disjoint grid");
     require(depth >= 3 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
-Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
-    : w(width), h(height), channels(channels), tile(side), nx((w + side - 1) / side),
-      ny((h + side - 1) / side), slots(side * side * channels), count(nx * ny) {
-    std::vector<int64_t> idx, local_coords, sp, tp;
-    for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x)
+// Fit adjacent windows to one image axis. A requested count fixes the grid;
+// otherwise side is the maximum window. Disjoint automatic tiling keeps its padded edge.
+struct AxisWindows {
+    int length, count, overlap, span;
+    bool fixed;
+    AxisWindows(int extent, int side, int border, int requested)
+        : length(extent), overlap(border), fixed(!requested && !border) {
+        require(extent > 0 && side > 0 && border >= 0, "Invalid tile extent");
+        require(requested || border < side, "Automatic tile stride must be positive");
+        count = requested ? requested : (extent <= side ? 1 : 1 + (extent - side + side - border - 1) / (side - border));
+        require(count == 1 || count <= extent - border, "Each tile must contribute a new pixel on this axis");
+        span = fixed ? side : count == 1 ? extent : border + (extent - border + count - 1) / count;
+    }
+    int start(int i) const {
+        return fixed ? i * span : int(int64_t(i) * (length - overlap) / count);
+    }
+    int stop(int i) const { return i + 1 == count ? length : start(i + 1) + overlap; }
+};
+Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap, int rows, int cols)
+    : w(width), h(height), channels(channels), tile(side) {
+    AxisWindows ys(h, side, overlap, rows), xs(w, side, overlap, cols);
+    nx = xs.count;
+    ny = ys.count;
+    count = nx * ny;
+    slots = ys.span * xs.span * channels;
+    std::vector<int64_t> idx, owned, local_coords, sp, tp;
+    for (int y = 0; y < ys.span; ++y)
+        for (int x = 0; x < xs.span; ++x)
             for (int c = 0; c < channels; ++c)
                 local_coords.insert(local_coords.end(), {0, y, x, c});
     for (int by = 0; by < ny; ++by)
         for (int bx = 0; bx < nx; ++bx) {
             sp.insert(sp.end(), {0, by, bx, 0});
             tp.insert(tp.end(), {1, by, bx, 0});
-            for (int y = by * side; y < (by + 1) * side; ++y)
-                for (int x = bx * side; x < (bx + 1) * side; ++x)
-                    for (int c = 0; c < channels; ++c)
-                        idx.push_back(y < h && x < w ? (y * w + x) * channels + c : -1);
+            std::vector<int64_t> known, fresh;
+            for (int dy = 0; dy < ys.span; ++dy)
+                for (int dx = 0; dx < xs.span; ++dx) {
+                    int y = ys.start(by) + dy, x = xs.start(bx) + dx;
+                    bool real = y < ys.stop(by) && x < xs.stop(bx);
+                    bool shared = (by && dy < overlap) || (bx && dx < overlap);
+                    for (int c = 0; c < channels; ++c) {
+                        idx.push_back(real ? (int64_t(y) * w + x) * channels + c : -1);
+                        owned.push_back(real && !shared);
+                        if (real)
+                            (shared ? known : fresh).push_back((dy * xs.span + dx) * channels + c);
+                    }
+                }
+            knownSlots.push_back(longs(known, dev));
+            newSlots.push_back(longs(fresh, dev));
         }
-    for (int i = 0; i < count; ++i) {
-        std::vector<int64_t> slotsHere;
-        for (int j = 0; j < slots; ++j)
-            if (idx[i * slots + j] >= 0)
-                slotsHere.push_back(j);
-        realSlots.push_back(longs(slotsHere, dev));
-    }
+    targets = longs(owned, dev).reshape({count, slots}).to(torch::kBool);
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);
     local = longs(local_coords, dev).reshape({slots, 4});
@@ -54,7 +84,7 @@ Tensor Geometry::tiles(Tensor im) const {
 }
 Tensor Geometry::join(Tensor data) const {
     auto out = torch::empty({h * w * channels}, data.options());
-    out.index_copy_(0, indices.masked_select(valid), data.masked_select(valid));
+    out.index_copy_(0, indices.masked_select(targets), data.masked_select(targets));
     return out.reshape({h, w, channels}).to(torch::kUInt8);
 }
 EditModel::EditModel(Config c, int64_t chars, Vocabulary vocabulary) : cfg(c) {
@@ -773,8 +803,9 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
     const auto lookup = image_rows().t();
     if (cfg.prefixTiles) {
         RegionContext prefix{ctx.unsqueeze(0), pos};
+        auto canvas = torch::empty({1, int64_t(g.h) * g.w * g.channels}, g.indices.options());
         for (int i = 0; i < g.count; ++i)
-            output.push_back(sample_tile(prefix, g, i, select));
+            sample_tile(prefix, canvas, g, i, select);
         auto token = select(boundary_logits(prefix)).flatten() + Text;
         if (closingToken)
             *closingToken = token;
@@ -782,7 +813,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
             append_tokens(prefix, token.view({1, 1}));
             *afterImage = {prefix.first.squeeze(0), prefix.second};
         }
-        return g.join(torch::cat(output));
+        return canvas.reshape({g.h, g.w, g.channels}).to(torch::kUInt8);
     }
     for (int i = 0; i < g.count; ++i) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);

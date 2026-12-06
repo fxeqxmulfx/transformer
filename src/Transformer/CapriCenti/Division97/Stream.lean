@@ -32,23 +32,23 @@ def numberEvents (numbers : List Residue) : List StreamEvent :=
   numbers.map (fun q => .payload 1 q) ++
   [.control 4]
 
-def imageEvents {g : Geometry} (drawing : Image g) : List StreamEvent :=
-  [.control 0] ++ (streamTiles g drawing).map .tile ++
+def imageEvents {g : Geometry} (drawing : Image g) (cfg : Raster.Settings := {}) : List StreamEvent :=
+  [.control 0] ++ (streamTiles g drawing cfg).map .tile ++
     [.control 2]
 
 /-- The task seeds IMAGE_BEGIN at offset zero. At input closure the next event
 is the first response delimiter. Both segment orders use identical tile events. -/
 def equationEvents {g : Geometry} (textFirst : Bool) (source drawing : Image g)
-    (numbers : List Residue) : List StreamEvent :=
-  (streamTiles g source).map .tile ++ [.control 2] ++
-    (if textFirst then numberEvents numbers ++ imageEvents drawing
-     else imageEvents drawing ++ numberEvents numbers)
+    (numbers : List Residue) (cfg : Raster.Settings := {}) : List StreamEvent :=
+  (streamTiles g source cfg).map .tile ++ [.control 2] ++
+    (if textFirst then numberEvents numbers ++ imageEvents drawing cfg
+     else imageEvents drawing cfg ++ numberEvents numbers)
 
 noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst : Bool)
-    (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) :=
+    (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) :=
   let initial : CapriCenti.Stream.Context profile :=
     ⟨[], (CapriCenti.Stream.globalPoint 0, embeddingRow raw (kindId 0))⟩
   CapriCenti.Stream.run loops (effective raw) (streamTables raw) initial
-    (equationEvents textFirst source drawing numbers)
+    (equationEvents textFirst source drawing numbers cfg)
 
 end Transformer.CapriCenti.Division97
