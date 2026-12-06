@@ -213,7 +213,7 @@ function render(force) {
     const tr = el('tr');
     const name = el('td', {}, r.name);
     if (r.running) name.append(el('span', { class: 'live' }, ' ●'));
-    tr.append(name, el('td', {}, r.reply.replace('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
+    tr.append(name, el('td', {}, r.reply.replaceAll('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
       el('td', {}, `${fmt(r.epoch, 1)} / ${r.epochs}`), el('td', {}, fmt(r.examples_per_s, 0)), el('td', {}, left),
       el('td', {}, (data.processes || []).filter((p) => p.run === r.name).map((p) => p.memory).join(' + ') || ''),
       el('td', {}, h ? `${h.correct}/${h.examples}` : '—'), el('td', {}, t ? `${t.correct}/${t.examples}` : '—'),
@@ -231,7 +231,7 @@ function render(force) {
   grid.replaceChildren();
   const cards = runs.map((r) => {
     const c = el('div', { class: 'card' });
-    c.append(el('h3', {}, r.name), el('p', { class: 'muted' }, `${r.reply.replace('_', '-')} · lr ${r.lr} · wd ${r.wd} · micro ${r.micro} · ${r.running ? 'running' : 'stopped'}`));
+    c.append(el('h3', {}, r.name), el('p', { class: 'muted' }, `${r.reply.replaceAll('_', '-')} · lr ${r.lr} · wd ${r.wd} · micro ${r.micro} · ${r.running ? 'running' : 'stopped'}`));
     grid.append(c);
     return [c, r];
   });

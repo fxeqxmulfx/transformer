@@ -814,21 +814,27 @@ static Tensor tail_points(int64_t first, int64_t n, torch::Device dev) {
     return torch::stack({torch::full_like(offset, 2), offset, torch::zeros_like(offset), torch::zeros_like(offset)},
                         1);
 }
-ReplyOrder::ReplyOrder(bool textFirst) {
+ReplyOrder::ReplyOrder(bool textFirst, bool operands) {
     using R = ReplyType;
+    std::vector<R> text{R::TextBegin};
+    text.insert(text.end(), reply_numbers(operands), R::Content);
+    text.push_back(R::TextEnd);
     if (textFirst) {
-        head = {R::TextBegin, R::Content, R::TextEnd, R::ImageBegin};
+        head = text;
+        head.push_back(R::ImageBegin);
         tail = {R::ImageEnd};
     } else {
         head = {R::ImageBegin};
-        tail = {R::ImageEnd, R::TextBegin, R::Content, R::TextEnd};
+        tail = {R::ImageEnd};
+        tail.insert(tail.end(), text.begin(), text.end());
     }
 }
-int64_t ReplyOrder::number() const {
+std::vector<int64_t> ReplyOrder::numbers() const {
+    std::vector<int64_t> at;
     for (size_t i = 0; i < head.size() + tail.size(); ++i)
         if ((i < head.size() ? head[i] : tail[i - head.size()]) == ReplyType::Content)
-            return int64_t(i);
-    throw std::logic_error("A reply order without its quotient");
+            at.push_back(int64_t(i));
+    return at;
 }
 // Regional positions of the reply tokens before the raster, after the prompt's NEXT query.
 static Tensor head_points(int64_t first, int64_t n, torch::Device dev) {
@@ -837,16 +843,20 @@ static Tensor head_points(int64_t first, int64_t n, torch::Device dev) {
                         1);
 }
 // The gold tokens of a reply's regional positions [b, head + tail]: each delimiter's wire code,
-// and the quotient for CONTENT.
+// and for the text's CONTENT decisions the last k columns of answers [b, 3] (a, b, q).
 static Tensor reply_tokens(const ReplyOrder &order, const Tensor &answers) {
+    const auto at = order.numbers();
+    auto values = answers.narrow(1, answers.size(1) - int64_t(at.size()), int64_t(at.size()));
     std::vector<Tensor> ids;
+    int64_t next = 0;
     for (size_t i = 0; i < order.head.size() + order.tail.size(); ++i) {
         const auto t = i < order.head.size() ? order.head[i] : order.tail[i - order.head.size()];
         const int64_t wire = t == ReplyType::ImageBegin ? Image
                              : t == ReplyType::ImageEnd ? EndImage
                              : t == ReplyType::TextBegin ? Text
                                                          : EndText;
-        ids.push_back(t == ReplyType::Content ? answers + TextBase : torch::full_like(answers, wire));
+        ids.push_back(t == ReplyType::Content ? values.select(1, next++) + TextBase
+                                              : torch::full({answers.size(0)}, wire, answers.options()));
     }
     return torch::stack(ids, 1);
 }
@@ -863,7 +873,7 @@ ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor answers, cons
 }
 ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers,
                                     const Geometry &g, bool cellLogits) {
-    const ReplyOrder order(cfg.textFirst);
+    const ReplyOrder order(cfg.textFirst, cfg.operands);
     const int64_t b = dst.size(0), n = g.count, d = cfg.d, H = order.head.size(), T = order.tail.size();
     const int64_t base = n + 3 + H; // SRC, source tiles, /SRC, NEXT and the head tokens
     auto target = batch_tiles(dst, g);
@@ -884,7 +894,9 @@ ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst,
     auto [hidden, latent] = run_branched(rows, points, next, g.target_points.unsqueeze(0), base);
     // NEXT and the head rows predict the head controls; the final NEXT and the tail rows the tail.
     auto regional = torch::cat({hidden.narrow(1, n + 2, H), hidden.narrow(1, base + n, T)}, 1);
-    auto numbers = linear(regional.select(1, order.number()), number_rows().t(), cfg.precision);
+    // The text's CONTENT decisions are consecutive: a narrow, which a captured graph allows.
+    const auto at = order.numbers();
+    auto numbers = linear(regional.narrow(1, at.front(), int64_t(at.size())), number_rows().t(), cfg.precision);
     auto types = rms(typeTable).t();
     auto controls = linear(regional, types, cfg.precision);
     auto headTypes = controls.narrow(1, 0, H), tailTypes = controls.narrow(1, H, T);
@@ -918,12 +930,12 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
     auto pos = g.prompt_points.narrow(0, 0, g.count + 3);
     const auto rgb = image_rows().t(), numbers = number_rows().t(), types = rms(typeTable).t();
     const int64_t physical = int64_t(g.h) * g.w * 3;
-    auto stream = torch::full({b, physical + 5}, Pad, opt);
+    const ReplyOrder order(cfg.textFirst, cfg.operands);
+    auto stream = torch::full({b, physical + int64_t(order.head.size() + order.tail.size())}, Pad, opt);
     auto live = torch::ones({b}, opt.dtype(torch::kBool));
     // 0 = between segments, 1 = image, 2 = text.
     auto segment = torch::zeros({b}, opt);
     int64_t step = 0;
-    const ReplyOrder order(cfg.textFirst);
     const int64_t closing = int64_t(order.closing());
     // The type selects the payload table at every position, including the regional
     // positions. Delimiters have no payload. Finished rows stay padded.
@@ -989,10 +1001,10 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
 // The branch attention kernel against the LibTorch reference, in value and gradient.
 void check_branch() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
-    // Bases 196 and 199 are the image-first and text-first regional calls of 96 x 32 replies;
-    // width 128 with eight heads keeps the 16-channel head kernels.
+    // Bases 196, 199 and 201 are the image-first, text-first and text-first operand regional calls
+    // of 96 x 32 replies; width 128 with eight heads keeps the 16-channel head kernels.
     for (auto [b, base, m, d, heads] : {std::tuple{2, 7, 6, 16, 2}, {2, 196, 192, 32, 2}, {1, 199, 192, 32, 2},
-                                        {1, 199, 192, 128, 8}, {1, 5, 4, 32, 4}}) {
+                                        {1, 201, 192, 32, 2}, {1, 199, 192, 128, 8}, {1, 5, 4, 32, 4}}) {
         const int inner = 2 * d, n = base + m - 1 + 4;
         TORCH_CHECK(centi_branch_supported(base + m - 1, m, d / heads), "Branch kernel unavailable");
         auto x = torch::randn({b, n, d}, opt).requires_grad_(true);

@@ -250,6 +250,14 @@ TEXT_BEGIN CONTENT(52) TEXT_END IMAGE_BEGIN CONTENT(b₁) … CONTENT(bₙ) IMAG
 
 Now the 97-way cross-entropy can fall only through division, and the drawing copies a number the reply has already named. The loss keeps the same N + 5 controls, N bytes and one number. The four tokens before the raster take regional positions, and IMAGE_END closes the reply. The checkpoint records the order, so `resume`, `eval` and `predict` need the flag as well. The Lean protocol formalizes only the image-first order.
 
+The text can also name the operands. With `--operands` it reads
+
+```text
+TEXT_BEGIN CONTENT(a) CONTENT(b) CONTENT(q) TEXT_END
+```
+
+in either order. Training supervises all three numbers; evaluation samples a and b first and scores only q. The loss gains two controls and two 97-way cross-entropies, 2 ln 5 + 2 ln 97 more at uniform logits; the logs report them as `operand_loss`, and the sampled monitors count `operands_read`, the replies that named both operands right. The checkpoint records this flag too. Why name what the source already shows? The findings below explain it.
+
 From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
 ```bash
@@ -296,6 +304,12 @@ Why so slowly? Look at the order of the reply. The model draws the answer before
 Sampling exposes a second obstacle. Asked four times for `89 / 55` (sample seeds 17, 19, 23 and 29), the decay-0.01 run at epoch 135 put a two-digit shape in the middle panel each time, mixing printed and handwritten strokes, and named it 25, 91, 60 and 29. The answer is 51. The answer token was trained to read clean drawings of the true answer; at evaluation it reads the model's own sampled one. Even a model that divided correctly would have to draw its quotient legibly at temperature 1 before its answers could reach 99%.
 
 Both obstacles come from the order of the reply, so the fourth search (`queues/division97/fourth.queue`) changes the order. With `--text-first` the answer token comes before the drawing. It cannot be read off a drawing in training, and at evaluation it does not depend on the model's own sampled one. The same search asks whether size alone gets past the first obstacle in the original order: width 128, eight heads, depth 16 and FFN 512, whose blocks hold about 3.1M weights against 25K, in both orders.
+
+The small text-first run answered this almost at once, and not the way we hoped. From epoch 20 to epoch 200 of `w32-text-lr3e-3-wd0.01` its logged training batches averaged 4.63 nats of answer loss per equation, just above ln 97 ≈ 4.57, and it named 6 or 7 of 512 held-out quotients right at every monitor: chance. Naming the answer first removed the shortcut, and nothing replaced it.
+
+Before reading on, ask what a model that reads only one operand could gain. Take q = a · b⁻¹ mod 97 and fix b. As a runs over the 97 residues, so does q, so b alone says nothing about q. Fix a ≠ 0 instead: as b runs over the 96 nonzero residues, q runs over the 96 nonzero quotients. Only a = 0 pins the answer, to 0. Over the whole table that is ln 97 − (96/97) ln 96 ≈ 0.057 nats, and the run did not find even that. Reading one operand pays almost nothing; only reading both and combining them pays, and no small step leads there. In the image-first order the true drawing paid for reading the answer; in the text-first order nothing pays for reading the source.
+
+`--operands` makes reading pay on its own. Each operand gets a label, so its cross-entropy can fall to zero by reading alone, just as the image-first answer token fell by reading the drawing. Once a and b are tokens, the quotient is a lookup on two tokens: the setting in which [`grok_division`](../grok_division/README.md) memorized its table and then generalized. The hope is that the picture run inherits that path; `queues/division97/sixth.queue` tests it at width 32 and depth 3 in the text-first order.
 
 ### Where does a division update spend its time?
 

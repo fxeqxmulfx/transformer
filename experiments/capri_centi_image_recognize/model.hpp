@@ -24,6 +24,8 @@ struct Config {
     bool summaryNorm = true;
     // Division replies name the quotient before drawing it (ReplyOrder).
     bool textFirst = false;
+    // The division text names both operands of the source before the quotient (ReplyOrder).
+    bool operands = false;
     // Execution only, not part of a checkpoint's identity.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
     int64_t chunk = 1LL << 40;   // tiles encoded per call
@@ -50,15 +52,19 @@ struct DigitBatch {
 enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextEnd };
 // The controls at a division reply's regional positions, before the raster (head) and after it
 // (tail). The raster positions between them hold CONTENT, one per RGB byte.
-//   image first: IMAGE_BEGIN | IMAGE_END TEXT_BEGIN CONTENT TEXT_END
-//   text first:  TEXT_BEGIN CONTENT TEXT_END IMAGE_BEGIN | IMAGE_END
-// The last control closes the reply. The CONTENT among them carries the quotient.
+//   image first: IMAGE_BEGIN | IMAGE_END TEXT
+//   text first:  TEXT IMAGE_BEGIN | IMAGE_END
+// where TEXT is TEXT_BEGIN CONTENT(q) TEXT_END, or with operands TEXT_BEGIN CONTENT(a) CONTENT(b)
+// CONTENT(q) TEXT_END. The last control closes the reply.
 struct ReplyOrder {
     std::vector<ReplyType> head, tail;
-    explicit ReplyOrder(bool textFirst);
-    int64_t number() const; // index of the quotient's CONTENT in head, then tail
+    ReplyOrder(bool textFirst, bool operands);
+    // Indices of the text's CONTENT decisions in head, then tail; the quotient's is the last.
+    std::vector<int64_t> numbers() const;
     ReplyType closing() const { return tail.back(); }
 };
+// Numbers in a division reply's text: the quotient, or the two operands and the quotient.
+inline int64_t reply_numbers(bool operands) { return operands ? 3 : 1; }
 // Wire code for a CONTENT decision between segments (a malformed reply).
 constexpr int BareContent = EndAnswer;
 constexpr int64_t Quotients = 97;
@@ -66,7 +72,8 @@ enum class Vocabulary { Shared, TypedDivision };
 // Without cell logits, pixels and cellTypes stay undefined and cells holds the tile-decoder
 // rows [b * count * slots, d] for cell_losses.
 struct ReplyLogits {
-    // headTypes [b, head, 5] and tailTypes [b, tail, 5] score the regional controls of ReplyOrder.
+    // headTypes [b, head, 5] and tailTypes [b, tail, 5] score the regional controls of ReplyOrder,
+    // numbers [b, k, 97] its k text numbers (ReplyOrder::numbers).
     Tensor pixels, numbers, cellTypes, headTypes, tailTypes, cells;
 };
 // Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]
