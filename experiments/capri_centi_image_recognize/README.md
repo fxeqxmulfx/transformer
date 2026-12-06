@@ -256,6 +256,39 @@ The full command evaluates 32 held-out equations at the end. `./train-arithmetic
 
 The native `check` replays the supervised stream against generation logits, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
+### Where does a division update spend its time?
+
+Count the work before timing it. A micro-batch of 128 equations holds 128 source pictures and 128 answer drawings, each 96 × 32 RGB pixels. In 4 × 4 tiles a drawing is 192 tiles of 48 bytes. The tile decoder therefore runs 24,576 sequences of 48 rows through three blocks. Every one of its 1.18 million rows ends in a 256-way byte softmax and a 5-way control softmax. The regional stack, by comparison, sees 128 sequences of 392 rows.
+
+A 48-row sequence at width 32 occupies about 6 KB. That fits in shared memory many times over. A block composed from LibTorch operations still writes every intermediate (QKV, scores, FFN activations) to global memory and reads it back in the next kernel. The phase bench times one micro-batch, forward and backward, as the mean of five calls:
+
+```bash
+./build/centi-recognize arithmetic-bench --data data/nist-sd19 --panel-side 32 --width 32 --heads 2 \
+  --depth 3 --ffn 64 --passes 1 --tile 4 --summary-norm rms --batch 128 --micro 128 --precision tf32
+```
+
+It prints the tile encoders, the regional stack, the tile decoder with its losses, and the full reply loss. On the RTX 5070 Ti these took 15, 13, 41 and 69 ms at commit `1b37d9f99`. Each row of the table below is one commit, and the times are the full step.
+
+| Change | Full step (ms) |
+| --- | ---: |
+| Blocks composed from LibTorch operations | 125 |
+| One CTA runs a whole block on one short sequence (`block.cu`) | 102 |
+| Byte and control cross-entropies fused per decoder row (`loss.cu`) | 93 |
+| Each backward thread keeps one weight-gradient tile in registers | 88 |
+| Block projections and weight gradients on TF32 tensor cores | 81 |
+| Rotary cos and sin read from a per-call table | 78 |
+| Attention scores and value sums on TF32 tensor cores | 73 |
+| Cross-entropy products on TF32 tensor cores | 71 |
+| Embedding gradients summed per CTA instead of with global atomics (`gather.cu`) | 69 |
+
+The first change carries the idea; the rest follow from it. One CTA loads a sequence into shared memory. There it runs the QKV projection, the shared RMS scale of queries and keys, the rotation, causal attention, the output projection and the FFN with their RMS normalizations. It writes back only the block's output. The backward CTA recomputes the block from its input instead of storing the activations. It accumulates the weight, rotary-angle and gain gradients over all of its sequences and writes them as one partial. The host sums the partials, so no float atomics are involved and the result does not depend on scheduling. The loss kernel follows the same pattern. Each decoder row computes its 261 logits and its softmax, then writes the gradient of its row. Each CTA sums the table gradient over its rows into one partial. The logits never reach global memory.
+
+TF32 enters only under `--precision tf32`. TF32 keeps ten bits of mantissa, so a product with these operands carries a relative error of about 10⁻³. `centi-recognize check` compares each fused kernel with the FP32 LibTorch reference. With TF32 the tolerances are 10⁻³ relative error for values and 10⁻² for gradients. In FP32 they are at most 10⁻⁵ and 10⁻⁴. All accumulation stays in FP32, and so do softmax and normalization. Under `--precision fp32` the same kernels use CUDA cores.
+
+The fused path covers what the search needs, and no more. It handles width 32 with an FFN of 64, two or four heads, and at most 52 rows. Tensor-core attention needs 16-wide heads, so it requires two heads. Every other shape, and the 392-row regional stack, runs on the earlier per-operation path: cuBLAS products, the attention kernel of `attention.cu` and the row kernels of `rows.cu`. A shape outside the fused range gives up the block rows of the table on top of paying for its extra arithmetic. A width other than 32 also gives up the loss and gather kernels.
+
+What is left? The block backward takes more than half of the kernel time. An Nsight Compute profile of it finds warps waiting at a barrier in about half of all cycles. Several phases of a block have fewer work units than the CTA has warps, and the 96 KB of shared memory per CTA leaves room for one CTA per SM. While the three runs of `queues/division97/first.queue` shared the GPU, `nvidia-smi` reported 100% utilization at about 178 W, well under the 300 W limit. Getting closer to the limit means removing barriers or fitting two CTAs on each SM.
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.
