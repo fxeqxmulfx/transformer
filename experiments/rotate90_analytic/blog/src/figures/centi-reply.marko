@@ -1,5 +1,5 @@
 import { send } from "../browser.ts"
-import { frameMilliseconds, framesPerStage, mixedRaster, moduli, rasterClip, readings, renderRemainder, replyFrame, sum } from "./centi-reply.ts"
+import { frameMilliseconds, framesPerStage, mixedRaster, moduli, localCells, imageCells, readings, renderRemainder, replyFrame, sum } from "./centi-reply.ts"
 import type { ReplyKind } from "./centi-reply.ts"
 import seven from "./sd19-hsf4-seven.png?url&no-inline"
 import eight from "./sd19-hsf4-eight.png?url&no-inline"
@@ -44,12 +44,14 @@ export interface Input { kind: ReplyKind }
   <li data-active=String(active)>
     <code>IMAGE</code>
     <div class="reply-picture">
-      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, in raster order")>
+      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, following the local Hilbert curve")>
         <for|progress, index| of=[left, right]>
           <div class="reply-pixels">
             <if=source><i style=({ "background-color": index ? "white" : "blue" })/></if>
             <else>
-              <i style=({ "background-color": index ? "white" : "red", "clip-path": rasterClip(Math.floor(64 * progress), 8, 8) })/>
+              <svg viewBox="0 0 8 8" aria-hidden="true">
+                <path fill=(index ? "white" : "red") d=localCells.slice(0, Math.floor(64 * progress)).join(" ")/>
+              </svg>
             </else>
           </div>
         </for>
@@ -117,7 +119,12 @@ export interface Input { kind: ReplyKind }
             <code>IMAGE</code>
             <div class="reply-picture">
               <div class="reply-raster" style=({ "aspect-ratio": mixedRaster.width / mixedRaster.height })>
-                <if=raster><img src=raster width=mixedRaster.width height=mixedRaster.height alt=(tiles === totalTiles ? `Generated image of ${remainder}` : "Drawing the result") style=({ "clip-path": rasterClip(tiles, mixedRaster.columns, mixedRaster.rows) })/></if>
+                <if=raster>
+                  <svg viewBox=(`0 0 ${mixedRaster.columns} ${mixedRaster.rows}`) role="img" aria-label=(tiles === totalTiles ? `Generated image of ${remainder}` : "Drawing the result in Hilbert order")>
+                    <defs><clipPath id="centi-remainder-tiles"><path d=imageCells.slice(0, tiles).join(" ")/></clipPath></defs>
+                    <image href=raster width=mixedRaster.columns height=mixedRaster.rows clip-path="url(#centi-remainder-tiles)"/>
+                  </svg>
+                </if>
               </div>
               <small>${tiles} / ${totalTiles} tiles</small>
             </div>

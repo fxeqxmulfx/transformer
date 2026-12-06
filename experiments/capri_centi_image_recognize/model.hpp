@@ -50,11 +50,12 @@ struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, targets, local, tileXY, source_points, target_points;
     Tensor gridYX; // [count, 2], zero-based window row and column in this image.
-    std::vector<Tensor> knownSlots, newSlots; // Raster order within each group.
+    std::vector<Tensor> knownSlots, newSlots; // Stream order within each group, channels fastest.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
-    Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0, int rows = 0, int cols = 0);
+    Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0,
+             int rows = 0, int cols = 0, bool hilbert = false);
     Geometry(int width, int height, const Config &cfg, torch::Device device, int channels = 3)
-        : Geometry(width, height, cfg.tile, device, channels, cfg.overlap(), cfg.tileRows, cfg.tileCols) {}
+        : Geometry(width, height, cfg.tile, device, channels, cfg.overlap(), cfg.tileRows, cfg.tileCols, cfg.prefixTiles) {}
     // Capture the rotary positions of every summary once after the image opener has entered G.
     Tensor image_grid(const RegionContext &opened) const { return gridYX + opened.second.size(0); }
     Tensor tiles(Tensor image) const;

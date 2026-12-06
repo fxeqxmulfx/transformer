@@ -34,17 +34,17 @@ def streamTiles (g : Geometry) (im : Image g) (cfg : Raster.Settings := {}) : Li
 /-- Fixed-size stream, "One typed stream" in the native README. The number of
 fresh channel bytes in every tile is determined by the configured raster. -/
 theorem streamTiles_byteCounts (g : Geometry) (im : Image g) (cfg : Raster.Settings) :
-    (streamTiles g im cfg).map (fun t => (t.first :: t.rest).length) =
-      (rasterPlan g cfg).map (fun t => 1 + t.rest.length) := by
-  simp [streamTiles, Raster.teacherTile, List.map_map, Function.comp_def, Nat.add_comm]
+    (streamTiles g im cfg).map (fun t => t.fresh.length) =
+      (rasterPlan g cfg).map (fun t => t.fresh.length) := by
+  simp [streamTiles, Raster.teacherTile, List.map_map, Function.comp_def]
 
 /-- A three-pixel RGB row in two-pixel tiles has six then three fresh channel bytes. -/
 example : ((streamTiles ⟨1, 3, 2, 2⟩ (fun _ _ _ => 0)).map
-    (fun t => (t.first :: t.rest).length)) = [6, 3] := by decide
+    (fun t => t.fresh.length)) = [6, 3] := by decide
 
 /-- Two adjacent RGB pixels have six channel addresses at two spatial positions. -/
 example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
-    (tile.first :: tile.rest).map Prod.fst) =
+    tile.fresh.map Prod.fst) =
     [#v[0, 0], #v[0, 0], #v[0, 0], #v[0, 1], #v[0, 1], #v[0, 1]] := rfl
 
 /-- The native STREAM objective sums one categorical loss per fresh source and target byte

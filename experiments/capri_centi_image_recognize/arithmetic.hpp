@@ -734,12 +734,12 @@ static void check_prefix_division(bool textFirst, bool operands) {
     c.precision = Precision::Fp32;
     c.textFirst = textFirst;
     c.operands = operands;
-    Geometry g(3, 1, c, torch::kCUDA);
+    Geometry g(3, 3, c, torch::kCUDA);
     EditModel model(c, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
     auto opt = g.indices.options();
-    auto src = torch::arange(9, opt).reshape({1, 1, 3, 3});
-    auto dst = 244 - 27 * src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
+    auto src = torch::arange(27, opt).reshape({1, 3, 3, 3});
+    auto dst = (244 - 27 * src).remainder(256), answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
     auto gold = model.reply_logits(src, dst, answers, g);
     auto bytes = batch_tiles(dst, g).masked_select(g.targets);
     auto scores = gold.pixels[0].reshape({-1, 256}).index({g.targets.flatten()});

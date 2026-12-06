@@ -147,11 +147,10 @@ noncomputable def commitTile (stack : StackConfig) (w : Weights s) (g : Context 
     (grid : AxialPoint 2) (last : Context s) : Context s :=
   push g (tilePoint g.imageOrigin grid, rmsNorm rowEps (hidden stack w last))
 
-/-- A nonempty tile with a zero-based position in the current image's window grid. -/
+/-- A window at its grid coordinates. Earlier windows may supply its entire contents. -/
 structure Tile where
   grid : AxialPoint 2
-  first : Cell
-  rest : List Cell
+  fresh : List Cell
   known : List Cell
 
 inductive Event (chars controls : ℕ) where
@@ -179,7 +178,7 @@ noncomputable def advance (stack : StackConfig) (w : Weights s) (v : Tables s ch
     (next.openImage, [loss])
   | .tile t =>
     let start := conditionBorder v.encoding v.bytes g t.known
-    let (last, losses) := readFresh v.encoding stack w v.bytes (g.past.length + 1) start (t.first :: t.rest)
+    let (last, losses) := readFresh v.encoding stack w v.bytes (g.past.length + 1) start t.fresh
     (commitTile stack w g t.grid last, losses)
 
 /-- One typed stream, global tile grid. Every event preserves the causal prefix.

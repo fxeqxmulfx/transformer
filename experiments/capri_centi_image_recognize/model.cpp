@@ -37,7 +37,44 @@ struct AxisWindows {
     }
     int stop(int i) const { return i + 1 == count ? length : start(i + 1) + overlap; }
 };
-Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap, int rows, int cols)
+// Hilbert index on the enclosing power-of-two square. Coordinates are (row, column).
+// Rotate the first quadrant across its diagonal and the last across its antidiagonal.
+static uint64_t hilbert_index(uint64_t side, uint64_t y, uint64_t x) {
+    uint64_t index = 0;
+    for (uint64_t half = side / 2; half; half /= 2) {
+        const bool right = x >= half, bottom = y >= half;
+        index += (right ? (bottom ? 2 : 3) : (bottom ? 1 : 0)) * half * half;
+        x %= half;
+        y %= half;
+        if (!bottom) {
+            std::swap(x, y);
+            if (right) {
+                x = half - 1 - x;
+                y = half - 1 - y;
+            }
+        }
+    }
+    return index;
+}
+
+static std::vector<std::pair<int, int>> grid_order(int rows, int cols, bool hilbert) {
+    uint64_t side = 1;
+    while (side < uint64_t(std::max(rows, cols)))
+        side *= 2;
+    std::vector<std::pair<int, int>> cells;
+    cells.reserve(size_t(rows) * cols);
+    for (int y = 0; y < rows; ++y)
+        for (int x = 0; x < cols; ++x)
+            cells.emplace_back(y, x);
+    if (hilbert)
+        std::sort(cells.begin(), cells.end(), [side](auto a, auto b) {
+            return hilbert_index(side, a.first, a.second) < hilbert_index(side, b.first, b.second);
+        });
+    return cells;
+}
+
+Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap,
+                   int rows, int cols, bool hilbert)
     : w(width), h(height), channels(channels), tile(side) {
     AxisWindows ys(h, side, overlap, rows), xs(w, side, overlap, cols);
     nx = xs.count;
@@ -45,30 +82,33 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     count = nx * ny;
     slots = ys.span * xs.span * channels;
     std::vector<int64_t> idx, owned, local_coords, sp, tp;
-    for (int y = 0; y < ys.span; ++y)
-        for (int x = 0; x < xs.span; ++x)
-            for (int c = 0; c < channels; ++c)
-                local_coords.insert(local_coords.end(), {0, y, x, c});
-    for (int by = 0; by < ny; ++by)
-        for (int bx = 0; bx < nx; ++bx) {
-            sp.insert(sp.end(), {0, by, bx, 0});
-            tp.insert(tp.end(), {1, by, bx, 0});
-            std::vector<int64_t> known, fresh;
-            for (int dy = 0; dy < ys.span; ++dy)
-                for (int dx = 0; dx < xs.span; ++dx) {
-                    int y = ys.start(by) + dy, x = xs.start(bx) + dx;
-                    bool real = y < ys.stop(by) && x < xs.stop(bx);
-                    bool shared = (by && dy < overlap) || (bx && dx < overlap);
-                    for (int c = 0; c < channels; ++c) {
-                        idx.push_back(real ? (int64_t(y) * w + x) * channels + c : -1);
-                        owned.push_back(real && !shared);
-                        if (real)
-                            (shared ? known : fresh).push_back((dy * xs.span + dx) * channels + c);
-                    }
-                }
-            knownSlots.push_back(longs(known, dev));
-            newSlots.push_back(longs(fresh, dev));
+    const auto pixels = grid_order(ys.span, xs.span, hilbert);
+    for (auto [y, x] : pixels)
+        for (int c = 0; c < channels; ++c)
+            local_coords.insert(local_coords.end(), {0, y, x, c});
+    std::vector<bool> seen(size_t(h) * w);
+    for (auto [by, bx] : grid_order(ny, nx, hilbert)) {
+        sp.insert(sp.end(), {0, by, bx, 0});
+        tp.insert(tp.end(), {1, by, bx, 0});
+        std::vector<int64_t> known, fresh;
+        for (size_t pixel = 0; pixel < pixels.size(); ++pixel) {
+            auto [dy, dx] = pixels[pixel];
+            const int y = ys.start(by) + dy, x = xs.start(bx) + dx;
+            const bool real = y < ys.stop(by) && x < xs.stop(bx);
+            const int64_t address = int64_t(y) * w + x;
+            const bool shared = real && seen[address];
+            for (int c = 0; c < channels; ++c) {
+                idx.push_back(real ? address * channels + c : -1);
+                owned.push_back(real && !shared);
+                if (real)
+                    (shared ? known : fresh).push_back(pixel * channels + c);
+            }
+            if (real)
+                seen[address] = true;
         }
+        knownSlots.push_back(longs(known, dev));
+        newSlots.push_back(longs(fresh, dev));
+    }
     targets = longs(owned, dev).reshape({count, slots}).to(torch::kBool);
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);

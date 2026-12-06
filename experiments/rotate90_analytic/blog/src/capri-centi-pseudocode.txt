@@ -90,8 +90,15 @@ GENERATE_TILE_STEPWISE(global_cache, image, tile, choose):
 # In the default grid, n is the least count fitting the maximum window size.
 # Automatic disjoint tiling retains fixed strides and clips the last window.
 raster = tile_grid(IMAGE_HEIGHT, IMAGE_WIDTH, TILE_ROWS, TILE_COLS, TILE_OVERLAP)
-# In each window, top and left overlaps are known; their corner occurs once.
-# Both known and fresh lists use raster order, channels fastest.
+# Apply the Hilbert curve to the grid of windows and to their common local pixel grid.
+# Embed each grid at (0,0) in the smallest enclosing power-of-two square and clip.
+seen = empty set of image pixel addresses
+for window in Hilbert order on raster:
+    sites = real window pixels in local Hilbert order, expanded in channel order
+    window.known = [s for s in sites if pixel(s.address) in seen]
+    window.fresh = [s for s in sites if pixel(s.address) not in seen]
+    seen.update(pixel(s.address) for s in sites)
+    # A fully known window contributes its final local state and zero byte losses.
 
 STREAM(G, events):
     if generating: global_cache = PREFILL(G)
@@ -100,7 +107,7 @@ STREAM(G, events):
             N_img = length(G)                         # fixed for this entire image
             if bytes are supplied:
                 require shape(event.image) == [IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS]
-            for tile in raster:                       # same plan for every image
+            for tile in Hilbert order on raster:      # same plan for every image
                 if bytes are supplied:
                     loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.image, tile)
                 else:

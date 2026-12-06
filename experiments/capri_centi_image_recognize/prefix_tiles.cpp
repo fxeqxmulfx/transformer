@@ -125,6 +125,12 @@ Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry 
         auto border = canvas.index_select(1, g.indices[tile].index_select(0, known));
         append(tile_ids(border, g.channels), tile_points(ctx, g, g.channels == 3 ? known : torch::cat({known, known})));
     }
+    if (slots.numel() == 0) {
+        finish_tile(*this, ctx, last(), imageGrid, tile, cache);
+        if (byteLoss)
+            *byteLoss = torch::empty({canvas.size(0), 0}, table.options());
+        return canvas.narrow(1, 0, 0);
+    }
     auto local = tile_points(ctx, g, slots);
     Tensor planes[2], losses[2];
     const bool rgb = g.channels == 3;
@@ -289,7 +295,7 @@ static void check_prefix_tiles(int channels) {
     Geometry g(3, 3, c, torch::kCUDA, channels);
     const bool rgb = channels == 3;
     auto opt = g.indices.options();
-    auto xy = torch::tensor({0,0, 0,1, 1,0, 1,1}, opt).view({4, 2}).repeat_interleave(channels, 0);
+    auto xy = torch::tensor({0,0, 1,0, 1,1, 0,1}, opt).view({4, 2}).repeat_interleave(channels, 0);
     TORCH_CHECK(g.tileXY.equal(xy), "RGB channels must share tile-local (y,x)");
     auto markers = torch::tensor({Text, TextBase, EndText, Image}, opt);
     auto prefix = model.embedding(markers).unsqueeze(0);
@@ -302,7 +308,7 @@ static void check_prefix_tiles(int channels) {
     TORCH_CHECK(g.count == 4 && g.knownSlots[3].numel() == 3 * channels &&
                 g.targets.sum().item<int>() == pixels.numel(), "The last tile reuses three pixels and owns one");
     auto expectedPrefix = pos;
-    auto grid = torch::tensor({0,0, 0,1, 1,0, 1,1}, opt).view({4, 2});
+    auto grid = torch::tensor({0,0, 1,0, 1,1, 0,1}, opt).view({4, 2});
     auto canvas = torch::full({1, pixels.numel()}, -1, opt);
     for (int image = 0; image < 2; ++image) {
         const auto teacherGrid = g.image_grid(teacher), sampledGrid = g.image_grid(sampled);
@@ -319,8 +325,7 @@ static void check_prefix_tiles(int channels) {
                                                values.floor_divide(16), 16 + values.remainder(16)}, 1);
             auto slots = rgb ? torch::cat({known, fresh}) : torch::cat({known, known, fresh, fresh});
             const auto expectedPoints = xy.index_select(0, slots) + n;
-            TORCH_CHECK(expectedPoints[0][0].item<int64_t>() == n && expectedPoints[0][1].item<int64_t>() == n,
-                        "Tile origin must equal its global insertion index");
+            TORCH_CHECK(expectedPoints.min().item<int64_t>() == n, "Local coordinates must include the tile origin");
             auto raw =
                 model.stack(torch::cat({teacher.first, model.embedding(allValues)}, 1),
                             torch::cat({teacher.second, expectedPoints}).unsqueeze(0));
@@ -373,10 +378,10 @@ static void check_prefix_tiles(int channels) {
     TORCH_CHECK(afterTeacher.second.equal(expectedEdit) && afterDrawing.second.equal(expectedEdit),
                 "Source and drawing must each start after their own IMAGE marker");
     // Distinguish grid indices from pixel origins on both axes with a non-square grid.
-    Geometry rect(8, 5, 4, torch::kCUDA, 1, 1, 2, 3);
+    Geometry rect(8, 5, 4, torch::kCUDA, 1, 1, 2, 3, true);
     auto raster = torch::arange(40, opt).view({1, 5, 8, 1});
     auto rectContext = model.source_context(batch_tiles(raster, rect), rect);
-    auto rectPositions = torch::tensor({0,0, 1,1, 1,2, 1,3, 2,1, 2,2, 2,3}, opt).view({7, 2});
+    auto rectPositions = torch::tensor({0,0, 1,1, 1,2, 2,2, 2,1, 2,3, 1,3}, opt).view({7, 2});
     TORCH_CHECK(rectContext.second.equal(rectPositions), "Source summaries must count tile rows and columns");
     // Flip all low bits. High predictors and the very first low predictor have
     // seen exactly the same inputs. The next low predictor sees the changed first low.
@@ -444,7 +449,51 @@ static void check_prefix_tiles(int channels) {
                     ", L2 error ", diff.norm().item<double>(), " of ", refNorm);
     }
 }
+// Independently reconstruct each physical window. A border address must already have exactly
+// its teacher value on the canvas. Every fresh channel must still contain the sentinel.
+static void check_hilbert_seams(int h, int w, int rows, int cols, int overlap, int channels) {
+    Geometry g(w, h, 4, torch::kCPU, channels, overlap, rows, cols, true);
+    auto opt = g.indices.options();
+    auto image = torch::arange(h * w * channels, opt).view({h, w, channels}).remainder(256);
+    auto tiles = g.tiles(image);
+    auto canvas = torch::full({h * w * channels}, -1, opt);
+    auto seen = torch::zeros_like(canvas);
+    auto inputs = image.flatten();
+    int bordersOnly = 0;
+    for (int i = 0; i < g.count; ++i) {
+        const int ty = g.gridYX[i][0].item<int>(), tx = g.gridYX[i][1].item<int>();
+        const int y0 = ty * (h - overlap) / rows, x0 = tx * (w - overlap) / cols;
+        const int y1 = ty + 1 == rows ? h : (ty + 1) * (h - overlap) / rows + overlap;
+        const int x1 = tx + 1 == cols ? w : (tx + 1) * (w - overlap) / cols + overlap;
+        auto y = g.tileXY.select(1, 0) + y0, x = g.tileXY.select(1, 1) + x0;
+        auto real = (y < y1) & (x < x1);
+        auto addresses = (y * w + x) * channels + torch::arange(g.slots, opt).remainder(channels);
+        TORCH_CHECK(g.indices[i].equal(addresses.masked_fill(~real, -1)) &&
+                    real.sum().item<int>() == (y1 - y0) * (x1 - x0) * channels, "Window shifted at a seam");
+        auto prior = seen.index_select(0, addresses.masked_fill(~real, 0)).ne(0);
+        auto known = (real & prior).nonzero().flatten(), fresh = (real & ~prior).nonzero().flatten();
+        TORCH_CHECK(g.knownSlots[i].equal(known) && g.newSlots[i].equal(fresh) && g.targets[i].equal(real & ~prior),
+                    "Ownership differs from the union of earlier Hilbert windows");
+        auto fixed = addresses.index_select(0, known), next = addresses.index_select(0, fresh);
+        TORCH_CHECK(canvas.index_select(0, fixed).equal(tiles[i].index_select(0, known)), "Shared border value mismatch");
+        canvas.index_copy_(0, next, inputs.index_select(0, next));
+        seen.index_add_(0, next, torch::ones_like(next));
+        bordersOnly += fresh.numel() == 0;
+    }
+    TORCH_CHECK(seen.eq(1).all().item<bool>() && canvas.equal(inputs) && g.join(tiles).equal(image),
+                "The stitched image must contain every real byte exactly once");
+    if (rows == 4 && cols == 4 && overlap == 2) {
+        auto grid = torch::tensor({0,0, 0,1, 1,1, 1,0, 2,0, 3,0, 3,1, 2,1,
+                                   2,2, 3,2, 3,3, 2,3, 1,3, 1,2, 0,2, 0,3}, opt).view({16, 2});
+        TORCH_CHECK(g.gridYX.equal(grid) && bordersOnly == 2, "Expected two fully supplied windows on the 4x4 curve");
+    }
+}
+
 void check_prefix_tiles() {
+    check_hilbert_seams(6, 6, 4, 4, 2, 3);
+    check_hilbert_seams(5, 8, 2, 3, 1, 1);
+    check_hilbert_seams(7, 11, 3, 5, 0, 3);
+    check_hilbert_seams(1, 11, 1, 5, 0, 3);
     check_prefix_tiles(3);
     check_prefix_tiles(1);
 }
