@@ -79,12 +79,15 @@ __device__ float quad_sum(float v) {
 // put(row, column, four values) for C = A W over rows r0 .. NP - 1 (NP - r0 a multiple of 4):
 // A [rows][K] in shared memory with leading dimension lda, W [K][N] row-major in global memory.
 // A thread computes R rows (R = 1, 2 or 4, RS apart) by four adjacent columns; a smaller R
-// gives a narrow product more tiles, so more threads share it.
+// gives a narrow product more tiles, so more threads share it. Eight consecutive threads take
+// eight adjacent column groups of one row, so a warp reads four rows of A and 32 columns of W
+// per step: one shared-memory wavefront for A and one L1 wavefront for W.
 template <int K, int N, int R = (N > 64 ? 2 : N == 64 ? 4 : 2), typename Put>
 __device__ void gemm(const float *A, int lda, const float *__restrict__ W, int r0, int NP, Put put) {
+    static_assert(N % 32 == 0, "gemm takes whole groups of eight column groups");
     const int RS = (NP - r0) / R, tiles = RS * (N / 4);
-    for (int t = threadIdx.x; t < tiles; t += Threads) {
-        const int g = t % RS, c = (t / RS) * 4;
+    for (int t = threadIdx.x; t < tiles; t += blockDim.x) {
+        const int g = (t / 8) % RS, c = 4 * (8 * (t / (8 * RS)) + t % 8);
         const float *a = A + (r0 + g) * lda;
         float acc[R][4] = {};
 #pragma unroll 2
