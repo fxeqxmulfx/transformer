@@ -116,18 +116,23 @@ Without the RMSNorm the classifier was better at every learning rate, by 0.18–
 | Width / heads / depth / FFN | Weights (read) | Epochs | Peak LR | Validation | HSF 4 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 8 / 1 / 3 / 16 | 3,775 (1,687) | 100 | 0.01 | 97.35% | 92.22% |
+| 16 / 2 / 3 / 32 | 10,618 (6,442) | 100 | 0.01 | 99.45% | 97.77% |
 | 32 / 2 / 4 / 64 | 41,712 (33,360) | 3 | 0.003 | 99.10% | 96.56% |
 | 32 / 2 / 4 / 64 | 41,712 (33,360) | 15 | 0.003 | 99.47% | 97.93% |
 | 32 / 2 / 4 / 64 | 41,712 (33,360) | 30 | 0.003 | 99.59% | 98.15% |
 | 64 / 4 / 4 / 128 | 148,952 (132,248) | 10 | 0.003 | 99.56% | 98.14% |
+| 64 / 4 / 4 / 128 | 148,952 (132,248) | 30 | 0.003 | 99.67% | **98.49%** |
 
-What these runs show so far:
+No run reached 99%. The best, width 64 with four 16-wide heads, four layers and an FFN of 128, reached 98.49% after 30 epochs. The search was stopped while five more runs were still at their peak rate: width 32 for 100 epochs (epoch 90, 95.82% at the last HSF 4 evaluation), width 96 for 30 epochs (epoch 21, 97.04%), width 32 with four passes (epoch 18, 94.68%), width 32 with eight layers (epoch 23, 95.94%) and width 32 on 16 × 16 tiles (epoch 14, 94.38%). Their numbers precede the cooldown and are not comparable with the table.
 
-1. **Validation is not the target.** The HSF 4 error is 2.9 (width 8) to 4.5 (width 32, 30 epochs) times the validation error. The digits are not placed differently. In samples of 500 per partition, the trimmed bounding boxes of HSF 4, 6 and 7 are centered at (64.7, 64.7) to within 0.1 pixel, and HSF 0 at (61.8, 62.7). HSF 4 digits are 29.0 pixels wide on average against 31.8–34.0 elsewhere, at similar heights. The difference is in the writing.
-2. **Most of a run's HSF 4 accuracy arrives in the cooldown.** At the constant peak rate, HSF 4 moves by about a point from one evaluation to the next. From the last evaluation before the cooldown (the final tenth of the schedule) to the end, HSF 4 rose by 2.0 to 3.8 points.
-3. **Epochs help with diminishing returns.** At width 32, going from 3 to 15 epochs gained 1.37 points on HSF 4, and from 15 to 30 another 0.22.
-4. **Small widths learn slowly and want a higher rate.** After three epochs, width 16 and three layers reached 97.67% validation at 0.01 against 95.61% at 0.003. At 0.01, width 8 with four layers fell back to chance (loss 2.30 near update 1,000) before recovering to 60.48%.
-5. **Power stays well under the cap.** With five to seven trainings sharing the GPU for 70 minutes, the board drew a median of 200 W, 215 W at the 99th percentile and at most 223 W. Its limit is 300 W. The kernels are bound by latency, not by power.
+What the finished runs show:
+
+1. **Validation is not the target.** The HSF 4 error is 2.9 (width 8) to 4.6 (width 64, 30 epochs) times the validation error. The digits are not placed differently. In samples of 500 per partition, the trimmed bounding boxes of HSF 4, 6 and 7 are centered at (64.7, 64.7) to within 0.1 pixel, and HSF 0 at (61.8, 62.7). HSF 4 digits are 29.0 pixels wide on average against 31.8–34.0 elsewhere, at similar heights. The difference is in the writing.
+2. **Most of a run's HSF 4 accuracy arrives in the cooldown.** At the constant peak rate, HSF 4 moves by about a point from one evaluation to the next. From the last evaluation before the cooldown (the final tenth of the schedule) to the end, HSF 4 rose by 1.4 to 3.8 points.
+3. **Epochs help, with diminishing returns.** At width 32, going from 3 to 15 epochs gained 1.37 points on HSF 4, and from 15 to 30 another 0.22. At width 64, going from 10 to 30 epochs gained 0.35. Width 16 with three layers reached 97.77% after 100 epochs, close to width 32 after 15 (97.93%) with a quarter of the weights.
+4. **Width helps about as much as tripling the epochs.** After 30 epochs, width 64 beat width 32 by 0.34 points (98.49% against 98.15%).
+5. **Small widths learn slowly and want a higher rate.** After three epochs, width 16 and three layers reached 97.67% validation at 0.01 against 95.61% at 0.003. At 0.01, width 8 with four layers fell back to chance (loss 2.30 near update 1,000) before recovering to 60.48%.
+6. **Power stays well under the cap.** Over five hours with three to seven trainings sharing the GPU, the board drew a median of 215 W while busy, 219 W at the 99th percentile and at most 224 W. Its limit is 300 W. The kernels are bound by latency, not by power.
 
 ## Historical MaskEdit inputs
 
