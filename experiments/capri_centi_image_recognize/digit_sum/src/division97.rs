@@ -140,6 +140,7 @@ pub struct Batches {
     number: u64,
 }
 
+mod native;
 #[cfg(test)]
 mod tests;
 impl Batches {

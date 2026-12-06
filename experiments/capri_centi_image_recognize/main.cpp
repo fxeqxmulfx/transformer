@@ -99,10 +99,12 @@ struct Options {
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate;
-    int panelSide = 12;
+    int panelSide = 32;
+    int64_t splitSeed = 11, renderSeed = 17;
 };
 static Options parse(int argc, char **argv) {
     Options o;
+    const bool arithmetic = std::string_view(argv[1]).starts_with("arithmetic-");
     bool explicitBudget = false;
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
@@ -133,9 +135,16 @@ static Options parse(int argc, char **argv) {
         require(i + 1 < argc, "Missing value for " + key);
         std::string s = argv[++i];
         if (key == "--panel-side") {
-            require(std::string_view(argv[1]).starts_with("arithmetic-"), key + " requires an arithmetic operation");
+            require(arithmetic, key + " requires an arithmetic operation");
             o.panelSide = number(s, 128);
             require(o.panelSide >= 9, "Panel side must be 9..128");
+        } else if (key == "--split-seed" || key == "--render-seed") {
+            require(arithmetic, key + " requires an arithmetic operation");
+            size_t end = 0;
+            auto value = std::stoll(s, &end);
+            require(end == s.size() && value >= 0 && (key == "--render-seed" || value <= UINT32_MAX),
+                    "Invalid division seed");
+            (key == "--split-seed" ? o.splitSeed : o.renderSeed) = value;
         } else if (key == "--data")
             o.data = s;
         else if (key == "--checkpoint")
@@ -194,11 +203,12 @@ static Options parse(int argc, char **argv) {
             throw std::runtime_error("Unknown option: " + key);
     }
     o.cfg.validate();
-    require(!o.epochs || std::string_view(argv[1]).starts_with("digit-"),
-            "--epochs requires a digit operation");
+    require(!o.epochs || arithmetic || std::string_view(argv[1]).starts_with("digit-"),
+            "--epochs requires a digit or arithmetic operation");
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
-    require(!explicitBudget || !std::string_view(argv[1]).starts_with("arithmetic-"),
-            "Arithmetic budgets are derived from the full Cartesian product; use --steps to bound a run");
+    require(!explicitBudget || !arithmetic, "Division uses --epochs with optional --steps");
+    if (arithmetic && !o.epochs)
+        o.epochs = 1;
     require(o.evalEvery > 0, "--eval-every must be positive");
     return o;
 }
@@ -689,7 +699,6 @@ int main(int argc, char **argv) try {
         return run_digits(mode, o);
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
-        check_arithmetic_index();
         check_arithmetic_learning();
 #endif
         check_optimizer();

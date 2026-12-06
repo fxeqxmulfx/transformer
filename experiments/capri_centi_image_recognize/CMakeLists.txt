@@ -37,7 +37,7 @@ foreach(component torch torch_cuda torch_cpu c10_cuda c10)
 endforeach()
 target_link_libraries(centi-recognize PRIVATE CUDA::cublas CUDA::cudart PNG::PNG)
 
-option(BUILD_CENTI_ARITHMETIC "Enable lazy four-operation arithmetic and joint readback training" OFF)
+option(BUILD_CENTI_ARITHMETIC "Enable lazy division modulo 97 and joint readback training" OFF)
 if(BUILD_CENTI_ARITHMETIC)
   find_program(CARGO_EXECUTABLE cargo REQUIRED)
   set(raster_lib "${CMAKE_CURRENT_BINARY_DIR}/rust/release/libcenti_sum_data.a")
@@ -46,7 +46,7 @@ if(BUILD_CENTI_ARITHMETIC)
             --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/digit_sum/Cargo.toml"
             --target-dir "${CMAKE_CURRENT_BINARY_DIR}/rust"
     DEPENDS digit_sum/Cargo.toml digit_sum/Cargo.lock digit_sum/src/lib.rs digit_sum/src/images.rs
-            digit_sum/src/division97.rs ../capri_nano/src/data.rs
+            digit_sum/src/division97.rs digit_sum/src/division97/native.rs ../capri_nano/src/data.rs
     VERBATIM)
   add_custom_target(centi-raster DEPENDS "${raster_lib}")
   add_dependencies(centi-recognize centi-raster)

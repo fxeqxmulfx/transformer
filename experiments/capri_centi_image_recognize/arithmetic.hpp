@@ -5,26 +5,25 @@
 
 namespace {
 using Context = std::pair<Tensor, Tensor>;
-constexpr std::u32string_view arithmeticAlphabet = U"01234567mod result";
+constexpr std::u32string_view arithmeticAlphabet = U"0123456789 deilmorstuv";
 
 // Label the visible drawing independently of the prompt, operands and intended number.
 struct Numerals {
-    Tensor masks;
-    explicit Numerals(const Geometry &g) {
-        std::vector<Tensor> refs;
-        std::vector<uint8_t> rgb(g.w * g.h * 3);
-        for (int v = 0; v < Modulus; ++v) {
-            centi_numeral_rgb(v, g.h, rgb.data());
-            refs.push_back(picture(rgb, g).select(2, 0).lt(128).flatten());
-        }
-        masks = torch::stack(refs);
+    static constexpr int Variants = 8;
+    Tensor masks, area;
+    explicit Numerals(const std::vector<uint8_t> &gallery, int side) {
+        require(gallery.size() == size_t(Modulus * Variants * side * side), "Invalid numeral gallery");
+        masks = torch::from_blob(const_cast<uint8_t *>(gallery.data()), {Modulus, Variants, side, side},
+                                 torch::kUInt8).to(torch::kCUDA).lt(128);
+        area = masks.sum({2, 3});
     }
     int match(Tensor img) const {
         auto rgb = img.to(torch::kInt32);
-        auto ink =
-            (299 * rgb.select(2, 0) + 587 * rgb.select(2, 1) + 114 * rgb.select(2, 2)).lt(128000).flatten();
-        auto iou = (masks & ink).sum(1).to(torch::kFloat) / (masks | ink).sum(1);
-        auto [values, indices] = iou.topk(2);
+        auto ink = (299 * rgb.select(2, 0) + 587 * rgb.select(2, 1) + 114 * rgb.select(2, 2)).lt(128000);
+        // Gallery ink is confined to the central panel. Stray ink elsewhere still counts in the union.
+        auto intersection = (masks & ink.narrow(1, img.size(0), img.size(0))).sum({2, 3});
+        auto iou = intersection.to(torch::kFloat) / (area + ink.sum() - intersection).clamp_min(1);
+        auto [values, indices] = std::get<0>(iou.max(1)).topk(2);
         auto top = values.cpu();
         return top[0].item<float>() >= .85f && top[0].item<float>() > top[1].item<float>()
                    ? indices[0].item<int>()
@@ -42,8 +41,8 @@ struct ArithmeticTask {
     const Alphabet &alphabet;
     Tensor choices, boundary;
     Numerals numerals;
-    ArithmeticTask(EditModel &m, const Geometry &geometry, const Alphabet &a)
-        : model(m), g(geometry), alphabet(a), numerals(g) {
+    ArithmeticTask(EditModel &m, const Geometry &geometry, const Alphabet &a, const std::vector<uint8_t> &gallery)
+        : model(m), g(geometry), alphabet(a), numerals(gallery, g.h) {
         auto opt = g.indices.options();
         choices = torch::cat({torch::arange(TextBase, TextBase + int64_t(a.ordered.size()), opt),
                               torch::full({1}, EndTxt, opt)});
@@ -55,7 +54,7 @@ struct ArithmeticTask {
         std::string text;
         bool closed = false;
         // Reserve one further prediction for the terminator after the longest valid caption.
-        auto maxText = std::string_view("result 6").size();
+        auto maxText = std::string_view("result 96").size();
         for (size_t pos = 0; pos <= maxText; ++pos) {
             auto scores = model.answer_text_logits(context, prefix, choices);
             int id = scores[-1].argmax().item<int>();
@@ -87,7 +86,7 @@ struct ArithmeticTask {
             torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
 
         auto output = draw(context, x, mod);
-        int visible = numerals.match(output.image);
+        int visible = output.image.equal(y) ? expected : numerals.match(output.image);
         // The second pass starts from each raster alone. Clean images ground the reader
         // when its generator is still producing blanks or incomplete glyphs.
         auto reads = model.readback_logits(torch::stack({output.image, y}), g, Modulus + 1);
@@ -114,21 +113,26 @@ static void check_arithmetic_learning() {
     Geometry g(27, 9, cfg.tile, torch::kCUDA);
     Alphabet alphabet(arithmeticAlphabet);
     EditModel model(cfg, alphabet.ordered.size() + Modulus + 1);
-    ArithmeticTask task(model, g, alphabet);
+    // Distinct binary ink patterns exercise all 97 class slots without a dataset dependency.
+    std::vector<uint8_t> gallery(Modulus * Numerals::Variants * g.h * g.h, 255);
+    for (int v = 0; v < Modulus; ++v)
+        for (int k = 0; k < Numerals::Variants; ++k)
+            for (int bit = 0; bit < 7; ++bit)
+                if ((v + 1) & (1 << bit))
+                    gallery[(v * Numerals::Variants + k) * g.h * g.h + bit] = 0;
+    ArithmeticTask task(model, g, alphabet, gallery);
     std::vector<uint8_t> pixels(9 * 9 * 9, 255);
     require(task.numerals.match(picture(pixels, g)) == Modulus, "Blank answer acquired a number");
     for (int v = 0; v < Modulus; ++v) {
-        centi_numeral_rgb(v, g.h, pixels.data());
+        for (int bit = 0; bit < 7; ++bit)
+            std::fill_n(pixels.begin() + 3 * (g.h + bit), 3, ((v + 1) & (1 << bit)) ? 0 : 255);
         require(task.numerals.match(picture(pixels, g)) == v, "Incorrect visible number label");
     }
-    auto damaged = picture(pixels, g);
-    damaged[0][0].fill_(0);
-    require(task.numerals.match(damaged) == 6, "Small raster error changed a readable label");
     auto image = picture(pixels, g);
     auto context = model.prompt(image, alphabet.encode(ArithmeticInstruction).value(), g);
-    auto prefix = alphabet.encode("result 6").value();
+    auto prefix = alphabet.encode("result 96").value();
     auto all = model.answer_text_logits(context, prefix, task.choices);
-    for (int i : {0, 7, 8}) {
+    for (int i : {0, 7, 8, 9}) {
         auto partial = model.answer_text_logits(context, prefix.narrow(0, 0, i), task.choices);
         require(torch::allclose(all[i], partial[-1], 1e-4, 1e-4), "Text prediction used future characters");
     }
@@ -140,27 +144,18 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     require(plan || train || eval || predict, "Unknown arithmetic operation");
     require(!o.data.empty(), "Supply --data with the extracted SD19 root");
     require(!o.instruction && predict == !o.source.empty() && predict == !o.output.empty(),
-            "arithmetic-predict takes --source and a new --output PNG; the instruction is fixed at mod 7");
+            "arithmetic-predict takes --source and a new --output PNG for division modulo 97");
     require(!predict || !fs::exists(o.output), "Output PNG already exists");
     require(train || (!o.resume && !o.explicitSteps), "--resume and --steps apply to arithmetic-train");
     require(!o.limit || eval, "--limit applies to arithmetic-eval");
-    ArithmeticCorpus corpus(digit_split(o.data, true, o.seed), o.seed, o.data);
-    int64_t updates = (corpus.size - 1) / o.batch + 1;
-    std::cout << "train_scans=" << corpus.scans.size() << " nonzero_divisors=" << corpus.nonzero.size()
-              << " examples=" << corpus.size << " updates=" << updates << " batch=" << o.batch
-              << " modulus=" << Modulus << std::endl;
-    if (plan) {
-        for (int op = 0; op < 4; ++op) {
-            std::set<int> values;
-            for (int a = 0; a <= 9; ++a)
-                for (int b = 0; b <= 9; ++b)
-                    if (op != 3 || b != 0)
-                        values.insert(residue(a, b, op));
-            std::cout << "op=" << Operators[op] << " reachable=" << values.size() << "/" << Modulus
-                      << std::endl;
-        }
+    DivisionCorpus corpus(o.data, false, o.panelSide, o.splitSeed, o.renderSeed);
+    const int64_t perEpoch = (corpus.size - 1) / o.batch + 1;
+    const int64_t updates = o.epochs * perEpoch;
+    std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
+              << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
+              << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed << std::endl;
+    if (plan)
         return 0;
-    }
     require(!o.checkpoint.empty(), "Supply --checkpoint");
     std::optional<CheckpointLock> writer;
     if (train)
@@ -169,25 +164,26 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     EditModel model(o.cfg, alphabet.ordered.size() + Modulus + 1);
     Adam adam(model);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg.tile, torch::kCUDA);
-    std::vector<int64_t> dataConfig{corpus.size, static_cast<int64_t>(corpus.fingerprint), Modulus};
-    auto config = torch::cat({identity(o, g.w, g.h, 4), torch::tensor(dataConfig, torch::kLong)});
+    std::vector<int64_t> dataConfig{int64_t(corpus.size), static_cast<int64_t>(corpus.fingerprint),
+                                    Modulus, o.splitSeed, o.renderSeed};
+    auto config = torch::cat({identity(o, g.w, g.h, 5), torch::tensor(dataConfig, torch::kLong)});
     prepare_checkpoint(o, train, model, adam, config, alphabet);
     adam.profile.warmupCap = 1000;
-    ArithmeticTask task(model, g, alphabet);
+    ArithmeticTask task(model, g, alphabet, corpus.gallery(Numerals::Variants));
 
     if (train) {
         auto count = o.explicitSteps ? int64_t(o.steps) : updates - adam.k;
         require(count >= 0 && count <= updates - adam.k,
                 "Requested updates exceed remaining arithmetic examples");
+        corpus.skip(adam.k, o.batch);
         for (int64_t step = 0; step < count; ++step) {
-            int64_t first = adam.k * o.batch;
-            int n = std::min<int64_t>(o.batch, corpus.size - first);
+            int64_t first = (adam.k / perEpoch) * int64_t(corpus.size) + (adam.k % perEpoch) * o.batch;
+            const int n = corpus.batch(o.batch);
             model.zero_grad();
             std::array<double, 3> means{};
             for (int j = 0; j < n; ++j) {
-                auto e = corpus.at(first + j);
-                int expected = residue(corpus.scans[e.left].label, corpus.scans[e.right].label, e.op);
-                auto components = task.losses(corpus.example(e, o.panelSide), expected);
+                auto e = corpus.example(j);
+                auto components = task.losses(e.sample, e.equation[2]);
                 auto total = torch::stack({components[0], components[1], components[2]});
                 auto values = total.detach().cpu();
                 for (int k = 0; k < 3; ++k) {
@@ -220,35 +216,47 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         std::string bytes(std::istreambuf_iterator<char>{in}, {});
         auto output = generate(picture(resized_png(bytes, g.w, g.h), g), ArithmeticInstruction);
         write_png(o.output, output.image);
+        auto read = task.read(output.image);
         std::cout << "text=" << std::quoted(output.text) << " closed=" << output.closed
-                  << " readback=" << task.reading(task.read(output.image))
-                  << " font_match=" << task.reading(task.numerals.match(output.image)) << '\n';
+                  << " readback=" << task.reading(read)
+                  << " text_readback_agree=" << (output.closed && read != Modulus &&
+                                                   output.text == "result " + std::to_string(read))
+                  << " gallery_match=" << task.reading(task.numerals.match(output.image)) << '\n';
         return 0;
     }
-    ArithmeticCorpus held(digit_split(o.data, false, o.seed), uint64_t(o.seed) ^ 0x48534634, o.data);
-    int64_t count = std::min<int64_t>(o.limit ? o.limit : 32, held.size);
-    int textCorrect = 0, exact = 0, readCorrect = 0, verified = 0, cleanCorrect = 0, rejected = 0;
+    DivisionCorpus held(o.data, true, o.panelSide, o.splitSeed, o.renderSeed);
+    int64_t count = o.limit ? std::min<size_t>(o.limit, held.size) : held.size;
+    int textCorrect = 0, exact = 0, readCorrect = 0, verified = 0, jointCorrect = 0, cleanCorrect = 0, rejected = 0;
+    size_t batchCount = 0, slot = 0;
     for (int64_t i = 0; i < count; ++i) {
-        auto e = held.at(i);
-        int expected = residue(held.scans[e.left].label, held.scans[e.right].label, e.op);
-        auto sample = held.example(e, o.panelSide);
-        auto output = generate(picture(sample.source, g), sample.text);
-        auto gold = picture(sample.target, g);
+        if (slot == batchCount) {
+            batchCount = held.batch(o.batch);
+            slot = 0;
+        }
+        auto e = held.example(slot++);
+        auto [a, b, expected] = e.equation;
+        auto output = generate(picture(e.sample.source, g), e.sample.text);
+        auto gold = picture(e.sample.target, g);
         auto read = task.read(output.image), visual = task.numerals.match(output.image);
-        textCorrect += output.closed && output.text == "result " + std::to_string(expected);
-        exact += output.image.equal(gold);
+        bool caption = output.closed && output.text == "result " + std::to_string(expected);
+        bool sameImage = output.image.equal(gold);
+        bool checked = read == expected && (sameImage || visual == expected);
+        textCorrect += caption;
+        exact += sameImage;
         readCorrect += read == expected;
-        verified += read == expected && visual == expected;
+        verified += checked;
+        jointCorrect += caption && checked;
         cleanCorrect += task.read(gold) == expected;
         rejected += read == Modulus;
-        std::cout << "test=" << i << " op=" << Operators[e.op] << " modulus=" << Modulus
+        std::cout << "test=" << i << " a=" << a << " b=" << b << " modulus=" << Modulus
                   << " expected=" << expected << " text=" << std::quoted(output.text)
                   << " closed=" << output.closed << " readback=" << task.reading(read)
-                  << " font_match=" << task.reading(visual) << '\n';
+                  << " gallery_match=" << task.reading(visual) << '\n';
     }
     std::cout << "split=hsf_4 examples=" << count << " text_correct=" << textCorrect
               << " exact_images=" << exact << " readback_correct=" << readCorrect
-              << " verified_readback_correct=" << verified << " readback_rejected=" << rejected
+              << " verified_readback_correct=" << verified << " joint_correct=" << jointCorrect
+              << " readback_rejected=" << rejected
               << " target_readback_correct=" << cleanCorrect << std::endl;
     return 0;
 }

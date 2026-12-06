@@ -190,46 +190,6 @@ for m in 10 7; do
 done
 ```
 
-## Four operations modulo seven with a text prediction and a second look at the drawing
-
-For a scan of 7, a generated slash and a scan of 2, `mod 7` asks for the text `result 3` and an RGB drawing of 3. The first pass reads the three panels and the modulus, emits the caption one character at a time, then draws the image conditioned on that caption. The second pass starts a fresh regional context with only the emitted RGB pixels. The same embedding table and Transformer blocks score eight possible readings: the digits 0 through 6 and an unreadable class. Both passes start from the same random initialization.
-
-The operator is a separate raster. The generator varies the shape of `+`, `-`, `*` and `/`. Each of the four operations reaches all seven possible remainders with single-digit inputs. Subtraction takes the nonnegative remainder, so `(2 − 7) mod 7` is 2. Division takes the integer quotient first and skips a zero divisor. Both the instruction and the evaluation use modulus seven.
-
-**What counts as a full run?** The index uses all 344,307 scans in HSF 0, 1, 2, 3, 6 and 7. There are 118,547,310,249 ordered pairs, including self-pairs. Addition, subtraction and multiplication visit every pair. Division visits each left scan paired with each of the 309,504 nonzero right scans. This gives 462,206,324,475 examples. At batch four a single traversal takes 115,551,581,119 optimizer updates, with three examples in the final batch. A seeded permutation visits each valid combination exactly once. Only scan paths and indices are kept in memory; the trainer renders the current example on demand. The checkpoint records progress, the ordered scan index fingerprint, the fixed modulus and the profile. Resuming computes the next ordinal directly. Held-out evaluation uses HSF 4 for both operands.
-
-**What is optimized?** Each example contributes one joint loss,
-
-```text
-joint = caption cross-entropy + RGB byte cross-entropy
-      + ½ (reading loss on the emitted image + reading loss on the target image)
-```
-
-The caption and RGB losses use the true prefixes during training. For the second pass the trainer also performs greedy generation from the source alone, including the model's own text, bytes and preceding tiles. The reader receives the finished raster. Its label is the unique best matching numeral when foreground intersection over union reaches 0.85; other drawings get the unreadable label. A readable but wrong drawing therefore has its visible number as the reading target. The clean raster anchors the reader to the intended number. This labeling rule assumes the centered bitmap font used for supervision. One backward pass per example accumulates the components for one AdamW update per batch. Discrete greedy choices stop the gradient at the emitted pixels. The shared weights receive gradients from both passes.
-
-Enable the arithmetic commands in the existing CMake build (CUDA LibTorch as above, plus Cargo for the Rust rasterizer). The following commands count the run, exercise a fresh checkpoint, resume for one further update, and evaluate four held-out expressions:
-
-```bash
-cmake -S . -B build -DBUILD_CENTI_ARITHMETIC=ON
-cmake --build build --target centi-recognize -j4
-build/centi-recognize check
-./train-arithmetic.sh plan
-./train-arithmetic.sh smoke
-```
-
-The smoke run writes its own directory under `runs/`. The separate **full-training entry point** is `./train-arithmetic.sh full`. It starts from random weights, saves every 100 updates and evaluates 32 held-out expressions at the end. Resume it with `./train-arithmetic.sh resume` or evaluate its current checkpoint with `./train-arithmetic.sh eval`. Set `SD19_ROOT` and `RUN_DIR` to change the data and full-run destinations. Warmup lasts at most 1,000 updates and the last 10% of the traversal uses cosine cooldown.
-
-To decode a specific expression, use `RUN_DIR=path/to/run ./train-arithmetic.sh predict expression.png new-answer.png`. It writes the free-running PNG and prints the emitted caption and second-pass reading. To build the input, use the Rust tool’s `operator SYMBOL NEW_PNG SEED` and `compose` commands. Quote the operator in the shell, for example `operator "*" times.png 17`.
-
-Evaluation reports caption accuracy, exact image matches, the number read back correctly, and the number for which both the reader and the independent font match agree with the intended answer. A reader guess on an unreadable drawing cannot earn this last score. It also reads the clean target as a control.
-
-| Modulo-seven startup check | Examples | Observation |
-| --- | ---: | --- |
-| First update and one resumed update, batch four | 8 training expressions | Joint loss 48.1178 and 49.3618. The second update resumed at ordinal 4. |
-| Greedy caption, RGB generation and same-model readback | 4 held-out HSF 4 expressions | Zero correct captions, exact drawings or verified readings. The reader guessed 2 on all four incomplete drawings. |
-
-These measurements exercise both passes and checkpoint recovery. A full training traversal has yet to be run.
-
 ## Image batches for Capri-Micro's division table modulo 97
 
 What should the answer picture show for `7 / 2`? Doubling 52 gives 104, which leaves 7 modulo 97. The image generator therefore pairs the expression with the caption `result 52` and a drawing of 52. In general the label is the unique number `q` from 0 through 96 for which `b × q mod 97 = a`. The numerator can be any of the 97 residues and the denominator any of the 96 nonzero residues.
@@ -264,7 +224,35 @@ let first = train.next_batch(64)?;
 let next = train.next_batch(128)?;
 ```
 
-The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the prompt `divide mod 97` and the source and target RGB images. The generator check covered all 9,312 equations. Model training and readback accuracy on this task remain unmeasured.
+The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the prompt `divide mod 97` and the source and target RGB images. The generator check covered all 9,312 equations.
+
+### Training the caption, drawing and image reader together
+
+The joint arithmetic trainer runs field division modulo 97. From the experiment directory, use the same CUDA LibTorch CMake configuration as the digit classifier, with the arithmetic option enabled:
+
+```bash
+cmake -S . -B build -DBUILD_CENTI_ARITHMETIC=ON
+cmake --build build --target centi-recognize -j4
+BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
+```
+
+This starts from random weights, reads the SD19 partitions directly and draws a fresh visual batch for each optimizer update. With four equations per batch, one epoch takes 1,164 updates. The default profile uses width 32, two heads, depth three, one pass, 32-pixel numeral panels, and RMSNorm on each tile's SUMMARY. Set `BATCH` and `EPOCHS` for the desired run. `./train-arithmetic.sh plan` prints its update count. The checkpoint is `runs/division97-joint/model.pt`. Set `RUN_DIR` for a separate run. Use `resume` with the original profile to recover the next batch, including its scan choices.
+
+Given the expression and the instruction `divide mod 97`, the first pass predicts the caption (for example, `result 52`) and then the RGB drawing. Training supplies the correct prefixes to the caption and pixel losses. The trainer also generates a complete answer from the model's own caption and pixels. The second pass sees just the finished drawing. It uses the same model weights to score the 97 possible numbers and an unreadable class.
+
+```text
+joint loss = caption cross-entropy + RGB cross-entropy
+           + ½ (reading loss on the generated image + reading loss on the clean target)
+```
+
+The clean target has its known arithmetic label. An exact reproduction inherits that label. Other generated images receive a visual label by comparison with a fixed gallery drawn exclusively from the training partitions. Each number has four handwritten and four synthetic references. A unique class with foreground intersection over union of at least 0.85 wins. A tie or a lower overlap yields the unreadable label. This conservative rule can reject valid unfamiliar handwriting. Greedy pixel choices stop the gradient at the generated raster. Both passes contribute gradients to the same optimizer update.
+
+The full command finishes with 32 held-out equations. `./train-arithmetic.sh eval` evaluates all 4,656 unless `EVAL_LIMIT` is set. An example counts toward `joint_correct` when the caption and reader both predict the expected number and the drawing either matches the target exactly or receives that number from the gallery. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` writes the generated image and prints the caption, the second-pass reading and whether they agree. The retired modulo-seven checkpoint format and its results are recorded at commit `59ff58009`.
+
+| GPU startup check from random weights | Observation |
+| --- | --- |
+| Default 32-pixel panels, batch four, one update | Caption loss 30.5345, RGB loss 1.01931, reading loss 19.2226, joint loss 50.7764. |
+| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates including a checkpoint resume. On the first two held-out equations, the model predicted zero correct captions and zero correct readings. |
 
 ## Historical MaskEdit inputs
 
