@@ -1,3 +1,6 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
 pub type Error = Box<dyn std::error::Error>;
 
 // SplitMix64. Fix the generator and sort the file lists for reproducible corpora.
@@ -21,7 +24,13 @@ impl Rng {
     }
 }
 
+pub mod division97;
 pub mod images;
+// Reuse the logical split and epoch permutation of the native token experiment.
+#[rustfmt::skip]
+#[allow(dead_code, reason = "The token model also uses this module for weight initialization")]
+#[path = "../../../capri_nano/src/data.rs"]
+mod division97_reference;
 
 // The CUDA trainer owns the native SD19 buffers and the destination raster.
 /// # Safety
@@ -52,4 +61,26 @@ pub unsafe extern "C" fn centi_expression_rgb(
 pub unsafe extern "C" fn centi_numeral_rgb(value: usize, side: usize, out: *mut u8) {
     let image = images::target(value, side);
     std::ptr::copy_nonoverlapping(image.as_ptr(), out, image.len());
+}
+
+pub fn pool(root: &Path, parts: &[u8]) -> Result<Vec<Vec<PathBuf>>, Error> {
+    let mut classes = Vec::new();
+    for digit in 0..10 {
+        let mut files = Vec::new();
+        for part in parts {
+            let relative = PathBuf::from(format!("by_class/3{digit}/hsf_{part}"));
+            for entry in fs::read_dir(root.join(&relative))? {
+                let entry = entry?;
+                if entry.path().extension().is_some_and(|x| x == "png") {
+                    files.push(relative.join(entry.file_name()));
+                }
+            }
+        }
+        if files.is_empty() {
+            return Err(format!("Missing scans for digit {digit}").into());
+        }
+        files.sort_unstable();
+        classes.push(files);
+    }
+    Ok(classes)
 }

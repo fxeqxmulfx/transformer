@@ -1,31 +1,26 @@
-use centi_sum_data::{images, Error, Rng};
+mod division_export;
+use centi_sum_data::{images, pool, Error, Rng};
 
 use images::{compose, plus, save_plus, save_rgb, target, Panel};
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-fn pool(root: &Path, parts: &[u8]) -> Result<Vec<Vec<PathBuf>>, Error> {
-    let mut classes = Vec::new();
-    for digit in 0..10 {
-        let mut files = Vec::new();
-        for part in parts {
-            let relative = PathBuf::from(format!("by_class/3{digit}/hsf_{part}"));
-            for entry in fs::read_dir(root.join(&relative))? {
-                let entry = entry?;
-                if entry.path().extension().is_some_and(|x| x == "png") {
-                    files.push(relative.join(entry.file_name()));
-                }
-            }
-        }
-        if files.is_empty() {
-            return Err(format!("Missing scans for digit {digit}").into());
-        }
-        files.sort_unstable();
-        classes.push(files);
-    }
-    Ok(classes)
+fn corpus_writer(path: &Path, side: usize) -> Result<BufWriter<File>, Error> {
+    let mut corpus = BufWriter::new(File::create(path)?);
+    corpus.write_all(b"CEN1")?;
+    corpus.write_all(&(3 * side as u32).to_le_bytes())?;
+    corpus.write_all(&(side as u32).to_le_bytes())?;
+    Ok(corpus)
+}
+
+fn write_record(corpus: &mut impl Write, text: &str, src: &[u8], dst: &[u8]) -> Result<(), Error> {
+    corpus.write_all(&(text.len() as u32).to_le_bytes())?;
+    corpus.write_all(text.as_bytes())?;
+    corpus.write_all(src)?;
+    corpus.write_all(dst)?;
+    Ok(())
 }
 
 fn write_split(
@@ -40,10 +35,7 @@ fn write_split(
     let name = if training { "train" } else { "test" };
     let parts: &[u8] = if training { &[0, 1, 2, 3, 6, 7] } else { &[4] };
     let classes = pool(root, parts)?;
-    let mut corpus = BufWriter::new(File::create(out.join(format!("{name}.cen")))?);
-    corpus.write_all(b"CEN1")?;
-    corpus.write_all(&(3 * side as u32).to_le_bytes())?;
-    corpus.write_all(&(side as u32).to_le_bytes())?;
+    let mut corpus = corpus_writer(&out.join(format!("{name}.cen")), side)?;
     let mut manifest = BufWriter::new(File::create(out.join(format!("{name}.tsv")))?);
     writeln!(
         manifest,
@@ -76,10 +68,7 @@ fn write_split(
         let residue = (pair / 10 + pair % 10) % m;
         let dst = target(residue, side);
         let text = format!("mod {m}");
-        corpus.write_all(&(text.len() as u32).to_le_bytes())?;
-        corpus.write_all(text.as_bytes())?;
-        corpus.write_all(&src)?;
-        corpus.write_all(&dst)?;
+        write_record(&mut corpus, &text, &src, &dst)?;
         writeln!(
             manifest,
             "{group}\t{}\t{seed}\t{}\t{m}\t{residue}",
@@ -132,6 +121,22 @@ fn prepare(
     if train == 0 || test == 0 {
         return Err("Both splits need at least one triplet".into());
     }
+    new_dataset(out, |temp| {
+        write_split(root, temp, true, train, side, &moduli, Rng(seed))?;
+        write_split(
+            root,
+            temp,
+            false,
+            test,
+            side,
+            &moduli,
+            Rng(seed ^ 0x52455349445545),
+        )?;
+        Ok(())
+    })
+}
+
+fn new_dataset(out: &Path, build: impl FnOnce(&Path) -> Result<(), Error>) -> Result<(), Error> {
     if out.exists() {
         return Err(format!("Output already exists: {}", out.display()).into());
     }
@@ -142,18 +147,12 @@ fn prepare(
             .to_string_lossy(),
         std::process::id()
     ));
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::create_dir(&temp)?;
     let result = (|| -> Result<(), Error> {
-        write_split(root, &temp, true, train, side, &moduli, Rng(seed))?;
-        write_split(
-            root,
-            &temp,
-            false,
-            test,
-            side,
-            &moduli,
-            Rng(seed ^ 0x52455349445545),
-        )?;
+        build(&temp)?;
         fs::rename(&temp, out)?;
         Ok(())
     })();
@@ -164,10 +163,13 @@ fn prepare(
 }
 
 fn run() -> Result<(), Error> {
-    const USAGE: &str = "Usage: centi-sum-data prepare SD19 NEW_DIR TRAIN_TRIPLETS TEST_TRIPLETS PANEL_SIDE SEED MODULI\n       centi-sum-data plus NEW_PNG SEED\n       centi-sum-data operator SYMBOL NEW_PNG SEED\n       centi-sum-data compose LEFT_PNG PLUS_PNG RIGHT_PNG NEW_PNG PANEL_SIDE";
+    const USAGE: &str = "Usage: centi-sum-data division97 SD19 NEW_DIR [--batch-size N] [--batches N] [--start-batch N] [--side N] [--split-seed N] [--render-seed N]\n       centi-sum-data prepare SD19 NEW_DIR TRAIN_TRIPLETS TEST_TRIPLETS PANEL_SIDE SEED MODULI\n       centi-sum-data plus NEW_PNG SEED\n       centi-sum-data operator SYMBOL NEW_PNG SEED\n       centi-sum-data compose LEFT_PNG PLUS_PNG RIGHT_PNG NEW_PNG PANEL_SIDE";
     let args: Vec<String> = env::args().skip(1).collect();
     let fields: Vec<&str> = args.iter().map(String::as_str).collect();
     match fields.as_slice() {
+        ["division97", root, out, rest @ ..] => {
+            division_export::run(root.as_ref(), out.as_ref(), rest)
+        }
         ["prepare", root, out, train, test, side, seed, moduli] => prepare(
             root.as_ref(),
             out.as_ref(),

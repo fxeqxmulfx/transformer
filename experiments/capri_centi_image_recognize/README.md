@@ -230,6 +230,42 @@ Evaluation reports caption accuracy, exact image matches, the number read back c
 
 These measurements exercise both passes and checkpoint recovery. A full training traversal has yet to be run.
 
+## Image batches for Capri-Micro's division table modulo 97
+
+What should the answer picture show for `7 / 2`? Doubling 52 gives 104, which leaves 7 modulo 97. The image generator therefore pairs the expression with the caption `result 52` and a drawing of 52. In general the label is the unique number `q` from 0 through 96 for which `b × q mod 97 = a`. The numerator can be any of the 97 residues and the denominator any of the 96 nonzero residues.
+
+The generator first selects equations, then selects handwriting or renders a synthetic numeral independently for each of the three numeric roles. A number with more scans has the same chance of entering a batch as any other occurrence in the shuffled equation list. Each handwritten decimal digit comes from a random scan of its class. A handwritten 52 joins a 5 and a 2 from the same partition pool. Synthetic numerals vary in slant and raster scale. The slash is a separate generated panel.
+
+| Property | Training | Held-out evaluation |
+| --- | --- | --- |
+| Logical membership | First 4,656 equations of Capri-Micro's seeded split | Remaining 4,656 equations |
+| Handwriting pool for operands and answers | HSF 0, 1, 2, 3, 6, 7 | HSF 4 |
+| Seed-11 epoch checked at batch size 512 | 9 batches of 512, then 48 | 9 batches of 512, then 48 |
+| Handwritten numerals in each role over that epoch | 2,328 each for `a`, `b`, and `q` | 2,328 each for `a`, `b`, and `q` |
+
+Each pair appears once per epoch. Both seed-11 splits contain all 97 answers. Changing the batch size cuts the same permutation at different positions. Each role gets equal counts of printed and handwritten numerals in an even batch. For odd batches the extra example alternates between the two styles. At the next epoch the equations reshuffle and their pictures are drawn again.
+
+From this experiment directory, export two batches of 64 examples per split to a new directory:
+
+```bash
+cargo run --release --locked --manifest-path digit_sum/Cargo.toml -- \
+  division97 data/nist-sd19 runs/division97-preview \
+  --batch-size 64 --batches 2 --split-seed 11 --render-seed 17
+```
+
+`--batch-size` defaults to 512. With that size, `--batches 10` exports a full epoch per split and `--start-batch 10` starts at the next epoch. `--render-seed` changes the pen strokes and scan choices. `--split-seed` controls logical membership and epoch order. The live Rust API takes the size on every call, so it can change even mid-epoch:
+
+```rust
+use centi_sum_data::division97::{Batches, Split};
+use std::path::Path;
+
+let mut train = Batches::open(Path::new("data/nist-sd19"), Split::Train, 32, 11, 17)?;
+let first = train.next_batch(64)?;
+let next = train.next_batch(128)?;
+```
+
+The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the prompt `divide mod 97` and the source and target RGB images. The generator check covered all 9,312 equations. Model training and readback accuracy on this task remain unmeasured.
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.

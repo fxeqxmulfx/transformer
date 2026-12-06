@@ -46,6 +46,7 @@ if(BUILD_CENTI_ARITHMETIC)
             --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/digit_sum/Cargo.toml"
             --target-dir "${CMAKE_CURRENT_BINARY_DIR}/rust"
     DEPENDS digit_sum/Cargo.toml digit_sum/Cargo.lock digit_sum/src/lib.rs digit_sum/src/images.rs
+            digit_sum/src/division97.rs ../capri_nano/src/data.rs
     VERBATIM)
   add_custom_target(centi-raster DEPENDS "${raster_lib}")
   add_dependencies(centi-recognize centi-raster)

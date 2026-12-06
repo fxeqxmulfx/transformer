@@ -49,7 +49,7 @@ impl Panel {
     }
 
     // Fit the ink inside a square with a one-pixel margin. Sample 4 x 4 subpixels per output pixel.
-    fn fit(&self, side: usize) -> Vec<u8> {
+    pub fn fit(&self, side: usize) -> Vec<u8> {
         let (mut x0, mut y0, mut x1, mut y1) = (self.w, self.h, 0, 0);
         for (i, &v) in self.gray.iter().enumerate() {
             if v < 128 {
@@ -87,6 +87,47 @@ impl Panel {
             *value = ((total + 8) / 16) as u8;
         }
         out
+    }
+
+    /// Slant the bitmap font at native resolution before fitting it into a panel.
+    pub fn printed(value: usize, rng: &mut Rng) -> Self {
+        let h = 24 + rng.index(17);
+        let w = 3 * h;
+        let rgb = target(value, h);
+        let mut gray = vec![255; w * h];
+        let slope = rng.index(45) as isize - 22;
+        for y in 0..h {
+            let shift = (y as isize - h as isize / 2) * slope / 100;
+            for x in 0..w {
+                let from = x as isize - shift;
+                if (0..w as isize).contains(&from) {
+                    gray[y * w + x] = rgb[3 * (y * w + from as usize)];
+                }
+            }
+        }
+        Self { w, h, gray }
+    }
+
+    /// Normalize each scanned digit to the same height and join the ink boxes in reading order.
+    pub fn beside(&self, right: &Self) -> Result<Self, Error> {
+        const H: usize = 64;
+        let crop = |panel: &Self| -> Result<_, Error> {
+            let pixels = panel.fit(H);
+            let mut columns = (0..H).filter(|&x| (0..H).any(|y| pixels[y * H + x] < 128));
+            let left = columns.next().ok_or("Empty scanned digit")?;
+            let end = columns.next_back().unwrap_or(left) + 1;
+            Ok((pixels, left, end - left))
+        };
+        let (a, x0, wa) = crop(self)?;
+        let (b, x1, wb) = crop(right)?;
+        let gap = 5;
+        let w = wa + gap + wb;
+        let mut gray = vec![255; w * H];
+        for y in 0..H {
+            gray[y * w..y * w + wa].copy_from_slice(&a[y * H + x0..y * H + x0 + wa]);
+            gray[y * w + wa + gap..(y + 1) * w].copy_from_slice(&b[y * H + x1..y * H + x1 + wb]);
+        }
+        Ok(Self { w, h: H, gray })
     }
 }
 
@@ -138,9 +179,16 @@ pub fn save_operator(path: &Path, op: u32, seed: u64) -> Result<(), Error> {
 }
 
 pub fn compose(left: &Panel, operator: &Panel, right: &Panel, side: usize) -> Vec<u8> {
+    triptych(
+        [&left.fit(side), &operator.fit(side), &right.fit(side)],
+        side,
+    )
+}
+
+pub fn triptych(panels: [&[u8]; 3], side: usize) -> Vec<u8> {
     let mut rgb = vec![0; 3 * side * side * 3];
-    for (panel, region) in [left, operator, right].iter().enumerate() {
-        for (i, v) in region.fit(side).into_iter().enumerate() {
+    for (panel, region) in panels.iter().enumerate() {
+        for (i, &v) in region.iter().enumerate() {
             let offset = 3 * ((i / side * 3 + panel) * side + i % side);
             rgb[offset..offset + 3].fill(v);
         }
@@ -196,6 +244,10 @@ fn save(path: &Path, w: usize, h: usize, color: png::ColorType, bytes: &[u8]) ->
 
 pub fn save_rgb(path: &Path, side: usize, rgb: &[u8]) -> Result<(), Error> {
     save(path, 3 * side, side, png::ColorType::Rgb, rgb)
+}
+
+pub fn save_gray(path: &Path, side: usize, gray: &[u8]) -> Result<(), Error> {
+    save(path, side, side, png::ColorType::Grayscale, gray)
 }
 
 #[cfg(test)]
