@@ -242,6 +242,14 @@ During training the model receives the true preceding tokens. For an image with 
 
 Generation samples the first control from the source context, then uses the tile decoder at the raster positions and the regional stack at the four trailing positions. Every position can select any control. The open segment follows the sampled delimiters across tile boundaries, and TEXT_END stops the stream. The limit is N + 5 decisions. A CONTENT between segments records a format error. If IMAGE_END arrives early, prediction reports the emitted byte count. A PNG requires a closed drawing with exactly N bytes. Evaluation scores the numeric answer and the exact drawing separately. A joint match also requires the correct segment order and a closed answer. [Control and vocabulary](../../src/Transformer/CapriCenti/Division97/Protocol.lean) · [Generation](../../src/Transformer/CapriCenti/Division97/Generation.lean)
 
+Does the order of the two segments matter? In the reply above, the answer token comes after the drawing, and training gives it the true drawing. Reading a numeral off a drawing is much easier than dividing, so the answer's cross-entropy can fall without any division. Only the first strokes of the drawing depend on the quotient. They are worth at most ln 97 ≈ 4.6 nats of a drawing loss that is mostly handwriting style. `--text-first` swaps the segments:
+
+```text
+TEXT_BEGIN CONTENT(52) TEXT_END IMAGE_BEGIN CONTENT(b₁) … CONTENT(bₙ) IMAGE_END
+```
+
+Now the 97-way cross-entropy can fall only through division, and the drawing copies a number the reply has already named. The loss keeps the same N + 5 controls, N bytes and one number. The four tokens before the raster take regional positions, and IMAGE_END closes the reply. The checkpoint records the order, so `resume`, `eval` and `predict` need the flag as well. The Lean protocol formalizes only the image-first order.
+
 From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
 ```bash
@@ -254,7 +262,7 @@ One epoch visits 4,656 training equations in 1,164 updates at batch four. The de
 
 The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. Training options `--limit N --eval-every E` sample N held-out and N training equations every E epochs; the `heldout` and `trainsample` lines report them. Held-out accuracy stays at chance until the model computes quotients, and training accuracy tells memorization of the table apart from no learning. `./train-arithmetic.sh eval --train-split` scores training equations the same way. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
 
-The native `check` replays the supervised stream against generation logits, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
+The native `check` replays the supervised stream against generation logits in both orders, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
 ### Where does a division update spend its time?
 

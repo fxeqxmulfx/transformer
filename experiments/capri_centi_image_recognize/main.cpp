@@ -136,6 +136,10 @@ static Options parse(int argc, char **argv) {
             o.trainSplit = true;
             continue;
         }
+        if (key == "--text-first") {
+            o.cfg.textFirst = true;
+            continue;
+        }
         if (key == "--no-graph") {
             o.graphs = false;
             continue;
@@ -235,6 +239,7 @@ static Options parse(int argc, char **argv) {
             "--epochs requires a digit or arithmetic operation");
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
     require(!explicitBudget || !arithmetic, "Division uses --epochs with optional --steps");
+    require(!o.cfg.textFirst || arithmetic, "--text-first applies to the division operations");
     if (arithmetic && !o.epochs)
         o.epochs = 1;
     require(o.evalEvery > 0, "--eval-every must be positive");
@@ -734,8 +739,10 @@ int main(int argc, char **argv) try {
         return run_digits(mode, o);
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
-        check_arithmetic_learning();
-        std::cout << "Passed typed division controls, summed losses, gradients and sampled-prefix replay\n";
+        check_arithmetic_learning(false);
+        check_arithmetic_learning(true);
+        std::cout << "Passed typed division controls, summed losses, gradients and sampled-prefix replay in both "
+                     "reply orders\n";
 #endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})

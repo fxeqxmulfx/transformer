@@ -26,10 +26,15 @@ static std::vector<int64_t> quotient_vocabulary() {
 struct ArithmeticTask {
     EditModel &model;
     const Geometry &g;
+    const ReplyOrder order{model.cfg.textFirst};
     // Allocate fixed device targets before the training step is captured as a CUDA graph.
-    Tensor tailControls = torch::tensor({int64_t(ReplyType::ImageEnd), int64_t(ReplyType::TextBegin),
-                                         int64_t(ReplyType::Content), int64_t(ReplyType::TextEnd)},
-                                        g.indices.options());
+    Tensor headControls = controls(order.head), tailControls = controls(order.tail);
+    Tensor controls(const std::vector<ReplyType> &kinds) const {
+        std::vector<int64_t> ids;
+        for (auto k : kinds)
+            ids.push_back(int64_t(k));
+        return torch::tensor(ids, g.indices.options());
+    }
     Tensor batch_losses(Tensor src, Tensor dst, Tensor answers) {
         return reply_losses(model.reply_logits(src, dst, answers, g, false), dst, answers);
     }
@@ -57,12 +62,13 @@ struct ArithmeticTask {
             image = both.select(1, 0);
             cells = both.select(1, 1);
         }
-        auto tailKinds = tailControls.expand({b, 4});
-        auto begin =
-            F::cross_entropy(out.beginTypes, torch::full_like(answers, int64_t(ReplyType::ImageBegin)), opts);
-        auto types =
-            begin + cells +
-            F::cross_entropy(out.tailTypes.reshape({-1, 5}), tailKinds.reshape({-1}), opts).view({b, 4}).sum(1);
+        auto regional = [&](const Tensor &scores, const Tensor &kinds) {
+            const int64_t k = kinds.size(0);
+            return F::cross_entropy(scores.reshape({-1, 5}), kinds.expand({b, k}).reshape({-1}), opts)
+                .view({b, k})
+                .sum(1);
+        };
+        auto types = regional(out.headTypes, headControls) + cells + regional(out.tailTypes, tailControls);
         return torch::stack({types, image, text}, 1);
     }
 };
@@ -388,40 +394,56 @@ static std::vector<DivisionBatch> held_out(const Options &o, size_t count, size_
 }
 struct DecodedReply {
     std::vector<int64_t> bytes, numbers;
-    bool imageOpened = false, imageClosed = false, textOpened = false, closed = false, ordered = true;
+    bool imageOpened = false, imageClosed = false, textOpened = false, textClosed = false, closed = false,
+         ordered = true;
 };
-static DecodedReply decode_reply(const Tensor &cpuStream) {
-    DecodedReply result;
+// A reply stream in the ReplyOrder of textFirst: two segments in a fixed order, the second's
+// closing delimiter ending the reply. `ordered` holds when every delimiter and payload falls
+// where that order puts it.
+static DecodedReply decode_reply(const Tensor &cpuStream, bool textFirst) {
+    DecodedReply r;
+    struct Segment {
+        bool *opened, *closed;
+    };
+    const Segment image{&r.imageOpened, &r.imageClosed}, text{&r.textOpened, &r.textClosed};
+    const Segment &first = textFirst ? text : image, &second = textFirst ? image : text;
+    auto isFirst = [&](const Segment &s) { return s.opened == first.opened; };
+    auto inside = [](const Segment &s) { return *s.opened && !*s.closed; };
+    // A delimiter or payload of segment s is in place inside s, before the second segment opens
+    // if s is the first.
+    auto placed = [&](const Segment &s) { return inside(s) && (!isFirst(s) || !*second.opened); };
+    auto open = [&](const Segment &s) {
+        r.ordered &= !*s.opened && !*s.closed && (isFirst(s) ? !*second.opened : *first.closed);
+        *s.opened = true;
+    };
     const auto *ids = cpuStream.data_ptr<int64_t>();
     for (int64_t j = 0; j < cpuStream.numel(); ++j) {
         const auto id = ids[j];
-        if (id == EndText) {
-            result.ordered &= result.textOpened;
-            result.closed = true;
-            break;
-        }
         if (id == BareContent) {
-            result.ordered = false; // CONTENT outside a segment has no payload.
+            r.ordered = false; // CONTENT outside a segment has no payload.
         } else if (id == Image) {
-            result.ordered &= !result.imageOpened && !result.textOpened && !result.imageClosed;
-            result.imageOpened = true;
+            open(image);
         } else if (id == Text) {
-            result.ordered &= result.imageClosed && !result.textOpened;
-            result.textOpened = true;
-        } else if (id == EndImage) {
-            result.ordered &= result.imageOpened && !result.imageClosed && !result.textOpened;
-            result.imageClosed = true;
+            open(text);
+        } else if (id == EndImage || id == EndText) {
+            const Segment &s = id == EndImage ? image : text;
+            r.ordered &= placed(s);
+            *s.closed = true;
+            if (!isFirst(s)) {
+                r.closed = true;
+                break;
+            }
         } else if (id < 256) {
-            result.ordered &= result.imageOpened && !result.imageClosed && !result.textOpened;
-            if (result.imageOpened && !result.imageClosed)
-                result.bytes.push_back(id);
+            r.ordered &= placed(image);
+            if (inside(image))
+                r.bytes.push_back(id);
         } else {
             require(id >= TextBase && id < TextBase + Modulus, "Invalid typed payload");
-            result.ordered &= result.textOpened && result.imageClosed;
-            result.numbers.push_back(id - TextBase);
+            r.ordered &= placed(text);
+            r.numbers.push_back(id - TextBase);
         }
     }
-    return result;
+    return r;
 }
 static std::string text_tokens(const DecodedReply &r) {
     std::ostringstream out;
@@ -456,7 +478,7 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
         auto stream = task.model.sample_replies(r.src, task.g, sample_token, rowsPerCall).cpu();
         for (size_t i = 0; i < r.equations.size(); ++i) {
             auto [a, b, expected] = r.equations[i];
-            auto reply = decode_reply(stream[i]);
+            auto reply = decode_reply(stream[i], task.model.cfg.textFirst);
             auto pixels = reply_image(reply, task.g);
             bool image = pixels.defined() && pixels.equal(r.dst[i]);
             bool text = reply.numbers.size() == 1 && reply.numbers[0] == expected;
@@ -475,7 +497,7 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
 }
 
 // Exercise padding, single-token numbers, type routing and causal teacher forcing.
-static void check_arithmetic_learning() {
+static void check_arithmetic_learning(bool textFirst) {
     Config cfg;
     cfg.d = 16;
     cfg.heads = 2;
@@ -484,9 +506,12 @@ static void check_arithmetic_learning() {
     cfg.passes = 1;
     cfg.tile = 2;
     cfg.precision = Precision::Fp32;
+    cfg.textFirst = textFirst;
     Geometry g(3, 1, cfg.tile, torch::kCUDA);
     EditModel model(cfg, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
+    const ReplyOrder &order = task.order;
+    const int64_t H = order.head.size(), T = order.tail.size();
     auto opt = g.indices.options();
     auto src = torch::randint(256, {1, g.h, g.w, 3}, opt.dtype(torch::kUInt8));
     auto dst = torch::randint_like(src, 256);
@@ -500,40 +525,41 @@ static void check_arithmetic_learning() {
         auto after = model.reply_logits(src, dst, answer, g);
         require(torch::equal(before.pixels, after.pixels) && torch::equal(before.numbers, after.numbers),
                 "Changing the CONTENT control row changed RGB or numeric logits");
-        require(!torch::equal(before.beginTypes, after.beginTypes), "The classifier ignored its CONTENT row");
+        require(!torch::equal(before.headTypes, after.headTypes), "The classifier ignored its CONTENT row");
         content.copy_(saved);
     }
     auto teacher = model.reply_logits(src, dst, answer, g);
     auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.valid.flatten()});
     auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.valid.flatten()});
     auto gold = batch_tiles(dst, g).masked_select(g.valid);
+    // Decisions in stream order: H regional, n raster, T regional. The quotient's CONTENT is the
+    // regional decision order.number() of head then tail.
     int64_t position = -1, n = gold.numel();
+    const int64_t quotient = order.number() < H ? order.number() : n + order.number();
     auto replay = [&](const Tensor &scores) -> Tensor {
         const auto classes = scores.size(-1);
         Tensor expected;
         int64_t id;
         if (classes == 5) {
             ++position;
-            if (position == 0) {
-                expected = teacher.beginTypes[0];
-                id = int64_t(ReplyType::ImageBegin);
-            } else if (position <= n) {
-                expected = localTypes[position - 1];
+            if (position < H) {
+                expected = teacher.headTypes[0][position];
+                id = int64_t(order.head[position]);
+            } else if (position < H + n) {
+                expected = localTypes[position - H];
                 id = int64_t(ReplyType::Content);
             } else {
-                expected = teacher.tailTypes[0][position - n - 1];
-                const ReplyType tail[]{ReplyType::ImageEnd, ReplyType::TextBegin, ReplyType::Content,
-                                       ReplyType::TextEnd};
-                id = int64_t(tail[position - n - 1]);
+                expected = teacher.tailTypes[0][position - H - n];
+                id = int64_t(order.tail[position - H - n]);
             }
         } else if (classes == 256) {
-            if (position < 1 || position > n) // a draw the reply discards
+            if (position < H || position >= H + n) // a draw the reply discards
                 return torch::zeros({1, 1}, opt);
-            expected = localValues[position - 1];
-            id = gold[position - 1].item<int64_t>();
+            expected = localValues[position - H];
+            id = gold[position - H].item<int64_t>();
         } else {
             require(classes == Quotients, "Wrong payload vocabulary");
-            if (position != n + 3)
+            if (position != quotient)
                 return torch::zeros({1, 1}, opt);
             expected = teacher.numbers[0];
             id = 50;
@@ -542,18 +568,19 @@ static void check_arithmetic_learning() {
         return torch::full({1, 1}, id, opt);
     };
     auto stream = model.sample_replies(src, g, replay, 4096).cpu();
-    auto reply = decode_reply(stream[0]);
-    require(position == n + 4 && reply.closed && reply.ordered && reply.numbers == std::vector<int64_t>{50} &&
-                reply_image(reply, g).equal(dst[0]),
-            "Typed image, number or TEXT_END did not round-trip");
+    auto reply = decode_reply(stream[0], textFirst);
+    require(position == H + n + T - 1 && reply.closed && reply.ordered &&
+                reply.numbers == std::vector<int64_t>{50} && reply_image(reply, g).equal(dst[0]),
+            "Typed image, number or closing control did not round-trip");
     int steps = 0;
     auto early = [&](const Tensor &scores) {
-        const ReplyType kinds[]{ReplyType::ImageBegin, ReplyType::ImageEnd, ReplyType::TextBegin,
-                                ReplyType::Content, ReplyType::TextEnd};
-        int64_t id = scores.size(-1) == 5 ? int64_t(kinds[std::min(steps++, 4)]) : 50;
+        // The reply's regional controls with no raster CONTENT: the drawing closes at once.
+        const int64_t k = std::min<int64_t>(steps, H + T - 1);
+        int64_t id = scores.size(-1) == 5 ? int64_t(k < H ? order.head[k] : order.tail[k - H]) : 50;
+        steps += scores.size(-1) == 5;
         return torch::full({scores.size(0), 1}, id, opt);
     };
-    auto shortReply = decode_reply(model.sample_replies(src, g, early, 4096).cpu()[0]);
+    auto shortReply = decode_reply(model.sample_replies(src, g, early, 4096).cpu()[0], textFirst);
     require(shortReply.closed && shortReply.imageClosed && shortReply.bytes.empty() &&
                 shortReply.numbers == std::vector<int64_t>{50},
             "An early IMAGE_END, TEXT or TEXT_END was overwritten by the raster schedule");
@@ -562,7 +589,7 @@ static void check_arithmetic_learning() {
         // the payloads drawn for it are discarded.
         return torch::full({scores.size(0), 1}, int64_t(ReplyType::Content), scores.options().dtype(torch::kLong));
     };
-    auto invalid = decode_reply(model.sample_replies(src, g, malformed, 4096).cpu()[0]);
+    auto invalid = decode_reply(model.sample_replies(src, g, malformed, 4096).cpu()[0], textFirst);
     require(!invalid.ordered && !invalid.closed && invalid.bytes.empty() && invalid.numbers.empty(),
             "Unexpected CONTENT must be recorded as a format error");
     auto losses = task.reply_losses(teacher, dst, answer);
@@ -621,7 +648,7 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     std::string bytes(std::istreambuf_iterator<char>{in}, {});
     torch::manual_seed(o.sampleSeed);
     auto src = picture(resized_png(bytes, g.w, g.h), g).unsqueeze(0);
-    auto output = decode_reply(model.sample_replies(src, g, sample_token, o.rowsPerCall).cpu()[0]);
+    auto output = decode_reply(model.sample_replies(src, g, sample_token, o.rowsPerCall).cpu()[0], o.cfg.textFirst);
     auto image = reply_image(output, g);
     if (image.defined()) {
         write_png(o.output, image);
@@ -668,7 +695,8 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, int repeat)
     });
     std::cout << "distinct_tiles=" << model.lastDistinct << " of " << tiles.size(0) << std::endl;
     auto opt = model.table.options();
-    const int64_t base = n + 4, rows = base + n + 4;
+    const int64_t H = task.order.head.size(), T = task.order.tail.size();
+    const int64_t base = n + 3 + H, rows = base + n + T;
     auto x = torch::randn({m, rows, d}, opt).requires_grad_(true);
     auto pos = torch::randint(0, 8, {1, rows, 4}, g.indices.options());
     auto y = torch::randn({m, n, d}, opt).requires_grad_(true);
@@ -710,6 +738,9 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     auto vocabulary = quotient_vocabulary();
     auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 8);
     fields.push_back(o.cfg.summaryNorm);
+    // A text-first reply adds a field, so that image-first checkpoints keep their identity.
+    if (o.cfg.textFirst)
+        fields.push_back(1);
     auto layout = torch::tensor(fields, torch::kLong);
     if (predict)
         return predict_arithmetic(o, layout, vocabulary);
@@ -718,7 +749,8 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     const int64_t updates = o.epochs * perEpoch;
     std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
-              << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed << std::endl;
+              << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
+              << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first") << std::endl;
     if (plan)
         return 0;
     std::optional<CheckpointLock> writer;

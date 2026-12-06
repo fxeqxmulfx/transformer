@@ -22,6 +22,8 @@ struct Config {
     Precision precision = Precision::Mixed;
     // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
     bool summaryNorm = true;
+    // Division replies name the quotient before drawing it (ReplyOrder).
+    bool textFirst = false;
     // Execution only, not part of a checkpoint's identity.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
     int64_t chunk = 1LL << 40;   // tiles encoded per call
@@ -46,6 +48,17 @@ struct DigitBatch {
     Tensor distinct, inverse, labels;
 };
 enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextEnd };
+// The controls at a division reply's regional positions, before the raster (head) and after it
+// (tail). The raster positions between them hold CONTENT, one per RGB byte.
+//   image first: IMAGE_BEGIN | IMAGE_END TEXT_BEGIN CONTENT TEXT_END
+//   text first:  TEXT_BEGIN CONTENT TEXT_END IMAGE_BEGIN | IMAGE_END
+// The last control closes the reply. The CONTENT among them carries the quotient.
+struct ReplyOrder {
+    std::vector<ReplyType> head, tail;
+    explicit ReplyOrder(bool textFirst);
+    int64_t number() const; // index of the quotient's CONTENT in head, then tail
+    ReplyType closing() const { return tail.back(); }
+};
 // Wire code for a CONTENT decision between segments (a malformed reply).
 constexpr int BareContent = EndAnswer;
 constexpr int64_t Quotients = 97;
@@ -53,7 +66,8 @@ enum class Vocabulary { Shared, TypedDivision };
 // Without cell logits, pixels and cellTypes stay undefined and cells holds the tile-decoder
 // rows [b * count * slots, d] for cell_losses.
 struct ReplyLogits {
-    Tensor pixels, numbers, cellTypes, beginTypes, tailTypes, cells;
+    // headTypes [b, head, 5] and tailTypes [b, tail, 5] score the regional controls of ReplyOrder.
+    Tensor pixels, numbers, cellTypes, headTypes, tailTypes, cells;
 };
 // Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]
 // and the control cross-entropy against `target` over the control rows [5, d], both 0 where
