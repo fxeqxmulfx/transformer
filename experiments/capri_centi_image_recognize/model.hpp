@@ -54,11 +54,14 @@ struct EditModel : torch::nn::Module {
     DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
     Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);
+    // The final table rows represent the configured residues and one unreadable class.
+    Tensor readback_logits(Tensor images, const Geometry &g, int classes);
+    Tensor answer_text_logits(const std::pair<Tensor, Tensor> &context, Tensor prefix, Tensor choices);
     Tensor backward_digits(const DigitBatch &batch, const Geometry &g);
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
 
   private:
-    Tensor digit_readout(Tensor summaries, const Geometry &g);
+    Tensor digit_readout(Tensor summaries, const Geometry &g, int64_t first = TextBase, int64_t count = 10);
     Tensor digit_summaries(const DigitBatch &batch, const Geometry &g);
     Tensor cell_rows(Tensor latent, Tensor prior, const Geometry &g);
     Tensor row(int64_t id);

@@ -1,33 +1,10 @@
-mod images;
+use centi_sum_data::{images, Error, Rng};
 
 use images::{compose, plus, save_plus, save_rgb, target, Panel};
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-
-type Error = Box<dyn std::error::Error>;
-
-// SplitMix64. Fix the generator and sort the file lists for reproducible corpora.
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    }
-    fn index(&mut self, length: usize) -> usize {
-        ((self.next() as u128 * length as u128) >> 64) as usize
-    }
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            let j = self.index(i + 1);
-            items.swap(i, j);
-        }
-    }
-}
 
 fn pool(root: &Path, parts: &[u8]) -> Result<Vec<Vec<PathBuf>>, Error> {
     let mut classes = Vec::new();
@@ -81,7 +58,7 @@ fn write_split(
         let pair = pairs[i % 100];
         let left = &classes[pair / 10][rng.index(classes[pair / 10].len())];
         let right = &classes[pair % 10][rng.index(classes[pair % 10].len())];
-        triplets.push((pair, left, rng.next(), right));
+        triplets.push((pair, left, rng.next_u64(), right));
     }
     let mut order: Vec<_> = (0..groups)
         .flat_map(|i| moduli.iter().map(move |&m| (i, m)))
@@ -187,7 +164,7 @@ fn prepare(
 }
 
 fn run() -> Result<(), Error> {
-    const USAGE: &str = "Usage: centi-sum-data prepare SD19 NEW_DIR TRAIN_TRIPLETS TEST_TRIPLETS PANEL_SIDE SEED MODULI\n       centi-sum-data plus NEW_PNG SEED\n       centi-sum-data compose LEFT_PNG PLUS_PNG RIGHT_PNG NEW_PNG PANEL_SIDE";
+    const USAGE: &str = "Usage: centi-sum-data prepare SD19 NEW_DIR TRAIN_TRIPLETS TEST_TRIPLETS PANEL_SIDE SEED MODULI\n       centi-sum-data plus NEW_PNG SEED\n       centi-sum-data operator SYMBOL NEW_PNG SEED\n       centi-sum-data compose LEFT_PNG PLUS_PNG RIGHT_PNG NEW_PNG PANEL_SIDE";
     let args: Vec<String> = env::args().skip(1).collect();
     let fields: Vec<&str> = args.iter().map(String::as_str).collect();
     match fields.as_slice() {
@@ -201,6 +178,13 @@ fn run() -> Result<(), Error> {
             moduli,
         ),
         ["plus", out, seed] => save_plus(out.as_ref(), seed.parse()?),
+        ["operator", symbol, out, seed] => {
+            let op = ["+", "-", "*", "/"]
+                .iter()
+                .position(|s| s == symbol)
+                .ok_or("Expected +, -, * or /")?;
+            images::save_operator(out.as_ref(), op as u32, seed.parse()?)
+        }
         ["compose", left, operator, right, out, side] => {
             let side = parse_side(side)?;
             let rgb = compose(

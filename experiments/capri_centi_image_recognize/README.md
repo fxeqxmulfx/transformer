@@ -190,6 +190,46 @@ for m in 10 7; do
 done
 ```
 
+## Four operations modulo seven with a text prediction and a second look at the drawing
+
+For a scan of 7, a generated slash and a scan of 2, `mod 7` asks for the text `result 3` and an RGB drawing of 3. The first pass reads the three panels and the modulus, emits the caption one character at a time, then draws the image conditioned on that caption. The second pass starts a fresh regional context with only the emitted RGB pixels. The same embedding table and Transformer blocks score eight possible readings: the digits 0 through 6 and an unreadable class. Both passes start from the same random initialization.
+
+The operator is a separate raster. The generator varies the shape of `+`, `-`, `*` and `/`. Each of the four operations reaches all seven possible remainders with single-digit inputs. Subtraction takes the nonnegative remainder, so `(2 − 7) mod 7` is 2. Division takes the integer quotient first and skips a zero divisor. Both the instruction and the evaluation use modulus seven.
+
+**What counts as a full run?** The index uses all 344,307 scans in HSF 0, 1, 2, 3, 6 and 7. There are 118,547,310,249 ordered pairs, including self-pairs. Addition, subtraction and multiplication visit every pair. Division visits each left scan paired with each of the 309,504 nonzero right scans. This gives 462,206,324,475 examples. At batch four a single traversal takes 115,551,581,119 optimizer updates, with three examples in the final batch. A seeded permutation visits each valid combination exactly once. Only scan paths and indices are kept in memory; the trainer renders the current example on demand. The checkpoint records progress, the ordered scan index fingerprint, the fixed modulus and the profile. Resuming computes the next ordinal directly. Held-out evaluation uses HSF 4 for both operands.
+
+**What is optimized?** Each example contributes one joint loss,
+
+```text
+joint = caption cross-entropy + RGB byte cross-entropy
+      + ½ (reading loss on the emitted image + reading loss on the target image)
+```
+
+The caption and RGB losses use the true prefixes during training. For the second pass the trainer also performs greedy generation from the source alone, including the model's own text, bytes and preceding tiles. The reader receives the finished raster. Its label is the unique best matching numeral when foreground intersection over union reaches 0.85; other drawings get the unreadable label. A readable but wrong drawing therefore has its visible number as the reading target. The clean raster anchors the reader to the intended number. This labeling rule assumes the centered bitmap font used for supervision. One backward pass per example accumulates the components for one AdamW update per batch. Discrete greedy choices stop the gradient at the emitted pixels. The shared weights receive gradients from both passes.
+
+Enable the arithmetic commands in the existing CMake build (CUDA LibTorch as above, plus Cargo for the Rust rasterizer). The following commands count the run, exercise a fresh checkpoint, resume for one further update, and evaluate four held-out expressions:
+
+```bash
+cmake -S . -B build -DBUILD_CENTI_ARITHMETIC=ON
+cmake --build build --target centi-recognize -j4
+build/centi-recognize check
+./train-arithmetic.sh plan
+./train-arithmetic.sh smoke
+```
+
+The smoke run writes its own directory under `runs/`. The separate **full-training entry point** is `./train-arithmetic.sh full`. It starts from random weights, saves every 100 updates and evaluates 32 held-out expressions at the end. Resume it with `./train-arithmetic.sh resume` or evaluate its current checkpoint with `./train-arithmetic.sh eval`. Set `SD19_ROOT` and `RUN_DIR` to change the data and full-run destinations. Warmup lasts at most 1,000 updates and the last 10% of the traversal uses cosine cooldown.
+
+To decode a specific expression, use `RUN_DIR=path/to/run ./train-arithmetic.sh predict expression.png new-answer.png`. It writes the free-running PNG and prints the emitted caption and second-pass reading. To build the input, use the Rust tool’s `operator SYMBOL NEW_PNG SEED` and `compose` commands. Quote the operator in the shell, for example `operator "*" times.png 17`.
+
+Evaluation reports caption accuracy, exact image matches, the number read back correctly, and the number for which both the reader and the independent font match agree with the intended answer. A reader guess on an unreadable drawing cannot earn this last score. It also reads the clean target as a control.
+
+| Modulo-seven startup check | Examples | Observation |
+| --- | ---: | --- |
+| First update and one resumed update, batch four | 8 training expressions | Joint loss 48.1178 and 49.3618. The second update resumed at ordinal 4. |
+| Greedy caption, RGB generation and same-model readback | 4 held-out HSF 4 expressions | Zero correct captions, exact drawings or verified readings. The reader guessed 2 on all four incomplete drawings. |
+
+These measurements exercise both passes and checkpoint recovery. A full training traversal has yet to be run.
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.

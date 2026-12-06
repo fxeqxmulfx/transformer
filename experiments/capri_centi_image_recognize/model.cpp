@@ -344,8 +344,8 @@ Tensor EditModel::digit_summaries(const DigitBatch &batch, const Geometry &g) {
         summaries.push_back(encode(part, g));
     return torch::cat(summaries).index_select(0, batch.inverse).reshape({-1, g.count, cfg.d});
 }
-// The host opens a one-character text answer. Only the ten digit rows are eligible.
-Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
+// Read the selected class rows at NEXT following the source and TXT marker.
+Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g, int64_t first, int64_t count) {
     auto batch = summaries.size(0);
     auto device = summaries.device();
     auto markers = embedding(longs({Src, EndSrc, Txt, Next}, device)).expand({batch, 4, cfg.d});
@@ -353,13 +353,32 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
     auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
     auto hidden = stack_last(rows, pos);
-    return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.precision);
+    return linear(hidden, rms(table.narrow(0, first, count)).t(), cfg.precision);
 }
 Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
     return digit_readout(digit_summaries(batch, g), g);
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
     return digit_logits(digit_batch(images, Tensor(), g), g);
+}
+Tensor EditModel::readback_logits(Tensor images, const Geometry &g, int classes) {
+    auto summaries = digit_summaries(digit_batch(images, Tensor(), g), g);
+    return digit_readout(summaries, g, table.size(0) - classes, classes);
+}
+Tensor EditModel::answer_text_logits(const std::pair<Tensor, Tensor> &context, Tensor prefix,
+                                     Tensor choices) {
+    // Replace the pending IMAGE opener with TXT, followed by the preceding reply characters.
+    auto &[rows, positions] = context;
+    auto before = rows.size(0) - 1;
+    auto reply = torch::cat({row(Txt).unsqueeze(0), embedding(prefix)});
+    auto offset = torch::arange(reply.size(0), prefix.options());
+    auto relative = torch::stack({torch::zeros_like(offset), offset, torch::zeros_like(offset),
+                                  torch::zeros_like(offset)}, 1);
+    auto coords = positions.select(0, before) + relative;
+    auto x = torch::cat({rows.narrow(0, 0, before), reply}).unsqueeze(0);
+    auto pos = torch::cat({positions.narrow(0, 0, before), coords}).unsqueeze(0);
+    auto hidden = stack(x, pos).squeeze(0).narrow(0, before, reply.size(0));
+    return linear(hidden, embedding(choices).t(), cfg.precision);
 }
 double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
     return backward_digits(digit_batch(images, labels, g), g).item<double>();

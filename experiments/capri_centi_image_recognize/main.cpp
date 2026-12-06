@@ -99,6 +99,7 @@ struct Options {
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate;
+    int panelSide = 12;
 };
 static Options parse(int argc, char **argv) {
     Options o;
@@ -131,7 +132,11 @@ static Options parse(int argc, char **argv) {
         }
         require(i + 1 < argc, "Missing value for " + key);
         std::string s = argv[++i];
-        if (key == "--data")
+        if (key == "--panel-side") {
+            require(std::string_view(argv[1]).starts_with("arithmetic-"), key + " requires an arithmetic operation");
+            o.panelSide = number(s, 128);
+            require(o.panelSide >= 9, "Panel side must be 9..128");
+        } else if (key == "--data")
             o.data = s;
         else if (key == "--checkpoint")
             o.checkpoint = s;
@@ -192,6 +197,8 @@ static Options parse(int argc, char **argv) {
     require(!o.epochs || std::string_view(argv[1]).starts_with("digit-"),
             "--epochs requires a digit operation");
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
+    require(!explicitBudget || !std::string_view(argv[1]).starts_with("arithmetic-"),
+            "Arithmetic budgets are derived from the full Cartesian product; use --steps to bound a run");
     require(o.evalEvery > 0, "--eval-every must be positive");
     return o;
 }
@@ -211,10 +218,14 @@ struct AdamWProfile {
     double beta2, weightDecay;
     static constexpr double beta1 = 0.9;
     double peak = 0.001;
+    int64_t warmupCap = INT64_MAX;
 
     double rate(int64_t budget, int64_t k) const {
-        int64_t warm = std::max<int64_t>(1, budget * warmupPercent / 100);
-        int64_t cooldown = budget * cooldownPercent / 100;
+        auto fraction = [budget](int percent) {
+            return budget / 100 * percent + budget % 100 * percent / 100;
+        };
+        int64_t warm = std::clamp<int64_t>(fraction(warmupPercent), 1, warmupCap);
+        int64_t cooldown = fraction(cooldownPercent);
         int64_t start = budget - cooldown;
         if (cooldown > 0 && k > start)
             return peak / 2 * (1 + std::cos(std::acos(-1.) * (std::min(k, budget) - start) / cooldown));
@@ -643,9 +654,15 @@ static int run_digits(const std::string &mode, const Options &o) {
         evaluate_digits(model, g, examples, pixels, o.evalBatch, o.limit, split);
     return 0;
 }
+#ifdef CENTI_ARITHMETIC
+#include "arithmetic.hpp"
+#endif
 int main(int argc, char **argv) try {
     require(argc >= 2,
             "Usage: centi-recognize "
+#ifdef CENTI_ARITHMETIC
+            "arithmetic-plan|arithmetic-train|arithmetic-eval|arithmetic-predict|"
+#endif
             "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check [options] | "
             "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
     std::string mode = argv[1];
@@ -656,13 +673,25 @@ int main(int argc, char **argv) try {
         return 0;
     }
     auto o = parse(argc, argv);
+#ifdef CENTI_ARITHMETIC
+    if (mode == "arithmetic-plan")
+        return run_arithmetic(mode, o);
+#endif
     require(torch::cuda::is_available(), "CUDA device unavailable");
     at::globalContext().setFloat32MatmulPrecision("highest");
     torch::manual_seed(o.seed);
+#ifdef CENTI_ARITHMETIC
+    if (mode.starts_with("arithmetic-"))
+        return run_arithmetic(mode, o);
+#endif
     if (mode == "digit-train" || mode == "digit-validation" || mode == "digit-eval" ||
         mode == "digit-predict")
         return run_digits(mode, o);
     if (mode == "check") {
+#ifdef CENTI_ARITHMETIC
+        check_arithmetic_index();
+        check_arithmetic_learning();
+#endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})
             check_projection(p);

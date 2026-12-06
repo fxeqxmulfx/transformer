@@ -10,6 +10,13 @@ pub struct Panel {
 }
 
 impl Panel {
+    pub fn scan(gray: &[u8]) -> Self {
+        Self {
+            w: 128,
+            h: 128,
+            gray: gray.to_vec(),
+        }
+    }
     pub fn load(path: &Path) -> Result<Self, Error> {
         let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?));
         decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -84,6 +91,10 @@ impl Panel {
 }
 
 pub fn plus(seed: u64) -> Panel {
+    operator(0, seed)
+}
+
+pub fn operator(op: u32, seed: u64) -> Panel {
     let mut rng = Rng(seed);
     let mut draw = |lo, hi| lo + rng.index(hi - lo + 1);
     let horizontal = draw(30, 50) as f64;
@@ -96,9 +107,18 @@ pub fn plus(seed: u64) -> Panel {
     for (i, v) in gray.iter_mut().enumerate() {
         let x = (i % 128) as f64 - 63.5;
         let y = (i / 128) as f64 - 63.5;
-        if (x.abs() <= horizontal && (y - tilt * x).abs() <= hx)
-            || (y.abs() <= vertical && (x - lean * y).abs() <= vy)
-        {
+        let bar = x.abs() <= horizontal && (y - tilt * x).abs() <= hx;
+        let stem = y.abs() <= vertical && (x - lean * y).abs() <= vy;
+        let slash = y.abs() <= vertical && (x + (0.7 + lean) * y).abs() <= vy;
+        let backslash = y.abs() <= vertical && (x - (0.7 + tilt) * y).abs() <= hx;
+        let ink = match op {
+            0 => bar || stem,
+            1 => bar,
+            2 => bar || slash || backslash,
+            3 => slash,
+            _ => unreachable!(),
+        };
+        if ink {
             *v = 0;
         }
     }
@@ -110,7 +130,10 @@ pub fn plus(seed: u64) -> Panel {
 }
 
 pub fn save_plus(path: &Path, seed: u64) -> Result<(), Error> {
-    let p = plus(seed);
+    save_operator(path, 0, seed)
+}
+pub fn save_operator(path: &Path, op: u32, seed: u64) -> Result<(), Error> {
+    let p = operator(op, seed);
     save(path, p.w, p.h, png::ColorType::Grayscale, &p.gray)
 }
 
@@ -203,12 +226,21 @@ mod tests {
     fn all_possible_remainders_have_distinct_visible_targets() {
         for side in [9, 12, 128] {
             let mut targets = std::collections::HashSet::new();
-            for residue in 0..=18 {
+            for residue in 0..100 {
                 let rgb = target(residue, side);
                 assert!(rgb.contains(&0));
                 assert_eq!(rgb.len(), 3 * side * side * 3);
                 assert!(targets.insert(rgb));
             }
+        }
+    }
+
+    #[test]
+    fn four_operators_remain_distinct_after_resizing() {
+        for seed in [0, 1, 17, 91] {
+            let panels: std::collections::HashSet<_> =
+                (0..4).map(|op| operator(op, seed).fit(12)).collect();
+            assert_eq!(panels.len(), 4);
         }
     }
 }

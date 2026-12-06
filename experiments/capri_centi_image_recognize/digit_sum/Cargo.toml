@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 png = "=0.18.1"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
