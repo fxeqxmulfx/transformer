@@ -7849,18 +7849,18 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`drawTile`](src/Transformer/CapriCenti/Raster.lean#L139) | def |  |
 | [`drawImage`](src/Transformer/CapriCenti/Raster.lean#L151) | def |  |
 
-**[Transformer.CapriCenti.Ring](src/Transformer/CapriCenti/Ring.lean)** — 101 lines
+**[Transformer.CapriCenti.Ring](src/Transformer/CapriCenti/Ring.lean)** — 111 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`ringSchedule`](src/Transformer/CapriCenti/Ring.lean#L20) | def |  |
-| [`ringSchedule_length`](src/Transformer/CapriCenti/Ring.lean#L26) | theorem | proved |
-| [`StackConfig`](src/Transformer/CapriCenti/Ring.lean#L43) | structure |  |
-| [`StackConfig.gamma`](src/Transformer/CapriCenti/Ring.lean#L51) | def |  |
-| [`gamma_one`](src/Transformer/CapriCenti/Ring.lean#L55) | theorem | proved |
-| [`ringStack`](src/Transformer/CapriCenti/Ring.lean#L68) | def |  |
-| [`ringStack_one_eq_milli`](src/Transformer/CapriCenti/Ring.lean#L72) | theorem | proved |
-| [`ringStack_eqOn`](src/Transformer/CapriCenti/Ring.lean#L86) | theorem | proved |
+| [`ringSchedule`](src/Transformer/CapriCenti/Ring.lean#L21) | def |  |
+| [`ringSchedule_length`](src/Transformer/CapriCenti/Ring.lean#L35) | theorem | proved |
+| [`StackConfig`](src/Transformer/CapriCenti/Ring.lean#L55) | structure |  |
+| [`StackConfig.gamma`](src/Transformer/CapriCenti/Ring.lean#L63) | def |  |
+| [`gamma_one`](src/Transformer/CapriCenti/Ring.lean#L67) | theorem | proved |
+| [`ringStack`](src/Transformer/CapriCenti/Ring.lean#L80) | def |  |
+| [`ringStack_one_eq_milli`](src/Transformer/CapriCenti/Ring.lean#L84) | theorem | proved |
+| [`ringStack_eqOn`](src/Transformer/CapriCenti/Ring.lean#L96) | theorem | proved |
 
 **[Transformer.CapriCenti.Stream](src/Transformer/CapriCenti/Stream.lean)** — 200 lines
 

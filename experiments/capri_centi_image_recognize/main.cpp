@@ -258,6 +258,8 @@ static Options parse(int argc, char **argv) {
             throw std::runtime_error("Unknown option: " + key);
     }
     o.cfg.validate();
+    if (o.cfg.depth < 3)
+        o.cfg.middleLoops = 1; // The same single traversal has one checkpoint identity.
     require(!o.epochs || arithmetic || std::string_view(argv[1]).starts_with("digit-"),
             "--epochs requires a digit or arithmetic operation");
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");

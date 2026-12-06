@@ -26,16 +26,21 @@ BLOCK(X[T, FFN_DIM], pos[T, 2], layer, gamma):
 
 STACK(entries):
     if training:
-        TOTAL_EXECUTIONS = 2 + MIDDLE_LOOP_COUNT * (BLOCK_COUNT - 2)
+        TOTAL_EXECUTIONS = BLOCK_COUNT                # one or two blocks each run once
+        if BLOCK_COUNT >= 3:
+            TOTAL_EXECUTIONS = 2 + MIDDLE_LOOP_COUNT * (BLOCK_COUNT - 2)
         gamma = 1 / sqrt(2 * TOTAL_EXECUTIONS)        # saved with the checkpoint
     else:
         gamma = checkpoint.residual_gain              # inference may use a different MIDDLE_LOOP_COUNT
     X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 2]
     X = BLOCK(X, pos, 0, gamma)
-    repeat MIDDLE_LOOP_COUNT times:                   # positive model setting, default 1
-        for layer from 1 through BLOCK_COUNT-2:
-            X = BLOCK(X, pos, layer, gamma)           # [T, FFN_DIM], same weights on each visit
-    return BLOCK(X, pos, BLOCK_COUNT-1, gamma)        # [T, FFN_DIM]
+    if BLOCK_COUNT >= 3:
+        repeat MIDDLE_LOOP_COUNT times:               # positive model setting, default 1
+            for layer from 1 through BLOCK_COUNT-2:
+                X = BLOCK(X, pos, layer, gamma)       # [T, FFN_DIM], same weights on each visit
+    if BLOCK_COUNT >= 2:
+        X = BLOCK(X, pos, BLOCK_COUNT-1, gamma)
+    return X                                          # [T, FFN_DIM]
 
 # Two tied 16-row tables: E[high] = E_byte[0:16], E[low] = E_byte[16:32].
 digit(high, byte) = byte >> 4

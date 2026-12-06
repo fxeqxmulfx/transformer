@@ -17,7 +17,7 @@ void Config::validate() const {
     require(overlap() >= 0 && (tileRows && tileCols || overlap() < tile),
             "Overlap must be smaller than the automatic tile side");
     require(prefixTiles || (!overlap() && !tileRows && !tileCols), "Historical SUMMARY uses its fixed disjoint grid");
-    require(depth >= 3 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
+    require(depth >= 1 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
 // Fit adjacent windows to one image axis. A requested count fixes the grid;
 // otherwise side is the maximum window. Disjoint automatic tiling keeps its padded edge.
@@ -591,7 +591,7 @@ Tensor EditModel::stack_last(Tensor x, Tensor pos) {
 double EditModel::stack_gain() const {
     if (inferenceGamma)
         return *inferenceGamma;
-    const double totalExecutions = 2 + double(cfg.middleLoops) * (cfg.depth - 2);
+    const double totalExecutions = cfg.depth < 3 ? cfg.depth : 2 + double(cfg.middleLoops) * (cfg.depth - 2);
     return 1 / std::sqrt(2 * totalExecutions);
 }
 
@@ -599,10 +599,13 @@ double EditModel::stack_gain() const {
 template <typename Visit>
 static void visit_layers(const Config &cfg, Visit visit) {
     visit(0);
-    for (int64_t turn = 0; turn < cfg.middleLoops; ++turn)
-        for (int layer = 1; layer < cfg.depth - 1; ++layer)
-            visit(layer);
-    visit(cfg.depth - 1);
+    if (cfg.depth >= 3) {
+        for (int64_t turn = 0; turn < cfg.middleLoops; ++turn)
+            for (int layer = 1; layer < cfg.depth - 1; ++layer)
+                visit(layer);
+    }
+    if (cfg.depth >= 2)
+        visit(cfg.depth - 1);
 }
 // Append only new rows. Growth copies the visible prefix; sibling tile rows past
 // the cursor can be overwritten. Absolute causal indices still drive SSMax.
@@ -1352,11 +1355,21 @@ void check_edit_model() {
     // Compare every entry point and shared-weight gradients to an explicitly unrolled schedule.
     auto rows = model.embedding(longs({Text, TextBase, EndText, Image}, torch::kCUDA)).unsqueeze(0);
     auto positions = g.local.narrow(0, 0, 4).unsqueeze(0);
-    for (auto [turns, frozen] : {std::pair{1, false}, {2, false}, {1, true}}) {
+    struct ScheduleCase {
+        int depth, turns;
+        bool frozen;
+        std::vector<int> order;
+    };
+    const ScheduleCase cases[] = {
+        {1, 2, false, {0}}, {2, 2, false, {0, 1}}, {3, 2, false, {0, 1, 1, 2}},
+        {4, 1, false, {0, 1, 2, 3}}, {4, 2, false, {0, 1, 2, 1, 2, 3}}, {4, 1, true, {0, 1, 2, 3}},
+    };
+    for (const auto &[depth, turns, frozen, order] : cases) {
         if (frozen)
             model.inferenceGamma = model.stack_gain(); // The preceding training schedule used six visits.
+        model.cfg.depth = depth;
         model.cfg.middleLoops = turns;
-        const auto order = turns == 1 ? std::vector<int>{0, 1, 2, 3} : std::vector<int>{0, 1, 2, 1, 2, 3};
+        model.cfg.validate();
         torch::AutoGradMode grad(true);
         auto reference = rows;
         const double gamma = 1 / std::sqrt(2. * (frozen ? 6 : order.size()));
@@ -1370,9 +1383,10 @@ void check_edit_model() {
                         torch::allclose(model.stack_last(rows, positions), last, 3e-4, 3e-5) &&
                         torch::allclose(main, reference, 3e-4, 3e-5) &&
                         torch::allclose(branch.select(1, 0), last, 3e-4, 3e-5), "Middle ring forward mismatch");
-        auto expectedGrad = torch::autograd::grad({reference.sum()}, model.layers);
-        auto actualGrad = torch::autograd::grad({actual.sum()}, model.layers);
-        for (size_t l = 0; l < model.layers.size(); ++l)
+        const std::vector<Tensor> weights(model.layers.begin(), model.layers.begin() + depth);
+        auto expectedGrad = torch::autograd::grad({reference.sum()}, weights);
+        auto actualGrad = torch::autograd::grad({actual.sum()}, weights);
+        for (size_t l = 0; l < weights.size(); ++l)
             TORCH_CHECK(torch::allclose(actualGrad[l], expectedGrad[l], 5e-4, 1e-4), "Middle ring gradient mismatch");
     }
     model.inferenceGamma.reset();
