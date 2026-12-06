@@ -95,7 +95,7 @@ struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
     int epochs = 0, evalBatch = 256, logEvery = 100, evalEvery = 1;
-    bool resume = false, explicitSteps = false, testEachEpoch = false;
+    bool resume = false, explicitSteps = false, testEachEpoch = false, trainSplit = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
     std::optional<double> peakRate, weightDecay;
@@ -130,6 +130,10 @@ static Options parse(int argc, char **argv) {
         }
         if (key == "--test-each-epoch") {
             o.testEachEpoch = true;
+            continue;
+        }
+        if (key == "--train-split") {
+            o.trainSplit = true;
             continue;
         }
         if (key == "--no-graph") {

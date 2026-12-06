@@ -704,6 +704,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
             "arithmetic-predict takes --source and a new --output PNG for division modulo 97");
     require(!predict || !fs::exists(o.output), "Output PNG already exists");
     require(train || (!o.resume && !o.explicitSteps), "--resume and --steps apply to arithmetic-train");
+    require(eval || !o.trainSplit, "--train-split applies to arithmetic-eval");
     require(!o.limit || eval || train, "--limit applies to arithmetic-eval and arithmetic-train");
     require(plan || bench || !o.checkpoint.empty(), "Supply --checkpoint");
     auto vocabulary = quotient_vocabulary();
@@ -805,11 +806,13 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         return 0;
     }
     const int64_t count = o.limit ? std::min<size_t>(o.limit, corpus.size) : corpus.size;
-    auto batches = held_out(o, count, heldOutDraw, o.evalBatch, g);
+    // --train-split scores the first training equations instead, to measure memorization.
+    auto batches = held_out(o, count, heldOutDraw, o.evalBatch, g, !o.trainSplit);
     auto s = score_held_out(task, batches, o.sampleSeed, o.rowsPerCall, &std::cout);
-    std::cout << "split=hsf_4 examples=" << s.examples << " text_correct=" << s.text << " exact_images=" << s.exact
-              << " joint_exact=" << s.joint << " control_loss=" << s.typeLoss << " image_loss=" << s.imageLoss
-              << " text_loss=" << s.textLoss << std::endl;
+    std::cout << "split=" << (o.trainSplit ? "train" : "hsf_4") << " examples=" << s.examples
+              << " text_correct=" << s.text << " exact_images=" << s.exact << " joint_exact=" << s.joint
+              << " control_loss=" << s.typeLoss << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
+              << std::endl;
     return 0;
 }
 } // namespace
