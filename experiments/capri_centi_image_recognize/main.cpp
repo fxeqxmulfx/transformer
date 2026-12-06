@@ -223,8 +223,6 @@ static Options parse(int argc, char **argv) {
             o.cfg.depth = number(s);
         else if (key == "--ffn")
             o.cfg.inner = number(s);
-        else if (key == "--passes")
-            o.cfg.passes = number(s);
         else if (key == "--tile")
             o.cfg.tile = number(s, 128);
         else if (key == "--precision")
@@ -382,7 +380,7 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
             c.heads,
             c.depth,
             c.inner,
-            c.passes,
+            1, // Retain the on-disk identity of single-pass checkpoints.
             c.tile,
             int64_t(c.precision),
             width,
@@ -432,7 +430,10 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     ar.read("config", cfg);
     ar.read("alphabet", alphabet);
     ar.read("step", k);
-    require(cfg.cpu().equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
+    cfg = cfg.cpu();
+    require(cfg.dim() == 1 && cfg.numel() > 5, "Invalid checkpoint configuration");
+    require(cfg[5].item<int64_t>() == 1, "This checkpoint requires repeated middle blocks");
+    require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
     int profileId =
@@ -551,7 +552,6 @@ static void check_host_batch() {
     c.heads = 2;
     c.inner = 32;
     c.depth = 3;
-    c.passes = 1;
     c.precision = Precision::Fp32;
     EditModel model(c, 10);
     Geometry g(digitSide, digitSide, c.tile, torch::kCUDA, 1);
@@ -820,7 +820,7 @@ int main(int argc, char **argv) try {
     prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
-              << " depth=" << o.cfg.depth << " passes=" << o.cfg.passes << "\n";
+              << " depth=" << o.cfg.depth << "\n";
     if (mode == "train") {
         std::cout << "AdamW beta1=" << adam.profile.beta1 << " beta2=" << adam.profile.beta2
                   << " wd=" << adam.profile.weightDecay

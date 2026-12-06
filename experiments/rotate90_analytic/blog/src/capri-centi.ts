@@ -3,7 +3,7 @@ import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-in
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
-import stack from "../../../../src/Transformer/Capri/Forward.lean?url&no-inline";
+import stack from "../../../../src/Transformer/CapriCenti/Input.lean?url&no-inline";
 import calls from "../../../../src/Transformer/CapriCenti/Blocks.lean?url&no-inline";
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import format from "../../../../src/Transformer/CapriCenti/ImageEdit/Format.lean?url&no-inline";
@@ -26,13 +26,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T20:45:00Z",
+  updatedAt: "2026-12-06T21:04:31Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. Each stack call visits its stored blocks once in order. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -136,7 +136,7 @@ export const capriCenti: Article = {
       title: "Result · How far is 98.49% from the goal?",
       paragraphs: [
         "The best completed model read 57,758 of 58,646 HSF 4 digits correctly, leaving 888 errors. A score of at least 99% allows 586 errors on this set. That leaves 302 more digits to get right. On validation the same checkpoint read 68,632 of 68,861 correctly.",
-        "All rows below use seed 17, 8 × 8 tiles, one middle pass, raw tile summaries and batches of 256. At four bytes per FP32 parameter, the best model’s weights occupy about 582 KiB. Its digit path reads 132,248 parameters because pixel values, markers and digit candidates use only 18 of the 279 embedding rows.",
+        "All rows below use seed 17, 8 × 8 tiles, one visit to each block, raw tile summaries and batches of 256. At four bytes per FP32 parameter, the best model’s weights occupy about 582 KiB. Its digit path reads 132,248 parameters because pixel values, markers and digit candidates use only 18 of the 279 embedding rows.",
       ],
       table: {
         caption: "Finished size-search runs. Each row ends after its own cooldown.",
@@ -179,12 +179,12 @@ export const capriCenti: Article = {
         "A pixel with RGB values (17, 80, 241) occupies three local positions. An 8-by-8 RGB tile occupies 192. A whole tile produces one regional row of 512 numbers. A text character also occupies one regional row, obtained by looking up its single ID. The string 한글 takes two rows and 日本語 takes three. The unrestricted alphabet covers Unicode scalars. A training run can pack its alphabet while preserving exactly that correspondence.",
       ],
       table: {
-        caption: "Architecture and run inputs for the image-edit profile",
+        caption: "Current RGB stack and inputs used in the historical pilot",
         headings: ["Setting", "Value or rule"],
         rows: [
           ["Residual width and heads", "d = 512. Eight heads of 64 channels, with 32 split-half rotary bands per head."],
-          ["Stored depth and reuse", "L = 16, P = 32 total middle passes. Blocks 0 and 15 run once. Each stack call applies 1 + 32 × 14 + 1 = 450 blocks."],
-          ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. Both residual writes and the replay message use γ = 1/√(2L) ≈ 0.176777."],
+          ["Stack depth", "L = 16. Blocks 0 through 15 each run once per call."],
+          ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. The attention and feed-forward residuals each use γ = 1/√(2L) ≈ 0.176777."],
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Band j uses axis j mod rank. SSMax uses a learned scalar per stored layer and head."],
           ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
@@ -201,7 +201,7 @@ export const capriCenti: Article = {
     {
       title: "What gets drawn at initialization?",
       paragraphs: [
-        "Consider one entry of Down. It combines 2,048 inputs, so its initial standard deviation is 1/√2,048 ≈ 0.02210. An entry of Up combines 512 inputs and starts with twice that standard deviation. The table uses N(0, v) with v denoting variance. Draw each entry independently once in FP32, then reuse the same stored parameters in every pass and every call.",
+        "Consider one entry of Down. It combines 2,048 inputs, so its initial standard deviation is 1/√2,048 ≈ 0.02210. An entry of Up combines 512 inputs and starts with twice that standard deviation. The table uses N(0, v) with v denoting variance. Draw each entry independently once in FP32, then reuse the same stored parameters on every call to that block.",
       ],
       table: {
         caption: "Capri-Initialization v1 and training state",
@@ -217,7 +217,7 @@ export const capriCenti: Article = {
         ],
       },
       closingParagraphs: [
-        "The pilot therefore has 50,496,160 active scalar parameters. Count 16 × (4d² + 2d × 2,048) matrix entries, 16 × 8 head gains, 32 frequency offsets and 321 × 512 tied entries. Replaying a block changes compute while its parameter count stays fixed.",
+        "The pilot therefore has 50,496,160 active scalar parameters. Count 16 × (4d² + 2d × 2,048) matrix entries, 16 × 8 head gains, 32 frequency offsets and 321 × 512 tied entries.",
       ],
       sources: [{ label: "Initialization law for every coordinate", href: initialization }, { label: "Active coordinates and optimizer state", href: optimizer }],
     },
@@ -233,15 +233,12 @@ export const capriCenti: Article = {
       sources: [{ label: "Part 2, attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" }, { label: "Shared Milli v1 block and row readout", href: block }],
     },
     {
-      title: "Where do 32 passes go?",
+      title: "What happens between the first and last block?",
       paragraphs: [
-        "Suppose the first middle pass has finished. What does block 1 see on the next pass? It sees the saved prelude plus a scaled copy of the previous middle output. Block 2 gets its current input plus that same message, row for row. Saving the prelude and the message separately is enough to reconstruct the loop.",
+        "Trace the four-block digit model. Block 0 reads the input rows. Block 1 reads its output, block 2 reads block 1’s output, and block 3 produces the hidden rows for prediction. In the 16-block profile the same walk ends at block 15. Depth counts exactly how many blocks a row crosses in one call.",
+        "Now move to the next tile. Its first byte can attend to the normalized row saved for the preceding tile. The new prefix traverses the same blocks with the same weights. This is how information from the drawing reaches later text.",
       ],
-      closingParagraphs: [
-        "The shared stream uses this stack on the global prefix and on the prefix extended with tile bytes. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
-        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The current stream normalizes the final byte’s hidden row before appending it to the global context. The original RGB pilot used an explicit planner and a local decoder. With a normalized planner output, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
-      ],
-      sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
+      sources: [{ label: "Sequential block composition in Lean", href: stack }],
     },
     {
       title: "How did feedback work in the original planner?",
@@ -279,7 +276,7 @@ export const capriCenti: Article = {
           ["Q/K/V/O, FFN Up/Down, candidate-row classifier", "BF16 operands, FP32 accumulation and output. Gather the allowed normalized table rows before projection.", "TF32 GEMMs for dX = dY Wᵀ and dW = Xᵀ dY, FP32 accumulation and output. Use strict FP32 GEMM when TF32 is unavailable."],
           ["Rotated QKᵀ and attention weights × V", "Strict FP32 products and reductions, including causal rows.", "Strict FP32 for both score and value gradients."],
           ["RMSNorm, joint Q/K divisor, LeRoPE and SSMax", "Strict FP32 squares, means, reciprocal roots, frequencies, sin/cos and natural log.", "Strict FP32 normalization derivatives, gain and shared frequency reductions."],
-          ["Softmax, loss, SiLU, all residual and replay additions", "Strict FP32. Subtract the visible maximum for softmax or log-sum-exp.", "FP32 adjoints, including residual paths and the accumulation across passes."],
+          ["Softmax, loss, SiLU and residual additions", "Strict FP32. Subtract the visible maximum for softmax or log-sum-exp.", "FP32 adjoints, including residual paths and gradients accumulated across tile calls."],
           ["Tied table and feedback", "FP32 raw parameter, FP32 normalized lookup and FP32 tile summaries. Character IDs, channel values, ranks and indices remain integers.", "FP32 sum of lookup and classifier gradients into the same row, including earlier encoded tiles."],
           ["Optimizer and saved state", "Initialize and store masters, moments and saved projection inputs in FP32.", "FP32 accumulated parameter gradients, frequency-group clipping, moments, bias correction, decay and parameter update."],
         ],

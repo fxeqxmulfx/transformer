@@ -49,35 +49,58 @@ theorem bandPosition_ordinal (d : AxialExtent axes) (p : ND.Index d) (j : Band s
   rw [ND.ordinal_symm_coordinate, Equiv.symm_apply_apply]
   norm_cast
 
+/-- Capri-Centi, Field Notes "What happens between the first and last block?".
+Visit each stored block in order on the current residual. -/
+def singleStack {I : Type} (step : Layer s → (I → Row s ℝ) → I → Row s ℝ)
+    (input : I → Row s ℝ) : I → Row s ℝ :=
+  let first := step (firstLayer s) input
+  if (s.layers : ℕ) = 1 then first
+  else step (lastLayer s) ((middleLayers s).foldl (fun x l => step l x) first)
+
+/-- The straight stack agrees with the one-traversal specialization of the
+Milli reference, so its block and derivative results apply to Centi. -/
+theorem singleStack_eq_milli {I : Type} (step : Layer s → (I → Row s ℝ) → I → Row s ℝ)
+    (input : I → Row s ℝ) :
+    singleStack step input = runStack realOps step id 1 input := by
+  unfold singleStack runStack
+  split
+  · rfl
+  · split
+    · rfl
+    · rename_i h
+      simp [middleLayers, Nat.sub_eq_zero_of_le (Nat.le_of_not_gt h)]
+
 /-- Tied token logits at a raster row, using the original checkpoint weights. -/
-noncomputable def forward (passes : MiddlePasses) (w : Weights s) (input : ND.Input s axes)
+noncomputable def forward (w : Weights s) (input : ND.Input s axes)
     (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  CapriMilli.V1.forwardAt (bandPosition input.extent) passes w input.tokens t
+  let h := singleStack (CapriMilli.V1.blockAt (bandPosition input.extent) w)
+    (fun i => CapriMilli.V1.embeddingRow w (input.tokens i))
+  fun q => dot realOps (h t) (CapriMilli.V1.embeddingRow w q)
 
 /-- Coordinate-indexed entry point for the same logits on a dense token tensor. -/
-noncomputable def forwardTensor (passes : MiddlePasses) (w : Weights s) (d : AxialExtent axes)
+noncomputable def forwardTensor (w : Weights s) (d : AxialExtent axes)
     (cells : ND.Tensor d (Token s)) (p : ND.Index d) : Token s → ℝ :=
-  forward passes w (ND.Input.ofTensor d cells) (ND.ordinal d p)
+  forward w (ND.Input.ofTensor d cells) (ND.ordinal d p)
 
 /-- With axial YaRN, each band uses the training and inference extent of its axis. -/
-noncomputable def forwardYarn (passes : MiddlePasses) (w : Weights s) (training : AxialExtent axes)
+noncomputable def forwardYarn (w : Weights s) (training : AxialExtent axes)
     (input : ND.Input s axes) (t : Fin (gridVolume input.extent : ℕ)) : Token s → ℝ :=
-  forward passes (axialYarnWeights training input.extent (1 / 10) w) input t
+  forward (axialYarnWeights training input.extent (1 / 10) w) input t
 
 /-- Capri axial YaRN, Appendix D.2. The direct and inference readouts coincide
 when every input extent fits its training extent. -/
-theorem forwardYarn_of_le (passes : MiddlePasses) (w : Weights s) (training : AxialExtent axes)
+theorem forwardYarn_of_le (w : Weights s) (training : AxialExtent axes)
     (input : ND.Input s axes) (t : Fin (gridVolume input.extent : ℕ))
     (fits : ∀ a, (input.extent a : ℕ) ≤ (training a : ℕ)) :
-    forwardYarn passes w training input t = forward passes w input t := by
+    forwardYarn w training input t = forward w input t := by
   unfold forwardYarn
   rw [axialYarnWeights_of_le _ _ _ _ fits]
 
 /-- Centi input specification, rank one. All bands rotate by the sequence
-position, so every logit equals the Milli v1 logit at the same pass count. -/
-theorem forward_one_axis (passes : MiddlePasses) (w : Weights s) (input : ND.Input s 1)
+position. The logits equal the Milli v1 readout with one visit to each block. -/
+theorem forward_one_axis (w : Weights s) (input : ND.Input s 1)
     (t : Fin (gridVolume input.extent : ℕ)) :
-    forward passes w input t = CapriMilli.V1.forward passes w input.tokens t := by
+    forward w input t = CapriMilli.V1.forward 1 w input.tokens t := by
   have coord : bandPosition (s := s) input.extent = fun i _ => (i.val : ℝ) := by
     funext i j
     have hi : i.val < (input.extent 0 : ℕ) := by
@@ -92,15 +115,16 @@ theorem forward_one_axis (passes : MiddlePasses) (w : Weights s) (input : ND.Inp
     rw [axis, Fin.prod_univ_one]
     simp [Nat.mod_eq_of_lt hi]
   unfold forward
-  rw [coord]
+  rw [coord, singleStack_eq_milli]
+  rfl
 
 /-- Centi input specification, causal mask. For a fixed extent, subsequent
-cells cannot affect the logits at row t, including on repeated middle passes. -/
-theorem forward_agree (passes : MiddlePasses) (w : Weights s) (d : AxialExtent axes)
+cells cannot affect the logits at row t, across all stored layers. -/
+theorem forward_agree (w : Weights s) (d : AxialExtent axes)
     (x y : Fin (gridVolume d : ℕ) → Token s) (t : Fin (gridVolume d : ℕ))
     (samePrefix : ∀ i ≤ t, x i = y i) :
-    forward passes w (⟨d, x⟩ : ND.Input s axes) t =
-      forward passes w (⟨d, y⟩ : ND.Input s axes) t := by
+    forward w (⟨d, x⟩ : ND.Input s axes) t =
+      forward w (⟨d, y⟩ : ND.Input s axes) t := by
   let positions : Set (Fin (gridVolume d : ℕ)) := {i | i ≤ t}
   let step := CapriMilli.V1.blockAt (bandPosition d) w
   have blockAgree (l : Layer s) (a b : Fin (gridVolume d : ℕ) → Row s ℝ)
@@ -113,9 +137,11 @@ theorem forward_agree (passes : MiddlePasses) (w : Weights s) (d : AxialExtent a
       exact le_trans (Nat.le_of_lt_succ u.isLt) (show j.val ≤ t.val from hj)
     unfold step CapriMilli.V1.blockAt
     rw [agree hj, visible]
-  have same := runStack_eqOn realOps step id positions blockAgree (fun _ _ h => h) passes
+  have same := runStack_eqOn realOps step id positions blockAgree (fun _ _ h => h) 1
     (fun i => CapriMilli.V1.embeddingRow w (x i)) (fun i => CapriMilli.V1.embeddingRow w (y i))
     (fun i hi => congrArg (CapriMilli.V1.embeddingRow w) (samePrefix i hi))
+  unfold forward
+  simp only [singleStack_eq_milli]
   exact congrArg (fun row q => dot realOps row (CapriMilli.V1.embeddingRow w q)) (same (le_rfl : t ≤ t))
 
 private def rect : AxialExtent 2 := ![2, 3]
@@ -127,13 +153,13 @@ example : bandPosition (s := tiny) rect 1 0 = 0 ∧ bandPosition (s := tiny) rec
   constructor <;> norm_cast
 
 example (w : Weights tiny) (cells : ND.Tensor rect (Token tiny)) :
-    forwardYarn 1 w rect (ND.Input.ofTensor rect cells) 1 =
-      forward 1 w (ND.Input.ofTensor rect cells) 1 :=
-  forwardYarn_of_le _ _ _ _ _ (fun _ => le_rfl)
+    forwardYarn w rect (ND.Input.ofTensor rect cells) 1 =
+      forward w (ND.Input.ofTensor rect cells) 1 :=
+  forwardYarn_of_le _ _ _ _ (fun _ => le_rfl)
 
 example (w : Weights tiny) :
-    forward 2 w (⟨rect, fun _ => 0⟩ : ND.Input tiny 2) 1 =
-      forward 2 w (⟨rect, fun i => if i ≤ 1 then 0 else 1⟩ : ND.Input tiny 2) 1 := by
+    forward w (⟨rect, fun _ => 0⟩ : ND.Input tiny 2) 1 =
+      forward w (⟨rect, fun i => if i ≤ 1 then 0 else 1⟩ : ND.Input tiny 2) 1 := by
   apply forward_agree
   intro i hi
   simp [hi]

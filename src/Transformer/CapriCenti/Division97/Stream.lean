@@ -48,7 +48,7 @@ noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst 
     (source drawing : Image g) (numbers : List Residue) :=
   let initial : CapriCenti.Stream.Context profile :=
     ⟨[], (promptPoint 0, embeddingRow raw (kindId 0))⟩
-  CapriCenti.Stream.run 1 (effective raw) (streamTables raw) initial
+  CapriCenti.Stream.run (effective raw) (streamTables raw) initial
     (equationEvents textFirst source drawing numbers)
 
 end Transformer.CapriCenti.Division97

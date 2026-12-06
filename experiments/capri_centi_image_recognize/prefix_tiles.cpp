@@ -204,7 +204,6 @@ void check_prefix_tiles() {
     c.heads = 2;
     c.depth = 3;
     c.inner = 32;
-    c.passes = 1;
     c.tile = 2;
     c.precision = Precision::Fp32;
     EditModel model(c, 10);

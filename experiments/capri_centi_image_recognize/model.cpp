@@ -12,7 +12,7 @@ static Tensor longs(const std::vector<int64_t> &v, torch::Device dev) {
 void Config::validate() const {
     require(d > 0 && heads > 0 && d % (2 * heads) == 0 && d / (2 * heads) >= 4,
             "Each head needs an even channel count and at least four rotary bands");
-    require(depth >= 3 && passes >= 1 && inner > 0 && tile > 0, "Invalid architecture");
+    require(depth >= 3 && inner > 0 && tile > 0, "Invalid architecture");
 }
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
     : w(width), h(height), channels(channels), tile(side), nx((w + side - 1) / side),
@@ -555,18 +555,9 @@ Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
         return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma,
                                       int64_t(cfg.precision), cfg.fused, last);
     };
-    auto pre = step(x, 0);
-    Tensor previous;
-    for (int pass = 0; pass < cfg.passes; ++pass) {
-        x = pre;
-        for (int l = 1; l < cfg.depth - 1; ++l) {
-            if (previous.defined())
-                x = x + gamma * previous;
-            x = step(x, l);
-        }
-        previous = x;
-    }
-    return step(previous, cfg.depth - 1, lastOnly);
+    for (int l = 0; l < cfg.depth; ++l)
+        x = step(x, l, lastOnly && l == cfg.depth - 1);
+    return x;
 }
 Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto tokens = torch::cat({tiles, torch::full({tiles.size(0), 1}, Summary, tiles.options())}, 1);
@@ -814,18 +805,10 @@ std::pair<Tensor, Tensor> EditModel::run_branched(Tensor x, Tensor xpos, Tensor 
                                                 int64_t(cfg.precision), cfg.fused, false),
                          branch};
     };
-    auto pre = step({x, y}, 0);
-    std::pair<Tensor, Tensor> previous;
-    for (int pass = 0; pass < cfg.passes; ++pass) {
-        auto z = pre;
-        for (int l = 1; l < cfg.depth - 1; ++l) {
-            if (previous.first.defined())
-                z = {z.first + gamma * previous.first, z.second + gamma * previous.second};
-            z = step(z, l);
-        }
-        previous = z;
-    }
-    return step(previous, cfg.depth - 1);
+    std::pair<Tensor, Tensor> rows{x, y};
+    for (int l = 0; l < cfg.depth; ++l)
+        rows = step(rows, l);
+    return rows;
 }
 // Summaries [rows, d] of tiles [rows, slots], encoding each distinct tile once.
 Tensor EditModel::encode_tiles(Tensor tiles, const Geometry &g) {
@@ -1201,7 +1184,6 @@ void check_digits() {
     c.heads = 2;
     c.inner = 32;
     c.depth = 3;
-    c.passes = 1;
     c.tile = 2;
     c.precision = Precision::Fp32;
     EditModel model(c, 10);
@@ -1254,7 +1236,6 @@ void check_edit_model() {
     c.heads = 2;
     c.inner = 32;
     c.depth = 4;
-    c.passes = 2;
     c.tile = 2;
     c.precision = Precision::Fp32;
     EditModel model(c, 2);
@@ -1269,6 +1250,19 @@ void check_edit_model() {
         rejected = std::string_view(e.what_without_backtrace()).find("Expected image batch") != std::string_view::npos;
     }
     TORCH_CHECK(rejected, "Accepted a transposed frame in a fixed-size stream");
+    // Check every stack entry point against one explicit visit per stored block.
+    auto rows = model.embedding(longs({Text, TextBase, EndText, Image}, torch::kCUDA)).unsqueeze(0);
+    auto positions = g.local.narrow(0, 0, 4).unsqueeze(0);
+    auto reference = rows;
+    for (const auto &weights : model.layers)
+        reference = block(reference, weights, model.delta, positions, c.heads, c.inner,
+                          1 / std::sqrt(2. * c.depth), c.precision, false);
+    auto last = reference.select(1, 3);
+    auto [main, branch] = model.run_branched(rows, positions, rows.narrow(1, 3, 1), positions.narrow(1, 3, 1), 3);
+    TORCH_CHECK(torch::allclose(model.stack(rows, positions), reference, 3e-4, 3e-5) &&
+                    torch::allclose(model.stack_last(rows, positions), last, 3e-4, 3e-5) &&
+                    torch::allclose(main, reference, 3e-4, 3e-5) && torch::allclose(branch.select(1, 0), last, 3e-4, 3e-5),
+                "Stack must visit each stored block exactly once in order");
     auto text = longs({TextBase, TextBase + 1}, torch::kCUDA);
     auto out = model.generate(image, text, g);
     auto replay = model.pixel_logits(image, out, text, g);

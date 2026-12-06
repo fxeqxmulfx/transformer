@@ -1,10 +1,8 @@
-size/s1-w8h1d3f16-lr1e-2 --width 8 --heads 1 --depth 3 --ffn 16 --passes 1 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w8h1d4f16-lr1e-2 --width 8 --heads 1 --depth 4 --ffn 16 --passes 1 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w8h1d3f16p4-lr1e-2 --width 8 --heads 1 --depth 3 --ffn 16 --passes 4 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w16h2d3f32-lr3e-3 --width 16 --heads 2 --depth 3 --ffn 32 --passes 1 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w16h2d3f32-lr1e-2 --width 16 --heads 2 --depth 3 --ffn 32 --passes 1 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w16h2d4f32-lr3e-3 --width 16 --heads 2 --depth 4 --ffn 32 --passes 1 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w16h1d4f32-lr3e-3 --width 16 --heads 1 --depth 4 --ffn 32 --passes 1 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w16h2d3f32p4-lr3e-3 --width 16 --heads 2 --depth 3 --ffn 32 --passes 4 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w24h3d4f48-lr3e-3 --width 24 --heads 3 --depth 4 --ffn 48 --passes 1 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
-size/s1-w32h2d3f64-lr3e-3 --width 32 --heads 2 --depth 3 --ffn 64 --passes 1 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w8h1d3f16-lr1e-2 --width 8 --heads 1 --depth 3 --ffn 16 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w8h1d4f16-lr1e-2 --width 8 --heads 1 --depth 4 --ffn 16 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w16h2d3f32-lr3e-3 --width 16 --heads 2 --depth 3 --ffn 32 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w16h2d3f32-lr1e-2 --width 16 --heads 2 --depth 3 --ffn 32 --lr 0.01 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w16h2d4f32-lr3e-3 --width 16 --heads 2 --depth 4 --ffn 32 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w16h1d4f32-lr3e-3 --width 16 --heads 1 --depth 4 --ffn 32 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w24h3d4f48-lr3e-3 --width 24 --heads 3 --depth 4 --ffn 48 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw
+size/s1-w32h2d3f64-lr3e-3 --width 32 --heads 2 --depth 3 --ffn 64 --lr 0.003 --batch 256 --epochs 3 --log-every 500 --summary-norm raw

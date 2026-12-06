@@ -12,7 +12,7 @@
       </ol>
     </section>
     <section class="milli-block" aria-labelledby="centi-block-path">
-      <h3 id="centi-block-path">Inside each shared block</h3>
+      <h3 id="centi-block-path">Each of the four blocks, in order</h3>
       <div class="milli-node milli-state"><strong>Input rows X · width 64</strong></div>
       <div class="milli-update">
         <div class="milli-branch">
@@ -47,6 +47,6 @@
       <li class="milli-node"><strong>Plan a target tile</strong><small>Source, instruction and earlier tiles → NEXT</small></li>
       <li class="milli-node"><strong>Draw its pixels</strong><small>NEXT + DRAW, then one byte at a time</small></li>
     </ol>
-    <p class="milli-v1-feedback milli-note">↶ Encode the completed tile and append it to the planner’s history. Each call to the 512-wide stack runs the first block once, the middle 14 blocks for 32 passes and the last block once.</p>
+    <p class="milli-v1-feedback milli-note">↶ Encode the completed tile and append it to the planner’s history. The original 512-wide pilot repeated its middle blocks. Its recorded losses use that earlier schedule.</p>
   </section>
 </figure>

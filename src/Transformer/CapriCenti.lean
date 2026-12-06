@@ -13,9 +13,10 @@ public import Transformer.CapriCenti.Training
 /-!
 # Capri-Centi
 
-Stream formalizes the current typed causal sequence used for contextual tiles.
+Each Centi stack call visits the stored blocks once in order. Stream formalizes
+the typed causal sequence used for contextual tiles.
 DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,
 regional planner, mixed-reply grammar and their proofs remain available for
-the historical ND, ImageEdit and Division97 checkpoints.
+the single-traversal ND, ImageEdit and Division97 profiles.
 -/

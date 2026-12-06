@@ -10,7 +10,16 @@ export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:Tr
 cd "$(dirname "$0")"
 if [ "$1" = --test ]; then
     dir=runs/$2
-    read -ra args < "$dir/args"
+    read -ra saved < "$dir/args"
+    args=()
+    for ((i=0; i<${#saved[@]}; i++)); do
+        if [[ ${saved[i]} == --passes ]]; then
+            [[ ${saved[i+1]:-} == 1 ]] || { echo "This run used a recurrent checkpoint" >&2; exit 2; }
+            i=$((i+1))
+        else
+            args+=("${saved[i]}")
+        fi
+    done
     build/centi-recognize digit-eval --data data/nist-sd19 --checkpoint "$dir/model.pt" "${args[@]}" \
         | tee "$dir/test.log"
     exit

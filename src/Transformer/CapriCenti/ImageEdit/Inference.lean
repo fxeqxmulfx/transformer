@@ -31,7 +31,7 @@ noncomputable def rollout (w : Weights (shape a)) (training : ND.TrainingExtents
     (im : Image g) (instruction : Instruction a) : ND.Rollout (shape a) 4 g.layout.block :=
   let regionW := axialYarnWeights training.region g.layout.region (1 / 10) w
   let localW := axialYarnWeights training.block g.layout.block (1 / 10) w
-  let r := drawFrom passes regionW localW (ids a) g.layout (List.finRange _) (encodedPrefix regionW localW g im instruction)
+  let r := drawFrom regionW localW (ids a) g.layout (List.finRange _) (encodedPrefix regionW localW g im instruction)
   let stop := symbol g (instruction.length + 5) (Boundary.targetEnd.token a)
   {r with context := r.context ++ [(stop.1, readEntry g regionW localW stop.2)]}
 
@@ -44,7 +44,7 @@ theorem rollout_feedback (w : Weights (shape a)) (training : ND.TrainingExtents 
     let r := rollout w training g im instruction
     let stop := symbol g (instruction.length + 5) (Boundary.targetEnd.token a)
     r.context = (encodedPrefix rw lw g im instruction ++
-      (((List.finRange _).map g.layout.futurePoint).zip (r.generated.map (encodeBlock passes lw (ids a) g.layout.block)))) ++
+      (((List.finRange _).map g.layout.futurePoint).zip (r.generated.map (encodeBlock lw (ids a) g.layout.block)))) ++
       [(stop.1, readEntry g rw lw stop.2)] := by
   dsimp only [rollout]
   rw [(drawFrom_feedback ..).2]
@@ -59,7 +59,7 @@ theorem rollout_length (w : Weights (shape a)) (training : ND.TrainingExtents 4)
 /-- Join the emitted tiles after an arbitrary regional prefix. -/
 noncomputable def tokensFrom (rw lw : Weights (shape a)) (g : Geometry) (ctx : Context (shape a) 4) :
     ND.Tensor g.layout.future (Token (shape a)) :=
-  let r := drawFrom passes rw lw (ids a) g.layout (List.finRange _) ctx
+  let r := drawFrom rw lw (ids a) g.layout (List.finRange _) ctx
   ND.join g.layout.future g.layout.block fun p =>
     r.generated[(ND.ordinal _ p).val]'(by
       rw [(drawFrom_feedback ..).1, List.length_finRange]
@@ -93,8 +93,8 @@ private theorem choose_rgb (scores : Token (shape a) → ℝ) : (Grid.chooseCell
 
 private theorem drawn_at (rw lw : Weights (shape a)) (g : Geometry) (sites : List (BlockNumber g.layout))
     (ctx : Context (shape a) 4) (k : ℕ) (site : BlockNumber g.layout) (hk : sites[k]? = some site) :
-    ∃ latent, (drawFrom passes rw lw (ids a) g.layout sites ctx).generated[k]? =
-      some (drawBlock passes lw (ids a) g.layout.future g.layout.block ((ND.ordinal _).symm site) latent) := by
+    ∃ latent, (drawFrom rw lw (ids a) g.layout sites ctx).generated[k]? =
+      some (drawBlock lw (ids a) g.layout.future g.layout.block ((ND.ordinal _).symm site) latent) := by
   induction sites generalizing ctx k with
   | nil => simp at hk
   | cons i rest ih =>
@@ -118,7 +118,7 @@ theorem tokensFrom_rgb (rw lw : Weights (shape a)) (g : Geometry) (ctx : Context
     rw [List.getElem?_eq_getElem (by simp)]
     simp
   obtain ⟨latent, hd⟩ := drawn_at rw lw g (List.finRange _) ctx i.val i hs
-  let r := drawFrom passes rw lw (ids a) g.layout (List.finRange _) ctx
+  let r := drawFrom rw lw (ids a) g.layout (List.finRange _) ctx
   have hi : i.val < r.generated.length := by
     rw [(drawFrom_feedback ..).1, List.length_finRange]; exact i.isLt
   rw [List.getElem?_eq_getElem hi, Option.some.injEq, (ND.ordinal _).symm_apply_apply] at hd

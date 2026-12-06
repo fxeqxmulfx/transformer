@@ -9,7 +9,7 @@ mode=${1:-plan}
 trainer=build/centi-recognize
 profile=(--panel-side "${PANEL_SIDE:-32}"
          --split-seed "${SPLIT_SEED:-11}" --render-seed "${RENDER_SEED:-17}" --seed 17
-         --width 32 --heads 2 --depth 3 --ffn 64 --passes 1 --tile 4
+         --width 32 --heads 2 --depth 3 --ffn 64 --tile 4
          --batch "${BATCH:-4}" --epochs "${EPOCHS:-1}")
 if [[ $mode == predict ]]; then
   [[ $# -ge 2 ]] || { echo 'predict requires SOURCE NEW_PNG [OPTIONS]' >&2; exit 2; }

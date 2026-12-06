@@ -50,14 +50,14 @@ def digitTile (im : Image) (k : Fin 256) : Stream.Tile :=
 noncomputable def readImage (w : Weights shape) (im : Image) :
     Stream.Context shape × List ℝ :=
   let initial : Stream.Context shape := ⟨[], (ImageEdit.promptPoint 0, embeddingRow w 266)⟩
-  Stream.run 1 w (tables w) initial (List.ofFn fun k : Fin 256 => .tile (digitTile im k))
+  Stream.run w (tables w) initial (List.ofFn fun k : Fin 256 => .tile (digitTile im k))
 
 /-- Source byte losses and the five-way image closure. The fixed digit task
 supplies TEXT as its next input. That row predicts the single digit. -/
 noncomputable def hidden (w : Weights shape) (im : Image) : Row shape ℝ :=
   let image := (readImage w im).1
   let closed := Stream.push image (ImageEdit.promptPoint 1, embeddingRow w 267)
-  Stream.hidden 1 w (Stream.push closed (ImageEdit.promptPoint 2, embeddingRow w 264))
+  Stream.hidden w (Stream.push closed (ImageEdit.promptPoint 2, embeddingRow w 264))
 
 /-- SD19 native digit readout. Each digit competes through its tied row against the raw TEXT state. -/
 noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) : ℝ :=
@@ -69,7 +69,7 @@ noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) : ℝ :
 /-- Native digit objective: mean source byte CE plus one closure CE and one digit CE. -/
 noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) : ℝ :=
   let (g, bytes) := readImage w im
-  let close := Stream.tokenStep 1 w (tables w).control g (ImageEdit.promptPoint 1) 3
+  let close := Stream.tokenStep w (tables w).control g (ImageEdit.promptPoint 1) 3
   bytes.sum / 16384 + close.2 + loss w im d
 
 /-- Capri-Centi WIP, SD19 readout. All ten digit logits vanish at the zero

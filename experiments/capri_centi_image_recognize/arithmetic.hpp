@@ -548,7 +548,6 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     cfg.heads = 2;
     cfg.depth = 3;
     cfg.inner = 32;
-    cfg.passes = 1;
     cfg.tile = 2;
     cfg.precision = Precision::Fp32;
     cfg.textFirst = textFirst;
@@ -720,7 +719,6 @@ static void check_prefix_division(bool textFirst, bool operands) {
     c.heads = 2;
     c.depth = 3;
     c.inner = 32;
-    c.passes = 1;
     c.tile = 2;
     c.precision = Precision::Fp32;
     c.textFirst = textFirst;

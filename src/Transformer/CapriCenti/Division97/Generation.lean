@@ -26,7 +26,7 @@ noncomputable def tilePrefix (w : Weights profile) (g : Geometry) (noise : Draws
     let step := if h : n < (gridVolume g.layout.block : ℕ) then
       let cell := (ND.ordinal g.layout.block).symm ⟨n, h⟩
       if ND.validCell g.layout.future g.layout.block ((ND.ordinal _).symm i) cell then
-        emit segment (cellLogits 1 w symbols g.layout.block latent prior.toList) (noise.cell i.val n)
+        emit segment (cellLogits w symbols g.layout.block latent prior.toList) (noise.cell i.val n)
       else (segment, symbols.padding)
     else (segment, symbols.padding)
     (step.1, prior.push step.2)
@@ -43,10 +43,10 @@ noncomputable def drawSites (w : Weights profile) (g : Geometry) (noise : Draws)
   | [], ctx, segment => ⟨[], ctx, segment⟩
   | i :: rest, ctx, segment =>
     let p := g.layout.futurePoint i
-    let latent := planBlock 1 w symbols ctx id p
+    let latent := planBlock w symbols ctx id p
     let (next, cells) := tilePrefix w g noise i latent segment (gridVolume g.layout.block : ℕ)
     let tile := fun q => cells[(ND.ordinal g.layout.block q).val]
-    let more := drawSites w g noise rest (ctx ++ [(p, encodeBlock 1 w symbols g.layout.block tile)]) next
+    let more := drawSites w g noise rest (ctx ++ [(p, encodeBlock w symbols g.layout.block tile)]) next
     {more with generated := tile :: more.generated}
 
 noncomputable def draw (w : Weights profile) (g : Geometry) (ctx : Region) (segment : Segment) (noise : Draws) :=
@@ -57,7 +57,7 @@ theorem sites_feedback (w : Weights profile) (g : Geometry) (noise : Draws)
     (sites : List (BlockNumber g.layout)) (ctx : Region) (segment : Segment) :
     let r := drawSites w g noise sites ctx segment
     r.generated.length = sites.length ∧ r.context = ctx ++
-      ((sites.map g.layout.futurePoint).zip (r.generated.map (encodeBlock 1 w symbols g.layout.block))) := by
+      ((sites.map g.layout.futurePoint).zip (r.generated.map (encodeBlock w symbols g.layout.block))) := by
   induction sites generalizing ctx segment with
   | nil => simp [drawSites]
   | cons i rest ih =>
@@ -72,7 +72,7 @@ theorem draw_feedback (w : Weights profile) (g : Geometry) (ctx : Region) (segme
     let r := draw w g ctx segment noise
     let sites := List.finRange (gridVolume (ND.blocksOf g.layout.future g.layout.block) : ℕ)
     r.generated.length = sites.length ∧ r.context = ctx ++
-      ((sites.map g.layout.futurePoint).zip (r.generated.map (encodeBlock 1 w symbols g.layout.block))) :=
+      ((sites.map g.layout.futurePoint).zip (r.generated.map (encodeBlock w symbols g.layout.block))) :=
   sites_feedback ..
 
 /-- One opening decision, one decision at each real RGB slot, then four regional

@@ -26,14 +26,9 @@ BLOCK(X[T, FFN_DIM], pos[T, 4], layer):
 
 STACK(entries):
     X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 4]
-    prelude = BLOCK(X, pos, 0)
-    for pass from 0 through MIDDLE_LOOP_COUNT-1:        # at least one pass
-        X = prelude
-        for layer from 1 through BLOCK_COUNT-2:
-            if pass > 0: X = X + gamma * previous
-            X = BLOCK(X, pos, layer)
-        previous = X
-    return BLOCK(previous, pos, BLOCK_COUNT-1)         # [T, FFN_DIM]
+    for layer from 0 through BLOCK_COUNT-1:
+        X = BLOCK(X, pos, layer)                      # [T, FFN_DIM]
+    return X
 
 GENERATE_TILE(G, bytes[K], local_position[K]):
     N = length(G)
@@ -88,7 +83,7 @@ STREAM(G, events):
 
 # Historical isolated SUMMARY checkpoint and measured training run follow.
 # SD19 run: width d=64, heads H=4, head width a=16, FFN=128,
-# L=4 stored blocks, P=1 middle pass, 279 table rows, raw SUMMARY.
+# L=4 blocks applied in order, 279 table rows, raw SUMMARY.
 RMS(x, eps=1e-5) = x / sqrt(mean(x² over the last dimension) + eps)
 embed(id) = RMS(E[id])
 scores(h, ids) = Linear(h, transpose(embed(ids)))
@@ -119,15 +114,9 @@ block(X, pos, l):
     return Y + gamma * RMS(Linear(U, Wdown[l]))
 
 stack(X, pos):                              # gamma = 1/sqrt(2*L)
-    prelude = block(X, pos, 0)
-    previous = absent
-    repeat P times:
-        X = prelude
-        for l from 1 to L-2:
-            if previous exists: X = X + gamma * previous
-            X = block(X, pos, l)
-        previous = X
-    return block(previous, pos, L-1)
+    for l from 0 through L-1:
+        X = block(X, pos, l)
+    return X
 
 encode(tile):
     ids = tile values in raster order ++ [SUMMARY]
@@ -178,8 +167,8 @@ fit_digits(train, validation, hsf4):
                     where z = digit_logits for each image in split
     return trained weights                 # predict with argmax(digit_logits)
 
-# RGB editing calls the same stack with the image profile (d=512, L=16,
-# H=8, a=64, FFN=2048, P=32, rms SUMMARY). A tile has 8×8×3 slots.
+# Historical isolated RGB input/output protocol, shown with the single-traversal
+# stack (d=512, L=16, H=8, a=64, FFN=2048, rms SUMMARY). A tile has 8×8×3 slots.
 # A prefix holds rows and positions. Markers and characters advance mark(i).
 next(prefix, point) = last row of stack(prefix.rows ++ [embed(NEXT)],
                                         prefix.positions ++ [point])

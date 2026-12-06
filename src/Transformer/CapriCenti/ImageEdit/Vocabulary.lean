@@ -97,7 +97,6 @@ example : ([0, 1, 2] : List (Fin 3)).map (Alphabet.decode (.corpus ['r', 'e', 'd
   decode_encodeChars (.corpus ['r', 'e', 'd']) ['r', 'e', 'd'] _ (by decide)
 
 def shape (a : Alphabet) : Shape := ⟨⟨269 + a.size, by omega⟩, 8, 32, 16, 1024, some 2048⟩
-def passes : MiddlePasses := 32
 
 example (a : Alphabet) : (shape a).width = 512 ∧ (shape a).projectedWidth = 2048 := ⟨rfl, rfl⟩
 

@@ -16,14 +16,14 @@ For a global prefix of length N and a tile of K real bytes, run the stack on the
 | Fixed RGB generation | [Formal RGB objective and edge geometry](../../src/Transformer/CapriCenti/ImageEdit/Stream.lean). The source image and instruction condition the output. The objective adds mean byte CE and one closure CE for each image. Generation writes the requested raster and reports the sampled closing marker; evaluation counts correct closures separately. |
 | Division modulo 97 | The same image operation reads the expression or draws the quotient. Global controls choose text and image segments; CONTENT inside text also scores one of 97 numbers. Inside a declared raster each real byte has one 256-way loss. Training sums reply losses and adds mean source-byte CE + source-closure CE per equation (`source_loss`). At image weight zero the text-first task stops at the output image opener. [Formal event order](../../src/Transformer/CapriCenti/Division97/Stream.lean) |
 
-All three commands default to this architecture. A checkpoint records which architecture produced it. To reproduce an isolated SUMMARY checkpoint, pass its original `--summary-norm rms` or `--summary-norm raw` on every command. The historical size and division queues select that architecture explicitly. The 98.49% HSF 4 result, the normalization ablation, throughput tables and division searches below belong to that earlier model. Prefix runs default to eager updates. The division trainer also accepts `--graph` to capture a micro-batch on the GPU. The prefix implementation rebuilds the causal prefix at each tile and at each sampled byte. The historical distinct-tile speedups and training schedules do not estimate its throughput.
+One stack call walks the stored blocks in order, once each. A depth of 16 means 16 block evaluations for either a global prefix or a prefix extended with tile bytes. All three commands default to this architecture. A checkpoint records which architecture produced it. A checkpoint trained with one traversal retains its on-disk identity. A checkpoint trained with repeated middle blocks requires the historical implementation. To use a single-traversal isolated SUMMARY checkpoint, pass its original `--summary-norm rms` or `--summary-norm raw` on every command. The historical size and division queues select that architecture explicitly. The 98.49% HSF 4 result, the normalization ablation, throughput tables and division searches below belong to that earlier model. Prefix runs default to eager updates. The division trainer also accepts `--graph` to capture a micro-batch on the GPU. The prefix implementation rebuilds the causal prefix at each tile and at each sampled byte. The historical distinct-tile speedups and training schedules do not estimate its throughput.
 
 From this directory, build as below with `-DBUILD_CENTI_ARITHMETIC=ON` to include division. These commands exercise the new default on the native GPU trainer:
 
 ```bash
 build/centi-recognize check
 run=(--data data/nist-sd19 --checkpoint runs/prefix-digit/model.pt --width 16 --heads 2
-     --depth 3 --ffn 32 --passes 1 --tile 8 --batch 1 --budget 10 --fp32)
+     --depth 3 --ffn 32 --tile 8 --batch 1 --budget 10 --fp32)
 build/centi-recognize digit-train "${run[@]}" --steps 1
 build/centi-recognize digit-train "${run[@]}" --resume --steps 1
 build/centi-recognize digit-eval "${run[@]}" --eval-batch 1 --limit 2
@@ -59,12 +59,12 @@ cmake --build build --target centi-recognize -j4
 build/centi-recognize check
 ```
 
-These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the five model overrides (`--width` through `--passes`) to select the 512-wide, 8-head, 16-layer, FFN-2,048, 32-pass profile. Training replays each block during backward; for the 512-wide profile add `--chunk 32` to bound the memory of one local call. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
+These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the four model overrides (`--width` through `--ffn`) to select the 512-wide, 8-head, 16-layer, FFN-2,048 profile. Training replays each block during backward; for the 512-wide profile add `--chunk 32` to bound the memory of one local call. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
 
 ```bash
 data=data/nist-sd19
 run=(--summary-norm rms --checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
-     --width 16 --heads 2 --depth 3 --ffn 32 --passes 1)
+     --width 16 --heads 2 --depth 3 --ffn 32)
 build/centi-recognize digit-train "${run[@]}" --data "$data" --steps 1
 build/centi-recognize digit-train "${run[@]}" --data "$data" --resume --steps 19
 build/centi-recognize digit-eval "${run[@]}" --data "$data" --limit 100
@@ -81,7 +81,7 @@ This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local e
 
 ```bash
 ./fetch-sd19.sh
-profile=(--summary-norm rms --width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
+profile=(--summary-norm rms --width 128 --heads 2 --depth 8 --ffn 512 --tile 8
          --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-mask675-e10000/model.pt)
 build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
 ```
@@ -124,7 +124,7 @@ Five changes, none of which alters the function being trained:
 
 ### Toward 99% on HSF 4
 
-What is the smallest model that classifies at least 99% of the 58,646 HSF 4 images correctly? The input stays the native 128 × 128 bitmap: compressing the digit is the model's job, not the host's. The other choices are open: width, heads, depth, FFN, passes, batch, learning rate, number of updates, GEMM precision, chunk and tile size.
+What is the smallest model that classifies at least 99% of the 58,646 HSF 4 images correctly? The input stays the native 128 × 128 bitmap: compressing the digit is the model's job, not the host's. The historical search varied width, heads, depth, FFN, middle-block repetitions, batch, learning rate, number of updates, GEMM precision, chunk and tile size.
 
 The target is demanding. HSF 4 was written by a different population of writers, which NIST describes as statistically harder to recognize ([NISTIR 5959](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=900805)). Cireşan et al. used this split (344,307 training and 58,646 test digits) for committees of convolutional networks trained on distorted copies of the images ([ICDAR 2011](https://www.academia.edu/13477964/Convolutional_Neural_Network_Committees_For_Handwritten_Character_Classification)). No distortion or other augmentation is used here.
 
@@ -196,7 +196,7 @@ mkdir -p "$run"
 # Arguments after the destination: train triplets, test triplets, panel side, seed, moduli.
 "$prep" prepare data/nist-sd19 "$run/data" 600 100 12 17 2,7,10,97
 model=(--summary-norm rms --data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
-       --depth 3 --ffn 64 --passes 1 --tile 4 --budget 600 --batch 4)
+       --depth 3 --ffn 64 --tile 4 --budget 600 --batch 4)
 build/centi-recognize train "${model[@]}" --steps 600 --lr 0.001
 build/centi-recognize eval "${model[@]}"
 build/centi-recognize eval-generated "${model[@]}" --limit 32
@@ -355,7 +355,7 @@ A 48-row sequence at width 32 occupies about 6 KB. That fits in shared memory ma
 
 ```bash
 ./build/centi-recognize arithmetic-bench --data data/nist-sd19 --panel-side 32 --width 32 --heads 2 \
-  --depth 3 --ffn 64 --passes 1 --tile 4 --summary-norm rms --batch 128 --micro 128 --precision tf32
+  --depth 3 --ffn 64 --tile 4 --summary-norm rms --batch 128 --micro 128 --precision tf32
 ```
 
 It prints the tile encoders, the regional stack, the tile decoder with its losses, and the full reply loss. On the RTX 5070 Ti these took 15, 13, 41 and 69 ms at commit `1b37d9f99`. Each row of the table below is one commit, and the times are the full step.
@@ -422,15 +422,15 @@ The measurements below used a normalized planner output and the original pilot o
 
 | Run | Image and model | Measured channel cross-entropy |
 | --- | --- | ---: |
-| Centi profile | 16 × 8 RGB, width 512, 16 layers, FFN 2,048, 32 passes | 1.29978 × 10¹⁵ on the first train pair. After one update, 1.16855 × 10¹⁵ on the first eligible test pair. |
-| One-pass control | Same data and weights, `--passes 1` | 489.233 on the first train pair |
+| Original recurrent pilot | 16 × 8 RGB, width 512, 16 layers, FFN 2,048, 32 passes | 1.29978 × 10¹⁵ on the first train pair. After one update, 1.16855 × 10¹⁵ on the first eligible test pair. |
+| One-pass control | Same data and initialized weights, one visit per layer | 489.233 on the first train pair |
 | Pipeline check | 3 × 1 RGB, width 16, 2 heads, 3 layers, FFN 32, 1 pass, 2 × 2 tiles. Two updates, budget 10 | 16.5909 across 90 eligible test pairs. Six instructions contained unseen characters. |
 
 The full profile resumed from disk and completed a second update with finite weights and AdamW state. The loss entering that update was 1.20897 × 10¹⁵ on the second training pair. In the small profile, separate and uninterrupted runs printed the same losses on both steps (19.6572, 16.8492). The tied table and its moments differed at FP32 rounding scale across the two executions. Both a held-out instruction and a user-supplied PNG and instruction completed greedy decoding.
 
 Uniform predictions cost ln(256) ≈ 5.54518 per channel. The original 32-pass pilot started far above that reference. Each of the 14 middle blocks adds the raw previous-pass row with gain 1/√32. The coefficient of that row along the direct additive path through one pass is 14/√32 ≈ 2.475. Across 31 replays this path contributes a factor of about 1.59 × 10¹². The local RGB head reads the raw final hidden row. The other learned writes also affect the logits, so this factor alone does not predict an exact loss. These checks measure initialization and execution. Image-edit quality after sustained training is still open.
 
-To reproduce the historical one-pass control, use the [original pilot implementation](https://github.com/fxeqxmulfx/transformer/tree/a34819a55/experiments/capri_centi_image_edit) and train into a fresh checkpoint with `--passes 1`. For the pipeline check, prepare a second directory at width 3 and height 1. Use `--width 16 --heads 2 --depth 3 --ffn 32 --passes 1 --tile 2 --budget 10` for train, eval and generate. The built-in GPU checks compare BF16 and FP32 projections and their gradients to a reference, compare checkpointed block gradients to direct differentiation, and verify padded tile reassembly, causal RGB prediction, generated-tile feedback, Unicode scalar counting and the uniform-loss identity.
+To reproduce the historical one-pass control, use the [original pilot implementation](https://github.com/fxeqxmulfx/transformer/tree/a34819a55/experiments/capri_centi_image_edit) and train its one-pass control into a fresh checkpoint. For the pipeline check, prepare a second directory at width 3 and height 1. Use `--width 16 --heads 2 --depth 3 --ffn 32 --tile 2 --budget 10` for train, eval and generate. The built-in GPU checks compare BF16 and FP32 projections and their gradients to a reference, compare checkpointed block gradients to direct differentiation, and verify padded tile reassembly, causal RGB prediction, generated-tile feedback, Unicode scalar counting and the uniform-loss identity.
 
 ## Turn a record into a training pair
 
@@ -442,7 +442,7 @@ Convert both images to RGB8 with matching height and width. Apply any paired cro
 <SRC> source tiles </SRC> <TEXT> instruction characters </TEXT> <TARGET> edited tiles </TARGET>
 ```
 
-The Lean profile uses width 512, eight 64-channel heads, 16 layers, an FFN of width 2,048, and 32 passes through the middle of the stack. An image tile of shape `1 × 8 × 8 × 3` holds up to 192 integer channel values from 0 to 255. Each source tile becomes one regional embedding. The table has 256 RGB rows, 13 marker rows (six grid markers, six segment delimiters, and end-of-answer), and one row per active text character. For the English experiment build the character inventory from the training instructions and save its exact order with the checkpoint. The compact encoder reports an unseen character. The formal Unicode profile accepts every scalar directly. For example, `한글` occupies two token positions, `日本語` three, and the decomposed jamo `한` three.
+The Lean profile uses width 512, eight 64-channel heads, 16 layers, and an FFN of width 2,048. Each of its 16 layers runs once per stack call. An image tile of shape `1 × 8 × 8 × 3` holds up to 192 integer channel values from 0 to 255. Each source tile becomes one regional embedding. The table has 256 RGB rows, 13 marker rows (six grid markers, six segment delimiters, and end-of-answer), and one row per active text character. For the English experiment build the character inventory from the training instructions and save its exact order with the checkpoint. The compact encoder reports an unseen character. The formal Unicode profile accepts every scalar directly. For example, `한글` occupies two token positions, `日本語` three, and the decomposed jamo `한` three.
 
 For each target tile, the first local decoder row is the sum of the raw regional `NEXT` row and the normalized `DRAW_LATENT` embedding. Teacher forcing and greedy generation use this same input. Training averages cross-entropy over the target's real RGB channels. Each channel competes among the 256 RGB rows of the same table that encodes the source. Uniform output therefore costs ln(256) per channel with either alphabet. At generation time, the local decoder emits RGB values, the local encoder reads those emitted values back into the regional context, and the planner predicts the next tile. The host closes the target segment after the requested extent. [Lean format](../../src/Transformer/CapriCenti/ImageEdit/Format.lean) · [Training](../../src/Transformer/CapriCenti/ImageEdit/Training.lean) · [Generation](../../src/Transformer/CapriCenti/ImageEdit/Inference.lean)
 
