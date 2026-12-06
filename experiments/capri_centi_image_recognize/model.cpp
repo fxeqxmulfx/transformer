@@ -900,6 +900,8 @@ ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst,
     auto types = rms(typeTable).t();
     auto controls = linear(regional, types, cfg.precision);
     auto headTypes = controls.narrow(1, 0, H), tailTypes = controls.narrow(1, H, T);
+    if (cfg.imageWeight == 0) // an untrained drawing: no tile decoder rows
+        return {Tensor(), numbers, Tensor(), headTypes, tailTypes, Tensor()};
     auto cells = cell_rows(latent.reshape({b * n, d}), target.view({b * n, g.slots}).narrow(1, 0, g.slots - 1), g);
     if (!cellLogits)
         return {Tensor(), numbers, Tensor(), headTypes, tailTypes, cells.reshape({-1, d})};
@@ -972,6 +974,9 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
         ctx = torch::cat({ctx, embedding(token)}, 1);
         pos = torch::cat({pos, head_points(k, 1, dev)});
     }
+    // Weight 0 does not train the drawing, so its reply ends before the raster.
+    if (cfg.imageWeight == 0)
+        return stream;
     auto valid = g.valid.cpu();
     auto next = row(Next).view({1, 1, d}).expand({b, 1, d});
     for (int i = 0; i < g.count; ++i) {

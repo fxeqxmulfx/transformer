@@ -26,6 +26,10 @@ struct Config {
     bool textFirst = false;
     // The division text names both operands of the source before the quotient (ReplyOrder).
     bool operands = false;
+    // Objective only, not part of a checkpoint's identity: the factor on the gradient of a division
+    // reply's drawing (RGB bytes and the controls at raster positions). At 0 the tile decoder is
+    // skipped and sampling stops before the raster.
+    double imageWeight = 1;
     // Execution only, not part of a checkpoint's identity.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
     int64_t chunk = 1LL << 40;   // tiles encoded per call

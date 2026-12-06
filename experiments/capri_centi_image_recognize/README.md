@@ -258,6 +258,8 @@ TEXT_BEGIN CONTENT(a) CONTENT(b) CONTENT(q) TEXT_END
 
 in either order. Training supervises all three numbers; evaluation samples a and b first and scores only q. The loss gains two controls and two 97-way cross-entropies, 2 ln 5 + 2 ln 97 more at uniform logits; the logs report them as `operand_loss`, and the sampled monitors count `operands_read`, the replies that named both operands right. The checkpoint records this flag too. Why name what the source already shows? The findings below explain it.
 
+`--image-weight W` scales the drawing's share of the gradient: the RGB bytes and the controls at raster positions. The logs still report the unscaled losses. At W = 0 the drawing is neither computed nor sampled. The tile decoder is skipped, `image_loss` reads 0, and a sampled reply ends after its text and IMAGE_BEGIN. Weight 0 needs `--text-first`, because an image-first quotient follows the drawing. The checkpoint does not record the weight, so a run can resume with the drawing added back.
+
 From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
 ```bash
@@ -310,6 +312,8 @@ The small text-first run answered this almost at once, and not the way we hoped.
 Before reading on, ask what a model that reads only one operand could gain. Take q = a · b⁻¹ mod 97 and fix b. As a runs over the 97 residues, so does q, so b alone says nothing about q. Fix a ≠ 0 instead: as b runs over the 96 nonzero residues, q runs over the 96 nonzero quotients. Only a = 0 pins the answer, to 0. Over the whole table that is ln 97 − (96/97) ln 96 ≈ 0.057 nats, and the run did not find even that. Reading one operand pays almost nothing; only reading both and combining them pays, and no small step leads there. In the image-first order the true drawing paid for reading the answer; in the text-first order nothing pays for reading the source.
 
 `--operands` makes reading pay on its own. Each operand gets a label, so its cross-entropy can fall to zero by reading alone, just as the image-first answer token fell by reading the drawing. Once a and b are tokens, the quotient is a lookup on two tokens: the setting in which [`grok_division`](../grok_division/README.md) memorized its table and then generalized. The hope is that the picture run inherits that path; `queues/division97/sixth.queue` tests it at width 32 and depth 3 in the text-first order.
+
+Naming the operands removes one imbalance and leaves another. Look at what the training loss is made of. In its latest batches the operands run lost 1,097 nats per equation on the drawing and 16 on its three numbers, and the image-first run 525 against 2. About 99% of the objective is drawing, most of it handwriting style that no amount of dividing can predict, and the tile encoder, the regional stack and the tile decoder share one set of blocks. The two halves of the job also fare very differently. The same design at width 32 recognized single HSF 4 digits at 98.15% ([above](#toward-99-on-hsf-4)): compressing a picture into a number works. Its sampled drawings of `89 / 55` were not digits at all: decompressing a number into a picture does not. In the text-first order the quotient is named before anything is drawn, so accuracy does not depend on the drawing. `queues/division97/seventh.queue` therefore repeats the operands run at `--image-weight 0`, training only reading and division; the operands run at weight 1 is its control.
 
 ### Where does a division update spend its time?
 

@@ -190,6 +190,11 @@ static Options parse(int argc, char **argv) {
             double wd = std::stod(s, &end);
             require(end == s.size() && std::isfinite(wd) && wd >= 0, "Invalid weight decay");
             o.weightDecay = wd;
+        } else if (key == "--image-weight") {
+            size_t end = 0;
+            double w = std::stod(s, &end);
+            require(end == s.size() && std::isfinite(w) && w >= 0, "Invalid image weight");
+            o.cfg.imageWeight = w;
         } else if (key == "--micro")
             o.micro = number(s);
         else if (key == "--loaders")
@@ -245,6 +250,9 @@ static Options parse(int argc, char **argv) {
     require(!explicitBudget || !arithmetic, "Division uses --epochs with optional --steps");
     require(!o.cfg.textFirst || arithmetic, "--text-first applies to the division operations");
     require(!o.cfg.operands || arithmetic, "--operands applies to the division operations");
+    require(o.cfg.imageWeight == 1 || arithmetic, "--image-weight applies to the division operations");
+    // An image-first quotient follows the drawing, which weight 0 neither trains nor samples.
+    require(o.cfg.imageWeight > 0 || o.cfg.textFirst, "--image-weight 0 needs --text-first");
     if (arithmetic && !o.epochs)
         o.epochs = 1;
     require(o.evalEvery > 0, "--eval-every must be positive");
@@ -747,8 +755,8 @@ int main(int argc, char **argv) try {
         for (bool textFirst : {false, true})
             for (bool operands : {false, true})
                 check_arithmetic_learning(textFirst, operands);
-        std::cout << "Passed typed division controls, summed losses, gradients and sampled-prefix replay in both "
-                     "reply orders, with and without operands\n";
+        std::cout << "Passed typed division controls, summed losses, gradients, image weights and sampled-prefix "
+                     "replay in both reply orders, with and without operands\n";
 #endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})

@@ -43,6 +43,7 @@ struct ArithmeticTask {
     }
     // Per-example sums over real output tokens [b, 4]: controls, RGB bytes, the quotient and the
     // operands (0 without them). answers [b, 3] holds a, b and q. Each CE takes logits before softmax.
+    // At image weight 0 the drawing (RGB bytes and raster controls) is not computed and counts 0.
     Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
         namespace F = torch::nn::functional;
         const int64_t b = dst.size(0);
@@ -61,7 +62,7 @@ struct ArithmeticTask {
             image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
             auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
             cells = F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts).view({b, -1}).sum(1);
-        } else {
+        } else if (out.cells.defined()) {
             // Both cell cross-entropies of every decoder row, without materializing the logits.
             auto both = cell_losses(out.cells, model.image_rows(), model.type_rows(), bytes.flatten(),
                                     int64_t(ReplyType::Content), model.cfg.precision)
@@ -69,6 +70,16 @@ struct ArithmeticTask {
                             .sum(1);
             image = both.select(1, 0);
             cells = both.select(1, 1);
+        } else { // image weight 0: no decoder rows
+            image = torch::zeros_like(text);
+            cells = torch::zeros_like(text);
+        }
+        // The drawing's gradient is scaled by the image weight; its value, which the logs report,
+        // is not.
+        const double w = model.cfg.imageWeight;
+        if (w != 1 && w != 0) {
+            image = image * w + image.detach() * (1 - w);
+            cells = cells * w + cells.detach() * (1 - w);
         }
         auto regional = [&](const Tensor &scores, const Tensor &kinds) {
             const int64_t k = kinds.size(0);
@@ -428,6 +439,8 @@ static DecodedReply decode_reply(const Tensor &cpuStream, bool textFirst) {
     const auto *ids = cpuStream.data_ptr<int64_t>();
     for (int64_t j = 0; j < cpuStream.numel(); ++j) {
         const auto id = ids[j];
+        if (id == Pad) // the sampler stopped: a reply cut short, or one sampled only to its text
+            break;
         if (id == BareContent) {
             r.ordered = false; // CONTENT outside a segment has no payload.
         } else if (id == Image) {
@@ -649,6 +662,37 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
         require((batched[i] - gradients[i]).norm().item<double>() <=
                     1e-4 * gradients[i].norm().item<double>() + 1e-6,
                 "Summed batch gradient differs for parameter " + std::to_string(i));
+    // The image weight scales only the drawing's gradient: weight 1/2 gives the mean of the
+    // gradients at 0, where no decoder row exists, and at 1, and the logged values of weight 1.
+    auto weighted = [&](double w) {
+        model.cfg.imageWeight = w;
+        auto losses = task.batch_losses(x, y, a);
+        auto grads = torch::autograd::grad({losses.sum()}, params, {}, std::nullopt, false, true);
+        for (size_t i = 0; i < grads.size(); ++i)
+            if (!grads[i].defined())
+                grads[i] = torch::zeros_like(params[i]);
+        return std::pair{losses.detach(), grads};
+    };
+    auto [none, without] = weighted(0);
+    auto [full, with] = weighted(1);
+    auto [half, between] = weighted(0.5);
+    require(torch::allclose(half, full, 1e-5, 1e-5) && none.select(1, 1).eq(0).all().item<bool>() &&
+                torch::allclose(none.narrow(1, 2, 2), full.narrow(1, 2, 2), 1e-5, 1e-5),
+            "The image weight changed a logged loss or a number's loss");
+    for (size_t i = 0; i < params.size(); ++i) {
+        auto mean = (without[i] + with[i]) / 2;
+        require((between[i] - mean).norm().item<double>() <= 1e-4 * mean.norm().item<double>() + 1e-6,
+                "Image weight 1/2 does not halve the drawing's gradient for parameter " + std::to_string(i));
+    }
+    // At weight 0 a text-first reply ends with its head: the text and IMAGE_BEGIN.
+    if (textFirst) {
+        position = -1;
+        model.cfg.imageWeight = 0;
+        auto head = decode_reply(model.sample_replies(src, g, replay, 4096).cpu()[0], textFirst);
+        require(position == H - 1 && head.numbers == named && head.imageOpened && !head.imageClosed,
+                "Image weight 0 sampled past the text");
+    }
+    model.cfg.imageWeight = 1;
     torch::NoGradGuard guard;
     for (auto &p : model.parameters())
         p.zero_();
