@@ -216,7 +216,7 @@ export const capriCenti: Article = {
         "Follow one row through Up. Keep its input X and master matrix W in FP32. Round temporary operands to BF16 for XW, accumulate in FP32 and pass the FP32 output to SiLU. The native backward products use TF32-capable FP32 matrix operations on the upstream gradient, the saved input and the master weights. TF32 is an execution mode for a product. The gradients and checkpoint remain FP32 arrays.",
       ],
       table: {
-        caption: "Centi arithmetic on the sm_120 GPU",
+        caption: "Centi arithmetic on the Blackwell GPU",
         headings: ["Operation", "Forward or storage", "Backward or update"],
         rows: [
           ["Q/K/V/O, FFN Up/Down, candidate-row classifier", "BF16 operands, FP32 accumulation and output. Gather the allowed normalized table rows before projection.", "TF32 GEMMs for dX = dY Wᵀ and dW = Xᵀ dY, FP32 accumulation and output. Use strict FP32 GEMM when TF32 is unavailable."],

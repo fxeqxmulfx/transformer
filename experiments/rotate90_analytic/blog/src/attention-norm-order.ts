@@ -291,7 +291,7 @@ export const attentionNormOrder: Article = {
       title: "What changes with 10,000 updates?",
       paragraphs: [
         "In the first 1,000 updates of the longer comparison, mask 8218 has yet to solve every division on any seed. How much of that gap closes if we train it for longer?",
-        "Start with 12290. One alternative adds V input RMSNorm and gives mask 13827. The other uses separate Q/K divisors and gives mask 8218. Each comparison shares the nine depth and seed pairs, initial weights, minibatch order and peak rate of 0.01. Both members of a pair use the same device. Depths 32 and 64 run on CPU, and depth 128 runs on the sm_120 GPU. We score every ten updates and stop a run at its first 100% evaluation or 10,000 updates.",
+        "Start with 12290. One alternative adds V input RMSNorm and gives mask 13827. The other uses separate Q/K divisors and gives mask 8218. Each comparison shares the nine depth and seed pairs, initial weights, minibatch order and peak rate of 0.01. Both members of a pair use the same device. Depths 32 and 64 run on CPU, and depth 128 runs on the Blackwell GPU. We score every ten updates and stop a run at its first 100% evaluation or 10,000 updates.",
       ],
       table: {
         caption: "Two changes to mask 12290, each tested on nine matched pairs. Both cutoffs use the same learning curves.",

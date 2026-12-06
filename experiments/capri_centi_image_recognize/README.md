@@ -17,7 +17,7 @@ The official `by_class.zip` download is 1,031,576,378 bytes (984 MiB). The scrip
 | Train | HSF 0, 1, 2, 3, 6, 7 | 344,307 |
 | Test | HSF 4 | 58,646 |
 
-Build the digit classifier with CMake, CUDA LibTorch and the system libpng package. To target `sm_120`, set the CMake CUDA architecture to 120. Set `TORCH_ROOT` to the native LibTorch prefix.
+Build the digit classifier with CMake, CUDA LibTorch and the system libpng package. We used `-DCMAKE_CUDA_ARCHITECTURES=120` for the Blackwell GPU in these runs. Set `TORCH_ROOT` to the native LibTorch prefix.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_MASKEDIT_PREPARE=OFF \
@@ -62,7 +62,7 @@ build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
 
 The loader reads writer IDs from the archive's `.mit` manifests. It selects whole writers totaling the nearest integer to 20% of the training pool, using a fixed seed (17) to order writers. Changing the model seed changes the training order while preserving membership. Running the download script on an existing installation extracts the small manifests from the cached ZIP.
 
-Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. With the first trainer on an `sm_120` GPU, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time. The section below measures the current trainer.
+Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. With the first trainer on a Blackwell GPU, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time. The section below measures the current trainer.
 
 Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-recognize digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
 
@@ -152,7 +152,7 @@ Can Capri-Centi produce a requested local change and preserve the rest of an RGB
 
 ## Build the C++ and CUDA experiment
 
-The two native programs use C++20, CMake 3.24+, a CUDA-enabled LibTorch distribution, cuBLAS, libpng and the Arrow/Parquet C++ libraries. The measured runs used CUDA 13.5, LibTorch 2.13.0+cu130, Arrow 25 and an `sm_120` GPU. Point `TORCH_ROOT` at the directory containing `include/` and `lib/`. For a non-system Arrow installation, set `ARROW_ROOT` to the prefix containing its headers and shared libraries.
+The two native programs use C++20, CMake 3.24+, a CUDA-enabled LibTorch distribution, cuBLAS, libpng and the Arrow/Parquet C++ libraries. The measured runs used CUDA 13.5, LibTorch 2.13.0+cu130, Arrow 25 and a Blackwell GPU. Point `TORCH_ROOT` at the directory containing `include/` and `lib/`. For a non-system Arrow installation, set `ARROW_ROOT` to the prefix containing its headers and shared libraries.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -182,7 +182,7 @@ New runs use FP32 AdamW with β₁ = 0.9, β₂ = 0.98 and ε = 1e-8. Decoupled 
 
 Evaluation without `--limit` visits the whole test split and reports mean channel cross-entropy in nats, eligible examples and examples with unseen characters. Generation defaults to the first encodable held-out pair. An explicit source PNG is resized to the training geometry, and every character in the instruction must belong to the saved alphabet. The greedy decoder recomputes local prefixes one byte at a time. The two-tile geometry exercises both local and regional feedback on a single GPU.
 
-## What happened on the `sm_120` GPU?
+## What happened on the Blackwell GPU?
 
 The measurements below used a normalized planner output and the original pilot optimizer (β₂ = 0.95, weight decay 0.0001, warmup 2%, cooldown 20%, peak LR 0.001). Both 512-wide runs below used the same initialized weights, seed, first training pair, BF16 forward projections, TF32 backward projections and FP32 reductions. Only the pass count changed between them. The first training loss was measured before the optimizer changed the weights.
 
