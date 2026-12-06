@@ -18,7 +18,7 @@ export const capriFourBitTraining: Article = {
       title: "TL;DR",
       paragraphs: [
         "Capri NVFP4 v1 keeps Four Over Six rounding in the forward pass. In each backward matrix product, both operands share a random Hadamard transform, then round independently at scales large enough to cover every value. With exact rounding probabilities, Lean proves that the resulting dot product has the correct mean for any fixed pair of inputs.",
-        "On the RTX 5070 Ti, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
+        "On the sm_120 GPU, batching the work that clears peak counters cut mean time to solve by 18.2% with mixed weights and 20.2% with all weights quantized. The default backward draw is now 4x8: one hash word serves eight coordinates, four bits each. Over 32 paired seeds per coverage it needed as many epochs as the 24-bit draw on average, but at this model's sizes its encoder is 27% slower, and mean time to solve rose by 0.7% with mixed weights and 0.8% with all weights.",
         "The opt-in 4x8-fit draw reduced both rounding variance and mean squared error on all 128 backward products we measured. Variance fell 75.6% for 32-term activation-gradient dots and 19.2% for 512-term weight-gradient dots. All-weights training cost 12.3% more per epoch in a paired 100-epoch run.",
         "A single shared word can also give every coordinate the existing 24-bit rounding probability. Spacing the draws across padded copies cut variance by 72% on held-out 32-term dots and 0.85% on full 512-term dots. Its paired encoder ran 16–24% faster at the measured Capri Micro sizes. Exact unbiasedness for arbitrary inputs would require probabilities such as one third, which a uniform 32-bit word cannot supply.",
         "In the earlier comparison with decoded operands, all ten mixed-precision methods solved every quotient on all 32 seeds within 1,000 epochs. With every weight use quantized, NVFP4 solved 32/32, MXFP4 solved 29–30/32 and symmetric INT4 solved 20–24/32, depending on the rotation.",
@@ -152,7 +152,7 @@ export const capriFourBitTraining: Article = {
         ],
       },
       closingParagraphs: [
-        "Four seeds distinguished Capri from its identity ablation, all favoring rotation (two-sided exact McNemar p = 0.125). On the earlier 32 seeds the ablation solved 31 and Capri solved 30. In the first new cohort, runs averaged 1.275 seconds with rotation and 1.118 seconds without it. The RTX 5070 Ti decoded FP4 operands before matrix multiplication and accumulated in FP32. The times include evaluation and early stopping.",
+        "Four seeds distinguished Capri from its identity ablation, all favoring rotation (two-sided exact McNemar p = 0.125). On the earlier 32 seeds the ablation solved 31 and Capri solved 30. In the first new cohort, runs averaged 1.275 seconds with rotation and 1.118 seconds without it. The sm_120 GPU decoded FP4 operands before matrix multiplication and accumulated in FP32. The times include evaluation and early stopping.",
       ],
       relatedArticle: "modular-division-mod-97",
     },
@@ -175,7 +175,7 @@ export const capriFourBitTraining: Article = {
         "All arms shared seeds 64000–64031, data splits, initialization, batch order, peak learning rate 0.035 and weight decay 0.03. The 400-epoch runs restarted from the same initializations. Both schedules used 20 warmup updates and ended with 500 cosine-decay updates. The longer schedule moved the start of decay from epoch 150 to epoch 350. The times below include evaluation and runs that reached the cap.",
       ],
       table: {
-        caption: "Perfect tables out of 32 fresh seeds and mean time per run on the RTX 5070 Ti. A dash marks an unmeasured setting.",
+        caption: "Perfect tables out of 32 fresh seeds and mean time per run on the sm_120 GPU. A dash marks an unmeasured setting.",
         headings: ["FP4 coverage", "200 epochs", "Mean seconds", "400 epochs", "Mean seconds"],
         rows: [
           ["Seven projections", "29/32", "1.123", "32/32", "1.196"],
@@ -224,7 +224,7 @@ export const capriFourBitTraining: Article = {
         "Start with mixed precision. Seven residual projections used the four-bit rule under test. The last down projection and tied output head used BF16, and the input lookup read the normalized embedding rows in FP32. Every method solved every seed before decay. The count by epoch 400 shows which ones needed the extra time.",
       ],
       table: {
-        caption: "Mixed precision on seeds 65000–65031. Each count uses the same 1,000-epoch schedule. Mean seconds include training and evaluation on one RTX 5070 Ti.",
+        caption: "Mixed precision on seeds 65000–65031. Each count uses the same 1,000-epoch schedule. Mean seconds include training and evaluation on one sm_120 GPU.",
         headings: ["Method", "By 400", "By 950", "By 1,000", "Mean epochs", "Mean seconds"],
         rows: [
           ["Quartet II (matched precision)", "32/32", "32/32", "32/32", "122.19", "1.0913"],
@@ -284,7 +284,7 @@ export const capriFourBitTraining: Article = {
       },
       closingParagraphs: [
         "Two-plus-two had the lowest mean time to solve in this replay. The isolated backward encoders for 2+2 and 3+1 both took about 1.55 µs. Fixed three-bit reduced that to about 1.34 µs, but needed more epochs on average. Timing a single conversion and timing a full solve answer different questions.",
-        "With --recipe=capri-nvfp4, the Capri Micro trainer now uses the 4x8 backward draw for both shared RHT and identity at either weight coverage: one hash word per eight coordinates, four bits each. On SM120 GPUs such as the RTX 5070 Ti it uses native packed NVFP4 multiplication and the eight-coordinate converter. Other supported CUDA devices use decoded products with the same draws. Add --rounding-coins=24 for the 24-bit draw used in the comparisons above, --rounding-coins=2+2 for the compressed draw, or --decoded-nvfp4 --rounding-coins=24 to replay the original decoded 24-bit recipe.",
+        "With --recipe=capri-nvfp4, the Capri Micro trainer now uses the 4x8 backward draw for both shared RHT and identity at either weight coverage: one hash word per eight coordinates, four bits each. On sm_120 GPUs, it uses native packed NVFP4 multiplication and the eight-coordinate converter. Other supported CUDA devices use decoded products with the same draws. Add --rounding-coins=24 for the 24-bit draw used in the comparisons above, --rounding-coins=2+2 for the compressed draw, or --decoded-nvfp4 --rounding-coins=24 to replay the original decoded 24-bit recipe.",
       ],
       sources: [
         { label: "Capri trainer defaults and reference flags", href: "https://github.com/fxeqxmulfx/transformer/blob/main/experiments/rotate90_analytic/README.md#how-many-rounding-bits-does-native-capri-nvfp4-need" },
@@ -295,12 +295,12 @@ export const capriFourBitTraining: Article = {
       title: "Can we keep all 24 bits and still train faster?",
       paragraphs: [
         "Why spend 24 random bits to store a four-bit weight? The random number decides which of two neighboring FP4 values to keep. Once that decision is made, Capri can discard the draw and pack two chosen values into a byte.",
-        "For the RTX 5070 Ti target (sm_120a), the CUDA 13.5.37 assembler accepts nearest-even conversion from FP32, FP16 or BF16 pairs to packed FP4. It also accepts the block-scaled NVFP4 matrix multiply with FP32 accumulation. It rejects the four-value stochastic conversion, cvt.rs.satfinite.e2m1x4.f32. The same instruction assembled for sm_100a, sm_103a and sm_107a in compile-only checks. On the 5070 Ti, Capri makes the stochastic choice in software and packs it with the native pair instruction.",
+        "When targeting sm_120a, the CUDA 13.5.37 assembler accepts nearest-even conversion from FP32, FP16 or BF16 pairs to packed FP4. It also accepts the block-scaled NVFP4 matrix multiply with FP32 accumulation. It rejects the four-value stochastic conversion, cvt.rs.satfinite.e2m1x4.f32. The same instruction assembled for sm_100a, sm_103a and sm_107a in compile-only checks. On the sm_120 GPU, Capri makes the stochastic choice in software and packs it with the native pair instruction.",
         "Would taking fewer bits from the same hash make that choice cheaper? For a 512 × 128 operand, encoding took 1.611 µs per launch with 24 bits, 1.615 µs with 16 and 1.616 µs with eight. Against the 24-bit reference, the 16-bit draw changed 37 of 4,194,304 codes and the eight-bit draw changed 8,191. Neither shorter draw sped up the encoder at either tested size. The 8- and 16-bit runs measured the encoder alone.",
         "The training trace showed where the GPU was spending time. Each time Capri needed an operand’s largest magnitude, it launched a GPU kernel to write one zero into a fresh counter. Clearing 256 counters per launch costs 1,016 extra bytes of scratch. Over three epochs, the number of clear launches fell from 1,820 to eight with mixed weights and from 2,340 to ten with all weights quantized. Each operand still starts with a zero and receives the same draw.",
       ],
       table: {
-        caption: "Mean training and evaluation time to solve all 9,312 equations on the RTX 5070 Ti. The four-block, 19,488-parameter SiLU model solved all 32 seeds at each of the six settings within 1,000 epochs. Mixed coverage keeps the final down projection and readout in BF16.",
+        caption: "Mean training and evaluation time to solve all 9,312 equations on the sm_120 GPU. The four-block, 19,488-parameter SiLU model solved all 32 seeds at each of the six settings within 1,000 epochs. Mixed coverage keeps the final down projection and readout in BF16.",
         headings: ["Capri configuration", "Mixed weights", "All weights"],
         rows: [
           ["24 bits, individual clears", "0.9697 s", "4.2534 s"],
@@ -320,7 +320,7 @@ export const capriFourBitTraining: Article = {
     {
       title: "How much GPU work does a one-bit draw actually save?",
       paragraphs: [
-        "Take the 24-bit encoder and open the program the RTX 5070 Ti actually executes. Two machine instructions tell us what a shorter draw would change. A shift keeps the top 24 bits of a 32-bit hash, and a multiply scales that integer by 2⁻²⁴. To make a one-bit draw we changed the shift to 31 and the multiplier to ½. The GPU still executes the same instructions, and each packed weight still occupies four bits.",
+        "Take the 24-bit encoder and open the program the sm_120 GPU actually executes. Two machine instructions tell us what a shorter draw would change. A shift keeps the top 24 bits of a 32-bit hash, and a multiply scales that integer by 2⁻²⁴. To make a one-bit draw we changed the shift to 31 and the multiplier to ½. The GPU still executes the same instructions, and each packed weight still occupies four bits.",
         "On a 512 × 128 operand, all seven widths we tried, from one through 24 bits, took between 1.534 and 1.536 µs per launch. The one-bit edit changed 1,067,376 of 4,325,376 packed codes on the same inputs and keys. Suppose the target probability is 1/8. With one random bit the possible draws are zero and ½. Only zero falls below 1/8, so we pick the upper neighbor half the time.",
         "The grouped 3+1 and 2+2 schemes take a different route. Several coordinates use different bits of the same hash word, and a second hash can supply the last bit. They made the same choices as the grouped eager four-bit encoder, which always computes the second hash. On the same operand, eager four-bit took 1.694 µs, 3+1 took 1.784 µs and 2+2 took 1.804 µs. Avoiding a hash on some coordinates has to pay for the extra decision on each GPU warp.",
         "Two neighboring values in a packed byte already use the same hash word in the grouped three-bit scheme. Computing it once for the pair reduced encoder time from 1.571 to 1.507 µs while preserving every tested rounding decision. This is where a short draw saved GPU work. In a four-seed replay, all eight paired accuracy curves matched across mixed and all-weights coverage.",
@@ -378,7 +378,7 @@ export const capriFourBitTraining: Article = {
         "Take the Down projection’s 32-term activation gradient. Capri pads its 32 inputs with zeros for a 128-point Hadamard transform. Each transformed value then appears four times. Suppose one of those values should round to its upper neighbor a quarter of the time. With independent draws, sometimes none of its four copies round up and sometimes several do. Can we arrange for exactly one to round up while each copy still has a one-in-four chance?",
         "Start with one random rank from 0 to 15. Give the four copies that rank plus 0, 4, 8 and 12, wrapping around at 16. If the starting rank is 6, the copies get 6, 10, 14 and 2. Only 2 is in the bottom quarter. Every starting rank puts exactly one copy there, and each copy takes its turn. The opposite operand gets a separately keyed draw.",
         "The fitted encoder also changes how each coordinate rounds. It tests up to eight covering scales for each group of 16 values and chooses the one with the smallest expected sum of squared rounding errors. It compares the target probability with the midpoint of each rank interval. For a probability of 0.26, the default rounds up on five of the sixteen ranks. The midpoint rule rounds up on four, giving 0.25. These choices fit individual values. To see what happens to their dot product, we measured it.",
-        "We took the first block’s Up and Down projections from eight all-weights training runs at epochs 2 and 50, using batches of 48 and 512 examples. For each of the 128 backward products, we held the operands and rotation fixed and ran both encoders with the same 256 pairs of rounding keys. Each trial produced one packed NVFP4 matrix product on the RTX 5070 Ti.",
+        "We took the first block’s Up and Down projections from eight all-weights training runs at epochs 2 and 50, using batches of 48 and 512 examples. For each of the 128 backward products, we held the operands and rotation fixed and ran both encoders with the same 256 pairs of rounding keys. Each trial produced one packed NVFP4 matrix product on the sm_120 GPU.",
       ],
       table: {
         caption: "Sum of the output entries’ rounding variances divided by the sum of squared entries in the reference product, computed in 64-bit arithmetic. Each row averages 32 products with equal weight.",
@@ -406,7 +406,7 @@ export const capriFourBitTraining: Article = {
         "Now let each of the eight coordinates read 24 bits. Take the same word, rotate it four bits between coordinates and keep the top 24 each time. The windows overlap, yet every window sees all its possible values equally often. The mean in our example becomes 0.5000000596. On a 32-term dot the Hadamard panel produces four copies of each transformed coordinate. Space their ranks a quarter-turn apart. When the chance of rounding up is one quarter, exactly one copy rounds up on every draw.",
       ],
       table: {
-        caption: "Fresh confirmation on eight model seeds. Each row averages 32 frozen backward products, with 256 paired draws per product on the RTX 5070 Ti.",
+        caption: "Fresh confirmation on eight model seeds. Each row averages 32 frozen backward products, with 256 paired draws per product on the sm_120 GPU.",
         headings: ["Terms per dot", "Stock variance", "Shared 24-bit windows with spaced copies", "MSE reduction"],
         rows: [
           ["32", "0.011336", "0.003148", "73.7%"],

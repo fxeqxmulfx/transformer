@@ -101,7 +101,7 @@ fn drivers(nodes: &mut [Node], count: usize) -> Result<Vec<usize>> {
     Ok(taken)
 }
 
-/// How many cases a stream trains at once. A batch of 32 cases keeps the RTX 5070 Ti busy at every depth, and 64 is
+/// How many cases a stream trains at once. A batch of 32 cases keeps the `sm_120` GPU busy at every depth, and 64 is
 /// a little faster still; more is not (see the README).
 const PLACES: usize = 64;
 

@@ -1828,7 +1828,7 @@ wide search passes, for each lr and wd, `hold:10,1000,LR,WD,WD,0.9,0.98,1e-8` an
 budgets of 100 and 300 epochs (`U` = 10 × budget updates), `anneal:U/100`,
 `wsd:U/100:U/2` and `wsd:U/100:U/5`.
 
-#### Four-block Capri Micro v1 on the RTX 5070 Ti
+#### Four-block Capri Micro v1 on `sm_120`
 
 Can a change in AdamW recover the same modular-division capacity for SiLU and ReLU?
 At 3,600 weights, both activations learned every quotient on seed 17. With the
@@ -2002,7 +2002,7 @@ in FP32. Both modes keep the residual stream, SiLU, normalization, softmax
 loss, embedding-gradient sums, master weights and AdamW moments in FP32.
 RMSNorm retains its existing FP64 fallback for an overflowing sum of squares.
 
-All runs used an RTX 5070 Ti, seeds 11, 17, 23, 31, 47 and 71, peak LR
+All runs used an `sm_120` GPU, seeds 11, 17, 23, 31, 47 and 71, peak LR
 0.1, weight decay 0.01, and AdamW betas 0.9 and 0.98. Each seed trains on
 4,656 equations and is evaluated on the other 4,656 after every epoch.
 A full solve requires both halves to be perfect at the same epoch.
@@ -2246,7 +2246,7 @@ retuned columns use LR 0.035. All three use weight decay 0.03.
 | Same scales with stratified rounding of repeated lanes | 7, 6 | **8, 8** | 8, 8 |
 
 At the short tuned setting the lane repair averaged 1.72 s per attempt
-on the RTX 5070 Ti, including its miss and all evaluation. The stratified
+on the `sm_120` GPU, including its miss and all evaluation. The stratified
 variant averaged 1.66 s. These are decoded FP32 software-emulation timings.
 The short schedule was selected on the historical lane results. A cosine
 after warmup at the same LR and decay had solved 6/9 in 200 epochs on
@@ -2318,7 +2318,7 @@ recipe and missed four that MS-EDEN solved (38 both, four neither, exact
 paired p = 0.00434). Holding the schedule fixed, MS-EDEN solved one more
 seed under cosine (p = 1.00) and two more under hold + cosine (p = 0.727).
 The schedule accounts for the observed advantage over the original recipe.
-Times are for decoded FP32 GEMMs on the RTX 5070 Ti.
+Times are for decoded FP32 GEMMs on the `sm_120` GPU.
 
 ```sh
 ./micro-v1-sweep.sh paired64 runs/quartet-paired64
@@ -2455,7 +2455,7 @@ width 32, FFN width 64, and 19,488 parameters. Seven of its eight residual
 projections use the specified recipe. The final Down projection and the tied
 output head use BF16 operands. A solve requires all 9,312 valid `(a,b)`
 pairs to be correct at one checkpoint, including all 4,656 held-out pairs.
-We cap failures at 200 epochs in the means. The RTX 5070 Ti decodes FP4
+We cap failures at 200 epochs in the means. The `sm_120` GPU decodes FP4
 before GEMM and accumulates in FP32. Seconds measure this trainer, including
 evaluation and early stopping. Packed Tensor Core throughput requires a
 separate measurement.
@@ -2587,7 +2587,7 @@ underlying normalized rows (a straight-through estimator).
 
 Every trainable weight is used in NVFP4 form in the all-weights forward
 pass. Master weights, AdamW moments, normalization and matrix accumulation
-use FP32. As above, the RTX 5070 Ti trainer decodes before multiplication.
+use FP32. As above, the `sm_120` trainer decodes before multiplication.
 The Lean conditional-mean guarantee applies at each backward matrix product.
 It does not remove forward rounding errors or establish convergence.
 
@@ -2704,7 +2704,7 @@ The all-weights arms quantize eight residual projections, the output head and
 both lookups from its tied table. All three formats use the shared rotation.
 One solve requires all 9,312 training and held-out equations correct at the
 same checkpoint. The learning rate and decay were frozen at the NVFP4
-settings. Times include evaluation and early stopping on the RTX 5070 Ti.
+settings. Times include evaluation and early stopping on the `sm_120` GPU.
 
 | Format | Mixed solves / 32 | Mixed mean capped epochs | Mixed mean seconds | All-weights solves / 32 | All-weights mean capped epochs | All-weights mean seconds |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -2763,8 +2763,8 @@ cosine decay fixed. There are ten updates per epoch. In this schedule the
 decay starts after epoch 950. Each run stops at the first checkpoint that
 solves all 4,656 training and 4,656 held-out equations or at the budget.
 
-Each of the 32 seeds runs 16 configurations in rotating order on one RTX
-5070 Ti. For Capri NVFP4, MXFP4 and symmetric INT4, we crossed shared RHT
+Each of the 32 seeds runs 16 configurations in rotating order on one `sm_120` GPU.
+For Capri NVFP4, MXFP4 and symmetric INT4, we crossed shared RHT
 versus identity with mixed precision versus all nine projections and the
 tied input lookup quantized. Mosaic, matched-precision Quartet II, NVIDIA
 v2 and Four Over Six forward with NVIDIA backward use their own rules in
@@ -2837,7 +2837,7 @@ start of decay in the shorter run. This covers six 200-epoch arms through
 epoch 150 on all 32 seeds and three 400-epoch arms through epoch 350 on
 the first nine seeds.
 
-#### Native packed NVFP4 on the RTX 5070 Ti
+#### Native packed NVFP4 on `sm_120`
 
 On seeds 65000–65031, does a Tensor Core multiply reduce the cost of solving the division table? We replayed six arms in rotating groups of four seeds, using the W32/D4/H64 SiLU model, the 1,000-epoch schedule above, the shared RHT, and the original 24-bit rounding draws. Every arm solved all 9,312 equations on all 32 seeds. Timing includes evaluation and stops on a full solve. Milliseconds per epoch is total elapsed time divided by total epochs.
 
@@ -2867,7 +2867,7 @@ Lean proves that three-plus-one returns the eager four-bit choice for every pref
 
 Relative to the original 24-bit strict comparison, discarding the low twenty bits rounds the upper-endpoint probability up to the next sixteenth. For example, a target of 1/32 becomes 1/16. The increase in the mean magnitude is at most 1,048,575 / 16,777,216 of one bracket width. The runtime rounds magnitudes and restores signs, so this bias points away from zero. The finite-word theorems in `Transformer.CapriFourBit.RoundingCoins` give the bound and the eager/lazy coupling. The 24-bit generator uses a different stream of pseudorandom words. The paired experiment compares the implemented policies with the same initialization, dataset and optimizer schedule.
 
-On the RTX 5070 Ti, all six native Capri shared-RHT arms solved all 9,312 equations on all 32 seeds. The eager and lazy four-bit arms had identical held-out accuracy at every saved epoch and identical full-table stopping epochs on every seed at both coverages. The 24-bit row comes from the preceding native sweep.
+On the `sm_120` GPU, all six native Capri shared-RHT arms solved all 9,312 equations on all 32 seeds. The eager and lazy four-bit arms had identical held-out accuracy at every saved epoch and identical full-table stopping epochs on every seed at both coverages. The 24-bit row comes from the preceding native sweep.
 
 | Weight coverage | Rounding draw | Full solves | By epoch 200 | Mean epochs | Mean seconds to solve | ms/epoch |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -2970,7 +2970,7 @@ agrees at every even cutoff. The direction refers to magnitude before the
 implementation restores the sign. All three policies approximate the ideal
 rounding probability on a finite grid.
 
-The RTX 5070 Ti implementation shares the same counter-hash fields across
+The `sm_120` implementation shares the same counter-hash fields across
 policies, so the four-bit decisions can be replayed exactly. In two-plus-two
 the first hash already contains the third bit. Only the fourth bit can
 require a second hash. The proof counts bits this decision rule requests from an ideal lazy source.
@@ -3035,7 +3035,7 @@ nsys stats --report cuda_gpu_kern_sum --format csv "$trace/profile.nsys-rep" | r
 
 #### Which NVFP4 instructions does CUDA 13.5 assemble?
 
-On the RTX 5070 Ti the target is `sm_120a`. With CUDA 13.5.37, the assembler
+We targeted `sm_120a` when compiling for the `sm_120` GPU. With CUDA 13.5.37, the assembler
 accepts the following operations used to convert or multiply NVFP4 data.
 
 | Operation | SM120a assembler result |
@@ -3067,7 +3067,7 @@ uses each counter once, then clears the batch again on the same CUDA stream.
 The scratch allocation grows from 8 to 1,024 bytes. Every operand still gets
 a fresh zero, the same scale and the same random draw.
 
-On the RTX 5070 Ti we timed six runs for each seed from 65000 through 65031,
+On the `sm_120` GPU we timed six runs for each seed from 65000 through 65031,
 rotating their order in groups of four seeds. All used shared RHT, native packed
 NVFP4 and the same four-block SiLU model (width 32, FFN 64), with at most 1,000
 epochs to solve all 9,312 equations. Mixed coverage keeps the last down projection
@@ -3127,8 +3127,8 @@ all weights append `--four-bit-coverage=all-weights`. Read the
 The 24-bit path in `cover_pack`, then the default, tests whether to branch into the
 compressed policies. At policy zero the branch always falls through. Using
 CUDA 13.5.37, we assembled the production PTX at `67507f59a` for `sm_120a`,
-disassembled the cubin with `nvdisasm` and tried three changes on the RTX
-5070 Ti. Each row below ran the exact cubin that was disassembled.
+disassembled the cubin with `nvdisasm` and tried three changes on the `sm_120` GPU.
+Each row below ran the exact cubin that was disassembled.
 
 | Encoder | What changed | Static instructions excluding NOP | Registers | 32 × 128, µs | 512 × 128, µs |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -3705,7 +3705,7 @@ From the first block we captured the Up and Down projection operands for both
 activation gradients (Dgrad) and weight gradients (Wgrad). For each of the
 128 matrix products, both encoders saw identical operands, the same fixed
 shared rotation, and the same 256 pairs of rounding keys. The comparison uses
-the trainer's native packed multiply on the RTX 5070 Ti and a binary64
+the trainer's native packed multiply on the `sm_120` GPU and a binary64
 reference product of the input FP32 operands.
 
 | Backward product | Terms per dot | Normalized variance, 4×8 → fitted | Variance reduction | Normalized MSE, 4×8 → fitted |
@@ -3777,7 +3777,7 @@ Power-of-two scaling makes the interval probability binary. Exact stochastic rou
 | 64 | 0.014360 | 0.007890 | 45.06% | 47.29% |
 | 512 | 0.021509 | 0.021325 | 0.85% | 3.53% |
 
-**GPU cost.** On an RTX 5070 Ti we interleaved the encoder arms in rotating order. Each of 24 paired event measurements timed a CUDA Graph of 128 launches after warm-up. For each operand we took the median of its candidate/stock ratios. Across 32 captured operands and a 97-chunk odd-sized operand with zeros, the paired-lane kernel took 0.762–0.841 times stock’s time. An independent timing run gave 0.762–0.842. This times the encoder alone. End-to-end training with this candidate has not been measured.
+**GPU cost.** On an `sm_120` GPU we interleaved the encoder arms in rotating order. Each of 24 paired event measurements timed a CUDA Graph of 128 launches after warm-up. For each operand we took the median of its candidate/stock ratios. Across 32 captured operands and a 97-chunk odd-sized operand with zeros, the paired-lane kernel took 0.762–0.841 times stock’s time. An independent timing run gave 0.762–0.842. This times the encoder alone. End-to-end training with this candidate has not been measured.
 
 The layout matters as buffers grow. The table uses synthetic resident buffers of 128 values per chunk. The padded timing exercises the index arithmetic with period 32. The octet layout replaces only the rank calculation in the stock eight-values-per-thread kernel. The packed codes, scale bytes and tensor multipliers agree with the paired implementation in the full- and partial-panel regression fixtures.
 

@@ -355,7 +355,7 @@ adds about 0.15 s to a depth-32 case and 0.36 s to a depth-128 case.
 #### Many cases per launch
 
 Why does a faster GPU not finish the grid sooner? One depth-128 case
-gives each kernel too few blocks to fill the RTX 5070 Ti: its weight
+gives each kernel too few blocks to fill the `sm_120` GPU: its weight
 gradients run in one to three blocks, and an update is some 9,000 small
 kernels. Alone it trains 36 updates a second while the board draws about
 65 W of its 300 W limit. More streams helped only about 2.4 times,
@@ -728,7 +728,7 @@ evaluation every ten updates and the same early stop at 100% on the
 Both masks share the rest of their attention configuration. Bit 1
 selects RMSNorm on the V input in 13827. Its bits 512 and 1024 keep the
 Q/K inputs raw. Both members of each pair at depths 32 and 64 train on
-the CPU. Both members at depth 128 train on the GeForce RTX 5070 Ti.
+the CPU. Both members at depth 128 train on the `sm_120` GPU.
 
 The first 1,000 updates of this rerun give 3 of 9 perfect runs for mask
 12290 and 2 of 9 for 13827. The original grid gave 2 of 9 and 3 of 9,
@@ -824,7 +824,7 @@ gain (2).
 We reused the nine 12290 runs above and trained 8218 from initialization
 for the same depth and seed pairs, with the same executable, update cap,
 peak rate and device assignments. Each pair at depths 32 and 64 ran on
-CPU, and each pair at depth 128 ran on the RTX 5070 Ti.
+CPU, and each pair at depth 128 ran on the `sm_120` GPU.
 
 | Mask | Perfect by 1,000 | Perfect by 10,000 | Mean peak by 1,000 | Mean peak by 10,000 |
 | --- | ---: | ---: | ---: | ---: |
@@ -865,7 +865,7 @@ for ReLU with epsilon 10⁻⁵.
 
 Both arms used the same initialization per seed, residual and FFN widths
 of 32, 32 blocks, one head, one middle pass, attention mask 12290, data
-split and batches. The CUDA runs used the RTX 5070 Ti and the division
+split and batches. The CUDA runs used the `sm_120` GPU and the division
 grid's ten-update warmup to a rate of 0.01.
 Held-out scoring ran every ten updates and stopped at a perfect score
 or at 1,000 updates.
