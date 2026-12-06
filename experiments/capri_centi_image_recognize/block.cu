@@ -331,7 +331,8 @@ template <int D> __device__ void load_rows(float *XS, int ld, const float *x, in
     }
 }
 // q~ and k~ of rows 0 .. n - 1 in place; their shared scale per (head, row) into invs if given.
-template <class T> __device__ void rotate_rows(float *QS, const float *theta, float *invs, int n, int NP) {
+// trig holds cos theta [n][B], then sin theta [n][B].
+template <class T> __device__ void rotate_rows(float *QS, const float *trig, float *invs, int n, int NP) {
     for (int item = threadIdx.x; item < n * T::H; item += blockDim.x) {
         const int r = item % n, h = item / n;
         float *qp = QS + r * T::LQ + h * T::DH, *kp = qp + T::D;
@@ -344,8 +345,7 @@ template <class T> __device__ void rotate_rows(float *QS, const float *theta, fl
         const float inv = rsqrtf(sq / float(2 * T::DH) + 1.f / 8388608.f);
 #pragma unroll
         for (int b = 0; b < T::B; ++b) {
-            float sn, cs;
-            sincosf(__ldg(theta + r * T::B + b), &sn, &cs);
+            const float cs = __ldg(trig + r * T::B + b), sn = __ldg(trig + (n + r) * T::B + b);
             const float ql = q[b] * inv, qh = q[b + T::B] * inv, kl = k[b] * inv, kh = k[b + T::B] * inv;
             q[b] = cs * ql - sn * qh;
             q[b + T::B] = sn * ql + cs * qh;
@@ -476,15 +476,15 @@ __device__ void attention_rows_backward(const float *QS, const float *GO, float 
     });
 }
 // Back through the rotation and the shared QK scale: tq, tk are q~, k~ and gq, gk their
-// gradients; afterwards gq, gk are the gradients of the projected q and k.
+// gradients; afterwards gq, gk are the gradients of the projected q and k. cosines and sines
+// are the row's cos theta and sin theta.
 template <int D>
-__device__ void rotation_backward(float (&tq)[D], float (&tk)[D], float (&gq)[D], float (&gk)[D], const float *theta,
-                                  float inv, float (&dtheta)[D / 2]) {
+__device__ void rotation_backward(float (&tq)[D], float (&tk)[D], float (&gq)[D], float (&gk)[D], const float *cosines,
+                                  const float *sines, float inv, float (&dtheta)[D / 2]) {
     constexpr int B = D / 2;
 #pragma unroll
     for (int b = 0; b < B; ++b) {
-        float sn, cs;
-        sincosf(__ldg(theta + b), &sn, &cs);
+        const float cs = __ldg(cosines + b), sn = __ldg(sines + b);
         const float gql = gq[b], gqh = gq[b + B], gkl = gk[b], gkh = gk[b + B];
         const float tql = tq[b], tqh = tq[b + B], tkl = tk[b], tkh = tk[b + B];
         dtheta[b] = -gql * tqh + gqh * tql - gkl * tkh + gkh * tkl;
@@ -512,7 +512,7 @@ __device__ void rotation_backward(float (&tq)[D], float (&tk)[D], float (&gq)[D]
 // row's dq~; writes dq, dk, dv into DQKV and the angle gradients into DTS [heads][rows][B].
 template <class T>
 __device__ void attention_cols_backward(const float *QS, const float *GO, const float *DQ, const float *STAT,
-                                        const float *INV, const float *theta, float *DQKV, float *DTS, int first,
+                                        const float *INV, const float *trig, float *DQKV, float *DTS, int first,
                                         int n, int NP) {
     per_item(n * T::H, [&](int item, int lane, bool live) {
         const int j = live ? item % n : 0, h = live ? item / n : 0, end = live ? n : 0;
@@ -535,7 +535,7 @@ __device__ void attention_cols_backward(const float *QS, const float *GO, const 
         load<T::DH>(tq, QS + j * T::LQ + h * T::DH);
         if (j >= first)
             load<T::DH>(gq, DQ + j * T::LD + h * T::DH);
-        rotation_backward<T::DH>(tq, k, gq, dk, theta + j * T::B, INV[h * NP + j], dtheta);
+        rotation_backward<T::DH>(tq, k, gq, dk, trig + j * T::B, trig + (n + j) * T::B, INV[h * NP + j], dtheta);
         store_part<T::DH>(DQKV + j * T::LQ + h * T::DH, gq, lane);
         store_part<T::DH>(DQKV + j * T::LQ + T::D + h * T::DH, dk, lane);
         store_part<T::DH>(DQKV + j * T::LQ + 2 * T::D + h * T::DH, dv, lane);
@@ -548,7 +548,7 @@ __device__ void attention_cols_backward(const float *QS, const float *GO, const 
 
 template <class T>
 __global__ void __launch_bounds__(Threads)
-    block_forward_kernel(const float *x, const float *pack, const float *theta, const float *gain, float *out, int n,
+    block_forward_kernel(const float *x, const float *pack, const float *trig, const float *gain, float *out, int n,
                          int first, float gamma) {
     extern __shared__ float4 smem4[];
     const int NP = (n + 3) & ~3, r0 = first & ~3, s = blockIdx.x;
@@ -557,7 +557,7 @@ __global__ void __launch_bounds__(Threads)
     __syncthreads();
     project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP, [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
     __syncthreads();
-    rotate_rows<T>(QS, theta, nullptr, n, NP);
+    rotate_rows<T>(QS, trig, nullptr, n, NP);
     clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
     __syncthreads();
     attend<T>(QS, AS, gain, first, n);
@@ -594,7 +594,7 @@ template <class T> struct Layout {
 // CTA the row partial [WG weight gradients in pack order | n B angle gradients | H gains].
 template <class T>
 __global__ void __launch_bounds__(Owners<T>::Threads)
-    block_backward_kernel(const float *x, const float *dout, const float *pack, const float *packT, const float *theta,
+    block_backward_kernel(const float *x, const float *dout, const float *pack, const float *packT, const float *trig,
                           const float *gain, float *dx, float *partial, int sequences, int n, int first, float gamma) {
     extern __shared__ float4 smem4[];
     float *sm = reinterpret_cast<float *>(smem4);
@@ -618,7 +618,7 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP,
                          [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
         __syncthreads();
-        rotate_rows<T>(QS, theta, INV, n, NP);
+        rotate_rows<T>(QS, trig, INV, n, NP);
         clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
         __syncthreads();
         attend<T>(QS, AS, gain, first, n);
@@ -660,7 +660,7 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         __syncthreads();
         attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
         __syncthreads();
-        attention_cols_backward<T>(QS, YS, DQ, STAT, INV, theta, DQKV, DTS, first, n, NP);
+        attention_cols_backward<T>(QS, YS, DQ, STAT, INV, trig, DQKV, DTS, first, n, NP);
         for (int t = threadIdx.x; t < (NP - n) * (T::Q / 4); t += blockDim.x)
             st4(DQKV + (n + t / (T::Q / 4)) * T::LQ + 4 * (t % (T::Q / 4)), make_float4(0, 0, 0, 0));
         __syncthreads();
@@ -714,18 +714,18 @@ template <class T> struct Kernels {
         const int most = sms * (perSm > 0 ? perSm : 1);
         return sequences < most ? sequences : most;
     }
-    static void forward(const float *x, const float *pack, const float *theta, const float *gain, float *out,
+    static void forward(const float *x, const float *pack, const float *trig, const float *gain, float *out,
                         int sequences, int n, int first, float gamma, cudaStream_t stream) {
         const size_t bytes = forward_bytes(n);
         check(cudaFuncSetAttribute(block_forward_kernel<T>, cudaFuncAttributeMaxDynamicSharedMemorySize, int(bytes)));
-        block_forward_kernel<T><<<sequences, Threads, bytes, stream>>>(x, pack, theta, gain, out, n, first, gamma);
+        block_forward_kernel<T><<<sequences, Threads, bytes, stream>>>(x, pack, trig, gain, out, n, first, gamma);
     }
     static void backward(const float *x, const float *dout, const float *pack, const float *packT,
-                         const float *theta, const float *gain, float *dx, float *partial, int sequences, int n,
+                         const float *trig, const float *gain, float *dx, float *partial, int sequences, int n,
                          int first, float gamma, cudaStream_t stream) {
         const size_t bytes = backward_bytes(n);
         const int blocks = grid(sequences, n);
-        block_backward_kernel<T><<<blocks, Owners<T>::Threads, bytes, stream>>>(x, dout, pack, packT, theta, gain, dx, partial,
+        block_backward_kernel<T><<<blocks, Owners<T>::Threads, bytes, stream>>>(x, dout, pack, packT, trig, gain, dx, partial,
                                                                     sequences, n, first, gamma);
     }
 };
@@ -762,18 +762,19 @@ int centi_block_partials(int sequences, int n, int d, int inner, int heads, bool
     dispatch(d, inner, heads, tf32, [&](auto k) { blocks = k.grid(sequences, n); });
     return blocks;
 }
-void centi_block_forward(const float *x, const float *pack, const float *theta, const float *gain, float *out,
+// trig: cos theta [n][B], then sin theta [n][B] of the rotary angles.
+void centi_block_forward(const float *x, const float *pack, const float *trig, const float *gain, float *out,
                          int sequences, int n, int first, int d, int inner, int heads, float gamma, bool tf32,
                          cudaStream_t stream) {
     dispatch(d, inner, heads, tf32,
-             [&](auto k) { k.forward(x, pack, theta, gain, out, sequences, n, first, gamma, stream); });
+             [&](auto k) { k.forward(x, pack, trig, gain, out, sequences, n, first, gamma, stream); });
     check(cudaGetLastError());
 }
 void centi_block_backward(const float *x, const float *dout, const float *pack, const float *packT,
-                          const float *theta, const float *gain, float *dx, float *partial, int sequences, int n,
+                          const float *trig, const float *gain, float *dx, float *partial, int sequences, int n,
                           int first, int d, int inner, int heads, float gamma, bool tf32, cudaStream_t stream) {
     dispatch(d, inner, heads, tf32, [&](auto k) {
-        k.backward(x, dout, pack, packT, theta, gain, dx, partial, sequences, n, first, gamma, stream);
+        k.backward(x, dout, pack, packT, trig, gain, dx, partial, sequences, n, first, gamma, stream);
     });
     check(cudaGetLastError());
 }

@@ -346,8 +346,8 @@ class ShortBlock : public torch::autograd::Function<ShortBlock> {
         theta = theta.contiguous();
         const int b = x.size(0), n = x.size(1), d = x.size(2);
         auto out = torch::empty({b, n - first, d}, x.options());
-        auto pack = block_pack(p, d, inner, false);
-        centi_block_forward(x.data_ptr<float>(), pack.data_ptr<float>(), theta.data_ptr<float>(),
+        auto pack = block_pack(p, d, inner, false), trig = torch::cat({theta.cos(), theta.sin()});
+        centi_block_forward(x.data_ptr<float>(), pack.data_ptr<float>(), trig.data_ptr<float>(),
                             p.data_ptr<float>() + 4 * d * d + 2 * d * inner, out.data_ptr<float>(), b, n, first, d,
                             inner, heads, gamma, tf32, stream());
         ctx->save_for_backward({x, p, theta});
@@ -371,8 +371,9 @@ class ShortBlock : public torch::autograd::Function<ShortBlock> {
         const int blocks = centi_block_partials(b, n, d, inner, heads, tf32);
         auto partial = torch::empty({blocks, weights + n * bands + heads}, x.options());
         auto pack = block_pack(p, d, inner, false), packT = block_pack(p, d, inner, true);
+        auto trig = torch::cat({theta.cos(), theta.sin()});
         centi_block_backward(x.data_ptr<float>(), dout.data_ptr<float>(), pack.data_ptr<float>(),
-                             packT.data_ptr<float>(), theta.data_ptr<float>(),
+                             packT.data_ptr<float>(), trig.data_ptr<float>(),
                              p.data_ptr<float>() + 4 * d * d + 2 * d * inner, dx.data_ptr<float>(),
                              partial.data_ptr<float>(), b, n, first, d, inner, heads,
                              ctx->saved_data["gamma"].toDouble(), tf32, stream());
