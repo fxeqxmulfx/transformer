@@ -96,7 +96,7 @@ What is the smallest model that classifies at least 99% of the 58,646 HSF 4 imag
 
 The target is demanding. HSF 4 was written by a different population of writers, which NIST describes as statistically harder to recognize ([NISTIR 5959](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=900805)). Cireşan et al. used this split (344,307 training and 58,646 test digits) for committees of convolutional networks trained on distorted copies of the images ([ICDAR 2011](https://www.academia.edu/13477964/Convolutional_Neural_Network_Committees_For_Handwritten_Character_Classification)). No distortion or other augmentation is used here.
 
-Every run below uses seed 17, batches of 256, the Centi AdamW profile and BF16 / TF32 projections. The learning rate and the SUMMARY normalization were chosen on writer-held-out validation. Validation overstates HSF 4 accuracy, so later runs also log HSF 4 every fifth epoch, and those numbers were seen when the next widths and budgets were chosen. At 99%, one HSF 4 accuracy has a binomial standard error of 0.04 points. The queues under `queues/` hold every run's options; `./summarize-digits.sh` tabulates `runs/size`.
+Every run of the size search uses seed 17, batches of 256, the Centi AdamW profile and BF16 / TF32 projections. The learning rate and the SUMMARY normalization were chosen on writer-held-out validation at that one seed; the normalization choice did not survive a recheck with more seeds. Validation overstates HSF 4 accuracy, so later runs also log HSF 4 every fifth epoch, and those numbers were seen when the next widths and budgets were chosen. At 99%, one HSF 4 accuracy has a binomial standard error of 0.04 points. The queues under `queues/` hold every run's options; `./summarize-digits.sh` tabulates `runs/size`.
 
 ```bash
 grep -v '^#' queues/size/e30.queue | xargs -P 2 -L 1 ./train-digits.sh
@@ -111,7 +111,19 @@ Three epochs at width 32, four layers and an FFN of 64 (41,712 weights) compare 
 | 0.003 | 98.82% | 99.10% | 95.82% | 96.56% |
 | 0.01 | 98.79% | 98.96% | | |
 
-Without the RMSNorm the classifier was better at every learning rate, by 0.18–0.29 validation points, and by 0.74 points on HSF 4 at 0.003. All later runs use `--summary-norm raw`. The weights column counts the whole table; the digit task reads only 18 of its 279 rows (pixel values 0 and 255, since the PNGs are 1-bit, SUMMARY, PAST, SRC, /SRC, TXT, NEXT and the ten digits), so the second count drops the other 261 rows.
+At seed 17 alone, the classifier without the RMSNorm validated higher at every learning rate, by 0.18–0.29 points, and every later run of the search used `--summary-norm raw`. A recheck with four more seeds at the rate 0.003 does not support that choice (`queues/norm/norm.queue`):
+
+| Seed | Epochs | Validation, `rms` | Validation, `raw` | HSF 4, `rms` | HSF 4, `raw` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 99.00% | 98.90% | 96.32% | 95.94% |
+| 2 | 3 | 99.09% | 99.07% | 96.62% | 96.30% |
+| 3 | 3 | 98.94% | 98.74% | 96.45% | 95.72% |
+| 4 | 3 | 98.46% | 98.71% | 95.06% | 95.72% |
+| 17 | 3 | 98.82% | 99.10% | 95.82% | 96.56% |
+| Mean of the five | 3 | 98.86% | 98.90% | 96.05% | 96.05% |
+| 17 | 15 | 99.54% | 99.46% | 97.95% | 97.80% |
+
+Over the five seeds, dropping the norm changed validation accuracy by +0.04 points (standard error 0.10) and HSF 4 accuracy by −0.01 points (standard error 0.30), and the sign flips from seed to seed. The seed alone moves HSF 4 by 1.56 points after three epochs (95.06% to 96.62%). Even the rounding of the attention kernels moves it: the same seed and options without the norm gave 97.93% for 15 epochs in the size search and 97.80% in the recheck, which ran on the thread-per-row kernels. No difference between the two is measured, so the default stays `rms`, as in the Lean `encodeBlock`. The weights column counts the whole table; the digit task reads only 18 of its 279 rows (pixel values 0 and 255, since the PNGs are 1-bit, SUMMARY, PAST, SRC, /SRC, TXT, NEXT and the ten digits), so the second count drops the other 261 rows.
 
 | Width / heads / depth / FFN | Weights (read) | Epochs | Peak LR | Validation | HSF 4 |
 | --- | ---: | ---: | ---: | ---: | ---: |
