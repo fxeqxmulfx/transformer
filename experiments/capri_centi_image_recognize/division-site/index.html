@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Division mod 97 runs</title>
+<style>
+  :root { --fg: #1f2328; --muted: #656d76; --bg: #ffffff; --panel: #f6f8fa; --line: #d0d7de; --grid: #eaeef2;
+          --held: #0969da; --train: #bc4c00; --operand: #1a7f37; --ref: #8c959f; --bad: #cf222e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6edf3; --muted: #8d96a0; --bg: #0d1117; --panel: #161b22; --line: #30363d; --grid: #21262d;
+            --held: #4493f8; --train: #f0883e; --operand: #3fb950; --ref: #6e7681; --bad: #f85149; }
+  }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 16px 0; }
+  select { font: inherit; padding: 4px 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+  .key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th, td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { font-weight: 500; color: var(--muted); }
+  .live { color: var(--operand); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  .card h3 { margin: 0; font-size: 14px; font-weight: 500; }
+  .card p { margin: 2px 0 6px; }
+  svg { display: block; width: 100%; height: 190px; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.15); z-index: 2; font-variant-numeric: tabular-nums; }
+  .error { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Division mod 97: training runs</h1>
+<div class="muted">Data from each run's train.log, <span id="generated">not loaded yet</span>; the page refreshes every minute. Chance is 1 in 97 (1.03%, or ln 97 = 4.57 nats); the target is 99% held out.</div>
+<div class="bar">
+  <select id="metric" aria-label="Metric">
+    <option value="accuracy">Sampled accuracy (%)</option>
+    <option value="monitor">Monitor answer loss (nats per equation)</option>
+    <option value="batch">Training-batch answer loss (nats per equation)</option>
+  </select>
+  <select id="which" aria-label="Runs">
+    <option value="running">Running runs</option>
+    <option value="all">All runs</option>
+  </select>
+  <span class="key"><span class="swatch" style="background: var(--held)"></span>held-out (HSF 4)</span>
+  <span class="key"><span class="swatch" style="background: var(--train)"></span>training equations</span>
+  <span class="key"><span class="swatch" style="background: var(--operand)"></span>operands (with --operands)</span>
+  <span class="key"><span class="swatch" style="border-top: 1px dashed var(--ref); height: 0"></span>chance</span>
+</div>
+<div class="table-wrap"><table id="status"></table></div>
+<p class="muted">Sampled accuracy and the monitor loss use the same 512 equations of each split, sampled at temperature 1. The answer loss is the cross-entropy of the quotient given the true reply before it: image-first replies show it the true drawing of the answer, text-first replies only the source. The batch loss is that of the training batch at each logged update.</p>
+<div class="grid" id="charts"></div>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+let data = null;
+const el = (tag, attrs = {}, text) => {
+  const e = tag === 'svg' || ['g', 'line', 'path', 'circle', 'text'].includes(tag) ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? '—' : Number(v).toFixed(d));
+const ticks = (lo, hi, n) => {
+  const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw)), r = raw / mag;
+  const step = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag;
+  const out = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) out.push(+t.toFixed(10));
+  return out;
+};
+const duration = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`);
+
+function series(run, metric) {
+  if (metric === 'batch') {
+    const out = [{ name: 'train batch', color: 'var(--train)', points: run.steps.map((s) => ({ x: s.epoch, y: s.answer_loss, tip: `step ${s.step}: ${fmt(s.answer_loss)} nats` })) }];
+    if (run.steps.some((s) => s.operand_loss !== undefined))
+      out.push({ name: 'operands', color: 'var(--operand)', points: run.steps.filter((s) => s.operand_loss !== undefined).map((s) => ({ x: s.epoch, y: s.operand_loss, tip: `operands ${fmt(s.operand_loss)} nats` })) });
+    return out;
+  }
+  const out = [];
+  for (const [split, color] of [['held-out', 'var(--held)'], ['train', 'var(--train)']]) {
+    const ms = run.monitors.filter((m) => m.split === split);
+    if (!ms.length) continue;
+    out.push({ name: split, color, points: ms.map((m) => metric === 'accuracy'
+      ? { x: m.epoch, y: 100 * m.correct / m.examples, tip: `${split}: ${m.correct} of ${m.examples} (${fmt(100 * m.correct / m.examples)}%)${m.operands_read !== undefined ? `, operands read ${m.operands_read}` : ''}` }
+      : { x: m.epoch, y: m.answer_loss, tip: `${split}: ${fmt(m.answer_loss)} nats${m.operand_loss !== undefined ? `, operands ${fmt(m.operand_loss)}` : ''}` }) });
+  }
+  return out;
+}
+
+function chart(card, run, metric, yMax) {
+  const lines = series(run, metric);
+  const width = Math.max(260, card.clientWidth - 24), height = 190, m = { t: 8, r: 10, b: 22, l: 40 };
+  const xMax = Math.max(1, run.epochs || 1, ...lines.flatMap((s) => s.points.map((p) => p.x)));
+  const x = (v) => m.l + (v / xMax) * (width - m.l - m.r), y = (v) => height - m.b - (v / yMax) * (height - m.t - m.b);
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${run.name}: ${metric} by epoch` });
+  for (const t of ticks(0, yMax, 4)) {
+    svg.append(el('line', { x1: m.l, x2: width - m.r, y1: y(t), y2: y(t), stroke: 'var(--grid)' }));
+    svg.append(el('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }, metric === 'accuracy' ? `${t}%` : `${t}`));
+  }
+  for (const t of ticks(0, xMax, Math.max(2, Math.floor(width / 80)))) svg.append(el('text', { x: x(t), y: height - 6, 'text-anchor': 'middle' }, `${t}`));
+  const chance = metric === 'accuracy' ? 100 / 97 : Math.log(97);
+  svg.append(el('line', { x1: m.l, x2: width - m.r, y1: y(chance), y2: y(chance), stroke: 'var(--ref)', 'stroke-dasharray': '4 3' }));
+  for (const s of lines) {
+    const pts = s.points.filter((p) => Number.isFinite(p.y)).map((p) => ({ ...p, y: Math.min(p.y, yMax) }));
+    if (!pts.length) continue;
+    svg.append(el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.x)},${y(p.y)}`).join(''), fill: 'none', stroke: s.color, 'stroke-width': 1.6 }));
+    if (metric !== 'batch') for (const p of pts) svg.append(el('circle', { cx: x(p.x), cy: y(p.y), r: 2.5, fill: s.color }));
+  }
+  if (!lines.some((s) => s.points.length)) svg.append(el('text', { x: width / 2, y: height / 2, 'text-anchor': 'middle' }, 'no points yet'));
+  card.append(svg);
+  const tip = el('div', { class: 'tip' });
+  tip.hidden = true;
+  card.append(tip);
+  svg.addEventListener('pointermove', (ev) => {
+    const box = svg.getBoundingClientRect(), ex = ((ev.clientX - box.left) * (width / box.width) - m.l) / (width - m.l - m.r) * xMax;
+    const rows = [];
+    let at = null;
+    for (const s of lines) {
+      if (!s.points.length) continue;
+      const p = s.points.reduce((a, b) => (Math.abs(b.x - ex) < Math.abs(a.x - ex) ? b : a));
+      at = at ?? p.x;
+      rows.push(p.tip);
+    }
+    if (!rows.length) return;
+    tip.replaceChildren(el('div', {}, `epoch ${fmt(at, at % 1 ? 1 : 0)}`), ...rows.map((r) => el('div', {}, r)));
+    tip.hidden = false;
+    const cb = card.getBoundingClientRect();
+    tip.style.left = `${Math.min(ev.clientX - cb.left + 12, cb.width - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${ev.clientY - cb.top + 12}px`;
+  });
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; });
+}
+
+function render() {
+  if (!data) return;
+  const metric = document.getElementById('metric').value, which = document.getElementById('which').value;
+  document.getElementById('generated').textContent = `generated ${new Date(data.generated).toLocaleString()}`;
+  const runs = data.runs.filter((r) => which === 'all' || r.running).sort((a, b) => (b.running - a.running) || a.name.localeCompare(b.name));
+  const table = document.getElementById('status');
+  const head = el('tr');
+  for (const h of ['run', 'reply', 'lr', 'wd', 'epoch', 'eq/s', 'left', 'held-out', 'train', 'final (4,656)']) head.append(el('th', {}, h));
+  table.replaceChildren(head);
+  for (const r of runs) {
+    const last = (split) => r.monitors.filter((m) => m.split === split).at(-1);
+    const h = last('held-out'), t = last('train');
+    const left = r.running && r.examples_per_s ? duration((r.epochs - r.epoch) * r.equations / r.examples_per_s) : '';
+    const tr = el('tr');
+    const name = el('td', {}, r.name);
+    if (r.running) name.append(el('span', { class: 'live' }, ' ●'));
+    tr.append(name, el('td', {}, r.reply.replace('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
+      el('td', {}, `${fmt(r.epoch, 1)} / ${r.epochs}`), el('td', {}, fmt(r.examples_per_s, 0)), el('td', {}, left),
+      el('td', {}, h ? `${h.correct}/${h.examples}` : '—'), el('td', {}, t ? `${t.correct}/${t.examples}` : '—'),
+      el('td', {}, r.final ? `${r.final.correct} (${fmt(100 * r.final.correct / r.final.examples)}%)` : '—'));
+    table.append(tr);
+  }
+  const values = runs.flatMap((r) => series(r, metric).flatMap((s) => s.points.map((p) => p.y))).filter(Number.isFinite);
+  const yMax = metric === 'accuracy' ? Math.max(5, ...values) * 1.1
+    : metric === 'monitor' ? Math.max(Math.log(97), ...values) * 1.08
+    : Math.min(Math.max(Math.log(97) * 1.5, ...values), 12);
+  const grid = document.getElementById('charts');
+  grid.replaceChildren();
+  const cards = runs.map((r) => {
+    const card = el('div', { class: 'card' });
+    card.append(el('h3', {}, r.name), el('p', { class: 'muted' }, `${r.reply.replace('_', '-')} · lr ${r.lr} · wd ${r.wd} · micro ${r.micro} · ${r.running ? 'running' : 'stopped'}`));
+    grid.append(card);
+    return [card, r];
+  });
+  for (const [card, r] of cards) chart(card, r, metric, yMax);
+}
+
+async function load() {
+  try {
+    const response = await fetch(`data.json?${Date.now()}`, { cache: 'no-store' });
+    data = await response.json();
+    render();
+  } catch (e) {
+    document.getElementById('generated').replaceChildren(el('span', { class: 'error' }, `could not load data.json (${e.message})`));
+  }
+}
+document.getElementById('metric').addEventListener('change', render);
+document.getElementById('which').addEventListener('change', render);
+window.addEventListener('resize', () => { clearTimeout(window.resizeTimer); window.resizeTimer = setTimeout(render, 150); });
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
