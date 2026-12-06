@@ -103,7 +103,7 @@ grep -v '^#' queues/size/e30.queue | xargs -P 2 -L 1 ./train-digits.sh
 ./summarize-digits.sh runs/size
 ```
 
-Three epochs at width 32, four layers and an FFN of 64 (41,712 weights) compare the learning rate and the RMSNorm of each tile's SUMMARY row, the open question in `model.cpp`:
+The first comparison trained a width-32 model with four layers and an FFN of 64 (41,712 weights) for three epochs at seed 17. At each peak learning rate, one run applied RMSNorm to each tile’s SUMMARY row and the other passed the raw row onward.
 
 | Peak LR | Validation, `rms` | Validation, `raw` | HSF 4, `rms` | HSF 4, `raw` |
 | ---: | ---: | ---: | ---: | ---: |

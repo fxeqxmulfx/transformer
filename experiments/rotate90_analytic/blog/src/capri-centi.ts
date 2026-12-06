@@ -20,13 +20,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T08:41:00Z",
+  updatedAt: "2026-12-06T08:51:00Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best completed run reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
     },
     {
@@ -79,19 +79,19 @@ export const capriCenti: Article = {
       title: "Result · How far is 98.49% from the goal?",
       paragraphs: [
         "The best completed model read 57,758 of 58,646 HSF 4 digits correctly, leaving 888 errors. A score of at least 99% allows 586 errors on this set. That leaves 302 more digits to get right. On validation the same checkpoint read 68,632 of 68,861 correctly.",
-        "All rows below use seed 17, 8 × 8 tiles, one middle pass, raw tile summaries and batches of 256. The width-64 model stores 148,952 parameters. Its digit path reads 132,248 of them because pixel values, markers and digit candidates use only 18 of the 279 embedding rows.",
+        "All rows below use seed 17, 8 × 8 tiles, one middle pass, raw tile summaries and batches of 256. At four bytes per FP32 parameter, the best model’s weights occupy about 582 KiB. Its digit path reads 132,248 parameters because pixel values, markers and digit candidates use only 18 of the 279 embedding rows.",
       ],
       table: {
         caption: "Finished size-search runs. Each row ends after its own cooldown.",
-        headings: ["Width / heads / blocks / FFN", "Epochs", "Peak rate", "Validation", "HSF 4"],
+        headings: ["Width / heads / blocks / FFN", "Total parameters (read by digits)", "Epochs", "Peak rate", "Validation", "HSF 4"],
         rows: [
-          ["8 / 1 / 3 / 16", "100", "0.01", "97.35%", "92.22%"],
-          ["16 / 2 / 3 / 32", "100", "0.01", "99.45%", "97.77%"],
-          ["32 / 2 / 4 / 64", "3", "0.003", "99.10%", "96.56%"],
-          ["32 / 2 / 4 / 64", "15", "0.003", "99.47%", "97.93%"],
-          ["32 / 2 / 4 / 64", "30", "0.003", "99.59%", "98.15%"],
-          ["64 / 4 / 4 / 128", "10", "0.003", "99.56%", "98.14%"],
-          ["64 / 4 / 4 / 128", "30", "0.003", "99.67%", "98.49%"],
+          ["8 / 1 / 3 / 16", "3,775 (1,687)", "100", "0.01", "97.35%", "92.22%"],
+          ["16 / 2 / 3 / 32", "10,618 (6,442)", "100", "0.01", "99.45%", "97.77%"],
+          ["32 / 2 / 4 / 64", "41,712 (33,360)", "3", "0.003", "99.10%", "96.56%"],
+          ["32 / 2 / 4 / 64", "41,712 (33,360)", "15", "0.003", "99.47%", "97.93%"],
+          ["32 / 2 / 4 / 64", "41,712 (33,360)", "30", "0.003", "99.59%", "98.15%"],
+          ["64 / 4 / 4 / 128", "148,952 (132,248)", "10", "0.003", "99.56%", "98.14%"],
+          ["64 / 4 / 4 / 128", "148,952 (132,248)", "30", "0.003", "99.67%", "98.49%"],
         ],
       },
       sources: [{ label: "Size search, run settings and stopping points", href: dataset }],
@@ -102,7 +102,7 @@ export const capriCenti: Article = {
         "The first width-32 comparison at seed 17 favored raw summaries on validation. The follow-up paired raw and RMS-normalized summaries at seeds 1, 2, 3, 4 and 17, for three epochs at 0.003. Both settings averaged 96.05% on HSF 4. The paired change from removing RMSNorm was −0.01 percentage points with a standard error of 0.30 points. Its sign changed with the seed.",
       ],
       table: {
-        caption: "Latest paired learning curves · HSF 4 accuracy at width 32, seed 17, 15-epoch schedule",
+        caption: "HSF 4 accuracy for the two 41,712-parameter models · width 32, seed 17, 15 epochs",
         headings: ["Epoch", "RMS-normalized SUMMARY", "Raw SUMMARY"],
         rows: [
           ["5", "94.63%", "93.98%"],
