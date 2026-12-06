@@ -87,7 +87,8 @@ Five changes, none of which alters the function being trained:
 | `--chunk N` | Distinct tiles per local encoder call. |
 | `--eval-batch N` | Images per evaluation batch (default 256). |
 | `--log-every N` | Save and print every N updates in epoch mode (default 100). |
-| `--test-each-epoch` | Also evaluate HSF 4 after each epoch, beside validation. |
+| `--test-each-epoch` | Also evaluate HSF 4 whenever validation runs. |
+| `--eval-every N` | Validate after every Nth epoch and after the last (default 1). |
 
 ## Historical MaskEdit inputs
 

@@ -94,7 +94,7 @@ struct Alphabet {
 struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
-    int epochs = 0, evalBatch = 256, logEvery = 100;
+    int epochs = 0, evalBatch = 256, logEvery = 100, evalEvery = 1;
     bool resume = false, explicitSteps = false, testEachEpoch = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
@@ -181,6 +181,8 @@ static Options parse(int argc, char **argv) {
             o.cfg.chunk = number(s, 1u << 30);
         else if (key == "--eval-batch")
             o.evalBatch = number(s);
+        else if (key == "--eval-every")
+            o.evalEvery = number(s);
         else if (key == "--log-every")
             o.logEvery = number(s);
         else
@@ -190,6 +192,7 @@ static Options parse(int argc, char **argv) {
     require(!o.epochs || std::string_view(argv[1]).starts_with("digit-"),
             "--epochs requires a digit operation");
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
+    require(o.evalEvery > 0, "--eval-every must be positive");
     return o;
 }
 static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
@@ -630,7 +633,7 @@ static int run_digits(const std::string &mode, const Options &o) {
                           << " images_per_second=" << seen / elapsed
                           << " distinct_tiles=" << model.lastDistinct << "/" << count * g.count << std::endl;
             }
-            if (o.epochs && within + 1 == perEpoch) {
+            if (o.epochs && within + 1 == perEpoch && ((epoch + 1) % o.evalEvery == 0 || adam.k == horizon)) {
                     evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
                 if (o.testEachEpoch)
                     evaluate_digits(model, g, test, pixels, o.evalBatch, 0, "hsf_4");
