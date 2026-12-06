@@ -4,6 +4,9 @@
 
 namespace centi {
 using torch::Tensor;
+using TokenSelector = Tensor (*)(const Tensor &logits);
+Tensor most_likely_token(const Tensor &logits);
+Tensor sample_token(const Tensor &logits);
 using RegionContext = std::pair<Tensor, Tensor>; // Embedded sequence rows and their axial positions.
 constexpr int Pad = 256, Summary = 257, Past = 258, Next = 259, Draw = 260, Start = 261;
 constexpr int Src = 262, EndSrc = 263, Txt = 264, EndTxt = 265, Image = 266, EndImage = 267,
@@ -53,7 +56,8 @@ struct EditModel : torch::nn::Module {
     // the same prefix with a caption after the last teacher-forced or generated tile.
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr);
-    Tensor generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr);
+    Tensor generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
+                    TokenSelector select = most_likely_token);
     DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
     Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);

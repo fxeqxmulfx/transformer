@@ -12,6 +12,8 @@ import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?
 import imageTraining from "../../../../src/Transformer/CapriCenti/ImageEdit/Training.lean?url&no-inline";
 import replyLoss from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean?url&no-inline";
 import replyGeneration from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean?url&no-inline";
+import divisionProtocol from "../../../../src/Transformer/CapriCenti/Division97/Protocol.lean?url&no-inline";
+import divisionTraining from "../../../../src/Transformer/CapriCenti/Division97/Training.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 
 export const capriCenti: Article = {
@@ -20,7 +22,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T10:20:00Z",
+  updatedAt: "2026-12-06T11:45:00Z",
   minutes: 18,
   sections: [
     {
@@ -79,7 +81,16 @@ export const capriCenti: Article = {
         "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
         "The input in the animation goes text → image → text. The native pilot takes one source image followed by an instruction and produces one image. Letting text come before the picture as well would extend that input format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
-      sources: [{ label: "Native modular-sum experiment and run commands", href: dataset }, { label: "Current input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
+      sources: [{ label: "Native modular-sum experiment and run commands", href: dataset }, { label: "Modular-sum pilot input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
+    },
+    {
+      title: "What should a picture of 7 divided by 2 produce modulo 97?",
+      paragraphs: [
+        "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. Only then does the model write the caption “result 52”. The three input panels show a 7, a slash and a 2. The same modulus applies to every example.",
+        "As each tile is drawn, its summary joins the original expression in the regional context. After the final tile, the caller closes IMAGE and opens TXT. That TXT row predicts the first character. Each byte and each character is sampled from the probabilities the model assigns at that step. In the caption, 5 and 2 are two successive tokens. The caption can use both the operands and the drawing, so a correct caption alone cannot tell us whether the drawing is legible.",
+        "Training scores the RGB bytes and the caption, including its closing marker. Each example contributes the mean loss for its bytes plus the mean loss for its text. A startup run exercised generation and checkpoint resume. Accuracy on the 4,656 held-out equations after full training is still unmeasured.",
+      ],
+      sources: [{ label: "Division experiment and startup results", href: dataset }, { label: "Image and caption generation in Lean", href: divisionProtocol }, { label: "Joint training objective in Lean", href: divisionTraining }],
     },
     {
       title: "The task · Which digit did the writer mean?",

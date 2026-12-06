@@ -22,7 +22,7 @@ mkdir -p "$run"
 echo "run=$run"
 profile+=(--checkpoint "$run/model.pt")
 train() { "$trainer" arithmetic-train "${profile[@]}" "$@" | tee -a "$run/train.log"; }
-evaluate() { "$trainer" arithmetic-eval "${profile[@]}" --limit "$1" | tee -a "$run/eval.log"; }
+evaluate() { "$trainer" arithmetic-eval "${profile[@]}" --sample-seed "${SAMPLE_SEED:-17}" --limit "$1" | tee -a "$run/eval.log"; }
 case "$mode" in
   smoke) train --steps 1; train --resume --steps 1; evaluate 2 ;;
   full) train; evaluate "${EVAL_LIMIT:-32}" ;;
@@ -30,6 +30,6 @@ case "$mode" in
   eval) evaluate "${EVAL_LIMIT:-4656}" ;;
   predict)
     [[ $# == 3 ]] || { echo 'predict requires SOURCE NEW_PNG' >&2; exit 2; }
-    exec "$trainer" arithmetic-predict "${profile[@]}" --source "$2" --output "$3"
+    exec "$trainer" arithmetic-predict "${profile[@]}" --sample-seed "${SAMPLE_SEED:-17}" --source "$2" --output "$3"
     ;;
 esac

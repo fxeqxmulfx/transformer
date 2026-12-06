@@ -37,7 +37,7 @@ noncomputable def encodeBlock (passes : MiddlePasses) (w : Weights s) (ids : Gri
   let input := ND.Input.ofTensor block data
   let volume := (gridVolume block : ℕ)
   let point := fun i => rasterPoint block (if i < volume then i else 0)
-  -- TODO: Compare SD19 validation accuracy with and without RMSNorm on the SUMMARY row.
+  -- The native division profile uses the RMS-normalized SUMMARY row.
   embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden passes w volume point
     (fun i => embeddingRow w (input.tokenAt ids.summary i)))
 

@@ -19,18 +19,21 @@ open Capri
 
 variable {s : Shape} {axes : ℕ+}
 
-noncomputable def drawPrefix (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def drawPrefixWith (choose : ℕ → (Token s → ℝ) → Token s) (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
     (d block : AxialExtent axes) (p : ND.Index (ND.blocksOf d block)) (latent : Row s ℝ) :
     (n : ℕ) → Vector (Token s) n
   | 0 => #v[]
   | n + 1 =>
-    let prior := drawPrefix passes w ids d block p latent n
+    let prior := drawPrefixWith choose passes w ids d block p latent n
     let next := if h : n < (gridVolume block : ℕ) then
       if ND.validCell d block p ((ND.ordinal block).symm ⟨n, h⟩) then
-        Grid.chooseCell ids (cellLogits passes w ids block latent prior.toList)
+        choose n (cellLogits passes w ids block latent prior.toList)
       else ids.padding
     else ids.padding
     prior.push next
+
+noncomputable abbrev drawPrefix (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s) :=
+  drawPrefixWith (axes := axes) (fun _ => Grid.chooseCell ids) passes w ids
 
 /-- Draw every valid cell from the permitted vocabulary. Padded cells are
 fixed and occupy their ordinary raster rows in the local causal prefix. -/
@@ -47,7 +50,7 @@ private theorem drawPrefix_agree (passes : MiddlePasses) (w : Weights s) (ids : 
       (drawPrefix passes w ids d block p latent m)[j] := by
   induction n, hmn using Nat.le_induction with
   | base => rfl
-  | succ n h ih => simpa only [drawPrefix, Vector.getElem_push_lt (hj.trans_le h)] using ih
+  | succ n h ih => simpa only [drawPrefix, drawPrefixWith, Vector.getElem_push_lt (hj.trans_le h)] using ih
 
 /-- At every valid site the emitted token is the decoder's choice on the
 actual emitted prefix, using the same local logits that enter teacher loss.
@@ -72,7 +75,7 @@ theorem drawBlock_cell (passes : MiddlePasses) (w : Weights s) (ids : Grid.Token
   rw [prior]
   change (drawPrefix passes w ids d block p latent (gridVolume block : ℕ))[i.val] = _
   rw [drawPrefix_agree passes w ids d block p latent (Nat.lt_succ_self i.val) i.isLt]
-  simp only [drawPrefix, Vector.getElem_push_eq, dite_eq_left i.isLt]
+  simp only [drawPrefix, drawPrefixWith, Vector.getElem_push_eq, dite_eq_left i.isLt]
   change (if ND.validCell d block p ((ND.ordinal block).symm (ND.ordinal block q)) then _ else _) = _
   rw [(ND.ordinal block).symm_apply_apply]
 
@@ -85,18 +88,41 @@ noncomputable def initialContext (passes : MiddlePasses) (localW : Weights s) (i
 
 /-- Continue from an existing context. Each drawn block is retained in the
 returned tensor list and immediately encoded for the next regional query. -/
-noncomputable def drawFrom (passes : MiddlePasses) (regionW localW : Weights s)
-    (ids : Grid.Tokens s) (layout : ND.Layout axes) :
+noncomputable def drawFromWith (passes : MiddlePasses) (regionW localW : Weights s)
+    (ids : Grid.Tokens s) (layout : ND.Layout axes)
+    (emit : BlockNumber layout → Row s ℝ → ND.Tensor layout.block (Token s)) :
     List (BlockNumber layout) → Context s axes → ND.Rollout s axes layout.block
   | [], ctx => ⟨[], ctx⟩
   | i :: rest, ctx =>
     let point := layout.futurePoint i
     let latent := planBlock passes regionW ids ctx id point
-    let p := (ND.ordinal (ND.blocksOf layout.future layout.block)).symm i
-    let data := drawBlock passes localW ids layout.future layout.block p latent
-    let more := drawFrom passes regionW localW ids layout rest
+    let data := emit i latent
+    let more := drawFromWith passes regionW localW ids layout emit rest
       (ctx ++ [(point, encodeBlock passes localW ids layout.block data)])
     ⟨data :: more.generated, more.context⟩
+
+noncomputable abbrev drawFrom (passes : MiddlePasses) (regionW localW : Weights s)
+    (ids : Grid.Tokens s) (layout : ND.Layout axes) :=
+  drawFromWith passes regionW localW ids layout fun i =>
+    drawBlock passes localW ids layout.future layout.block ((ND.ordinal _).symm i)
+
+/-- Over an entire rollout the context is exactly the starting prefix followed by
+the re-encodings of the emitted blocks, paired with the matching query points. -/
+theorem drawFromWith_feedback (passes : MiddlePasses) (regionW localW : Weights s)
+    (ids : Grid.Tokens s) (layout : ND.Layout axes) (emit : BlockNumber layout → Row s ℝ → ND.Tensor layout.block (Token s))
+    (order : List (BlockNumber layout))
+    (ctx : Context s axes) :
+    let r := drawFromWith passes regionW localW ids layout emit order ctx
+    r.generated.length = order.length ∧ r.context = ctx ++
+      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock passes localW ids layout.block))) := by
+  induction order generalizing ctx with
+  | nil => simp [drawFromWith]
+  | cons i rest ih =>
+    dsimp only [drawFromWith]
+    constructor
+    · simp only [List.length_cons, (ih _).1]
+    · rw [(ih _).2]
+      simp only [List.map_cons, List.zip_cons_cons, List.append_assoc, List.cons_append, List.nil_append]
 
 /-- Over an entire rollout the context is exactly the starting prefix followed by
 the re-encodings of the emitted blocks, paired with the matching query points. -/
@@ -105,15 +131,8 @@ theorem drawFrom_feedback (passes : MiddlePasses) (regionW localW : Weights s)
     (ctx : Context s axes) :
     let r := drawFrom passes regionW localW ids layout order ctx
     r.generated.length = order.length ∧ r.context = ctx ++
-      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock passes localW ids layout.block))) := by
-  induction order generalizing ctx with
-  | nil => simp [drawFrom]
-  | cons i rest ih =>
-    dsimp only [drawFrom]
-    constructor
-    · simp only [List.length_cons, (ih _).1]
-    · rw [(ih _).2]
-      simp only [List.map_cons, List.zip_cons_cons, List.append_assoc, List.cons_append, List.nil_append]
+      ((order.map layout.futurePoint).zip (r.generated.map (encodeBlock passes localW ids layout.block))) :=
+  drawFromWith_feedback ..
 
 noncomputable def rollout (passes : MiddlePasses) (w : Weights s) (ids : Grid.Tokens s)
     (training : ND.TrainingExtents axes) (layout : ND.Layout axes)

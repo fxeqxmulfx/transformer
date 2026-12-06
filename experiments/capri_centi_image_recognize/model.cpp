@@ -458,7 +458,14 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     auto rows = cell_rows(latent, tiles.narrow(1, 0, g.slots - 1), g);
     return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.precision);
 }
-Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage) {
+Tensor most_likely_token(const Tensor &logits) {
+    return logits.argmax(-1, true);
+}
+Tensor sample_token(const Tensor &logits) {
+    return torch::multinomial(logits.softmax(-1), 1);
+}
+Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage,
+                           TokenSelector select) {
     torch::NoGradGuard guard;
     auto [ctx, pos] = prompt(src, text, g);
     std::vector<Tensor> output;
@@ -473,7 +480,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
                 x = (i % g.nx) * g.tile + (j / g.channels) % g.tile;
             auto id =
                 (y < g.h && x < g.w)
-                    ? linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.precision).argmax(-1, true)
+                    ? select(linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.precision))
                     : torch::full({1, 1}, Pad, g.indices.options());
             prior = torch::cat({prior, id}, 1);
         }

@@ -100,7 +100,7 @@ struct Options {
     std::optional<std::string> instruction;
     std::optional<double> peakRate;
     int panelSide = 32;
-    int64_t splitSeed = 11, renderSeed = 17;
+    int64_t splitSeed = 11, renderSeed = 17, sampleSeed = 17;
 };
 static Options parse(int argc, char **argv) {
     Options o;
@@ -138,13 +138,18 @@ static Options parse(int argc, char **argv) {
             require(arithmetic, key + " requires an arithmetic operation");
             o.panelSide = number(s, 128);
             require(o.panelSide >= 9, "Panel side must be 9..128");
-        } else if (key == "--split-seed" || key == "--render-seed") {
+        } else if (key == "--split-seed" || key == "--render-seed" || key == "--sample-seed") {
             require(arithmetic, key + " requires an arithmetic operation");
             size_t end = 0;
             auto value = std::stoll(s, &end);
-            require(end == s.size() && value >= 0 && (key == "--render-seed" || value <= UINT32_MAX),
+            require(end == s.size() && value >= 0 && (key != "--split-seed" || value <= UINT32_MAX),
                     "Invalid division seed");
-            (key == "--split-seed" ? o.splitSeed : o.renderSeed) = value;
+            if (key == "--split-seed")
+                o.splitSeed = value;
+            else if (key == "--render-seed")
+                o.renderSeed = value;
+            else
+                o.sampleSeed = value;
         } else if (key == "--data")
             o.data = s;
         else if (key == "--checkpoint")

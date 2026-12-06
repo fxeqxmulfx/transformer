@@ -234,7 +234,9 @@ Given a picture of `7 / 2`, can the model draw 52 and then write `result 52`? Th
 <SRC> expression tiles </SRC>  <IMAGE> answer tiles </IMAGE>  <TXT> result 52 </TXT>
 ```
 
-The model draws one tile at a time and appends its embedding to the regional context. After the last tile it opens the text segment in that same context. Each character can attend to both the source and the completed drawing. During training, teacher forcing supplies the preceding target RGB bytes, tiles and caption characters. The loss is the sum of the mean RGB-channel cross-entropy and the mean caption-token cross-entropy, including the text terminator. At inference the context contains the model's own emitted pixels and characters.
+The model draws one tile at a time and appends its embedding to the regional context. After the last tile it opens the text segment in that same context. Each character can attend to both the source and the completed drawing. During training, teacher forcing supplies the preceding target RGB bytes, tiles and caption characters. The loss is the sum of the mean RGB-channel cross-entropy and the mean caption-token cross-entropy, including the text terminator. At inference each physical RGB byte and each caption token is sampled from the model’s full softmax distribution at temperature one. The next step sees the sampled value. Each digit in `52` is a separate text token. At each text step the 17 characters compete with the terminator. The host opens text after the final tile and allows up to nine characters. The model can close the caption at any step.
+
+Lean specifies the [image-only prefix and image-to-caption decoder](../../src/Transformer/CapriCenti/Division97/Protocol.lean) and the [joint training objective](../../src/Transformer/CapriCenti/Division97/Training.lean). Replaying the emitted tiles gives the same caption logits at every text prefix. At zero weights the two mean losses sum to `ln(256) + ln(18)`, including the caption terminator.
 
 From the experiment directory, enable arithmetic in the CUDA LibTorch build and start from random weights:
 
@@ -246,12 +248,12 @@ BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
 
 One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-image-text/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. This protocol starts a new checkpoint because the sequence order and output vocabulary have changed.
 
-The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct captions, exact RGB matches and the number of examples where both match. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, writes the generated PNG and prints the caption that followed it.
+The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct captions, exact RGB matches and the number of examples where both match. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, writes the generated PNG and prints the caption that followed it. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
 
 | GPU startup check | Observation |
 | --- | --- |
 | Default 32-pixel panels, batch four, one update from scratch | Mean RGB loss 0.999021, caption loss 24.45 and joint loss 25.449. |
-| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates with a checkpoint resume. On two held-out equations, zero exact pictures and zero correct captions. |
+| `BATCH=1 PANEL_SIDE=12 ./train-arithmetic.sh smoke` | Two updates with a checkpoint resume. Softmax sampling on two held-out equations gave zero exact pictures and zero correct captions. Two predictions at seed 17 reproduced the same PNG and text. Seed 19 changed the PNG. |
 
 ## Historical MaskEdit inputs
 

@@ -25,13 +25,13 @@ struct ArithmeticTask {
     WrittenAnswer draw(Tensor source) {
         torch::NoGradGuard guard;
         RegionContext afterImage;
-        auto image = model.generate(source, {}, g, &afterImage);
+        auto image = model.generate(source, {}, g, &afterImage, sample_token);
         auto prefix = torch::empty({0}, choices.options());
         std::string text;
         const auto maxText = std::string_view("result 96").size();
         for (size_t i = 0; i <= maxText; ++i) {
             auto scores = model.caption_logits(afterImage, prefix, choices);
-            auto id = scores[-1].argmax().item<int64_t>();
+            auto id = sample_token(scores[-1]).item<int64_t>();
             if (id == int64_t(alphabet.ordered.size()))
                 return {image, text, true};
             if (i < maxText) {
@@ -79,9 +79,11 @@ static void check_arithmetic_learning() {
                 torch::equal(base[-1], markers[2]), "Image-only prompt markers differ");
 
     RegionContext generated, teacher, changed;
-    auto image = model.generate(source, {}, g, &generated);
+    torch::manual_seed(23);
+    auto image = model.generate(source, {}, g, &generated, sample_token);
     auto pixels = model.pixel_logits(source, image, {}, g, &teacher);
-    require(g.join(pixels.argmax(-1)).equal(image), "Teacher-forced RGB disagrees with greedy RGB");
+    torch::manual_seed(23);
+    require(task.draw(source).image.equal(image), "The same seed must replay sampled RGB bytes");
     require(torch::allclose(generated.first, teacher.first, 1e-4, 1e-4) &&
                 generated.second.equal(teacher.second) && generated.first.size(0) == base.size(0) + g.count,
             "The caption must continue after every actual output tile");
@@ -91,12 +93,25 @@ static void check_arithmetic_learning() {
         auto partial = model.caption_logits(generated, prefix.narrow(0, 0, i), task.choices);
         require(torch::allclose(all[i], partial[-1], 1e-4, 1e-4), "Caption used a future character");
     }
+    // A two-class distribution with 3:1 odds must produce both classes in those proportions.
+    auto scores = torch::tensor({0.f, std::log(3.f)}, pixels.options()).expand({4096, 2});
+    torch::manual_seed(91);
+    auto draws = sample_token(scores);
+    double frequency = draws.to(torch::kFloat32).mean().item<double>();
+    require(frequency > 0.71 && frequency < 0.79, "Token sampling disagrees with softmax odds");
     auto other = image.clone();
     other.narrow(1, 3, 3).bitwise_not_();
     auto otherPixels = model.pixel_logits(source, other, {}, g, &changed);
     require(torch::allclose(pixels[0], otherPixels[0], 1e-4, 1e-4), "Earlier tile used a future tile");
     auto otherText = model.caption_logits(changed, prefix, task.choices);
     require(!torch::allclose(all[0], otherText[0], 1e-5, 1e-5), "Caption ignored the last output tile");
+
+    model.table.zero_();
+    torch::manual_seed(31);
+    auto uniform = task.draw(source);
+    require(uniform.image.ne(0).any().item<bool>() &&
+                (uniform.closed || uniform.text.find_first_not_of('0') != std::string::npos),
+            "Both the image and caption must sample their uniform logits");
 }
 
 static int predict_arithmetic(const Options &o, Tensor layout, const Alphabet &alphabet) {
@@ -118,9 +133,10 @@ static int predict_arithmetic(const Options &o, Tensor layout, const Alphabet &a
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");
     std::string bytes(std::istreambuf_iterator<char>{in}, {});
+    torch::manual_seed(o.sampleSeed);
     auto output = task.draw(picture(resized_png(bytes, g.w, g.h), g));
     write_png(o.output, output.image);
-    std::cout << "image=" << o.output << " text=" << std::quoted(output.text) << " closed=" << output.closed << '\n';
+    std::cout << "image=" << o.output << " text=" << std::quoted(output.text) << " closed=" << output.closed << " sample_seed=" << o.sampleSeed << '\n';
     return 0;
 }
 
@@ -194,6 +210,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         return 0;
     }
     torch::NoGradGuard guard;
+    torch::manual_seed(o.sampleSeed);
     DivisionCorpus held(o.data, true, o.panelSide, o.splitSeed, o.renderSeed);
     int64_t count = o.limit ? std::min<size_t>(o.limit, held.size) : held.size;
     int textCorrect = 0, exact = 0, jointExact = 0;
@@ -214,7 +231,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         jointExact += caption && sameImage;
         std::cout << "test=" << i << " a=" << a << " b=" << b << " modulus=" << Modulus
                   << " expected=" << expected << " image_exact=" << sameImage
-                  << " text=" << std::quoted(output.text) << " closed=" << output.closed << '\n';
+                  << " text=" << std::quoted(output.text) << " closed=" << output.closed << " sample_seed=" << o.sampleSeed << '\n';
     }
     std::cout << "split=hsf_4 examples=" << count << " text_correct=" << textCorrect
               << " exact_images=" << exact << " joint_exact=" << jointExact << std::endl;
