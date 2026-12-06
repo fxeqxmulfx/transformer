@@ -98,7 +98,11 @@ struct Options {
     bool resume = false, explicitSteps = false, testEachEpoch = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
-    std::optional<double> peakRate;
+    std::optional<double> peakRate, weightDecay;
+    int micro = 32;                // examples per arithmetic forward and backward call
+    int loaders = 8;               // threads rendering arithmetic batches
+    bool graphs = true;            // replay each arithmetic micro-batch as a CUDA graph
+    int64_t rowsPerCall = 1 << 20; // regional rows per sampling call
     int panelSide = 32;
     int64_t splitSeed = 11, renderSeed = 17, sampleSeed = 17;
 };
@@ -126,6 +130,10 @@ static Options parse(int argc, char **argv) {
         }
         if (key == "--test-each-epoch") {
             o.testEachEpoch = true;
+            continue;
+        }
+        if (key == "--no-graph") {
+            o.graphs = false;
             continue;
         }
         if (key == "--store-blocks") {
@@ -165,7 +173,18 @@ static Options parse(int argc, char **argv) {
             double peak = std::stod(s, &end);
             require(end == s.size() && std::isfinite(peak) && peak >= 0, "Invalid peak learning rate");
             o.peakRate = peak;
-        } else if (key == "--steps") {
+        } else if (key == "--wd") {
+            size_t end = 0;
+            double wd = std::stod(s, &end);
+            require(end == s.size() && std::isfinite(wd) && wd >= 0, "Invalid weight decay");
+            o.weightDecay = wd;
+        } else if (key == "--micro")
+            o.micro = number(s);
+        else if (key == "--loaders")
+            o.loaders = number(s, 256);
+        else if (key == "--rows-per-call")
+            o.rowsPerCall = number(s, 1u << 30);
+        else if (key == "--steps") {
             o.steps = number(s);
             o.explicitSteps = true;
         } else if (key == "--epochs")
@@ -350,6 +369,7 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     ar.write("config", identity);
     ar.write("optimizer_version", torch::tensor(adam.profile.version, torch::kLong));
     ar.write("peak_rate", torch::tensor(adam.profile.peak, torch::kFloat64));
+    ar.write("weight_decay", torch::tensor(adam.profile.weightDecay, torch::kFloat64));
     ar.write("alphabet", torch::tensor(a.ordered, torch::kLong));
     ar.write("step", torch::tensor(adam.k, torch::kLong));
     if (adam.epochSize)
@@ -389,6 +409,9 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
         Tensor peak;
         ar.read("peak_rate", peak);
         adam.profile.peak = peak.item<double>();
+        Tensor decay;
+        if (ar.try_read("weight_decay", decay))
+            adam.profile.weightDecay = decay.item<double>();
         require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
                 "Invalid checkpoint peak LR");
     }
@@ -408,8 +431,11 @@ static void prepare_checkpoint(const Options &o, bool training, EditModel &model
     if (o.resume || !training) {
         load(o.checkpoint, model, adam, config, alphabet);
         require(!o.peakRate || *o.peakRate == adam.profile.peak, "--lr differs from checkpoint peak LR");
+        require(!o.weightDecay || *o.weightDecay == adam.profile.weightDecay, "--wd differs from checkpoint");
     } else {
         require(!fs::exists(o.checkpoint), "Checkpoint already exists; use --resume");
+        if (o.weightDecay)
+            adam.profile.weightDecay = *o.weightDecay;
         if (o.peakRate)
             adam.profile.peak = *o.peakRate;
     }
@@ -676,7 +702,7 @@ int main(int argc, char **argv) try {
     require(argc >= 2,
             "Usage: centi-recognize "
 #ifdef CENTI_ARITHMETIC
-            "arithmetic-plan|arithmetic-train|arithmetic-eval|arithmetic-predict|"
+            "arithmetic-plan|arithmetic-train|arithmetic-eval|arithmetic-predict|arithmetic-bench|"
 #endif
             "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check [options] | "
             "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
@@ -705,11 +731,13 @@ int main(int argc, char **argv) try {
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
         check_arithmetic_learning();
+        check_arithmetic_batch();
 #endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})
             check_projection(p);
         check_attention();
+        check_branch();
         check_edit_model();
         check_digits();
         check_host_batch();

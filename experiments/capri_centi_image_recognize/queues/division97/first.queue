@@ -1,0 +1,6 @@
+# First search: default shape against weight decay and a wider, deeper shape. Batch 128,
+# 200 epochs (7,400 updates), TF32 projections, held-out monitor of 512 every 10 epochs.
+# Run: grep -v '^#' queues/division97/first.queue | xargs -P 3 -I{} bash -c '{}'
+EVAL_LIMIT=4656 RUN_DIR=runs/division97/w32-lr3e-3-wd0.1 BATCH=128 EPOCHS=200 ./train-arithmetic.sh full --lr 0.003 --wd 0.1 --precision tf32 --micro 64 --limit 512 --eval-every 10 --eval-batch 512 > /dev/null
+EVAL_LIMIT=4656 RUN_DIR=runs/division97/w32-lr3e-3-wd1 BATCH=128 EPOCHS=200 ./train-arithmetic.sh full --lr 0.003 --wd 1 --precision tf32 --micro 64 --limit 512 --eval-every 10 --eval-batch 512 > /dev/null
+EVAL_LIMIT=4656 RUN_DIR=runs/division97/w64h4d4-lr2e-3-wd1 BATCH=128 EPOCHS=200 ./train-arithmetic.sh full --width 64 --heads 4 --depth 4 --ffn 128 --lr 0.002 --wd 1 --precision tf32 --micro 32 --limit 512 --eval-every 10 --eval-batch 512 > /dev/null

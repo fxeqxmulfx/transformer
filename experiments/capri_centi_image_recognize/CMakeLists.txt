@@ -31,11 +31,12 @@ endif()
 
 add_executable(centi-recognize main.cpp model.cpp projection.cpp gemm.cu attention.cu rows.cu)
 target_include_directories(centi-recognize SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
+# The toolkit's cuBLAS comes first, so LibTorch's runpath cannot pair it with another cuBLASLt.
+target_link_libraries(centi-recognize PRIVATE CUDA::cublasLt CUDA::cublas CUDA::cudart PNG::PNG)
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
   find_library(${component}_library ${component} HINTS "${TORCH_ROOT}/lib" REQUIRED)
   target_link_libraries(centi-recognize PRIVATE "${${component}_library}")
 endforeach()
-target_link_libraries(centi-recognize PRIVATE CUDA::cublas CUDA::cudart PNG::PNG)
 
 option(BUILD_CENTI_ARITHMETIC "Enable image-only field division modulo 97 with image-then-text replies" OFF)
 if(BUILD_CENTI_ARITHMETIC)
