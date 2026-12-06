@@ -738,11 +738,12 @@ int main(int argc, char **argv) try {
             check_projection(p);
         check_attention();
         check_branch();
+        check_short_block();
         check_edit_model();
         check_digits();
         check_host_batch();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout << "Passed AdamW, WSD, projections, fused attention, gradients, tile feedback, RGB loss, digit "
+        std::cout << "Passed AdamW, WSD, projections, fused attention and blocks, gradients, tile feedback, RGB loss, digit "
                      "gradients and Unicode checks\n";
         return 0;
     }

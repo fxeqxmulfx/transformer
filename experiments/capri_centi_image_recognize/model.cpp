@@ -112,6 +112,12 @@ void centi_residual_forward(const float *, const float *, float *, long, int, fl
 void centi_residual_backward(const float *, const float *, float *, long, int, float, cudaStream_t);
 void centi_gate_forward(const float *, float *, long, int, cudaStream_t);
 void centi_gate_backward(const float *, const float *, float *, long, int, cudaStream_t);
+bool centi_block_supported(int n, int d, int inner, int heads);
+int centi_block_partials(int sequences, int n, int d, int inner, int heads);
+void centi_block_forward(const float *, const float *, const float *, const float *, float *, int, int, int, int, int,
+                         int, float, cudaStream_t);
+void centi_block_backward(const float *, const float *, const float *, const float *, const float *, const float *,
+                          float *, float *, int, int, int, int, int, int, float, cudaStream_t);
 bool centi_branch_supported(int, int, int);
 void centi_branch_forward(const float *, const float *, const float *, const float *, const float *, float *, int,
                           int, int, int, int, int, cudaStream_t);
@@ -302,12 +308,81 @@ static Tensor block_tail(Tensor x, Tensor att, Tensor p, int64_t inner, double g
     auto u = rms(torch::silu(linear(y, up, precision)));
     return y + gamma * rms(linear(u, down, precision));
 }
+// Whether a block of n rows runs as one fused kernel (block.cu): short sequences of the
+// instantiated shapes, with FP32-accumulated projections. Its projections are full FP32, so
+// under Precision::Tf32 they are more exact than the cuBLAS TF32 path.
+static bool short_block(int64_t n, int64_t d, int64_t inner, int64_t heads, Precision precision, bool fused,
+                        const Tensor &pos) {
+    return fused && pos.size(0) == 1 && (precision == Precision::Fp32 || precision == Precision::Tf32) &&
+           centi_block_supported(n, d, inner, heads);
+}
+// The weights of layer p as Wqkv [d][3d] | Wout [d][d] | Wup [d][inner] | Wdown [inner][d],
+// or each one transposed.
+static Tensor block_pack(Tensor p, int64_t d, int64_t inner, bool transposed) {
+    auto qkv = p.narrow(0, 0, 3 * d * d).view({3, d, d}).permute({1, 0, 2}).reshape({d, 3 * d});
+    auto out = p.narrow(0, 3 * d * d, d * d).view({d, d});
+    auto up = p.narrow(0, 4 * d * d, d * inner).view({d, inner});
+    auto down = p.narrow(0, 4 * d * d + d * inner, inner * d).view({inner, d});
+    std::vector<Tensor> parts{qkv, out, up, down};
+    for (auto &t : parts)
+        t = (transposed ? t.t() : t).contiguous().view({-1});
+    return torch::cat(parts);
+}
+// A whole block on short rows x [b, n, d] with rotary angles theta [n, dh / 2]; returns rows
+// first .. n - 1 of its output. Saves only x.
+class ShortBlock : public torch::autograd::Function<ShortBlock> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor x, Tensor p, Tensor theta, int64_t heads, int64_t inner, double gamma,
+                          int64_t first) {
+        x = x.contiguous();
+        p = p.contiguous();
+        theta = theta.contiguous();
+        const int b = x.size(0), n = x.size(1), d = x.size(2);
+        auto out = torch::empty({b, n - first, d}, x.options());
+        auto pack = block_pack(p, d, inner, false);
+        centi_block_forward(x.data_ptr<float>(), pack.data_ptr<float>(), theta.data_ptr<float>(),
+                            p.data_ptr<float>() + 4 * d * d + 2 * d * inner, out.data_ptr<float>(), b, n, first, d,
+                            inner, heads, gamma, stream());
+        ctx->save_for_backward({x, p, theta});
+        ctx->saved_data["heads"] = heads;
+        ctx->saved_data["inner"] = inner;
+        ctx->saved_data["gamma"] = gamma;
+        ctx->saved_data["first"] = first;
+        return out;
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto s = ctx->get_saved_variables();
+        auto &x = s[0], &p = s[1], &theta = s[2];
+        const int heads = ctx->saved_data["heads"].toInt(), inner = ctx->saved_data["inner"].toInt();
+        const int first = ctx->saved_data["first"].toInt();
+        const int b = x.size(0), n = x.size(1), d = x.size(2), bands = d / heads / 2;
+        const int64_t weights = 4 * d * d + 2 * d * inner;
+        auto dout = dy[0].contiguous();
+        auto dx = torch::empty_like(x);
+        const int blocks = centi_block_partials(b, n, d, inner, heads);
+        auto partial = torch::empty({blocks, weights + n * bands + heads}, x.options());
+        auto pack = block_pack(p, d, inner, false), packT = block_pack(p, d, inner, true);
+        centi_block_backward(x.data_ptr<float>(), dout.data_ptr<float>(), pack.data_ptr<float>(),
+                             packT.data_ptr<float>(), theta.data_ptr<float>(),
+                             p.data_ptr<float>() + 4 * d * d + 2 * d * inner, dx.data_ptr<float>(),
+                             partial.data_ptr<float>(), b, n, first, d, inner, heads,
+                             ctx->saved_data["gamma"].toDouble(), stream());
+        auto total = partial.sum(0);
+        auto dqkv = total.narrow(0, 0, 3 * d * d).view({d, 3, d}).permute({1, 0, 2}).reshape({-1});
+        auto dp = torch::cat({dqkv, total.narrow(0, 3 * d * d, weights - 3 * d * d),
+                              total.narrow(0, weights + n * bands, heads)});
+        return {dx, dp, total.narrow(0, weights, n * bands).view({n, bands}), Tensor(), Tensor(), Tensor(),
+                Tensor()};
+    }
+};
 // One block. With `last`, only the final row is returned: keys and values still come from
 // every row, while the query, output projection and FFN run for that row alone.
 static Tensor block(Tensor x, Tensor p, Tensor delta, Tensor pos, int64_t heads, int64_t inner,
                     double gamma, Precision precision, bool fused, bool last = false) {
     const auto b = x.size(0), n = x.size(1), d = x.size(2), dh = d / heads;
     const int64_t first = last ? n - 1 : 0;
+    if (short_block(n, d, inner, heads, precision, fused, pos))
+        return ShortBlock::apply(x, p, rotary_angles(delta, pos, dh).select(0, 0), heads, inner, gamma, first);
     auto qkv = project_qkv(x, p, heads, precision);
     auto theta = rotary_angles(delta, pos, dh); // [1 or b, n, bands]
     auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads);
@@ -397,7 +472,9 @@ Tensor EditModel::stack_last(Tensor x, Tensor pos) {
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     auto gamma = 1 / std::sqrt(2. * cfg.depth);
     auto step = [&](Tensor z, int l, bool last = false) {
-        if (!torch::GradMode::is_enabled() || !cfg.recompute)
+        // A fused short block saves only its input, as the checkpoint would.
+        if (!torch::GradMode::is_enabled() || !cfg.recompute ||
+            short_block(z.size(1), cfg.d, cfg.inner, cfg.heads, cfg.precision, cfg.fused, pos))
             return block(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.precision, cfg.fused, last);
         return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma,
                                       int64_t(cfg.precision), cfg.fused, last);
@@ -805,6 +882,34 @@ void check_branch() {
             TORCH_CHECK(err <= 1e-4 * refGrad[i].norm().item<double>() + 1e-6,
                         "Branch attention gradient mismatch in input " + std::to_string(i) + ": " +
                             std::to_string(err / refGrad[i].norm().item<double>()));
+        }
+    }
+}
+// The fused short block (block.cu) against the LibTorch block, in value and gradient.
+void check_short_block() {
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    for (auto [b, n, heads, last] : {std::tuple{3, 49, 2, false}, {3, 49, 2, true}, {2, 7, 4, false},
+                                     {5, 1, 2, true}, {600, 49, 4, true}, {700, 50, 2, false}}) {
+        const int d = 32, inner = 64;
+        TORCH_CHECK(centi_block_supported(n, d, inner, heads), "Fused block unavailable for n=", n);
+        auto x = (2 * torch::randn({b, n, d}, opt)).requires_grad_(true);
+        auto p = torch::cat({torch::randn({4 * d * d + d * inner}, opt) / std::sqrt(d),
+                             torch::randn({inner * d}, opt) / std::sqrt(inner), torch::rand({heads}, opt) + 0.5})
+                     .requires_grad_(true);
+        auto delta = (0.1 * torch::randn({d / heads / 2}, opt)).requires_grad_(true);
+        auto pos = torch::randint(-3, 9, {1, n, 4}, opt.dtype(torch::kInt64));
+        auto ref = block(x, p, delta, pos, heads, inner, 0.4, Precision::Fp32, false, last);
+        auto got = block(x, p, delta, pos, heads, inner, 0.4, Precision::Fp32, true, last);
+        TORCH_CHECK(got.sizes() == ref.sizes(), "Fused block shape mismatch");
+        const double err = (got - ref).norm().item<double>() / ref.norm().item<double>();
+        TORCH_CHECK(err <= 1e-5, "Fused block forward mismatch ", err, " at n=", n);
+        auto dy = torch::randn_like(ref);
+        auto refGrad = torch::autograd::grad({ref}, {x, p, delta}, {dy});
+        auto gotGrad = torch::autograd::grad({got}, {x, p, delta}, {dy});
+        for (size_t i = 0; i < refGrad.size(); ++i) {
+            const double e = (gotGrad[i] - refGrad[i]).norm().item<double>(), scale = refGrad[i].norm().item<double>();
+            TORCH_CHECK(e <= 1e-4 * scale + 1e-6, "Fused block gradient mismatch in input ", i, ": ", e, " of ", scale,
+                        " at n=", n);
         }
     }
 }

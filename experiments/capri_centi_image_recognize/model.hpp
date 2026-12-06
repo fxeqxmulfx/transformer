@@ -99,6 +99,7 @@ struct EditModel : torch::nn::Module {
 void check_projection(Precision precision);
 void check_attention();
 void check_branch();
+void check_short_block();
 void check_edit_model();
 void check_digits();
 void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat);
