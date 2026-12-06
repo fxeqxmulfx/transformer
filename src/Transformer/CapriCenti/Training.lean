@@ -42,24 +42,35 @@ theorem encodeBlock_differentiable (passes : MiddlePasses) (ids : Grid.Tokens s)
   intro i a
   exact embeddingRow_differentiable _ a
 
-theorem planBlock_differentiable {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens s)
+/-- Capri-Centi WIP, regional query. The raw final row is differentiable
+through every earlier symbol or block embedding. -/
+theorem regionalHidden_differentiable {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens s)
     (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
     (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
-    Differentiable ℝ (fun w => planBlock passes w ids past (read w) point j) := by
-  unfold planBlock
-  apply rmsNorm_differentiable (by norm_num [rowEps])
-  intro k
+    Differentiable ℝ (fun w => regionalHidden passes w ids past (read w) point j) := by
+  unfold regionalHidden
   apply hidden_diff
   intro i a
   cases h : past[i]? with
   | none => exact embeddingRow_differentiable _ _
   | some entry => exact hr entry.2 a
 
+example (passes : MiddlePasses) (ids : Grid.Tokens s) (past : List (AxialPoint axes × Token s))
+    (point : AxialPoint axes) (j : Channel s) :
+    Differentiable ℝ (fun w => regionalHidden passes w ids past (embeddingRow w) point j) :=
+  regionalHidden_differentiable _ _ _ _ embeddingRow_differentiable _ _
+
+theorem planBlock_differentiable {B : Type} (passes : MiddlePasses) (ids : Grid.Tokens s)
+    (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
+    (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
+    Differentiable ℝ (fun w => planBlock passes w ids past (read w) point j) :=
+  rmsNorm_differentiable (by norm_num [rowEps]) (regionalHidden_differentiable _ _ _ _ hr point) j
+
 theorem cellLogits_differentiable (passes : MiddlePasses) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Weights s → Row s ℝ)
     (hl : ∀ k, Differentiable ℝ (fun w => latent w k)) (prior : List (Token s)) (q : Token s) :
     Differentiable ℝ (fun w => cellLogits passes w ids block (latent w) prior q) := by
-  unfold cellLogits dot realOps
+  unfold cellLogits tiedLogit dot realOps
   apply Differentiable.fun_sum
   intro k _
   apply Differentiable.mul _ (embeddingRow_differentiable q k)

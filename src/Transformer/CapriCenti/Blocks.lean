@@ -7,8 +7,9 @@ public import Transformer.Capri.ND.Inference
 # Capri-Centi block encoding, planning and local readout
 
 Port of the three shared-weight calls in `Capri.ND.Inference` to the
-Centi stack. Both summary calls RMS-normalize their final hidden row. The
-local decoder uses Centi's normalized tied table and raw final hidden row.
+Centi stack. Tile summaries and the latent passed to the local decoder use
+row RMSNorm. Every classifier uses the raw final hidden row and the
+normalized tied table, following Capri-Norm mask 675 (bit 64 off).
 Markers occupy sequence rows, including for the zero-based SSMax factor.
 -/
 
@@ -39,14 +40,32 @@ noncomputable def encodeBlock (passes : MiddlePasses) (w : Weights s) (ids : Gri
   embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden passes w volume point
     (fun i => embeddingRow w (input.tokenAt ids.summary i)))
 
-/-- Query the regional context at the next block's coordinate. Rollout reads
-stored rows. Teacher forcing encodes each earlier target with the same weights. -/
-noncomputable def planBlock {B : Type} (passes : MiddlePasses) (w : Weights s)
+/-- Capri-Centi WIP, regional query. Append NEXT at the supplied axial point
+and take the last stack row, as in the Milli v1 readout. -/
+noncomputable def regionalHidden {B : Type} (passes : MiddlePasses) (w : Weights s)
     (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
     (query : AxialPoint axes) : Row s ℝ :=
   let point := fun i => (past[i]?.map Prod.fst).getD query
   let input := fun i => (past[i]?.map (fun entry => read entry.2)).getD (embeddingRow w ids.nextPatch)
-  rmsNorm rowEps (lastHidden passes w past.length point input)
+  lastHidden passes w past.length point input
+
+/-- Capri-Centi WIP, tile planner. Normalize the regional row when it is
+passed as the conditioning latent to the local cell decoder. -/
+noncomputable def planBlock {B : Type} (passes : MiddlePasses) (w : Weights s)
+    (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
+    (query : AxialPoint axes) : Row s ℝ :=
+  rmsNorm rowEps (regionalHidden passes w ids past read query)
+
+/-- Normalization order, Part 1, steps 7–8 (mask 675), as in Milli v1:
+score a candidate by the raw hidden row and its normalized tied embedding. -/
+noncomputable def tiedLogit (w : Weights s) (hidden : Row s ℝ) (q : Token s) : ℝ :=
+  dot realOps hidden (embeddingRow w q)
+
+/-- Normalization order, Part 1, step 7: scaling the final state scales
+every candidate logit by the same factor before softmax. -/
+theorem tiedLogit_scale (w : Weights s) (h : Row s ℝ) (c : ℝ) (q : Token s) :
+    tiedLogit w (fun j => c * h j) q = c * tiedLogit w h q := by
+  simp only [tiedLogit, dot, realOps, Finset.mul_sum, mul_assoc]
 
 /-- Pre-encoding the context as in rollout or encoding its blocks on lookup
 as in teacher forcing gives the same regional query result. -/
@@ -55,7 +74,7 @@ theorem planBlock_encoded {B : Type} (passes : MiddlePasses) (w : Weights s)
     (query : AxialPoint axes) :
     planBlock passes w ids (past.map (fun e => (e.1, read e.2))) id query =
       planBlock passes w ids past read query := by
-  simp [planBlock, Option.map_map, Function.comp_def]
+  simp [planBlock, regionalHidden, Option.map_map, Function.comp_def]
 
 /-- Given the already emitted cells, predict the next cell. The latent and
 cell-start marker occupy the first two rows. In both generation and training
@@ -67,7 +86,7 @@ noncomputable def cellLogits (passes : MiddlePasses) (w : Weights s) (ids : Grid
     | 1 => embeddingRow w ids.cellStart
     | k + 2 => embeddingRow w (prior[k]?.getD ids.padding)
   let row := lastHidden passes w (prior.length + 1) (fun i => rasterPoint block (i - 1)) input
-  fun q => dot realOps row (embeddingRow w q)
+  tiedLogit w row
 
 abbrev BlockNumber (layout : ND.Layout axes) :=
   Fin (gridVolume (ND.blocksOf layout.future layout.block) : ℕ)

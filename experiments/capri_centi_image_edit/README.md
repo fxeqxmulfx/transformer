@@ -2,7 +2,7 @@
 
 ## Recognizing a native 128 × 128 handwritten digit
 
-Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The final normalized row scores the ten digit character rows of the shared embedding table. The loss is cross-entropy over those ten scores.
+Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The raw final row scores the ten RMS-normalized digit rows of the shared table, following Capri-Norm mask 675 (bit 64 off). The loss is cross-entropy over those ten scores. [Lean digit classifier](../../src/Transformer/CapriCenti/DigitRecognition.lean)
 
 Run this from the experiment directory to download and extract the data. The Bash script uses curl, sha256sum, flock and unzip. A second invocation can resume an interrupted transfer or reuse the completed dataset. An optional argument overrides the destination.
 
@@ -41,7 +41,7 @@ build/centi-edit digit-predict "${run[@]}" --source "$data/by_class/30/hsf_4/hsf
 
 Omit `--limit` to evaluate all 58,646 test images. Training uses the Centi AdamW schedule described below. The pilot peak learning rate is 0.001 and can be set with `--lr` on the first run.
 
-The 16-wide check above completed 20 updates on 80 training examples and resumed from its first checkpoint. It recognized 15 of the 100 held-out images, with mean cross-entropy 3.11989 nats. A separate FP32 check compared every parameter gradient from chunked tile replay with direct autograd. Recognition quality for the full 512-wide profile remains unmeasured.
+The historical 16-wide check used an additional RMSNorm on the final hidden row. It completed 20 updates on 80 training examples and resumed from its first checkpoint. It recognized 15 of the 100 held-out images, with mean cross-entropy 3.11989 nats. The current FP32 check verifies the raw-state readout with a known hidden row and compares every parameter gradient from chunked tile replay with direct autograd.
 
 ### Width 128, eight layers, one pass
 
@@ -50,7 +50,7 @@ This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local e
 ```bash
 ./fetch-sd19.sh
 profile=(--width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
-         --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-e10000/model.pt)
+         --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-mask675-e10000/model.pt)
 build/centi-edit digit-train "${profile[@]}" --data data/nist-sd19
 ```
 
@@ -134,7 +134,7 @@ Training averages cross-entropy over the target's real RGB channels. Each channe
 
 ## When the model chooses the answer format
 
-The mixed-reply model sees the source and instruction through `</TXT>`. The next token is supervised. All decisions gather logits from the shared embedding table.
+The mixed-reply model sees the source and instruction through `</TXT>`. The next token is supervised. For format, text and boundary decisions, the raw regional query scores the eligible RMS-normalized rows of the shared embedding table. RGB values use the same rule at the local decoder output.
 
 | Position | Candidates in the softmax |
 | --- | --- |

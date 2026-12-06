@@ -95,7 +95,7 @@ theorem exampleLoss_zero (passes : MiddlePasses) (ids : Grid.Tokens s) (layout :
       (gridVolume layout.future : ℕ) * Real.log (s.vocab : ℕ) := by
   have uniform (cell : ND.Index layout.future) (q : Token s) :
       teacherLogits passes 0 ids layout ex cell q = 0 := by
-    simp [teacherLogits, cellLogits, dot, realOps, CapriMilli.V1.embeddingRow, embedRow,
+    simp [teacherLogits, cellLogits, tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow,
       Landscape.Neural.rmsNorm]
   have count : Fintype.card (ND.Index layout.future) = (gridVolume layout.future : ℕ) :=
     (Fintype.card_congr (ND.ordinal layout.future)).trans (Fintype.card_fin _)

@@ -188,8 +188,8 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto rows = torch::cat({markers.narrow(1, 0, 1), summaries, markers.slice(1, 1)}, 1);
     auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
     auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
-    auto query = rms(stack(rows, pos).select(1, rows.size(1) - 1));
-    return linear(query, rms(table.narrow(0, TextBase, 10)).t(), cfg.mixed);
+    auto hidden = stack(rows, pos).select(1, rows.size(1) - 1);
+    return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.mixed);
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
     return digit_readout(digit_summaries(digit_tiles(images, g), g, 128), g);
@@ -305,6 +305,19 @@ void check_digits() {
     TORCH_CHECK(std::abs(value - loss.item<double>()) < 1e-5, "Digit loss replay mismatch");
     for (size_t i = 0; i < params.size(); ++i)
         TORCH_CHECK(torch::allclose(params[i].grad(), direct[i], 2e-4, 2e-5), "Digit gradient mismatch");
+    // Zero residual writes preserve the NEXT embedding. Give it an RMS well below one
+    // so a second normalization at the classifier would change the logits.
+    torch::NoGradGuard guard;
+    for (auto &weights : model.layers)
+        weights.zero_();
+    model.table[Next].fill_(0.001);
+    model.table[TextBase].fill_(2);
+    auto hidden = model.embedding(longs({Next}, torch::kCUDA));
+    auto digitIds = torch::arange(TextBase, TextBase + 10, g.indices.options());
+    auto expected = hidden.matmul(model.embedding(digitIds).t());
+    auto actual = model.digit_logits(images, g);
+    TORCH_CHECK(torch::allclose(actual, expected.expand_as(actual), 1e-5, 1e-6),
+                "Digit logits must use the raw final row and normalized digit embeddings");
 }
 void check_edit_model() {
     torch::NoGradGuard guard;

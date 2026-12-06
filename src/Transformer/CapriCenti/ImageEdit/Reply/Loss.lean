@@ -46,7 +46,7 @@ noncomputable def exampleLoss (w : Weights (shape a)) (ex : Example a g) : ℝ :
 theorem controlLoss_zero (p : Prefix a g) (c : Control) (q : Candidates a c) :
     controlLoss 0 p c q = Real.log (Fintype.card (Candidates a c)) := by
   have hz (i) : scores 0 p c i = 0 := by
-    simp [scores, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, Landscape.Neural.rmsNorm]
+    simp [scores, tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, Landscape.Neural.rmsNorm]
   unfold controlLoss
   rw [show scores 0 p c = fun _ => 0 from funext hz]
   simp [crossEntropy]
@@ -55,7 +55,7 @@ theorem controlLoss_zero (p : Prefix a g) (c : Control) (q : Candidates a c) :
 theorem pictureLoss_zero (p : Prefix a g) (im : Image g) :
     pictureLoss 0 p im = (g.height : ℕ) * ((g.width : ℕ) * (3 * Real.log 256)) := by
   have hz (y x c b) : imageScores 0 p im y x c b = 0 := by
-    simp [imageScores, imageLogits, cellLogits, dot, realOps, CapriMilli.V1.embeddingRow,
+    simp [imageScores, imageLogits, cellLogits, tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow,
       embedRow, Landscape.Neural.rmsNorm]
   have ce (y x c) : crossEntropy (imageScores 0 p im y x c) (im y x c) = Real.log 256 := by
     rw [show imageScores 0 p im y x c = fun _ => 0 from funext (hz y x c)]

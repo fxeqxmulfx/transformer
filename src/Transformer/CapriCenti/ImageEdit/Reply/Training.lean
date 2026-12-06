@@ -19,10 +19,8 @@ open Landscape.Neural (crossEntropy sum_exp_pos)
 
 variable {a : Alphabet} {g : Geometry}
 
-private theorem plan_diff (past : List (Located a g)) (point : AxialPoint 4) (j : Channel (shape a)) :
-    Differentiable ℝ (fun w => planBlock passes w (ids a) past (readEntry g w w) point j) := by
-  apply planBlock_differentiable
-  intro e k
+private theorem read_diff (e : Entry a g) (k : Channel (shape a)) :
+    Differentiable ℝ (fun w => readEntry g w w e k) := by
   cases e with
   | symbol t => exact CapriMilli.V1.embeddingRow_differentiable t k
   | tile b => exact encodeBlock_differentiable passes (ids a) g.layout.block b k
@@ -38,10 +36,10 @@ private theorem control_diff (p : Prefix a g) (c : Control) (q : Candidates a c)
     Differentiable ℝ (fun w => controlLoss w p c q) := by
   apply ce_diff
   intro i
-  unfold scores dot realOps
+  unfold scores tiedLogit dot realOps
   apply Differentiable.fun_sum
   intro j _
-  exact (plan_diff _ _ j).mul (CapriMilli.V1.embeddingRow_differentiable _ j)
+  exact (regionalHidden_differentiable _ _ _ _ read_diff _ j).mul (CapriMilli.V1.embeddingRow_differentiable _ j)
 
 private theorem picture_diff (p : Prefix a g) (im : Image g) :
     Differentiable ℝ (fun w => pictureLoss w p im) := by
@@ -55,7 +53,7 @@ private theorem picture_diff (p : Prefix a g) (im : Image g) :
   intro b
   unfold imageScores imageLogits
   apply cellLogits_differentiable
-  exact plan_diff _ _
+  exact planBlock_differentiable _ _ _ _ read_diff _
 
 /-- Every decision in a legal reply has a gradient, including boundary and EOS choices. -/
 theorem lossFrom_differentiable {s : Phase} (target : Answer a g s) (p : Prefix a g) :

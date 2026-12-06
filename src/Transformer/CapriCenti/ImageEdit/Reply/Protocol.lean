@@ -87,9 +87,11 @@ def Prefix.picture (p : Prefix a g) (im : Image g) : Prefix a g :=
 theorem begin_image (src : Image g) (instruction : Instruction a) :
     ((begin g src instruction).push (Modality.image.startToken a)).past = sourcePrefix g src instruction := rfl
 
+/-- Capri-Centi WIP, mixed replies. Apply the mask-675 classifier to the
+regional query for both text characters and segment choices. -/
 noncomputable def scores (w : Weights (shape a)) (p : Prefix a g) (c : Control) (q : Candidates a c) : ℝ :=
-  let h := planBlock passes w (ids a) p.past (readEntry g w w) (promptPoint p.offset)
-  dot realOps h (CapriMilli.V1.embeddingRow w (candidate a c q))
+  let h := regionalHidden passes w (ids a) p.past (readEntry g w w) (promptPoint p.offset)
+  tiedLogit w h (candidate a c q)
 
 /-- All format and text logits gather rows of the same table used for RGB.
 An argmax over the current candidates supplies an admissible control action. -/

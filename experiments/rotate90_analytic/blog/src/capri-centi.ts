@@ -3,6 +3,7 @@ import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabul
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 import stack from "../../../../src/Transformer/Capri/Forward.lean?url&no-inline";
 import calls from "../../../../src/Transformer/CapriCenti/Blocks.lean?url&no-inline";
+import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import format from "../../../../src/Transformer/CapriCenti/ImageEdit/Format.lean?url&no-inline";
 import initialization from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
 import optimizer from "../../../../src/Transformer/Capri/Training.lean?url&no-inline";
@@ -18,7 +19,7 @@ export const capriCenti: Article = {
   lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-05T23:19:00Z",
+  updatedAt: "2026-12-06T00:00:00Z",
   minutes: 14,
   sections: [
     {
@@ -98,9 +99,9 @@ export const capriCenti: Article = {
     U = RMS(SiLU(Linear(Y, Wup[l])), eps_row)
     return Y + gamma * RMS(Linear(U, Wdown[l]), eps_row)`,
       closingParagraphs: [
-        "The score entering RMS is the raw dot product. This matters because epsilon has units of squared score. The same row epsilon applies to tied embeddings, the projected attention write, the activated FFN interior and the Down write.",
+        "Centi uses the attention normalization sites of Milli v1, mask 12290 from Part 2. Bit 4096 gives Q and K their joint divisor, bit 8192 normalizes the visible score row before SSMax, and bit 2 normalizes the output projection before the residual gain. Milli v1 takes raw dot products into the score RMS with ε = 10⁻⁸. The earlier Part 2 sweep divided the dot products by the square root of the head width first. The ND input supplies a position per rotary band.",
       ],
-      sources: [{ label: "Shared Milli v1 block and row readout", href: block }],
+      sources: [{ label: "Part 2, attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" }, { label: "Shared Milli v1 block and row readout", href: block }],
     },
     {
       title: "Where do 32 passes go?",
@@ -123,7 +124,7 @@ last(rows, points) = stack(rows, points)[last_index]
 readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       closingParagraphs: [
         "All three calls below use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
-        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The encoder and planner normalize their final rows, while the RGB classifier scores the raw row. On the pilot, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
+        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The tile encoder normalizes its summary, and the planner normalizes the latent it passes into the local image decoder. The RGB classifier scores the decoder’s raw final row. On the pilot, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
       ],
       sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
     },
@@ -137,9 +138,9 @@ readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
     points = tile.local_points ++ [origin]
     return Erow(PAST_PATCH) + RMS(last(rows, points), eps_row)
 
-plan(past, query_point):
+regional_hidden(past, query_point):
     rows = past.embeddings ++ [Erow(NEXT_PATCH)]
-    return RMS(last(rows, past.points ++ [query_point]), eps_row)
+    return last(rows, past.points ++ [query_point])
 
 cell_scores(latent, prior):
     rows = [Erow(DRAW_LATENT) + latent, Erow(CELL_START)] ++ Erow(prior)
@@ -148,7 +149,7 @@ cell_scores(latent, prior):
 
 image(past, geometry, teacher_target_or_absent):
     for target tile in block-raster order:
-        z = plan(past, tile.regional_point)
+        z = RMS(regional_hidden(past, tile.regional_point), eps_row)
         prior = []
         for local slot in raster order, channel varying fastest:
             if slot outside geometry: prior.append(PAD); continue
@@ -171,7 +172,8 @@ image(past, geometry, teacher_target_or_absent):
     {
       title: "Who decides whether the answer is text?",
       paragraphs: [
-        "If every target is an edited image, the caller can append the image-start marker. For a mixed answer the conditioning stops after the instruction-end marker. The planner queries the next symbol position. Its hidden row scores two rows of the same embedding table, one for text and one for an image. The same decision receives a target during training.",
+        "If every target is an edited image, the caller can append the image-start marker. For a mixed answer the conditioning stops after the instruction-end marker. The final hidden row h at the next symbol position scores two normalized table rows, one for text and one for an image. The same decision receives a target during training.",
+        "Which side of the dot product gets normalized? Part 1 chose mask 675 with bit 64 off and normalized tied embedding rows. The score for candidate i is h · Erow(i). Doubling h therefore doubles every score before softmax. This rule applies to format choices, text, segment boundaries and RGB values.",
       ],
       pseudocode: `past = [SRC, encoded source tiles, END_SRC, TXT, instruction characters, END_TXT]
 state = FIRST
@@ -184,7 +186,7 @@ loop:
     allowed = {TEXT, IMAGE}                   if state == FIRST
               {TEXT, IMAGE, END_ANSWER}       if state == BETWEEN
               {active characters..., END_TXT} if state == TEXT
-    h = plan(past, next_symbol_point)
+    h = regional_hidden(past, next_symbol_point)
     logits = readout(h, allowed)
     t = teacher token during training, otherwise argmax over allowed
     during training: accumulate(logsumexp(logits) - logits[t])
@@ -198,7 +200,15 @@ loop:
         "Take a one-character answer followed by a one-pixel image. At uniform scores its total loss is ln 2 + 2 ln(A + 1) + 3 ln 256 + 2 ln 3. Read the terms from left to right: opening text, emitting and closing it, drawing three channels, then the two choices at segment boundaries. The formal mixed objective sums all decisions in one reply and averages these totals across examples. MaskEdit supplies image targets. Learning the other paths requires examples that take them.",
         "The RGB and control calls share weights. The fixed-image generator can use axial YaRN when extents grow, with interpolation by the band's own axis and a gain based on grid-volume stretch. The mixed-reply generator currently uses the training weight view for its segments.",
       ],
-      sources: [{ label: "Mixed-reply objective and uniform-score proof", href: replyLoss }, { label: "Greedy generation and its stopping rule", href: replyGeneration }],
+      sources: [{ label: "Part 1, steps 7–8 and mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" }, { label: "Mixed-reply objective and uniform-score proof", href: replyLoss }, { label: "Greedy generation and its stopping rule", href: replyGeneration }],
+    },
+    {
+      title: "Which ten rows can answer a handwritten digit?",
+      paragraphs: [
+        "One SD19 image has 128 × 128 grayscale pixels. Each of its 256 tiles contributes one summary. After the source-end and text-start markers, the regional NEXT row h predicts one character. The ten choices occupy rows 269 through 278 in digit order. For example, the score for ‘7’ is h · Erow(276). Ten equal scores give a cross-entropy of ln(10) for any label.",
+        "The compact C++/CUDA profile uses width 128, two 64-channel heads, eight layers, a 512-wide FFN and one pass. The earlier digit pilot applied an extra RMSNorm to h. Its measured losses belong to that earlier classifier.",
+      ],
+      sources: [{ label: "SD19 input, tied logits and uniform loss in Lean", href: digitRecognition }, { label: "Native digit experiment", href: dataset }],
     },
     {
       title: "Which arithmetic does the GPU use?",
@@ -243,7 +253,7 @@ RMS.backward(x, dy, eps):
         caption: "Numerical and optimizer hyperparameters",
         headings: ["Site", "Value", "Where it enters"],
         rows: [
-          ["Embedding, tile summary, planner, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). The cell classifier reads the raw final hidden row."],
+          ["Embedding, tile summary, image decoder conditioning latent, attention write, activated Up, Down", "εrow = 10⁻⁵", "√(row mean square + εrow). Each classifier reads its raw final hidden row."],
           ["Q/K within a head", "εqk = 2⁻²³ ≈ 1.19209 × 10⁻⁷", "One divisor from the 128 squared Q and K components."],
           ["Raw visible score row", "εscore = 10⁻⁸", "RMS denominator before s × ln(n + e)."],
           ["AdamW", "β₁ = 0.9, β₂ = 0.98, εadam = 10⁻⁸", "Bias-corrected denominator √v̂ + εadam."],

@@ -112,7 +112,8 @@ noncomputable def train (w : Weights (shape a)) (g : Geometry) (budget : ℕ+) (
 theorem exampleLoss_zero (g : Geometry) (ex : Pair a g) :
     exampleLoss 0 g ex = (g.height : ℕ) * ((g.width : ℕ) * (3 * Real.log 256)) := by
   have hz (y x c q) : logits 0 g ex y x c q = 0 := by
-    simp [logits, imageLogits, cellLogits, dot, realOps, CapriMilli.V1.embeddingRow, embedRow, Landscape.Neural.rmsNorm]
+    simp [logits, imageLogits, cellLogits, tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow,
+      Landscape.Neural.rmsNorm]
   have ce (y x c) : Landscape.Neural.crossEntropy (logits 0 g ex y x c) (ex.target y x c) =
       Real.log 256 := by
     rw [show logits 0 g ex y x c = fun _ => 0 from funext (hz y x c)]
