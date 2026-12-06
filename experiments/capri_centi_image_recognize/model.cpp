@@ -238,8 +238,8 @@ void check_gather() {
 // Rotated queries and keys and the values, all [b, n, heads, dh]. Queries are the rows
 // first..n-1; returns their outputs, [b, n - first, heads, dh].
 static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int64_t first, float scoreEps) {
-    const auto n = q.size(1), heads = q.size(2);
-    q = q.narrow(1, first, n - first).transpose(1, 2);
+    const auto n = k.size(1), heads = q.size(2);
+    q = q.transpose(1, 2);
     k = k.transpose(1, 2);
     v = v.transpose(1, 2);
     auto raw = q.matmul(k.transpose(-2, -1));
@@ -507,7 +507,7 @@ static Tensor block(Tensor x, Tensor p, Tensor delta, Tensor pos, int64_t heads,
         att = FusedAttention::apply(qkv.view({b, n, 3 * d}), theta.select(0, 0), gain, heads, first, isolated);
     } else {
         auto [q, k, v] = rotated_qkv(qkv, theta, eps.qk);
-        att = attention_reference(q, k, v, gain, first, eps.scores).reshape({b, n - first, d});
+        att = attention_reference(q.narrow(1, first, n - first), k, v, gain, first, eps.scores).reshape({b, n - first, d});
     }
     if (last) {
         x = x.narrow(1, first, 1);
@@ -595,6 +595,44 @@ static void visit_layers(const Config &cfg, Visit visit) {
         for (int layer = 1; layer < cfg.depth - 1; ++layer)
             visit(layer);
     visit(cfg.depth - 1);
+}
+// Append only new rows. Growth copies the visible prefix; sibling tile rows past
+// the cursor can be overwritten. Absolute causal indices still drive SSMax.
+Tensor EditModel::cached_rows(KVCache &cache, Tensor x, Tensor positions) {
+    TORCH_CHECK(!torch::GradMode::is_enabled(), "KV caching requires inference mode");
+    const auto batch = x.size(0), added = x.size(1), start = cache.length, end = start + added;
+    const auto dh = cfg.d / cfg.heads;
+    TORCH_CHECK(added > 0 && positions.size(0) == added && positions.size(1) == 2);
+    auto theta = rotary_angles(delta, positions.unsqueeze(0), dh);
+    const auto eps = attention_epsilon(false);
+    const double gamma = 1 / std::sqrt(2. * cfg.depth);
+    size_t visit = 0;
+    visit_layers(cfg, [&](int l) {
+        if (visit == cache.visits->size())
+            cache.visits->emplace_back();
+        auto &[keys, values] = (*cache.visits)[visit++];
+        if (!keys.defined() || keys.size(1) < end) {
+            const auto capacity = std::max<int64_t>(end, keys.defined() ? 2 * keys.size(1) : 16);
+            auto nextK = torch::empty({batch, capacity, cfg.heads, dh}, x.options());
+            auto nextV = torch::empty_like(nextK);
+            if (start) {
+                nextK.narrow(1, 0, start).copy_(keys.narrow(1, 0, start));
+                nextV.narrow(1, 0, start).copy_(values.narrow(1, 0, start));
+            }
+            keys = nextK;
+            values = nextV;
+        }
+        auto &p = layers[l];
+        auto [q, k, v] = rotated_qkv(project_qkv(x, p, cfg.heads, cfg.precision), theta, eps.qk);
+        keys.narrow(1, start, added).copy_(k);
+        values.narrow(1, start, added).copy_(v);
+        auto gain = p.narrow(0, 4 * cfg.d * cfg.d + 2 * cfg.d * cfg.inner, cfg.heads);
+        auto att = attention_reference(q, keys.narrow(1, 0, end), values.narrow(1, 0, end), gain, start, eps.scores);
+        x = block_tail(x, att.reshape_as(x), p, cfg.inner, gamma, cfg.precision, cfg.fused);
+    });
+    cache.length = end;
+    cache.last = x.select(1, added - 1);
+    return x;
 }
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     auto gamma = 1 / std::sqrt(2. * cfg.depth);
@@ -717,7 +755,7 @@ Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
     }
     return loss.detach();
 }
-RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss) {
+RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss, KVCache *cache) {
     auto opt = g.indices.options();
     auto make = [&](std::initializer_list<int64_t> ids) {
         return longs(std::vector<int64_t>(ids), src.device());
@@ -725,9 +763,9 @@ RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tens
     auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Text}), text, make({EndText, Image})})
                                   : make({Src, EndSrc, typeTable.defined() ? Next : Image});
     if (cfg.prefixTiles) {
-        auto ctx = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss);
+        auto ctx = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss, cache);
         auto suffix = torch::cat({make({EndImage}), symbols.slice(0, 2)});
-        append_tokens(ctx, suffix.unsqueeze(0));
+        append_tokens(ctx, suffix.unsqueeze(0), false, cache);
         return {ctx.first.squeeze(0), ctx.second};
     }
     auto offsets = torch::arange(symbols.numel(), opt);
@@ -798,19 +836,21 @@ Tensor sample_token(const Tensor &logits) {
 Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage,
                            TokenSelector select, Tensor *closingToken) {
     torch::NoGradGuard guard;
-    auto [ctx, pos] = prompt(src, text, g);
+    KVCache global;
+    auto cache = cfg.prefixTiles && cfg.kvCache ? &global : nullptr;
+    auto [ctx, pos] = prompt(src, text, g, nullptr, cache);
     std::vector<Tensor> output;
     const auto lookup = image_rows().t();
     if (cfg.prefixTiles) {
         RegionContext prefix{ctx.unsqueeze(0), pos};
         auto canvas = torch::empty({1, int64_t(g.h) * g.w * g.channels}, g.indices.options());
         for (int i = 0; i < g.count; ++i)
-            sample_tile(prefix, canvas, g, i, select);
-        auto token = select(boundary_logits(prefix)).flatten() + Text;
+            sample_tile(prefix, canvas, g, i, select, nullptr, cache);
+        auto token = select(boundary_logits(prefix, cache)).flatten() + Text;
         if (closingToken)
             *closingToken = token;
         if (afterImage) {
-            append_tokens(prefix, token.view({1, 1}));
+            append_tokens(prefix, token.view({1, 1}), false, cache);
             *afterImage = {prefix.first.squeeze(0), prefix.second};
         }
         return canvas.reshape({g.h, g.w, g.channels}).to(torch::kUInt8);

@@ -1,6 +1,7 @@
 #pragma once
 #include <torch/torch.h>
 #include <functional>
+#include <memory>
 #include "records.hpp"
 
 namespace centi {
@@ -35,6 +36,7 @@ struct Config {
     // skipped and sampling stops before the raster.
     double imageWeight = 1;
     // Execution only, not part of a checkpoint's identity.
+    bool kvCache = true;         // Inference only, scoped to a single typed stream.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
     int64_t chunk = 1LL << 40;   // tiles encoded per call
     bool recompute = true;       // replay each block in backward instead of storing it
@@ -95,6 +97,14 @@ struct ReplyLogits {
 // Precision::Tf32 and in FP32 otherwise.
 Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target,
                    Precision precision);
+// One K/V buffer per execution visit. A tile borrows the parent's storage with
+// its own cursor. Only one temporary tile is live, and it writes beyond the parent.
+struct KVCache {
+    using Buffers = std::vector<std::pair<Tensor, Tensor>>;
+    std::shared_ptr<Buffers> visits = std::make_shared<Buffers>();
+    int64_t length = 0;
+    Tensor last; // Last hidden row for next-token readout, [batch, width].
+};
 struct EditModel : torch::nn::Module {
     Config cfg;
     Tensor table, delta, numberTable, typeTable;
@@ -104,21 +114,22 @@ struct EditModel : torch::nn::Module {
     int64_t parameter_count() const;
     int64_t lastDistinct = 0; // distinct tiles in the last digit batch
     Tensor embedding(Tensor ids);
+    Tensor cached_rows(KVCache &cache, Tensor rows, Tensor positions);
     Tensor stack(Tensor x, Tensor pos);
     Tensor stack_last(Tensor x, Tensor pos);
     Tensor encode(Tensor tiles, const Geometry &g);
     // An undefined text tensor omits the instruction segment. Request afterImage to continue
     // the same prefix with a caption after the last teacher-forced or generated tile.
-    RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr);
+    RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
     // Persistent normalized input rows [B,N,d] and global indices (i,i) [N,2]. Every tile forks this prefix.
-    RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr);
-    Tensor boundary_logits(const RegionContext &ctx);
-    Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false);
-    Tensor close_image_loss(const RegionContext &ctx);
+    RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
+    Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
+    Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);
+    Tensor close_image_loss(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile,
-                     bool predictors = true);
+                     bool predictors = true, KVCache *cache = nullptr);
     Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, int tile,
-                       const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr);
+                       const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);

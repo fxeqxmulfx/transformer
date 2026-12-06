@@ -121,6 +121,10 @@ static Options parse(int argc, char **argv) {
             o.cfg.precision = Precision::Fp32;
             continue;
         }
+        if (key == "--no-kv-cache") {
+            o.cfg.kvCache = false;
+            continue;
+        }
         if (key == "--unfused") {
             o.cfg.fused = false;
             continue;
@@ -785,7 +789,7 @@ int main(int argc, char **argv) try {
 #ifdef CENTI_ARITHMETIC
             "arithmetic-plan|arithmetic-train|arithmetic-eval|arithmetic-predict|arithmetic-bench|"
 #endif
-            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check [options] | "
+            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check-prefix|check [options] | "
             "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
     std::string mode = argv[1];
     if (mode == "bench-attention") {
@@ -809,6 +813,17 @@ int main(int argc, char **argv) try {
     if (mode == "digit-train" || mode == "digit-validation" || mode == "digit-eval" ||
         mode == "digit-predict")
         return run_digits(mode, o);
+    if (mode == "check-prefix") {
+        check_attention();
+        check_prefix_tiles();
+#ifdef CENTI_ARITHMETIC
+        for (bool textFirst : {false, true})
+            for (bool operands : {false, true})
+                check_prefix_division(textFirst, operands);
+#endif
+        std::cout << "Passed paired rotary angles, fixed-border replay and global/local KV cache checks\n";
+        return 0;
+    }
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
         for (bool textFirst : {false, true})

@@ -45,16 +45,20 @@ GENERATE_TILE(G, image, tile):
     logits = H[length(B)-1:-1] @ RMSNorm(E_byte).T
     return CE_per_row(logits, bytes), H[-1]
 
-GENERATE_TILE_STEPWISE(G, image, tile, choose):
-    B = BORDER_PREFIX(G, image, tile)
+# Inference: APPEND projects new rows at each execution visit, stores their rotated
+# K and unrotated V, and evaluates their queries against every visible cached row.
+GENERATE_TILE_STEPWISE(global_cache, image, tile, choose):
+    N = global_cache.length
+    local = fork_cursor(global_cache)
+    APPEND(local, embed_at(image[tile.known.addresses], tile.known.local_positions + N)) if tile.known
     losses = []
     for s in tile.fresh:
-        logits = STACK(B)[-1] @ RMSNorm(E_byte).T
+        logits = local.last @ RMSNorm(E_byte).T
         id = choose(logits)
         image[s.address] = id
         losses.append(logsumexp(logits) - logits[id])
-        B.append((RMSNorm(E_byte[id]), (length(G)+s.y,length(G)+s.x)))
-    return losses, STACK(B)[-1]
+        APPEND(local, (RMSNorm(E_byte[id]), (N+s.y,N+s.x)))
+    return losses, local.last
 
 # Use the same schedule for every source and generated image.
 # A balanced grid of n windows along L pixels with overlap o starts window i
@@ -66,6 +70,7 @@ raster = tile_grid(IMAGE_HEIGHT, IMAGE_WIDTH, TILE_ROWS, TILE_COLS, TILE_OVERLAP
 # Both known and fresh lists use raster order, channels fastest.
 
 STREAM(G, events):
+    if generating: global_cache = PREFILL(G)
     for event in events:
         if event is an image body:                    # follows its IMAGE opener
             if bytes are supplied:
@@ -74,19 +79,21 @@ STREAM(G, events):
                 if bytes are supplied:
                     loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.image, tile)
                 else:
-                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(G, output_image, tile, choose)
+                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(global_cache, output_image, tile, choose)
                 record loss
                 N = length(G)
                 G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (N,N)))
+                if generating: APPEND(global_cache, G[-1])
             # The next global decision scores the image-closing control.
         else:
-            h = STACK(G)[-1]                          # [FFN_DIM]
+            h = global_cache.last if generating else STACK(G)[-1]
             table = E_control for a control, E_text for a text value
             logits = h @ RMSNorm(table).T              # [size of the active alphabet]
             id = supplied token if given, else choose(logits)
             record CE(logits, id) if supervised
             # A division numeric payload also scores CONTENT from this same h.
             G.append((RMSNorm(table[id]), (length(G), length(G))))
+            if generating: APPEND(global_cache, G[-1])
     return G, recorded losses
 
 # A second tile immediately reads the updated G. END_IMAGE is a separate

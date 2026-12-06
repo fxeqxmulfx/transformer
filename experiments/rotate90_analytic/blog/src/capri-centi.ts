@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
+import kvCache from "../../../../src/Transformer/CapriCenti/KVCache.lean?url&no-inline";
 import raster from "../../../../src/Transformer/CapriCenti/Raster.lean?url&no-inline";
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
@@ -27,13 +28,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T22:19:41Z",
+  updatedAt: "2026-12-06T22:24:57Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile reads the global prefix and copies the shared edge from its neighbours before predicting its new pixels. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile reads the global prefix and copies the shared edge from its neighbours before predicting its new pixels. During generation, keys and values are cached at two levels. The final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -61,6 +62,15 @@ export const capriCenti: Article = {
         "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The lower-right window now has an 8 × 8 square of new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
       ],
       sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
+    },
+    {
+      title: "Which keys survive when the tile closes?",
+      paragraphs: [
+        "Suppose the global sequence has 100 rows. To draw another byte, a query still needs all the visible keys. But those first 100 rows cannot change in causal attention. At each block visit we can keep their rotated keys and their values and project only the rows we append. This is the key–value cache.",
+        "Open a tile with 15 known RGB pixels. Its local cursor starts after the 100 global rows. Append the 45 border bytes, then use the last hidden row to predict the first new byte. Its input joins the local cache at causal index 145. Each following prediction can read the global prefix, the fixed border and every byte drawn so far.",
+        "Which row should the next tile inherit? Normalize the final local hidden row and run that single summary through the stack at global index 100. The global cursor now reads 101. Local K/V slots are free for the next tile. If block 1 runs twice, the two visits cache different residuals, so each visit keeps its own keys and values.",
+      ],
+      sources: [{ label: "Incremental attention and the two cache cursors in Lean", href: kvCache }],
     },
     {
       title: "Follow a handwritten seven through the historical classifier",
