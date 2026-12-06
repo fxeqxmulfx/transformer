@@ -49,7 +49,10 @@ import "./centi-digit.css"
       <else-if=(trace.step === 2 || trace.step === 3)>
         <if=trace.step === 3>
           <div class="digit-sequence" aria-label="Regional sequence of 260 rows">
-            <for|token| of=["SRC", "256 tiles", "/SRC", "TXT", "NEXT"]><span>${token}</span></for>
+            <for|token, index| of=["SRC", "256 tiles", "/SRC", "TXT", "NEXT"]>
+              <if=index><small aria-hidden="true"> → </small></if>
+              <span>${token}</span>
+            </for>
           </div>
         </if>
         <div class="digit-blocks" aria-label="Shared transformer blocks 1 through 4">

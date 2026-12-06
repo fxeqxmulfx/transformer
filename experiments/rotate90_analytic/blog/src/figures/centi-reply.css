@@ -1,0 +1,25 @@
+.centi-reply-turns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.centi-reply h3 { color: var(--accent); font-size: .95rem; }
+.centi-reply ol { display: grid; gap: .5rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.centi-reply li {
+  display: grid;
+  grid-template-columns: 3.3rem minmax(0, 1fr) 3.3rem;
+  align-items: center;
+  gap: .4rem;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .25rem;
+  font-size: .85rem;
+  line-height: 1.4;
+}
+.centi-reply code { color: var(--accent); font: .75rem/1.4 ui-monospace, monospace; }
+.centi-reply li > code:last-child { text-align: right; }
+.centi-reply-picture { display: grid; justify-items: start; gap: .25rem; }
+.centi-reply-tiles { display: inline-flex; border: 1px solid #789381; }
+.centi-reply-tiles i { width: 1.55rem; height: 1.55rem; background: white; }
+.centi-reply-tiles i:first-child { background: #f00; }
+.centi-reply-tiles[data-source="true"] i:first-child { background: #00f; }
+.centi-reply-end { display: inline-block; margin: .5rem 0 0 .5rem; }
+@media (max-width: 38rem) {
+  .centi-reply-turns { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+}

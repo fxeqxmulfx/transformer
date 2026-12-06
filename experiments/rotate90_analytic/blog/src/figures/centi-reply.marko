@@ -1,0 +1,41 @@
+import "./centi-reply.css"
+
+export interface Input { mixed: boolean }
+
+<define/TextSegment|{ text }: { text: string }|>
+  <li><code>TXT</code><span>“${text}”</span><code>/TXT</code></li>
+</define>
+
+<define/PictureSegment|{ source }: { source: boolean }|>
+  <li>
+    <code>${source ? "SRC" : "IMAGE"}</code>
+    <span class="centi-reply-picture">
+      <span class="centi-reply-tiles" data-source=String(source) aria-hidden="true"><i/><i/></span>
+      <span>${source ? "Blue" : "Red"} · White</span>
+    </span>
+    <code>${source ? "/SRC" : "/IMAGE"}</code>
+  </li>
+</define>
+
+<figure class="analysis-figure centi-reply" id=(input.mixed ? "mixed-input-output" : "image-answer")>
+  <figcaption>${input.mixed ? "Hypothetical exchange with three segments in each direction" : "Hypothetical edit of two 8 × 8 tiles"}</figcaption>
+  <div class="centi-reply-turns">
+    <div>
+      <h3>Input</h3>
+      <ol aria-label="Input segments in order">
+        <if=input.mixed><TextSegment text="Here are two tiles."/></if>
+        <PictureSegment source=true/>
+        <TextSegment text=(input.mixed ? "Turn the left tile red. Show the edit, then name both colors." : "Turn the blue tile red.")/>
+      </ol>
+    </div>
+    <div>
+      <h3>Output</h3>
+      <ol aria-label="Output segments in order">
+        <if=input.mixed><TextSegment text="Here is the edit."/></if>
+        <PictureSegment source=false/>
+        <if=input.mixed><TextSegment text="Red on the left, white on the right."/></if>
+      </ol>
+      <if=input.mixed><code class="centi-reply-end">END_ANSWER</code></if>
+    </div>
+  </div>
+</figure>

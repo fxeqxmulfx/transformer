@@ -27,7 +27,7 @@ export interface Article {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly string[];
-    readonly centiFigure?: "architecture" | "digit-trace" | "learning-curve";
+    readonly centiFigure?: "architecture" | "digit-trace" | "image-reply" | "mixed-reply" | "learning-curve";
     readonly pseudocode?: string;
     readonly closingParagraphs?: readonly string[];
     readonly residualComparison?: ResidualComparisonKind;

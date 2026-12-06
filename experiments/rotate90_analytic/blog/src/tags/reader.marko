@@ -5,6 +5,7 @@ import AttentionEffects from "../figures/attention-norm-effects.marko" with { lo
 import CentiArchitecture from "../figures/centi-architecture.marko"
 import CentiDigit from "../figures/centi-digit.marko" with { load: "render" }
 import CentiLearningCurve from "../figures/centi-learning-curve.marko"
+import CentiReply from "../figures/centi-reply.marko"
 import MilliGraph from "../figures/capri-milli-graph.marko" with { load: "render" }
 import DivisionProof from "../figures/division-proof.marko" with { load: "render" }
 import DivisionTable from "../figures/division-table.marko" with { load: "render" }
@@ -31,6 +32,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
       <if=section.centiFigure === "architecture"><CentiArchitecture/></if>
       <if=section.centiFigure === "digit-trace"><CentiDigit/></if>
+      <if=(section.centiFigure === "image-reply" || section.centiFigure === "mixed-reply")><CentiReply mixed=(section.centiFigure === "mixed-reply")/></if>
       <if=section.centiFigure === "learning-curve"><CentiLearningCurve/></if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>

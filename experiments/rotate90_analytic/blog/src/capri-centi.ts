@@ -20,7 +20,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T09:35:00Z",
+  updatedAt: "2026-12-06T09:51:00Z",
   minutes: 18,
   sections: [
     {
@@ -28,7 +28,10 @@ export const capriCenti: Article = {
       paragraphs: [
         "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
-      sources: [{ label: "Follow one digit through the model", href: "#digit-recognition" }],
+      sources: [
+        { label: "Follow one digit through the model", href: "#digit-recognition" },
+        { label: "Explore hypothetical image and mixed replies", href: "#image-answer" },
+      ],
     },
     {
       title: "How does a patch of ink reach the answer?",
@@ -46,6 +49,34 @@ export const capriCenti: Article = {
         "Would the bend in this pen stroke tell you the digit on its own? Follow one tile from a NIST test image, then watch what changes when the same four blocks see the full page. The values come from the width-64 model after 30 epochs.",
       ],
       centiFigure: "digit-trace",
+      closingParagraphs: [
+        "Where do the 260 rows come from? SRC marks the start of the image. Next come 256 summaries, one vector of 64 numbers for each 8 × 8 tile, from left to right and top to bottom. /SRC marks the end of the image. TXT opens a text answer. For this task the caller asks for one digit. At NEXT, the last row, the model can see tiles from both the top bar and the descending stroke. It scores the ten possible characters and gives 7 the highest score.",
+      ],
+    },
+    {
+      title: "What if the answer were a picture?",
+      paragraphs: [
+        "Imagine a 16 × 8 picture made of two square tiles, blue on the left and white on the right. Ask for the blue tile to become red. The colors below illustrate the requested edit. They are a hypothetical example of the RGB decoder, separate from the recorded digit prediction above.",
+      ],
+      centiFigure: "image-reply",
+      closingParagraphs: [
+        "Read the input in order. SRC and /SRC enclose two source summaries. TXT and /TXT enclose the instruction, one row per character. If the caller requires an image, it supplies IMAGE to start the reply. If the format is open, the model scores TXT and IMAGE at this point. Follow the case where it chooses IMAGE.",
+        "At the left tile’s position, NEXT gathers the source and instruction into one planning vector. The local decoder adds DRAW to that vector and reads START to predict the first red-channel value. Suppose it chooses 255. With that byte in view it chooses the green value 0, then the blue value 0. Those three choices make one red pixel. Each choice has 256 possible byte values.",
+        "An 8 × 8 tile takes 192 such choices. Once the left tile is complete, its pixels go into the output and its encoded summary returns to the regional sequence. The right tile’s NEXT can now read what the model actually drew on the left. After both tiles, the caller knows all 384 bytes are present and appends /IMAGE. A fixed-image reply is complete. In the mixed protocol the model can now finish with END_ANSWER or open another segment.",
+      ],
+      sources: [{ label: "Source image and instruction layout", href: format }, { label: "Image generation and segment boundaries", href: replyGeneration }],
+    },
+    {
+      title: "What if both sides went text → image → text?",
+      paragraphs: [
+        "Suppose someone introduces a picture, shows it, then asks a question about it. The order matters. In this example “the left tile” refers back to the picture between the two pieces of text. The current input format accepts one source image followed by one instruction. Accepting text on both sides of that image would extend the input format. The mixed-reply protocol already describes the output sequence illustrated here.",
+      ],
+      centiFigure: "mixed-reply",
+      closingParagraphs: [
+        "On the proposed input side, the caller would supply all three segments in order. Each text character would occupy one row. The picture would contribute two tile summaries between SRC and /SRC. After the final /TXT, the first answer query could attend to the introduction, the picture and the request together.",
+        "On the output side, the model chooses TXT and emits the introduction one character at a time. It chooses /TXT to end the text, then IMAGE to open the picture. The two tiles are drawn as above. After the caller appends /IMAGE, the model chooses TXT again. Its final caption can read the summaries of the tiles it just drew as well as the original request. One more /TXT closes the caption, and END_ANSWER ends the reply.",
+      ],
+      sources: [{ label: "Current input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
     },
     {
       title: "The task · Which digit did the writer mean?",
