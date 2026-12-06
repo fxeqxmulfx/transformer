@@ -146,6 +146,50 @@ What the finished runs show:
 5. **Small widths learn slowly and want a higher rate.** After three epochs, width 16 and three layers reached 97.67% validation at 0.01 against 95.61% at 0.003. At 0.01, width 8 with four layers fell back to chance (loss 2.30 near update 1,000) before recovering to 60.48%.
 6. **Power stays well under the cap.** Over five hours with three to seven trainings sharing the GPU, the board drew a median of 215 W while busy, 219 W at the 99th percentile and at most 224 W. Its limit is 300 W. The kernels are bound by latency, not by power.
 
+## Drawing the sum of two handwritten digits modulo a supplied number
+
+Keep the same three pictures on the table: a handwritten 7, a drawn plus sign and a handwritten 8. What should change in the output when the instruction changes from `mod 10` to `mod 7`? The first target is a picture of 5. The second is a picture of 1. This task starts the shared Capri-Centi RGB model from random weights and trains it to draw the answer.
+
+Each input consists of two SD19 scans and a separately generated 128 × 128 plus sign between them. The generator samples the length, thickness and slope of each of its two strokes independently. It fits the ink of each panel into a square, keeps its aspect ratio and joins the three squares from left to right. Each group of 100 triplets covers all 100 ordered digit pairs once. Every modulus gets the **same pixels** for a given triplet. The train and test pools use the HSF partitions listed above, with an independent sampling seed for each split.
+
+The network reads the triptych as one RGB source and the modulus as text. Each source tile becomes one regional summary. At each output tile position the regional stack takes the instruction, the source summaries and the preceding output summaries and produces a drawing vector. The local decoder predicts the RGB bytes of that tile. Training supplies the true earlier bytes and tiles. During generation the next prediction sees the model's own drawing. Only the dataset builder reads the class labels, calculates the remainder and renders its one- or two-digit bitmap as supervision. An operator is always present, so this task alone cannot establish that the model recognizes addition among different operations.
+
+Run the following after fetching SD19 and building `centi-recognize` as above. The Rust tool writes both native CEN1 splits, their provenance manifests and a held-out example with a target PNG for each modulus. The pilot used 12 × 12 pixels per panel and a 36 × 12 RGB reply. The panel side and comma-separated list of positive moduli are configurable.
+
+```bash
+cargo build --locked --release --manifest-path digit_sum/Cargo.toml
+prep=digit_sum/target/release/centi-sum-data
+run=runs/sd19-modsum-pilot
+mkdir -p "$run"
+# Arguments after the destination: train triplets, test triplets, panel side, seed, moduli.
+"$prep" prepare data/nist-sd19 "$run/data" 600 100 12 17 2,7,10,97
+model=(--data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
+       --depth 3 --ffn 64 --passes 1 --tile 4 --budget 600 --batch 4)
+build/centi-recognize train "${model[@]}" --steps 600 --lr 0.001
+build/centi-recognize eval "${model[@]}"
+build/centi-recognize eval-generated "${model[@]}" --limit 32
+```
+
+| After 600 updates from scratch | Held-out examples | Result |
+| --- | ---: | --- |
+| Predict each byte given the true preceding bytes and tiles | 400 | Mean cross-entropy 0.033303 nats per RGB channel |
+| Draw complete images from the source and instruction | First 32 of the same shuffled split | 0 exact images. Predicted ink covered 256 pixels across the batch, against 1,020 in the targets. Ink intersection over union was 0.1815. |
+
+The ink score counts pixels with grayscale intensity below 128 and pools the intersection and union over all sampled images. On the article's 7 + 8 pair, both `mod 10` and `mod 7` produced the same eight black pixels. The low byte loss with true prefixes did not translate into correct drawings in this pilot.
+
+To try the handwriting in the article, generate a fresh sign and compose the three PNGs. The same source can be passed to the trained checkpoint twice. Only the instruction changes.
+
+```bash
+scans=data/nist-sd19/by_class
+"$prep" plus "$run/plus-17.png" 17
+"$prep" compose "$scans/37/hsf_4/hsf_4_00000.png" "$run/plus-17.png" \
+                "$scans/38/hsf_4/hsf_4_00000.png" "$run/seven-plus-eight.png" 12
+for m in 10 7; do
+  build/centi-recognize generate "${model[@]}" --source "$run/seven-plus-eight.png" \
+    --instruction "mod $m" --output "$run/predicted-mod-$m.png"
+done
+```
+
 ## Historical MaskEdit inputs
 
 Can Capri-Centi produce a requested local change and preserve the rest of an RGB image? A first run can use 96 training pairs and 96 held-out pairs from the natural-scene split of MaskEdit-10k. The two Parquet files together occupy 959,942,625 bytes. This is a pipeline and overfitting pilot. Generalization across natural scenes can be evaluated on the full scene split.

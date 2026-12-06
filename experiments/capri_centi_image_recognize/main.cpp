@@ -646,7 +646,7 @@ static int run_digits(const std::string &mode, const Options &o) {
 int main(int argc, char **argv) try {
     require(argc >= 2,
             "Usage: centi-recognize "
-            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|generate|check [options] | "
+            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check [options] | "
             "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
     std::string mode = argv[1];
     if (mode == "bench-attention") {
@@ -675,7 +675,8 @@ int main(int argc, char **argv) try {
                      "gradients and Unicode checks\n";
         return 0;
     }
-    require(mode == "train" || mode == "eval" || mode == "generate", "Unknown operation");
+    require(mode == "train" || mode == "eval" || mode == "eval-generated" || mode == "generate",
+            "Unknown operation");
     require(o.source.empty() == !o.instruction.has_value(),
             "Supply --source and --instruction together");
     require(o.source.empty() || mode == "generate", "Custom inputs require generate");
@@ -734,6 +735,8 @@ int main(int argc, char **argv) try {
         require(test.width == g.w && test.height == g.h, "Split geometry mismatch");
         int used = 0, unknown = 0;
         double total = 0;
+        int exact = 0;
+        int64_t intersection = 0, inkUnion = 0, predictedInk = 0, targetInk = 0;
         for (auto &sample : test.rows) {
             auto text = alphabet.encode(sample.text);
             if (!text) {
@@ -744,16 +747,38 @@ int main(int argc, char **argv) try {
                 write_png(o.output, model.generate(picture(sample.source, g), *text, g));
                 return 0;
             }
-            double value = loss(model, g, sample, *text).item<double>();
-            require(std::isfinite(value), "Nonfinite evaluation loss");
-            total += value;
+            if (mode == "eval-generated") {
+                auto output = model.generate(picture(sample.source, g), *text, g).cpu().contiguous();
+                const auto *bytes = output.data_ptr<uint8_t>();
+                exact += std::equal(sample.target.begin(), sample.target.end(), bytes);
+                for (size_t i = 0; i < sample.target.size(); i += 3) {
+                    auto ink = [](const uint8_t *rgb) {
+                        return 299 * rgb[0] + 587 * rgb[1] + 114 * rgb[2] < 128000;
+                    };
+                    const bool a = ink(bytes + i), b = ink(sample.target.data() + i);
+                    predictedInk += a;
+                    targetInk += b;
+                    intersection += a && b;
+                    inkUnion += a || b;
+                }
+            } else {
+                double value = loss(model, g, sample, *text).item<double>();
+                require(std::isfinite(value), "Nonfinite evaluation loss");
+                total += value;
+            }
             ++used;
             if (o.limit && used >= o.limit)
                 break;
         }
         require(used > 0, "No encodable evaluation examples");
-        std::cout << "examples=" << used << " unseen=" << unknown << " mean_loss=" << total / used
-                  << "\n";
+        std::cout << "examples=" << used << " unseen=" << unknown;
+        if (mode == "eval-generated")
+            std::cout << " exact_images=" << exact << " predicted_ink=" << predictedInk
+                      << " target_ink=" << targetInk
+                      << " ink_iou=" << (inkUnion ? double(intersection) / inkUnion : 1.);
+        else
+            std::cout << " mean_loss=" << total / used;
+        std::cout << "\n";
     }
     return 0;
 } catch (const std::exception &e) {
