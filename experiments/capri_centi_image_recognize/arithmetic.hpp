@@ -60,7 +60,7 @@ struct ArithmeticTask {
                                .sum(1);
         Tensor image, cells;
         if (out.pixels.defined()) {
-            image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
+            image = model.byte_losses(out.pixels, bytes).sum(1);
             auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
             cells = !out.cellTypes.defined()
                         ? torch::zeros_like(text)
@@ -728,10 +728,20 @@ static void check_prefix_division(bool textFirst, bool operands) {
     ArithmeticTask task{model, g};
     auto opt = g.indices.options();
     auto src = torch::arange(9, opt).reshape({1, 1, 3, 3});
-    auto dst = 8 - src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
+    auto dst = 244 - 27 * src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
     auto gold = model.reply_logits(src, dst, answers, g);
     auto bytes = batch_tiles(dst, g).masked_select(g.targets);
-    auto scores = gold.pixels.reshape({-1, 256}).index({g.targets.flatten()});
+    std::vector<Tensor> phaseScores, phaseTargets;
+    auto tiles = batch_tiles(dst, g);
+    for (int tile = 0; tile < g.count; ++tile) {
+        auto scores = gold.pixels[0][tile].index_select(0, g.newSlots[tile]);
+        auto values = tiles[0][tile].index_select(0, g.newSlots[tile]);
+        phaseScores.push_back(scores.select(1, 0));
+        phaseScores.push_back(scores.select(1, 1));
+        phaseTargets.push_back(values.bitwise_right_shift(4));
+        phaseTargets.push_back(values.bitwise_and(15));
+    }
+    auto scores = torch::cat(phaseScores), targets = torch::cat(phaseTargets);
     auto controls = torch::cat({gold.headTypes, gold.tailTypes}, 1).squeeze(0);
     auto kinds = torch::cat({task.headControls, task.tailControls}).cpu();
     int64_t control = 0, byte = 0, number = 0;
@@ -742,9 +752,9 @@ static void check_prefix_division(bool textFirst, bool operands) {
             expected = controls[control];
             id = kinds[control++].to(logits.device());
             break;
-        case 256:
+        case 16:
             expected = scores[byte];
-            id = bytes[byte++];
+            id = targets[byte++];
             break;
         default:
             expected = gold.numbers[0][number];
@@ -758,7 +768,7 @@ static void check_prefix_division(bool textFirst, bool operands) {
     auto sampled = model.sample_replies(src, g, replay, 4096);
     auto decoded = decode_reply(sampled[0].cpu(), textFirst);
     require(decoded.closed && decoded.ordered && decoded.numbers.back() == 55 &&
-                reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == bytes.numel(),
+                reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == 2 * bytes.numel(),
             "Typed prefix replay failed");
     task.reply_losses(gold, dst, answers).sum().backward();
     for (auto p : model.parameters())
@@ -783,12 +793,12 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     ar.read("alphabet", chars);
     require(config.dim() == 1 && config.size(0) >= layout.numel(), "Invalid checkpoint configuration");
     config = config.cpu();
-    const bool oldRotary = upgrade_rotary_tag(config);
+    check_byte_protocol(config);
     require(config.narrow(0, 0, layout.numel()).equal(layout) &&
                 chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint image-caption protocol, geometry or alphabet mismatch");
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
-    load_model(ar, model, oldRotary);
+    load_model(ar, model);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");

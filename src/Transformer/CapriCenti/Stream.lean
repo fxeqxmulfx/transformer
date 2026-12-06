@@ -1,14 +1,14 @@
 module
 
-public import Transformer.CapriCenti.Blocks
+public import Transformer.CapriCenti.Planes
 public import Transformer.Landscape.Neural.Loss
 
 /-!
 # Capri-Centi's typed stream and contextual tiles
 
 Source: `experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
-A global prefix is nonempty. A tile forks the whole prefix, scores each real
-byte from its predecessor, then contributes exactly one normalized hidden row.
+A global prefix is nonempty. A tile forks the whole prefix, scores all high digits and then all low digits
+from their causal predecessors, then contributes exactly one normalized hidden row.
 The closing delimiter is a separate global event. Each global row uses its stream index on both rotary axes. Local bytes add their pixel offsets (y,x) to (N,N),
 where N is the global prefix length at tile entry. List order determines causal visibility.
 -/
@@ -68,7 +68,7 @@ structure Tables (s : Shape) (chars controls : ℕ) where
 noncomputable def logits {n : ℕ} (h : Row s ℝ) (table : Fin n → Row s ℝ) (i : Fin n) : ℝ :=
   dot realOps h (rmsNorm rowEps (table i))
 
-abbrev Cell := AxialPoint 2 × Fin 256
+abbrev Cell := Planes.Cell
 
 /-- Process a supplied payload or control at the predecessor and append its normalized row. -/
 noncomputable def tokenStep {n : ℕ} (loops : ℕ+) (w : Weights s)
@@ -79,61 +79,28 @@ noncomputable def globalTokenStep {n : ℕ} (loops : ℕ+) (w : Weights s) (tabl
     (g : Context s) (id : Fin n) : Context s × ℝ :=
   tokenStep loops w table g (globalPoint (g.past.length + 1)) id
 
-section Tile
+/-- Two passes through a tile. Both phases use the same spatial origin and separate tied rows. -/
+noncomputable def tileStep (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
+    (origin : ℕ) (phase : Planes.Phase) (localCtx : Context s) (c : Planes.Digit) : Context s × ℝ :=
+  tokenStep loops w (fun d => bytes (Planes.rowId phase d)) localCtx (tilePoint origin c.1) c.2
 
-variable (step : Context s → Cell → Context s × ℝ)
-
-/-- Teacher-forced scores in physical order. Padding is absent from the stream. -/
-def readCells : Context s → List Cell → Context s × List ℝ
-  | g, [] => (g, [])
-  | g, c :: cs =>
-    let (next, loss) := step g c
-    let (last, losses) := readCells next cs
-    (last, loss :: losses)
-
-/-- Sample from the same causal state, retaining the actual tokens and their losses. -/
-def generateCells (choose : Context s → AxialPoint 2 → Fin 256) :
-    Context s → List (AxialPoint 2) → List Cell × Context s × List ℝ
-  | g, [] => ([], g, [])
-  | g, p :: ps =>
-    let cell := (p, choose g p)
-    let (next, loss) := step g cell
-    let (cells, last, losses) := generateCells choose next ps
-    (cell :: cells, last, loss :: losses)
-
-/-- One typed stream, tile replay. Teacher forcing on the emitted bytes reproduces every
-byte loss and the local state used to form the persistent tile embedding. -/
-theorem generated_replay (choose : Context s → AxialPoint 2 → Fin 256) (g : Context s)
-    (points : List (AxialPoint 2)) :
-    readCells step g (generateCells step choose g points).1 =
-      (generateCells step choose g points).2 := by
-  induction points generalizing g with
-  | nil => rfl
-  | cons p ps ih =>
-    simp only [generateCells, readCells]
-    rw [ih]
-
-end Tile
-
-/-- Fix the rotary origin once when the tile opens. The local context grows at every byte. -/
-noncomputable def tileByteStep (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (origin : ℕ) (localCtx : Context s) (cell : Cell) : Context s × ℝ :=
-  tokenStep loops w bytes localCtx (tilePoint origin cell.1) cell.2
-
-/-- One typed stream, overlapping tiles. Append all known border bytes at the original
-tile origin before predicting the interior. These rows carry no local loss. -/
+/-- Append both supplied border planes before the first prediction. The border contributes no loss. -/
 noncomputable def conditionBorder (bytes : Fin 256 → Row s ℝ) (g : Context s) (known : List Cell) :=
-  known.foldl (fun ctx c => push ctx (tilePoint (g.past.length + 1) c.1, rmsNorm rowEps (bytes c.2))) g
+  let append := fun (ctx : Context s) (p : Planes.Phase) =>
+    (Planes.plane p known).foldl (fun acc c =>
+      push acc (tilePoint (g.past.length + 1) c.1, rmsNorm rowEps (bytes (Planes.rowId p c.2)))) ctx
+  append (append g .coarse) .fine
 
-/-- At the same anchored positions, replaying the emitted bytes reproduces the full
-local context (including its final byte) and every byte's cross-entropy. -/
+/-- Two passes through a tile. Replaying the assembled bytes with the same fixed border
+reproduces the final local context and all sixteen-way losses. -/
 theorem anchored_replay (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (choose : Context s → AxialPoint 2 → Fin 256) (g : Context s) (known : List Cell) (offsets : List (AxialPoint 2)) :
-    let step := tileByteStep loops w bytes (g.past.length + 1)
-    let localCtx := conditionBorder bytes g known
-    let emitted := generateCells step choose localCtx offsets
-    readCells step localCtx emitted.1 = emitted.2 :=
-  generated_replay _ choose _ offsets
+    (choose : Planes.Phase → Context s → AxialPoint 2 → Fin 16) (g : Context s)
+    (known : List Cell) (offsets : List (AxialPoint 2)) :
+    let step := tileStep loops w bytes (g.past.length + 1)
+    let start := conditionBorder bytes g known
+    let emitted := Planes.draw step choose start offsets
+    Planes.read step start emitted.1 = emitted.2 :=
+  Planes.generated_replay _ choose _ offsets
 
 /-- A tile is nonempty. The final byte has already been scored when its row is read back. -/
 structure Tile where
@@ -161,8 +128,8 @@ noncomputable def advance (loops : ℕ+) (w : Weights s) (v : Tables s chars con
     let (next, loss) := globalTokenStep loops w v.control g id
     (next, [loss])
   | .tile t =>
-    let step := tileByteStep loops w v.bytes (g.past.length + 1)
-    let (last, losses) := readCells step (conditionBorder v.bytes g t.known) (t.first :: t.rest)
+    let step := tileStep loops w v.bytes (g.past.length + 1)
+    let (last, losses) := Planes.read step (conditionBorder v.bytes g t.known) (t.first :: t.rest)
     (pushGlobal g (rmsNorm rowEps (hidden loops w last)), losses)
 
 /-- Typed stream, global indexing. Text, controls, payloads and completed tiles

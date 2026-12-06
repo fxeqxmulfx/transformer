@@ -278,9 +278,8 @@ static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
 static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor text) {
     auto y = picture(ex.target, g);
     Tensor auxiliary;
-    auto scores = m.pixel_logits(picture(ex.source, g), y, text, g, nullptr, &auxiliary).reshape({-1, 256});
-    auto output = torch::nn::functional::cross_entropy(
-        scores, g.tiles(y).masked_fill(~g.targets, Pad).flatten(), torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
+    auto scores = m.pixel_logits(picture(ex.source, g), y, text, g, nullptr, &auxiliary);
+    auto output = m.byte_losses(scores, g.tiles(y).masked_fill(~g.targets, Pad)).sum() / y.numel();
     return auxiliary.defined() ? output + auxiliary.mean() : output;
 }
 struct AdamWProfile {
@@ -388,10 +387,10 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    // Family 900 pairs the base frequencies of the anchored 2D stream.
+    // Families 1700 and 2100 use tile-wide high and low nibble passes.
     // Adding 200 identifies multi-turn rings independently of the stream family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    std::vector<int64_t> fields{task + (customGrid ? 1300 : c.prefixTiles ? 900 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    std::vector<int64_t> fields{task + (customGrid ? 2100 : c.prefixTiles ? 1700 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -441,24 +440,15 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
         throw;
     }
 }
-// Upgrade the in-memory identity before the usual full configuration check.
-static bool upgrade_rotary_tag(Tensor config) {
-    const auto tag = config[0].item<int64_t>();
-    if (tag / 100 != 5 && tag / 100 != 7)
-        return false;
-    config[0].fill_(tag + 400);
-    return true;
+static void check_byte_protocol(Tensor config) {
+    const auto family = config[0].item<int64_t>() / 100;
+    require(!(family >= 5 && family <= 15 && family % 2 == 1),
+            "Single-pass byte checkpoint: use revision b7633e028 or train a two-phase checkpoint");
 }
-static void load_model(InputArchive &archive, EditModel &model, bool oldRotary) {
+static void load_model(InputArchive &archive, EditModel &model) {
     InputArchive weights;
     archive.read("model", weights);
     model.load(weights);
-    if (oldRotary) {
-        // Preserve the old effective frequencies. The delta group has zero weight decay,
-        // and a constant translation in log space preserves its gradients and Adam moments.
-        torch::NoGradGuard guard;
-        model.delta.slice(0, 1, model.delta.numel(), 2).sub_(std::log(10000.) / model.delta.numel());
-    }
 }
 static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor identity,
                  const std::vector<int64_t> &vocabulary) {
@@ -474,7 +464,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     require(tag / 100 != 1 && tag / 100 != 3, "This checkpoint uses four-axis contextual tiles (revision aa377fce5)");
     require(cfg[5].item<int64_t>() == 1 || tag >= 200,
             "This checkpoint uses the historical additive replay");
-    const bool oldRotary = upgrade_rotary_tag(cfg);
+    check_byte_protocol(cfg);
     require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
@@ -493,7 +483,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
         require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
                 "Invalid checkpoint peak LR");
     }
-    load_model(ar, model, oldRotary);
+    load_model(ar, model);
     adam.k = k.item<int64_t>();
     Tensor epochSize;
     if (ar.try_read("epoch_size", epochSize))
@@ -821,7 +811,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, two-phase causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

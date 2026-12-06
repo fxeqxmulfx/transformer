@@ -61,7 +61,7 @@ noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (loops : 
 noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
   crossEntropy (fun d => logits w im d loops cfg) label
 
-/-- Native digit objective: mean source byte CE plus one closure CE and one digit CE. -/
+/-- Native digit objective: mean summed high and low CE per source byte plus one closure CE and one digit CE. -/
 noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let (g, bytes) := readImage w im loops cfg
   let close := Stream.globalTokenStep loops w (tables w).control g 3

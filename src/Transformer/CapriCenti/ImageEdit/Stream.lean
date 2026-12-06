@@ -8,7 +8,7 @@ public import Transformer.CapriCenti.Raster
 
 Source: the native experiment, “One typed stream”. Source and output use the
 same fixed height and width throughout a model run. The same tile schedule,
-byte head and image delimiters apply every time an image opens. The supplied instruction conditions the output.
+coarse and fine readouts and image delimiters apply every time an image opens. The supplied instruction conditions the output.
 -/
 
 @[expose] public section
@@ -31,22 +31,22 @@ def streamTiles (g : Geometry) (im : Image g) (cfg : Raster.Settings := {}) : Li
   (rasterPlan g cfg).map (Raster.teacherTile fun p => im p.1 p.2.1 p.2.2)
 
 /-- Fixed-size stream, "One typed stream" in the native README. The number of
-real byte targets in every tile is determined by the configured raster. -/
+fresh channel bytes in every tile is determined by the configured raster. -/
 theorem streamTiles_byteCounts (g : Geometry) (im : Image g) (cfg : Raster.Settings) :
     (streamTiles g im cfg).map (fun t => (t.first :: t.rest).length) =
       (rasterPlan g cfg).map (fun t => 1 + t.rest.length) := by
   simp [streamTiles, Raster.teacherTile, List.map_map, Function.comp_def, Nat.add_comm]
 
-/-- A three-pixel RGB row in two-pixel tiles has six then three training targets. -/
+/-- A three-pixel RGB row in two-pixel tiles has six then three fresh channel bytes. -/
 example : ((streamTiles ⟨1, 3, 2, 2⟩ (fun _ _ _ => 0)).map
     (fun t => (t.first :: t.rest).length)) = [6, 3] := by decide
 
-/-- Two adjacent RGB pixels have six causal rows and two rotary positions. -/
+/-- Two adjacent RGB pixels have six channel addresses at two spatial positions per phase. -/
 example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
     (tile.first :: tile.rest).map Prod.fst) =
     [#v[0, 0], #v[0, 0], #v[0, 0], #v[0, 1], #v[0, 1], #v[0, 1]] := rfl
 
-/-- The native fixed-output objective uses one mean byte CE and one global
+/-- The native fixed-output objective uses the mean of the summed high and low losses per byte and one global
 closure CE per image. The instruction and output opener are supplied. -/
 noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let tables := streamTables a w

@@ -1,5 +1,6 @@
 import type { Article } from "./articles.ts";
 import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
+import planes from "../../../../src/Transformer/CapriCenti/Planes.lean?url&no-inline";
 import kvCache from "../../../../src/Transformer/CapriCenti/KVCache.lean?url&no-inline";
 import raster from "../../../../src/Transformer/CapriCenti/Raster.lean?url&no-inline";
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
@@ -28,13 +29,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T22:24:57Z",
+  updatedAt: "2026-12-06T22:38:40Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Global rows use their sequence index. Within each tile, both pixel coordinates start at the next global index. Each tile reads the global prefix and copies the shared edge from its neighbours before predicting its new pixels. During generation, keys and values are cached at two levels. The final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "Each tile copies its shared border from the canvas, predicts the high four bits of every new channel, then predicts the low four bits with the whole coarse tile in view. Both passes share one local KV cache. Only the final fine state contributes a normalized row to the global prefix. The earlier isolated-tile classifier reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition with 148,952 parameters. The two-pass decoder has been checked for causal replay. Its effect on image quality has yet to be measured.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -45,20 +46,21 @@ export const capriCenti: Article = {
     {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
-        "Take a two-byte tile after a question. The last question or image-marker row predicts the first byte. With that byte in view, the model predicts the second. The row at the second byte has now seen both. Normalize it and keep it beside the question. What does the next tile see? The whole question and that new row.",
+        "Suppose two neighboring grayscale pixels have intensities 167 and 50, written A7 and 32 in hexadecimal. Cover the last digit of each. What can you still see? The first pixel lies between 160 and 175, the second between 48 and 63. Their contrast is already visible. The decoder chooses A and 3 first, giving the whole tile sixteen possible levels per channel. Only then does it choose 7 and 2. Shifting the first digit left by four bits and inserting the second gives back each exact intensity.",
+        "Which pixels can help refine the first one? Its low digit can use the high digit of the second pixel, even though that pixel comes later in raster order. It also sees the question and the fixed edge. Each choice has sixteen candidates. Once the last low digit enters, the next tile inherits one normalized row.",
         "Suppose the prefix has 100 rows. Every band of row 99 uses position 99. The first pixel of the tile uses (100, 100), one step farther on both axes. What does its right neighbor see? Its position is (100, 101). Even frequency bands still read 100, and odd bands read 101. Red, green and blue share that position and occupy successive causal rows. The completed tile takes global index 100. If another tile follows, it starts at (101, 101).",
         "How far does one pixel turn a head with eight channels? At initialization a step to the right turns the two x bands by 1 and 0.01 radians. A step down turns the two y bands by exactly those angles. Each band has its own learned multiplier, so the two axes can acquire different frequencies during training.",
-        "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. In a drawing, the model samples each new byte once and the image-closing control is scored after the last tile. The listing also preserves the exact earlier model used for the measured HSF 4 trace.",
+        "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. Two passes double the number of local predictions per new byte. The number of global positions stays at 364.",
       ],
       centiFigure: "architecture",
       pseudocode,
-      sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream and tile replay in Lean", href: stream }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+      sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream in Lean", href: stream }, { label: "Two-pass byte reconstruction and replay", href: planes }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
       title: "What does the next tile know about the seam?",
       paragraphs: [
         "Draw a diagonal across a 15 × 15 image with two windows in each direction. Look at the lower-right 8 × 8 window. Its top row and left column already exist on the canvas. How many pixels can it still choose? The two edges share their corner, so 15 pixels are fixed and the other 49 form a 7 × 7 square.",
-        "The decoder reads all 15 fixed pixels first, in raster order, then draws the 49 new ones. For RGB that means 45 given bytes followed by 147 predictions. During training the same 45 boundary bytes come from the provided image. During generation they come from the picture drawn so far. Each physical byte contributes one loss, in the first tile that owns it.",
+        "For RGB the 15 fixed pixels supply 45 channel values. Both halves of every value enter before sampling starts. During training those values come from the reference image. During generation they come from the canvas. The 49 new pixels require 147 high-digit predictions followed by 147 low-digit predictions. The two losses for each byte are charged in the first window that owns it.",
         "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The lower-right window now has an 8 × 8 square of new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
       ],
       sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
@@ -67,7 +69,7 @@ export const capriCenti: Article = {
       title: "Which keys survive when the tile closes?",
       paragraphs: [
         "Suppose the global sequence has 100 rows. To draw another byte, a query still needs all the visible keys. But those first 100 rows cannot change in causal attention. At each block visit we can keep their rotated keys and their values and project only the rows we append. This is the key–value cache.",
-        "Open a tile with 15 known RGB pixels. Its local cursor starts after the 100 global rows. Append the 45 border bytes, then use the last hidden row to predict the first new byte. Its input joins the local cache at causal index 145. Each following prediction can read the global prefix, the fixed border and every byte drawn so far.",
+        "Open a tile with 15 known RGB pixels after 100 global rows. The 45 fixed high digits and 45 fixed low digits fill rows 100 through 189. Row 189 predicts the first fresh high digit. The same local cursor then holds every fresh high digit when the model predicts the first low one.",
         "Which row should the next tile inherit? Normalize the final local hidden row and run that single summary through the stack at global index 100. The global cursor now reads 101. Local K/V slots are free for the next tile. If block 1 runs twice, the two visits cache different residuals, so each visit keeps its own keys and values.",
       ],
       sources: [{ label: "Incremental attention and the two cache cursors in Lean", href: kvCache }],
@@ -90,8 +92,8 @@ export const capriCenti: Article = {
       centiFigure: "image-reply",
       closingParagraphs: [
         "Read the input in order. IMAGE opens the two-tile source. Its closing marker follows the second tile, then TEXT opens the instruction. After the instruction another IMAGE opens the drawing. The drawing uses the same 16 × 8 raster as the source. Both image openings therefore schedule two tiles.",
-        "Where does the first red channel come from? The last global position predicts it before any local byte exists. Suppose it emits 255. That byte gives the next position its input. Emitting 0 and 0 completes one red pixel. Every new byte can attend directly to the source, instruction and earlier bytes of this tile.",
-        "The left tile contains 192 bytes. Its final hidden row, normalized after byte 192 has entered, persists as one global row. The right tile reads that row before predicting its own first byte. At byte 384 the right tile also collapses to one row; now the model scores the closing delimiter.",
+        "In this example the two tiles are disjoint. To start the red tile, the image opener predicts 15 for the high four bits of its red channel. Green and blue each get 0. At this point that first pixel could still be anywhere from (240, 0, 0) to (255, 15, 15). The other 63 pixels receive their coarse colors before the decoder refines the first one to (255, 0, 0).",
+        "Each 8 × 8 RGB tile has 192 channel values. After 192 coarse choices and 192 refinements, the left tile contributes one row. The right tile can read that row from its first choice. Its last fine state supplies the global row that predicts the closing delimiter.",
       ],
       sources: [{ label: "RGB geometry and objective", href: rgbStream }, { label: "Teacher forcing and sampled tile replay", href: stream }],
     },
@@ -113,8 +115,8 @@ export const capriCenti: Article = {
       title: "What should a picture of 7 divided by 2 produce modulo 97?",
       paragraphs: [
         "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. The text answer is also 52, one token in a vocabulary of 97 numbers.",
-        "The same image operator reads the handwritten expression and draws the result. An image opening selects the byte alphabet for the declared raster. Its last physical byte gets a byte loss, then its normalized state goes into the global prefix. The next global decision scores IMAGE_END. There is one byte loss per real byte and one closing decision per image.",
-        "For a number in a text segment the global predecessor scores CONTENT and scores the value among 97 normalized number rows. For a 96 × 32 reply drawing there are 9,216 byte losses. An image and a one-number text answer have five reply control losses in total. The historical runs below used a control decision at every raster position as well.",
+        "The same image operator reads the handwritten expression and draws the result. Every fresh channel gets two 16-way decisions. Their negative log probabilities add to the cost of the byte. A uniform prediction costs 2 ln 16 = ln 256 nats. At the end of the last tile, its fine state supplies the summary from which the model predicts IMAGE_END.",
+        "For a number in a text segment the global predecessor scores CONTENT and scores the value among 97 normalized number rows. A 96 × 32 RGB reply drawing has 9,216 channel bytes and 18,432 nibble predictions. An image and a one-number text answer have five reply control losses in total. The historical runs below used a control decision at every raster position as well.",
       ],
       sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Control and value rows in Lean", href: divisionProtocol }, { label: "Sampling the reply in Lean", href: divisionGeneration }, { label: "Historical summed objective", href: divisionTraining }, { label: "Current typed division stream", href: divisionStream }],
     },
@@ -210,7 +212,7 @@ export const capriCenti: Article = {
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Within a tile, bands 2k and 2k+1 use y and x respectively and share base frequency 10,000^(−4k/HEAD_DIM). SSMax uses a learned scalar per stored layer and head."],
           ["Rank and geometry", "The core accepts positive ND extents. The typed RGB stream uses the ordinal for every global entry and (N + y, N + x) for bytes of a tile opened after N entries. An 8 × 8 RGB window contains 192 bytes including its fixed border. The historical editor used (frame, y, x, channel). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
-          ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
+          ["Vocabulary", "The typed stream uses rows 0–15 for high nibbles and 16–31 for low nibbles. The historical full-byte head used rows 0–255. Both profiles reserve 256–268 for markers and 269 onward for A text scalars, giving V = 269 + A stored rows."],
           ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],
         ],
       },
@@ -259,7 +261,7 @@ export const capriCenti: Article = {
       paragraphs: [
         "Suppose we store four blocks numbered 0 through 3 and ask for two turns. The first three evaluations are 0 → 1 → 2. What does the fourth evaluation receive? Block 1 reads the entire matrix that block 2 just produced. Block 2 acts on those rows again, then block 3 finishes the call. The six evaluations are 0 → 1 → 2 → 1 → 2 → 3.",
         "Each arrow carries one matrix X with T rows and FFN_DIM columns. Each row keeps its position. A repeated visit to block 1 uses block 1’s own weights, so both visits contribute to the gradient of the same parameters. The default is one turn. With B stored blocks and P turns, a row crosses one block at each end and B − 2 per turn, for 2 + P(B − 2) evaluations. The residual write scale in each block still uses B.",
-        "Now move to the next tile. The stack has finished. We normalize its last local row and append that one vector to the global prefix. The first byte of the next tile can attend to it. Inside a stack call every turn kept all T rows. At the tile boundary only the completed tile’s last row enters the global stream.",
+        "Now move to the next tile. The stack has finished. We normalize its last local row and append that one vector to the global prefix. The first coarse prediction of the next tile can attend to it. Inside a stack call every turn kept all T rows. At the tile boundary only the completed tile’s last row enters the global stream.",
       ],
       sources: [{ label: "Middle-block schedule and one-turn equivalence in Lean", href: stack }],
     },

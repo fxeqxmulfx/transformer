@@ -5,9 +5,9 @@
       <h3 id="centi-image-path">Reading two successive tiles</h3>
       <ol class="milli-flow" role="list">
         <li class="milli-node"><strong>Start from the global prefix</strong><small>Every earlier text token, delimiter and completed tile has one row.</small></li>
-        <li class="milli-node"><strong>Read the first window</strong><small>The opening prefix predicts the first byte. Each byte predicts the next.</small></li>
-        <li class="milli-node milli-state"><strong>Read the final pixel row</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives the one row kept at the next 1D global index.</small></li>
-        <li class="milli-node"><strong>Begin the next tile</strong><small>Fork the global KV cursor. Read fixed borders from the canvas, then cache each new byte locally.</small></li>
+        <li class="milli-node"><strong>Read the first window</strong><small>Choose every channel’s high four bits, then its low four bits in the same raster order.</small></li>
+        <li class="milli-node milli-state"><strong>Read the final low digit</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives the one row kept at the next 1D global index.</small></li>
+        <li class="milli-node"><strong>Begin the next tile</strong><small>Fork the global KV cursor. Read fixed borders from the canvas, then extend the local cache through both passes.</small></li>
         <li class="milli-node"><strong>Close the image</strong><small>After the final tile the global row predicts END_IMAGE. TEXT opens the one-digit response.</small></li>
       </ol>
     </section>

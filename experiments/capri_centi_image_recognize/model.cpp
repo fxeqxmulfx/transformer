@@ -799,7 +799,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
             append_tokens(ctx, longs({EndImage}, points.device()).view({1, 1}));
             *afterImage = {ctx.first.squeeze(0), ctx.second};
         }
-        return linear(torch::cat(rows), image_rows().t(), cfg.precision);
+        return nibble_logits(torch::cat(rows));
     }
     Tensor earlier;
     if (afterImage) {
@@ -839,8 +839,6 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
     KVCache global;
     auto cache = cfg.prefixTiles && cfg.kvCache ? &global : nullptr;
     auto [ctx, pos] = prompt(src, text, g, nullptr, cache);
-    std::vector<Tensor> output;
-    const auto lookup = image_rows().t();
     if (cfg.prefixTiles) {
         RegionContext prefix{ctx.unsqueeze(0), pos};
         auto canvas = torch::empty({1, int64_t(g.h) * g.w * g.channels}, g.indices.options());
@@ -855,6 +853,8 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
         }
         return canvas.reshape({g.h, g.w, g.channels}).to(torch::kUInt8);
     }
+    std::vector<Tensor> output;
+    const auto lookup = image_rows().t();
     for (int i = 0; i < g.count; ++i) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});

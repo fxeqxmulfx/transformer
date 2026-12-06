@@ -19,7 +19,8 @@ Ring composes the first block, a positive number of turns through the shared mid
 and the last block. Each visit reads the preceding residual matrix. Stream formalizes
 the typed causal sequence with a 1D ordinal for every global row, 2D pixel offsets
 anchored at the next global index and a shared RMSNorm epsilon of 10⁻⁵.
-Raster gives the fixed-border schedule. KVCache models incremental writes at every visit
+Planes proves byte reconstruction and teacher-forced replay for a complete coarse pass
+followed by a fine pass. Raster supplies both fixed border planes. KVCache models incremental writes at every visit
 and the return to the global cursor when a tile closes.
 DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,

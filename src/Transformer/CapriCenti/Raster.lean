@@ -113,21 +113,21 @@ example (canvas : Address 1 2 1 → Fin 256) (b : Stream.Cell) :
   writeFresh_preserves _ _ _ _ (by decide)
 
 /-- Native sample_tile. Read the border from the current canvas, then call the selector
-only on fresh sites. The last emitted byte becomes part of the persistent summary. -/
+on each fresh site in each phase. Only the final fine state supplies the summary. -/
 noncomputable def drawTile (loops : ℕ+) (weights : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (choose : Stream.Context s → AxialPoint 2 → Fin 256)
+    (choose : Planes.Phase → Stream.Context s → AxialPoint 2 → Fin 16)
     (state : Stream.Context s × (Address h w c → Fin 256)) (t : Sites h w c) :=
   let (g, canvas) := state
   let start := Stream.conditionBorder bytes g (t.known.map fun (p : Site h w c) => (p.1, canvas p.2))
   let fresh := t.first :: t.rest
-  let (emitted, lastCtx, _) := Stream.generateCells
-    (Stream.tileByteStep loops weights bytes (g.past.length + 1)) choose start (fresh.map Prod.fst)
+  let (emitted, lastCtx, _) := Planes.draw
+    (Stream.tileStep loops weights bytes (g.past.length + 1)) choose start (fresh.map Prod.fst)
   let filled := writeFresh canvas fresh emitted
   (Stream.pushGlobal g (Landscape.Neural.rmsNorm rowEps (Stream.hidden loops weights lastCtx)), filled)
 
 /-- Interpret the configured schedule in the same order for each new image. -/
 noncomputable def drawImage (th tw : ℕ) (cfg : Settings) (loops : ℕ+) (weights : Weights s)
-    (bytes : Fin 256 → Row s ℝ) (choose : Stream.Context s → AxialPoint 2 → Fin 256)
+    (bytes : Fin 256 → Row s ℝ) (choose : Planes.Phase → Stream.Context s → AxialPoint 2 → Fin 16)
     (g : Stream.Context s) : Stream.Context s × (Address h w c → Fin 256) :=
   (plan h w c th tw cfg).foldl (drawTile loops weights bytes choose) (g, fun _ => 0)
 
