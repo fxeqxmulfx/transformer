@@ -2,6 +2,7 @@
 #include "rgb.hpp"
 #include "sd19.hpp"
 #include <iterator>
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -90,7 +91,7 @@ struct Alphabet {
 struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
-    int epochs = 0;
+    int epochs = 0, evalBatch = 256, logEvery = 100;
     bool resume = false, explicitSteps = false;
     fs::path data, checkpoint, output, source;
     std::optional<std::string> instruction;
@@ -106,7 +107,19 @@ static Options parse(int argc, char **argv) {
             continue;
         }
         if (key == "--fp32") {
-            o.cfg.mixed = false;
+            o.cfg.precision = Precision::Fp32;
+            continue;
+        }
+        if (key == "--unfused") {
+            o.cfg.fused = false;
+            continue;
+        }
+        if (key == "--all-tiles") {
+            o.cfg.distinct = false;
+            continue;
+        }
+        if (key == "--store-blocks") {
+            o.cfg.recompute = false;
             continue;
         }
         require(i + 1 < argc, "Missing value for " + key);
@@ -152,6 +165,17 @@ static Options parse(int argc, char **argv) {
             o.cfg.passes = number(s);
         else if (key == "--tile")
             o.cfg.tile = number(s, 128);
+        else if (key == "--precision")
+            o.cfg.precision = parse_precision(s);
+        else if (key == "--summary-norm") {
+            require(s == "rms" || s == "raw", "--summary-norm takes rms or raw");
+            o.cfg.summaryNorm = s == "rms";
+        } else if (key == "--chunk")
+            o.cfg.chunk = number(s, 1u << 30);
+        else if (key == "--eval-batch")
+            o.evalBatch = number(s);
+        else if (key == "--log-every")
+            o.logEvery = number(s);
         else
             throw std::runtime_error("Unknown option: " + key);
     }
@@ -264,10 +288,14 @@ static void check_optimizer() {
 }
 static Tensor identity(const Options &o, int width, int height, int task) {
     const auto &c = o.cfg;
-    return torch::tensor(std::vector<int64_t>{task, c.d, c.heads, c.depth, c.inner, c.passes, c.tile,
-                                              c.mixed, width, height, o.epochs ? o.epochs : o.budget,
-                                              o.batch, o.seed},
-                         torch::kLong);
+    std::vector<int64_t> fields{task,           c.d,    c.heads, c.depth,
+                                c.inner,        c.passes, c.tile, int64_t(c.precision),
+                                width,          height, o.epochs ? o.epochs : o.budget,
+                                o.batch,        o.seed};
+    // Later architecture switches are appended only when they differ from the original model.
+    if (!c.summaryNorm)
+        fields.push_back(1000);
+    return torch::tensor(fields, torch::kLong);
 }
 static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
                  const Alphabet &a) {
@@ -352,37 +380,46 @@ static void write_png(const fs::path &file, Tensor rgb) {
         fs::create_directories(file.parent_path());
     require(png_image_write_to_file(&image, file.c_str(), 0, rgb.data_ptr(), 0, nullptr), image.message);
 }
-static std::pair<Tensor, Tensor> digit_batch(const std::vector<DigitExample> &examples, size_t first,
-                                             int count) {
-    auto images = torch::empty({count, digitSide, digitSide}, torch::kUInt8);
-    auto labels = torch::empty({count}, torch::kLong);
+static std::pair<Tensor, Tensor> digit_batch(const std::vector<DigitExample> &examples,
+                                             const DigitPixels &pixels, size_t first, int count) {
+    const int side = pixels.side;
+    auto images = torch::empty({count, side, side}, torch::TensorOptions(torch::kUInt8).pinned_memory(true));
+    auto labels = torch::empty({count}, torch::TensorOptions(torch::kLong).pinned_memory(true));
     for (int i = 0; i < count; ++i) {
         const auto &sample = examples[(first + i) % examples.size()];
-        auto pixels = read_digit_png(sample.file);
-        std::copy(pixels.begin(), pixels.end(), images.data_ptr<uint8_t>() + size_t(i) * pixels.size());
+        std::copy_n(pixels.at(sample.slot), side * side, images.data_ptr<uint8_t>() + size_t(i) * side * side);
         labels.data_ptr<int64_t>()[i] = sample.label;
     }
-    return {images.to(torch::kCUDA), labels.to(torch::kCUDA)};
+    return {images.to(torch::kCUDA, true), labels.to(torch::kCUDA, true)};
 }
-static void evaluate_digits(EditModel &model, const Geometry &g,
-                            const std::vector<DigitExample> &examples, int batch, int limit,
-                            std::string_view split) {
+using Clock = std::chrono::steady_clock;
+static double seconds_since(Clock::time_point start) {
+    return std::chrono::duration<double>(Clock::now() - start).count();
+}
+static void evaluate_digits(EditModel &model, const Geometry &g, const std::vector<DigitExample> &examples,
+                            const DigitPixels &pixels, int batch, int limit, std::string_view split) {
     torch::NoGradGuard guard;
+    const auto start = Clock::now();
     int count = examples.size();
     if (limit)
         count = std::min(count, limit);
-    double total = 0;
-    int correct = 0;
+    auto total = torch::zeros({}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+    auto correct = torch::zeros({}, torch::TensorOptions(torch::kLong).device(torch::kCUDA));
     for (int first = 0; first < count; first += batch) {
         int n = std::min(batch, count - first);
-        auto [images, labels] = digit_batch(examples, first, n);
+        auto [images, labels] = digit_batch(examples, pixels, first, n);
         auto logits = model.digit_logits(images, g);
-        total += n * torch::nn::functional::cross_entropy(logits, labels).item<double>();
-        correct += logits.argmax(1).eq(labels).sum().item<int>();
+        total += torch::nn::functional::cross_entropy(
+                     logits, labels, torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kSum))
+                     .to(torch::kFloat64);
+        correct += logits.argmax(1).eq(labels).sum();
     }
-    require(count > 0 && std::isfinite(total), "Invalid digit evaluation");
-    std::cout << "split=" << split << " examples=" << count << " correct=" << correct
-              << " accuracy=" << double(correct) / count << " mean_loss=" << total / count << std::endl;
+    const double loss = total.item<double>();
+    const int64_t right = correct.item<int64_t>();
+    require(count > 0 && std::isfinite(loss), "Invalid digit evaluation");
+    std::cout << "split=" << split << " examples=" << count << " correct=" << right
+              << " accuracy=" << double(right) / count << " mean_loss=" << loss / count
+              << " seconds=" << seconds_since(start) << std::endl;
 }
 static int run_digits(const std::string &mode, const Options &o) {
     const bool training = mode == "digit-train", predicting = mode == "digit-predict";
@@ -404,23 +441,35 @@ static int run_digits(const std::string &mode, const Options &o) {
     if (predicting) {
         torch::NoGradGuard guard;
         auto pixels = read_digit_png(o.source);
-        auto image =
-            torch::from_blob(pixels.data(), {1, digitSide, digitSide}, torch::kUInt8).to(torch::kCUDA);
+        auto image = torch::from_blob(pixels.data(), {1, digitSide, digitSide}, torch::kUInt8).to(torch::kCUDA);
         std::cout << char('0' + model.digit_logits(image, g).argmax(1).item<int>()) << '\n';
         return 0;
     }
+    const auto loading = Clock::now();
     DigitHoldout holdout;
     std::vector<DigitExample> examples;
+    DigitPixels pixels;
     if (o.epochs && (training || validating)) {
         holdout = digit_holdout(o.data, o.seed);
         std::cout << "train=" << holdout.train.size() << " validation=" << holdout.validation.size()
                   << '\n';
+        if (training)
+            pixels = decode_digits({&holdout.train, &holdout.validation});
+        else
+            pixels = decode_digits({&holdout.validation});
         examples = training ? std::move(holdout.train) : std::move(holdout.validation);
-    } else
+    } else {
         examples = digit_split(o.data, training, o.seed);
+        if (o.limit && !training)
+            examples.resize(std::min<size_t>(examples.size(), o.limit));
+        pixels = decode_digits({&examples});
+    }
     std::string_view split = training ? "train" : validating ? "validation" : "hsf_4";
-    std::cout << "geometry=128x128 tiles=" << g.count << " split=" << split
-              << " available=" << examples.size() << '\n';
+    std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count << " tile=" << o.cfg.tile
+              << " split=" << split << " available=" << examples.size()
+              << " parameters=" << model.parameter_count() << " precision=" << precision_name(o.cfg.precision)
+              << " summary_norm=" << (o.cfg.summaryNorm ? "rms" : "raw")
+              << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (training) {
         const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
         const int64_t horizon = o.epochs ? perEpoch * o.epochs : o.budget;
@@ -428,35 +477,41 @@ static int run_digits(const std::string &mode, const Options &o) {
             require(!o.resume || adam.epochSize == rows, "Training split size differs from checkpoint");
             adam.epochSize = rows;
             std::cout << "epochs=" << o.epochs << " updates_per_epoch=" << perEpoch
-                      << " total_updates=" << horizon << std::endl;
+                      << " total_updates=" << horizon << " peak_lr=" << adam.profile.peak << std::endl;
         }
         const int64_t steps = o.epochs && !o.explicitSteps ? horizon - adam.k : o.steps;
         require(steps >= 0 && steps <= horizon - adam.k, "Requested updates exceed remaining budget");
+        const auto start = Clock::now();
+        int64_t seen = 0;
         for (int64_t step = 0; step < steps; ++step) {
             const int64_t epoch = adam.k / perEpoch, within = adam.k % perEpoch;
             if (o.epochs && epoch > 0 && (step == 0 || within == 0))
                 shuffle_digits(examples, uint32_t(o.seed) + uint32_t(epoch));
             const int64_t first = o.epochs ? within * o.batch : adam.k * o.batch % rows;
             const int count = o.epochs ? std::min<int64_t>(o.batch, rows - first) : o.batch;
-            auto [images, labels] = digit_batch(examples, first, count);
+            auto [images, labels] = digit_batch(examples, pixels, first, count);
             model.zero_grad();
             double mean = model.backward_digits(images, labels, g);
             require(std::isfinite(mean), "Nonfinite digit loss");
             adam.step(model, horizon);
-            if (!o.epochs || adam.k == 1 || adam.k % 100 == 0 || within + 1 == perEpoch ||
+            seen += count;
+            if (!o.epochs || adam.k == 1 || adam.k % o.logEvery == 0 || within + 1 == perEpoch ||
                 step + 1 == steps) {
                 save(o.checkpoint, model, adam, config, alphabet);
                 if (o.epochs)
                     std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
                               << " ";
+                const double elapsed = seconds_since(start);
                 std::cout << "step=" << adam.k << " loss=" << mean
-                          << " lr=" << adam.profile.rate(horizon, adam.k) << std::endl;
+                          << " lr=" << adam.profile.rate(horizon, adam.k) << " seconds=" << elapsed
+                          << " images_per_second=" << seen / elapsed
+                          << " distinct_tiles=" << model.lastDistinct << "/" << count * g.count << std::endl;
             }
             if (o.epochs && within + 1 == perEpoch)
-                evaluate_digits(model, g, holdout.validation, o.batch, 0, "validation");
+                evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
         }
     } else
-        evaluate_digits(model, g, examples, o.batch, o.limit, split);
+        evaluate_digits(model, g, examples, pixels, o.evalBatch, o.limit, split);
     return 0;
 }
 int main(int argc, char **argv) try {
@@ -473,12 +528,13 @@ int main(int argc, char **argv) try {
         return run_digits(mode, o);
     if (mode == "check") {
         check_optimizer();
-        check_projection(true);
-        check_projection(false);
+        for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})
+            check_projection(p);
+        check_attention();
         check_edit_model();
         check_digits();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout << "Passed AdamW, WSD, projections, gradients, tile feedback, RGB loss, digit "
+        std::cout << "Passed AdamW, WSD, projections, fused attention, gradients, tile feedback, RGB loss, digit "
                      "gradients and Unicode checks\n";
         return 0;
     }

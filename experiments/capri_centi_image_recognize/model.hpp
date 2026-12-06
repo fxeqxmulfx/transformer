@@ -7,12 +7,24 @@ using torch::Tensor;
 constexpr int Pad = 256, Summary = 257, Past = 258, Next = 259, Draw = 260, Start = 261;
 constexpr int Src = 262, EndSrc = 263, Txt = 264, EndTxt = 265, Image = 266, EndImage = 267,
               EndAnswer = 268, TextBase = 269;
+// Operand precision of the projection GEMMs, forward / backward. All accumulate in FP32.
+// The values 0 and 1 are the former `mixed` flag, so older checkpoints keep their identity.
+enum class Precision : int { Fp32 = 0, Mixed = 1, Tf32 = 2, Bf16 = 3 };
+Precision parse_precision(const std::string &name);
+const char *precision_name(Precision p);
 struct Config {
     int64_t d = 512, heads = 8, depth = 16, inner = 2048, passes = 32, tile = 8;
-    bool mixed = true;
+    Precision precision = Precision::Mixed;
+    // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
+    bool summaryNorm = true;
+    // Execution only, not part of a checkpoint's identity.
+    bool fused = true;           // fused attention kernel for sequences of at most 128 rows
+    int64_t chunk = 1LL << 40;   // tiles encoded per call
+    bool recompute = true;       // replay each block in backward instead of storing it
+    bool distinct = true;        // encode each distinct tile of a digit batch once
     void validate() const;
 };
-Tensor linear(Tensor x, Tensor w, bool mixed);
+Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, local, source_points, target_points;
@@ -25,8 +37,11 @@ struct EditModel : torch::nn::Module {
     Tensor table, delta;
     std::vector<Tensor> layers;
     EditModel(Config c, int64_t chars);
+    int64_t parameter_count() const;
+    int64_t lastDistinct = 0; // distinct tiles in the last digit batch
     Tensor embedding(Tensor ids);
     Tensor stack(Tensor x, Tensor pos);
+    Tensor stack_last(Tensor x, Tensor pos);
     Tensor encode(Tensor tiles, const Geometry &g);
     std::pair<Tensor, Tensor> prompt(Tensor src, Tensor text, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g);
@@ -39,8 +54,10 @@ struct EditModel : torch::nn::Module {
     Tensor digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk);
     Tensor cell_rows(Tensor latent, Tensor prior, const Geometry &g);
     Tensor row(int64_t id);
+    Tensor run_stack(Tensor x, Tensor pos, bool lastOnly);
 };
-void check_projection(bool mixed);
+void check_projection(Precision precision);
+void check_attention();
 void check_edit_model();
 void check_digits();
 } // namespace centi

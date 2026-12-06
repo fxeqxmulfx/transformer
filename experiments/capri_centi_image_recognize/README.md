@@ -27,7 +27,7 @@ cmake --build build --target centi-recognize -j4
 build/centi-recognize check
 ```
 
-These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the five model overrides (`--width` through `--passes`) to select the 512-wide, 8-head, 16-layer, FFN-2,048, 32-pass profile. Training recomputes local tile activations in chunks during backward. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
+These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the five model overrides (`--width` through `--passes`) to select the 512-wide, 8-head, 16-layer, FFN-2,048, 32-pass profile. Training replays each block during backward; for the 512-wide profile add `--chunk 32` to bound the memory of one local call. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
 
 ```bash
 data=data/nist-sd19
@@ -62,9 +62,31 @@ build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
 
 The loader reads writer IDs from the archive's `.mit` manifests. It selects whole writers totaling the nearest integer to 20% of the training pool, using a fixed seed (17) to order writers. Changing the model seed changes the training order while preserving membership. Running the download script on an existing installation extracts the small manifests from the cached ZIP.
 
-Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. On an RTX 5070 Ti, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time.
+Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. With the first trainer on an RTX 5070 Ti, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time. The section below measures the current trainer.
 
 Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-recognize digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
+
+### Training at the speed of the GPU
+
+How much of the first trainer's time was the model's arithmetic? Very little. At width 32 with four layers and an FFN of 64 (41,712 weights), the first trainer took 6.5 seconds per update of 64 images: about 10 images per second at 54–57 W. It decoded every PNG on demand, encoded tiles 128 at a time and launched thousands of small kernels per update. The same model and batch now train at about 1,550 images per second (81 W; this batch is bound by kernel launches). Batches of 256 reach 4,800 and batches of 1,024 reach 7,200, at a median of 192 W. An epoch of 275,446 images then takes about 38 seconds.
+
+Five changes, none of which alters the function being trained:
+
+1. **Decoded images stay in memory.** All 344,307 training-pool PNGs are decoded once in parallel at startup (4–7 s, 5.6 GB of RAM). Each batch is copied from there.
+2. **Each distinct tile is encoded once.** The local call sees a tile's 64 pixel tokens at the in-tile positions only. Equal tiles therefore have equal summaries. The digits are bilevel and mostly background, so a batch of 256 images holds about 4,100 distinct tiles out of 65,536. A batch of 1,024 holds about 12,900 out of 262,144. The summaries are gathered back to every tile, and the backward pass sums the adjoints of each distinct tile. A 64-bit hash groups the tiles and a full comparison confirms each group. `--all-tiles` disables this.
+3. **Raw CUDA for the block.** The attention sublayer is one kernel pair (`attention.cu`). It runs from the QKV projection through the shared QK RMS scale, the rotation, the row-normalized and gain-scaled scores, the softmax and the value sum, for sequences of up to 288 rows and head widths 8, 16, 32 and 64. Its backward pass recomputes the scores with a row pass (dq) and a column pass (dk, dv) and needs no atomics. `x + γ·rms(a)` and `rms(silu(h))` are row kernels (`rows.cu`). The three QKV matrices are multiplied as one, and the backward GEMMs pass transposes to cuBLAS instead of copying activations. `--unfused` restores the LibTorch reference.
+4. **The final block computes one row.** The digit path reads only the SUMMARY row of each tile and the NEXT row of the regional call. In the final block every row still supplies keys and values, but the query, the output projection and the FFN run for the last row alone.
+5. **One local call per batch.** `--chunk N` splits the distinct tiles of a batch into encoder calls of N tiles; by default there is one call. Each block is replayed in backward (`--store-blocks` keeps the activations instead).
+
+`centi-recognize check` compares the fused block, including the last-row variant, with the LibTorch reference in value and in the gradients of the input, the weights and the frequency offsets. It also compares the digit loss and every parameter gradient across fused or reference kernels, replayed or stored blocks, one or several chunks, and distinct or all tiles.
+
+| Option | Effect |
+| --- | --- |
+| `--precision fp32\|tf32\|bf16\|mixed` | GEMM operands, forward / backward: FP32 / FP32, TF32 / TF32, BF16 / BF16, BF16 / TF32 (the default, formerly `mixed`). All accumulate in FP32; attention and normalization stay FP32. `--fp32` is `--precision fp32`. |
+| `--summary-norm rms\|raw` | RMSNorm on each tile's SUMMARY row before PAST is added (the Lean `encodeBlock` uses `rms`). |
+| `--chunk N` | Distinct tiles per local encoder call. |
+| `--eval-batch N` | Images per evaluation batch (default 256). |
+| `--log-every N` | Save and print every N updates in epoch mode (default 100). |
 
 ## Historical MaskEdit inputs
 

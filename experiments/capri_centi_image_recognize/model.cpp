@@ -1,5 +1,6 @@
 #include "model.hpp"
 #include <torch/csrc/autograd/custom_function.h>
+#include <c10/cuda/CUDAStream.h>
 #include <cmath>
 
 namespace centi {
@@ -72,59 +73,180 @@ Tensor EditModel::embedding(Tensor ids) {
 Tensor EditModel::row(int64_t id) {
     return rms(table[id]);
 }
+int64_t EditModel::parameter_count() const {
+    int64_t total = 0;
+    for (const auto &p : parameters())
+        total += p.numel();
+    return total;
+}
+} // namespace centi
 
+bool centi_attention_supported(int n, int dh);
+void centi_attention_forward(const float *, const float *, const float *, float *, int, int, int, int, int,
+                             cudaStream_t);
+void centi_attention_backward(const float *, const float *, const float *, const float *, float *,
+                              float *, float *, int, int, int, int, int, cudaStream_t);
+void centi_residual_forward(const float *, const float *, float *, long, int, float, cudaStream_t);
+void centi_residual_backward(const float *, const float *, float *, long, int, float, cudaStream_t);
+void centi_gate_forward(const float *, float *, long, int, cudaStream_t);
+void centi_gate_backward(const float *, const float *, float *, long, int, cudaStream_t);
+namespace centi {
+using Ctx = torch::autograd::AutogradContext;
+using Vars = torch::autograd::variable_list;
+static cudaStream_t stream() {
+    return c10::cuda::getCurrentCUDAStream().stream();
+}
+// Rotated queries and keys and the values, all [b, n, heads, dh]. Queries are the rows
+// first..n-1; returns their outputs, [b, n - first, heads, dh].
+static Tensor attention_reference(Tensor q, Tensor k, Tensor v, Tensor gain, int64_t first = 0) {
+    const auto n = q.size(1), heads = q.size(2);
+    q = q.narrow(1, first, n - first).transpose(1, 2);
+    k = k.transpose(1, 2);
+    v = v.transpose(1, 2);
+    auto raw = q.matmul(k.transpose(-2, -1));
+    auto rows = torch::arange(first, n, q.options()), cols = torch::arange(n, q.options());
+    auto mask = cols.unsqueeze(0) > rows.unsqueeze(1);
+    raw = raw.masked_fill(mask, 0);
+    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (rows + 1).view({1, 1, -1, 1}) + 1e-8);
+    scores = scores * gain.view({1, heads, 1, 1}) * (rows + std::exp(1.)).log().view({1, 1, -1, 1});
+    return scores.masked_fill(mask, -INFINITY).softmax(-1).matmul(v).transpose(1, 2);
+}
+// The attention sublayer from the QKV projection [b, n, 3d] with rotary angles shared by
+// every sequence ([n, dh/2]) to the concatenated head outputs [b, n, d]. See attention.cu.
+class FusedAttention : public torch::autograd::Function<FusedAttention> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor qkv, Tensor theta, Tensor gain, int64_t heads, int64_t first) {
+        qkv = qkv.contiguous();
+        theta = theta.contiguous();
+        gain = gain.contiguous();
+        const int b = qkv.size(0), n = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads;
+        auto o = torch::empty({b, n - first, d}, qkv.options());
+        centi_attention_forward(qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
+                                o.data_ptr<float>(), b, n, heads, dh, first, stream());
+        ctx->save_for_backward({qkv, theta, gain});
+        ctx->saved_data["heads"] = heads;
+        ctx->saved_data["first"] = first;
+        return o;
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto s = ctx->get_saved_variables();
+        auto &qkv = s[0];
+        const int heads = ctx->saved_data["heads"].toInt(), first = ctx->saved_data["first"].toInt();
+        const int b = qkv.size(0), n = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads;
+        auto dout = dy[0].contiguous();
+        auto dqkv = torch::empty_like(qkv);
+        auto dtheta = torch::empty({b * heads, n, dh / 2}, qkv.options());
+        auto dgain = torch::empty({b, heads}, qkv.options());
+        centi_attention_backward(qkv.data_ptr<float>(), s[1].data_ptr<float>(), s[2].data_ptr<float>(),
+                                 dout.data_ptr<float>(), dqkv.data_ptr<float>(), dtheta.data_ptr<float>(),
+                                 dgain.data_ptr<float>(), b, n, heads, dh, first, stream());
+        return {dqkv, dtheta.sum(0), dgain.sum(0), Tensor(), Tensor()};
+    }
+};
+// out = x + gamma rms(a), row-wise over the last dimension.
+class Residual : public torch::autograd::Function<Residual> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor x, Tensor a, double gamma) {
+        x = x.contiguous();
+        a = a.contiguous();
+        auto out = torch::empty_like(x);
+        const int cols = a.size(-1);
+        centi_residual_forward(x.data_ptr<float>(), a.data_ptr<float>(), out.data_ptr<float>(),
+                               a.numel() / cols, cols, gamma, stream());
+        ctx->save_for_backward({a});
+        ctx->saved_data["gamma"] = gamma;
+        return out;
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto a = ctx->get_saved_variables()[0];
+        auto g = dy[0].contiguous();
+        auto da = torch::empty_like(a);
+        const int cols = a.size(-1);
+        centi_residual_backward(a.data_ptr<float>(), g.data_ptr<float>(), da.data_ptr<float>(),
+                                a.numel() / cols, cols, ctx->saved_data["gamma"].toDouble(), stream());
+        return {g, da, Tensor()};
+    }
+};
+// u = rms(silu(h)), row-wise over the last dimension.
+class Gate : public torch::autograd::Function<Gate> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor h) {
+        h = h.contiguous();
+        auto u = torch::empty_like(h);
+        const int cols = h.size(-1);
+        centi_gate_forward(h.data_ptr<float>(), u.data_ptr<float>(), h.numel() / cols, cols, stream());
+        ctx->save_for_backward({h});
+        return u;
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto h = ctx->get_saved_variables()[0];
+        auto g = dy[0].contiguous();
+        auto dh = torch::empty_like(h);
+        const int cols = h.size(-1);
+        centi_gate_backward(h.data_ptr<float>(), g.data_ptr<float>(), dh.data_ptr<float>(), h.numel() / cols,
+                            cols, stream());
+        return {dh};
+    }
+};
+// One block. With `last`, only the final row is returned: keys and values still come from
+// every row, while the query, output projection and FFN run for that row alone.
 static Tensor block(Tensor x, Tensor p, Tensor delta, Tensor pos, int64_t heads, int64_t inner,
-                    double gamma, bool mixed) {
+                    double gamma, Precision precision, bool fused, bool last = false) {
     const auto b = x.size(0), n = x.size(1), d = x.size(2), dh = d / heads, bands = dh / 2;
-    int64_t offset = 0;
-    auto matrix = [&](int64_t rows, int64_t cols) {
-        auto w = p.narrow(0, offset, rows * cols).view({rows, cols});
-        offset += rows * cols;
-        return w;
-    };
-    auto project_head = [&]() {
-        return linear(x, matrix(d, d), mixed).view({b, n, heads, dh}).transpose(1, 2);
-    };
-    auto q = project_head(), k = project_head(), v = project_head();
-    auto inv =
-        torch::rsqrt((q.square().sum(-1, true) + k.square().sum(-1, true)) / (2 * dh) + 1. / 8388608.);
+    const int64_t first = last ? n - 1 : 0;
+    // The three d x d projection matrices are stored one after another; multiply once.
+    auto qkvWeights = p.narrow(0, 0, 3 * d * d).view({3, d, d}).permute({1, 0, 2}).reshape({d, 3 * d});
+    auto qkv = linear(x, qkvWeights, precision);
     auto j = torch::arange(bands, pos.options().dtype(torch::kInt64));
     auto freq = torch::exp(delta - j.to(torch::kFloat32) * (2 * std::log(10000.) / dh));
-    auto theta = pos.index_select(-1, j.remainder(4)).to(torch::kFloat32).unsqueeze(1) * freq;
-    auto cs = theta.cos(), sn = theta.sin();
-    auto rotate = [&](Tensor y) {
-        y = y * inv;
-        auto lo = y.narrow(-1, 0, bands), hi = y.narrow(-1, bands, bands);
-        return torch::cat({cs * lo - sn * hi, sn * lo + cs * hi}, -1);
-    };
-    auto raw = rotate(q).matmul(rotate(k).transpose(-2, -1));
-    auto rows = torch::arange(n, x.options());
-    auto mask = rows.unsqueeze(0) > rows.unsqueeze(1);
-    raw = raw.masked_fill(mask, 0);
-    auto scores = raw * torch::rsqrt(raw.square().sum(-1, true) / (rows + 1).view({1, 1, n, 1}) + 1e-8);
-    auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads).view({1, heads, 1, 1});
-    scores = scores * gain * (rows + std::exp(1.)).log().view({1, 1, n, 1});
-    auto att =
-        scores.masked_fill(mask, -INFINITY).softmax(-1).matmul(v).transpose(1, 2).reshape({b, n, d});
-    auto y = x + gamma * rms(linear(att, matrix(d, d), mixed));
-    auto u = rms(torch::silu(linear(y, matrix(d, inner), mixed)));
-    return y + gamma * rms(linear(u, matrix(inner, d), mixed));
+    auto theta = pos.index_select(-1, j.remainder(4)).to(torch::kFloat32) * freq; // [1 or b, n, bands]
+    auto gain = p.narrow(0, 4 * d * d + 2 * d * inner, heads);
+    Tensor att;
+    if (fused && pos.size(0) == 1 && centi_attention_supported(n, dh)) {
+        att = FusedAttention::apply(qkv, theta.select(0, 0), gain, heads, first);
+    } else {
+        auto parts = qkv.view({b, n, 3, heads, dh});
+        auto q = parts.select(2, 0), k = parts.select(2, 1), v = parts.select(2, 2);
+        auto inv = torch::rsqrt((q.square().sum(-1, true) + k.square().sum(-1, true)) / (2 * dh) +
+                                1. / 8388608.);
+        auto angle = theta.unsqueeze(-2);
+        auto cs = angle.cos(), sn = angle.sin();
+        auto rotate = [&](Tensor y) {
+            y = y * inv;
+            auto lo = y.narrow(-1, 0, bands), hi = y.narrow(-1, bands, bands);
+            return torch::cat({cs * lo - sn * hi, sn * lo + cs * hi}, -1);
+        };
+        att = attention_reference(rotate(q), rotate(k), v, gain, first).reshape({b, n - first, d});
+    }
+    if (last) {
+        x = x.narrow(1, first, 1);
+    }
+    auto out = p.narrow(0, 3 * d * d, d * d).view({d, d});
+    auto up = p.narrow(0, 4 * d * d, d * inner).view({d, inner});
+    auto down = p.narrow(0, 4 * d * d + d * inner, inner * d).view({inner, d});
+    if (fused) {
+        auto y = Residual::apply(x, linear(att, out, precision), gamma);
+        auto u = Gate::apply(linear(y, up, precision));
+        return Residual::apply(y, linear(u, down, precision), gamma);
+    }
+    auto y = x + gamma * rms(linear(att, out, precision));
+    auto u = rms(torch::silu(linear(y, up, precision)));
+    return y + gamma * rms(linear(u, down, precision));
 }
 // Save each block input, then replay only that block under autograd during backward.
 // The shared layer parameters and frequency offsets stay connected to every invocation.
 class BlockCheckpoint : public torch::autograd::Function<BlockCheckpoint> {
-    using Ctx = torch::autograd::AutogradContext;
-    using Vars = torch::autograd::variable_list;
-
   public:
     static Tensor forward(Ctx *ctx, Tensor x, Tensor w, Tensor f, Tensor pos, int64_t heads,
-                          int64_t inner, double gamma, bool mixed) {
+                          int64_t inner, double gamma, int64_t precision, bool fused, bool last) {
         ctx->save_for_backward({x, w, f, pos});
+        ctx->saved_data["last"] = last;
         ctx->saved_data["heads"] = heads;
         ctx->saved_data["inner"] = inner;
         ctx->saved_data["gamma"] = gamma;
-        ctx->saved_data["mixed"] = mixed;
-        return block(x, w, f, pos, heads, inner, gamma, mixed);
+        ctx->saved_data["precision"] = precision;
+        ctx->saved_data["fused"] = fused;
+        return block(x, w, f, pos, heads, inner, gamma, Precision(precision), fused, last);
     }
     static Vars backward(Ctx *ctx, Vars dy) {
         auto s = ctx->get_saved_variables();
@@ -134,18 +256,27 @@ class BlockCheckpoint : public torch::autograd::Function<BlockCheckpoint> {
             inputs.push_back(s[i].detach().requires_grad_(true));
         auto y = block(inputs[0], inputs[1], inputs[2], s[3], ctx->saved_data["heads"].toInt(),
                        ctx->saved_data["inner"].toInt(), ctx->saved_data["gamma"].toDouble(),
-                       ctx->saved_data["mixed"].toBool());
+                       Precision(ctx->saved_data["precision"].toInt()),
+                       ctx->saved_data["fused"].toBool(), ctx->saved_data["last"].toBool());
         auto grads = torch::autograd::grad({y}, inputs, {dy[0]});
-        grads.resize(8);
+        grads.resize(10);
         return grads;
     }
 };
 Tensor EditModel::stack(Tensor x, Tensor pos) {
+    return run_stack(x, pos, false);
+}
+// The final row of the stack, [b, d]: the last block computes only that row's output.
+Tensor EditModel::stack_last(Tensor x, Tensor pos) {
+    return run_stack(x, pos, true).select(1, 0);
+}
+Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     auto gamma = 1 / std::sqrt(2. * cfg.depth);
-    auto step = [&](Tensor z, int l) {
-        if (!torch::GradMode::is_enabled())
-            return block(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.mixed);
-        return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.mixed);
+    auto step = [&](Tensor z, int l, bool last = false) {
+        if (!torch::GradMode::is_enabled() || !cfg.recompute)
+            return block(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma, cfg.precision, cfg.fused, last);
+        return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma,
+                                      int64_t(cfg.precision), cfg.fused, last);
     };
     auto pre = step(x, 0);
     Tensor previous;
@@ -158,13 +289,14 @@ Tensor EditModel::stack(Tensor x, Tensor pos) {
         }
         previous = x;
     }
-    return step(previous, cfg.depth - 1);
+    return step(previous, cfg.depth - 1, lastOnly);
 }
 Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto tokens = torch::cat({tiles, torch::full({tiles.size(0), 1}, Summary, tiles.options())}, 1);
     auto pos = torch::cat({g.local, g.local.narrow(0, 0, 1)}).unsqueeze(0);
     // TODO: Compare SD19 validation accuracy with and without RMSNorm on the SUMMARY row.
-    return row(Past) + rms(stack(embedding(tokens), pos).select(1, g.slots));
+    auto summary = stack_last(embedding(tokens), pos); // row g.slots, the SUMMARY marker
+    return row(Past) + (cfg.summaryNorm ? rms(summary) : summary);
 }
 static Tensor digit_tiles(Tensor images, const Geometry &g) {
     const int64_t batch = images.size(0);
@@ -175,11 +307,38 @@ static Tensor digit_tiles(Tensor images, const Geometry &g) {
         .masked_fill(g.valid.logical_not(), Pad)
         .reshape({batch * g.count, g.slots});
 }
+// The local call sees only a tile's tokens at the fixed in-tile positions, so equal
+// tiles have equal summaries. Encode each distinct tile of the batch once; `inverse`
+// maps every tile to its distinct row. A 64-bit hash groups the tiles and a full
+// comparison confirms every group, falling back to an exact row sort on a collision.
+static std::pair<Tensor, Tensor> distinct_tiles(Tensor tiles, bool enabled) {
+    if (!enabled)
+        return {tiles, torch::arange(tiles.size(0), tiles.options())};
+    static Tensor multipliers; // fixed odd 64-bit multipliers, one per slot
+    if (!multipliers.defined() || multipliers.size(0) != tiles.size(1) ||
+        multipliers.device() != tiles.device()) {
+        auto generator = at::detail::createCPUGenerator(0x5eed);
+        multipliers = (torch::randint(1LL << 62, {tiles.size(1)}, generator,
+                                      torch::TensorOptions(torch::kInt64)) * 2 + 1)
+                          .to(tiles.device());
+    }
+    auto keys = (tiles * multipliers).sum(1);
+    auto [values, inverse, counts] = at::_unique2(keys, true, true, false);
+    auto first = torch::empty({values.size(0)}, inverse.options());
+    first.scatter_(0, inverse, torch::arange(inverse.size(0), inverse.options()));
+    auto distinct = tiles.index_select(0, first);
+    if (distinct.index_select(0, inverse).equal(tiles))
+        return {distinct, inverse};
+    auto [rows, exact, unused] = at::unique_dim(tiles, 0, true, true, false);
+    return {rows, exact};
+}
 Tensor EditModel::digit_summaries(Tensor tiles, const Geometry &g, int64_t chunk) {
+    auto [distinct, inverse] = distinct_tiles(tiles, cfg.distinct);
+    lastDistinct = distinct.size(0);
     std::vector<Tensor> summaries;
-    for (auto &part : tiles.split(chunk))
+    for (auto &part : distinct.split(chunk))
         summaries.push_back(encode(part, g));
-    return torch::cat(summaries).reshape({-1, g.count, cfg.d});
+    return torch::cat(summaries).index_select(0, inverse).reshape({-1, g.count, cfg.d});
 }
 // The host opens a one-character text answer. Only the ten digit rows are eligible.
 Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
@@ -189,29 +348,40 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     auto rows = torch::cat({markers.narrow(1, 0, 1), summaries, markers.slice(1, 1)}, 1);
     auto offsets = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, device).view({4, 4});
     auto pos = torch::cat({offsets.narrow(0, 0, 1), g.source_points, offsets.slice(0, 1)}).unsqueeze(0);
-    auto hidden = stack(rows, pos).select(1, rows.size(1) - 1);
-    return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.mixed);
+    auto hidden = stack_last(rows, pos);
+    return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.precision);
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
-    return digit_readout(digit_summaries(digit_tiles(images, g), g, 128), g);
+    return digit_readout(digit_summaries(digit_tiles(images, g), g, cfg.chunk), g);
 }
 double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &g) {
-    auto tiles = digit_tiles(images, g);
-    const int64_t chunk = cfg.passes > 1 && cfg.d >= 256 ? 32 : 128;
-    Tensor summaries;
+    auto [distinct, inverse] = distinct_tiles(digit_tiles(images, g), cfg.distinct);
+    lastDistinct = distinct.size(0);
+    const int64_t chunk = cfg.chunk;
+    auto spread = [&](Tensor local) { return local.index_select(0, inverse).reshape({-1, g.count, cfg.d}); };
+    if (chunk >= distinct.size(0)) {
+        // One local call for the whole batch: autograd runs straight through it.
+        auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(encode(distinct, g)), g), labels);
+        loss.backward();
+        return loss.item<double>();
+    }
+    Tensor local;
     {
         torch::NoGradGuard guard;
-        summaries = digit_summaries(tiles, g, chunk);
+        std::vector<Tensor> parts;
+        for (auto &part : distinct.split(chunk))
+            parts.push_back(encode(part, g));
+        local = torch::cat(parts);
     }
-    // Differentiate the regional call once, then propagate its adjoints through
-    // each local encoder chunk at the same weights before the optimizer update.
-    summaries.requires_grad_(true);
-    auto loss = torch::nn::functional::cross_entropy(digit_readout(summaries, g), labels);
+    // Differentiate the regional call once, then propagate the summed adjoints of each
+    // distinct tile through the local encoder chunk by chunk, at the same weights.
+    local.requires_grad_(true);
+    auto loss = torch::nn::functional::cross_entropy(digit_readout(spread(local), g), labels);
     loss.backward();
-    auto adjoints = summaries.grad().reshape({-1, cfg.d});
-    for (int64_t start = 0; start < tiles.size(0); start += chunk) {
-        auto end = std::min(start + chunk, tiles.size(0));
-        encode(tiles.slice(0, start, end), g).backward(adjoints.slice(0, start, end));
+    auto adjoints = local.grad();
+    for (int64_t start = 0; start < distinct.size(0); start += chunk) {
+        auto end = std::min(start + chunk, distinct.size(0));
+        encode(distinct.slice(0, start, end), g).backward(adjoints.slice(0, start, end));
     }
     return loss.item<double>();
 }
@@ -255,7 +425,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     auto i = torch::arange(g.count, tiles.options());
     auto latent = hidden.index({i, i + base.size(0)});
     auto rows = cell_rows(latent, tiles.narrow(1, 0, g.slots - 1), g);
-    return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.mixed);
+    return linear(rows, rms(table.narrow(0, 0, 256)).t(), cfg.precision);
 }
 Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
     torch::NoGradGuard guard;
@@ -272,7 +442,7 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g) {
                 x = (i % g.nx) * g.tile + (j / g.channels) % g.tile;
             auto id =
                 (y < g.h && x < g.w)
-                    ? linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.mixed).argmax(-1, true)
+                    ? linear(cell_rows(z, prior, g).select(1, j), lookup, cfg.precision).argmax(-1, true)
                     : torch::full({1, 1}, Pad, text.options());
             prior = torch::cat({prior, id}, 1);
         }
@@ -292,20 +462,35 @@ void check_digits() {
     c.depth = 3;
     c.passes = 1;
     c.tile = 2;
-    c.mixed = false;
+    c.precision = Precision::Fp32;
     EditModel model(c, 10);
     Geometry g(17, 17, c.tile, torch::kCUDA, 1);
-    auto images = torch::randint(256, {2, g.h, g.w}, g.indices.options().dtype(torch::kUInt8));
+    // Bilevel pixels repeat 2 x 2 tiles, so the distinct-tile path is exercised.
+    auto images = torch::randint(2, {2, g.h, g.w}, g.indices.options().dtype(torch::kUInt8)) * 255;
     auto labels = longs({0, 9}, torch::kCUDA);
+    auto params = model.parameters();
+    // Reference: unfused attention, autograd through one call storing every block.
+    model.cfg.fused = false;
+    model.cfg.recompute = false;
+    model.cfg.distinct = false;
     auto scores = model.digit_logits(images, g);
     TORCH_CHECK(scores.size(0) == 2 && scores.size(1) == 10, "Unexpected digit output shape");
     auto loss = torch::nn::functional::cross_entropy(scores, labels);
-    auto params = model.parameters();
     auto direct = torch::autograd::grad({loss}, params);
-    auto value = model.backward_digits(images, labels, g);
-    TORCH_CHECK(std::abs(value - loss.item<double>()) < 1e-5, "Digit loss replay mismatch");
-    for (size_t i = 0; i < params.size(); ++i)
-        TORCH_CHECK(torch::allclose(params[i].grad(), direct[i], 2e-4, 2e-5), "Digit gradient mismatch");
+    for (bool fused : {false, true})
+        for (bool recompute : {true, false})
+            for (int64_t chunk : {int64_t(1) << 40, int64_t(5)}) {
+                model.cfg.fused = fused;
+                model.cfg.recompute = recompute;
+                model.cfg.chunk = chunk;
+                model.cfg.distinct = true;
+                model.zero_grad();
+                auto value = model.backward_digits(images, labels, g);
+                TORCH_CHECK(std::abs(value - loss.item<double>()) < 1e-5, "Digit loss replay mismatch");
+                for (size_t i = 0; i < params.size(); ++i)
+                    TORCH_CHECK(torch::allclose(params[i].grad(), direct[i], 2e-4, 2e-5),
+                                "Digit gradient mismatch");
+            }
     // Zero residual writes preserve the NEXT embedding. Give it an RMS well below one
     // so a second normalization at the classifier would change the logits.
     torch::NoGradGuard guard;
@@ -329,7 +514,7 @@ void check_edit_model() {
     c.depth = 4;
     c.passes = 2;
     c.tile = 2;
-    c.mixed = false;
+    c.precision = Precision::Fp32;
     EditModel model(c, 2);
     Geometry g(3, 1, c.tile, torch::kCUDA);
     auto image = torch::arange(9, g.indices.options()).reshape({1, 3, 3}).to(torch::kUInt8);
@@ -364,8 +549,8 @@ void check_edit_model() {
         auto w = model.layers.front(), f = model.delta;
         auto p = g.local.narrow(0, 0, 3).unsqueeze(0);
         const double gamma = 1 / std::sqrt(2. * c.depth);
-        auto ref = block(x, w, f, p, c.heads, c.inner, gamma, false);
-        auto actual = BlockCheckpoint::apply(x, w, f, p, c.heads, c.inner, gamma, false);
+        auto ref = block(x, w, f, p, c.heads, c.inner, gamma, Precision::Fp32, false);
+        auto actual = BlockCheckpoint::apply(x, w, f, p, c.heads, c.inner, gamma, int64_t(0), false, false);
         auto dy = torch::randn_like(actual);
         auto direct = torch::autograd::grad({ref}, {x, w, f}, {dy});
         auto recomputed = torch::autograd::grad({actual}, {x, w, f}, {dy});
@@ -381,5 +566,41 @@ void check_edit_model() {
         torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
     TORCH_CHECK(std::abs(ce.item<double>() - std::log(256.)) < 1e-5,
                 "RGB zero-checkpoint baseline failed");
+}
+} // namespace centi
+namespace centi {
+// The fused block (attention, residual and gate kernels) against the LibTorch reference.
+void check_attention() {
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    for (auto [b, n, d, heads, inner] : {std::tuple{3, 65, 16, 2, 32}, {2, 260, 32, 2, 64},
+                                         {2, 90, 48, 3, 96}, {1, 7, 64, 1, 128}, {2, 33, 32, 1, 32}}) {
+        const int dh = d / heads;
+        TORCH_CHECK(centi_attention_supported(n, dh), "Fused attention unavailable for a checked shape");
+        auto x = torch::randn({b, n, d}, opt).requires_grad_(true);
+        auto p = torch::cat({torch::randn({4 * d * d + 2 * d * inner}, opt) / std::sqrt(d),
+                             torch::rand({heads}, opt) + 0.5})
+                     .requires_grad_(true);
+        auto delta = (0.1 * torch::randn({dh / 2}, opt)).requires_grad_(true);
+        auto pos = torch::randint(-3, 9, {1, n, 4}, opt.dtype(torch::kInt64));
+        const double gamma = 0.3;
+        auto full = block(x, p, delta, pos, heads, inner, gamma, Precision::Fp32, false);
+        for (bool last : {false, true}) {
+        auto dy = torch::randn({b, last ? 1 : n, d}, opt);
+        auto ref = block(x, p, delta, pos, heads, inner, gamma, Precision::Fp32, false, last);
+        auto got = block(x, p, delta, pos, heads, inner, gamma, Precision::Fp32, true, last);
+        TORCH_CHECK(torch::allclose(ref, full.narrow(1, last ? n - 1 : 0, last ? 1 : n), 1e-5, 1e-6),
+                    "The last-row block differs from the last row of the full block");
+        TORCH_CHECK((got - ref).norm().item<double>() <= 1e-5 * ref.norm().item<double>(),
+                    "Fused block forward mismatch");
+        auto refGrad = torch::autograd::grad({ref}, {x, p, delta}, {dy});
+        auto gotGrad = torch::autograd::grad({got}, {x, p, delta}, {dy});
+        for (size_t i = 0; i < refGrad.size(); ++i) {
+            auto err = (gotGrad[i] - refGrad[i]).norm().item<double>();
+            TORCH_CHECK(err <= 1e-4 * refGrad[i].norm().item<double>() + 1e-6,
+                        "Fused block gradient mismatch in input " + std::to_string(i) + ": " +
+                            std::to_string(err / refGrad[i].norm().item<double>()));
+        }
+        }
+    }
 }
 } // namespace centi

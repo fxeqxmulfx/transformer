@@ -6,6 +6,8 @@
 #include <png.h>
 #include <random>
 #include <string_view>
+#include <atomic>
+#include <thread>
 
 namespace centi {
 constexpr int digitSide = 128;
@@ -31,7 +33,47 @@ inline std::vector<uint8_t> read_digit_png(const std::filesystem::path &path) {
 struct DigitExample {
     std::filesystem::path file;
     int label;
+    int64_t slot = -1; // row of the decoded pixels in its DigitPixels
 };
+
+// Decode every listed PNG once, in parallel, and number each example by its row.
+struct DigitPixels {
+    static constexpr int side = digitSide;
+    std::vector<uint8_t> data;
+    const uint8_t *at(int64_t slot) const {
+        return data.data() + size_t(slot) * side * side;
+    }
+};
+inline DigitPixels decode_digits(std::vector<std::vector<DigitExample> *> sets) {
+    constexpr int side = digitSide;
+    std::vector<DigitExample *> all;
+    for (auto *set : sets)
+        for (auto &row : *set)
+            all.push_back(&row);
+    DigitPixels result{std::vector<uint8_t>(all.size() * side * side)};
+    std::atomic<size_t> next{0};
+    std::vector<std::exception_ptr> errors(std::max(1u, std::thread::hardware_concurrency()));
+    std::vector<std::thread> workers;
+    for (size_t w = 0; w < errors.size(); ++w)
+        workers.emplace_back([&, w] {
+            try {
+                for (size_t i; (i = next++) < all.size();) {
+                    auto pixels = read_digit_png(all[i]->file);
+                    std::copy(pixels.begin(), pixels.end(), result.data.begin() + i * side * side);
+                    all[i]->slot = int64_t(i);
+                }
+            } catch (...) {
+                errors[w] = std::current_exception();
+                next = all.size();
+            }
+        });
+    for (auto &t : workers)
+        t.join();
+    for (auto &e : errors)
+        if (e)
+            std::rethrow_exception(e);
+    return result;
+}
 
 inline void shuffle_digits(std::vector<DigitExample> &rows, uint32_t seed) {
     std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.file < b.file; });

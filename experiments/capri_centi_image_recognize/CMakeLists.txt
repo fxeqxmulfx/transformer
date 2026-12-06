@@ -29,7 +29,7 @@ if(BUILD_MASKEDIT_PREPARE)
   target_link_libraries(centi-prepare PRIVATE "${parquet_library}" "${arrow_library}" PNG::PNG)
 endif()
 
-add_executable(centi-recognize main.cpp model.cpp projection.cpp gemm.cu)
+add_executable(centi-recognize main.cpp model.cpp projection.cpp gemm.cu attention.cu rows.cu)
 target_include_directories(centi-recognize SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
   find_library(${component}_library ${component} HINTS "${TORCH_ROOT}/lib" REQUIRED)

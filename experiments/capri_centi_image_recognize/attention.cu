@@ -1,0 +1,427 @@
+// Fused attention sublayer of a Centi block, from the QKV projection to the head outputs.
+//
+// Input qkv is [sequences, n, 3, heads, dh] (the row-major output of x times [Wq|Wk|Wv]),
+// theta is [n, dh / 2] (rotary angles shared by all sequences), gain is [heads].
+// For each sequence, head and row i, with lo/hi the two halves of a head:
+//   inv_i  = rsqrt((|q_i|^2 + |k_i|^2) / (2 dh) + 2^-23)
+//   q~_i   = R(theta_i) inv_i q_i,  k~_i = R(theta_i) inv_i k_i,
+//            R rotates each pair (lo_b, hi_b) by theta_ib
+//   raw_ij = q~_i . k~_j                         (j <= i)
+//   r_i    = rsqrt(sum_{j<=i} raw_ij^2 / (i + 1) + 1e-8)
+//   s_ij   = raw_ij r_i gain log(i + e)
+//   o_i    = sum_j softmax_j(s_ij) v_j
+// One block handles one (sequence, head). Lanes of a warp share the keys of a row (or the
+// rows of a key); head vectors stay in registers and multi-value shuffles reduce them.
+// The backward pass makes a row pass (dq~ and per-row softmax statistics) and a column
+// pass (dk~ and dv), recomputing the scores, then goes back through the rotation and the
+// shared QK scale. It writes dqkv in the layout of qkv, a theta partial per block and a
+// gain partial per block; the caller sums the partials.
+#include <cuda_runtime.h>
+#include <stdexcept>
+#include <string>
+
+namespace {
+constexpr float E = 2.718281828459045f;
+constexpr unsigned Full = 0xffffffffu;
+
+__device__ float warp_sum(float x) {
+    for (int o = 16; o; o >>= 1)
+        x += __shfl_xor_sync(Full, x, o);
+    return x;
+}
+__device__ float warp_max(float x) {
+    for (int o = 16; o; o >>= 1)
+        x = fmaxf(x, __shfl_xor_sync(Full, x, o));
+    return x;
+}
+__host__ __device__ constexpr int log2i(int n) {
+    return n <= 1 ? 0 : 1 + log2i(n / 2);
+}
+// Sum N <= 32 values over the warp. Afterwards v[0] of lane L holds the total of element
+// (L >> (5 - log2 N)) & (N - 1); lanes whose low 5 - log2 N bits are zero own a distinct one.
+template <int N> __device__ void warp_sum_many(float (&v)[N]) {
+    const int lane = threadIdx.x & 31;
+#pragma unroll
+    for (int c = N, o = 16; c > 1; c >>= 1, o >>= 1) {
+        const bool upper = lane & o;
+#pragma unroll
+        for (int t = 0; t < c / 2; ++t) {
+            const float send = upper ? v[t] : v[t + c / 2];
+            const float keep = upper ? v[t + c / 2] : v[t];
+            v[t] = keep + __shfl_xor_sync(Full, send, o);
+        }
+    }
+#pragma unroll
+    for (int o = 16 >> log2i(N); o; o >>= 1)
+        v[0] += __shfl_xor_sync(Full, v[0], o);
+}
+// Reduce a head vector of D values (D a power of two, 8 to 64) and store it with `put`.
+template <int D, typename Put> __device__ void reduce_store(float (&v)[D], Put put) {
+    const int lane = threadIdx.x & 31;
+    constexpr int Part = D < 32 ? D : 32, Shift = 5 - log2i(Part);
+#pragma unroll
+    for (int base = 0; base < D; base += Part) {
+        float part[Part];
+#pragma unroll
+        for (int t = 0; t < Part; ++t)
+            part[t] = v[base + t];
+        warp_sum_many<Part>(part);
+        if ((lane & ((1 << Shift) - 1)) == 0)
+            put(base + ((lane >> Shift) & (Part - 1)), part[0]);
+    }
+}
+struct Shape {
+    int n, heads, d, first; // queries are rows first..n-1; keys and values are all rows
+    __device__ size_t qkv(int s, int i, int part, int h, int dh) const {
+        return ((size_t(s) * n + i) * 3 + part) * d + h * dh;
+    }
+};
+// Normalize and rotate the queries and keys of every row; store q~, k~, v (and inv).
+template <int D, int W>
+__device__ void prepare(const float *qkv, const float *theta, const Shape &sh, int s, int h, float *qs,
+                        float *ks, float *vs, float *invs) {
+    constexpr int S = D + 1, B = D / 2;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    for (int i = warp; i < sh.n; i += W) {
+        const float *q = qkv + sh.qkv(s, i, 0, h, D), *k = qkv + sh.qkv(s, i, 1, h, D),
+                    *v = qkv + sh.qkv(s, i, 2, h, D);
+        float sq = 0;
+        for (int e = lane; e < D; e += 32)
+            sq += q[e] * q[e] + k[e] * k[e];
+        const float inv = rsqrtf(warp_sum(sq) / float(2 * D) + 1.f / 8388608.f);
+        for (int b = lane; b < B; b += 32) {
+            float sn, cs;
+            sincosf(theta[i * B + b], &sn, &cs);
+            const float ql = q[b] * inv, qh = q[b + B] * inv;
+            const float kl = k[b] * inv, kh = k[b + B] * inv;
+            qs[i * S + b] = cs * ql - sn * qh;
+            qs[i * S + b + B] = sn * ql + cs * qh;
+            ks[i * S + b] = cs * kl - sn * kh;
+            ks[i * S + b + B] = sn * kl + cs * kh;
+        }
+        for (int e = lane; e < D; e += 32)
+            vs[i * S + e] = v[e];
+        if (invs && lane == 0)
+            invs[i] = inv;
+    }
+}
+template <int D> __device__ void load_row(float (&r)[D], const float *src) {
+#pragma unroll
+    for (int e = 0; e < D; ++e)
+        r[e] = src[e];
+}
+template <int D> __device__ float dot(const float (&r)[D], const float *src) {
+    float acc = 0;
+#pragma unroll
+    for (int e = 0; e < D; ++e)
+        acc = fmaf(r[e], src[e], acc);
+    return acc;
+}
+template <int P> struct Row {
+    float raw[P], p[P];
+    float a, m, scale, r, c;
+};
+// Scores and probabilities of row i; lane holds keys j = lane + 32 t.
+template <int P, int D> __device__ Row<P> scores(const float (&q)[D], const float *ks, int i, float gain) {
+    constexpr int S = D + 1;
+    Row<P> row;
+    const int lane = threadIdx.x & 31;
+    float sq = 0;
+#pragma unroll
+    for (int t = 0; t < P; ++t) {
+        const int j = lane + 32 * t;
+        // 32 t <= i is uniform over the warp: whole slots past the row are skipped.
+        const float acc = 32 * t <= i && j <= i ? dot<D>(q, ks + j * S) : 0.f;
+        row.raw[t] = acc;
+        sq = fmaf(acc, acc, sq);
+    }
+    row.r = rsqrtf(warp_sum(sq) / float(i + 1) + 1e-8f);
+    row.c = gain * logf(float(i) + E);
+    row.a = row.r * row.c;
+    float m = -INFINITY;
+#pragma unroll
+    for (int t = 0; t < P; ++t)
+        if (lane + 32 * t <= i)
+            m = fmaxf(m, row.raw[t] * row.a);
+    row.m = warp_max(m);
+    float l = 0;
+#pragma unroll
+    for (int t = 0; t < P; ++t) {
+        const float e = lane + 32 * t <= i ? __expf(row.raw[t] * row.a - row.m) : 0.f;
+        row.p[t] = e;
+        l += e;
+    }
+    row.scale = 1.f / warp_sum(l);
+#pragma unroll
+    for (int t = 0; t < P; ++t)
+        row.p[t] *= row.scale;
+    return row;
+}
+
+template <int P, int D, int W>
+__global__ void __launch_bounds__(32 * W) forward_kernel(const float *qkv, const float *theta,
+                                                         const float *gain, float *o, Shape sh) {
+    constexpr int S = D + 1;
+    extern __shared__ float smem[];
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    float *qs = smem, *ks = qs + sh.n * S, *vs = ks + sh.n * S;
+    prepare<D, W>(qkv, theta, sh, s, h, qs, ks, vs, nullptr);
+    __syncthreads();
+    const float g = gain[h];
+    for (int i = sh.first + warp; i < sh.n; i += W) {
+        float q[D];
+        load_row<D>(q, qs + i * S);
+        Row<P> row = scores<P, D>(q, ks, i, g);
+        float acc[D] = {};
+#pragma unroll
+        for (int t = 0; t < P; ++t) {
+            const int j = lane + 32 * t;
+            if (32 * t <= i && j <= i) {
+#pragma unroll
+                for (int e = 0; e < D; ++e)
+                    acc[e] = fmaf(row.p[t], vs[j * S + e], acc[e]);
+            }
+        }
+        float *out = o + (size_t(s) * (sh.n - sh.first) + i - sh.first) * sh.d + h * D;
+        reduce_store<D>(acc, [&](int e, float value) { out[e] = value; });
+    }
+}
+
+template <int P, int D, int W>
+__global__ void __launch_bounds__(32 * W)
+    backward_kernel(const float *qkv, const float *theta, const float *gain, const float *dout,
+                    float *dqkv, float *dtheta, float *dgain, Shape sh) {
+    constexpr int S = D + 1, B = D / 2;
+    extern __shared__ float smem[];
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int area = sh.n * S;
+    float *qs = smem, *ks = qs + area, *vs = ks + area, *dos = vs + area;
+    float *invs = dos + area, *A = invs + sh.n, *M = A + sh.n, *L = M + sh.n, *Dd = L + sh.n,
+          *Bb = Dd + sh.n, *spare = Bb + sh.n + warp * 2 * D;
+    __shared__ float partial[W];
+    prepare<D, W>(qkv, theta, sh, s, h, qs, ks, vs, invs);
+    const int rows = sh.n - sh.first;
+    for (int t = threadIdx.x; t < rows * D; t += 32 * W) {
+        const int r = t / D, e = t % D;
+        dos[(sh.first + r) * S + e] = dout[(size_t(s) * rows + r) * sh.d + h * D + e];
+    }
+    // Rows before `first` have no query: their dq~ is zero.
+    for (int t = threadIdx.x; t < sh.first * D; t += 32 * W)
+        dqkv[sh.qkv(s, t / D, 0, h, D) + t % D] = 0.f;
+    __syncthreads();
+    const float g = gain[h];
+    float dgainWarp = 0;
+    // Row pass: softmax statistics and dq~ of each row, parked in the q slot of dqkv.
+    for (int i = sh.first + warp; i < sh.n; i += W) {
+        float q[D], go[D];
+        load_row<D>(q, qs + i * S);
+        load_row<D>(go, dos + i * S);
+        Row<P> row = scores<P, D>(q, ks, i, g);
+        float ds[P], pd = 0;
+#pragma unroll
+        for (int t = 0; t < P; ++t) {
+            const int j = lane + 32 * t;
+            ds[t] = 32 * t <= i && j <= i ? dot<D>(go, vs + j * S) : 0.f;
+            pd = fmaf(row.p[t], ds[t], pd);
+        }
+        pd = warp_sum(pd);
+        float dc = 0, dr = 0;
+#pragma unroll
+        for (int t = 0; t < P; ++t) {
+            ds[t] = row.p[t] * (ds[t] - pd);
+            dc = fmaf(ds[t], row.raw[t] * row.r, dc);
+            dr = fmaf(ds[t], row.raw[t] * row.c, dr);
+        }
+        dc = warp_sum(dc);
+        dr = warp_sum(dr);
+        dgainWarp += dc * logf(float(i) + E);
+        const float bb = dr * row.r * row.r * row.r / float(i + 1);
+        float acc[D] = {};
+#pragma unroll
+        for (int t = 0; t < P; ++t) {
+            const int j = lane + 32 * t;
+            if (32 * t <= i && j <= i) {
+                const float draw = ds[t] * row.a - bb * row.raw[t];
+#pragma unroll
+                for (int e = 0; e < D; ++e)
+                    acc[e] = fmaf(draw, ks[j * S + e], acc[e]);
+            }
+        }
+        float *dq = dqkv + sh.qkv(s, i, 0, h, D);
+        reduce_store<D>(acc, [&](int e, float value) { dq[e] = value; });
+        if (lane == 0) {
+            A[i] = row.a;
+            M[i] = row.m;
+            L[i] = row.scale;
+            Dd[i] = pd;
+            Bb[i] = bb;
+        }
+    }
+    if (lane == 0)
+        partial[warp] = dgainWarp;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float total = 0;
+        for (int w = 0; w < W; ++w)
+            total += partial[w];
+        dgain[blockIdx.x] = total;
+    }
+    // Column pass: dk~ and dv of each key, then back through the rotation and QK scale.
+    for (int j = warp; j < sh.n; j += W) {
+        float k[D], v[D], dk[D] = {}, dv[D] = {};
+        load_row<D>(k, ks + j * S);
+        load_row<D>(v, vs + j * S);
+#pragma unroll
+        for (int t = 0; t < P; ++t) {
+            const int start = j > sh.first ? j : sh.first, i = start + lane + 32 * t;
+            if (start + 32 * t < sh.n && i < sh.n) {
+                const float *qi = qs + i * S, *goi = dos + i * S;
+                float raw = 0, dp = 0;
+#pragma unroll
+                for (int e = 0; e < D; ++e) {
+                    raw = fmaf(qi[e], k[e], raw);
+                    dp = fmaf(goi[e], v[e], dp);
+                }
+                const float a = A[i];
+                const float p = __expf(raw * a - M[i]) * L[i];
+                const float draw = p * (dp - Dd[i]) * a - Bb[i] * raw;
+#pragma unroll
+                for (int e = 0; e < D; ++e) {
+                    dk[e] = fmaf(draw, qi[e], dk[e]);
+                    dv[e] = fmaf(p, goi[e], dv[e]);
+                }
+            }
+        }
+        float *gk = spare, *gv = spare + D;
+        reduce_store<D>(dk, [&](int e, float value) { gk[e] = value; });
+        reduce_store<D>(dv, [&](int e, float value) { gv[e] = value; });
+        __syncwarp();
+        float *dqo = dqkv + sh.qkv(s, j, 0, h, D), *dko = dqkv + sh.qkv(s, j, 1, h, D),
+              *dvo = dqkv + sh.qkv(s, j, 2, h, D);
+        constexpr int U = (B + 31) / 32;
+        float dql[U], dqh[U], dkl[U], dkh[U], ql[U], qh[U], kl[U], kh[U];
+        float G = 0;
+#pragma unroll
+        for (int u = 0; u < U; ++u) {
+            const int b = lane + 32 * u;
+            if (b < B) {
+                float sn, cs;
+                sincosf(theta[j * B + b], &sn, &cs);
+                const float gql = dqo[b], gqh = dqo[b + B], gkl = gk[b], gkh = gk[b + B];
+                const float tql = qs[j * S + b], tqh = qs[j * S + b + B];
+                const float tkl = ks[j * S + b], tkh = ks[j * S + b + B];
+                dtheta[(size_t(blockIdx.x) * sh.n + j) * B + b] =
+                    -gql * tqh + gqh * tql - gkl * tkh + gkh * tkl;
+                dql[u] = cs * gql + sn * gqh;
+                dqh[u] = -sn * gql + cs * gqh;
+                dkl[u] = cs * gkl + sn * gkh;
+                dkh[u] = -sn * gkl + cs * gkh;
+                ql[u] = cs * tql + sn * tqh;
+                qh[u] = -sn * tql + cs * tqh;
+                kl[u] = cs * tkl + sn * tkh;
+                kh[u] = -sn * tkl + cs * tkh;
+                G += dql[u] * ql[u] + dqh[u] * qh[u] + dkl[u] * kl[u] + dkh[u] * kh[u];
+            }
+        }
+        G = warp_sum(G) / float(2 * D);
+        const float inv = invs[j];
+#pragma unroll
+        for (int u = 0; u < U; ++u) {
+            const int b = lane + 32 * u;
+            if (b < B) {
+                dqo[b] = inv * (dql[u] - G * ql[u]);
+                dqo[b + B] = inv * (dqh[u] - G * qh[u]);
+                dko[b] = inv * (dkl[u] - G * kl[u]);
+                dko[b + B] = inv * (dkh[u] - G * kh[u]);
+            }
+        }
+        for (int e = lane; e < D; e += 32)
+            dvo[e] = gv[e];
+        __syncwarp();
+    }
+}
+void check(cudaError_t status) {
+    if (status != cudaSuccess)
+        throw std::runtime_error(std::string("CUDA: ") + cudaGetErrorString(status));
+}
+int warps(int n) {
+    return n > 96 ? 8 : 4;
+}
+size_t forward_bytes(int n, int dh) {
+    return sizeof(float) * 3 * n * (dh + 1);
+}
+size_t backward_bytes(int n, int dh) {
+    return sizeof(float) * (4 * n * (dh + 1) + 6 * n + warps(n) * 2 * dh);
+}
+template <int P, int D, int W> struct Kernels {
+    static void forward(const float *qkv, const float *theta, const float *gain, float *o, int sequences,
+                        Shape sh, cudaStream_t stream) {
+        const size_t bytes = forward_bytes(sh.n, D);
+        check(cudaFuncSetAttribute(forward_kernel<P, D, W>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                   int(bytes)));
+        forward_kernel<P, D, W><<<sequences * sh.heads, 32 * W, bytes, stream>>>(qkv, theta, gain, o, sh);
+    }
+    static void backward(const float *qkv, const float *theta, const float *gain, const float *dout,
+                         float *dqkv, float *dtheta, float *dgain, int sequences, Shape sh,
+                         cudaStream_t stream) {
+        const size_t bytes = backward_bytes(sh.n, D);
+        check(cudaFuncSetAttribute(backward_kernel<P, D, W>, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                   int(bytes)));
+        backward_kernel<P, D, W><<<sequences * sh.heads, 32 * W, bytes, stream>>>(qkv, theta, gain, dout,
+                                                                                 dqkv, dtheta, dgain, sh);
+    }
+};
+// Instantiate for lanes per row P (n <= 32 P) and head widths 8, 16, 32 and 64.
+template <int P, typename F> void by_width(int dh, int n, F f) {
+    constexpr int W = P <= 3 ? 4 : 8; // matches warps(n)
+    switch (dh) {
+    case 8: return f(Kernels<P, 8, W>{});
+    case 16: return f(Kernels<P, 16, W>{});
+    case 32: return f(Kernels<P, 32, W>{});
+    case 64: return f(Kernels<P, 64, W>{});
+    }
+    throw std::runtime_error("Fused attention needs a head width of 8, 16, 32 or 64");
+}
+template <typename F> void dispatch(int n, int dh, F f) {
+    switch ((n + 31) / 32) {
+    case 1: return by_width<1>(dh, n, f);
+    case 2: return by_width<2>(dh, n, f);
+    case 3: return by_width<3>(dh, n, f);
+    case 4: return by_width<4>(dh, n, f);
+    case 5: return by_width<5>(dh, n, f);
+    case 6: return by_width<6>(dh, n, f);
+    case 7: return by_width<7>(dh, n, f);
+    case 8: return by_width<8>(dh, n, f);
+    case 9: return by_width<9>(dh, n, f);
+    }
+    throw std::runtime_error("Fused attention supports at most 288 rows");
+}
+} // namespace
+
+bool centi_attention_supported(int n, int dh) {
+    static const int limit = [] {
+        int device = 0, bytes = 0;
+        check(cudaGetDevice(&device));
+        check(cudaDeviceGetAttribute(&bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin, device));
+        return bytes;
+    }();
+    const bool width = dh == 8 || dh == 16 || dh == 32 || dh == 64;
+    return width && n <= 288 && backward_bytes(n, dh) + 64 <= size_t(limit);
+}
+void centi_attention_forward(const float *qkv, const float *theta, const float *gain, float *o,
+                             int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
+    const Shape sh{n, heads, heads * dh, first};
+    dispatch(n, dh, [&](auto k) { k.forward(qkv, theta, gain, o, sequences, sh, stream); });
+    check(cudaGetLastError());
+}
+void centi_attention_backward(const float *qkv, const float *theta, const float *gain,
+                              const float *dout, float *dqkv, float *dtheta, float *dgain,
+                              int sequences, int n, int heads, int dh, int first, cudaStream_t stream) {
+    const Shape sh{n, heads, heads * dh, first};
+    dispatch(n, dh, [&](auto k) {
+        k.backward(qkv, theta, gain, dout, dqkv, dtheta, dgain, sequences, sh, stream);
+    });
+    check(cudaGetLastError());
+}
