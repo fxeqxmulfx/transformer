@@ -264,6 +264,39 @@ The full command evaluates 32 held-out equations at the end. `./train-arithmetic
 
 The native `check` replays the supervised stream against generation logits in both orders, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
+### What does the model learn first?
+
+The goal is 99% of the 4,656 held-out equations answered correctly, with the reply sampled at temperature 1. Before tuning toward that number, ask what the model must learn on the way, and how each piece would show up in a log.
+
+Take `89 / 55`. No label ever tells the model that the first panel shows 89 and the third 55; it has to learn to read them from the only thing it is told, the quotient. It has to know that 55 × 51 = 2,805 = 28 × 97 + 89, so the answer is 51. Then it draws 51, and last it writes the token 51. Three measurements tell these steps apart:
+
+- The **teacher-forced answer loss** on held-out equations. Before it writes the token, the model is shown the true drawing of 51. A model that can read that drawing scores well here even if it cannot divide.
+- The **sampled held-out accuracy**. Now the model draws its own answer first. Only a model that divides scores here.
+- The **sampled training accuracy** (`trainsample`, or `eval --train-split`). Grokking runs memorize the training half of the table before they generalize: in [`grok_division`](../grok_division/README.md) training accuracy passed 99% 1,000 to 3,600 updates before held-out accuracy did. Memorization would show up here first.
+
+One caution when reading the training logs: their losses are sums over the last batch. The last batch of each epoch holds 48 equations instead of 128 (4,656 = 36 × 128 + 48), so the lines at epoch boundaries look almost three times better than their neighbours.
+
+Every run below uses width 32, two heads, depth 3, one pass, batch 128, TF32 and the WSD schedule, and differs in its peak rate, weight decay and planned epochs. The 4,656-equation counts are the full evaluation after the last epoch. The rate-1e-2, decay-0.1 run stopped at epoch 40 when three runs together overflowed the GPU, and resumed from its checkpoint with micro-batches of 64; the summed update is the same. Chance is ln 97 ≈ 4.57 nats for the answer loss and about 5 of 512 for the accuracies.
+
+| Run | Rate | Decay | Epochs | Held-out answer loss, teacher-forced (nats per equation) | Held-out correct, sampled | Training correct, sampled |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| `w32-lr1e-3-wd1` | 1e-3 | 1 | 100, stopped | 4.69 at epoch 20, 4.66 at 80 | 3–5 of 512 | — |
+| `w32-lr3e-3-wd1` | 3e-3 | 1 | 89, stopped | 4.71 at 20, 4.63 at 80 | 4–6 of 512 | — |
+| `w32-lr3e-3-wd0.1` | 3e-3 | 0.1 | 180, stopped | 4.67 at 20, 3.71 at 80, 3.02 at 160 | 2–8 of 512 | 8 of 512 at epoch 154 |
+| `w32-lr3e-3-wd0.01` | 3e-3 | 0.01 | 300 | 4.67 at 20, 3.42 at 80, 2.67 at 160, 2.13 at 300 | 1–10 of 512; 58 of 4,656 (1.2%) at the end | — |
+| `w32-lr1e-2-wd0.1` | 1e-2 | 0.1 | 300 | 4.71 at 20, 3.12 at 80, 2.55 at 160, 1.60 at 300 | 0–6 of 512; 47 of 4,656 (1.0%) at the end | 3–10 of 512 |
+| `w32-lr1e-2-wd0.01-e1000` | 1e-2 | 0.01 | 250 of 1,000, stopped | 3.26 at 50, 2.57 at 100, 1.92 at 200, 1.98 at 250 | 1–5 of 512 | 3–7 of 512 |
+
+Before reading on, look at the last two columns against the answer loss. What has the model learned?
+
+It has learned to read. With weight decay 1 nothing moved within 80 to 100 epochs, and those runs were stopped to free the GPU. With smaller decay, the teacher-forced answer loss fell steadily, and it fell on held-out equations almost as fast as on training ones. At epoch 60 the rate-1e-2, decay-0.1 run lost 3.10 nats per held-out equation and 3.01 per training equation; at epoch 300, 1.60 and 1.35. A memorized table cannot do that, because a held-out equation is not in it. What carries over from one equation to another is reading the drawing of a number. Yet no run answered more equations than chance when it had to draw its own answer, training equations included. Nothing connects the source picture to the quotient yet.
+
+Why so slowly? Look at the order of the reply. The model draws the answer before it names it, and in training it draws over the true answer, one byte at a time. The name can be read off the finished drawing. And once the first strokes of a digit are down, which digit is being drawn can be read off them as well. Only those first strokes call for the quotient. So the signal that would teach division is at most the information that the quotient adds to the drawing, ln 97 ≈ 4.6 nats per equation. It sits beside a drawing loss of about 700 nats, most of it the unpredictable handwriting of the answer. The answer's style is chosen independently of the source, so no amount of dividing can reduce that part. Our explanation, which these runs do not measure directly: under AdamW the small, consistent signal shares each weight's step size with the large, noisy rest. It fits the table: a higher rate and a lower decay sped up the reading, the part with a strong signal, and neither started the division.
+
+Sampling exposes a second obstacle. Asked four times for `89 / 55` (sample seeds 17, 19, 23 and 29), the decay-0.01 run at epoch 135 put a two-digit shape in the middle panel each time, mixing printed and handwritten strokes, and named it 25, 91, 60 and 29. The answer is 51. The answer token was trained to read clean drawings of the true answer; at evaluation it reads the model's own sampled one. Even a model that divided correctly would have to draw its quotient legibly at temperature 1 before its answers could reach 99%.
+
+Both obstacles come from the order of the reply, so the fourth search (`queues/division97/fourth.queue`) changes the order. With `--text-first` the answer token comes before the drawing. It cannot be read off a drawing in training, and at evaluation it does not depend on the model's own sampled one. The same search asks whether size alone gets past the first obstacle in the original order: width 128, eight heads, depth 16 and FFN 512, whose blocks hold about 3.1M weights against 25K, in both orders.
+
 ### Where does a division update spend its time?
 
 Count the work before timing it. A micro-batch of 128 equations holds 128 source pictures and 128 answer drawings, each 96 × 32 RGB pixels. In 4 × 4 tiles a drawing is 192 tiles of 48 bytes. The tile decoder therefore runs 24,576 sequences of 48 rows through three blocks. Every one of its 1.18 million rows ends in a 256-way byte softmax and a 5-way control softmax. The regional stack, by comparison, sees 128 sequences of 392 rows.
