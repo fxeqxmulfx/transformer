@@ -1,0 +1,50 @@
+// Counts from size/e30-w64h4d4f128-lr3e-3/train.log, one evaluation every five epochs.
+static const checks = [
+  { epoch: 5, validation: 67030, hsf4: 54242 },
+  { epoch: 10, validation: 68032, hsf4: 56404 },
+  { epoch: 15, validation: 68215, hsf4: 56853 },
+  { epoch: 20, validation: 68228, hsf4: 56284 },
+  { epoch: 25, validation: 68251, hsf4: 56938 },
+  { epoch: 30, validation: 68632, hsf4: 57758 },
+]
+static const series = [
+  { key: "validation", label: "Validation", total: 68861, color: "#24573e", dash: "none" },
+  { key: "hsf4", label: "HSF 4", total: 58646, color: "#884628", dash: "7 4" },
+] as const
+static const x = (epoch: number) => 52 + (epoch - 5) * 18
+static const y = (percent: number) => 180 - (percent - 92) * 18
+
+<figure class="analysis-figure centi-curve" aria-labelledby="centi-curve-caption">
+  <figcaption id="centi-curve-caption">Digit accuracy over 30 epochs · width 64, seed 17</figcaption>
+  <svg viewBox="0 0 530 236" role="img" aria-labelledby="centi-curve-title centi-curve-desc">
+    <title id="centi-curve-title">Validation and HSF 4 accuracy at six checkpoints</title>
+    <desc id="centi-curve-desc">
+      <for|s| of=series>
+        ${s.label} accuracy at epochs 5, 10, 15, 20, 25 and 30, in percent:
+        ${checks.map(row => (100 * row[s.key] / s.total).toFixed(2)).join(", ")}.
+      </for>
+    </desc>
+    <rect x=x(27) y=y(100) width=(x(30) - x(27)) height=(y(92) - y(100)) fill="#e4eadd"/>
+    <text x=7 y=19>Accuracy (%)</text>
+    <text x=x(30) y=19 text-anchor="end">Cooldown</text>
+    <for|tick| of=[92, 94, 96, 98, 100]>
+      <line x1=x(5) x2=x(30) y1=y(tick) y2=y(tick) stroke="#c6d0c8"/>
+      <text x=(x(5) - 9) y=(y(tick) + 4) text-anchor="end">${tick}</text>
+    </for>
+    <for|s| of=series>
+      <polyline points=checks.map(row => x(row.epoch) + "," + y(100 * row[s.key] / s.total)).join(" ")
+        fill="none" stroke=s.color stroke-width="2.5" stroke-dasharray=s.dash/>
+      <for|row| of=checks>
+        <circle cx=x(row.epoch) cy=y(100 * row[s.key] / s.total) r=4 stroke=s.color stroke-width=2
+          fill=(s.key === "hsf4" ? "white" : s.color)>
+          <title>${s.label}, epoch ${row.epoch}: ${(100 * row[s.key] / s.total).toFixed(2)}%</title>
+        </circle>
+      </for>
+    </for>
+    <for|row| of=checks>
+      <text x=x(row.epoch) y=200 text-anchor="middle">${row.epoch}</text>
+    </for>
+    <text x=277 y=226 text-anchor="middle">Epoch</text>
+  </svg>
+  <div class="centi-legend" aria-hidden="true"><span>Validation</span><span>HSF 4</span></div>
+</figure>

@@ -1,0 +1,55 @@
+<figure class="analysis-figure milli-graph" aria-labelledby="centi-architecture-caption">
+  <figcaption id="centi-architecture-caption">Capri-Centi uses one Transformer stack at two spatial scales</figcaption>
+  <div class="centi-architecture">
+    <section class="milli-block" aria-labelledby="centi-image-path">
+      <h3 id="centi-image-path">Digit recognition · width 64</h3>
+      <ol class="milli-flow" role="list">
+        <li class="milli-node"><strong>128 × 128 bitmap</strong><small>16 × 16 tiles, each 8 × 8 pixels</small></li>
+        <li class="milli-node"><strong>Local input · 65 rows</strong><small>64 pixel embeddings, then SUMMARY</small></li>
+        <li class="milli-node milli-state"><strong>Shared stack · blocks 1–4</strong><small>One call per distinct tile, at in-tile positions</small></li>
+        <li class="milli-node"><strong>Keep the last row</strong><small>Add the PAST embedding to the raw SUMMARY. Gather all 256 tiles in raster order.</small></li>
+        <li class="milli-node"><strong>Regional input · 260 rows</strong><small>SRC → 256 tile rows → /SRC → TXT → NEXT</small></li>
+        <li class="milli-node milli-state"><strong>Shared stack · blocks 1–4</strong><small>The same weights, now at regional positions</small></li>
+        <li class="milli-node"><strong>Raw NEXT · 64 numbers</strong><small>Dot with ten normalized rows of the input table</small></li>
+        <li class="milli-node"><strong>Digit with the highest score</strong><small>During training, all ten scores enter cross-entropy.</small></li>
+      </ol>
+    </section>
+    <section class="milli-block" aria-labelledby="centi-block-path">
+      <h3 id="centi-block-path">Inside each shared block</h3>
+      <div class="milli-node milli-state"><strong>Input rows X · width 64</strong></div>
+      <div class="milli-update">
+        <div class="milli-branch">
+          <h4>Causal self-attention</h4>
+          <ol class="milli-flow" role="list">
+            <li class="milli-node"><strong>Project Q, K, V</strong><small>4 heads × 16 channels</small></li>
+            <li class="milli-node"><strong>Normalize Q and K jointly</strong><small>Rotate pairs by position</small></li>
+            <li class="milli-node"><strong>Score visible keys</strong><small>Dot products → score RMSNorm → head gain × ln(row + e) → softmax</small></li>
+            <li class="milli-node"><strong>Mix values, join heads</strong><small>Output projection → RMSNorm → scale by γ</small></li>
+          </ol>
+        </div>
+        <div class="milli-skip"><span>Carry X</span></div>
+      </div>
+      <div class="milli-node milli-state"><strong>Add to X → Y</strong></div>
+      <div class="milli-update">
+        <div class="milli-branch">
+          <h4>Feed-forward</h4>
+          <ol class="milli-flow" role="list">
+            <li class="milli-node"><strong>64 → 128</strong><small>SiLU → RMSNorm</small></li>
+            <li class="milli-node"><strong>128 → 64</strong><small>RMSNorm → scale by γ</small></li>
+          </ol>
+        </div>
+        <div class="milli-skip"><span>Carry Y</span></div>
+      </div>
+      <div class="milli-node milli-state"><strong>Add to Y → output rows</strong><small>Both residual writes use γ = 1/√8.</small></div>
+    </section>
+  </div>
+  <section class="milli-block" aria-labelledby="centi-rgb-path">
+    <h3 id="centi-rgb-path">RGB editing adds a local decoder call</h3>
+    <ol class="milli-flow milli-flow-horizontal" role="list">
+      <li class="milli-node"><strong>Encode source tiles</strong><small>192 RGB values per tile → SUMMARY</small></li>
+      <li class="milli-node"><strong>Plan a target tile</strong><small>Source, instruction and earlier tiles → NEXT</small></li>
+      <li class="milli-node"><strong>Draw its pixels</strong><small>NEXT + DRAW, then one byte at a time</small></li>
+    </ol>
+    <p class="milli-v1-feedback milli-note">↶ Encode the completed tile and append it to the planner’s history. Each call to the 512-wide stack runs the first block once, the middle 14 blocks for 32 passes and the last block once.</p>
+  </section>
+</figure>

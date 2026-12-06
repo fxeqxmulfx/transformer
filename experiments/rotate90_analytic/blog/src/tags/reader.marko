@@ -2,6 +2,8 @@ import { findArticle, topics } from "../articles.ts"
 import type { Article } from "../articles.ts"
 import { pageHref } from "../core.ts"
 import AttentionEffects from "../figures/attention-norm-effects.marko" with { load: "render" }
+import CentiArchitecture from "../figures/centi-architecture.marko"
+import CentiLearningCurve from "../figures/centi-learning-curve.marko"
 import MilliGraph from "../figures/capri-milli-graph.marko" with { load: "render" }
 import DivisionProof from "../figures/division-proof.marko" with { load: "render" }
 import DivisionTable from "../figures/division-table.marko" with { load: "render" }
@@ -26,6 +28,8 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
     <section class="reader-section">
       <h2>${section.title}</h2>
       <for|paragraph| of=section.paragraphs><p>${paragraph}</p></for>
+      <if=section.centiFigure === "architecture"><CentiArchitecture/></if>
+      <if=section.centiFigure === "learning-curve"><CentiLearningCurve/></if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>

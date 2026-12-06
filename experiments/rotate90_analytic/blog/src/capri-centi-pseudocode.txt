@@ -1,0 +1,140 @@
+# SD19 run: width d=64, heads H=4, head width a=16, FFN=128,
+# L=4 stored blocks, P=1 middle pass, 279 table rows, raw SUMMARY.
+RMS(x, eps=1e-5) = x / sqrt(mean(x² over the last dimension) + eps)
+embed(id) = RMS(E[id])
+scores(h, ids) = Linear(h, transpose(embed(ids)))
+Linear(X, W) = BF16(X) @ BF16(W) with FP32 accumulation
+Linear.backward(dY, saved X, saved W):
+    return TF32_matmul(dY, Wᵀ), TF32_matmul(Xᵀ, dY)       # dX, dW
+RMS.backward(dY, saved X, eps):
+    r = sqrt(mean(X² over the last dimension) + eps)
+    return dY/r - X * mean(X*dY over the last dimension)/r³
+# Master weights, accumulated gradients, attention and normalization use FP32.
+
+block(X, pos, l):
+    Q, K, V = split_heads(Linear(X,Wq[l]), Linear(X,Wk[l]), Linear(X,Wv[l]))
+    for each row t and head h:
+        q, k = Q[t,h], K[t,h]
+        r = sqrt((sum(q²) + sum(k²)) / (2*a) + 2^-23)
+        q, k = q/r, k/r
+        for j from 0 to a/2 - 1:
+            angle = pos[t][j mod 4] * 10000^(-2*j/a) * exp(delta[j])
+            rotate coordinates (j, j+a/2) of q and k by angle
+        Q[t,h], K[t,h] = q, k
+    for each zero-based query row n and head h:
+        raw = [dot(Q[n,h], K[u,h]) for u from 0 to n]
+        logits = gain[l,h] * ln(n + e) * RMS(raw, 1e-8)
+        A[n,h] = softmax(logits) @ V[0 through n,h]
+    Y = X + gamma * RMS(Linear(join_heads(A), Wo[l]))
+    U = RMS(SiLU(Linear(Y, Wup[l])))
+    return Y + gamma * RMS(Linear(U, Wdown[l]))
+
+stack(X, pos):                              # gamma = 1/sqrt(2*L)
+    prelude = block(X, pos, 0)
+    previous = absent
+    repeat P times:
+        X = prelude
+        for l from 1 to L-2:
+            if previous exists: X = X + gamma * previous
+            X = block(X, pos, l)
+        previous = X
+    return block(previous, pos, L-1)
+
+encode(tile):
+    ids = tile values in raster order ++ [SUMMARY]
+    pos = [(0,y,x,c) for each slot in tile] ++ [(0,0,0,0)]
+    s = last row of stack(embed(ids), pos)
+    return embed(PAST) + (RMS(s) if summary_norm is rms else s)
+
+digit_logits(images):
+    tiles = partition each image into 8×8 tiles in raster order
+    unique, inverse = distinct tiles across the batch, with index map
+    rows = gather([encode(t) for t in unique], inverse)
+    for each image and its 256 gathered rows:
+        X = [embed(SRC)] ++ rows ++ embed([/SRC, TXT, NEXT])
+        mark(i) = (-1,i,0,0)
+        pos = [mark(0)] ++ [(0,y,x,0) for each tile in raster order]
+              ++ [mark(1), mark(2), mark(3)]
+        h = last row of stack(X, pos)        # raw NEXT
+        yield scores(h, 269 through 278)    # index 0..9 is the digit
+
+fit_digits(train, validation, hsf4):
+    set random seed to 17
+    B = 30 * ceil(len(train)/256)
+    draw E entries independently from a normal with mean 0 and variance 1/d
+    draw each projection the same way with variance 1/its_input_width
+    set gains to 1, frequency offsets delta to 0, moments m and v to 0
+    k = 0
+    for epoch from 1 to 30:
+        shuffle training examples for this epoch
+        for batch in batches of up to 256, including the last:
+            z = digit_logits(batch.images)
+            loss = mean(logsumexp(z[i]) - z[i, label[i]] over batch)
+            g = gradient(loss) at current weights, summing all shared uses
+            g.delta = g.delta / max(1, L2_norm(g.delta))
+            k = k + 1
+            warm = max(1, floor(B/100))
+            cool = floor(B/10)
+            lr = 0.003 * min(1, k/warm)
+            if k > B-cool: lr = 0.003 * (1 + cos(pi*(k-B+cool)/cool))/2
+            for each parameter w:
+                m[w] = 0.9*m[w] + 0.1*g[w]
+                v[w] = 0.98*v[w] + 0.02*g[w]²
+                decay = 0 for delta, 0.1 otherwise
+                w = (1-lr*decay)*w - lr*(m[w]/(1-0.9^k)) /
+                                         (sqrt(v[w]/(1-0.98^k)) + 1e-8)
+        if epoch is a multiple of 5:
+            for split in [validation, hsf4]:
+                report mean cross-entropy and fraction with argmax(z) = label
+                    where z = digit_logits for each image in split
+    return trained weights                 # predict with argmax(digit_logits)
+
+# RGB editing calls the same stack with the image profile (d=512, L=16,
+# H=8, a=64, FFN=2048, P=32, rms SUMMARY). A tile has 8×8×3 slots.
+# A prefix holds rows and positions. Markers and characters advance mark(i).
+next(prefix, point) = last row of stack(prefix.rows ++ [embed(NEXT)],
+                                        prefix.positions ++ [point])
+choose(logits, candidates):
+    if generating: return candidate with largest logit
+    add logsumexp(logits) - logits[index of teacher token in candidates] to loss
+    return teacher's candidate
+
+image_segment(prefix, geometry):
+    for each target tile in raster order:
+        point = (1,tile_y,tile_x,0)
+        z = next(prefix, point)
+        prior = []
+        for j from 0 to number_of_tile_slots-1, channel varying fastest:
+            if slot j falls outside image: append PAD to prior and continue
+            X = [z + embed(DRAW), embed(START)] ++ embed(prior)
+            pos = [origin] ++ local_positions[0 through j]
+            h = last row of stack(X, pos)
+            append choose(scores(h, 0 through 255), 0 through 255) to prior
+        write real slots to image and append (encode(prior), point) to prefix
+    append /IMAGE to prefix
+    return image
+
+reply(source, instruction, mode):
+    prefix = SRC, encoded source tiles at (0,tile_y,tile_x,0), /SRC,
+             TXT, instruction characters, /TXT
+    if mode is fixed image:
+        append IMAGE to prefix
+        return image_segment(prefix, geometry)
+    state = first
+    loop:
+        if generating: consume one control step or return incomplete
+        if state is image:
+            emit image_segment(prefix, geometry)
+            state = between
+            continue
+        allowed = {TXT, IMAGE} for first, {TXT, IMAGE, END_ANSWER} for between,
+                  {active characters and /TXT} for text
+        t = choose(scores(next(prefix, next marker position), allowed), allowed)
+        if t is END_ANSWER: return completed reply
+        append t to prefix
+        if t is TXT: state = text
+        if t is IMAGE: state = image
+        if t is /TXT: state = between
+        if t is a character: emit t
+# Fixed-image training averages loss per real channel.
+# Mixed-reply training sums each reply's decisions and averages over replies.

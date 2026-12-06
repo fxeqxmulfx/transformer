@@ -286,6 +286,16 @@ h1, h2, h3, p, figure { margin: 0; }
   background: var(--panel);
 }
 .analysis-figure figcaption { font-weight: 650; line-height: 1.4; }
+.centi-architecture { display: grid; grid-template-columns: 1fr 1.2fr; gap: 1.25rem; }
+.centi-curve svg { display: block; width: 100%; }
+.centi-curve text { fill: var(--ink); font-size: 14px; }
+.centi-legend { display: flex; justify-content: center; gap: 1.5rem; font-size: .88rem; }
+.centi-legend span::before { display: inline-block; width: 1.5rem; margin-right: .4rem; border-top: 3px solid #24573e; vertical-align: middle; content: ""; }
+.centi-legend span:last-child::before { border-top: 3px dashed #884628; }
+@media (max-width: 38rem) {
+  .centi-architecture { grid-template-columns: minmax(0, 1fr); }
+  .centi-curve text { font-size: 17px; }
+}
 .milli-graph {
   --milli-gap: clamp(.72rem, 2.6vw, 1.2rem);
   --milli-wire: #7f9789;

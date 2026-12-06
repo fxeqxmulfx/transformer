@@ -1,4 +1,5 @@
 import type { Article } from "./articles.ts";
+import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 import stack from "../../../../src/Transformer/Capri/Forward.lean?url&no-inline";
@@ -15,24 +16,109 @@ import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inlin
 
 export const capriCenti: Article = {
   id: "capri-centi",
-  title: "Capri-Centi WIP",
-  lead: "How can a model plan an image a tile at a time and still learn from every RGB value it emits?",
+  title: "Capri-Centi WIP · Reading a handwritten digit",
+  lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T00:09:31Z",
-  minutes: 14,
+  updatedAt: "2026-12-06T08:41:00Z",
+  minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Imagine editing a 16-by-8 image. Two 8-by-8 tiles cover it. When Capri-Centi finishes the left tile, it returns those pixels to the user and encodes the same pixels into one row for planning the right tile. During training, the known left tile plays the same role. This gives us a way to supervise every RGB channel while keeping the regional sequence short.",
-        "One 512-wide checkpoint encodes tiles, plans their successors and draws their contents. It stores 16 blocks with a 2,048-wide SiLU feed-forward layer and reuses the middle 14 blocks for 32 passes. Lean specifies the model over real numbers. The original MaskEdit pilot normalized the planner output before decoding each tile. On an RTX 5070 Ti it measured a first training loss of 1.30 × 10¹⁵ nats per RGB channel with 32 passes. The same initial weights and example gave 489.233 with one pass. Both exceed the uniform reference of ln(256) ≈ 5.55.",
+        "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best completed run reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
-      sources: [{ label: "Image-edit experiment and pinned data profiles", href: dataset }],
     },
     {
-      title: "What fits in one row?",
+      title: "How does a patch of ink reach the answer?",
       paragraphs: [
+        "Follow one tile. Its 65th row, SUMMARY, can attend to all 64 pixels before it. Keep that row and put it back at the tile’s position on the page. A second call to the very same Transformer now sees the whole page in 260 rows. Its last row, NEXT, gets to answer.",
+        "The diagram follows the width-64 run. The listing gives its forward pass, training loop and evaluation. The final routines show how the larger image-edit profile uses the same stack to write RGB values.",
+      ],
+      centiFigure: "architecture",
+      pseudocode,
+      sources: [{ label: "Causal Transformer block", href: block }, { label: "Tiling and shared stack calls", href: calls }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+    },
+    {
+      title: "The task · Which digit did the writer mean?",
+      paragraphs: [
+        "Each NIST Special Database 19 example is a native 128 × 128 bitmap and one digit label from its class directory. The trainer keeps every pixel at its original position, with values 0 or 255. There is no resizing or data augmentation. The host opens a one-character text answer, so the ten possible outputs are known in advance.",
+        "Try tracing the score for ‘7’. Digit zero starts at embedding row 269, so seven uses row 276. Take the dot product of the raw NEXT vector with that normalized table row. Repeat for the other nine digits. The largest score gives the prediction. During training, cross-entropy charges the negative natural log of the probability assigned to the labeled digit. Ten equal scores cost ln(10), about 2.303 nats per image.",
+      ],
+      sources: [{ label: "SD19 experiment, run commands and profile definitions", href: dataset }],
+    },
+    {
+      title: "The split · Whose handwriting is held out?",
+      paragraphs: [
+        "A writer can contribute many digits. Holding out one of their sevens tells us little about recognizing a new person’s handwriting if their other sevens were in training. The loader reads writer IDs from NIST’s .mit manifests. In the six-partition training pool, it orders writers with fixed seed 17 and selects whole writers totaling the nearest whole-image count to 20% of the pool. Changing the training seed reshuffles examples while preserving those memberships.",
+      ],
+      table: {
+        caption: "402,953 images, counted once from the individual NIST partitions",
+        headings: ["Split", "Images", "Selection and use"],
+        rows: [
+          ["Training", "275,446", "Remaining writers in HSF 0, 1, 2, 3, 6 and 7. The trainer visits each image once per epoch."],
+          ["Validation", "68,861", "Whole writers held out from the same six partitions. Used to compare learning rates and tile-summary settings."],
+          ["HSF 4", "58,646", "Separate official test partition. Used to measure recognition on a different writer population."],
+        ],
+      },
+      closingParagraphs: [
+        "HSF 4 supplied no gradients. During the later size search its scores were recorded every five epochs and informed subsequent choices of width and training budget. The best HSF 4 score therefore describes that search.",
+      ],
+    },
+    {
+      title: "Learning curve · When does HSF 4 catch up?",
+      paragraphs: [
+        "Each point comes from the same width-64 checkpoint series. One epoch visits all 275,446 training images in 1,076 batches of up to 256. The learning rate rises to 0.003 over the first 322 updates, stays there through epoch 27, then follows a cosine down to zero at update 32,280. Points are five epochs apart.",
+      ],
+      centiFigure: "learning-curve",
+      closingParagraphs: [
+        "Look at epochs 15 and 20. Validation edges up from 99.06% to 99.08%, while HSF 4 falls from 96.94% to 95.97%. At epoch 25, the last evaluation before cooldown, HSF 4 is back to 97.09%. It finishes at 98.49%, a gain of 1.40 percentage points over that last interval. Mean HSF 4 cross-entropy falls from 0.0963 to 0.0480 nats per image over the same interval.",
+      ],
+    },
+    {
+      title: "Result · How far is 98.49% from the goal?",
+      paragraphs: [
+        "The best completed model read 57,758 of 58,646 HSF 4 digits correctly, leaving 888 errors. A score of at least 99% allows 586 errors on this set. That leaves 302 more digits to get right. On validation the same checkpoint read 68,632 of 68,861 correctly.",
+        "All rows below use seed 17, 8 × 8 tiles, one middle pass, raw tile summaries and batches of 256. The width-64 model stores 148,952 parameters. Its digit path reads 132,248 of them because pixel values, markers and digit candidates use only 18 of the 279 embedding rows.",
+      ],
+      table: {
+        caption: "Finished size-search runs. Each row ends after its own cooldown.",
+        headings: ["Width / heads / blocks / FFN", "Epochs", "Peak rate", "Validation", "HSF 4"],
+        rows: [
+          ["8 / 1 / 3 / 16", "100", "0.01", "97.35%", "92.22%"],
+          ["16 / 2 / 3 / 32", "100", "0.01", "99.45%", "97.77%"],
+          ["32 / 2 / 4 / 64", "3", "0.003", "99.10%", "96.56%"],
+          ["32 / 2 / 4 / 64", "15", "0.003", "99.47%", "97.93%"],
+          ["32 / 2 / 4 / 64", "30", "0.003", "99.59%", "98.15%"],
+          ["64 / 4 / 4 / 128", "10", "0.003", "99.56%", "98.14%"],
+          ["64 / 4 / 4 / 128", "30", "0.003", "99.67%", "98.49%"],
+        ],
+      },
+      sources: [{ label: "Size search, run settings and stopping points", href: dataset }],
+    },
+    {
+      title: "Did normalizing each tile summary help?",
+      paragraphs: [
+        "The first width-32 comparison at seed 17 favored raw summaries on validation. The follow-up paired raw and RMS-normalized summaries at seeds 1, 2, 3, 4 and 17, for three epochs at 0.003. Both settings averaged 96.05% on HSF 4. The paired change from removing RMSNorm was −0.01 percentage points with a standard error of 0.30 points. Its sign changed with the seed.",
+      ],
+      table: {
+        caption: "Latest paired learning curves · HSF 4 accuracy at width 32, seed 17, 15-epoch schedule",
+        headings: ["Epoch", "RMS-normalized SUMMARY", "Raw SUMMARY"],
+        rows: [
+          ["5", "94.63%", "93.98%"],
+          ["10", "94.86%", "95.19%"],
+          ["15", "97.95%", "97.80%"],
+        ],
+      },
+      closingParagraphs: [
+        "At epoch 10 the raw run leads. Five epochs later the normalized run leads. Even the earlier 15-epoch raw run with the same settings finished at 97.93%, beside 97.80% in the recheck. The order of floating-point sums in attention changed between runs, so rounding can affect a comparison at this scale. The default keeps RMSNorm on the local SUMMARY row. Both settings score digits from the raw regional NEXT row.",
+      ],
+      sources: [{ label: "Paired normalization runs and reproduction commands", href: dataset }],
+    },
+    {
+      title: "How does the same design draw an RGB image?",
+      paragraphs: [
+        "Imagine editing a 16-by-8 image. Two 8-by-8 tiles cover it. When Capri-Centi finishes the left tile, it returns those pixels to the user and encodes the same pixels into one row for planning the right tile. During training, the known left tile plays the same role.",
         "A pixel with RGB values (17, 80, 241) occupies three local positions. An 8-by-8 RGB tile occupies 192. A whole tile produces one regional row of 512 numbers. A text character also occupies one regional row, obtained by looking up its single ID. The string 한글 takes two rows and 日本語 takes three. The unrestricted alphabet covers Unicode scalars. A training run can pack its alphabet while preserving exactly that correspondence.",
       ],
       table: {
@@ -50,6 +136,7 @@ export const capriCenti: Article = {
         ],
       },
       closingParagraphs: [
+        "The original MaskEdit pilot normalized the planner output before decoding each tile. Its 32-pass model started at 1.30 × 10¹⁵ nats per RGB channel on the first training pair. One pass with the same initial weights and example gave 489.233. Both exceed the uniform reference of ln(256) ≈ 5.55.",
         "Counting distinct Unicode scalars in the 96 training edit_instruction strings gives A = 52 and V = 321. Six of the 96 held-out instructions contain at least one unseen scalar from the set {0, 2, J, T, W}. The compact encoder reports that condition. An evaluation using this exact inventory should report coverage alongside quality. A predetermined English alphabet is another valid run configuration.",
       ],
       sources: [{ label: "Model shape, token ranges and alphabet construction", href: vocabulary }, { label: "Image geometry and conditioning sequence", href: format }],
@@ -81,23 +168,8 @@ export const capriCenti: Article = {
       title: "What does one stored block do?",
       paragraphs: [
         "Follow query row n = 1. It sees two keys. The joint Q/K divisor belongs to one token and head, while the next divisor belongs to a row of two raw scores. Only then does the head multiply those scores by s × ln(1 + e), about 1.3133s. At row zero the multiplier is exactly s. The zero-based causal row n and the ND coordinate used for rotation can vary independently.",
-        "In the pseudocode X is a sequence of row vectors. RMS(Z, ε) divides each row by √(mean(Z²) + ε). Linear denotes a learned projection. The final table specifies its numerical mode and the precision of the other operations.",
+        "In the pseudocode X is a sequence of row vectors. RMS(Z, ε) divides each row by √(mean(Z²) + ε). Linear denotes a learned projection.",
       ],
-      pseudocode: `block(X, position, l):
-    Q, K, V = heads(Linear(X,WQ[l])), heads(Linear(X,WK[l])), heads(Linear(X,WV[l]))
-    for each row t and head h:
-        r = sqrt((sum(Q[t,h]²) + sum(K[t,h]²)) / (2 * 64) + eps_qk)
-        for band j in 0..31:
-            theta = position[t][j mod rank] * 10000^(-2*j/64) * exp(delta[j])
-            rotate pair (j, j+32) in Q[t,h]/r and K[t,h]/r by theta
-            store rotated pairs in Qrot[t,h], Krot[t,h]
-    for each row n and head h:
-        raw = [dot(Qrot[n,h], Krot[u,h]) for u = 0..n]
-        logits = s[l,h] * ln(n + e) * RMS(raw, eps_score)
-        att[n,h] = softmax(logits) @ V[0..n,h]
-    Y = X + gamma * RMS(Linear(join_heads(att), WO[l]), eps_row)
-    U = RMS(SiLU(Linear(Y, Wup[l])), eps_row)
-    return Y + gamma * RMS(Linear(U, Wdown[l]), eps_row)`,
       closingParagraphs: [
         "Centi uses the attention normalization sites of Milli v1, mask 12290 from Part 2. Bit 4096 gives Q and K their joint divisor, bit 8192 normalizes the visible score row before SSMax, and bit 2 normalizes the output projection before the residual gain. Milli v1 takes raw dot products into the score RMS with ε = 10⁻⁸. The earlier Part 2 sweep divided the dot products by the square root of the head width first. The ND input supplies a position per rotary band.",
       ],
@@ -108,22 +180,8 @@ export const capriCenti: Article = {
       paragraphs: [
         "Suppose the first middle pass has finished. What does block 1 see on the next pass? It sees the saved prelude plus a scaled copy of the previous middle output. Block 2 gets its current input plus that same message, row for row. Saving the prelude and the message separately is enough to reconstruct the loop.",
       ],
-      pseudocode: `stack(rows, positions):
-    prelude = block(rows, positions, 0)
-    previous = absent
-    repeat P times:
-        X = prelude
-        for l in 1..14:
-            if previous is present: X = X + gamma * previous
-            X = block(X, positions, l)
-        previous = X
-    return block(previous, positions, 15)
-
-Erow(id) = RMS(E[id], eps_row)
-last(rows, points) = stack(rows, points)[last_index]
-readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       closingParagraphs: [
-        "All three calls below use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
+        "The encoder, planner and decoder use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
         "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The tile encoder normalizes its summary. At the next tile’s coordinate the planner passes its raw NEXT row to the local image decoder. The RGB classifier scores the decoder’s raw final row. In the original pilot with a normalized planner output, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
       ],
       sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
@@ -133,38 +191,7 @@ readout(h, candidates) = Linear(h, transpose(Erow(candidates)))`,
       paragraphs: [
         "In the 16-by-8 example the regional stream starts with a source marker, two source summaries, a source-end marker, the delimited instruction and a target-start marker. Each summary reads all 192 local slots and then one summary token. Its local coordinates restart at the tile origin. The tile itself has a coordinate in the regional grid. Text and delimiters use the line (−1, offset, 0, 0).",
         "Centi inherits the encoder’s summary normalization from Capri’s ND tile representation. For the left tile it adds the normalized SUMMARY state to Erow(PAST_PATCH). To draw the right tile it adds the raw regional NEXT state to Erow(DRAW_LATENT).",
-        "TODO (NIST SD19): Compare digit validation accuracy with and without RMSNorm on the tile’s SUMMARY row, using the same writer split and training settings.",
       ],
-      pseudocode: `encode(tile):
-    rows = Erow(tile.ids in raster order) ++ [Erow(SUMMARY)]
-    points = tile.local_points ++ [origin]
-    return Erow(PAST_PATCH) + RMS(last(rows, points), eps_row)
-
-regional_hidden(past, query_point):
-    rows = past.embeddings ++ [Erow(NEXT_PATCH)]
-    return last(rows, past.points ++ [query_point])
-
-cell_scores(latent, prior):
-    rows = [Erow(DRAW_LATENT) + latent, Erow(CELL_START)] ++ Erow(prior)
-    points[i] = tile.local_point(max(i-1, 0))
-    return readout(last(rows, points), RGB_ids)
-
-image(past, geometry, teacher_target_or_absent):
-    for target tile in block-raster order:
-        z = regional_hidden(past, tile.regional_point)
-        prior = []
-        for local slot in raster order, channel varying fastest:
-            if slot outside geometry: prior.append(PAD); continue
-            logits = cell_scores(z, prior)
-            if teacher target supplied:
-                b = target byte at slot
-                loss += logsumexp(logits) - logits[b]
-            else: b = argmax(logits)
-            prior.append(b)
-        output.write_real_cells(tile, prior)
-        past.append(tile.regional_point, encode(prior))
-    past.push(END_IMAGE)
-    return output, past, loss`,
       closingParagraphs: [
         "The tile extent along each axis is rounded up when partitioning the image. Pad slots stay visible to the local encoder and enter the prefix of later slots. They contribute zero supervised terms and disappear when the host joins and crops the user image. During teacher forcing every earlier true tile is encoded with the current weights. During generation the regional history receives the tile actually emitted.",
         "For a fixed-size image the training loss is the sum of the real channel losses divided by batch size × height × width × 3. Uniform RGB logits cost ln 256 per channel. The source image, instruction and forced image-end marker supply context.",
@@ -177,27 +204,6 @@ image(past, geometry, teacher_target_or_absent):
         "If every target is an edited image, the caller can append the image-start marker. For a mixed answer the conditioning stops after the instruction-end marker. The final hidden row h at the next symbol position scores two normalized table rows, one for text and one for an image. The same decision receives a target during training.",
         "Which side of the dot product gets normalized? Part 1 chose mask 675 with bit 64 off and normalized tied embedding rows. The score for candidate i is h · Erow(i). Doubling h therefore doubles every score before softmax. This rule applies to format choices, text, segment boundaries and RGB values.",
       ],
-      pseudocode: `past = [SRC, encoded source tiles, END_SRC, TXT, instruction characters, END_TXT]
-state = FIRST
-loop:
-    if decoding and budget == 0: return incomplete
-    if decoding: budget -= 1
-    if state == IMAGE:
-        output_image, past, image_loss = image(past, geometry, teacher_image_or_absent)
-        emit(output_image); accumulate(image_loss); state = BETWEEN; continue
-    allowed = {TEXT, IMAGE}                   if state == FIRST
-              {TEXT, IMAGE, END_ANSWER}       if state == BETWEEN
-              {active characters..., END_TXT} if state == TEXT
-    h = regional_hidden(past, next_symbol_point)
-    logits = readout(h, allowed)
-    t = teacher token during training, otherwise argmax over allowed
-    during training: accumulate(logsumexp(logits) - logits[t])
-    if t == END_ANSWER: return completed reply
-    past.push(t)
-    if t == TEXT: state = TEXT
-    if t == IMAGE: state = IMAGE
-    if t == END_TXT: state = BETWEEN
-    if t is a character: emit(t)`,
       closingParagraphs: [
         "Take a one-character answer followed by a one-pixel image. At uniform scores its total loss is ln 2 + 2 ln(A + 1) + 3 ln 256 + 2 ln 3. Read the terms from left to right: opening text, emitting and closing it, drawing three channels, then the two choices at segment boundaries. The formal mixed objective sums all decisions in one reply and averages these totals across examples. MaskEdit supplies image targets. Learning the other paths requires examples that take them.",
         "The RGB and control calls share weights. The fixed-image generator can use axial YaRN when extents grow, with interpolation by the band's own axis and a gain based on grid-volume stretch. The mixed-reply generator currently uses the training weight view for its segments.",
@@ -205,30 +211,10 @@ loop:
       sources: [{ label: "Part 1, steps 7–8 and mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" }, { label: "Mixed-reply objective and uniform-score proof", href: replyLoss }, { label: "Greedy generation and its stopping rule", href: replyGeneration }],
     },
     {
-      title: "Which ten rows can answer a handwritten digit?",
-      paragraphs: [
-        "One SD19 image has 128 × 128 grayscale pixels. Each of its 256 tiles contributes one summary. After the source-end and text-start markers, the regional NEXT row h predicts one character. The ten choices occupy rows 269 through 278 in digit order. For example, the score for ‘7’ is h · Erow(276). Ten equal scores give a cross-entropy of ln(10) for any label.",
-        "The compact C++/CUDA profile uses width 128, two 64-channel heads, eight layers, a 512-wide FFN and one pass. The earlier digit pilot applied an extra RMSNorm to h. Its measured losses belong to that earlier classifier.",
-      ],
-      sources: [{ label: "SD19 input, tied logits and uniform loss in Lean", href: digitRecognition }, { label: "Native digit experiment", href: dataset }],
-    },
-    {
       title: "Which arithmetic does the GPU use?",
       paragraphs: [
         "Follow one row through Up. Keep its input X and master matrix W in FP32. Round temporary operands to BF16 for XW, accumulate in FP32 and pass the FP32 output to SiLU. The native backward products use TF32-capable FP32 matrix operations on the upstream gradient, the saved input and the master weights. TF32 is an execution mode for a product. The gradients and checkpoint remain FP32 arrays.",
       ],
-      pseudocode: `Linear(X, W):
-    save FP32 X and W for the backward pass
-    return GEMM(BF16(X), BF16(W), accumulator=FP32, result=FP32)
-
-Linear.backward(dY):
-    dX = GEMM_TF32(dY, transpose(W), accumulator=FP32)
-    dW = GEMM_TF32(transpose(X), dY, accumulator=FP32)
-    return dX, dW
-
-RMS.backward(x, dy, eps):
-    r = sqrt(mean(x*x) + eps)
-    return dy/r - x * mean(x*dy)/r^3             # strict FP32 throughout`,
       table: {
         caption: "Centi arithmetic on the RTX 5070 Ti",
         headings: ["Operation", "Forward or storage", "Backward or update"],
@@ -263,18 +249,6 @@ RMS.backward(x, dy, eps):
           ["WSD schedule", "Peak η is a run parameter (--lr). The best value remains open. B counts optimizer updates.", "Linear warmup for 1% of B (at least one update), hold at peak through B − floor(B/10), then cosine decay over the final 10%. Phase lengths round down."],
         ],
       },
-      pseudocode: `optimizer_step(batch, k, peak):                       # k = completed updates + 1
-    loss = fixed_image_mean(batch) or mixed_reply_mean(batch)
-    g = backward(loss)                          # sum all shared uses, in FP32
-    g.delta /= max(1, norm2(g.delta))
-    warm = max(1, floor(B / 100)); start = B - floor(B / 10)
-    eta = peak * min(1, k / warm)
-    if k > start: eta = peak * (1 + cos(pi * (k-start)/(B-start))) / 2
-    for each active parameter w:
-        m = beta1*m + (1-beta1)*g[w]
-        v = beta2*v + (1-beta2)*g[w]^2
-        mhat = m/(1-beta1^k); vhat = v/(1-beta2^k)
-        w = (1-eta*decay[w])*w - eta*mhat/(sqrt(vhat)+eps_adam)`,
       closingParagraphs: [
         "With a budget of 1,000 updates, step 1 uses one tenth of the peak and step 10 reaches it. Step 900 still uses the full peak. Step 950 uses half and step 1,000 reaches zero. The native trainer saves the peak with the optimizer state. Its CLI default of 0.001 comes from the pilot.",
         "A concrete first check is possible before fitting a single image. Set the checkpoint to zero and send one pixel through teacher forcing. Its three target channels each contribute ln 256. Then ask the mixed-reply model to choose a format. Its very first prediction contributes ln 2. Those two numbers test which rows of the shared table actually entered each softmax.",
