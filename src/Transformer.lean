@@ -1,6 +1,7 @@
 module
 
 public import Transformer.Basic
+public import Transformer.LFM3
 public import Transformer.GRH
 public import Transformer.Basis
 public import Transformer.Wasserstein
