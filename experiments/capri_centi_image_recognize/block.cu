@@ -3,16 +3,18 @@
 //   qkv = x Wqkv;  q~, k~ = the rotated queries and keys with their shared RMS scale
 //   att = causal attention of query rows first..n-1 (formulas in attention.cu)
 //   y   = x + gamma rms(att Wout);  u = rms(silu(y Wup));  out = y + gamma rms(u Wdown)
-// with rms(a) = a rsqrt(mean(a^2) + 1e-5), as in rows.cu. The projections run in FP32 on CUDA
-// cores. The backward pass recomputes the block from x, keeps every intermediate in shared
-// memory and accumulates the weight, rotary-angle and gain gradients per CTA over the
-// sequences it handles; the caller sums the CTA partials, so the sums do not depend on
-// scheduling.
+// with rms(a) = a rsqrt(mean(a^2) + 1e-5), as in rows.cu. The projections and weight gradients
+// run in FP32 on CUDA cores, or on tensor cores in TF32 under Precision::Tf32; with 16-wide
+// heads the TF32 kernels also compute the attention scores and value sums on tensor cores.
+// Every sum accumulates in FP32, and softmax and normalization stay in FP32. The backward pass
+// recomputes the block from x, keeps every intermediate in shared memory and accumulates the
+// weight, rotary-angle and gain gradients per CTA over the sequences it handles; the caller
+// sums the CTA partials, so the sums do not depend on scheduling.
 //
 // Activations are row-major with leading dimensions of width + 4 floats, so the rows read by
-// eight consecutive lanes fall in distinct banks. The GEMMs (tile.cuh) give each thread a few
-// rows, a fixed stride apart, by four adjacent columns, and read the weights through the
-// read-only cache.
+// eight consecutive lanes fall in distinct banks. The FP32 GEMMs (tile.cuh) give each thread a
+// few rows, a fixed stride apart, by four adjacent columns; the TF32 ones give each warp 16 rows
+// by 16 columns. Both read the weights through the read-only cache.
 #include "tile.cuh"
 #include <type_traits>
 
