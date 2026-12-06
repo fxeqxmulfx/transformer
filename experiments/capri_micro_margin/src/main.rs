@@ -3,6 +3,7 @@
 
 mod export;
 mod model;
+mod sum7;
 
 use model::{Shape, VOCAB};
 use std::io::Write;
@@ -30,21 +31,24 @@ pub mod random {
     }
 }
 
-const SHAPE: Shape = Shape { width: 16, hidden: 16, depth: 4 };
+const SHAPE: Shape = Shape { vocab: VOCAB, width: 16, hidden: 16, depth: 4 };
 
-fn initial(seed: u64) -> Vec<f64> {
+fn initial(shape: Shape, seed: u64) -> Vec<f64> {
     let mut state = seed;
-    let mut w = vec![0.0; SHAPE.len()];
+    let mut w = vec![0.0; shape.len()];
     for (k, v) in w.iter_mut().enumerate() {
-        let scale = if k < VOCAB * SHAPE.width { 1.0 } else { 1.0 / (SHAPE.width as f64).sqrt() };
+        let scale = if k < shape.vocab * shape.width { 1.0 } else { 1.0 / (shape.width as f64).sqrt() };
         *v = scale * random::normal(&mut state);
     }
     w
 }
 
+/// Operand tokens and their supervised output class.
+type Example = (usize, usize, usize);
+
 /// Mean loss and gradient over `pairs`, split across threads.
-fn gradient(w: &[f64], pairs: &[(usize, usize)], threads: usize) -> (f64, Vec<f64>) {
-    let r = model::rows(SHAPE, w);
+fn gradient(shape: Shape, w: &[f64], pairs: &[Example], threads: usize) -> (f64, Vec<f64>) {
+    let r = model::rows(shape, w);
     let chunk = pairs.len().div_ceil(threads);
     let parts: Vec<(f64, Vec<f64>, Vec<f64>)> = std::thread::scope(|s| {
         let handles: Vec<_> = pairs
@@ -53,7 +57,7 @@ fn gradient(w: &[f64], pairs: &[(usize, usize)], threads: usize) -> (f64, Vec<f6
                 let r = &r;
                 s.spawn(move || {
                     let (mut gw, mut gr) = (vec![0.0; w.len()], vec![0.0; r.len()]);
-                    let loss = part.iter().map(|&(a, b)| model::backward(SHAPE, w, r, a, b, &mut gw, &mut gr)).sum();
+                    let loss = part.iter().map(|&ex| model::backward(shape, w, r, ex, &mut gw, &mut gr)).sum();
                     (loss, gw, gr)
                 })
             })
@@ -66,18 +70,50 @@ fn gradient(w: &[f64], pairs: &[(usize, usize)], threads: usize) -> (f64, Vec<f6
         gw.iter_mut().zip(pw).for_each(|(a, b)| *a += b);
         gr.iter_mut().zip(pr).for_each(|(a, b)| *a += b);
     }
-    model::rows_back(SHAPE, w, &gr, &mut gw);
+    model::rows_back(shape, w, &gr, &mut gw);
     let n = pairs.len() as f64;
     gw.iter_mut().for_each(|g| *g /= n);
     (loss / n, gw)
 }
 
+struct AdamW {
+    m: Vec<f64>,
+    v: Vec<f64>,
+    step: usize,
+}
+impl AdamW {
+    fn new(len: usize) -> Self {
+        Self { m: vec![0.0; len], v: vec![0.0; len], step: 0 }
+    }
+    fn update(&mut self, w: &mut [f64], g: &[f64], rate: f64, decay: f64) {
+        self.step += 1;
+        let (beta1, beta2) = (0.9_f64, 0.98_f64);
+        let (c1, c2) = (1.0 - beta1.powi(self.step as i32), 1.0 - beta2.powi(self.step as i32));
+        for k in 0..w.len() {
+            self.m[k] = beta1 * self.m[k] + (1.0 - beta1) * g[k];
+            self.v[k] = beta2 * self.v[k] + (1.0 - beta2) * g[k] * g[k];
+            let mh = self.m[k] / c1;
+            let vh = self.v[k] / c2;
+            w[k] -= rate * (mh / (vh.sqrt() + 1e-8) + decay * w[k]);
+        }
+    }
+}
+
+fn learning_rate(step: usize, warm: usize, total: usize, lr: f64) -> f64 {
+    if step <= warm {
+        lr * step as f64 / warm as f64
+    } else {
+        let t = (step - warm) as f64 / (total - warm) as f64;
+        lr * 0.5 * (1.0 + (std::f64::consts::PI * t).cos())
+    }
+}
+
 fn train(out: &str, seed: u64, epochs: usize, lr: f64, batch: usize, decay: f64, warmup: usize) -> Result<()> {
     let threads = std::env::var("THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(4);
-    let mut pairs: Vec<(usize, usize)> = (0..VOCAB).flat_map(|a| (1..VOCAB).map(move |b| (a, b))).collect();
-    let mut w = initial(seed);
-    let (mut m, mut v) = (vec![0.0; w.len()], vec![0.0; w.len()]);
-    let (beta1, beta2) = (0.9, 0.98);
+    let mut pairs: Vec<Example> =
+        (0..VOCAB).flat_map(|a| (1..VOCAB).map(move |b| (a, b, model::label(a, b)))).collect();
+    let mut w = initial(SHAPE, seed);
+    let mut adam = AdamW::new(w.len());
     let steps_per_epoch = pairs.len().div_ceil(batch);
     let total = epochs * steps_per_epoch;
     let warm = warmup * steps_per_epoch;
@@ -93,21 +129,10 @@ fn train(out: &str, seed: u64, epochs: usize, lr: f64, batch: usize, decay: f64,
         let mut loss = 0.0;
         for part in pairs.chunks(batch) {
             step += 1;
-            let rate = if step <= warm {
-                lr * step as f64 / warm as f64
-            } else {
-                let t = (step - warm) as f64 / (total - warm) as f64;
-                lr * 0.5 * (1.0 + (std::f64::consts::PI * t).cos())
-            };
-            let (l, g) = gradient(&w, part, threads);
+            let rate = learning_rate(step, warm, total, lr);
+            let (l, g) = gradient(SHAPE, &w, part, threads);
             loss += l * part.len() as f64;
-            for k in 0..w.len() {
-                m[k] = beta1 * m[k] + (1.0 - beta1) * g[k];
-                v[k] = beta2 * v[k] + (1.0 - beta2) * g[k] * g[k];
-                let mh = m[k] / (1.0 - beta1.powi(step as i32));
-                let vh = v[k] / (1.0 - beta2.powi(step as i32));
-                w[k] -= rate * (mh / (vh.sqrt() + 1e-8) + decay * w[k]);
-            }
+            adam.update(&mut w, &g, rate, decay);
         }
         if epoch % 25 == 0 || epoch == epochs {
             let (least, correct) = model::margin(SHAPE, &w);
@@ -155,6 +180,7 @@ fn main() -> Result<()> {
             arg(6)?.parse()?,
             arg(7)?.parse()?,
         ),
+        Some("sum7") => sum7::run(std::path::Path::new(arg(1)?)),
         Some("margin") => {
             let w = load(arg(1)?)?;
             let w = match args.get(2) {
@@ -191,6 +217,6 @@ fn main() -> Result<()> {
             std::fs::write(dir.join("Trained.lean"), layers)?;
             Ok(())
         }
-        _ => Err("usage: train OUT SEED EPOCHS LR BATCH DECAY WARMUP | margin WEIGHTS [BITS] | export WEIGHTS LEAN_DIR [DEPTH]".into()),
+        _ => Err("usage: sum7 NEW_DIR | train OUT SEED EPOCHS LR BATCH DECAY WARMUP | margin WEIGHTS [BITS] | export WEIGHTS LEAN_DIR [DEPTH]".into()),
     }
 }

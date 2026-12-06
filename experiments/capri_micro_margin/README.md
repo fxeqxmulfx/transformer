@@ -91,3 +91,22 @@ LAKE_ARTIFACT_CACHE=false lake build Transformer.Rotate90.CapriMicro.BlockMargin
 
 The trained weights are in `runs/` and are not committed. The generated Lean data is
 committed.
+
+## Can the same Micro architecture learn addition modulo seven?
+
+For residue tokens 5 and 4 the requested class is 2. Reducing the tied vocabulary to seven rows gives 2,160 parameters at the same width 16, four blocks, FFN width 16 and mask 675. We trained from scratch with the existing binary64 forward pass, gradient and AdamW optimizer. Every fit took 500 full-batch updates, with a peak rate of 0.03, 20 warmup steps, cosine decay and weight decay 0.01. Only the final weights were scored.
+
+| Training examples | Test | Seed 11 | Seed 17 | Seed 23 |
+| --- | --- | ---: | ---: | ---: |
+| One ordered pair, (5,4) | That same pair | 1/1 | 1/1 | 1/1 |
+| All ordered pairs | Entire training table | 49/49 | 49/49 | 49/49 |
+| All pairs except (4,5) and (5,4) | Both missing orders | 0/2 | 0/2 | 0/2 |
+| Four-fold cross-validation | Each ordered pair held out once | 6/49 | 5/49 | 7/49 |
+
+Every cross-validation model classified all its training pairs correctly. For each residue, the four unordered pairs that produce it are shuffled with split seed 101 and assigned to different folds. A pair and its reverse stay together. Uniform guessing would average 7 correct out of 49. Even with 47 training pairs, each seed predicted 5 for the missing (5,4). In this schedule the model fit the complete table, but its accuracy on unseen pairs remained low. The operands here are tokens. Recognizing handwriting would require an image input.
+
+Reproduce the 21 fits and record each predicted class and its true-class margin in a new directory:
+
+```sh
+cargo run --release --locked --offline -- sum7 runs/add7-token-check
+```

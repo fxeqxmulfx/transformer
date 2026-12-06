@@ -11,6 +11,7 @@ pub const EPS: f64 = 1e-5;
 /// `Up[channel][inner]` and `Down[inner][channel]`.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape {
+    pub vocab: usize,
     pub width: usize,
     pub hidden: usize,
     pub depth: usize,
@@ -18,10 +19,10 @@ pub struct Shape {
 
 impl Shape {
     pub fn len(&self) -> usize {
-        VOCAB * self.width + 2 * self.depth * self.width * self.hidden
+        self.vocab * self.width + 2 * self.depth * self.width * self.hidden
     }
     pub fn up(&self, layer: usize) -> usize {
-        VOCAB * self.width + 2 * layer * self.width * self.hidden
+        self.vocab * self.width + 2 * layer * self.width * self.hidden
     }
     pub fn down(&self, layer: usize) -> usize {
         self.up(layer) + self.width * self.hidden
@@ -62,8 +63,8 @@ fn rms_back(v: &[f64], sigma: f64, dy: &[f64], dv: &mut [f64]) {
 /// The normalized rows of all tokens.
 pub fn rows(shape: Shape, w: &[f64]) -> Vec<f64> {
     let width = shape.width;
-    let mut r = vec![0.0; VOCAB * width];
-    for q in 0..VOCAB {
+    let mut r = vec![0.0; shape.vocab * width];
+    for q in 0..shape.vocab {
         let e = &w[q * width..(q + 1) * width];
         let s = rms(e);
         for i in 0..width {
@@ -127,20 +128,26 @@ fn forward_tape(shape: Shape, w: &[f64], r: &[f64], a: usize, b: usize) -> (Vec<
 /// The logits of the pair `(a, b)`.
 pub fn logits(shape: Shape, w: &[f64], r: &[f64], a: usize, b: usize) -> Vec<f64> {
     let (x, _) = forward_tape(shape, w, r, a, b);
-    (0..VOCAB).map(|q| (0..shape.width).map(|i| x[i] * r[q * shape.width + i]).sum()).collect()
+    (0..shape.vocab).map(|q| (0..shape.width).map(|i| x[i] * r[q * shape.width + i]).sum()).collect()
 }
 
 /// Cross-entropy of `(a, b)`; adds its gradient in `w` to `gw` and in the rows to `gr`.
-pub fn backward(shape: Shape, w: &[f64], r: &[f64], a: usize, b: usize, gw: &mut [f64], gr: &mut [f64]) -> f64 {
+pub fn backward(
+    shape: Shape,
+    w: &[f64],
+    r: &[f64],
+    (a, b, y): (usize, usize, usize),
+    gw: &mut [f64],
+    gr: &mut [f64],
+) -> f64 {
     let (width, hidden, g) = (shape.width, shape.hidden, shape.gain());
     let (x, tape) = forward_tape(shape, w, r, a, b);
-    let z: Vec<f64> = (0..VOCAB).map(|q| (0..width).map(|i| x[i] * r[q * width + i]).sum()).collect();
-    let y = label(a, b);
+    let z: Vec<f64> = (0..shape.vocab).map(|q| (0..width).map(|i| x[i] * r[q * width + i]).sum()).collect();
     let zmax = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let sum: f64 = z.iter().map(|v| (v - zmax).exp()).sum();
     let loss = sum.ln() + zmax - z[y];
     let mut dx = vec![0.0; width];
-    for q in 0..VOCAB {
+    for q in 0..shape.vocab {
         let dz = (z[q] - zmax).exp() / sum - if q == y { 1.0 } else { 0.0 };
         for i in 0..width {
             dx[i] += dz * r[q * width + i];
@@ -185,7 +192,7 @@ pub fn backward(shape: Shape, w: &[f64], r: &[f64], a: usize, b: usize, gw: &mut
 /// Adds the gradient through the row normalization: from `gr` to the embedding part of `gw`.
 pub fn rows_back(shape: Shape, w: &[f64], gr: &[f64], gw: &mut [f64]) {
     let width = shape.width;
-    for q in 0..VOCAB {
+    for q in 0..shape.vocab {
         let e = &w[q * width..(q + 1) * width];
         rms_back(e, rms(e), &gr[q * width..(q + 1) * width], &mut gw[q * width..(q + 1) * width]);
     }
@@ -235,7 +242,7 @@ mod tests {
     fn loss(shape: Shape, w: &[f64], a: usize, b: usize) -> f64 {
         let r = rows(shape, w);
         let (mut gw, mut gr) = (vec![0.0; w.len()], vec![0.0; r.len()]);
-        backward(shape, w, &r, a, b, &mut gw, &mut gr)
+        backward(shape, w, &r, (a, b, label(a, b)), &mut gw, &mut gr)
     }
 
     #[test]
@@ -249,12 +256,12 @@ mod tests {
 
     #[test]
     fn gradient_matches_central_differences() {
-        let shape = Shape { width: 4, hidden: 4, depth: 2 };
+        let shape = Shape { vocab: VOCAB, width: 4, hidden: 4, depth: 2 };
         let mut state = 7u64;
         let w: Vec<f64> = (0..shape.len()).map(|_| crate::random::normal(&mut state)).collect();
         let r = rows(shape, &w);
         let (mut gw, mut gr) = (vec![0.0; w.len()], vec![0.0; r.len()]);
-        backward(shape, &w, &r, 5, 3, &mut gw, &mut gr);
+        backward(shape, &w, &r, (5, 3, label(5, 3)), &mut gw, &mut gr);
         rows_back(shape, &w, &gr, &mut gw);
         let h = 1e-6;
         for k in (0..w.len()).step_by(7) {
