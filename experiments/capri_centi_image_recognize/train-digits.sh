@@ -5,6 +5,8 @@
 #   grep -v '^#' QUEUE | xargs -P J -L 1 ./train-digits.sh
 # Evaluate a finished run on HSF 4: ./train-digits.sh --test LABEL
 set -euo pipefail
+# Fewer fragmented blocks when several trainings share the GPU.
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 cd "$(dirname "$0")"
 if [ "$1" = --test ]; then
     dir=runs/$2
