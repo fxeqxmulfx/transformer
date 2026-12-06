@@ -79,6 +79,8 @@ Tensor EditModel::image_rows() {
 }
 Tensor EditModel::number_rows() { return rms(numberTable); }
 Tensor EditModel::type_rows() { return rms(typeTable); }
+// See GatherRows.
+static Tensor gather_rows(Tensor rows, Tensor ids);
 Tensor EditModel::embedding(Tensor ids) {
     auto s = ids.sizes().vec();
     s.push_back(cfg.d);
@@ -88,9 +90,9 @@ Tensor EditModel::embedding(Tensor ids) {
         auto rows = torch::cat({image_rows(), rms(table.slice(0, 256, Text)), kind(ReplyType::TextBegin),
                                 kind(ReplyType::TextEnd), kind(ReplyType::ImageBegin), kind(ReplyType::ImageEnd),
                                 kind(ReplyType::Content), number_rows()});
-        return rows.index_select(0, ids.flatten()).reshape(s);
+        return gather_rows(rows, ids);
     }
-    return rms(table.index_select(0, ids.reshape({-1})).reshape(s));
+    return rms(gather_rows(table, ids));
 }
 Tensor EditModel::row(int64_t id) {
     return rms(table[id]);
@@ -119,6 +121,9 @@ void centi_block_forward(const float *, const float *, const float *, const floa
                          int, float, bool, cudaStream_t);
 void centi_block_backward(const float *, const float *, const float *, const float *, const float *, const float *,
                           float *, float *, int, int, int, int, int, int, float, bool, cudaStream_t);
+bool centi_gather_supported(int V, int d);
+int centi_gather_partials(long M, int V);
+void centi_gather_backward(const float *, const int64_t *, float *, long, int, int, cudaStream_t);
 bool centi_cell_loss_supported(int d);
 int centi_cell_loss_partials(long M, bool tf32);
 void centi_cell_loss_forward(const float *, const float *, const float *, const int64_t *, float *, long, int, bool,
@@ -136,6 +141,52 @@ using Ctx = torch::autograd::AutogradContext;
 using Vars = torch::autograd::variable_list;
 static cudaStream_t stream() {
     return c10::cuda::getCurrentCUDAStream().stream();
+}
+// rows[ids] for ids of any shape: [ids..., d]. The backward pass sums the row gradients per CTA
+// in a fixed order (gather.cu) instead of index_select's atomic index_add.
+class GatherRows : public torch::autograd::Function<GatherRows> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor rows, Tensor ids) {
+        ids = ids.reshape({-1}).contiguous();
+        ctx->save_for_backward({ids});
+        ctx->saved_data["rows"] = rows.size(0);
+        return rows.index_select(0, ids);
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto ids = ctx->get_saved_variables()[0];
+        const int V = ctx->saved_data["rows"].toInt();
+        auto dout = dy[0].contiguous();
+        const long M = ids.size(0), d = dout.size(1);
+        const int blocks = centi_gather_partials(M, V);
+        auto partial = torch::empty({blocks, V, d}, dout.options());
+        centi_gather_backward(dout.data_ptr<float>(), ids.data_ptr<int64_t>(), partial.data_ptr<float>(), M, V, blocks,
+                              stream());
+        return {partial.sum(0), Tensor()};
+    }
+};
+static Tensor gather_rows(Tensor rows, Tensor ids) {
+    auto s = ids.sizes().vec();
+    s.push_back(rows.size(1));
+    if (rows.is_cuda() && rows.scalar_type() == torch::kFloat32 &&
+        centi_gather_supported(rows.size(0), rows.size(1)))
+        return GatherRows::apply(rows, ids).reshape(s);
+    return rows.index_select(0, ids.reshape({-1})).reshape(s);
+}
+// The fused gather gradient against index_select's.
+void check_gather() {
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    for (long M : {1L, 9L, 100003L}) {
+        auto rows = torch::randn({366, 32}, opt).requires_grad_(true);
+        // Mostly one id, as background pixels are, and the rest spread over the table.
+        auto ids = torch::where(torch::rand({M}, opt) < 0.7, torch::full({M}, 255, opt.dtype(torch::kInt64)),
+                                torch::randint(0, 366, {M}, opt.dtype(torch::kInt64)));
+        auto got = gather_rows(rows, ids), ref = rows.index_select(0, ids);
+        TORCH_CHECK(got.equal(ref), "Gather forward mismatch at M=", M);
+        auto dy = torch::randn_like(ref);
+        auto a = torch::autograd::grad({got}, {rows}, {dy})[0], b = torch::autograd::grad({ref}, {rows}, {dy})[0];
+        const double e = (a - b).norm().item<double>(), scale = b.norm().item<double>();
+        TORCH_CHECK(e <= 1e-5 * scale, "Gather gradient mismatch ", e, " of ", scale, " at M=", M);
+    }
 }
 // Rotated queries and keys and the values, all [b, n, heads, dh]. Queries are the rows
 // first..n-1; returns their outputs, [b, n - first, heads, dh].

@@ -29,7 +29,7 @@ if(BUILD_MASKEDIT_PREPARE)
   target_link_libraries(centi-prepare PRIVATE "${parquet_library}" "${arrow_library}" PNG::PNG)
 endif()
 
-add_executable(centi-recognize main.cpp model.cpp projection.cpp gemm.cu attention.cu rows.cu block.cu loss.cu)
+add_executable(centi-recognize main.cpp model.cpp projection.cpp gemm.cu attention.cu rows.cu block.cu loss.cu gather.cu)
 target_include_directories(centi-recognize SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
 # The toolkit's cuBLAS comes first, so LibTorch's runpath cannot pair it with another cuBLASLt.
 target_link_libraries(centi-recognize PRIVATE CUDA::cublasLt CUDA::cublas CUDA::cudart PNG::PNG)
