@@ -6,6 +6,7 @@ public import Transformer.CapriCenti.Division97.Training
 public import Transformer.CapriCenti.ImageEdit.Reply.Generation
 public import Transformer.CapriCenti.ImageEdit.Reply.Training
 public import Transformer.CapriCenti.ImageEdit.Stream
+public import Transformer.CapriCenti.Ring
 public import Transformer.CapriCenti.Inference
 public import Transformer.CapriCenti.Stream
 public import Transformer.CapriCenti.Training
@@ -13,7 +14,8 @@ public import Transformer.CapriCenti.Training
 /-!
 # Capri-Centi
 
-Each Centi stack call visits the stored blocks once in order. Stream formalizes
+Ring composes the first block, a positive number of turns through the shared middle blocks,
+and the last block. Each visit reads the preceding residual matrix. Stream formalizes
 the typed causal sequence used for contextual tiles.
 DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,

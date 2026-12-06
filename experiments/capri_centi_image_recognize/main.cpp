@@ -219,6 +219,8 @@ static Options parse(int argc, char **argv) {
             o.cfg.d = number(s);
         else if (key == "--heads")
             o.cfg.heads = number(s);
+        else if (key == "--middle-loops")
+            o.cfg.middleLoops = number(s);
         else if (key == "--depth")
             o.cfg.depth = number(s);
         else if (key == "--ffn")
@@ -375,12 +377,13 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    return {c.prefixTiles ? task + 100 : task,
+    // Multi-turn rings have distinct tags from historical additive-replay checkpoints.
+    return {task + (c.prefixTiles ? 100 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
             c.inner,
-            1, // Retain the on-disk identity of single-pass checkpoints.
+            c.middleLoops,
             c.tile,
             int64_t(c.precision),
             width,
@@ -432,7 +435,8 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     ar.read("step", k);
     cfg = cfg.cpu();
     require(cfg.dim() == 1 && cfg.numel() > 5, "Invalid checkpoint configuration");
-    require(cfg[5].item<int64_t>() == 1, "This checkpoint requires repeated middle blocks");
+    require(cfg[5].item<int64_t>() == 1 || cfg[0].item<int64_t>() >= 200,
+            "This checkpoint uses the historical additive replay");
     require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
@@ -665,7 +669,8 @@ static int run_digits(const std::string &mode, const Options &o) {
     }
     std::string_view split = training ? "train" : validating ? "validation" : "hsf_4";
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count << " tile=" << o.cfg.tile
-              << " split=" << split << " available=" << examples.size() << " parameters=" << model.parameter_count()
+              << " middle_loops=" << o.cfg.middleLoops << " split=" << split << " available=" << examples.size()
+              << " parameters=" << model.parameter_count()
               << " precision=" << precision_name(o.cfg.precision) << " tile_encoder="
               << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "summary-rms" : "summary-raw"))
               << " decode_seconds=" << seconds_since(loading) << std::endl;
@@ -796,7 +801,7 @@ int main(int argc, char **argv) try {
         check_digits();
         check_host_batch();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
-        std::cout << "Passed AdamW, WSD, projections, fused attention, blocks, cell losses, gathers and sampling, "
+        std::cout << "Passed AdamW, WSD, projections, fused attention, middle-block ring outputs and shared gradients, cell losses, gathers and sampling, "
                      "gradients, tile feedback, RGB loss, digit gradients and Unicode checks\n";
         return 0;
     }
@@ -820,7 +825,7 @@ int main(int argc, char **argv) try {
     prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d
-              << " depth=" << o.cfg.depth << "\n";
+              << " depth=" << o.cfg.depth << " middle_loops=" << o.cfg.middleLoops << "\n";
     if (mode == "train") {
         std::cout << "AdamW beta1=" << adam.profile.beta1 << " beta2=" << adam.profile.beta2
                   << " wd=" << adam.profile.weightDecay

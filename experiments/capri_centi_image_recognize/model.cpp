@@ -12,7 +12,7 @@ static Tensor longs(const std::vector<int64_t> &v, torch::Device dev) {
 void Config::validate() const {
     require(d > 0 && heads > 0 && d % (2 * heads) == 0 && d / (2 * heads) >= 4,
             "Each head needs an even channel count and at least four rotary bands");
-    require(depth >= 3 && inner > 0 && tile > 0, "Invalid architecture");
+    require(depth >= 3 && middleLoops >= 1 && inner > 0 && tile > 0, "Invalid architecture");
 }
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels)
     : w(width), h(height), channels(channels), tile(side), nx((w + side - 1) / side),
@@ -545,6 +545,15 @@ Tensor EditModel::stack(Tensor x, Tensor pos) {
 Tensor EditModel::stack_last(Tensor x, Tensor pos) {
     return run_stack(x, pos, true).select(1, 0);
 }
+// A visit takes the residual left by the immediately preceding visit.
+template <typename Visit>
+static void visit_layers(const Config &cfg, Visit visit) {
+    visit(0);
+    for (int64_t turn = 0; turn < cfg.middleLoops; ++turn)
+        for (int layer = 1; layer < cfg.depth - 1; ++layer)
+            visit(layer);
+    visit(cfg.depth - 1);
+}
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     auto gamma = 1 / std::sqrt(2. * cfg.depth);
     auto step = [&](Tensor z, int l, bool last = false) {
@@ -555,8 +564,7 @@ Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
         return BlockCheckpoint::apply(z, layers[l], delta, pos, cfg.heads, cfg.inner, gamma,
                                       int64_t(cfg.precision), cfg.fused, last);
     };
-    for (int l = 0; l < cfg.depth; ++l)
-        x = step(x, l, lastOnly && l == cfg.depth - 1);
+    visit_layers(cfg, [&](int l) { x = step(x, l, lastOnly && l == cfg.depth - 1); });
     return x;
 }
 Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
@@ -806,8 +814,7 @@ std::pair<Tensor, Tensor> EditModel::run_branched(Tensor x, Tensor xpos, Tensor 
                          branch};
     };
     std::pair<Tensor, Tensor> rows{x, y};
-    for (int l = 0; l < cfg.depth; ++l)
-        rows = step(rows, l);
+    visit_layers(cfg, [&](int l) { rows = step(rows, l); });
     return rows;
 }
 // Summaries [rows, d] of tiles [rows, slots], encoding each distinct tile once.
@@ -1250,19 +1257,29 @@ void check_edit_model() {
         rejected = std::string_view(e.what_without_backtrace()).find("Expected image batch") != std::string_view::npos;
     }
     TORCH_CHECK(rejected, "Accepted a transposed frame in a fixed-size stream");
-    // Check every stack entry point against one explicit visit per stored block.
+    // Compare every entry point and shared-weight gradients to an explicitly unrolled schedule.
     auto rows = model.embedding(longs({Text, TextBase, EndText, Image}, torch::kCUDA)).unsqueeze(0);
     auto positions = g.local.narrow(0, 0, 4).unsqueeze(0);
-    auto reference = rows;
-    for (const auto &weights : model.layers)
-        reference = block(reference, weights, model.delta, positions, c.heads, c.inner,
-                          1 / std::sqrt(2. * c.depth), c.precision, false);
-    auto last = reference.select(1, 3);
-    auto [main, branch] = model.run_branched(rows, positions, rows.narrow(1, 3, 1), positions.narrow(1, 3, 1), 3);
-    TORCH_CHECK(torch::allclose(model.stack(rows, positions), reference, 3e-4, 3e-5) &&
-                    torch::allclose(model.stack_last(rows, positions), last, 3e-4, 3e-5) &&
-                    torch::allclose(main, reference, 3e-4, 3e-5) && torch::allclose(branch.select(1, 0), last, 3e-4, 3e-5),
-                "Stack must visit each stored block exactly once in order");
+    for (int turns : {1, 2}) {
+        model.cfg.middleLoops = turns;
+        const auto order = turns == 1 ? std::vector<int>{0, 1, 2, 3} : std::vector<int>{0, 1, 2, 1, 2, 3};
+        torch::AutoGradMode grad(true);
+        auto reference = rows;
+        for (int layer : order)
+            reference = block(reference, model.layers[layer], model.delta, positions, c.heads, c.inner,
+                              1 / std::sqrt(2. * c.depth), c.precision, false);
+        auto actual = model.stack(rows, positions);
+        auto last = reference.select(1, 3);
+        auto [main, branch] = model.run_branched(rows, positions, rows.narrow(1, 3, 1), positions.narrow(1, 3, 1), 3);
+        TORCH_CHECK(torch::allclose(actual, reference, 3e-4, 3e-5) &&
+                        torch::allclose(model.stack_last(rows, positions), last, 3e-4, 3e-5) &&
+                        torch::allclose(main, reference, 3e-4, 3e-5) &&
+                        torch::allclose(branch.select(1, 0), last, 3e-4, 3e-5), "Middle ring forward mismatch");
+        auto expectedGrad = torch::autograd::grad({reference.sum()}, model.layers);
+        auto actualGrad = torch::autograd::grad({actual.sum()}, model.layers);
+        for (size_t l = 0; l < model.layers.size(); ++l)
+            TORCH_CHECK(torch::allclose(actualGrad[l], expectedGrad[l], 5e-4, 1e-4), "Middle ring gradient mismatch");
+    }
     auto text = longs({TextBase, TextBase + 1}, torch::kCUDA);
     auto out = model.generate(image, text, g);
     auto replay = model.pixel_logits(image, out, text, g);

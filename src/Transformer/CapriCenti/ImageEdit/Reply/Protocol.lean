@@ -90,7 +90,7 @@ theorem begin_image (src : Image g) (instruction : Instruction a) :
 /-- Capri-Centi WIP, mixed replies. Apply the mask-675 classifier to the
 regional query for both text characters and segment choices. -/
 noncomputable def scores (w : Weights (shape a)) (p : Prefix a g) (c : Control) (q : Candidates a c) : ℝ :=
-  let h := regionalHidden w (ids a) p.past (readEntry g w w) (promptPoint p.offset)
+  let h := regionalHidden 1 w (ids a) p.past (readEntry g w w) (promptPoint p.offset)
   tiedLogit w h (candidate a c q)
 
 /-- All format and text logits gather rows of the same table used for RGB.
@@ -105,7 +105,7 @@ theorem select_max (w : Weights (shape a)) (p : Prefix a g) (c : Control) (q : C
 
 noncomputable def imageScores (w : Weights (shape a)) (p : Prefix a g) (im : Image g) :=
   imageLogits w g im fun i =>
-    planBlock w (ids a) (p.past ++ earlierTiles a g im i) (readEntry g w w) (g.layout.futurePoint i)
+    planBlock 1 w (ids a) (p.past ++ earlierTiles a g im i) (readEntry g w w) (g.layout.futurePoint i)
 
 /-- The mixed path uses the original pixel logits for a first image segment. -/
 theorem first_image_logits (w : Weights (shape a)) (ex : Pair a g) :

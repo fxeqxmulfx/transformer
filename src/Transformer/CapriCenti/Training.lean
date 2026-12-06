@@ -19,23 +19,29 @@ The Centi profile uses β₂ = 0.98, 1% warmup and 10% cosine cooldown.
 namespace Transformer.CapriCenti
 
 open Capri
-open CapriMilli.V1 (embeddingRow embeddingRow_differentiable rmsNorm_differentiable stackAt_differentiable)
+open CapriMilli.V1 (embeddingRow embeddingRow_differentiable rmsNorm_differentiable blockAt_differentiable)
 open Landscape.Neural (crossEntropy sum_exp_pos)
 
 variable {s : Shape} {axes : ℕ+}
 
-private theorem hidden_diff (n : ℕ) (point : ℕ → AxialPoint axes)
+private theorem hidden_diff (loops : ℕ+) (n : ℕ) (point : ℕ → AxialPoint axes)
     (input : Weights s → ℕ → Row s ℝ)
     (hx : ∀ i j, Differentiable ℝ (fun w => input w i j)) (j : Channel s) :
-    Differentiable ℝ (fun w => lastHidden w n point (input w) j) := by
-  simp only [lastHidden, singleStack_eq_milli]
-  exact stackAt_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩)
-    (fun i k => ((point i.val).get (axialBandAxis axes k) : ℝ))
-    (fun w i => input w i.val) (fun i => hx i.val) 1 (Fin.last n) j
+    Differentiable ℝ (fun w => lastHidden loops w n point (input w) j) := by
+  let pos (i : Fin (n + 1)) (k : Band s) : ℝ := (point i.val).get (axialBandAxis axes k)
+  let start := fun (w : Weights s) (i : Fin (n + 1)) => input w i.val
+  have diff (ls : List (Layer s)) (state : Weights s → Fin (n + 1) → Row s ℝ)
+      (hs : ∀ t c, Differentiable ℝ (fun w => state w t c)) :
+      ∀ t c, Differentiable ℝ (fun w => ls.foldl
+        (fun x l => CapriMilli.V1.blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) pos w l x) (state w) t c) := by
+    induction ls generalizing state with
+    | nil => exact hs
+    | cons l ls ih => exact ih _ (blockAt_differentiable (document := ⟨n + 1, Nat.succ_pos n⟩) pos l hs)
+  exact diff (ringSchedule s loops) start (fun i => hx i.val) (Fin.last n) j
 
-theorem encodeBlock_differentiable (ids : Grid.Tokens s)
+theorem encodeBlock_differentiable (loops : ℕ+) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (data : ND.Tensor block (Token s)) (j : Channel s) :
-    Differentiable ℝ (fun w => encodeBlock w ids block data j) := by
+    Differentiable ℝ (fun w => encodeBlock loops w ids block data j) := by
   apply (embeddingRow_differentiable ids.pastPatch j).add
   apply rmsNorm_differentiable (by norm_num [rowEps])
   intro k
@@ -45,10 +51,10 @@ theorem encodeBlock_differentiable (ids : Grid.Tokens s)
 
 /-- Capri-Centi WIP, regional query. The raw final row is differentiable
 through every earlier symbol or block embedding. -/
-theorem regionalHidden_differentiable {B : Type} (ids : Grid.Tokens s)
+theorem regionalHidden_differentiable {B : Type} (loops : ℕ+) (ids : Grid.Tokens s)
     (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
     (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
-    Differentiable ℝ (fun w => regionalHidden w ids past (read w) point j) := by
+    Differentiable ℝ (fun w => regionalHidden loops w ids past (read w) point j) := by
   unfold regionalHidden
   apply hidden_diff
   intro i a
@@ -56,21 +62,21 @@ theorem regionalHidden_differentiable {B : Type} (ids : Grid.Tokens s)
   | none => exact embeddingRow_differentiable _ _
   | some entry => exact hr entry.2 a
 
-example (ids : Grid.Tokens s) (past : List (AxialPoint axes × Token s))
+example (loops : ℕ+) (ids : Grid.Tokens s) (past : List (AxialPoint axes × Token s))
     (point : AxialPoint axes) (j : Channel s) :
-    Differentiable ℝ (fun w => regionalHidden w ids past (embeddingRow w) point j) :=
-  regionalHidden_differentiable _ _ _ embeddingRow_differentiable _ _
+    Differentiable ℝ (fun w => regionalHidden loops w ids past (embeddingRow w) point j) :=
+  regionalHidden_differentiable _ _ _ _ embeddingRow_differentiable _ _
 
-theorem planBlock_differentiable {B : Type} (ids : Grid.Tokens s)
+theorem planBlock_differentiable {B : Type} (loops : ℕ+) (ids : Grid.Tokens s)
     (past : List (AxialPoint axes × B)) (read : Weights s → B → Row s ℝ)
     (hr : ∀ b k, Differentiable ℝ (fun w => read w b k)) (point : AxialPoint axes) (j : Channel s) :
-    Differentiable ℝ (fun w => planBlock w ids past (read w) point j) :=
-  regionalHidden_differentiable ids past read hr point j
+    Differentiable ℝ (fun w => planBlock loops w ids past (read w) point j) :=
+  regionalHidden_differentiable loops ids past read hr point j
 
-theorem cellLogits_differentiable (ids : Grid.Tokens s)
+theorem cellLogits_differentiable (loops : ℕ+) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Weights s → Row s ℝ)
     (hl : ∀ k, Differentiable ℝ (fun w => latent w k)) (prior : List (Token s)) (q : Token s) :
-    Differentiable ℝ (fun w => cellLogits w ids block (latent w) prior q) := by
+    Differentiable ℝ (fun w => cellLogits loops w ids block (latent w) prior q) := by
   unfold cellLogits tiedLogit dot realOps
   apply Differentiable.fun_sum
   intro k _
@@ -84,42 +90,42 @@ theorem cellLogits_differentiable (ids : Grid.Tokens s)
 
 /-- The ND generalization of Grid.training uses a differentiable logit in
 all checkpoint coordinates, including the weights that encode earlier blocks. -/
-theorem teacherLogits_differentiable (ids : Grid.Tokens s)
+theorem teacherLogits_differentiable (loops : ℕ+) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) (cell : ND.Index layout.future) (q : Token s) :
-    Differentiable ℝ (fun w => teacherLogits w ids layout ex cell q) := by
+    Differentiable ℝ (fun w => teacherLogits loops w ids layout ex cell q) := by
   unfold teacherLogits
   apply cellLogits_differentiable
   intro k
-  exact planBlock_differentiable _ _ _ (encodeBlock_differentiable ids layout.block) _ k
+  exact planBlock_differentiable _ _ _ _ (encodeBlock_differentiable loops ids layout.block) _ k
 
-private theorem exampleLoss_diff (ids : Grid.Tokens s)
+private theorem exampleLoss_diff (loops : ℕ+) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) :
-    Differentiable ℝ (fun w => exampleLoss w ids layout ex) := by
+    Differentiable ℝ (fun w => exampleLoss loops w ids layout ex) := by
   apply Differentiable.fun_sum
   intro cell _
-  let z := fun w q => teacherLogits w ids layout ex cell q
-  have dz (q) := teacherLogits_differentiable ids layout ex cell q
+  let z := fun w q => teacherLogits loops w ids layout ex cell q
+  have dz (q) := teacherLogits_differentiable loops ids layout ex cell q
   have hs : Differentiable ℝ (fun w => ∑ q, Real.exp (z w q)) :=
     Differentiable.fun_sum (fun q _ => (dz q).exp)
   exact (hs.log (fun w => (sum_exp_pos (z w) (ex.future cell)).ne')).sub (dz _)
 
 /-- The shared-checkpoint minibatch loss has a Fréchet derivative at every
 checkpoint. Cross-entropy is defined on all cells' full vocabularies. -/
-theorem objective_differentiable (ids : Grid.Tokens s)
+theorem objective_differentiable (loops : ℕ+) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (batch : List (Example s layout)) :
-    Differentiable ℝ (fun w => objective w ids layout batch) := by
+    Differentiable ℝ (fun w => objective loops w ids layout batch) := by
   unfold objective
   simp only [div_eq_mul_inv]
   apply Differentiable.mul _ (differentiable_const _)
   induction batch with
   | nil => exact differentiable_const _
   | cons ex tail ih =>
-    exact (exampleLoss_diff ids layout ex).add ih
+    exact (exampleLoss_diff loops ids layout ex).add ih
 
 /-- Coordinate partials of the full loss, including all shared calls. -/
-noncomputable def gradient (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def gradient (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (batch : List (Example s layout)) : Weights s :=
-  fun i => fderiv ℝ (fun v => objective v ids layout batch) w (Pi.single i 1)
+  fun i => fderiv ℝ (fun v => objective loops v ids layout batch) w (Pi.single i 1)
 
 /-- Field Notes “Capri-Centi WIP”, optimizer table. The one-based rate
 warms up over 1% of updates (at least one), holds at the supplied peak and decays to
@@ -150,14 +156,14 @@ noncomputable def trainWith {E : Type} (w : Weights s) (budget : ℕ+) (batches 
     else none) (seedState w)
 
 /-- Run one shared AdamW/WSD update per nonempty minibatch within budget. -/
-noncomputable def train (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def train (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (budget : ℕ+) (batches : List (List (Example s layout))) (peak : ℝ := 1 / 1000) :
     Option (TrainState s) :=
-  trainWith w budget batches (fun v => gradient v ids layout) peak
+  trainWith w budget batches (fun v => gradient loops v ids layout) peak
 
-example (w : Weights s) (ids : Grid.Tokens s)
+example (w : Weights s) (loops : ℕ+) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) :
-    (train w ids layout 1 [[ex]]).isSome := by
+    (train loops w ids layout 1 [[ex]]).isSome := by
   simp [train, trainWith, seedState, List.foldlM]
 
 end Transformer.CapriCenti

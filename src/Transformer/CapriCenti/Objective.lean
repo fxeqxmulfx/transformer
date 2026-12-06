@@ -42,19 +42,19 @@ theorem teacherPast_succ (layout : ND.Layout axes) (ex : Example s layout) (padd
 
 /-- Logits at one physical forecast cell. The regional query uses the block
 position and the local query sees only the strict raster prefix. -/
-noncomputable def teacherLogits (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def teacherLogits (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) (cell : ND.Index layout.future) : Token s → ℝ :=
   let p := ND.blockIndex layout.future layout.block cell
   let i := ND.ordinal _ p
   let target := forecastBlock layout ex.future ids.padding i
-  let latent := planBlock w ids (teacherPast layout ex ids.padding i)
-    (encodeBlock w ids layout.block) target.1
+  let latent := planBlock loops w ids (teacherPast layout ex ids.padding i)
+    (encodeBlock loops w ids layout.block) target.1
   let j := ND.ordinal layout.block (ND.localIndex layout.future layout.block cell)
-  cellLogits w ids layout.block latent (cellPrefix layout.block target.2 j)
+  cellLogits loops w ids layout.block latent (cellPrefix layout.block target.2 j)
 
 /-- Teacher logits use the block raster first and the cell raster second.
 With equal histories, earlier blocks and earlier cells of this block suffice. -/
-theorem teacherLogits_agree (w : Weights s) (ids : Grid.Tokens s)
+theorem teacherLogits_agree (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (x y : Example s layout) (cell : ND.Index layout.future)
     (history : x.history = y.history) :
     let i := ND.ordinal _ (ND.blockIndex layout.future layout.block cell)
@@ -62,7 +62,7 @@ theorem teacherLogits_agree (w : Weights s) (ids : Grid.Tokens s)
     let tile := fun (ex : Example s layout) k => forecastBlock layout ex.future ids.padding k
     (∀ k < i, tile x k = tile y k) →
     (∀ q, ND.ordinal layout.block q < j → (tile x i).2 q = (tile y i).2 q) →
-    teacherLogits w ids layout x cell = teacherLogits w ids layout y cell := by
+    teacherLogits loops w ids layout x cell = teacherLogits loops w ids layout y cell := by
   intro i j tile earlier localCells
   have past : teacherPast layout x ids.padding i = teacherPast layout y ids.padding i := by
     unfold teacherPast
@@ -74,27 +74,27 @@ theorem teacherLogits_agree (w : Weights s) (ids : Grid.Tokens s)
   unfold teacherLogits
   dsimp only
   rw [past]
-  exact cellLogits_prefix w ids layout.block _ _ _ j localCells
+  exact cellLogits_prefix loops w ids layout.block _ _ _ j localCells
 
 /-- One full-vocabulary cross-entropy for each physical forecast cell. Edge
 padding participates in the causal input but contributes no target terms. -/
-noncomputable def exampleLoss (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def exampleLoss (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (ex : Example s layout) : ℝ :=
   ∑ cell : ND.Index layout.future,
-    Landscape.Neural.crossEntropy (teacherLogits w ids layout ex cell) (ex.future cell)
+    Landscape.Neural.crossEntropy (teacherLogits loops w ids layout ex cell) (ex.future cell)
 
 /-- Mean loss over every real cell of every example, for a common batch layout. -/
-noncomputable def objective (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def objective (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (layout : ND.Layout axes) (batch : List (Example s layout)) : ℝ :=
-  (batch.map (exampleLoss w ids layout)).sum / (batch.length * (gridVolume layout.future : ℕ) : ℕ)
+  (batch.map (exampleLoss loops w ids layout)).sum / (batch.length * (gridVolume layout.future : ℕ) : ℕ)
 
 /-- A zero tied table gives a uniform readout at every real target. The
 total is the physical volume times log vocabulary size even for partial tiles. -/
-theorem exampleLoss_zero (ids : Grid.Tokens s) (layout : ND.Layout axes)
-    (ex : Example s layout) : exampleLoss 0 ids layout ex =
+theorem exampleLoss_zero (loops : ℕ+) (ids : Grid.Tokens s) (layout : ND.Layout axes)
+    (ex : Example s layout) : exampleLoss loops 0 ids layout ex =
       (gridVolume layout.future : ℕ) * Real.log (s.vocab : ℕ) := by
   have uniform (cell : ND.Index layout.future) (q : Token s) :
-      teacherLogits 0 ids layout ex cell q = 0 := by
+      teacherLogits loops 0 ids layout ex cell q = 0 := by
     simp [teacherLogits, cellLogits, tiedLogit, dot, realOps, CapriMilli.V1.embeddingRow, embedRow,
       Landscape.Neural.rmsNorm]
   have count : Fintype.card (ND.Index layout.future) = (gridVolume layout.future : ℕ) :=
@@ -110,15 +110,15 @@ example (ex : Example s exampleLayout) (pad : Token s) :
 
 -- Four 2-by-2-by-1 forecast blocks supply nine real target cells.
 example (ex : Example s exampleLayout) (ids : Grid.Tokens s) :
-    exampleLoss 0 ids exampleLayout ex = 9 * Real.log (s.vocab : ℕ) :=
-  exampleLoss_zero ids exampleLayout ex
+    exampleLoss 1 0 ids exampleLayout ex = 9 * Real.log (s.vocab : ℕ) :=
+  exampleLoss_zero 1 ids exampleLayout ex
 
 -- Before the very first forecast cell, two completely different futures are admissible.
 example (w : Weights s) (ids : Grid.Tokens s) (history : ND.Tensor exampleLayout.history (Token s))
     (u v : Token s) :
-    teacherLogits w ids exampleLayout ⟨history, fun _ => u⟩ ((ND.ordinal _).symm 0) =
-      teacherLogits w ids exampleLayout ⟨history, fun _ => v⟩ ((ND.ordinal _).symm 0) := by
-  apply teacherLogits_agree _ _ _ _ _ _ rfl
+    teacherLogits 1 w ids exampleLayout ⟨history, fun _ => u⟩ ((ND.ordinal _).symm 0) =
+      teacherLogits 1 w ids exampleLayout ⟨history, fun _ => v⟩ ((ND.ordinal _).symm 0) := by
+  apply teacherLogits_agree _ _ _ _ _ _ _ rfl
   · intro k h
     exact (Nat.not_lt_zero k.val h).elim
   · intro q h

@@ -25,37 +25,37 @@ variable {s : Shape} {axes : ℕ+}
 
 /-- Run Centi on row embeddings up to and including the query at n.
 The axial point and the causal row can vary independently. -/
-noncomputable def lastHidden (w : Weights s) (n : ℕ)
+noncomputable def lastHidden (loops : ℕ+) (w : Weights s) (n : ℕ)
     (point : ℕ → AxialPoint axes) (input : ℕ → Row s ℝ) : Row s ℝ :=
   let position (i : Fin (n + 1)) (j : Band s) : ℝ := (point i.val).get (axialBandAxis axes j)
-  singleStack (blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) position w)
+  ringStack loops (blockAt (document := ⟨n + 1, Nat.succ_pos n⟩) position w)
     (fun i => input i.val) (Fin.last n)
 
 /-- Read the summary marker after every token of the padded block. -/
-noncomputable def encodeBlock (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def encodeBlock (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (data : ND.Tensor block (Token s)) : Row s ℝ :=
   let input := ND.Input.ofTensor block data
   let volume := (gridVolume block : ℕ)
   let point := fun i => rasterPoint block (if i < volume then i else 0)
   -- The historical isolated division profile uses the RMS-normalized SUMMARY row.
-  embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden w volume point
+  embeddingRow w ids.pastPatch + rmsNorm rowEps (lastHidden loops w volume point
     (fun i => embeddingRow w (input.tokenAt ids.summary i)))
 
 /-- Capri-Centi WIP, regional query. Append NEXT at the supplied axial point
 and take the last stack row, as in the Milli v1 readout. -/
-noncomputable def regionalHidden {B : Type} (w : Weights s)
+noncomputable def regionalHidden {B : Type} (loops : ℕ+) (w : Weights s)
     (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
     (query : AxialPoint axes) : Row s ℝ :=
   let point := fun i => (past[i]?.map Prod.fst).getD query
   let input := fun i => (past[i]?.map (fun entry => read entry.2)).getD (embeddingRow w ids.nextPatch)
-  lastHidden w past.length point input
+  lastHidden loops w past.length point input
 
 /-- Capri-Centi WIP, tile planner. The conditioning latent is the final
 regional NEXT row at the target tile's coordinate. -/
-noncomputable abbrev planBlock {B : Type} (w : Weights s)
+noncomputable abbrev planBlock {B : Type} (loops : ℕ+) (w : Weights s)
     (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
     (query : AxialPoint axes) : Row s ℝ :=
-  regionalHidden w ids past read query
+  regionalHidden loops w ids past read query
 
 /-- Normalization order, Part 1, steps 7–8 (mask 675), as in Milli v1:
 score a candidate by the raw hidden row and its normalized tied embedding. -/
@@ -70,23 +70,23 @@ theorem tiedLogit_scale (w : Weights s) (h : Row s ℝ) (c : ℝ) (q : Token s) 
 
 /-- Pre-encoding the context as in rollout or encoding its blocks on lookup
 as in teacher forcing gives the same regional query result. -/
-theorem planBlock_encoded {B : Type} (w : Weights s)
+theorem planBlock_encoded {B : Type} (loops : ℕ+) (w : Weights s)
     (ids : Grid.Tokens s) (past : List (AxialPoint axes × B)) (read : B → Row s ℝ)
     (query : AxialPoint axes) :
-    planBlock w ids (past.map (fun e => (e.1, read e.2))) id query =
-      planBlock w ids past read query := by
+    planBlock loops w ids (past.map (fun e => (e.1, read e.2))) id query =
+      planBlock loops w ids past read query := by
   simp [planBlock, regionalHidden, Option.map_map, Function.comp_def]
 
 /-- Given the already emitted cells, predict the next cell. The latent and
 cell-start marker occupy the first two rows. In both generation and training
 the query uses the coordinate of the cell to be predicted. -/
-noncomputable def cellLogits (w : Weights s) (ids : Grid.Tokens s)
+noncomputable def cellLogits (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Row s ℝ) (prior : List (Token s)) : Token s → ℝ :=
   let input : ℕ → Row s ℝ
     | 0 => embeddingRow w ids.drawLatent + latent
     | 1 => embeddingRow w ids.cellStart
     | k + 2 => embeddingRow w (prior[k]?.getD ids.padding)
-  let row := lastHidden w (prior.length + 1) (fun i => rasterPoint block (i - 1)) input
+  let row := lastHidden loops w (prior.length + 1) (fun i => rasterPoint block (i - 1)) input
   tiedLogit w row
 
 abbrev BlockNumber (layout : ND.Layout axes) :=
@@ -115,12 +115,12 @@ def cellPrefix (block : AxialExtent axes) (data : ND.Tensor block (Token s))
 
 /-- Capri-Centi local teacher forcing. Any two tensors agreeing strictly
 before a query yield identical next-cell distributions at a fixed latent. -/
-theorem cellLogits_prefix (w : Weights s) (ids : Grid.Tokens s)
+theorem cellLogits_prefix (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Row s ℝ) (x y : ND.Tensor block (Token s))
     (i : Fin (gridVolume block : ℕ)) (h : ∀ q, ND.ordinal block q < i → x q = y q) :
-    cellLogits w ids block latent (cellPrefix block x i) =
-      cellLogits w ids block latent (cellPrefix block y i) := by
-  apply congrArg (cellLogits w ids block latent)
+    cellLogits loops w ids block latent (cellPrefix block x i) =
+      cellLogits loops w ids block latent (cellPrefix block y i) := by
+  apply congrArg (cellLogits loops w ids block latent)
   unfold cellPrefix
   congr 1
   funext k
@@ -129,10 +129,10 @@ theorem cellLogits_prefix (w : Weights s) (ids : Grid.Tokens s)
   rw [(ND.ordinal block).apply_symm_apply]
   exact k.isLt
 
-example (w : Weights s) (ids : Grid.Tokens s)
+example (loops : ℕ+) (w : Weights s) (ids : Grid.Tokens s)
     (block : AxialExtent axes) (latent : Row s ℝ) (x y : ND.Tensor block (Token s)) :
-    cellLogits w ids block latent (cellPrefix block x 0) =
-      cellLogits w ids block latent (cellPrefix block y 0) :=
-  cellLogits_prefix _ _ _ _ _ _ _ (fun _ h => (Nat.not_lt_zero _ h).elim)
+    cellLogits loops w ids block latent (cellPrefix block x 0) =
+      cellLogits loops w ids block latent (cellPrefix block y 0) :=
+  cellLogits_prefix _ _ _ _ _ _ _ _ (fun _ h => (Nat.not_lt_zero _ h).elim)
 
 end Transformer.CapriCenti

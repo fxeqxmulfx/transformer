@@ -33,7 +33,7 @@ def targetTile (g : Geometry) (target : Image g) (i : BlockNumber g.layout) : Ti
 noncomputable def afterTiles (w : Weights profile) (g : Geometry) (src : Image g) (tiles : List (Tile g)) : Region :=
   let sites := List.finRange (gridVolume (ND.blocksOf g.layout.future g.layout.block) : ℕ)
   (prompt w g src ++ [marker w (promptPoint 3) 266]) ++
-    (sites.map g.layout.futurePoint).zip (tiles.map (encodeBlock w symbols g.layout.block))
+    (sites.map g.layout.futurePoint).zip (tiles.map (encodeBlock 1 w symbols g.layout.block))
 
 /-- Replaying a generated tile prefix after IMAGE_BEGIN gives the same regional
 continuation scores at every position following the raster. -/
@@ -52,8 +52,8 @@ noncomputable def pixelScores (w : Weights profile) (g : Geometry) (ex : Example
   let i := ND.ordinal _ (ND.blockIndex g.layout.future g.layout.block cell)
   let j := ND.ordinal _ (ND.localIndex g.layout.future g.layout.block cell)
   let past := List.ofFn fun k : Fin i.val => targetTile g ex.target (k.castLT (k.isLt.trans i.isLt))
-  let plan := planBlock w symbols (afterTiles w g ex.source past) id (g.layout.futurePoint i)
-  cellLogits w symbols g.layout.block plan (cellPrefix g.layout.block (targetTile g ex.target i) j)
+  let plan := planBlock 1 w symbols (afterTiles w g ex.source past) id (g.layout.futurePoint i)
+  cellLogits 1 w symbols g.layout.block plan (cellPrefix g.layout.block (targetTile g ex.target i) j)
 
 noncomputable def imageLoss (w : Weights profile) (g : Geometry) (ex : Example g) : ℝ :=
   ∑ y, ∑ x, ∑ c,

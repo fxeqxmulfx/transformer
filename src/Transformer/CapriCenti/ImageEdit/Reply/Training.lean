@@ -23,7 +23,7 @@ private theorem read_diff (e : Entry a g) (k : Channel (shape a)) :
     Differentiable ℝ (fun w => readEntry g w w e k) := by
   cases e with
   | symbol t => exact CapriMilli.V1.embeddingRow_differentiable t k
-  | tile b => exact encodeBlock_differentiable (ids a) g.layout.block b k
+  | tile b => exact encodeBlock_differentiable 1 (ids a) g.layout.block b k
 
 private theorem ce_diff {V : Type} [Fintype V] (z : Weights (shape a) → V → ℝ) (q : V)
     (hz : ∀ i, Differentiable ℝ (fun w => z w i)) :
@@ -39,7 +39,7 @@ private theorem control_diff (p : Prefix a g) (c : Control) (q : Candidates a c)
   unfold scores tiedLogit dot realOps
   apply Differentiable.fun_sum
   intro j _
-  exact (regionalHidden_differentiable _ _ _ read_diff _ j).mul (CapriMilli.V1.embeddingRow_differentiable _ j)
+  exact (regionalHidden_differentiable _ _ _ _ read_diff _ j).mul (CapriMilli.V1.embeddingRow_differentiable _ j)
 
 private theorem picture_diff (p : Prefix a g) (im : Image g) :
     Differentiable ℝ (fun w => pictureLoss w p im) := by
@@ -53,7 +53,7 @@ private theorem picture_diff (p : Prefix a g) (im : Image g) :
   intro b
   unfold imageScores imageLogits
   apply cellLogits_differentiable
-  exact planBlock_differentiable _ _ _ read_diff _
+  exact planBlock_differentiable _ _ _ _ read_diff _
 
 /-- Every decision in a legal reply has a gradient, including boundary and EOS choices. -/
 theorem lossFrom_differentiable {s : Phase} (target : Answer a g s) (p : Prefix a g) :

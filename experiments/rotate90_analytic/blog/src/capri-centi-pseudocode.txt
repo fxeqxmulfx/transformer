@@ -26,9 +26,11 @@ BLOCK(X[T, FFN_DIM], pos[T, 4], layer):
 
 STACK(entries):
     X, pos = rows(entries), positions(entries)         # [T, FFN_DIM], [T, 4]
-    for layer from 0 through BLOCK_COUNT-1:
-        X = BLOCK(X, pos, layer)                      # [T, FFN_DIM]
-    return X
+    X = BLOCK(X, pos, 0)
+    repeat MIDDLE_LOOP_COUNT times:                   # positive model setting, default 1
+        for layer from 1 through BLOCK_COUNT-2:
+            X = BLOCK(X, pos, layer)                  # [T, FFN_DIM], same weights on each visit
+    return BLOCK(X, pos, BLOCK_COUNT-1)               # [T, FFN_DIM]
 
 GENERATE_TILE(G, bytes[K], local_position[K]):
     N = length(G)
@@ -70,9 +72,11 @@ STREAM(G, events):
         else:
             h = STACK(G)[-1]                          # [FFN_DIM]
             table = E_control for a control, E_text for a text value
-            record CE(h @ RMSNorm(table).T, event.id) if supervised
-            # Division numeric payloads also score CONTENT from h.
-            G.append((RMSNorm(table[event.id]), event.position))
+            logits = h @ RMSNorm(table).T              # [size of the active alphabet]
+            id = supplied token if given, else choose(logits)
+            record CE(logits, id) if supervised
+            # A division numeric payload also scores CONTENT from this same h.
+            G.append((RMSNorm(table[id]), event.position))
     return G, recorded losses
 
 # A second tile immediately reads the updated G. END_IMAGE is a separate

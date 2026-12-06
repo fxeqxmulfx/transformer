@@ -904,7 +904,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     const int64_t updates = o.epochs * perEpoch;
     std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
-              << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
+              << " middle_loops=" << o.cfg.middleLoops << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
               << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
               << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
               << (o.cfg.operands ? "_operands" : "") << std::endl;

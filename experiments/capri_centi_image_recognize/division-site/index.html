@@ -204,7 +204,7 @@ function render(force) {
   const runs = data.runs.filter((r) => which === 'all' || r.running).sort((a, b) => (b.running - a.running) || a.name.localeCompare(b.name));
   const table = document.getElementById('status');
   const head = el('tr');
-  for (const h of ['run', 'tiles', 'reply', 'lr', 'wd', 'epoch', 'eq/s', 'left', 'GPU MiB', 'held-out', 'train', 'final (4,656)']) head.append(el('th', {}, h));
+  for (const h of ['run', 'tiles', 'middle turns', 'reply', 'lr', 'wd', 'epoch', 'eq/s', 'left', 'GPU MiB', 'held-out', 'train', 'final (4,656)']) head.append(el('th', {}, h));
   table.replaceChildren(head);
   for (const r of runs) {
     const last = (split) => r.monitors.filter((m) => m.split === split).at(-1);
@@ -213,7 +213,7 @@ function render(force) {
     const tr = el('tr');
     const name = el('td', {}, r.name);
     if (r.running) name.append(el('span', { class: 'live' }, ' ●'));
-    tr.append(name, el('td', {}, r.encoder ?? 'isolated'), el('td', {}, r.reply.replaceAll('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
+    tr.append(name, el('td', {}, r.encoder ?? 'isolated'), el('td', {}, r.middle_loops ?? '—'), el('td', {}, r.reply.replaceAll('_', '-')), el('td', {}, `${r.lr}`), el('td', {}, `${r.wd}`),
       el('td', {}, `${fmt(r.epoch, 1)} / ${r.epochs}`), el('td', {}, fmt(r.examples_per_s, 0)), el('td', {}, left),
       el('td', {}, (data.processes || []).filter((p) => p.run === r.name).map((p) => p.memory).join(' + ') || ''),
       el('td', {}, h ? `${h.correct}/${h.examples}` : '—'), el('td', {}, t ? `${t.correct}/${t.examples}` : '—'),

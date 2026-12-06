@@ -67,6 +67,7 @@ data() {
                 function num(v) { return v == "" ? "null" : v + 0 }
                 /^operation=/ {
                     epochs = field("epochs"); batch = field("batch"); equations = field("train_equations")
+                    turns = field("middle_loops")
                     encoder = field("tile_encoder"); if (encoder == "") encoder = "isolated";
                     reply = field("reply"); if (reply == "") reply = "image_first"
                 }
@@ -97,7 +98,7 @@ data() {
                 }
                 /^split=hsf_4 / { final = sprintf("{\"examples\":%d,\"correct\":%d}", field("examples"), field("text_correct")) }
                 END {
-                    printf "{\"name\":\"%s\",\"encoder\":\"%s\",\"reply\":\"%s\",\"lr\":%s,\"wd\":%s,\"micro\":%s,\"epochs\":%s,\"batch\":%s,", name, encoder, reply, num(lr), num(wd), num(micro), num(epochs), num(batch)
+                    printf "{\"name\":\"%s\",\"encoder\":\"%s\",\"middle_loops\":%s,\"reply\":\"%s\",\"lr\":%s,\"wd\":%s,\"micro\":%s,\"epochs\":%s,\"batch\":%s,", name, encoder, num(turns), reply, num(lr), num(wd), num(micro), num(epochs), num(batch)
                     printf "\"equations\":%s,\"epoch\":%s,\"examples_per_s\":%s,\"running\":%s,\"updated\":\"%s\",", num(equations), num(last_epoch), num(rate), running, updated
                     printf "\"final\":%s,\"monitors\":[", (final == "" ? "null" : final)
                     for (i = 1; i <= nmonitors; i++) printf "%s%s", (i > 1 ? "," : ""), monitors[i]

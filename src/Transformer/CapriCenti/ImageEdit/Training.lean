@@ -36,13 +36,13 @@ theorem teacherContext_succ (g : Geometry) (ex : Pair a g) (i : BlockNumber g.la
 
 noncomputable def teacherPlan (w : Weights (shape a)) (g : Geometry) (ex : Pair a g)
     (i : BlockNumber g.layout) : Row (shape a) ℝ :=
-  planBlock w (ids a) (teacherContext g ex i) (readEntry g w w) (g.layout.futurePoint i)
+  planBlock 1 w (ids a) (teacherContext g ex i) (readEntry g w w) (g.layout.futurePoint i)
 
 /-- The first teacher-forced query and the first generation query at training
 extents receive exactly the same conditioning for any image and encoded instruction. -/
 theorem firstPlan_eq (w : Weights (shape a)) (g : Geometry) (ex : Pair a g) :
     teacherPlan w g ex 0 =
-      planBlock w (ids a) (encodedPrefix w w g ex.source ex.instruction) id (g.layout.futurePoint 0) := by
+      planBlock 1 w (ids a) (encodedPrefix w w g ex.source ex.instruction) id (g.layout.futurePoint 0) := by
   unfold teacherPlan teacherContext earlierTiles encodedPrefix
   simp only [Fin.val_zero, List.ofFn_zero, List.append_nil, planBlock_encoded]
 
@@ -53,7 +53,7 @@ noncomputable def imageLogits (w : Weights (shape a)) (g : Geometry) (target : I
   let i := ND.ordinal _ (ND.blockIndex g.layout.future g.layout.block cell)
   let tile := forecastBlock g.layout (targetTokens a g target) (ids a).padding i
   let j := ND.ordinal _ (ND.localIndex g.layout.future g.layout.block cell)
-  fun b => cellLogits w (ids a) g.layout.block (plan i) (cellPrefix g.layout.block tile.2 j) (rgb a b)
+  fun b => cellLogits 1 w (ids a) g.layout.block (plan i) (cellPrefix g.layout.block tile.2 j) (rgb a b)
 
 noncomputable def logits (w : Weights (shape a)) (g : Geometry) (ex : Pair a g) :=
   imageLogits w g ex.target (teacherPlan w g ex)
@@ -78,7 +78,7 @@ theorem logits_differentiable (g : Geometry) (ex : Pair a g) (y : Fin (g.height 
   intro e j
   cases e with
   | symbol t => exact CapriMilli.V1.embeddingRow_differentiable t j
-  | tile b => exact encodeBlock_differentiable (ids a) g.layout.block b j
+  | tile b => exact encodeBlock_differentiable 1 (ids a) g.layout.block b j
 
 /-- Differentiability holds for the complete minibatch including all calls
 that encode the preceding teacher-forced target blocks. -/

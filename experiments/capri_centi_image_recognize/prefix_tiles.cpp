@@ -202,7 +202,8 @@ void check_prefix_tiles() {
     Config c;
     c.d = 16;
     c.heads = 2;
-    c.depth = 3;
+    c.depth = 4;
+    c.middleLoops = 2;
     c.inner = 32;
     c.tile = 2;
     c.precision = Precision::Fp32;

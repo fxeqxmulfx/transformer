@@ -45,10 +45,10 @@ def equationEvents {g : Geometry} (textFirst : Bool) (source drawing : Image g)
      else imageEvents 2 drawing ++ numberEvents 4 numbers)
 
 noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst : Bool)
-    (source drawing : Image g) (numbers : List Residue) :=
+    (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) :=
   let initial : CapriCenti.Stream.Context profile :=
     ⟨[], (promptPoint 0, embeddingRow raw (kindId 0))⟩
-  CapriCenti.Stream.run (effective raw) (streamTables raw) initial
+  CapriCenti.Stream.run loops (effective raw) (streamTables raw) initial
     (equationEvents textFirst source drawing numbers)
 
 end Transformer.CapriCenti.Division97

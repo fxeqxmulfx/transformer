@@ -68,7 +68,7 @@ theorem sourcePrefix_length {a : Alphabet} (g : Geometry) (im : Image g) (instru
 
 noncomputable def readEntry {a : Alphabet} (g : Geometry) (regionW localW : Weights (shape a)) : Entry a g → Row (shape a) ℝ
   | .symbol t => CapriMilli.V1.embeddingRow regionW t
-  | .tile b => encodeBlock localW (ids a) g.layout.block b
+  | .tile b => encodeBlock 1 localW (ids a) g.layout.block b
 
 def locateFuture (a : Alphabet) (g : Geometry) (target : Image g) (i : BlockNumber g.layout) : Located a g :=
   let tile := forecastBlock g.layout (targetTokens a g target) (ids a).padding i

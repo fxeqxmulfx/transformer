@@ -14,7 +14,7 @@ if [ "$1" = --test ]; then
     args=()
     for ((i=0; i<${#saved[@]}; i++)); do
         if [[ ${saved[i]} == --passes ]]; then
-            [[ ${saved[i+1]:-} == 1 ]] || { echo "This run used a recurrent checkpoint" >&2; exit 2; }
+            [[ ${saved[i+1]:-} == 1 ]] || { echo "This run used historical additive replay" >&2; exit 2; }
             i=$((i+1))
         else
             args+=("${saved[i]}")

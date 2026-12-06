@@ -19,6 +19,7 @@ Precision parse_precision(const std::string &name);
 const char *precision_name(Precision p);
 struct Config {
     int64_t d = 512, heads = 8, depth = 16, inner = 2048, tile = 8;
+    int64_t middleLoops = 1; // Number of complete traversals of the interior blocks.
     Precision precision = Precision::Mixed;
     // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
     bool summaryNorm = true;

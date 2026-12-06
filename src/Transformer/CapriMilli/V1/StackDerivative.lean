@@ -145,7 +145,9 @@ private theorem ffn_diff (l : Layer s) {x : Weights s → Row s ℝ}
   exact rmsNorm_differentiable rowEps_pos (project_diff (fun j => rmsNorm_differentiable rowEps_pos
     (fun i => hs.comp (hu i)) j) (fun a b => weight_diff (.ffnDown l a b))) j
 
-private theorem block_diff (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
+/-- Capri-Milli v1, attention and feed-forward residual writes. Each block is differentiable
+for a weight-dependent input residual. -/
+theorem blockAt_differentiable (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
     {x : Weights s → Fin (document : ℕ) → Row s ℝ}
     (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) :
     Differentiable ℝ (fun w => blockAt position w l (x w) t j) := by
@@ -154,6 +156,11 @@ private theorem block_diff (position : Fin (document : ℕ) → Capri.Band s →
     (fun u => x w (u.castLE t.isLt)) i
   have hy (i) : Differentiable ℝ (fun w => y w i) := (hx t i).add ((ha i).const_mul _)
   exact (hy j).add ((ffn_diff l hy j).const_mul _)
+
+example (position : Fin (document : ℕ) → Capri.Band s → ℝ) (l : Layer s)
+    (tokens : Fin (document : ℕ) → Capri.Token s) (t : Fin (document : ℕ)) (j : Channel s) :
+    Differentiable ℝ (fun w => blockAt position w l (fun i => embeddingRow w (tokens i)) t j) :=
+  blockAt_differentiable position l (fun i c => embeddingRow_differentiable (tokens i) c) t j
 
 private theorem middle_diff (position : Fin (document : ℕ) → Capri.Band s → ℝ) (ls : List (Layer s))
     (x : Weights s → Fin (document : ℕ) → Row s ℝ)
@@ -169,7 +176,7 @@ private theorem middle_diff (position : Fin (document : ℕ) → Capri.Band s �
     simp only [List.foldl_cons]
     apply ih
     intro u i
-    apply block_diff
+    apply blockAt_differentiable
     intro v k
     have he : (fun w => Capri.addMessage realOps (x w) (m w) v k) =
         (fun w => x w v k + gain s * (m w v).elim 0 (fun row => row k)) := by
@@ -187,7 +194,7 @@ theorem stackAt_differentiable (position : Fin (document : ℕ) → Capri.Band s
     Differentiable ℝ (fun w : Weights s =>
       Capri.runStack realOps (blockAt position w) id passes (input w) t j) := by
   let start := fun w : Weights s => blockAt position w (Capri.firstLayer s) (input w)
-  have hstart (u i) := block_diff position (Capri.firstLayer s) hinput u i
+  have hstart (u i) := blockAt_differentiable position (Capri.firstLayer s) hinput u i
   have hloop (n : ℕ) (u : Fin (document : ℕ)) (i : Channel s) :
       Differentiable ℝ (fun w => InklingLoop.passes (Capri.middleWith realOps (blockAt position w))
         id (start w) n u i) := by
@@ -202,7 +209,7 @@ theorem stackAt_differentiable (position : Fin (document : ℕ) → Capri.Band s
   · simp only [ite_eq_left h]; exact hstart t j
   simp only [ite_eq_right h]
   by_cases hm : 2 < (s.layers : ℕ)
-  · simp only [ite_eq_left hm]; exact block_diff position _ (hloop _) t j
-  · simp only [ite_eq_right hm]; exact block_diff position _ hstart t j
+  · simp only [ite_eq_left hm]; exact blockAt_differentiable position _ (hloop _) t j
+  · simp only [ite_eq_right hm]; exact blockAt_differentiable position _ hstart t j
 
 end Transformer.CapriMilli.V1

@@ -3,7 +3,7 @@ import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-in
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
-import stack from "../../../../src/Transformer/CapriCenti/Input.lean?url&no-inline";
+import stack from "../../../../src/Transformer/CapriCenti/Ring.lean?url&no-inline";
 import calls from "../../../../src/Transformer/CapriCenti/Blocks.lean?url&no-inline";
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import format from "../../../../src/Transformer/CapriCenti/ImageEdit/Format.lean?url&no-inline";
@@ -26,13 +26,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T21:04:31Z",
+  updatedAt: "2026-12-06T21:22:17Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "All input and output images in a run share one height and width. Each stack call visits its stored blocks once in order. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. The first and last blocks run once. The middle blocks can take several turns, each reading the residual rows left by its predecessor. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -83,7 +83,7 @@ export const capriCenti: Article = {
         "Look at the three panels. The outer two are original 128 × 128 scans from NIST HSF 4. The middle one shows the plus sign from the experiment’s stroke generator with seed 17. We ran the 30-epoch, width-64 classifier separately on the left and right scans. Its recorded predictions were 7 and 8. The browser then adds the readings and draws the expected remainder with a bitmap font.",
         "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 384 × 128 picture of the numeral 5, matching the three input panels laid side by side. At 8 × 8 pixels per tile, both pictures contain 48 × 16 = 768 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
         "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
-        "The input in the animation goes text → image → text. The native pilot takes one source image followed by an instruction and produces one image. Letting text come before the picture as well would extend that input format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
+        "The animation reads text → image → text. The historical native pilot put its one source image before the instruction and produced one image. The current typed stream can put text on either side of a picture, on input or output. Each tile reads the prefix accumulated up to that tile. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
       sources: [{ label: "Native modular-sum experiment and run commands", href: dataset }, { label: "Modular-sum pilot input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
     },
@@ -183,7 +183,7 @@ export const capriCenti: Article = {
         headings: ["Setting", "Value or rule"],
         rows: [
           ["Residual width and heads", "d = 512. Eight heads of 64 channels, with 32 split-half rotary bands per head."],
-          ["Stack depth", "L = 16. Blocks 0 through 15 each run once per call."],
+          ["Stack depth", "L = 16 stored blocks. With P turns, blocks 0 and 15 run once and blocks 1 through 14 run P times: 2 + 14P evaluations."],
           ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. The attention and feed-forward residuals each use γ = 1/√(2L) ≈ 0.176777."],
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Band j uses axis j mod rank. SSMax uses a learned scalar per stored layer and head."],
           ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). One positive height and width apply to every image throughout training and generation with a checkpoint."],
@@ -193,7 +193,7 @@ export const capriCenti: Article = {
         ],
       },
       closingParagraphs: [
-        "The original MaskEdit pilot normalized the planner output before decoding each tile. Its 32-pass model started at 1.30 × 10¹⁵ nats per RGB channel on the first training pair. One pass with the same initial weights and example gave 489.233. Both exceed the uniform reference of ln(256) ≈ 5.55.",
+        "The original MaskEdit pilot normalized the planner output before decoding each tile. Its 32-pass model added the previous pass’s hidden rows at every middle block and started at 1.30 × 10¹⁵ nats per RGB channel on the first training pair. One pass with the same initial weights and example gave 489.233. Both exceed the uniform reference of ln(256) ≈ 5.55.",
         "Counting distinct Unicode scalars in the 96 training edit_instruction strings gives A = 52 and V = 321. Six of the 96 held-out instructions contain at least one unseen scalar from the set {0, 2, J, T, W}. The compact encoder reports that condition. An evaluation using this exact inventory should report coverage alongside quality. A predetermined English alphabet is another valid run configuration.",
       ],
       sources: [{ label: "Model shape, token ranges and alphabet construction", href: vocabulary }, { label: "Image geometry and conditioning sequence", href: format }],
@@ -235,10 +235,11 @@ export const capriCenti: Article = {
     {
       title: "What happens between the first and last block?",
       paragraphs: [
-        "Trace the four-block digit model. Block 0 reads the input rows. Block 1 reads its output, block 2 reads block 1’s output, and block 3 produces the hidden rows for prediction. In the 16-block profile the same walk ends at block 15. Depth counts exactly how many blocks a row crosses in one call.",
-        "Now move to the next tile. Its first byte can attend to the normalized row saved for the preceding tile. The new prefix traverses the same blocks with the same weights. This is how information from the drawing reaches later text.",
+        "Suppose we store four blocks numbered 0 through 3 and ask for two turns. The first three evaluations are 0 → 1 → 2. What does the fourth evaluation receive? Block 1 reads the entire matrix that block 2 just produced. Block 2 acts on those rows again, then block 3 finishes the call. The six evaluations are 0 → 1 → 2 → 1 → 2 → 3.",
+        "Each arrow carries one matrix X with T rows and FFN_DIM columns. Each row keeps its position. A repeated visit to block 1 uses block 1’s own weights, so both visits contribute to the gradient of the same parameters. The default is one turn. With B stored blocks and P turns, a row crosses one block at each end and B − 2 per turn, for 2 + P(B − 2) evaluations. The residual write scale in each block still uses B.",
+        "Now move to the next tile. The stack has finished. We normalize its last local row and append that one vector to the global prefix. The first byte of the next tile can attend to it. Inside a stack call every turn kept all T rows. At the tile boundary only the completed tile’s last row enters the global stream.",
       ],
-      sources: [{ label: "Sequential block composition in Lean", href: stack }],
+      sources: [{ label: "Middle-block schedule and one-turn equivalence in Lean", href: stack }],
     },
     {
       title: "How did feedback work in the original planner?",

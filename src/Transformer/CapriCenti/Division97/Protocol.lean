@@ -77,11 +77,11 @@ noncomputable def marker (w : Weights profile) (p : AxialPoint 4) (t : Token pro
 noncomputable def prompt (w : Weights profile) (g : Geometry) (src : Image g) : Region :=
   let pixels : ND.Tensor g.layout.history (Token profile) := fun p => byteId (src (p 1) (p 2) (p 3))
   let tiles := historyBlocks g.layout pixels symbols.padding
-  [marker w (promptPoint 0) 262] ++ tiles.map (fun b => (b.1, encodeBlock w symbols g.layout.block b.2)) ++
+  [marker w (promptPoint 0) 262] ++ tiles.map (fun b => (b.1, encodeBlock 1 w symbols g.layout.block b.2)) ++
     [marker w (promptPoint 1) 263, marker w (promptPoint 2) symbols.nextPatch]
 
 noncomputable def readScores (w : Weights profile) (ctx : Region) : Token profile → ℝ :=
-  let hidden := lastHidden w (ctx.length - 1) (fun i => (ctx[i]?.map Prod.fst).getD (promptPoint 0))
+  let hidden := lastHidden 1 w (ctx.length - 1) (fun i => (ctx[i]?.map Prod.fst).getD (promptPoint 0))
     (fun i => (ctx[i]?.map Prod.snd).getD 0)
   tiedLogit w hidden
 

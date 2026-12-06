@@ -31,9 +31,9 @@ structure Context (s : Shape) where
 
 def push (g : Context s) (e : Entry s) : Context s := ⟨g.past ++ [g.last], e⟩
 
-noncomputable def hidden (w : Weights s) (g : Context s) : Row s ℝ :=
+noncomputable def hidden (loops : ℕ+) (w : Weights s) (g : Context s) : Row s ℝ :=
   let atRow := fun i : ℕ => g.past[i]?.getD g.last
-  lastHidden w g.past.length (fun i => (atRow i).1) (fun i => (atRow i).2)
+  lastHidden loops w g.past.length (fun i => (atRow i).1) (fun i => (atRow i).2)
 
 /-- The supplied raw rows may be separate parameter tables or slices of a shared table. -/
 structure Tables (s : Shape) (chars controls : ℕ) where
@@ -47,9 +47,9 @@ noncomputable def logits {n : ℕ} (h : Row s ℝ) (table : Fin n → Row s ℝ)
 abbrev Cell := AxialPoint 4 × Fin 256
 
 /-- Process a supplied payload or control at the predecessor and append its normalized row. -/
-noncomputable def tokenStep {n : ℕ} (w : Weights s)
+noncomputable def tokenStep {n : ℕ} (loops : ℕ+) (w : Weights s)
     (table : Fin n → Row s ℝ) (g : Context s) (p : AxialPoint 4) (v : Fin n) : Context s × ℝ :=
-  (push g (p, rmsNorm rowEps (table v)), crossEntropy (logits (hidden w g) table) v)
+  (push g (p, rmsNorm rowEps (table v)), crossEntropy (logits (hidden loops w g) table) v)
 
 section Tile
 
@@ -101,40 +101,40 @@ inductive Event (chars controls : ℕ) where
 
 variable {chars controls : ℕ}
 
-noncomputable def advance (w : Weights s) (v : Tables s chars controls)
+noncomputable def advance (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) : Event chars controls → Context s × List ℝ
   | .text p id =>
-    let (next, loss) := tokenStep w v.text g p id
+    let (next, loss) := tokenStep loops w v.text g p id
     (next, [loss])
   | .payload p kind id =>
-    let (next, loss) := tokenStep w v.text g p id
-    (next, [crossEntropy (logits (hidden w g) v.control) kind, loss])
+    let (next, loss) := tokenStep loops w v.text g p id
+    (next, [crossEntropy (logits (hidden loops w g) v.control) kind, loss])
   | .control p id =>
-    let (next, loss) := tokenStep w v.control g p id
+    let (next, loss) := tokenStep loops w v.control g p id
     (next, [loss])
   | .tile t =>
-    let step := fun state (cell : Cell) => tokenStep w v.bytes state cell.1 cell.2
+    let step := fun state (cell : Cell) => tokenStep loops w v.bytes state cell.1 cell.2
     let (last, losses) := readCells step g (t.first :: t.rest)
-    (push g (t.point, rmsNorm rowEps (hidden w last)), losses)
+    (push g (t.point, rmsNorm rowEps (hidden loops w last)), losses)
 
 /-- Interpret any interleaving of text, controls and tiles from an existing global prefix. -/
-noncomputable def run (w : Weights s) (v : Tables s chars controls) :
+noncomputable def run (loops : ℕ+) (w : Weights s) (v : Tables s chars controls) :
     Context s → List (Event chars controls) → Context s × List ℝ
   | g, [] => (g, [])
   | g, e :: es =>
-    let (next, here) := advance w v g e
-    let (last, later) := run w v next es
+    let (next, here) := advance loops w v g e
+    let (last, later) := run loops w v next es
     (last, here ++ later)
 
 /-- One typed stream, global context. Every event persists one row, including a tile
 of any physical size. Image closure occupies its own event. -/
-theorem run_length (w : Weights s) (v : Tables s chars controls)
+theorem run_length (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) (es : List (Event chars controls)) :
-    (run w v g es).1.past.length = g.past.length + es.length := by
+    (run loops w v g es).1.past.length = g.past.length + es.length := by
   induction es generalizing g with
   | nil => simp [run]
   | cons e es ih =>
-    change (run w v (advance w v g e).1 es).1.past.length = _
+    change (run loops w v (advance loops w v g e).1 es).1.past.length = _
     rw [ih]
     cases e <;> simp [advance, tokenStep, push] <;> omega
 

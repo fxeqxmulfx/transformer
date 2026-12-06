@@ -73,19 +73,19 @@ example : ((streamTiles ⟨1, 3, 2, 2⟩ 0 (fun _ _ _ => 0)).map
 
 /-- The native fixed-output objective uses one mean byte CE and one global
 closure CE per image. The instruction and output opener are supplied. -/
-noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) : ℝ :=
+noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (loops : ℕ+ := 1) : ℝ :=
   let tables := streamTables a w
   let marker := fun offset k => (promptPoint offset, embeddingRow w (reserved a k))
   let initial : CapriCenti.Stream.Context (shape a) := ⟨[], marker 0 266⟩
-  let (source, observed) := CapriCenti.Stream.run w tables initial ((streamTiles g 0 pair.source).map .tile)
-  let (closed, sourceEnd) := CapriCenti.Stream.tokenStep w tables.control source (promptPoint 1) 3
+  let (source, observed) := CapriCenti.Stream.run loops w tables initial ((streamTiles g 0 pair.source).map .tile)
+  let (closed, sourceEnd) := CapriCenti.Stream.tokenStep loops w tables.control source (promptPoint 1) 3
   let text := pair.instruction.zipIdx.foldl (fun ctx (id, i) =>
     CapriCenti.Stream.push ctx (promptPoint (3 + i), embeddingRow w (textToken a id)))
     (CapriCenti.Stream.push closed (marker 2 264))
   let n := pair.instruction.length
   let opened := CapriCenti.Stream.push (CapriCenti.Stream.push text (marker (n + 3) 265)) (marker (n + 4) 266)
-  let (drawn, predicted) := CapriCenti.Stream.run w tables opened ((streamTiles g 1 pair.target).map .tile)
-  let targetEnd := (CapriCenti.Stream.tokenStep w tables.control drawn (promptPoint (n + 5)) 3).2
+  let (drawn, predicted) := CapriCenti.Stream.run loops w tables opened ((streamTiles g 1 pair.target).map .tile)
+  let targetEnd := (CapriCenti.Stream.tokenStep loops w tables.control drawn (promptPoint (n + 5)) 3).2
   (observed.sum + predicted.sum) / ((g.height : ℝ) * (g.width : ℝ) * 3) + sourceEnd + targetEnd
 
 end Transformer.CapriCenti.ImageEdit
