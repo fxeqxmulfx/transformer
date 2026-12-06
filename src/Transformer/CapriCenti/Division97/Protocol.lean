@@ -32,16 +32,29 @@ def kindId (k : Kind) : Token profile := ⟨366 + k.val, by have := k.isLt; chan
 def symbols : Grid.Tokens profile :=
   ⟨256, 257, 258, 259, 260, 261, 0, (List.finRange 255).map fun b => byteId b.succ⟩
 
-/-- View the three parameter tables as rows for the shared stack. IMAGE and TEXT payloads
-add the CONTENT vector before RMS normalization. An emitted delimiter reuses its type row. -/
+/-- Map wire delimiters and a bare CONTENT to the corresponding control table rows. -/
+def parameterId (t : Token profile) : Token profile :=
+  match t.val with
+  | 266 => kindId 0
+  | 268 => kindId 1
+  | 267 => kindId 2
+  | 264 => kindId 3
+  | 265 => kindId 4
+  | _ => t
+
+/-- View the three native parameter tables as rows for the shared stack. -/
 def effective (raw : Weights profile) : Weights profile
-  | .embedding t c =>
-    let kind := fun k => raw (.embedding (kindId k) c)
-    if t.val < 256 then raw (.embedding t c) + kind 1
-    else if 269 ≤ t.val ∧ t.val < 366 then raw (.embedding t c) + kind 1
-    else if t.val = 266 then kind 0 else if t.val = 267 then kind 2
-    else if t.val = 264 then kind 3 else if t.val = 265 then kind 4 else if t.val = 268 then kind 1 else raw (.embedding t c)
+  | .embedding t c => raw (.embedding (parameterId t) c)
   | other => raw other
+
+/-- The native division reader and value classifier use the original byte and residue rows
+at every channel before the shared RMS normalization. -/
+theorem payload_rows (raw : Weights profile) (b : Byte) (q : Residue) (c : Channel profile) :
+    effective raw (.embedding (byteId b) c) = raw (.embedding (byteId b) c) ∧
+    effective raw (.embedding (numberId q) c) = raw (.embedding (numberId q) c) := by
+  have bytes : ∀ x : Byte, parameterId (byteId x) = byteId x := by decide +kernel
+  have numbers : ∀ x : Residue, parameterId (numberId x) = numberId x := by decide +kernel
+  simp [effective, bytes, numbers]
 
 theorem effective_zero : effective 0 = 0 := by
   funext i

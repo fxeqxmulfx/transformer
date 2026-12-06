@@ -75,10 +75,9 @@ EditModel::EditModel(Config c, int64_t chars, Vocabulary vocabulary) : cfg(c) {
     }
 }
 Tensor EditModel::image_rows() {
-    auto bytes = table.narrow(0, 0, 256);
-    return rms(typeTable.defined() ? bytes + typeTable[int64_t(ReplyType::Content)] : bytes);
+    return rms(table.narrow(0, 0, 256));
 }
-Tensor EditModel::number_rows() { return rms(numberTable + typeTable[int64_t(ReplyType::Content)]); }
+Tensor EditModel::number_rows() { return rms(numberTable); }
 Tensor EditModel::embedding(Tensor ids) {
     auto s = ids.sizes().vec();
     s.push_back(cfg.d);

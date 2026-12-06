@@ -478,6 +478,18 @@ static void check_arithmetic_learning() {
     auto src = torch::randint(256, {1, g.h, g.w, 3}, opt.dtype(torch::kUInt8));
     auto dst = torch::randint_like(src, 256);
     auto answer = torch::full({1}, 50, opt);
+    {
+        torch::NoGradGuard guard;
+        auto content = model.typeTable[int64_t(ReplyType::Content)];
+        auto saved = content.clone();
+        auto before = model.reply_logits(src, dst, answer, g);
+        content.zero_();
+        auto after = model.reply_logits(src, dst, answer, g);
+        require(torch::equal(before.pixels, after.pixels) && torch::equal(before.numbers, after.numbers),
+                "Changing the CONTENT control row changed RGB or numeric logits");
+        require(!torch::equal(before.beginTypes, after.beginTypes), "The classifier ignored its CONTENT row");
+        content.copy_(saved);
+    }
     auto teacher = model.reply_logits(src, dst, answer, g);
     auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.valid.flatten()});
     auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.valid.flatten()});
@@ -679,7 +691,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     require(!o.limit || eval || train, "--limit applies to arithmetic-eval and arithmetic-train");
     require(plan || bench || !o.checkpoint.empty(), "Supply --checkpoint");
     auto vocabulary = quotient_vocabulary();
-    auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 7);
+    auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 8);
     fields.push_back(o.cfg.summaryNorm);
     auto layout = torch::tensor(fields, torch::kLong);
     if (predict)
