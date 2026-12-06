@@ -1,5 +1,5 @@
 import { send } from "../browser.ts"
-import { frameMilliseconds, framesPerStage, moduli, rasterClip, readings, renderRemainder, replyFrame, sum } from "./centi-reply.ts"
+import { frameMilliseconds, framesPerStage, mixedRaster, moduli, rasterClip, readings, renderRemainder, replyFrame, sum } from "./centi-reply.ts"
 import type { ReplyKind } from "./centi-reply.ts"
 import seven from "./sd19-hsf4-seven.png?url&no-inline"
 import eight from "./sd19-hsf4-eight.png?url&no-inline"
@@ -108,16 +108,17 @@ export interface Input { kind: ReplyKind }
       <ol aria-label="Output segments in order">
         <if=mixed>
           <TextSegment text=(`${readings[0]} + ${readings[1]} = ${sum}.`) progress=scene.progress("sum") active=(scene.stage === "sum")/>
-          <const/tiles=Math.floor(512 * scene.progress("raster"))/>
+          <const/totalTiles=(mixedRaster.columns * mixedRaster.rows)/>
+          <const/tiles=Math.floor(totalTiles * scene.progress("raster"))/>
           <li data-active=String(scene.stage === "reduce" || scene.stage === "raster")>
             <code>IMAGE</code>
             <div class="reply-picture">
-              <div class="reply-raster">
-                <if=raster><img src=raster width=256 height=128 alt=(tiles === 512 ? `Generated image of ${remainder}` : "Drawing the result") style=({ "clip-path": rasterClip(tiles, 32, 16) })/></if>
+              <div class="reply-raster" style=({ "aspect-ratio": mixedRaster.width / mixedRaster.height })>
+                <if=raster><img src=raster width=mixedRaster.width height=mixedRaster.height alt=(tiles === totalTiles ? `Generated image of ${remainder}` : "Drawing the result") style=({ "clip-path": rasterClip(tiles, mixedRaster.columns, mixedRaster.rows) })/></if>
               </div>
-              <small>${tiles} / 512 tiles</small>
+              <small>${tiles} / ${totalTiles} tiles</small>
             </div>
-            <code data-pending=String(tiles < 512)>/IMAGE</code>
+            <code data-pending=String(tiles < totalTiles)>/IMAGE</code>
           </li>
           <TextSegment text=(`The remainder is ${remainder}.`) progress=scene.progress("caption") active=(scene.stage === "caption")/>
         </if>

@@ -28,6 +28,12 @@ export const moduli = [...Array.from({ length: 16 }, (_, i) => i + 1), 97];
 // Predictions from two independent W64, epoch-30 digit-predict calls on HSF 4 sample 00000.
 export const readings = [7, 8] as const;
 export const sum = readings[0] + readings[1];
+const panelSide = 128;
+const tileSide = 8;
+const width = 3 * panelSide;
+export const mixedRaster = {
+  width, height: panelSide, columns: width / tileSide, rows: panelSide / tileSide,
+};
 
 export function replyFrame(kind: ReplyKind, frame: number) {
   const sequence: readonly Stage[] = replyStages[kind];
@@ -63,8 +69,8 @@ const numerals = [
 
 export function renderRemainder(value: number): string {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = mixedRaster.width;
+  canvas.height = mixedRaster.height;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);

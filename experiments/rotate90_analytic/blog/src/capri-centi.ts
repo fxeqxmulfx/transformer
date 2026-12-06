@@ -32,7 +32,7 @@ export const capriCenti: Article = {
     {
       title: "TL;DR",
       paragraphs: [
-        "Each tile now sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "All input and output images in a run share one height and width. Each tile sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -67,7 +67,7 @@ export const capriCenti: Article = {
       ],
       centiFigure: "image-reply",
       closingParagraphs: [
-        "Read the input in order. IMAGE opens the two-tile source. Its closing marker follows the second tile, then TEXT opens the instruction. After the instruction another IMAGE opens the drawing. Both images use the same stack and the same delimiters.",
+        "Read the input in order. IMAGE opens the two-tile source. Its closing marker follows the second tile, then TEXT opens the instruction. After the instruction another IMAGE opens the drawing. The drawing uses the same 16 × 8 raster as the source. Both image openings therefore schedule two tiles.",
         "Where does the first red channel come from? The last global position predicts it before any local byte exists. Suppose it emits 255. That byte gives the next position its input. Emitting 0 and 0 completes one red pixel. Every new byte can attend directly to the source, instruction and earlier bytes of this tile.",
         "The left tile contains 192 bytes. Its final hidden row, normalized after byte 192 has entered, persists as one global row. The right tile reads that row before predicting its own first byte. At byte 384 the right tile also collapses to one row; now the model scores the closing delimiter.",
       ],
@@ -81,7 +81,7 @@ export const capriCenti: Article = {
       centiFigure: "mixed-reply",
       closingParagraphs: [
         "Look at the three panels. The outer two are original 128 × 128 scans from NIST HSF 4. The middle one shows the plus sign from the experiment’s stroke generator with seed 17. We ran the 30-epoch, width-64 classifier separately on the left and right scans. Its recorded predictions were 7 and 8. The browser then adds the readings and draws the expected remainder with a bitmap font.",
-        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 256 × 128 picture of the numeral 5 in 8 × 8 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
+        "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 384 × 128 picture of the numeral 5, matching the three input panels laid side by side. At 8 × 8 pixels per tile, both pictures contain 48 × 16 = 768 tiles. After /IMAGE it opens TEXT again for the caption, closes it with /TEXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
         "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
         "The input in the animation goes text → image → text. The native pilot takes one source image followed by an instruction and produces one image. Letting text come before the picture as well would extend that input format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
@@ -186,7 +186,7 @@ export const capriCenti: Article = {
           ["Stored depth and reuse", "L = 16, P = 32 total middle passes. Blocks 0 and 15 run once. Each stack call applies 1 + 32 × 14 + 1 = 450 blocks."],
           ["Feed-forward and residuals", "Up 512 × 2,048, SiLU, Down 2,048 × 512. Both residual writes and the replay message use γ = 1/√(2L) ≈ 0.176777."],
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Band j uses axis j mod rank. SSMax uses a learned scalar per stored layer and head."],
-          ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). Positive image height and width come from the example."],
+          ["Rank and geometry", "The core accepts positive ND extents. RGB editing uses (frame, y, x, channel) with source frame 0 and target frame 1. Tile shape (1, 8, 8, 3). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
           ["Vocabulary", "IDs 0–255 for RGB values, 256–261 for tile markers, 262–268 for segment and answer markers, 269 onward for A active text scalars. Total V = 269 + A."],
           ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],

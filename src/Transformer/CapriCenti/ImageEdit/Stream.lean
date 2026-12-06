@@ -7,8 +7,8 @@ public import Transformer.CapriCenti.Stream
 # The fixed RGB task in the typed Capri-Centi stream
 
 Source: the native experiment, “One typed stream”. Source and output use the
-same byte head, image delimiters and tile operation. Geometry determines the
-real bytes in each tile. The supplied instruction conditions the output.
+same fixed height and width throughout a model run. The same tile schedule,
+byte head and image delimiters apply every time an image opens. The supplied instruction conditions the output.
 -/
 
 @[expose] public section
@@ -23,26 +23,49 @@ def streamTables (a : Alphabet) (w : Weights (shape a)) : CapriCenti.Stream.Tabl
   text i := embedRow w (textToken a i)
   control k := embedRow w (reserved a ⟨264 + k.val, by have := k.isLt; omega⟩)
 
-/-- Geometry::realSlots in the native implementation. Represent only physical bytes,
-in tile-major, pixel-major, channel-minor order, including at both image edges. -/
-def streamTiles (g : Geometry) (frame : ℤ) (im : Image g) : List CapriCenti.Stream.Tile :=
+/-- A real RGB channel has local rotary coordinates and a pixel address in
+the configured raster. The same address space is shared by all images. -/
+abbrev RasterSite (g : Geometry) :=
+  AxialPoint 4 × (Fin (g.height : ℕ) × Fin (g.width : ℕ) × Fin 3)
+
+structure TileSites (g : Geometry) where
+  tileY : ℕ
+  tileX : ℕ
+  first : RasterSite g
+  rest : List (RasterSite g)
+
+/-- Native Geometry::realSlots, computed from the fixed run dimensions before
+reading any pixels. Edge tiles keep only their real channels. -/
+def rasterPlan (g : Geometry) : List (TileSites g) :=
   let height : ℕ := g.height
   let width : ℕ := g.width
   let th : ℕ := g.tileHeight
   let tw : ℕ := g.tileWidth
   (List.range ((height - 1) / th + 1)).flatMap fun ty =>
     (List.range ((width - 1) / tw + 1)).filterMap fun tx =>
-      let cells : List CapriCenti.Stream.Cell := (List.range th).flatMap fun dy =>
+      let cells : List (RasterSite g) := (List.range th).flatMap fun dy =>
         (List.range tw).flatMap fun dx =>
           if hy : ty * th + dy < height then
             if hx : tx * tw + dx < width then
               (List.finRange 3).map fun c =>
-                (#v[0, (dy : ℤ), (dx : ℤ), (c.val : ℤ)], im ⟨_, hy⟩ ⟨_, hx⟩ c)
+                (#v[0, (dy : ℤ), (dx : ℤ), (c.val : ℤ)], ⟨_, hy⟩, ⟨_, hx⟩, c)
             else []
           else []
       match cells with
       | [] => none
-      | first :: rest => some ⟨#v[frame, (ty : ℤ), (tx : ℤ), 0], first, rest⟩
+      | first :: rest => some ⟨ty, tx, first, rest⟩
+
+def streamTiles (g : Geometry) (frame : ℤ) (im : Image g) : List CapriCenti.Stream.Tile :=
+  let read := fun (p : RasterSite g) => (p.1, im p.2.1 p.2.2.1 p.2.2.2)
+  (rasterPlan g).map fun tile =>
+    ⟨#v[frame, (tile.tileY : ℤ), (tile.tileX : ℤ), 0], read tile.first, tile.rest.map read⟩
+
+/-- Fixed-size stream, "One typed stream" in the native README. The number of
+real byte targets in every tile is determined by the configured raster. -/
+theorem streamTiles_byteCounts (g : Geometry) (frame : ℤ) (im : Image g) :
+    (streamTiles g frame im).map (fun t => (t.first :: t.rest).length) =
+      (rasterPlan g).map (fun t => 1 + t.rest.length) := by
+  simp [streamTiles, List.map_map, Function.comp_def, Nat.add_comm]
 
 /-- A three-pixel RGB row in two-pixel tiles has six then three training targets. -/
 example : ((streamTiles ⟨1, 3, 2, 2⟩ 0 (fun _ _ _ => 0)).map

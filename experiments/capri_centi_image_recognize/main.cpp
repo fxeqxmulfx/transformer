@@ -260,6 +260,7 @@ static Options parse(int argc, char **argv) {
     return o;
 }
 static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
+    require(v.size() == size_t(g.h) * g.w * 3, "RGB byte count does not match the configured image size");
     return torch::from_blob(const_cast<uint8_t *>(v.data()), {g.h, g.w, 3}, torch::kUInt8)
         .to(torch::kCUDA);
 }

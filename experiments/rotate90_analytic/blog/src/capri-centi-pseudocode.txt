@@ -51,15 +51,28 @@ GENERATE_TILE_STEPWISE(G, local_position[K], choose):
         local.append((RMSNorm(E_byte[byte[j]]), local_position[j]))
     return byte, loss, STACK(local)[-1]                # includes the last emitted byte
 
+# Model configuration, shared by training examples, prompts and generated replies.
+# IMAGE_HEIGHT and IMAGE_WIDTH are positive constants. Each slot carries its
+# in-tile position and its address in image[IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS].
+raster = tile_grid(IMAGE_HEIGHT, IMAGE_WIDTH, TILE_HEIGHT, TILE_WIDTH, CHANNELS)
+# len(raster) = ceil(IMAGE_HEIGHT/TILE_HEIGHT) * ceil(IMAGE_WIDTH/TILE_WIDTH)
+# Edge slots outside the raster are omitted.
+
 STREAM(G, events):
     for event in events:
-        if event is a tile of the open image:
-            loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.real_bytes, event.local_positions)
-            record loss
-            G.append((RMSNorm(PREDICT_TILE_EMBEDDING), event.tile_position))
+        if event is an image body:                    # follows its IMAGE opener
+            if bytes are supplied:
+                require shape(event.image) == [IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS]
+            for tile in raster:                       # same plan for every image
+                if bytes are supplied:
+                    loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE(G, event.image[tile.addresses], tile.local_positions)
+                else:
+                    bytes, loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(G, tile.local_positions, choose)
+                    write bytes at tile.addresses in the output image
+                record loss
+                G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (event.frame, tile.y, tile.x, 0)))
+            # The next global decision scores the image-closing control.
         else:
-            # A supplied prompt token can be appended directly. For a supervised
-            # token, score the predecessor before inserting the target.
             h = STACK(G)[-1]                          # [FFN_DIM]
             table = E_control for a control, E_text for a text value
             record CE(h @ RMSNorm(table).T, event.id) if supervised

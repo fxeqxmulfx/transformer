@@ -47,11 +47,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     prompt_points = torch::cat({marks.narrow(0, 0, 1), source_points, marks.slice(0, 1)});
 }
 Tensor Geometry::tiles(Tensor im) const {
-    return im.reshape({-1})
-        .index_select(0, indices.clamp_min(0).reshape({-1}))
-        .to(torch::kLong)
-        .reshape_as(indices)
-        .masked_fill(valid.logical_not(), Pad);
+    return batch_tiles(im.unsqueeze(0), *this).squeeze(0);
 }
 Tensor Geometry::join(Tensor data) const {
     auto out = torch::empty({h * w * channels}, data.options());
@@ -580,15 +576,6 @@ Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto summary = stack_last(embedding(tokens), pos); // row g.slots, the SUMMARY marker
     return row(Past) + (cfg.summaryNorm ? rms(summary) : summary);
 }
-static Tensor digit_tiles(Tensor images, const Geometry &g) {
-    const int64_t batch = images.size(0);
-    return images.reshape({batch, -1})
-        .index_select(1, g.indices.clamp_min(0).flatten())
-        .to(torch::kLong)
-        .reshape({batch, g.count, g.slots})
-        .masked_fill(g.valid.logical_not(), Pad)
-        .reshape({batch * g.count, g.slots});
-}
 // The local call sees only a tile's tokens at the fixed in-tile positions, so equal
 // tiles have equal summaries. Encode each distinct tile of the batch once; `inverse`
 // maps every tile to its distinct row. A 64-bit hash groups the tiles and a full
@@ -615,7 +602,8 @@ static std::pair<Tensor, Tensor> distinct_tiles(Tensor tiles, bool enabled) {
     return {rows, exact};
 }
 DigitBatch EditModel::digit_batch(Tensor images, Tensor labels, const Geometry &g) {
-    auto [distinct, inverse] = distinct_tiles(digit_tiles(images, g), cfg.distinct);
+    auto rasters = images.dim() == 3 ? images.unsqueeze(-1) : images;
+    auto [distinct, inverse] = distinct_tiles(batch_tiles(rasters, g).reshape({-1, g.slots}), cfg.distinct);
     return {distinct, inverse, labels};
 }
 Tensor EditModel::digit_summaries(const DigitBatch &batch, const Geometry &g) {
@@ -848,6 +836,9 @@ Tensor EditModel::encode_tiles(Tensor tiles, const Geometry &g) {
     return torch::cat(parts).index_select(0, inverse);
 }
 Tensor batch_tiles(Tensor images, const Geometry &g) {
+    TORCH_CHECK(images.dim() == 4 && images.size(1) == g.h && images.size(2) == g.w &&
+                    images.size(3) == g.channels,
+                "Expected image batch [N, ", g.h, ", ", g.w, ", ", g.channels, "], got ", images.sizes());
     const int64_t b = images.size(0);
     return images.reshape({b, -1})
         .index_select(1, g.indices.clamp_min(0).flatten())
@@ -1270,6 +1261,14 @@ void check_edit_model() {
     Geometry g(3, 1, c.tile, torch::kCUDA);
     auto image = torch::arange(9, g.indices.options()).reshape({1, 3, 3}).to(torch::kUInt8);
     TORCH_CHECK(g.join(g.tiles(image)).equal(image), "Padded tile round trip failed");
+    // Width and height are fixed individually, including for images with the same pixel count.
+    bool rejected = false;
+    try {
+        g.tiles(image.transpose(0, 1));
+    } catch (const c10::Error &e) {
+        rejected = std::string_view(e.what_without_backtrace()).find("Expected image batch") != std::string_view::npos;
+    }
+    TORCH_CHECK(rejected, "Accepted a transposed frame in a fixed-size stream");
     auto text = longs({TextBase, TextBase + 1}, torch::kCUDA);
     auto out = model.generate(image, text, g);
     auto replay = model.pixel_logits(image, out, text, g);
