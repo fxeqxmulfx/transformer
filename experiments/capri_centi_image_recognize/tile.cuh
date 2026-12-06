@@ -2,6 +2,7 @@
 // shared and global memory, small dot products, quad reductions and a register-tiled GEMM
 // whose A operand lives in shared memory. Each including file gets its own copy.
 #pragma once
+#include <cstdint>
 #include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
@@ -113,6 +114,57 @@ __device__ void gemm(const float *A, int lda, const float *__restrict__ W, int r
 #pragma unroll
         for (int e = 0; e < R; ++e)
             put(r0 + g + RS * e, c, make_float4(acc[e][0], acc[e][1], acc[e][2], acc[e][3]));
+    }
+}
+
+// TF32 tensor-core tiles (mma.sync m16n8k8). With g = lane / 4 and t = lane % 4, a lane holds
+//   a = A[g][t], A[g + 8][t], A[g][t + 4], A[g + 8][t + 4]   of the 16 x 8 left operand,
+//   b = B[t][g], B[t + 4][g]                                   of the 8 x 8 right operand,
+//   c = C[g][2t], C[g][2t + 1], C[g + 8][2t], C[g + 8][2t + 1] of the 16 x 8 product.
+__device__ uint32_t tf32(float x) {
+    uint32_t r;
+    asm("cvt.rna.tf32.f32 %0, %1;" : "=r"(r) : "f"(x));
+    return r;
+}
+__device__ void mma(float *c, const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
+    asm volatile("mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 {%0, %1, %2, %3}, {%4, %5, %6, %7}, "
+                 "{%8, %9}, {%0, %1, %2, %3};"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+}
+// The warp's 16 x 8 product tile c, at rows row0 .. and columns col0 .., as one float4 per lane:
+// neighbours swap halves, so that an even lane holds columns 2t .. 2t + 3 of row g and an odd
+// lane columns 2t - 2 .. 2t + 1 of row g + 8. put(row, column, four values) for rows below NP.
+template <typename Put> __device__ void put_tile(const float *c, int row0, int col0, int NP, Put put) {
+    const int lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+    const bool odd = t & 1;
+    const float s0 = __shfl_xor_sync(Full, odd ? c[0] : c[2], 1), s1 = __shfl_xor_sync(Full, odd ? c[1] : c[3], 1);
+    const int row = row0 + g + (odd ? 8 : 0);
+    if (row < NP)
+        put(row, col0 + 2 * (t & ~1), odd ? make_float4(s0, s1, c[2], c[3]) : make_float4(c[0], c[1], s0, s1));
+}
+// gemm on tensor cores in TF32: a warp takes 16 rows from r0 by 16 columns at a time. Rows
+// past NP read row NP - 1 and are not stored. Warps next to each other share columns, so they
+// read the same weights.
+template <int K, int N, typename Put>
+__device__ void mma_gemm(const float *A, int lda, const float *__restrict__ W, int r0, int NP, Put put) {
+    static_assert(K % 8 == 0 && N % 16 == 0, "mma_gemm takes whole 8 x 16 weight tiles");
+    const int lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+    const int mt = (NP - r0 + 15) / 16, units = mt * (N / 16);
+    for (int u = threadIdx.x >> 5; u < units; u += blockDim.x >> 5) {
+        const int row0 = r0 + 16 * (u % mt), col0 = 16 * (u / mt);
+        const float *a0 = A + min(row0 + g, NP - 1) * lda + t, *a1 = A + min(row0 + g + 8, NP - 1) * lda + t;
+        const float *w = W + t * N + col0 + g;
+        float c[2][4] = {};
+#pragma unroll
+        for (int k = 0; k < K; k += 8) {
+            const uint32_t a[4] = {tf32(a0[k]), tf32(a1[k]), tf32(a0[k + 4]), tf32(a1[k + 4])};
+#pragma unroll
+            for (int j = 0; j < 2; ++j)
+                mma(c[j], a, tf32(__ldg(w + k * N + 8 * j)), tf32(__ldg(w + (k + 4) * N + 8 * j)));
+        }
+        put_tile(c[0], row0, col0, NP, put);
+        put_tile(c[1], row0, col0 + 8, NP, put);
     }
 }
 } // namespace

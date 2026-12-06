@@ -14,23 +14,40 @@
 // rows, a fixed stride apart, by four adjacent columns, and read the weights through the
 // read-only cache.
 #include "tile.cuh"
+#include <type_traits>
 
 namespace {
 constexpr int MaxRows = 52;
-template <int D_, int F_, int H_> struct Dims {
+// Tc: the projections and weight gradients run on tensor cores in TF32 (Precision::Tf32);
+// otherwise in FP32 on CUDA cores.
+template <int D_, int F_, int H_, bool Tc_> struct Dims {
     static constexpr int D = D_, F = F_, H = H_, DH = D / H, B = DH / 2, Q = 3 * D;
+    static constexpr bool Tc = Tc_;
     static constexpr int LD = D + 4, LQ = Q + 4, LF = F + 4;
     // Weights packed as Wqkv [D][3D] | Wout [D][D] | Wup [D][F] | Wdown [F][D], and their
     // transposes at the same offsets of a second pack.
     static constexpr int OQKV = 0, OOUT = 3 * D * D, OUP = 4 * D * D, ODOWN = 4 * D * D + D * F;
     static constexpr int WG = 4 * D * D + 2 * D * F;
 };
+// C = A W for rows r0 .. NP - 1 (see gemm and mma_gemm).
+template <class T, int K, int N, typename Put>
+__device__ void project(const float *A, int lda, const float *__restrict__ W, int r0, int NP, Put put) {
+    if constexpr (T::Tc)
+        mma_gemm<K, N>(A, lda, W, r0, NP, put);
+    else
+        gemm<K, N>(A, lda, W, r0, NP, put);
+}
 
-// The backward CTA has one thread per 4 x 4 tile of the four weight gradients: threads
-// [First, First + Tiles) own the tiles of the K x N matrix that starts at pack offset Offset,
-// in row-major tile order, and sum them over every row of every sequence.
+// The backward CTA owns the four weight gradients in registers, 16 floats a thread, and sums
+// them over every row of every sequence. Each owner type gives accumulate(acc, A, lda, G, ldg,
+// r0, NP): acc += A^T G over rows r0 .. NP - 1 (A [rows][K], G [rows][N]), and write(acc, out),
+// which puts the owned part at its place in a pack-ordered gradient row (rows need not be
+// 16-byte aligned).
+//
+// FP32: threads [First, End) own the 4 x 4 tiles of the K x N matrix at pack offset Offset, in
+// row-major tile order.
 template <int K, int N_, int Offset_, int First> struct Owned {
-    static constexpr int N = N_, Offset = Offset_, Tiles = (K / 4) * (N / 4), End = First + Tiles;
+    static constexpr int N = N_, Offset = Offset_, End = First + (K / 4) * (N / 4);
     __device__ static bool mine() {
         return int(threadIdx.x) >= First && int(threadIdx.x) < End;
     }
@@ -40,43 +57,87 @@ template <int K, int N_, int Offset_, int First> struct Owned {
     __device__ static int column() {
         return 4 * ((int(threadIdx.x) - First) % (N / 4));
     }
-};
-template <class T> struct Owners {
-    using Qkv = Owned<T::D, T::Q, T::OQKV, 0>;
-    using Out = Owned<T::D, T::D, T::OOUT, Qkv::End>;
-    using Up = Owned<T::D, T::F, T::OUP, Out::End>;
-    using Down = Owned<T::F, T::D, T::ODOWN, Up::End>;
-    static constexpr int Threads = Down::End;
-};
-// acc += A^T G over rows r0 .. NP - 1 for the owned tile, A [rows][K] and G [rows][N].
-template <class O>
-__device__ void accumulate(float (&acc)[16], const float *A, int lda, const float *G, int ldg, int r0, int NP) {
-    if (!O::mine())
-        return;
-    const int i = O::row(), j = O::column();
-    for (int r = r0; r < NP; ++r) {
-        const float4 a = ld4(A + r * lda + i), g = ld4(G + r * ldg + j);
+    __device__ static void accumulate(float (&acc)[16], const float *A, int lda, const float *G, int ldg, int r0,
+                                      int NP) {
+        if (!mine())
+            return;
+        const int i = row(), j = column();
+        for (int r = r0; r < NP; ++r) {
+            const float4 a = ld4(A + r * lda + i), g = ld4(G + r * ldg + j);
 #pragma unroll
-        for (int e = 0; e < 4; ++e) {
-            const float x = lane4(a, e);
-            acc[4 * e] = fmaf(x, g.x, acc[4 * e]);
-            acc[4 * e + 1] = fmaf(x, g.y, acc[4 * e + 1]);
-            acc[4 * e + 2] = fmaf(x, g.z, acc[4 * e + 2]);
-            acc[4 * e + 3] = fmaf(x, g.w, acc[4 * e + 3]);
+            for (int e = 0; e < 4; ++e) {
+                const float x = lane4(a, e);
+                acc[4 * e] = fmaf(x, g.x, acc[4 * e]);
+                acc[4 * e + 1] = fmaf(x, g.y, acc[4 * e + 1]);
+                acc[4 * e + 2] = fmaf(x, g.z, acc[4 * e + 2]);
+                acc[4 * e + 3] = fmaf(x, g.w, acc[4 * e + 3]);
+            }
         }
     }
-}
-// The owned tile into its place in a pack-ordered gradient row (rows need not be 16-byte aligned).
-template <class O> __device__ void write_owned(const float (&acc)[16], float *out) {
-    if (!O::mine())
-        return;
-    const int i = O::row(), j = O::column();
+    __device__ static void write(const float (&acc)[16], float *out) {
+        if (!mine())
+            return;
+        const int i = row(), j = column();
 #pragma unroll
-    for (int e = 0; e < 4; ++e)
+        for (int e = 0; e < 4; ++e)
 #pragma unroll
-        for (int f = 0; f < 4; ++f)
-            out[O::Offset + (i + e) * O::N + j + f] = acc[4 * e + f];
-}
+            for (int f = 0; f < 4; ++f)
+                out[Offset + (i + e) * N + j + f] = acc[4 * e + f];
+    }
+};
+// TF32: warps [First, End) own the K x N matrix at pack offset Offset, 16 rows by 32 columns
+// (four m16n8 product tiles, acc[4 j ..] tile j) each, in row-major order.
+template <int K, int N_, int Offset_, int First> struct WarpOwned {
+    static constexpr int N = N_, Offset = Offset_, End = First + K * N / 512;
+    static_assert(K % 16 == 0 && N % 32 == 0, "A warp owns whole 16 x 32 blocks");
+    __device__ static int warp() {
+        return int(threadIdx.x >> 5) - First;
+    }
+    __device__ static bool mine() {
+        return warp() >= 0 && warp() < End - First;
+    }
+    __device__ static void accumulate(float (&acc)[16], const float *A, int lda, const float *G, int ldg, int r0,
+                                      int NP) {
+        if (!mine())
+            return;
+        const int lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+        const int i = 16 * (warp() / (N / 32)) + g, j = 32 * (warp() % (N / 32)) + g;
+        // The left operand is A^T: its 16 x 8 tile at rows i .., columns (sequence rows) r ..
+        for (int r = r0; r < NP; r += 8) {
+            const int ra = r + t, rb = r + t + 4;
+            const bool va = ra < NP, vb = rb < NP;
+            const float *pa = A + ra * lda + i, *pb = A + rb * lda + i, *ga = G + ra * ldg + j, *gb = G + rb * ldg + j;
+            const uint32_t a[4] = {tf32(va ? pa[0] : 0.f), tf32(va ? pa[8] : 0.f), tf32(vb ? pb[0] : 0.f),
+                                   tf32(vb ? pb[8] : 0.f)};
+#pragma unroll
+            for (int n = 0; n < 4; ++n)
+                mma(acc + 4 * n, a, tf32(va ? ga[8 * n] : 0.f), tf32(vb ? gb[8 * n] : 0.f));
+        }
+    }
+    __device__ static void write(const float (&acc)[16], float *out) {
+        if (!mine())
+            return;
+        const int lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+        float *o = out + Offset + (16 * (warp() / (N / 32)) + g) * N + 32 * (warp() % (N / 32)) + 2 * t;
+#pragma unroll
+        for (int n = 0; n < 4; ++n) {
+            o[8 * n] = acc[4 * n];
+            o[8 * n + 1] = acc[4 * n + 1];
+            o[8 * N + 8 * n] = acc[4 * n + 2];
+            o[8 * N + 8 * n + 1] = acc[4 * n + 3];
+        }
+    }
+};
+template <class T, int K, int N, int Offset, int First>
+using Owner = std::conditional_t<T::Tc, WarpOwned<K, N, Offset, First>, Owned<K, N, Offset, First>>;
+// End counts threads for Owned and warps for WarpOwned.
+template <class T> struct Owners {
+    using Qkv = Owner<T, T::D, T::Q, T::OQKV, 0>;
+    using Out = Owner<T, T::D, T::D, T::OOUT, Qkv::End>;
+    using Up = Owner<T, T::D, T::F, T::OUP, Out::End>;
+    using Down = Owner<T, T::F, T::D, T::ODOWN, Up::End>;
+    static constexpr int Threads = T::Tc ? 32 * Down::End : Down::End;
+};
 
 // fn(row, quad lane) for rows r0 .. NP - 1, four threads per row. Every thread makes the
 // same calls (rows past NP included), so fn may reduce over the quad with shuffles.
@@ -494,7 +555,7 @@ __global__ void __launch_bounds__(Threads)
     float *XS = reinterpret_cast<float *>(smem4), *QS = XS + NP * T::LD, *AS = QS + NP * T::LQ;
     load_rows<T::D>(XS, T::LD, x + size_t(s) * n * T::D, n, NP);
     __syncthreads();
-    gemm<T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP, [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
+    project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP, [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
     __syncthreads();
     rotate_rows<T>(QS, theta, nullptr, n, NP);
     clear_rows<T::D>(AS, T::LD, r0, first, n, NP);
@@ -502,16 +563,16 @@ __global__ void __launch_bounds__(Threads)
     attend<T>(QS, AS, gain, first, n);
     __syncthreads();
     float *A = QS; // the output projection, [rows][LD]
-    gemm<T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP, [&](int r, int c, float4 v) { st4(A + r * T::LD + c, v); });
+    project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP, [&](int r, int c, float4 v) { st4(A + r * T::LD + c, v); });
     __syncthreads();
     residual_rows<T::D>(XS, A, XS, T::LD, nullptr, nullptr, r0, NP, gamma);
     __syncthreads();
     float *Hh = QS; // [rows][LF]
-    gemm<T::D, T::F>(XS, T::LD, pack + T::OUP, r0, NP, [&](int r, int c, float4 v) { st4(Hh + r * T::LF + c, v); });
+    project<T, T::D, T::F>(XS, T::LD, pack + T::OUP, r0, NP, [&](int r, int c, float4 v) { st4(Hh + r * T::LF + c, v); });
     __syncthreads();
     gate_rows<T::F>(Hh, Hh, T::LF, r0, NP);
     __syncthreads();
-    gemm<T::F, T::D>(Hh, T::LF, pack + T::ODOWN, r0, NP, [&](int r, int c, float4 v) { st4(AS + r * T::LD + c, v); });
+    project<T, T::F, T::D>(Hh, T::LF, pack + T::ODOWN, r0, NP, [&](int r, int c, float4 v) { st4(AS + r * T::LD + c, v); });
     __syncthreads();
     output_rows<T::D>(XS, AS, T::LD, out + size_t(s) * (n - first) * T::D, first, n, r0, NP, gamma);
 }
@@ -554,7 +615,7 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         // Recompute the block, keeping every intermediate.
         load_rows<T::D>(XS, T::LD, x + size_t(s) * n * T::D, n, NP);
         __syncthreads();
-        gemm<T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP,
+        project<T, T::D, T::Q>(XS, T::LD, pack + T::OQKV, 0, NP,
                          [&](int r, int c, float4 v) { st4(QS + r * T::LQ + c, v); });
         __syncthreads();
         rotate_rows<T>(QS, theta, INV, n, NP);
@@ -562,39 +623,39 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
         __syncthreads();
         attend<T>(QS, AS, gain, first, n);
         __syncthreads();
-        gemm<T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP,
+        project<T, T::D, T::D>(AS, T::LD, pack + T::OOUT, r0, NP,
                          [&](int r, int c, float4 v) { st4(NS + r * T::LD + c, v); });
         __syncthreads();
         residual_rows<T::D>(XS, NS, YS, T::LD, NS, RA, r0, NP, gamma);
         __syncthreads();
-        gemm<T::D, T::F>(YS, T::LD, pack + T::OUP, r0, NP,
+        project<T, T::D, T::F>(YS, T::LD, pack + T::OUP, r0, NP,
                          [&](int r, int c, float4 v) { st4(HS + r * T::LF + c, v); });
         __syncthreads();
         gate_rows<T::F>(HS, US, T::LF, r0, NP);
         __syncthreads();
-        gemm<T::F, T::D>(US, T::LF, pack + T::ODOWN, r0, NP,
+        project<T, T::F, T::D>(US, T::LF, pack + T::ODOWN, r0, NP,
                          [&](int r, int c, float4 v) { st4(CS + r * T::LD + c, v); });
         __syncthreads();
         // Backward.
         output_backward_rows<T::D>(CS, DYS, T::LD, dout + size_t(s) * nq * T::D, first, n, r0, NP, gamma);
         __syncthreads();
-        accumulate<typename O::Down>(acc, US, T::LF, CS, T::LD, r0, NP);
+        O::Down::accumulate(acc, US, T::LF, CS, T::LD, r0, NP);
         __syncthreads();
-        gemm<T::D, T::F>(CS, T::LD, packT + T::ODOWN, r0, NP,
+        project<T, T::D, T::F>(CS, T::LD, packT + T::ODOWN, r0, NP,
                          [&](int r, int c, float4 v) { st4(US + r * T::LF + c, v); });
         __syncthreads();
         gate_backward_rows<T::F>(HS, US, T::LF, r0, NP);
         __syncthreads();
-        accumulate<typename O::Up>(acc, YS, T::LD, US, T::LF, r0, NP);
-        gemm<T::F, T::D>(US, T::LF, packT + T::OUP, r0, NP, [&](int r, int c, float4 v) {
+        O::Up::accumulate(acc, YS, T::LD, US, T::LF, r0, NP);
+        project<T, T::F, T::D>(US, T::LF, packT + T::OUP, r0, NP, [&](int r, int c, float4 v) {
             float *d = DYS + r * T::LD + c;
             st4(d, add4(ld4(d), v));
         });
         __syncthreads();
         residual_backward_rows<T::D>(NS, RA, DYS, T::LD, r0, NP, gamma);
         __syncthreads();
-        accumulate<typename O::Out>(acc, AS, T::LD, NS, T::LD, r0, NP);
-        gemm<T::D, T::D>(NS, T::LD, packT + T::OOUT, r0, NP,
+        O::Out::accumulate(acc, AS, T::LD, NS, T::LD, r0, NP);
+        project<T, T::D, T::D>(NS, T::LD, packT + T::OOUT, r0, NP,
                          [&](int r, int c, float4 v) { st4(YS + r * T::LD + c, v); });
         __syncthreads();
         attention_rows_backward<T>(QS, YS, DQ, STAT, DGS, gain, first, n, NP);
@@ -615,9 +676,9 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
                 sum += DGS[threadIdx.x * NP + i];
             DG[threadIdx.x] += sum;
         }
-        accumulate<typename O::Qkv>(acc, XS, T::LD, DQKV, T::LQ, 0, NP);
+        O::Qkv::accumulate(acc, XS, T::LD, DQKV, T::LQ, 0, NP);
         float *dxs = dx + size_t(s) * n * T::D;
-        gemm<T::Q, T::D>(DQKV, T::LQ, packT + T::OQKV, 0, NP, [&](int r, int c, float4 v) {
+        project<T, T::Q, T::D>(DQKV, T::LQ, packT + T::OQKV, 0, NP, [&](int r, int c, float4 v) {
             if (r < n)
                 st4(dxs + r * T::D + c, r >= first ? add4(v, ld4(DYS + r * T::LD + c)) : v);
         });
@@ -625,10 +686,10 @@ __global__ void __launch_bounds__(Owners<T>::Threads)
     }
     const int stride = T::WG + n * T::B + T::H;
     float *mine = partial + size_t(blockIdx.x) * stride;
-    write_owned<typename O::Qkv>(acc, mine);
-    write_owned<typename O::Out>(acc, mine);
-    write_owned<typename O::Up>(acc, mine);
-    write_owned<typename O::Down>(acc, mine);
+    O::Qkv::write(acc, mine);
+    O::Out::write(acc, mine);
+    O::Up::write(acc, mine);
+    O::Down::write(acc, mine);
     for (int t = threadIdx.x; t < n * T::B; t += blockDim.x)
         mine[T::WG + t] = DTH[t];
     if (threadIdx.x < T::H)
@@ -668,13 +729,13 @@ template <class T> struct Kernels {
                                                                     sequences, n, first, gamma);
     }
 };
-using W32F64H2 = Dims<32, 64, 2>;
-using W32F64H4 = Dims<32, 64, 4>;
-template <typename Fn> bool dispatch(int d, int inner, int heads, Fn fn) {
+template <bool Tc> using W32F64H2 = Dims<32, 64, 2, Tc>;
+template <bool Tc> using W32F64H4 = Dims<32, 64, 4, Tc>;
+template <typename Fn> bool dispatch(int d, int inner, int heads, bool tf32, Fn fn) {
     if (d == 32 && inner == 64 && heads == 2)
-        return fn(Kernels<W32F64H2>()), true;
+        return tf32 ? fn(Kernels<W32F64H2<true>>()) : fn(Kernels<W32F64H2<false>>()), true;
     if (d == 32 && inner == 64 && heads == 4)
-        return fn(Kernels<W32F64H4>()), true;
+        return tf32 ? fn(Kernels<W32F64H4<true>>()) : fn(Kernels<W32F64H4<false>>()), true;
     return false;
 }
 int shared_limit() {
@@ -690,28 +751,28 @@ int shared_limit() {
 
 bool centi_block_supported(int n, int d, int inner, int heads) {
     bool fits = false;
-    const bool known = dispatch(d, inner, heads, [&](auto k) {
+    const bool known = dispatch(d, inner, heads, false, [&](auto k) {
         fits = k.backward_bytes(n) <= size_t(shared_limit()) && k.forward_bytes(n) <= size_t(shared_limit());
     });
     return known && n >= 1 && n <= MaxRows && fits;
 }
 // CTAs of the backward pass, which is the number of partial rows it writes.
-int centi_block_partials(int sequences, int n, int d, int inner, int heads) {
+int centi_block_partials(int sequences, int n, int d, int inner, int heads, bool tf32) {
     int blocks = 0;
-    dispatch(d, inner, heads, [&](auto k) { blocks = k.grid(sequences, n); });
+    dispatch(d, inner, heads, tf32, [&](auto k) { blocks = k.grid(sequences, n); });
     return blocks;
 }
 void centi_block_forward(const float *x, const float *pack, const float *theta, const float *gain, float *out,
-                         int sequences, int n, int first, int d, int inner, int heads, float gamma,
+                         int sequences, int n, int first, int d, int inner, int heads, float gamma, bool tf32,
                          cudaStream_t stream) {
-    dispatch(d, inner, heads,
+    dispatch(d, inner, heads, tf32,
              [&](auto k) { k.forward(x, pack, theta, gain, out, sequences, n, first, gamma, stream); });
     check(cudaGetLastError());
 }
 void centi_block_backward(const float *x, const float *dout, const float *pack, const float *packT,
                           const float *theta, const float *gain, float *dx, float *partial, int sequences, int n,
-                          int first, int d, int inner, int heads, float gamma, cudaStream_t stream) {
-    dispatch(d, inner, heads, [&](auto k) {
+                          int first, int d, int inner, int heads, float gamma, bool tf32, cudaStream_t stream) {
+    dispatch(d, inner, heads, tf32, [&](auto k) {
         k.backward(x, dout, pack, packT, theta, gain, dx, partial, sequences, n, first, gamma, stream);
     });
     check(cudaGetLastError());
