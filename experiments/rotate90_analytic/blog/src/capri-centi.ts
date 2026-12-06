@@ -116,7 +116,7 @@ export const capriCenti: Article = {
       title: "What should a picture of 7 divided by 2 produce modulo 97?",
       paragraphs: [
         "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. The text answer is also 52, one token in a vocabulary of 97 numbers.",
-        "The same image operator reads the handwritten expression and draws the result. Every fresh channel gets two 16-way decisions. Their negative log probabilities add to the cost of the byte. A uniform prediction costs 2 ln 16 = ln 256 nats. At the end of the last tile, its fine state supplies the summary from which the model predicts IMAGE_END.",
+        "The same image operator reads the handwritten expression and draws the result. Every fresh channel gets two 16-way decisions. Their negative log probabilities add to the cost of the byte. A uniform prediction costs 2 ln 16 = ln 256 nats. Training sums these costs and every other supervised decision within an equation, then averages the totals over the equations in the batch. At the end of the last tile, its fine state supplies the summary from which the model predicts IMAGE_END.",
         "For a number in a text segment the global predecessor scores CONTENT and scores the value among 97 normalized number rows. A 96 × 32 RGB reply drawing has 9,216 channel bytes and 18,432 nibble predictions. An image and a one-number text answer have five reply control losses in total. The historical runs below used a control decision at every raster position as well.",
       ],
       sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Control and value rows in Lean", href: divisionProtocol }, { label: "Sampling the reply in Lean", href: divisionGeneration }, { label: "Historical summed objective", href: divisionTraining }, { label: "Current typed division stream", href: divisionStream }],
@@ -274,7 +274,7 @@ export const capriCenti: Article = {
       ],
       closingParagraphs: [
         "The tile extent along each axis is rounded up when partitioning the image. Pad slots stay visible to the local encoder and enter the prefix of later slots. They contribute zero supervised terms and disappear when the host joins and crops the user image. During teacher forcing every earlier true tile is encoded with the current weights. During generation the regional history receives the tile actually emitted.",
-        "For a fixed-size image the training loss is the sum of the real channel losses divided by batch size × height × width × 3. Uniform RGB logits cost ln 256 per channel. The source image, instruction and forced image-end marker supply context.",
+        "For the historical isolated fixed-image task the training loss is the sum of the real channel losses divided by batch size × height × width × 3. Uniform RGB logits cost ln 256 per channel. The source image, instruction and forced image-end marker supply context.",
       ],
       sources: [{ label: "Local positions, block summaries and next-cell logits", href: calls }, { label: "Image-only objective and gradient", href: imageTraining }],
     },

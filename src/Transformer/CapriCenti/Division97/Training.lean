@@ -9,7 +9,7 @@ public import Transformer.Landscape.Neural.Loss
 In the historical isolated profile the native trainer sums one
 five-way control loss for each emitted token and one value loss for each IMAGE
 byte or TEXT number. The four delimiters carry only type loss. Padding
-contributes nothing, and micro-batches accumulate the full batch sum.
+contributes nothing. The optimizer averages these per-equation sums over the batch.
 -/
 
 @[expose] public section
@@ -77,7 +77,7 @@ noncomputable def loss (raw : Weights profile) (g : Geometry) (ex : Example g) :
     imageLoss w g ex + tailLoss w (afterTiles w g ex.source tiles) (answer ex.slot)
 
 noncomputable def objective (w : Weights profile) (g : Geometry) (batch : List (Example g)) : ℝ :=
-  (batch.map (loss w g)).sum
+  (batch.map (loss w g)).sum / batch.length
 
 /-- Native uniform-checkpoint check for any raster: N bytes, one number and
 N + 5 type choices, independent of the number of padded tile slots. -/

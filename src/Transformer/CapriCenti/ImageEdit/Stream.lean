@@ -46,8 +46,8 @@ example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>
     (tile.first :: tile.rest).map Prod.fst) =
     [#v[0, 0], #v[0, 0], #v[0, 0], #v[0, 1], #v[0, 1], #v[0, 1]] := rfl
 
-/-- The native fixed-output objective uses the mean of the summed high and low losses per byte and one global
-closure CE per image. The instruction and output opener are supplied. -/
+/-- The native STREAM objective sums both nibble losses of each fresh source and target byte
+and one global closure loss per image. The instruction and output opener are supplied. -/
 noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a)) (pair : Pair a g) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let tables := streamTables a w
   let marker := fun k => embeddingRow w (reserved a k)
@@ -59,6 +59,6 @@ noncomputable def streamLoss {a : Alphabet} {g : Geometry} (w : Weights (shape a
   let opened := CapriCenti.Stream.pushGlobal (CapriCenti.Stream.pushGlobal text (marker 265)) (marker 266)
   let (drawn, predicted) := CapriCenti.Stream.run stack w tables opened.openImage ((streamTiles g pair.target cfg).map .tile)
   let targetEnd := (CapriCenti.Stream.globalTokenStep stack w tables.control drawn 3).2
-  (observed.sum + predicted.sum) / ((g.height : ℝ) * (g.width : ℝ) * 3) + sourceEnd + targetEnd
+  observed.sum + predicted.sum + sourceEnd + targetEnd
 
 end Transformer.CapriCenti.ImageEdit

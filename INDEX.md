@@ -7722,7 +7722,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`cellPrefix`](src/Transformer/CapriCenti/Blocks.lean#L128) | def |  |
 | [`cellLogits_prefix`](src/Transformer/CapriCenti/Blocks.lean#L134) | theorem | proved |
 
-**[Transformer.CapriCenti.DigitRecognition](src/Transformer/CapriCenti/DigitRecognition.lean)** — 77 lines
+**[Transformer.CapriCenti.DigitRecognition](src/Transformer/CapriCenti/DigitRecognition.lean)** — 78 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7738,8 +7738,8 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`hidden`](src/Transformer/CapriCenti/DigitRecognition.lean#L52) | def |  |
 | [`logits`](src/Transformer/CapriCenti/DigitRecognition.lean#L58) | def |  |
 | [`loss`](src/Transformer/CapriCenti/DigitRecognition.lean#L61) | def |  |
-| [`trainingLoss`](src/Transformer/CapriCenti/DigitRecognition.lean#L65) | def |  |
-| [`loss_zero`](src/Transformer/CapriCenti/DigitRecognition.lean#L72) | theorem | proved |
+| [`trainingLoss`](src/Transformer/CapriCenti/DigitRecognition.lean#L66) | def |  |
+| [`loss_zero`](src/Transformer/CapriCenti/DigitRecognition.lean#L73) | theorem | proved |
 
 **[Transformer.CapriCenti.Inference](src/Transformer/CapriCenti/Inference.lean)** — 194 lines
 

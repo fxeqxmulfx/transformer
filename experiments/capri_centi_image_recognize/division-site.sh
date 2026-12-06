@@ -68,6 +68,7 @@ data() {
                 /^operation=/ {
                     epochs = field("epochs"); batch = field("batch"); equations = field("train_equations")
                     turns = field("middle_loops")
+                    mean_loss = field("loss_reduction") == "example_mean"
                     encoder = field("tile_encoder"); if (encoder == "") encoder = "isolated";
                     reply = field("reply"); if (reply == "") reply = "image_first"
                 }
@@ -77,6 +78,7 @@ data() {
                     # The last batch of an epoch holds what is left of the training equations.
                     size = batch
                     if (e == int(e) && equations % batch) size = equations % batch
+                    if (mean_loss) size = 1
                     key = field("step")
                     if (key in seenStep) next
                     seenStep[key] = 1
@@ -92,8 +94,9 @@ data() {
                     if (key in seenMonitor) next
                     seenMonitor[key] = 1
                     n = field("examples")
-                    s = sprintf("{\"split\":\"%s\",\"epoch\":%d,\"correct\":%d,\"examples\":%d,\"answer_loss\":%.5f", split_, field("epoch"), field("text_correct"), n, field("text_loss") / n)
-                    if (field("operands_read") != "") s = s sprintf(",\"operands_read\":%d,\"operand_loss\":%.5f", field("operands_read"), field("operand_loss") / n)
+                    size = mean_loss ? 1 : n
+                    s = sprintf("{\"split\":\"%s\",\"epoch\":%d,\"correct\":%d,\"examples\":%d,\"answer_loss\":%.5f", split_, field("epoch"), field("text_correct"), n, field("text_loss") / size)
+                    if (field("operands_read") != "") s = s sprintf(",\"operands_read\":%d,\"operand_loss\":%.5f", field("operands_read"), field("operand_loss") / size)
                     monitors[++nmonitors] = s "}"
                 }
                 /^split=hsf_4 / { final = sprintf("{\"examples\":%d,\"correct\":%d}", field("examples"), field("text_correct")) }

@@ -162,7 +162,7 @@ RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor 
         }
     }
     if (sourceLoss)
-        *sourceLoss = total / (int64_t(g.h) * g.w * g.channels) + close_image_loss(ctx, cache);
+        *sourceLoss = total + close_image_loss(ctx, cache);
     return ctx;
 }
 

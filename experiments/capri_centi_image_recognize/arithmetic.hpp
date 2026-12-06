@@ -111,7 +111,7 @@ struct DivisionBatch {
     std::vector<std::array<uint32_t, 3>> equations;
 };
 // One forward and backward call of `size` examples in pinned memory: the first `real` are
-// an optimizer batch's examples with weight 1, the rest repeat its first example with
+// weighted by the reciprocal of the actual optimizer batch size. The rest repeat its first example with
 // weight 0. `distinct` holds each distinct source or target tile once and `inverse` the
 // distinct row of every tile, in [example, source tiles, target tiles] order.
 struct HostMicro {
@@ -139,7 +139,7 @@ static HostMicro host_micro(const Tensor &src, const Tensor &dst, const Tensor &
     torch::index_select_out(out.answers, answers, 0, pick);
 
     out.weights = torch::zeros({size}, pinned.dtype(torch::kFloat32));
-    out.weights.narrow(0, 0, real).fill_(1);
+    out.weights.narrow(0, 0, real).fill_(1.0 / src.size(0));
     const int64_t count = g.count, slots = g.slots, bytes = int64_t(g.h) * g.w * 3;
     const uint8_t *images[2] = {src.data_ptr<uint8_t>(), dst.data_ptr<uint8_t>()};
     out.inverse = torch::empty({size * 2 * count}, pinned);
@@ -285,8 +285,7 @@ class DivisionPrefetch {
 // Forward and backward of one micro-batch at fixed shapes: the inputs are copied into fixed
 // device buffers, so the whole call can be captured once as a CUDA graph and replayed. The
 // distinct-tile buffer has a fixed capacity; a micro-batch with more distinct tiles
-// recaptures at a larger one. Each call adds its gradients to `gradients` and its summed
-// example losses to `lossSums`.
+// recaptures at a larger one. Each call adds its share of the batch-mean gradient and loss.
 class MicroStep {
     ArithmeticTask &task;
     const int64_t size;
@@ -537,6 +536,11 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
             ++s.examples;
         }
     }
+    s.typeLoss /= s.examples;
+    s.imageLoss /= s.examples;
+    s.textLoss /= s.examples;
+    s.operandLoss /= s.examples;
+    s.sourceLoss /= s.examples;
     return s;
 }
 
@@ -649,28 +653,35 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     losses.sum().backward();
     for (auto &p : {model.table, model.numberTable, model.typeTable})
         require(p.grad().defined() && p.grad().norm().item<double>() > 0, "An embedding table lost its gradient");
-    // The same two examples must produce the same summed gradients across execution modes.
+    // Compare a 2+1 micro-batch split (one padded slot) with the mean of three full replies.
     auto x = torch::cat({src, dst}), y = torch::cat({dst, src});
     auto a = torch::tensor({11, 23, 50, 96, 5, 40}, opt).view({2, 3});
     auto params = model.parameters();
     model.cfg.fused = false;
     model.cfg.recompute = false;
     model.cfg.distinct = false;
-    auto reference = task.batch_losses(src, dst, a.narrow(0, 0, 1)).sum() +
-                     task.batch_losses(dst, src, a.narrow(0, 1, 1)).sum();
+    auto reference = (2 * task.batch_losses(src, dst, a.narrow(0, 0, 1)).sum() +
+                      task.batch_losses(dst, src, a.narrow(0, 1, 1)).sum()) / 3;
     auto gradients = torch::autograd::grad({reference}, params);
     model.cfg.fused = true;
     model.cfg.recompute = true;
     model.cfg.distinct = true;
     model.cfg.chunk = 3;
-    auto batch = task.batch_losses(x, y, a).sum();
-    auto batched = torch::autograd::grad({batch}, params);
-    require(torch::allclose(batch, reference, 1e-5, 1e-5),
-            "Batch objective differs from sum of individual examples");
+    auto hostSrc = torch::cat({x, src}).to(torch::kCPU, torch::kUInt8);
+    auto hostDst = torch::cat({y, dst}).to(torch::kCPU, torch::kUInt8);
+    auto hostAnswers = torch::cat({a, a.narrow(0, 0, 1)}).cpu();
+    auto index = g.indices.cpu().contiguous();
+    std::vector<int64_t> offsets(index.data_ptr<int64_t>(), index.data_ptr<int64_t>() + index.numel());
+    MicroStep micro(task, 2, false);
+    micro.run(host_micro(hostSrc, hostDst, hostAnswers, 0, 2, 2, offsets, g));
+    micro.run(host_micro(hostSrc, hostDst, hostAnswers, 2, 1, 2, offsets, g));
+    micro.expose();
+    require(torch::allclose(micro.lossSums.sum().to(reference.options()), reference, 1e-5, 1e-5),
+            "Micro-batch loss differs from the mean of three replies");
     for (size_t i = 0; i < params.size(); ++i)
-        require((batched[i] - gradients[i]).norm().item<double>() <=
+        require((params[i].grad() - gradients[i]).norm().item<double>() <=
                     1e-4 * gradients[i].norm().item<double>() + 1e-6,
-                "Summed batch gradient differs for parameter " + std::to_string(i));
+                "Mean batch gradient differs for parameter " + std::to_string(i));
     // The image weight scales only the drawing's gradient: weight 1/2 gives the mean of the
     // gradients at 0, where no decoder row exists, and at 1, and the logged values of weight 1.
     auto weighted = [&](double w) {
@@ -778,7 +789,7 @@ static void check_prefix_division(bool textFirst, bool operands) {
         p.zero_();
     auto losses = task.batch_losses(src, dst, answers);
     auto expected = torch::tensor({kinds.numel() * std::log(5.), bytes.numel() * std::log(256.), std::log(97.),
-                                   (operands ? 2 : 0) * std::log(97.), std::log(256.) + std::log(5.)},
+                                   (operands ? 2 : 0) * std::log(97.), bytes.numel() * std::log(256.) + std::log(5.)},
                                   losses.options())
                         .view_as(losses);
     require(torch::allclose(losses, expected), "Typed stream uniform byte, number or boundary count");
@@ -914,7 +925,8 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     auto report = [&](int64_t turns) {
         std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
-              << " middle_loops=" << turns << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
+              << " loss_reduction=example_mean middle_loops=" << turns
+              << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
               << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
               << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
               << (o.cfg.operands ? "_operands" : "") << std::endl;

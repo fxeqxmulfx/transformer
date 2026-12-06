@@ -281,8 +281,8 @@ static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor tex
     auto y = picture(ex.target, g);
     Tensor auxiliary;
     auto scores = m.pixel_logits(picture(ex.source, g), y, text, g, nullptr, &auxiliary);
-    auto output = m.byte_losses(scores, g.tiles(y).masked_fill(~g.targets, Pad)).sum() / y.numel();
-    return auxiliary.defined() ? output + auxiliary.mean() : output;
+    auto output = m.byte_losses(scores, g.tiles(y).masked_fill(~g.targets, Pad)).sum();
+    return m.cfg.prefixTiles ? output + auxiliary.squeeze(0) : output / y.numel();
 }
 struct AdamWProfile {
     int version, warmupPercent, cooldownPercent;

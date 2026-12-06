@@ -61,11 +61,12 @@ noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (stack : 
 noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   crossEntropy (fun d => logits w im d stack cfg) label
 
-/-- Native digit objective: mean summed high and low CE per source byte plus one closure CE and one digit CE. -/
+/-- Native STREAM objective for one digit. Both nibbles of every source byte, the closure
+and the digit each contribute one cross-entropy. -/
 noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let (g, bytes) := readImage w im stack cfg
   let close := Stream.globalTokenStep stack w (tables w).control g 3
-  bytes.sum / 16384 + close.2 + loss w im d stack cfg
+  bytes.sum + close.2 + loss w im d stack cfg
 
 /-- Capri-Centi WIP, SD19 readout. All ten digit logits vanish at the zero
 checkpoint, giving the uniform cross-entropy for every image and label. -/
