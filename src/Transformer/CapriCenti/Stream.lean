@@ -7,12 +7,10 @@ public import Transformer.Landscape.Neural.Loss
 # Capri-Centi's typed stream and contextual tiles
 
 Source: `experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
-A global prefix is nonempty. A tile forks the whole prefix, scores all high digits and then all low digits
-from their causal predecessors, then contributes exactly one normalized hidden row.
-The closing delimiter is a separate global event. A tile summary uses its image-grid
-(row, column) on the rotary axes. Text and controls use their stream ordinal on both axes.
-Local bytes add their pixel offsets (y,x) to (N,N),
-where N is the global prefix length at tile entry. List order determines causal visibility.
+A tile forks the prefix, reads both nibble planes and contributes one normalized row.
+Summary positions add the grid offsets to the prefix length captured after IMAGE.
+Local pixel offsets use the length at tile entry. Text and controls use their ordinal
+on both axes. List order determines causal visibility.
 -/
 
 @[expose] public section
@@ -30,13 +28,20 @@ abbrev Entry (s : Shape) := AxialPoint 2 × Row s ℝ
 structure Context (s : Shape) where
   past : List (Entry s)
   last : Entry s
+  imageOrigin : ℕ
 
-def push (g : Context s) (e : Entry s) : Context s := ⟨g.past ++ [g.last], e⟩
+/-- Snapshot the prefix length immediately after the image opener. -/
+def Context.openImage (g : Context s) : Context s := { g with imageOrigin := g.past.length + 1 }
+
+def push (g : Context s) (e : Entry s) : Context s := ⟨g.past ++ [g.last], e, g.imageOrigin⟩
 
 /-- Text and control rows use their causal ordinal on both rotary axes. -/
 def globalPoint (i : ℕ) : AxialPoint 2 := #v[(i : ℤ), (i : ℤ)]
 
-/-- Every local byte in a tile uses the same global origin, including repeated RGB positions. -/
+/-- An IMAGE opener alone occupies row zero, so its image has origin one. -/
+def seedImage (row : Row s ℝ) : Context s := ⟨[], (globalPoint 0, row), 1⟩
+
+/-- Translate a 2D offset on both axes. The caller fixes the origin at image or tile entry. -/
 def tilePoint (n : ℕ) (p : AxialPoint 2) : AxialPoint 2 :=
   #v[(n : ℤ) + p.get 0, (n : ℤ) + p.get 1]
 
@@ -104,10 +109,10 @@ theorem anchored_replay (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row 
     Planes.read step start emitted.1 = emitted.2 :=
   Planes.generated_replay _ choose _ offsets
 
-/-- Commit the last fine state at the tile's grid coordinates, consuming one global row. -/
+/-- Commit the last fine state at the image origin plus grid coordinates, consuming one global row. -/
 noncomputable def commitTile (loops : ℕ+) (w : Weights s) (g : Context s)
     (grid : AxialPoint 2) (last : Context s) : Context s :=
-  push g (grid, rmsNorm rowEps (hidden loops w last))
+  push g (tilePoint g.imageOrigin grid, rmsNorm rowEps (hidden loops w last))
 
 /-- A nonempty tile with a zero-based position in the current image's window grid. -/
 structure Tile where
@@ -120,6 +125,7 @@ inductive Event (chars controls : ℕ) where
   | text (id : Fin chars)
   | payload (kind : Fin controls) (id : Fin chars)
   | control (id : Fin controls)
+  | imageBegin (id : Fin controls)
   | tile (t : Tile)
 
 variable {chars controls : ℕ}
@@ -135,19 +141,22 @@ noncomputable def advance (loops : ℕ+) (w : Weights s) (v : Tables s chars con
   | .control id =>
     let (next, loss) := globalTokenStep loops w v.control g id
     (next, [loss])
+  | .imageBegin id =>
+    let (next, loss) := globalTokenStep loops w v.control g id
+    (next.openImage, [loss])
   | .tile t =>
     let step := tileStep loops w v.bytes (g.past.length + 1)
     let (last, losses) := Planes.read step (conditionBorder v.bytes g t.known) (t.first :: t.rest)
     (commitTile loops w g t.grid last, losses)
 
 /-- One typed stream, global tile grid. Every event preserves the causal prefix.
-Completed tiles use their grid point while text and controls use the next ordinal. -/
+Tile positions translate the grid by the saved image origin. Text and controls use the next ordinal. -/
 theorem advance_global (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) (event : Event chars controls) :
     (advance loops w v g event).1.past = g.past ++ [g.last] ∧
       (advance loops w v g event).1.last.1 =
         (match event with
-         | .tile t => t.grid
+         | .tile t => tilePoint g.imageOrigin t.grid
          | _ => globalPoint (g.past.length + 1)) := by
   cases event <;> exact ⟨rfl, rfl⟩
 
@@ -163,21 +172,20 @@ noncomputable def run (loops : ℕ+) (w : Weights s) (v : Tables s chars control
 /-- The rotary position of each visible global row, in causal order. -/
 def Context.positions (g : Context s) : List (AxialPoint 2) := g.past.map Prod.fst ++ [g.last.1]
 
-/-- One typed stream, global tile grid. Reading any sequence of windows appends their
-grid points in traversal order, independently of the length or geometry of the prefix. -/
+/-- One typed stream, global tile grid. All window positions share the offset captured at IMAGE. -/
 theorem run_tile_grid (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) (tiles : List Tile) :
-    (run loops w v g (tiles.map Event.tile)).1.positions = g.positions ++ tiles.map Tile.grid := by
+    (run loops w v g (tiles.map Event.tile)).1.positions = g.positions ++ tiles.map (fun t => tilePoint g.imageOrigin t.grid) := by
   induction tiles generalizing g with
   | nil => simp [run]
   | cons t ts ih =>
     change (run loops w v (advance loops w v g (.tile t)).1 (ts.map Event.tile)).1.positions = _
     rw [ih]
     obtain ⟨past, point⟩ := advance_global loops w v g (.tile t)
-    simp [Context.positions, past, point]
+    have origin : (advance loops w v g (.tile t)).1.imageOrigin = g.imageOrigin := rfl
+    simp [Context.positions, past, point, origin]
 
-/-- One typed stream, global context. Every event persists one row, including a tile
-of any physical size. Image closure occupies its own event. -/
+/-- One typed stream, global context. Each tile or delimiter contributes one persistent row. -/
 theorem run_length (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) (es : List (Event chars controls)) :
     (run loops w v g es).1.past.length = g.past.length + es.length := by
@@ -185,7 +193,8 @@ theorem run_length (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
   | nil => simp [run]
   | cons e es ih =>
     change (run loops w v (advance loops w v g e).1 es).1.past.length = _
-    rw [ih]
-    cases e <;> simp [advance, globalTokenStep, tokenStep, commitTile, push] <;> omega
+    rw [ih, (advance_global loops w v g e).1]
+    simp
+    omega
 
 end Transformer.CapriCenti.Stream

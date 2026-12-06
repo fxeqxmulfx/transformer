@@ -88,10 +88,25 @@ def teacherTile (pixels : Address h w c → Fin 256) (sites : Sites h w c) : Str
   ⟨sites.grid, read sites.first, sites.rest.map read, sites.known.map read⟩
 
 /-- One typed stream, global tile grid. On a 5×8 raster, these windows start at
-pixel columns 0, 2 and 4, but their summaries occupy grid columns 0, 1 and 2. -/
+pixel columns 0, 2 and 4. Their grid column offsets are 0, 1 and 2. -/
 example (pixels : Address 5 8 1 → Fin 256) :
     ((plan 5 8 1 4 4 {rows := some 2, cols := some 3}).map (teacherTile pixels)).map Stream.Tile.grid =
       [#v[0, 0], #v[0, 1], #v[0, 2], #v[1, 0], #v[1, 1], #v[1, 2]] := rfl
+
+/-- One typed stream, image opening. If IMAGE occupies ordinal n, every planned
+window's summary adds its row and column to the same new origin n+1. -/
+theorem image_grid_positions {chars controls : ℕ} (loops : ℕ+) (weights : Weights s)
+    (v : Stream.Tables s chars controls) (g : Stream.Context s) (opener : Fin controls)
+    (pixels : Address h w c → Fin 256) (windows : List (Sites h w c)) :
+    let n := g.past.length + 1
+    let tiles := (windows.map (teacherTile pixels)).map Stream.Event.tile
+    (Stream.run loops weights v g (.imageBegin opener :: tiles)).1.positions =
+      g.positions ++ [Stream.globalPoint n] ++ windows.map (fun t => Stream.tilePoint (n + 1) t.grid) := by
+  change (Stream.run loops weights v (Stream.advance loops weights v g (.imageBegin opener)).1
+    ((windows.map (teacherTile pixels)).map Stream.Event.tile)).1.positions = _
+  rw [Stream.run_tile_grid]
+  simp [Stream.advance, Stream.globalTokenStep, Stream.tokenStep, Stream.push,
+    Stream.Context.openImage, Stream.Context.positions, List.map_map, Function.comp_def, teacherTile]
 
 /-- Scatter only newly emitted bytes into the persistent image. -/
 def writeFresh (canvas : Address h w c → Fin 256) :
@@ -136,6 +151,6 @@ noncomputable def drawTile (loops : ℕ+) (weights : Weights s) (bytes : Fin 256
 noncomputable def drawImage (th tw : ℕ) (cfg : Settings) (loops : ℕ+) (weights : Weights s)
     (bytes : Fin 256 → Row s ℝ) (choose : Planes.Phase → Stream.Context s → AxialPoint 2 → Fin 16)
     (g : Stream.Context s) : Stream.Context s × (Address h w c → Fin 256) :=
-  (plan h w c th tw cfg).foldl (drawTile loops weights bytes choose) (g, fun _ => 0)
+  (plan h w c th tw cfg).foldl (drawTile loops weights bytes choose) (g.openImage, fun _ => 0)
 
 end Transformer.CapriCenti.Raster

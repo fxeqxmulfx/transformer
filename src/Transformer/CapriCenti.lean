@@ -17,7 +17,7 @@ public import Transformer.CapriCenti.Training
 
 Ring composes the first block, a positive number of turns through the shared middle blocks,
 and the last block. Each visit reads the preceding residual matrix. Stream formalizes
-a typed causal sequence. Tile summaries use 2D window-grid positions and global
+a typed causal sequence. Tile summaries add 2D window-grid offsets to the prefix length captured at IMAGE. Global
 text and controls use their ordinal on both axes. Local pixel offsets are anchored
 at the prefix length. All RMSNorm operations use epsilon 10⁻⁵.
 Planes proves byte reconstruction and teacher-forced replay for a complete coarse pass

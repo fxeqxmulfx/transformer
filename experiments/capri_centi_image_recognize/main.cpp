@@ -387,10 +387,10 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    // Families 2500 and 2900 position tile summaries on their 2D image grid.
+    // Families 3300 and 3700 anchor the summary grid to each image opening.
     // Adding 200 identifies multi-turn rings independently of the stream family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    std::vector<int64_t> fields{task + (customGrid ? 2900 : c.prefixTiles ? 2500 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    std::vector<int64_t> fields{task + (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -446,6 +446,8 @@ static void check_stream_protocol(Tensor config) {
             "Single-pass byte checkpoint: use revision b7633e028 or train a two-phase checkpoint");
     require(!(family >= 17 && family <= 23 && family % 2 == 1),
             "Diagonal tile-summary checkpoint: use revision b0838e760 or train a 2D-grid checkpoint");
+    require(!(family >= 25 && family <= 31 && family % 2 == 1),
+            "Zero-origin tile grid: use revision 18f4cc48c or train an image-anchored checkpoint");
 }
 static void load_model(InputArchive &archive, EditModel &model) {
     InputArchive weights;
@@ -813,7 +815,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, 2D tile-summary positions, two-phase causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, image-anchored tile positions, two-phase causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

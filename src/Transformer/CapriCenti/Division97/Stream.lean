@@ -33,7 +33,7 @@ def numberEvents (numbers : List Residue) : List StreamEvent :=
   [.control 4]
 
 def imageEvents {g : Geometry} (drawing : Image g) (cfg : Raster.Settings := {}) : List StreamEvent :=
-  [.control 0] ++ (streamTiles g drawing cfg).map .tile ++
+  [.imageBegin 0] ++ (streamTiles g drawing cfg).map .tile ++
     [.control 2]
 
 /-- The task seeds IMAGE_BEGIN at offset zero. At input closure the next event
@@ -47,7 +47,7 @@ def equationEvents {g : Geometry} (textFirst : Bool) (source drawing : Image g)
 noncomputable def scoreStream {g : Geometry} (raw : Weights profile) (textFirst : Bool)
     (source drawing : Image g) (numbers : List Residue) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) :=
   let initial : CapriCenti.Stream.Context profile :=
-    ⟨[], (CapriCenti.Stream.globalPoint 0, embeddingRow raw (kindId 0))⟩
+    CapriCenti.Stream.seedImage (embeddingRow raw (kindId 0))
   CapriCenti.Stream.run loops (effective raw) (streamTables raw) initial
     (equationEvents textFirst source drawing numbers cfg)
 

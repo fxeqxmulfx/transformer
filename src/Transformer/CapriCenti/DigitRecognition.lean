@@ -44,7 +44,7 @@ def digitTiles (im : Image) (cfg : Raster.Settings) :=
 
 noncomputable def readImage (w : Weights shape) (im : Image) (loops : ℕ+ := 1) (cfg : Raster.Settings := {}) :
     Stream.Context shape × List ℝ :=
-  let initial : Stream.Context shape := ⟨[], (Stream.globalPoint 0, embeddingRow w 266)⟩
+  let initial : Stream.Context shape := Stream.seedImage (embeddingRow w 266)
   Stream.run loops w (tables w) initial ((digitTiles im cfg).map .tile)
 
 /-- Source byte losses and the five-way image closure. The fixed digit task

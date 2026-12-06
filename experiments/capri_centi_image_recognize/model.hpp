@@ -54,6 +54,8 @@ struct Geometry {
     Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0, int rows = 0, int cols = 0);
     Geometry(int width, int height, const Config &cfg, torch::Device device, int channels = 3)
         : Geometry(width, height, cfg.tile, device, channels, cfg.overlap(), cfg.tileRows, cfg.tileCols) {}
+    // Capture the rotary positions of every summary once after the image opener has entered G.
+    Tensor image_grid(const RegionContext &opened) const { return gridYX + opened.second.size(0); }
     Tensor tiles(Tensor image) const;
     Tensor join(Tensor ids) const;
 };
@@ -127,9 +129,9 @@ struct EditModel : torch::nn::Module {
     Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);
     Tensor close_image_loss(const RegionContext &ctx, const KVCache *cache = nullptr);
-    Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile,
+    Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, const Tensor &imageGrid, int tile,
                      bool predictors = true, KVCache *cache = nullptr);
-    Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, int tile,
+    Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, const Tensor &imageGrid, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);

@@ -791,9 +791,10 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
     auto tiles = g.tiles(dst);
     if (cfg.prefixTiles) {
         RegionContext ctx{base.unsqueeze(0), points};
+        const auto imageGrid = g.image_grid(ctx);
         std::vector<Tensor> rows;
         for (int i = 0; i < g.count; ++i)
-            rows.push_back(read_tile(ctx, tiles[i].unsqueeze(0), g, i));
+            rows.push_back(read_tile(ctx, tiles[i].unsqueeze(0), g, imageGrid, i));
         if (auxiliaryLoss)
             *auxiliaryLoss = *auxiliaryLoss + close_image_loss(ctx);
         if (afterImage) {
@@ -842,9 +843,10 @@ Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionCon
     auto [ctx, pos] = prompt(src, text, g, nullptr, cache);
     if (cfg.prefixTiles) {
         RegionContext prefix{ctx.unsqueeze(0), pos};
+        const auto imageGrid = g.image_grid(prefix);
         auto canvas = torch::empty({1, int64_t(g.h) * g.w * g.channels}, g.indices.options());
         for (int i = 0; i < g.count; ++i)
-            sample_tile(prefix, canvas, g, i, select, nullptr, cache);
+            sample_tile(prefix, canvas, g, imageGrid, i, select, nullptr, cache);
         auto token = select(boundary_logits(prefix, cache)).flatten() + Text;
         if (closingToken)
             *closingToken = token;

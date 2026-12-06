@@ -1,6 +1,6 @@
 # One example. FFN_DIM = HEAD_COUNT * HEAD_DIM is the model width.
 # HEAD_DIM is divisible by 4, with HEAD_DIM/4 rotary bands per axis.
-# Text and control row i use (i,i). Each tile summary uses the window's (tile_y,tile_x) within its image.
+# Text and control row i use (i,i). Each summary adds its window grid offsets to the prefix length captured after IMAGE.
 # For a local byte, pos[t] = (N+y,N+x), with N fixed at tile entry. R, G and B share a position; row order is causal.
 # RMSNorm(X, eps) = X / sqrt(mean(X², last dimension, keep dimension) + eps).
 # Every RMSNorm uses eps = 1e-5, including Q/K and scores. AdamW uses 1e-8. The FFN intermediate width is FFN_INNER_DIM.
@@ -83,6 +83,7 @@ STREAM(G, events):
     if generating: global_cache = PREFILL(G)
     for event in events:
         if event is an image body:                    # follows its IMAGE opener
+            N_img = length(G)                         # fixed for this entire image
             if bytes are supplied:
                 require shape(event.image) == [IMAGE_HEIGHT, IMAGE_WIDTH, CHANNELS]
             for tile in raster:                       # same plan for every image
@@ -91,7 +92,7 @@ STREAM(G, events):
                 else:
                     loss, PREDICT_TILE_EMBEDDING = GENERATE_TILE_STEPWISE(global_cache, output_image, tile, choose)
                 record loss
-                G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (tile.grid_y, tile.grid_x)))
+                G.append((RMSNorm(PREDICT_TILE_EMBEDDING), (N_img + tile.grid_y, N_img + tile.grid_x)))
                 if generating: APPEND(global_cache, G[-1])
             # The next global decision scores the image-closing control.
         else:
