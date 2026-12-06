@@ -138,3 +138,18 @@ reply(source, instruction, mode):
         if t is a character: emit t
 # Fixed-image training averages loss per real channel.
 # Mixed-reply training sums each reply's decisions and averages over replies.
+
+# Division modulo 97: teacher-forced scoring at one physical reply position.
+# h comes from the true prefix. The same h scores the control and its value.
+# Each row of the three tables is RMS-normalized across its embedding coordinates.
+division_step(h, segment, control, value):
+    loss = cross_entropy(h @ RMS(E_control)ᵀ, control)
+    if control is CONTENT:
+        rows = RMS(E_image[0 through 255]) if segment is IMAGE else RMS(E_text[0 through 96])
+        loss += cross_entropy(h @ rowsᵀ, value)
+        return loss, rows[value]             # embedding of the emitted byte or number
+    return loss, RMS(E_control[control])     # embedding of the emitted delimiter
+
+# Example for 7 / 2: IMAGE_BEGIN, CONTENT(b) for each RGB byte, IMAGE_END,
+# TEXT_BEGIN, CONTENT(52), TEXT_END. The delimiters set the segment.
+# Sum division_step losses over real positions and examples in the batch.

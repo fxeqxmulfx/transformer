@@ -13,6 +13,7 @@ import imageTraining from "../../../../src/Transformer/CapriCenti/ImageEdit/Trai
 import replyLoss from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean?url&no-inline";
 import replyGeneration from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean?url&no-inline";
 import divisionProtocol from "../../../../src/Transformer/CapriCenti/Division97/Protocol.lean?url&no-inline";
+import divisionGeneration from "../../../../src/Transformer/CapriCenti/Division97/Generation.lean?url&no-inline";
 import divisionTraining from "../../../../src/Transformer/CapriCenti/Division97/Training.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 
@@ -22,7 +23,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T11:45:00Z",
+  updatedAt: "2026-12-06T14:08:00Z",
   minutes: 18,
   sections: [
     {
@@ -40,7 +41,7 @@ export const capriCenti: Article = {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
         "Follow one tile. Its 65th row, SUMMARY, can attend to all 64 pixels before it. Keep that row and put it back at the tile’s position on the page. A second call to the very same Transformer now sees the whole page in 260 rows. Its last row, NEXT, gets to answer.",
-        "The diagram follows the width-64 run. The listing gives its forward pass, training loop and evaluation. The final routines show how the larger image-edit profile uses the same stack to write RGB values.",
+        "The diagram follows the width-64 run. The listing gives its forward pass, training loop and evaluation. It also shows how the image editor writes RGB values and how the division trainer scores a drawing followed by one number.",
       ],
       centiFigure: "architecture",
       pseudocode,
@@ -87,10 +88,11 @@ export const capriCenti: Article = {
       title: "What should a picture of 7 divided by 2 produce modulo 97?",
       paragraphs: [
         "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. The text answer is also 52, one token in a vocabulary of 97 numbers.",
-        "Imagine the model has drawn the last blue channel of the last pixel. It can choose CONTENT again, as it did for the preceding bytes, or close the drawing with IMAGE_END. For the intended answer it then opens TEXT_BEGIN. Now CONTENT draws from the number table, and the next control is TEXT_END. An early IMAGE_END leaves a shorter drawing even if the model gets the number right.",
-        "A 96 × 32 drawing contains 9,216 RGB bytes. Training charges 9,221 control predictions, including the four delimiters, then 9,216 byte values and one number. The optimizer adds these losses across the batch.",
+        "Imagine the model has drawn the blue channel of the last pixel. At every step it scores the same five controls. The target now calls for IMAGE_END, then TEXT_BEGIN. The model learns where to close the drawing from these examples. If it closes early, the drawing can be short even when the number is right.",
+        "What does CONTENT tell us inside TEXT? It says to emit one number. From the same hidden vector h, the model scores CONTENT against the other four controls, and scores 52 against the other 96 numbers. The score for 52 is h · RMSNorm(E_text[52]). Mask 675 normalizes each candidate’s own embedding row. If the model emits 52, that same normalized row enters the next step, where the target is TEXT_END. Inside IMAGE, CONTENT works the same way with a table of 256 byte values.",
+        "For a 96 × 32 drawing, count the targets. The four delimiters and 9,217 occurrences of CONTENT (one per RGB byte and one for 52) give 9,221 control losses. Add 9,216 RGB losses and one numeric text loss. Training sums all these cross-entropies across the batch. Edge padding contributes zero.",
       ],
-      sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Typed division protocol in Lean", href: divisionProtocol }, { label: "Joint training objective in Lean", href: divisionTraining }],
+      sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Control and value rows in Lean", href: divisionProtocol }, { label: "Sampling the reply in Lean", href: divisionGeneration }, { label: "Summed training objective in Lean", href: divisionTraining }],
     },
     {
       title: "The task · Which digit did the writer mean?",
