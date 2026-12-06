@@ -1,8 +1,38 @@
 # Capri-Centi image recognition
 
-## Recognizing a native 128 × 128 handwritten digit
+## One typed stream
 
-Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The raw final row scores the ten RMS-normalized digit rows of the shared table, following Capri-Norm mask 675 (bit 64 off). The loss is cross-entropy over those ten scores. [Lean digit classifier](../../src/Transformer/CapriCenti/DigitRecognition.lean)
+How can a tile see a question that came before the image? Suppose the question is followed by an image with two tiles, containing bytes `a,b` and `c,d`. The first tile reads the entire question, the opening image marker and its own two bytes. Its last hidden row has seen both bytes. RMS-normalize that row and append it to the global prefix. The second tile now sees the question and the first tile's representation before it sees `c`. The same computation reads an input image or draws an output image.
+
+A persistent entry has a vector of width `FFN_DIM` and a four-coordinate rotary position. Ordinary and control tokens enter as RMS-normalized table rows. A tile enters as RMSNorm of its raw final hidden row (`PREDICT_TILE_EMBEDDING`). Its position is the tile's grid coordinate; the temporary byte rows use in-tile coordinates. The raster skips padded slots. Causal order comes from the row index. The attention width satisfies `HEAD_COUNT * HEAD_DIM = FFN_DIM`; the FFN's intermediate width is a separate parameter.
+
+For a global prefix of length N and a tile of K real bytes, run the stack on the N global rows followed by the K normalized byte rows. Rows N−1 through N+K−2 score the K bytes against the 256 normalized byte candidates. Row N+K−1 persists as one normalized vector. With another tile, its first byte is the very next target. At the end of an image, score the closing delimiter from the updated global prefix. During sampling the last byte must enter the local prefix before computing the persistent row. Forcing the same bytes in sequential decoding reproduces every byte loss and the final row. Identical byte tiles following different prefixes can yield different vectors. The loader can still deduplicate the raw data for transfer. [Stream semantics and replay theorem](../../src/Transformer/CapriCenti/Stream.lean) · [Native tile operations](prefix_tiles.cpp)
+
+| Task | Conditioned input and supervised decisions |
+| --- | --- |
+| SD19 | IMAGE, 256 real tiles, END_IMAGE, TEXT, then the digit. The classifier reads the raw TEXT row. Its objective is mean source-byte CE + five-way closure CE + ten-way digit CE. |
+| Fixed RGB generation | [Formal RGB objective and edge geometry](../../src/Transformer/CapriCenti/ImageEdit/Stream.lean). The source image and instruction condition the output. The objective adds mean byte CE and one closure CE for each image. Generation writes the requested raster and reports the sampled closing marker; evaluation counts correct closures separately. |
+| Division modulo 97 | The same image operation reads the expression or draws the quotient. Global controls choose text and image segments; CONTENT inside text also scores one of 97 numbers. Inside a declared raster each real byte has one 256-way loss. Training sums reply losses and adds mean source-byte CE + source-closure CE per equation (`source_loss`). At image weight zero the text-first task stops at the output image opener. [Formal event order](../../src/Transformer/CapriCenti/Division97/Stream.lean) |
+
+All three commands default to this architecture. A checkpoint records which architecture produced it. To reproduce an isolated SUMMARY checkpoint, pass its original `--summary-norm rms` or `--summary-norm raw` on every command. The historical size and division queues select that architecture explicitly. The 98.49% HSF 4 result, the normalization ablation, throughput tables and division searches below belong to that earlier model. Prefix runs default to eager updates. The division trainer also accepts `--graph` to capture a micro-batch on the GPU. The prefix implementation rebuilds the causal prefix at each tile and at each sampled byte. The historical distinct-tile speedups and training schedules do not estimate its throughput.
+
+From this directory, build as below with `-DBUILD_CENTI_ARITHMETIC=ON` to include division. These commands exercise the new default on the native GPU trainer:
+
+```bash
+build/centi-recognize check
+run=(--data data/nist-sd19 --checkpoint runs/prefix-digit/model.pt --width 16 --heads 2
+     --depth 3 --ffn 32 --passes 1 --tile 8 --batch 1 --budget 10 --fp32)
+build/centi-recognize digit-train "${run[@]}" --steps 1
+build/centi-recognize digit-train "${run[@]}" --resume --steps 1
+build/centi-recognize digit-eval "${run[@]}" --eval-batch 1 --limit 2
+BATCH=1 PANEL_SIDE=9 ./train-arithmetic.sh smoke --micro 1 --eval-batch 1 --text-first --operands
+```
+
+In a two-update FP32 pipeline check, the width-16 SD19 model saved, resumed and scored two HSF 4 digits (mean joint loss 11.3029). A separate width-16 model produced a 36 × 12 RGB file after two updates and selected TEXT_END at its image boundary. The closure metric reported zero. A width-32 text-first division check with operand supervision resumed, generated and evaluated two held-out equations. These runs exercise the paths and checkpoint format; no sustained prefix-stream accuracy measurement is available.
+
+## Historical isolated encoder — recognizing a native 128 × 128 handwritten digit
+
+Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The raw final row scores the ten RMS-normalized digit rows of the shared table, following Capri-Norm mask 675 (bit 64 off). The loss is cross-entropy over those ten scores. [Native isolated classifier](model.cpp)
 
 Run this from the experiment directory to download and extract the data. The Bash script uses curl, sha256sum, flock and unzip. A second invocation can resume an interrupted transfer or reuse the completed dataset. An optional argument overrides the destination.
 
@@ -31,7 +61,7 @@ These Bash commands run a small end-to-end check with full-resolution images. Ke
 
 ```bash
 data=data/nist-sd19
-run=(--checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
+run=(--summary-norm rms --checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
      --width 16 --heads 2 --depth 3 --ffn 32 --passes 1)
 build/centi-recognize digit-train "${run[@]}" --data "$data" --steps 1
 build/centi-recognize digit-train "${run[@]}" --data "$data" --resume --steps 19
@@ -49,7 +79,7 @@ This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local e
 
 ```bash
 ./fetch-sd19.sh
-profile=(--width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
+profile=(--summary-norm rms --width 128 --heads 2 --depth 8 --ffn 512 --passes 1 --tile 8
          --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-mask675-e10000/model.pt)
 build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
 ```
@@ -146,7 +176,7 @@ What the finished runs show:
 5. **Small widths learn slowly and want a higher rate.** After three epochs, width 16 and three layers reached 97.67% validation at 0.01 against 95.61% at 0.003. At 0.01, width 8 with four layers fell back to chance (loss 2.30 near update 1,000) before recovering to 60.48%.
 6. **Power stays well under the cap.** Over five hours with three to seven trainings sharing the GPU, the board drew a median of 215 W while busy, 219 W at the 99th percentile and at most 224 W. Its limit is 300 W. The kernels are bound by latency, not by power.
 
-## Drawing the sum of two handwritten digits modulo a supplied number
+## Historical RGB decoder — drawing the sum of two handwritten digits modulo a supplied number
 
 Keep the same three pictures on the table: a handwritten 7, a drawn plus sign and a handwritten 8. What should change in the output when the instruction changes from `mod 10` to `mod 7`? The first target is a picture of 5. The second is a picture of 1. This task starts the shared Capri-Centi RGB model from random weights and trains it to draw the answer.
 
@@ -163,7 +193,7 @@ run=runs/sd19-modsum-pilot
 mkdir -p "$run"
 # Arguments after the destination: train triplets, test triplets, panel side, seed, moduli.
 "$prep" prepare data/nist-sd19 "$run/data" 600 100 12 17 2,7,10,97
-model=(--data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
+model=(--summary-norm rms --data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
        --depth 3 --ffn 64 --passes 1 --tile 4 --budget 600 --batch 4)
 build/centi-recognize train "${model[@]}" --steps 600 --lr 0.001
 build/centi-recognize eval "${model[@]}"
@@ -226,7 +256,7 @@ let next = train.next_batch(128)?;
 
 The export records split membership in `membership.tsv`. Each per-split manifest lists the equation, caption, source scan paths and slash seed. Its example directory contains the input panels, the assembled `source.png`, and both targets, `answer.txt` and `answer.png`. The CEN1 files carry the source and target RGB images with a zero-length instruction. The per-example text file stores the decimal spelling of the single numeric token. The generator check covered all 9,312 equations.
 
-### Drawing the quotient and emitting one number
+### Historical typed reply — drawing the quotient and emitting one number
 
 For a picture of `7 / 2`, what should mark the end of the drawing of 52? The model learns that decision. The training reply has the following form. Each `b` is one RGB byte in tile order, and the final `52` is one token.
 
@@ -270,7 +300,7 @@ BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
 
 One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-typed/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. The trainer checks the embedding convention when it loads a checkpoint. The earlier typed checkpoints with a shared CONTENT offset can be opened at commit `80ee1501d`.
 
-The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. Training options `--limit N --eval-every E` sample N held-out and N training equations every E epochs; the `heldout` and `trainsample` lines report them. Held-out accuracy stays at chance until the model computes quotients, and training accuracy tells memorization of the table apart from no learning. `./train-arithmetic.sh eval --train-split` scores training equations the same way. `./division-site.sh serve` serves a live monitor at http://127.0.0.1:8097/: the GPU's power against its limit, utilization, memory per run and two hours of power history, and for every run under `runs/division97-typed-search` its progress, sampled monitors and the answer loss of each logged training batch. It rereads `nvidia-smi` and the logs every 10 seconds (`REFRESH`). `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
+For these historical commands add `--summary-norm rms`. The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. Training options `--limit N --eval-every E` sample N held-out and N training equations every E epochs; the `heldout` and `trainsample` lines report them. Held-out accuracy stays at chance until the model computes quotients, and training accuracy tells memorization of the table apart from no learning. `./train-arithmetic.sh eval --train-split` scores training equations the same way. `./division-site.sh serve` serves a live monitor at http://127.0.0.1:8097/: the GPU's power against its limit, utilization, memory per run and two hours of power history, and for every run under `runs/division97-typed-search` its progress, sampled monitors and the answer loss of each logged training batch. It rereads `nvidia-smi` and the logs every 10 seconds (`REFRESH`). `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
 
 The native `check` replays the supervised stream against generation logits in both orders, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
@@ -370,11 +400,11 @@ The preparation step reads the three required Parquet columns in batches, decode
 ```sh
 data=data/prepared-16x8
 ckpt=runs/centi-wsd/checkpoint.pt
-build/centi-recognize train --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
-build/centi-recognize eval --data "$data" --checkpoint "$ckpt" --limit 1
-build/centi-recognize train --data "$data" --checkpoint "$ckpt" --resume --steps 1
-build/centi-recognize generate --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
-build/centi-recognize generate --data "$data" --checkpoint "$ckpt" \
+build/centi-recognize train --summary-norm rms --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
+build/centi-recognize eval --summary-norm rms --data "$data" --checkpoint "$ckpt" --limit 1
+build/centi-recognize train --summary-norm rms --data "$data" --checkpoint "$ckpt" --resume --steps 1
+build/centi-recognize generate --summary-norm rms --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
+build/centi-recognize generate --summary-norm rms --data "$data" --checkpoint "$ckpt" \
   --source input.png --instruction 'make the car red' --output runs/my-edit.png
 ```
 

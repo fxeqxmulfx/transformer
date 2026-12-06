@@ -1,7 +1,7 @@
 module
 
 public import Transformer.CapriCenti.ImageEdit.Format
-public import Transformer.Landscape.Neural.Loss
+public import Transformer.CapriCenti.Stream
 
 /-!
 # Capri-Centi on a single handwritten digit
@@ -31,22 +31,46 @@ def ids : Grid.Tokens shape :=
 /-- The frozen alphabet is ordered from '0' through '9', directly after the 269 reserved rows. -/
 def digitToken (d : Fin 10) : Token shape := Fin.natAdd 269 d
 
-/-- SD19 prefix in raster order: SRC, 256 grayscale tile summaries, END_SRC, TEXT,
-and the regional NEXT query. The eight stored layers each run once per call. -/
-noncomputable def hidden (w : Weights shape) (im : Image) : Row shape ℝ :=
-  let pixels : ND.Tensor layout.history (Token shape) := fun p => byteToken (im (p 1) (p 2))
-  let tiles := (historyBlocks layout pixels ids.padding).map fun b =>
-    (b.1, encodeBlock 1 w ids layout.block b.2)
-  let symbol := fun (offset : ℕ) (t : Token shape) => (ImageEdit.promptPoint offset, embeddingRow w t)
-  let past := [symbol 0 262] ++ tiles ++ [symbol 1 263, symbol 2 264]
-  regionalHidden 1 w ids past id (ImageEdit.promptPoint 3)
+/-- Digit profile of the shared stream tables. Control rows 264..268 are
+TEXT, END_TEXT, IMAGE, END_IMAGE and END_ANSWER. -/
+def tables (w : Weights shape) : Stream.Tables shape 10 5 where
+  bytes b := embedRow w (byteToken b)
+  text d := embedRow w (digitToken d)
+  control i := embedRow w ⟨264 + i.val, by have := i.isLt; change _ < 279; omega⟩
 
-/-- SD19 native digit readout. Each digit competes through its tied row against the raw NEXT state. -/
+/-- Read the 8 × 8 pixels of tile number k in raster order, using native local
+and global rotary coordinates. Every SD19 tile is full. -/
+def digitTile (im : Image) (k : Fin 256) : Stream.Tile :=
+  let cell (j : Fin 64) : Stream.Cell :=
+    let y : Fin 128 := ⟨k.val / 16 * 8 + j.val / 8, by have := k.isLt; have := j.isLt; omega⟩
+    let x : Fin 128 := ⟨k.val % 16 * 8 + j.val % 8, by omega⟩
+    (#v[0, (j.val / 8 : ℕ), (j.val % 8 : ℕ), 0], im y x)
+  ⟨#v[0, (k.val / 16 : ℕ), (k.val % 16 : ℕ), 0], cell 0, List.ofFn fun j : Fin 63 => cell j.succ⟩
+
+noncomputable def readImage (w : Weights shape) (im : Image) :
+    Stream.Context shape × List ℝ :=
+  let initial : Stream.Context shape := ⟨[], (ImageEdit.promptPoint 0, embeddingRow w 266)⟩
+  Stream.run 1 w (tables w) initial (List.ofFn fun k : Fin 256 => .tile (digitTile im k))
+
+/-- Source byte losses and the five-way image closure. The fixed digit task
+supplies TEXT as its next input. That row predicts the single digit. -/
+noncomputable def hidden (w : Weights shape) (im : Image) : Row shape ℝ :=
+  let image := (readImage w im).1
+  let closed := Stream.push image (ImageEdit.promptPoint 1, embeddingRow w 267)
+  Stream.hidden 1 w (Stream.push closed (ImageEdit.promptPoint 2, embeddingRow w 264))
+
+/-- SD19 native digit readout. Each digit competes through its tied row against the raw TEXT state. -/
 noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) : ℝ :=
   tiedLogit w (hidden w im) (digitToken d)
 
 noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) : ℝ :=
   crossEntropy (logits w im) label
+
+/-- Native digit objective: mean source byte CE plus one closure CE and one digit CE. -/
+noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) : ℝ :=
+  let (g, bytes) := readImage w im
+  let close := Stream.tokenStep 1 w (tables w).control g (ImageEdit.promptPoint 1) 3
+  bytes.sum / 16384 + close.2 + loss w im d
 
 /-- Capri-Centi WIP, SD19 readout. All ten digit logits vanish at the zero
 checkpoint, giving the uniform cross-entropy for every image and label. -/

@@ -42,7 +42,7 @@ export interface Input { kind: ReplyKind }
 
 <define/TilePair|{ source, left, right, active }: { source?: boolean; left: number; right: number; active: boolean }|>
   <li data-active=String(active)>
-    <code>${source ? "SRC" : "IMAGE"}</code>
+    <code>IMAGE</code>
     <div class="reply-picture">
       <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "Red and white output tiles drawn in raster order")>
         <for|progress, index| of=[left, right]>
@@ -54,7 +54,7 @@ export interface Input { kind: ReplyKind }
       </div>
       <small>${source ? "Blue · White" : `${Math.floor(left * 192) + Math.floor(right * 192)} / 384 RGB bytes`}</small>
     </div>
-    <code data-pending=String(right < 1)>${source ? "/SRC" : "/IMAGE"}</code>
+    <code data-pending=String(right < 1)>/IMAGE</code>
   </li>
 </define>
 
@@ -128,7 +128,7 @@ export interface Input { kind: ReplyKind }
   </div>
   <div class="reply-status">
     <strong aria-live="polite">${scene.title}</strong>
-    <if=(scene.stage === "first" || scene.stage === "second")><span>256 tile summaries → NEXT → 10 digit scores</span></if>
+    <if=(scene.stage === "first" || scene.stage === "second")><span>Recorded isolated checkpoint · 256 summaries → NEXT → 10 digit scores</span></if>
     <else-if=(scene.stage === "operator")><span>Two strokes with independently sampled lengths, widths and slopes</span></else-if>
     <else-if=(mixed && (scene.stage === "reduce" || scene.progress("reduce") === 1))><span>${sum} = ${Math.floor(sum / modulus)} × ${modulus} + ${remainder}</span></else-if>
     <else-if=(scene.stage === "left" || scene.stage === "right")><span>${scene.stage === "left" ? "R 255 · G 0 · B 0" : "R 255 · G 255 · B 255"} per pixel</span></else-if>

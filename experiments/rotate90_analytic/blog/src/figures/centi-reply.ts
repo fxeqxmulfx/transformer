@@ -8,7 +8,7 @@ const stages = {
   sum: "Add the readings and write the sum",
   reduce: "Divide and keep the remainder",
   left: "Draw the red tile",
-  right: "Use the left tile to plan the white tile",
+  right: "Draw the white tile with the left tile in context",
   raster: "Draw the remainder as an image",
   caption: "Write the closing text",
   finish: "Close the reply",

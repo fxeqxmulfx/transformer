@@ -5,9 +5,7 @@
 
 namespace centi {
 using torch::indexing::Slice;
-static Tensor rms(Tensor x) {
-    return x * torch::rsqrt(x.square().mean(-1, true) + 1e-5);
-}
+Tensor rms(Tensor x) { return x * torch::rsqrt(x.square().mean(-1, true) + 1e-5); }
 static Tensor longs(const std::vector<int64_t> &v, torch::Device dev) {
     return torch::tensor(v, torch::TensorOptions().dtype(torch::kInt64)).to(dev);
 }
@@ -33,6 +31,13 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
                     for (int c = 0; c < channels; ++c)
                         idx.push_back(y < h && x < w ? (y * w + x) * channels + c : -1);
         }
+    for (int i = 0; i < count; ++i) {
+        std::vector<int64_t> slotsHere;
+        for (int j = 0; j < slots; ++j)
+            if (idx[i * slots + j] >= 0)
+                slotsHere.push_back(j);
+        realSlots.push_back(longs(slotsHere, dev));
+    }
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);
     local = longs(local_coords, dev).reshape({slots, 4});
@@ -632,6 +637,8 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
     return linear(hidden, rms(table.narrow(0, TextBase, 10)).t(), cfg.precision);
 }
 Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
+    if (cfg.prefixTiles)
+        return prefix_digits(batch, g, false).first;
     return digit_readout(digit_summaries(batch, g), g);
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
@@ -642,6 +649,12 @@ double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &
 }
 // Mean cross-entropy of the batch, left on the device; gradients accumulate in .grad().
 Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
+    if (cfg.prefixTiles) {
+        auto [logits, source] = prefix_digits(batch, g, true);
+        auto loss = torch::nn::functional::cross_entropy(logits, batch.labels) + source.mean();
+        loss.backward();
+        return loss.detach();
+    }
     const auto &distinct = batch.distinct;
     lastDistinct = distinct.size(0);
     const int64_t chunk = cfg.chunk;
@@ -675,18 +688,23 @@ Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
     }
     return loss.detach();
 }
-RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g) {
+RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss) {
     auto opt = g.indices.options();
     auto make = [&](std::initializer_list<int64_t> ids) {
         return longs(std::vector<int64_t>(ids), src.device());
     };
     auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Text}), text, make({EndText, Image})})
                                   : make({Src, EndSrc, typeTable.defined() ? Next : Image});
-    auto e = embedding(symbols);
     auto offsets = torch::arange(symbols.numel(), opt);
     auto points = torch::stack(
         {torch::full_like(offsets, -1), offsets, torch::zeros_like(offsets), torch::zeros_like(offsets)},
         1);
+    if (cfg.prefixTiles) {
+        auto [ctx, pos] = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss);
+        auto suffix = torch::cat({make({EndImage}), symbols.slice(0, 2)});
+        return {torch::cat({ctx.squeeze(0), embedding(suffix)}), torch::cat({pos, points.slice(0, 1)})};
+    }
+    auto e = embedding(symbols);
     return {torch::cat({e.narrow(0, 0, 1), encode(g.tiles(src), g), e.slice(0, 1)}),
             torch::cat({points.narrow(0, 0, 1), g.source_points, points.slice(0, 1)})};
 }
@@ -698,9 +716,24 @@ Tensor EditModel::cell_rows(Tensor latent, Tensor prior, const Geometry &g) {
     auto pos = torch::cat({g.local.narrow(0, 0, 1), g.local.narrow(0, 0, n + 1)}).unsqueeze(0);
     return stack(x, pos).slice(1, 1);
 }
-Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage) {
-    auto [base, points] = prompt(src, text, g);
+Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage,
+                               Tensor *auxiliaryLoss) {
+    auto [base, points] = prompt(src, text, g, auxiliaryLoss);
     auto tiles = g.tiles(dst);
+    if (cfg.prefixTiles) {
+        RegionContext ctx{base.unsqueeze(0), points};
+        std::vector<Tensor> rows;
+        for (int i = 0; i < g.count; ++i)
+            rows.push_back(read_tile(ctx, tiles[i].unsqueeze(0), g, i, g.target_points));
+        if (auxiliaryLoss)
+            *auxiliaryLoss = *auxiliaryLoss + close_image_loss(ctx);
+        if (afterImage) {
+            auto nextPoint = points.slice(0, -1) + longs({0, 1, 0, 0}, points.device());
+            *afterImage = {torch::cat({ctx.first.squeeze(0), row(EndImage).unsqueeze(0)}),
+                           torch::cat({ctx.second, nextPoint})};
+        }
+        return linear(torch::cat(rows), image_rows().t(), cfg.precision);
+    }
     Tensor earlier;
     if (afterImage) {
         earlier = encode(tiles, g);
@@ -734,11 +767,25 @@ Tensor sample_token(const Tensor &logits) {
     return p.div(torch::empty_like(p).exponential_()).argmax(-1, true);
 }
 Tensor EditModel::generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage,
-                           TokenSelector select) {
+                           TokenSelector select, Tensor *closingToken) {
     torch::NoGradGuard guard;
     auto [ctx, pos] = prompt(src, text, g);
     std::vector<Tensor> output;
     const auto lookup = image_rows().t();
+    if (cfg.prefixTiles) {
+        RegionContext prefix{ctx.unsqueeze(0), pos};
+        for (int i = 0; i < g.count; ++i)
+            output.push_back(sample_tile(prefix, g, i, g.target_points, select));
+        auto token = select(boundary_logits(prefix)).flatten() + Text;
+        if (closingToken)
+            *closingToken = token;
+        if (afterImage) {
+            auto nextPoint = pos.slice(0, -1) + longs({0, 1, 0, 0}, pos.device());
+            *afterImage = {torch::cat({prefix.first.squeeze(0), embedding(token)}),
+                           torch::cat({prefix.second, nextPoint})};
+        }
+        return g.join(torch::cat(output));
+    }
     for (int i = 0; i < g.count; ++i) {
         auto query = torch::cat({ctx, row(Next).unsqueeze(0)}).unsqueeze(0);
         auto pts = torch::cat({pos, g.target_points.narrow(0, i, 1)});
@@ -844,13 +891,13 @@ static Tensor head_points(int64_t first, int64_t n, torch::Device dev) {
 }
 // The gold tokens of a reply's regional positions [b, head + tail]: each delimiter's wire code,
 // and for the text's CONTENT decisions the last k columns of answers [b, 3] (a, b, q).
-static Tensor reply_tokens(const ReplyOrder &order, const Tensor &answers) {
-    const auto at = order.numbers();
+Tensor ReplyOrder::tokens(const Tensor &answers) const {
+    const auto at = numbers();
     auto values = answers.narrow(1, answers.size(1) - int64_t(at.size()), int64_t(at.size()));
     std::vector<Tensor> ids;
     int64_t next = 0;
-    for (size_t i = 0; i < order.head.size() + order.tail.size(); ++i) {
-        const auto t = i < order.head.size() ? order.head[i] : order.tail[i - order.head.size()];
+    for (size_t i = 0; i < head.size() + tail.size(); ++i) {
+        const auto t = i < head.size() ? head[i] : tail[i - head.size()];
         const int64_t wire = t == ReplyType::ImageBegin ? Image
                              : t == ReplyType::ImageEnd ? EndImage
                              : t == ReplyType::TextBegin ? Text
@@ -867,6 +914,8 @@ Tensor EditModel::encode_rows(Tensor distinct, const Geometry &g) {
     return torch::cat(parts);
 }
 ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g, bool cellLogits) {
+    if (cfg.prefixTiles)
+        return prefix_reply(batch_tiles(src, g), dst, answers, g);
     auto [distinct, inverse] =
         distinct_tiles(torch::cat({batch_tiles(src, g), batch_tiles(dst, g)}, 1).view({-1, g.slots}), cfg.distinct);
     return reply_logits(distinct, inverse, dst, answers, g, cellLogits);
@@ -875,6 +924,10 @@ ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst,
                                     const Geometry &g, bool cellLogits) {
     const ReplyOrder order(cfg.textFirst, cfg.operands);
     const int64_t b = dst.size(0), n = g.count, d = cfg.d, H = order.head.size(), T = order.tail.size();
+    if (cfg.prefixTiles) {
+        auto indices = inverse.reshape({b, 2 * n}).narrow(1, 0, n).reshape({-1});
+        return prefix_reply(distinct.index_select(0, indices).view({b, n, g.slots}), dst, answers, g);
+    }
     const int64_t base = n + 3 + H; // SRC, source tiles, /SRC, NEXT and the head tokens
     auto target = batch_tiles(dst, g);
     lastDistinct = distinct.size(0);
@@ -882,7 +935,7 @@ ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst,
     auto marks = embedding(replyIds).unsqueeze(0);
     auto mark = [&](int64_t i, int64_t k) { return marks.narrow(1, i, k).expand({b, k, d}); };
     // The regional rows read every gold reply token except the closing control.
-    auto tokens = embedding(reply_tokens(order, answers));
+    auto tokens = embedding(order.tokens(answers));
     auto rows = torch::cat({mark(0, 1), summaries.narrow(1, 0, n), mark(1, 2), tokens.narrow(1, 0, H),
                             summaries.narrow(1, n, n), mark(2, 1), tokens.narrow(1, H, T - 1)},
                            1);
@@ -927,6 +980,8 @@ Tensor EditModel::sample_replies(Tensor src, const Geometry &g,
     auto opt = g.indices.options();
     auto marks = embedding(replyIds).unsqueeze(0);
     auto mark = [&](int64_t i, int64_t k) { return marks.narrow(1, i, k).expand({b, k, d}); };
+    if (cfg.prefixTiles)
+        return sample_prefix_reply(src, g, select);
     auto source = encode_tiles(batch_tiles(src, g).view({-1, g.slots}), g).view({b, g.count, d});
     auto ctx = torch::cat({mark(0, 1), source, mark(1, 2)}, 1);
     auto pos = g.prompt_points.narrow(0, 0, g.count + 3);
@@ -1150,6 +1205,7 @@ void check_cell_losses() {
 }
 void check_digits() {
     Config c;
+    c.prefixTiles = false; // Legacy checkpoint replay.
     c.d = 16;
     c.heads = 2;
     c.inner = 32;
@@ -1202,6 +1258,7 @@ void check_digits() {
 void check_edit_model() {
     torch::NoGradGuard guard;
     Config c;
+    c.prefixTiles = false; // Legacy planner and DRAW parity.
     c.d = 16;
     c.heads = 2;
     c.inner = 32;

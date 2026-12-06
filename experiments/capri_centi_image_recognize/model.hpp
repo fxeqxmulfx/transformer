@@ -22,6 +22,7 @@ struct Config {
     Precision precision = Precision::Mixed;
     // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
     bool summaryNorm = true;
+    bool prefixTiles = true; // False selects the historical isolated SUMMARY encoder.
     // Division replies name the quotient before drawing it (ReplyOrder).
     bool textFirst = false;
     // The division text names both operands of the source before the quotient (ReplyOrder).
@@ -37,10 +38,12 @@ struct Config {
     bool distinct = true;        // encode each distinct tile of a digit batch once
     void validate() const;
 };
+Tensor rms(Tensor x);
 Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, local, source_points, target_points;
+    std::vector<Tensor> realSlots; // Ordered non-padding slot indices per tile, on device.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
     Geometry(int width, int height, int side, torch::Device device, int channels = 3);
     Tensor tiles(Tensor image) const;
@@ -65,6 +68,7 @@ struct ReplyOrder {
     ReplyOrder(bool textFirst, bool operands);
     // Indices of the text's CONTENT decisions in head, then tail; the quotient's is the last.
     std::vector<int64_t> numbers() const;
+    Tensor tokens(const Tensor &answers) const;
     ReplyType closing() const { return tail.back(); }
 };
 // Numbers in a division reply's text: the quotient, or the two operands and the quotient.
@@ -78,7 +82,7 @@ enum class Vocabulary { Shared, TypedDivision };
 struct ReplyLogits {
     // headTypes [b, head, 5] and tailTypes [b, tail, 5] score the regional controls of ReplyOrder,
     // numbers [b, k, 97] its k text numbers (ReplyOrder::numbers).
-    Tensor pixels, numbers, cellTypes, headTypes, tailTypes, cells;
+    Tensor pixels, numbers, cellTypes, headTypes, tailTypes, cells, sourceLoss;
 };
 // Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]
 // and the control cross-entropy against `target` over the control rows [5, d], both 0 where
@@ -100,10 +104,23 @@ struct EditModel : torch::nn::Module {
     Tensor encode(Tensor tiles, const Geometry &g);
     // An undefined text tensor omits the instruction segment. Request afterImage to continue
     // the same prefix with a caption after the last teacher-forced or generated tile.
-    RegionContext prompt(Tensor src, Tensor text, const Geometry &g);
-    Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr);
+    RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr);
+    // Persistent normalized input rows [B,N,d] and shared positions [N,4]. Every tile forks this prefix.
+    RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr);
+    Tensor boundary_logits(const RegionContext &ctx);
+    Tensor append_tokens(RegionContext &ctx, Tensor ids, Tensor positions, bool predict = false);
+    Tensor close_image_loss(const RegionContext &ctx);
+    Tensor read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile, Tensor gridPoints,
+                     bool predictors = true);
+    Tensor sample_tile(RegionContext &ctx, const Geometry &g, int tile, Tensor gridPoints,
+                       const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr);
+    Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
+    std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);
+    ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
+    Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
+                        Tensor *auxiliaryLoss = nullptr);
     Tensor generate(Tensor src, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
-                    TokenSelector select = most_likely_token);
+                    TokenSelector select = most_likely_token, Tensor *closingToken = nullptr);
     DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
     Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);
@@ -114,7 +131,8 @@ struct EditModel : torch::nn::Module {
                              bool cellLogits = true);
     Tensor encode_rows(Tensor distinct, const Geometry &g);
     // Tagged stream in tile order, between opening and closing regional positions. Pad follows TEXT_END.
-    // At every step select sees the five control scores of every row, then the RGB and the numeric
+    // The prefix stream calls select with only the active vocabulary. In isolated mode select sees
+    // the five control scores of every row, then the RGB and the numeric
     // scores of every row; a row keeps the payload its segment asks for and discards the other.
     Tensor sample_replies(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select,
                           int64_t rowsPerCall);
@@ -141,6 +159,7 @@ void check_cell_losses();
 void check_gather();
 void check_sample_token();
 void check_edit_model();
+void check_prefix_tiles();
 void check_digits();
 void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat);
 } // namespace centi

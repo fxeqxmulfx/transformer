@@ -16,7 +16,7 @@ site=$root/site
 gpu() {
     local line power limit util mem total temp
     line=$(nvidia-smi --query-gpu=power.draw,power.limit,utilization.gpu,memory.used,memory.total,temperature.gpu \
-        --format=csv,noheader,nounits 2>/dev/null | head -n 1) || true
+        --format=csv,noheader,nounits 2>/dev/null | head -n 1) || line=
     if [[ -z $line ]]; then
         printf '"gpu":null,"processes":[],"history":[],'
         return
@@ -29,7 +29,7 @@ gpu() {
     printf '"processes":['
     local first=1 pid used checkpoint
     while IFS=', ' read -r pid used; do
-        [[ -n $pid ]] || continue
+        [[ $pid =~ ^[0-9]+$ && $used =~ ^[0-9]+$ ]] || continue
         # A trainer names its run by --checkpoint RUN/model.pt.
         checkpoint=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | awk 'take { print; exit } $0 == "--checkpoint" { take = 1 }') || true
         ((first)) || printf ','
@@ -67,6 +67,7 @@ data() {
                 function num(v) { return v == "" ? "null" : v + 0 }
                 /^operation=/ {
                     epochs = field("epochs"); batch = field("batch"); equations = field("train_equations")
+                    encoder = field("tile_encoder"); if (encoder == "") encoder = "isolated";
                     reply = field("reply"); if (reply == "") reply = "image_first"
                 }
                 /^AdamW / { lr = field("peak_lr"); wd = field("wd"); micro = field("micro") }
@@ -79,6 +80,7 @@ data() {
                     if (key in seenStep) next
                     seenStep[key] = 1
                     s = sprintf("{\"step\":%d,\"epoch\":%.4f,\"answer_loss\":%.5f,\"examples_per_s\":%s", key, e, field("text_loss") / size, num(field("examples_per_s")))
+                    if (encoder == "prefix" && field("source_loss") != "") s = s sprintf(",\"source_loss\":%.5f", field("source_loss") / size)
                     if (field("operand_loss") != "") s = s sprintf(",\"operand_loss\":%.5f", field("operand_loss") / size)
                     steps[++nsteps] = s "}"
                     last_epoch = e; rate = field("examples_per_s")
@@ -95,7 +97,7 @@ data() {
                 }
                 /^split=hsf_4 / { final = sprintf("{\"examples\":%d,\"correct\":%d}", field("examples"), field("text_correct")) }
                 END {
-                    printf "{\"name\":\"%s\",\"reply\":\"%s\",\"lr\":%s,\"wd\":%s,\"micro\":%s,\"epochs\":%s,\"batch\":%s,", name, reply, num(lr), num(wd), num(micro), num(epochs), num(batch)
+                    printf "{\"name\":\"%s\",\"encoder\":\"%s\",\"reply\":\"%s\",\"lr\":%s,\"wd\":%s,\"micro\":%s,\"epochs\":%s,\"batch\":%s,", name, encoder, reply, num(lr), num(wd), num(micro), num(epochs), num(batch)
                     printf "\"equations\":%s,\"epoch\":%s,\"examples_per_s\":%s,\"running\":%s,\"updated\":\"%s\",", num(equations), num(last_epoch), num(rate), running, updated
                     printf "\"final\":%s,\"monitors\":[", (final == "" ? "null" : final)
                     for (i = 1; i <= nmonitors; i++) printf "%s%s", (i > 1 ? "," : ""), monitors[i]

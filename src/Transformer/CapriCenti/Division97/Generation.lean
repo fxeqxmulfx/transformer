@@ -5,7 +5,7 @@ public import Transformer.CapriCenti.Division97.Protocol
 /-!
 # Generation with a learned control before every division-reply value
 
-The decoder in `capri_centi_image_recognize/model.cpp` carries the open segment
+The historical isolated decoder in `capri_centi_image_recognize/model.cpp` carries the open segment
 through tile boundaries. The physical positions of an edge tile skip padding.
 A sampled TEXT_END closes the stream even when the drawing is incomplete.
 -/

@@ -41,9 +41,10 @@ struct ArithmeticTask {
     Tensor batch_losses(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers) {
         return reply_losses(model.reply_logits(distinct, inverse, dst, answers, g, false), dst, answers);
     }
-    // Per-example sums over real output tokens [b, 4]: controls, RGB bytes, the quotient and the
-    // operands (0 without them). answers [b, 3] holds a, b and q. Each CE takes logits before softmax.
-    // At image weight 0 the drawing (RGB bytes and raster controls) is not computed and counts 0.
+    // Per-example components [b, 5]: controls, RGB bytes, the quotient and the
+    // operands (0 without them), and the supervised source (0 for legacy runs). answers [b, 3] holds a, b and q.
+    // Each CE takes logits before softmax. At image weight 0 the drawing (RGB bytes and raster controls) is not
+    // computed and counts 0.
     Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
         namespace F = torch::nn::functional;
         const int64_t b = dst.size(0);
@@ -61,7 +62,11 @@ struct ArithmeticTask {
         if (out.pixels.defined()) {
             image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
             auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
-            cells = F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts).view({b, -1}).sum(1);
+            cells = !out.cellTypes.defined()
+                        ? torch::zeros_like(text)
+                        : F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts)
+                              .view({b, -1})
+                              .sum(1);
         } else if (out.cells.defined()) {
             // Both cell cross-entropies of every decoder row, without materializing the logits.
             auto both = cell_losses(out.cells, model.image_rows(), model.type_rows(), bytes.flatten(),
@@ -87,8 +92,11 @@ struct ArithmeticTask {
                 .view({b, k})
                 .sum(1);
         };
-        auto types = regional(out.headTypes, headControls) + cells + regional(out.tailTypes, tailControls);
-        return torch::stack({types, image, text, operands}, 1);
+        auto types = regional(out.headTypes, headControls) + cells;
+        if (out.tailTypes.size(1))
+            types = types + regional(out.tailTypes, tailControls);
+        auto source = out.sourceLoss.defined() ? out.sourceLoss : torch::zeros_like(text);
+        return torch::stack({types, image, text, operands, source}, 1);
     }
 };
 // Held exclusively while a CUDA graph is captured: no other thread may allocate pinned
@@ -295,7 +303,7 @@ class MicroStep {
     MicroStep(ArithmeticTask &t, int64_t micro, bool graphs) : task(t), size(micro), useGraph(graphs) {
         for (auto &p : task.model.parameters())
             gradients.push_back(torch::zeros_like(p));
-        lossSums = torch::zeros({4}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+        lossSums = torch::zeros({5}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     }
     void reset() {
         for (auto &g : gradients)
@@ -357,7 +365,7 @@ class MicroStep {
         weights = torch::empty(h.weights.sizes(), dev.dtype(torch::kFloat32));
         inverse = torch::empty(h.inverse.sizes(), dev.dtype(torch::kLong));
         distinct = torch::zeros({capacity, h.distinct.size(1)}, dev.dtype(torch::kLong));
-        sums = torch::zeros({4}, dev.dtype(torch::kFloat64));
+        sums = torch::zeros({5}, dev.dtype(torch::kFloat64));
         load(h);
         if (!useGraph)
             return;
@@ -486,7 +494,7 @@ static Tensor reply_image(const DecodedReply &r, const Geometry &g) {
 struct HeldOutScore {
     // read: replies that named both operands right (with --operands).
     int64_t examples = 0, text = 0, exact = 0, joint = 0, read = 0;
-    double imageLoss = 0, textLoss = 0, typeLoss = 0, operandLoss = 0;
+    double imageLoss = 0, textLoss = 0, typeLoss = 0, operandLoss = 0, sourceLoss = 0;
 };
 // The operand loss and the replies that read both operands, logged only with --operands.
 static std::string operand_field(const Options &o, double loss) {
@@ -506,6 +514,7 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
         s.imageLoss += losses[1].item<double>();
         s.textLoss += losses[2].item<double>();
         s.operandLoss += losses[3].item<double>();
+        s.sourceLoss += losses[4].item<double>();
         auto stream = task.model.sample_replies(r.src, task.g, sample_token, rowsPerCall).cpu();
         for (size_t i = 0; i < r.equations.size(); ++i) {
             auto [a, b, expected] = r.equations[i];
@@ -534,6 +543,7 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
 // Exercise padding, single-token numbers, type routing and causal teacher forcing.
 static void check_arithmetic_learning(bool textFirst, bool operands) {
     Config cfg;
+    cfg.prefixTiles = false;
     cfg.d = 16;
     cfg.heads = 2;
     cfg.depth = 3;
@@ -699,9 +709,71 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     auto doubled =
         task.batch_losses(src.repeat({2, 1, 1, 1}), dst.repeat({2, 1, 1, 1}), answer.repeat({2, 1})).sum(0);
     auto expected = torch::tensor({2 * (n + H + T) * std::log(5.), 2 * n * std::log(256.), 2 * std::log(97.),
-                                   2 * (k - 1) * std::log(97.)},
+                                   2 * (k - 1) * std::log(97.), 0.},
                                   doubled.options());
     require(torch::allclose(doubled, expected), "Wrong summed loss for two padded, uniform replies");
+}
+
+static void check_prefix_division(bool textFirst, bool operands) {
+    Config c;
+    c.d = 16;
+    c.heads = 2;
+    c.depth = 3;
+    c.inner = 32;
+    c.passes = 1;
+    c.tile = 2;
+    c.precision = Precision::Fp32;
+    c.textFirst = textFirst;
+    c.operands = operands;
+    Geometry g(3, 1, c.tile, torch::kCUDA);
+    EditModel model(c, 0, Vocabulary::TypedDivision);
+    ArithmeticTask task{model, g};
+    auto opt = g.indices.options();
+    auto src = torch::arange(9, opt).reshape({1, 1, 3, 3});
+    auto dst = 8 - src, answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
+    auto gold = model.reply_logits(src, dst, answers, g);
+    auto bytes = batch_tiles(dst, g).masked_select(g.valid);
+    auto scores = gold.pixels.reshape({-1, 256}).index({g.valid.flatten()});
+    auto controls = torch::cat({gold.headTypes, gold.tailTypes}, 1).squeeze(0);
+    auto kinds = torch::cat({task.headControls, task.tailControls}).cpu();
+    int64_t control = 0, byte = 0, number = 0;
+    auto replay = [&](const Tensor &logits) {
+        Tensor expected, id;
+        switch (logits.size(1)) {
+        case 5:
+            expected = controls[control];
+            id = kinds[control++].to(logits.device());
+            break;
+        case 256:
+            expected = scores[byte];
+            id = bytes[byte++];
+            break;
+        default:
+            expected = gold.numbers[0][number];
+            id = answers[0][3 - gold.numbers.size(1) + number++];
+            break;
+        }
+        require(torch::allclose(logits[0], expected, 1e-4, 1e-4),
+                "Stream training/generation distribution mismatch");
+        return id.reshape({1, 1});
+    };
+    auto sampled = model.sample_replies(src, g, replay, 4096);
+    auto decoded = decode_reply(sampled[0].cpu(), textFirst);
+    require(decoded.closed && decoded.ordered && decoded.numbers.back() == 55 &&
+                reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == bytes.numel(),
+            "Typed prefix replay failed");
+    task.reply_losses(gold, dst, answers).sum().backward();
+    for (auto p : model.parameters())
+        require(p.grad().defined() && p.grad().isfinite().all().item<bool>(), "Invalid stream gradient");
+    torch::NoGradGuard guard;
+    for (auto p : model.parameters())
+        p.zero_();
+    auto losses = task.batch_losses(src, dst, answers);
+    auto expected = torch::tensor({kinds.numel() * std::log(5.), bytes.numel() * std::log(256.), std::log(97.),
+                                   (operands ? 2 : 0) * std::log(97.), std::log(256.) + std::log(5.)},
+                                  losses.options())
+                        .view_as(losses);
+    require(torch::allclose(losses, expected), "Typed stream uniform byte, number or boundary count");
 }
 
 static int predict_arithmetic(const Options &o, Tensor layout, const std::vector<int64_t> &vocabulary) {
@@ -763,6 +835,13 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, int repeat)
         cudaEventDestroy(start);
         cudaEventDestroy(stop);
     };
+    if (model.cfg.prefixTiles) {
+        time("prefix-full", [&] {
+            model.zero_grad();
+            task.batch_losses(r.src, r.dst, r.answers).sum().backward();
+        });
+        return;
+    }
     auto tiles = torch::cat({batch_tiles(r.src, g), batch_tiles(r.dst, g)}, 1).view({-1, g.slots});
     time("encoders", [&] {
         model.zero_grad();
@@ -828,8 +907,9 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     std::cout << "operation=field_division modulus=" << Modulus << " train_equations=" << corpus.size
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
               << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
-              << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first") << (o.cfg.operands ? "_operands" : "")
-              << std::endl;
+              << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
+              << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
+              << (o.cfg.operands ? "_operands" : "") << std::endl;
     if (plan)
         return 0;
     std::optional<CheckpointLock> writer;
@@ -868,7 +948,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
         // Every training kernel runs on one side stream, which CUDA graphs require.
         c10::cuda::CUDAStreamGuard onStream(at::cuda::getStreamFromPool());
         const int microSize = std::min(o.micro, o.batch);
-        MicroStep micro(task, microSize, o.graphs);
+        MicroStep micro(task, microSize, o.graphs.value_or(!model.cfg.prefixTiles));
         DivisionPrefetch batches(o, adam.k, o.loaders, microSize, g);
         auto started = std::chrono::steady_clock::now();
         int64_t done = 0;
@@ -889,15 +969,19 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                 save(o.checkpoint, model, adam, config, vocabulary);
                 auto sums = micro.lossSums.cpu();
                 const double control = sums[0].item<double>(), image = sums[1].item<double>(),
-                             text = sums[2].item<double>(), operand = sums[3].item<double>();
-                require(std::isfinite(image) && std::isfinite(text) && std::isfinite(control) && std::isfinite(operand),
+                             text = sums[2].item<double>(), operand = sums[3].item<double>(),
+                             source = sums[4].item<double>();
+                require(std::isfinite(image) && std::isfinite(text) && std::isfinite(control) &&
+                            std::isfinite(operand) && std::isfinite(source),
                         "Nonfinite arithmetic loss");
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
                 std::cout << "step=" << adam.k << " epoch=" << double(adam.k) / perEpoch << " seen=" << first + n
                           << " lr=" << adam.profile.rate(updates, adam.k) << " control_loss=" << control
                           << " image_loss=" << image << " text_loss=" << text << operand_field(o, operand)
-                          << " joint_loss=" << control + image + text + operand << " examples_per_s=" << done / seconds
+                          << " source_loss=" << source
+                          << " joint_loss=" << control + image + text + operand + source
+                          << " examples_per_s=" << done / seconds
                           << " distinct_capacity_captures=" << micro.captures << std::endl;
             }
             if (evaluate) {
@@ -907,12 +991,14 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                 std::cout << "heldout step=" << adam.k << " epoch=" << adam.k / perEpoch
                           << " examples=" << s.examples << " control_loss=" << s.typeLoss
                           << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss << operand_fields(o, s)
-                          << " text_correct=" << s.text << " accuracy=" << double(s.text) / s.examples
-                          << " exact_images=" << s.exact << std::endl;
+                          << " source_loss=" << s.sourceLoss << " text_correct=" << s.text
+                          << " accuracy=" << double(s.text) / s.examples << " exact_images=" << s.exact
+                          << std::endl;
                 std::cout << "trainsample step=" << adam.k << " epoch=" << adam.k / perEpoch
                           << " examples=" << t.examples << " text_loss=" << t.textLoss << operand_fields(o, t)
-                          << " text_correct=" << t.text
-                          << " accuracy=" << double(t.text) / t.examples << " exact_images=" << t.exact << std::endl;
+                          << " source_loss=" << t.sourceLoss << " text_correct=" << t.text
+                          << " accuracy=" << double(t.text) / t.examples << " exact_images=" << t.exact
+                          << std::endl;
             }
         }
         return 0;
@@ -924,7 +1010,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     std::cout << "split=" << (o.trainSplit ? "train" : "hsf_4") << " examples=" << s.examples
               << " text_correct=" << s.text << " exact_images=" << s.exact << " joint_exact=" << s.joint
               << " control_loss=" << s.typeLoss << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
-              << operand_fields(o, s) << std::endl;
+              << operand_fields(o, s) << " source_loss=" << s.sourceLoss << std::endl;
     return 0;
 }
 } // namespace

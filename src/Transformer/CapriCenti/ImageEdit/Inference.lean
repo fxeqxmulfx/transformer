@@ -4,7 +4,7 @@ public import Transformer.CapriCenti.ImageEdit.Format
 public import Transformer.CapriCenti.Inference
 
 /-!
-# Source and instruction conditioned RGB generation
+# Historical isolated source and instruction conditioned RGB generation
 
 The regional prefix is completed before the first target query. Each sampled
 tile supplies both output pixels and the feedback used for the next tile.

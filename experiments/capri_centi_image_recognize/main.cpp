@@ -101,7 +101,7 @@ struct Options {
     std::optional<double> peakRate, weightDecay;
     int micro = 32;                // examples per arithmetic forward and backward call
     int loaders = 8;               // threads rendering arithmetic batches
-    bool graphs = true;            // replay each arithmetic micro-batch as a CUDA graph
+    std::optional<bool> graphs;    // replay each arithmetic micro-batch as a CUDA graph
     int64_t rowsPerCall = 1 << 20; // regional rows per sampling call
     int panelSide = 32;
     int64_t splitSeed = 11, renderSeed = 17, sampleSeed = 17;
@@ -144,8 +144,8 @@ static Options parse(int argc, char **argv) {
             o.cfg.operands = true;
             continue;
         }
-        if (key == "--no-graph") {
-            o.graphs = false;
+        if (key == "--graph" || key == "--no-graph") {
+            o.graphs = key == "--graph";
             continue;
         }
         if (key == "--store-blocks") {
@@ -232,6 +232,7 @@ static Options parse(int argc, char **argv) {
         else if (key == "--summary-norm") {
             require(s == "rms" || s == "raw", "--summary-norm takes rms or raw");
             o.cfg.summaryNorm = s == "rms";
+            o.cfg.prefixTiles = false;
         } else if (key == "--chunk")
             o.cfg.chunk = number(s, 1u << 30);
         else if (key == "--eval-batch")
@@ -264,10 +265,11 @@ static Tensor picture(const std::vector<uint8_t> &v, const Geometry &g) {
 }
 static Tensor loss(EditModel &m, const Geometry &g, const Sample &ex, Tensor text) {
     auto y = picture(ex.target, g);
-    auto scores = m.pixel_logits(picture(ex.source, g), y, text, g).reshape({-1, 256});
-    return torch::nn::functional::cross_entropy(
-        scores, g.tiles(y).flatten(),
-        torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
+    Tensor auxiliary;
+    auto scores = m.pixel_logits(picture(ex.source, g), y, text, g, nullptr, &auxiliary).reshape({-1, 256});
+    auto output = torch::nn::functional::cross_entropy(
+        scores, g.tiles(y).flatten(), torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad));
+    return auxiliary.defined() ? output + auxiliary.mean() : output;
 }
 struct AdamWProfile {
     int version, warmupPercent, cooldownPercent;
@@ -373,7 +375,17 @@ static void check_optimizer() {
             "Unexpected AdamW moment, bias correction or grouped decay");
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
-    return {task, c.d, c.heads, c.depth, c.inner, c.passes, c.tile, int64_t(c.precision), width, height};
+    // The first field versions the stream semantics even when every weight shape matches.
+    return {c.prefixTiles ? task + 100 : task,
+            c.d,
+            c.heads,
+            c.depth,
+            c.inner,
+            c.passes,
+            c.tile,
+            int64_t(c.precision),
+            width,
+            height};
 }
 static Tensor identity(const Options &o, int width, int height, int task) {
     auto fields = model_shape(o.cfg, width, height, task);
@@ -533,6 +545,7 @@ static HostBatch host_batch(const std::vector<DigitExample> &examples, const Dig
 // Host-built batches against encoding every tile of the same images on the device.
 static void check_host_batch() {
     Config c;
+    c.prefixTiles = false;
     c.d = 16;
     c.heads = 2;
     c.inner = 32;
@@ -582,7 +595,14 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
         if (first + batch < count)
             next = std::async(std::launch::async, load, first + batch);
         auto data = batchOnHost.upload();
-        auto logits = model.digit_logits(data, g);
+        Tensor logits;
+        if (model.cfg.prefixTiles) {
+            auto [scores, source] = model.prefix_digits(data, g, true);
+            total += source.sum().to(torch::kFloat64);
+            logits = scores;
+        } else {
+            logits = model.digit_logits(data, g);
+        }
         total += torch::nn::functional::cross_entropy(
                      logits, data.labels,
                      torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kSum))
@@ -644,9 +664,9 @@ static int run_digits(const std::string &mode, const Options &o) {
     }
     std::string_view split = training ? "train" : validating ? "validation" : "hsf_4";
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count << " tile=" << o.cfg.tile
-              << " split=" << split << " available=" << examples.size()
-              << " parameters=" << model.parameter_count() << " precision=" << precision_name(o.cfg.precision)
-              << " summary_norm=" << (o.cfg.summaryNorm ? "rms" : "raw")
+              << " split=" << split << " available=" << examples.size() << " parameters=" << model.parameter_count()
+              << " precision=" << precision_name(o.cfg.precision) << " tile_encoder="
+              << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "summary-rms" : "summary-raw"))
               << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (training) {
         const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
@@ -702,10 +722,10 @@ static int run_digits(const std::string &mode, const Options &o) {
                     std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
                               << " ";
                 const double elapsed = seconds_since(start);
-                std::cout << "step=" << adam.k << " loss=" << mean
-                          << " lr=" << adam.profile.rate(horizon, adam.k) << " seconds=" << elapsed
-                          << " images_per_second=" << seen / elapsed
-                          << " distinct_tiles=" << model.lastDistinct << "/" << count * g.count << std::endl;
+                std::cout << "step=" << adam.k << " loss=" << mean << " lr=" << adam.profile.rate(horizon, adam.k)
+                          << " seconds=" << elapsed << " images_per_second=" << seen / elapsed
+                          << (o.cfg.prefixTiles ? " unique_input_tiles=" : " distinct_tiles=") << model.lastDistinct
+                          << "/" << count * g.count << std::endl;
             }
             if (o.epochs && within + 1 == perEpoch && ((epoch + 1) % o.evalEvery == 0 || adam.k == horizon)) {
                     evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
@@ -753,8 +773,10 @@ int main(int argc, char **argv) try {
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
         for (bool textFirst : {false, true})
-            for (bool operands : {false, true})
+            for (bool operands : {false, true}) {
                 check_arithmetic_learning(textFirst, operands);
+                check_prefix_division(textFirst, operands);
+            }
         std::cout << "Passed typed division controls, summed losses, gradients, image weights and sampled-prefix "
                      "replay in both reply orders, with and without operands\n";
 #endif
@@ -768,6 +790,8 @@ int main(int argc, char **argv) try {
         check_gather();
         check_sample_token();
         check_edit_model();
+        check_prefix_tiles();
+        std::cout << "Passed contextual tile logits, losses, normalized feedback and typed reply replay\n";
         check_digits();
         check_host_batch();
         require(scalars("한글日本語").size() == 5, "Unicode scalar count mismatch");
@@ -821,6 +845,18 @@ int main(int argc, char **argv) try {
         }
     } else {
         torch::NoGradGuard guard;
+        int generatedClosures = 0;
+        auto draw = [&](Tensor src, Tensor text) {
+            Tensor closing;
+            auto pixels = model.generate(src, text, g, nullptr, most_likely_token, &closing);
+            if (closing.defined()) {
+                auto id = closing.item<int64_t>();
+                generatedClosures += id == EndImage;
+                if (mode == "generate")
+                    std::cout << "closing_token=" << id << " image_closed=" << (id == EndImage) << '\n';
+            }
+            return pixels;
+        };
         if (o.instruction) {
             auto text = alphabet.encode(*o.instruction);
             require(text.has_value(), "Instruction contains a character outside the training alphabet");
@@ -828,7 +864,7 @@ int main(int argc, char **argv) try {
             require(input.good(), "Cannot open source PNG: " + o.source.string());
             std::string bytes(std::istreambuf_iterator<char>{input}, {});
             auto pixels = resized_png(bytes, g.w, g.h);
-            write_png(o.output, model.generate(picture(pixels, g), *text, g));
+            write_png(o.output, draw(picture(pixels, g), *text));
             return 0;
         }
         auto test = read_data(o.data / "test.cen");
@@ -844,11 +880,11 @@ int main(int argc, char **argv) try {
                 continue;
             }
             if (mode == "generate") {
-                write_png(o.output, model.generate(picture(sample.source, g), *text, g));
+                write_png(o.output, draw(picture(sample.source, g), *text));
                 return 0;
             }
             if (mode == "eval-generated") {
-                auto output = model.generate(picture(sample.source, g), *text, g).cpu().contiguous();
+                auto output = draw(picture(sample.source, g), *text).cpu().contiguous();
                 const auto *bytes = output.data_ptr<uint8_t>();
                 exact += std::equal(sample.target.begin(), sample.target.end(), bytes);
                 for (size_t i = 0; i < sample.target.size(); i += 3) {
@@ -872,6 +908,8 @@ int main(int argc, char **argv) try {
         }
         require(used > 0, "No encodable evaluation examples");
         std::cout << "examples=" << used << " unseen=" << unknown;
+        if (mode == "eval-generated" && o.cfg.prefixTiles)
+            std::cout << " closed_images=" << generatedClosures;
         if (mode == "eval-generated")
             std::cout << " exact_images=" << exact << " predicted_ink=" << predictedInk
                       << " target_ink=" << targetInk

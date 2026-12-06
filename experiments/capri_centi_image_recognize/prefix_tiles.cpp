@@ -1,0 +1,280 @@
+#include "model.hpp"
+#include <cmath>
+
+namespace centi {
+Tensor EditModel::append_tokens(RegionContext &ctx, Tensor ids, Tensor positions, bool predict) {
+    const int64_t predecessor = ctx.first.size(1) - 1;
+    ctx.first = torch::cat({ctx.first, embedding(ids)}, 1);
+    ctx.second = torch::cat({ctx.second, positions});
+    if (!predict)
+        return {};
+    return stack(ctx.first, ctx.second.unsqueeze(0)).narrow(1, predecessor, ids.size(1));
+}
+
+Tensor EditModel::boundary_logits(const RegionContext &ctx) {
+    auto hidden = stack_last(ctx.first, ctx.second.unsqueeze(0));
+    auto rows =
+        typeTable.defined() ? type_rows() : embedding(torch::arange(Text, EndAnswer + 1, ctx.second.options()));
+    return linear(hidden, rows.t(), cfg.precision);
+}
+
+Tensor EditModel::close_image_loss(const RegionContext &ctx) {
+    int index = typeTable.defined() ? int(ReplyType::ImageEnd) : EndImage - Text;
+    return -boundary_logits(ctx).log_softmax(-1).select(1, index);
+}
+
+// ctx holds the persistent global inputs. Local slots exist only for this call.
+// The row immediately before each real byte predicts that byte. The last real
+// byte's own hidden row becomes the one persistent entry for the completed tile.
+Tensor EditModel::read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, int tile, Tensor gridPoints,
+                            bool predictors) {
+    auto slots = g.realSlots[tile];
+    auto values = ids.index_select(1, slots);
+    auto local = embedding(values);
+    auto rows = torch::cat({ctx.first, local}, 1);
+    auto points = torch::cat({ctx.second, g.local.index_select(0, slots)});
+    auto hidden =
+        predictors ? stack(rows, points.unsqueeze(0)) : stack_last(rows, points.unsqueeze(0)).unsqueeze(1);
+    auto start = ctx.first.size(1) - 1;
+    ctx.first = torch::cat({ctx.first, rms(hidden.slice(1, -1))}, 1);
+    ctx.second = torch::cat({ctx.second, gridPoints.narrow(0, tile, 1)});
+    if (!predictors)
+        return {};
+    auto scoresFrom = hidden.narrow(1, start, slots.numel());
+    if (slots.numel() == g.slots)
+        return scoresFrom;
+    return torch::zeros({ids.size(0), g.slots, cfg.d}, hidden.options()).index_copy(1, slots, scoresFrom);
+}
+
+Tensor EditModel::sample_tile(RegionContext &ctx, const Geometry &g, int tile, Tensor gridPoints,
+                              const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss) {
+    auto rows = ctx.first, points = ctx.second;
+    auto slots = g.realSlots[tile];
+    auto local = g.local.index_select(0, slots);
+    const auto byteRows = image_rows().t();
+    std::vector<Tensor> bytes, losses;
+    for (int64_t i = 0; i < slots.numel(); ++i) {
+        auto h = stack_last(rows, points.unsqueeze(0));
+        auto logits = linear(h, byteRows, cfg.precision);
+        auto id = emit(logits);
+        if (byteLoss)
+            losses.push_back(-logits.log_softmax(-1).gather(1, id));
+        bytes.push_back(id);
+        rows = torch::cat({rows, embedding(id)}, 1);
+        points = torch::cat({points, local.narrow(0, i, 1)});
+    }
+    auto prediction = stack_last(rows, points.unsqueeze(0)).unsqueeze(1);
+    ctx.first = torch::cat({ctx.first, rms(prediction)}, 1);
+    ctx.second = torch::cat({ctx.second, gridPoints.narrow(0, tile, 1)});
+    if (byteLoss)
+        *byteLoss = torch::cat(losses, 1);
+    return torch::full({rows.size(0), g.slots}, Pad, slots.options()).index_copy(1, slots, torch::cat(bytes, 1));
+}
+
+RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss) {
+    const auto b = tiles.size(0);
+    RegionContext ctx{
+        embedding(torch::full({1}, Image, g.indices.options())).reshape({1, 1, cfg.d}).expand({b, 1, cfg.d}),
+        g.prompt_points.narrow(0, 0, 1)};
+    auto lookup = sourceLoss ? image_rows().t() : Tensor();
+    auto total = sourceLoss ? torch::zeros({b}, table.options()) : Tensor();
+    namespace F = torch::nn::functional;
+    for (int i = 0; i < g.count; ++i) {
+        auto ids = tiles.select(1, i);
+        auto predictors = read_tile(ctx, ids, g, i, g.source_points, sourceLoss != nullptr);
+        if (sourceLoss) {
+            auto logits = linear(predictors, lookup, cfg.precision);
+            auto ce = F::cross_entropy(logits.transpose(1, 2), ids,
+                                       F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone));
+            total = total + ce.sum(1);
+        }
+    }
+    if (sourceLoss)
+        *sourceLoss = total / (int64_t(g.h) * g.w * g.channels) + close_image_loss(ctx);
+    return ctx;
+}
+
+std::pair<Tensor, Tensor> EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise) {
+    auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
+    lastDistinct = batch.distinct.size(0);
+    Tensor source;
+    auto [rows, pos] = source_context(tiles, g, supervise ? &source : nullptr);
+    auto markers = torch::tensor({EndImage, Text}, g.indices.options());
+    RegionContext ctx{rows, pos};
+    append_tokens(ctx, markers.expand({tiles.size(0), 2}), g.prompt_points.narrow(0, g.count + 1, 2));
+    auto hidden = stack_last(ctx.first, ctx.second.unsqueeze(0));
+    auto digits = torch::arange(TextBase, TextBase + 10, g.indices.options());
+    return {linear(hidden, embedding(digits).t(), cfg.precision), source};
+}
+// Global controls and numbers share a one-dimensional position counter. Completed
+// tiles use their own grid coordinates and do not advance that counter.
+static Tensor stream_points(int first, int count, const Geometry &g) {
+    auto i = torch::arange(first, first + count, g.indices.options());
+    return torch::stack({torch::full_like(i, -1), i, torch::zeros_like(i), torch::zeros_like(i)}, 1);
+}
+
+ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, const Geometry &g) {
+    const int64_t b = tiles.size(0);
+    Tensor sourceLoss;
+    auto ctx = source_context(tiles, g, &sourceLoss);
+    append_tokens(ctx, torch::full({b, 1}, EndImage, g.indices.options()), stream_points(1, 1, g));
+    ReplyOrder order(cfg.textFirst, cfg.operands);
+    auto tokens = order.tokens(answers);
+    auto read = [&](Tensor ids, int offset) {
+        return append_tokens(ctx, ids, stream_points(offset, ids.size(1), g), true);
+    };
+    const int64_t head = order.head.size();
+    auto first = read(tokens.narrow(1, 0, head), 2);
+    auto regional = first;
+    Tensor pixels;
+    if (cfg.imageWeight > 0) {
+        auto target = batch_tiles(dst, g);
+        std::vector<Tensor> byteRows;
+        for (int i = 0; i < g.count; ++i)
+            byteRows.push_back(read_tile(ctx, target.select(1, i), g, i, g.target_points));
+        pixels = linear(torch::stack(byteRows, 1), image_rows().t(), cfg.precision);
+        regional = torch::cat({first, read(tokens.slice(1, head), 2 + head)}, 1);
+    }
+    auto types = linear(regional, type_rows().t(), cfg.precision);
+    auto at = order.numbers();
+    auto numbers = linear(regional.narrow(1, at.front(), at.size()), number_rows().t(), cfg.precision);
+    return {pixels, numbers, Tensor(), types.narrow(1, 0, head), types.slice(1, head), Tensor(), sourceLoss};
+}
+
+// Dispatch on the emitted opening delimiter. The division task asks for two
+// completed segments; either order goes through the same image and text paths.
+Tensor EditModel::sample_prefix_reply(Tensor src, const Geometry &g,
+                                      const std::function<Tensor(const Tensor &)> &select) {
+    auto opt = g.indices.options();
+    const ReplyOrder order(cfg.textFirst, cfg.operands);
+    const int64_t limit = g.h * g.w * g.channels + order.head.size() + order.tail.size();
+    auto result = torch::full({src.size(0), limit}, Pad, opt);
+    auto source = source_context(batch_tiles(src, g), g);
+    for (int64_t b = 0; b < src.size(0); ++b) {
+        RegionContext ctx{source.first.narrow(0, b, 1), source.second};
+        int offset = 1, closed = 0;
+        int64_t used = 0;
+        bool textOpen = false, imageOpen = false;
+        auto append = [&](Tensor id) { append_tokens(ctx, id, stream_points(offset++, 1, g)); };
+        append(torch::full({1, 1}, EndImage, opt));
+        while (used < limit && closed < 2) {
+            auto h = stack_last(ctx.first, ctx.second.unsqueeze(0));
+            auto kind = ReplyType(select(linear(h, type_rows().t(), cfg.precision)).item<int64_t>());
+            int64_t wire = kind == ReplyType::ImageBegin  ? Image
+                           : kind == ReplyType::ImageEnd  ? EndImage
+                           : kind == ReplyType::TextBegin ? Text
+                           : kind == ReplyType::TextEnd   ? EndText
+                                                          : BareContent;
+            if (kind == ReplyType::Content && textOpen)
+                wire = TextBase + select(linear(h, number_rows().t(), cfg.precision)).item<int64_t>();
+            result[b][used++].fill_(wire);
+            if (wire == BareContent || (imageOpen && wire != EndImage) ||
+                (textOpen && wire < TextBase && wire != EndText) ||
+                (!imageOpen && !textOpen && wire != Image && wire != Text))
+                break;
+            append(torch::full({1, 1}, wire, opt));
+            if (wire == EndImage || wire == EndText) {
+                ++closed;
+                imageOpen = textOpen = false;
+            } else if (wire == Text) {
+                textOpen = true;
+            } else if (wire == Image) {
+                imageOpen = true;
+                if (cfg.imageWeight == 0 || limit - used < g.h * g.w * g.channels)
+                    break;
+                for (int i = 0; i < g.count; ++i) {
+                    auto tile =
+                        sample_tile(ctx, g, i, g.target_points, select).index_select(1, g.realSlots[i]).flatten();
+                    result[b].narrow(0, used, tile.numel()).copy_(tile);
+                    used += tile.numel();
+                }
+            }
+        }
+    }
+    return result;
+}
+
+// Compare a padded, two-tile image inside a text prefix with sequential replay.
+// Changing an earlier byte must affect the next tile and a future byte must not
+// affect the logits that predict it. Check the physical last row independently.
+void check_prefix_tiles() {
+    torch::NoGradGuard guard;
+    Config c;
+    c.d = 16;
+    c.heads = 2;
+    c.depth = 3;
+    c.inner = 32;
+    c.passes = 1;
+    c.tile = 2;
+    c.precision = Precision::Fp32;
+    EditModel model(c, 10);
+    Geometry g(3, 1, c.tile, torch::kCUDA);
+    auto opt = g.indices.options();
+    auto markers = torch::tensor({Text, TextBase, EndText, Image}, opt);
+    auto prefix = model.embedding(markers).unsqueeze(0);
+    auto pos = g.prompt_points.narrow(0, 0, markers.numel());
+    RegionContext teacher{prefix, pos}, sampled = teacher;
+    auto tiles = g.tiles(torch::arange(9, opt).reshape({1, 3, 3}));
+    for (int image = 0; image < 2; ++image) {
+        for (int i = 0; i < g.count; ++i) {
+            auto ids = tiles[i].unsqueeze(0);
+            auto values = ids.index_select(1, g.realSlots[i]);
+            auto raw =
+                model.stack(torch::cat({teacher.first, model.embedding(values)}, 1),
+                            torch::cat({teacher.second, g.local.index_select(0, g.realSlots[i])}).unsqueeze(0));
+            auto hidden = model.read_tile(teacher, ids, g, i, g.target_points).index_select(1, g.realSlots[i]);
+            auto scores = linear(hidden, model.image_rows().t(), c.precision);
+            auto loss = -scores.log_softmax(-1).gather(2, values.unsqueeze(-1)).squeeze(-1);
+            int64_t j = 0;
+            auto replay = [&](const Tensor &actual) {
+                TORCH_CHECK(torch::allclose(actual, scores.select(1, j), 1e-4, 1e-4), "Prefix byte logits");
+                return values.narrow(1, j++, 1);
+            };
+            Tensor replayLoss;
+            auto emitted = model.sample_tile(sampled, g, i, g.target_points, replay, &replayLoss);
+            TORCH_CHECK(emitted.equal(ids) && torch::allclose(replayLoss, loss, 1e-4, 1e-4), "Prefix byte losses");
+            auto last = raw.select(1, raw.size(1) - 1);
+            auto normalized = last / (last.square().mean(-1, true) + 1e-5).sqrt();
+            TORCH_CHECK(torch::allclose(teacher.first.select(1, teacher.first.size(1) - 1), normalized) &&
+                            torch::allclose(sampled.first, teacher.first, 1e-4, 1e-4) &&
+                            sampled.second.equal(teacher.second),
+                        "Tile must persist one normalized final real row");
+        }
+        auto suffix =
+            model.embedding(torch::tensor({EndImage, Text, TextBase + 1, EndText, Image}, opt)).unsqueeze(0);
+        auto points = g.prompt_points.narrow(0, 0, 5);
+        for (auto ctx : {&teacher, &sampled}) {
+            ctx->first = torch::cat({ctx->first, suffix}, 1);
+            ctx->second = torch::cat({ctx->second, points});
+        }
+    }
+    RegionContext a{prefix, pos}, b{prefix * -1, pos};
+    model.read_tile(a, tiles[0].unsqueeze(0), g, 0, g.source_points);
+    model.read_tile(b, tiles[0].unsqueeze(0), g, 0, g.source_points);
+    TORCH_CHECK(!torch::allclose(a.first.slice(1, -1), b.first.slice(1, -1)), "Tile ignored its global prefix");
+    // A final closing loss can reach byte 0 only through the first tile's
+    // persistent row. Compare the full gradient through both tile traversals.
+    torch::AutoGradMode enable(true);
+    auto objective = [&](bool sequential) {
+        RegionContext ctx{model.embedding(markers).unsqueeze(0), pos};
+        for (int i = 0; i < g.count; ++i) {
+            auto ids = tiles[i].unsqueeze(0);
+            if (sequential) {
+                auto values = ids.index_select(1, g.realSlots[i]);
+                int j = 0;
+                model.sample_tile(ctx, g, i, g.target_points,
+                                  [&](const Tensor &) { return values.narrow(1, j++, 1); });
+            } else {
+                model.read_tile(ctx, ids, g, i, g.target_points);
+            }
+        }
+        return model.close_image_loss(ctx).sum();
+    };
+    auto params = model.parameters();
+    auto direct = torch::autograd::grad({objective(false)}, params);
+    auto replayed = torch::autograd::grad({objective(true)}, params);
+    TORCH_CHECK(direct[0][0].norm().item<double>() > 0, "First byte lost the closing gradient");
+    for (size_t i = 0; i < params.size(); ++i)
+        TORCH_CHECK(torch::allclose(direct[i], replayed[i], 3e-4, 2e-5), "Prefix replay gradient mismatch");
+}
+} // namespace centi

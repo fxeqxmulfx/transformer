@@ -3,7 +3,7 @@ module
 public import Transformer.CapriCenti.ImageEdit.Vocabulary
 
 /-!
-# Text-guided editing of RGB8 images
+# Geometry and historical isolated prefix for editing RGB8 images
 
 Capri-Centi uses a four-axis grid (frame, y, x, channel). The source has
 frame zero and the edited image has frame one. The regional stream contains

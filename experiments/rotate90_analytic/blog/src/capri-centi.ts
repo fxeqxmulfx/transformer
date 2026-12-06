@@ -1,4 +1,5 @@
 import type { Article } from "./articles.ts";
+import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
 import pseudocode from "./capri-centi-pseudocode.txt?raw";
 import vocabulary from "../../../../src/Transformer/CapriCenti/ImageEdit/Vocabulary.lean?url&no-inline";
 import block from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
@@ -12,6 +13,8 @@ import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?
 import imageTraining from "../../../../src/Transformer/CapriCenti/ImageEdit/Training.lean?url&no-inline";
 import replyLoss from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Loss.lean?url&no-inline";
 import replyGeneration from "../../../../src/Transformer/CapriCenti/ImageEdit/Reply/Generation.lean?url&no-inline";
+import rgbStream from "../../../../src/Transformer/CapriCenti/ImageEdit/Stream.lean?url&no-inline";
+import divisionStream from "../../../../src/Transformer/CapriCenti/Division97/Stream.lean?url&no-inline";
 import divisionProtocol from "../../../../src/Transformer/CapriCenti/Division97/Protocol.lean?url&no-inline";
 import divisionGeneration from "../../../../src/Transformer/CapriCenti/Division97/Generation.lean?url&no-inline";
 import divisionTraining from "../../../../src/Transformer/CapriCenti/Division97/Training.lean?url&no-inline";
@@ -20,16 +23,16 @@ import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inlin
 export const capriCenti: Article = {
   id: "capri-centi",
   title: "Capri-Centi WIP · Reading a handwritten digit",
-  lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
+  lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T14:08:00Z",
+  updatedAt: "2026-12-06T20:45:00Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
+        "Each tile now sees the full preceding text, controls and completed tiles. Its final byte contributes one normalized hidden row to the shared sequence. In the earlier isolated-tile experiment, four shared Transformer blocks learned to read a digit first as pixels within tiles and then as 256 tiles within an image. The best model had 148,952 parameters and reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition. The 99% target on HSF 4 remains open. A five-seed follow-up found no reliable accuracy advantage from removing the normalization between the two calls.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -40,15 +43,15 @@ export const capriCenti: Article = {
     {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
-        "Follow one tile. Its 65th row, SUMMARY, can attend to all 64 pixels before it. Keep that row and put it back at the tile’s position on the page. A second call to the very same Transformer now sees the whole page in 260 rows. Its last row, NEXT, gets to answer.",
-        "The diagram follows the width-64 run. The listing gives its forward pass, training loop and evaluation. It also shows how the image editor writes RGB values and how the division trainer scores a drawing followed by one number.",
+        "Take a two-byte tile after a question. The last question or image-marker row predicts the first byte. With that byte in view, the model predicts the second. The row at the second byte has now seen both. Normalize it and keep it beside the question. What does the next tile see? The whole question and that new row.",
+        "A 128 × 128 digit contributes 256 such rows. IMAGE, the tiles, END_IMAGE and TEXT make 259 global positions before the digit. In a drawing, sampling replaces the known bytes one by one; the image-closing control is scored after the last tile. The listing also preserves the exact earlier model used for the measured HSF 4 trace.",
       ],
       centiFigure: "architecture",
       pseudocode,
-      sources: [{ label: "Causal Transformer block", href: block }, { label: "Tiling and shared stack calls", href: calls }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+      sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream and tile replay in Lean", href: stream }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
-      title: "Follow a handwritten seven through the model",
+      title: "Follow a handwritten seven through the historical classifier",
       paragraphs: [
         "Would the bend in this pen stroke tell you the digit on its own? Follow one tile from a NIST test image, then watch what changes when the same four blocks see the full page. The values come from the width-64 model after 30 epochs.",
       ],
@@ -58,17 +61,17 @@ export const capriCenti: Article = {
       ],
     },
     {
-      title: "What if the answer were a picture?",
+      title: "How does the right tile know what was drawn on the left?",
       paragraphs: [
         "Imagine a 16 × 8 picture made of two square tiles, blue on the left and white on the right. Ask for the blue tile to become red. The colors below illustrate the requested edit. They are a hypothetical example of the RGB decoder, separate from the recorded digit prediction above.",
       ],
       centiFigure: "image-reply",
       closingParagraphs: [
-        "Read the input in order. SRC and /SRC enclose two source summaries. TEXT and /TEXT enclose the instruction, one row per character. If the caller requires an image, it supplies IMAGE to start the reply. If the format is open, the model scores TEXT and IMAGE at this point. Follow the case where it chooses IMAGE.",
-        "At the left tile’s position, NEXT gathers the source and instruction into one planning vector. The local decoder adds DRAW to that vector and reads START to predict the first red-channel value. Suppose it chooses 255. With that byte in view it chooses the green value 0, then the blue value 0. Those three choices make one red pixel. Each choice has 256 possible byte values.",
-        "An 8 × 8 tile takes 192 such choices. Once the left tile is complete, its pixels go into the output and its encoded summary returns to the regional sequence. The right tile’s NEXT can now read what the model actually drew on the left. After both tiles, the caller knows all 384 bytes are present and appends /IMAGE. A fixed-image reply is complete. In the mixed protocol the model can now finish with END_ANSWER or open another segment.",
+        "Read the input in order. IMAGE opens the two-tile source. Its closing marker follows the second tile, then TEXT opens the instruction. After the instruction another IMAGE opens the drawing. Both images use the same stack and the same delimiters.",
+        "Where does the first red channel come from? The last global position predicts it before any local byte exists. Suppose it emits 255. That byte gives the next position its input. Emitting 0 and 0 completes one red pixel. Every new byte can attend directly to the source, instruction and earlier bytes of this tile.",
+        "The left tile contains 192 bytes. Its final hidden row, normalized after byte 192 has entered, persists as one global row. The right tile reads that row before predicting its own first byte. At byte 384 the right tile also collapses to one row; now the model scores the closing delimiter.",
       ],
-      sources: [{ label: "Source image and instruction layout", href: format }, { label: "Image generation and segment boundaries", href: replyGeneration }],
+      sources: [{ label: "RGB geometry and objective", href: rgbStream }, { label: "Teacher forcing and sampled tile replay", href: stream }],
     },
     {
       title: "What would the sum of two handwritten digits look like modulo ten?",
@@ -88,11 +91,10 @@ export const capriCenti: Article = {
       title: "What should a picture of 7 divided by 2 produce modulo 97?",
       paragraphs: [
         "Look for a number whose double leaves 7 after removing a multiple of 97. Doubling 52 gives 104, exactly 97 + 7. The target drawing shows 52. The text answer is also 52, one token in a vocabulary of 97 numbers.",
-        "Imagine the model has drawn the blue channel of the last pixel. At every step it scores the same five controls. The target now calls for IMAGE_END, then TEXT_BEGIN. The model learns where to close the drawing from these examples. If it closes early, the drawing can be short even when the number is right.",
-        "What does CONTENT tell us inside TEXT? It says to emit one number. From the same hidden vector h, the model scores CONTENT against the other four controls, and scores 52 against the other 96 numbers. The score for 52 is h · RMSNorm(E_text[52]). Mask 675 normalizes each candidate’s own embedding row. If the model emits 52, that same normalized row enters the next step, where the target is TEXT_END. Inside IMAGE, CONTENT works the same way with a table of 256 byte values.",
-        "For a 96 × 32 drawing, count the targets. The four delimiters and 9,217 occurrences of CONTENT (one per RGB byte and one for 52) give 9,221 control losses. Add 9,216 RGB losses and one numeric text loss. Training sums all these cross-entropies across the batch. Edge padding contributes zero.",
+        "The same image operator reads the handwritten expression and draws the result. An image opening selects the byte alphabet for the declared raster. Its last physical byte gets a byte loss, then its normalized state goes into the global prefix. The next global decision scores IMAGE_END. There is one byte loss per real byte and one closing decision per image.",
+        "For a number in a text segment the global predecessor scores CONTENT and scores the value among 97 normalized number rows. For a 96 × 32 reply drawing there are 9,216 byte losses. An image and a one-number text answer have five reply control losses in total. The historical runs below used a control decision at every raster position as well.",
       ],
-      sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Control and value rows in Lean", href: divisionProtocol }, { label: "Sampling the reply in Lean", href: divisionGeneration }, { label: "Summed training objective in Lean", href: divisionTraining }],
+      sources: [{ label: "Division experiment and checks", href: dataset }, { label: "Control and value rows in Lean", href: divisionProtocol }, { label: "Sampling the reply in Lean", href: divisionGeneration }, { label: "Historical summed objective", href: divisionTraining }, { label: "Current typed division stream", href: divisionStream }],
     },
     {
       title: "The task · Which digit did the writer mean?",
@@ -166,12 +168,12 @@ export const capriCenti: Article = {
         ],
       },
       closingParagraphs: [
-        "At epoch 10 the raw run leads. Five epochs later the normalized run leads. Even the earlier 15-epoch raw run with the same settings finished at 97.93%, beside 97.80% in the recheck. The order of floating-point sums in attention changed between runs, so rounding can affect a comparison at this scale. The default keeps RMSNorm on the local SUMMARY row. Both settings score digits from the raw regional NEXT row.",
+        "At epoch 10 the raw run leads. Five epochs later the normalized run leads. Even the earlier 15-epoch raw run with the same settings finished at 97.93%, beside 97.80% in the recheck. The order of floating-point sums in attention changed between runs, so rounding can affect a comparison at this scale. The isolated checkpoint profile retained RMSNorm on the local SUMMARY row. Both settings score digits from the raw regional NEXT row.",
       ],
       sources: [{ label: "Paired normalization runs and reproduction commands", href: dataset }],
     },
     {
-      title: "How does the same design draw an RGB image?",
+      title: "How did the original RGB pilot encode tiles?",
       paragraphs: [
         "Imagine editing a 16-by-8 image. Two 8-by-8 tiles cover it. When Capri-Centi finishes the left tile, it returns those pixels to the user and encodes the same pixels into one row for planning the right tile. During training, the known left tile plays the same role.",
         "A pixel with RGB values (17, 80, 241) occupies three local positions. An 8-by-8 RGB tile occupies 192. A whole tile produces one regional row of 512 numbers. A text character also occupies one regional row, obtained by looking up its single ID. The string 한글 takes two rows and 日本語 takes three. The unrestricted alphabet covers Unicode scalars. A training run can pack its alphabet while preserving exactly that correspondence.",
@@ -236,13 +238,13 @@ export const capriCenti: Article = {
         "Suppose the first middle pass has finished. What does block 1 see on the next pass? It sees the saved prelude plus a scaled copy of the previous middle output. Block 2 gets its current input plus that same message, row for row. Saving the prelude and the message separately is enough to reconstruct the loop.",
       ],
       closingParagraphs: [
-        "The encoder, planner and decoder use this stack. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
-        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The tile encoder normalizes its summary. At the next tile’s coordinate the planner passes its raw NEXT row to the local image decoder. The RGB classifier scores the decoder’s raw final row. In the original pilot with a normalized planner output, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
+        "The shared stream uses this stack on the global prefix and on the prefix extended with tile bytes. A gradient from the 32nd pass can reach earlier passes through both the replay message and the saved prelude. Gradients for each shared matrix sum across those uses.",
+        "How large can the replay message get? Follow only the direct additions. Each of 14 middle layers adds γ times the same raw row. Together they contribute 14γ ≈ 2.475 copies of the previous row per pass. Across 31 replays that path has coefficient (14γ)³¹ ≈ 1.59 × 10¹². The learned writes also contribute. The current stream normalizes the final byte’s hidden row before appending it to the global context. The original RGB pilot used an explicit planner and a local decoder. With a normalized planner output, one optimizer update still left a loss of 1.17 × 10¹⁵ on the first eligible held-out pair. Longer-run image quality remains an open question.",
       ],
       sources: [{ label: "Prelude, middle folding and replay schedule", href: stack }],
     },
     {
-      title: "How does the right tile see the left one?",
+      title: "How did feedback work in the original planner?",
       paragraphs: [
         "In the 16-by-8 example the regional stream starts with a source marker, two source summaries, a source-end marker, the delimited instruction and a target-start marker. Each summary reads all 192 local slots and then one summary token. Its local coordinates restart at the tile origin. The tile itself has a coordinate in the regional grid. Text and delimiters use the line (−1, offset, 0, 0).",
         "Centi inherits the encoder’s summary normalization from Capri’s ND tile representation. For the left tile it adds the normalized SUMMARY state to Erow(PAST_PATCH). To draw the right tile it adds the raw regional NEXT state to Erow(DRAW_LATENT).",
@@ -254,7 +256,7 @@ export const capriCenti: Article = {
       sources: [{ label: "Local positions, block summaries and next-cell logits", href: calls }, { label: "Image-only objective and gradient", href: imageTraining }],
     },
     {
-      title: "Who decides whether the answer is text?",
+      title: "How did the original mixed-reply grammar choose text?",
       paragraphs: [
         "If every target is an edited image, the caller can append the image-start marker. For a mixed answer the conditioning stops after the instruction-end marker. The final hidden row h at the next symbol position scores two normalized table rows, one for text and one for an image. The same decision receives a target during training.",
         "Which side of the dot product gets normalized? Part 1 chose mask 675 with bit 64 off and normalized tied embedding rows. The score for candidate i is h · Erow(i). Doubling h therefore doubles every score before softmax. This rule applies to format choices, text, segment boundaries and RGB values.",

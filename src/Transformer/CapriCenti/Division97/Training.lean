@@ -6,7 +6,7 @@ public import Transformer.Landscape.Neural.Loss
 /-!
 # Summed type and payload cross-entropy for division modulo 97
 
-In `capri_centi_image_recognize/arithmetic.hpp` the native trainer sums one
+In the historical isolated profile the native trainer sums one
 five-way control loss for each emitted token and one value loss for each IMAGE
 byte or TEXT number. The four delimiters carry only type loss. Padding
 contributes nothing, and micro-batches accumulate the full batch sum.

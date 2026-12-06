@@ -1,20 +1,21 @@
 module
 
 public import Transformer.CapriCenti.DigitRecognition
+public import Transformer.CapriCenti.Division97.Stream
 public import Transformer.CapriCenti.Division97.Training
 public import Transformer.CapriCenti.ImageEdit.Reply.Generation
 public import Transformer.CapriCenti.ImageEdit.Reply.Training
+public import Transformer.CapriCenti.ImageEdit.Stream
 public import Transformer.CapriCenti.Inference
+public import Transformer.CapriCenti.Stream
 public import Transformer.CapriCenti.Training
 
 /-!
 # Capri-Centi
 
-Dense ND token readout, shared blockwise generation with re-encoded feedback,
-and the teacher-forced ND cross-entropy with its AdamW update. ImageEdit
-specializes this loop to character-conditioned RGB translation. Its reply
-protocol learns the format and boundaries of mixed text and image answers.
-DigitRecognition instantiates the ten-way tied readout for grayscale SD19.
-Division97 learns the type of every reply token. It draws the quotient from
-an image-only expression and emits the numeric answer as a single token.
+Stream formalizes the current typed causal sequence used for contextual tiles.
+DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
+predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,
+regional planner, mixed-reply grammar and their proofs remain available for
+the historical ND, ImageEdit and Division97 checkpoints.
 -/
