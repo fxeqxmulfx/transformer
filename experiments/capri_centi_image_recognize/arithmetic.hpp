@@ -793,7 +793,7 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     ar.read("alphabet", chars);
     require(config.dim() == 1 && config.size(0) >= layout.numel(), "Invalid checkpoint configuration");
     config = config.cpu();
-    check_byte_protocol(config);
+    check_stream_protocol(config);
     require(config.narrow(0, 0, layout.numel()).equal(layout) &&
                 chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint image-caption protocol, geometry or alphabet mismatch");

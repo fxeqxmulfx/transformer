@@ -48,6 +48,7 @@ abbrev Address (h w channels : ℕ) := Fin h × Fin w × Fin channels
 abbrev Site (h w channels : ℕ) := AxialPoint 2 × Address h w channels
 
 structure Sites (h w channels : ℕ) where
+  grid : AxialPoint 2
   known : List (Site h w channels)
   first : Site h w channels
   rest : List (Site h w channels)
@@ -73,7 +74,7 @@ def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels)
       let (known, fresh) := cells.partition Prod.fst
       match fresh.map Prod.snd with
       | [] => none
-      | first :: rest => some ⟨known.map Prod.snd, first, rest⟩
+      | first :: rest => some ⟨#v[(ty : ℤ), (tx : ℤ)], known.map Prod.snd, first, rest⟩
 
 /-- The last 2-by-2 window of a 3-by-3 grayscale raster sees three fixed neighbours.
 Its only new pixel is the bottom right one. -/
@@ -84,7 +85,13 @@ variable {h w c : ℕ} {s : Shape}
 
 def teacherTile (pixels : Address h w c → Fin 256) (sites : Sites h w c) : Stream.Tile :=
   let read (p : Site h w c) : Stream.Cell := (p.1, pixels p.2)
-  ⟨read sites.first, sites.rest.map read, sites.known.map read⟩
+  ⟨sites.grid, read sites.first, sites.rest.map read, sites.known.map read⟩
+
+/-- One typed stream, global tile grid. On a 5×8 raster, these windows start at
+pixel columns 0, 2 and 4, but their summaries occupy grid columns 0, 1 and 2. -/
+example (pixels : Address 5 8 1 → Fin 256) :
+    ((plan 5 8 1 4 4 {rows := some 2, cols := some 3}).map (teacherTile pixels)).map Stream.Tile.grid =
+      [#v[0, 0], #v[0, 1], #v[0, 2], #v[1, 0], #v[1, 1], #v[1, 2]] := rfl
 
 /-- Scatter only newly emitted bytes into the persistent image. -/
 def writeFresh (canvas : Address h w c → Fin 256) :
@@ -123,7 +130,7 @@ noncomputable def drawTile (loops : ℕ+) (weights : Weights s) (bytes : Fin 256
   let (emitted, lastCtx, _) := Planes.draw
     (Stream.tileStep loops weights bytes (g.past.length + 1)) choose start (fresh.map Prod.fst)
   let filled := writeFresh canvas fresh emitted
-  (Stream.pushGlobal g (Landscape.Neural.rmsNorm rowEps (Stream.hidden loops weights lastCtx)), filled)
+  (Stream.commitTile loops weights g t.grid lastCtx, filled)
 
 /-- Interpret the configured schedule in the same order for each new image. -/
 noncomputable def drawImage (th tw : ℕ) (cfg : Settings) (loops : ℕ+) (weights : Weights s)

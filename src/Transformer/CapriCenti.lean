@@ -17,8 +17,9 @@ public import Transformer.CapriCenti.Training
 
 Ring composes the first block, a positive number of turns through the shared middle blocks,
 and the last block. Each visit reads the preceding residual matrix. Stream formalizes
-the typed causal sequence with a 1D ordinal for every global row, 2D pixel offsets
-anchored at the next global index and a shared RMSNorm epsilon of 10⁻⁵.
+a typed causal sequence. Tile summaries use 2D window-grid positions and global
+text and controls use their ordinal on both axes. Local pixel offsets are anchored
+at the prefix length. All RMSNorm operations use epsilon 10⁻⁵.
 Planes proves byte reconstruction and teacher-forced replay for a complete coarse pass
 followed by a fine pass. Raster supplies both fixed border planes. KVCache models incremental writes at every visit
 and the return to the global cursor when a tile closes.

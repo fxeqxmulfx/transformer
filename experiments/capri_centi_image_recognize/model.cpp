@@ -75,6 +75,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     local = longs(local_coords, dev).reshape({slots, 4});
     tileXY = local.narrow(1, 1, 2); // All channels of a pixel have the same tile-local position.
     source_points = longs(sp, dev).reshape({count, 4});
+    gridYX = source_points.narrow(1, 1, 2); // The spatial axes are shared by source and generated images.
     target_points = longs(tp, dev).reshape({count, 4});
     auto marks = longs({-1, 0, 0, 0, -1, 1, 0, 0, -1, 2, 0, 0, -1, 3, 0, 0}, dev).view({4, 4});
     prompt_points = torch::cat({marks.narrow(0, 0, 1), source_points, marks.slice(0, 1)});

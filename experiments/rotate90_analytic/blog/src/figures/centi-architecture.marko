@@ -6,7 +6,7 @@
       <ol class="milli-flow" role="list">
         <li class="milli-node"><strong>Start from the global prefix</strong><small>Every earlier text token, delimiter and completed tile has one row.</small></li>
         <li class="milli-node"><strong>Read the first window</strong><small>Choose every channel’s high four bits, then its low four bits in the same raster order.</small></li>
-        <li class="milli-node milli-state"><strong>Read the final low digit</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives the one row kept at the next 1D global index.</small></li>
+        <li class="milli-node milli-state"><strong>Read the final low digit</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives one global row with the tile’s grid coordinates.</small></li>
         <li class="milli-node"><strong>Begin the next tile</strong><small>Fork the global KV cursor. Read fixed borders from the canvas, then extend the local cache through both passes.</small></li>
         <li class="milli-node"><strong>Close the image</strong><small>After the final tile the global row predicts END_IMAGE. TEXT opens the one-digit response.</small></li>
       </ol>
@@ -19,7 +19,7 @@
           <h4>Causal self-attention</h4>
           <ol class="milli-flow" role="list">
             <li class="milli-node"><strong>Project Q, K, V</strong><small>4 heads × 16 channels</small></li>
-            <li class="milli-node"><strong>Normalize Q and K jointly</strong><small>Global row i uses i on all bands. Pixel (y, x) uses (N + y, N + x) after N global rows.</small></li>
+            <li class="milli-node"><strong>Normalize Q and K jointly</strong><small>A tile summary uses its grid row and column. Text row i uses (i,i). A local pixel uses (N+y,N+x) after N global rows.</small></li>
             <li class="milli-node"><strong>Score visible keys</strong><small>Dot products → score RMSNorm → head gain × ln(row + e) → softmax</small></li>
             <li class="milli-node"><strong>Mix values, join heads</strong><small>Output projection → RMSNorm → scale by γ</small></li>
           </ol>

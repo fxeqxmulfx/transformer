@@ -387,10 +387,10 @@ static void check_optimizer() {
 }
 static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
-    // Families 1700 and 2100 use tile-wide high and low nibble passes.
+    // Families 2500 and 2900 position tile summaries on their 2D image grid.
     // Adding 200 identifies multi-turn rings independently of the stream family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    std::vector<int64_t> fields{task + (customGrid ? 2100 : c.prefixTiles ? 1700 : 0) + (c.middleLoops > 1 ? 200 : 0),
+    std::vector<int64_t> fields{task + (customGrid ? 2900 : c.prefixTiles ? 2500 : 0) + (c.middleLoops > 1 ? 200 : 0),
             c.d,
             c.heads,
             c.depth,
@@ -440,10 +440,12 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
         throw;
     }
 }
-static void check_byte_protocol(Tensor config) {
+static void check_stream_protocol(Tensor config) {
     const auto family = config[0].item<int64_t>() / 100;
     require(!(family >= 5 && family <= 15 && family % 2 == 1),
             "Single-pass byte checkpoint: use revision b7633e028 or train a two-phase checkpoint");
+    require(!(family >= 17 && family <= 23 && family % 2 == 1),
+            "Diagonal tile-summary checkpoint: use revision b0838e760 or train a 2D-grid checkpoint");
 }
 static void load_model(InputArchive &archive, EditModel &model) {
     InputArchive weights;
@@ -464,7 +466,7 @@ static void load(const fs::path &path, EditModel &model, Adam &adam, Tensor iden
     require(tag / 100 != 1 && tag / 100 != 3, "This checkpoint uses four-axis contextual tiles (revision aa377fce5)");
     require(cfg[5].item<int64_t>() == 1 || tag >= 200,
             "This checkpoint uses the historical additive replay");
-    check_byte_protocol(cfg);
+    check_stream_protocol(cfg);
     require(cfg.equal(identity) && alphabet.cpu().equal(torch::tensor(vocabulary, torch::kLong)),
             "Checkpoint geometry, architecture, optimizer settings or training alphabet mismatch");
     Tensor version;
@@ -811,7 +813,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, two-phase causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, 2D tile-summary positions, two-phase causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

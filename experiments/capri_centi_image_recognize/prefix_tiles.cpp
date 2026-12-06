@@ -3,7 +3,7 @@
 #include <limits>
 
 namespace centi {
-// All rotary bands of a global row use its ordinal. Mixed calls store it as (i, i).
+// Global text and control rows use their causal ordinal on both rotary axes.
 static Tensor global_points(int64_t first, int64_t count, torch::TensorOptions options) {
     return torch::arange(first, first + count, options).unsqueeze(1).expand({count, 2});
 }
@@ -40,9 +40,9 @@ static Tensor tile_points(const RegionContext &global, const Geometry &g, Tensor
     return g.tileXY.index_select(0, slots) + global.first.size(1);
 }
 
-static void finish_tile(EditModel &model, RegionContext &ctx, Tensor last, KVCache *global) {
+static void finish_tile(EditModel &model, RegionContext &ctx, Tensor last, const Geometry &g, int tile, KVCache *global) {
     auto summary = rms(last.unsqueeze(1));
-    auto point = global_points(ctx.second.size(0), 1, ctx.second.options());
+    auto point = g.gridYX.narrow(0, tile, 1);
     if (global)
         model.cached_rows(*global, summary, point);
     ctx.first = torch::cat({ctx.first, summary}, 1);
@@ -91,7 +91,7 @@ Tensor EditModel::read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, i
         hidden = predictors ? stack(rows, pos) : stack_last(rows, pos).unsqueeze(1);
         start += ctx.first.size(1) - 1;
     }
-    finish_tile(*this, ctx, hidden.select(1, hidden.size(1) - 1), cache);
+    finish_tile(*this, ctx, hidden.select(1, hidden.size(1) - 1), g, tile, cache);
     if (!predictors)
         return {};
     auto predecessors = hidden.narrow(1, start, 2 * fresh.numel())
@@ -136,7 +136,7 @@ Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry 
         if (byteLoss)
             losses[phase] = torch::cat(costs, 1);
     }
-    finish_tile(*this, ctx, last(), cache);
+    finish_tile(*this, ctx, last(), g, tile, cache);
     if (byteLoss)
         *byteLoss = losses[0] + losses[1];
     auto emitted = planes[0].bitwise_left_shift(4).bitwise_or(planes[1]);
@@ -290,6 +290,8 @@ void check_prefix_tiles() {
     auto tiles = g.tiles(pixels);
     TORCH_CHECK(g.count == 4 && g.knownSlots[3].numel() == 9 && g.targets.sum().item<int>() == 27,
                 "The last tile reuses three RGB pixels and owns one");
+    auto expectedPrefix = pos;
+    auto grid = torch::tensor({0,0, 0,1, 1,0, 1,1}, opt).view({4, 2});
     auto canvas = torch::full({1, 27}, -1, opt);
     for (int image = 0; image < 2; ++image) {
         for (int i = 0; i < g.count; ++i) {
@@ -322,20 +324,29 @@ void check_prefix_tiles() {
             TORCH_CHECK(j == 2 * fresh.numel() && emitted.equal(values) && torch::allclose(replayLoss, loss, 1e-4, 1e-4), "Prefix byte losses");
             auto last = raw.select(1, raw.size(1) - 1);
             auto normalized = last / (last.square().mean(-1, true) + 1e-5).sqrt();
+            expectedPrefix = torch::cat({expectedPrefix, grid.narrow(0, i, 1)});
             TORCH_CHECK(torch::allclose(teacher.first.select(1, teacher.first.size(1) - 1), normalized) &&
                             torch::allclose(sampled.first, teacher.first, 1e-4, 1e-4) &&
-                            sampled.second.equal(teacher.second) && teacher.second.equal(global_points(0, n + 1, opt)),
-                        "Tile must persist one normalized final real row");
+                            sampled.second.equal(expectedPrefix) && teacher.second.equal(expectedPrefix),
+                        "The final normalized row must use the tile's image-grid coordinates");
         }
         TORCH_CHECK(canvas.equal(pixels.reshape({1, -1})), "Replay must fill every pixel once");
         auto suffix = torch::tensor({EndImage, Text, TextBase + 1, EndText, Image}, opt).unsqueeze(0);
+        expectedPrefix = torch::cat({expectedPrefix, global_points(expectedPrefix.size(0), suffix.size(1), opt)});
         model.append_tokens(teacher, suffix);
         model.append_tokens(sampled, suffix, false, &global);
         TORCH_CHECK(global.length == teacher.second.size(0) &&
                         torch::allclose(global.last, model.stack_last(teacher.first, teacher.second.unsqueeze(0)), 1e-4, 1e-4),
                     "The global KV cursor must discard tile-local rows and preserve the suffix logits");
-        TORCH_CHECK(teacher.second.equal(global_points(0, teacher.first.size(1), opt)), "Nonconsecutive global positions");
+        TORCH_CHECK(teacher.second.equal(expectedPrefix) && sampled.second.equal(expectedPrefix),
+                    "Text and controls must resume at their causal ordinals after each image");
     }
+    // Distinguish grid indices from pixel origins on both axes with a non-square grid.
+    Geometry rect(8, 5, 4, torch::kCUDA, 1, 1, 2, 3);
+    auto raster = torch::arange(40, opt).view({1, 5, 8, 1});
+    auto rectContext = model.source_context(batch_tiles(raster, rect), rect);
+    auto rectPositions = torch::tensor({0,0, 0,0, 0,1, 0,2, 1,0, 1,1, 1,2}, opt).view({7, 2});
+    TORCH_CHECK(rectContext.second.equal(rectPositions), "Source summaries must count tile rows and columns");
     // Flip all low bits. High predictors and the very first low predictor have
     // seen exactly the same inputs. The next low predictor sees the changed first low.
     auto scoreFirst = [&](Tensor ids) {

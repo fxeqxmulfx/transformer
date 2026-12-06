@@ -48,6 +48,7 @@ Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, targets, local, tileXY, source_points, target_points;
+    Tensor gridYX; // [count, 2], zero-based window row and column in this image.
     std::vector<Tensor> knownSlots, newSlots; // Raster order within each group.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
     Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0, int rows = 0, int cols = 0);
@@ -121,7 +122,7 @@ struct EditModel : torch::nn::Module {
     // An undefined text tensor omits the instruction segment. Request afterImage to continue
     // the same prefix with a caption after the last teacher-forced or generated tile.
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
-    // Persistent normalized input rows [B,N,d] and global indices (i,i) [N,2]. Every tile forks this prefix.
+    // Persistent normalized input rows [B,N,d] and rotary positions [N,2]. Every tile forks this prefix.
     RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
     Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);

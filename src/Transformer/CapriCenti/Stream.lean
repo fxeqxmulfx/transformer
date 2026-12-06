@@ -9,7 +9,9 @@ public import Transformer.Landscape.Neural.Loss
 Source: `experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
 A global prefix is nonempty. A tile forks the whole prefix, scores all high digits and then all low digits
 from their causal predecessors, then contributes exactly one normalized hidden row.
-The closing delimiter is a separate global event. Each global row uses its stream index on both rotary axes. Local bytes add their pixel offsets (y,x) to (N,N),
+The closing delimiter is a separate global event. A tile summary uses its image-grid
+(row, column) on the rotary axes. Text and controls use their stream ordinal on both axes.
+Local bytes add their pixel offsets (y,x) to (N,N),
 where N is the global prefix length at tile entry. List order determines causal visibility.
 -/
 
@@ -31,14 +33,14 @@ structure Context (s : Shape) where
 
 def push (g : Context s) (e : Entry s) : Context s := ⟨g.past ++ [g.last], e⟩
 
-/-- All bands of global row i use the same one-dimensional position. -/
+/-- Text and control rows use their causal ordinal on both rotary axes. -/
 def globalPoint (i : ℕ) : AxialPoint 2 := #v[(i : ℤ), (i : ℤ)]
 
 /-- Every local byte in a tile uses the same global origin, including repeated RGB positions. -/
 def tilePoint (n : ℕ) (p : AxialPoint 2) : AxialPoint 2 :=
   #v[(n : ℤ) + p.get 0, (n : ℤ) + p.get 1]
 
-/-- At local pixel (0,0) all bands have the phase of the next global row. -/
+/-- At local pixel (0,0) all bands use the prefix length at tile entry. -/
 theorem tilePoint_origin (n : ℕ) : tilePoint n #v[0, 0] = globalPoint n := by
   change #v[(n : ℤ) + 0, (n : ℤ) + 0] = globalPoint n
   simp [globalPoint]
@@ -102,8 +104,14 @@ theorem anchored_replay (loops : ℕ+) (w : Weights s) (bytes : Fin 256 → Row 
     Planes.read step start emitted.1 = emitted.2 :=
   Planes.generated_replay _ choose _ offsets
 
-/-- A tile is nonempty. The final byte has already been scored when its row is read back. -/
+/-- Commit the last fine state at the tile's grid coordinates, consuming one global row. -/
+noncomputable def commitTile (loops : ℕ+) (w : Weights s) (g : Context s)
+    (grid : AxialPoint 2) (last : Context s) : Context s :=
+  push g (grid, rmsNorm rowEps (hidden loops w last))
+
+/-- A nonempty tile with a zero-based position in the current image's window grid. -/
 structure Tile where
+  grid : AxialPoint 2
   first : Cell
   rest : List Cell
   known : List Cell
@@ -130,14 +138,17 @@ noncomputable def advance (loops : ℕ+) (w : Weights s) (v : Tables s chars con
   | .tile t =>
     let step := tileStep loops w v.bytes (g.past.length + 1)
     let (last, losses) := Planes.read step (conditionBorder v.bytes g t.known) (t.first :: t.rest)
-    (pushGlobal g (rmsNorm rowEps (hidden loops w last)), losses)
+    (commitTile loops w g t.grid last, losses)
 
-/-- Typed stream, global indexing. Text, controls, payloads and completed tiles
-all preserve the entire earlier prefix and take the next ordinary 1D position. -/
+/-- One typed stream, global tile grid. Every event preserves the causal prefix.
+Completed tiles use their grid point while text and controls use the next ordinal. -/
 theorem advance_global (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
     (g : Context s) (event : Event chars controls) :
     (advance loops w v g event).1.past = g.past ++ [g.last] ∧
-      (advance loops w v g event).1.last.1 = globalPoint (g.past.length + 1) := by
+      (advance loops w v g event).1.last.1 =
+        (match event with
+         | .tile t => t.grid
+         | _ => globalPoint (g.past.length + 1)) := by
   cases event <;> exact ⟨rfl, rfl⟩
 
 /-- Interpret any interleaving of text, controls and tiles from an existing global prefix. -/
@@ -149,6 +160,22 @@ noncomputable def run (loops : ℕ+) (w : Weights s) (v : Tables s chars control
     let (last, later) := run loops w v next es
     (last, here ++ later)
 
+/-- The rotary position of each visible global row, in causal order. -/
+def Context.positions (g : Context s) : List (AxialPoint 2) := g.past.map Prod.fst ++ [g.last.1]
+
+/-- One typed stream, global tile grid. Reading any sequence of windows appends their
+grid points in traversal order, independently of the length or geometry of the prefix. -/
+theorem run_tile_grid (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
+    (g : Context s) (tiles : List Tile) :
+    (run loops w v g (tiles.map Event.tile)).1.positions = g.positions ++ tiles.map Tile.grid := by
+  induction tiles generalizing g with
+  | nil => simp [run]
+  | cons t ts ih =>
+    change (run loops w v (advance loops w v g (.tile t)).1 (ts.map Event.tile)).1.positions = _
+    rw [ih]
+    obtain ⟨past, point⟩ := advance_global loops w v g (.tile t)
+    simp [Context.positions, past, point]
+
 /-- One typed stream, global context. Every event persists one row, including a tile
 of any physical size. Image closure occupies its own event. -/
 theorem run_length (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
@@ -159,6 +186,6 @@ theorem run_length (loops : ℕ+) (w : Weights s) (v : Tables s chars controls)
   | cons e es ih =>
     change (run loops w v (advance loops w v g e).1 es).1.past.length = _
     rw [ih]
-    cases e <;> simp [advance, globalTokenStep, tokenStep, pushGlobal, push] <;> omega
+    cases e <;> simp [advance, globalTokenStep, tokenStep, commitTile, push] <;> omega
 
 end Transformer.CapriCenti.Stream

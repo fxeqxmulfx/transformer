@@ -93,9 +93,9 @@ theorem extendVisits_prefix (w : Weights s) (p : Band s → ℝ) (layers : List 
     · simpa only [extendVisits, Fin.cons_succ] using ih (fun k => prior k.succ) _ j
 
 /-- Finish a tile from the saved global cursor. Its normalized final hidden
-row takes the next global position n and contributes one persistent entry per visit. -/
+row uses the window grid coordinates for LeRoPE and occupies causal row n at every visit. -/
 noncomputable def finishTile (w : Weights s) (loops : ℕ+) (global : Visits s (ringSchedule s loops) n)
-    (localLast : Row s ℝ) : Visits s (ringSchedule s loops) (n + 1) × Row s ℝ :=
-  extendVisits w (fun _ => n) (ringSchedule s loops) global (rmsNorm rowEps localLast)
+    (grid : AxialPoint 2) (localLast : Row s ℝ) : Visits s (ringSchedule s loops) (n + 1) × Row s ℝ :=
+  extendVisits w (fun j => (grid.get (bandAxis j) : ℝ)) (ringSchedule s loops) global (rmsNorm rowEps localLast)
 
 end Transformer.CapriCenti.KVCache
