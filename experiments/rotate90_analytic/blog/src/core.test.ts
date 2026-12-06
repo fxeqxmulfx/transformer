@@ -214,11 +214,11 @@ describe("illustrated reply playback", () => {
     control("previous");
     expect(mixed().frame).toBe(23);
     control("toggle");
-    for (let i = 0; i < 9; i++) control("tick-stage");
-    expect(mixed()).toEqual({ frame: 215, playing: false });
+    for (let i = 0; i < 10; i++) control("tick-stage");
+    expect(mixed()).toEqual({ frame: 239, playing: false });
     store.send({ type: "set-reply-modulus", modulus: 7 });
     expect(store.getState().replyModulus).toBe(7);
-    expect(mixed().frame).toBe(215);
+    expect(mixed().frame).toBe(239);
     store.send({ type: "set-reply-modulus", modulus: 0 });
     expect(store.getState().replyModulus).toBe(7);
     control("toggle");

@@ -40,9 +40,9 @@
   background-image: linear-gradient(to right,#617c743c 1px,transparent 1px), linear-gradient(to bottom,#617c743c 1px,transparent 1px);
 }
 .reply-raster img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.reply-samples { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .3rem; }
+.reply-samples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem; }
 .reply-crop { position: relative; border: 1px solid #9aab9d; }
-.reply-crop img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.reply-crop img, .reply-crop svg { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .reply-scan { position: absolute; top: 0; bottom: 0; width: 2px; background: #bb6a33; }
 .reply-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .85rem; padding: .6rem .7rem; background: #edf2e9; }
 .reply-status strong { font-size: .88rem; }

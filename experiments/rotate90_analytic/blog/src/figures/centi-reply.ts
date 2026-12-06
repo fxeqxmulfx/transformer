@@ -2,6 +2,7 @@ const stages = {
   intro: "Read the opening text",
   source: "Encode the two source tiles",
   first: "Recognize the left digit",
+  operator: "Inspect the generated plus sign",
   second: "Recognize the right digit",
   prompt: "Read the instruction",
   sum: "Add the readings and write the sum",
@@ -16,7 +17,7 @@ const stages = {
 type Stage = keyof typeof stages;
 export const replyStages = {
   image: ["source", "prompt", "left", "right", "finish"],
-  mixed: ["intro", "first", "second", "prompt", "sum", "reduce", "raster", "caption", "finish"],
+  mixed: ["intro", "first", "operator", "second", "prompt", "sum", "reduce", "raster", "caption", "finish"],
 } as const satisfies Record<string, readonly Stage[]>;
 
 export type ReplyKind = keyof typeof replyStages;

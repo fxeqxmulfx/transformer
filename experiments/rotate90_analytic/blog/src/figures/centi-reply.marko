@@ -73,18 +73,26 @@ export interface Input { kind: ReplyKind }
       <ol aria-label="Input segments in order">
         <if=mixed>
           <TextSegment text="Read these two digits." supplied=true progress=scene.progress("intro") active=(scene.stage === "intro")/>
-          <li data-active=String(scene.stage === "first" || scene.stage === "second")>
+          <li data-active=String(scene.stage === "first" || scene.stage === "operator" || scene.stage === "second")>
             <code>SRC</code>
             <div class="reply-samples">
-              <for|src, index| of=[seven, eight]>
-                <const/id=(index === 0 ? "first" : "second")/>
-                <const/fraction=scene.progress(index === 0 ? "first" : "second")/>
+              <for|id| of=(["first", "operator", "second"] as const)>
+                <const/fraction=scene.progress(id)/>
                 <div>
                   <div class="reply-crop">
-                    <img src=src width=128 height=128 alt=(`Handwritten digit in the ${index ? "right" : "left"} crop`)/>
+                    <if=(id === "operator")>
+                      <svg viewBox="0 0 128 128" role="img" aria-label="Synthetic plus sign between the two handwriting samples">
+                        <rect width=128 height=128 fill="white"/>
+                        <g transform="translate(64 64)">
+                          <rect x=-40 y=-5 width=80 height=10 transform="matrix(1 -.25 0 1 0 0)"/>
+                          <rect x=-5 y=-38 width=10 height=76 transform="matrix(1 0 -.21875 1 0 0)"/>
+                        </g>
+                      </svg>
+                    </if>
+                    <else><img src=(id === "first" ? seven : eight) width=128 height=128 alt=(`Handwritten digit in the ${id === "first" ? "left" : "right"} crop`)/></else>
                     <if=(scene.stage === id && fraction < 1)><i class="reply-scan" style=({ left: (98 * fraction) + "%" })/></if>
                   </div>
-                  <small>${fraction >= 1 ? "Read as " + readings[index] : index ? "Right crop" : "Left crop"}</small>
+                  <small>${id === "operator" ? "Synthetic +" : fraction >= 1 ? "Read as " + readings[id === "first" ? 0 : 1] : id === "first" ? "Left crop" : "Right crop"}</small>
                 </div>
               </for>
             </div>
@@ -121,6 +129,7 @@ export interface Input { kind: ReplyKind }
   <div class="reply-status">
     <strong aria-live="polite">${scene.title}</strong>
     <if=(scene.stage === "first" || scene.stage === "second")><span>256 tile summaries → NEXT → 10 digit scores</span></if>
+    <else-if=(scene.stage === "operator")><span>Two strokes with independently sampled lengths, widths and slopes</span></else-if>
     <else-if=(mixed && (scene.stage === "reduce" || scene.progress("reduce") === 1))><span>${sum} = ${Math.floor(sum / modulus)} × ${modulus} + ${remainder}</span></else-if>
     <else-if=(scene.stage === "left" || scene.stage === "right")><span>${scene.stage === "left" ? "R 255 · G 0 · B 0" : "R 255 · G 255 · B 255"} per pixel</span></else-if>
   </div>

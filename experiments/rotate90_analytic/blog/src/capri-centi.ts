@@ -20,7 +20,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. What can a Transformer keep from each 8 × 8 tile so that a second look at the whole page still says ‘7’?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T10:00:00Z",
+  updatedAt: "2026-12-06T10:20:00Z",
   minutes: 18,
   sections: [
     {
@@ -74,11 +74,12 @@ export const capriCenti: Article = {
       ],
       centiFigure: "mixed-reply",
       closingParagraphs: [
-        "The picture pairs two original 128 × 128 scans from NIST HSF 4. We ran the 30-epoch, width-64 classifier separately on the known left and right crops. Its recorded predictions were 7 and 8. The animation then computes the sum and paints the remainder with a bitmap font. These last two steps run in the browser. An end-to-end model that learns the arithmetic and draws the answer itself is hypothetical.",
+        "Look at the three panels. The outer two are original 128 × 128 scans from NIST HSF 4. The middle one shows the plus sign from the experiment’s stroke generator with seed 17. We ran the 30-epoch, width-64 classifier separately on the left and right scans. Its recorded predictions were 7 and 8. The browser then adds the readings and draws the expected remainder with a bitmap font.",
         "With modulus ten, 7 + 8 gives 15, and removing one group of ten leaves 5. The reply writes the sum as text, opens IMAGE and fills a 256 × 128 picture of the numeral 5 in 8 × 8 tiles. After /IMAGE it opens TXT again for the caption, closes it with /TXT and chooses END_ANSWER. Switch the modulus to seven: two groups of seven fit into 15, so the same two scans now give a picture of 1.",
-        "The input in this example goes text → image → text. The current input format takes one source image followed by an instruction. Letting text come before the picture as well would extend that format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
+        "What happened when we gave a freshly initialized Capri-Centi all three panels and asked it to draw the result itself? In the native pilot each panel was reduced to 12 × 12 pixels. We trained on four moduli for each of 600 triplets. After 600 updates, the model drew the same eight black pixels for these scans under both moduli. None of its first 32 held-out drawings matched the target exactly.",
+        "The input in the animation goes text → image → text. The native pilot takes one source image followed by an instruction and produces one image. Letting text come before the picture as well would extend that input format. On the output side, the mixed-reply protocol already allows text → image → text. A learned final caption could attend to the summaries of the picture just drawn as well as the original request.",
       ],
-      sources: [{ label: "Current input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
+      sources: [{ label: "Native modular-sum experiment and run commands", href: dataset }, { label: "Current input prefix", href: format }, { label: "Allowed output choices at each boundary", href: replyGeneration }],
     },
     {
       title: "The task · Which digit did the writer mean?",
