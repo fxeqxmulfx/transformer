@@ -50,9 +50,15 @@ enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextE
 constexpr int BareContent = EndAnswer;
 constexpr int64_t Quotients = 97;
 enum class Vocabulary { Shared, TypedDivision };
+// Without cell logits, pixels and cellTypes stay undefined and cells holds the tile-decoder
+// rows [b * count * slots, d] for cell_losses.
 struct ReplyLogits {
-    Tensor pixels, numbers, cellTypes, beginTypes, tailTypes;
+    Tensor pixels, numbers, cellTypes, beginTypes, tailTypes, cells;
 };
+// Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]
+// and the control cross-entropy against `target` over the control rows [5, d], both 0 where
+// the byte is Pad; [M, 2]. Fused on the GPU (loss.cu) for width 32.
+Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target);
 struct EditModel : torch::nn::Module {
     Config cfg;
     Tensor table, delta, numberTable, typeTable;
@@ -76,13 +82,15 @@ struct EditModel : torch::nn::Module {
     Tensor digit_logits(Tensor images, const Geometry &g);
     Tensor backward_digits(const DigitBatch &batch, const Geometry &g);
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
-    ReplyLogits reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g);
-    ReplyLogits reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers, const Geometry &g);
+    ReplyLogits reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g, bool cellLogits = true);
+    ReplyLogits reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers, const Geometry &g,
+                             bool cellLogits = true);
     Tensor encode_rows(Tensor distinct, const Geometry &g);
     // Tagged stream in tile order, between opening and closing regional positions. Pad follows TEXT_END.
     Tensor sample_replies(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select,
                           int64_t rowsPerCall);
     Tensor image_rows();
+    Tensor type_rows();
     Tensor number_rows();
     Tensor encode_tiles(Tensor tiles, const Geometry &g);
 
@@ -100,6 +108,7 @@ void check_projection(Precision precision);
 void check_attention();
 void check_branch();
 void check_short_block();
+void check_cell_losses();
 void check_edit_model();
 void check_digits();
 void bench_attention(int sequences, int n, int heads, int dh, int first, int repeat);

@@ -31,10 +31,10 @@ struct ArithmeticTask {
                                          int64_t(ReplyType::Content), int64_t(ReplyType::TextEnd)},
                                         g.indices.options());
     Tensor batch_losses(Tensor src, Tensor dst, Tensor answers) {
-        return reply_losses(model.reply_logits(src, dst, answers, g), dst, answers);
+        return reply_losses(model.reply_logits(src, dst, answers, g, false), dst, answers);
     }
     Tensor batch_losses(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers) {
-        return reply_losses(model.reply_logits(distinct, inverse, dst, answers, g), dst, answers);
+        return reply_losses(model.reply_logits(distinct, inverse, dst, answers, g, false), dst, answers);
     }
     // Per-example sums over real output tokens. Each CE takes logits before softmax.
     Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
@@ -42,15 +42,26 @@ struct ArithmeticTask {
         const int64_t b = dst.size(0);
         auto bytes = batch_tiles(dst, g).view({b, -1});
         auto opts = F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone);
-        auto image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
         auto text = F::cross_entropy(out.numbers, answers, opts);
-        auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
+        Tensor image, cells;
+        if (out.pixels.defined()) {
+            image = F::cross_entropy(out.pixels.reshape({-1, 256}), bytes.flatten(), opts).view({b, -1}).sum(1);
+            auto cellKinds = torch::full_like(bytes, int64_t(ReplyType::Content)).masked_fill(bytes.eq(Pad), Pad);
+            cells = F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts).view({b, -1}).sum(1);
+        } else {
+            // Both cell cross-entropies of every decoder row, without materializing the logits.
+            auto both = cell_losses(out.cells, model.image_rows(), model.type_rows(), bytes.flatten(),
+                                    int64_t(ReplyType::Content))
+                            .view({b, -1, 2})
+                            .sum(1);
+            image = both.select(1, 0);
+            cells = both.select(1, 1);
+        }
         auto tailKinds = tailControls.expand({b, 4});
         auto begin =
             F::cross_entropy(out.beginTypes, torch::full_like(answers, int64_t(ReplyType::ImageBegin)), opts);
         auto types =
-            begin +
-            F::cross_entropy(out.cellTypes.reshape({-1, 5}), cellKinds.flatten(), opts).view({b, -1}).sum(1) +
+            begin + cells +
             F::cross_entropy(out.tailTypes.reshape({-1, 5}), tailKinds.reshape({-1}), opts).view({b, 4}).sum(1);
         return torch::stack({types, image, text}, 1);
     }
@@ -666,10 +677,9 @@ static void bench_arithmetic(const Options &o, ArithmeticTask &task, int repeat)
     time("decoder", [&] {
         model.zero_grad();
         auto cells = model.cell_rows(latent, target.narrow(1, 0, g.slots - 1), g);
-        auto logits = linear(cells, model.embedding(torch::arange(256, g.indices.options())).t(), model.cfg.precision);
-        torch::nn::functional::cross_entropy(
-            logits.view({-1, 256}), target.flatten(),
-            torch::nn::functional::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kSum))
+        cell_losses(cells.reshape({-1, d}), model.image_rows(), model.type_rows(), target.flatten(),
+                    int64_t(ReplyType::Content))
+            .sum()
             .backward();
     });
     time("full", [&] {

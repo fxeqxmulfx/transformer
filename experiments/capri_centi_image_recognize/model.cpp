@@ -78,6 +78,7 @@ Tensor EditModel::image_rows() {
     return rms(table.narrow(0, 0, 256));
 }
 Tensor EditModel::number_rows() { return rms(numberTable); }
+Tensor EditModel::type_rows() { return rms(typeTable); }
 Tensor EditModel::embedding(Tensor ids) {
     auto s = ids.sizes().vec();
     s.push_back(cfg.d);
@@ -118,6 +119,12 @@ void centi_block_forward(const float *, const float *, const float *, const floa
                          int, float, cudaStream_t);
 void centi_block_backward(const float *, const float *, const float *, const float *, const float *, const float *,
                           float *, float *, int, int, int, int, int, int, float, cudaStream_t);
+bool centi_cell_loss_supported(int d);
+int centi_cell_loss_partials(long M);
+void centi_cell_loss_forward(const float *, const float *, const float *, const int64_t *, float *, long, int,
+                             cudaStream_t);
+void centi_cell_loss_backward(const float *, const float *, const float *, const float *, const int64_t *,
+                              const float *, float *, float *, long, int, cudaStream_t);
 bool centi_branch_supported(int, int, int);
 void centi_branch_forward(const float *, const float *, const float *, const float *, const float *, float *, int,
                           int, int, int, int, int, cudaStream_t);
@@ -740,13 +747,13 @@ Tensor EditModel::encode_rows(Tensor distinct, const Geometry &g) {
         parts.push_back(encode(part, g));
     return torch::cat(parts);
 }
-ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g) {
+ReplyLogits EditModel::reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g, bool cellLogits) {
     auto [distinct, inverse] =
         distinct_tiles(torch::cat({batch_tiles(src, g), batch_tiles(dst, g)}, 1).view({-1, g.slots}), cfg.distinct);
-    return reply_logits(distinct, inverse, dst, answers, g);
+    return reply_logits(distinct, inverse, dst, answers, g, cellLogits);
 }
 ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers,
-                                    const Geometry &g) {
+                                    const Geometry &g, bool cellLogits) {
     const int64_t b = dst.size(0), n = g.count, d = cfg.d, base = n + 4;
     auto target = batch_tiles(dst, g);
     lastDistinct = distinct.size(0);
@@ -766,10 +773,13 @@ ReplyLogits EditModel::reply_logits(Tensor distinct, Tensor inverse, Tensor dst,
     auto numbers = linear(tail.select(1, 2), number_rows().t(), cfg.precision);
     auto types = rms(typeTable).t();
     auto cells = cell_rows(latent.reshape({b * n, d}), target.view({b * n, g.slots}).narrow(1, 0, g.slots - 1), g);
+    auto beginTypes = linear(hidden.select(1, base - 2), types, cfg.precision);
+    auto tailTypes = linear(tail, types, cfg.precision);
+    if (!cellLogits)
+        return {Tensor(), numbers, Tensor(), beginTypes, tailTypes, cells.reshape({-1, d})};
     auto pixels = linear(cells, image_rows().t(), cfg.precision);
-    return {pixels.view({b, n, g.slots, 256}), numbers,
-            linear(cells, types, cfg.precision).view({b, n, g.slots, 5}),
-            linear(hidden.select(1, base - 2), types, cfg.precision), linear(tail, types, cfg.precision)};
+    return {pixels.view({b, n, g.slots, 256}), numbers, linear(cells, types, cfg.precision).view({b, n, g.slots, 5}),
+            beginTypes, tailTypes, cells};
 }
 // The last row of stack(x, pos), in calls of at most `rowsPerCall` rows.
 Tensor EditModel::stack_last_chunked(Tensor x, Tensor pos, int64_t rowsPerCall) {
@@ -910,6 +920,79 @@ void check_short_block() {
             const double e = (gotGrad[i] - refGrad[i]).norm().item<double>(), scale = refGrad[i].norm().item<double>();
             TORCH_CHECK(e <= 1e-4 * scale + 1e-6, "Fused block gradient mismatch in input ", i, ": ", e, " of ", scale,
                         " at n=", n);
+        }
+    }
+}
+// See cell_losses. Saves the cells and both tables; the backward pass recomputes the logits.
+class CellLoss : public torch::autograd::Function<CellLoss> {
+  public:
+    static Tensor forward(Ctx *ctx, Tensor cells, Tensor image, Tensor types, Tensor bytes, int64_t target) {
+        cells = cells.contiguous();
+        image = image.contiguous();
+        types = types.contiguous();
+        bytes = bytes.contiguous();
+        const long M = cells.size(0);
+        auto loss = torch::empty({M, 2}, cells.options());
+        auto tableT = image.t().contiguous();
+        centi_cell_loss_forward(cells.data_ptr<float>(), tableT.data_ptr<float>(), types.data_ptr<float>(),
+                                bytes.data_ptr<int64_t>(), loss.data_ptr<float>(), M, target, stream());
+        ctx->save_for_backward({cells, image, types, bytes});
+        ctx->saved_data["target"] = target;
+        return loss;
+    }
+    static Vars backward(Ctx *ctx, Vars dy) {
+        auto s = ctx->get_saved_variables();
+        auto &cells = s[0], &image = s[1], &types = s[2], &bytes = s[3];
+        const long M = cells.size(0), d = cells.size(1);
+        auto grad = dy[0].contiguous();
+        auto tableT = image.t().contiguous();
+        auto all = torch::cat({image, types, torch::zeros({3, d}, image.options())});
+        auto dcells = torch::empty_like(cells);
+        auto partial = torch::empty({centi_cell_loss_partials(M), (256 + 5) * d}, cells.options());
+        centi_cell_loss_backward(cells.data_ptr<float>(), tableT.data_ptr<float>(), all.data_ptr<float>(),
+                                 types.data_ptr<float>(), bytes.data_ptr<int64_t>(), grad.data_ptr<float>(),
+                                 dcells.data_ptr<float>(), partial.data_ptr<float>(), M,
+                                 ctx->saved_data["target"].toInt(), stream());
+        auto total = partial.sum(0);
+        return {dcells, total.narrow(0, 0, 256 * d).view({256, d}), total.narrow(0, 256 * d, 5 * d).view({5, d}),
+                Tensor(), Tensor()};
+    }
+};
+static Tensor cell_losses_reference(Tensor cells, Tensor image, Tensor types, Tensor bytes, int64_t target) {
+    namespace F = torch::nn::functional;
+    auto opts = F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone);
+    auto kinds = torch::full_like(bytes, target).masked_fill(bytes.eq(Pad), Pad);
+    return torch::stack({F::cross_entropy(cells.matmul(image.t()), bytes, opts),
+                         F::cross_entropy(cells.matmul(types.t()), kinds, opts)},
+                        1);
+}
+Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target) {
+    TORCH_CHECK(imageRows.size(0) == 256 && typeRows.size(0) == 5, "cell_losses takes 256 image and 5 control rows");
+    if (cells.is_cuda() && centi_cell_loss_supported(cells.size(1)))
+        return CellLoss::apply(cells, imageRows, typeRows, bytes, target);
+    return cell_losses_reference(cells, imageRows, typeRows, bytes, target);
+}
+// The fused cell losses (loss.cu) against LibTorch cross-entropies, in value and gradient.
+void check_cell_losses() {
+    auto opt = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
+    for (long M : {1L, 77L, 4099L}) {
+        auto cells = (3 * torch::randn({M, 32}, opt)).requires_grad_(true);
+        auto image = torch::randn({256, 32}, opt).requires_grad_(true);
+        auto types = torch::randn({5, 32}, opt).requires_grad_(true);
+        auto bytes = torch::randint(0, 257, {M}, opt.dtype(torch::kInt64)); // 256 is Pad
+        auto ref = cell_losses_reference(cells, image, types, bytes, 1);
+        auto got = cell_losses(cells, image, types, bytes, 1);
+        const double err = (got - ref).norm().item<double>() / ref.norm().clamp_min(1e-12).item<double>();
+        TORCH_CHECK(err <= 1e-5, "Fused cell loss forward mismatch ", err, " at M=", M);
+        auto dy = torch::rand_like(ref);
+        auto refGrad = torch::autograd::grad({ref}, {cells, image, types}, {dy});
+        auto gotGrad = torch::autograd::grad({got}, {cells, image, types}, {dy});
+        for (size_t i = 0; i < refGrad.size(); ++i) {
+            const double e = (gotGrad[i] - refGrad[i]).norm().item<double>(), scale = refGrad[i].norm().item<double>();
+            // A saturated softmax leaves p - 1 a few ulps from zero, an error of order ulp |cell|.
+            const double floor = 1e-6 * cells.norm().item<double>();
+            TORCH_CHECK(e <= 1e-5 * scale + floor, "Fused cell loss gradient mismatch in input ", i, ": ", e, " of ",
+                        scale, " at M=", M);
         }
     }
 }
