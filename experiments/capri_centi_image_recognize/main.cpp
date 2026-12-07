@@ -242,10 +242,11 @@ static Options parse(int argc, char **argv) {
             o.cfg.tileCols = number(s);
         else if (key == "--precision")
             o.cfg.precision = parse_precision(s);
-        else if (key == "--summary-norm") {
-            require(s == "rms" || s == "raw", "--summary-norm takes rms or raw");
-            o.cfg.summaryNorm = s == "rms";
-            o.cfg.prefixTiles = false;
+        else if (key == "--tile-encoder") {
+            require(s == "prefix" || s == "isolated-rms" || s == "isolated-raw",
+                    "--tile-encoder takes prefix, isolated-rms or isolated-raw");
+            o.cfg.prefixTiles = s == "prefix";
+            o.cfg.summaryNorm = s != "isolated-raw";
         } else if (key == "--chunk")
             o.cfg.chunk = number(s, 1u << 30);
         else if (key == "--eval-batch")
@@ -763,7 +764,7 @@ static int run_digits(const std::string &mode, const Options &o) {
               << " middle_loops=" << model.cfg.middleLoops << " split=" << split << " available=" << examples.size()
               << " parameters=" << model.parameter_count()
               << " precision=" << precision_name(o.cfg.precision) << " tile_encoder="
-              << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "summary-rms" : "summary-raw"))
+              << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "isolated-rms" : "isolated-raw"))
               << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (training) {
         const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
@@ -830,6 +831,7 @@ static int run_digits(const std::string &mode, const Options &o) {
                     evaluate_digits(model, g, test, pixels, o.evalBatch, 0, "hsf_4");
             }
         }
+        std::cout << "training_complete=" << (adam.k == horizon) << std::endl;
     } else
         evaluate_digits(model, g, examples, pixels, o.evalBatch, o.limit, split);
     return 0;

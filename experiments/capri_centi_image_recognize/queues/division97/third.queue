@@ -4,4 +4,4 @@
 # of 0.01 each sped that reading up, so this run combines them and gives them 1,000 epochs
 # (37,000 updates at batch 128).
 # Run: grep -v '^#' queues/division97/third.queue | xargs -P 1 -I{} bash -c '{}'
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr1e-2-wd0.01-e1000 BATCH=128 EPOCHS=1000 ./train-arithmetic.sh full --summary-norm rms --lr 0.01 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 50 --eval-batch 256 > /dev/null
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr1e-2-wd0.01-e1000 BATCH=128 EPOCHS=1000 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.01 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 50 --eval-batch 256 > /dev/null

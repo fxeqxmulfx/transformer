@@ -1,4 +1,4 @@
-size/e30-w32h2d4f64-lr3e-3 --width 32 --heads 2 --depth 4 --ffn 64 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --summary-norm raw --test-each-epoch --eval-every 5
-size/e30-w64h4d4f128-lr3e-3 --width 64 --heads 4 --depth 4 --ffn 128 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --summary-norm raw --test-each-epoch --eval-every 5
-size/e30-w96h6d4f192-lr2e-3 --width 96 --heads 6 --depth 4 --ffn 192 --epochs 30 --lr 0.002 --batch 256 --log-every 2000 --summary-norm raw --test-each-epoch --eval-every 5
-size/e30-w32h2d8f64-lr3e-3 --width 32 --heads 2 --depth 8 --ffn 64 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --summary-norm raw --test-each-epoch --eval-every 5
+size/e30-w32h2d4f64-lr3e-3 --width 32 --heads 2 --depth 4 --ffn 64 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
+size/e30-w64h4d4f128-lr3e-3 --width 64 --heads 4 --depth 4 --ffn 128 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
+size/e30-w96h6d4f192-lr2e-3 --width 96 --heads 6 --depth 4 --ffn 192 --epochs 30 --lr 0.002 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
+size/e30-w32h2d8f64-lr3e-3 --width 32 --heads 2 --depth 8 --ffn 64 --epochs 30 --lr 0.003 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5

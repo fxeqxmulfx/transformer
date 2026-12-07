@@ -10,7 +10,7 @@ printf "%-36s %8s %8s %6s %9s %9s %8s %9s\n" run weights used evals final best s
 for dir in "${@:-runs/size}"; do
     for log in $(find "$dir" -name train.log | sort); do
         run=${log%/train.log}
-        width=$(grep -oE -- "--width [0-9]+" "$run/args" 2>/dev/null | cut -d' ' -f2)
+        width=$(awk '{for (i=1; i<=NF; ++i) {if (prev=="--width") print $i; prev=$i}}' "$run/args")
         awk -v run="${run#runs/}" -v test="$run/test.log" -v width="${width:-0}" '
             /parameters=/ { for (i = 1; i <= NF; ++i) if ($i ~ /^parameters=/) { split($i, a, "="); w = a[2] } }
             /split=hsf_4/ { for (i = 1; i <= NF; ++i) if ($i ~ /^accuracy=/) { split($i, a, "="); hsf = a[2] } }

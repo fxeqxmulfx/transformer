@@ -1,1 +1,1 @@
-size/e15-w32h2d4f64-t16-lr3e-3 --width 32 --heads 2 --depth 4 --ffn 64 --tile 16 --epochs 15 --lr 0.003 --batch 256 --log-every 2000 --summary-norm raw --test-each-epoch --eval-every 5
+size/e15-w32h2d4f64-t16-lr3e-3 --width 32 --heads 2 --depth 4 --ffn 64 --tile 16 --epochs 15 --lr 0.003 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
