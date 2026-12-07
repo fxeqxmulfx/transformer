@@ -184,3 +184,36 @@
 @media (prefers-reduced-motion: reduce) {
   .lerope-hand { transition: none; }
 }
+
+/* Shared option buttons */
+.explainer-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .85rem; }
+.explainer-choice > span { margin-right: .3rem; color: var(--muted); }
+.explainer-choice button[aria-pressed="true"] { font-weight: 650; outline: 2px solid var(--explainer-ink); outline-offset: 1px; }
+
+/* How sharp is attention? */
+.ssmax-plot { display: block; width: 100%; height: auto; }
+.ssmax-plot text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ssmax-grid { stroke: var(--line); stroke-width: 1; }
+.ssmax-softmax, .ssmax-scaled { fill: none; stroke-width: 2.5; }
+.ssmax-softmax { stroke: var(--explainer-copper); stroke-dasharray: 6 4; }
+.ssmax-scaled { stroke: var(--explainer-ink); }
+.ssmax-cursor { stroke: #8a968f; stroke-width: 1; stroke-dasharray: 3 3; transition: all .6s ease; }
+.ssmax-softmax-dot { fill: var(--explainer-copper); transition: all .6s ease; }
+.ssmax-scaled-dot { fill: var(--explainer-ink); transition: all .6s ease; }
+.ssmax-readout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: 0; font-size: .8rem; }
+.ssmax-readout div { padding: .4rem .5rem; border-radius: .3rem; background: white; border: 1px solid var(--line); }
+.ssmax-readout dt { color: var(--muted); }
+.ssmax-readout dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ssmax-readout .softmax dd { color: var(--explainer-copper); }
+.ssmax-readout .scaled dd { color: var(--explainer-ink); }
+
+@media (max-width: 34rem) {
+  .ssmax-readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ssmax-cursor, .ssmax-softmax-dot, .ssmax-scaled-dot { transition: none; }
+}
+.ssmax-legend { display: flex; justify-content: center; gap: 1.5rem; font-size: .82rem; }
+.ssmax-legend span::before { display: inline-block; width: 1.6rem; margin-right: .4rem; border-top: 3px solid var(--explainer-ink); vertical-align: middle; content: ""; }
+.ssmax-legend .softmax::before { border-top: 3px dashed var(--explainer-copper); }

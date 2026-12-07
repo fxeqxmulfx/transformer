@@ -259,3 +259,12 @@ describe("step-through figures", () => {
     expect(transition(playing, { type: "control-explainer", id: "split", action: "previous" }).explainers.split).toEqual({ step: 0, playing: false });
   });
 });
+
+describe("SSMax gap choice", () => {
+  it("accepts only the offered gaps", () => {
+    const start = initialState("#/notes/capri-centi-explained");
+    expect(start.ssmaxGap).toBe(1.5);
+    expect(transition(start, { type: "set-ssmax-gap", gap: 1 }).ssmaxGap).toBe(1);
+    expect(transition(start, { type: "set-ssmax-gap", gap: 3 })).toBe(start);
+  });
+});

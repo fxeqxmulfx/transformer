@@ -14,8 +14,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T17:58:38Z",
-  minutes: 10,
+  updatedAt: "2026-12-07T18:01:02Z",
+  minutes: 12,
   sections: [
     {
       title: "TL;DR",
@@ -122,6 +122,25 @@ export const capriCentiExplained: Article = {
         { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
         { label: "Su et al., RoFormer: rotary position embedding", href: "https://arxiv.org/abs/2104.09864" },
         { label: "LeRoPE rotation of one head in Lean", href: milliBlock },
+      ],
+    },
+    {
+      title: "How sharp is attention?",
+      paragraphs: [
+        "A recognition stream is 364 rows long. Its last row, TEXT, sees all of them, and a pixel inside a window sees every stream row before its window plus the pixels before it in the window. Softmax spreads one unit of attention over whatever a query sees. Here is the trouble that causes.",
+        "Suppose one key matters, say the window just above, and its score beats every other score by a fixed gap. With N keys visible, softmax gives it e^gap / (e^gap + N − 1). Read it out: the key's own share on top, and below it that share plus one for each of the other N − 1 keys. The top stays put while the bottom grows with N, so the one key that matters fades as the stream gets longer.",
+        "Scalable-Softmax, SSMax for short, multiplies every score by s · ln N before the softmax. Now e^gap becomes N^(s · gap), and the key's weight is N^(s · gap) / (N^(s · gap) + N − 1). Top and bottom both grow as powers of N. The learned number s, one per head and block, starts at 1.",
+        "Before reading on: with s = 1, which gap is the dividing line between a key that keeps its attention and one that fades?",
+      ],
+      centiFigure: "ssmax-fade",
+      closingParagraphs: [
+        "Gap 1. Then the top is N and the bottom is about 2N, so the weight settles near one half. Above 1, the top outgrows the bottom and the weight climbs toward 1: at gap 1.5 and 364 keys SSMax keeps 95% where softmax keeps 1.2%. Below 1 it fades, only more slowly than under softmax. Training moves s, and with it the line, which sits at a gap of about 1/s.",
+        "Capri-Centi writes the multiplier as s · ln(n + e), where n is the query's zero-based row, so n + 1 keys are visible. On the first row it is s · ln e = s exactly, where ln(n + 1) would be zero. Further on it tracks ln of the key count: at row 363 the two differ by less than 0.005.",
+        "One step comes before SSMax. The row of raw scores is divided by its own RMS, bit 8192 of mask 12290 in the next section. So the gap is measured in units of the row's own spread, not in the raw size of the dot products.",
+      ],
+      sources: [
+        { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
+        { label: "Attention with score RMSNorm and SSMax in Lean", href: milliBlock },
       ],
     },
     {

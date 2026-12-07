@@ -15,6 +15,7 @@ import DigitOrderFigure from "../figures/digit-order.marko" with { load: "render
 import WriterSplitFigure from "../figures/writer-split.marko" with { load: "render" }
 import BatchPackFigure from "../figures/batch-pack.marko" with { load: "render" }
 import LeropeFigure from "../figures/lerope-dials.marko" with { load: "render" }
+import SsmaxFigure from "../figures/ssmax-fade.marko" with { load: "render" }
 
 export interface Input { article: Article }
 static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC")
@@ -42,6 +43,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.centiFigure === "writer-split"><WriterSplitFigure/></if>
       <if=section.centiFigure === "batch-pack"><BatchPackFigure/></if>
       <if=section.centiFigure === "lerope-dials"><LeropeFigure/></if>
+      <if=section.centiFigure === "ssmax-fade"><SsmaxFigure/></if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>
