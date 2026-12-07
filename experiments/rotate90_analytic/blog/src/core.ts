@@ -6,6 +6,8 @@ import { framesPerStage, moduli, replyStages } from "./figures/centi-reply.ts";
 import type { ReplyKind } from "./figures/centi-reply.ts";
 import { clampRotary, rotaryDefault } from "./figures/rotary-pair.ts";
 import type { RotaryField, RotaryPair } from "./figures/rotary-pair.ts";
+import { clampDigitStep } from "./figures/digit-order.ts";
+import type { DigitOrder } from "./figures/digit-order.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
@@ -53,6 +55,7 @@ export interface State {
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
   readonly rotary: RotaryPair;
+  readonly digitOrder: { readonly order: DigitOrder; readonly step: number };
 }
 
 export type Message =
@@ -77,7 +80,9 @@ export type Message =
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
-  | { type: "set-rotary-field"; field: RotaryField; value: number };
+  | { type: "set-rotary-field"; field: RotaryField; value: number }
+  | { type: "set-digit-order"; order: DigitOrder }
+  | { type: "set-digit-step"; step: number };
 
 export type Send = (message: Message) => void;
 
@@ -95,6 +100,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
   rotary: rotaryDefault,
+  digitOrder: { order: "recognize", step: 0 },
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -211,6 +217,10 @@ export function transition(state: State, message: Message): State {
       return { ...state, comparisonDepths: { ...state.comparisonDepths, [message.kind]: message.depth } };
     case "set-rotary-field":
       return { ...state, rotary: { ...state.rotary, [message.field]: clampRotary(message.field, message.value) } };
+    case "set-digit-order":
+      return { ...state, digitOrder: { order: message.order, step: 0 } };
+    case "set-digit-step":
+      return { ...state, digitOrder: { ...state.digitOrder, step: clampDigitStep(message.step, state.digitOrder.order) } };
   }
 }
 

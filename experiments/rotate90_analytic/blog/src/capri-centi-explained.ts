@@ -1,167 +1,108 @@
 import type { Article } from "./articles.ts";
 import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
-import kvCache from "../../../../src/Transformer/CapriCenti/KVCache.lean?url&no-inline";
-import raster from "../../../../src/Transformer/CapriCenti/Raster.lean?url&no-inline";
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
-  title: "Capri-Centi, one tile at a time",
-  lead: "A handwritten 7 is 16,384 numbers, and the model reads them as 256 tiles. What must each tile know about its place, and what does the model keep once a tile is finished?",
+  title: "Capri-Centi: read a digit, then draw one",
+  lead: "The same weights must answer two questions about one handwritten 7. What digit is this? And, the other way round, draw me a 7. Both can be asked, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T23:10:00Z",
-  updatedAt: "2026-12-07T23:10:00Z",
-  minutes: 20,
+  updatedAt: "2026-12-08T10:00:00Z",
+  minutes: 12,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 bitmap as 16 × 16 tiles of 8 × 8 pixels. Each tile becomes one summary row. Together with four marker and text rows, the 256 summaries form one sequence, and a shared stack of four blocks reads it. The answer is the digit whose row scores highest against the raw last row. The final width-64 checkpoint has 148,952 parameters. It reads 99.67% of the writer-held-out validation split and 98.49% of the HSF 4 test partition. HSF 4 also informed the choice of width and length, so that last number is a search-informed estimate. Positions use two-axis rotary angles. The image-editing path is shown below as it behaves now; its image quality has not been measured yet.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and with the same weights it can draw a digit that someone asks for by name. The two jobs need opposite stream orders. Reading needs the picture before the answer. Drawing needs the name before the picture. With --both-orders, each batch mixes the two orders, so one model is trained for both. The repository has no measured results for this training yet. This article explains the mechanism and says what will be measured.",
       ],
       sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
-      title: "Where does a pixel's place come from?",
+      title: "One picture, two questions",
       paragraphs: [
-        "Take a 128 × 128 bitmap of a handwritten 7. It has 16,384 pixels. Each one is ink or paper, and the model has to read them and answer with one character. Before reading on, try this: if the pixels arrive one after another in a line, what must the model know about each pixel besides its colour?",
-        "Its place. A transformer does not know where a token sits unless we tell it. Attention by itself treats its input as a set. So every pixel needs a position, and the trick of this article is to encode positions as rotations. Then two pixels can know how far apart they are without knowing where they sit on the page.",
-        "Keep one line of pixels in mind. Ink at column 40 and ink at column 43 are three steps apart. Move both of them ten columns to the right and that gap is still three. A rule that only sees the gap has this shift invariance for free, and that is the property the rest of the article builds on.",
-        "For the sake of simplicity we will first rotate a single pair of numbers, then add the second axis, then the bands. The model does all of these at once, and its exact scaling and normalization are described in the earlier article.",
+        "Here is a handwritten 7 on a 128 × 128 grid: 16,384 pixels, each one a grey level. Two questions can be asked about it. What digit is this? And the other way round: draw me a 7.",
+        "Before reading on, try to answer: which of the two questions can a model answer by looking at the picture, and which one needs the name before the picture?",
+        "The first question is recognition. The picture is the input and the name is the output. The second is drawing. The name is the input and the picture is the output. A single stream of tokens has to carry both, and the answer lands at a different place in each case.",
       ],
     },
     {
-      title: "One pair turns",
+      title: "Recognition: the picture, then the name",
       paragraphs: [
-        "Give a query and a key two numbers each. Read them as arrows in a plane. The attention score is their dot product, which is large when the arrows point the same way. Now let the query turn by an angle that grows with its position, and let the key turn by an angle that grows with its own position. What does the score depend on?",
-        "Turning both arrows by the same angle changes neither the angle between them nor their dot product. So only the difference of the two turns reaches the score. With the same contents, a query at position 2 and a key at position 9 score the same as a query at position 7 and a key at position 14. The gap is 7 in both cases.",
-        "Written as one line, the dot product of the rotated query at position s and the rotated key at position t equals the dot product of the unrotated query with the key turned by t minus s. Read it as: the score is a function of the gap, and nothing else.",
-        "Before reading on, try this, using the figure below. Move the query and the key forward by five positions each. Does the score change?",
+        "A stream is a row of tokens that the model reads from left to right. In recognition order the row is IMAGE, the picture, END_IMAGE, TEXT and then the digit. The digit is the last token. When the model names it, every part of the picture is already in the stream before it.",
+        "The picture takes 361 windows by default. We skip their geometry here. What matters for this article is that the picture comes in as a block of tokens, and the name is read only after the block closes.",
+        "The digit is scored by a ten-way cross-entropy: the score of the true digit against the other nine. A model that guesses uniformly pays ln 10, about 2.30 nats.",
       ],
-      centiFigure: "rotary-pair",
+    },
+    {
+      title: "Drawing: the name, then the picture",
+      paragraphs: [
+        "Now reverse the question. The stream starts with TEXT, the digit, END_TEXT, and then comes IMAGE, the picture and END_IMAGE. When the model draws, the name is already there, and the picture is what it has to produce. It cannot look at a picture to decide what to draw, because the picture is not in the stream yet.",
+        "The README puts the constraint in one sentence: a stream that reads the image before the digit can only recognize it. To draw a chosen digit, the digit has to come first.",
+        "Try the switch below. Start with recognition, step to the end, then switch to drawing and step again. Watch where the digit sits relative to the picture in each row.",
+      ],
+      centiFigure: "digit-order",
       closingParagraphs: [
-        "No. The gap stayed at seven, and only the gap reaches the score.",
+        "In the recognition row, the picture is complete before the name is read. In the drawing row, the name is complete before the first pixel is written. Those are the two constraints a single model has to satisfy.",
       ],
-      sources: [{ label: "Typed stream and angles in Lean", href: stream }],
+      sources: [{ label: "Typed stream in Lean", href: stream }],
     },
     {
-      title: "Many bands, one scale each",
+      title: "Why not two models?",
       paragraphs: [
-        "A real head has many bands, not one. Take the 16 channels of one head in the digit model. They form 8 bands, and each band is a pair of channels that turns as one unit. Capri-Centi groups the eight bands two by two. Each group of two shares one base frequency, 10000 to the power minus 4k over d_h, where k = 0, 1, 2, 3 counts the groups. The four bases are 1, 0.1, 0.01 and 0.001.",
-        "Turn each frequency into a wavelength by 2π over the frequency. The fastest band completes a turn every 6.3 positions. The slowest needs about 6,300. A thousand-fold spread of wavelengths is what lets one head tell a neighbouring stroke from one far away.",
-        "The model learns one more thing. Each band j has its own learned offset δ_j, and the band's frequency is its base times e to the power δ_j. With every δ_j at zero, the frequencies are exactly the fixed ones above. A frequency that doubles needs its δ to grow by ln 2.",
-      ],
-    },
-    {
-      title: "Two axes: a patch grid",
-      paragraphs: [
-        "An image is a grid of tiles, so a position has two coordinates, a row y and a column x. The simplest extension gives each band one axis. Even bands turn with y, and odd bands turn with x. Bands 2k and 2k + 1 share one base frequency, so each frequency appears once on each axis.",
-        "Now look at the score. A head with this layout gives a score that is a sum of two parts: a function of the row gap and a function of the column gap. No term mixes the two. Before reading on, try this: can the score prefer a diagonal neighbour, a gap of one row and one column, more than the sum of its row preference and its column preference? The answer is no. Within a head the score is exactly that sum.",
-        "Two details of Capri-Centi change the picture without breaking it. Before rotating, the model scales a row's query and key together by one number. After the dot product, it divides each row's scores by one number for that row. Both numbers are the same for every key in the row, so the split f + g survives them. The softmax that follows is not additive, so the model can still combine the two axes in its weights, just not inside one score.",
+        "The obvious fix is two models, one for each order. The design in the README keeps one set of weights instead. Each batch is split. Even examples keep the recognition order. They add the byte losses of the picture, the five-way closure loss and the ten-way digit loss. Odd examples open with TEXT, the digit and END_TEXT. They add the byte and END_IMAGE losses of the picture, but no digit loss.",
+        "Before reading on: why would an odd example have no digit loss? In its order the digit is an input, not an output. A loss on it would reward copying the input, and the number would fall without the model learning anything about pictures.",
+        "Every image counts once, at the same weight. That is a choice about the objective, and it is the first place where the two orders could pull against each other.",
       ],
     },
     {
-      title: "From a line to a plane",
+      title: "What naming first can save",
       paragraphs: [
-        "A text sequence is a line: one token after another. An image is a plane of tiles. The typed stream has to hold both, and it does so with one rule. Text and control rows put their causal index on both axes, so they sit on the diagonal of the plane. An opening IMAGE row at index r sets an origin N = r + 1. Summary cell (g_y, g_x) of the picture then sits at (N + g_y, N + g_x).",
-        "Here is a concrete case. IMAGE is row 99, so the origin is 100. A two-by-three grid puts its six summaries at (100, 100), (100, 102), (101, 101), (100, 101), (101, 100) and (101, 102). END_IMAGE takes row 106 and sits back on the diagonal at (106, 106). A text token after it sits at (107, 107).",
-        "Before reading on, try to answer: how far is that text token from the first summary, at (100, 100)? It is seven on each axis, so the same text token sees each summary at a different two-axis offset. The picture is visible from the diagonal because its layout is written into the offsets.",
-      ],
-      sources: [{ label: "Typed stream and its rotary positions in Lean", href: stream }],
-    },
-    {
-      title: "Which tile is read first?",
-      paragraphs: [
-        "The digit model reads its 256 tiles in reading order: left to right, then top to bottom. Its summaries therefore have a plain raster order. The image-editing path is different, because it has to draw tiles that depend on their neighbours. There the visit order is a checkerboard. The even squares come first, then the odd ones.",
-        "Why the checkerboard? When an odd tile is drawn, its left, right, upper and lower neighbours are already on the canvas. Its border is fixed, and the tile only has to fill its interior. That gives the model a seam to continue, rather than a blank square to invent.",
-        "Each visit has two facts that matter to the model. The first is the summary's grid cell, which sets its position on the plane. The second is the prefix length when the tile is entered, which becomes the origin of its own pixels. So the order does not move a summary, but it moves the pixels of that tile relative to every summary before it.",
-        "Before reading on: in a two-by-three grid, if you change the visit order from checkerboard to raster, does the summary of cell (1, 0) move on the plane? It does not. Its cell fixes its position. What changes is its prefix length at entry, and with it the origin of its pixels.",
-      ],
-      centiFigure: "architecture",
-      sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
-    },
-    {
-      title: "What one tile contains",
-      paragraphs: [
-        "Inside a tile the model reads 64 pixels, one after another. Each pixel is one choice from a table of 256 rows. Black selects row 0 and white selects row 255, because the bitmaps only hold those two values. Each pixel's row then carries a rotary position: its place inside the tile, offset by where the tile starts in the prefix.",
-        "After the 64 pixels comes one learned SUMMARY token. Within the tile, the block stack lets the SUMMARY row read all 64 pixels, and the SUMMARY row is the only one that leaves the tile. Its 64 numbers, plus a learned PAST embedding, become the tile's one row of the regional sequence.",
-        "That is a bottleneck on purpose. The stack never sends a tile's 64 pixel rows to the page-level attention. Each tile contributes exactly one row, so the page-level sequence has 256 summary rows regardless of what the tile contains.",
+        "There is a cost in the other direction too. If the digit comes first, the picture is cheaper to predict, because the model already knows what it is drawing. The README calls this saving label_gain: the nats per image that naming the digit first saves on the bytes and the END_IMAGE token.",
+        "Under the true distribution, label_gain is the mutual information between picture and digit. It cannot exceed the entropy of the digit, about ln 10 nats. The bound says nothing about where a real run lands between zero and that ceiling.",
+        "This is a simplification. The bound assumes the true distribution of the digits, and the training set only approximates it.",
       ],
     },
     {
-      title: "Follow one digit through the model",
+      title: "Two sweeps, two norms",
       paragraphs: [
-        "Here is one recorded recognition, for sample 00000 of the HSF 4 partition. The outline marks a bend in the pen stroke in the seventh row of tiles and the tenth column. Step through the stages and watch the bend become one row, and that row become a score for each digit.",
-        "The sequence has 260 rows: a SRC marker, the 256 summaries, a /SRC marker, a TEXT marker, and the NEXT row last. After the same blocks run over the whole sequence, the NEXT row is the only one that answers. Its raw values are dotted with each of the ten normalized digit rows.",
+        "Mechanically, with --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit loss, and the other from the picture losses. Each gradient is divided by its own L2 norm over all parameters before the two are added and passed to AdamW.",
+        "Why normalize? The picture costs far more nats than the digit. In its latest batches, the image-first run lost 525 nats on the picture and 2 on the answer. Without scaling, the picture gradient would dominate the shared weights. With the division, the digit and the picture move those weights with equal strength.",
+        "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm.",
       ],
-      centiFigure: "digit-trace",
-      closingParagraphs: [
-        "The winner is seven, at 38.11. The runner-up is nine, at 27.89. Those are the raw scores of this checkpoint on this sample, so the picture shows one example, not an average.",
-      ],
-      sources: [{ label: "Causal KV cache and the two cursors in Lean", href: kvCache }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
-      title: "What does the cache keep?",
+      title: "What the code reports",
       paragraphs: [
-        "Suppose the global sequence already has 100 rows. To read one more row, the new query needs every visible key. But those first 100 rows cannot change in causal attention. So at each step we can keep their keys and values, and project only the rows we append. That store is the key-value cache.",
-        "There is one detail to keep. The cache stores each key already rotated by its own position. The rotation of a key never depends on later rows, so it is final when the row is written. The query is the only thing that is rotated at read time, and the score still depends only on the gap.",
-        "Before reading on, try this: when the sequence grows from five rows to six, how many keys must be rotated again? None. Only the new key and the new query are rotated.",
-      ],
-      sources: [{ label: "Incremental attention and the two cache cursors in Lean", href: kvCache }],
-    },
-    {
-      title: "Why is ten equal scores the number to beat?",
-      paragraphs: [
-        "If the model has no idea, it gives every digit the same score, and the cross-entropy loss charges the negative natural log of the probability it gave the true digit. Ten equal scores cost ln 10, about 2.303 nats per image. Any useful model should beat that number on examples it has not seen.",
-        "The training objective is only that cost, averaged over images. So the loss curve shows how far the model is above the ten-way guess, and how fast it moves away from it.",
-      ],
-      sources: [{ label: "SD19 experiment, run commands and profile definitions", href: dataset }],
-    },
-    {
-      title: "How well does it read?",
-      paragraphs: [
-        "The data come from NIST Special Database 19. Each example is a native 128 × 128 bitmap with one digit label. There is no resizing and no augmentation. Validation holds out whole writers, so a writer's sevens never appear in both the training and validation sets. HSF 4 is a separate official partition, used here as the test set.",
+        "A two-order run writes the numbers that matter for each order. They are listed below in the order the README names them.",
       ],
       table: {
-        caption: "The three splits, each image counted once",
-        headings: ["Split", "Images", "Use"],
+        caption: "Logged values for the two orders",
+        headings: ["Log field", "What it measures"],
         rows: [
-          ["Training", "275,446", "Remaining writers in HSF 0, 1, 2, 3, 6 and 7. One visit per epoch."],
-          ["Validation", "68,861", "Whole writers held out from the same six partitions."],
-          ["HSF 4", "58,646", "Separate test partition, different writer population."],
+          ["given_byte_loss", "Byte loss of the picture in the drawing examples, which open with the name."],
+          ["given_end_image_ce", "Closure loss of the picture in the drawing examples."],
+          ["label_gain", "Nats per image that naming the digit first saves on the bytes and END_IMAGE."],
+          ["recognized_as_asked", "Drawings from digit-sample --given-digits that the same model names as asked."],
         ],
       },
-      centiFigure: "learning-curve",
-      closingParagraphs: [
-        "The final checkpoint has 148,952 parameters, and the digit path reads 132,248 of them. It finished at 99.67% on validation and 98.49% on HSF 4. That is 57,758 of 58,646 HSF 4 digits correct, leaving 888 errors. A score of 99% on this set would allow 586 errors, so 302 more digits must be read correctly.",
-        "A caveat, stated plainly. HSF 4 gave no gradients, but it was read at every evaluation, so its numbers were in view while the width and the training length were chosen. So 98.49% is a fair estimate of this recipe, not a clean held-out number. Validation is the cleaner comparison.",
-      ],
+      sources: [{ label: "Two-order training section of the README", href: dataset }],
     },
     {
-      title: "Two tiles, one edit",
+      title: "What has been measured",
       paragraphs: [
-        "The image-editing path uses the same pieces in a different order. Here the source is two square tiles, blue on the left and white on the right. The instruction asks for the blue tile to become red, and the answer is a drawn picture. The colours below illustrate the requested edit. They are a hypothetical example of how the RGB decoder reads and writes, and they are not a measured result.",
-      ],
-      centiFigure: "image-reply",
-      closingParagraphs: [
-        "Read the input in order. IMAGE opens the two-tile source, then the closing marker follows the second tile. TEXT opens the instruction. A second IMAGE opens the drawing. Each finished tile's summary enters the stream before the next tile is drawn, so a drawing can depend on what the source looked like.",
-        "This article scores no drawn output. The measurements above are for digits, and the picture here shows the layout of the path, not its quality.",
-      ],
-      sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
-    },
-    {
-      title: "Where the measurements live",
-      paragraphs: [
-        "The earlier article keeps the size tables, the learning curve by epoch and the RGB pilot. This one only explains how the current model reads.",
+        "Nothing for this training yet. The README describes the objective and the commands, but gives no numbers for the two-order model. Its digit-only results, 98.49% on HSF 4 after 30 epochs at width 64, are in the earlier article. That model was trained on digits alone, so it never saw a name-first example.",
       ],
       relatedArticle: "capri-centi",
     },
     {
-      title: "What the model still cannot tell us",
+      title: "What is still open",
       paragraphs: [
-        "Look back at the seven. The model never sees the whole page in one step. What it knows about the stroke at tile (7, 10) is one row of 64 numbers, after the tile's pixels have been compressed into a single summary. Then the page-level stack decides which of those summaries matter.",
-        "That raises a question worth taking with you. Is one row per tile enough for the stroke to survive the compression? The digit numbers suggest that one row is enough to read a digit. Whether it is enough to draw a stroke back is a separate question, and this article does not answer it.",
+        "There are two questions the two-order run has to answer. Does training on drawing examples cost recognition accuracy? And does a model that has seen both orders draw a 7 that it then recognizes as a 7? The recognized_as_asked count answers the second. The first has no measurement in the repository yet.",
+        "The README's one-epoch samples were blots and broken strokes, not numerals. So a count of recognized drawings does not show what the drawings look like. Looking at them is the next check.",
       ],
+      sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
   ],
 };
