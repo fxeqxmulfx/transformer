@@ -3,5 +3,5 @@
 # operand tells almost nothing about q = a / b mod 97 and nothing pays for reading the source.
 # --operands labels a and b before q, so reading pays on its own and q becomes a lookup on two
 # tokens. Everything else repeats that run, so --operands is the only difference.
-# Run: grep -v '^#' queues/division97/sixth.queue | xargs -P 1 -I{} bash -c '{}'
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-text-operands-lr3e-3-wd0.01 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --text-first --operands --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 256 > /dev/null
+# Archived command for revision b92fb6b7c.
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-text-operands-lr3e-3-wd0.01 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --summary-norm rms --text-first --operands --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 256 > /dev/null

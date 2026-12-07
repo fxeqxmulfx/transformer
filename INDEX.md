@@ -7980,16 +7980,16 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`emit`](src/Transformer/CapriCenti/Division97/Protocol.lean#L113) | def |  |
 | [`tailScores`](src/Transformer/CapriCenti/Division97/Protocol.lean#L126) | def |  |
 
-**[Transformer.CapriCenti.Division97.Stream](src/Transformer/CapriCenti/Division97/Stream.lean)** — 54 lines
+**[Transformer.CapriCenti.Division97.Stream](src/Transformer/CapriCenti/Division97/Stream.lean)** — 51 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
 | [`StreamEvent`](src/Transformer/CapriCenti/Division97/Stream.lean#L21) | abbrev |  |
 | [`streamTables`](src/Transformer/CapriCenti/Division97/Stream.lean#L23) | def |  |
-| [`numberEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L30) | def |  |
-| [`imageEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L35) | def |  |
-| [`equationEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L41) | def |  |
-| [`scoreStream`](src/Transformer/CapriCenti/Division97/Stream.lean#L47) | def |  |
+| [`numberEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L29) | def |  |
+| [`imageEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L32) | def |  |
+| [`equationEvents`](src/Transformer/CapriCenti/Division97/Stream.lean#L38) | def |  |
+| [`scoreStream`](src/Transformer/CapriCenti/Division97/Stream.lean#L44) | def |  |
 
 **[Transformer.CapriCenti.Division97.Training](src/Transformer/CapriCenti/Division97/Training.lean)** — 93 lines
 

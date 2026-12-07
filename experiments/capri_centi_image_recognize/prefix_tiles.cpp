@@ -171,7 +171,7 @@ ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, co
     SourceLoss sourceLoss;
     auto ctx = source_context(tiles, g, &sourceLoss);
     append_tokens(ctx, torch::full({b, 1}, EndImage, g.indices.options()));
-    ReplyOrder order(cfg.textFirst, cfg.operands);
+    ReplyOrder order(cfg.textFirst);
     auto tokens = order.tokens(answers);
     auto read = [&](Tensor ids) {
         return append_tokens(ctx, ids, true);
@@ -190,8 +190,7 @@ ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, co
         regional = torch::cat({first, read(tokens.slice(1, head))}, 1);
     }
     auto types = linear(regional, type_rows().t(), cfg.precision);
-    auto at = order.numbers();
-    auto numbers = linear(regional.narrow(1, at.front(), at.size()), number_rows().t(), cfg.precision);
+    auto numbers = linear(regional.select(1, order.quotient_position()), number_rows().t(), cfg.precision);
     return {pixels, numbers, Tensor(), types.narrow(1, 0, head), types.slice(1, head), Tensor(), sourceLoss.total()};
 }
 
@@ -200,7 +199,7 @@ ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, co
 Tensor EditModel::sample_prefix_reply(Tensor src, const Geometry &g,
                                       const std::function<Tensor(const Tensor &)> &select) {
     auto opt = g.indices.options();
-    const ReplyOrder order(cfg.textFirst, cfg.operands);
+    const ReplyOrder order(cfg.textFirst);
     const int64_t limit = g.h * g.w * g.channels + order.head.size() + order.tail.size();
     auto result = torch::full({src.size(0), limit}, Pad, opt);
     auto inputTiles = batch_tiles(src, g);

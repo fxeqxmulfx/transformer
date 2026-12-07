@@ -146,10 +146,7 @@ static Options parse(int argc, char **argv) {
             o.cfg.textFirst = true;
             continue;
         }
-        if (key == "--operands") {
-            o.cfg.operands = true;
-            continue;
-        }
+        require(key != "--operands", "Division replies contain only the quotient and drawing. For --operands use revision b92fb6b7c.");
         if (key == "--graph" || key == "--no-graph") {
             o.graphs = key == "--graph";
             continue;
@@ -266,7 +263,6 @@ static Options parse(int argc, char **argv) {
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
     require(!explicitBudget || !arithmetic, "Division uses --epochs with optional --steps");
     require(!o.cfg.textFirst || arithmetic, "--text-first applies to the division operations");
-    require(!o.cfg.operands || arithmetic, "--operands applies to the division operations");
     require(o.cfg.imageWeight == 1 || arithmetic, "--image-weight applies to the division operations");
     // An image-first quotient follows the drawing, which weight 0 neither trains nor samples.
     require(o.cfg.imageWeight > 0 || o.cfg.textFirst, "--image-weight 0 needs --text-first");
@@ -890,21 +886,19 @@ int main(int argc, char **argv) try {
         check_prefix_tiles();
 #ifdef CENTI_ARITHMETIC
         for (bool textFirst : {false, true})
-            for (bool operands : {false, true})
-                check_prefix_division(textFirst, operands);
+            check_prefix_division(textFirst);
 #endif
         std::cout << "Passed paired rotary angles, checkerboard tiles, connected border layers and serpentine entries, overlap ownership, single-pass RGB and grayscale byte causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {
 #ifdef CENTI_ARITHMETIC
-        for (bool textFirst : {false, true})
-            for (bool operands : {false, true}) {
-                check_arithmetic_learning(textFirst, operands);
-                check_prefix_division(textFirst, operands);
-            }
+        for (bool textFirst : {false, true}) {
+            check_arithmetic_learning(textFirst);
+            check_prefix_division(textFirst);
+        }
         std::cout << "Passed typed division controls, summed losses, gradients, image weights and sampled-prefix "
-                     "replay in both reply orders, with and without operands\n";
+                     "replay of the quotient and drawing in both reply orders\n";
 #endif
         check_optimizer();
         for (auto p : {Precision::Fp32, Precision::Mixed, Precision::Tf32, Precision::Bf16})

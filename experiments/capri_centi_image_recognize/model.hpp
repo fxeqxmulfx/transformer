@@ -30,8 +30,6 @@ struct Config {
     bool prefixTiles = true; // False selects the historical isolated SUMMARY encoder.
     // Division replies name the quotient before drawing it (ReplyOrder).
     bool textFirst = false;
-    // The division text names both operands of the source before the quotient (ReplyOrder).
-    bool operands = false;
     // Objective only, not part of a checkpoint's identity: the factor on the gradient of a division
     // reply's drawing (RGB bytes and the controls at raster positions). At 0 the tile decoder is
     // skipped and sampling stops before the raster.
@@ -78,18 +76,14 @@ enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextE
 // (tail). The raster positions between them hold CONTENT, one per RGB byte.
 //   image first: IMAGE_BEGIN | IMAGE_END TEXT
 //   text first:  TEXT IMAGE_BEGIN | IMAGE_END
-// where TEXT is TEXT_BEGIN CONTENT(q) TEXT_END, or with operands TEXT_BEGIN CONTENT(a) CONTENT(b)
-// CONTENT(q) TEXT_END. The last control closes the reply.
+// TEXT is TEXT_BEGIN CONTENT(q) TEXT_END. The last control closes the reply.
 struct ReplyOrder {
     std::vector<ReplyType> head, tail;
-    ReplyOrder(bool textFirst, bool operands);
-    // Indices of the text's CONTENT decisions in head, then tail; the quotient's is the last.
-    std::vector<int64_t> numbers() const;
+    explicit ReplyOrder(bool textFirst);
+    int64_t quotient_position() const { return head.front() == ReplyType::TextBegin ? 1 : 3; }
     Tensor tokens(const Tensor &answers) const;
     ReplyType closing() const { return tail.back(); }
 };
-// Numbers in a division reply's text: the quotient, or the two operands and the quotient.
-inline int64_t reply_numbers(bool operands) { return operands ? 3 : 1; }
 // Wire code for a CONTENT decision between segments (a malformed reply).
 constexpr int BareContent = EndAnswer;
 constexpr int64_t Quotients = 97;
@@ -98,7 +92,7 @@ enum class Vocabulary { Shared, TypedDivision };
 // rows [b * count * slots, d] for cell_losses.
 struct ReplyLogits {
     // headTypes [b, head, 5] and tailTypes [b, tail, 5] score the regional controls of ReplyOrder,
-    // numbers [b, k, 97] its k text numbers (ReplyOrder::numbers).
+    // numbers [b, 97] scores the single quotient.
     Tensor pixels, numbers, cellTypes, headTypes, tailTypes, cells, sourceLoss;
 };
 // Per row of cells [M, d]: the pixel cross-entropy against bytes over the image rows [256, d]

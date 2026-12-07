@@ -3,5 +3,5 @@
 # 16), mostly handwriting style, and every stack shares one set of blocks. The text-first quotient
 # is named before the drawing, so accuracy does not depend on it. --image-weight 0 trains only
 # reading and division and skips the tile decoder; otherwise this repeats sixth.queue.
-# Run: grep -v '^#' queues/division97/seventh.queue | xargs -P 1 -I{} bash -c '{}'
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-text-operands-image0-lr3e-3-wd0.01 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --text-first --operands --image-weight 0 --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 256 > /dev/null
+# Archived command for revision b92fb6b7c.
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-text-operands-image0-lr3e-3-wd0.01 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --summary-norm rms --text-first --operands --image-weight 0 --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 256 > /dev/null

@@ -26,7 +26,7 @@ static std::vector<int64_t> quotient_vocabulary() {
 struct ArithmeticTask {
     EditModel &model;
     const Geometry &g;
-    const ReplyOrder order{model.cfg.textFirst, model.cfg.operands};
+    const ReplyOrder order{model.cfg.textFirst};
     // Allocate fixed device targets before the training step is captured as a CUDA graph.
     Tensor headControls = controls(order.head), tailControls = controls(order.tail);
     Tensor controls(const std::vector<ReplyType> &kinds) const {
@@ -41,8 +41,7 @@ struct ArithmeticTask {
     Tensor batch_losses(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers) {
         return reply_losses(model.reply_logits(distinct, inverse, dst, answers, g, false), dst, answers);
     }
-    // Per-example components [b, 5]: controls, RGB bytes, the quotient and the
-    // operands (0 without them), and the supervised source (0 for legacy runs). answers [b, 3] holds a, b and q.
+    // Per-equation losses [b, 4]: controls, drawing bytes, quotient and source (zero for isolated tiles).
     // Each CE takes logits before softmax. At image weight 0 the drawing (RGB bytes and raster controls) is not
     // computed and counts 0.
     Tensor reply_losses(const ReplyLogits &out, Tensor dst, Tensor answers) {
@@ -50,14 +49,7 @@ struct ArithmeticTask {
         const int64_t b = dst.size(0);
         auto bytes = batch_tiles(dst, g).masked_fill(~g.targets, Pad).view({b, -1});
         auto opts = F::CrossEntropyFuncOptions().ignore_index(Pad).reduction(torch::kNone);
-        const int64_t numbers = out.numbers.size(1);
-        auto text = F::cross_entropy(out.numbers.select(1, numbers - 1), answers.select(1, 2), opts);
-        auto operands =
-            numbers == 1 ? torch::zeros_like(text)
-                         : F::cross_entropy(out.numbers.narrow(1, 0, numbers - 1).reshape({-1, Quotients}),
-                                            answers.narrow(1, 3 - numbers, numbers - 1).reshape({-1}), opts)
-                               .view({b, numbers - 1})
-                               .sum(1);
+        auto text = F::cross_entropy(out.numbers, answers, opts);
         Tensor image, cells;
         if (out.pixels.defined()) {
             image = model.byte_losses(out.pixels, bytes).sum(1);
@@ -96,7 +88,7 @@ struct ArithmeticTask {
         if (out.tailTypes.size(1))
             types = types + regional(out.tailTypes, tailControls);
         auto source = out.sourceLoss.defined() ? out.sourceLoss : torch::zeros_like(text);
-        return torch::stack({types, image, text, operands, source}, 1);
+        return torch::stack({types, image, text, source}, 1);
     }
 };
 // Held exclusively while a CUDA graph is captured: no other thread may allocate pinned
@@ -135,7 +127,7 @@ static HostMicro host_micro(const Tensor &src, const Tensor &dst, const Tensor &
     out.real = real;
     out.dst = torch::empty({size, g.h, g.w, 3}, pinned.dtype(torch::kUInt8));
     torch::index_select_out(out.dst, dst, 0, pick);
-    out.answers = torch::empty({size, answers.size(1)}, pinned);
+    out.answers = torch::empty({size}, pinned);
     torch::index_select_out(out.answers, answers, 0, pick);
 
     out.weights = torch::zeros({size}, pinned.dtype(torch::kFloat32));
@@ -182,7 +174,7 @@ static HostDivision host_gather(const DivisionCorpus &corpus, size_t first, size
     HostDivision out;
     out.src = torch::empty({int64_t(count), g.h, g.w, 3}, pinned);
     out.dst = torch::empty_like(out.src);
-    out.answers = torch::empty({int64_t(count), 3}, pinned.dtype(torch::kLong));
+    out.answers = torch::empty({int64_t(count)}, pinned.dtype(torch::kLong));
 
     const size_t bytes = size_t(g.h) * g.w * 3;
     auto *src = out.src.data_ptr<uint8_t>(), *dst = out.dst.data_ptr<uint8_t>();
@@ -192,8 +184,7 @@ static HostDivision host_gather(const DivisionCorpus &corpus, size_t first, size
         require(e.sample.source.size() == bytes && e.sample.target.size() == bytes, "Division raster size");
         std::memcpy(src + i * bytes, e.sample.source.data(), bytes);
         std::memcpy(dst + i * bytes, e.sample.target.data(), bytes);
-        for (int j = 0; j < 3; ++j)
-            answers[3 * i + j] = e.equation[j];
+        answers[i] = e.equation[2];
         out.equations.push_back(e.equation);
     }
     return out;
@@ -302,7 +293,7 @@ class MicroStep {
     MicroStep(ArithmeticTask &t, int64_t micro, bool graphs) : task(t), size(micro), useGraph(graphs) {
         for (auto &p : task.model.parameters())
             gradients.push_back(torch::zeros_like(p));
-        lossSums = torch::zeros({5}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+        lossSums = torch::zeros({4}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     }
     void reset() {
         for (auto &g : gradients)
@@ -364,7 +355,7 @@ class MicroStep {
         weights = torch::empty(h.weights.sizes(), dev.dtype(torch::kFloat32));
         inverse = torch::empty(h.inverse.sizes(), dev.dtype(torch::kLong));
         distinct = torch::zeros({capacity, h.distinct.size(1)}, dev.dtype(torch::kLong));
-        sums = torch::zeros({5}, dev.dtype(torch::kFloat64));
+        sums = torch::zeros({4}, dev.dtype(torch::kFloat64));
         load(h);
         if (!useGraph)
             return;
@@ -423,6 +414,7 @@ struct DecodedReply {
     std::vector<int64_t> bytes, numbers;
     bool imageOpened = false, imageClosed = false, textOpened = false, textClosed = false, closed = false,
          ordered = true;
+    bool quotient_matches(int64_t q) const { return numbers.size() == 1 && numbers.front() == q; }
 };
 // A reply stream in the ReplyOrder of textFirst: two segments in a fixed order, the second's
 // closing delimiter ending the reply. `ordered` holds when every delimiter and payload falls
@@ -491,17 +483,9 @@ static Tensor reply_image(const DecodedReply &r, const Geometry &g) {
     return g.join(tiles);
 }
 struct HeldOutScore {
-    // read: replies that named both operands right (with --operands).
-    int64_t examples = 0, text = 0, exact = 0, joint = 0, read = 0;
-    double imageLoss = 0, textLoss = 0, typeLoss = 0, operandLoss = 0, sourceLoss = 0;
+    int64_t examples = 0, text = 0, exact = 0, joint = 0;
+    double imageLoss = 0, textLoss = 0, typeLoss = 0, sourceLoss = 0;
 };
-// The operand loss and the replies that read both operands, logged only with --operands.
-static std::string operand_field(const Options &o, double loss) {
-    return o.cfg.operands ? " operand_loss=" + std::to_string(loss) : std::string();
-}
-static std::string operand_fields(const Options &o, const HeldOutScore &s) {
-    return o.cfg.operands ? operand_field(o, s.operandLoss) + " operands_read=" + std::to_string(s.read) : std::string();
-}
 static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<DivisionBatch> &batches,
                                    int64_t sampleSeed, int64_t rowsPerCall, std::ostream *log) {
     torch::NoGradGuard guard;
@@ -512,19 +496,14 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
         s.typeLoss += losses[0].item<double>();
         s.imageLoss += losses[1].item<double>();
         s.textLoss += losses[2].item<double>();
-        s.operandLoss += losses[3].item<double>();
-        s.sourceLoss += losses[4].item<double>();
+        s.sourceLoss += losses[3].item<double>();
         auto stream = task.model.sample_replies(r.src, task.g, sample_token, rowsPerCall).cpu();
         for (size_t i = 0; i < r.equations.size(); ++i) {
             auto [a, b, expected] = r.equations[i];
             auto reply = decode_reply(stream[i], task.model.cfg.textFirst);
             auto pixels = reply_image(reply, task.g);
             bool image = pixels.defined() && pixels.equal(r.dst[i]);
-            // The quotient is the text's last number; with operands, the first two must be a and b.
-            const auto &v = reply.numbers;
-            const bool shaped = int64_t(v.size()) == reply_numbers(task.model.cfg.operands);
-            bool text = shaped && v.back() == expected;
-            s.read += task.model.cfg.operands && shaped && v[0] == a && v[1] == b;
+            const bool text = reply.quotient_matches(expected);
             s.text += text;
             s.exact += image;
             s.joint += image && text && reply.ordered && reply.closed;
@@ -539,13 +518,12 @@ static HeldOutScore score_held_out(ArithmeticTask &task, const std::vector<Divis
     s.typeLoss /= s.examples;
     s.imageLoss /= s.examples;
     s.textLoss /= s.examples;
-    s.operandLoss /= s.examples;
     s.sourceLoss /= s.examples;
     return s;
 }
 
 // Exercise padding, single-token numbers, type routing and causal teacher forcing.
-static void check_arithmetic_learning(bool textFirst, bool operands) {
+static void check_arithmetic_learning(bool textFirst) {
     Config cfg;
     cfg.prefixTiles = false;
     cfg.d = 16;
@@ -555,7 +533,6 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     cfg.tile = 2;
     cfg.precision = Precision::Fp32;
     cfg.textFirst = textFirst;
-    cfg.operands = operands;
     Geometry g(3, 1, cfg.tile, torch::kCUDA);
     EditModel model(cfg, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
@@ -564,12 +541,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     auto opt = g.indices.options();
     auto src = torch::randint(256, {1, g.h, g.w, 3}, opt.dtype(torch::kUInt8));
     auto dst = torch::randint_like(src, 256);
-    // a, b and q of one example; the reply names the last k of them.
-    const std::vector<int64_t> values{11, 23, 50};
-    const auto at = order.numbers();
-    const int64_t k = at.size();
-    const std::vector<int64_t> named(values.end() - k, values.end());
-    auto answer = torch::tensor(values, opt).view({1, 3});
+    auto answer = torch::tensor({50}, opt);
     {
         torch::NoGradGuard guard;
         auto content = model.typeTable[int64_t(ReplyType::Content)];
@@ -586,12 +558,10 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index_select(0, g.wireSlots);
     auto localValues = teacher.pixels[0].reshape({-1, 256}).index_select(0, g.wireSlots);
     auto gold = batch_tiles(dst, g).flatten().index_select(0, g.wireSlots);
-    // Decisions in stream order: H regional, n raster, T regional. The text's CONTENT decisions are
-    // the regional decisions order.numbers() of head then tail.
+    // H regional controls, n raster decisions, then T regional controls.
     int64_t position = -1, n = gold.numel();
-    std::vector<int64_t> numberAt;
-    for (auto i : at)
-        numberAt.push_back(i < H ? i : n + i);
+    const auto at = order.quotient_position();
+    const auto numberAt = at < H ? at : n + at;
     auto replay = [&](const Tensor &scores) -> Tensor {
         const auto classes = scores.size(-1);
         Tensor expected;
@@ -615,11 +585,10 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
             id = gold[position - H].item<int64_t>();
         } else {
             require(classes == Quotients, "Wrong payload vocabulary");
-            const auto j = std::find(numberAt.begin(), numberAt.end(), position) - numberAt.begin();
-            if (j == k) // a draw the reply discards
+            if (position != numberAt) // a draw the reply discards
                 return torch::zeros({1, 1}, opt);
-            expected = teacher.numbers[0][j];
-            id = named[j];
+            expected = teacher.numbers[0];
+            id = 50;
         }
         require(torch::allclose(scores[0], expected, 1e-4, 1e-4), "Teacher and sampled-prefix logits differ");
         return torch::full({1, 1}, id, opt);
@@ -627,7 +596,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     auto stream = model.sample_replies(src, g, replay, 4096).cpu();
     auto reply = decode_reply(stream[0], textFirst);
     require(position == H + n + T - 1 && reply.closed && reply.ordered &&
-                reply.numbers == named && reply_image(reply, g).equal(dst[0]),
+                reply.quotient_matches(50) && reply_image(reply, g).equal(dst[0]),
             "Typed image, number or closing control did not round-trip");
     int steps = 0;
     auto early = [&](const Tensor &scores) {
@@ -639,7 +608,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     };
     auto shortReply = decode_reply(model.sample_replies(src, g, early, 4096).cpu()[0], textFirst);
     require(shortReply.closed && shortReply.imageClosed && shortReply.bytes.empty() &&
-                shortReply.numbers == std::vector<int64_t>(k, 50),
+                shortReply.quotient_matches(50),
             "An early IMAGE_END, TEXT or TEXT_END was overwritten by the raster schedule");
     auto malformed = [](const Tensor &scores) {
         // CONTENT outside any segment carries no value and is never silently converted to IMAGE:
@@ -655,7 +624,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
         require(p.grad().defined() && p.grad().norm().item<double>() > 0, "An embedding table lost its gradient");
     // Compare a 2+1 micro-batch split (one padded slot) with the mean of three full replies.
     auto x = torch::cat({src, dst}), y = torch::cat({dst, src});
-    auto a = torch::tensor({11, 23, 50, 96, 5, 40}, opt).view({2, 3});
+    auto a = torch::tensor({50, 40}, opt);
     auto params = model.parameters();
     model.cfg.fused = false;
     model.cfg.recompute = false;
@@ -697,7 +666,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     auto [full, with] = weighted(1);
     auto [half, between] = weighted(0.5);
     require(torch::allclose(half, full, 1e-5, 1e-5) && none.select(1, 1).eq(0).all().item<bool>() &&
-                torch::allclose(none.narrow(1, 2, 2), full.narrow(1, 2, 2), 1e-5, 1e-5),
+                torch::allclose(none.select(1, 2), full.select(1, 2), 1e-5, 1e-5),
             "The image weight changed a logged loss or a number's loss");
     for (size_t i = 0; i < params.size(); ++i) {
         auto mean = (without[i] + with[i]) / 2;
@@ -709,7 +678,7 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
         position = -1;
         model.cfg.imageWeight = 0;
         auto head = decode_reply(model.sample_replies(src, g, replay, 4096).cpu()[0], textFirst);
-        require(position == H - 1 && head.numbers == named && head.imageOpened && !head.imageClosed,
+        require(position == H - 1 && head.quotient_matches(50) && head.imageOpened && !head.imageClosed,
                 "Image weight 0 sampled past the text");
     }
     model.cfg.imageWeight = 1;
@@ -717,14 +686,14 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
     for (auto &p : model.parameters())
         p.zero_();
     auto doubled =
-        task.batch_losses(src.repeat({2, 1, 1, 1}), dst.repeat({2, 1, 1, 1}), answer.repeat({2, 1})).sum(0);
+        task.batch_losses(src.repeat({2, 1, 1, 1}), dst.repeat({2, 1, 1, 1}), answer.repeat({2})).sum(0);
     auto expected = torch::tensor({2 * (n + H + T) * std::log(5.), 2 * n * std::log(256.), 2 * std::log(97.),
-                                   2 * (k - 1) * std::log(97.), 0.},
+                                   0.},
                                   doubled.options());
     require(torch::allclose(doubled, expected), "Wrong summed loss for two padded, uniform replies");
 }
 
-static void check_prefix_division(bool textFirst, bool operands) {
+static void check_prefix_division(bool textFirst) {
     Config c;
     c.d = 16;
     c.heads = 2;
@@ -733,14 +702,13 @@ static void check_prefix_division(bool textFirst, bool operands) {
     c.tile = 3;
     c.precision = Precision::Fp32;
     c.textFirst = textFirst;
-    c.operands = operands;
     Geometry g(5, 5, c, torch::kCUDA);
     require(!g.wireSlots.equal(g.targets.flatten().nonzero().flatten()), "Fixture must change the snake entry");
     EditModel model(c, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
     auto opt = g.indices.options();
     auto src = torch::arange(g.h * g.w * g.channels, opt).reshape({1, g.h, g.w, g.channels});
-    auto dst = (244 - 27 * src).remainder(256), answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
+    auto dst = (244 - 27 * src).remainder(256), answers = torch::tensor({55}, opt);
     auto gold = model.reply_logits(src, dst, answers, g);
     auto bytes = batch_tiles(dst, g).flatten().index_select(0, g.wireSlots);
     auto scores = gold.pixels[0].reshape({-1, 256}).index_select(0, g.wireSlots);
@@ -759,8 +727,9 @@ static void check_prefix_division(bool textFirst, bool operands) {
             id = bytes[byte++];
             break;
         default:
-            expected = gold.numbers[0][number];
-            id = answers[0][3 - gold.numbers.size(1) + number++];
+            expected = gold.numbers[0];
+            id = answers[0];
+            ++number;
             break;
         }
         require(torch::allclose(logits[0], expected, 1e-4, 1e-4),
@@ -769,9 +738,15 @@ static void check_prefix_division(bool textFirst, bool operands) {
     };
     auto sampled = model.sample_replies(src, g, replay, 4096);
     auto decoded = decode_reply(sampled[0].cpu(), textFirst);
-    require(decoded.closed && decoded.ordered && decoded.numbers.back() == 55 &&
+    require(decoded.closed && decoded.ordered && number == 1 && decoded.quotient_matches(55) &&
                 reply_image(decoded, g).equal(dst[0]) && control == kinds.numel() && byte == bytes.numel(),
             "Typed prefix replay failed");
+    auto wire = sampled[0].cpu();
+    auto q = wire.eq(TextBase + 55).nonzero().item<int64_t>();
+    auto extra = torch::tensor({TextBase + 23, TextBase + 11}, wire.options());
+    auto longer = decode_reply(torch::cat({wire.narrow(0, 0, q), extra, wire.slice(0, q)}), textFirst);
+    require(longer.closed && longer.ordered && reply_image(longer, g).equal(dst[0]) && !longer.quotient_matches(55),
+            "Extra numbers must disqualify a reply even with the correct quotient and drawing");
     task.reply_losses(gold, dst, answers).sum().backward();
     for (auto p : model.parameters())
         require(p.grad().defined() && p.grad().isfinite().all().item<bool>(), "Invalid stream gradient");
@@ -780,11 +755,14 @@ static void check_prefix_division(bool textFirst, bool operands) {
         p.zero_();
     auto losses = task.batch_losses(src, dst, answers);
     auto expected = torch::tensor({kinds.numel() * std::log(5.), bytes.numel() * std::log(256.), std::log(97.),
-                                   (operands ? 2 : 0) * std::log(97.), bytes.numel() * std::log(256.) + std::log(5.)},
+                                   bytes.numel() * std::log(256.) + std::log(5.)},
                                   losses.options())
                         .view_as(losses);
     require(torch::allclose(losses, expected), "Typed stream uniform byte, number or boundary count");
 }
+
+// Epochs, batch size, seed, corpus size, corpus fingerprint, modulus, split seed and render seed.
+static constexpr size_t divisionDataFields = 8;
 
 static int predict_arithmetic(const Options &o, Tensor layout, const std::vector<int64_t> &vocabulary) {
     torch::NoGradGuard guard;
@@ -793,7 +771,9 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     Tensor config, chars;
     ar.read("config", config);
     ar.read("alphabet", chars);
-    require(config.dim() == 1 && config.size(0) >= layout.numel(), "Invalid checkpoint configuration");
+    require(config.dim() == 1 && config.numel() == layout.numel() + int64_t(divisionDataFields),
+            "Division checkpoint layout mismatch: check the tile geometry and reply order. "
+            "For historical operand replies use revision b92fb6b7c.");
     config = config.cpu();
     check_model_config(config.narrow(0, 0, layout.numel()), layout, false);
     require(chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)), "Checkpoint alphabet mismatch");
@@ -902,11 +882,9 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     auto vocabulary = quotient_vocabulary();
     auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 8);
     fields.push_back(o.cfg.summaryNorm);
-    // The reply format adds a field only when it differs from the original image-first,
-    // quotient-only reply, so that those checkpoints keep their identity: 1 text first,
-    // 2 operands, 3 both.
-    if (o.cfg.textFirst || o.cfg.operands)
-        fields.push_back(int64_t(o.cfg.textFirst) + 2 * int64_t(o.cfg.operands));
+    // Preserve the layouts of existing quotient-only checkpoints in both orders.
+    if (o.cfg.textFirst)
+        fields.push_back(1);
     auto layout = torch::tensor(fields, torch::kLong);
     if (predict)
         return predict_arithmetic(o, layout, vocabulary);
@@ -920,7 +898,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
               << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
               << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
               << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
-              << (o.cfg.operands ? "_operands" : "") << std::endl;
+              << " text_payload=quotient" << std::endl;
     };
     if (plan) {
         report(o.cfg.middleLoops);
@@ -932,9 +910,9 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     Adam adam(model);
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
-    std::vector<int64_t> dataConfig{o.epochs, o.batch, o.seed, int64_t(corpus.size),
-                                    static_cast<int64_t>(corpus.fingerprint), Modulus, o.splitSeed, o.renderSeed};
-    auto config = torch::cat({layout, torch::tensor(dataConfig, torch::kLong)});
+    const std::array<int64_t, divisionDataFields> dataConfig{o.epochs, o.batch, o.seed, int64_t(corpus.size),
+        static_cast<int64_t>(corpus.fingerprint), Modulus, o.splitSeed, o.renderSeed};
+    auto config = torch::cat({layout, torch::tensor(at::ArrayRef<int64_t>(dataConfig), torch::kLong)});
     if (!bench)
         prepare_checkpoint(o, train, model, adam, config, vocabulary);
     report(model.cfg.middleLoops);
@@ -984,18 +962,17 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                 save(o.checkpoint, model, adam, config, vocabulary);
                 auto sums = micro.lossSums.cpu();
                 const double control = sums[0].item<double>(), image = sums[1].item<double>(),
-                             text = sums[2].item<double>(), operand = sums[3].item<double>(),
-                             source = sums[4].item<double>();
+                             text = sums[2].item<double>(), source = sums[3].item<double>();
                 require(std::isfinite(image) && std::isfinite(text) && std::isfinite(control) &&
-                            std::isfinite(operand) && std::isfinite(source),
+                            std::isfinite(source),
                         "Nonfinite arithmetic loss");
                 const double seconds =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
                 std::cout << "step=" << adam.k << " epoch=" << double(adam.k) / perEpoch << " seen=" << first + n
                           << " lr=" << adam.profile.rate(updates, adam.k) << " control_loss=" << control
-                          << " image_loss=" << image << " text_loss=" << text << operand_field(o, operand)
+                          << " image_loss=" << image << " text_loss=" << text
                           << " source_loss=" << source
-                          << " joint_loss=" << control + image + text + operand + source
+                          << " joint_loss=" << control + image + text + source
                           << " examples_per_s=" << done / seconds
                           << " distinct_capacity_captures=" << micro.captures << std::endl;
             }
@@ -1005,12 +982,12 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
                 c10::cuda::CUDACachingAllocator::emptyCache(); // leave the memory to other runs
                 std::cout << "heldout step=" << adam.k << " epoch=" << adam.k / perEpoch
                           << " examples=" << s.examples << " control_loss=" << s.typeLoss
-                          << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss << operand_fields(o, s)
+                          << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
                           << " source_loss=" << s.sourceLoss << " text_correct=" << s.text
                           << " accuracy=" << double(s.text) / s.examples << " exact_images=" << s.exact
                           << std::endl;
                 std::cout << "trainsample step=" << adam.k << " epoch=" << adam.k / perEpoch
-                          << " examples=" << t.examples << " text_loss=" << t.textLoss << operand_fields(o, t)
+                          << " examples=" << t.examples << " text_loss=" << t.textLoss
                           << " source_loss=" << t.sourceLoss << " text_correct=" << t.text
                           << " accuracy=" << double(t.text) / t.examples << " exact_images=" << t.exact
                           << std::endl;
@@ -1025,7 +1002,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     std::cout << "split=" << (o.trainSplit ? "train" : "hsf_4") << " examples=" << s.examples
               << " text_correct=" << s.text << " exact_images=" << s.exact << " joint_exact=" << s.joint
               << " control_loss=" << s.typeLoss << " image_loss=" << s.imageLoss << " text_loss=" << s.textLoss
-              << operand_fields(o, s) << " source_loss=" << s.sourceLoss << std::endl;
+              << " source_loss=" << s.sourceLoss << std::endl;
     return 0;
 }
 } // namespace
