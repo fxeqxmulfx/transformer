@@ -1263,6 +1263,281 @@ __global__ void __launch_bounds__(32 * PrefixWarps)
         store4<D>(dqkv + rows.qkv(s, t, 2, h, D), dv);
     }
 }
+// The same attention for calls with many new rows: a lane per new row and a warp per share of
+// the keys, so every lane of a warp reads the same key at once and the key loads are broadcasts.
+// The shares of a row's sums are added in shared memory, in warp order.
+constexpr int LaneRowsMin = 16; // fewer new rows take the warp-per-row kernels above
+constexpr int ForwardShares = 8;
+template <int D>
+__global__ void __launch_bounds__(32 * ForwardShares)
+    prefix_lane_forward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
+                               const float *gain, float *o, float *ownK, float *ownV, float *stats, Prefix sh) {
+    extern __shared__ float4 smem4[];
+    const int rowBlocks = (sh.m + 31) / 32, pair = blockIdx.x / rowBlocks, first = blockIdx.x % rowBlocks * 32;
+    const int s = pair / sh.heads, h = pair % sh.heads, lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int last = first + 32 < sh.m ? first + 32 : sh.m; // new rows first .. last - 1
+    float *ks = reinterpret_cast<float *>(smem4), *vs = ks + last * D, *part = vs + last * D;
+    __shared__ float A[32], MX[32];
+    const Shape rows = sh.rows();
+    // New keys 0 .. last - 1 are the ones this block's rows can read.
+    for (int t = threadIdx.x; t < last; t += blockDim.x) {
+        float q[D], k[D], v[D];
+        rotate_row<D>(qkv, theta, rows, s, t, h, q, k, v);
+        store4<D>(ks + t * D, k);
+        store4<D>(vs + t * D, v);
+        if (t >= first) {
+            store4<D>(ownK + sh.own(s, h, t, D), k);
+            store4<D>(ownV + sh.own(s, h, t, D), v);
+        }
+    }
+    const int i = first + lane;
+    const bool valid = i < sh.m;
+    float q[D] = {};
+    if (valid) {
+        float k[D], v[D];
+        rotate_row<D>(qkv, theta, rows, s, i, h, q, k, v);
+    }
+    __syncthreads();
+    const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
+    const int visible = valid ? sh.n + i + 1 : 0, limit = sh.n + last;
+    float sq = 0, hi = -INFINITY, lo = INFINITY;
+    for (int j = warp; j < limit; j += ForwardShares) {
+        float k[D];
+        load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
+        if (j < visible) {
+            const float raw = dot_regs<D>(q, k);
+            sq = fmaf(raw, raw, sq);
+            hi = fmaxf(hi, raw);
+            lo = fminf(lo, raw);
+        }
+    }
+    float *mine = part + (warp * 32 + lane) * (D + 1);
+    mine[0] = sq;
+    mine[1] = hi;
+    mine[2] = lo;
+    __syncthreads();
+    if (warp == 0) {
+        float total = 0, top = -INFINITY, bottom = INFINITY;
+        for (int w = 0; w < ForwardShares; ++w) {
+            const float *p = part + (w * 32 + lane) * (D + 1);
+            total += p[0];
+            top = fmaxf(top, p[1]);
+            bottom = fminf(bottom, p[2]);
+        }
+        const float r = rsqrtf(total / float(visible > 0 ? visible : 1) + sh.eps.scores);
+        const float a = r * gain[h] * logf(float(sh.n + i) + E);
+        A[lane] = a;
+        MX[lane] = a >= 0 ? a * top : a * bottom; // max_j raw_ij a, exactly: rounding is monotonic
+        if (valid) {
+            float *st = stats + (size_t(pair) * sh.m + i) * 4;
+            st[0] = a;
+            st[1] = MX[lane];
+            st[3] = r;
+        }
+    }
+    __syncthreads();
+    const float a = A[lane], mx = MX[lane];
+    float l = 0, acc[D] = {};
+    for (int j = warp; j < limit; j += ForwardShares) {
+        float k[D], v[D];
+        load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
+        load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
+        if (j < visible) {
+            const float e = __expf(dot_regs<D>(q, k) * a - mx);
+            l += e;
+#pragma unroll
+            for (int x = 0; x < D; ++x)
+                acc[x] = fmaf(e, v[x], acc[x]);
+        }
+    }
+#pragma unroll
+    for (int x = 0; x < D; ++x)
+        mine[x] = acc[x];
+    mine[D] = l;
+    __syncthreads();
+    if (warp == 0 && valid) {
+        float sum[D + 1] = {};
+        for (int w = 0; w < ForwardShares; ++w) {
+            const float *p = part + (w * 32 + lane) * (D + 1);
+#pragma unroll
+            for (int x = 0; x <= D; ++x)
+                sum[x] += p[x];
+        }
+        const float il = 1.f / sum[D];
+        float *out = o + (size_t(s) * sh.m + i) * sh.d + h * D;
+#pragma unroll
+        for (int x = 0; x < D; ++x)
+            out[x] = sum[x] * il;
+        stats[(size_t(pair) * sh.m + i) * 4 + 2] = il;
+    }
+}
+// New keys and values of the last row block (at most m rows) and one share of sums per lane.
+size_t prefix_lane_forward_bytes(int m, int dh) {
+    return sizeof(float) * (2 * m * dh + ForwardShares * 32 * (dh + 1));
+}
+// The backward pass with the row pass of prefix_lane_forward_kernel: 32 new rows per group of
+// BackwardShares warps, two groups at a time. The column pass is that of prefix_backward_kernel,
+// whose threads read the new rows as broadcasts already.
+constexpr int BackwardShares = 4, BackwardWarps = 8;
+template <int D>
+__global__ void __launch_bounds__(32 * BackwardWarps)
+    prefix_lane_backward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
+                                const float *gain, const float *stats, const float *dout, const float *dOwnK,
+                                const float *dOwnV, float *dKeys, float *dValues, float *dqkv, float *dtheta,
+                                float *dgain, Prefix sh) {
+    constexpr int B = D / 2, Groups = BackwardWarps / BackwardShares;
+    extern __shared__ float4 smem4[];
+    const int m = sh.m;
+    float *qs = reinterpret_cast<float *>(smem4), *ks = qs + m * D, *vs = ks + m * D, *gos = vs + m * D,
+          *dqs = gos + m * D;
+    float *A = dqs + m * D, *M = A + m, *IL = M + m, *PD = IL + m, *BB = PD + m, *part = BB + m;
+    __shared__ float partial[BackwardWarps];
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads, lane = threadIdx.x & 31,
+              warp = threadIdx.x >> 5, group = warp / BackwardShares, share = warp % BackwardShares;
+    const Shape rows = sh.rows();
+    for (int i = threadIdx.x; i < m; i += blockDim.x) {
+        float q[D], k[D], v[D], go[D];
+        rotate_row<D>(qkv, theta, rows, s, i, h, q, k, v);
+        store4<D>(qs + i * D, q);
+        store4<D>(ks + i * D, k);
+        store4<D>(vs + i * D, v);
+        load4<D>(go, dout + (size_t(s) * m + i) * sh.d + h * D);
+        store4<D>(gos + i * D, go);
+        const float *st = stats + (size_t(blockIdx.x) * m + i) * 4;
+        A[i] = st[0];
+        M[i] = st[1];
+        IL[i] = st[2];
+    }
+    __syncthreads();
+    const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
+    float dgainRows = 0;
+    float *mine = part + (warp * 32 + lane) * (D + 3);
+    for (int base = 0; base < m; base += 32 * Groups) {
+        const int i = base + group * 32 + lane;
+        const bool valid = i < m;
+        const int visible = valid ? sh.n + i + 1 : 0;
+        const int limit = sh.n + (base + 32 * Groups < m ? base + 32 * Groups : m);
+        float q[D] = {}, go[D] = {};
+        float a = 0, mx = 0, il = 0, r = 0;
+        if (valid) {
+            load4<D>(q, qs + i * D);
+            load4<D>(go, gos + i * D);
+            a = A[i];
+            mx = M[i];
+            il = IL[i];
+            r = stats[(size_t(blockIdx.x) * m + i) * 4 + 3];
+        }
+        float edp = 0, edpraw = 0, eraw = 0;
+        for (int j = share; j < limit; j += BackwardShares) {
+            float k[D], v[D];
+            load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
+            load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
+            if (j < visible) {
+                const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                const float e = __expf(raw * a - mx);
+                edp = fmaf(e, dp, edp);
+                edpraw = fmaf(e * dp, raw, edpraw);
+                eraw = fmaf(e, raw, eraw);
+            }
+        }
+        mine[0] = edp;
+        mine[1] = edpraw;
+        mine[2] = eraw;
+        __syncthreads();
+        if (share == 0 && valid) {
+            float sums[3] = {};
+            for (int w = 0; w < BackwardShares; ++w) {
+                const float *p = part + ((group * BackwardShares + w) * 32 + lane) * (D + 3);
+                sums[0] += p[0];
+                sums[1] += p[1];
+                sums[2] += p[2];
+            }
+            const float pd = sums[0] * il, dsraw = (sums[1] - pd * sums[2]) * il;
+            const float logIndex = logf(float(sh.n + i) + E);
+            PD[i] = pd;
+            BB[i] = dsraw * gain[h] * logIndex * r * r * r / float(visible);
+            dgainRows += dsraw * r * logIndex;
+        }
+        __syncthreads();
+        const float pd = valid ? PD[i] : 0, bb = valid ? BB[i] : 0;
+        float dq[D] = {};
+        for (int j = share; j < limit; j += BackwardShares) {
+            float k[D], v[D];
+            load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
+            load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
+            if (j < visible) {
+                const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                const float coef = __expf(raw * a - mx) * il * (dp - pd) * a - bb * raw;
+#pragma unroll
+                for (int x = 0; x < D; ++x)
+                    dq[x] = fmaf(coef, k[x], dq[x]);
+            }
+        }
+#pragma unroll
+        for (int x = 0; x < D; ++x)
+            mine[x] = dq[x];
+        __syncthreads();
+        if (share == 0 && valid) {
+            float sum[D] = {};
+            for (int w = 0; w < BackwardShares; ++w) {
+                const float *p = part + ((group * BackwardShares + w) * 32 + lane) * (D + 3);
+#pragma unroll
+                for (int x = 0; x < D; ++x)
+                    sum[x] += p[x];
+            }
+            store4<D>(dqs + i * D, sum);
+        }
+        __syncthreads();
+    }
+    const float t = warp_sum(dgainRows);
+    if (lane == 0)
+        partial[warp] = t;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float total = 0;
+        for (int w = 0; w < BackwardWarps; ++w)
+            total += partial[w];
+        dgain[blockIdx.x] = total;
+    }
+    // Column pass: key j collects its gradient from the new rows that read it, i >= j - n.
+    for (int j = threadIdx.x; j < sh.n + m; j += blockDim.x) {
+        float k[D], v[D], dk[D] = {}, dv[D] = {};
+        load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
+        load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
+        for (int i = j > sh.n ? j - sh.n : 0; i < m; ++i) {
+            const float *qi = qs + i * D, *goi = gos + i * D;
+            const float raw = dot4<D>(k, qi), dp = dot4<D>(v, goi);
+            const float ai = A[i], p = __expf(raw * ai - M[i]) * IL[i];
+            axpy4<D>(dk, p * (dp - PD[i]) * ai - BB[i] * raw, qi);
+            axpy4<D>(dv, p, goi);
+        }
+        if (j < sh.n) {
+            if (dKeys) {
+                float *gk = dKeys + (sh.cache(s, h) + j) * D, *gv = dValues + (sh.cache(s, h) + j) * D;
+                axpy4<D>(dk, 1.f, gk);
+                axpy4<D>(dv, 1.f, gv);
+                store4<D>(gk, dk);
+                store4<D>(gv, dv);
+            }
+            continue;
+        }
+        const int tt = j - sh.n;
+        if (dOwnK)
+            axpy4<D>(dk, 1.f, dOwnK + sh.own(s, h, tt, D));
+        if (dOwnV)
+            axpy4<D>(dv, 1.f, dOwnV + sh.own(s, h, tt, D));
+        float q[D], gq[D];
+        const float inv = rotate_row<D>(qkv, theta, rows, s, tt, h, q, k, v);
+        load4<D>(gq, dqs + tt * D);
+        rotation_backward<D>(q, k, gq, dk, theta + tt * B, inv, dtheta + (size_t(blockIdx.x) * m + tt) * B);
+        store4<D>(dqkv + rows.qkv(s, tt, 0, h, D), gq);
+        store4<D>(dqkv + rows.qkv(s, tt, 1, h, D), dk);
+        store4<D>(dqkv + rows.qkv(s, tt, 2, h, D), dv);
+    }
+}
+size_t prefix_lane_backward_bytes(int m, int dh) {
+    return sizeof(float) * (5 * m * dh + 5 * m + BackwardWarps * 32 * (dh + 3));
+}
 size_t prefix_forward_bytes(int m, int dh) {
     return sizeof(float) * 3 * m * dh;
 }
@@ -1362,16 +1637,33 @@ void centi_branch_backward(const float *mqkv, const float *mtheta, const float *
                             sequences, sh, stream);
     check(cudaGetLastError());
 }
+// The lane-per-row kernels take calls of at least LaneRowsMin new rows at head widths 8 and 16.
+static bool prefix_lanes(int m, int dh) {
+    return m >= LaneRowsMin && (dh == 8 || dh == 16) &&
+           prefix_lane_backward_bytes(m, dh) + 64 <= size_t(shared_limit()) &&
+           prefix_lane_forward_bytes(m, dh) <= size_t(shared_limit());
+}
 bool centi_prefix_supported(int m, int dh) {
     return (dh == 8 || dh == 16 || dh == 32 || dh == 64) &&
-           prefix_backward_bytes(m, dh) + 64 <= size_t(shared_limit());
+           (prefix_lanes(m, dh) || prefix_backward_bytes(m, dh) + 64 <= size_t(shared_limit()));
 }
 void centi_prefix_forward(const float *keys, const float *values, int capacity, int n, const float *qkv,
                           const float *theta, const float *gain, float *o, float *ownK, float *ownV, float *stats,
                           int sequences, int m, int heads, int dh, cudaStream_t stream) {
     const Prefix sh{centi::attention_epsilon(false), n, m, heads, heads * dh, capacity};
+    const bool lanes = prefix_lanes(m, dh);
     dispatch_prefix(dh, [&](auto width) {
         constexpr int D = decltype(width)::value;
+        if constexpr (D <= 16) {
+            if (lanes) {
+                const size_t bytes = prefix_lane_forward_bytes(m, D);
+                check(cudaFuncSetAttribute(prefix_lane_forward_kernel<D>,
+                                           cudaFuncAttributeMaxDynamicSharedMemorySize, int(bytes)));
+                prefix_lane_forward_kernel<D><<<sequences * heads * ((m + 31) / 32), 32 * ForwardShares, bytes,
+                                                stream>>>(keys, values, qkv, theta, gain, o, ownK, ownV, stats, sh);
+                return;
+            }
+        }
         const size_t bytes = prefix_forward_bytes(m, D);
         check(cudaFuncSetAttribute(prefix_forward_kernel<D>, cudaFuncAttributeMaxDynamicSharedMemorySize,
                                    int(bytes)));
@@ -1386,8 +1678,20 @@ void centi_prefix_backward(const float *keys, const float *values, int capacity,
                            float *dtheta, float *dgain, int sequences, int m, int heads, int dh,
                            cudaStream_t stream) {
     const Prefix sh{centi::attention_epsilon(false), n, m, heads, heads * dh, capacity};
+    const bool lanes = prefix_lanes(m, dh);
     dispatch_prefix(dh, [&](auto width) {
         constexpr int D = decltype(width)::value;
+        if constexpr (D <= 16) {
+            if (lanes) {
+                const size_t bytes = prefix_lane_backward_bytes(m, D);
+                check(cudaFuncSetAttribute(prefix_lane_backward_kernel<D>,
+                                           cudaFuncAttributeMaxDynamicSharedMemorySize, int(bytes)));
+                prefix_lane_backward_kernel<D><<<sequences * heads, 32 * BackwardWarps, bytes, stream>>>(
+                    keys, values, qkv, theta, gain, stats, dout, dOwnK, dOwnV, dKeys, dValues, dqkv, dtheta, dgain,
+                    sh);
+                return;
+            }
+        }
         const size_t bytes = prefix_backward_bytes(m, D);
         check(cudaFuncSetAttribute(prefix_backward_kernel<D>, cudaFuncAttributeMaxDynamicSharedMemorySize,
                                    int(bytes)));

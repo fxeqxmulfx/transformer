@@ -911,7 +911,8 @@ class PrefixAttention : public torch::autograd::Function<PrefixAttention> {
 void check_prefix_attention() {
     torch::manual_seed(11);
     auto opt = torch::TensorOptions(torch::kFloat32).device(torch::kCUDA);
-    for (auto [dh, n, m] : {std::tuple{16, 300, 70}, {16, 300, 1}, {8, 37, 5}, {32, 260, 9}, {16, 0, 3}}) {
+    for (auto [dh, n, m] : {std::tuple{16, 300, 70}, {16, 300, 1}, {8, 37, 5}, {8, 37, 40}, {32, 260, 9}, {16, 0, 3},
+                            {16, 0, 20}}) {
         const int b = 2, heads = 3, d = heads * dh, capacity = n + 4;
         TORCH_CHECK(centi_prefix_supported(m, dh), "Prefix kernel unavailable");
         auto keys = torch::randn({b, heads, capacity, dh}, opt), values = torch::randn_like(keys);
