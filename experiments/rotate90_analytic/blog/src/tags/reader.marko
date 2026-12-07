@@ -12,6 +12,7 @@ import DivisionTable from "../figures/division-table.marko" with { load: "render
 import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 import DigitOrderFigure from "../figures/digit-order.marko" with { load: "render" }
+import WriterSplitFigure from "../figures/writer-split.marko" with { load: "render" }
 
 export interface Input { article: Article }
 static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC")
@@ -36,6 +37,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=(section.centiFigure === "image-reply" || section.centiFigure === "mixed-reply")><CentiReply kind=(section.centiFigure === "mixed-reply" ? "mixed" : "image")/></if>
       <if=section.centiFigure === "learning-curve"><CentiLearningCurve/></if>
       <if=section.centiFigure === "digit-order"><DigitOrderFigure/></if>
+      <if=section.centiFigure === "writer-split"><WriterSplitFigure/></if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>

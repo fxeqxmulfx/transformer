@@ -2,6 +2,7 @@ import type { Article } from "./articles.ts";
 import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-inline";
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
+import loader from "../../../capri_centi_image_recognize/sd19.hpp?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -11,8 +12,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T17:36:27Z",
-  minutes: 6,
+  updatedAt: "2026-12-07T17:52:50Z",
+  minutes: 7,
   sections: [
     {
       title: "TL;DR",
@@ -71,6 +72,20 @@ export const capriCentiExplained: Article = {
         "The first term is at most ln 10 ≈ 2.30, reached when the ten digits are equally frequent. The second is what a perfect reader would still pay on the digit, and it cannot be negative. That's all the bound is saying: naming the digit first saves at most what the digit costs to guess blind.",
         "That identity belongs to the true distribution, not to a trained model. The model's two orders are separate predictors and nothing forces them to agree, so a measured label_gain can even fall below zero or rise above ln 10. If the two orders were one consistent model with the digits at their true frequencies, label_gain would equal the entropy of the digit minus the digit loss. The distance between those two numbers is a sign of how far the orders disagree.",
       ],
+    },
+    {
+      title: "Whose handwriting is held out?",
+      paragraphs: [
+        "So far the digits have simply been there. Before any training they have to be split, and the obvious way of doing it hides a trap. NIST's training pool, the partitions HSF 0, 1, 2, 3, 6 and 7, holds 344,307 digits by 3,079 writers, between 11 and 213 digits each. Draw 20% of the images at random for validation, and nearly every writer lands on both sides. Validation would then partly measure how well the model knows people it has already seen.",
+        "So the loader holds out whole writers. Before reading on: the writers have very different numbers of digits. How would you choose whole writers whose digits add up to exactly 20% of the pool?",
+        "This is the subset-sum problem, and the loader solves it the textbook way. It puts the writers in a fixed random order and walks down the list, keeping track of every total it can reach with the writers seen so far. When the target becomes reachable, it stops and traces back the writers that reached it. Watch it on ten made-up writers.",
+      ],
+      centiFigure: "writer-split",
+      closingParagraphs: [
+        "The random order comes from a Mersenne Twister seeded with 17 inside the loader, so the split does not depend on the training seed. Changing that seed reshuffles the training digits and leaves both memberships alone. The target is the nearest whole number to 20% of the pool, 68,861 digits, and it is met exactly. Training keeps the other 275,446.",
+        "HSF 4 is a different matter. It is NIST's own test partition, 58,646 digits written by a different population. The runs report its accuracy, but it never supplies a gradient.",
+      ],
+      sources: [{ label: "The SD19 loader and its writer split", href: loader }, readme],
     },
     {
       title: "Two sweeps, two norms",

@@ -238,3 +238,24 @@ describe("illustrated reply playback", () => {
     expect(image()).toBe(initialImage);
   });
 });
+
+describe("step-through figures", () => {
+  it("plays to the last frame, stops there, and restarts on the next play", () => {
+    let state = initialState("#/notes/capri-centi-explained");
+    expect(state.explainers.split).toEqual({ step: 0, playing: false });
+    expect(transition(state, { type: "control-explainer", id: "split", action: "tick" })).toBe(state);
+    state = transition(state, { type: "control-explainer", id: "split", action: "toggle" });
+    const last = state.explainers.split.step + 9;
+    for (let i = 0; i < 20; ++i) state = transition(state, { type: "control-explainer", id: "split", action: "tick" });
+    expect(state.explainers.split).toEqual({ step: last, playing: false });
+    state = transition(state, { type: "control-explainer", id: "split", action: "toggle" });
+    expect(state.explainers.split).toEqual({ step: 0, playing: true });
+  });
+
+  it("clamps a chosen frame and pauses", () => {
+    const playing = transition(initialState(""), { type: "control-explainer", id: "split", action: "toggle" });
+    expect(transition(playing, { type: "set-explainer-step", id: "split", step: 99 }).explainers.split).toEqual({ step: 9, playing: false });
+    expect(transition(playing, { type: "set-explainer-step", id: "split", step: Number.NaN }).explainers.split.step).toBe(0);
+    expect(transition(playing, { type: "control-explainer", id: "split", action: "previous" }).explainers.split).toEqual({ step: 0, playing: false });
+  });
+});

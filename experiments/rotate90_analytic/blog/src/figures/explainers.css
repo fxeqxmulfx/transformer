@@ -1,0 +1,95 @@
+/* Step-through figures of the Capri-Centi article and their shared controls. */
+.explainer {
+  --explainer-ink: #24573e;
+  --explainer-copper: #984e25;
+  --explainer-blue: #2b6cb0;
+  --explainer-wash: #e7eee4;
+}
+
+.explainer-controls {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  gap: .55rem;
+  align-items: center;
+}
+
+.explainer-controls button { min-width: 4.2rem; }
+.explainer-count { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.explainer-note { min-height: 4.2em; font-size: .92rem; line-height: 1.5; }
+
+@media (max-width: 34rem) {
+  .explainer-controls { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .explainer-count { display: none; }
+}
+
+/* Whose handwriting is held out? */
+.split-writers {
+  display: flex;
+  gap: .25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.split-writers li {
+  display: grid;
+  min-width: 0;
+  padding: .45rem .2rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  background: white;
+  font-size: .78rem;
+  text-align: center;
+  transition: background-color .35s ease, border-color .35s ease, opacity .35s ease;
+}
+
+.split-writers li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.split-writers li[data-state="waiting"] { opacity: .55; }
+.split-writers li[data-state="seen"] { background: var(--explainer-wash); }
+.split-writers li[data-state="current"] { border-color: var(--explainer-ink); background: #cfe0d2; }
+.split-writers li[data-state="held"] { border-color: var(--explainer-copper); background: #f3dccb; }
+
+.split-totals {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 2px;
+  font-size: .68rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.split-totals span {
+  padding: .3rem 0;
+  border-radius: 2px;
+  background: #eef0ea;
+  color: #9aa49f;
+  transition: background-color .35s ease, color .35s ease;
+}
+
+.split-totals span[data-reached="yes"] { background: var(--explainer-wash); color: var(--ink); }
+.split-totals span[data-fresh="yes"] { background: var(--explainer-ink); color: white; }
+.split-totals span[data-target="yes"] { outline: 2px solid var(--explainer-copper); outline-offset: -2px; }
+
+.split-real { display: flex; gap: .25rem; min-height: 3.2rem; }
+
+.split-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: .3rem;
+  border-radius: .3rem;
+  color: white;
+  font-size: .78rem;
+  text-align: center;
+}
+
+.split-bar.training { background: var(--explainer-ink); }
+.split-bar.validation { background: var(--explainer-copper); }
+.split-bar.test { background: #5b6b67; }
+
+@media (prefers-reduced-motion: reduce) {
+  .split-writers li, .split-totals span { transition: none; }
+}
+
+.split-totals span[data-path="yes"] { background: var(--explainer-copper); color: white; }

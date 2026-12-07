@@ -6,6 +6,8 @@ import { framesPerStage, moduli, replyStages } from "./figures/centi-reply.ts";
 import type { ReplyKind } from "./figures/centi-reply.ts";
 import { clampDigitStep } from "./figures/digit-order.ts";
 import type { DigitOrder } from "./figures/digit-order.ts";
+import { clampFrame, explainerIds, playbackStep } from "./figures/explainers.ts";
+import type { ExplainerId, Playback, PlaybackAction } from "./figures/explainers.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
@@ -53,6 +55,7 @@ export interface State {
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
   readonly digitOrder: { readonly order: DigitOrder; readonly step: number };
+  readonly explainers: Readonly<Record<ExplainerId, Playback>>;
 }
 
 export type Message =
@@ -78,7 +81,9 @@ export type Message =
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
   | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
   | { type: "set-digit-order"; order: DigitOrder }
-  | { type: "set-digit-step"; step: number };
+  | { type: "set-digit-step"; step: number }
+  | { type: "control-explainer"; id: ExplainerId; action: PlaybackAction }
+  | { type: "set-explainer-step"; id: ExplainerId; step: number };
 
 export type Send = (message: Message) => void;
 
@@ -96,6 +101,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
   digitOrder: { order: "recognize", step: 0 },
+  explainers: Object.fromEntries(explainerIds.map((id) => [id, { step: 0, playing: false }])) as Record<ExplainerId, Playback>,
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -214,6 +220,13 @@ export function transition(state: State, message: Message): State {
       return { ...state, digitOrder: { order: message.order, step: 0 } };
     case "set-digit-step":
       return { ...state, digitOrder: { ...state.digitOrder, step: clampDigitStep(message.step, state.digitOrder.order) } };
+    case "control-explainer": {
+      const current = state.explainers[message.id];
+      const next = playbackStep(message.id, current, message.action);
+      return next === current ? state : { ...state, explainers: { ...state.explainers, [message.id]: next } };
+    }
+    case "set-explainer-step":
+      return { ...state, explainers: { ...state.explainers, [message.id]: { step: clampFrame(message.id, message.step), playing: false } } };
   }
 }
 
