@@ -5,20 +5,23 @@
 import type { Child } from '../ui/dom';
 import { en, type Key } from './en';
 import { ru } from './ru';
+import { ja } from './ja';
 
 export type { Key } from './en';
 
-export const LOCALES = ['en', 'ru'] as const;
+export const LOCALES = ['en', 'ru', 'ja'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const LOCALE_NAMES: Record<Locale, string> = {
   en: 'English',
   ru: 'Русский',
+  ja: '日本語',
 };
 
 export const DICTIONARIES: Record<Locale, Record<Key, string>> = {
   en,
   ru,
+  ja,
 };
 
 /** Split a template at its {n} placeholders and put the given parts in their places, in order. */

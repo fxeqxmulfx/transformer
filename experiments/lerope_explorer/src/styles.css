@@ -196,3 +196,15 @@ svg.figure { max-width: 100%; height: auto; }
 /* Grid items may shrink below their content, so a wide figure scrolls inside its own box */
 #app > * { min-width: 0; }
 .article { min-width: 0; }
+
+/* Japanese: name a CJK face before the Latin fallbacks, and give the denser script more air. */
+:root:lang(ja) body {
+  font-family: "Inter", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic", "Meiryo", "Segoe UI", system-ui, sans-serif;
+  line-height: 1.85;
+  line-break: strict;
+  word-break: normal;
+}
+
+/* The language switch: one row of three, small enough for the contents column. */
+.toc .lang { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.toc .lang .btn { padding: 4px 9px; font-size: 13px; }
