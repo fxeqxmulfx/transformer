@@ -217,3 +217,48 @@
 .ssmax-legend { display: flex; justify-content: center; gap: 1.5rem; font-size: .82rem; }
 .ssmax-legend span::before { display: inline-block; width: 1.6rem; margin-right: .4rem; border-top: 3px solid var(--explainer-ink); vertical-align: middle; content: ""; }
 .ssmax-legend .softmax::before { border-top: 3px dashed var(--explainer-copper); }
+
+/* Where the norms sit */
+.norm-layout { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: 1rem; }
+.norm-stations { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; counter-reset: station; font-size: .78rem; }
+.norm-stations li { padding: .3rem .5rem; border-left: 3px solid #d8ded8; color: var(--muted); counter-increment: station; transition: all .3s ease; }
+.norm-stations li::before { content: counter(station) ". "; }
+.norm-stations li[data-on="yes"] { border-left-color: #9fbfa9; }
+.norm-stations li[aria-current] { border-left-color: var(--explainer-copper); background: white; color: var(--ink); font-weight: 650; }
+.norm-panel { display: grid; align-content: start; gap: .55rem; }
+.norm-switch { justify-self: start; padding: .2rem .55rem; border-radius: 999px; background: #eef0ea; font-size: .78rem; }
+.norm-switch[data-on="yes"] { background: #cfe0d2; }
+.norm-formula code { font-size: .82rem; }
+.norm-pair { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; align-items: center; }
+.norm-label { color: var(--muted); font-size: .75rem; }
+.norm-bars {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 4.4rem;
+  padding: 0 .2rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  background: linear-gradient(#c9d2cb, #c9d2cb) 0 calc(50% - .5rem) / 100% 1px no-repeat, white;
+}
+.norm-bars span {
+  flex: 1;
+  height: calc(1.6rem * var(--size));
+  align-self: center;
+  translate: 0 calc(-.5rem - .8rem * var(--bar));
+  border-radius: 1px;
+  background: var(--explainer-blue);
+  transition: height .6s ease, translate .6s ease;
+}
+.norm-bars[data-side="after"] span { background: var(--explainer-ink); }
+.norm-bars small { position: absolute; bottom: .1rem; left: .3rem; color: var(--muted); font-size: .68rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 38rem) {
+  .norm-layout { grid-template-columns: minmax(0, 1fr); }
+  .norm-stations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .norm-stations li, .norm-bars span { transition: none; }
+}

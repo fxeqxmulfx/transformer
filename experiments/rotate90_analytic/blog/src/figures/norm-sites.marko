@@ -1,0 +1,55 @@
+import { afterSite, normSites, rmsOf } from "./norm-sites.ts"
+import "./explainers.css"
+
+static const scale = 3.2
+static const bar = (value: number) => Math.max(-1, Math.min(1, value / scale))
+static const fixed = (value: number) => value.toFixed(2).replace("-", "−")
+
+<store-slice/playback select=(state => state.explainers.norms)/>
+<const/site=normSites[playback.step]/>
+<const/after=afterSite(site)/>
+
+<figure class="analysis-figure explainer norm-sites" aria-labelledby="norm-sites-title">
+  <figcaption id="norm-sites-title">One row through a block: where it is divided by its RMS</figcaption>
+  <div class="norm-layout">
+    <ol class="norm-stations" aria-label="Sites in the order a row meets them">
+      <for|station, index| of=normSites>
+        <li aria-current=(index === playback.step ? "step" : undefined)
+          data-on=(station.switch.on ? "yes" : "no")>${station.title}</li>
+      </for>
+    </ol>
+    <div class="norm-panel" aria-live="polite">
+      <p class="norm-switch" data-on=(site.switch.on ? "yes" : "no")>
+        <if=site.switch.mask === "Centi">Capri-Centi's own, outside both masks</if>
+        <else>Mask ${site.switch.mask} · ${site.switch.bits} · ${site.switch.on ? "RMSNorm here" : "no RMSNorm here"}</else>
+      </p>
+      <p class="norm-formula"><code>${site.formula}</code></p>
+      <for|row, r| of=site.rows>
+        <div class="norm-pair">
+          <span class="norm-label">${site.mode === "joint" ? (r ? "key" : "query") : "row"}</span>
+          <for|values, side| of=[row, after[r]]>
+            <div class="norm-bars" data-side=(side ? "after" : "before")>
+              <for|value| of=values>
+                <span style=("--bar: " + bar(value) + "; --size: " + Math.abs(bar(value)))/>
+              </for>
+              <small>${side ? "after" : "before"} · RMS ${fixed(rmsOf(values))}</small>
+            </div>
+          </for>
+        </div>
+      </for>
+    </div>
+  </div>
+  <p class="explainer-note">
+    <if=site.id === "lookup">A table row starts small, about 0.13 in RMS at initialization. Every lookup divides it to RMS 1, so a token enters the stack at a fixed size however its row has grown in training.</if>
+    <else-if=site.id === "qkv">Bit 1 of 12290 is off: the three projections read the residual row exactly as it is.</else-if>
+    <else-if=site.id === "joint">Query and key share one divisor, the RMS of all their numbers together. Both come out at a known overall size, but the query stays ${(rmsOf(site.rows[0]) / rmsOf(site.rows[1])).toFixed(1)} times as long as the key, as it was.</else-if>
+    <else-if=site.id === "scores">The raw dot products of one query with every visible key are divided by their own RMS, then SSMax multiplies them. The largest score here becomes ${fixed(after[0][0])}.</else-if>
+    <else-if=site.id === "write">The output projection's write is divided to RMS 1, then multiplied by γ = 1/√8 ≈ 0.354 before it joins the skip.</else-if>
+    <else-if=site.id === "ffn-input">Bits 4 and 8 of 675 are off: the feed-forward branch reads the sum, and the skip carries it on, unnormalized.</else-if>
+    <else-if=site.id === "activation">Bit 16 is off and bit 32 is on: nothing before SiLU, RMSNorm after it.</else-if>
+    <else-if=site.id === "down">Down's output is divided to RMS 1 and multiplied by γ before it is added. Each write is therefore the same size whatever the weights do.</else-if>
+    <else-if=site.id === "summary">When a window closes, its last local row is divided to RMS 1 before it enters the stream as the window's summary. This one belongs to neither mask.</else-if>
+    <else>Bit 64 is off: the final row scores the digits raw, so its length sets how sharp the ten-way softmax is. Bit 128 is on: the digit rows it is compared with are normalized.</else>
+  </p>
+  <explainer-controls id="norms" label="Normalization sites" interval=2400/>
+</figure>

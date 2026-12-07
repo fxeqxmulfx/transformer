@@ -14,8 +14,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:01:02Z",
-  minutes: 12,
+  updatedAt: "2026-12-07T18:03:45Z",
+  minutes: 14,
   sections: [
     {
       title: "TL;DR",
@@ -141,6 +141,26 @@ export const capriCentiExplained: Article = {
       sources: [
         { label: "Nakanishi, Scalable-Softmax Is Superior for Attention", href: "https://arxiv.org/abs/2501.19399" },
         { label: "Attention with score RMSNorm and SSMax in Lean", href: milliBlock },
+      ],
+    },
+    {
+      title: "Where the norms sit: masks 675 and 12290",
+      paragraphs: [
+        "Capri-Centi divides a row by its root mean square, RMS, at some sites and not at others. The sites were not chosen for this model. Two earlier searches on division modulo 97 settled them, and Field Notes names the results: mask 675, Capri-Norm, for the embedding table and the feed-forward branch, and mask 12290 for attention.",
+        "A mask is a sum of switches, one bit per site: 675 = 512 + 128 + 32 + 2 + 1, and 12290 = 8192 + 4096 + 2. The two masks number their sites separately, so bit 2 of 675, the second embedding of the division task, has nothing to do with bit 2 of 12290, the attention write.",
+        "RMSNorm itself is one line: divide the row by the square root of the mean of its squares plus ε, here 10⁻⁵. Whatever size the row came in, it leaves with RMS 1. Step through one block and watch where that happens, and where it deliberately does not.",
+        "Before reading on: at the third site, query and key share one divisor instead of getting one each. What does sharing keep that two separate divisors would lose?",
+      ],
+      centiFigure: "norm-sites",
+      closingParagraphs: [
+        "The ratio of their lengths. With a divisor each, query and key would both leave at RMS 1, and only the angle between them would count. With one shared divisor, a key that is short next to its query stays short. Scaling the whole token row changes neither, since both lengths move together.",
+        "Three places stay raw on purpose. The projections read the residual row as it is, Up reads the sum after attention as it is, and the final row scores the digits raw. That last one matters: the digit rows are normalized, so the final row's length alone decides how sharp the ten-way softmax can get.",
+        "Every normalized write is then multiplied by γ = 1/√(2E), where E counts block evaluations. Four blocks visited once give E = 4 and γ = 1/√8 ≈ 0.354, so each block adds two writes of a fixed size to a sum that entered at RMS 1.",
+      ],
+      sources: [
+        { label: "Part 1: Capri-Norm, mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" },
+        { label: "Part 2: attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" },
+        { label: "The mask-12290 block in Lean", href: milliBlock },
       ],
     },
     {

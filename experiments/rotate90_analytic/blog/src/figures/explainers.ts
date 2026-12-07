@@ -3,12 +3,14 @@ import { splitFrames } from "./writer-split.ts";
 import { batchFrames } from "./batch-pack.ts";
 import { leropeFrames } from "./lerope-dials.ts";
 import { ssmaxFrames } from "./ssmax-fade.ts";
+import { normSites } from "./norm-sites.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
   batch: batchFrames.length,
   lerope: leropeFrames.length,
   ssmax: ssmaxFrames.length,
+  norms: normSites.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;
