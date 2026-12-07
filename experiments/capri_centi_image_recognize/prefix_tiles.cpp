@@ -199,65 +199,63 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
         return embedding(torch::full({1}, id, longOpt)).reshape({1, 1, d}).expand({b, 1, d});
     };
     struct Tile {
-        Tensor ids, pos; // [b, L] stream bytes (border, then fresh) and [L, 2] local positions
+        Tensor ids, theta; // [b, L] stream bytes (border, then fresh) and [L, bands] their angles
         int64_t known, fresh;
     };
     auto tile = [&](int i) {
         const auto &known = g.knownSlots[i], &fresh = g.newSlots[i];
         auto slots = torch::cat({known, fresh});
-        return Tile{tiles.select(1, i).index_select(1, slots), g.tileXY.index_select(0, slots) + (1 + i),
+        return Tile{tiles.select(1, i).index_select(1, slots), angles(g.tileXY.index_select(0, slots) + (1 + i)),
                     known.numel(), fresh.numel()};
     };
-    // One visit list per pass: the projections of global rows 0 .. n - 1 at every visit.
-    auto prefix = [](const std::vector<Tensor> &buffers, int64_t n, bool leaves) {
-        std::vector<Tensor> parts;
-        for (const auto &p : buffers)
-            parts.push_back(leaves ? p.narrow(1, 0, n).detach().requires_grad_(n > 0) : p.narrow(1, 0, n));
-        return parts;
+    // Rotated keys and values of the global rows at every visit, [b, heads, rows, dh], and the
+    // sums of their gradients during the sweep.
+    std::vector<Tensor> keys, values, dKeys, dValues;
+    for (size_t v = 0; v < visits.size(); ++v)
+        for (auto *buffers : {&keys, &values, &dKeys, &dValues})
+            buffers->push_back(torch::zeros({b, cfg.heads, rows, d / cfg.heads}, table.options()));
+    auto read = [&](size_t v, int64_t n, bool gradients) {
+        return PrefixRows{keys[v], values[v], gradients ? dKeys[v] : Tensor(), gradients ? dValues[v] : Tensor(), n};
     };
-    auto runRow = [&](Tensor x, const std::vector<Tensor> &read, Tensor theta) {
-        std::vector<Tensor> own;
+    // Global row r from its input x; returns its final state and its keys and values per visit.
+    auto runRow = [&](int64_t r, Tensor x, bool gradients) {
+        auto theta = angles(positions.narrow(0, r, 1));
+        std::vector<Tensor> ownK, ownV;
         for (size_t v = 0; v < visits.size(); ++v) {
-            auto [next, qkv] = prefix_visit(visits[v], x, read[v], theta);
+            auto [next, k, value] = prefix_visit(visits[v], x, read(v, r, gradients), theta);
             x = next;
-            own.push_back(qkv);
+            ownK.push_back(k);
+            ownV.push_back(value);
         }
-        return std::pair{x, own};
+        return std::tuple{x, ownK, ownV};
     };
-    auto runTile = [&](const Tile &t, const std::vector<Tensor> &read, Tensor theta) {
+    auto runTile = [&](const Tile &t, int64_t n, bool gradients) {
         auto y = embedding(t.ids);
         for (size_t v = 0; v < visits.size(); ++v)
-            y = prefix_visit(visits[v], y, read[v], theta).first;
+            y = prefix_visit(visits[v], y, read(v, n, gradients), t.theta)[0];
         return y;
     };
-    auto tileTheta = [&](const Tile &t, int64_t n) {
-        return torch::cat({angles(positions.narrow(0, 0, n)), angles(t.pos)});
-    };
-    std::vector<Tensor> projections;
-    for (size_t v = 0; v < visits.size(); ++v)
-        projections.push_back(torch::zeros({b, rows, 3 * d}, table.options()));
     auto inputs = torch::empty({b, rows, d}, table.options()), finals = torch::empty_like(inputs);
     {
         torch::NoGradGuard guard;
         auto put = [&](int64_t r, Tensor x) {
             inputs.narrow(1, r, 1).copy_(x);
-            auto [last, own] = runRow(x, prefix(projections, r, false), angles(positions.narrow(0, 0, r + 1)));
-            for (size_t v = 0; v < visits.size(); ++v)
-                projections[v].narrow(1, r, 1).copy_(own[v]);
+            auto [last, ownK, ownV] = runRow(r, x, false);
+            for (size_t v = 0; v < visits.size(); ++v) {
+                keys[v].narrow(2, r, 1).copy_(ownK[v]);
+                values[v].narrow(2, r, 1).copy_(ownV[v]);
+            }
             finals.narrow(1, r, 1).copy_(last);
         };
         put(0, marker(Image));
         for (int i = 0; i < g.count; ++i) {
             const auto t = tile(i);
-            auto y = runTile(t, prefix(projections, 1 + i, false), tileTheta(t, 1 + i));
+            auto y = runTile(t, 1 + i, false);
             put(1 + i, rms(y.narrow(1, t.known + t.fresh - 1, 1)));
         }
         put(endImage, marker(EndImage));
         put(text, marker(Text));
     }
-    std::vector<Tensor> dProjections;
-    for (const auto &p : projections)
-        dProjections.push_back(torch::zeros_like(p));
     auto dFinals = torch::zeros_like(finals);
     const double perImage = 1.0 / b;
     // The two readouts: the closing control after the last summary and the digit at TEXT.
@@ -270,19 +268,16 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
     (classification + closure.sum() * perImage).backward();
     dFinals.select(1, g.count).copy_(closed.grad());
     dFinals.select(1, text).copy_(asked.grad());
-    // Recompute global row r from its input x under autograd. Its final state and its
-    // projection at each visit receive the gradients that every later reader has left.
+    // Recompute global row r from its input x under autograd. Its final state and its keys and
+    // values at each visit receive the gradients that every later reader has left.
     auto backRow = [&](int64_t r, Tensor x) {
-        auto read = prefix(projections, r, true);
-        auto [last, own] = runRow(x, read, angles(positions.narrow(0, 0, r + 1)));
+        auto [last, ownK, ownV] = runRow(r, x, true);
         std::vector<Tensor> outputs{last}, grads{dFinals.narrow(1, r, 1)};
         for (size_t v = 0; v < visits.size(); ++v) {
-            outputs.push_back(own[v]);
-            grads.push_back(dProjections[v].narrow(1, r, 1));
+            outputs.insert(outputs.end(), {ownK[v], ownV[v]});
+            grads.insert(grads.end(), {dKeys[v].narrow(2, r, 1), dValues[v].narrow(2, r, 1)});
         }
         torch::autograd::backward(outputs, grads);
-        for (size_t v = 0; r > 0 && v < visits.size(); ++v)
-            dProjections[v].narrow(1, 0, r).add_(read[v].grad());
     };
     auto bytes = torch::zeros({b}, table.options());
     backRow(text, marker(Text));
@@ -292,9 +287,8 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
         auto summary = inputs.narrow(1, n, 1).detach().requires_grad_(true);
         backRow(n, summary);
         const auto t = tile(i);
-        auto read = prefix(projections, n, true);
         auto before = finals.narrow(1, n - 1, 1).detach().requires_grad_(true);
-        auto y = runTile(t, read, tileTheta(t, n));
+        auto y = runTile(t, n, true);
         // The state before each fresh byte predicts it: the last global row for a tile
         // without a border, otherwise the previous stream row of the tile.
         auto predictors = torch::cat({before, y}, 1).narrow(1, t.known, t.fresh);
@@ -305,8 +299,6 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
                       .sum(1);
         auto state = rms(y.narrow(1, t.known + t.fresh - 1, 1));
         (ce.sum() * perImage + (state * summary.grad()).sum()).backward();
-        for (size_t v = 0; v < visits.size(); ++v)
-            dProjections[v].narrow(1, 0, n).add_(read[v].grad());
         if (before.grad().defined())
             dFinals.narrow(1, n - 1, 1).add_(before.grad());
         bytes += ce.detach();
@@ -684,6 +676,7 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
 // in each tile's call: the same loss and every parameter gradient, with and without the fused
 // attention, on windows with shared borders and two turns through the middle blocks.
 static void check_prefix_sweep() {
+    check_prefix_attention();
     Config c;
     c.d = 16;
     c.heads = 2;

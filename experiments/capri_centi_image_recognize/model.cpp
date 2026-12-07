@@ -292,6 +292,12 @@ void centi_attention_forward(const float *, const float *, const float *, float 
 void centi_attention_backward(const float *, const float *, const float *, const float *, float *,
                               float *, float *, float *, int, int, int, int, int, cudaStream_t, bool isolated);
 bool centi_attention_split(int n, int dh);
+bool centi_prefix_supported(int m, int dh);
+void centi_prefix_forward(const float *, const float *, int, int, const float *, const float *, const float *, float *,
+                          float *, float *, float *, int, int, int, int, cudaStream_t);
+void centi_prefix_backward(const float *, const float *, int, int, const float *, const float *, const float *,
+                           const float *, const float *, const float *, const float *, float *, float *, float *,
+                           float *, float *, int, int, int, int, cudaStream_t);
 void centi_residual_forward(const float *, const float *, float *, long, int, float, cudaStream_t);
 void centi_residual_backward(const float *, const float *, float *, long, int, float, cudaStream_t);
 void centi_gate_forward(const float *, float *, long, int, cudaStream_t);
@@ -799,21 +805,151 @@ std::vector<int> EditModel::visit_order() const {
 Tensor EditModel::angles(Tensor pos) {
     return rotary_angles(delta, pos.unsqueeze(0), cfg.d / cfg.heads).select(0, 0);
 }
-std::pair<Tensor, Tensor> EditModel::prefix_visit(int l, Tensor y, Tensor prefixQkv, Tensor theta) {
-    const auto b = y.size(0), m = y.size(1), d = cfg.d, n = prefixQkv.size(1), dh = d / cfg.heads;
+// Outputs [b, m, d] and the rotated keys and values [b, heads, m, dh] of new rows with
+// projections qkv [b, m, 3d] and angles theta [m, bands] that continue the prefix `read`.
+static std::array<Tensor, 3> prefix_reference(Tensor qkv, Tensor theta, Tensor gain, Tensor keys, Tensor values,
+                                              int64_t heads) {
+    const auto b = qkv.size(0), m = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads, n = keys.size(2);
+    const auto eps = attention_epsilon(false);
+    auto [q, k, v] = rotated_qkv(qkv.view({b, m, 3, heads, dh}), theta.unsqueeze(0), eps.qk);
+    auto allK = torch::cat({keys.permute({0, 2, 1, 3}), k}, 1), allV = torch::cat({values.permute({0, 2, 1, 3}), v}, 1);
+    auto att = attention_reference(q, allK, allV, gain, n, eps.scores).reshape({b, m, d});
+    return {att, k.permute({0, 2, 1, 3}), v.permute({0, 2, 1, 3})};
+}
+// See prefix_visit and the prefix kernels in attention.cu. The prefix tensors stay outside
+// autograd's version tracking: later rows are written past n while this call awaits its
+// backward pass, and its gradients are added into read.dKeys and read.dValues there.
+class PrefixAttention : public torch::autograd::Function<PrefixAttention> {
+  public:
+    static Vars forward(Ctx *ctx, Tensor qkv, Tensor theta, Tensor gain, PrefixRows read, int64_t heads,
+                        bool fused) {
+        qkv = qkv.contiguous();
+        theta = theta.contiguous();
+        gain = gain.contiguous();
+        const int b = qkv.size(0), m = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads;
+        Tensor o, ownK, ownV, stats;
+        if (fused) {
+            o = torch::empty({b, m, d}, qkv.options());
+            ownK = torch::empty({b, heads, m, dh}, qkv.options());
+            ownV = torch::empty_like(ownK);
+            stats = torch::empty({b * heads, m, 4}, qkv.options());
+            centi_prefix_forward(read.keys.data_ptr<float>(), read.values.data_ptr<float>(), read.keys.size(2),
+                                 read.n, qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
+                                 o.data_ptr<float>(), ownK.data_ptr<float>(), ownV.data_ptr<float>(),
+                                 stats.data_ptr<float>(), b, m, heads, dh, stream());
+        } else {
+            torch::NoGradGuard guard;
+            auto r = prefix_reference(qkv, theta, gain, read.keys.narrow(2, 0, read.n),
+                                      read.values.narrow(2, 0, read.n), heads);
+            o = r[0];
+            ownK = r[1].contiguous();
+            ownV = r[2].contiguous();
+        }
+        ctx->save_for_backward({qkv, theta, gain});
+        for (auto [key, t] : {std::pair{"keys", read.keys}, {"values", read.values}, {"dKeys", read.dKeys},
+                              {"dValues", read.dValues}, {"stats", stats}})
+            ctx->saved_data[key] = t.defined() ? c10::IValue(t) : c10::IValue();
+        ctx->saved_data["n"] = read.n;
+        ctx->saved_data["heads"] = heads;
+        ctx->saved_data["fused"] = fused;
+        return {o, ownK, ownV};
+    }
+    static Vars backward(Ctx *ctx, Vars grads) {
+        auto s = ctx->get_saved_variables();
+        auto &qkv = s[0], &theta = s[1], &gain = s[2];
+        auto saved = [&](const char *key) {
+            const auto &v = ctx->saved_data[key];
+            return v.isNone() ? Tensor() : v.toTensor();
+        };
+        auto keys = saved("keys"), values = saved("values"), dKeys = saved("dKeys"), dValues = saved("dValues");
+        const int64_t n = ctx->saved_data["n"].toInt(), heads = ctx->saved_data["heads"].toInt();
+        const int b = qkv.size(0), m = qkv.size(1), d = qkv.size(2) / 3, dh = d / heads;
+        auto dout = grads[0].defined() ? grads[0].contiguous() : torch::zeros({b, m, d}, qkv.options());
+        auto dOwnK = grads[1].defined() ? grads[1].contiguous() : Tensor();
+        auto dOwnV = grads[2].defined() ? grads[2].contiguous() : Tensor();
+        TORCH_CHECK(dKeys.defined() == dValues.defined(), "Prefix gradients come in pairs");
+        if (ctx->saved_data["fused"].toBool()) {
+            auto stats = saved("stats");
+            auto dqkv = torch::empty_like(qkv);
+            auto dtheta = torch::empty({b * heads, m, dh / 2}, qkv.options());
+            auto dgain = torch::empty({b, heads}, qkv.options());
+            auto pointer = [](const Tensor &t) { return t.defined() ? t.data_ptr<float>() : nullptr; };
+            centi_prefix_backward(keys.data_ptr<float>(), values.data_ptr<float>(), keys.size(2), n,
+                                  qkv.data_ptr<float>(), theta.data_ptr<float>(), gain.data_ptr<float>(),
+                                  stats.data_ptr<float>(), dout.data_ptr<float>(), pointer(dOwnK), pointer(dOwnV),
+                                  pointer(dKeys), pointer(dValues), dqkv.data_ptr<float>(), dtheta.data_ptr<float>(),
+                                  dgain.data_ptr<float>(), b, m, heads, dh, stream());
+            return {dqkv, dtheta.sum(0), dgain.sum(0), Tensor(), Tensor(), Tensor()};
+        }
+        torch::AutoGradMode enable(true);
+        Vars inputs{qkv.detach().requires_grad_(true), theta.detach().requires_grad_(true),
+                    gain.detach().requires_grad_(true), keys.narrow(2, 0, n).detach().requires_grad_(true),
+                    values.narrow(2, 0, n).detach().requires_grad_(true)};
+        auto [o, ownK, ownV] = prefix_reference(inputs[0], inputs[1], inputs[2], inputs[3], inputs[4], heads);
+        Vars outputs{o}, seeds{dout};
+        if (dOwnK.defined()) {
+            outputs.push_back(ownK);
+            seeds.push_back(dOwnK);
+        }
+        if (dOwnV.defined()) {
+            outputs.push_back(ownV);
+            seeds.push_back(dOwnV);
+        }
+        auto g = torch::autograd::grad(outputs, inputs, seeds, false, false, true);
+        if (dKeys.defined()) {
+            if (g[3].defined())
+                dKeys.narrow(2, 0, n).add_(g[3]);
+            if (g[4].defined())
+                dValues.narrow(2, 0, n).add_(g[4]);
+        }
+        return {g[0], g[1], g[2], Tensor(), Tensor(), Tensor()};
+    }
+};
+// The prefix kernels against the reference: outputs, the new rows' keys and values, the input
+// gradients and the prefix gradient sums, which start from nonzero values. Long prefixes give
+// each lane several keys and each thread of the column pass several key rows.
+void check_prefix_attention() {
+    torch::manual_seed(11);
+    auto opt = torch::TensorOptions(torch::kFloat32).device(torch::kCUDA);
+    for (auto [dh, n, m] : {std::tuple{16, 300, 70}, {16, 300, 1}, {8, 37, 5}, {32, 260, 9}, {16, 0, 3}}) {
+        const int b = 2, heads = 3, d = heads * dh, capacity = n + 4;
+        TORCH_CHECK(centi_prefix_supported(m, dh), "Prefix kernel unavailable");
+        auto keys = torch::randn({b, heads, capacity, dh}, opt), values = torch::randn_like(keys);
+        auto qkv = torch::randn({b, m, 3 * d}, opt), theta = torch::randn({m, dh / 2}, opt);
+        auto gain = torch::rand({heads}, opt) + 0.5;
+        auto dout = torch::randn({b, m, d}, opt), dOwnK = torch::randn({b, heads, m, dh}, opt);
+        auto dOwnV = torch::randn_like(dOwnK);
+        auto start = torch::randn_like(keys);
+        std::vector<Vars> outputs, grads;
+        std::vector<Tensor> sums;
+        for (bool fused : {false, true}) {
+            Vars in{qkv.clone().requires_grad_(true), theta.clone().requires_grad_(true),
+                    gain.clone().requires_grad_(true)};
+            PrefixRows read{keys, values, start.clone(), start.clone() * 2, n};
+            auto out = PrefixAttention::apply(in[0], in[1], in[2], read, heads, fused);
+            torch::autograd::backward(out, {dout, dOwnK, dOwnV});
+            outputs.push_back(out);
+            grads.push_back({in[0].grad(), in[1].grad(), in[2].grad()});
+            sums.insert(sums.end(), {read.dKeys, read.dValues});
+        }
+        auto close = [](const Tensor &a, const Tensor &b) {
+            return torch::allclose(a, b, 1e-4, 1e-5 * (1 + b.abs().max().item<double>()));
+        };
+        for (int i = 0; i < 3; ++i)
+            TORCH_CHECK(close(outputs[1][i].detach(), outputs[0][i].detach()) && close(grads[1][i], grads[0][i]),
+                        "Prefix attention mismatch at output ", i, " for dh ", dh, ", n ", n, ", m ", m);
+        TORCH_CHECK(close(sums[2], sums[0]) && close(sums[3], sums[1]) &&
+                        sums[2].narrow(2, n, 4).equal(start.narrow(2, n, 4)),
+                    "Prefix gradient sums mismatch for dh ", dh, ", n ", n, ", m ", m);
+    }
+}
+std::array<Tensor, 3> EditModel::prefix_visit(int l, Tensor y, const PrefixRows &read, Tensor theta) {
+    const auto b = y.size(0), m = y.size(1), d = cfg.d, dh = d / cfg.heads;
     const auto &p = layers[l];
     auto qkv = project_qkv(y, p, cfg.heads, cfg.precision).reshape({b, m, 3 * d});
-    auto all = n ? torch::cat({prefixQkv, qkv}, 1) : qkv;
     auto gain = p.narrow(0, 4 * d * d + 2 * d * cfg.inner, cfg.heads);
-    Tensor att;
-    if (cfg.fused && centi_attention_supported(n + m, dh)) {
-        att = FusedAttention::apply(all, theta, gain, cfg.heads, n, false);
-    } else {
-        const auto eps = attention_epsilon(false);
-        auto [q, k, v] = rotated_qkv(all.view({b, n + m, 3, cfg.heads, dh}), theta.unsqueeze(0), eps.qk);
-        att = attention_reference(q.narrow(1, n, m), k, v, gain, n, eps.scores).reshape({b, m, d});
-    }
-    return {block_tail(y, att, p, cfg.inner, stack_gain(), cfg.precision, cfg.fused), qkv};
+    auto out = PrefixAttention::apply(qkv, theta, gain, read, cfg.heads, cfg.fused && centi_prefix_supported(m, dh));
+    return {block_tail(y, out[0], p, cfg.inner, stack_gain(), cfg.precision, cfg.fused), out[1], out[2]};
 }
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     const double gamma = stack_gain();

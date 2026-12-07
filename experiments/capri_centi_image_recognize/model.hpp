@@ -100,6 +100,13 @@ struct ReplyLogits {
 // Precision::Tf32 and in FP32 otherwise.
 Tensor cell_losses(Tensor cells, Tensor imageRows, Tensor typeRows, Tensor bytes, int64_t target,
                    Precision precision);
+// The rows a call reads at one execution visit: the rotated keys and values of a prefix,
+// [b, heads, capacity, dh] with rows 0 .. n - 1 in use, and optional sums of their gradients
+// in the same layout.
+struct PrefixRows {
+    Tensor keys, values, dKeys, dValues;
+    int64_t n;
+};
 // One K/V buffer per execution visit. A tile borrows the parent's storage with
 // its own cursor. Only one temporary tile is live, and it writes beyond the parent.
 struct KVCache {
@@ -142,16 +149,18 @@ struct EditModel : torch::nn::Module {
     std::vector<int> visit_order() const;
     // Rotary angles [n, bands] of positions [n, 2].
     Tensor angles(Tensor pos);
-    // One visit of layer l for rows y [b, m, d] that continue a prefix with projections
-    // prefixQkv [b, n, 3d]; theta [n + m, bands] covers the prefix and y. Row i of y reads every
-    // prefix row and rows 0 .. i of y with the causal index n + i, as rows n .. of one sequence
-    // would. Returns the block output [b, m, d] and the projection of y [b, m, 3d].
-    std::pair<Tensor, Tensor> prefix_visit(int l, Tensor y, Tensor prefixQkv, Tensor theta);
+    // One visit of layer l for rows y [b, m, d] at angles theta [m, bands] that continue the
+    // prefix `read`. Row i of y reads every prefix row and rows 0 .. i of y with the causal index
+    // n + i, as rows n .. of one sequence would. Returns the block output [b, m, d] and the rotated
+    // keys and values of y [b, heads, m, dh]. Under autograd, its backward pass adds the prefix
+    // gradients into read.dKeys and read.dValues when they are defined.
+    std::array<Tensor, 3> prefix_visit(int l, Tensor y, const PrefixRows &read, Tensor theta);
     // prefix_digits and its backward with every global row computed once: a forward pass without
-    // autograd keeps each global row's input, final state and per-visit projection, then a reverse
-    // sweep recomputes one row or tile at a time under autograd and hands each reader's gradient
-    // of a global projection back to the row that wrote it. Accumulates parameter gradients and
-    // returns the loss of backward_digits.
+    // autograd keeps each global row's input, final state and rotated keys and values per visit,
+    // then a reverse sweep recomputes one row or tile at a time under autograd. Each reader adds
+    // its gradients of those keys and values in place, and the row that wrote them takes the sums
+    // as the gradients of its outputs. Accumulates parameter gradients and returns the loss of
+    // backward_digits.
     Tensor backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans = nullptr);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
@@ -194,6 +203,7 @@ struct EditModel : torch::nn::Module {
 void check_projection(Precision precision);
 void check_attention();
 void check_branch();
+void check_prefix_attention();
 void check_short_block();
 void check_cell_losses();
 void check_gather();
