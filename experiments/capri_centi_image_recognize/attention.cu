@@ -1097,6 +1097,53 @@ constexpr int PrefixWarps = 8;
 template <int D> __device__ const float *prefix_row(const float *cache, const float *fresh, int n, int j) {
     return j < n ? cache + size_t(j) * D : fresh + size_t(j - n) * D;
 }
+// Prefix rows loaded ahead in the score pass and in the passes over keys and values. More
+// registers cost the lane forward its third block per SM and the lane backward its second.
+constexpr int ScoreAhead = 2, PairAhead = 1;
+// Calls f(j, k, v) for the rows j = first, first + step, ... below limit in order: prefix rows
+// from the cache kc, vc in global memory, then new rows from ks, vs in shared memory. Separate
+// loops give every load its address space, and Ahead prefix rows are loaded before the first is
+// used. Without Values, v is k.
+template <int D, int Ahead, bool Values, class F>
+__device__ __forceinline__ void for_keys(const float *kc, const float *vc, const float *ks, const float *vs, int n,
+                                         int first, int step, int limit, F &&f) {
+    int j = first;
+    const int stop = n < limit ? n : limit;
+    for (; j + (Ahead - 1) * step < stop; j += Ahead * step) {
+        float k[Ahead][D], v[Ahead][D];
+#pragma unroll
+        for (int u = 0; u < Ahead; ++u) {
+            load4<D>(k[u], kc + size_t(j + u * step) * D);
+            if constexpr (Values)
+                load4<D>(v[u], vc + size_t(j + u * step) * D);
+        }
+#pragma unroll
+        for (int u = 0; u < Ahead; ++u) {
+            if constexpr (Values)
+                f(j + u * step, k[u], v[u]);
+            else
+                f(j + u * step, k[u], k[u]);
+        }
+    }
+    for (; j < stop; j += step) {
+        float k[D], v[D];
+        load4<D>(k, kc + size_t(j) * D);
+        if constexpr (Values) {
+            load4<D>(v, vc + size_t(j) * D);
+            f(j, k, v);
+        } else
+            f(j, k, k);
+    }
+    for (; j < limit; j += step) {
+        float k[D], v[D];
+        load4<D>(k, ks + size_t(j - n) * D);
+        if constexpr (Values) {
+            load4<D>(v, vs + size_t(j - n) * D);
+            f(j, k, v);
+        } else
+            f(j, k, k);
+    }
+}
 template <int D>
 __global__ void __launch_bounds__(32 * PrefixWarps)
     prefix_forward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
@@ -1122,12 +1169,13 @@ __global__ void __launch_bounds__(32 * PrefixWarps)
         load4<D>(q, qs + i * D);
         const int visible = sh.n + i + 1;
         float sq = 0, hi = -INFINITY, lo = INFINITY;
-        for (int j = lane; j < visible; j += 32) {
-            const float raw = dot4<D>(q, prefix_row<D>(kc, ks, sh.n, j));
-            sq = fmaf(raw, raw, sq);
-            hi = fmaxf(hi, raw);
-            lo = fminf(lo, raw);
-        }
+        for_keys<D, ScoreAhead, false>(kc, vc, ks, vs, sh.n, lane, 32, visible,
+                                       [&](int, const float(&k)[D], const float(&)[D]) {
+                                           const float raw = dot_regs<D>(q, k);
+                                           sq = fmaf(raw, raw, sq);
+                                           hi = fmaxf(hi, raw);
+                                           lo = fminf(lo, raw);
+                                       });
         sq = warp_sum(sq);
         hi = warp_max(hi);
         lo = -warp_max(-lo);
@@ -1135,11 +1183,14 @@ __global__ void __launch_bounds__(32 * PrefixWarps)
         const float a = r * gain[h] * logf(float(sh.n + i) + E);
         const float mx = a >= 0 ? a * hi : a * lo; // max_j raw_ij a, exactly: rounding is monotonic
         float l = 0, acc[D] = {};
-        for (int j = lane; j < visible; j += 32) {
-            const float e = __expf(dot4<D>(q, prefix_row<D>(kc, ks, sh.n, j)) * a - mx);
-            l += e;
-            axpy4<D>(acc, e, prefix_row<D>(vc, vs, sh.n, j));
-        }
+        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, lane, 32, visible,
+                                     [&](int, const float(&k)[D], const float(&v)[D]) {
+                                         const float e = __expf(dot_regs<D>(q, k) * a - mx);
+                                         l += e;
+#pragma unroll
+                                         for (int x = 0; x < D; ++x)
+                                             acc[x] = fmaf(e, v[x], acc[x]);
+                                     });
         const float il = 1.f / warp_sum(l);
         float *out = o + (size_t(s) * sh.m + i) * sh.d + h * D;
         reduce_store<D>(acc, [&](int e, float x) { out[e] = x * il; });
@@ -1194,24 +1245,26 @@ __global__ void __launch_bounds__(32 * PrefixWarps)
         const int visible = sh.n + i + 1;
         const float a = A[i], mx = M[i], il = IL[i], r = stats[(size_t(blockIdx.x) * m + i) * 4 + 3];
         float edp = 0, edpraw = 0, eraw = 0;
-        for (int j = lane; j < visible; j += 32) {
-            const float raw = dot4<D>(q, prefix_row<D>(kc, ks, sh.n, j));
-            const float dp = dot4<D>(go, prefix_row<D>(vc, vs, sh.n, j));
-            const float e = __expf(raw * a - mx);
-            edp = fmaf(e, dp, edp);
-            edpraw = fmaf(e * dp, raw, edpraw);
-            eraw = fmaf(e, raw, eraw);
-        }
+        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, lane, 32, visible,
+                                     [&](int, const float(&k)[D], const float(&v)[D]) {
+                                         const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                                         const float e = __expf(raw * a - mx);
+                                         edp = fmaf(e, dp, edp);
+                                         edpraw = fmaf(e * dp, raw, edpraw);
+                                         eraw = fmaf(e, raw, eraw);
+                                     });
         const float pd = warp_sum(edp) * il, dsraw = (warp_sum(edpraw) - pd * warp_sum(eraw)) * il;
         const float logIndex = logf(float(sh.n + i) + E);
         const float bb = dsraw * gain[h] * logIndex * r * r * r / float(visible);
         dgainRows += dsraw * r * logIndex;
-        for (int j = lane; j < visible; j += 32) {
-            const float *k = prefix_row<D>(kc, ks, sh.n, j);
-            const float raw = dot4<D>(q, k), dp = dot4<D>(go, prefix_row<D>(vc, vs, sh.n, j));
-            const float p = __expf(raw * a - mx) * il;
-            axpy4<D>(dq, p * (dp - pd) * a - bb * raw, k);
-        }
+        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, lane, 32, visible,
+                                     [&](int, const float(&k)[D], const float(&v)[D]) {
+                                         const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                                         const float coef = __expf(raw * a - mx) * il * (dp - pd) * a - bb * raw;
+#pragma unroll
+                                         for (int x = 0; x < D; ++x)
+                                             dq[x] = fmaf(coef, k[x], dq[x]);
+                                     });
         reduce_store<D>(dq, [&](int e, float x) { dqs[i * D + e] = x; });
         if (lane == 0) {
             PD[i] = pd;
@@ -1301,16 +1354,15 @@ __global__ void __launch_bounds__(32 * ForwardShares)
     const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
     const int visible = valid ? sh.n + i + 1 : 0, limit = sh.n + last;
     float sq = 0, hi = -INFINITY, lo = INFINITY;
-    for (int j = warp; j < limit; j += ForwardShares) {
-        float k[D];
-        load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
-        if (j < visible) {
-            const float raw = dot_regs<D>(q, k);
-            sq = fmaf(raw, raw, sq);
-            hi = fmaxf(hi, raw);
-            lo = fminf(lo, raw);
-        }
-    }
+    for_keys<D, ScoreAhead, false>(kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
+                                   [&](int j, const float(&k)[D], const float(&)[D]) {
+                                       if (j < visible) {
+                                           const float raw = dot_regs<D>(q, k);
+                                           sq = fmaf(raw, raw, sq);
+                                           hi = fmaxf(hi, raw);
+                                           lo = fminf(lo, raw);
+                                       }
+                                   });
     float *mine = part + (warp * 32 + lane) * (D + 1);
     mine[0] = sq;
     mine[1] = hi;
@@ -1338,18 +1390,16 @@ __global__ void __launch_bounds__(32 * ForwardShares)
     __syncthreads();
     const float a = A[lane], mx = MX[lane];
     float l = 0, acc[D] = {};
-    for (int j = warp; j < limit; j += ForwardShares) {
-        float k[D], v[D];
-        load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
-        load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
-        if (j < visible) {
-            const float e = __expf(dot_regs<D>(q, k) * a - mx);
-            l += e;
+    for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
+                                 [&](int j, const float(&k)[D], const float(&v)[D]) {
+                                     if (j < visible) {
+                                         const float e = __expf(dot_regs<D>(q, k) * a - mx);
+                                         l += e;
 #pragma unroll
-            for (int x = 0; x < D; ++x)
-                acc[x] = fmaf(e, v[x], acc[x]);
-        }
-    }
+                                         for (int x = 0; x < D; ++x)
+                                             acc[x] = fmaf(e, v[x], acc[x]);
+                                     }
+                                 });
 #pragma unroll
     for (int x = 0; x < D; ++x)
         mine[x] = acc[x];
@@ -1428,18 +1478,16 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
             r = stats[(size_t(blockIdx.x) * m + i) * 4 + 3];
         }
         float edp = 0, edpraw = 0, eraw = 0;
-        for (int j = share; j < limit; j += BackwardShares) {
-            float k[D], v[D];
-            load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
-            load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
-            if (j < visible) {
-                const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
-                const float e = __expf(raw * a - mx);
-                edp = fmaf(e, dp, edp);
-                edpraw = fmaf(e * dp, raw, edpraw);
-                eraw = fmaf(e, raw, eraw);
-            }
-        }
+        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
+                                     [&](int j, const float(&k)[D], const float(&v)[D]) {
+                                         if (j < visible) {
+                                             const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                                             const float e = __expf(raw * a - mx);
+                                             edp = fmaf(e, dp, edp);
+                                             edpraw = fmaf(e * dp, raw, edpraw);
+                                             eraw = fmaf(e, raw, eraw);
+                                         }
+                                     });
         mine[0] = edp;
         mine[1] = edpraw;
         mine[2] = eraw;
@@ -1461,18 +1509,17 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
         __syncthreads();
         const float pd = valid ? PD[i] : 0, bb = valid ? BB[i] : 0;
         float dq[D] = {};
-        for (int j = share; j < limit; j += BackwardShares) {
-            float k[D], v[D];
-            load4<D>(k, prefix_row<D>(kc, ks, sh.n, j));
-            load4<D>(v, prefix_row<D>(vc, vs, sh.n, j));
-            if (j < visible) {
-                const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
-                const float coef = __expf(raw * a - mx) * il * (dp - pd) * a - bb * raw;
+        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
+                                     [&](int j, const float(&k)[D], const float(&v)[D]) {
+                                         if (j < visible) {
+                                             const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                                             const float coef =
+                                                 __expf(raw * a - mx) * il * (dp - pd) * a - bb * raw;
 #pragma unroll
-                for (int x = 0; x < D; ++x)
-                    dq[x] = fmaf(coef, k[x], dq[x]);
-            }
-        }
+                                             for (int x = 0; x < D; ++x)
+                                                 dq[x] = fmaf(coef, k[x], dq[x]);
+                                         }
+                                     });
 #pragma unroll
         for (int x = 0; x < D; ++x)
             mine[x] = dq[x];
