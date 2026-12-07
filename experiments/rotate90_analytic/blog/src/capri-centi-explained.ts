@@ -10,6 +10,8 @@ import modelSource from "../../../capri_centi_image_recognize/model.cpp?url&no-i
 import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?url&no-inline";
 import projection from "../../../capri_centi_image_recognize/projection.cpp?url&no-inline";
 import gemm from "../../../capri_centi_image_recognize/gemm.cu?url&no-inline";
+import prefixTiles from "../../../capri_centi_image_recognize/prefix_tiles.cpp?url&no-inline";
+import modelPseudocode from "./capri-centi-explained-pseudocode.txt?raw";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -19,8 +21,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:19:01Z",
-  minutes: 24,
+  updatedAt: "2026-12-07T19:09:11Z",
+  minutes: 28,
   sections: [
     {
       title: "TL;DR",
@@ -237,6 +239,29 @@ export const capriCentiExplained: Article = {
         { label: "The four precision modes in projection.cpp", href: projection },
         { label: "The three GEMM modes in gemm.cu", href: gemm },
         readme,
+      ],
+    },
+    {
+      title: "The whole model in one listing",
+      paragraphs: [
+        "Each piece has had a section of its own: the windows, the stream, the block, the norms, the starting values and the optimizer. Here they are in one listing, in the order the code runs them, so one piece can be checked against another.",
+        "Before reading it, try one question: in recognition order, which rows can a pixel of the 200th window see?",
+        "To read it: rows are vectors of 64 numbers, row numbers start at 0, and Linear is a learned matrix product whose operands are rounded as the previous section described. Each part names in its header the functions it follows, so any line can be checked against the code.",
+      ],
+      pseudocode: modelPseudocode,
+      closingParagraphs: [
+        "The 200th window enters after 200 stream rows: IMAGE and the summaries of the 199 windows before it. A pixel inside it sees those 200 rows and its own window's rows up to itself, and those begin with the border pixels that earlier windows already wrote. Of everything else the earlier windows held, only their summaries remain, one row of 64 numbers each.",
+        "The listing leaves out how the trainer makes this fast. It computes each stream row once and keeps its keys and values, sends each distinct window of a batch to the GPU once, and recomputes windows during a reverse sweep instead of storing them. These change the speed and, with BF16 operands, the last digits of some sums, about 2 × 10⁻⁴ relative between two evaluation paths, but not the arithmetic written here.",
+        "The listing is written by hand from the code; nothing checks it mechanically. The Lean files state the stream, the digit readout and the schedule formally, and the code is the referee for every line.",
+      ],
+      sources: [
+        { label: "The stream and its window sweep in prefix_tiles.cpp", href: prefixTiles },
+        { label: "Windows, block and LeRoPE in model.cpp", href: modelSource },
+        { label: "The training loop and AdamW in main.cpp", href: trainer },
+        { label: "The whole-writer split in sd19.hpp", href: loader },
+        { label: "Typed stream in Lean", href: stream },
+        { label: "Digit readout and loss in Lean", href: digitRecognition },
+        { label: "The Centi schedule and update in Lean", href: centiTraining },
       ],
     },
     {

@@ -13,6 +13,7 @@ on:
       - 'experiments/capri_centi_image_recognize/projection.cpp'
       - 'experiments/capri_centi_image_recognize/gemm.cu'
       - 'experiments/capri_centi_image_recognize/sd19.hpp'
+      - 'experiments/capri_centi_image_recognize/prefix_tiles.cpp'
       - 'src/Transformer/CapriCenti/**'
       - 'src/Transformer/Capri/Forward.lean'
       - 'src/Transformer/Capri/Training.lean'
@@ -53,6 +54,7 @@ jobs:
             /experiments/capri_centi_image_recognize/projection.cpp
             /experiments/capri_centi_image_recognize/gemm.cu
             /experiments/capri_centi_image_recognize/sd19.hpp
+            /experiments/capri_centi_image_recognize/prefix_tiles.cpp
             /src/Transformer/CapriCenti/
             /src/Transformer/Capri/Forward.lean
             /src/Transformer/Capri/Training.lean
