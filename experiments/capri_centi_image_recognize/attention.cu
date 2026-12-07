@@ -1658,6 +1658,185 @@ size_t prefix_forward_bytes(int m, int dh) {
 size_t prefix_backward_bytes(int m, int dh) {
     return sizeof(float) * (5 * m * dh + 5 * m);
 }
+// The attention of a call with one new row, as a global row of the stream makes: the whole block
+// shares the row, a thread per key. A warp per row left so long between a block's two passes over
+// its keys that the other blocks in flight pushed them out of L2, and each pass read them from
+// DRAM. The backward pass folds the row's dq~ into its pass over the keys' gradients.
+constexpr int RowThreads = 32 * PrefixWarps;
+// The block's sums of x, returned to every thread; scratch holds PrefixWarps * N floats.
+template <int N> __device__ void block_sum(float (&x)[N], float *scratch) {
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+#pragma unroll
+    for (int e = 0; e < N; ++e)
+        x[e] = warp_sum(x[e]);
+    __syncthreads();
+    if (lane == 0)
+#pragma unroll
+        for (int e = 0; e < N; ++e)
+            scratch[warp * N + e] = x[e];
+    __syncthreads();
+#pragma unroll
+    for (int e = 0; e < N; ++e) {
+        float total = 0;
+        for (int w = 0; w < PrefixWarps; ++w)
+            total += scratch[w * N + e];
+        x[e] = total;
+    }
+}
+__device__ float block_max(float x, float *scratch) {
+    x = warp_max(x);
+    __syncthreads();
+    if ((threadIdx.x & 31) == 0)
+        scratch[threadIdx.x >> 5] = x;
+    __syncthreads();
+    float top = -INFINITY;
+    for (int w = 0; w < PrefixWarps; ++w)
+        top = fmaxf(top, scratch[w]);
+    return top;
+}
+template <int D>
+__global__ void __launch_bounds__(RowThreads, 3)
+    prefix_row_forward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
+                              const float *gain, float *o, float *ownK, float *ownV, float *stats, Prefix sh) {
+    __shared__ float4 own4[3 * D / 4];
+    __shared__ float scratch[PrefixWarps * (D + 1)];
+    float *qs = reinterpret_cast<float *>(own4), *ks = qs + D, *vs = ks + D;
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads;
+    if (threadIdx.x == 0) {
+        float q[D], k[D], v[D];
+        rotate_row<D>(qkv, theta, sh.rows(), s, 0, h, q, k, v);
+        store4<D>(qs, q);
+        store4<D>(ks, k);
+        store4<D>(vs, v);
+        store4<D>(ownK + sh.own(s, h, 0, D), k);
+        store4<D>(ownV + sh.own(s, h, 0, D), v);
+    }
+    __syncthreads();
+    float q[D];
+    load4<D>(q, qs);
+    const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
+    const int visible = sh.n + 1;
+    float sq[1] = {}, hi = -INFINITY, lo = INFINITY;
+    for_keys<D, ScoreAhead, false>(kc, vc, ks, vs, sh.n, threadIdx.x, RowThreads, visible,
+                                   [&](int, const float(&k)[D], const float(&)[D]) {
+                                       const float raw = dot_regs<D>(q, k);
+                                       sq[0] = fmaf(raw, raw, sq[0]);
+                                       hi = fmaxf(hi, raw);
+                                       lo = fminf(lo, raw);
+                                   });
+    block_sum<1>(sq, scratch);
+    hi = block_max(hi, scratch);
+    lo = -block_max(-lo, scratch);
+    const float r = rsqrtf(sq[0] / float(visible) + sh.eps.scores);
+    const float a = r * gain[h] * logf(float(sh.n) + E);
+    const float mx = a >= 0 ? a * hi : a * lo; // max_j raw_j a, exactly: rounding is monotonic
+    float acc[D + 1] = {};                     // the value sum, then the softmax denominator
+    for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, threadIdx.x, RowThreads, visible,
+                                 [&](int, const float(&k)[D], const float(&v)[D]) {
+                                     const float e = __expf(dot_regs<D>(q, k) * a - mx);
+                                     acc[D] += e;
+#pragma unroll
+                                     for (int x = 0; x < D; ++x)
+                                         acc[x] = fmaf(e, v[x], acc[x]);
+                                 });
+    block_sum<D + 1>(acc, scratch);
+    if (threadIdx.x == 0) {
+        const float il = 1.f / acc[D];
+        float *out = o + size_t(s) * sh.d + h * D;
+#pragma unroll
+        for (int x = 0; x < D; ++x)
+            out[x] = acc[x] * il;
+        float *st = stats + size_t(blockIdx.x) * 4;
+        st[0] = a;
+        st[1] = mx;
+        st[2] = il;
+        st[3] = r;
+    }
+}
+template <int D>
+__global__ void __launch_bounds__(RowThreads, 3)
+    prefix_row_backward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
+                               const float *gain, const float *stats, const float *dout, const float *dOwnK,
+                               const float *dOwnV, float *dKeys, float *dValues, float *dqkv, float *dtheta,
+                               float *dgain, Prefix sh) {
+    constexpr int B = D / 2;
+    __shared__ float4 own4[6 * D / 4]; // q~, k~, v and the output gradient of the row; dk~ and dv of its key
+    __shared__ float scratch[PrefixWarps * (D + 1)];
+    float *qs = reinterpret_cast<float *>(own4), *ks = qs + D, *vs = ks + D, *gos = vs + D, *dks = gos + D,
+          *dvs = dks + D;
+    const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads;
+    const Shape rows = sh.rows();
+    if (threadIdx.x == 0) {
+        float q[D], k[D], v[D], go[D];
+        rotate_row<D>(qkv, theta, rows, s, 0, h, q, k, v);
+        store4<D>(qs, q);
+        store4<D>(ks, k);
+        store4<D>(vs, v);
+        load4<D>(go, dout + size_t(s) * sh.d + h * D);
+        store4<D>(gos, go);
+    }
+    __syncthreads();
+    float q[D], go[D];
+    load4<D>(q, qs);
+    load4<D>(go, gos);
+    const float *st = stats + size_t(blockIdx.x) * 4;
+    const float a = st[0], mx = st[1], il = st[2], r = st[3];
+    const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
+    const int visible = sh.n + 1;
+    float sums[3] = {}; // sum_j e_j dp_j, sum_j e_j dp_j raw_j, sum_j e_j raw_j
+    for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, threadIdx.x, RowThreads, visible,
+                                 [&](int, const float(&k)[D], const float(&v)[D]) {
+                                     const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+                                     const float e = __expf(raw * a - mx);
+                                     sums[0] = fmaf(e, dp, sums[0]);
+                                     sums[1] = fmaf(e * dp, raw, sums[1]);
+                                     sums[2] = fmaf(e, raw, sums[2]);
+                                 });
+    block_sum<3>(sums, scratch);
+    const float pd = sums[0] * il, dsraw = (sums[1] - pd * sums[2]) * il;
+    const float logIndex = logf(float(sh.n) + E);
+    const float bb = dsraw * gain[h] * logIndex * r * r * r / float(visible);
+    if (threadIdx.x == 0)
+        dgain[blockIdx.x] = dsraw * r * logIndex;
+    float dq[D] = {};
+    for_keys<D, PairAhead, true>(
+        kc, vc, ks, vs, sh.n, threadIdx.x, RowThreads, visible, [&](int j, const float(&k)[D], const float(&v)[D]) {
+            const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
+            const float p = __expf(raw * a - mx) * il, coef = p * (dp - pd) * a - bb * raw;
+            float dk[D], dv[D];
+#pragma unroll
+            for (int x = 0; x < D; ++x) {
+                dq[x] = fmaf(coef, k[x], dq[x]);
+                dk[x] = coef * q[x];
+                dv[x] = p * go[x];
+            }
+            if (j == sh.n) {
+                store4<D>(dks, dk);
+                store4<D>(dvs, dv);
+            } else if (dKeys) {
+                float *gk = dKeys + (sh.cache(s, h) + j) * D, *gv = dValues + (sh.cache(s, h) + j) * D;
+                axpy4<D>(dk, 1.f, gk);
+                axpy4<D>(dv, 1.f, gv);
+                store4<D>(gk, dk);
+                store4<D>(gv, dv);
+            }
+        });
+    block_sum<D>(dq, scratch);
+    if (threadIdx.x == 0) {
+        float tq[D], tk[D], tv[D], dk[D], dv[D];
+        load4<D>(dk, dks);
+        load4<D>(dv, dvs);
+        if (dOwnK)
+            axpy4<D>(dk, 1.f, dOwnK + sh.own(s, h, 0, D));
+        if (dOwnV)
+            axpy4<D>(dv, 1.f, dOwnV + sh.own(s, h, 0, D));
+        const float inv = rotate_row<D>(qkv, theta, rows, s, 0, h, tq, tk, tv);
+        rotation_backward<D>(tq, tk, dq, dk, theta, inv, dtheta + size_t(blockIdx.x) * B);
+        store4<D>(dqkv + rows.qkv(s, 0, 0, h, D), dq);
+        store4<D>(dqkv + rows.qkv(s, 0, 1, h, D), dk);
+        store4<D>(dqkv + rows.qkv(s, 0, 2, h, D), dv);
+    }
+}
 template <typename F> void dispatch_prefix(int dh, F f) {
     switch (dh) {
     case 8: return f(std::integral_constant<int, 8>{});
@@ -1769,6 +1948,11 @@ void centi_prefix_forward(const float *keys, const float *values, int capacity, 
     dispatch_prefix(dh, [&](auto width) {
         constexpr int D = decltype(width)::value;
         if constexpr (D <= 16) {
+            if (m == 1) {
+                prefix_row_forward_kernel<D><<<sequences * heads, RowThreads, 0, stream>>>(
+                    keys, values, qkv, theta, gain, o, ownK, ownV, stats, sh);
+                return;
+            }
             if (lanes) {
                 const size_t bytes = prefix_lane_forward_bytes(m, D);
                 check(cudaFuncSetAttribute(prefix_lane_forward_kernel<D>,
@@ -1796,6 +1980,12 @@ void centi_prefix_backward(const float *keys, const float *values, int capacity,
     dispatch_prefix(dh, [&](auto width) {
         constexpr int D = decltype(width)::value;
         if constexpr (D <= 16) {
+            if (m == 1) {
+                prefix_row_backward_kernel<D><<<sequences * heads, RowThreads, 0, stream>>>(
+                    keys, values, qkv, theta, gain, stats, dout, dOwnK, dOwnV, dKeys, dValues, dqkv, dtheta, dgain,
+                    sh);
+                return;
+            }
             if (lanes) {
                 const size_t bytes = prefix_lane_backward_bytes(m, D);
                 check(cudaFuncSetAttribute(prefix_lane_backward_kernel<D>,
