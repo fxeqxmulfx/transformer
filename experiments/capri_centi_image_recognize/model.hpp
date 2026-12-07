@@ -144,6 +144,9 @@ struct EditModel : torch::nn::Module {
     Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, const Tensor &imageGrid, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
+    // Digit logits of the prefix stream, and with source its byte and closure losses. Without
+    // autograd and with the KV cache on, the forward pass of backward_prefix_digits computes each
+    // global row once; otherwise every tile's call recomputes the global rows it reads.
     Tensor prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source = nullptr);
     // The layer of every execution visit, in order.
     std::vector<int> visit_order() const;

@@ -172,75 +172,77 @@ RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, SourceL
     return ctx;
 }
 
-Tensor EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source) {
-    auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
-    lastDistinct = batch.distinct.size(0);
-    KVCache global;
-    auto cache = cfg.kvCache && !torch::GradMode::is_enabled() ? &global : nullptr;
-    auto [rows, pos] = source_context(tiles, g, source, cache);
-    auto markers = torch::tensor({EndImage, Text}, g.indices.options());
-    RegionContext ctx{rows, pos};
-    append_tokens(ctx, markers.expand({tiles.size(0), 2}), false, cache);
-    auto hidden = cache ? cache->last : stack_last(ctx.first, ctx.second.unsqueeze(0));
-    auto digits = torch::arange(TextBase, TextBase + 10, g.indices.options());
-    return linear(hidden, embedding(digits).t(), cfg.precision);
-}
 // Global rows of the digit stream: IMAGE at row 0, the summary of tile i at row 1 + i, then
-// END_IMAGE and TEXT. A tile entering after N global rows reads exactly rows 0 .. N - 1.
-Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans) {
-    TORCH_CHECK(cfg.prefixTiles && torch::GradMode::is_enabled(), "The digit sweep trains the prefix stream");
-    auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
-    lastDistinct = batch.distinct.size(0);
-    const int64_t b = tiles.size(0), d = cfg.d, rows = g.count + 3, endImage = g.count + 1, text = g.count + 2;
-    const auto visits = visit_order();
-    const auto longOpt = g.indices.options();
-    auto positions = torch::cat({global_points(0, 1, longOpt), g.gridYX + 1, global_points(endImage, 2, longOpt)});
-    auto marker = [&](int64_t id) {
-        return embedding(torch::full({1}, id, longOpt)).reshape({1, 1, d}).expand({b, 1, d});
-    };
+// END_IMAGE and TEXT. A tile entering after N global rows reads exactly rows 0 .. N - 1, so a
+// pass in stream order computes each global row once. The rows keep their inputs, final states
+// and rotated keys and values per visit, and with gradients the sums of those keys' and values'
+// gradients during a reverse sweep.
+namespace {
+struct DigitSweep {
     struct Tile {
         Tensor ids, theta; // [b, L] stream bytes (border, then fresh) and [L, bands] their angles
         int64_t known, fresh;
     };
-    auto tile = [&](int i) {
+    EditModel &model;
+    const Geometry &g;
+    Tensor tiles, positions, inputs, finals;
+    int64_t b, rows, endImage, text;
+    std::vector<int> visits;
+    std::vector<Tensor> keys, values, dKeys, dValues; // per visit, [b, heads, rows, dh]
+
+    DigitSweep(EditModel &m, const DigitBatch &batch, const Geometry &geometry, bool gradients)
+        : model(m), g(geometry), visits(m.visit_order()) {
+        tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
+        model.lastDistinct = batch.distinct.size(0);
+        b = tiles.size(0), rows = g.count + 3, endImage = g.count + 1, text = g.count + 2;
+        const auto longOpt = g.indices.options();
+        positions = torch::cat({global_points(0, 1, longOpt), g.gridYX + 1, global_points(endImage, 2, longOpt)});
+        const auto &cfg = model.cfg;
+        for (size_t v = 0; v < visits.size(); ++v)
+            for (auto *buffers : {&keys, &values, &dKeys, &dValues})
+                if (gradients || buffers == &keys || buffers == &values)
+                    buffers->push_back(torch::zeros({b, cfg.heads, rows, cfg.d / cfg.heads}, model.table.options()));
+        inputs = torch::empty({b, rows, cfg.d}, model.table.options());
+        finals = torch::empty_like(inputs);
+    }
+    Tensor marker(int64_t id) const {
+        const auto d = model.cfg.d;
+        return model.embedding(torch::full({1}, id, g.indices.options())).reshape({1, 1, d}).expand({b, 1, d});
+    }
+    Tile tile(int i) const {
         const auto &known = g.knownSlots[i], &fresh = g.newSlots[i];
         auto slots = torch::cat({known, fresh});
-        return Tile{tiles.select(1, i).index_select(1, slots), angles(g.tileXY.index_select(0, slots) + (1 + i)),
+        return Tile{tiles.select(1, i).index_select(1, slots), model.angles(g.tileXY.index_select(0, slots) + (1 + i)),
                     known.numel(), fresh.numel()};
-    };
-    // Rotated keys and values of the global rows at every visit, [b, heads, rows, dh], and the
-    // sums of their gradients during the sweep.
-    std::vector<Tensor> keys, values, dKeys, dValues;
-    for (size_t v = 0; v < visits.size(); ++v)
-        for (auto *buffers : {&keys, &values, &dKeys, &dValues})
-            buffers->push_back(torch::zeros({b, cfg.heads, rows, d / cfg.heads}, table.options()));
-    auto read = [&](size_t v, int64_t n, bool gradients) {
+    }
+    PrefixRows read(size_t v, int64_t n, bool gradients) const {
         return PrefixRows{keys[v], values[v], gradients ? dKeys[v] : Tensor(), gradients ? dValues[v] : Tensor(), n};
-    };
+    }
     // Global row r from its input x; returns its final state and its keys and values per visit.
-    auto runRow = [&](int64_t r, Tensor x, bool gradients) {
-        auto theta = angles(positions.narrow(0, r, 1));
+    std::tuple<Tensor, std::vector<Tensor>, std::vector<Tensor>> run_row(int64_t r, Tensor x, bool gradients) {
+        auto theta = model.angles(positions.narrow(0, r, 1));
         std::vector<Tensor> ownK, ownV;
         for (size_t v = 0; v < visits.size(); ++v) {
-            auto [next, k, value] = prefix_visit(visits[v], x, read(v, r, gradients), theta);
+            auto [next, k, value] = model.prefix_visit(visits[v], x, read(v, r, gradients), theta);
             x = next;
             ownK.push_back(k);
             ownV.push_back(value);
         }
-        return std::tuple{x, ownK, ownV};
-    };
-    auto runTile = [&](const Tile &t, int64_t n, bool gradients) {
-        auto y = embedding(t.ids);
+        return {x, ownK, ownV};
+    }
+    Tensor run_tile(const Tile &t, int64_t n, bool gradients) {
+        auto y = model.embedding(t.ids);
         for (size_t v = 0; v < visits.size(); ++v)
-            y = prefix_visit(visits[v], y, read(v, n, gradients), t.theta)[0];
+            y = model.prefix_visit(visits[v], y, read(v, n, gradients), t.theta)[0];
         return y;
-    };
-    auto inputs = torch::empty({b, rows, d}, table.options()), finals = torch::empty_like(inputs);
-    {
+    }
+    // The pass in stream order without autograd. After tile i it calls each_tile(t, y, before)
+    // with the tile's final stream states and the final state of global row i, which precedes it.
+    void forward(const std::function<void(const Tile &, Tensor, Tensor)> &each_tile = {}) {
         torch::NoGradGuard guard;
         auto put = [&](int64_t r, Tensor x) {
             inputs.narrow(1, r, 1).copy_(x);
-            auto [last, ownK, ownV] = runRow(r, x, false);
+            auto [last, ownK, ownV] = run_row(r, x, false);
             for (size_t v = 0; v < visits.size(); ++v) {
                 keys[v].narrow(2, r, 1).copy_(ownK[v]);
                 values[v].narrow(2, r, 1).copy_(ownV[v]);
@@ -250,20 +252,75 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
         put(0, marker(Image));
         for (int i = 0; i < g.count; ++i) {
             const auto t = tile(i);
-            auto y = runTile(t, 1 + i, false);
+            auto y = run_tile(t, 1 + i, false);
+            if (each_tile)
+                each_tile(t, y, finals.narrow(1, i, 1));
             put(1 + i, rms(y.narrow(1, t.known + t.fresh - 1, 1)));
         }
         put(endImage, marker(EndImage));
         put(text, marker(Text));
     }
+    // The END_IMAGE decision after the last summary, from that row's final state.
+    Tensor closure(Tensor closed) const {
+        auto controls = model.embedding(torch::arange(Text, EndAnswer + 1, g.indices.options()));
+        return -linear(closed, controls.t(), model.cfg.precision).log_softmax(-1).select(1, EndImage - Text);
+    }
+    // The digit logits at TEXT, from its final state.
+    Tensor digits(Tensor asked) const {
+        auto ids = torch::arange(TextBase, TextBase + 10, g.indices.options());
+        return linear(asked, model.embedding(ids).t(), model.cfg.precision);
+    }
+    // Per-image sums of the fresh bytes' cross-entropy of tile t: the state before each fresh
+    // byte predicts it, which is the last global row for a tile without a border.
+    Tensor bytes(const Tile &t, Tensor y, Tensor before) const {
+        auto predictors = torch::cat({before, y}, 1).narrow(1, t.known, t.fresh);
+        return torch::nn::functional::cross_entropy(
+                   model.tile_logits(predictors).reshape({-1, 256}), t.ids.narrow(1, t.known, t.fresh).reshape({-1}),
+                   torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kNone))
+            .view({b, t.fresh})
+            .sum(1);
+    }
+};
+} // namespace
+
+Tensor EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source) {
+    if (cfg.kvCache && !torch::GradMode::is_enabled()) {
+        DigitSweep sweep(*this, batch, g, false);
+        auto bytes = source ? torch::zeros({sweep.b}, table.options()) : Tensor();
+        if (source)
+            sweep.forward([&](const DigitSweep::Tile &t, Tensor y, Tensor before) { bytes += sweep.bytes(t, y, before); });
+        else
+            sweep.forward();
+        if (source)
+            *source = {bytes, sweep.closure(sweep.finals.select(1, g.count))};
+        return sweep.digits(sweep.finals.select(1, sweep.text));
+    }
+    auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
+    lastDistinct = batch.distinct.size(0);
+    auto [rows, pos] = source_context(tiles, g, source);
+    auto markers = torch::tensor({EndImage, Text}, g.indices.options());
+    RegionContext ctx{rows, pos};
+    append_tokens(ctx, markers.expand({tiles.size(0), 2}), false);
+    auto hidden = stack_last(ctx.first, ctx.second.unsqueeze(0));
+    auto digits = torch::arange(TextBase, TextBase + 10, g.indices.options());
+    return linear(hidden, embedding(digits).t(), cfg.precision);
+}
+Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans) {
+    TORCH_CHECK(cfg.prefixTiles && torch::GradMode::is_enabled(), "The digit sweep trains the prefix stream");
+    DigitSweep sweep(*this, batch, g, true);
+    sweep.forward();
+    const int64_t b = sweep.b, endImage = sweep.endImage, text = sweep.text;
+    const auto &visits = sweep.visits;
+    auto &finals = sweep.finals, &inputs = sweep.inputs;
+    auto &dKeys = sweep.dKeys, &dValues = sweep.dValues;
+    auto marker = [&](int64_t id) { return sweep.marker(id); };
     auto dFinals = torch::zeros_like(finals);
     const double perImage = 1.0 / b;
     // The two readouts: the closing control after the last summary and the digit at TEXT.
     auto closed = finals.select(1, g.count).detach().requires_grad_(true);
     auto asked = finals.select(1, text).detach().requires_grad_(true);
-    auto controls = embedding(torch::arange(Text, EndAnswer + 1, longOpt));
-    auto closure = -linear(closed, controls.t(), cfg.precision).log_softmax(-1).select(1, EndImage - Text);
-    auto digits = linear(asked, embedding(torch::arange(TextBase, TextBase + 10, longOpt)).t(), cfg.precision);
+    auto closure = sweep.closure(closed);
+    auto digits = sweep.digits(asked);
     auto classification = torch::nn::functional::cross_entropy(digits, batch.labels);
     (classification + closure.sum() * perImage).backward();
     dFinals.select(1, g.count).copy_(closed.grad());
@@ -271,7 +328,7 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
     // Recompute global row r from its input x under autograd. Its final state and its keys and
     // values at each visit receive the gradients that every later reader has left.
     auto backRow = [&](int64_t r, Tensor x) {
-        auto [last, ownK, ownV] = runRow(r, x, true);
+        auto [last, ownK, ownV] = sweep.run_row(r, x, true);
         std::vector<Tensor> outputs{last}, grads{dFinals.narrow(1, r, 1)};
         for (size_t v = 0; v < visits.size(); ++v) {
             outputs.insert(outputs.end(), {ownK[v], ownV[v]});
@@ -286,17 +343,10 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
         const int64_t n = 1 + i;
         auto summary = inputs.narrow(1, n, 1).detach().requires_grad_(true);
         backRow(n, summary);
-        const auto t = tile(i);
+        const auto t = sweep.tile(i);
         auto before = finals.narrow(1, n - 1, 1).detach().requires_grad_(true);
-        auto y = runTile(t, n, true);
-        // The state before each fresh byte predicts it: the last global row for a tile
-        // without a border, otherwise the previous stream row of the tile.
-        auto predictors = torch::cat({before, y}, 1).narrow(1, t.known, t.fresh);
-        auto ce = torch::nn::functional::cross_entropy(
-                      tile_logits(predictors).reshape({-1, 256}), t.ids.narrow(1, t.known, t.fresh).reshape({-1}),
-                      torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kNone))
-                      .view({b, t.fresh})
-                      .sum(1);
+        auto y = sweep.run_tile(t, n, true);
+        auto ce = sweep.bytes(t, y, before);
         auto state = rms(y.narrow(1, t.known + t.fresh - 1, 1));
         (ce.sum() * perImage + (state * summary.grad()).sum()).backward();
         if (before.grad().defined())
@@ -722,6 +772,14 @@ static void check_prefix_sweep() {
                         "Digit sweep gradient mismatch for parameter ", i, ", L2 error ", diff.norm().item<double>(),
                         " of ", refNorm);
         }
+        // Evaluation runs the sweep's forward pass alone.
+        torch::NoGradGuard guard;
+        SourceLoss evaluated;
+        auto scores = model.prefix_digits(batch, g, &evaluated);
+        TORCH_CHECK(torch::allclose(scores, logits.detach(), 1e-4, 1e-5) &&
+                        torch::allclose(evaluated.bytes, source.bytes.detach(), 1e-5, 1e-4) &&
+                        torch::allclose(evaluated.closure, source.closure.detach(), 1e-5, 1e-5),
+                    "Digit sweep evaluation mismatch");
     }
 }
 
