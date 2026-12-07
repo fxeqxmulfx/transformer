@@ -15,7 +15,7 @@ const readme = { label: "Capri-Centi README: drawing the digit it is asked for",
 
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
-  title: "Capri-Centi: read a digit, then draw one",
+  title: "Capri-Centi: read a digit, then draw one (WIP)",
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
