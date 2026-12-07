@@ -19,13 +19,13 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:18:41Z",
-  minutes: 20,
+  updatedAt: "2026-12-07T18:19:01Z",
+  minutes: 24,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. The repository has no measured results for this training yet. This article explains the mechanism and what will be measured.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. The repository has no measured results for this training yet; this article explains the mechanism and what will be measured. Along the way, step-through figures take the machinery apart: the validation split holds out whole writers, SSMax lets a key that stands out by more than 1/s keep its attention as the stream grows, RMSNorm fixes the size of every write, AdamW's steps ignore the overall scale of the gradient, and the weights stay FP32 because the cooldown's small updates would round away in BF16 or TF32.",
       ],
       sources: [readme],
     },
