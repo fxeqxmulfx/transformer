@@ -25,6 +25,7 @@ BLOCK(X[T, FFN_DIM], pos[T, 2], layer, gamma):
     return Y + gamma * RMSNorm(U @ Wdown[layer])       # [T, FFN_DIM]
 
 STACK(entries):
+    require BLOCK_COUNT >= 1 and MIDDLE_LOOP_COUNT >= 1
     if training:
         TOTAL_EXECUTIONS = BLOCK_COUNT                # one or two blocks each run once
         if BLOCK_COUNT >= 3:
