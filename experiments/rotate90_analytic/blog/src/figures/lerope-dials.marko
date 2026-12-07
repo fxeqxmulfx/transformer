@@ -1,0 +1,41 @@
+import { bandAxis, bandSpeed, bands, frameAngles, leropeFrames, radians } from "./lerope-dials.ts"
+import "./explainers.css"
+
+static const order = Array.from({ length: bands }, (_, band) => band)
+
+<store-slice/playback select=(state => state.explainers.lerope)/>
+<const/frame=leropeFrames[playback.step]/>
+<const/angles=frameAngles(frame)/>
+
+<figure class="analysis-figure explainer lerope-dials" aria-labelledby="lerope-title">
+  <figcaption id="lerope-title">The eight bands of one head as the key moves away from the query</figcaption>
+  <p class="lerope-offset">Key − query: <strong>${frame.rows}</strong> ${frame.rows === 1 ? "row" : "rows"}, <strong>${frame.columns}</strong> ${frame.columns === 1 ? "column" : "columns"}</p>
+  <ol class="lerope-grid">
+    <for|band| of=order>
+      <const/angle=angles[band]/>
+      <const/speed=bandSpeed(band, frame.deltas?.[band] ?? 0)/>
+      <li data-axis=bandAxis(band) data-learned=(frame.deltas?.[band] ? "yes" : "no")>
+        <svg viewBox="-24 -24 48 48" aria-hidden="true">
+          <circle r="20"/>
+          <line class="lerope-zero" x1="0" y1="0" x2="20" y2="0"/>
+          <line class="lerope-hand" x1="0" y1="0" x2="20" y2="0" style=("transform: rotate(" + (-angle) + "rad)")/>
+        </svg>
+        <strong>Band ${band} · ${bandAxis(band)}</strong>
+        <span>${radians(speed)} rad per pixel</span>
+        <span>angle ${radians(angle)} · cos ${Math.cos(angle).toFixed(2).replace("-", "−")}</span>
+      </li>
+    </for>
+  </ol>
+  <p class="explainer-note" aria-live="polite">
+    <if=playback.step === 0>Query and key at the same pixel. Every band is at angle 0, so every pair lines up exactly as the projections made it.</if>
+    <else-if=playback.step === 1>The key moves one pixel to the right. Only the column bands turn: by 1, 0.1, 0.01 and 0.001 radians.</else-if>
+    <else-if=playback.step === 2>Two pixels, twice the angles. A band's angle is the column offset times its speed.</else-if>
+    <else-if=playback.step === 3>Three pixels. The cosine on each dial is how much of an aligned pair's score survives the turn.</else-if>
+    <else-if=playback.step === 4>Seven pixels, about one window. The fastest band has passed a full turn, 2π ≈ 6.28, so on its own it cannot tell 7 pixels from 0.72.</else-if>
+    <else-if=playback.step === 5>64 pixels, half the digit. The fastest band has turned about ten times; the slowest has moved 0.064 radians. Fast bands resolve the neighbourhood, slow bands the distance.</else-if>
+    <else-if=playback.step === 6>One pixel down instead. The row bands turn and the column bands rest: even bands follow the row, odd bands the column.</else-if>
+    <else-if=playback.step === 7>Five rows down and three columns right. Each axis turns its own bands.</else-if>
+    <else>Suppose training has moved band 3's δ to ln 2. Its speed doubles from 0.1 to 0.2, so three pixels now turn it by 0.6 radians. This value is an illustration, not a trained one.</else>
+  </p>
+  <explainer-controls id="lerope" label="Rotary bands"/>
+</figure>

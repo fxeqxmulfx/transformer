@@ -1,10 +1,12 @@
 // Frame counts of the step-through figures that share one playback slice in the store.
 import { splitFrames } from "./writer-split.ts";
 import { batchFrames } from "./batch-pack.ts";
+import { leropeFrames } from "./lerope-dials.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
   batch: batchFrames.length,
+  lerope: leropeFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;

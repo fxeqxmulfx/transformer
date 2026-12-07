@@ -4,6 +4,7 @@ import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecogn
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 import loader from "../../../capri_centi_image_recognize/sd19.hpp?url&no-inline";
 import trainer from "../../../capri_centi_image_recognize/main.cpp?url&no-inline";
+import milliBlock from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -13,8 +14,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T17:56:08Z",
-  minutes: 8,
+  updatedAt: "2026-12-07T17:58:38Z",
+  minutes: 10,
   sections: [
     {
       title: "TL;DR",
@@ -102,6 +103,26 @@ export const capriCentiExplained: Article = {
         "The last frames are about time. A CPU thread builds batch k + 1 while the GPU trains on batch k, so preparing data overlaps with training instead of adding to it. The batch is built in page-locked memory, which lets the copy to the GPU run asynchronously.",
       ],
       sources: [{ label: "Batch planning, host batches and the upload", href: trainer }, readme],
+    },
+    {
+      title: "Where is a pixel?",
+      paragraphs: [
+        "Inside the model, attention compares a query with keys by dot products, and a dot product has no sense of place. Unless something marks where each token sits, a stroke two pixels away and one two hundred pixels away look alike. Capri-Centi marks it by rotation.",
+        "Take one head, 16 numbers wide. Read its query as eight pairs, called bands, each a point in a plane. Before the dot product, every pair is turned by an angle: position times the band's speed. The key's pairs are turned by the key's position. Turning two vectors by the same angle leaves their dot product alone, so the score depends only on how far apart query and key are. This is rotary position embedding, RoPE.",
+        "A pixel has two coordinates, so the bands split the work. Even bands turn with the row, odd bands with the column, and each row band shares its speed with the column band beside it. The four speeds are 10,000^(−k/4) radians per pixel for k = 0, 1, 2 and 3: 1, 0.1, 0.01 and 0.001.",
+        "Before reading on: one pixel to the right turns the fastest column band by a whole radian. What can that band tell about a key 64 pixels away?",
+      ],
+      centiFigure: "lerope-dials",
+      closingParagraphs: [
+        "Very little. Its angle repeats every 2π ≈ 6.3 pixels, and 64 pixels turn it about ten times. The slowest band has moved only 0.064 radians. Fast bands resolve the neighbourhood, slow bands the distance.",
+        "Which positions go in? A marker or text token at stream row i sits at (i, i). A window's summary sits at its grid row and column plus the length of the stream when IMAGE opened. Inside a window, the pixel at (y, x) sits at (N + y, N + x), where N counts the stream rows before the window.",
+        "The paper that introduced LeRoPE, Learnable RoPE Frequencies, multiplies each band's speed by e^α and trains α from zero, so training starts as plain RoPE. Capri-Centi does the same with eight offsets, one per band, shared by every head and block. AdamW leaves them out of weight decay and clips their gradient to length 1 on its own. Splitting the bands between rows and columns is Capri-Centi's addition, not the paper's.",
+      ],
+      sources: [
+        { label: "Karypis et al., LeRoPE: Learnable RoPE Frequencies Improve Language Modeling", href: "https://arxiv.org/abs/2607.10134" },
+        { label: "Su et al., RoFormer: rotary position embedding", href: "https://arxiv.org/abs/2104.09864" },
+        { label: "LeRoPE rotation of one head in Lean", href: milliBlock },
+      ],
     },
     {
       title: "Two sweeps, two norms",
