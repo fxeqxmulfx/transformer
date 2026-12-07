@@ -1,4 +1,3 @@
-import { capriCenti } from "./capri-centi.ts";
 import { capriCentiExplained } from "./capri-centi-explained.ts";
 import { embeddingScale } from "./embedding-scale.ts";
 import { attentionNormOrder } from "./attention-norm-order.ts";
@@ -50,7 +49,6 @@ export interface Article {
 
 export const articles: readonly Article[] = [
   capriCentiExplained,
-  capriCenti,
   capriFourBitTraining,
   capriMilli,
   capriMilliSilu,

@@ -15,7 +15,7 @@ export const capriCentiExplained: Article = {
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit, and with the same weights it can draw a digit that someone asks for by name. The two jobs need opposite stream orders. Reading needs the picture before the answer. Drawing needs the name before the picture. With --both-orders, each batch mixes the two orders, so one model is trained for both. The repository has no measured results for this training yet. This article explains the mechanism and says what will be measured.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders. Reading needs the picture before the answer. Drawing needs the name before the picture. With --both-orders, each batch mixes the two orders, so one model is trained for both. The repository has no measured results for this training yet. This article explains the mechanism and says what will be measured.",
       ],
       sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
@@ -51,7 +51,7 @@ export const capriCentiExplained: Article = {
     {
       title: "Why not two models?",
       paragraphs: [
-        "The obvious fix is two models, one for each order. The design in the README keeps one set of weights instead. Each batch is split. Even examples keep the recognition order. They add the byte losses of the picture, the five-way closure loss and the ten-way digit loss. Odd examples open with TEXT, the digit and END_TEXT. They add the byte and END_IMAGE losses of the picture, but no digit loss.",
+        "The obvious fix is two models, one for each order. The design in the README keeps one set of weights instead, and alternates the orders example by example. The even examples keep the recognition order. They add the byte losses of the picture, the five-way closure loss and the ten-way digit loss. The odd examples open with TEXT, the digit and END_TEXT. They add the byte and END_IMAGE losses of the picture, but no digit loss.",
         "Before reading on: why would an odd example have no digit loss? In its order the digit is an input, not an output. A loss on it would reward copying the input, and the number would fall without the model learning anything about pictures.",
         "Every image counts once, at the same weight. That is a choice about the objective, and it is the first place where the two orders could pull against each other.",
       ],
@@ -68,7 +68,7 @@ export const capriCentiExplained: Article = {
       title: "Two sweeps, two norms",
       paragraphs: [
         "Mechanically, with --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit loss, and the other from the picture losses. Each gradient is divided by its own L2 norm over all parameters before the two are added and passed to AdamW.",
-        "Why normalize? The picture costs far more nats than the digit. In its latest batches, the image-first run lost 525 nats on the picture and 2 on the answer. Without scaling, the picture gradient would dominate the shared weights. With the division, the digit and the picture move those weights with equal strength.",
+        "Why normalize? The picture costs far more nats than the digit. In the one-epoch prefix run, the last update cost 208.7 nats per example, of which 208.0 were byte loss on the picture and 0.68 the digit. Without scaling, the picture gradient would dominate the shared weights. With the division, the digit and the picture move those weights with equal strength.",
         "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm.",
       ],
     },
@@ -92,9 +92,8 @@ export const capriCentiExplained: Article = {
     {
       title: "What has been measured",
       paragraphs: [
-        "Nothing for this training yet. The README describes the objective and the commands, but gives no numbers for the two-order model. Its digit-only results, 98.49% on HSF 4 after 30 epochs at width 64, are in the earlier article. That model was trained on digits alone, so it never saw a name-first example.",
+        "Nothing for this training yet. The README describes the objective and the commands, but gives no numbers for the two-order model. Its digit-only results, 98.49% on HSF 4 after 30 epochs at width 64, are in the README's isolated-encoder section. That model was trained on digits alone, so it never saw a name-first example.",
       ],
-      relatedArticle: "capri-centi",
     },
     {
       title: "What is still open",

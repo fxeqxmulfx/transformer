@@ -15,7 +15,6 @@ const siluId = "capri-milli-relu-to-silu";
 const silu = "#/notes/" + siluId;
 const division = "#/notes/modular-division-mod-97";
 const fourBitId = "capri-four-bit-training";
-const centiId = "capri-centi";
 const explainedId = "capri-centi-explained";
 
 describe("navigation", () => {
@@ -23,7 +22,7 @@ describe("navigation", () => {
     expect(routeToHash(routeFromHash("#/notes/capri-nvfp4"))).toBe("#/notes/" + fourBitId);
   });
 
-  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + centiId, "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division])(
+  it.each(["#/", "#/topic/experiments", "#/topic/methods", "#/notes/" + fourBitId, attentionNorm, silu, milli, normalization, embedding, division])(
     "round-trips %s",
     (hash) => expect(routeToHash(routeFromHash(hash))).toBe(hash),
   );
@@ -35,9 +34,9 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([explainedId, centiId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(journal).toEqual([explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, siluId, attentionNormId, normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual([explainedId, centiId, fourBitId, embeddingId, "modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {
@@ -186,7 +185,7 @@ describe("Zustand store", () => {
 
 describe("digit recognition playback", () => {
   it("pauses on selection, ignores stale ticks, stops on the score and replays from the bitmap", () => {
-    const store = createStore(initialState("#/notes/capri-centi"));
+    const store = createStore(initialState("#/notes/capri-centi-explained"));
     const toggle = () => store.send({ type: "toggle-digit-playback" });
     const tick = () => store.send({ type: "advance-digit-playback" });
     const trace = () => store.getState().digitTrace;
@@ -210,7 +209,7 @@ describe("digit recognition playback", () => {
 
 describe("illustrated reply playback", () => {
   it("keeps the two timelines independent and can pause, complete and replay a reply", () => {
-    const store = createStore(initialState("#/notes/capri-centi"));
+    const store = createStore(initialState("#/notes/capri-centi-explained"));
     const image = () => store.getState().replyTraces.image;
     const mixed = () => store.getState().replyTraces.mixed;
     const initialImage = image();
