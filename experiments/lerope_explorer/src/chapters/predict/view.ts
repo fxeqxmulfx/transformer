@@ -3,6 +3,7 @@
 import type { Kernel } from '../../kernel/kernel';
 import { CANDIDATES, hiddenRow, readout, TABLE } from '../../math/candidates';
 import { rmsNormRow, sampleIndex } from '../../math/readout';
+import { translator } from '../../i18n';
 import { button, choice, COLOR, controls, h, p, panel, quiz, slider, svg, tex } from '../../ui/dom';
 import { columns } from '../../ui/plot';
 import type { PredictState } from './state';
@@ -39,7 +40,7 @@ function arrowTo(color: string, x: number, y: number, width: number, opacity = 1
   });
 }
 
-function figure(state: PredictState): SVGSVGElement {
+function figure(state: PredictState, label: string): SVGSVGElement {
   const [hx, hy] = pointAt(state.angle, state.magnitude * SCALE);
   const nodes: SVGElement[] = [svg('circle', { cx: C, cy: C, r: UNIT_RADIUS, fill: 'none', stroke: COLOR.grid, 'stroke-width': 1.5 })];
   TABLE.forEach((raw, i) => {
@@ -56,12 +57,13 @@ function figure(state: PredictState): SVGSVGElement {
   nodes.push(svg('circle', { cx: hx, cy: hy, r: 4, fill: COLOR.query }));
   return svg(
     'svg',
-    { viewBox: `0 0 ${SIZE} ${SIZE}`, width: SIZE, height: SIZE, class: 'figure', role: 'img', 'aria-label': 'Hidden row against table rows' },
+    { viewBox: `0 0 ${SIZE} ${SIZE}`, width: SIZE, height: SIZE, class: 'figure', role: 'img', 'aria-label': label },
     ...nodes,
   );
 }
 
 export function mount(root: HTMLElement, kernel: Kernel): () => void {
+  const tr = translator(kernel.getState().locale);
   const send = (msg: Parameters<Kernel['send']>[0]) => kernel.send(msg);
   const figureSlot = h('div');
   const logitSlot = h('div');
@@ -70,50 +72,37 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const controlSlot = h('div');
 
   const picture = panel(
-    'A hidden row against five table rows',
+    tr.t('predict.panel'),
     h(
       'div',
       { className: 'figure-row' },
       figureSlot,
-      h(
-        'div',
-        { className: 'stack' },
-        p('Grey dashed arrows are the table rows as stored, each with its own length. Cyan arrows are the same rows after RMSNorm: they all end on the grey circle. The amber arrow is the hidden row h, whose length you set.'),
-      ),
+      h('div', { className: 'stack' }, p(tr.t('predict.figNote'))),
     ),
     controlSlot,
   );
-  const scores = panel('Logits, then probabilities', logitSlot, probSlot, drawSlot);
+  const scores = panel(tr.t('predict.logits'), logitSlot, probSlot, drawSlot);
 
   const content = h(
     'div',
     { className: 'chapter' },
-    h('p', { className: 'kicker' }, 'Chapter 5'),
-    h('h2', null, 'Prediction: a dot product with the table'),
-    p('After the last token is processed, the model holds one hidden row ', tex('h'), '. It has to pick the next token from a vocabulary. The table has one row per candidate. The rule is simple: score each candidate by a dot product, then turn the scores into probabilities.'),
-    p(
-      'The digit classifier of Capri-Centi adds one step: each table row is RMS-normalized before the dot product, ',
-      tex('\\mathrm{logit}_v = h \\cdot \\mathrm{RMSNorm}(E_v)'),
-      '. Its raw final row scores the ten normalized digit rows. This page uses the same rule, and a switch lets you turn it off. Each pixel intensity is another choice, from a table of 256 rows.',
-    ),
+    h('p', { className: 'kicker' }, tr.rich('chapter', 5)),
+    h('h2', null, tr.t('predict.h2')),
+    p(...tr.rich('predict.p1', tex('h'))),
+    p(...tr.rich('predict.p2', tex('\\mathrm{logit}_v = h \\cdot \\mathrm{RMSNorm}(E_v)'))),
     picture,
     scores,
-    quiz(
-      p('Double the stored length of the "mat" row. Does its probability change?'),
-      p(
-        'With normalized rows, no. RMSNorm gives every row the same length, so only its direction counts. With raw rows, yes. The dot product with h is linear in the length, so at the default settings its logit goes from about −0.83 to −1.67, and the probability of "mat" falls from about 0.02 to under 0.01. Switch the panel between the two to see it.',
-      ),
-    ),
-    h('h3', null, 'What the softmax does'),
-    p('The probabilities are a softmax of the logits, divided by a temperature ', tex('T'), '. Small ', tex('T'), ' makes the largest logit take almost all of the mass. Large ', tex('T'), ' flattens the distribution. Drawing a token means picking one candidate with those probabilities.'),
-    h('p', { className: 'note' }, 'Sources: README.md, "Historical isolated encoder" (mask 675: the raw final row scores RMS-normalized rows); src/math/candidates.ts.'),
+    quiz(p(tr.t('predict.quizQ')), p(tr.t('predict.quizA')), tr.t('ui.quiz')),
+    h('h3', null, tr.t('predict.softmaxH')),
+    p(...tr.rich('predict.softmax', tex('T'), tex('T'), tex('T'))),
+    h('p', { className: 'note' }, tr.t('predict.source')),
   );
   root.append(content);
 
   const unsubscribe = kernel.select(
     (s) => s.predict,
     (state) => {
-      figureSlot.replaceChildren(figure(state));
+      figureSlot.replaceChildren(figure(state, tr.t('predict.aria')));
       const { logits: raw, probs } = readout(hiddenRow(state.angle, state.magnitude), TABLE, state.normalize, state.temperature);
       const bound = Math.max(1e-6, ...raw.map((x) => Math.abs(x)));
 
@@ -126,8 +115,8 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
         controls(
           choice(
             [
-              { value: true, label: 'RMS-normalized rows' },
-              { value: false, label: 'Raw rows' },
+              { value: true, label: tr.t('predict.normalized') },
+              { value: false, label: tr.t('predict.raw') },
             ],
             state.normalize,
             (normalize: boolean) => send({ type: 'predict/normalize', normalize }),
@@ -161,8 +150,8 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       const chosen = sampleIndex(probs, state.u);
       drawSlot.replaceChildren(
         controls(
-          button('Draw a token', () => send({ type: 'predict/draw', u: Math.random() }), 'primary'),
-          h('span', { className: 'readout' }, `last draw: "${CANDIDATES[chosen]}" (${state.draws} draws so far)`),
+          button(tr.t('predict.draw'), () => send({ type: 'predict/draw', u: Math.random() }), 'primary'),
+          h('span', { className: 'readout' }, ...tr.rich('predict.lastDraw', CANDIDATES[chosen], String(state.draws))),
         ),
       );
     },

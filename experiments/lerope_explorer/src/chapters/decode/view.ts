@@ -4,6 +4,7 @@ import type { Kernel } from '../../kernel/kernel';
 import type { Scoring } from '../../math/attention';
 import { computeDecode, memoize } from '../../math/pipeline';
 import { TOKENS } from '../encode/state';
+import { translator, type Translator } from '../../i18n';
 import { button, choice, COLOR, controls, h, p, panel, quiz, slider, tex } from '../../ui/dom';
 import { columns } from '../../ui/plot';
 
@@ -23,19 +24,19 @@ function chips(v: readonly number[], color: string): HTMLElement {
   );
 }
 
-function cacheCard(j: number, key: number[], value: number[], isNew: boolean): HTMLElement {
+function cacheCard(j: number, key: number[], value: number[], isNew: boolean, tr: Translator): HTMLElement {
   return h(
     'div',
     { className: `cache-card${isNew ? ' new' : ''}` },
-    h('div', { className: 'cache-head' }, h('span', null, TOKENS[j]), h('span', { className: 'note' }, `position ${j}`)),
+    h('div', { className: 'cache-head' }, h('span', null, TOKENS[j]), h('span', { className: 'note' }, tr.rich('decode.position', String(j)))),
     h('div', { className: 'cache-line' }, h('span', { className: 'note' }, 'k̃ '), chips(key, COLOR.key)),
     h('div', { className: 'cache-line' }, h('span', { className: 'note' }, 'v '), chips(value, COLOR.value)),
-    isNew ? h('div', { className: 'note' }, 'written now') : h('div', { className: 'note' }, 'stored, not rotated again'),
+    h('div', { className: 'note' }, tr.t(isNew ? 'decode.written' : 'decode.stored')),
   );
 }
 
-
 export function mount(root: HTMLElement, kernel: Kernel): () => void {
+  const tr = translator(kernel.getState().locale);
   const send = (msg: Parameters<Kernel['send']>[0]) => kernel.send(msg);
   const tokenSlot = h('div', { className: 'tokens' });
   const cacheSlot = h('div', { className: 'cache' });
@@ -46,13 +47,9 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const modeSlot = h('div');
   const transportSlot = h('div');
 
-  const cachePanel = panel(
-    'The cache after step t',
-    cacheSlot,
-    costSlot,
-  );
+  const cachePanel = panel(tr.t('decode.cachePanel'), cacheSlot, costSlot);
   const attentionPanel = panel(
-    'The new query attends over the whole cache',
+    tr.t('decode.attentionPanel'),
     querySlot,
     barSlot,
     checkSlot,
@@ -63,20 +60,21 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const content = h(
     'div',
     { className: 'chapter' },
-    h('p', { className: 'kicker' }, 'Chapter 4'),
-    h('h2', null, 'Decoding: one token at a time'),
-    p('A model that writes text cannot see the whole sentence. It writes one token, then the next. Step after step, it could recompute every row of the causal attention. That is wasteful, because most of the work is the same as before.'),
-    p('The fix is a cache. Each token is turned into a key and a value once, when it arrives. The key is already rotated by its own position, so it is stored in its final form. A new token needs only its own query, key and value, then one row of attention over the cache.'),
+    h('p', { className: 'kicker' }, tr.rich('chapter', 4)),
+    h('h2', null, tr.t('decode.h2')),
+    p(tr.t('decode.p1')),
+    p(tr.t('decode.p2')),
     cachePanel,
     attentionPanel,
-    p('The surprise is in the last line. The keys were rotated when they were written, and they never change. Yet the raw dot product between the new query and an old key still depends only on how far apart they are. The offset ', tex('t - j'), ' appears in the dot product, not in the stored numbers.'),
+    p(...tr.rich('decode.p3', tex('t - j'))),
     quiz(
-      p('When the sequence grows from 5 tokens to 6, which keys need to be rotated again?'),
-      p('None. Key ', tex('j'), ' was rotated by ', tex('j\\hat\\theta'), ' when it was written, and nothing about it depends on later tokens. Only the new key and the new query are rotated. The score ', tex('\\tilde q_t\\cdot\\tilde k_j'), ' then depends on ', tex('t-j'), ' by the identity of chapter 1.'),
+      p(tr.t('decode.quizQ')),
+      p(...tr.rich('decode.quizA', tex('j'), tex('j\\hat\\theta'), tex('\\tilde q_t\\cdot\\tilde k_j'), tex('t-j'))),
+      tr.t('ui.quiz'),
     ),
-    h('h3', null, 'Why the check matters'),
-    p('Every row computed from the cache is compared with the same row computed in full, from scratch. The difference is printed in the panel. If the cache were wrong, it would show here, and the test suite fails on the same comparison.'),
-    h('p', { className: 'note' }, 'Sources: src/math/attention.ts decodeStep; README.md, the paragraph on the typed decoder and its global cursor, which stores the normalized, rotated keys and the projected values.'),
+    h('h3', null, tr.t('decode.checkH')),
+    p(tr.t('decode.checkP')),
+    h('p', { className: 'note' }, tr.t('decode.source')),
   );
   root.append(content);
 
@@ -102,10 +100,10 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
         ),
       );
       cacheSlot.replaceChildren(
-        ...cacheKeys.map((s, j) => cacheCard(j, s.rotated.k, computed.head.v[j], j === t)),
+        ...cacheKeys.map((s, j) => cacheCard(j, s.rotated.k, computed.head.v[j], j === t, tr)),
       );
       costSlot.replaceChildren(
-        h('p', { className: 'note' }, `This step: ${t + 1} dot product${t === 0 ? '' : 's'}, one per cached key. Summed over the sentence: ${(T * (T + 1)) / 2}, which is why the cost grows with the square of the length.`),
+        h('p', { className: 'note' }, ...tr.rich('decode.cost', String(t + 1), String((T * (T + 1)) / 2))),
       );
 
       querySlot.replaceChildren(
@@ -115,7 +113,7 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
           h('span', { className: 'label' }, tex(`\\tilde q_{${t}}`)),
           chips(step.rotated.q, COLOR.query),
         ),
-        h('p', { className: 'note' }, `Token "${TOKENS[t]}" is at position ${t}, so its query and key turn by ${t}·θ̂ band by band.`),
+        h('p', { className: 'note' }, ...tr.rich('decode.queryNote', TOKENS[t], String(t), `${t}·θ̂`)),
       );
       barSlot.replaceChildren(
         columns({
@@ -132,18 +130,13 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       const diff = Math.max(...computed.full.out[t].map((x, c) => Math.abs(x - step.row.out[c])));
       const ok = diff < 1e-9;
       checkSlot.replaceChildren(
-        h(
-          'p',
-          { className: 'check' },
-          ok ? '✓ ' : '✗ ',
-          `Cached output of this step minus the full recomputation of row ${t}: largest difference ${diff.toExponential(1)}.`,
-        ),
+        h('p', { className: 'check' }, ok ? '✓ ' : '✗ ', ...tr.rich('decode.check', String(t), diff.toExponential(1))),
       );
       transportSlot.replaceChildren(
         controls(
-          button('← Previous', () => send({ type: 'decode/step', step: Math.max(1, decode.step - 1) }), 'ghost'),
-          button('Next →', () => send({ type: 'decode/step', step: Math.min(T, decode.step + 1) }), 'ghost'),
-          button(decode.playing ? 'Pause' : 'Play', () => send({ type: 'decode/play' }), 'primary'),
+          button(tr.t('decode.prev'), () => send({ type: 'decode/step', step: Math.max(1, decode.step - 1) }), 'ghost'),
+          button(tr.t('decode.next'), () => send({ type: 'decode/step', step: Math.min(T, decode.step + 1) }), 'ghost'),
+          button(tr.t(decode.playing ? 'decode.pause' : 'decode.play'), () => send({ type: 'decode/play' }), 'primary'),
           slider({
             label: 't',
             min: 1,
@@ -159,8 +152,8 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
         controls(
           choice(
             [
-              { value: 'plain' as Scoring, label: 'Plain head' },
-              { value: 'capri' as Scoring, label: 'Capri-Centi scoring' },
+              { value: 'plain' as Scoring, label: tr.t('encode.modePlain') },
+              { value: 'capri' as Scoring, label: tr.t('encode.modeCapri') },
             ],
             decode.scoring,
             (scoring: Scoring) => send({ type: 'decode/scoring', scoring }),

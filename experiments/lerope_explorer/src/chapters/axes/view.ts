@@ -3,6 +3,7 @@
 import type { Kernel } from '../../kernel/kernel';
 import type { ParamsState } from '../../kernel/params';
 import { axialAngles, axialFrequencies, bandAxis } from '../../math/rope';
+import { translator, type Translator } from '../../i18n';
 import { bandColor, button, choice, COLOR, controls, h, p, panel, quiz, signedColor, slider, svg, tex } from '../../ui/dom';
 import { heatMap } from '../../ui/plot';
 import type { AxesView } from './state';
@@ -57,25 +58,25 @@ function offsetMap(title: string, value: (dy: number, dx: number) => number, col
   );
 }
 
-function scoreViews(params: ParamsState, view: AxesView, band: number): HTMLElement {
+function scoreViews(params: ParamsState, view: AxesView, band: number, tr: Translator): HTMLElement {
   const freqs = axialFrequencies(params.dh, params.scales.slice(0, params.dh / 2));
   const B = freqs.length;
   if (view === 'sum') {
     return h(
       'div',
       { className: 'maps' },
-      offsetMap('S(Δy, Δx), the full score', (dy, dx) => scoreAt(freqs, dy, dx), (v) => signedColor(v)),
+      offsetMap(tr.t('axes.mapFull'), (dy, dx) => scoreAt(freqs, dy, dx), (v) => signedColor(v)),
     );
   }
   if (view === 'split') {
     return h(
       'div',
       { className: 'maps' },
-      offsetMap('F(Δy): even bands, one axis', (dy) => yPart(freqs, dy), (v) => signedColor(v)),
+      offsetMap(tr.t('axes.mapF'), (dy) => yPart(freqs, dy), (v) => signedColor(v)),
       h('div', { className: 'op' }, '+'),
-      offsetMap('G(Δx): odd bands, the other axis', (_dy, dx) => xPart(freqs, dx), (v) => signedColor(v)),
+      offsetMap(tr.t('axes.mapG'), (_dy, dx) => xPart(freqs, dx), (v) => signedColor(v)),
       h('div', { className: 'op' }, '='),
-      offsetMap('S = F + G', (dy, dx) => yPart(freqs, dy) + xPart(freqs, dx), (v) => signedColor(v)),
+      offsetMap(tr.t('axes.mapS'), (dy, dx) => yPart(freqs, dy) + xPart(freqs, dx), (v) => signedColor(v)),
     );
   }
   const omega = freqs[band];
@@ -84,7 +85,7 @@ function scoreViews(params: ParamsState, view: AxesView, band: number): HTMLElem
     'div',
     { className: 'maps' },
     offsetMap(
-      `band ${band}: cos(θ̂ · Δ${axis === 0 ? 'y' : 'x'}) / B`,
+      tr.format('axes.mapBand', String(band), axis === 0 ? 'y' : 'x'),
       (dy, dx) => Math.cos(omega * (axis === 0 ? dy : dx)) / B,
       (v) => signedColor(v * B),
     ),
@@ -92,6 +93,7 @@ function scoreViews(params: ParamsState, view: AxesView, band: number): HTMLElem
 }
 
 export function mount(root: HTMLElement, kernel: Kernel): () => void {
+  const tr = translator(kernel.getState().locale);
   const send = (msg: Parameters<Kernel['send']>[0]) => kernel.send(msg);
   const bandSlot = h('div', { className: 'choice' });
   const tableSlot = h('div');
@@ -101,41 +103,43 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const posSlot = h('div');
 
   const maps = panel(
-    'Which offsets the score rewards',
+    tr.t('axes.mapsPanel'),
     viewSlot,
     mapSlot,
-    h('p', { className: 'note' }, 'Each map is a grid of offsets (Δy down, Δx across) from −10 to 10. Identical unit content, so only the position acts. Blue bands follow y, green bands follow x.'),
+    h('p', { className: 'note' }, tr.t('axes.mapsNote')),
   );
   const dials = panel(
-    'Where the query sits: one dial per band',
+    tr.t('axes.dialsPanel'),
     posSlot,
     dialSlot,
-    h('p', { className: 'note' }, 'Each dial shows the angle of one band at the query position. Moving y turns the blue (even) dials. Moving x turns the green (odd) ones.'),
+    h('p', { className: 'note' }, tr.t('axes.dialsNote')),
   );
 
   const content = h(
     'div',
     { className: 'chapter' },
-    h('p', { className: 'kicker' }, 'Chapter 6'),
-    h('h2', null, 'Two axes: a patch grid'),
-    p('A picture is a grid of patches, not a line. A patch needs two coordinates, row ', tex('y'), ' and column ', tex('x'), '. The simplest extension is to give each band one axis. Here the even bands turn with ', tex('y'), ', and the odd bands turn with ', tex('x'), '. Bands ', tex('2k'), ' and ', tex('2k+1'), ' share one base frequency, ', tex('10000^{-4k/d_h}'), ', so each frequency appears once for each axis.'),
-    p('For ', tex('d_h = 8'), ' the four bands are: band 0 follows y at frequency 1, band 1 follows x at frequency 1, band 2 follows y at 0.01, and band 3 follows x at 0.01. Each band has its own learned log-scale ', tex('\\delta_j'), '. The model keeps one vector of them, of length ', tex('d_h/2'), ', and every block and head reads the same one.'),
+    h('p', { className: 'kicker' }, tr.rich('chapter', 6)),
+    h('h2', null, tr.t('axes.h2')),
+    p(...tr.rich('axes.p1', tex('y'), tex('x'), tex('y'), tex('x'), tex('2k'), tex('2k+1'), tex('10000^{-4k/d_h}'))),
+    p(...tr.rich('axes.p2', tex('d_h = 8'), tex('\\delta_j'), tex('d_h/2'))),
     bandSlot,
     tableSlot,
     quiz(
-      p('Move a patch one column to the right. Which bands turn?'),
-      p('The odd bands only. Their angle is ', tex('x\\,\\hat\\theta_j'), ', so a change in x moves them, and the even bands follow y, which did not change.'),
+      p(tr.t('axes.quizQ')),
+      p(...tr.rich('axes.quizA', tex('x\\,\\hat\\theta_j'))),
+      tr.t('ui.quiz'),
     ),
-    p('Now look at the score. Each band sees one axis, so the logit map is a sum of two parts: a function of the row offset and a function of the column offset. No term mixes the two.'),
+    p(tr.t('axes.p3')),
     maps,
     quiz(
-      p('Can the score prefer a diagonal neighbour, offset (1, 1), more than the sum of its row and column preferences?'),
-      p('No. Within a head, ', tex('S(\\Delta y,\\Delta x) = F(\\Delta y) + G(\\Delta x)'), ' exactly, so the diagonal value is the sum of the two separate ones. Capri-Centi then scales the whole row by one factor that does not depend on the offset, so the additive structure survives. The softmax that follows is not additive.'),
+      p(tr.t('axes.quiz2Q')),
+      p(...tr.rich('axes.quiz2A', tex('S(\\Delta y,\\Delta x) = F(\\Delta y) + G(\\Delta x)'))),
+      tr.t('ui.quiz'),
     ),
     dials,
-    h('h3', null, 'What 2D LeRoPE is not'),
-    p('It is not a rotation in the plane of the two coordinates at once. Each band is still a pair of numbers turned by one angle, chosen by the axis of that band. The score therefore has no cross term, and a band never mixes the row with the column.'),
-    h('p', { className: 'note' }, 'Source: experiments/capri_centi_image_recognize/model.cpp, rotary_angles with the two-axis pairing and the delta parameter.'),
+    h('h3', null, tr.t('axes.notH')),
+    p(tr.t('axes.notP')),
+    h('p', { className: 'note' }, tr.t('axes.source')),
   );
   root.append(content);
 
@@ -145,7 +149,7 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       const freqs = axialFrequencies(params.dh, params.scales.slice(0, params.dh / 2));
       const B = freqs.length;
       bandSlot.replaceChildren(
-        h('span', { className: 'control-label' }, 'band '),
+        h('span', { className: 'control-label' }, tr.t('axes.band')),
         ...Array.from({ length: B }, (_, j) =>
           button(String(j), () => send({ type: 'axes/band', band: j }), j === axes.band ? 'active' : ''),
         ),
@@ -157,7 +161,15 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
           h(
             'thead',
             null,
-            h('tr', null, h('th', null, 'band'), h('th', null, 'follows'), h('th', null, 'base'), h('th', null, tex('\\hat\\theta_j')), h('th', null, 'wavelength')),
+            h(
+              'tr',
+              null,
+              h('th', null, tr.t('axes.colBand')),
+              h('th', null, tr.t('axes.colFollows')),
+              h('th', null, tr.t('axes.colBase')),
+              h('th', null, tex('\\hat\\theta_j')),
+              h('th', null, tr.t('axes.colWavelength')),
+            ),
           ),
           h(
             'tbody',
@@ -179,15 +191,15 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       viewSlot.replaceChildren(
         choice(
           [
-            { value: 'sum' as AxesView, label: 'Full score' },
-            { value: 'split' as AxesView, label: 'Y part + X part' },
-            { value: 'band' as AxesView, label: 'One band' },
+            { value: 'sum' as AxesView, label: tr.t('axes.viewSum') },
+            { value: 'split' as AxesView, label: tr.t('axes.viewSplit') },
+            { value: 'band' as AxesView, label: tr.t('axes.viewBand') },
           ],
           axes.view,
           (view: AxesView) => send({ type: 'axes/view', view }),
         ),
       );
-      mapSlot.replaceChildren(scoreViews(params, axes.view, axes.band));
+      mapSlot.replaceChildren(scoreViews(params, axes.view, axes.band, tr));
       posSlot.replaceChildren(
         controls(
           slider({ label: tex('y'), min: 0, max: 40, step: 1, value: axes.y, format: (v) => String(v), onInput: (y) => send({ type: 'axes/pos', y, x: kernel.getState().axes.x }) }),

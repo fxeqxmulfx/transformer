@@ -2,6 +2,7 @@
 // message leaves alone, so a view subscribed to one slice does not wake for another.
 
 import type { ChapterId, Msg } from './messages';
+import type { Locale } from '../i18n';
 import { initialParams, reduceParams, type ParamsState } from './params';
 import { initialRotate, reduceRotate, type RotateState } from '../chapters/rotate/state';
 import { initialBands, reduceBands, type BandsState } from '../chapters/bands/state';
@@ -14,6 +15,7 @@ import { initialOrders, reduceOrders, type OrdersState } from '../chapters/order
 
 export interface RootState {
   nav: { chapter: ChapterId };
+  locale: Locale;
   params: ParamsState;
   rotate: RotateState;
   bands: BandsState;
@@ -28,6 +30,7 @@ export interface RootState {
 export function initialState(): RootState {
   return {
     nav: { chapter: 'rotate' },
+    locale: 'en',
     params: initialParams(),
     rotate: initialRotate(),
     bands: initialBands(),
@@ -43,6 +46,9 @@ export function initialState(): RootState {
 export function reduce(state: RootState, msg: Msg): RootState {
   if (msg.type === 'nav') {
     return msg.chapter === state.nav.chapter ? state : { ...state, nav: { chapter: msg.chapter } };
+  }
+  if (msg.type === 'locale') {
+    return msg.locale === state.locale ? state : { ...state, locale: msg.locale };
   }
   const slices = {
     params: reduceParams(state.params, msg),

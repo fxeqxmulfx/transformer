@@ -10,6 +10,7 @@ import type { PredictMsg } from '../chapters/predict/state';
 import type { AxesMsg } from '../chapters/axes/state';
 import type { StreamMsg } from '../chapters/stream/state';
 import type { OrdersMsg } from '../chapters/orders/state';
+import type { Locale } from '../i18n';
 
 export const CHAPTER_IDS = [
   'rotate',
@@ -25,10 +26,12 @@ export type ChapterId = (typeof CHAPTER_IDS)[number];
 
 export type NavMsg = { type: 'nav'; chapter: ChapterId };
 export type TickMsg = { type: 'tick'; dt: number };
+export type LocaleMsg = { type: 'locale'; locale: Locale };
 
 export type Msg =
   | NavMsg
   | TickMsg
+  | LocaleMsg
   | ParamsMsg
   | RotateMsg
   | BandsMsg

@@ -3,6 +3,9 @@
 
 import type { Kernel } from './kernel';
 import { CHAPTER_IDS, type ChapterId } from './messages';
+import { localeFromTag, type Locale } from '../i18n';
+
+const LOCALE_KEY = 'lerope-explorer.locale';
 
 const MAX_STEP = 0.1; // seconds; a background tab must not jump the animations ahead
 
@@ -44,4 +47,30 @@ export function linkHash(kernel: Kernel): () => void {
     window.removeEventListener('hashchange', fromHash);
     unsubscribe();
   };
+}
+
+/**
+ * The language: the saved choice, else the browser's language, else English. Every change is
+ * saved, and the document's lang attribute follows it.
+ */
+export function linkLocale(kernel: Kernel): () => void {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(LOCALE_KEY);
+  } catch {
+    saved = null; // storage can be unavailable, for example in a private window
+  }
+  const initial: Locale = localeFromTag(saved) ?? localeFromTag(navigator.language) ?? 'en';
+  kernel.send({ type: 'locale', locale: initial });
+  return kernel.select(
+    (s) => s.locale,
+    (locale) => {
+      document.documentElement.lang = locale;
+      try {
+        localStorage.setItem(LOCALE_KEY, locale);
+      } catch {
+        // nothing to do: the choice lasts for this page only
+      }
+    },
+  );
 }

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-// Smoke test: every chapter mounts, shows its text, reacts to ticks and to the messages a reader
-// sends, and unmounts without an exception.
+// Smoke test: every chapter mounts in every language, shows its heading in that language, reacts
+// to ticks and to the messages a reader sends, and unmounts without an exception.
 
 import { describe, expect, it } from 'vitest';
 import { CHAPTERS } from '../chapters';
 import { createKernel } from '../kernel/kernel';
 import type { Msg } from '../kernel/messages';
+import { LOCALES, translator, type Key } from '../i18n';
 
 const READER_MESSAGES: Partial<Record<string, Msg[]>> = {
   rotate: [{ type: 'rotate/set', field: 't', value: 5 }, { type: 'rotate/shift', by: 1 }],
@@ -18,19 +19,34 @@ const READER_MESSAGES: Partial<Record<string, Msg[]>> = {
   orders: [{ type: 'orders/window-order', order: 'raster' }, { type: 'orders/pixel-order', order: 'snake' }],
 };
 
+const HEADINGS: Record<string, Key> = {
+  rotate: 'rotate.h2',
+  bands: 'bands.h2',
+  encode: 'encode.h2',
+  decode: 'decode.h2',
+  predict: 'predict.h2',
+  axes: 'axes.h2',
+  stream: 'stream.h2',
+  orders: 'orders.h2',
+};
+
 describe('chapter views', () => {
-  for (const chapter of CHAPTERS) {
-    it(`${chapter.id} mounts, reacts and unmounts`, () => {
-      const kernel = createKernel();
-      const root = document.createElement('div');
-      document.body.append(root);
-      const unmount = chapter.mount(root, kernel);
-      expect(root.textContent?.length ?? 0).toBeGreaterThan(200);
-      for (let i = 0; i < 20; i++) kernel.send({ type: 'tick', dt: 0.1 });
-      for (const msg of READER_MESSAGES[chapter.id] ?? []) kernel.send(msg);
-      expect(root.textContent?.length ?? 0).toBeGreaterThan(200);
-      unmount();
-      root.remove();
-    });
+  for (const locale of LOCALES) {
+    for (const chapter of CHAPTERS) {
+      it(`${chapter.id} mounts, reacts and unmounts in ${locale}`, () => {
+        const kernel = createKernel();
+        kernel.send({ type: 'locale', locale });
+        const root = document.createElement('div');
+        document.body.append(root);
+        const unmount = chapter.mount(root, kernel);
+        expect(root.textContent?.length ?? 0).toBeGreaterThan(200);
+        expect(root.textContent).toContain(translator(locale).t(HEADINGS[chapter.id]));
+        for (let i = 0; i < 20; i++) kernel.send({ type: 'tick', dt: 0.1 });
+        for (const msg of READER_MESSAGES[chapter.id] ?? []) kernel.send(msg);
+        expect(root.textContent?.length ?? 0).toBeGreaterThan(200);
+        unmount();
+        root.remove();
+      });
+    }
   }
 });

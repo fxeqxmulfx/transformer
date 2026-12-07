@@ -1,6 +1,7 @@
 // Chapter 1 view: a query and a key, each one 2D chunk, turned by their own positions.
 
 import type { Kernel } from '../../kernel/kernel';
+import { translator } from '../../i18n';
 import { button, COLOR, controls, h, p, panel, quiz, slider, svg, tex } from '../../ui/dom';
 import { targetAngles, type RotateState } from './state';
 
@@ -38,7 +39,7 @@ interface Figure {
   arcLabel: SVGTextElement;
 }
 
-function buildFigure(): Figure {
+function buildFigure(label: string): Figure {
   const q = arrow(COLOR.query);
   const k = arrow(COLOR.key);
   const qStart = arrow(COLOR.query, true);
@@ -47,7 +48,7 @@ function buildFigure(): Figure {
   const arcLabel = svg('text', { fill: COLOR.ink, 'font-size': 13, 'text-anchor': 'middle' });
   const node = svg(
     'svg',
-    { viewBox: `0 0 ${SIZE} ${SIZE}`, width: SIZE, height: SIZE, class: 'figure', role: 'img', 'aria-label': 'Rotating query and key arrows' },
+    { viewBox: `0 0 ${SIZE} ${SIZE}`, width: SIZE, height: SIZE, class: 'figure', role: 'img', 'aria-label': label },
     svg('circle', { cx: C, cy: C, r: R, fill: 'none', stroke: COLOR.grid, 'stroke-width': 1.5 }),
     svg('line', { x1: C - R - 10, y1: C, x2: C + R + 10, y2: C, stroke: COLOR.grid }),
     svg('line', { x1: C, y1: C - R - 10, x2: C, y2: C + R + 10, stroke: COLOR.grid }),
@@ -92,14 +93,15 @@ function draw(fig: Figure, state: RotateState): number {
 }
 
 export function mount(root: HTMLElement, kernel: Kernel): () => void {
-  const fig = buildFigure();
+  const tr = translator(kernel.getState().locale);
+  const fig = buildFigure(tr.t('rotate.aria'));
   const angleText = h('span', { className: 'readout' }, '');
   const dotText = h('span', { className: 'readout big' }, '');
   const barFill = h('div', { className: 'bar-fill' });
   const send = (msg: Parameters<Kernel['send']>[0]) => kernel.send(msg);
 
   const figurePanel = panel(
-    'Two arrows, two positions',
+    tr.t('rotate.panel'),
     h(
       'div',
       { className: 'figure-row' },
@@ -107,9 +109,9 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       h(
         'div',
         { className: 'stack' },
-        p('The solid arrows are the query and the key after rotation. The dashed ones are where the content put them: the query at 0 and the key at the gap.'),
-        h('div', { className: 'stat' }, h('span', null, 'angle between them '), angleText),
-        h('div', { className: 'stat' }, h('span', null, 'dot product '), dotText),
+        p(tr.t('rotate.explain')),
+        h('div', { className: 'stat' }, h('span', null, tr.t('rotate.angle'), ' '), angleText),
+        h('div', { className: 'stat' }, h('span', null, tr.t('rotate.dot'), ' '), dotText),
         h('div', { className: 'bar-label' }, h('span', null, '−1'), h('div', { className: 'bar' }, barFill), h('span', null, '+1')),
       ),
     ),
@@ -122,29 +124,26 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
     controls(
       button(tex('s, t \\leftarrow s, t - 3'), () => send({ type: 'rotate/shift', by: -3 })),
       button(tex('s, t \\leftarrow s, t + 3'), () => send({ type: 'rotate/shift', by: 3 })),
-      button('Reset', () => send({ type: 'rotate/reset' }), 'ghost'),
+      button(tr.t('rotate.reset'), () => send({ type: 'rotate/reset' }), 'ghost'),
     ),
   );
 
   const content = h(
     'div',
     { className: 'chapter' },
-    h('p', { className: 'kicker' }, 'Chapter 1'),
-    h('h2', null, 'One pair of numbers turns'),
-    p('Take a query and a key, each one a two-number arrow. Put the query at position 2 and the key at position 9. Their dot product is one number. The question is whether that number can know the positions, or only the arrows.'),
-    p('Rotary embeddings answer by turning. Each pair of numbers is rotated by an angle that grows with its position. The query turns by ', tex('s\\theta'), ' and the key by ', tex('t\\theta'), '. Try it: the arrows swing, and the readout follows their angle.'),
+    h('p', { className: 'kicker' }, tr.rich('chapter', 1)),
+    h('h2', null, tr.t('rotate.h2')),
+    p(tr.t('rotate.intro1')),
+    p(...tr.rich('rotate.intro2', tex('s\\theta'), tex('t\\theta'))),
     figurePanel,
-    p('Here is the surprise. Turning both arrows by the same amount leaves the angle between them unchanged. The dot product of two rotated arrows equals the dot product of the unrotated query with the key turned by the difference of their positions:'),
+    p(tr.t('rotate.surprise')),
     tex('\\tilde q_s^{\\top}\\tilde k_t \\;=\\; q^{\\top}R_{t-s}\\,k \\;=\\; \\cos\\bigl(\\varphi + (t-s)\\,\\theta\\bigr)', true),
-    p('Here ', tex('\\varphi'), ' is the angle between the contents, and ', tex('R_{t-s}'), ' turns by ', tex('(t-s)\\theta'), '. Only the gap ', tex('t-s'), ' reaches the score. This is what "relative" means for RoPE.'),
-    quiz(
-      p('Move the query to position 7 and the key to position 14. Does the dot product change?'),
-      p('No. Both positions rose by 5, so the gap stayed at 7 and the cosine did not move. Press the shift buttons and watch the arrows turn while the readout stays put.'),
-    ),
-    h('h3', null, 'A note on the pairing'),
-    p('The paper pairs channels ', tex('2m'), ' and ', tex('2m+1'), ' into a chunk. The code pairs channel ', tex('m'), ' with ', tex('m + d_h/2'), '. That is a fixed relabelling of the channels, so every score is the same under either pairing. The test suite checks this.'),
-    h('h3', null, 'What comes next'),
-    p('One pair turns by one angle per token. A real head has many pairs, each with its own frequency. LeRoPE changes exactly those frequencies, one learned scale per band. That is the next chapter.'),
+    p(...tr.rich('rotate.after', tex('\\varphi'), tex('R_{t-s}'), tex('(t-s)\\theta'), tex('t-s'))),
+    quiz(p(tr.t('rotate.quizQ')), p(tr.t('rotate.quizA')), tr.t('ui.quiz')),
+    h('h3', null, tr.t('rotate.pairingH')),
+    p(...tr.rich('rotate.pairing', tex('2m'), tex('2m+1'), tex('m'), tex('m + d_h/2'))),
+    h('h3', null, tr.t('rotate.nextH')),
+    p(tr.t('rotate.next')),
   );
   root.append(content);
 

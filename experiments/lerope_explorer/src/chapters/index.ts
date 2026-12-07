@@ -2,6 +2,7 @@
 
 import type { Kernel } from '../kernel/kernel';
 import type { ChapterId } from '../kernel/messages';
+import type { Key } from '../i18n';
 import { mount as mountRotate } from './rotate/view';
 import { mount as mountBands } from './bands/view';
 import { mount as mountEncode } from './encode/view';
@@ -13,17 +14,18 @@ import { mount as mountOrders } from './orders/view';
 
 export interface ChapterSpec {
   id: ChapterId;
-  title: string;
+  /** The dictionary key of the title shown in the contents list and the pager. */
+  titleKey: Key;
   mount: (root: HTMLElement, kernel: Kernel) => () => void;
 }
 
 export const CHAPTERS: ChapterSpec[] = [
-  { id: 'rotate', title: 'One pair turns', mount: mountRotate },
-  { id: 'bands', title: 'Many bands, one scale each', mount: mountBands },
-  { id: 'encode', title: 'Encoding a sequence', mount: mountEncode },
-  { id: 'decode', title: 'Decoding, token by token', mount: mountDecode },
-  { id: 'predict', title: 'Prediction and the table', mount: mountPredict },
-  { id: 'axes', title: 'Two axes: a patch grid', mount: mountAxes },
-  { id: 'stream', title: 'From a line to a plane', mount: mountStream },
-  { id: 'orders', title: 'Order changes who sees whom', mount: mountOrders },
+  { id: 'rotate', titleKey: 'title.rotate', mount: mountRotate },
+  { id: 'bands', titleKey: 'title.bands', mount: mountBands },
+  { id: 'encode', titleKey: 'title.encode', mount: mountEncode },
+  { id: 'decode', titleKey: 'title.decode', mount: mountDecode },
+  { id: 'predict', titleKey: 'title.predict', mount: mountPredict },
+  { id: 'axes', titleKey: 'title.axes', mount: mountAxes },
+  { id: 'stream', titleKey: 'title.stream', mount: mountStream },
+  { id: 'orders', titleKey: 'title.orders', mount: mountOrders },
 ];

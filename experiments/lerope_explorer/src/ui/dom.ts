@@ -120,12 +120,12 @@ export function p(...children: Child[]): HTMLParagraphElement {
   return h('p', null, ...children);
 }
 
-/** A "before reading on" question, answered below it in a disclosure element. */
-export function quiz(question: Child, answer: Child): HTMLElement {
+/** A "before reading on" question, answered below it in a disclosure element. The label is translated by the caller. */
+export function quiz(question: Child, answer: Child, label: Child): HTMLElement {
   return h(
     'details',
     { className: 'quiz' },
-    h('summary', null, 'Before reading on: ', question),
+    h('summary', null, label, ' ', question),
     h('div', { className: 'answer' }, answer),
   );
 }

@@ -3,6 +3,7 @@
 import type { Kernel } from '../../kernel/kernel';
 import type { ParamsState } from '../../kernel/params';
 import { HEAD_DIMS, type HeadDim } from '../../kernel/params';
+import { translator, type Translator } from '../../i18n';
 import { learnedFrequencies, ropeFrequencies } from '../../math/rope';
 import { bandColor, button, choice, COLOR, controls, h, p, panel, quiz, slider, tex } from '../../ui/dom';
 import { linePlot, type Series } from '../../ui/plot';
@@ -15,7 +16,7 @@ function frequencies(params: ParamsState) {
   return { base, learned: learnedFrequencies(base, params.scales) };
 }
 
-function plot(params: ParamsState, bands: BandsState): SVGSVGElement {
+function plot(params: ParamsState, bands: BandsState, tr: Translator): SVGSVGElement {
   const { learned } = frequencies(params);
   const xs = Array.from({ length: SAMPLES + 1 }, (_, i) => (i * bands.range) / SAMPLES);
   const curves = learned.map((omega) => xs.map((x) => Math.cos(omega * x)));
@@ -35,13 +36,13 @@ function plot(params: ParamsState, bands: BandsState): SVGSVGElement {
     height: 300,
     yMin: -1,
     yMax: 1,
-    xLabel: 'offset Δ (tokens)',
+    xLabel: tr.t('bands.xLabel'),
     xTicks: [0, quarter, 2 * quarter, 3 * quarter, bands.range].map((x) => Math.round(x)),
     yTicks: [-1, 0, 1],
   });
 }
 
-function table(params: ParamsState, bands: BandsState): HTMLElement {
+function table(params: ParamsState, bands: BandsState, tr: Translator): HTMLElement {
   const { base, learned } = frequencies(params);
   const rows = base.map((theta, m) => {
     const wavelength = (2 * Math.PI) / learned[m];
@@ -67,11 +68,11 @@ function table(params: ParamsState, bands: BandsState): HTMLElement {
         h(
           'tr',
           null,
-          h('th', null, 'band'),
+          h('th', null, tr.t('bands.band')),
           h('th', null, tex('\\theta_m')),
           h('th', null, tex('\\alpha_m')),
           h('th', null, tex('\\hat\\theta_m')),
-          h('th', null, 'wavelength, tokens'),
+          h('th', null, tr.t('bands.wavelength')),
         ),
       ),
       h('tbody', null, rows),
@@ -80,6 +81,7 @@ function table(params: ParamsState, bands: BandsState): HTMLElement {
 }
 
 export function mount(root: HTMLElement, kernel: Kernel): () => void {
+  const tr = translator(kernel.getState().locale);
   const send = (msg: Parameters<Kernel['send']>[0]) => kernel.send(msg);
   const dhSlot = h('div');
   const bandSlot = h('div', { className: 'choice' });
@@ -88,11 +90,11 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const tableSlot = h('div');
 
   const figure = panel(
-    'Each band turns at its own speed',
+    tr.t('bands.figure'),
     plotSlot,
-    h('p', { className: 'note' }, 'Thin lines: cos(θ̂ₘΔ) for each band. Bold line: their average, the score of two identical unit chunks at distance Δ.'),
-    h('div', { className: 'controls' }, h('span', { className: 'control-label' }, 'head dimension '), dhSlot),
-    h('div', { className: 'controls' }, h('span', { className: 'control-label' }, 'band '), bandSlot),
+    h('p', { className: 'note' }, tr.t('bands.note')),
+    h('div', { className: 'controls' }, h('span', { className: 'control-label' }, tr.t('bands.dh'), ' '), dhSlot),
+    h('div', { className: 'controls' }, h('span', { className: 'control-label' }, tr.t('bands.band'), ' '), bandSlot),
     alphaSlot,
     tableSlot,
   );
@@ -100,21 +102,22 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
   const content = h(
     'div',
     { className: 'chapter' },
-    h('p', { className: 'kicker' }, 'Chapter 2'),
-    h('h2', null, 'Many bands, one learned scale each'),
-    p('A head has many pairs of numbers, and each pair is a band with its own frequency. Take ', tex('d_h = 8'), '. The paper\'s grid gives four bands:'),
+    h('p', { className: 'kicker' }, tr.rich('chapter', 2)),
+    h('h2', null, tr.t('bands.h2')),
+    p(...tr.rich('bands.intro1', tex('d_h = 8'))),
     tex('\\theta_0,\\ \\theta_1,\\ \\theta_2,\\ \\theta_3 \\;=\\; 1,\\ 0.1,\\ 0.01,\\ 0.001 \\quad\\text{for}\\quad \\theta_m = 10000^{-2m/d_h}', true),
-    p('Band 0 completes a full turn every ', tex('2\\pi \\approx 6.3'), ' tokens. Band 3 needs about 6,300 tokens for one turn. Between them the bands cover a range of about 1,000-fold in wavelength. That spread is why one head can tell a neighbour from a paragraph away.'),
-    p('LeRoPE keeps this grid and adds one learned number per band, ', tex('\\alpha_m'), '. The frequency becomes ', tex('\\hat\\theta_m = e^{\\alpha_m}\\,\\theta_m'), '. At initialization every ', tex('\\alpha_m = 0'), ', so the model starts exactly where RoPE starts. The exponential makes each step multiplicative: adding ', tex('\\ln 2'), ' to ', tex('\\alpha'), ' doubles a band\'s speed, whatever its current frequency.'),
+    p(...tr.rich('bands.intro2', tex('2\\pi \\approx 6.3'))),
+    p(...tr.rich('bands.intro3', tex('\\alpha_m'), tex('\\hat\\theta_m = e^{\\alpha_m}\\,\\theta_m'), tex('\\alpha_m = 0'), tex('\\ln 2'), tex('\\alpha'))),
     figure,
-    p('Try it. Select a band and move its ', tex('\\alpha'), '. The bold average shows what a learned change does to the score curve as a whole. The first band controls fine offsets, and the last one controls long ones.'),
+    p(...tr.rich('bands.try', tex('\\alpha'))),
     quiz(
-      p('Band 3 has ', tex('\\theta = 0.001'), '. You set its ', tex('\\alpha = \\ln 10'), '. What is its wavelength now?'),
-      p(tex('\\hat\\theta = 10 \\cdot 0.001 = 0.01'), ', so the wavelength falls from about 6,283 to 628 tokens. The change is exactly a factor of ten, because the parametrization is logarithmic.'),
+      p(...tr.rich('bands.quizQ', tex('\\theta = 0.001'), tex('\\alpha = \\ln 10'))),
+      p(...tr.rich('bands.quizA', tex('\\hat\\theta = 10 \\cdot 0.001 = 0.01'))),
+      tr.t('ui.quiz'),
     ),
-    h('h3', null, 'What the scales cost'),
-    p('For ', tex('d_h = 64'), ' there are 32 bands, so LeRoPE adds 32 numbers to the whole model. The paper shares one set across all layers and heads, and finds that this performs best. A separate set per layer and head adds parameters but no benefit. Because the set is shared, the learned scales move the score curve of every head together.'),
-    h('p', { className: 'note' }, 'Source: Karypis et al., LeRoPE, arXiv:2607.10134, §3.1, Eq. (1) and (5). Code: src/math/rope.ts.'),
+    h('h3', null, tr.t('bands.costH')),
+    p(...tr.rich('bands.cost', tex('d_h = 64'))),
+    h('p', { className: 'note' }, tr.t('bands.source')),
   );
   root.append(content);
 
@@ -145,11 +148,11 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
             format: (v) => `${v.toFixed(2)}  (×${Math.exp(v).toFixed(2)})`,
             onInput: (value) => send({ type: 'params/scale', band, value }),
           }),
-          button('Reset all α to 0', () => send({ type: 'params/reset' }), 'ghost'),
+          button(tr.t('bands.resetAlpha'), () => send({ type: 'params/reset' }), 'ghost'),
         ),
       );
-      plotSlot.replaceChildren(plot(params, bands));
-      tableSlot.replaceChildren(table(params, bands));
+      plotSlot.replaceChildren(plot(params, bands, tr));
+      tableSlot.replaceChildren(table(params, bands, tr));
     },
   );
   return () => {
