@@ -1,0 +1,102 @@
+.rotary-pair .rotary-scene {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+}
+
+.rotary-pair svg {
+  width: min(240px, 100%);
+  height: auto;
+  overflow: visible;
+}
+
+.rotary-circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.25;
+}
+
+.rotary-arrow {
+  transform-box: view-box;
+  transform-origin: 120px 120px;
+  transition: transform 420ms ease;
+}
+
+.rotary-query {
+  stroke: #2b6cb0;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.rotary-key {
+  stroke: #c05621;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.rotary-query-dot {
+  fill: #2b6cb0;
+}
+
+.rotary-key-dot {
+  fill: #c05621;
+}
+
+.rotary-readout {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+.rotary-readout dt {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.rotary-readout dd {
+  margin: 0.15rem 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.rotary-controls {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.rotary-controls label {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.rotary-controls output {
+  min-width: 3.5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .rotary-readout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rotary-controls label {
+    grid-template-columns: 1fr auto;
+  }
+
+  .rotary-controls input {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotary-arrow {
+    transition: none;
+  }
+}

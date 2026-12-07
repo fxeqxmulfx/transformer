@@ -50,6 +50,16 @@ describe("navigation", () => {
   });
 });
 
+describe("rotary pair", () => {
+  it("moves one field, clamps it to its range, and keeps the others", () => {
+    const start = initialState("#/notes/capri-centi-explained");
+    const moved = transition(start, { type: "set-rotary-field", field: "t", value: 14.6 });
+    expect(moved.rotary).toEqual({ s: 2, t: 15, theta: 0.5, phi: 0.9 });
+    expect(transition(moved, { type: "set-rotary-field", field: "theta", value: 9 }).rotary.theta).toBe(1.2);
+    expect(transition(moved, { type: "set-rotary-field", field: "phi", value: -1 }).rotary.phi).toBe(0);
+  });
+});
+
 describe("normalization graph", () => {
   it("starts at Capri-Norm, toggles a site, and resets the mask at the chosen depth", () => {
     const initial = initialState(normalization);

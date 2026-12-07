@@ -1,0 +1,44 @@
+import { send } from "../browser.ts"
+import { arrowEnd, rotaryAngles, rotaryFields, rotaryLimits } from "./rotary-pair.ts"
+import "./rotary-pair.css"
+
+<store-slice/pair select=(state => state.rotary)/>
+<const/angles=rotaryAngles(pair)/>
+<const/center=120/>
+<const/radius=96/>
+<const/queryTip=arrowEnd(angles.query, radius, center)/>
+<const/keyTip=arrowEnd(angles.key, radius, center)/>
+
+<figure class="analysis-figure rotary-pair" aria-labelledby="rotary-title">
+  <figcaption id="rotary-title">One pair of channels, two positions</figcaption>
+  <div class="rotary-scene">
+    <svg viewBox="0 0 240 240" role="img" aria-label="Two arrows on a circle. The score is the cosine of the angle between them.">
+      <circle cx="120" cy="120" r="96" class="rotary-circle"/>
+      <g class="rotary-arrow" style=("transform: rotate(" + (-angles.query) + "rad)")>
+        <line x1="120" y1="120" x2="216" y2="120" class="rotary-query"/>
+      </g>
+      <g class="rotary-arrow" style=("transform: rotate(" + (-angles.key) + "rad)")>
+        <line x1="120" y1="120" x2="216" y2="120" class="rotary-key"/>
+      </g>
+      <circle cx=queryTip.x cy=queryTip.y r="3" class="rotary-query-dot"/>
+      <circle cx=keyTip.x cy=keyTip.y r="3" class="rotary-key-dot"/>
+    </svg>
+    <dl class="rotary-readout">
+      <div><dt>Query angle</dt><dd>${angles.query.toFixed(2)}</dd></div>
+      <div><dt>Key angle</dt><dd>${angles.key.toFixed(2)}</dd></div>
+      <div><dt>Gap</dt><dd>${angles.gap.toFixed(2)}</dd></div>
+      <div><dt>Score cos(gap)</dt><dd>${angles.score.toFixed(3)}</dd></div>
+    </dl>
+  </div>
+  <div class="rotary-controls">
+    <for|control| of=rotaryFields>
+      <label>
+        ${control.label}
+        <input type="range" min=rotaryLimits[control.field][0] max=rotaryLimits[control.field][1] step=control.step
+          value=pair[control.field]
+          valueChange=((value) => send({ type: "set-rotary-field", field: control.field, value: Number(value) }))/>
+        <output>${String(pair[control.field])}</output>
+      </label>
+    </for>
+  </div>
+</figure>

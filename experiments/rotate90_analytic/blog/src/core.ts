@@ -4,6 +4,8 @@ import { checkDivision97 } from "./division-proof.ts";
 import { digitSteps } from "./figures/centi-digit.ts";
 import { framesPerStage, moduli, replyStages } from "./figures/centi-reply.ts";
 import type { ReplyKind } from "./figures/centi-reply.ts";
+import { clampRotary, rotaryDefault } from "./figures/rotary-pair.ts";
+import type { RotaryField, RotaryPair } from "./figures/rotary-pair.ts";
 import { capriNormMask, embeddingNormBits, noResidualGain } from "./mask-settings.ts";
 import type { SweepDepth } from "./mask-settings.ts";
 
@@ -50,6 +52,7 @@ export interface State {
   readonly divisionProofResult: ReturnType<typeof checkDivision97> | null;
   readonly comparisonValues: Readonly<Record<ResidualComparisonKind, number>>;
   readonly comparisonDepths: Readonly<Record<DepthComparison, SweepDepth>>;
+  readonly rotary: RotaryPair;
 }
 
 export type Message =
@@ -73,7 +76,8 @@ export type Message =
   | { type: "load-division-results"; results: DivisionResults | null }
   | { type: "run-division-proof" }
   | { type: "set-comparison-value"; kind: ResidualComparisonKind; value: number }
-  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth };
+  | { type: "set-comparison-depth"; kind: DepthComparison; depth: SweepDepth }
+  | { type: "set-rotary-field"; field: RotaryField; value: number };
 
 export type Send = (message: Message) => void;
 
@@ -90,6 +94,7 @@ const initialInteractions: Omit<State, "route" | "divisionResults"> = {
   divisionProofResult: null,
   comparisonValues,
   comparisonDepths: { scale: 128, beforeScale: 128 },
+  rotary: rotaryDefault,
 };
 
 export function maskForLayout(bits: number, layout: number): number {
@@ -204,6 +209,8 @@ export function transition(state: State, message: Message): State {
       return { ...state, comparisonValues: { ...state.comparisonValues, [message.kind]: message.value } };
     case "set-comparison-depth":
       return { ...state, comparisonDepths: { ...state.comparisonDepths, [message.kind]: message.depth } };
+    case "set-rotary-field":
+      return { ...state, rotary: { ...state.rotary, [message.field]: clampRotary(message.field, message.value) } };
   }
 }
 

@@ -36,7 +36,11 @@ export const capriCentiExplained: Article = {
         "Give a query and a key two numbers each. Read them as arrows in a plane. The attention score is their dot product, which is large when the arrows point the same way. Now let the query turn by an angle that grows with its position, and let the key turn by an angle that grows with its own position. What does the score depend on?",
         "Turning both arrows by the same angle changes neither the angle between them nor their dot product. So only the difference of the two turns reaches the score. With the same contents, a query at position 2 and a key at position 9 score the same as a query at position 7 and a key at position 14. The gap is 7 in both cases.",
         "Written as one line, the dot product of the rotated query at position s and the rotated key at position t equals the dot product of the unrotated query with the key turned by t minus s. Read it as: the score is a function of the gap, and nothing else.",
-        "Before reading on, try this. Move both arrows forward by five positions. Does the score change? The answer is no, because the gap stayed at seven. Only the gap reaches the score.",
+        "Before reading on, try this, using the figure below. Move the query and the key forward by five positions each. Does the score change?",
+      ],
+      centiFigure: "rotary-pair",
+      closingParagraphs: [
+        "No. The gap stayed at seven, and only the gap reaches the score.",
       ],
       sources: [{ label: "Typed stream and angles in Lean", href: stream }],
     },
