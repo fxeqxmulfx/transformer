@@ -19,6 +19,14 @@ npm run build      # typecheck, then bundle into dist/
 npm run preview    # serves dist/ on http://127.0.0.1:8099
 ```
 
+## Languages
+
+The text is in English, Русский and 日本語. The switch sits at the top of the contents
+list and remembers its choice; the first visit follows the browser language. The
+dictionaries are `src/i18n/en.ts` (the source), `ru.ts` and `ja.ts`, each typed against
+the English keys, so a missing key does not compile. Formulas and token words are not
+translated.
+
 ## The chapters
 
 | Chapter | What it shows | Controls |
@@ -72,6 +80,10 @@ Each claim below is pinned by a test in `src/test/`, except the last one, whose 
 - **The streamed readout's normalization.** The README states the RMS-normalized
   readout for the isolated digit classifier only. Chapter 5 says so and does not claim
   it for the streamed model.
+- **The wording of the Russian and Japanese texts.** Both were written for this site and
+  have not been read by a native reader. The tests check that every key exists, that
+  each translation keeps the placeholders of its English text, and that every chapter
+  mounts and shows its heading in each language. They do not check the prose.
 - **Phone width.** The headless Chrome used for screenshots opens windows at least
   500 px wide, so the layout was not checked at 390 px. The figures scale down with
   `min-width: 0` on grid items, but that is by reading the CSS, not by a device test.
