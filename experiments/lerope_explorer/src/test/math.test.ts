@@ -14,6 +14,7 @@ import {
 import { causalAttention, decodeStep, EMPTY_CACHE, type Cache, type Options } from '../math/attention';
 import { layoutStream, pixelPosition, windowVisitOrder, type Segment } from '../math/stream';
 import { logits, rmsNormRow, sampleIndex, softmaxTemperature } from '../math/readout';
+import { computeToy, bandContributions } from '../math/pipeline';
 
 const PLAIN: Options = { scoring: 'plain', gain: 1, qkEps: 1e-5, scoreEps: 1e-5 };
 const CAPRI: Options = { ...PLAIN, scoring: 'capri', gain: 1.3 };
@@ -232,5 +233,34 @@ describe('readout', () => {
     expect(sampleIndex(probs, 0.1)).toBe(0);
     expect(sampleIndex(probs, 0.4)).toBe(1);
     expect(sampleIndex(probs, 0.99)).toBe(2);
+  });
+});
+
+describe('pipeline', () => {
+  it('per-band contributions add up to the raw score', async () => {
+
+    const dh = 16;
+    const computed = computeToy(6, dh, new Array(32).fill(0.1), 7, false, 'capri');
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j <= i; j++) {
+        const parts = bandContributions(computed.result, i, j);
+        close(parts.reduce((a, b) => a + b, 0), computed.result.raw[i][j], 1e-9);
+      }
+    }
+  });
+});
+
+describe('the diagonal of the typed stream (text rows)', () => {
+  it('text rows (k, k) turn every band by k times its axial frequency, so bands of one pair agree', async () => {
+
+    const dh = 8;
+    const axial = axialFrequencies(dh, [0, 0, 0, 0]);
+    // The paper's 1D grid for d_h = 8 is 1, 0.1, 0.01, 0.001. The typed stream's diagonal uses the
+    // axial grid instead: each frequency appears on both axes, so 1, 1, 0.01, 0.01.
+    expect(axial.map((x) => Number(x.toFixed(9)))).toEqual([1, 1, 0.01, 0.01]);
+    expect(ropeFrequencies(dh).map((x) => Number(x.toFixed(9)))).toEqual([1, 0.1, 0.01, 0.001]);
+    const k = 9;
+    const angles = axialAngles([k, k], axial);
+    angles.forEach((a, j) => close(a, k * axial[j]));
   });
 });

@@ -87,3 +87,15 @@ export function pixelPosition(entryLength: number, y: number, x: number): [numbe
 export function offset(a: StreamRow, b: StreamRow): [number, number] {
   return [a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]];
 }
+
+export type PixelOrder = 'raster' | 'snake';
+
+/** Visit order of the pixels of one h × w window: raster reads every row left to right, snake alternates. */
+export function pixelVisitOrder(h: number, w: number, order: PixelOrder): [number, number][] {
+  const cells: [number, number][] = [];
+  for (let y = 0; y < h; y++) {
+    const xs = order === 'raster' || y % 2 === 0 ? [...Array(w).keys()] : [...Array(w).keys()].reverse();
+    for (const x of xs) cells.push([y, x]);
+  }
+  return cells;
+}
