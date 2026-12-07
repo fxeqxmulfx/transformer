@@ -1,0 +1,88 @@
+import { constantEntries, groupDraws, histogram, histogramBins, histogramRange, initFrames, outputRms, parameterGroups, parameterTotal, runningTotal, width } from "./init-draws.ts"
+import "./explainers.css"
+
+static const format = (n: number) => n.toLocaleString("en-US")
+static const plot = { width: 420, height: 170, bottom: 22 }
+static const binWidth = plot.width / histogramBins
+static const xOf = (value: number) => ((value + histogramRange) / (2 * histogramRange)) * plot.width
+static const drawn = parameterGroups.map((group) => histogram(groupDraws(group)))
+static const tallest = Math.max(...drawn.flatMap((h, index) => (parameterGroups[index].law.kind === "normal" ? h.counts : [])))
+static const scale = (count: number) => Math.min(1, count / tallest) * (plot.height - plot.bottom - 6)
+static const curve = (sd: number) => {
+  const peak = (2000 * (2 * histogramRange / histogramBins)) / (sd * Math.sqrt(2 * Math.PI));
+  return Array.from({ length: 121 }, (_, i) => {
+    const value = -histogramRange + (i / 120) * 2 * histogramRange;
+    const density = peak * Math.exp(-(value * value) / (2 * sd * sd));
+    return (i ? "L" : "M") + xOf(value).toFixed(1) + " " + (plot.height - plot.bottom - scale(density)).toFixed(1);
+  }).join(" ")
+}
+static const unitRms = outputRms(width, 1 / Math.sqrt(width))
+static const wideRms = outputRms(width, 1)
+
+<store-slice/playback select=(state => state.explainers.init)/>
+<const/frame=initFrames[playback.step]/>
+<const/current=(frame.kind === "group" ? frame.group : frame.kind === "fan-in" ? 1 : -1)/>
+<const/group=(frame.kind === "group" ? parameterGroups[frame.group] : undefined)/>
+
+<figure class="analysis-figure explainer init-draws" aria-labelledby="init-title">
+  <figcaption id="init-title">The 148,952 parameters of the width-64 model before the first update</figcaption>
+  <div class="init-layout">
+    <ol class="init-groups">
+      <for|item, index| of=parameterGroups>
+        <li aria-current=(index === current ? "step" : undefined) data-counted=(index <= current || frame.kind === "moments" ? "yes" : "no")>
+          <strong>${item.name}</strong>
+          <span>${item.shape} · ${format(item.count)}</span>
+          <span>${item.law.kind === "normal" ? "N(0, " + item.law.variance + ")" : "all " + item.law.value}</span>
+        </li>
+      </for>
+      <li class="init-total">Counted so far: <strong>${format(runningTotal(frame))}</strong></li>
+    </ol>
+    <div class="init-panel">
+      <if=(group && group.law.kind === "constant")>
+        <div class="init-cells" aria-label=(group.count + " entries, all " + group.law.value)>
+          <for|entry| of=constantEntries(group)><span>${entry}</span></for>
+        </div>
+        <p class="init-readout">No randomness: all ${group.count} entries start at ${group.law.value}.</p>
+      </if>
+      <else-if=group>
+        <svg viewBox=`0 0 ${plot.width} ${plot.height}` role="img" aria-label=("Histogram of 2,000 draws for " + group.name)>
+          <line class="init-axis" x1="0" x2=plot.width y1=(plot.height - plot.bottom) y2=(plot.height - plot.bottom)/>
+          <for|count, bin| of=drawn[current].counts>
+            <rect x=(bin * binWidth + 1) width=(binWidth - 2) y=(plot.height - plot.bottom - scale(count)) height=scale(count)/>
+          </for>
+          <if=group.law.kind === "normal"><path class="init-curve" d=curve(group.law.sd)/></if>
+          <for|tick| of=[-0.5, -0.25, 0, 0.25, 0.5]>
+            <text x=xOf(tick) y=(plot.height - 6) text-anchor=(tick === -0.5 ? "start" : tick === 0.5 ? "end" : "middle")>${String(tick).replace("-", "−")}</text>
+          </for>
+        </svg>
+        <p class="init-readout">
+          <if=group.law.kind === "normal">2,000 fresh draws from the same law · measured SD ${drawn[current].sd.toFixed(4)} · law SD ${group.law.sd.toFixed(4)}</if>
+        </p>
+      </else-if>
+      <else-if=frame.kind === "fan-in">
+        <div class="init-fan">
+          <p><span>Unit-RMS row × 64 × 64 matrix, variance 1/64</span><strong>output RMS ${unitRms.toFixed(2)}</strong></p>
+          <p><span>The same row × entries of variance 1</span><strong>output RMS ${wideRms.toFixed(2)}</strong></p>
+        </div>
+      </else-if>
+      <else>
+        <div class="init-fan">
+          <p><span>AdamW first moments m</span><strong>${format(parameterTotal)} zeros</strong></p>
+          <p><span>AdamW second moments v</span><strong>${format(parameterTotal)} zeros</strong></p>
+          <p><span>Updates taken</span><strong>0</strong></p>
+        </div>
+      </else>
+    </div>
+  </div>
+  <p class="explainer-note" aria-live="polite">
+    <if=frame.kind === "fan-in">Why variance 1/64? Each output sums 64 products, each of variance x_i²/64, and those add up to mean(x²) = 1. This draw gives ${unitRms.toFixed(2)}. Through entries of variance 1 the same row comes out exactly √64 = 8 times larger, ${wideRms.toFixed(2)}.</if>
+    <else-if=frame.kind === "moments">The optimizer's state starts empty too: one m and one v per parameter, all zero, and an update counter at 0.</else-if>
+    <else-if=current === 0>${format(parameterGroups[0].count)} numbers: 256 byte rows, 13 marker rows and 10 digit rows, each 64 wide, drawn with standard deviation 1/8.</else-if>
+    <else-if=current === 1>Every block has four 64 × 64 attention matrices, all from the same law as the table.</else-if>
+    <else-if=current === 2>Up reads a 64-wide row, so it gets variance 1/64 like the attention matrices.</else-if>
+    <else-if=current === 3>Down reads the 128 outputs of SiLU, so its variance halves to 1/128 and the histogram narrows.</else-if>
+    <else-if=current === 4>Each head's SSMax gain starts at 1, so the multiplier begins as plain ln(n + e).</else-if>
+    <else>The eight LeRoPE offsets start at 0, so every band begins at its base speed. That makes ${format(parameterTotal)}.</else>
+  </p>
+  <explainer-controls id="init" label="Initialization" interval=2200/>
+</figure>

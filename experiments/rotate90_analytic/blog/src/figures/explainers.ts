@@ -4,6 +4,7 @@ import { batchFrames } from "./batch-pack.ts";
 import { leropeFrames } from "./lerope-dials.ts";
 import { ssmaxFrames } from "./ssmax-fade.ts";
 import { normSites } from "./norm-sites.ts";
+import { initFrames } from "./init-draws.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
@@ -11,6 +12,7 @@ export const explainerFrames = {
   lerope: leropeFrames.length,
   ssmax: ssmaxFrames.length,
   norms: normSites.length,
+  init: initFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;

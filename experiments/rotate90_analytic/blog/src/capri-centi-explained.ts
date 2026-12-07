@@ -5,6 +5,8 @@ import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inlin
 import loader from "../../../capri_centi_image_recognize/sd19.hpp?url&no-inline";
 import trainer from "../../../capri_centi_image_recognize/main.cpp?url&no-inline";
 import milliBlock from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
+import initLaw from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
+import modelSource from "../../../capri_centi_image_recognize/model.cpp?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -14,8 +16,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:03:45Z",
-  minutes: 14,
+  updatedAt: "2026-12-07T18:07:47Z",
+  minutes: 16,
   sections: [
     {
       title: "TL;DR",
@@ -161,6 +163,25 @@ export const capriCentiExplained: Article = {
         { label: "Part 1: Capri-Norm, mask 675", href: "../../notes/normalization-order-and-residual-scaling-matter/" },
         { label: "Part 2: attention mask 12290", href: "../../notes/capri-milli-attention-normalization-order/" },
         { label: "The mask-12290 block in Lean", href: milliBlock },
+      ],
+    },
+    {
+      title: "Where does training start?",
+      paragraphs: [
+        "Before the first update, each of the model's 148,952 numbers needs a value. Zero is the natural guess, and it fails. If every unit of a layer starts with the same weights, every unit computes the same thing and receives the same gradient, so nothing ever tells them apart. The numbers have to start random. The real question is how large.",
+        "Take one row of 64 numbers with RMS 1 and multiply it by a 64 × 64 matrix whose entries are drawn independently with mean 0 and variance σ². Each output is a sum of 64 products. Its variance is σ² times the sum of the row's squares, and that sum is 64. So the output keeps RMS 1, on average, exactly when σ² = 1/64.",
+        "The number of inputs each output adds up is called the fan-in, and the rule is variance 1 over the fan-in. Capri-Centi draws its attention matrices and Up this way, with standard deviation 1/8. Its table gets the same law, though a lookup has no fan-in: the rows are simply drawn at the width they will be normalized at anyway.",
+        "Before reading on: Down reads the 128 outputs of SiLU, not 64 numbers. Which variance should it get?",
+      ],
+      centiFigure: "init-draws",
+      closingParagraphs: [
+        "1/128, standard deviation about 0.088, the narrowest histogram in the figure. The gains and offsets are not drawn at all. Each SSMax gain starts at 1, so the multiplier begins as plain ln(n + e), and each LeRoPE offset at 0, so every band begins at its base speed. AdamW's two moments start at zero for all 148,952 numbers.",
+        "You might reasonably ask why the scale matters at all after the last section. For most of these matrices the forward pass barely sees it. Scale W_V, W_O or Down by any positive factor and the normalized write comes out the same. The table is normalized at every lookup and at the readout. Scaling W_Q and W_K together cancels in their shared divisor. Only Up, whose output passes through SiLU before any norm, feels its own scale. All of this holds up to the ε inside RMSNorm.",
+        "What the scale still sets is the pace of learning. AdamW moves an entry by at most about the learning rate per update, whatever the gradient's size. An entry that starts near 0.125 therefore changes by a larger fraction of itself than one near 1 would. For a matrix whose scale the function ignores, that fraction is what moves the function. So the initial size is a learning-rate setting in disguise, and weight decay keeps adjusting it.",
+      ],
+      sources: [
+        { label: "The initialization law in Lean", href: initLaw },
+        { label: "The draws in model.cpp, EditModel::EditModel", href: modelSource },
       ],
     },
     {

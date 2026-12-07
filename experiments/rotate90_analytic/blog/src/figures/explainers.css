@@ -262,3 +262,32 @@
 @media (prefers-reduced-motion: reduce) {
   .norm-stations li, .norm-bars span { transition: none; }
 }
+
+/* Where training starts */
+.init-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr); gap: 1rem; }
+.init-groups { display: grid; align-content: start; gap: .25rem; margin: 0; padding: 0; list-style: none; font-size: .78rem; }
+.init-groups li { display: grid; padding: .3rem .5rem; border-left: 3px solid #d8ded8; color: var(--muted); transition: all .3s ease; }
+.init-groups li[data-counted="yes"] { border-left-color: #9fbfa9; color: var(--ink); }
+.init-groups li[aria-current] { border-left-color: var(--explainer-copper); background: white; }
+.init-groups strong { font-weight: 650; }
+.init-groups .init-total { margin-top: .3rem; border-left: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.init-panel { display: grid; align-content: start; gap: .5rem; }
+.init-panel svg { display: block; width: 100%; height: auto; }
+.init-panel svg rect { fill: var(--explainer-blue); opacity: .75; }
+.init-panel svg text { fill: var(--muted); font-size: 11px; }
+.init-axis { stroke: #8a968f; }
+.init-curve { fill: none; stroke: var(--explainer-copper); stroke-width: 2; }
+.init-readout { margin: 0; color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.init-cells { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .25rem; }
+.init-cells span { padding: .35rem 0; border-radius: .25rem; background: white; border: 1px solid var(--line); text-align: center; font-variant-numeric: tabular-nums; }
+.init-fan { display: grid; gap: .5rem; }
+.init-fan p { display: flex; justify-content: space-between; gap: 1rem; margin: 0; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .3rem; background: white; font-size: .85rem; }
+.init-fan strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+@media (max-width: 38rem) {
+  .init-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .init-groups li { transition: none; }
+}
