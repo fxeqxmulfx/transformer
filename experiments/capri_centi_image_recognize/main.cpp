@@ -717,14 +717,48 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
     print_digit_metrics(totals / count, g);
     std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
+// Draw --limit images (16 by default), --eval-batch at a time, from the empty stream at
+// temperature 1, and write them to --output in rows of eight. The training pass's forward half
+// then reads each drawn image as an input: its byte loss must match the sampler's, which checks
+// that drawing and reading follow the same stream.
+static void draw_digits(EditModel &model, const Geometry &g, const Options &o) {
+    torch::NoGradGuard guard;
+    const int64_t count = o.limit ? o.limit : 16, columns = std::min<int64_t>(8, count);
+    const int64_t rows = (count + columns - 1) / columns, side = digitSide, gap = 4;
+    auto sheet = torch::full({rows * (side + gap) - gap, columns * (side + gap) - gap}, 128, torch::kUInt8);
+    for (int64_t first = 0; first < count; first += o.evalBatch) {
+        const int64_t b = std::min<int64_t>(o.evalBatch, count - first);
+        const auto start = Clock::now();
+        auto drawn = model.draw_images(b, g, sample_token);
+        auto images = drawn.canvas.reshape({b, g.h, g.w}).to(torch::kUInt8);
+        const double seconds = seconds_since(start);
+        SourceLoss read;
+        auto readDigits = model.prefix_digits(model.digit_batch(images, Tensor(), g), g, &read);
+        auto host = images.cpu();
+        for (int64_t i = 0; i < b; ++i) {
+            const int64_t k = first + i, y = k / columns * (side + gap), x = k % columns * (side + gap);
+            sheet.narrow(0, y, side).narrow(1, x, side).copy_(host[i]);
+            auto p = drawn.digits[i].softmax(0);
+            std::cout << "image=" << k << " byte_loss=" << drawn.bytes[i].item<double>()
+                      << " read_byte_loss=" << read.bytes[i].item<double>()
+                      << " end_image_ce=" << drawn.closure[i].item<double>()
+                      << " digit=" << p.argmax().item<int64_t>() << " p=" << p.max().item<double>()
+                      << " read_digit=" << readDigits[i].argmax().item<int64_t>()
+                      << " ink=" << host[i].lt(128).sum().item<int64_t>() << '\n';
+        }
+        std::cout << "drew=" << b << " seconds=" << seconds << std::endl;
+    }
+    write_png(o.output, sheet.unsqueeze(-1).expand({-1, -1, 3}));
+}
 static int run_digits(const std::string &mode, const Options &o) {
     const bool training = mode == "digit-train", predicting = mode == "digit-predict";
-    const bool validating = mode == "digit-validation";
+    const bool validating = mode == "digit-validation", sampling = mode == "digit-sample";
     require(!validating || o.epochs, "digit-validation requires an epoch-mode checkpoint");
     require(!o.checkpoint.empty(), "Supply --checkpoint");
-    require(!o.instruction && o.output.empty(), "Digit recognition returns one character on stdout");
+    require(!o.instruction, "Digit recognition reads no instruction");
+    require(sampling != o.output.empty(), "Use --output PNG with digit-sample, and only there");
     require(predicting == !o.source.empty(), "Use --source PNG with digit-predict");
-    require(predicting || !o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
+    require(predicting || sampling || !o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
     std::optional<CheckpointLock> writer;
     if (training)
         writer.emplace(o.checkpoint);
@@ -739,6 +773,11 @@ static int run_digits(const std::string &mode, const Options &o) {
         auto pixels = read_digit_png(o.source);
         auto image = torch::from_blob(pixels.data(), {1, digitSide, digitSide}, torch::kUInt8).to(torch::kCUDA);
         std::cout << char('0' + model.digit_logits(image, g).argmax(1).item<int>()) << '\n';
+        return 0;
+    }
+    if (sampling) {
+        require(model.cfg.prefixTiles, "Only a prefix-stream checkpoint draws digits");
+        draw_digits(model, g, o);
         return 0;
     }
     const auto loading = Clock::now();
@@ -854,7 +893,7 @@ int main(int argc, char **argv) try {
 #ifdef CENTI_ARITHMETIC
             "arithmetic-plan|arithmetic-train|arithmetic-eval|arithmetic-predict|arithmetic-bench|"
 #endif
-            "digit-train|digit-validation|digit-eval|digit-predict|train|eval|eval-generated|generate|check-prefix|check [options] | "
+            "digit-train|digit-validation|digit-eval|digit-predict|digit-sample|train|eval|eval-generated|generate|check-prefix|check [options] | "
             "bench-attention SEQUENCES N HEADS DH FIRST REPEAT");
     std::string mode = argv[1];
     if (mode == "bench-attention") {
@@ -876,7 +915,7 @@ int main(int argc, char **argv) try {
         return run_arithmetic(mode, o);
 #endif
     if (mode == "digit-train" || mode == "digit-validation" || mode == "digit-eval" ||
-        mode == "digit-predict")
+        mode == "digit-predict" || mode == "digit-sample")
         return run_digits(mode, o);
     if (mode == "check-prefix") {
         check_attention();

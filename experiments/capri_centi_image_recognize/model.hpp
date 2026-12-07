@@ -70,6 +70,13 @@ struct SourceLoss {
     Tensor bytes, closure; // Per-image sum over fresh bytes, then one END_IMAGE decision.
     Tensor total() const { return bytes + closure; }
 };
+// Images drawn from an empty stream, with what the model said about them on the way.
+struct DrawnImages {
+    Tensor canvas;  // Byte ids [b, h * w * channels].
+    Tensor bytes;   // Per-image sum of the drawn bytes' negative log probabilities [b].
+    Tensor closure; // Negative log probability of END_IMAGE after the last summary [b].
+    Tensor digits;  // Digit logits at TEXT [b, 10].
+};
 enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextEnd };
 // The controls at a division reply's regional positions, before the raster (head) and after it
 // (tail). The raster positions between them hold CONTENT, one per RGB byte.
@@ -144,6 +151,9 @@ struct EditModel : torch::nn::Module {
     Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, const Tensor &imageGrid, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
+    // Draw b images from an empty stream: the supplied IMAGE opener, then every tile byte by byte
+    // as teacher forcing reads them, then END_IMAGE and TEXT, as a digit example continues.
+    DrawnImages draw_images(int64_t b, const Geometry &g, TokenSelector select);
     // Digit logits of the prefix stream, and with source its byte and closure losses. Without
     // autograd and with the KV cache on, the forward pass of backward_prefix_digits computes each
     // global row once; otherwise every tile's call recomputes the global rows it reads.

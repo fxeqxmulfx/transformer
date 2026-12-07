@@ -154,6 +154,28 @@ Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry 
     return emitted;
 }
 
+DrawnImages EditModel::draw_images(int64_t b, const Geometry &g, TokenSelector select) {
+    TORCH_CHECK(cfg.prefixTiles, "Only the prefix stream draws an image from an empty stream");
+    torch::NoGradGuard guard;
+    KVCache global;
+    auto cache = cfg.kvCache ? &global : nullptr;
+    auto ctx = seed_stream(Image, b, cache);
+    const auto imageGrid = g.image_grid(ctx);
+    auto canvas = torch::zeros({b, int64_t(g.h) * g.w * g.channels}, g.indices.options());
+    auto bytes = torch::zeros({b}, table.options());
+    for (int i = 0; i < g.count; ++i) {
+        Tensor costs;
+        sample_tile(ctx, canvas, g, imageGrid, i, select, &costs, cache);
+        bytes += costs.sum(1);
+    }
+    auto closure = close_image_loss(ctx, cache);
+    const auto opt = g.indices.options();
+    append_tokens(ctx, torch::tensor({int64_t(EndImage), int64_t(Text)}, opt).expand({b, 2}), false, cache);
+    auto asked = cache ? cache->last : stack_last(ctx.first, ctx.second.unsqueeze(0));
+    auto digits = linear(asked, embedding(torch::arange(TextBase, TextBase + 10, opt)).t(), cfg.precision);
+    return {canvas, bytes, closure, digits};
+}
+
 RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss, KVCache *cache) {
     const auto b = tiles.size(0);
     auto ctx = seed_stream(Image, b, cache);
