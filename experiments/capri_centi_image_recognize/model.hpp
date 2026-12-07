@@ -53,7 +53,7 @@ struct Geometry {
     std::vector<Tensor> knownSlots, newSlots; // Stream order within each group, channels fastest.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.
     Geometry(int width, int height, int side, torch::Device device, int channels = 3, int overlap = 0,
-             int rows = 0, int cols = 0, bool checkerboard = false);
+             int rows = 0, int cols = 0, bool prefixTiles = false);
     Geometry(int width, int height, const Config &cfg, torch::Device device, int channels = 3)
         : Geometry(width, height, cfg.tile, device, channels, cfg.overlap(), cfg.tileRows, cfg.tileCols, cfg.prefixTiles) {}
     // Capture the rotary positions of every summary once after the image opener has entered G.

@@ -397,7 +397,7 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
     // Families 3300 and 3700 anchor the summary grid to each image opening.
     // Multi-turn rings with execution-count scaling have a distinct checkpoint family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (c.prefixTiles ? 40000 : 0);
+    const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (c.prefixTiles ? 48000 : 0);
     std::vector<int64_t> fields{task + streamVersion + ring_version(c.middleLoops),
             c.d,
             c.heads,
@@ -457,6 +457,8 @@ static void check_stream_protocol(Tensor config) {
             "Two-pass RGB checkpoint: use revision 875cb3c15 or train a single-pass RGB checkpoint");
     require(tag < 16000 || tag >= 32000,
             "Hilbert tile checkpoint: use revision 76f466356 or train a checkerboard checkpoint");
+    const bool localChecker = family == 433 || family == 437 || family == 473 || family == 477;
+    require(!localChecker, "Local checkerboard pixel checkpoint: use revision 46db2cf2f for this stream order");
     const bool grayPlanes = !rgb && (family == 353 || family == 357 || family == 393 || family == 397);
     require(!grayPlanes, "Two-pass grayscale checkpoint: use revision ea46fa5de or train a single-pass checkpoint");
     const bool rowMajorRGB = family == 113 || family == 117 || family == 153 || family == 157;
@@ -866,7 +868,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, checkerboard tile and pixel order, overlap ownership, single-pass RGB and grayscale byte causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, checkerboard tiles, clockwise borders and serpentine pixels, overlap ownership, single-pass RGB and grayscale byte causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

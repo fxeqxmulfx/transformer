@@ -7838,7 +7838,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`draw`](src/Transformer/CapriCenti/Planes.lean#L121) | def |  |
 | [`generated_replay`](src/Transformer/CapriCenti/Planes.lean#L128) | theorem | proved |
 
-**[Transformer.CapriCenti.Raster](src/Transformer/CapriCenti/Raster.lean)** — 175 lines
+**[Transformer.CapriCenti.Raster](src/Transformer/CapriCenti/Raster.lean)** — 200 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7850,13 +7850,16 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`Site`](src/Transformer/CapriCenti/Raster.lean#L49) | abbrev |  |
 | [`Sites`](src/Transformer/CapriCenti/Raster.lean#L51) | structure |  |
 | [`span`](src/Transformer/CapriCenti/Raster.lean#L57) | def |  |
-| [`plan`](src/Transformer/CapriCenti/Raster.lean#L64) | def |  |
-| [`teacherTile`](src/Transformer/CapriCenti/Raster.lean#L104) | def |  |
-| [`image_grid_positions`](src/Transformer/CapriCenti/Raster.lean#L117) | theorem | proved |
-| [`writeFresh`](src/Transformer/CapriCenti/Raster.lean#L131) | def |  |
-| [`writeFresh_preserves`](src/Transformer/CapriCenti/Raster.lean#L138) | theorem | proved |
-| [`drawTile`](src/Transformer/CapriCenti/Raster.lean#L158) | def |  |
-| [`drawImage`](src/Transformer/CapriCenti/Raster.lean#L170) | def |  |
+| [`snake`](src/Transformer/CapriCenti/Raster.lean#L63) | def |  |
+| [`ring`](src/Transformer/CapriCenti/Raster.lean#L68) | def |  |
+| [`borderPath`](src/Transformer/CapriCenti/Raster.lean#L78) | def |  |
+| [`plan`](src/Transformer/CapriCenti/Raster.lean#L92) | def |  |
+| [`teacherTile`](src/Transformer/CapriCenti/Raster.lean#L129) | def |  |
+| [`image_grid_positions`](src/Transformer/CapriCenti/Raster.lean#L142) | theorem | proved |
+| [`writeFresh`](src/Transformer/CapriCenti/Raster.lean#L156) | def |  |
+| [`writeFresh_preserves`](src/Transformer/CapriCenti/Raster.lean#L163) | theorem | proved |
+| [`drawTile`](src/Transformer/CapriCenti/Raster.lean#L183) | def |  |
+| [`drawImage`](src/Transformer/CapriCenti/Raster.lean#L195) | def |  |
 
 **[Transformer.CapriCenti.Ring](src/Transformer/CapriCenti/Ring.lean)** — 111 lines
 

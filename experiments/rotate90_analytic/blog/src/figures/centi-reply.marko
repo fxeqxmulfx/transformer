@@ -44,7 +44,7 @@ export interface Input { kind: ReplyKind }
   <li data-active=String(active)>
     <code>IMAGE</code>
     <div class="reply-picture">
-      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, in local checkerboard order")>
+      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, in alternating row directions")>
         <for|progress, index| of=[left, right]>
           <div class="reply-pixels">
             <if=source><i style=({ "background-color": index ? "white" : "blue" })/></if>

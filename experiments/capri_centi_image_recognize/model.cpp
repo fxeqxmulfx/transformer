@@ -2,6 +2,7 @@
 #include "model.hpp"
 #include <torch/csrc/autograd/custom_function.h>
 #include <c10/cuda/CUDAStream.h>
+#include <algorithm>
 #include <cmath>
 
 namespace centi {
@@ -49,8 +50,23 @@ static std::vector<std::pair<int, int>> grid_order(int rows, int cols, bool chec
     return cells;
 }
 
+using Pixel = std::pair<int, int>;
+
+// One clockwise lap around the real rectangle, with each corner visited once.
+static std::vector<Pixel> window_ring(int layer, int height, int width) {
+    const int bottom = height - 1 - layer, right = width - 1 - layer;
+    std::vector<Pixel> ring;
+    for (int x = layer; x <= right; ++x) ring.emplace_back(layer, x);
+    for (int y = layer + 1; y <= bottom; ++y) ring.emplace_back(y, right);
+    if (bottom > layer)
+        for (int x = right - 1; x >= layer; --x) ring.emplace_back(bottom, x);
+    if (right > layer)
+        for (int y = bottom - 1; y > layer; --y) ring.emplace_back(y, layer);
+    return ring;
+}
+
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap,
-                   int rows, int cols, bool checkerboard)
+                   int rows, int cols, bool prefixTiles)
     : w(width), h(height), channels(channels), tile(side) {
     AxisWindows ys(h, side, overlap, rows), xs(w, side, overlap, cols);
     nx = xs.count;
@@ -58,26 +74,51 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     count = nx * ny;
     slots = ys.span * xs.span * channels;
     std::vector<int64_t> idx, owned, local_coords, sp, tp;
-    const auto pixels = grid_order(ys.span, xs.span, checkerboard);
-    for (auto [y, x] : pixels)
-        for (int c = 0; c < channels; ++c)
-            local_coords.insert(local_coords.end(), {0, y, x, c});
+    // Reversing an odd row maps storage columns to physical columns and vice versa.
+    auto rowColumn = [&](int y, int x) { return prefixTiles && y % 2 ? xs.span - 1 - x : x; };
+    std::vector<Pixel> pixels;
+    for (int y = 0; y < ys.span; ++y)
+        for (int i = 0; i < xs.span; ++i) {
+            int x = rowColumn(y, i);
+            pixels.emplace_back(y, x);
+            for (int c = 0; c < channels; ++c)
+                local_coords.insert(local_coords.end(), {0, y, x, c});
+        }
     std::vector<bool> seen(size_t(h) * w);
-    for (auto [by, bx] : grid_order(ny, nx, checkerboard)) {
+    for (auto [by, bx] : grid_order(ny, nx, prefixTiles)) {
         sp.insert(sp.end(), {0, by, bx, 0});
         tp.insert(tp.end(), {1, by, bx, 0});
         std::vector<int64_t> known, fresh;
+        const int y0 = ys.start(by), x0 = xs.start(bx);
+        const int windowHeight = ys.stop(by) - y0, windowWidth = xs.stop(bx) - x0;
+        auto sharedAt = [&](Pixel p) { return bool(seen[size_t(y0 + p.first) * w + x0 + p.second]); };
+        if (overlap)
+            for (int layer = 0; 2 * layer < std::min(windowHeight, windowWidth); ++layer) {
+                auto ring = window_ring(layer, windowHeight, windowWidth);
+                // Keep an arc crossing the top-left corner contiguous. A single row or
+                // column is an open path, so its endpoints must never wrap around.
+                if (std::min(windowHeight, windowWidth) - 2 * layer > 1 &&
+                    sharedAt(ring.front()) && sharedAt(ring.back())) {
+                    auto start = std::find_if_not(ring.rbegin(), ring.rend(), sharedAt).base();
+                    std::rotate(ring.begin(), start, ring.end());
+                }
+                for (auto p : ring)
+                    if (sharedAt(p)) {
+                        int slot = (p.first * xs.span + rowColumn(p.first, p.second)) * channels;
+                        for (int c = 0; c < channels; ++c) known.push_back(slot + c);
+                    }
+            }
         for (size_t pixel = 0; pixel < pixels.size(); ++pixel) {
             auto [dy, dx] = pixels[pixel];
-            const int y = ys.start(by) + dy, x = xs.start(bx) + dx;
-            const bool real = y < ys.stop(by) && x < xs.stop(bx);
+            const int y = y0 + dy, x = x0 + dx;
+            const bool real = dy < windowHeight && dx < windowWidth;
             const int64_t address = int64_t(y) * w + x;
             const bool shared = real && seen[address];
             for (int c = 0; c < channels; ++c) {
                 idx.push_back(real ? address * channels + c : -1);
                 owned.push_back(real && !shared);
-                if (real)
-                    (shared ? known : fresh).push_back(pixel * channels + c);
+                if (real && !shared)
+                    fresh.push_back(pixel * channels + c);
             }
             if (real)
                 seen[address] = true;

@@ -268,7 +268,7 @@ static void check_prefix_tiles(int channels) {
     EditModel model(c, 10);
     Geometry g(3, 3, c, torch::kCUDA, channels);
     auto opt = g.indices.options();
-    auto xy = torch::tensor({0,0, 1,1, 0,1, 1,0}, opt).view({4, 2}).repeat_interleave(channels, 0);
+    auto xy = torch::tensor({0,0, 0,1, 1,1, 1,0}, opt).view({4, 2}).repeat_interleave(channels, 0);
     TORCH_CHECK(g.tileXY.equal(xy), "Channels must share tile-local (y,x)");
     auto markers = torch::tensor({Text, TextBase, EndText, Image}, opt);
     auto prefix = model.embedding(markers).unsqueeze(0);
@@ -425,27 +425,67 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
                     real.sum().item<int>() == (y1 - y0) * (x1 - x0) * channels, "Window shifted at a seam");
         auto prior = seen.index_select(0, addresses.masked_fill(~real, 0)).ne(0);
         auto known = (real & prior).nonzero().flatten(), fresh = (real & ~prior).nonzero().flatten();
-        TORCH_CHECK(g.knownSlots[i].equal(known) && g.newSlots[i].equal(fresh) && g.targets[i].equal(real & ~prior),
+        TORCH_CHECK(std::get<0>(g.knownSlots[i].sort()).equal(known) && g.newSlots[i].equal(fresh) && g.targets[i].equal(real & ~prior),
                     "Ownership differs from the union of earlier checkerboard windows");
-        auto fixed = addresses.index_select(0, known), next = addresses.index_select(0, fresh);
-        TORCH_CHECK(canvas.index_select(0, fixed).equal(tiles[i].index_select(0, known)), "Shared border value mismatch");
+        auto fixed = addresses.index_select(0, g.knownSlots[i]), next = addresses.index_select(0, fresh);
+        TORCH_CHECK(canvas.index_select(0, fixed).equal(tiles[i].index_select(0, g.knownSlots[i])), "Shared border value mismatch");
+        // Build the expected fresh byte stream directly in physical image coordinates.
+        std::vector<int64_t> expectedFresh;
+        for (int row = y0; row < y1; ++row)
+            for (int col = x0; col < x1; ++col) {
+                int xImage = (row - y0) % 2 == 0 ? col : x1 - 1 - (col - x0);
+                int address = (row * w + xImage) * channels;
+                if (!seen[address].item<int64_t>())
+                    for (int c = 0; c < channels; ++c) expectedFresh.push_back(address + c);
+            }
+        TORCH_CHECK(next.equal(torch::tensor(expectedFresh, opt)), "Fresh bytes must follow alternate row directions");
+        if ((h == 16 && w == 16 && ty + tx == 1) ||
+            ((h == 17 || h == 18) && w == h && ty == 1 && tx == 2)) {
+            // Two adjoining edges on 16x16, then one and two complete rings on 17x17 and 18x18.
+            const int height = y1 - y0, width = x1 - x0;
+            const int count = h == 16 ? height + width - 1 : height * width - (height - 2 * overlap) * (width - 2 * overlap);
+            TORCH_CHECK(fixed.numel() == count * channels, "Unexpected frame size");
+            for (int n = 0; n < fixed.numel(); n += channels) {
+                int a = fixed[n].item<int>() / channels;
+                for (int c = 1; c < channels; ++c)
+                    TORCH_CHECK(fixed[n + c].item<int>() == a * channels + c, "Split border pixel");
+                if (n > 0) {
+                    int b = fixed[n - channels].item<int>() / channels;
+                    TORCH_CHECK(std::abs(a / w - b / w) + std::abs(a % w - b % w) == 1, "Jump in border arc");
+                }
+            }
+            if (h != 16) {
+                int offset = 0;
+                for (int layer = 0; layer < overlap; ++layer) {
+                    int corner = ((y0 + layer) * w + x0 + layer) * channels;
+                    TORCH_CHECK(fixed[offset].item<int>() == corner && fixed[offset + channels].item<int>() == corner + channels,
+                                "Each complete ring starts clockwise at its top-left corner");
+                    offset += (2 * (height + width - 4 * layer) - 4) * channels;
+                }
+            }
+        }
         canvas.index_copy_(0, next, inputs.index_select(0, next));
         seen.index_add_(0, next, torch::ones_like(next));
         bordersOnly += fresh.numel() == 0;
     }
     TORCH_CHECK(seen.eq(1).all().item<bool>() && canvas.equal(inputs) && g.join(tiles).equal(image),
                 "The stitched image must contain every real byte exactly once");
-    if (rows == 4 && cols == 4 && overlap == 2) {
+    if (h == 6 && w == 6 && rows == 4 && cols == 4 && overlap == 2) {
         auto grid = torch::tensor({0,0, 0,2, 1,1, 1,3, 2,0, 2,2, 3,1, 3,3,
                                    0,1, 0,3, 1,0, 1,2, 2,1, 2,3, 3,0, 3,2}, opt).view({16, 2});
-        auto local = torch::tensor({0,0, 0,2, 1,1, 2,0, 2,2, 0,1, 1,0, 1,2, 2,1}, opt).view({9, 2});
-        TORCH_CHECK(g.tileXY.equal(local.repeat_interleave(channels, 0)), "Each 3x3 window must start its own checkerboard");
+        auto local = torch::tensor({0,0, 0,1, 0,2, 1,2, 1,1, 1,0, 2,0, 2,1, 2,2}, opt).view({9, 2});
+        TORCH_CHECK(g.tileXY.equal(local.repeat_interleave(channels, 0)), "Expected serpentine pixel positions");
         TORCH_CHECK(g.gridYX.equal(grid) && bordersOnly == 6, "Expected six fully supplied windows on the 4x4 checkerboard");
     }
 }
 
 void check_prefix_tiles() {
     check_checkerboard_seams(6, 6, 4, 4, 2, 3);
+    check_checkerboard_seams(16, 16, 2, 2, 1, 3);
+    check_checkerboard_seams(17, 17, 4, 4, 1, 1);
+    check_checkerboard_seams(18, 18, 4, 4, 2, 3);
+    check_checkerboard_seams(1, 11, 1, 5, 2, 1);
+    check_checkerboard_seams(11, 1, 5, 1, 2, 1);
     check_checkerboard_seams(5, 8, 2, 3, 1, 1);
     check_checkerboard_seams(7, 11, 3, 5, 0, 3);
     check_checkerboard_seams(1, 11, 1, 5, 0, 3);

@@ -59,30 +59,56 @@ def span (length side border : ℕ) (requested : Option ℕ+) : ℕ :=
   if requested.isNone && border == 0 then side
   else if n == 1 then length else border + (length - border + n - 1) / n
 
-/-- Checkerboard order on the tile grid and on its common local pixel grid. The first window
-visiting a physical address owns it. Later windows read it from the canvas. -/
+/-- Pixel offsets in alternating row directions, starting at the top left. -/
+def snake (rows cols : ℕ) : List (ℕ × ℕ) :=
+  (List.range rows).flatMap fun y =>
+    (List.range cols).map fun i => (y, if y % 2 == 0 then i else cols - 1 - i)
+
+/-- One clockwise ring of the actual window, including each corner once. -/
+def ring (layer rows cols : ℕ) : List (ℕ × ℕ) :=
+  let (height, width) := (rows - 2 * layer, cols - 2 * layer)
+  let (bottom, right) := (layer + height - 1, layer + width - 1)
+  if height == 0 || width == 0 then [] else
+    ((List.range width).map fun i => (layer, layer + i)) ++
+      ((List.range (height - 1)).map fun i => (layer + 1 + i, right)) ++
+      (if height > 1 then (List.range (width - 1)).map fun i => (bottom, right - 1 - i) else []) ++
+      (if width > 1 then (List.range (height - 2)).map fun i => (bottom - 1 - i, layer) else [])
+
+/-- Read shared arcs from the outside in. Keep the arc across the starting corner together. -/
+def borderPath (rows cols : ℕ) (shared : ℕ × ℕ → Bool) : List (ℕ × ℕ) :=
+  (List.range ((min rows cols + 1) / 2)).flatMap fun layer =>
+    let lap := ring layer rows cols
+    if min rows cols - 2 * layer > 1 && lap.head?.any shared && lap.getLast?.any shared then
+      let tail := lap.reverse.takeWhile shared
+      tail.reverse ++ (lap.take (lap.length - tail.length)).filter shared
+    else lap.filter shared
+
+example : borderPath 3 3 (fun p => p.1 == 0 || p.2 == 0) =
+    [(2, 0), (1, 0), (0, 0), (0, 1), (0, 2)] := by decide
+
+example : snake 2 3 = [(0, 0), (0, 1), (0, 2), (1, 2), (1, 1), (1, 0)] := by decide
+
+/-- Visit tiles in checkerboard order. Read the shared contour before the fresh serpentine stream. -/
 def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels) := Id.run do
   let border := cfg.overlap.getD (if min th tw > 1 then 1 else 0)
-  let pixels := Checkerboard.order (span h th border cfg.rows) (span w tw border cfg.cols)
   let mut seen := Array.replicate (h * w) false
   let mut tiles := #[]
   for (ty, tx) in Checkerboard.order (axisCount h th border cfg.rows) (axisCount w tw border cfg.cols) do
     let (y₀, y₁) := window h th border cfg.rows ty
     let (x₀, x₁) := window w tw border cfg.cols tx
-    let mut known := #[]
-    let mut fresh := #[]
-    for (dy, dx) in pixels do
-      let y := y₀ + dy
-      let x := x₀ + dx
-      if y < y₁ && x < x₁ then
-        if hy : y < h then
-          if hx : x < w then
-            let shared := seen[y * w + x]!
-            for c in List.finRange channels do
-              let site : Site h w channels := (#v[(dy : ℤ), (dx : ℤ)], ⟨y, hy⟩, ⟨x, hx⟩, c)
-              if shared then known := known.push site else fresh := fresh.push site
-            seen := seen.set! (y * w + x) true
-    tiles := tiles.push ⟨#v[(ty : ℤ), (tx : ℤ)], known.toList, fresh.toList⟩
+    let (rows, cols) := (min h y₁ - y₀, min w x₁ - x₀)
+    let address := fun (p : ℕ × ℕ) => (y₀ + p.1) * w + x₀ + p.2
+    let shared := fun p => seen[address p]!
+    let sites := fun (points : List (ℕ × ℕ)) => points.flatMap fun (dy, dx) =>
+      if hy : y₀ + dy < h then
+        if hx : x₀ + dx < w then (List.finRange channels).map fun c =>
+          ((#v[(dy : ℤ), (dx : ℤ)], ⟨y₀ + dy, hy⟩, ⟨x₀ + dx, hx⟩, c) : Site h w channels)
+        else []
+      else []
+    let known := borderPath rows cols shared
+    let fresh := (snake rows cols).filter fun p => !shared p
+    for p in fresh do seen := seen.set! (address p) true
+    tiles := tiles.push ⟨#v[(ty : ℤ), (tx : ℤ)], sites known, sites fresh⟩
   return tiles.toList
 
 /-- The last 2-by-2 window of a 3-by-3 grayscale raster sees three fixed neighbours.
@@ -90,14 +116,13 @@ Its only new pixel is the bottom left one. -/
 example : (plan 3 3 1 2 2 {}).map (fun t => (t.known.length, t.fresh.length)) =
     [(0, 4), (1, 3), (3, 1), (3, 1)] := by decide
 
-/-- At the lower left, both border arms and their shared corner already exist.
-Only the lower-left pixel is sampled. Coordinates below are physical image addresses. -/
+/-- In physical image coordinates, trace both known arms before sampling the lower-left pixel. -/
 example :
     ((plan 3 3 1 2 2 {}).getLast?).map (fun t =>
       let addresses := fun (sites : List (Site 3 3 1)) =>
         sites.map fun p => (p.2.1.val, p.2.2.1.val)
       (addresses t.known, addresses t.fresh)) =
-      some ([(1, 0), (2, 1), (1, 1)], [(2, 0)]) := by decide
+      some ([(1, 0), (1, 1), (2, 1)], [(2, 0)]) := by decide
 
 variable {h w c : ℕ} {s : Shape}
 

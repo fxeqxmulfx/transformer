@@ -63,7 +63,12 @@ function checkerboardCells(columns: number, rows: number): string[] {
   return cells;
 }
 
-export const localCells = checkerboardCells(tileSide, tileSide);
+export const localCells = Array.from({ length: tileSide * tileSide }, (_, i) => {
+  const y = Math.floor(i / tileSide);
+  const column = i % tileSide;
+  const x = y % 2 === 0 ? column : tileSide - 1 - column;
+  return `M${x} ${y}h1v1h-1z`;
+});
 export const imageCells = checkerboardCells(mixedRaster.columns, mixedRaster.rows);
 
 // Each row encodes five pixels, most significant bit on the left.

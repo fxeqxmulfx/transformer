@@ -15,7 +15,7 @@ namespace Transformer.CapriCenti.Checkerboard
 
 def evenSquare (p : Nat × Nat) : Bool := (p.1 + p.2) % 2 == 0
 
-/-- Traverse all even squares, then all odd squares, at either spatial level. -/
+/-- Traverse all even squares, then all odd squares, on the tile grid. -/
 def order (rows cols : Nat) : List (Nat × Nat) :=
   let points := (List.range rows).flatMap fun y => (List.range cols).map fun x => (y, x)
   points.filter evenSquare ++ points.filter (fun p => !evenSquare p)

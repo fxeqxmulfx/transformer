@@ -80,15 +80,28 @@ CHECKERBOARD(rows, cols):
         for y from 0 through rows-1:
             for x from (y + color) mod 2 through cols-1 in steps of 2:
                 yield (y, x)
-# Use tile grid coordinates globally and pixel offsets from the window origin locally.
+SNAKE(height, width):
+    for y from 0 through height-1:
+        for x in range(width) if y is even else reversed(range(width)):
+            yield (y, x)
+
+BORDER(window, seen):
+    for each concentric ring of the actual window, from outermost to innermost:
+        lap = clockwise pixel offsets starting at the ring's top-left corner, each corner once
+        # A one-row ring runs right. A one-column ring runs down.
+        known(p) = window.pixel_address(p) in seen
+        if ring has at least two rows and columns and known(lap[0]) and known(lap[-1]):
+            if any offset is missing: rotate lap to start just after its last missing offset
+        yield each p in lap for which known(p)
+
 seen = empty set of image pixel addresses
 for ty, tx in CHECKERBOARD(raster.rows, raster.cols):
     window = raster[ty, tx]
-    sites = [window.site(y, x, c) for y, x in CHECKERBOARD(window.height, window.width)
-             for c from 0 through CHANNELS-1]
-    window.known = [s for s in sites if pixel(s.address) in seen]
-    window.fresh = [s for s in sites if pixel(s.address) not in seen]
-    seen.update(pixel(s.address) for s in sites)
+    border = BORDER(window, seen)
+    fresh = [p for p in SNAKE(window.height, window.width) if window.pixel_address(p) not in seen]
+    window.known = [window.site(y, x, c) for y, x in border for c from 0 through CHANNELS-1]
+    window.fresh = [window.site(y, x, c) for y, x in fresh for c from 0 through CHANNELS-1]
+    seen.update(window.pixel_address(p) for p in fresh)
     # A fully known window contributes its final local state and zero byte losses.
 
 STREAM(G, events):
