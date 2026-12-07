@@ -129,7 +129,11 @@ for ty, tx in CHECKERBOARD(raster.rows, raster.cols):
     # A fully known window contributes its final local state and zero byte losses.
 
 STREAM(G, events):
-    if generating: global_cache = PREFILL(G)
+    if G is empty:
+        require events begins with a supplied, unsupervised TEXT or IMAGE opener
+        opener, events = first(events), rest(events)
+        G = [(RMSNorm(E_control[opener.id]), (0,0))]  # input row, zero loss
+    if generating: global_cache = PREFILL(G)          # includes the seed exactly once
     for event in events:
         if event is an image body:                    # follows its IMAGE opener
             N_img = length(G)                         # fixed for this entire image

@@ -127,6 +127,7 @@ struct EditModel : torch::nn::Module {
     // the same prefix with a caption after the last teacher-forced or generated tile.
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
     // Persistent normalized input rows [B,N,d] and rotary positions [N,2]. Every tile forks this prefix.
+    RegionContext seed_stream(int64_t opener, int64_t batch, KVCache *cache = nullptr);
     RegionContext source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss = nullptr, KVCache *cache = nullptr);
     Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);

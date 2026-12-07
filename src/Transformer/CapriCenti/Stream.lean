@@ -39,8 +39,12 @@ def push (g : Context s) (e : Entry s) : Context s := ⟨g.past ++ [g.last], e, 
 /-- Text and control rows use their causal ordinal on both rotary axes. -/
 def globalPoint (i : ℕ) : AxialPoint 2 := #v[(i : ℤ), (i : ℤ)]
 
+/-- A supplied opening control (e.g. TEXT) occupies row zero and has no prediction loss.
+The caller supplies its normalized embedding. -/
+def seed (row : Row s ℝ) : Context s := ⟨[], (globalPoint 0, row), 0⟩
+
 /-- An IMAGE opener alone occupies row zero, so its image has origin one. -/
-def seedImage (row : Row s ℝ) : Context s := ⟨[], (globalPoint 0, row), 1⟩
+def seedImage (row : Row s ℝ) : Context s := (seed row).openImage
 
 /-- Translate a 2D offset on both axes. The caller fixes the origin at image or tile entry. -/
 def tilePoint (n : ℕ) (p : AxialPoint 2) : AxialPoint 2 :=

@@ -8,7 +8,27 @@ static Tensor global_points(int64_t first, int64_t count, torch::TensorOptions o
     return torch::arange(first, first + count, options).unsqueeze(1).expand({count, 2});
 }
 
+// A supplied opener conditions the first prediction and occupies just row zero.
+RegionContext EditModel::seed_stream(int64_t opener, int64_t batch, KVCache *cache) {
+    TORCH_CHECK(opener == Text || opener == Image, "A stream must start with a supplied TEXT or IMAGE opener");
+    TORCH_CHECK(!cache || cache->length == 0, "A new stream requires an empty KV cache");
+    auto ids = torch::full({1}, opener, table.options().dtype(torch::kLong));
+    RegionContext ctx{embedding(ids).reshape({1, 1, cfg.d}).expand({batch, 1, cfg.d}),
+                      global_points(0, 1, ids.options())};
+    if (cache)
+        cached_rows(*cache, ctx.first, ctx.second);
+    return ctx;
+}
+
+static void require_stream_prefix(const RegionContext &ctx, const KVCache *cache) {
+    TORCH_CHECK(ctx.first.defined() && ctx.first.dim() == 3 && ctx.first.size(1) > 0,
+                "Empty stream prefix: supply TEXT or IMAGE before predicting an event");
+    TORCH_CHECK(!cache || (cache->last.defined() && cache->length == ctx.first.size(1)),
+                "The KV cache must be prefilled with the stream prefix");
+}
+
 Tensor EditModel::append_tokens(RegionContext &ctx, Tensor ids, bool predict, KVCache *cache) {
+    require_stream_prefix(ctx, cache);
     const int64_t predecessor = ctx.first.size(1) - 1;
     auto rows = embedding(ids);
     auto points = global_points(predecessor + 1, ids.size(1), ids.options());
@@ -25,6 +45,7 @@ Tensor EditModel::append_tokens(RegionContext &ctx, Tensor ids, bool predict, KV
 }
 
 Tensor EditModel::boundary_logits(const RegionContext &ctx, const KVCache *cache) {
+    require_stream_prefix(ctx, cache);
     auto hidden = cache ? cache->last : stack_last(ctx.first, ctx.second.unsqueeze(0));
     auto rows =
         typeTable.defined() ? type_rows() : embedding(torch::arange(Text, EndAnswer + 1, ctx.second.options()));
@@ -62,6 +83,7 @@ Tensor EditModel::byte_losses(Tensor scores, Tensor bytes) {
 // A local branch reads the supplied border before the fresh sites. Only its final state persists.
 Tensor EditModel::read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, const Tensor &imageGrid, int tile,
                             bool predictors, KVCache *cache) {
+    require_stream_prefix(ctx, cache);
     const auto &fresh = g.newSlots[tile];
     const auto &known = g.knownSlots[tile];
     auto slots = torch::cat({known, fresh});
@@ -90,6 +112,7 @@ Tensor EditModel::read_tile(RegionContext &ctx, Tensor ids, const Geometry &g, c
 
 Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, const Tensor &imageGrid, int tile,
                               const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss, KVCache *cache) {
+    require_stream_prefix(ctx, cache);
     auto rows = ctx.first, points = ctx.second;
     auto branch = cache ? *cache : KVCache{};
     auto append = [&](Tensor ids, Tensor pos) {
@@ -133,11 +156,7 @@ Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry 
 
 RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss, KVCache *cache) {
     const auto b = tiles.size(0);
-    RegionContext ctx{
-        embedding(torch::full({1}, Image, g.indices.options())).reshape({1, 1, cfg.d}).expand({b, 1, cfg.d}),
-        global_points(0, 1, g.indices.options())};
-    if (cache)
-        cached_rows(*cache, ctx.first, ctx.second);
+    auto ctx = seed_stream(Image, b, cache);
     const auto imageGrid = g.image_grid(ctx);
     auto total = sourceLoss ? torch::zeros({b}, table.options()) : Tensor();
     for (int i = 0; i < g.count; ++i) {
@@ -271,9 +290,28 @@ static void check_prefix_tiles(int channels) {
     auto markers = torch::tensor({Text, TextBase, EndText, Image}, opt);
     auto prefix = model.embedding(markers).unsqueeze(0);
     auto pos = global_points(0, markers.numel(), opt);
-    RegionContext teacher{prefix, pos}, sampled = teacher;
     KVCache global;
-    model.cached_rows(global, prefix, pos);
+    auto teacher = model.seed_stream(Text, 1);
+    auto sampled = model.seed_stream(Text, 1, &global);
+    auto continuation = markers.slice(0, 1).unsqueeze(0);
+    auto initial = model.stack_last(teacher.first, teacher.second.unsqueeze(0));
+    auto predictors = model.append_tokens(teacher, continuation, true);
+    auto cached = model.append_tokens(sampled, continuation, true, &global);
+    TORCH_CHECK(teacher.first.equal(prefix) && teacher.second.equal(pos) && sampled.second.equal(pos) &&
+                torch::allclose(predictors.select(1, 0), initial, 1e-4, 1e-4) &&
+                torch::allclose(cached, predictors, 1e-4, 1e-4), "Text-first seed or predecessor mismatch");
+    RegionContext empty{prefix.narrow(1, 0, 0), pos.narrow(0, 0, 0)};
+    KVCache unseeded;
+    for (KVCache *cache : {static_cast<KVCache *>(nullptr), &unseeded}) {
+        bool rejected = false;
+        try {
+            model.append_tokens(empty, continuation, true, cache);
+        } catch (const c10::Error &e) {
+            rejected = std::string(e.what()).find("Empty stream prefix") != std::string::npos;
+        }
+        TORCH_CHECK(rejected && empty.first.size(1) == 0 && unseeded.length == 0,
+                    "An empty prefix must fail before appending or looking up the first predictor");
+    }
     auto pixels = (torch::arange(9 * channels, opt) * 19).remainder(256).reshape({3, 3, channels});
     auto tiles = g.tiles(pixels);
     TORCH_CHECK(g.count == 4 && g.knownSlots[3].numel() == 3 * channels &&
