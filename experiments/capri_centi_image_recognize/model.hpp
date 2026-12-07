@@ -69,6 +69,10 @@ Tensor batch_tiles(Tensor images, const Geometry &g);
 struct DigitBatch {
     Tensor distinct, inverse, labels;
 };
+struct SourceLoss {
+    Tensor bytes, closure; // Per-image sum over fresh bytes, then one END_IMAGE decision.
+    Tensor total() const { return bytes + closure; }
+};
 enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextEnd };
 // The controls at a division reply's regional positions, before the raster (head) and after it
 // (tail). The raster positions between them hold CONTENT, one per RGB byte.
@@ -130,7 +134,7 @@ struct EditModel : torch::nn::Module {
     // the same prefix with a caption after the last teacher-forced or generated tile.
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
     // Persistent normalized input rows [B,N,d] and rotary positions [N,2]. Every tile forks this prefix.
-    RegionContext source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
+    RegionContext source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss = nullptr, KVCache *cache = nullptr);
     Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);
     Tensor close_image_loss(const RegionContext &ctx, const KVCache *cache = nullptr);
@@ -139,7 +143,7 @@ struct EditModel : torch::nn::Module {
     Tensor sample_tile(RegionContext &ctx, Tensor canvas, const Geometry &g, const Tensor &imageGrid, int tile,
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
-    std::pair<Tensor, Tensor> prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise);
+    Tensor prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source = nullptr);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
                         Tensor *auxiliaryLoss = nullptr);
@@ -148,7 +152,7 @@ struct EditModel : torch::nn::Module {
     DigitBatch digit_batch(Tensor images, Tensor labels, const Geometry &g);
     Tensor digit_logits(const DigitBatch &batch, const Geometry &g);
     Tensor digit_logits(Tensor images, const Geometry &g);
-    Tensor backward_digits(const DigitBatch &batch, const Geometry &g);
+    Tensor backward_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans = nullptr);
     double backward_digits(Tensor images, Tensor labels, const Geometry &g);
     ReplyLogits reply_logits(Tensor src, Tensor dst, Tensor answers, const Geometry &g, bool cellLogits = true);
     ReplyLogits reply_logits(Tensor distinct, Tensor inverse, Tensor dst, Tensor answers, const Geometry &g,

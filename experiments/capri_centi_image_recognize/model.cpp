@@ -839,7 +839,7 @@ Tensor EditModel::digit_readout(Tensor summaries, const Geometry &g) {
 }
 Tensor EditModel::digit_logits(const DigitBatch &batch, const Geometry &g) {
     if (cfg.prefixTiles)
-        return prefix_digits(batch, g, false).first;
+        return prefix_digits(batch, g);
     return digit_readout(digit_summaries(batch, g), g);
 }
 Tensor EditModel::digit_logits(Tensor images, const Geometry &g) {
@@ -849,10 +849,15 @@ double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &
     return backward_digits(digit_batch(images, labels, g), g).item<double>();
 }
 // Mean cross-entropy of the batch, left on the device; gradients accumulate in .grad().
-Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g) {
+Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans) {
     if (cfg.prefixTiles) {
-        auto [logits, source] = prefix_digits(batch, g, true);
-        auto loss = torch::nn::functional::cross_entropy(logits, batch.labels) + source.mean();
+        SourceLoss source;
+        auto logits = prefix_digits(batch, g, &source);
+        auto classification = torch::nn::functional::cross_entropy(logits, batch.labels);
+        auto loss = classification + source.total().mean();
+        if (streamMeans)
+            *streamMeans = torch::stack({classification.detach(), source.bytes.detach().mean(torch::kFloat64),
+                                         source.closure.detach().mean(torch::kFloat64)});
         loss.backward();
         return loss.detach();
     }
@@ -897,7 +902,10 @@ RegionContext EditModel::prompt(Tensor src, Tensor text, const Geometry &g, Tens
     auto symbols = text.defined() ? torch::cat({make({Src, EndSrc, Text}), text, make({EndText, Image})})
                                   : make({Src, EndSrc, typeTable.defined() ? Next : Image});
     if (cfg.prefixTiles) {
-        auto ctx = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss, cache);
+        SourceLoss costs;
+        auto ctx = source_context(g.tiles(src).unsqueeze(0), g, sourceLoss ? &costs : nullptr, cache);
+        if (sourceLoss)
+            *sourceLoss = costs.total();
         auto suffix = torch::cat({make({EndImage}), symbols.slice(0, 2)});
         append_tokens(ctx, suffix.unsqueeze(0), false, cache);
         return {ctx.first.squeeze(0), ctx.second};

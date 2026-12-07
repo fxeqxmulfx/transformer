@@ -673,6 +673,16 @@ using Clock = std::chrono::steady_clock;
 static double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
+// Means in nats per example, with one additional resolution-independent byte metric.
+static void print_digit_metrics(const Tensor &means, const Geometry &g) {
+    auto values = means.cpu();
+    std::cout << " class_ce=" << values[0].item<double>();
+    if (values.numel() == 3) {
+        const double bytes = values[1].item<double>();
+        std::cout << " source_byte_loss=" << bytes << " byte_ce=" << bytes / (g.h * g.w)
+                  << " end_image_ce=" << values[2].item<double>();
+    }
+}
 static void evaluate_digits(EditModel &model, const Geometry &g, const std::vector<DigitExample> &examples,
                             const DigitPixels &pixels, int batch, int limit, std::string_view split) {
     torch::NoGradGuard guard;
@@ -681,7 +691,7 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
     int count = examples.size();
     if (limit)
         count = std::min(count, limit);
-    auto total = torch::zeros({}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+    auto totals = torch::zeros({model.cfg.prefixTiles ? 3 : 1}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     auto correct = torch::zeros({}, torch::TensorOptions(torch::kLong).device(torch::kCUDA));
     auto load = [&](int first) {
         return host_batch(examples, pixels, layout, first, std::min(batch, count - first), model.cfg.distinct);
@@ -694,24 +704,26 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
         auto data = batchOnHost.upload();
         Tensor logits;
         if (model.cfg.prefixTiles) {
-            auto [scores, source] = model.prefix_digits(data, g, true);
-            total += source.sum().to(torch::kFloat64);
-            logits = scores;
+            SourceLoss source;
+            logits = model.prefix_digits(data, g, &source);
+            totals[1] += source.bytes.sum(torch::kFloat64);
+            totals[2] += source.closure.sum(torch::kFloat64);
         } else {
             logits = model.digit_logits(data, g);
         }
-        total += torch::nn::functional::cross_entropy(
-                     logits, data.labels,
-                     torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kSum))
-                     .to(torch::kFloat64);
+        totals[0] += torch::nn::functional::cross_entropy(
+                         logits, data.labels,
+                         torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kNone))
+                         .sum(torch::kFloat64);
         correct += logits.argmax(1).eq(data.labels).sum();
     }
-    const double loss = total.item<double>();
+    const double loss = totals.sum().item<double>();
     const int64_t right = correct.item<int64_t>();
     require(count > 0 && std::isfinite(loss), "Invalid digit evaluation");
     std::cout << "split=" << split << " examples=" << count << " correct=" << right
-              << " accuracy=" << double(right) / count << " mean_loss=" << loss / count
-              << " seconds=" << seconds_since(start) << std::endl;
+              << " accuracy=" << double(right) / count << " mean_loss=" << loss / count;
+    print_digit_metrics(totals / count, g);
+    std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
 static int run_digits(const std::string &mode, const Options &o) {
     const bool training = mode == "digit-train", predicting = mode == "digit-predict";
@@ -807,11 +819,13 @@ static int run_digits(const std::string &mode, const Options &o) {
             const auto [epoch, within, first, count] =
                 std::tuple{planned.epoch, planned.within, planned.first, planned.count};
             model.zero_grad();
-            auto loss = model.backward_digits(planned.batch.upload(), g);
+            const bool log = !o.epochs || adam.k == 0 || (adam.k + 1) % o.logEvery == 0 ||
+                             within + 1 == perEpoch || step + 1 == steps;
+            Tensor streamMeans;
+            auto loss = model.backward_digits(planned.batch.upload(), g, log ? &streamMeans : nullptr);
             adam.step(model, horizon);
             seen += count;
-            if (!o.epochs || adam.k == 1 || adam.k % o.logEvery == 0 || within + 1 == perEpoch ||
-                step + 1 == steps) {
+            if (log) {
                 const double mean = loss.item<double>();
                 require(std::isfinite(mean), "Nonfinite digit loss");
                 adam.verify();
@@ -820,7 +834,9 @@ static int run_digits(const std::string &mode, const Options &o) {
                     std::cout << "epoch=" << epoch + 1 << " examples=" << first + count << "/" << rows
                               << " ";
                 const double elapsed = seconds_since(start);
-                std::cout << "step=" << adam.k << " loss=" << mean << " lr=" << adam.profile.rate(horizon, adam.k)
+                std::cout << "step=" << adam.k << " loss=" << mean;
+                print_digit_metrics(streamMeans.defined() ? streamMeans : loss.reshape({1}), g);
+                std::cout << " lr=" << adam.profile.rate(horizon, adam.k)
                           << " seconds=" << elapsed << " images_per_second=" << seen / elapsed
                           << (o.cfg.prefixTiles ? " unique_input_tiles=" : " distinct_tiles=") << model.lastDistinct
                           << "/" << count * g.count << std::endl;

@@ -131,7 +131,7 @@ Tensor EditModel::sample_tile(RegionContext &ctx, Tensor canvas, const Geometry 
     return emitted;
 }
 
-RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor *sourceLoss, KVCache *cache) {
+RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss, KVCache *cache) {
     const auto b = tiles.size(0);
     RegionContext ctx{
         embedding(torch::full({1}, Image, g.indices.options())).reshape({1, 1, cfg.d}).expand({b, 1, cfg.d}),
@@ -149,27 +149,26 @@ RegionContext EditModel::source_context(Tensor tiles, const Geometry &g, Tensor 
         }
     }
     if (sourceLoss)
-        *sourceLoss = total + close_image_loss(ctx, cache);
+        *sourceLoss = {total, close_image_loss(ctx, cache)};
     return ctx;
 }
 
-std::pair<Tensor, Tensor> EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, bool supervise) {
+Tensor EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source) {
     auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
     lastDistinct = batch.distinct.size(0);
-    Tensor source;
     KVCache global;
     auto cache = cfg.kvCache && !torch::GradMode::is_enabled() ? &global : nullptr;
-    auto [rows, pos] = source_context(tiles, g, supervise ? &source : nullptr, cache);
+    auto [rows, pos] = source_context(tiles, g, source, cache);
     auto markers = torch::tensor({EndImage, Text}, g.indices.options());
     RegionContext ctx{rows, pos};
     append_tokens(ctx, markers.expand({tiles.size(0), 2}), false, cache);
     auto hidden = cache ? cache->last : stack_last(ctx.first, ctx.second.unsqueeze(0));
     auto digits = torch::arange(TextBase, TextBase + 10, g.indices.options());
-    return {linear(hidden, embedding(digits).t(), cfg.precision), source};
+    return linear(hidden, embedding(digits).t(), cfg.precision);
 }
 ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, const Geometry &g) {
     const int64_t b = tiles.size(0);
-    Tensor sourceLoss;
+    SourceLoss sourceLoss;
     auto ctx = source_context(tiles, g, &sourceLoss);
     append_tokens(ctx, torch::full({b, 1}, EndImage, g.indices.options()));
     ReplyOrder order(cfg.textFirst, cfg.operands);
@@ -193,7 +192,7 @@ ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, co
     auto types = linear(regional, type_rows().t(), cfg.precision);
     auto at = order.numbers();
     auto numbers = linear(regional.narrow(1, at.front(), at.size()), number_rows().t(), cfg.precision);
-    return {pixels, numbers, Tensor(), types.narrow(1, 0, head), types.slice(1, head), Tensor(), sourceLoss};
+    return {pixels, numbers, Tensor(), types.narrow(1, 0, head), types.slice(1, head), Tensor(), sourceLoss.total()};
 }
 
 // Dispatch on the emitted opening delimiter. The division task asks for two
