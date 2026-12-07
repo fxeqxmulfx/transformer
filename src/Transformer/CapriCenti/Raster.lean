@@ -1,12 +1,12 @@
 module
 
 public import Transformer.CapriCenti.Stream
-public import Transformer.CapriCenti.Hilbert
+public import Transformer.CapriCenti.Checkerboard
 
 /-!
 # Overlapping windows in the typed Capri-Centi stream
 
-Source: the native experiment README, “Hilbert traversal and overlapping tiles”. Both image axes use
+Source: the native experiment README, “Checkerboard scheduling and overlapping tiles”. Both image axes use
 the same integer window rule. Only newly owned sites enter the loss or sampler.
 -/
 
@@ -59,14 +59,14 @@ def span (length side border : ℕ) (requested : Option ℕ+) : ℕ :=
   if requested.isNone && border == 0 then side
   else if n == 1 then length else border + (length - border + n - 1) / n
 
-/-- Hilbert order on the tile grid and on its common local pixel grid. The first window
+/-- Checkerboard order on the tile grid and on its common local pixel grid. The first window
 visiting a physical address owns it. Later windows read it from the canvas. -/
 def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels) := Id.run do
   let border := cfg.overlap.getD (if min th tw > 1 then 1 else 0)
-  let pixels := Hilbert.order (span h th border cfg.rows) (span w tw border cfg.cols)
+  let pixels := Checkerboard.order (span h th border cfg.rows) (span w tw border cfg.cols)
   let mut seen := Array.replicate (h * w) false
   let mut tiles := #[]
-  for (ty, tx) in Hilbert.order (axisCount h th border cfg.rows) (axisCount w tw border cfg.cols) do
+  for (ty, tx) in Checkerboard.order (axisCount h th border cfg.rows) (axisCount w tw border cfg.cols) do
     let (y₀, y₁) := window h th border cfg.rows ty
     let (x₀, x₁) := window w tw border cfg.cols tx
     let mut known := #[]
@@ -86,18 +86,18 @@ def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels)
   return tiles.toList
 
 /-- The last 2-by-2 window of a 3-by-3 grayscale raster sees three fixed neighbours.
-Its only new pixel is the top right one. -/
+Its only new pixel is the bottom left one. -/
 example : (plan 3 3 1 2 2 {}).map (fun t => (t.known.length, t.fresh.length)) =
-    [(0, 4), (2, 2), (2, 2), (3, 1)] := by decide
+    [(0, 4), (1, 3), (3, 1), (3, 1)] := by decide
 
-/-- At the upper right, both border arms and their shared corner already exist.
-Only the upper-right pixel is sampled. Coordinates below are physical image addresses. -/
+/-- At the lower left, both border arms and their shared corner already exist.
+Only the lower-left pixel is sampled. Coordinates below are physical image addresses. -/
 example :
     ((plan 3 3 1 2 2 {}).getLast?).map (fun t =>
       let addresses := fun (sites : List (Site 3 3 1)) =>
         sites.map fun p => (p.2.1.val, p.2.2.1.val)
       (addresses t.known, addresses t.fresh)) =
-      some ([(0, 1), (1, 1), (1, 2)], [(0, 2)]) := by decide
+      some ([(1, 0), (2, 1), (1, 1)], [(2, 0)]) := by decide
 
 variable {h w c : ℕ} {s : Shape}
 
@@ -109,7 +109,7 @@ def teacherTile (pixels : Address h w c → Fin 256) (sites : Sites h w c) : Str
 pixel columns 0, 2 and 4. Their grid column offsets are 0, 1 and 2. -/
 example (pixels : Address 5 8 1 → Fin 256) :
     ((plan 5 8 1 4 4 {rows := some 2, cols := some 3}).map (teacherTile pixels)).map Stream.Tile.grid =
-      [#v[0, 0], #v[0, 1], #v[1, 1], #v[1, 0], #v[1, 2], #v[0, 2]] := by
+      [#v[0, 0], #v[0, 2], #v[1, 1], #v[0, 1], #v[1, 0], #v[1, 2]] := by
   rfl
 
 /-- One typed stream, image opening. If IMAGE occupies ordinal n, every planned

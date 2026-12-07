@@ -44,7 +44,7 @@ export interface Input { kind: ReplyKind }
   <li data-active=String(active)>
     <code>IMAGE</code>
     <div class="reply-picture">
-      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, following the local Hilbert curve")>
+      <div class="reply-tile-pair" role="img" aria-label=(source ? "Blue and white source tiles" : "RGB bytes fill the left tile, then the right tile, in local checkerboard order")>
         <for|progress, index| of=[left, right]>
           <div class="reply-pixels">
             <if=source><i style=({ "background-color": index ? "white" : "blue" })/></if>
@@ -120,7 +120,7 @@ export interface Input { kind: ReplyKind }
             <div class="reply-picture">
               <div class="reply-raster" style=({ "aspect-ratio": mixedRaster.width / mixedRaster.height })>
                 <if=raster>
-                  <svg viewBox=(`0 0 ${mixedRaster.columns} ${mixedRaster.rows}`) role="img" aria-label=(tiles === totalTiles ? `Generated image of ${remainder}` : "Drawing the result in Hilbert order")>
+                  <svg viewBox=(`0 0 ${mixedRaster.columns} ${mixedRaster.rows}`) role="img" aria-label=(tiles === totalTiles ? `Generated image of ${remainder}` : "Drawing the result in checkerboard order")>
                     <defs><clipPath id="centi-remainder-tiles"><path d=imageCells.slice(0, tiles).join(" ")/></clipPath></defs>
                     <image href=raster width=mixedRaster.columns height=mixedRaster.rows clip-path="url(#centi-remainder-tiles)"/>
                   </svg>

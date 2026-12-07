@@ -37,44 +37,20 @@ struct AxisWindows {
     }
     int stop(int i) const { return i + 1 == count ? length : start(i + 1) + overlap; }
 };
-// Hilbert index on the enclosing power-of-two square. Coordinates are (row, column).
-// Rotate the first quadrant across its diagonal and the last across its antidiagonal.
-static uint64_t hilbert_index(uint64_t side, uint64_t y, uint64_t x) {
-    uint64_t index = 0;
-    for (uint64_t half = side / 2; half; half /= 2) {
-        const bool right = x >= half, bottom = y >= half;
-        index += (right ? (bottom ? 2 : 3) : (bottom ? 1 : 0)) * half * half;
-        x %= half;
-        y %= half;
-        if (!bottom) {
-            std::swap(x, y);
-            if (right) {
-                x = half - 1 - x;
-                y = half - 1 - y;
-            }
-        }
-    }
-    return index;
-}
-
-static std::vector<std::pair<int, int>> grid_order(int rows, int cols, bool hilbert) {
-    uint64_t side = 1;
-    while (side < uint64_t(std::max(rows, cols)))
-        side *= 2;
+// Visit the even squares first, then the odd squares, in row-major order within each color.
+static std::vector<std::pair<int, int>> grid_order(int rows, int cols, bool checkerboard) {
     std::vector<std::pair<int, int>> cells;
     cells.reserve(size_t(rows) * cols);
-    for (int y = 0; y < rows; ++y)
-        for (int x = 0; x < cols; ++x)
-            cells.emplace_back(y, x);
-    if (hilbert)
-        std::sort(cells.begin(), cells.end(), [side](auto a, auto b) {
-            return hilbert_index(side, a.first, a.second) < hilbert_index(side, b.first, b.second);
-        });
+    const int stride = checkerboard ? 2 : 1;
+    for (int color = 0; color < stride; ++color)
+        for (int y = 0; y < rows; ++y)
+            for (int x = (y + color) % stride; x < cols; x += stride)
+                cells.emplace_back(y, x);
     return cells;
 }
 
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap,
-                   int rows, int cols, bool hilbert)
+                   int rows, int cols, bool checkerboard)
     : w(width), h(height), channels(channels), tile(side) {
     AxisWindows ys(h, side, overlap, rows), xs(w, side, overlap, cols);
     nx = xs.count;
@@ -82,12 +58,12 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
     count = nx * ny;
     slots = ys.span * xs.span * channels;
     std::vector<int64_t> idx, owned, local_coords, sp, tp;
-    const auto pixels = grid_order(ys.span, xs.span, hilbert);
+    const auto pixels = grid_order(ys.span, xs.span, checkerboard);
     for (auto [y, x] : pixels)
         for (int c = 0; c < channels; ++c)
             local_coords.insert(local_coords.end(), {0, y, x, c});
     std::vector<bool> seen(size_t(h) * w);
-    for (auto [by, bx] : grid_order(ny, nx, hilbert)) {
+    for (auto [by, bx] : grid_order(ny, nx, checkerboard)) {
         sp.insert(sp.end(), {0, by, bx, 0});
         tp.insert(tp.end(), {1, by, bx, 0});
         std::vector<int64_t> known, fresh;

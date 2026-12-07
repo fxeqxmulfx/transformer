@@ -50,32 +50,21 @@ export function replyFrame(kind: ReplyKind, frame: number) {
   };
 }
 
-// Each unit square reveals one pixel or tile in the clipped Hilbert traversal.
-function hilbertCells(columns: number, rows: number): string[] {
-  const side = 2 ** Math.ceil(Math.log2(Math.max(columns, rows)));
+// Reveal all even squares, then all odd squares, in row-major order within each color.
+function checkerboardCells(columns: number, rows: number): string[] {
   const cells: string[] = [];
-  for (let distance = 0; distance < side * side; distance++) {
-    let x = 0, y = 0, t = distance;
-    for (let size = 1; size < side; size *= 2) {
-      const rx = (t >> 1) & 1, ry = (t ^ rx) & 1;
-      if (ry === 0) {
-        if (rx === 1) {
-          x = size - 1 - x;
-          y = size - 1 - y;
-        }
-        [x, y] = [y, x];
+  for (let color = 0; color < 2; color++) {
+    for (let y = 0; y < rows; y++) {
+      for (let x = (y + color) % 2; x < columns; x += 2) {
+        cells.push(`M${x} ${y}h1v1h-1z`);
       }
-      x += size * rx;
-      y += size * ry;
-      t >>= 2;
     }
-    if (x < columns && y < rows) cells.push(`M${x} ${y}h1v1h-1z`);
   }
   return cells;
 }
 
-export const localCells = hilbertCells(tileSide, tileSide);
-export const imageCells = hilbertCells(mixedRaster.columns, mixedRaster.rows);
+export const localCells = checkerboardCells(tileSide, tileSide);
+export const imageCells = checkerboardCells(mixedRaster.columns, mixedRaster.rows);
 
 // Each row encodes five pixels, most significant bit on the left.
 const numerals = [

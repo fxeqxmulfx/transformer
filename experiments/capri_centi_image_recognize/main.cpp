@@ -399,7 +399,7 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
     const bool rgbStream = c.prefixTiles && (task == 1 || task == 8);
     const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (rgbStream ? 8000 : 0)
-                            + (c.prefixTiles ? 16000 : 0);
+                            + (c.prefixTiles ? 32000 : 0);
     std::vector<int64_t> fields{task + streamVersion + ring_version(c.middleLoops),
             c.d,
             c.heads,
@@ -457,11 +457,13 @@ static void check_stream_protocol(Tensor config) {
     const bool rgb = tag % 100 == 1 || tag % 100 == 8;
     require(!(rgb && (family == 33 || family == 35 || family == 37 || family == 39 || family == 73 || family == 77)),
             "Two-pass RGB checkpoint: use revision 875cb3c15 or train a single-pass RGB checkpoint");
+    require(tag < 16000 || tag >= 32000,
+            "Hilbert tile checkpoint: use revision 76f466356 or train a checkerboard checkpoint");
     const bool rowMajorRGB = family == 113 || family == 117 || family == 153 || family == 157;
     const bool rowMajorGray = !rgb && (family == 33 || family == 35 || family == 37 || family == 39 ||
                                        family == 73 || family == 77);
     require(!(rowMajorRGB || rowMajorGray),
-            "Row-major tile checkpoint: use revision 30bc37db0 or train a Hilbert checkpoint");
+            "Row-major tile checkpoint: use revision 30bc37db0 or train a checkerboard checkpoint");
     require(!(family >= 5 && family <= 15 && family % 2 == 1),
             "Historical rotary convention: use revision b7633e028 to load this checkpoint");
     require(!(family >= 17 && family <= 23 && family % 2 == 1),
@@ -864,7 +866,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, Hilbert tile and pixel order, overlap ownership, single-pass RGB and two-phase grayscale causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, checkerboard tile and pixel order, overlap ownership, single-pass RGB and two-phase grayscale causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

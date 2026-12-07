@@ -29,13 +29,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-06T23:48:26Z",
+  updatedAt: "2026-12-07T00:01:13Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "The image visits its tiles along a Hilbert curve. Each tile reads its shared border from the canvas and visits the new pixels in local Hilbert order. For color images, a single pass predicts red, green and blue in order from one shared table of 256 values. For grayscale digits, a coarse pass predicts the high four bits of each pixel and a second pass fills in its low bits. The final local state contributes one normalized row to the global prefix at the tile’s grid coordinates plus the prefix length saved when IMAGE opened. The earlier isolated-tile classifier reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition with 148,952 parameters. The two-pass decoder has been checked for causal replay. Its effect on image quality has yet to be measured.",
+        "Picture the tile grid as a checkerboard. The image visits all even squares first, then the odd squares. Each tile reads its shared border from the canvas and visits the new pixels in their own local checkerboard order. For color images, a single pass predicts red, green and blue in order from one shared table of 256 values. For grayscale digits, a coarse pass predicts the high four bits of each pixel and a second pass fills in its low bits. The final local state contributes one normalized row to the global prefix at the tile’s grid coordinates plus the prefix length saved when IMAGE opened. The earlier isolated-tile classifier reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition with 148,952 parameters. The two-pass decoder has been checked for causal replay. Its effect on image quality has yet to be measured.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -47,9 +47,9 @@ export const capriCenti: Article = {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
         "Suppose two neighboring grayscale pixels have intensities 167 and 50, written A7 and 32 in hexadecimal. Cover the last digit of each. What can you still see? The first pixel lies between 160 and 175, the second between 48 and 63. Their contrast is already visible. The decoder chooses A and 3 first, giving the whole tile sixteen possible levels per channel. Only then does it choose 7 and 2. Shifting the first digit left by four bits and inserting the second gives back each exact intensity.",
-        "Which pixels can help refine the first one? Its low digit can use the high digit of the second pixel, even though that pixel comes later on the local curve. It also sees the question and the fixed edge. Each choice has sixteen candidates. Once the last low digit enters, the next tile inherits one normalized row.",
-        "Imagine that IMAGE occupies row 99. The prefix now has 100 rows. In a two-by-three grid the first three summaries get positions (100,100), (100,101) and (101,101). Where does the fourth tile go? The curve doubles back to (101,100). The two remaining summaries land at (101,102) and (100,102). The jump occurs where the enclosing four-by-four curve leaves the rectangle. All six tiles use the same offset of 100.",
-        "Look inside the fourth tile. Its local pass starts after 103 global rows, so its first pixel uses (103,103) for both nibble passes. Its finished summary still uses (101,100). After all six summaries, END_IMAGE occupies row 106. If another IMAGE opens at row 107, its first summary uses (108,108).",
+        "Which pixels can help refine the first one? Its low digit can use the high digit of the second pixel, even though that pixel comes later in the local schedule. It also sees the question and the fixed edge. Each choice has sixteen candidates. Once the last low digit enters, the next tile inherits one normalized row.",
+        "Imagine that IMAGE occupies row 99. The prefix now has 100 rows. In a two-by-three grid the first three summaries get positions (100,100), (100,102) and (101,101). Those are the even squares. Where does the fourth tile go? The first odd square is the gap in the top row at (100,101). The two remaining summaries land at (101,100) and (101,102). All six tiles use the same offset of 100.",
+        "Look inside the fourth tile. Its local pass starts after 103 global rows, so its first pixel uses (103,103) for both nibble passes. Its finished summary uses (100,101). After all six summaries, END_IMAGE occupies row 106. If another IMAGE opens at row 107, its first summary uses (108,108).",
         "How far does one pixel turn a head with eight channels? At initialization a step to the right turns the two x bands by 1 and 0.01 radians. A step down turns the two y bands by exactly those angles. Each band has its own learned multiplier, so the two axes can acquire different frequencies during training.",
         "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. Two passes double the number of local predictions per new byte. The number of global positions stays at 364.",
       ],
@@ -60,9 +60,9 @@ export const capriCenti: Article = {
     {
       title: "What does the next tile know about the seam?",
       paragraphs: [
-        "Draw a diagonal across a 15 × 15 image with two windows in each direction. The curve visits the upper left, lower left, lower right and finally the upper right. Look at that last 8 × 8 window. Its bottom row and left column already exist on the canvas. How many pixels can it still choose? The two edges share their corner, so 15 pixels are fixed and the other 49 form a 7 × 7 square.",
+        "Draw a diagonal across a 15 × 15 image with two windows in each direction. The checkerboard visits the upper left and lower right first. The upper right comes next, then the lower left. Look at that last 8 × 8 window. Its top row and right column already exist on the canvas. How many pixels can it still choose? The two edges share their corner, so 15 pixels are fixed and the other 49 form a 7 × 7 square.",
         "For RGB the 15 fixed pixels supply 45 channel values. All 45 byte values enter before sampling starts. During training those values come from the reference image. During generation they come from the canvas. The 49 new pixels require 147 byte predictions. Each is charged once, in the first window that owns it.",
-        "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The final upper-right window now has 7 × 8 new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
+        "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The final lower-left window now has 8 × 7 new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
       ],
       sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
     },
@@ -70,7 +70,7 @@ export const capriCenti: Article = {
       title: "Which keys survive when the tile closes?",
       paragraphs: [
         "Suppose the global sequence has 100 rows. To draw another byte, a query still needs all the visible keys. But those first 100 rows cannot change in causal attention. At each block visit we can keep their rotated keys and their values and project only the rows we append. This is the key–value cache.",
-        "Open a tile with 15 known RGB pixels after 100 global rows. The 45 fixed channel bytes, read in local Hilbert order, fill rows 100 through 144. Row 144 predicts the red byte of the first fresh pixel. After that byte enters at row 145, the model can use it to predict green.",
+        "Open a tile with 15 known RGB pixels after 100 global rows. The 45 fixed channel bytes, read in local checkerboard order, fill rows 100 through 144. Row 144 predicts the red byte of the first fresh pixel. After that byte enters at row 145, the model can use it to predict green.",
         "Which row should the next tile inherit? Normalize the final local hidden row and run that single summary through the global stack at causal row 100, adding the window’s grid row and column to the saved image origin for the rotary angles. The global cursor now reads 101. Local K/V slots are free for the next tile. If block 1 runs twice, the two visits cache different residuals, so each visit keeps its own keys and values.",
       ],
       sources: [{ label: "Incremental attention and the two cache cursors in Lean", href: kvCache }],
@@ -93,7 +93,7 @@ export const capriCenti: Article = {
       centiFigure: "image-reply",
       closingParagraphs: [
         "Read the input in order. IMAGE opens the two-tile source. Its closing marker follows the second tile, then TEXT opens the instruction. After the instruction another IMAGE opens the drawing. The drawing uses the same 16 × 8 raster as the source. Both image openings therefore schedule two tiles.",
-        "In this example the two tiles are disjoint. To start the red tile, the image opener scores 256 red values. Suppose it chooses 255. That row helps predict green, and both chosen rows help predict blue. If the next two choices are zero, the first pixel is already (255, 0, 0) when the decoder reaches its neighbor.",
+        "In this example the two tiles are disjoint. To start the red tile, the image opener scores 256 red values. Suppose it chooses 255. That row helps predict green, and both chosen rows help predict blue. If the next two choices are zero, the first pixel is already (255, 0, 0) when the decoder reaches the next even square.",
         "Each 8 × 8 RGB tile has 192 channel values. After 192 byte choices, the left tile contributes one row. The right tile can read that row from its first choice. Its last local state supplies the global row that predicts the closing delimiter.",
       ],
       sources: [{ label: "RGB geometry and objective", href: rgbStream }, { label: "Teacher forcing and sampled tile replay", href: stream }],
