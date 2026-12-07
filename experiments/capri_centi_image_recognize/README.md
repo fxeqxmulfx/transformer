@@ -42,7 +42,7 @@ For STREAM training, sum the negative log probabilities of all supervised decisi
 | Fixed RGB generation | [Formal RGB objective and edge geometry](../../src/Transformer/CapriCenti/ImageEdit/Stream.lean). The source image and instruction condition the output. The objective sums the fresh-byte losses and one closure CE for each source and target image. Generation writes the requested raster and reports the sampled closing marker; evaluation counts correct closures separately. |
 | Division modulo 97 | The same image operation reads the expression or draws the quotient. Global controls choose text and image segments; CONTENT inside text also scores one of 97 numbers. Each fresh RGB byte contributes one 256-way loss. Training sums reply losses and adds summed source-byte CE + source-closure CE per equation (`source_loss`). At image weight zero the text-first task stops at the output image opener. [Formal event order](../../src/Transformer/CapriCenti/Division97/Stream.lean) |
 
-SD19 training and evaluation report `class_ce` for the ten-way decision, `source_byte_loss` for the sum over fresh pixels and `end_image_ce` for the closing marker, all in nats per example. Their sum gives training `loss` or evaluation `mean_loss`. Dividing `source_byte_loss` by 16,384 gives the diagnostic `byte_ce` in nats per pixel. Evaluation also reports top-1 digit accuracy. The historical isolated encoder reports only its supervised digit CE.
+SD19 training and evaluation report `class_ce` for the ten-way decision, `source_byte_loss` for the sum over fresh pixels and `end_image_ce` for the closing marker, all in nats per example. Their sum gives training `loss` or evaluation `mean_loss`. Dividing `source_byte_loss` by 16,384 gives the diagnostic `byte_ce` in nats per pixel. Evaluation also reports top-1 digit accuracy. Logs from the historical isolated encoder report only its supervised digit CE.
 
 ### Two-level KV cache
 
@@ -58,9 +58,9 @@ Take four stored blocks numbered 0 through 3. With `--middle-loops 2`, a call ru
 
 `--middle-loops P` sets the total number of turns for both global and local calls. Training defaults to one turn. A one-block stack visits block 0 once. A two-block stack visits 0 then 1, once each. Both use E = B executions for every positive P. With B ≥ 3 stored blocks, the first and last run once and the B−2 interior blocks run P times, giving E = 2 + P(B−2). The model stores one set of weights per physical block. Backpropagation sums the contributions from every visit to those weights. At the start of each training stack, set γ = 1/√(2E) for both residual writes on every visit. The checkpoint stores γ. Inference defaults to the saved turn count and accepts a different positive `--middle-loops P` with the same γ. Four stored blocks trained with two turns use γ = 1/√12 even when inference runs one turn. Older compatible checkpoints recover their original gain 1/√(2B). [Schedule and one-turn equivalence in Lean](../../src/Transformer/CapriCenti/Ring.lean) · [Native stack](model.cpp)
 
-Checkpoints record the turn count. Typed checkpoints record the tile checkerboard and the border and snake entry rules. Revision `1fda9547d` reads fixed-entry snake checkpoints with overlapping windows. Disjoint and single-window checkpoints keep their stream identity. Revision `46db2cf2f` reads the earlier single-pass checkpoints that used a local pixel checkerboard. Revision `76f466356` reads Hilbert checkpoints. Revision `30bc37db0` reads the preceding row-major checkpoints. The RGB prefix tag also identifies the single-pass byte alphabet and image-anchored grid. Revision `875cb3c15` loads the preceding two-pass RGB checkpoints. Revision `ea46fa5de` reads the preceding two-pass checkerboard SD19 checkpoints. Revision `18f4cc48c` reads checkpoints trained with a zero-origin grid. Revision `b0838e760` reads the earlier two-pass checkpoints with diagonal summary positions. Train a fresh prefix checkpoint for the 2D grid. Revision `b7633e028` loads the single-pass anchored 2D checkpoints, including their earlier staggered rotary convention. Prefix checkpoints from the four-axis stream use revision `aa377fce5`. Archived isolated SUMMARY checkpoints retain their original four-axis coordinates and attention epsilons. Archived multi-pass checkpoints that added a previous-pass row at each middle block use the historical implementation. To use a single-traversal isolated SUMMARY checkpoint, select its architecture with `--tile-encoder isolated-rms` or `--tile-encoder isolated-raw` on every command. The historical size and division queues select that architecture explicitly. The 98.49% HSF 4 result, the normalization ablation, throughput tables and division searches below belong to that earlier model. Prefix runs default to eager updates. The division trainer also accepts `--graph` to capture a micro-batch on the GPU. The full-sequence reference rebuilds the causal prefix at every sampled local token. The historical distinct-tile speedups and training schedules do not estimate its throughput.
+Checkpoints record the turn count. Typed checkpoints record the tile checkerboard and the border and snake entry rules. Revision `1fda9547d` reads fixed-entry snake checkpoints with overlapping windows. Disjoint and single-window checkpoints keep their stream identity. Revision `46db2cf2f` reads the earlier single-pass checkpoints that used a local pixel checkerboard. Revision `76f466356` reads Hilbert checkpoints. Revision `30bc37db0` reads the preceding row-major checkpoints. The RGB prefix tag also identifies the single-pass byte alphabet and image-anchored grid. Revision `875cb3c15` loads the preceding two-pass RGB checkpoints. Revision `ea46fa5de` reads the preceding two-pass checkerboard SD19 checkpoints. Revision `18f4cc48c` reads checkpoints trained with a zero-origin grid. Revision `b0838e760` reads the earlier two-pass checkpoints with diagonal summary positions. Train a fresh prefix checkpoint for the 2D grid. Revision `b7633e028` loads the single-pass anchored 2D checkpoints, including their earlier staggered rotary convention. Prefix checkpoints from the four-axis stream use revision `aa377fce5`. Archived isolated SUMMARY checkpoints retain their original four-axis coordinates and attention epsilons. Archived multi-pass checkpoints that added a previous-pass row at each middle block use the historical implementation. The native CLI runs the prefix encoder for training, evaluation and prediction. Revision `643a7c301` contains the launcher and queues for single-traversal isolated SUMMARY checkpoints. The 98.49% HSF 4 result, the normalization ablation, throughput tables and division searches below belong to that earlier model. Prefix runs default to eager updates. The division trainer also accepts `--graph` to capture a micro-batch on the GPU. The full-sequence reference rebuilds the causal prefix at every sampled local token. The historical distinct-tile speedups and training schedules do not estimate its throughput.
 
-From this directory, build as below with `-DBUILD_CENTI_ARITHMETIC=ON` to include division. These commands exercise the new default on the native GPU trainer:
+From this directory, build as below with `-DBUILD_CENTI_ARITHMETIC=ON` to include division. These commands exercise the prefix stream on the native GPU trainer.
 
 ```bash
 build/centi-recognize check-prefix
@@ -69,8 +69,11 @@ run=(--data data/nist-sd19 --checkpoint runs/prefix-digit/model.pt --width 16 --
 build/centi-recognize digit-train "${run[@]}" --steps 1
 build/centi-recognize digit-train "${run[@]}" --resume --steps 1
 build/centi-recognize digit-eval "${run[@]}" --eval-batch 1 --limit 2
+build/centi-recognize digit-predict "${run[@]}" --source data/nist-sd19/by_class/30/hsf_4/hsf_4_00000.png
 BATCH=1 PANEL_SIDE=9 ./train-arithmetic.sh smoke --depth 4 --middle-loops 2 --micro 1 --eval-batch 1 --text-first
 ```
+
+For a prefix run started with `./train-digits.sh LABEL [options]`, repeating the label reuses its saved options and resumes the checkpoint. The wrapper appends to the log and marks the label complete at the end of its budget. A resumed chunk of `--steps N` stops at the remaining budget, including zero updates for a completed checkpoint.
 
 In the earlier four-axis prefix pipeline check, the width-16 SD19 model saved, resumed and scored two HSF 4 digits (mean joint loss 11.3029). A separate width-16 model produced a 36 × 12 RGB file after two updates and selected TEXT_END at its image boundary. The closure metric reported zero. With anchored 2D positions, the earlier staggered frequencies and uniform RMSNorm epsilon, a width-32 text-first division check with four stored blocks and two middle turns saved after one update, resumed for a second update and evaluated two held-out equations with the historical three-number reply. It answered neither equation correctly. These runs exercise the paths and checkpoint format; no sustained prefix-stream accuracy measurement is available.
 
@@ -101,17 +104,7 @@ cmake --build build --target centi-recognize -j4
 build/centi-recognize check
 ```
 
-These Bash commands run a small end-to-end check with full-resolution images. Keep the same architecture, seed, batch and budget when reopening a checkpoint. Drop the four model overrides (`--width` through `--ffn`) to select the 512-wide, 8-head, 16-layer, FFN-2,048 profile. Training replays each block during backward; for the 512-wide profile add `--chunk 32` to bound the memory of one local call. The evaluation order is fixed, so the same `--limit` selects the same held-out examples.
-
-```bash
-data=data/nist-sd19
-run=(--tile-encoder isolated-rms --checkpoint runs/sd19-check/model.pt --budget 100 --batch 4
-     --width 16 --heads 2 --depth 3 --ffn 32)
-build/centi-recognize digit-train "${run[@]}" --data "$data" --steps 1
-build/centi-recognize digit-train "${run[@]}" --data "$data" --resume --steps 19
-build/centi-recognize digit-eval "${run[@]}" --data "$data" --limit 100
-build/centi-recognize digit-predict "${run[@]}" --source "$data/by_class/30/hsf_4/hsf_4_00000.png"
-```
+The prefix training, resume, evaluation and prediction commands appear under [One typed stream](#one-typed-stream).
 
 Omit `--limit` to evaluate all 58,646 test images. Training uses the Centi AdamW schedule described below. The pilot peak learning rate is 0.001 and can be set with `--lr` on the first run.
 
@@ -119,14 +112,7 @@ The historical 16-wide check used an additional RMSNorm on the final hidden row.
 
 ### Width 128, eight layers, one pass
 
-This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local encoder and each regional readout visits all eight layers once. Epoch-mode training splits the six training partitions 80/20 by writer. The official HSF 4 test set is reserved for a separate final evaluation. Run the following from the experiment directory.
-
-```bash
-./fetch-sd19.sh
-profile=(--tile-encoder isolated-rms --width 128 --heads 2 --depth 8 --ffn 512 --tile 8
-         --batch 8 --epochs 10000 --checkpoint runs/sd19-128x8-mask675-e10000/model.pt)
-build/centi-recognize digit-train "${profile[@]}" --data data/nist-sd19
-```
+This compact profile keeps two 64-channel heads and a 512-wide FFN. Each local encoder and each regional readout visits all eight layers once. Epoch-mode training splits the six training partitions 80/20 by writer. The official HSF 4 test set is reserved for a separate final evaluation. The historical schedule used batches of eight over 10,000 epochs.
 
 | Epoch-mode split | Images | Use |
 | --- | ---: | --- |
@@ -138,7 +124,7 @@ The loader reads writer IDs from the archive's `.mit` manifests. It selects whol
 
 Each epoch visits the 275,446 training images once. It contains 34,430 batches of eight and one final batch of six. The 344,310,000-update schedule warms up for the first 100 epochs and cools down over the final 1,000. The peak LR is 0.001. With the first trainer on a Blackwell GPU, five consecutive training update intervals after startup averaged 1.49 seconds each, giving an estimated 14.2 hours of training per epoch at constant throughput, plus validation time. The section below measures the current trainer.
 
-Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. To inspect a checkpoint between epochs, run `build/centi-recognize digit-validation "${profile[@]}" --data data/nist-sd19 --limit 100`.
+Add `--resume` to continue to the same epoch target. Add `--steps N` to run only N more updates within that schedule. In epoch mode the trainer saves and logs the first update, every 100th update, each epoch end and the final update of a bounded invocation. Use `digit-validation` with the saved profile to inspect a prefix checkpoint between epochs.
 
 ### Training at the speed of the GPU
 
@@ -157,7 +143,6 @@ Five changes, none of which alters the function being trained:
 | Option | Effect |
 | --- | --- |
 | `--precision fp32\|tf32\|bf16\|mixed` | GEMM operands, forward / backward: FP32 / FP32, TF32 / TF32, BF16 / BF16, BF16 / TF32 (the default, formerly `mixed`). All accumulate in FP32; attention and normalization stay FP32. `--fp32` is `--precision fp32`. |
-| `--tile-encoder prefix\|isolated-rms\|isolated-raw` | The default prefix encoder uses the typed stream. The historical isolated encoder adds PAST to the normalized or raw SUMMARY row. |
 | `--chunk N` | Distinct tiles per local encoder call. |
 | `--eval-batch N` | Images per evaluation batch (default 256). |
 | `--log-every N` | Save and print every N updates in epoch mode (default 100). |
@@ -170,10 +155,9 @@ What is the smallest model that classifies at least 99% of the 58,646 HSF 4 imag
 
 The target is demanding. HSF 4 was written by a different population of writers, which NIST describes as statistically harder to recognize ([NISTIR 5959](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=900805)). Cireşan et al. used this split (344,307 training and 58,646 test digits) for committees of convolutional networks trained on distorted copies of the images ([ICDAR 2011](https://www.academia.edu/13477964/Convolutional_Neural_Network_Committees_For_Handwritten_Character_Classification)). No distortion or other augmentation is used here.
 
-Every run of the size search uses seed 17, batches of 256, the Centi AdamW profile and BF16 / TF32 projections. The learning rate and the SUMMARY normalization were chosen on writer-held-out validation at that one seed; the normalization choice did not survive a recheck with more seeds. Validation overstates HSF 4 accuracy, so later runs also log HSF 4 every fifth epoch, and those numbers were seen when the next widths and budgets were chosen. At 99%, one HSF 4 accuracy has a binomial standard error of 0.04 points. Run the same label again to resume its checkpoint. Training appends to its log and marks the label done when the budget is exhausted. On resume, a chunk of `--steps N` runs up to the remaining budget. An already completed checkpoint can restore a missing completion marker with zero updates. Calling the wrapper with just the label reuses its saved options. The queues under `queues/` hold every run's options; `./summarize-digits.sh` tabulates `runs/size`.
+Every run of the size search uses seed 17, batches of 256, the Centi AdamW profile and BF16 / TF32 projections. The learning rate and the SUMMARY normalization were chosen on writer-held-out validation at that one seed; the normalization choice did not survive a recheck with more seeds. Validation overstates HSF 4 accuracy, so later runs also log HSF 4 every fifth epoch, and those numbers were seen when the next widths and budgets were chosen. At 99%, one HSF 4 accuracy has a binomial standard error of 0.04 points. The records under `queues/` preserve each historical profile as a comment. The isolated-encoder queues are archived at revision `643a7c301`. The two operand-supervision runs are at `b92fb6b7c`. The command `./summarize-digits.sh` tabulates `runs/size`.
 
 ```bash
-grep -v '^#' queues/size/e30.queue | xargs -P 2 -L 1 ./train-digits.sh
 ./summarize-digits.sh runs/size
 ```
 
@@ -185,7 +169,7 @@ The first comparison trained a width-32 model with four layers and an FFN of 64 
 | 0.003 | 98.82% | 99.10% | 95.82% | 96.56% |
 | 0.01 | 98.79% | 98.96% | | |
 
-At seed 17 alone, the classifier without the RMSNorm validated higher at every learning rate, by 0.18–0.29 points, and every later run of the search used `--tile-encoder isolated-raw`. A recheck with four more seeds at the rate 0.003 does not support that choice (`queues/norm/norm.queue`):
+At seed 17 alone, the classifier without the RMSNorm validated higher at every learning rate, by 0.18–0.29 points, and every later run of the search used the raw SUMMARY row. A recheck with four more seeds at the rate 0.003 does not support that choice (`queues/norm/norm.queue`):
 
 | Seed | Epochs | Validation, `rms` | Validation, `raw` | HSF 4, `rms` | HSF 4, `raw` |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -228,23 +212,23 @@ Each input consists of two SD19 scans and a separately generated 128 × 128 plus
 
 The network reads the triptych as one RGB source and the modulus as text. Each source tile becomes one regional summary. At each output tile position the regional stack takes the instruction, the source summaries and the preceding output summaries and produces a drawing vector. The local decoder predicts the RGB bytes of that tile. Training supplies the true earlier bytes and tiles. During generation the next prediction sees the model's own drawing. Only the dataset builder reads the class labels, calculates the remainder and renders its one- or two-digit bitmap as supervision. An operator is always present, so this task alone cannot establish that the model recognizes addition among different operations.
 
-Run the following after fetching SD19 and building `centi-recognize` as above. The Rust tool writes both native CEN1 splits, their provenance manifests and a held-out example with a target PNG for each modulus. The pilot used 12 × 12 pixels per panel and a 36 × 12 RGB reply. The panel side and comma-separated list of positive moduli are configurable.
+To train the prefix model on this task, fetch SD19 and build `centi-recognize` as above. The Rust tool writes both native CEN1 splits, their provenance manifests and a held-out example with a target PNG for each modulus. The pilot used 12 × 12 pixels per panel and a 36 × 12 RGB reply. The panel side and comma-separated list of positive moduli are configurable.
 
 ```bash
 cargo build --locked --release --manifest-path digit_sum/Cargo.toml
 prep=digit_sum/target/release/centi-sum-data
-run=runs/sd19-modsum-pilot
+run=runs/prefix-sd19-modsum
 mkdir -p "$run"
 # Arguments after the destination: train triplets, test triplets, panel side, seed, moduli.
 "$prep" prepare data/nist-sd19 "$run/data" 600 100 12 17 2,7,10,97
-model=(--tile-encoder isolated-rms --data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
+model=(--data "$run/data" --checkpoint "$run/model.pt" --seed 17 --width 32 --heads 2
        --depth 3 --ffn 64 --tile 4 --budget 600 --batch 4)
 build/centi-recognize train "${model[@]}" --steps 600 --lr 0.001
 build/centi-recognize eval "${model[@]}"
 build/centi-recognize eval-generated "${model[@]}" --limit 32
 ```
 
-| After 600 updates from scratch | Held-out examples | Result |
+| Historical isolated encoder after 600 updates | Held-out examples | Result |
 | --- | ---: | --- |
 | Predict each byte given the true preceding bytes and tiles | 400 | Mean cross-entropy 0.033303 nats per RGB channel |
 | Draw complete images from the source and instruction | First 32 of the same shuffled split | 0 exact images. Predicted ink covered 256 pixels across the batch, against 1,020 in the targets. Ink intersection over union was 0.1815. |
@@ -338,9 +322,9 @@ cmake --build build --target centi-recognize -j4
 BATCH=4 EPOCHS=1 ./train-arithmetic.sh full
 ```
 
-One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and RMSNorm on each tile's SUMMARY. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-typed/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. The trainer checks the embedding convention when it loads a checkpoint. The earlier typed checkpoints with a shared CONTENT offset can be opened at commit `80ee1501d`.
+One epoch visits 4,656 training equations in 1,164 updates at batch four. The default profile uses width 32, two heads, depth three, one pass, 32-pixel panels and the prefix tile encoder. `./train-arithmetic.sh plan` prints the budget. `resume` continues from `runs/division97-typed-search/prefix/model.pt` using the original profile, including `BATCH` and `EPOCHS`. Set `RUN_DIR` to keep a separate run. The trainer checks the embedding convention when it loads a checkpoint. The earlier typed checkpoints with a shared CONTENT offset can be opened at commit `80ee1501d`.
 
-For these historical commands add `--tile-encoder isolated-rms`. The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. Training options `--limit N --eval-every E` sample N held-out and N training equations every E epochs; the `heldout` and `trainsample` lines report them. Held-out accuracy stays at chance until the model computes quotients, and training accuracy tells memorization of the table apart from no learning. `./train-arithmetic.sh eval --train-split` scores training equations the same way. `./division-site.sh serve` serves a live monitor at http://127.0.0.1:8097/: the GPU's power against its limit, utilization, memory per run and two hours of power history, and for every run under `runs/division97-typed-search` its progress, sampled monitors and the answer loss of each logged training batch. It rereads `nvidia-smi` and the logs every 10 seconds (`REFRESH`). `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
+The full command evaluates 32 held-out equations at the end. `./train-arithmetic.sh eval` covers all 4,656 unless `EVAL_LIMIT` is set. It measures correct numeric answers, exact RGB matches and exact joint replies. Each target drawing is one sampled rendering, so exact RGB is a stricter measure than numeral identity. Training options `--limit N --eval-every E` sample N held-out and N training equations every E epochs; the `heldout` and `trainsample` lines report them. Held-out accuracy stays at chance until the model computes quotients, and training accuracy tells memorization of the table apart from no learning. `./train-arithmetic.sh eval --train-split` scores training equations the same way. `./division-site.sh serve` serves a live monitor at http://127.0.0.1:8097/: the GPU's power against its limit, utilization, memory per run and two hours of power history, and for every run under `runs/division97-typed-search` its progress, sampled monitors and the answer loss of each logged training batch. It rereads `nvidia-smi` and the logs every 10 seconds (`REFRESH`). `./train-arithmetic.sh predict SOURCE.png NEW_ANSWER.png` uses the checkpoint and the source image, prints the sampled text and byte count, and writes a PNG for a complete drawing. Set `SAMPLE_SEED=19` to change the sampling stream for prediction or evaluation. Its default is 17. The sampling seed is independent of the checkpoint and the dataset split.
 
 The native `check` replays the supervised stream against generation logits in both orders, including padded edge tiles and the numeric token 50. It checks that changing the CONTENT row changes the control logits while preserving every RGB and numeric logit on the supervised reply. It also exercises early image closure, gradients of all three tables, and the summed uniform loss on a batch of two. In the original shared-offset run at `80ee1501d` on the RTX 5070 Ti, `BATCH=2 PANEL_SIDE=12 ./train-arithmetic.sh smoke --micro 3 --eval-batch 2` trained for one update, resumed for a second, and evaluated two held-out equations. The drawings contained 13 and 85 of the required 1,296 bytes. Neither example produced the correct number.
 
@@ -389,14 +373,7 @@ Naming the operands removes one imbalance and leaves another. Look at what the t
 
 Count the work before timing it. A micro-batch of 128 equations holds 128 source pictures and 128 answer drawings, each 96 × 32 RGB pixels. In 4 × 4 tiles a drawing is 192 tiles of 48 bytes. The tile decoder therefore runs 24,576 sequences of 48 rows through three blocks. Every one of its 1.18 million rows ends in a 256-way byte softmax and a 5-way control softmax. The regional stack, by comparison, sees 128 sequences of 392 rows.
 
-A 48-row sequence at width 32 occupies about 6 KB. That fits in shared memory many times over. A block composed from LibTorch operations still writes every intermediate (QKV, scores, FFN activations) to global memory and reads it back in the next kernel. The phase bench times one micro-batch, forward and backward, as the mean of five calls:
-
-```bash
-./build/centi-recognize arithmetic-bench --data data/nist-sd19 --panel-side 32 --width 32 --heads 2 \
-  --depth 3 --ffn 64 --tile 4 --tile-encoder isolated-rms --batch 128 --micro 128 --precision tf32
-```
-
-It prints the tile encoders, the regional stack, the tile decoder with its losses, and the full reply loss. On the RTX 5070 Ti these took 15, 13, 41 and 69 ms at commit `1b37d9f99`. Each row of the table below is one commit, and the times are the full step.
+A 48-row sequence at width 32 occupies about 6 KB. That fits in shared memory many times over. A block composed from LibTorch operations still writes every intermediate (QKV, scores, FFN activations) to global memory and reads it back in the next kernel. The historical phase benchmark averaged five forward and backward calls on a micro-batch of 128 with TF32 projections. It timed the encoders, regional stack, tile decoder with losses, and full update. On the RTX 5070 Ti these took 15, 13, 41 and 69 ms at commit `1b37d9f99`. Each row of the table below is one commit, and the times are the full step.
 
 | Change | Full step (ms) |
 | --- | ---: |
@@ -439,20 +416,20 @@ The preparation step reads the three required Parquet columns in batches, decode
 
 ```sh
 data=data/prepared-16x8
-ckpt=runs/centi-wsd/checkpoint.pt
-build/centi-recognize train --tile-encoder isolated-rms --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
-build/centi-recognize eval --tile-encoder isolated-rms --data "$data" --checkpoint "$ckpt" --limit 1
-build/centi-recognize train --tile-encoder isolated-rms --data "$data" --checkpoint "$ckpt" --resume --steps 1
-build/centi-recognize generate --tile-encoder isolated-rms --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
-build/centi-recognize generate --tile-encoder isolated-rms --data "$data" --checkpoint "$ckpt" \
+ckpt=runs/prefix-maskedit/checkpoint.pt
+build/centi-recognize train --data "$data" --checkpoint "$ckpt" --steps 1 --budget 100
+build/centi-recognize eval --data "$data" --checkpoint "$ckpt" --limit 1
+build/centi-recognize train --data "$data" --checkpoint "$ckpt" --resume --steps 1
+build/centi-recognize generate --data "$data" --checkpoint "$ckpt" --output runs/held-out.png
+build/centi-recognize generate --data "$data" --checkpoint "$ckpt" \
   --source input.png --instruction 'make the car red' --output runs/my-edit.png
 ```
 
 New runs use FP32 AdamW with β₁ = 0.9, β₂ = 0.98 and ε = 1e-8. Decoupled weight decay is 0.1 for the tied table, projection matrices and head gains. The frequency offsets have zero decay and their joint gradient norm is clipped to 1. Set the peak learning rate with `--lr`. The best peak for MaskEdit remains open. The CLI defaults to the pilot value of 0.001. For a budget B, the one-based schedule warms up linearly for max(1, floor(B/100)) updates and cools down to zero with a cosine over the last floor(B/10). The intervening updates use the peak. With fewer than ten updates the cooldown length is zero.
 
-`--steps` counts additional AdamW updates. `--budget` sets the schedule horizon. Defaults are 100 budgeted updates, one update per invocation, seed 17 and one training example per update. The optimizer reads successive training rows cyclically. A batch larger than one accumulates per-example gradients before updating. Each completed update atomically saves the FP32 weights, both moments, step, alphabet, optimizer profile and peak rate. Resuming restores the saved profile, including the historical profile for an original pilot checkpoint. Repeat any nondefault training settings when loading a checkpoint. `--fp32` selects strict FP32 projections for a control run.
+`--steps` counts additional AdamW updates. `--budget` sets the schedule horizon. Defaults are 100 budgeted updates, one update per invocation, seed 17 and one training example per update. The optimizer reads successive training rows cyclically. A batch larger than one accumulates per-example gradients before updating. Each completed update atomically saves the FP32 weights, both moments, step, alphabet, optimizer profile and peak rate. Resuming restores the optimizer profile from the prefix checkpoint. Repeat any nondefault training settings when loading a checkpoint. `--fp32` selects strict FP32 projections for a control run.
 
-Evaluation without `--limit` visits the whole test split and reports mean channel cross-entropy in nats, eligible examples and examples with unseen characters. Generation defaults to the first encodable held-out pair. An explicit source PNG is resized to the training geometry, and every character in the instruction must belong to the saved alphabet. The greedy decoder recomputes local prefixes one byte at a time. The two-tile geometry exercises both local and regional feedback on a single GPU.
+Evaluation without `--limit` visits the whole test split and reports mean summed source and target loss in nats per eligible example, the eligible count and the count of examples with unseen characters. Generation defaults to the first encodable held-out pair. An explicit source PNG is resized to the training geometry, and every character in the instruction must belong to the saved alphabet. The greedy decoder recomputes local prefixes one byte at a time. The two-tile geometry exercises both local and regional feedback on a single GPU.
 
 ## What happened on the Blackwell GPU?
 

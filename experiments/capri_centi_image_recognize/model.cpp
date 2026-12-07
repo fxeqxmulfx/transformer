@@ -784,10 +784,8 @@ Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
 Tensor EditModel::encode(Tensor tiles, const Geometry &g) {
     auto tokens = torch::cat({tiles, torch::full({tiles.size(0), 1}, Summary, tiles.options())}, 1);
     auto pos = torch::cat({g.local, g.local.narrow(0, 0, 1)}).unsqueeze(0);
-    // On SD19 digits, accuracy did not differ measurably with and without this RMSNorm
-    // (--tile-encoder isolated-raw) over five seeds; see "Toward 99% on HSF 4" in the README.
     auto summary = stack_last(embedding(tokens), pos); // row g.slots, the SUMMARY marker
-    return row(Past) + (cfg.summaryNorm ? rms(summary) : summary);
+    return row(Past) + rms(summary);
 }
 // The local call sees only a tile's tokens at the fixed in-tile positions, so equal
 // tiles have equal summaries. Encode each distinct tile of the batch once; `inverse`

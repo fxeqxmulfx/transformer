@@ -22,19 +22,7 @@ if [[ -f $dir/args && ( $testing == true || $# == 0 ) ]]; then
         args=("${saved[@]:1}")
     else
         # Earlier queues wrote one space-separated line.
-        read -ra saved < "$dir/args"
-        args=()
-        for ((i=0; i<${#saved[@]}; i++)); do
-            case ${saved[i]} in
-                --passes)
-                    [[ ${saved[i+1]:-} == 1 ]] || { echo "This run used historical additive replay" >&2; exit 2; }
-                    i=$((i+1)) ;;
-                --summary-norm)
-                    i=$((i+1))
-                    args+=(--tile-encoder "isolated-${saved[i]}") ;;
-                *) args+=("${saved[i]}") ;;
-            esac
-        done
+        read -ra args < "$dir/args"
     fi
 fi
 if "$testing"; then

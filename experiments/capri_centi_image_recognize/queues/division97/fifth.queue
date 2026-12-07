@@ -1,6 +1,6 @@
+# Historical isolated encoder. Executable queue at revision 643a7c301.
 # Fifth search: one very long image-first run. w32-lr3e-3-wd0.01 was the run whose answer loss
 # still fell at its end (2.13 nats per held-out equation at epoch 300, from 4.67 at 20), while
 # its sampled answers stayed at chance. Grokking runs can generalize long after they fit, so
 # this repeats it for 10,000 epochs (370,000 updates at batch 128) with sparser monitors.
-# Run: grep -v '^#' queues/division97/fifth.queue | xargs -P 1 -I{} bash -c '{}'
-PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd0.01-e10000 BATCH=128 EPOCHS=10000 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 100 --eval-batch 256 > /dev/null
+# PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd0.01-e10000 BATCH=128 EPOCHS=10000 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 100 --eval-batch 256 > /dev/null

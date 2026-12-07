@@ -239,12 +239,9 @@ static Options parse(int argc, char **argv) {
             o.cfg.tileCols = number(s);
         else if (key == "--precision")
             o.cfg.precision = parse_precision(s);
-        else if (key == "--tile-encoder") {
-            require(s == "prefix" || s == "isolated-rms" || s == "isolated-raw",
-                    "--tile-encoder takes prefix, isolated-rms or isolated-raw");
-            o.cfg.prefixTiles = s == "prefix";
-            o.cfg.summaryNorm = s != "isolated-raw";
-        } else if (key == "--chunk")
+        else if (key == "--tile-encoder")
+            require(s == "prefix", "Only the prefix tile encoder is supported");
+        else if (key == "--chunk")
             o.cfg.chunk = number(s, 1u << 30);
         else if (key == "--eval-batch")
             o.evalBatch = number(s);
@@ -416,9 +413,6 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
 static Tensor identity(const Options &o, int width, int height, int task) {
     auto fields = model_shape(o.cfg, width, height, task);
     fields.insert(fields.end(), {o.epochs ? o.epochs : o.budget, o.batch, o.seed});
-    // Later architecture switches are appended only when they differ from the original model.
-    if (!o.cfg.summaryNorm)
-        fields.push_back(1000);
     return torch::tensor(fields, torch::kLong);
 }
 static void save(const fs::path &path, EditModel &model, const Adam &adam, Tensor identity,
@@ -453,6 +447,7 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
 static void check_stream_protocol(Tensor config) {
     const auto tag = config[0].item<int64_t>();
     const auto family = tag / 100;
+    require(family != 0 && family != 40, "Isolated SUMMARY checkpoint: use revision 643a7c301");
     const bool rgb = tag % 100 == 1 || tag % 100 == 8;
     require(!(rgb && (family == 33 || family == 35 || family == 37 || family == 39 || family == 73 || family == 77)),
             "Two-pass RGB checkpoint: use revision 875cb3c15 or train a single-pass RGB checkpoint");
@@ -771,8 +766,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count << " tile=" << o.cfg.tile
               << " middle_loops=" << model.cfg.middleLoops << " split=" << split << " available=" << examples.size()
               << " parameters=" << model.parameter_count()
-              << " precision=" << precision_name(o.cfg.precision) << " tile_encoder="
-              << (o.cfg.prefixTiles ? "prefix" : (o.cfg.summaryNorm ? "isolated-rms" : "isolated-raw"))
+              << " precision=" << precision_name(o.cfg.precision) << " tile_encoder=prefix"
               << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (training) {
         const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;

@@ -1,6 +1,7 @@
-size/cal-w32d4-lr1e-3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.001 --log-every 500 --tile-encoder isolated-rms
-size/cal-w32d4-lr3e-3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.003 --log-every 500 --tile-encoder isolated-rms
-size/cal-w32d4-lr1e-2-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.01 --log-every 500 --tile-encoder isolated-rms
-size/cal-w32d4-lr1e-3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.001 --log-every 500 --tile-encoder isolated-raw
-size/cal-w32d4-lr3e-3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.003 --log-every 500 --tile-encoder isolated-raw
-size/cal-w32d4-lr1e-2-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.01 --log-every 500 --tile-encoder isolated-raw
+# Historical isolated encoder. Executable queue at revision 643a7c301.
+# size/cal-w32d4-lr1e-3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.001 --log-every 500 --tile-encoder isolated-rms
+# size/cal-w32d4-lr3e-3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.003 --log-every 500 --tile-encoder isolated-rms
+# size/cal-w32d4-lr1e-2-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.01 --log-every 500 --tile-encoder isolated-rms
+# size/cal-w32d4-lr1e-3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.001 --log-every 500 --tile-encoder isolated-raw
+# size/cal-w32d4-lr3e-3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.003 --log-every 500 --tile-encoder isolated-raw
+# size/cal-w32d4-lr1e-2-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --epochs 3 --lr 0.01 --log-every 500 --tile-encoder isolated-raw

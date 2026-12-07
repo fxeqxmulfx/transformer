@@ -881,7 +881,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     require(plan || bench || !o.checkpoint.empty(), "Supply --checkpoint");
     auto vocabulary = quotient_vocabulary();
     auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 8);
-    fields.push_back(o.cfg.summaryNorm);
+    fields.push_back(1); // Reserved field in the existing prefix checkpoint layout.
     // Preserve the layouts of existing quotient-only checkpoints in both orders.
     if (o.cfg.textFirst)
         fields.push_back(1);
@@ -896,7 +896,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
               << " epochs=" << o.epochs << " updates=" << updates << " batch=" << o.batch
               << " loss_reduction=example_mean middle_loops=" << turns
               << " split_seed=" << o.splitSeed << " render_seed=" << o.renderSeed
-              << " tile_encoder=" << (o.cfg.prefixTiles ? "prefix" : "isolated")
+              << " tile_encoder=prefix"
               << " reply=" << (o.cfg.textFirst ? "text_first" : "image_first")
               << " text_payload=quotient" << std::endl;
     };

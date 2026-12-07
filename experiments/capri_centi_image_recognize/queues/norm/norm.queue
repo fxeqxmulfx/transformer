@@ -1,10 +1,11 @@
-norm/e15-s17-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 15 --eval-every 5 --seed 17 --tile-encoder isolated-rms
-norm/e15-s17-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 15 --eval-every 5 --seed 17 --tile-encoder isolated-raw
-norm/e3-s1-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 1 --tile-encoder isolated-rms
-norm/e3-s1-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 1 --tile-encoder isolated-raw
-norm/e3-s2-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 2 --tile-encoder isolated-rms
-norm/e3-s2-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 2 --tile-encoder isolated-raw
-norm/e3-s3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 3 --tile-encoder isolated-rms
-norm/e3-s3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 3 --tile-encoder isolated-raw
-norm/e3-s4-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 4 --tile-encoder isolated-rms
-norm/e3-s4-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 4 --tile-encoder isolated-raw
+# Historical isolated encoder. Executable queue at revision 643a7c301.
+# norm/e15-s17-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 15 --eval-every 5 --seed 17 --tile-encoder isolated-rms
+# norm/e15-s17-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 15 --eval-every 5 --seed 17 --tile-encoder isolated-raw
+# norm/e3-s1-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 1 --tile-encoder isolated-rms
+# norm/e3-s1-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 1 --tile-encoder isolated-raw
+# norm/e3-s2-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 2 --tile-encoder isolated-rms
+# norm/e3-s2-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 2 --tile-encoder isolated-raw
+# norm/e3-s3-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 3 --tile-encoder isolated-rms
+# norm/e3-s3-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 3 --tile-encoder isolated-raw
+# norm/e3-s4-rms --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 4 --tile-encoder isolated-rms
+# norm/e3-s4-raw --width 32 --heads 2 --depth 4 --ffn 64 --batch 256 --lr 0.003 --log-every 2000 --test-each-epoch --epochs 3 --eval-every 3 --seed 4 --tile-encoder isolated-raw

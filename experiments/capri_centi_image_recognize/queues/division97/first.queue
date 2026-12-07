@@ -1,7 +1,7 @@
+# Historical isolated encoder. Executable queue at revision 643a7c301.
 # First search: the default shape (width 32, two heads, depth 3, one pass), which runs on the
 # fused TF32 kernels, against learning rate and weight decay. Batch 128, 300 epochs (11,100
 # updates), held-out monitor of 512 every 20 epochs, full held-out evaluation at the end.
-# Run: grep -v '^#' queues/division97/first.queue | xargs -P 3 -I{} bash -c '{}'
-EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr1e-3-wd1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.001 --wd 1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
-EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
-EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd0.1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 0.1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
+# EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr1e-3-wd1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.001 --wd 1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
+# EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
+# EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd0.1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 0.1 --precision tf32 --micro 64 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null

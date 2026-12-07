@@ -25,9 +25,7 @@ struct Config {
     int overlap() const { return tileOverlap < 0 ? int(prefixTiles && tile > 1) : tileOverlap; }
     int64_t middleLoops = 1; // Number of complete traversals of the interior blocks.
     Precision precision = Precision::Mixed;
-    // Architecture: RMSNorm on the SUMMARY row of each encoded tile (Lean `encodeBlock`).
-    bool summaryNorm = true;
-    bool prefixTiles = true; // False selects the historical isolated SUMMARY encoder.
+    bool prefixTiles = true; // The native reference checks also exercise isolated SUMMARY tiles.
     // Division replies name the quotient before drawing it (ReplyOrder).
     bool textFirst = false;
     // Objective only, not part of a checkpoint's identity: the factor on the gradient of a division
