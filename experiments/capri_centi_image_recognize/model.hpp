@@ -49,6 +49,7 @@ Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
     Tensor indices, valid, targets, local, tileXY, source_points, target_points;
+    Tensor wireSlots; // Flattened tile slots in emitted byte order.
     Tensor gridYX; // [count, 2], zero-based window row and column in this image.
     std::vector<Tensor> knownSlots, newSlots; // Stream order within each group, channels fastest.
     Tensor prompt_points; // SRC, source tiles, /SRC, neutral query and first emitted token.

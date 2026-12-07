@@ -397,7 +397,11 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
     // Families 3300 and 3700 anchor the summary grid to each image opening.
     // Multi-turn rings with execution-count scaling have a distinct checkpoint family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0) + (c.prefixTiles ? 48000 : 0);
+    const bool severalRows = c.tileRows ? c.tileRows > 1 : height > c.tile;
+    const bool severalCols = c.tileCols ? c.tileCols > 1 : width > c.tile;
+    const bool adaptive = c.prefixTiles && c.overlap() && (severalRows || severalCols);
+    const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0)
+                            + (c.prefixTiles ? 48000 : 0) + (adaptive ? 8000 : 0);
     std::vector<int64_t> fields{task + streamVersion + ring_version(c.middleLoops),
             c.d,
             c.heads,
@@ -489,6 +493,9 @@ static void check_model_config(Tensor stored, Tensor expected, bool training) {
     } else {
         require(!legacyRing, "Multi-turn checkpoint with stored-depth residual scaling: resume at revision 76164d8b8");
     }
+    if (family == 517 || family == 557)
+        require(expected[0].item<int64_t>() - stored[0].item<int64_t>() != 8000,
+                "Fixed snake entry checkpoint: use revision 1fda9547d for overlapping windows");
     require(stored.equal(expected), "Checkpoint geometry, architecture or training configuration mismatch");
 }
 static void load_model(InputArchive &archive, EditModel &model, Tensor stored, const Options &o, bool training) {
@@ -868,7 +875,7 @@ int main(int argc, char **argv) try {
             for (bool operands : {false, true})
                 check_prefix_division(textFirst, operands);
 #endif
-        std::cout << "Passed paired rotary angles, checkerboard tiles, clockwise borders and serpentine pixels, overlap ownership, single-pass RGB and grayscale byte causality, fixed-border replay and global/local KV cache checks\n";
+        std::cout << "Passed paired rotary angles, checkerboard tiles, connected border layers and serpentine entries, overlap ownership, single-pass RGB and grayscale byte causality, fixed-border replay and global/local KV cache checks\n";
         return 0;
     }
     if (mode == "check") {

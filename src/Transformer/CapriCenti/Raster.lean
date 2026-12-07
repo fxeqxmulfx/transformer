@@ -1,7 +1,7 @@
 module
 
 public import Transformer.CapriCenti.Stream
-public import Transformer.CapriCenti.Checkerboard
+public import Transformer.CapriCenti.RasterPath
 
 /-!
 # Overlapping windows in the typed Capri-Centi stream
@@ -59,35 +59,6 @@ def span (length side border : ℕ) (requested : Option ℕ+) : ℕ :=
   if requested.isNone && border == 0 then side
   else if n == 1 then length else border + (length - border + n - 1) / n
 
-/-- Pixel offsets in alternating row directions, starting at the top left. -/
-def snake (rows cols : ℕ) : List (ℕ × ℕ) :=
-  (List.range rows).flatMap fun y =>
-    (List.range cols).map fun i => (y, if y % 2 == 0 then i else cols - 1 - i)
-
-/-- One clockwise ring of the actual window, including each corner once. -/
-def ring (layer rows cols : ℕ) : List (ℕ × ℕ) :=
-  let (height, width) := (rows - 2 * layer, cols - 2 * layer)
-  let (bottom, right) := (layer + height - 1, layer + width - 1)
-  if height == 0 || width == 0 then [] else
-    ((List.range width).map fun i => (layer, layer + i)) ++
-      ((List.range (height - 1)).map fun i => (layer + 1 + i, right)) ++
-      (if height > 1 then (List.range (width - 1)).map fun i => (bottom, right - 1 - i) else []) ++
-      (if width > 1 then (List.range (height - 2)).map fun i => (bottom - 1 - i, layer) else [])
-
-/-- Read shared arcs from the outside in. Keep the arc across the starting corner together. -/
-def borderPath (rows cols : ℕ) (shared : ℕ × ℕ → Bool) : List (ℕ × ℕ) :=
-  (List.range ((min rows cols + 1) / 2)).flatMap fun layer =>
-    let lap := ring layer rows cols
-    if min rows cols - 2 * layer > 1 && lap.head?.any shared && lap.getLast?.any shared then
-      let tail := lap.reverse.takeWhile shared
-      tail.reverse ++ (lap.take (lap.length - tail.length)).filter shared
-    else lap.filter shared
-
-example : borderPath 3 3 (fun p => p.1 == 0 || p.2 == 0) =
-    [(2, 0), (1, 0), (0, 0), (0, 1), (0, 2)] := by decide
-
-example : snake 2 3 = [(0, 0), (0, 1), (0, 2), (1, 2), (1, 1), (1, 0)] := by decide
-
 /-- Visit tiles in checkerboard order. Read the shared contour before the fresh serpentine stream. -/
 def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels) := Id.run do
   let border := cfg.overlap.getD (if min th tw > 1 then 1 else 0)
@@ -106,7 +77,7 @@ def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels)
         else []
       else []
     let known := borderPath rows cols shared
-    let fresh := (snake rows cols).filter fun p => !shared p
+    let fresh := freshPath rows cols shared known.getLast?
     for p in fresh do seen := seen.set! (address p) true
     tiles := tiles.push ⟨#v[(ty : ℤ), (tx : ℤ)], sites known, sites fresh⟩
   return tiles.toList
@@ -114,7 +85,7 @@ def plan (h w channels th tw : ℕ) (cfg : Settings) : List (Sites h w channels)
 /-- The last 2-by-2 window of a 3-by-3 grayscale raster sees three fixed neighbours.
 Its only new pixel is the bottom left one. -/
 example : (plan 3 3 1 2 2 {}).map (fun t => (t.known.length, t.fresh.length)) =
-    [(0, 4), (1, 3), (3, 1), (3, 1)] := by decide
+    [(0, 4), (1, 3), (3, 1), (3, 1)] := by decide +kernel
 
 /-- In physical image coordinates, trace both known arms before sampling the lower-left pixel. -/
 example :
@@ -122,7 +93,7 @@ example :
       let addresses := fun (sites : List (Site 3 3 1)) =>
         sites.map fun p => (p.2.1.val, p.2.2.1.val)
       (addresses t.known, addresses t.fresh)) =
-      some ([(1, 0), (1, 1), (2, 1)], [(2, 0)]) := by decide
+      some ([(1, 0), (1, 1), (2, 1)], [(2, 0)]) := by decide +kernel
 
 variable {h w c : ℕ} {s : Shape}
 

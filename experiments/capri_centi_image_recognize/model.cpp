@@ -53,16 +53,83 @@ static std::vector<std::pair<int, int>> grid_order(int rows, int cols, bool chec
 using Pixel = std::pair<int, int>;
 
 // One clockwise lap around the real rectangle, with each corner visited once.
-static std::vector<Pixel> window_ring(int layer, int height, int width) {
-    const int bottom = height - 1 - layer, right = width - 1 - layer;
+static std::vector<Pixel> window_ring(int top, int left, int bottom, int right) {
     std::vector<Pixel> ring;
-    for (int x = layer; x <= right; ++x) ring.emplace_back(layer, x);
-    for (int y = layer + 1; y <= bottom; ++y) ring.emplace_back(y, right);
-    if (bottom > layer)
-        for (int x = right - 1; x >= layer; --x) ring.emplace_back(bottom, x);
-    if (right > layer)
-        for (int y = bottom - 1; y > layer; --y) ring.emplace_back(y, layer);
+    for (int x = left; x <= right; ++x) ring.emplace_back(top, x);
+    for (int y = top + 1; y <= bottom; ++y) ring.emplace_back(y, right);
+    if (bottom > top)
+        for (int x = right - 1; x >= left; --x) ring.emplace_back(bottom, x);
+    if (right > left)
+        for (int y = bottom - 1; y > top; --y) ring.emplace_back(y, left);
     return ring;
+}
+
+static int pixel_distance(Pixel a, Pixel b) {
+    return std::abs(a.first - b.first) + std::abs(a.second - b.second);
+}
+
+// Connect consecutive ring fragments, then enter the closest of the four row snakes.
+// Ties keep the canonical clockwise or top-down, unreflected traversal.
+template <class Shared>
+static std::pair<std::vector<Pixel>, std::vector<Pixel>>
+window_path(int height, int width, Shared shared) {
+    std::vector<Pixel> border;
+    int top = 0, left = 0, bottom = height - 1, right = width - 1;
+    while (top <= bottom && left <= right) {
+        auto lap = window_ring(top, left, bottom, right);
+        bool closed = top < bottom && left < right;
+        bool north = true, east = true, south = true, west = true;
+        for (auto p : lap) {
+            if (shared(p)) continue;
+            if (p.first == top) north = false;
+            if (p.second == right) east = false;
+            if (p.first == bottom) south = false;
+            if (p.second == left) west = false;
+        }
+        // Peel complete sides together so a thick partial frame keeps its end caps
+        // for the next strip. If only fragments exist, take them on this perimeter.
+        bool fragments = !(north || east || south || west);
+        auto take = [&](Pixel p) {
+            return fragments ? shared(p) : (north && p.first == top) || (east && p.second == right) ||
+                                           (south && p.first == bottom) || (west && p.second == left);
+        };
+        auto gap = std::find_if_not(lap.rbegin(), lap.rend(), take);
+        bool whole = gap == lap.rend();
+        if (closed && !whole && take(lap.front()) && take(lap.back()))
+            std::rotate(lap.begin(), gap.base(), lap.end());
+        std::erase_if(lap, [&](Pixel p) { return !take(p); });
+        top += north || fragments;
+        right -= east || fragments;
+        bottom -= south || fragments;
+        left += west || fragments;
+        if (lap.empty()) continue;
+        if (!border.empty()) {
+            auto distance = [&](Pixel p) { return pixel_distance(border.back(), p); };
+            if (closed && whole) {
+                auto start = std::min_element(lap.begin(), lap.end(), [&](Pixel a, Pixel b) { return distance(a) < distance(b); });
+                std::rotate(lap.begin(), start, lap.end());
+            } else if (distance(lap.back()) < distance(lap.front())) {
+                std::reverse(lap.begin(), lap.end());
+            }
+        }
+        border.insert(border.end(), lap.begin(), lap.end());
+    }
+    std::vector<Pixel> fresh;
+    for (int variant = 0; variant < (border.empty() ? 1 : 4); ++variant) {
+        std::vector<Pixel> candidate;
+        for (int row = 0; row < height; ++row) {
+            int y = variant & 2 ? height - 1 - row : row;
+            for (int col = 0; col < width; ++col) {
+                int x = (y % 2) != (variant & 1) ? width - 1 - col : col;
+                if (!shared({y, x})) candidate.emplace_back(y, x);
+            }
+        }
+        if (candidate.empty()) break;
+        if (fresh.empty() || pixel_distance(border.back(), candidate.front()) < pixel_distance(border.back(), fresh.front()))
+            fresh = std::move(candidate);
+        if (border.empty() || pixel_distance(border.back(), fresh.front()) == 1) break;
+    }
+    return {std::move(border), std::move(fresh)};
 }
 
 Geometry::Geometry(int width, int height, int side, torch::Device dev, int channels, int overlap,
@@ -84,6 +151,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
             for (int c = 0; c < channels; ++c)
                 local_coords.insert(local_coords.end(), {0, y, x, c});
         }
+    std::vector<int64_t> wire;
     std::vector<bool> seen(size_t(h) * w);
     for (auto [by, bx] : grid_order(ny, nx, prefixTiles)) {
         sp.insert(sp.end(), {0, by, bx, 0});
@@ -92,22 +160,17 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
         const int y0 = ys.start(by), x0 = xs.start(bx);
         const int windowHeight = ys.stop(by) - y0, windowWidth = xs.stop(bx) - x0;
         auto sharedAt = [&](Pixel p) { return bool(seen[size_t(y0 + p.first) * w + x0 + p.second]); };
-        if (overlap)
-            for (int layer = 0; 2 * layer < std::min(windowHeight, windowWidth); ++layer) {
-                auto ring = window_ring(layer, windowHeight, windowWidth);
-                // Keep an arc crossing the top-left corner contiguous. A single row or
-                // column is an open path, so its endpoints must never wrap around.
-                if (std::min(windowHeight, windowWidth) - 2 * layer > 1 &&
-                    sharedAt(ring.front()) && sharedAt(ring.back())) {
-                    auto start = std::find_if_not(ring.rbegin(), ring.rend(), sharedAt).base();
-                    std::rotate(ring.begin(), start, ring.end());
+        if (prefixTiles && overlap) {
+            auto [border, interior] = window_path(windowHeight, windowWidth, sharedAt);
+            auto append = [&](const std::vector<Pixel> &path, std::vector<int64_t> &slotsOut) {
+                for (auto [y, x] : path) {
+                    int slot = (y * xs.span + rowColumn(y, x)) * channels;
+                    for (int c = 0; c < channels; ++c) slotsOut.push_back(slot + c);
                 }
-                for (auto p : ring)
-                    if (sharedAt(p)) {
-                        int slot = (p.first * xs.span + rowColumn(p.first, p.second)) * channels;
-                        for (int c = 0; c < channels; ++c) known.push_back(slot + c);
-                    }
-            }
+            };
+            append(border, known);
+            append(interior, fresh);
+        }
         for (size_t pixel = 0; pixel < pixels.size(); ++pixel) {
             auto [dy, dx] = pixels[pixel];
             const int y = y0 + dy, x = x0 + dx;
@@ -117,15 +180,18 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
             for (int c = 0; c < channels; ++c) {
                 idx.push_back(real ? address * channels + c : -1);
                 owned.push_back(real && !shared);
-                if (real && !shared)
-                    fresh.push_back(pixel * channels + c);
+                if (real && !(prefixTiles && overlap))
+                    (shared ? known : fresh).push_back(pixel * channels + c);
             }
             if (real)
                 seen[address] = true;
         }
+        const int64_t base = int64_t(newSlots.size()) * slots;
+        for (auto slot : fresh) wire.push_back(base + slot);
         knownSlots.push_back(longs(known, dev));
         newSlots.push_back(longs(fresh, dev));
     }
+    wireSlots = longs(wire, dev);
     targets = longs(owned, dev).reshape({count, slots}).to(torch::kBool);
     indices = longs(idx, dev).reshape({count, slots});
     valid = indices.ge(0);

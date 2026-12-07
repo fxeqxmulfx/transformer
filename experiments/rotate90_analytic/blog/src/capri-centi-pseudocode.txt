@@ -81,25 +81,41 @@ CHECKERBOARD(rows, cols):
         for y from 0 through rows-1:
             for x from (y + color) mod 2 through cols-1 in steps of 2:
                 yield (y, x)
-SNAKE(height, width):
-    for y from 0 through height-1:
-        for x in range(width) if y is even else reversed(range(width)):
-            yield (y, x)
+SNAKE(window, up, mirror):
+    for y in window.rows from bottom to top if up, otherwise from top to bottom:
+        for x in window.columns from left to right if (y is even) != mirror, otherwise right to left:
+            yield (y, x)                              # local zero-based row and column
 
-BORDER(window, seen):
-    for each concentric ring of the actual window, from outermost to innermost:
-        lap = clockwise pixel offsets starting at the ring's top-left corner, each corner once
-        # A one-row ring runs right. A one-column ring runs down.
-        known(p) = window.pixel_address(p) in seen
-        if ring has at least two rows and columns and known(lap[0]) and known(lap[-1]):
-            if any offset is missing: rotate lap to start just after its last missing offset
-        yield each p in lap for which known(p)
+BORDER(window, known):
+    rect = window's actual pixel rectangle
+    border = []
+    while rect is nonempty:
+        lap = clockwise perimeter of rect from its top-left corner, each corner once
+        # A single row or column is an open path. Its endpoints do not wrap.
+        sides = sides of rect for which every pixel passes known(p)
+        take = union(sides) if sides is nonempty else the pixels of lap passing known(p)
+        if lap is closed and lap[0] and lap[-1] are both in take and any offset is missing:
+            rotate lap to start just after its last missing offset
+        arc = [p for p in lap if p in take]
+        if border and arc:
+            if lap is closed and all of lap is in take:
+                rotate arc to start at its first pixel nearest to border[-1]
+            else if arc[-1] is closer to border[-1] than arc[0]:
+                reverse arc
+        border.extend(arc)
+        shrink rect one pixel at each side in sides, or at all sides if sides is empty
+    return border
 
 seen = empty set of image pixel addresses
 for ty, tx in CHECKERBOARD(raster.rows, raster.cols):
     window = raster[ty, tx]
-    border = BORDER(window, seen)
-    fresh = [p for p in SNAKE(window.height, window.width) if window.pixel_address(p) not in seen]
+    known(p) = window.pixel_address(p) in seen
+    border = BORDER(window, known)                    # membership tested in window coordinates
+    candidates = [[p for p in SNAKE(window, up, mirror) if not known(p)]
+                  for up in [false, true] for mirror in [false, true]]
+    fresh = candidates[0]
+    if border and fresh:
+        fresh = first candidate minimizing Manhattan distance from border[-1] to its first pixel
     window.known = [window.site(y, x, c) for y, x in border for c from 0 through CHANNELS-1]
     window.fresh = [window.site(y, x, c) for y, x in fresh for c from 0 through CHANNELS-1]
     seen.update(window.pixel_address(p) for p in fresh)

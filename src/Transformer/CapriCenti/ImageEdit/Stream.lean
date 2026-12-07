@@ -39,7 +39,7 @@ theorem streamTiles_byteCounts (g : Geometry) (im : Image g) (cfg : Raster.Setti
 
 /-- A three-pixel RGB row in two-pixel tiles has six then three fresh channel bytes. -/
 example : ((streamTiles ⟨1, 3, 2, 2⟩ (fun _ _ _ => 0)).map
-    (fun t => t.fresh.length)) = [6, 3] := by decide
+    (fun t => t.fresh.length)) = [6, 3] := by decide +kernel
 
 /-- Two adjacent RGB pixels have six channel addresses at two spatial positions. -/
 example : ((rasterPlan ⟨1, 2, 1, 2⟩).flatMap fun tile =>

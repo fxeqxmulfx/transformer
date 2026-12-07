@@ -487,7 +487,7 @@ static Tensor reply_image(const DecodedReply &r, const Geometry &g) {
     if (!r.imageClosed || int64_t(r.bytes.size()) != g.w * g.h * 3)
         return {};
     auto tiles = torch::full_like(g.indices, Pad);
-    tiles.masked_scatter_(g.targets, torch::tensor(r.bytes, g.indices.options()));
+    tiles.view({-1}).index_copy_(0, g.wireSlots, torch::tensor(r.bytes, g.indices.options()));
     return g.join(tiles);
 }
 struct HeldOutScore {
@@ -583,9 +583,9 @@ static void check_arithmetic_learning(bool textFirst, bool operands) {
         content.copy_(saved);
     }
     auto teacher = model.reply_logits(src, dst, answer, g);
-    auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index({g.targets.flatten()});
-    auto localValues = teacher.pixels[0].reshape({-1, 256}).index({g.targets.flatten()});
-    auto gold = batch_tiles(dst, g).masked_select(g.targets);
+    auto localTypes = teacher.cellTypes[0].reshape({-1, 5}).index_select(0, g.wireSlots);
+    auto localValues = teacher.pixels[0].reshape({-1, 256}).index_select(0, g.wireSlots);
+    auto gold = batch_tiles(dst, g).flatten().index_select(0, g.wireSlots);
     // Decisions in stream order: H regional, n raster, T regional. The text's CONTENT decisions are
     // the regional decisions order.numbers() of head then tail.
     int64_t position = -1, n = gold.numel();
@@ -730,19 +730,20 @@ static void check_prefix_division(bool textFirst, bool operands) {
     c.heads = 2;
     c.depth = 3;
     c.inner = 32;
-    c.tile = 2;
+    c.tile = 3;
     c.precision = Precision::Fp32;
     c.textFirst = textFirst;
     c.operands = operands;
-    Geometry g(3, 3, c, torch::kCUDA);
+    Geometry g(5, 5, c, torch::kCUDA);
+    require(!g.wireSlots.equal(g.targets.flatten().nonzero().flatten()), "Fixture must change the snake entry");
     EditModel model(c, 0, Vocabulary::TypedDivision);
     ArithmeticTask task{model, g};
     auto opt = g.indices.options();
-    auto src = torch::arange(27, opt).reshape({1, 3, 3, 3});
+    auto src = torch::arange(g.h * g.w * g.channels, opt).reshape({1, g.h, g.w, g.channels});
     auto dst = (244 - 27 * src).remainder(256), answers = torch::tensor({23, 11, 55}, opt).view({1, 3});
     auto gold = model.reply_logits(src, dst, answers, g);
-    auto bytes = batch_tiles(dst, g).masked_select(g.targets);
-    auto scores = gold.pixels[0].reshape({-1, 256}).index({g.targets.flatten()});
+    auto bytes = batch_tiles(dst, g).flatten().index_select(0, g.wireSlots);
+    auto scores = gold.pixels[0].reshape({-1, 256}).index_select(0, g.wireSlots);
     auto controls = torch::cat({gold.headTypes, gold.tailTypes}, 1).squeeze(0);
     auto kinds = torch::cat({task.headControls, task.tailControls}).cpu();
     int64_t control = 0, byte = 0, number = 0;

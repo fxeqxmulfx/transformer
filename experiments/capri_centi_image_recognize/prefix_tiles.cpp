@@ -425,20 +425,45 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
                     real.sum().item<int>() == (y1 - y0) * (x1 - x0) * channels, "Window shifted at a seam");
         auto prior = seen.index_select(0, addresses.masked_fill(~real, 0)).ne(0);
         auto known = (real & prior).nonzero().flatten(), fresh = (real & ~prior).nonzero().flatten();
-        TORCH_CHECK(std::get<0>(g.knownSlots[i].sort()).equal(known) && g.newSlots[i].equal(fresh) && g.targets[i].equal(real & ~prior),
+        TORCH_CHECK(std::get<0>(g.knownSlots[i].sort()).equal(known) && std::get<0>(g.newSlots[i].sort()).equal(fresh) && g.targets[i].equal(real & ~prior),
                     "Ownership differs from the union of earlier checkerboard windows");
-        auto fixed = addresses.index_select(0, g.knownSlots[i]), next = addresses.index_select(0, fresh);
+        auto fixed = addresses.index_select(0, g.knownSlots[i]), next = addresses.index_select(0, g.newSlots[i]);
         TORCH_CHECK(canvas.index_select(0, fixed).equal(tiles[i].index_select(0, g.knownSlots[i])), "Shared border value mismatch");
         // Build the expected fresh byte stream directly in physical image coordinates.
         std::vector<int64_t> expectedFresh;
-        for (int row = y0; row < y1; ++row)
-            for (int col = x0; col < x1; ++col) {
-                int xImage = (row - y0) % 2 == 0 ? col : x1 - 1 - (col - x0);
-                int address = (row * w + xImage) * channels;
-                if (!seen[address].item<int64_t>())
-                    for (int c = 0; c < channels; ++c) expectedFresh.push_back(address + c);
+        int shortest = INT_MAX;
+        for (int direction : {1, -1}) {
+            for (bool reflected : {false, true}) {
+                std::vector<int64_t> bytes;
+                for (int row = direction == 1 ? y0 : y1 - 1; y0 <= row && row < y1; row += direction) {
+                    bool rightward = ((row - y0) % 2 == 0) != reflected;
+                    for (int col = rightward ? x0 : x1 - 1; x0 <= col && col < x1; col += rightward ? 1 : -1) {
+                        int address = (row * w + col) * channels;
+                        if (!seen[address].item<int64_t>())
+                            for (int c = 0; c < channels; ++c) bytes.push_back(address + c);
+                    }
+                }
+                int distance = 0;
+                if (fixed.numel() && !bytes.empty()) {
+                    int a = fixed[-1].item<int>() / channels, b = bytes.front() / channels;
+                    distance = std::abs(a / w - b / w) + std::abs(a % w - b % w);
+                }
+                if (distance < shortest) {
+                    expectedFresh = std::move(bytes);
+                    shortest = distance;
+                }
             }
-        TORCH_CHECK(next.equal(torch::tensor(expectedFresh, opt)), "Fresh bytes must follow alternate row directions");
+        }
+        TORCH_CHECK(next.equal(torch::tensor(expectedFresh, opt)), "Fresh scan must enter at its nearest serpentine start");
+        if ((rows == 2 && cols == 2 && ty + tx == 1) ||
+            (rows == 4 && cols == 4 && ty == 1 && tx == 2 && h >= 17)) {
+            TORCH_CHECK(shortest == 1, "Expected one edge from the last shared byte to the new region");
+            for (int n = channels; n < fixed.numel(); n += channels) {
+                int a = fixed[n].item<int>() / channels, b = fixed[n - channels].item<int>() / channels;
+                TORCH_CHECK(std::abs(a / w - b / w) + std::abs(a % w - b % w) == 1,
+                            "Jump between connected border layers");
+            }
+        }
         if ((h == 16 && w == 16 && ty + tx == 1) ||
             ((h == 17 || h == 18) && w == h && ty == 1 && tx == 2)) {
             // Two adjoining edges on 16x16, then one and two complete rings on 17x17 and 18x18.
@@ -483,6 +508,9 @@ void check_prefix_tiles() {
     check_checkerboard_seams(6, 6, 4, 4, 2, 3);
     check_checkerboard_seams(16, 16, 2, 2, 1, 3);
     check_checkerboard_seams(17, 17, 4, 4, 1, 1);
+    check_checkerboard_seams(19, 19, 2, 2, 2, 3);
+    check_checkerboard_seams(20, 23, 2, 2, 3, 1);
+    check_checkerboard_seams(27, 27, 4, 4, 3, 3);
     check_checkerboard_seams(18, 18, 4, 4, 2, 3);
     check_checkerboard_seams(1, 11, 1, 5, 2, 1);
     check_checkerboard_seams(11, 1, 5, 1, 2, 1);

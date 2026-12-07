@@ -29,7 +29,7 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-07T00:15:38Z",
+  updatedAt: "2026-12-07T00:28:56Z",
   minutes: 18,
   sections: [
     {
@@ -60,7 +60,7 @@ export const capriCenti: Article = {
       title: "What does the next tile know about the seam?",
       paragraphs: [
         "Draw a diagonal across a 15 × 15 image with two windows in each direction. The checkerboard visits the upper left and lower right first. The upper right comes next, then the lower left. Look at that last 8 × 8 window. Its top row and right column already exist on the canvas. How many pixels can it still choose? The two edges share their corner, so 15 pixels are fixed and the other 49 form a 7 × 7 square.",
-        "For RGB the 15 fixed pixels supply 45 channel values. Start at the top left of this last tile. Trace its top edge to the right, then follow its right edge down. All 45 channel bytes enter before sampling starts. The first fresh row runs right to left, then the next runs left to right. During training those values come from the reference image. During generation they come from the canvas. The 49 new pixels require 147 byte predictions. Each is charged once, in the first window that owns it.",
+        "For RGB the 15 fixed pixels supply 45 channel values. Start at the top left of this last tile. Trace its top edge to the right, then follow its right edge down. All 45 channel bytes enter before sampling starts. At the bottom right of the tile, the next pixel lies one step to the left. The snake starts there, finishes the bottom row and works upward. For an overlap two pixels wide, the next strip can turn back along the shared edges before the snake starts. During training those values come from the reference image. During generation they come from the canvas. The 49 new pixels require 147 byte predictions. Each is charged once, in the first window that owns it.",
         "Keep the two-by-two grid and enlarge the picture to 16 × 16. The two window widths become 8 and 9. The final lower-left window now has 8 × 7 new pixels. Image size, tile count and overlap together determine what is fixed at a seam. The shared edge is identical by construction. Whether the stroke continues naturally into the new region is an empirical question.",
       ],
       sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
