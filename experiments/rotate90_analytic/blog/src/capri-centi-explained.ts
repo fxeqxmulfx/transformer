@@ -19,10 +19,7 @@ export const capriCentiExplained: Article = {
       paragraphs: [
         "Capri-Centi reads a 128 × 128 bitmap as 16 × 16 tiles of 8 × 8 pixels. Each tile becomes one summary row. Together with four marker and text rows, the 256 summaries form one sequence, and a shared stack of four blocks reads it. The answer is the digit whose row scores highest against the raw last row. The final width-64 checkpoint has 148,952 parameters. It reads 99.67% of the writer-held-out validation split and 98.49% of the HSF 4 test partition. HSF 4 also informed the choice of width and length, so that last number is a search-informed estimate. Positions use two-axis rotary angles. The image-editing path is shown below as it behaves now; its image quality has not been measured yet.",
       ],
-      sources: [
-        { label: "Follow one digit through the model", href: "#digit-recognition" },
-        { label: "Measurement log and earlier size comparisons", href: "../../notes/capri-centi/" },
-      ],
+      sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
       title: "Where does a pixel's place come from?",
@@ -30,7 +27,7 @@ export const capriCentiExplained: Article = {
         "Take a 128 × 128 bitmap of a handwritten 7. It has 16,384 pixels. Each one is ink or paper, and the model has to read them and answer with one character. Before reading on, try this: if the pixels arrive one after another in a line, what must the model know about each pixel besides its colour?",
         "Its place. A transformer does not know where a token sits unless we tell it. Attention by itself treats its input as a set. So every pixel needs a position, and the trick of this article is to encode positions as rotations. Then two pixels can know how far apart they are without knowing where they sit on the page.",
         "Keep one line of pixels in mind. Ink at column 40 and ink at column 43 are three steps apart. Move both of them ten columns to the right and that gap is still three. A rule that only sees the gap has this shift invariance for free, and that is the property the rest of the article builds on.",
-        "For the sake of simplicity we will first rotate a single pair of numbers, then add the second axis, then the bands. The model does all of these at once, and its exact scaling and normalization are in the measurement log of the earlier article.",
+        "For the sake of simplicity we will first rotate a single pair of numbers, then add the second axis, then the bands. The model does all of these at once, and its exact scaling and normalization are described in the earlier article.",
       ],
     },
     {
@@ -46,19 +43,17 @@ export const capriCentiExplained: Article = {
     {
       title: "Many bands, one scale each",
       paragraphs: [
-        "A real head has many pairs, not one. Each pair turns at its own frequency. Take the 16 channels of one head in the digit model. They form 8 pairs, which we call bands. The base frequencies follow the formula 10000 to the power minus 2m over d_h. With d_h = 16 they start at 1 and fall to about 0.003 for the last band.",
-        "Turn each frequency into a wavelength by 2π over the frequency. Band 0 completes a turn every 6.3 positions. The last band needs about 2,000 positions for one turn. Between those two ends the wavelengths span a range of roughly 300 to one. That spread is why one head can tell a neighbouring stroke from a stroke far away.",
-        "The model learns one more thing. Each band has a learned offset δ, and the band's frequency is its base frequency times e to the power δ. At initialization every δ is zero, so training starts from ordinary rotary positions. A frequency that doubles needs δ to grow by ln 2, and that is the step the model learns to take when a band should be faster.",
-        "The offsets are a single vector for the whole model, shared by all blocks and heads. That gives the model a few numbers to adjust, rather than one set of frequencies per head.",
+        "A real head has many bands, not one. Take the 16 channels of one head in the digit model. They form 8 bands, and each band is a pair of channels that turns as one unit. Capri-Centi groups the eight bands two by two. Each group of two shares one base frequency, 10000 to the power minus 4k over d_h, where k = 0, 1, 2, 3 counts the groups. The four bases are 1, 0.1, 0.01 and 0.001.",
+        "Turn each frequency into a wavelength by 2π over the frequency. The fastest band completes a turn every 6.3 positions. The slowest needs about 6,300. A thousand-fold spread of wavelengths is what lets one head tell a neighbouring stroke from one far away.",
+        "The model learns one more thing. Each band j has its own learned offset δ_j, and the band's frequency is its base times e to the power δ_j. With every δ_j at zero, the frequencies are exactly the fixed ones above. A frequency that doubles needs its δ to grow by ln 2.",
       ],
-      sources: [{ label: "Rotary angles and the shared offset vector in model.cpp", href: dataset }],
     },
     {
       title: "Two axes: a patch grid",
       paragraphs: [
         "An image is a grid of tiles, so a position has two coordinates, a row y and a column x. The simplest extension gives each band one axis. Even bands turn with y, and odd bands turn with x. Bands 2k and 2k + 1 share one base frequency, so each frequency appears once on each axis.",
         "Now look at the score. A head with this layout gives a score that is a sum of two parts: a function of the row gap and a function of the column gap. No term mixes the two. Before reading on, try this: can the score prefer a diagonal neighbour, a gap of one row and one column, more than the sum of its row preference and its column preference? The answer is no. Within a head the score is exactly that sum.",
-        "This is a simplification. Capri-Centi then scales each whole row of scores by one number that does not depend on the gap. The sum survives that scaling. The softmax that follows is not additive, so the model can still combine the two axes in its weights, just not inside one score.",
+        "Two details of Capri-Centi change the picture without breaking it. Before rotating, the model scales a row's query and key together by one number. After the dot product, it divides each row's scores by one number for that row. Both numbers are the same for every key in the row, so the split f + g survives them. The softmax that follows is not additive, so the model can still combine the two axes in its weights, just not inside one score.",
       ],
     },
     {
@@ -85,7 +80,7 @@ export const capriCentiExplained: Article = {
       title: "What one tile contains",
       paragraphs: [
         "Inside a tile the model reads 64 pixels, one after another. Each pixel is one choice from a table of 256 rows. Black selects row 0 and white selects row 255, because the bitmaps only hold those two values. Each pixel's row then carries a rotary position: its place inside the tile, offset by where the tile starts in the prefix.",
-        "After the 64 pixels comes one learned SUMMARY token. Within the tile, the block stack lets the SUMMARY row read all 64 pixels, and the SUMMARY row is the only one that leaves the tile. Its 64 numbers, normalized, become one row of the regional sequence.",
+        "After the 64 pixels comes one learned SUMMARY token. Within the tile, the block stack lets the SUMMARY row read all 64 pixels, and the SUMMARY row is the only one that leaves the tile. Its 64 numbers, plus a learned PAST embedding, become the tile's one row of the regional sequence.",
         "That is a bottleneck on purpose. The stack never sends a tile's 64 pixel rows to the page-level attention. Each tile contributes exactly one row, so the page-level sequence has 256 summary rows regardless of what the tile contains.",
       ],
     },
@@ -134,8 +129,8 @@ export const capriCentiExplained: Article = {
       },
       centiFigure: "learning-curve",
       closingParagraphs: [
-        "The final checkpoint has 148,952 parameters, of which 132,248 are read by the digit path, because the path uses only 18 of the 279 embedding rows. It finished at 99.67% on validation and 98.49% on HSF 4. That is 57,758 of 58,646 HSF 4 digits correct, leaving 888 errors. A score of 99% on this set would allow 586 errors, so 302 more digits must be read correctly.",
-        "A caveat, stated plainly. The width and the training length were chosen partly by watching HSF 4 scores, while the learning-rate comparisons used validation. HSF 4 gave no gradients, but its readings still informed the choice. So 98.49% is a fair estimate of this recipe, not a clean held-out number. Validation is the cleaner comparison.",
+        "The final checkpoint has 148,952 parameters, and the digit path reads 132,248 of them. It finished at 99.67% on validation and 98.49% on HSF 4. That is 57,758 of 58,646 HSF 4 digits correct, leaving 888 errors. A score of 99% on this set would allow 586 errors, so 302 more digits must be read correctly.",
+        "A caveat, stated plainly. HSF 4 gave no gradients, but it was read at every evaluation, so its numbers were in view while the width and the training length were chosen. So 98.49% is a fair estimate of this recipe, not a clean held-out number. Validation is the cleaner comparison.",
       ],
     },
     {
@@ -145,16 +140,23 @@ export const capriCentiExplained: Article = {
       ],
       centiFigure: "image-reply",
       closingParagraphs: [
-        "Read the input in order. IMAGE opens the two-tile source, then the closing marker follows the second tile. TEXT opens the instruction. A second IMAGE opens the drawing, which uses the same raster as the source. The left tile's final local row enters the stream before the right tile is drawn, so the drawing can depend on what the source looked like.",
-        "The output of this path is not yet measured for image quality. Whether a stroke continues naturally across a seam is an open question, not a result.",
+        "Read the input in order. IMAGE opens the two-tile source, then the closing marker follows the second tile. TEXT opens the instruction. A second IMAGE opens the drawing. Each finished tile's summary enters the stream before the next tile is drawn, so a drawing can depend on what the source looked like.",
+        "This article scores no drawn output. The measurements above are for digits, and the picture here shows the layout of the path, not its quality.",
       ],
       sources: [{ label: "Window geometry and fixed-border generation in Lean", href: raster }],
+    },
+    {
+      title: "Where the measurements live",
+      paragraphs: [
+        "The earlier article keeps the size tables, the learning curve by epoch and the RGB pilot. This one only explains how the current model reads.",
+      ],
+      relatedArticle: "capri-centi",
     },
     {
       title: "What the model still cannot tell us",
       paragraphs: [
         "Look back at the seven. The model never sees the whole page in one step. What it knows about the stroke at tile (7, 10) is one row of 64 numbers, after the tile's pixels have been compressed into a single summary. Then the page-level stack decides which of those summaries matter.",
-        "That raises a question worth taking with you. Is one row per tile enough for the stroke to survive the compression? The digit numbers suggest that one row is enough to read a digit. The editing numbers are not in yet, and they will show how much of the stroke survives when the model has to draw it back.",
+        "That raises a question worth taking with you. Is one row per tile enough for the stroke to survive the compression? The digit numbers suggest that one row is enough to read a digit. Whether it is enough to draw a stroke back is a separate question, and this article does not answer it.",
       ],
     },
   ],
