@@ -19,6 +19,7 @@ import SsmaxFigure from "../figures/ssmax-fade.marko" with { load: "render" }
 import NormSitesFigure from "../figures/norm-sites.marko" with { load: "render" }
 import InitDrawsFigure from "../figures/init-draws.marko" with { load: "render" }
 import AdamwFigure from "../figures/adamw-steps.marko" with { load: "render" }
+import PrecisionFigure from "../figures/precision-bits.marko" with { load: "render" }
 
 export interface Input { article: Article }
 static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z", " UTC")
@@ -50,6 +51,7 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.centiFigure === "norm-sites"><NormSitesFigure/></if>
       <if=section.centiFigure === "init-draws"><InitDrawsFigure/></if>
       <if=section.centiFigure === "adamw-steps"><AdamwFigure/></if>
+      <if=section.centiFigure === "precision-bits"><PrecisionFigure/></if>
       <if=section.pseudocode>
         <pre class="article-code" tabindex=0 aria-label=(section.title + " pseudocode")><code>${section.pseudocode}</code></pre>
       </if>

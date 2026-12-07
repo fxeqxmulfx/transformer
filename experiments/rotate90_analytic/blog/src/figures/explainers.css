@@ -327,3 +327,47 @@
 @media (prefers-reduced-motion: reduce) {
   .adamw-gradient, .adamw-step, .adamw-cursor { transition: none; }
 }
+
+/* Three number formats */
+.bits-rows { display: grid; gap: .55rem; }
+.bits-row { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr) 9.5rem; gap: .6rem; align-items: center; padding: .35rem .4rem; border-radius: .3rem; transition: background .3s ease; }
+.bits-row[aria-current] { background: white; box-shadow: inset 3px 0 0 var(--explainer-copper); }
+.bits-name { display: grid; font-weight: 650; }
+.bits-name small, .bits-value small { color: var(--muted); font-size: .72rem; font-weight: 400; }
+.bits-value { display: grid; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.bits-cells { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 1px; }
+.bit { display: grid; place-items: center; height: 1.35rem; border-radius: 2px; color: white; font: 600 .66rem/1 ui-monospace, monospace; }
+.bit.sign, .bits-key .sign::before { background: var(--explainer-copper); }
+.bit.exponent, .bits-key .exponent::before { background: var(--explainer-blue); }
+.bit.mantissa, .bits-key .mantissa::before { background: var(--explainer-ink); }
+.bit.unused, .bits-key .unused::before { background: #d9dfda; color: #7d877f; }
+.bits-key { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0; color: var(--muted); font-size: .76rem; }
+.bits-key span::before { display: inline-block; width: .8rem; height: .8rem; margin-right: .35rem; border-radius: 2px; vertical-align: -.1rem; content: ""; }
+.precision-bars { display: grid; gap: .5rem; }
+.precision-bar { display: grid; grid-template-columns: 8rem minmax(0, 1fr) 6.5rem; gap: .6rem; align-items: center; font-size: .85rem; }
+.precision-track { height: 1rem; border-radius: .2rem; background: white; border: 1px solid var(--line); }
+.precision-track span { display: block; height: 100%; background: var(--explainer-blue); transition: width .6s ease; }
+.precision-bar strong { font-variant-numeric: tabular-nums; }
+.precision-update { width: 100%; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.precision-update caption { margin-bottom: .4rem; color: var(--muted); font-size: .8rem; text-align: left; }
+.precision-update th, .precision-update td { padding: .35rem .5rem; border-bottom: 1px solid var(--line); text-align: left; }
+.precision-update tr[data-lost="yes"] td:last-child { color: var(--explainer-copper); font-weight: 650; }
+.precision-where { display: grid; gap: .45rem; margin: 0; }
+.precision-where div { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: .6rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .3rem; background: white; font-size: .85rem; }
+.precision-where dt { font-weight: 700; }
+.precision-where dd { margin: 0; }
+.precision-where [data-format="fp32"] dt { color: var(--explainer-ink); }
+.precision-where [data-format="bf16"] dt { color: var(--explainer-copper); }
+.precision-where [data-format="tf32"] dt { color: var(--explainer-blue); }
+
+@media (max-width: 38rem) {
+  .bits-row { grid-template-columns: minmax(0, 1fr); }
+  .bit { height: 1rem; font-size: 0; }
+  .precision-bar { grid-template-columns: 6rem minmax(0, 1fr) 5.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bits-row, .precision-track span { transition: none; }
+}
+.precision-panel { display: grid; align-content: center; min-height: 14rem; }
+@media (max-width: 38rem) { .precision-panel { min-height: 22rem; } }

@@ -8,6 +8,8 @@ import milliBlock from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-in
 import initLaw from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
 import modelSource from "../../../capri_centi_image_recognize/model.cpp?url&no-inline";
 import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?url&no-inline";
+import projection from "../../../capri_centi_image_recognize/projection.cpp?url&no-inline";
+import gemm from "../../../capri_centi_image_recognize/gemm.cu?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -17,8 +19,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:12:08Z",
-  minutes: 18,
+  updatedAt: "2026-12-07T18:18:41Z",
+  minutes: 20,
   sections: [
     {
       title: "TL;DR",
@@ -213,6 +215,28 @@ export const capriCentiExplained: Article = {
         { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization", href: "https://arxiv.org/abs/1711.05101" },
         { label: "Adam::step and AdamWProfile::rate in main.cpp", href: trainer },
         { label: "The Centi schedule and update in Lean", href: centiTraining },
+      ],
+    },
+    {
+      title: "How many digits does a number need?",
+      paragraphs: [
+        "Every number so far has been a 32-bit float, FP32. Capri-Centi's matrix products do not use all of it. By default the operands of every projection and readout product are rounded to BF16 on the forward pass and to TF32 on the backward pass. Why throw digits away, and why only there?",
+        "A float stores a sign, an exponent and a mantissa, and means ±1.mantissa × 2^exponent: scientific notation in base two. The exponent sets the range. The mantissa sets the precision, and each mantissa bit halves the gap between neighboring numbers.",
+        "FP32 spends 8 bits on the exponent and 23 on the mantissa. TF32, NVIDIA's TensorFloat-32, keeps the 8 and only the first 10 of the 23. BF16, Google Brain's bfloat16, keeps the 8 and 7, which makes it exactly the upper half of an FP32 word. The figure follows one number, 0.1, through all three, then one matrix product, then one update.",
+        "Before reading on: if a BF16 product is good to about one part in five hundred, why not keep the weights themselves in BF16?",
+      ],
+      centiFigure: "precision-bits",
+      closingParagraphs: [
+        "Because the updates are small. A change smaller than half the gap to the next number rounds away. Near 0.1 that gap is 0.00049 in BF16 and 0.000061 in TF32. At update 1,070 of prefix-w64-e1, deep in the cooldown, the rate is 0.000023, so even a full-rate step vanishes in both, while FP32's gap there is 0.0000000075. And the cooldown is where the size search gained 1.4 to 3.8 points of HSF 4 accuracy. Mixed-precision training keeps an FP32 master copy of the weights for this reason, and Capri-Centi keeps its weights, AdamW's moments, every sum, softmax and normalization in FP32.",
+        "Then why round at all? Tensor cores, the matrix units of NVIDIA GPUs since Ampere, take TF32 or BF16 operands and add their products in FP32. Strict FP32 operands go to the ordinary CUDA cores instead. In the earlier width-32 division pipeline on the RTX 5070 Ti, moving three phases of its fused kernels onto TF32 tensor cores cut 7, 5 and 2 ms from a step of 70 to 90 ms. The price is visible but small: two evaluation paths that agree to six digits in FP32 differ by about 2 × 10⁻⁴ relative with BF16 projections, only because their products have different shapes.",
+        "Why BF16 forward and TF32 backward, rather than one of them both ways? The repository does not say, and the README reports no accuracy comparison of the four modes. The formats suggest a reading. A BF16 operand is half the bytes of an FP32 one, and a TF32 operand keeps three more mantissa bits for the gradients that end up in AdamW's moments. Take that as a reading of the design, not a finding. What neither shortcut gives up is range: all three formats share FP32's 8 exponent bits, so none of them overflows where FP32 would not.",
+      ],
+      sources: [
+        { label: "Micikevicius et al., Mixed Precision Training", href: "https://arxiv.org/abs/1710.03740" },
+        { label: "Kalamkar et al., A Study of BFLOAT16 for Deep Learning Training", href: "https://arxiv.org/abs/1905.12322" },
+        { label: "The four precision modes in projection.cpp", href: projection },
+        { label: "The three GEMM modes in gemm.cu", href: gemm },
+        readme,
       ],
     },
     {

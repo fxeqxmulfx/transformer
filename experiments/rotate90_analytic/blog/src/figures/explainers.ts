@@ -6,6 +6,7 @@ import { ssmaxFrames } from "./ssmax-fade.ts";
 import { normSites } from "./norm-sites.ts";
 import { initFrames } from "./init-draws.ts";
 import { adamFrames } from "./adamw-steps.ts";
+import { precisionFrames } from "./precision-bits.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
@@ -15,6 +16,7 @@ export const explainerFrames = {
   norms: normSites.length,
   init: initFrames.length,
   adamw: adamFrames.length,
+  precision: precisionFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;
