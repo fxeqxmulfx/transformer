@@ -260,6 +260,7 @@ they differ, and what their archived runs found. Runs train into
 | [`shakespeare_zoo`](shakespeare_zoo) | 162 | GPTMini on Tiny Shakespeare under 27 optimizer recipes |
 | [`synthetic_amsgradw`](synthetic_amsgradw) | 61 | Which tasks of the synthetic suite does GPTMini learn, and which does it only memorize? |
 | [`synthetic_scaling`](synthetic_scaling) | 27 | Double descent in width on noisy parity, and copy across model sizes |
+| [`lerope_explorer`](lerope_explorer) | 0 (an interactive site, no training runs) | How do 1D and 2D LeRoPE encode, decode and predict, and how do the typed stream’s positions and visit orders change what each row sees? |
 
 [`quartet_sr_evaluation`](quartet_sr_evaluation) compares unbiased NVFP4
 backward quantizers with MS-EDEN. Its Rust evaluator compares two-scale
