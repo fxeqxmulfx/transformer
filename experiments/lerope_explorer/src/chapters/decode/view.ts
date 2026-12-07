@@ -69,14 +69,14 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
     p('The fix is a cache. Each token is turned into a key and a value once, when it arrives. The key is already rotated by its own position, so it is stored in its final form. A new token needs only its own query, key and value, then one row of attention over the cache.'),
     cachePanel,
     attentionPanel,
-    p('The surprise is in the last line. The keys were rotated when they were written, and they never change. Yet the score between the new query and an old key still depends only on how far apart they are. The offset ', tex('t - j'), ' appears in the dot product, not in the stored numbers.'),
+    p('The surprise is in the last line. The keys were rotated when they were written, and they never change. Yet the raw dot product between the new query and an old key still depends only on how far apart they are. The offset ', tex('t - j'), ' appears in the dot product, not in the stored numbers.'),
     quiz(
       p('When the sequence grows from 5 tokens to 6, which keys need to be rotated again?'),
       p('None. Key ', tex('j'), ' was rotated by ', tex('j\\hat\\theta'), ' when it was written, and nothing about it depends on later tokens. Only the new key and the new query are rotated. The score ', tex('\\tilde q_t\\cdot\\tilde k_j'), ' then depends on ', tex('t-j'), ' by the identity of chapter 1.'),
     ),
     h('h3', null, 'Why the check matters'),
     p('Every row computed from the cache is compared with the same row computed in full, from scratch. The difference is printed in the panel. If the cache were wrong, it would show here, and the test suite fails on the same comparison.'),
-    h('p', { className: 'note' }, 'Sources: attention.ts decodeStep; model.cpp cached_rows, which stores the normalized, rotated keys and the projected values.'),
+    h('p', { className: 'note' }, 'Sources: src/math/attention.ts decodeStep; README.md, the paragraph on the typed decoder and its global cursor, which stores the normalized, rotated keys and the projected values.'),
   );
   root.append(content);
 

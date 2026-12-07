@@ -113,7 +113,7 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
       p(tex('\\hat\\theta = 10 \\cdot 0.001 = 0.01'), ', so the wavelength falls from about 6,283 to 628 tokens. The change is exactly a factor of ten, because the parametrization is logarithmic.'),
     ),
     h('h3', null, 'What the scales cost'),
-    p('For ', tex('d_h = 64'), ' there are 32 bands, so LeRoPE adds 32 numbers per head. The paper shares one set of scales across all layers and heads, and reports that per-head or per-layer scales add nothing over it. The learned scales move the score curve of every head together.'),
+    p('For ', tex('d_h = 64'), ' there are 32 bands, so LeRoPE adds 32 numbers to the whole model. The paper shares one set across all layers and heads, and finds that this performs best. A separate set per layer and head adds parameters but no benefit. Because the set is shared, the learned scales move the score curve of every head together.'),
     h('p', { className: 'note' }, 'Source: Karypis et al., LeRoPE, arXiv:2607.10134, §3.1, Eq. (1) and (5). Code: src/math/rope.ts.'),
   );
   root.append(content);

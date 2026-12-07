@@ -233,7 +233,7 @@ export function mount(root: HTMLElement, kernel: Kernel): () => void {
     ),
     quiz(
       p('With identical content for every token, which entries of the score matrix can differ?'),
-      p('Only the offset ', tex('i - j'), ' matters, so the score matrix is constant along each diagonal. Only the softmax normalization changes from row to row. Turn on identical content and look at the diagonals.'),
+      p('In the plain head only the offset ', tex('i - j'), ' matters, so the score matrix is constant along each diagonal. Only the softmax normalization changes from row to row. Capri-Centi scoring breaks this: its gain ', tex('\\ln(i+e)'), ' and its RMS depend on the row index, so its diagonals are not constant. Turn on identical content and compare the two heads.'),
     ),
     h('h3', null, 'What the toy does and does not show'),
     p('The vectors here are random, seeded so that every reload is the same. The head is not trained. The point is the mechanics, and every number is computed by the same functions the tests check against the code.'),
