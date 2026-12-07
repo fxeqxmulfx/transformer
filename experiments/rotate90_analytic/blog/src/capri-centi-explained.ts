@@ -3,43 +3,47 @@ import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-in
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 
+const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
+
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
   title: "Capri-Centi: read a digit, then draw one",
-  lead: "The same weights must answer two questions about one handwritten 7. What digit is this? And, the other way round, draw me a 7. Both can be asked, but they need the picture and the name in opposite orders.",
+  lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
-  createdAt: "2026-12-07T23:10:00Z",
-  updatedAt: "2026-12-08T10:00:00Z",
-  minutes: 12,
+  createdAt: "2026-12-07T17:08:44Z",
+  updatedAt: "2026-12-07T17:36:27Z",
+  minutes: 6,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders. Reading needs the picture before the answer. Drawing needs the name before the picture. With --both-orders, each batch mixes the two orders, so one model is trained for both. The repository has no measured results for this training yet. This article explains the mechanism and says what will be measured.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. The repository has no measured results for this training yet. This article explains the mechanism and what will be measured.",
       ],
-      sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
+      sources: [readme],
     },
     {
       title: "One picture, two questions",
       paragraphs: [
-        "Here is a handwritten 7 on a 128 × 128 grid: 16,384 pixels, each one a grey level. Two questions can be asked about it. What digit is this? And the other way round: draw me a 7.",
-        "Before reading on, try to answer: which of the two questions can a model answer by looking at the picture, and which one needs the name before the picture?",
-        "The first question is recognition. The picture is the input and the name is the output. The second is drawing. The name is the input and the picture is the output. A single stream of tokens has to carry both, and the answer lands at a different place in each case.",
+        "Picture a handwritten 7 on a 128 × 128 grid: 16,384 pixels, each one a grey level. Two questions can be asked about it. What digit is this? And the other way round: draw me a 7.",
+        "The model reads a row of tokens from left to right and predicts each token from the ones before it. Before reading on, try to answer: where in that row must the name sit for each question?",
+        "For the first question, recognition, the name comes after the picture: the picture is the input and the name is the output. For the second, drawing, the name comes first: it is the input and the picture is the output. One row has to carry both, and the name sits at opposite ends.",
       ],
     },
     {
       title: "Recognition: the picture, then the name",
       paragraphs: [
-        "A stream is a row of tokens that the model reads from left to right. In recognition order the row is IMAGE, the picture, END_IMAGE, TEXT and then the digit. The digit is the last token. When the model names it, every part of the picture is already in the stream before it.",
+        "This row of tokens is called a stream. In recognition order it is IMAGE, the picture, END_IMAGE, TEXT and then the digit. The digit is the last token. When the model names it, the whole picture is already in the stream before it.",
         "The picture takes 361 windows by default. We skip their geometry here. What matters for this article is that the picture comes in as a block of tokens, and the name is read only after the block closes.",
         "The digit is scored by a ten-way cross-entropy: the score of the true digit against the other nine. A model that guesses uniformly pays ln 10, about 2.30 nats.",
       ],
+      sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
       title: "Drawing: the name, then the picture",
       paragraphs: [
-        "Now reverse the question. The stream starts with TEXT, the digit, END_TEXT, and then comes IMAGE, the picture and END_IMAGE. When the model draws, the name is already there, and the picture is what it has to produce. It cannot look at a picture to decide what to draw, because the picture is not in the stream yet.",
-        "The README puts the constraint in one sentence: a stream that reads the image before the digit can only recognize it. To draw a chosen digit, the digit has to come first.",
+        "Now reverse the question. The stream starts with TEXT, the digit, END_TEXT, and then comes IMAGE, the picture and END_IMAGE. When the model draws, the name is already there, and the picture is what it has to produce.",
+        "You might object that a recognition-order model can already draw, and it can. Started from an empty stream with IMAGE, it samples every pixel in the order it reads them, closes the picture and then names the digit it drew. But nobody chose that digit: the stream holds no name until the picture is finished.",
+        "That is the README's rule: to draw a chosen digit, the digit has to come first.",
         "Try the switch below. Start with recognition, step to the end, then switch to drawing and step again. Watch where the digit sits relative to the picture in each row.",
       ],
       centiFigure: "digit-order",
@@ -51,57 +55,61 @@ export const capriCentiExplained: Article = {
     {
       title: "Why not two models?",
       paragraphs: [
-        "The obvious fix is two models, one for each order. The design in the README keeps one set of weights instead, and alternates the orders example by example. The even examples keep the recognition order. They add the byte losses of the picture, the five-way closure loss and the ten-way digit loss. The odd examples open with TEXT, the digit and END_TEXT. They add the byte and END_IMAGE losses of the picture, but no digit loss.",
-        "Before reading on: why would an odd example have no digit loss? In its order the digit is an input, not an output. A loss on it would reward copying the input, and the number would fall without the model learning anything about pictures.",
-        "Every image counts once, at the same weight. That is a choice about the objective, and it is the first place where the two orders could pull against each other.",
+        "The obvious fix is two models, one for each order. The README asks a different question: can one set of weights do both? The hope is that what the weights learn about the shape of a 7 while reading serves them while drawing, and the other way round. It stays a hope until a run checks it.",
+        "With --both-orders, the orders alternate example by example. The even examples of a batch keep the recognition order and add three losses: the byte losses of the picture, the END_IMAGE loss and the ten-way digit loss. The END_IMAGE loss scores the choice, after the last window, of closing the picture rather than emitting one of the other four control tokens. The odd examples open with TEXT, the digit and END_TEXT. They add the same two picture losses, but no digit loss.",
+        "Before reading on: why would an odd example have no digit loss?",
+        "In that order the digit comes right after TEXT, before anything about the example is in the stream. The best any model could do there is to guess from how often each digit occurs. That loss stays the same whatever the model learns about pictures, so it would teach nothing about them. In this order the digit is a given, not a prediction.",
+        "Every image counts once, at the same weight, whichever order it comes in. That is a choice about the objective, and it is where the two jobs could pull against each other: only half of each batch asks for the digit.",
       ],
     },
     {
       title: "What naming first can save",
       paragraphs: [
-        "There is a cost in the other direction too. If the digit comes first, the picture is cheaper to predict, because the model already knows what it is drawing. The README calls this saving label_gain: the nats per image that naming the digit first saves on the bytes and the END_IMAGE token.",
-        "Under the true distribution, label_gain is the mutual information between picture and digit. It cannot exceed the entropy of the digit, about ln 10 nats. The bound says nothing about where a real run lands between zero and that ceiling.",
-        "This is a simplification. The bound assumes the true distribution of the digits, and the training set only approximates it.",
+        "Naming the digit first changes the picture's loss too. A model that knows it is drawing a 7 should pay fewer nats for the pixels than one that must allow for every digit. The README calls the difference label_gain: the nats per image that naming the digit first saves on the bytes and the END_IMAGE loss. Evaluation reads every image in both orders to measure it.",
+        "How large can that saving be? Before reading on, try to bound it. A hint: the cost of a picture together with its digit does not depend on which of the two is written first.",
+        "Under the true distribution, the pair costs the picture plus the digit given the picture, or the digit plus the picture given the digit, and the two sums are equal. Move the terms around, and the saving on the picture from knowing the digit equals the saving on the digit from seeing the picture. In symbols, label_gain = H(digit) − H(digit | picture). H is entropy, the average surprise in nats, and the vertical bar means given. This quantity has a name: the mutual information of picture and digit.",
+        "The first term is at most ln 10 ≈ 2.30, reached when the ten digits are equally frequent. The second is what a perfect reader would still pay on the digit, and it cannot be negative. That's all the bound is saying: naming the digit first saves at most what the digit costs to guess blind.",
+        "That identity belongs to the true distribution, not to a trained model. The model's two orders are separate predictors and nothing forces them to agree, so a measured label_gain can even fall below zero or rise above ln 10. If the two orders were one consistent model with the digits at their true frequencies, label_gain would equal the entropy of the digit minus the digit loss. The distance between those two numbers is a sign of how far the orders disagree.",
       ],
     },
     {
       title: "Two sweeps, two norms",
       paragraphs: [
         "Mechanically, with --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit loss, and the other from the picture losses. Each gradient is divided by its own L2 norm over all parameters before the two are added and passed to AdamW.",
-        "Why normalize? The picture costs far more nats than the digit. In the one-epoch prefix run, the last update cost 208.7 nats per example, of which 208.0 were byte loss on the picture and 0.68 the digit. Without scaling, the picture gradient would dominate the shared weights. With the division, the digit and the picture move those weights with equal strength.",
-        "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm.",
+        "Why normalize? Count the terms. A picture adds 16,384 byte losses and one END_IMAGE loss; the digit adds one. In prefix-w64-e1, a one-epoch run that read digits in recognition order only, the last update cost 208.7 nats per example: 208.0 on the picture's bytes and 0.68 on the digit. A loss three hundred times larger need not have a gradient three hundred times larger, but that is the worry: summed plainly, the picture could decide where the shared weights go. With the division, the gradient AdamW receives is the sum of two unit vectors, and the digit and the picture get an equal say in it.",
+        "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm, so the size of the imbalance is read off rather than guessed.",
       ],
     },
     {
       title: "What the code reports",
       paragraphs: [
-        "A two-order run writes the numbers that matter for each order. They are listed below in the order the README names them.",
+        "Three commands report on a two-order model: training, evaluation, and digit-sample with --given-digits. These are the fields that belong to the two orders.",
       ],
       table: {
         caption: "Logged values for the two orders",
-        headings: ["Log field", "What it measures"],
+        headings: ["Log field", "Written by", "What it measures"],
         rows: [
-          ["given_byte_loss", "Byte loss of the picture in the drawing examples, which open with the name."],
-          ["given_end_image_ce", "Closure loss of the picture in the drawing examples."],
-          ["label_gain", "Nats per image that naming the digit first saves on the bytes and END_IMAGE."],
-          ["recognized_as_asked", "Drawings from digit-sample --given-digits that the same model names as asked."],
+          ["given_byte_loss", "Training and evaluation", "Byte loss of the picture in the examples that open with the name."],
+          ["given_end_image_ce", "Training and evaluation", "END_IMAGE loss in the same examples."],
+          ["label_gain", "Evaluation", "Nats per image that naming the digit first saves on the bytes and END_IMAGE."],
+          ["recognized_as_asked", "digit-sample --given-digits", "Drawings of an asked digit that the same model, reading them picture first, names as asked."],
         ],
       },
-      sources: [{ label: "Two-order training section of the README", href: dataset }],
+      sources: [readme],
     },
     {
       title: "What has been measured",
       paragraphs: [
-        "Nothing for this training yet. The README describes the objective and the commands, but gives no numbers for the two-order model. Its digit-only results, 98.49% on HSF 4 after 30 epochs at width 64, are in the README's isolated-encoder section. That model was trained on digits alone, so it never saw a name-first example.",
+        "Nothing for the two-order training yet. The README describes the objective and the commands, but gives no numbers for it.",
+        "The closest baseline in the README is prefix-w64-e1: the same stream at width 64, trained for one epoch in recognition order only. It named 80.08% of the 68,861 validation digits and 70.49% of the 58,646 HSF 4 digits, at a digit loss of 0.614 and 0.931 nats, and its digit loss was still falling at the last update. The 98.49% on HSF 4 elsewhere in the README belongs to an earlier isolated encoder, a different model, so the two numbers do not compare.",
       ],
     },
     {
       title: "What is still open",
       paragraphs: [
-        "There are two questions the two-order run has to answer. Does training on drawing examples cost recognition accuracy? And does a model that has seen both orders draw a 7 that it then recognizes as a 7? The recognized_as_asked count answers the second. The first has no measurement in the repository yet.",
-        "The README's one-epoch samples were blots and broken strokes, not numerals. So a count of recognized drawings does not show what the drawings look like. Looking at them is the next check.",
+        "There are two questions the two-order run has to answer. Does training on drawing examples cost recognition accuracy? And does a model that has seen both orders draw a 7 that it then recognizes as a 7? The recognized_as_asked count answers the second. The first needs a two-order run beside a recognition-only run of the same budget, and the repository has no such pair yet.",
+        "Even the second answer comes with a catch. The drawings are graded by the weights that drew them, so a high count shows that the two orders agree with each other, not that a person would read the drawing as a 7. The one-epoch drawings of prefix-w64-e1 are a warning: they had the size and stroke width of handwriting, but they were blots and broken strokes, not numerals. Looking at the drawings is the check that the count cannot replace.",
       ],
-      sources: [{ label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
   ],
 };
