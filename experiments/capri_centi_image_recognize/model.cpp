@@ -791,6 +791,30 @@ Tensor EditModel::cached_rows(KVCache &cache, Tensor x, Tensor positions) {
     cache.last = x.select(1, added - 1);
     return x;
 }
+std::vector<int> EditModel::visit_order() const {
+    std::vector<int> order;
+    visit_layers(cfg, [&](int l) { order.push_back(l); });
+    return order;
+}
+Tensor EditModel::angles(Tensor pos) {
+    return rotary_angles(delta, pos.unsqueeze(0), cfg.d / cfg.heads).select(0, 0);
+}
+std::pair<Tensor, Tensor> EditModel::prefix_visit(int l, Tensor y, Tensor prefixQkv, Tensor theta) {
+    const auto b = y.size(0), m = y.size(1), d = cfg.d, n = prefixQkv.size(1), dh = d / cfg.heads;
+    const auto &p = layers[l];
+    auto qkv = project_qkv(y, p, cfg.heads, cfg.precision).reshape({b, m, 3 * d});
+    auto all = n ? torch::cat({prefixQkv, qkv}, 1) : qkv;
+    auto gain = p.narrow(0, 4 * d * d + 2 * d * cfg.inner, cfg.heads);
+    Tensor att;
+    if (cfg.fused && centi_attention_supported(n + m, dh)) {
+        att = FusedAttention::apply(all, theta, gain, cfg.heads, n, false);
+    } else {
+        const auto eps = attention_epsilon(false);
+        auto [q, k, v] = rotated_qkv(all.view({b, n + m, 3, cfg.heads, dh}), theta.unsqueeze(0), eps.qk);
+        att = attention_reference(q.narrow(1, n, m), k, v, gain, n, eps.scores).reshape({b, m, d});
+    }
+    return {block_tail(y, att, p, cfg.inner, stack_gain(), cfg.precision, cfg.fused), qkv};
+}
 Tensor EditModel::run_stack(Tensor x, Tensor pos, bool lastOnly) {
     const double gamma = stack_gain();
     auto step = [&](Tensor z, int l, bool last = false) {
@@ -871,17 +895,8 @@ double EditModel::backward_digits(Tensor images, Tensor labels, const Geometry &
 }
 // Mean cross-entropy of the batch, left on the device; gradients accumulate in .grad().
 Tensor EditModel::backward_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans) {
-    if (cfg.prefixTiles) {
-        SourceLoss source;
-        auto logits = prefix_digits(batch, g, &source);
-        auto classification = torch::nn::functional::cross_entropy(logits, batch.labels);
-        auto loss = classification + source.total().mean();
-        if (streamMeans)
-            *streamMeans = torch::stack({classification.detach(), source.bytes.detach().mean(torch::kFloat64),
-                                         source.closure.detach().mean(torch::kFloat64)});
-        loss.backward();
-        return loss.detach();
-    }
+    if (cfg.prefixTiles)
+        return backward_prefix_digits(batch, g, streamMeans);
     const auto &distinct = batch.distinct;
     lastDistinct = distinct.size(0);
     const int64_t chunk = cfg.chunk;

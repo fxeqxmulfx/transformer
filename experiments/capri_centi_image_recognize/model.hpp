@@ -138,6 +138,21 @@ struct EditModel : torch::nn::Module {
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     Tensor prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source = nullptr);
+    // The layer of every execution visit, in order.
+    std::vector<int> visit_order() const;
+    // Rotary angles [n, bands] of positions [n, 2].
+    Tensor angles(Tensor pos);
+    // One visit of layer l for rows y [b, m, d] that continue a prefix with projections
+    // prefixQkv [b, n, 3d]; theta [n + m, bands] covers the prefix and y. Row i of y reads every
+    // prefix row and rows 0 .. i of y with the causal index n + i, as rows n .. of one sequence
+    // would. Returns the block output [b, m, d] and the projection of y [b, m, 3d].
+    std::pair<Tensor, Tensor> prefix_visit(int l, Tensor y, Tensor prefixQkv, Tensor theta);
+    // prefix_digits and its backward with every global row computed once: a forward pass without
+    // autograd keeps each global row's input, final state and per-visit projection, then a reverse
+    // sweep recomputes one row or tile at a time under autograd and hands each reader's gradient
+    // of a global projection back to the row that wrote it. Accumulates parameter gradients and
+    // returns the loss of backward_digits.
+    Tensor backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans = nullptr);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,
                         Tensor *auxiliaryLoss = nullptr);

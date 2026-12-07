@@ -185,6 +185,138 @@ Tensor EditModel::prefix_digits(const DigitBatch &batch, const Geometry &g, Sour
     auto digits = torch::arange(TextBase, TextBase + 10, g.indices.options());
     return linear(hidden, embedding(digits).t(), cfg.precision);
 }
+// Global rows of the digit stream: IMAGE at row 0, the summary of tile i at row 1 + i, then
+// END_IMAGE and TEXT. A tile entering after N global rows reads exactly rows 0 .. N - 1.
+Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans) {
+    TORCH_CHECK(cfg.prefixTiles && torch::GradMode::is_enabled(), "The digit sweep trains the prefix stream");
+    auto tiles = batch.distinct.index_select(0, batch.inverse.reshape({-1})).reshape({-1, g.count, g.slots});
+    lastDistinct = batch.distinct.size(0);
+    const int64_t b = tiles.size(0), d = cfg.d, rows = g.count + 3, endImage = g.count + 1, text = g.count + 2;
+    const auto visits = visit_order();
+    const auto longOpt = g.indices.options();
+    auto positions = torch::cat({global_points(0, 1, longOpt), g.gridYX + 1, global_points(endImage, 2, longOpt)});
+    auto marker = [&](int64_t id) {
+        return embedding(torch::full({1}, id, longOpt)).reshape({1, 1, d}).expand({b, 1, d});
+    };
+    struct Tile {
+        Tensor ids, pos; // [b, L] stream bytes (border, then fresh) and [L, 2] local positions
+        int64_t known, fresh;
+    };
+    auto tile = [&](int i) {
+        const auto &known = g.knownSlots[i], &fresh = g.newSlots[i];
+        auto slots = torch::cat({known, fresh});
+        return Tile{tiles.select(1, i).index_select(1, slots), g.tileXY.index_select(0, slots) + (1 + i),
+                    known.numel(), fresh.numel()};
+    };
+    // One visit list per pass: the projections of global rows 0 .. n - 1 at every visit.
+    auto prefix = [](const std::vector<Tensor> &buffers, int64_t n, bool leaves) {
+        std::vector<Tensor> parts;
+        for (const auto &p : buffers)
+            parts.push_back(leaves ? p.narrow(1, 0, n).detach().requires_grad_(n > 0) : p.narrow(1, 0, n));
+        return parts;
+    };
+    auto runRow = [&](Tensor x, const std::vector<Tensor> &read, Tensor theta) {
+        std::vector<Tensor> own;
+        for (size_t v = 0; v < visits.size(); ++v) {
+            auto [next, qkv] = prefix_visit(visits[v], x, read[v], theta);
+            x = next;
+            own.push_back(qkv);
+        }
+        return std::pair{x, own};
+    };
+    auto runTile = [&](const Tile &t, const std::vector<Tensor> &read, Tensor theta) {
+        auto y = embedding(t.ids);
+        for (size_t v = 0; v < visits.size(); ++v)
+            y = prefix_visit(visits[v], y, read[v], theta).first;
+        return y;
+    };
+    auto tileTheta = [&](const Tile &t, int64_t n) {
+        return torch::cat({angles(positions.narrow(0, 0, n)), angles(t.pos)});
+    };
+    std::vector<Tensor> projections;
+    for (size_t v = 0; v < visits.size(); ++v)
+        projections.push_back(torch::zeros({b, rows, 3 * d}, table.options()));
+    auto inputs = torch::empty({b, rows, d}, table.options()), finals = torch::empty_like(inputs);
+    {
+        torch::NoGradGuard guard;
+        auto put = [&](int64_t r, Tensor x) {
+            inputs.narrow(1, r, 1).copy_(x);
+            auto [last, own] = runRow(x, prefix(projections, r, false), angles(positions.narrow(0, 0, r + 1)));
+            for (size_t v = 0; v < visits.size(); ++v)
+                projections[v].narrow(1, r, 1).copy_(own[v]);
+            finals.narrow(1, r, 1).copy_(last);
+        };
+        put(0, marker(Image));
+        for (int i = 0; i < g.count; ++i) {
+            const auto t = tile(i);
+            auto y = runTile(t, prefix(projections, 1 + i, false), tileTheta(t, 1 + i));
+            put(1 + i, rms(y.narrow(1, t.known + t.fresh - 1, 1)));
+        }
+        put(endImage, marker(EndImage));
+        put(text, marker(Text));
+    }
+    std::vector<Tensor> dProjections;
+    for (const auto &p : projections)
+        dProjections.push_back(torch::zeros_like(p));
+    auto dFinals = torch::zeros_like(finals);
+    const double perImage = 1.0 / b;
+    // The two readouts: the closing control after the last summary and the digit at TEXT.
+    auto closed = finals.select(1, g.count).detach().requires_grad_(true);
+    auto asked = finals.select(1, text).detach().requires_grad_(true);
+    auto controls = embedding(torch::arange(Text, EndAnswer + 1, longOpt));
+    auto closure = -linear(closed, controls.t(), cfg.precision).log_softmax(-1).select(1, EndImage - Text);
+    auto digits = linear(asked, embedding(torch::arange(TextBase, TextBase + 10, longOpt)).t(), cfg.precision);
+    auto classification = torch::nn::functional::cross_entropy(digits, batch.labels);
+    (classification + closure.sum() * perImage).backward();
+    dFinals.select(1, g.count).copy_(closed.grad());
+    dFinals.select(1, text).copy_(asked.grad());
+    // Recompute global row r from its input x under autograd. Its final state and its
+    // projection at each visit receive the gradients that every later reader has left.
+    auto backRow = [&](int64_t r, Tensor x) {
+        auto read = prefix(projections, r, true);
+        auto [last, own] = runRow(x, read, angles(positions.narrow(0, 0, r + 1)));
+        std::vector<Tensor> outputs{last}, grads{dFinals.narrow(1, r, 1)};
+        for (size_t v = 0; v < visits.size(); ++v) {
+            outputs.push_back(own[v]);
+            grads.push_back(dProjections[v].narrow(1, r, 1));
+        }
+        torch::autograd::backward(outputs, grads);
+        for (size_t v = 0; r > 0 && v < visits.size(); ++v)
+            dProjections[v].narrow(1, 0, r).add_(read[v].grad());
+    };
+    auto bytes = torch::zeros({b}, table.options());
+    backRow(text, marker(Text));
+    backRow(endImage, marker(EndImage));
+    for (int i = g.count - 1; i >= 0; --i) {
+        const int64_t n = 1 + i;
+        auto summary = inputs.narrow(1, n, 1).detach().requires_grad_(true);
+        backRow(n, summary);
+        const auto t = tile(i);
+        auto read = prefix(projections, n, true);
+        auto before = finals.narrow(1, n - 1, 1).detach().requires_grad_(true);
+        auto y = runTile(t, read, tileTheta(t, n));
+        // The state before each fresh byte predicts it: the last global row for a tile
+        // without a border, otherwise the previous stream row of the tile.
+        auto predictors = torch::cat({before, y}, 1).narrow(1, t.known, t.fresh);
+        auto ce = torch::nn::functional::cross_entropy(
+                      tile_logits(predictors).reshape({-1, 256}), t.ids.narrow(1, t.known, t.fresh).reshape({-1}),
+                      torch::nn::functional::CrossEntropyFuncOptions().reduction(torch::kNone))
+                      .view({b, t.fresh})
+                      .sum(1);
+        auto state = rms(y.narrow(1, t.known + t.fresh - 1, 1));
+        (ce.sum() * perImage + (state * summary.grad()).sum()).backward();
+        for (size_t v = 0; v < visits.size(); ++v)
+            dProjections[v].narrow(1, 0, n).add_(read[v].grad());
+        if (before.grad().defined())
+            dFinals.narrow(1, n - 1, 1).add_(before.grad());
+        bytes += ce.detach();
+    }
+    backRow(0, marker(Image));
+    if (streamMeans)
+        *streamMeans = torch::stack({classification.detach(), bytes.mean(torch::kFloat64),
+                                     closure.detach().mean(torch::kFloat64)});
+    return (classification + (bytes + closure).mean()).detach();
+}
 ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, const Geometry &g) {
     const int64_t b = tiles.size(0);
     SourceLoss sourceLoss;
@@ -548,7 +680,60 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
     }
 }
 
+// The reverse sweep against autograd through prefix_digits, which recomputes every global row
+// in each tile's call: the same loss and every parameter gradient, with and without the fused
+// attention, on windows with shared borders and two turns through the middle blocks.
+static void check_prefix_sweep() {
+    Config c;
+    c.d = 16;
+    c.heads = 2;
+    c.inner = 32;
+    c.depth = 4;
+    c.middleLoops = 2;
+    c.tile = 4;
+    c.precision = Precision::Fp32;
+    EditModel model(c, 10);
+    Geometry g(9, 10, c, torch::kCUDA, 1);
+    TORCH_CHECK(g.count == 9, "Expected a 3 x 3 window grid");
+    bool bordered = false, open = false;
+    for (int i = 0; i < g.count; ++i)
+        (g.knownSlots[i].numel() ? bordered : open) = true;
+    TORCH_CHECK(bordered && open, "The fixture needs tiles with and without a border");
+    torch::manual_seed(3);
+    auto images = torch::randint(2, {3, g.h, g.w}, g.indices.options().dtype(torch::kUInt8)) * 255;
+    images[0].fill_(255);
+    auto batch = model.digit_batch(images, torch::tensor({3, 7, 0}, g.indices.options()), g);
+    auto params = model.parameters();
+    for (bool fused : {false, true}) {
+        model.cfg.fused = fused;
+        SourceLoss source;
+        auto logits = model.prefix_digits(batch, g, &source);
+        auto loss = torch::nn::functional::cross_entropy(logits, batch.labels) + source.total().mean();
+        auto direct = torch::autograd::grad({loss}, params);
+        model.zero_grad();
+        Tensor means;
+        auto swept = model.backward_prefix_digits(batch, g, &means);
+        TORCH_CHECK(std::abs(swept.item<double>() - loss.item<double>()) < 1e-5 * (1 + std::abs(loss.item<double>())),
+                    "Digit sweep loss mismatch");
+        TORCH_CHECK(std::abs(means[1].item<double>() - source.bytes.mean().item<double>()) < 1e-4 &&
+                        std::abs(means[2].item<double>() - source.closure.mean().item<double>()) < 1e-5,
+                    "Digit sweep stream means mismatch");
+        for (size_t i = 0; i < params.size(); ++i) {
+            // The two passes sum the same terms in different orders; the loss adds the byte
+            // losses of every pixel, so roundoff follows each tensor's gradient scale.
+            auto diff = params[i].grad() - direct[i];
+            const double refNorm = direct[i].norm().item<double>();
+            const double absTol = 2e-5 + 32 * std::numeric_limits<float>::epsilon() * direct[i].abs().max().item<double>();
+            TORCH_CHECK(diff.norm().item<double>() <= 1e-5 * refNorm + 2e-5 &&
+                            torch::allclose(params[i].grad(), direct[i], 3e-4, absTol),
+                        "Digit sweep gradient mismatch for parameter ", i, ", L2 error ", diff.norm().item<double>(),
+                        " of ", refNorm);
+        }
+    }
+}
+
 void check_prefix_tiles() {
+    check_prefix_sweep();
     for (int channels : {1, 3})
         check_checkerboard_seams(5, 7, 3, 3, 2, channels);
     check_checkerboard_seams(6, 6, 4, 4, 2, 3);
