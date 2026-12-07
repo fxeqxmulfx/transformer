@@ -17,6 +17,7 @@
 // shared QK scale. It writes dqkv in the layout of qkv, a theta partial per block and a
 // gain partial per block; the caller sums the partials.
 #include "norm_eps.hpp"
+#include <cuda_pipeline.h>
 #include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
@@ -1144,6 +1145,66 @@ __device__ __forceinline__ void for_keys(const float *kc, const float *vc, const
             f(j, k, k);
     }
 }
+// for_keys for a whole block, with the prefix rows staged through shared memory: the block
+// copies chunks of StageRows cache rows asynchronously, one chunk ahead, and each thread reads its
+// rows from there in the same order. Every thread of the block calls it with the same n and limit,
+// first < step and step dividing StageRows. stage holds stage_floats<D>() floats, 16-byte aligned;
+// it is free again when the call returns.
+constexpr int StageRows = 64;
+template <int D> constexpr int stage_floats() {
+    return 2 * 2 * StageRows * D; // two buffers of keys and values
+}
+template <int D, bool Values>
+__device__ __forceinline__ void stage_chunk(float *buffer, const float *kc, const float *vc, int from, int to) {
+    const int pieces = (to - from) * (D / 4);
+    for (int p = threadIdx.x; p < pieces; p += blockDim.x) {
+        __pipeline_memcpy_async(buffer + 4 * p, kc + size_t(from) * D + 4 * p, 16);
+        if constexpr (Values)
+            __pipeline_memcpy_async(buffer + StageRows * D + 4 * p, vc + size_t(from) * D + 4 * p, 16);
+    }
+    __pipeline_commit();
+}
+template <int D, bool Values, class F>
+__device__ __forceinline__ void for_staged_keys(float *stage, const float *kc, const float *vc, const float *ks,
+                                                const float *vs, int n, int first, int step, int limit, F &&f) {
+    constexpr int Buffer = 2 * StageRows * D;
+    const int stop = n < limit ? n : limit;
+    if (stop > 0)
+        stage_chunk<D, Values>(stage, kc, vc, 0, stop < StageRows ? stop : StageRows);
+    for (int c = 0, from = 0; from < stop; ++c, from += StageRows) {
+        const int next = from + StageRows, to = next < stop ? next : stop;
+        if (next < stop) {
+            stage_chunk<D, Values>(stage + ((c + 1) & 1) * Buffer, kc, vc, next,
+                                   next + StageRows < stop ? next + StageRows : stop);
+            __pipeline_wait_prior(1);
+        } else
+            __pipeline_wait_prior(0);
+        __syncthreads();
+        const float *bk = stage + (c & 1) * Buffer, *bv = bk + StageRows * D;
+        for (int j = from + first; j < to; j += step) {
+            float k[D], v[D];
+            load4<D>(k, bk + (j - from) * D);
+            if constexpr (Values) {
+                load4<D>(v, bv + (j - from) * D);
+                f(j, k, v);
+            } else
+                f(j, k, k);
+        }
+        __syncthreads();
+    }
+    int j = first;
+    if (stop > first)
+        j += (stop - first + step - 1) / step * step; // the first of this thread's rows at or after stop
+    for (; j < limit; j += step) {
+        float k[D], v[D];
+        load4<D>(k, ks + size_t(j - n) * D);
+        if constexpr (Values) {
+            load4<D>(v, vs + size_t(j - n) * D);
+            f(j, k, v);
+        } else
+            f(j, k, k);
+    }
+}
 template <int D>
 __global__ void __launch_bounds__(32 * PrefixWarps)
     prefix_forward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
@@ -1354,7 +1415,7 @@ __global__ void __launch_bounds__(32 * ForwardShares)
     const float *kc = keys + sh.cache(s, h) * D, *vc = values + sh.cache(s, h) * D;
     const int visible = valid ? sh.n + i + 1 : 0, limit = sh.n + last;
     float sq = 0, hi = -INFINITY, lo = INFINITY;
-    for_keys<D, ScoreAhead, false>(kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
+    for_staged_keys<D, false>(part, kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
                                    [&](int j, const float(&k)[D], const float(&)[D]) {
                                        if (j < visible) {
                                            const float raw = dot_regs<D>(q, k);
@@ -1390,7 +1451,7 @@ __global__ void __launch_bounds__(32 * ForwardShares)
     __syncthreads();
     const float a = A[lane], mx = MX[lane];
     float l = 0, acc[D] = {};
-    for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
+    for_staged_keys<D, true>(part, kc, vc, ks, vs, sh.n, warp, ForwardShares, limit,
                                  [&](int j, const float(&k)[D], const float(&v)[D]) {
                                      if (j < visible) {
                                          const float e = __expf(dot_regs<D>(q, k) * a - mx);
@@ -1422,13 +1483,18 @@ __global__ void __launch_bounds__(32 * ForwardShares)
     }
 }
 // New keys and values of the last row block (at most m rows) and one share of sums per lane.
+// The buffer of row partial sums is also the staging buffer of for_staged_keys.
 size_t prefix_lane_forward_bytes(int m, int dh) {
-    return sizeof(float) * (2 * m * dh + ForwardShares * 32 * (dh + 1));
+    return sizeof(float) * (2 * m * dh + std::max(ForwardShares * 32 * (dh + 1), 4 * StageRows * dh));
 }
 // The backward pass with the row pass of prefix_lane_forward_kernel: 32 new rows per group of
 // BackwardShares warps, two groups at a time. The column pass is that of prefix_backward_kernel,
 // whose threads read the new rows as broadcasts already.
 constexpr int BackwardShares = 4, BackwardWarps = 8;
+// Offset in floats of the partial sums after the new rows and their statistics, 16-byte aligned.
+__host__ __device__ constexpr int lane_backward_part(int m, int dh) {
+    return (5 * m * dh + 5 * m + 3) / 4 * 4;
+}
 template <int D>
 __global__ void __launch_bounds__(32 * BackwardWarps)
     prefix_lane_backward_kernel(const float *keys, const float *values, const float *qkv, const float *theta,
@@ -1440,7 +1506,8 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
     const int m = sh.m;
     float *qs = reinterpret_cast<float *>(smem4), *ks = qs + m * D, *vs = ks + m * D, *gos = vs + m * D,
           *dqs = gos + m * D;
-    float *A = dqs + m * D, *M = A + m, *IL = M + m, *PD = IL + m, *BB = PD + m, *part = BB + m;
+    float *A = dqs + m * D, *M = A + m, *IL = M + m, *PD = IL + m, *BB = PD + m;
+    float *part = qs + lane_backward_part(m, D); // also the staging buffer of for_staged_keys
     __shared__ float partial[BackwardWarps];
     const int s = blockIdx.x / sh.heads, h = blockIdx.x % sh.heads, lane = threadIdx.x & 31,
               warp = threadIdx.x >> 5, group = warp / BackwardShares, share = warp % BackwardShares;
@@ -1478,7 +1545,7 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
             r = stats[(size_t(blockIdx.x) * m + i) * 4 + 3];
         }
         float edp = 0, edpraw = 0, eraw = 0;
-        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
+        for_staged_keys<D, true>(part, kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
                                      [&](int j, const float(&k)[D], const float(&v)[D]) {
                                          if (j < visible) {
                                              const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
@@ -1509,7 +1576,7 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
         __syncthreads();
         const float pd = valid ? PD[i] : 0, bb = valid ? BB[i] : 0;
         float dq[D] = {};
-        for_keys<D, PairAhead, true>(kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
+        for_staged_keys<D, true>(part, kc, vc, ks, vs, sh.n, share, BackwardShares, limit,
                                      [&](int j, const float(&k)[D], const float(&v)[D]) {
                                          if (j < visible) {
                                              const float raw = dot_regs<D>(q, k), dp = dot_regs<D>(go, v);
@@ -1583,7 +1650,7 @@ __global__ void __launch_bounds__(32 * BackwardWarps)
     }
 }
 size_t prefix_lane_backward_bytes(int m, int dh) {
-    return sizeof(float) * (5 * m * dh + 5 * m + BackwardWarps * 32 * (dh + 3));
+    return sizeof(float) * (lane_backward_part(m, dh) + std::max(BackwardWarps * 32 * (dh + 3), 4 * StageRows * dh));
 }
 size_t prefix_forward_bytes(int m, int dh) {
     return sizeof(float) * 3 * m * dh;
