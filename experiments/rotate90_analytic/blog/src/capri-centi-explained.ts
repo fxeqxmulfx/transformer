@@ -7,6 +7,7 @@ import trainer from "../../../capri_centi_image_recognize/main.cpp?url&no-inline
 import milliBlock from "../../../../src/Transformer/CapriMilli/V1.lean?url&no-inline";
 import initLaw from "../../../../src/Transformer/CapriInitialization/V1.lean?url&no-inline";
 import modelSource from "../../../capri_centi_image_recognize/model.cpp?url&no-inline";
+import centiTraining from "../../../../src/Transformer/CapriCenti/Training.lean?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -16,8 +17,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T18:07:47Z",
-  minutes: 16,
+  updatedAt: "2026-12-07T18:12:08Z",
+  minutes: 18,
   sections: [
     {
       title: "TL;DR",
@@ -190,6 +191,28 @@ export const capriCentiExplained: Article = {
         "Mechanically, with --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit loss, and the other from the picture losses. Each gradient is divided by its own L2 norm over all parameters before the two are added and passed to AdamW.",
         "Why normalize? Count the terms. A picture adds 16,384 byte losses and one END_IMAGE loss; the digit adds one. In prefix-w64-e1, a one-epoch run that read digits in recognition order only, the last update cost 208.7 nats per example: 208.0 on the picture's bytes and 0.68 on the digit. A loss three hundred times larger need not have a gradient three hundred times larger, but that is the worry: summed plainly, the picture could decide where the shared weights go. With the division, the gradient AdamW receives is the sum of two unit vectors, and the digit and the picture get an equal say in it.",
         "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm, so the size of the imbalance is read off rather than guessed.",
+      ],
+    },
+    {
+      title: "What AdamW does with a gradient",
+      paragraphs: [
+        "Plain gradient descent moves each weight by the learning rate times its gradient. A weight whose gradients run a thousand times larger then moves a thousand times further, and no single learning rate suits both. AdamW gives every weight its own sense of scale.",
+        "It keeps two running averages per weight. The first, m, averages the gradients: each update keeps 0.9 of the old m and adds 0.1 of the new gradient. That 0.9 is β₁, and it remembers roughly the last 1/(1 − 0.9) = 10 updates. The second, v, averages the squared gradients with β₂ = 0.98, a memory of about 50 updates.",
+        "Both start at zero, so early on both are too small. Dividing m by 1 − β₁^k and v by 1 − β₂^k, where k counts updates, corrects that. The corrected values are written m̂ and v̂. The step is then the learning rate times m̂ / (√v̂ + ε): the recent mean of the gradient over its recent typical size. ε = 10⁻⁸ only keeps the division safe.",
+        "Before reading on: if every gradient were a thousand times larger, how much larger would each step be?",
+      ],
+      centiFigure: "adamw-steps",
+      closingParagraphs: [
+        "Not larger at all. m̂ and √v̂ both grow a thousand times, and their ratio stays as long as √v̂ is far above ε. So the division in the previous section does not set the size of the steps. What it sets is the mix: how the digit and the picture share each update, and, since the two norms change from batch to batch, how much each batch counts against the others.",
+        "The figure shows the second thing AdamW does. While the sign holds, the step stays close to the learning rate. Once the gradient turns to noise, positive and negative values cancel in m̂ but not in v̂, and the step shrinks to a small fraction of it.",
+        "The W stands for weight decay, applied apart from the gradient. Before each step, the trainer multiplies every weight by 1 − rate × λ, with λ = 0.1, for the table, the projection matrices and the SSMax gains. A weight that no gradient touched would end prefix-w64-e1 at 74% of its starting size, as the second small plot shows. The eight LeRoPE offsets are exempt, and their gradient is first scaled to norm at most 1.",
+        "The rate itself follows the schedule in the first small plot. It climbs over the first 10 updates, 1% of 1,076, holds at the peak of 0.003 until update 969, and falls along half a cosine to zero over the last 107. The very last update runs at rate zero, so it changes only the moments. The cooldown is not a formality: in the size search, HSF 4 accuracy rose by 1.4 to 3.8 points between the last evaluation before it and the end.",
+      ],
+      sources: [
+        { label: "Kingma and Ba, Adam", href: "https://arxiv.org/abs/1412.6980" },
+        { label: "Loshchilov and Hutter, Decoupled Weight Decay Regularization", href: "https://arxiv.org/abs/1711.05101" },
+        { label: "Adam::step and AdamWProfile::rate in main.cpp", href: trainer },
+        { label: "The Centi schedule and update in Lean", href: centiTraining },
       ],
     },
     {

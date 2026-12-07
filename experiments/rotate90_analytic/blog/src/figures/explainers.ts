@@ -5,6 +5,7 @@ import { leropeFrames } from "./lerope-dials.ts";
 import { ssmaxFrames } from "./ssmax-fade.ts";
 import { normSites } from "./norm-sites.ts";
 import { initFrames } from "./init-draws.ts";
+import { adamFrames } from "./adamw-steps.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
@@ -13,6 +14,7 @@ export const explainerFrames = {
   ssmax: ssmaxFrames.length,
   norms: normSites.length,
   init: initFrames.length,
+  adamw: adamFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;

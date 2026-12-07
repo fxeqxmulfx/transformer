@@ -291,3 +291,39 @@
 @media (prefers-reduced-motion: reduce) {
   .init-groups li { transition: none; }
 }
+
+/* One weight under AdamW */
+.adamw-plot, .adamw-schedule svg { display: block; width: 100%; height: auto; }
+.adamw-plot text, .adamw-schedule text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.adamw-zero { stroke: #b8c2bb; stroke-width: 1; }
+.adamw-phase { stroke: #8a968f; stroke-dasharray: 3 4; }
+.adamw-gradient { fill: var(--explainer-blue); transition: opacity .4s ease; }
+.adamw-step { fill: var(--explainer-ink); transition: opacity .4s ease; }
+.adamw-gradient[data-seen="no"], .adamw-step[data-seen="no"] { opacity: .08; }
+.adamw-gradient[data-seen="yes"] { opacity: .45; }
+.adamw-mean, .adamw-root, .adamw-rate, .adamw-size { fill: none; stroke-width: 2.5; }
+.adamw-mean { stroke: var(--explainer-ink); }
+.adamw-root { stroke: var(--explainer-copper); stroke-dasharray: 6 4; }
+.adamw-rate, .adamw-size { stroke: var(--explainer-ink); stroke-width: 2; }
+.adamw-cursor { stroke: var(--explainer-copper); stroke-width: 1; transition: all .5s ease; }
+.adamw-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4rem; margin: 0; font-size: .8rem; }
+.adamw-legend span::before { display: inline-block; width: 1.4rem; margin-right: .4rem; vertical-align: middle; content: ""; }
+.adamw-legend .gradient::before { height: .7rem; background: var(--explainer-blue); opacity: .45; }
+.adamw-legend .mean::before { border-top: 3px solid var(--explainer-ink); }
+.adamw-legend .root::before { border-top: 3px dashed var(--explainer-copper); }
+.adamw-readout { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; margin: 0; font-size: .78rem; }
+.adamw-readout div { padding: .35rem .45rem; border: 1px solid var(--line); border-radius: .3rem; background: white; }
+.adamw-readout dt { color: var(--muted); }
+.adamw-readout dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.adamw-readout .mean dd { color: var(--explainer-ink); }
+.adamw-readout .root dd { color: var(--explainer-copper); }
+.adamw-schedule { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; padding-top: .4rem; border-top: 1px solid var(--line); }
+
+@media (max-width: 38rem) {
+  .adamw-readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adamw-schedule { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adamw-gradient, .adamw-step, .adamw-cursor { transition: none; }
+}
