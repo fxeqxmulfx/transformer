@@ -36,6 +36,11 @@ struct Config {
     // the image's (fresh bytes and END_IMAGE) are each scaled to unit L2 norm over all parameters
     // and added with equal weight before the AdamW step.
     bool modalityNorm = false;
+    // Objective of SD19 training, stored beside a checkpoint's identity: the even examples of a
+    // batch read the image and then name the digit (recognition); the odd ones read the digit
+    // and then draw the image (generation). The digit's loss comes from the first order alone,
+    // the image's from both.
+    bool bothOrders = false;
     // Execution only, not part of a checkpoint's identity.
     bool kvCache = true;         // Inference only, scoped to a single typed stream.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
@@ -79,7 +84,7 @@ struct DrawnImages {
     Tensor canvas;  // Byte ids [b, h * w * channels].
     Tensor bytes;   // Per-image sum of the drawn bytes' negative log probabilities [b].
     Tensor closure; // Negative log probability of END_IMAGE after the last summary [b].
-    Tensor digits;  // Digit logits at TEXT [b, 10].
+    Tensor digits;  // Digit logits at TEXT [b, 10]; undefined for a drawing of a given digit.
 };
 enum class ReplyType : int64_t { ImageBegin, Content, ImageEnd, TextBegin, TextEnd };
 // The controls at a division reply's regional positions, before the raster (head) and after it
@@ -146,7 +151,9 @@ struct EditModel : torch::nn::Module {
     RegionContext prompt(Tensor src, Tensor text, const Geometry &g, Tensor *sourceLoss = nullptr, KVCache *cache = nullptr);
     // Persistent normalized input rows [B,N,d] and rotary positions [N,2]. Every tile forks this prefix.
     RegionContext seed_stream(int64_t opener, int64_t batch, KVCache *cache = nullptr);
-    RegionContext source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss = nullptr, KVCache *cache = nullptr);
+    // A defined `given` [b] of digits opens the stream with TEXT, the digit and END_TEXT before IMAGE.
+    RegionContext source_context(Tensor tiles, const Geometry &g, SourceLoss *sourceLoss = nullptr, KVCache *cache = nullptr,
+                                 Tensor given = {});
     Tensor boundary_logits(const RegionContext &ctx, const KVCache *cache = nullptr);
     Tensor append_tokens(RegionContext &ctx, Tensor ids, bool predict = false, KVCache *cache = nullptr);
     Tensor close_image_loss(const RegionContext &ctx, const KVCache *cache = nullptr);
@@ -156,12 +163,17 @@ struct EditModel : torch::nn::Module {
                        const std::function<Tensor(const Tensor &)> &emit, Tensor *byteLoss = nullptr, KVCache *cache = nullptr);
     Tensor sample_prefix_reply(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select);
     // Draw b images from an empty stream: the supplied IMAGE opener, then every tile byte by byte
-    // as teacher forcing reads them, then END_IMAGE and TEXT, as a digit example continues.
-    DrawnImages draw_images(int64_t b, const Geometry &g, TokenSelector select);
+    // as teacher forcing reads them, then END_IMAGE and TEXT, as a digit example continues. With
+    // given digits [b] the stream opens with TEXT, the digit, END_TEXT and IMAGE instead, and
+    // stops at the END_IMAGE decision.
+    DrawnImages draw_images(int64_t b, const Geometry &g, TokenSelector select, Tensor given = {});
     // Digit logits of the prefix stream, and with source its byte and closure losses. Without
     // autograd and with the KV cache on, the forward pass of backward_prefix_digits computes each
     // global row once; otherwise every tile's call recomputes the global rows it reads.
     Tensor prefix_digits(const DigitBatch &batch, const Geometry &g, SourceLoss *source = nullptr);
+    // The byte and closure losses of the images when the stream first names each label: TEXT, the
+    // digit, END_TEXT, then IMAGE and the tiles.
+    SourceLoss prefix_given_digits(const DigitBatch &batch, const Geometry &g);
     // The layer of every execution visit, in order.
     std::vector<int> visit_order() const;
     // Rotary angles [n, bands] of positions [n, 2].
@@ -179,7 +191,9 @@ struct EditModel : torch::nn::Module {
     // as the gradients of its outputs. Accumulates parameter gradients and returns the loss of
     // backward_digits. With cfg.modalityNorm it sweeps back twice, once from the digit and once
     // from the image, and leaves the sum of the two unit-norm gradients; streamMeans then adds
-    // the two norms after the digit, byte and closure means.
+    // the two norms after the digit, byte and closure means. With cfg.bothOrders the odd examples
+    // read their label first and add only image losses: the byte and closure means are then those
+    // of the even examples, and streamMeans ends with the odd ones' byte and closure means.
     Tensor backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans = nullptr);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,

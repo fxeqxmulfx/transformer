@@ -96,6 +96,8 @@ struct Options {
     Config cfg;
     int budget = 100, steps = 1, batch = 1, seed = 17, limit = 0;
     int epochs = 0, evalBatch = 256, logEvery = 100, evalEvery = 1;
+    int64_t updates = 0;           // digit training: total updates, ending inside the last of --epochs
+    bool givenDigits = false;      // digit-sample: draw image k of the digit k mod 10
     bool resume = false, explicitSteps = false, testEachEpoch = false, trainSplit = false;
     bool explicitMiddleLoops = false;
     fs::path data, checkpoint, output, source;
@@ -148,6 +150,14 @@ static Options parse(int argc, char **argv) {
         }
         if (key == "--modality-norm") {
             o.cfg.modalityNorm = true;
+            continue;
+        }
+        if (key == "--both-orders") {
+            o.cfg.bothOrders = true;
+            continue;
+        }
+        if (key == "--given-digits") {
+            o.givenDigits = true;
             continue;
         }
         require(key != "--operands", "Division replies contain only the quotient and drawing. For --operands use revision b92fb6b7c.");
@@ -213,6 +223,8 @@ static Options parse(int argc, char **argv) {
             o.explicitSteps = true;
         } else if (key == "--epochs")
             o.epochs = number(s);
+        else if (key == "--updates")
+            o.updates = number(s);
         else if (key == "--budget") {
             o.budget = number(s);
             explicitBudget = true;
@@ -266,6 +278,11 @@ static Options parse(int argc, char **argv) {
     require(!o.cfg.textFirst || arithmetic, "--text-first applies to the division operations");
     require(!o.cfg.modalityNorm || std::string_view(argv[1]).starts_with("digit-"),
             "--modality-norm applies to the digit operations");
+    require(!o.cfg.bothOrders || std::string_view(argv[1]).starts_with("digit-"),
+            "--both-orders applies to the digit operations");
+    require(!o.givenDigits || std::string_view(argv[1]) == "digit-sample", "--given-digits applies to digit-sample");
+    require(!o.updates || (o.epochs && std::string_view(argv[1]).starts_with("digit-")),
+            "--updates applies to digit training with --epochs");
     require(o.cfg.imageWeight == 1 || arithmetic, "--image-weight applies to the division operations");
     // An image-first quotient follows the drawing, which weight 0 neither trains nor samples.
     require(o.cfg.imageWeight > 0 || o.cfg.textFirst, "--image-weight 0 needs --text-first");
@@ -312,6 +329,7 @@ struct Adam {
     AdamWProfile profile = centiProfile;
     std::vector<Tensor> m, v;
     int64_t k = 0, epochSize = 0;
+    int64_t updates = 0; // a schedule shorter than its epochs, or 0
     Tensor healthy; // on the device: every gradient and moment finite since verify()
     explicit Adam(EditModel &model) {
         for (auto &p : model.parameters()) {
@@ -435,6 +453,10 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
         ar.write("epoch_size", torch::tensor(adam.epochSize, torch::kLong));
     if (model.cfg.modalityNorm)
         ar.write("modality_norm", torch::tensor(int64_t(1), torch::kLong));
+    if (model.cfg.bothOrders)
+        ar.write("both_orders", torch::tensor(int64_t(1), torch::kLong));
+    if (adam.updates)
+        ar.write("updates", torch::tensor(adam.updates, torch::kLong));
     for (size_t i = 0; i < adam.m.size(); ++i) {
         ar.write("m" + std::to_string(i), adam.m[i]);
         ar.write("v" + std::to_string(i), adam.v[i]);
@@ -551,6 +573,14 @@ static void load(const Options &o, bool training, EditModel &model, Adam &adam, 
     Tensor modalityNorm;
     require(!training || ar.try_read("modality_norm", modalityNorm) == o.cfg.modalityNorm,
             "--modality-norm differs from the checkpoint");
+    // Evaluation and drawing follow the stored objective: a two-order model also reads labels first.
+    Tensor bothOrders;
+    model.cfg.bothOrders = ar.try_read("both_orders", bothOrders);
+    require(!training || model.cfg.bothOrders == o.cfg.bothOrders, "--both-orders differs from the checkpoint");
+    Tensor updates;
+    if (ar.try_read("updates", updates))
+        adam.updates = updates.item<int64_t>();
+    require(!training || adam.updates == o.updates, "--updates differs from the checkpoint");
     load_model(ar, model, cfg, o, training);
     adam.k = k.item<int64_t>();
     Tensor epochSize;
@@ -676,17 +706,24 @@ using Clock = std::chrono::steady_clock;
 static double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
-// Means in nats per example, with one additional resolution-independent byte metric.
-static void print_digit_metrics(const Tensor &means, const Geometry &g) {
+// Means in nats per example, with one additional resolution-independent byte metric: the digit
+// CE, then the byte and closure losses, the two gradient norms when `norms`, and the byte and
+// closure losses of label-first streams when `given`.
+static void print_digit_metrics(const Tensor &means, const Geometry &g, bool norms, bool given) {
     auto values = means.cpu();
     std::cout << " class_ce=" << values[0].item<double>();
-    if (values.numel() >= 3) {
-        const double bytes = values[1].item<double>();
-        std::cout << " source_byte_loss=" << bytes << " byte_ce=" << bytes / (g.h * g.w)
-                  << " end_image_ce=" << values[2].item<double>();
-    }
-    if (values.numel() == 5)
+    if (values.numel() < 3)
+        return;
+    const double bytes = values[1].item<double>();
+    std::cout << " source_byte_loss=" << bytes << " byte_ce=" << bytes / (g.h * g.w)
+              << " end_image_ce=" << values[2].item<double>();
+    if (norms)
         std::cout << " digit_grad_norm=" << values[3].item<double>() << " image_grad_norm=" << values[4].item<double>();
+    if (given) {
+        const double givenBytes = values[norms ? 5 : 3].item<double>();
+        std::cout << " given_byte_loss=" << givenBytes << " given_byte_ce=" << givenBytes / (g.h * g.w)
+                  << " given_end_image_ce=" << values[norms ? 6 : 4].item<double>();
+    }
 }
 static void evaluate_digits(EditModel &model, const Geometry &g, const std::vector<DigitExample> &examples,
                             const DigitPixels &pixels, int batch, int limit, std::string_view split) {
@@ -696,7 +733,9 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
     int count = examples.size();
     if (limit)
         count = std::min(count, limit);
-    auto totals = torch::zeros({model.cfg.prefixTiles ? 3 : 1}, torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
+    const bool given = model.cfg.prefixTiles && model.cfg.bothOrders;
+    auto totals = torch::zeros({model.cfg.prefixTiles ? given ? 5 : 3 : 1},
+                               torch::TensorOptions(torch::kFloat64).device(torch::kCUDA));
     auto correct = torch::zeros({}, torch::TensorOptions(torch::kLong).device(torch::kCUDA));
     auto load = [&](int first) {
         return host_batch(examples, pixels, layout, first, std::min(batch, count - first), model.cfg.distinct);
@@ -713,6 +752,11 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
             logits = model.prefix_digits(data, g, &source);
             totals[1] += source.bytes.sum(torch::kFloat64);
             totals[2] += source.closure.sum(torch::kFloat64);
+            if (given) {
+                auto drawn = model.prefix_given_digits(data, g);
+                totals[3] += drawn.bytes.sum(torch::kFloat64);
+                totals[4] += drawn.closure.sum(torch::kFloat64);
+            }
         } else {
             logits = model.digit_logits(data, g);
         }
@@ -722,45 +766,63 @@ static void evaluate_digits(EditModel &model, const Geometry &g, const std::vect
                          .sum(torch::kFloat64);
         correct += logits.argmax(1).eq(data.labels).sum();
     }
-    const double loss = totals.sum().item<double>();
+    // The recognition objective; label-first losses are reported beside it.
+    const double loss = totals.narrow(0, 0, std::min<int64_t>(3, totals.numel())).sum().item<double>();
     const int64_t right = correct.item<int64_t>();
-    require(count > 0 && std::isfinite(loss), "Invalid digit evaluation");
+    require(count > 0 && std::isfinite(loss) && totals.isfinite().all().item<bool>(), "Invalid digit evaluation");
     std::cout << "split=" << split << " examples=" << count << " correct=" << right
               << " accuracy=" << double(right) / count << " mean_loss=" << loss / count;
-    print_digit_metrics(totals / count, g);
+    print_digit_metrics(totals / count, g, false, given);
+    if (given) // Nats per image that naming the digit first saves on its bytes and END_IMAGE.
+        std::cout << " label_gain=" << ((totals[1] + totals[2] - totals[3] - totals[4]) / count).item<double>();
     std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
 // Draw --limit images (16 by default), --eval-batch at a time, from the empty stream at
 // temperature 1, and write them to --output in rows of eight. The training pass's forward half
 // then reads each drawn image as an input: its byte loss must match the sampler's, which checks
-// that drawing and reading follow the same stream.
+// that drawing and reading follow the same stream. With --given-digits image k is drawn after
+// the stream names the digit k mod 10, in rows of ten, and the same model then recognizes it.
 static void draw_digits(EditModel &model, const Geometry &g, const Options &o) {
     torch::NoGradGuard guard;
-    const int64_t count = o.limit ? o.limit : 16, columns = std::min<int64_t>(8, count);
+    const int64_t count = o.limit ? o.limit : 16, columns = std::min<int64_t>(o.givenDigits ? 10 : 8, count);
     const int64_t rows = (count + columns - 1) / columns, side = digitSide, gap = 4;
     auto sheet = torch::full({rows * (side + gap) - gap, columns * (side + gap) - gap}, 128, torch::kUInt8);
+    int64_t agree = 0;
     for (int64_t first = 0; first < count; first += o.evalBatch) {
         const int64_t b = std::min<int64_t>(o.evalBatch, count - first);
         const auto start = Clock::now();
-        auto drawn = model.draw_images(b, g, sample_token);
+        auto given = o.givenDigits ? torch::arange(first, first + b, g.indices.options()).remainder(10) : Tensor();
+        auto drawn = model.draw_images(b, g, sample_token, given);
         auto images = drawn.canvas.reshape({b, g.h, g.w}).to(torch::kUInt8);
         const double seconds = seconds_since(start);
         SourceLoss read;
         auto readDigits = model.prefix_digits(model.digit_batch(images, Tensor(), g), g, &read);
+        if (o.givenDigits) // The same stream as the drawing: the losses must agree.
+            read = model.prefix_given_digits(model.digit_batch(images, given, g), g);
         auto host = images.cpu();
         for (int64_t i = 0; i < b; ++i) {
             const int64_t k = first + i, y = k / columns * (side + gap), x = k % columns * (side + gap);
             sheet.narrow(0, y, side).narrow(1, x, side).copy_(host[i]);
-            auto p = drawn.digits[i].softmax(0);
-            std::cout << "image=" << k << " byte_loss=" << drawn.bytes[i].item<double>()
+            const auto recognized = readDigits[i].softmax(0);
+            std::cout << "image=" << k;
+            if (o.givenDigits)
+                std::cout << " asked=" << k % 10;
+            std::cout << " byte_loss=" << drawn.bytes[i].item<double>()
                       << " read_byte_loss=" << read.bytes[i].item<double>()
-                      << " end_image_ce=" << drawn.closure[i].item<double>()
-                      << " digit=" << p.argmax().item<int64_t>() << " p=" << p.max().item<double>()
-                      << " read_digit=" << readDigits[i].argmax().item<int64_t>()
+                      << " end_image_ce=" << drawn.closure[i].item<double>();
+            if (!o.givenDigits) {
+                auto p = drawn.digits[i].softmax(0);
+                std::cout << " digit=" << p.argmax().item<int64_t>() << " p=" << p.max().item<double>();
+            }
+            const int64_t named = recognized.argmax().item<int64_t>();
+            agree += o.givenDigits && named == k % 10;
+            std::cout << " read_digit=" << named << " read_p=" << recognized.max().item<double>()
                       << " ink=" << host[i].lt(128).sum().item<int64_t>() << '\n';
         }
         std::cout << "drew=" << b << " seconds=" << seconds << std::endl;
     }
+    if (o.givenDigits)
+        std::cout << "recognized_as_asked=" << agree << "/" << count << std::endl;
     write_png(o.output, sheet.unsqueeze(-1).expand({-1, -1, 3}));
 }
 static int run_digits(const std::string &mode, const Options &o) {
@@ -790,6 +852,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     }
     if (sampling) {
         require(model.cfg.prefixTiles, "Only a prefix-stream checkpoint draws digits");
+        require(!o.givenDigits || model.cfg.bothOrders, "--given-digits needs a --both-orders checkpoint");
         draw_digits(model, g, o);
         return 0;
     }
@@ -823,7 +886,10 @@ static int run_digits(const std::string &mode, const Options &o) {
               << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (training) {
         const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
-        const int64_t horizon = o.epochs ? perEpoch * o.epochs : o.budget;
+        require(!o.updates || (o.updates > perEpoch * (o.epochs - 1) && o.updates <= perEpoch * o.epochs),
+                "--updates must end inside the last of --epochs");
+        const int64_t horizon = o.updates ? o.updates : o.epochs ? perEpoch * o.epochs : o.budget;
+        adam.updates = o.updates;
         if (o.epochs) {
             require(!o.resume || adam.epochSize == rows, "Training split size differs from checkpoint");
             adam.epochSize = rows;
@@ -880,13 +946,14 @@ static int run_digits(const std::string &mode, const Options &o) {
                               << " ";
                 const double elapsed = seconds_since(start);
                 std::cout << "step=" << adam.k << " loss=" << mean;
-                print_digit_metrics(streamMeans.defined() ? streamMeans : loss.reshape({1}), g);
+                print_digit_metrics(streamMeans.defined() ? streamMeans : loss.reshape({1}), g, model.cfg.modalityNorm,
+                                    model.cfg.bothOrders);
                 std::cout << " lr=" << adam.profile.rate(horizon, adam.k)
                           << " seconds=" << elapsed << " images_per_second=" << seen / elapsed
                           << (o.cfg.prefixTiles ? " unique_input_tiles=" : " distinct_tiles=") << model.lastDistinct
                           << "/" << count * g.count << std::endl;
             }
-            if (o.epochs && within + 1 == perEpoch && ((epoch + 1) % o.evalEvery == 0 || adam.k == horizon)) {
+            if (o.epochs && (adam.k == horizon || (within + 1 == perEpoch && (epoch + 1) % o.evalEvery == 0))) {
                     evaluate_digits(model, g, holdout.validation, pixels, o.evalBatch, 0, "validation");
                 if (o.testEachEpoch)
                     evaluate_digits(model, g, test, pixels, o.evalBatch, 0, "hsf_4");
