@@ -154,22 +154,22 @@ example (canvas : Address 1 2 1 → Fin 256) (b : Stream.Cell) :
   writeFresh_preserves _ _ _ _ (by decide)
 
 /-- Native sample_tile. Read the border from the current canvas, then call the selector
-once per RGB channel byte or once per digit on each grayscale plane. -/
-noncomputable def drawTile (enc : Stream.Encoding) (stack : StackConfig) (weights : Weights s)
-    (bytes : Fin 256 → Row s ℝ) (choose : Stream.Encoding.Chooser s enc)
+once per fresh channel byte. -/
+noncomputable def drawTile (stack : StackConfig) (weights : Weights s)
+    (bytes : Fin 256 → Row s ℝ) (choose : Stream.ChooseByte s)
     (state : Stream.Context s × (Address h w c → Fin 256)) (t : Sites h w c) :=
   let (g, canvas) := state
-  let start := Stream.conditionBorder enc bytes g (t.known.map fun (p : Site h w c) => (p.1, canvas p.2))
+  let start := Stream.conditionBorder bytes g (t.known.map fun (p : Site h w c) => (p.1, canvas p.2))
   let fresh := t.fresh
-  let (emitted, lastCtx, _) := Stream.drawFresh enc stack weights bytes
+  let (emitted, lastCtx, _) := Stream.drawFresh stack weights bytes
     (g.past.length + 1) choose start (fresh.map Prod.fst)
   let filled := writeFresh canvas fresh emitted
   (Stream.commitTile stack weights g t.grid lastCtx, filled)
 
 /-- Interpret the configured schedule in the same order for each new image. -/
 noncomputable def drawImage (th tw : ℕ) (cfg : Settings) (stack : StackConfig) (weights : Weights s)
-    (bytes : Fin 256 → Row s ℝ) (choose : Stream.Encoding.Chooser s (if c = 3 then .rgbBytes else .grayPlanes))
+    (bytes : Fin 256 → Row s ℝ) (choose : Stream.ChooseByte s)
     (g : Stream.Context s) : Stream.Context s × (Address h w c → Fin 256) :=
-  (plan h w c th tw cfg).foldl (drawTile _ stack weights bytes choose) (g.openImage, fun _ => 0)
+  (plan h w c th tw cfg).foldl (drawTile stack weights bytes choose) (g.openImage, fun _ => 0)
 
 end Transformer.CapriCenti.Raster

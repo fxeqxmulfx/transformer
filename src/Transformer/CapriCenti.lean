@@ -20,8 +20,8 @@ and the last block. Each visit reads the preceding residual matrix. Stream forma
 a typed causal sequence. Tile summaries add 2D window-grid offsets to the prefix length captured at IMAGE. Global
 text and controls use their ordinal on both axes. Local pixel offsets are anchored
 at the prefix length. All RMSNorm operations use epsilon 10⁻⁵.
-RGB uses one tied 256-row table and one visit per channel byte. Grayscale uses a coarse pass
-followed by a fine pass. Stream proves teacher-forced replay for both encodings. Raster supplies the fixed border. KVCache models incremental writes at every visit
+RGB and grayscale use one tied 256-row table and one visit per channel byte.
+Stream proves teacher-forced replay for this byte schedule. Raster supplies the fixed border. KVCache models incremental writes at every visit
 and the return to the global cursor when a tile closes.
 DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normalized feedback,
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,

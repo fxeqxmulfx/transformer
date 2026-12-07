@@ -29,13 +29,13 @@ export const capriCenti: Article = {
   lead: "A handwritten 7 sits in a grid of 16,384 pixels. When the question and the first tile are already in view, what should the next tile get to see?",
   topic: "methods",
   createdAt: "2026-12-05T22:48:00Z",
-  updatedAt: "2026-12-07T00:01:13Z",
+  updatedAt: "2026-12-07T00:12:21Z",
   minutes: 18,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Picture the tile grid as a checkerboard. The image visits all even squares first, then the odd squares. Each tile reads its shared border from the canvas and visits the new pixels in their own local checkerboard order. For color images, a single pass predicts red, green and blue in order from one shared table of 256 values. For grayscale digits, a coarse pass predicts the high four bits of each pixel and a second pass fills in its low bits. The final local state contributes one normalized row to the global prefix at the tile’s grid coordinates plus the prefix length saved when IMAGE opened. The earlier isolated-tile classifier reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition with 148,952 parameters. The two-pass decoder has been checked for causal replay. Its effect on image quality has yet to be measured.",
+        "Picture the tile grid as a checkerboard. The image visits all even squares first, then the odd squares. Each tile reads its shared border from the canvas and visits the new pixels in their own local checkerboard order. For color images, a single pass predicts red, green and blue in order from one shared table of 256 values. For grayscale digits, each pixel takes one choice from the same 256 values. The final local state contributes one normalized row to the global prefix at the tile’s grid coordinates plus the prefix length saved when IMAGE opened. The earlier isolated-tile classifier reached 99.67% on writer-held-out validation and 98.49% on NIST’s HSF 4 test partition with 148,952 parameters. The byte decoder has been checked for causal replay. Its effect on image quality has yet to be measured.",
       ],
       sources: [
         { label: "Follow one digit through the model", href: "#digit-recognition" },
@@ -46,16 +46,15 @@ export const capriCenti: Article = {
     {
       title: "How does a patch of ink reach the answer?",
       paragraphs: [
-        "Suppose two neighboring grayscale pixels have intensities 167 and 50, written A7 and 32 in hexadecimal. Cover the last digit of each. What can you still see? The first pixel lies between 160 and 175, the second between 48 and 63. Their contrast is already visible. The decoder chooses A and 3 first, giving the whole tile sixteen possible levels per channel. Only then does it choose 7 and 2. Shifting the first digit left by four bits and inserting the second gives back each exact intensity.",
-        "Which pixels can help refine the first one? Its low digit can use the high digit of the second pixel, even though that pixel comes later in the local schedule. It also sees the question and the fixed edge. Each choice has sixteen candidates. Once the last low digit enters, the next tile inherits one normalized row.",
+        "Suppose two neighboring grayscale pixels have intensities 167 and 50. What does the model know when it predicts the first? It sees the question and the supplied border. It scores 256 possible intensities and reads the row for 167. The next prediction can use that intensity to score 50. Once the last byte enters, the next tile inherits one normalized row.",
         "Imagine that IMAGE occupies row 99. The prefix now has 100 rows. In a two-by-three grid the first three summaries get positions (100,100), (100,102) and (101,101). Those are the even squares. Where does the fourth tile go? The first odd square is the gap in the top row at (100,101). The two remaining summaries land at (101,100) and (101,102). All six tiles use the same offset of 100.",
-        "Look inside the fourth tile. Its local pass starts after 103 global rows, so its first pixel uses (103,103) for both nibble passes. Its finished summary uses (100,101). After all six summaries, END_IMAGE occupies row 106. If another IMAGE opens at row 107, its first summary uses (108,108).",
+        "Look inside the fourth tile. Its local pass starts after 103 global rows, so its first pixel uses (103,103). Its finished summary uses (100,101). After all six summaries, END_IMAGE occupies row 106. If another IMAGE opens at row 107, its first summary uses (108,108).",
         "How far does one pixel turn a head with eight channels? At initialization a step to the right turns the two x bands by 1 and 0.01 radians. A step down turns the two y bands by exactly those angles. Each band has its own learned multiplier, so the two axes can acquire different frequencies during training.",
-        "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. Two passes double the number of local predictions per new byte. The number of global positions stays at 364.",
+        "At the default one-pixel overlap and maximum side eight, a 128 × 128 digit contributes 19 × 19 = 361 tile rows. IMAGE, the tiles, END_IMAGE and TEXT make 364 global positions before the digit. Each of the 16,384 pixels contributes one local intensity prediction.",
       ],
       centiFigure: "architecture",
       pseudocode,
-      sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream in Lean", href: stream }, { label: "Two-pass byte reconstruction and replay", href: planes }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
+      sources: [{ label: "Causal Transformer block", href: block }, { label: "Typed stream in Lean", href: stream }, { label: "Single-pass byte replay", href: planes }, { label: "Digit logits and loss in Lean", href: digitRecognition }],
     },
     {
       title: "What does the next tile know about the seam?",
@@ -213,7 +212,7 @@ export const capriCenti: Article = {
           ["Position and attention", "Causal attention, Milli v1 mask 12290. LeRoPE base 10,000. Within a tile, bands 2k and 2k+1 use y and x respectively and share base frequency 10,000^(−4k/HEAD_DIM). SSMax uses a learned scalar per stored layer and head."],
           ["Rank and geometry", "The core accepts positive ND extents. The typed RGB stream uses (N_img + tile_y, N_img + tile_x) for completed tiles, with N_img fixed immediately after IMAGE, (i,i) for text and controls at ordinal i, and (N + y, N + x) for local bytes in a tile opened after N entries. An 8 × 8 RGB window contains 192 bytes including its fixed border. The historical editor used (frame, y, x, channel). One positive height and width apply to every image throughout training and generation with a checkpoint."],
           ["Context field and range extension", "Shape.context = 1,024 sizes legacy distance slots. Centi builds causal calls at their actual row counts. Fixed-image inference accepts separate training extents for regional and local axial YaRN, with ramp thresholds 1 and 32 rotations and gain coefficient 0.1."],
-          ["Vocabulary", "RGB ties all three channels to rows 0–255. SD19 uses rows 0–15 for high nibbles and 16–31 for low nibbles. Both profiles reserve 256–268 for markers and 269 onward for A text scalars, giving V = 269 + A stored rows."],
+          ["Vocabulary", "RGB and grayscale tie every channel byte to rows 0–255. Both profiles reserve 256–268 for markers and 269 onward for A text scalars, giving V = 269 + A stored rows."],
           ["Dataset and run controls", "MaskEdit scene pilot, 96 train and 96 test pairs. The initialization comparison used seed 17, nearest-neighbor resize to 16 × 8, batch size 1 and a 100-update schedule. The original pilot used peak LR 0.001, β₂ = 0.95, 2% warmup, 20% cooldown and weight decay 0.0001. Its reported post-update losses belong to that run. The mixed decoder takes a separate control-step budget."],
         ],
       },

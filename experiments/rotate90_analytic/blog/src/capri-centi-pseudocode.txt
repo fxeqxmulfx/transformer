@@ -42,46 +42,31 @@ STACK(entries):
         X = BLOCK(X, pos, BLOCK_COUNT-1, gamma)
     return X                                          # [T, FFN_DIM]
 
-# RGB shares one 256-row table across R, G and B. SD19 uses two 16-row slices.
-passes = [byte] if CHANNELS == 3 else [high, low]
-E[byte] = E_byte[0:256]
-E[high], E[low] = E_byte[0:16], E_byte[16:32]
-symbol(byte, b) = b
-symbol(high, b) = b >> 4
-symbol(low, b)  = b & 15
-
-TILE_ROWS(pass, image, sites, N):
-    return [(RMSNorm(E[pass][symbol(pass, image[s.address])]), (N+s.y,N+s.x)) for s in sites]
+# Each intensity or RGB channel value indexes the same 256-row byte table.
+TILE_ROWS(image, sites, N):
+    return [(RMSNorm(E_byte[image[s.address]]), (N+s.y,N+s.x)) for s in sites]
 
 GENERATE_TILE(G, image, tile):                        # teacher forcing
     N = length(G)
-    B = G ++ concat(TILE_ROWS(p, image, tile.known, N) for p in passes)
-    H = STACK(B ++ concat(TILE_ROWS(p, image, tile.fresh, N) for p in passes))
+    B = G ++ TILE_ROWS(image, tile.known, N)
+    H = STACK(B ++ TILE_ROWS(image, tile.fresh, N))
     K = length(tile.fresh)
     start = length(B) - 1
-    costs = zeros(K)
-    for p in passes:
-        logits = H[start:start+K] @ RMSNorm(E[p]).T
-        costs += CE_per_row(logits, symbol(p, image[tile.fresh.addresses]))
-        start += K
-    return costs, H[-1]
+    logits = H[start:start+K] @ RMSNorm(E_byte).T
+    return CE_per_row(logits, image[tile.fresh.addresses]), H[-1]
 
 # APPEND projects new rows at each execution visit and keeps rotated K and unrotated V.
 GENERATE_TILE_STEPWISE(global_cache, image, tile, choose):
     N = global_cache.length
     local = fork_cursor(global_cache)
-    for p in passes:
-        APPEND(local, TILE_ROWS(p, image, tile.known, N)) if tile.known
-    costs = zeros(length(tile.fresh))
-    for p in passes:
-        for i, s in enumerate(tile.fresh):
-            logits = local.last @ RMSNorm(E[p]).T
-            value = choose(logits)
-            costs[i] += logsumexp(logits) - logits[value]
-            APPEND(local, (RMSNorm(E[p][value]), (N+s.y,N+s.x)))
-            if p == byte: image[s.address] = value
-            if p == high: image[s.address] = value << 4
-            if p == low:  image[s.address] |= value
+    if tile.known: APPEND(local, TILE_ROWS(image, tile.known, N))
+    costs = []
+    for s in tile.fresh:
+        logits = local.last @ RMSNorm(E_byte).T
+        value = choose(logits)
+        costs.append(logsumexp(logits) - logits[value])
+        image[s.address] = value
+        APPEND(local, (RMSNorm(E_byte[value]), (N+s.y,N+s.x)))
     return costs, local.last
 
 # Use the same schedule for every source and generated image.
@@ -145,7 +130,7 @@ STREAM_BATCH_LOSS(batch):
 # control event following the last tile. Text can precede or follow any image.
 # For SD19 the host seeds IMAGE and supplies TEXT after the learned image closure.
 # 1 + 361 tiles + 1 + 1 = 364 global rows before the digit. The objective is
-# summed CE over both nibbles of all 16,384 bytes + one image-closure CE + one digit CE.
+# summed CE over all 16,384 intensity bytes + one image-closure CE + one digit CE.
 
 # Historical isolated SUMMARY checkpoint and measured training run follow.
 # SD19 run: width d=64, heads H=4, head width a=16, FFN=128,

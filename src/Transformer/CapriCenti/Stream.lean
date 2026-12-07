@@ -7,8 +7,8 @@ public import Transformer.Landscape.Neural.Loss
 # Capri-Centi's typed stream and contextual tiles
 
 Source: `experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
-A tile forks the prefix and contributes one normalized row. RGB visits each channel byte
-once. Grayscale reads the high plane followed by the low plane.
+A tile forks the prefix and contributes one normalized row. Grayscale and RGB visit each channel
+byte once using the same 256-way alphabet.
 Summary positions add the grid offsets to the prefix length captured after IMAGE.
 Local pixel offsets use the length at tile entry. Text and controls use their ordinal
 on both axes. List order determines causal visibility.
@@ -67,12 +67,8 @@ noncomputable def hidden (stack : StackConfig) (w : Weights s) (g : Context s) :
   let atRow := fun i : ℕ => g.past[i]?.getD g.last
   lastHiddenWith (pairedBaseFrequency s) rowEps rowEps stack w g.past.length (fun i => (atRow i).1) (fun i => (atRow i).2)
 
-inductive Encoding where
-  | rgbBytes | grayPlanes
-
 /-- The supplied raw rows may be separate parameter tables or slices of a shared table. -/
 structure Tables (s : Shape) (chars controls : ℕ) where
-  encoding : Encoding
   bytes : Fin 256 → Row s ℝ
   text : Fin chars → Row s ℝ
   control : Fin controls → Row s ℝ
@@ -91,56 +87,34 @@ noncomputable def globalTokenStep {n : ℕ} (stack : StackConfig) (w : Weights s
     (g : Context s) (id : Fin n) : Context s × ℝ :=
   tokenStep stack w table g (globalPoint (g.past.length + 1)) id
 
-/-- Two passes through a tile. Both phases use the same spatial origin and separate tied rows. -/
-noncomputable def tileStep (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (origin : ℕ) (phase : Planes.Phase) (localCtx : Context s) (c : Planes.Digit) : Context s × ℝ :=
-  tokenStep stack w (fun d => bytes (Planes.rowId phase d)) localCtx (tilePoint origin c.1) c.2
-
-/-- RGB input and output share the same 256 rows across channels. -/
+/-- Grayscale and RGB share the same 256 tied rows across channels. -/
 noncomputable def byteStep (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
     (origin : ℕ) (g : Context s) (c : Cell) : Context s × ℝ :=
   tokenStep stack w bytes g (tilePoint origin c.1) c.2
 
 /-- Read supplied border values before scoring the first fresh site. -/
-noncomputable def conditionBorder (enc : Encoding) (bytes : Fin 256 → Row s ℝ) (g : Context s)
+noncomputable def conditionBorder (bytes : Fin 256 → Row s ℝ) (g : Context s)
     (known : List Cell) : Context s :=
-  let append := fun (ctx : Context s) (c : Cell) =>
-    push ctx (tilePoint (g.past.length + 1) c.1, rmsNorm rowEps (bytes c.2))
-  match enc with
-  | .rgbBytes => known.foldl append g
-  | .grayPlanes =>
-    let plane := fun (ctx : Context s) (p : Planes.Phase) =>
-      (Planes.plane p known).foldl (fun acc c => append acc (c.1, Planes.rowId p c.2)) ctx
-    plane (plane g .coarse) .fine
+  known.foldl (fun ctx c => push ctx (tilePoint (g.past.length + 1) c.1, rmsNorm rowEps (bytes c.2))) g
 
-abbrev Encoding.Chooser (s : Shape) : Encoding → Type
-  | .rgbBytes => Context s → AxialPoint 2 → Fin 256
-  | .grayPlanes => Planes.Phase → Context s → AxialPoint 2 → Fin 16
+abbrev ChooseByte (s : Shape) := Context s → AxialPoint 2 → Fin 256
 
-noncomputable def readFresh (enc : Encoding) (stack : StackConfig) (w : Weights s)
-    (bytes : Fin 256 → Row s ℝ) (origin : ℕ) : Context s → List Cell → Context s × List ℝ :=
-  match enc with
-  | .rgbBytes => Planes.readPass (byteStep stack w bytes origin)
-  | .grayPlanes => Planes.read (tileStep stack w bytes origin)
+noncomputable def readFresh (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
+    (origin : ℕ) : Context s → List Cell → Context s × List ℝ :=
+  Planes.readPass (byteStep stack w bytes origin)
 
-noncomputable def drawFresh (enc : Encoding) (stack : StackConfig) (w : Weights s)
-    (bytes : Fin 256 → Row s ℝ) (origin : ℕ) : Encoding.Chooser s enc →
-      Context s → List (AxialPoint 2) → List Cell × Context s × List ℝ :=
-  match enc with
-  | .rgbBytes => Planes.drawPass (byteStep stack w bytes origin)
-  | .grayPlanes => Planes.draw (tileStep stack w bytes origin)
+noncomputable def drawFresh (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
+    (origin : ℕ) : ChooseByte s → Context s → List (AxialPoint 2) → List Cell × Context s × List ℝ :=
+  Planes.drawPass (byteStep stack w bytes origin)
 
-/-- Native tile replay with a supplied border reproduces every training loss and the summary state
-for both the single-pass RGB and two-pass grayscale schedules. -/
-theorem anchored_replay (enc : Encoding) (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
-    (choose : Encoding.Chooser s enc) (g : Context s) (known : List Cell) (offsets : List (AxialPoint 2)) :
+/-- Native single-pass tile replay with a supplied border reproduces every byte loss and the summary state. -/
+theorem anchored_replay (stack : StackConfig) (w : Weights s) (bytes : Fin 256 → Row s ℝ)
+    (choose : ChooseByte s) (g : Context s) (known : List Cell) (offsets : List (AxialPoint 2)) :
     let origin := g.past.length + 1
-    let start := conditionBorder enc bytes g known
-    let emitted := drawFresh enc stack w bytes origin choose start offsets
-    readFresh enc stack w bytes origin start emitted.1 = emitted.2 := by
-  cases enc with
-  | rgbBytes => exact (Planes.pass_replay _ choose _ offsets).1
-  | grayPlanes => exact Planes.generated_replay _ choose _ offsets
+    let start := conditionBorder bytes g known
+    let emitted := drawFresh stack w bytes origin choose start offsets
+    readFresh stack w bytes origin start emitted.1 = emitted.2 :=
+  (Planes.pass_replay _ choose _ offsets).1
 
 /-- Commit the final local state at the image origin plus grid coordinates, consuming one global row. -/
 noncomputable def commitTile (stack : StackConfig) (w : Weights s) (g : Context s)
@@ -177,8 +151,8 @@ noncomputable def advance (stack : StackConfig) (w : Weights s) (v : Tables s ch
     let (next, loss) := globalTokenStep stack w v.control g id
     (next.openImage, [loss])
   | .tile t =>
-    let start := conditionBorder v.encoding v.bytes g t.known
-    let (last, losses) := readFresh v.encoding stack w v.bytes (g.past.length + 1) start t.fresh
+    let start := conditionBorder v.bytes g t.known
+    let (last, losses) := readFresh stack w v.bytes (g.past.length + 1) start t.fresh
     (commitTile stack w g t.grid last, losses)
 
 /-- One typed stream, global tile grid. Every event preserves the causal prefix.

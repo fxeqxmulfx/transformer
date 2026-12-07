@@ -3,11 +3,11 @@ module
 public import Transformer.CapriCenti.Blocks
 
 /-!
-# Coarse and fine passes through a Capri-Centi tile
+# Single-pass replay and historical nibble planes
 
-Source: the native experiment README, “Two passes through a grayscale tile”. Each phase
-visits the same fresh channel addresses. Both halves of the known border are
-already supplied when the first coarse prediction is made.
+The current stream uses `readPass`, `drawPass` and `pass_replay` with 256 byte values.
+The two-plane definitions formalize the historical grayscale decoder in the native
+experiment README at revision `ea46fa5de`, “Two passes through a grayscale tile”.
 -/
 
 @[expose] public section
@@ -101,7 +101,7 @@ def drawPass : C → List (AxialPoint 2) → List (AxialPoint 2 × Fin n) × C �
     let (cells, last, losses) := drawPass next ps
     (c :: cells, last, loss :: losses)
 
-/-- Two passes through a tile. Replay reproduces the states, losses and positions of one pass. -/
+/-- Native single-pass stream. Replay reproduces the states, losses and positions of one pass. -/
 theorem pass_replay (g : C) (points : List (AxialPoint 2)) :
     let out := drawPass step choose g points
     readPass step g out.1 = out.2 ∧ out.1.map Prod.fst = points := by

@@ -5,9 +5,9 @@
       <h3 id="centi-image-path">Reading two successive grayscale tiles</h3>
       <ol class="milli-flow" role="list">
         <li class="milli-node"><strong>Start from the global prefix</strong><small>Every earlier text token, delimiter and completed tile has one row.</small></li>
-        <li class="milli-node"><strong>Read the first window</strong><small>Choose every channel’s high four bits, then its low four bits in the same local checkerboard order.</small></li>
-        <li class="milli-node milli-state"><strong>Read the final low digit</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives one global row at the image origin plus the tile’s grid coordinates.</small></li>
-        <li class="milli-node"><strong>Begin the next tile</strong><small>Fork the global KV cursor. Read fixed borders from the canvas, then extend the local cache through both passes.</small></li>
+        <li class="milli-node"><strong>Read the first window</strong><small>Read each intensity byte once from the 256-row table.</small></li>
+        <li class="milli-node milli-state"><strong>Read the final byte</strong><small>It has seen the prefix and every pixel in the window. RMSNorm gives one global row at the image origin plus the tile’s grid coordinates.</small></li>
+        <li class="milli-node"><strong>Begin the next tile</strong><small>Fork the global KV cursor. Read fixed borders from the canvas, then extend the local cache one byte at a time.</small></li>
         <li class="milli-node"><strong>Close the image</strong><small>After the final tile the global row predicts END_IMAGE. TEXT opens the one-digit response.</small></li>
       </ol>
     </section>

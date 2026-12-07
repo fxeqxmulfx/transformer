@@ -21,7 +21,6 @@ open CapriMilli.V1 (embeddingRow)
 abbrev StreamEvent := CapriCenti.Stream.Event 97 5
 
 def streamTables (raw : Weights profile) : CapriCenti.Stream.Tables profile 97 5 where
-  encoding := .rgbBytes
   bytes b := embedRow raw (byteId b)
   text n := embedRow raw (numberId n)
   control k := embedRow raw (kindId k)

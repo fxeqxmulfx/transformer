@@ -827,7 +827,7 @@ Tensor EditModel::pixel_logits(Tensor src, Tensor dst, Tensor text, const Geomet
             append_tokens(ctx, longs({EndImage}, points.device()).view({1, 1}));
             *afterImage = {ctx.first.squeeze(0), ctx.second};
         }
-        return tile_logits(torch::cat(rows), g);
+        return tile_logits(torch::cat(rows));
     }
     Tensor earlier;
     if (afterImage) {

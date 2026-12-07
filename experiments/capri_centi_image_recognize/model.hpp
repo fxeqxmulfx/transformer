@@ -160,7 +160,7 @@ struct EditModel : torch::nn::Module {
     Tensor sample_replies(Tensor src, const Geometry &g, const std::function<Tensor(const Tensor &)> &select,
                           int64_t rowsPerCall);
     Tensor image_rows();
-    Tensor tile_logits(Tensor predictors, const Geometry &g);
+    Tensor tile_logits(Tensor predictors);
     // Negative log probability per physical byte, zero for padding and fixed borders.
     Tensor byte_losses(Tensor scores, Tensor bytes);
     Tensor type_rows();

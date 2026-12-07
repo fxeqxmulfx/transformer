@@ -34,7 +34,6 @@ def digitToken (d : Fin 10) : Token shape := Fin.natAdd 269 d
 /-- Digit profile of the shared stream tables. Control rows 264..268 are
 TEXT, END_TEXT, IMAGE, END_IMAGE and END_ANSWER. -/
 def tables (w : Weights shape) : Stream.Tables shape 10 5 where
-  encoding := .grayPlanes
   bytes b := embedRow w (byteToken b)
   text d := embedRow w (digitToken d)
   control i := embedRow w ⟨264 + i.val, by have := i.isLt; change _ < 279; omega⟩
@@ -62,8 +61,8 @@ noncomputable def logits (w : Weights shape) (im : Image) (d : Fin 10) (stack : 
 noncomputable def loss (w : Weights shape) (im : Image) (label : Fin 10) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   crossEntropy (fun d => logits w im d stack cfg) label
 
-/-- Native STREAM objective for one digit. Both nibbles of every source byte, the closure
-and the digit each contribute one cross-entropy. -/
+/-- Native STREAM objective for one digit. Each source pixel contributes one 256-way byte loss.
+The image closure and digit each contribute one more cross-entropy. -/
 noncomputable def trainingLoss (w : Weights shape) (im : Image) (d : Fin 10) (stack : StackConfig := 1) (cfg : Raster.Settings := {}) : ℝ :=
   let (g, bytes) := readImage w im stack cfg
   let close := Stream.globalTokenStep stack w (tables w).control g 3

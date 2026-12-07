@@ -19,7 +19,6 @@ open Capri
 open CapriMilli.V1 (embeddingRow)
 
 def streamTables (a : Alphabet) (w : Weights (shape a)) : CapriCenti.Stream.Tables (shape a) a.size 5 where
-  encoding := .rgbBytes
   bytes b := embedRow w (rgb a b)
   text i := embedRow w (textToken a i)
   control k := embedRow w (reserved a ⟨264 + k.val, by have := k.isLt; omega⟩)
