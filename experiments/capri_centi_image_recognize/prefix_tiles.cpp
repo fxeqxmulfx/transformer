@@ -336,49 +336,100 @@ Tensor EditModel::backward_prefix_digits(const DigitBatch &batch, const Geometry
     auto &finals = sweep.finals, &inputs = sweep.inputs;
     auto &dKeys = sweep.dKeys, &dValues = sweep.dValues;
     auto marker = [&](int64_t id) { return sweep.marker(id); };
-    auto dFinals = torch::zeros_like(finals);
     const double perImage = 1.0 / b;
-    // The two readouts: the closing control after the last summary and the digit at TEXT.
-    auto closed = finals.select(1, g.count).detach().requires_grad_(true);
-    auto asked = finals.select(1, text).detach().requires_grad_(true);
-    auto closure = sweep.closure(closed);
-    auto digits = sweep.digits(asked);
-    auto classification = torch::nn::functional::cross_entropy(digits, batch.labels);
-    (classification + closure.sum() * perImage).backward();
-    dFinals.select(1, g.count).copy_(closed.grad());
-    dFinals.select(1, text).copy_(asked.grad());
-    // Recompute global row r from its input x under autograd. Its final state and its keys and
-    // values at each visit receive the gradients that every later reader has left.
-    auto backRow = [&](int64_t r, Tensor x) {
-        auto [last, ownK, ownV] = sweep.run_row(r, x, true);
-        std::vector<Tensor> outputs{last}, grads{dFinals.narrow(1, r, 1)};
-        for (size_t v = 0; v < visits.size(); ++v) {
-            outputs.insert(outputs.end(), {ownK[v], ownV[v]});
-            grads.insert(grads.end(), {dKeys[v].narrow(2, r, 1), dValues[v].narrow(2, r, 1)});
+    // One reverse sweep from the digit's loss, the image's or both, adding its parameter
+    // gradients to .grad(). Returns the digit CE, the per-image byte sums (zero without the
+    // image) and the per-image closure CE.
+    auto reverse = [&](bool digit, bool image) -> std::array<Tensor, 3> {
+        auto dFinals = torch::zeros_like(finals);
+        // The two readouts: the closing control after the last summary and the digit at TEXT.
+        auto closed = finals.select(1, g.count).detach().requires_grad_(true);
+        auto asked = finals.select(1, text).detach().requires_grad_(true);
+        auto closure = sweep.closure(closed);
+        auto digits = sweep.digits(asked);
+        auto classification = torch::nn::functional::cross_entropy(digits, batch.labels);
+        if (digit && image)
+            (classification + closure.sum() * perImage).backward();
+        else
+            (digit ? classification : closure.sum() * perImage).backward();
+        if (closed.grad().defined())
+            dFinals.select(1, g.count).copy_(closed.grad());
+        if (asked.grad().defined())
+            dFinals.select(1, text).copy_(asked.grad());
+        // Recompute global row r from its input x under autograd. Its final state and its keys and
+        // values at each visit receive the gradients that every later reader has left.
+        auto backRow = [&](int64_t r, Tensor x) {
+            auto [last, ownK, ownV] = sweep.run_row(r, x, true);
+            std::vector<Tensor> outputs{last}, grads{dFinals.narrow(1, r, 1)};
+            for (size_t v = 0; v < visits.size(); ++v) {
+                outputs.insert(outputs.end(), {ownK[v], ownV[v]});
+                grads.insert(grads.end(), {dKeys[v].narrow(2, r, 1), dValues[v].narrow(2, r, 1)});
+            }
+            torch::autograd::backward(outputs, grads);
+        };
+        auto bytes = torch::zeros({b}, table.options());
+        backRow(text, marker(Text));
+        backRow(endImage, marker(EndImage));
+        for (int i = g.count - 1; i >= 0; --i) {
+            const int64_t n = 1 + i;
+            auto summary = inputs.narrow(1, n, 1).detach().requires_grad_(true);
+            backRow(n, summary);
+            const auto t = sweep.tile(i);
+            auto y = sweep.run_tile(t, n, true);
+            auto state = rms(y.narrow(1, t.known + t.fresh - 1, 1));
+            if (!image) {
+                (state * summary.grad()).sum().backward();
+                continue;
+            }
+            auto before = finals.narrow(1, n - 1, 1).detach().requires_grad_(true);
+            auto ce = sweep.bytes(t, y, before);
+            (ce.sum() * perImage + (state * summary.grad()).sum()).backward();
+            if (before.grad().defined())
+                dFinals.narrow(1, n - 1, 1).add_(before.grad());
+            bytes += ce.detach();
         }
-        torch::autograd::backward(outputs, grads);
+        backRow(0, marker(Image));
+        return {classification.detach(), bytes, closure.detach()};
     };
-    auto bytes = torch::zeros({b}, table.options());
-    backRow(text, marker(Text));
-    backRow(endImage, marker(EndImage));
-    for (int i = g.count - 1; i >= 0; --i) {
-        const int64_t n = 1 + i;
-        auto summary = inputs.narrow(1, n, 1).detach().requires_grad_(true);
-        backRow(n, summary);
-        const auto t = sweep.tile(i);
-        auto before = finals.narrow(1, n - 1, 1).detach().requires_grad_(true);
-        auto y = sweep.run_tile(t, n, true);
-        auto ce = sweep.bytes(t, y, before);
-        auto state = rms(y.narrow(1, t.known + t.fresh - 1, 1));
-        (ce.sum() * perImage + (state * summary.grad()).sum()).backward();
-        if (before.grad().defined())
-            dFinals.narrow(1, n - 1, 1).add_(before.grad());
-        bytes += ce.detach();
+    if (!cfg.modalityNorm) {
+        auto [classification, bytes, closure] = reverse(true, true);
+        if (streamMeans)
+            *streamMeans = torch::stack({classification, bytes.mean(torch::kFloat64), closure.mean(torch::kFloat64)});
+        return (classification + (bytes + closure).mean()).detach();
     }
-    backRow(0, marker(Image));
+    // Per-modality normalization: each objective's gradient over all parameters at unit L2 norm.
+    auto params = parameters();
+    auto taken = [&] {
+        std::vector<Tensor> grads;
+        for (auto &p : params) {
+            grads.push_back(p.grad().defined() ? p.grad().detach().clone() : torch::zeros_like(p));
+            p.mutable_grad() = Tensor();
+        }
+        return grads;
+    };
+    auto norm = [](const std::vector<Tensor> &grads) {
+        auto squares = torch::zeros({}, grads.front().options().dtype(torch::kFloat64));
+        for (auto &d : grads)
+            squares += d.to(torch::kFloat64).square().sum();
+        return squares.sqrt();
+    };
+    const auto prior = taken();
+    auto classification = reverse(true, false)[0];
+    const auto digitGrads = taken();
+    for (auto *buffers : {&dKeys, &dValues})
+        for (auto &d : *buffers)
+            d.zero_(); // The second sweep starts from fresh key and value sums.
+    auto imageSweep = reverse(false, true);
+    auto bytes = imageSweep[1], closure = imageSweep[2];
+    const auto imageGrads = taken();
+    const auto digitNorm = norm(digitGrads), imageNorm = norm(imageGrads);
+    auto digitScale = digitNorm.clamp_min(1e-30).reciprocal().to(torch::kFloat32);
+    auto imageScale = imageNorm.clamp_min(1e-30).reciprocal().to(torch::kFloat32);
+    for (size_t i = 0; i < params.size(); ++i)
+        params[i].mutable_grad() = prior[i] + digitGrads[i] * digitScale + imageGrads[i] * imageScale;
     if (streamMeans)
-        *streamMeans = torch::stack({classification.detach(), bytes.mean(torch::kFloat64),
-                                     closure.detach().mean(torch::kFloat64)});
+        *streamMeans = torch::stack({classification.to(torch::kFloat64), bytes.mean(torch::kFloat64),
+                                     closure.mean(torch::kFloat64), digitNorm, imageNorm});
     return (classification + (bytes + closure).mean()).detach();
 }
 ReplyLogits EditModel::prefix_reply(Tensor tiles, Tensor dst, Tensor answers, const Geometry &g) {
@@ -793,6 +844,43 @@ static void check_prefix_sweep() {
                             torch::allclose(params[i].grad(), direct[i], 3e-4, absTol),
                         "Digit sweep gradient mismatch for parameter ", i, ", L2 error ", diff.norm().item<double>(),
                         " of ", refNorm);
+        }
+        // Per-modality normalization: autograd's gradients of the digit CE and of the image's
+        // byte and closure losses, each divided by its L2 norm over all parameters, then added.
+        {
+            model.cfg.modalityNorm = true;
+            SourceLoss parts;
+            auto scored = model.prefix_digits(batch, g, &parts);
+            auto digitLoss = torch::nn::functional::cross_entropy(scored, batch.labels);
+            auto byDigit = torch::autograd::grad({digitLoss}, params, {}, true, false, true);
+            auto byImage = torch::autograd::grad({parts.total().mean()}, params, {}, false, false, true);
+            auto norm = [&](std::vector<Tensor> &grads) {
+                double squares = 0;
+                for (size_t i = 0; i < grads.size(); ++i) {
+                    if (!grads[i].defined())
+                        grads[i] = torch::zeros_like(params[i]);
+                    squares += grads[i].to(torch::kFloat64).square().sum().item<double>();
+                }
+                return std::sqrt(squares);
+            };
+            const double digitNorm = norm(byDigit), imageNorm = norm(byImage);
+            model.zero_grad();
+            Tensor split;
+            auto splitLoss = model.backward_prefix_digits(batch, g, &split);
+            TORCH_CHECK(std::abs(splitLoss.item<double>() - loss.item<double>()) <
+                            1e-5 * (1 + std::abs(loss.item<double>())),
+                        "Split digit sweep loss mismatch");
+            TORCH_CHECK(split.numel() == 5 && std::abs(split[3].item<double>() - digitNorm) <= 1e-5 * digitNorm &&
+                            std::abs(split[4].item<double>() - imageNorm) <= 1e-5 * imageNorm,
+                        "Split digit sweep norms ", split, " differ from ", digitNorm, " and ", imageNorm);
+            for (size_t i = 0; i < params.size(); ++i) {
+                auto expected = byDigit[i] / digitNorm + byImage[i] / imageNorm;
+                const double error = (params[i].grad() - expected).norm().item<double>();
+                TORCH_CHECK(error <= 1e-5 * expected.norm().item<double>() + 1e-7,
+                            "Split digit sweep gradient mismatch for parameter ", i, ", L2 error ", error, " of ",
+                            expected.norm().item<double>());
+            }
+            model.cfg.modalityNorm = false;
         }
         // Evaluation runs the sweep's forward pass alone.
         torch::NoGradGuard guard;

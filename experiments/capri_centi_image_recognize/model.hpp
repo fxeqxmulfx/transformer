@@ -32,6 +32,10 @@ struct Config {
     // reply's drawing (RGB bytes and the controls at raster positions). At 0 the tile decoder is
     // skipped and sampling stops before the raster.
     double imageWeight = 1;
+    // Objective of SD19 training, stored beside a checkpoint's identity: the digit's gradient and
+    // the image's (fresh bytes and END_IMAGE) are each scaled to unit L2 norm over all parameters
+    // and added with equal weight before the AdamW step.
+    bool modalityNorm = false;
     // Execution only, not part of a checkpoint's identity.
     bool kvCache = true;         // Inference only, scoped to a single typed stream.
     bool fused = true;           // raw CUDA attention, residual and gate kernels
@@ -173,7 +177,9 @@ struct EditModel : torch::nn::Module {
     // then a reverse sweep recomputes one row or tile at a time under autograd. Each reader adds
     // its gradients of those keys and values in place, and the row that wrote them takes the sums
     // as the gradients of its outputs. Accumulates parameter gradients and returns the loss of
-    // backward_digits.
+    // backward_digits. With cfg.modalityNorm it sweeps back twice, once from the digit and once
+    // from the image, and leaves the sum of the two unit-norm gradients; streamMeans then adds
+    // the two norms after the digit, byte and closure means.
     Tensor backward_prefix_digits(const DigitBatch &batch, const Geometry &g, Tensor *streamMeans = nullptr);
     ReplyLogits prefix_reply(Tensor sourceTiles, Tensor dst, Tensor answers, const Geometry &g);
     Tensor pixel_logits(Tensor src, Tensor dst, Tensor text, const Geometry &g, RegionContext *afterImage = nullptr,

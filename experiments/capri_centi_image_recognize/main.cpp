@@ -146,6 +146,10 @@ static Options parse(int argc, char **argv) {
             o.cfg.textFirst = true;
             continue;
         }
+        if (key == "--modality-norm") {
+            o.cfg.modalityNorm = true;
+            continue;
+        }
         require(key != "--operands", "Division replies contain only the quotient and drawing. For --operands use revision b92fb6b7c.");
         if (key == "--graph" || key == "--no-graph") {
             o.graphs = key == "--graph";
@@ -260,6 +264,8 @@ static Options parse(int argc, char **argv) {
     require(!o.epochs || !explicitBudget, "Choose either --epochs or --budget");
     require(!explicitBudget || !arithmetic, "Division uses --epochs with optional --steps");
     require(!o.cfg.textFirst || arithmetic, "--text-first applies to the division operations");
+    require(!o.cfg.modalityNorm || std::string_view(argv[1]).starts_with("digit-"),
+            "--modality-norm applies to the digit operations");
     require(o.cfg.imageWeight == 1 || arithmetic, "--image-weight applies to the division operations");
     // An image-first quotient follows the drawing, which weight 0 neither trains nor samples.
     require(o.cfg.imageWeight > 0 || o.cfg.textFirst, "--image-weight 0 needs --text-first");
@@ -427,6 +433,8 @@ static void save(const fs::path &path, EditModel &model, const Adam &adam, Tenso
     ar.write("step", torch::tensor(adam.k, torch::kLong));
     if (adam.epochSize)
         ar.write("epoch_size", torch::tensor(adam.epochSize, torch::kLong));
+    if (model.cfg.modalityNorm)
+        ar.write("modality_norm", torch::tensor(int64_t(1), torch::kLong));
     for (size_t i = 0; i < adam.m.size(); ++i) {
         ar.write("m" + std::to_string(i), adam.m[i]);
         ar.write("v" + std::to_string(i), adam.v[i]);
@@ -540,6 +548,9 @@ static void load(const Options &o, bool training, EditModel &model, Adam &adam, 
         require(std::isfinite(adam.profile.peak) && adam.profile.peak >= 0,
                 "Invalid checkpoint peak LR");
     }
+    Tensor modalityNorm;
+    require(!training || ar.try_read("modality_norm", modalityNorm) == o.cfg.modalityNorm,
+            "--modality-norm differs from the checkpoint");
     load_model(ar, model, cfg, o, training);
     adam.k = k.item<int64_t>();
     Tensor epochSize;
@@ -669,11 +680,13 @@ static double seconds_since(Clock::time_point start) {
 static void print_digit_metrics(const Tensor &means, const Geometry &g) {
     auto values = means.cpu();
     std::cout << " class_ce=" << values[0].item<double>();
-    if (values.numel() == 3) {
+    if (values.numel() >= 3) {
         const double bytes = values[1].item<double>();
         std::cout << " source_byte_loss=" << bytes << " byte_ce=" << bytes / (g.h * g.w)
                   << " end_image_ce=" << values[2].item<double>();
     }
+    if (values.numel() == 5)
+        std::cout << " digit_grad_norm=" << values[3].item<double>() << " image_grad_norm=" << values[4].item<double>();
 }
 static void evaluate_digits(EditModel &model, const Geometry &g, const std::vector<DigitExample> &examples,
                             const DigitPixels &pixels, int batch, int limit, std::string_view split) {
