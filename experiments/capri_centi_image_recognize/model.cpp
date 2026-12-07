@@ -73,15 +73,27 @@ static int pixel_distance(Pixel a, Pixel b) {
 template <class Shared>
 static std::pair<std::vector<Pixel>, std::vector<Pixel>>
 window_path(int height, int width, Shared shared, bool &mixedBorder) {
+    auto scanFresh = [&](int variant) {
+        std::vector<Pixel> path;
+        for (int row = 0; row < height; ++row) {
+            int y = variant & 2 ? height - 1 - row : row;
+            for (int col = 0; col < width; ++col) {
+                int x = (y % 2) != (variant & 1) ? width - 1 - col : col;
+                if (!shared({y, x})) path.emplace_back(y, x);
+            }
+        }
+        return path;
+    };
+    auto fresh = scanFresh(0);
+    std::vector<Pixel> border;
+    if (fresh.size() == size_t(height) * width)
+        return {std::move(border), std::move(fresh)};
     // A shared pixel on two incomplete lines is a fragment, rather than the end of a solid strip.
     std::vector<bool> rowHasFresh(height), colHasFresh(width);
-    for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-            if (!shared({y, x})) {
-                rowHasFresh[y] = true;
-                colHasFresh[x] = true;
-            }
-    std::vector<Pixel> border;
+    for (auto [y, x] : fresh) {
+        rowHasFresh[y] = true;
+        colHasFresh[x] = true;
+    }
     int top = 0, left = 0, bottom = height - 1, right = width - 1;
     while (top <= bottom && left <= right) {
         auto lap = window_ring(top, left, bottom, right);
@@ -133,20 +145,12 @@ window_path(int height, int width, Shared shared, bool &mixedBorder) {
         }
         border.insert(border.end(), lap.begin(), lap.end());
     }
-    std::vector<Pixel> fresh;
-    for (int variant = 0; variant < (border.empty() ? 1 : 4); ++variant) {
-        std::vector<Pixel> candidate;
-        for (int row = 0; row < height; ++row) {
-            int y = variant & 2 ? height - 1 - row : row;
-            for (int col = 0; col < width; ++col) {
-                int x = (y % 2) != (variant & 1) ? width - 1 - col : col;
-                if (!shared({y, x})) candidate.emplace_back(y, x);
-            }
-        }
-        if (candidate.empty()) break;
-        if (fresh.empty() || pixel_distance(border.back(), candidate.front()) < pixel_distance(border.back(), fresh.front()))
+    for (int variant = 1; variant < 4 && !fresh.empty(); ++variant) {
+        const int best = pixel_distance(border.back(), fresh.front());
+        if (best == 1) break;
+        auto candidate = scanFresh(variant);
+        if (pixel_distance(border.back(), candidate.front()) < best)
             fresh = std::move(candidate);
-        if (border.empty() || pixel_distance(border.back(), fresh.front()) == 1) break;
     }
     return {std::move(border), std::move(fresh)};
 }
