@@ -3,6 +3,7 @@ import stream from "../../../../src/Transformer/CapriCenti/Stream.lean?url&no-in
 import digitRecognition from "../../../../src/Transformer/CapriCenti/DigitRecognition.lean?url&no-inline";
 import dataset from "../../../capri_centi_image_recognize/README.md?url&no-inline";
 import loader from "../../../capri_centi_image_recognize/sd19.hpp?url&no-inline";
+import trainer from "../../../capri_centi_image_recognize/main.cpp?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -12,8 +13,8 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T17:52:50Z",
-  minutes: 7,
+  updatedAt: "2026-12-07T17:56:08Z",
+  minutes: 8,
   sections: [
     {
       title: "TL;DR",
@@ -86,6 +87,21 @@ export const capriCentiExplained: Article = {
         "HSF 4 is a different matter. It is NIST's own test partition, 58,646 digits written by a different population. The runs report its accuracy, but it never supplies a gradient.",
       ],
       sources: [{ label: "The SD19 loader and its writer split", href: loader }, readme],
+    },
+    {
+      title: "Packing a batch",
+      paragraphs: [
+        "One update trains on 256 digits at once. Getting them from the training list onto the GPU takes a few steps, and each step has a reason.",
+        "Order comes first. The training list is shuffled with the seed before the first epoch, and with the seed plus the epoch number before each later one. An epoch walks the list in slices of 256, so its 275,446 digits take 1,076 updates, the last one with 246.",
+        "Then geometry. Each digit is cut into 361 overlapping windows, and each window becomes a row of 64 slots: the bytes of its pixels, and Pad where the window is narrower than eight pixels.",
+        "Most of a digit is blank paper, and a blank window is the same 64 bytes in every digit. Before reading on: the model reads each window at a different point of a different stream, and what it makes of the window depends on everything before it. Why may the batch still store one blank window for all of them?",
+        "Because the batch holds only bytes. Positions and context are added on the GPU, later. So the batch keeps each distinct row once, plus an index from every window to its row, and the GPU expands the rows back before the model reads them. The saving is in memory and in the copy, not in compute.",
+      ],
+      centiFigure: "batch-pack",
+      closingParagraphs: [
+        "The last frames are about time. A CPU thread builds batch k + 1 while the GPU trains on batch k, so preparing data overlaps with training instead of adding to it. The batch is built in page-locked memory, which lets the copy to the GPU run asynchronously.",
+      ],
+      sources: [{ label: "Batch planning, host batches and the upload", href: trainer }, readme],
     },
     {
       title: "Two sweeps, two norms",

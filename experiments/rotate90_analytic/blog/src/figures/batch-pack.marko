@@ -1,0 +1,85 @@
+import { batchFrames, batchSize, digitWindows, lastBatch, pipelineLanes, slotCounts, toyDigits, toyDistinct, trainingDigits, updatesPerEpoch, windowsPerDigit } from "./batch-pack.ts"
+import seven from "./sd19-hsf4-seven.png?url&no-inline"
+import "./explainers.css"
+
+static const slots = slotCounts()
+static const toy = toyDistinct()
+static const picked = { x: digitWindows[10], y: digitWindows[9] }
+static const slices = ["1", "2", "3", "…", (updatesPerEpoch - 1).toLocaleString("en-US"), updatesPerEpoch.toLocaleString("en-US")]
+static const format = (n: number) => n.toLocaleString("en-US")
+
+<store-slice/playback select=(state => state.explainers.batch)/>
+<const/frame=batchFrames[playback.step]/>
+<const/time=(frame.startsWith("pipeline") ? Number(frame.slice(-1)) : 0)/>
+
+<figure class="analysis-figure explainer batch-pack" aria-labelledby="batch-pack-title" data-frame=frame>
+  <figcaption id="batch-pack-title">From the training list to the GPU · one batch</figcaption>
+  <div class="batch-stage">
+    <if=(frame === "list" || frame === "last-slice")>
+      <ol class="batch-slices" aria-label="One epoch in slices of 256">
+        <for|label, index| of=slices>
+          <li data-active=((frame === "list" && index === 0) || (frame === "last-slice" && index === slices.length - 1) ? "yes" : "no")
+            data-gap=(label === "…" ? "yes" : "no") data-short=(index === slices.length - 1 ? "yes" : "no")>${label}</li>
+        </for>
+      </ol>
+    </if>
+    <else-if=frame === "windows">
+      <div class="batch-digit">
+        <img src=seven width=128 height=128 alt="Handwritten seven from the NIST test set"/>
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <for|y| of=digitWindows>
+            <for|x| of=digitWindows>
+              <rect x=x.start y=y.start width=x.width height=y.width/>
+            </for>
+          </for>
+          <rect class="batch-picked" x=picked.x.start y=picked.y.start width=picked.x.width height=picked.y.width/>
+        </svg>
+      </div>
+    </else-if>
+    <else-if=frame === "slots">
+      <div class="batch-slots" aria-label=("Slots of one window " + picked.x.width + " pixels wide and " + picked.y.width + " high")>
+        <for|slot| of=Array.from({ length: 64 }, (_, i) => i)>
+          <span data-pad=(slot % 8 >= picked.x.width || Math.floor(slot / 8) >= picked.y.width ? "yes" : "no")/>
+        </for>
+      </div>
+    </else-if>
+    <else-if=frame === "distinct">
+      <div class="batch-toys">
+        <for|digit| of=toyDigits>
+          <div class="batch-toy" aria-label=("Toy digit " + digit.label)>
+            <for|row| of=digit.rows>
+              <for|cell| of=[...row]><span data-blank=(cell === "." ? "yes" : "no")/></for>
+            </for>
+          </div>
+        </for>
+      </div>
+    </else-if>
+    <else-if=frame === "orders">
+      <ol class="batch-orders" aria-label="Batch positions and their stream orders">
+        <for|position| of=[0, 1, 2, 3, 4, 5, 6, 7]>
+          <li data-order=(position % 2 ? "draw" : "recognize")><strong>${position}</strong><span>${position % 2 ? "name first" : "picture first"}</span></li>
+        </for>
+      </ol>
+    </else-if>
+    <else>
+      <div class="batch-lanes" aria-label="What the CPU and GPU do at each step">
+        <span class="batch-lane-name">CPU</span>
+        <for|t| of=[1, 2, 3]><span class="batch-cell cpu" data-on=(t <= time ? "yes" : "no")>${pipelineLanes(t).cpu}</span></for>
+        <span class="batch-lane-name">GPU</span>
+        <for|t| of=[1, 2, 3]><span class="batch-cell gpu" data-on=(t <= time ? "yes" : "no") data-idle=(t === 1 ? "yes" : "no")>${pipelineLanes(t).gpu}</span></for>
+      </div>
+    </else>
+  </div>
+  <p class="explainer-note" aria-live="polite">
+    <if=frame === "list">The training list holds ${format(trainingDigits)} digits in one shuffled order. Update 1 takes the first ${batchSize}, update 2 the next ${batchSize}, and so on.</if>
+    <else-if=frame === "last-slice">${format(trainingDigits)} = ${format(updatesPerEpoch - 1)} × ${batchSize} + ${lastBatch}, so an epoch takes ${format(updatesPerEpoch)} updates and the last one has ${lastBatch} digits. The next epoch reshuffles the list with the seed plus the epoch number.</else-if>
+    <else-if=frame === "windows">Each digit is cut into 19 × 19 = ${windowsPerDigit} windows. Window i starts at ⌊127i / 19⌋ and ends one pixel past the next start, so neighbours share an edge and every window is 7 or 8 pixels wide.</else-if>
+    <else-if=frame === "slots">The highlighted window, row 9 and column 10 counted from zero, is ${picked.x.width} pixels wide and ${picked.y.width} high. It fills a row of 64 slots with its pixel bytes and puts Pad in the ${64 - picked.x.width * picked.y.width} slots left over. A whole digit carries ${format(slots.covered)} pixel slots and ${format(slots.pad)} Pad slots.</else-if>
+    <else-if=frame === "distinct">Four toy digits, ${toy.windows} windows. ${toy.inked} windows hold ink and differ; the other ${toy.windows - toy.inked} are blank paper, the same bytes every time. The batch stores ${toy.distinct} rows and an index from every window to its row.</else-if>
+    <else-if=frame === "orders">With --both-orders, the position in the batch picks the order: even positions read the picture first, odd ones get the name first.</else-if>
+    <else-if=time === 1>A CPU thread builds batch 1 in page-locked memory. The GPU has nothing to do yet.</else-if>
+    <else-if=time === 2>While the GPU trains on batch 1, the CPU thread is already building batch 2.</else-if>
+    <else>From now on, building the next batch overlaps with training on the current one. The copy from page-locked memory runs asynchronously, and the GPU expands the distinct rows back into windows.</else>
+  </p>
+  <explainer-controls id="batch" label="Batch preparation" interval=2200/>
+</figure>

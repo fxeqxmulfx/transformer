@@ -1,8 +1,10 @@
 // Frame counts of the step-through figures that share one playback slice in the store.
 import { splitFrames } from "./writer-split.ts";
+import { batchFrames } from "./batch-pack.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
+  batch: batchFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;
