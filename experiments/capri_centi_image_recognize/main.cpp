@@ -783,8 +783,10 @@ static int run_digits(const std::string &mode, const Options &o) {
             std::cout << "epochs=" << o.epochs << " updates_per_epoch=" << perEpoch
                       << " total_updates=" << horizon << " peak_lr=" << adam.profile.peak << std::endl;
         }
-        const int64_t steps = o.epochs && !o.explicitSteps ? horizon - adam.k : o.steps;
-        require(steps >= 0 && steps <= horizon - adam.k, "Requested updates exceed remaining budget");
+        const int64_t remaining = horizon - adam.k;
+        const int64_t requested = o.epochs && !o.explicitSteps ? remaining : o.steps;
+        const int64_t steps = o.resume ? std::min(requested, remaining) : requested;
+        require(steps >= 0 && steps <= remaining, "Requested updates exceed remaining budget");
         const auto start = Clock::now();
         const TileLayout layout(g);
         const int64_t startUpdate = adam.k;
