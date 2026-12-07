@@ -41,6 +41,10 @@ def firstMinimum {α : Type} (cost : α → ℕ) (first : α) (rest : List α) :
 /-- Read ring fragments from the outside in. Join a full ring at its nearest vertex or
 an open fragment at its nearer end. A shared arc across the top-left corner stays together. -/
 def borderPath (rows cols : ℕ) (shared : Pixel → Bool) : List Pixel := Id.run do
+  let ys := List.range rows
+  let xs := List.range cols
+  let rowHasFresh := (ys.map fun y => xs.any fun x => !shared (y, x)).toArray
+  let colHasFresh := (xs.map fun x => ys.any fun y => !shared (y, x)).toArray
   let mut path : Array Pixel := #[]
   let mut top := 0
   let mut left := 0
@@ -55,24 +59,34 @@ def borderPath (rows cols : ℕ) (shared : Pixel → Bool) : List Pixel := Id.ru
     let east := lap.all fun p => p.2 + 1 != stopX || shared p
     let south := lap.all fun p => p.1 + 1 != stopY || shared p
     let west := lap.all fun p => p.2 != left || shared p
-    let fragments := !(north || east || south || west)
-    let take := fun (p : Pixel) => if fragments then shared p else
+    let hasSide := north || east || south || west
+    let onSide := fun (p : Pixel) =>
       (north && p.1 == top) || (east && p.2 + 1 == stopX) ||
       (south && p.1 + 1 == stopY) || (west && p.2 == left)
+    let mixed := hasSide && lap.any fun p =>
+      !onSide p && rowHasFresh[p.1]! && colHasFresh[p.2]! && shared p
+    let peelRing := !hasSide || mixed
+    let take := fun p => if peelRing then shared p else onSide p
     let whole := lap.all take
     let mut arc := lap.filter take
     if closed && !whole && lap.head?.any take && lap.getLast?.any take then
       let tail := lap.reverse.takeWhile take
       arc := tail.reverse ++ (lap.take (lap.length - tail.length)).filter take
-    top := top + (north || fragments).toNat
-    left := left + (west || fragments).toNat
-    stopY := stopY - (south || fragments).toNat
-    stopX := stopX - (east || fragments).toNat
-    if let some p := path.back? then
-      if let a :: rest := arc then
-        if closed && whole then
+    top := top + (north || peelRing).toNat
+    left := left + (west || peelRing).toNat
+    stopY := stopY - (south || peelRing).toNat
+    stopX := stopX - (east || peelRing).toNat
+    if let a :: rest := arc then
+      if closed && whole then
+        if let some p := path.back? then
           arc := arc.rotateLeft (arc.idxOf (firstMinimum (distance p) a rest))
-        else if distance p (arc.getLast?.getD a) < distance p a then
+      else
+        let entry := fun q => (path.back?.map (fun p => distance p q)).getD 0
+        let touchesNext := fun (p : Pixel) =>
+          let q := (min (stopY - 1) (max top p.1), min (stopX - 1) (max left p.2))
+          top < stopY && left < stopX && distance p q == 1 && shared q
+        let b := arc.getLast?.getD a
+        if entry b < entry a || (mixed && entry b == entry a && touchesNext a && !touchesNext b) then
           arc := arc.reverse
     path := path ++ arc.toArray
   return path.toList
@@ -89,6 +103,11 @@ def freshPath (rows cols : ℕ) (shared : Pixel → Bool) (last : Option Pixel) 
 
 example : borderPath 3 3 (fun p => p.1 == 0 || p.2 == 0) =
     [(2, 0), (1, 0), (0, 0), (0, 1), (0, 2)] := by decide
+
+/-- A full top row and two supplied pixels below it, as in the last even window of a
+5 by 7 image on a 3 by 3 grid. The open arc ends beside the remaining supplied pixel. -/
+example : borderPath 3 4 (fun p => p.1 == 0 || (p.1 == 1 && p.2 < 2)) =
+    [(0, 3), (0, 2), (0, 1), (0, 0), (1, 0), (1, 1)] := by decide +kernel
 
 example : snake 2 3 = [(0, 0), (0, 1), (0, 2), (1, 2), (1, 1), (1, 0)] := by decide
 

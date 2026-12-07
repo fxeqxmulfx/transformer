@@ -89,21 +89,28 @@ SNAKE(window, up, mirror):
 BORDER(window, known):
     rect = window's actual pixel rectangle
     border = []
+    rows_with_fresh, cols_with_fresh = rows and columns containing any new pixel in the original window
     while rect is nonempty:
         lap = clockwise perimeter of rect from its top-left corner, each corner once
         # A single row or column is an open path. Its endpoints do not wrap.
         sides = sides of rect for which every pixel passes known(p)
-        take = union(sides) if sides is nonempty else the pixels of lap passing known(p)
+        mixed = sides is nonempty and some known (y,x) on lap lies outside union(sides)
+                with y in rows_with_fresh and x in cols_with_fresh
+        peel = all four sides if mixed or sides is empty, otherwise sides
+        take = known pixels on the sides in peel
         if lap is closed and lap[0] and lap[-1] are both in take and any offset is missing:
             rotate lap to start just after its last missing offset
         arc = [p for p in lap if p in take]
-        if border and arc:
-            if lap is closed and all of lap is in take:
-                rotate arc to start at its first pixel nearest to border[-1]
-            else if arc[-1] is closer to border[-1] than arc[0]:
+        shrink rect one pixel at each side in peel
+        if arc and lap is closed and all of lap is in take:
+            if border: rotate arc to start at its first pixel nearest to border[-1]
+        else if arc:
+            entry(p) = Manhattan distance from border[-1] to p, or zero if border is empty
+            touches_next(p) = p has a side-adjacent known pixel in the remaining rect
+            if entry(arc[-1]) < entry(arc[0]) or (mixed and entry(arc[-1]) == entry(arc[0])
+                    and touches_next(arc[0]) and not touches_next(arc[-1])):
                 reverse arc
         border.extend(arc)
-        shrink rect one pixel at each side in sides, or at all sides if sides is empty
     return border
 
 seen = empty set of image pixel addresses

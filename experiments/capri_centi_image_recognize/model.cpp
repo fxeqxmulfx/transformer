@@ -72,7 +72,15 @@ static int pixel_distance(Pixel a, Pixel b) {
 // Ties keep the canonical clockwise or top-down, unreflected traversal.
 template <class Shared>
 static std::pair<std::vector<Pixel>, std::vector<Pixel>>
-window_path(int height, int width, Shared shared) {
+window_path(int height, int width, Shared shared, bool &mixedBorder) {
+    // A shared pixel on two incomplete lines is a fragment, rather than the end of a solid strip.
+    std::vector<bool> rowHasFresh(height), colHasFresh(width);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if (!shared({y, x})) {
+                rowHasFresh[y] = true;
+                colHasFresh[x] = true;
+            }
     std::vector<Pixel> border;
     int top = 0, left = 0, bottom = height - 1, right = width - 1;
     while (top <= bottom && left <= right) {
@@ -86,31 +94,42 @@ window_path(int height, int width, Shared shared) {
             if (p.first == bottom) south = false;
             if (p.second == left) west = false;
         }
-        // Peel complete sides together so a thick partial frame keeps its end caps
-        // for the next strip. If only fragments exist, take them on this perimeter.
-        bool fragments = !(north || east || south || west);
-        auto take = [&](Pixel p) {
-            return fragments ? shared(p) : (north && p.first == top) || (east && p.second == right) ||
-                                           (south && p.first == bottom) || (west && p.second == left);
+        auto onSide = [&](Pixel p) {
+            return (north && p.first == top) || (east && p.second == right) ||
+                   (south && p.first == bottom) || (west && p.second == left);
         };
+        const bool hasSide = north || east || south || west;
+        const bool mixed = hasSide && std::any_of(lap.begin(), lap.end(), [&](Pixel p) {
+            return !onSide(p) && rowHasFresh[p.first] && colHasFresh[p.second] && shared(p);
+        });
+        mixedBorder |= mixed;
+        const bool peelRing = !hasSide || mixed;
+        auto take = [&](Pixel p) { return peelRing ? shared(p) : onSide(p); };
         auto gap = std::find_if_not(lap.rbegin(), lap.rend(), take);
         bool whole = gap == lap.rend();
         if (closed && !whole && take(lap.front()) && take(lap.back()))
             std::rotate(lap.begin(), gap.base(), lap.end());
         std::erase_if(lap, [&](Pixel p) { return !take(p); });
-        top += north || fragments;
-        right -= east || fragments;
-        bottom -= south || fragments;
-        left += west || fragments;
+        top += north || peelRing;
+        right -= east || peelRing;
+        bottom -= south || peelRing;
+        left += west || peelRing;
         if (lap.empty()) continue;
-        if (!border.empty()) {
-            auto distance = [&](Pixel p) { return pixel_distance(border.back(), p); };
-            if (closed && whole) {
+        auto distance = [&](Pixel p) { return border.empty() ? 0 : pixel_distance(border.back(), p); };
+        if (closed && whole) {
+            if (!border.empty()) {
                 auto start = std::min_element(lap.begin(), lap.end(), [&](Pixel a, Pixel b) { return distance(a) < distance(b); });
                 std::rotate(lap.begin(), start, lap.end());
-            } else if (distance(lap.back()) < distance(lap.front())) {
-                std::reverse(lap.begin(), lap.end());
             }
+        } else {
+            auto touchesNext = [&](Pixel p) {
+                if (top > bottom || left > right) return false;
+                Pixel q{std::clamp(p.first, top, bottom), std::clamp(p.second, left, right)};
+                return pixel_distance(p, q) == 1 && shared(q);
+            };
+            const int first = distance(lap.front()), last = distance(lap.back());
+            if (last < first || (mixed && last == first && touchesNext(lap.front()) && !touchesNext(lap.back())))
+                std::reverse(lap.begin(), lap.end());
         }
         border.insert(border.end(), lap.begin(), lap.end());
     }
@@ -161,7 +180,7 @@ Geometry::Geometry(int width, int height, int side, torch::Device dev, int chann
         const int windowHeight = ys.stop(by) - y0, windowWidth = xs.stop(bx) - x0;
         auto sharedAt = [&](Pixel p) { return bool(seen[size_t(y0 + p.first) * w + x0 + p.second]); };
         if (prefixTiles && overlap) {
-            auto [border, interior] = window_path(windowHeight, windowWidth, sharedAt);
+            auto [border, interior] = window_path(windowHeight, windowWidth, sharedAt, mixedBorder);
             auto append = [&](const std::vector<Pixel> &path, std::vector<int64_t> &slotsOut) {
                 for (auto [y, x] : path) {
                     int slot = (y * xs.span + rowColumn(y, x)) * channels;

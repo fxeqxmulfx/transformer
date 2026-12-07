@@ -427,6 +427,14 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
                     "Ownership differs from the union of earlier checkerboard windows");
         auto fixed = addresses.index_select(0, g.knownSlots[i]), next = addresses.index_select(0, g.newSlots[i]);
         TORCH_CHECK(canvas.index_select(0, fixed).equal(tiles[i].index_select(0, g.knownSlots[i])), "Shared border value mismatch");
+        if (h == 5 && w == 7 && rows == 3 && cols == 3 && ty == 2 && tx == 2) {
+            // The top row and the two left pixels in row one form one connected path.
+            std::vector<int64_t> path;
+            for (int offset : {3, 2, 1, 0, w, w + 1})
+                for (int c = 0; c < channels; ++c)
+                    path.push_back(((y0 * w + x0) + offset) * channels + c);
+            TORCH_CHECK(g.mixedBorder && fixed.equal(torch::tensor(path, opt)), "Detour at a partial side");
+        }
         // Build the expected fresh byte stream directly in physical image coordinates.
         std::vector<int64_t> expectedFresh;
         int shortest = INT_MAX;
@@ -503,6 +511,8 @@ static void check_checkerboard_seams(int h, int w, int rows, int cols, int overl
 }
 
 void check_prefix_tiles() {
+    for (int channels : {1, 3})
+        check_checkerboard_seams(5, 7, 3, 3, 2, channels);
     check_checkerboard_seams(6, 6, 4, 4, 2, 3);
     check_checkerboard_seams(16, 16, 2, 2, 1, 3);
     check_checkerboard_seams(17, 17, 4, 4, 1, 1);

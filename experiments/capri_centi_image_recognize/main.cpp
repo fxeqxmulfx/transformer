@@ -386,16 +386,14 @@ static void check_optimizer() {
 static int ring_version(int64_t loops) {
     return loops > 1 ? 4000 : 0;
 }
-static std::vector<int64_t> model_shape(const Config &c, int width, int height, int task) {
+static std::vector<int64_t> model_shape(const Config &c, const Geometry &g, int task) {
     // The first field versions the stream semantics even when every weight shape matches.
     // Families 3300 and 3700 anchor the summary grid to each image opening.
     // Multi-turn rings with execution-count scaling have a distinct checkpoint family.
     const bool customGrid = c.overlap() || c.tileRows || c.tileCols;
-    const bool severalRows = c.tileRows ? c.tileRows > 1 : height > c.tile;
-    const bool severalCols = c.tileCols ? c.tileCols > 1 : width > c.tile;
-    const bool adaptive = c.prefixTiles && c.overlap() && (severalRows || severalCols);
+    const bool adaptive = c.prefixTiles && c.overlap() && (g.ny > 1 || g.nx > 1);
     const int streamVersion = (customGrid ? 3700 : c.prefixTiles ? 3300 : 0)
-                            + (c.prefixTiles ? 48000 : 0) + (adaptive ? 8000 : 0);
+                            + (c.prefixTiles ? 48000 : 0) + (adaptive ? 8000 : 0) + (g.mixedBorder ? 16000 : 0);
     std::vector<int64_t> fields{task + streamVersion + ring_version(c.middleLoops),
             c.d,
             c.heads,
@@ -404,14 +402,14 @@ static std::vector<int64_t> model_shape(const Config &c, int width, int height, 
             c.middleLoops,
             c.tile,
             int64_t(c.precision),
-            width,
-            height};
+            g.w,
+            g.h};
     if (customGrid)
         fields.insert(fields.end(), {c.overlap(), c.tileRows, c.tileCols});
     return fields;
 }
-static Tensor identity(const Options &o, int width, int height, int task) {
-    auto fields = model_shape(o.cfg, width, height, task);
+static Tensor identity(const Options &o, const Geometry &g, int task) {
+    auto fields = model_shape(o.cfg, g, task);
     fields.insert(fields.end(), {o.epochs ? o.epochs : o.budget, o.batch, o.seed});
     return torch::tensor(fields, torch::kLong);
 }
@@ -485,6 +483,9 @@ static void check_model_config(Tensor stored, Tensor expected, bool training) {
     } else {
         require(!legacyRing, "Multi-turn checkpoint with stored-depth residual scaling: resume at revision 76164d8b8");
     }
+    if (family == 597 || family == 637)
+        require(expected[0].item<int64_t>() - stored[0].item<int64_t>() != 16000,
+                "Historical partial-side border order: use revision 2104888f5 for this geometry");
     if (family == 517 || family == 557)
         require(expected[0].item<int64_t>() - stored[0].item<int64_t>() != 8000,
                 "Fixed snake entry checkpoint: use revision 1fda9547d for overlapping windows");
@@ -731,7 +732,7 @@ static int run_digits(const std::string &mode, const Options &o) {
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
     Geometry g(digitSide, digitSide, o.cfg, torch::kCUDA, 1);
-    auto config = identity(o, g.w, g.h, o.epochs ? 3 : 2);
+    auto config = identity(o, g, o.epochs ? 3 : 2);
     prepare_checkpoint(o, training, model, adam, config, alphabet.ordered);
     if (predicting) {
         torch::NoGradGuard guard;
@@ -931,7 +932,7 @@ int main(int argc, char **argv) try {
     EditModel model(o.cfg, alphabet.ordered.size());
     Adam adam(model);
     Geometry g(train.width, train.height, o.cfg, torch::kCUDA);
-    auto config = identity(o, train.width, train.height, 1);
+    auto config = identity(o, g, 1);
     prepare_checkpoint(o, mode == "train", model, adam, config, alphabet.ordered);
     std::cout << "geometry=" << g.w << "x" << g.h << " tiles=" << g.count
               << " alphabet=" << alphabet.ordered.size() << " width=" << o.cfg.d

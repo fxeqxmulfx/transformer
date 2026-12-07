@@ -764,13 +764,24 @@ static void check_prefix_division(bool textFirst) {
 // Epochs, batch size, seed, corpus size, corpus fingerprint, modulus, split seed and render seed.
 static constexpr size_t divisionDataFields = 8;
 
-static int predict_arithmetic(const Options &o, Tensor layout, const std::vector<int64_t> &vocabulary) {
+static Tensor division_layout(const Options &o, const Geometry &g) {
+    auto fields = model_shape(o.cfg, g, 8);
+    fields.push_back(1); // Reserved field in the existing prefix checkpoint layout.
+    // Preserve the layouts of existing quotient-only checkpoints in both orders.
+    if (o.cfg.textFirst)
+        fields.push_back(1);
+    return torch::tensor(fields, torch::kLong);
+}
+
+static int predict_arithmetic(const Options &o, const std::vector<int64_t> &vocabulary) {
     torch::NoGradGuard guard;
     InputArchive ar;
     ar.load_from(o.checkpoint.string());
     Tensor config, chars;
     ar.read("config", config);
     ar.read("alphabet", chars);
+    Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
+    auto layout = division_layout(o, g);
     require(config.dim() == 1 && config.numel() == layout.numel() + int64_t(divisionDataFields),
             "Division checkpoint layout mismatch: check the tile geometry and reply order. "
             "For historical operand replies use revision b92fb6b7c.");
@@ -779,7 +790,6 @@ static int predict_arithmetic(const Options &o, Tensor layout, const std::vector
     require(chars.cpu().equal(torch::tensor(vocabulary, torch::kLong)), "Checkpoint alphabet mismatch");
     EditModel model(o.cfg, 0, Vocabulary::TypedDivision);
     load_model(ar, model, config, o, false);
-    Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     std::ifstream in(o.source, std::ios::binary);
     require(in.good(), "Cannot open arithmetic source PNG");
     std::string bytes(std::istreambuf_iterator<char>{in}, {});
@@ -880,14 +890,8 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     require(!o.limit || eval || train, "--limit applies to arithmetic-eval and arithmetic-train");
     require(plan || bench || !o.checkpoint.empty(), "Supply --checkpoint");
     auto vocabulary = quotient_vocabulary();
-    auto fields = model_shape(o.cfg, 3 * o.panelSide, o.panelSide, 8);
-    fields.push_back(1); // Reserved field in the existing prefix checkpoint layout.
-    // Preserve the layouts of existing quotient-only checkpoints in both orders.
-    if (o.cfg.textFirst)
-        fields.push_back(1);
-    auto layout = torch::tensor(fields, torch::kLong);
     if (predict)
-        return predict_arithmetic(o, layout, vocabulary);
+        return predict_arithmetic(o, vocabulary);
     DivisionCorpus corpus(o.data, false, o.panelSide, o.splitSeed, o.renderSeed);
     const int64_t perEpoch = (corpus.size - 1) / o.batch + 1;
     const int64_t updates = o.epochs * perEpoch;
@@ -912,7 +916,7 @@ static int run_arithmetic(const std::string &mode, const Options &o) {
     Geometry g(3 * o.panelSide, o.panelSide, o.cfg, torch::kCUDA);
     const std::array<int64_t, divisionDataFields> dataConfig{o.epochs, o.batch, o.seed, int64_t(corpus.size),
         static_cast<int64_t>(corpus.fingerprint), Modulus, o.splitSeed, o.renderSeed};
-    auto config = torch::cat({layout, torch::tensor(at::ArrayRef<int64_t>(dataConfig), torch::kLong)});
+    auto config = torch::cat({division_layout(o, g), torch::tensor(at::ArrayRef<int64_t>(dataConfig), torch::kLong)});
     if (!bench)
         prepare_checkpoint(o, train, model, adam, config, vocabulary);
     report(model.cfg.middleLoops);

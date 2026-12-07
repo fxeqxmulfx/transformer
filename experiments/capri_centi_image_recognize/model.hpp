@@ -44,6 +44,7 @@ Tensor rms(Tensor x);
 Tensor linear(Tensor x, Tensor w, Precision precision);
 struct Geometry {
     int w, h, channels, tile, nx, ny, slots, count;
+    bool mixedBorder = false; // This layout peels a partial side together with a complete side.
     Tensor indices, valid, targets, local, tileXY, source_points, target_points;
     Tensor wireSlots; // Flattened tile slots in emitted byte order.
     Tensor gridYX; // [count, 2], zero-based window row and column in this image.

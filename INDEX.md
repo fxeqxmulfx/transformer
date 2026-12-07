@@ -7858,7 +7858,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`drawTile`](src/Transformer/CapriCenti/Raster.lean#L154) | def |  |
 | [`drawImage`](src/Transformer/CapriCenti/Raster.lean#L166) | def |  |
 
-**[Transformer.CapriCenti.RasterPath](src/Transformer/CapriCenti/RasterPath.lean)** — 107 lines
+**[Transformer.CapriCenti.RasterPath](src/Transformer/CapriCenti/RasterPath.lean)** — 126 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7868,7 +7868,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`ring`](src/Transformer/CapriCenti/RasterPath.lean#L28) | def |  |
 | [`firstMinimum`](src/Transformer/CapriCenti/RasterPath.lean#L38) | def |  |
 | [`borderPath`](src/Transformer/CapriCenti/RasterPath.lean#L43) | def |  |
-| [`freshPath`](src/Transformer/CapriCenti/RasterPath.lean#L82) | def |  |
+| [`freshPath`](src/Transformer/CapriCenti/RasterPath.lean#L96) | def |  |
 
 **[Transformer.CapriCenti.Ring](src/Transformer/CapriCenti/Ring.lean)** — 111 lines
 
