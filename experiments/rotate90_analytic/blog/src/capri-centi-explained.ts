@@ -17,17 +17,17 @@ const readme = { label: "Capri-Centi README: drawing the digit it is asked for",
 
 export const capriCentiExplained: Article = {
   id: "capri-centi-explained",
-  title: "Capri-Centi: read a digit, then draw one (WIP)",
+  title: "Capri-Centi: read a digit, then draw one",
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-07T19:09:11Z",
-  minutes: 28,
+  updatedAt: "2026-12-08T07:19:59Z",
+  minutes: 31,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. The repository has no measured results for this training yet; this article explains the mechanism and what will be measured. Along the way, step-through figures take the machinery apart: the validation split holds out whole writers, SSMax lets a key that stands out by more than 1/s keep its attention as the stream grows, RMSNorm fixes the size of every write, AdamW's steps ignore the overall scale of the gradient, and the weights stay FP32 because the cooldown's small updates would round away in BF16 or TF32.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. A twelve-hour run of 148,952 weights on a laptop GPU named 97.6% of the held-out validation digits and 93.1% of NIST's HSF 4, against 80.1% and 70.5% for a one-epoch run that only read; most of that gain seems to come from normalizing the digit and picture gradients separately, not from drawing. Naming the digit first saved 2.62 nats per picture. Yet of 100 drawings of an asked digit, the model itself named only 29 as asked: it uses the name, but most of its drawings are still broken strokes. Along the way, step-through figures take the machinery apart: the validation split holds out whole writers, SSMax lets a key that stands out by more than 1/s keep its attention as the stream grows, RMSNorm fixes the size of every write, AdamW's steps ignore the overall scale of the gradient, and the weights stay FP32 because the cooldown's small updates would round away in BF16 or TF32.",
       ],
       sources: [readme],
     },
@@ -195,6 +195,7 @@ export const capriCentiExplained: Article = {
         "Mechanically, with --modality-norm, each batch takes one forward pass and then two backward sweeps. One sweep starts from the digit loss, and the other from the picture losses. Each gradient is divided by its own L2 norm over all parameters before the two are added and passed to AdamW.",
         "Why normalize? Count the terms. A picture adds 16,384 byte losses and one END_IMAGE loss; the digit adds one. In prefix-w64-e1, a one-epoch run that read digits in recognition order only, the last update cost 208.7 nats per example: 208.0 on the picture's bytes and 0.68 on the digit. A loss three hundred times larger need not have a gradient three hundred times larger, but that is the worry: summed plainly, the picture could decide where the shared weights go. With the division, the gradient AdamW receives is the sum of two unit vectors, and the digit and the picture get an equal say in it.",
         "The digit gradient comes from the even examples. The image gradient comes from all of them. The training log reports both norms before scaling, as digit_grad_norm and image_grad_norm, so the size of the imbalance is read off rather than guessed.",
+        "In the twelve-hour run reported below, the log answers the worry. The picture's gradient was the larger at 24 of the 25 log points: 98 times the digit's at update 100, 11 times at the median and 4 times at the last update. Not three hundred times, but enough for the picture to lead. A shorter run with the division and the recognition order alone was stopped at update 500 to free the GPU. Its logged digit loss there was 0.785 nats, against 1.77 for prefix-w64-e1 at the same update. Each figure comes from a single batch, so take the gap as a sign, not a measurement.",
       ],
     },
     {
@@ -284,16 +285,40 @@ export const capriCentiExplained: Article = {
     {
       title: "What has been measured",
       paragraphs: [
-        "Nothing for the two-order training yet. The README describes the objective and the commands, but gives no numbers for it.",
-        "The closest baseline in the README is prefix-w64-e1: the same stream at width 64, trained for one epoch in recognition order only. It named 80.08% of the 68,861 validation digits and 70.49% of the 58,646 HSF 4 digits, at a digit loss of 0.614 and 0.931 nats, and its digit loss was still falling at the last update. The 98.49% on HSF 4 elsewhere in the README belongs to an earlier isolated encoder, a different model, so the two numbers do not compare.",
+        "The run prefix-w64-both trained the width-64 stream of prefix-w64-e1, 148,952 weights, with --both-orders and --modality-norm, on a budget of twelve hours on an RTX 3050 Laptop GPU. A twelve-update benchmark measured 15.4 images per second, which fit 2,429 updates of 256 images: 2.26 passes over the 275,446 training digits. Training took 11.2 hours, and reading both held-out sets in both orders took another 47 minutes.",
+        "The baseline is prefix-w64-e1: the same stream, trained for one epoch in recognition order only, without the division. Before looking at the table, place a bet. Only half of each two-order batch asks for the digit. Should the two-order run name digits better or worse than a run that spent every example on reading?",
       ],
+      table: {
+        caption: "prefix-w64-both against the one-epoch recognition run; losses in nats per image",
+        headings: ["Measure", "prefix-w64-both", "prefix-w64-e1"],
+        rows: [
+          ["Digits named correctly, validation", "97.57%", "80.08%"],
+          ["Digits named correctly, HSF 4", "93.13%", "70.49%"],
+          ["Digit loss, validation", "0.080", "0.614"],
+          ["Digit loss, HSF 4", "0.232", "0.931"],
+          ["Picture's bytes, picture first, validation", "192.3", "207.1"],
+          ["Picture's bytes, name first, validation", "189.7", "—"],
+          ["label_gain, validation", "2.62", "—"],
+          ["label_gain, HSF 4", "1.76", "—"],
+        ],
+      },
+      closingParagraphs: [
+        "Better, by a wide margin, and that is less of a verdict than it looks. Two things changed at once: the run divided the two gradients, and it trained longer. Recognition saw 310,912 examples, 1.13 passes over the training digits rather than 1.0. The division alone had brought the digit loss to 0.785 by update 500, where prefix-w64-e1 stood at 1.77 and this run at 0.846. So the division seems to carry most of the gain, and the drawing half of each batch did not visibly hold recognition back. Whether it costs anything at an equal budget is still open. The 98.49% on HSF 4 elsewhere in the README belongs to an earlier isolated encoder, a different model, so it does not compare with either column.",
+        "The picture improved too, from 207.1 to 192.3 nats on validation, or 0.0117 nats per pixel. That is about 277 bits for all 16,384 pixels: the model predicts most of them almost for free. The last training batch cost about as much as validation, 191 nats against 192, so after 2.26 passes there is no sign of memorizing.",
+        "Naming the digit first saved 2.62 nats per picture on validation and 1.76 on HSF 4, about 1% of what a picture costs. Earlier we saw that if the two orders were one consistent model, label_gain would be the entropy of the digit minus the digit loss. Before reading on, try the arithmetic. The ten digits are close to equally frequent, with an entropy of 2.301 nats in the training pool and in HSF 4 alike.",
+        "That predicts 2.301 − 0.080 = 2.22 nats on validation and 2.301 − 0.232 = 2.07 on HSF 4. The measured gains miss by 0.40 above and 0.31 below. The two orders are not one model: they disagree by about a third of a nat per picture, and not always in the same direction. On validation the gain even exceeds ln 10. That cannot happen in one consistent model with the digits at their true frequencies, and here it means that the picture-first order pays at least 0.32 nats per picture more than the mixture of its own name-first predictions, weighted by how often each digit occurs.",
+        "Then the drawings. digit-sample --given-digits drew 100 pictures at seed 17, ten of each digit, and the same weights read each one picture first. They named 29 as asked, where chance would give 10. The digits 2, 4 and 7 came out best, five of ten each, and 0 and 5 worst, one of ten; the reader called 18 of the 100 an 8. Each drawing, read back in its own order, cost within 0.34 nats of what the sampler paid for it, so the sampler and the trainer agree on what was drawn. The pictures themselves look like the one-epoch ones: centered, with the size and stroke width of handwriting, but mostly broken strokes. A few in the columns for 1, 2 and 7 read as the numeral. A hundred drawings took 47 seconds.",
+      ],
+      sources: [readme],
     },
     {
       title: "What is still open",
       paragraphs: [
-        "There are two questions the two-order run has to answer. Does training on drawing examples cost recognition accuracy? And does a model that has seen both orders draw a 7 that it then recognizes as a 7? The recognized_as_asked count answers the second. The first needs a two-order run beside a recognition-only run of the same budget, and the repository has no such pair yet.",
-        "Even the second answer comes with a catch. The drawings are graded by the weights that drew them, so a high count shows that the two orders agree with each other, not that a person would read the drawing as a 7. The one-epoch drawings of prefix-w64-e1 are a warning: they had the size and stroke width of handwriting, but they were blots and broken strokes, not numerals. Looking at the drawings is the check that the count cannot replace.",
+        "Of the two questions, the run answers one. Does a model that has seen both orders draw a 7 that it then recognizes as a 7? Mostly not yet. It uses the name when it draws, by 2.6 nats a picture, but it draws the asked digit in only 29 of 100 tries. Does training on drawing examples cost recognition accuracy? That still needs a pair this run does not supply: a recognition-only run with the division and the same twelve-hour budget.",
+        "The catch about the count still holds, and now it cuts the other way. The drawings are graded by the weights that drew them, so a high count would only show that the two orders agree with each other, not that a person would read the drawing as a 7. A low count is harder to explain away. The same reader names 97.6% of real validation digits, and it does not see the asked digit in most of the model's own drawings.",
+        "Where would better drawings come from? The hope is size. At 148,952 weights and 2.26 passes, the model has learned the texture of handwriting and uses the name, but not the shape of each digit. A wider model would test that hope, at a price on this GPU: fewer updates fit into the same twelve hours.",
       ],
+      sources: [readme],
     },
   ],
 };
