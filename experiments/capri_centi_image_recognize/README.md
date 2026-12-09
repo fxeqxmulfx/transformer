@@ -103,6 +103,28 @@ build/centi-recognize digit-sample "${run[@]}" --limit 16 --eval-batch 16 \
   --output runs/prefix-w64-both/samples-seed17.png
 ```
 
+## Two passes over 9 × 9 tiles — the model of the capri_centi notes
+
+Does a simpler reading of the image train as well? The pseudocode `model_en.md` of the capri_centi notes (revision `21a0a49`, its §13 lists the differences) keeps the block, LeRoPE, SSMax, the schedule and AdamW of the prefix stream above. It reads the image differently. The 128 × 128 digit is padded to 129 × 129 by repeating its last row and column and cut into 256 tiles of 9 × 9 that overlap by one pixel, in a snake over the tiles and over the pixels of each tile. Pass 1 reads every tile alone, and the RMS-normalized last output becomes the tile's row in the main stream. Pass 2 runs the main stream over IMAGE, the 256 tile rows and the text, and one fork per tile that reads its 81 pixels after the main rows before the tile. Each row of the main stream predicts the next token, the row before a tile predicting its first pixel; each fork pixel predicts the next pixel of its tile. All 20,736 tile pixels per image are targets, an overlap pixel in both tiles. In the prefix stream, a tile's summary comes from the same fork that sees the context, the border pixels already read carry no loss, and its 361 windows have sides of 7 or 8.
+
+`centi-two-pass` implements that document in LibTorch ([header](two_pass.hpp), [attention](two_pass_attention.cpp), [model](two_pass_model.cpp), [command line](two_pass_main.cpp)). The attention has a hand-written backward pass that recomputes the scores tile group by tile group. Pass 1 runs once per distinct tile of a batch, and the gradients of the tile rows return to it after pass 2. `check` compares, in FP64, the attention with autograd through its definition and the whole batch gradient, with and without modality normalization, against plain autograd without deduplication. It uses a 20 × 20 image with repeated tiles. Matrix products run in TF32 and everything else in FP32. The vocabulary has 270 rows (148,376 weights, against 148,952 in the prefix stream), and the data split, batch order and seed are those of `digit-train`.
+
+| run | model | updates of 256 | images | budget |
+|---|---|---|---|---|
+| `prefix-w64-both` | prefix stream, 361 windows, one pass | 2,429 | 621,824 | 12 h |
+| `two-pass-w64-both` | `model_en.md`, 256 tiles, two passes | 330 | 84,480 | 4 h |
+
+Both use width 64, four heads of 16, four blocks, an FFN of 128, batch 256, a peak rate of 0.003, `--both-orders` and `--modality-norm`. On the RTX 3050 Laptop GPU, `centi-two-pass` trains at 6.5 images per second, against 15.4 for the fused CUDA kernels of the prefix stream. An Nsight Systems profile of one update puts about three quarters of the GPU time in elementwise passes over the score tensors of the fork attention and about 15% in matrix products; a fused attention kernel is what the prefix stream has and this one lacks. Evaluation reports accuracy over every validation and HSF 4 image, and the pixel and END_IMAGE losses in both orders over the first 4,096 of each.
+
+```bash
+build/centi-two-pass check
+run=runs/two-pass-w64-both
+mkdir -p $run && cp build/centi-two-pass $run/
+$run/centi-two-pass train --data data/nist-sd19 --run $run --width 64 --heads 4 --depth 4 --ffn 128 \
+  --batch 256 --lr 0.003 --updates 330 --both-orders --modality-norm --micro 4 --log-every 10 \
+  --save-every 50 --eval-batch 16 --eval-images 4096 >> $run/train.log
+```
+
 ## Historical isolated encoder — recognizing a native 128 × 128 handwritten digit
 
 Can Capri-Centi read a single handwritten digit and answer with one character? Each NIST Special Database 19 example supplies a grayscale PNG and a digit label from its class directory. The experiment keeps all 16,384 pixels. At the default tile size, 256 tiles of 8 × 8 pixels each become one regional embedding per tile. The regional sequence is `<SRC> tiles </SRC> <TEXT> <NEXT>`. The host fixes a one-character answer. The raw final row scores the ten RMS-normalized digit rows of the shared table, following Capri-Norm mask 675 (bit 64 off). The loss is cross-entropy over those ten scores. [Native isolated classifier](model.cpp)
