@@ -30,7 +30,7 @@ import "./digit-order.css"
       onClick=(() => send({ type: "set-digit-step", step: digitOrder.step + 1 }))>Next</button>
   </div>
   <p class="digit-order-note" aria-live="polite">
-    <if=pictureFirst>The digit comes last. When the model names it, it has read the whole picture, and the picture is the only input it has.</if>
+    <if=pictureFirst>The digit comes after the picture. When the model names it, it has read the whole picture, and the picture is the only input it has.</if>
     <if=!pictureFirst>The picture comes last. When the model draws it, the digit it was asked for is already in the stream and the picture follows it.</if>
   </p>
 </figure>

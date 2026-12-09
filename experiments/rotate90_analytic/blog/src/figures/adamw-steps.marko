@@ -16,7 +16,7 @@ static const signed = (value: number) => value.toFixed(2).replace("-", "−")
 static const small = { w: 280, h: 120, pad: 30 }
 static const sx = (step: number) => small.pad + (step / budget) * (small.w - small.pad - 8)
 static const lrY = (lr: number) => small.h - 22 - (lr / peak) * (small.h - 40)
-static const sizeY = (size: number) => small.h - 22 - ((size - 0.7) / 0.3) * (small.h - 40)
+static const sizeY = (size: number) => small.h - 22 - ((size - 0.6) / 0.4) * (small.h - 40)
 static const lrPath = schedule.map((lr, i) => (i ? "L" : "M") + sx(i + 1).toFixed(1) + " " + lrY(lr).toFixed(1)).join(" ")
 static const sizePath = decayOnly.map((size, i) => (i ? "L" : "M") + sx(i + 1).toFixed(1) + " " + sizeY(size).toFixed(1)).join(" ")
 
@@ -72,15 +72,15 @@ static const sizePath = decayOnly.map((size, i) => (i ? "L" : "M") + sx(i + 1).t
     <else>After thirty updates of noise the steps stay a fraction of the learning rate, ${signed(now.stepOverRate)} lr here. AdamW takes long strides only where recent gradients agree.</else>
   </p>
   <div class="adamw-schedule">
-    <svg viewBox=`0 0 ${small.w} ${small.h}` role="img" aria-label="Learning rate of prefix-w64-e1: warmup over 10 updates, hold at 0.003, cosine to zero over the last 107">
-      <text x=small.pad y="12">learning rate, prefix-w64-e1</text>
+    <svg viewBox=`0 0 ${small.w} ${small.h}` role="img" aria-label="Learning rate of two-pass-w64-both: warmup over 16 updates, hold at 0.003, cosine to zero over the last 165">
+      <text x=small.pad y="12">learning rate, two-pass-w64-both</text>
       <line class="adamw-zero" x1=small.pad x2=(small.w - 8) y1=lrY(0) y2=lrY(0)/>
       <path class="adamw-rate" d=lrPath/>
       <text x=(small.pad - 4) y=(lrY(peak) + 4) text-anchor="end">.003</text>
       <text x=(small.pad - 4) y=(lrY(0) + 4) text-anchor="end">0</text>
-      <text x=(sx(10) + 6) y=lrY(0.62 * peak)>warmup: first 10</text>
-      <text x=(sx(969) - 6) y=lrY(0.3 * peak) text-anchor="end">cooldown: last 107</text>
-      <text x=sx(budget) y=(small.h - 6) text-anchor="end">update 1,076</text>
+      <text x=(sx(16) + 6) y=lrY(0.62 * peak)>warmup: first 16</text>
+      <text x=(sx(1485) - 6) y=lrY(0.3 * peak) text-anchor="end">cooldown: last 165</text>
+      <text x=sx(budget) y=(small.h - 6) text-anchor="end">update 1,650</text>
     </svg>
     <svg viewBox=`0 0 ${small.w} ${small.h}` role="img" aria-label=("A weight that only decay touches ends at " + decayOnly[budget - 1].toFixed(3) + " of its size")>
       <text x=small.pad y="12">a weight no gradient touches</text>
@@ -88,7 +88,7 @@ static const sizePath = decayOnly.map((size, i) => (i ? "L" : "M") + sx(i + 1).t
       <text x=(small.pad - 4) y=(sizeY(1) + 4) text-anchor="end">1</text>
       <text x=(small.pad - 4) y=(sizeY(0.8) + 4) text-anchor="end">0.8</text>
       <text x=sx(budget) y=(sizeY(decayOnly[budget - 1]) - 8) text-anchor="end">${decayOnly[budget - 1].toFixed(2)}</text>
-      <text x=sx(budget) y=(small.h - 6) text-anchor="end">update 1,076</text>
+      <text x=sx(budget) y=(small.h - 6) text-anchor="end">update 1,650</text>
     </svg>
   </div>
   <explainer-controls id="adamw" label="AdamW updates" interval=2000/>

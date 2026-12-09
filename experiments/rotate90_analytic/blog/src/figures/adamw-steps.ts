@@ -1,5 +1,5 @@
-// AdamW as Capri-Centi runs it (capri_centi_image_recognize/main.cpp, Adam::step and
-// AdamWProfile::rate; Lean: CapriCenti.Training.optimizerRate and trainWith). The gradients of
+// AdamW as Capri-Centi runs it (capri_centi_image_recognize/two_pass_main.cpp, Adam::step and
+// rate; Lean: CapriCenti.Training.optimizerRate and CapriCenti.TwoPass.train). The gradients of
 // the toy weight are made up: thirty with a steady sign, then thirty of pure noise.
 
 import { normals } from "./init-draws.ts";
@@ -18,8 +18,8 @@ export function rate(peak: number, budget: number, step: number): number {
   return peak * Math.min(1, step / warm);
 }
 
-/** The run prefix-w64-e1: one epoch of 1,076 updates at peak 0.003. */
-export const budget = 1076;
+/** The run two-pass-w64-both: 1,650 updates at peak 0.003. */
+export const budget = 1650;
 export const peak = 0.003;
 
 export interface AdamState {

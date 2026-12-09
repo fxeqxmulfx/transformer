@@ -1,0 +1,76 @@
+import { offset, pictureSide, pixelPlace, placeFrames, placeOrder, shownPixel, tileRowPlace, tileRowPlaces, tokenPlaces } from "./row-places.ts"
+import { opening } from "./two-passes.ts"
+import "./explainers.css"
+
+static const extent = 264
+static const ticks = [0, 64, 128, 192, 256]
+
+<store-slice/playback select=(state => state.explainers.places)/>
+<const/frame=placeFrames[playback.step]/>
+<const/order=placeOrder(frame)/>
+<const/start=opening(order) + 1/>
+<const/tokens=tokenPlaces(order)/>
+<const/shown=pixelPlace(order, shownPixel.y, shownPixel.x)/>
+<const/lastRow=tileRowPlace(order, 255)/>
+<const/digit=tokens.find((t) => t.label === "digit")!/>
+<const/showRows=(frame === "tile-rows" || frame === "text-after" || frame === "draw")/>
+
+<figure class="analysis-figure explainer row-places" aria-labelledby="row-places-title">
+  <figcaption id="row-places-title">Where the rows of a digit's stream sit: first coordinate down, second across</figcaption>
+  <div class="places-stage">
+    <svg class="places-plane" viewBox=`-26 -14 ${extent + 40} ${extent + 30}` role="img"
+      aria-label=("Positions of the stream in " + (order === "draw" ? "drawing" : "recognition") + " order")>
+      <for|tick| of=ticks>
+        <line class="places-grid" x1=tick y1="0" x2=tick y2=extent/>
+        <line class="places-grid" x1="0" y1=tick x2=extent y2=tick/>
+        <text class="places-tick" x=tick y="-4">${tick}</text>
+        <text class="places-tick" x="-6" y=(tick + 3) text-anchor="end">${tick}</text>
+      </for>
+      <line class="places-diagonal" x1="0" y1="0" x2=extent y2=extent/>
+      <if=frame !== "tokens">
+        <rect class="places-picture" x=start y=start width=pictureSide height=pictureSide
+          data-dim=(frame === "pass-one" ? "yes" : "no")/>
+      </if>
+      <if=showRows>
+        <for|place| of=tileRowPlaces(order)>
+          <circle class="places-tile-row" cx=place.column cy=place.row r="1.6"/>
+        </for>
+      </if>
+      <if=frame === "neighbours">
+        <circle class="places-shown" cx=shown.column cy=shown.row r="4"/>
+        <line class="places-link" x1=shown.column y1=shown.row x2=(shown.column + 30) y2=(shown.row - 22)/>
+        <text class="places-callout" x=(shown.column + 32) y=(shown.row - 24)>pixel (40, 60) at (${shown.row}, ${shown.column})</text>
+      </if>
+      <if=frame === "text-after">
+        <line class="places-link" x1=lastRow.column y1=lastRow.row x2=digit.place.column y2=digit.place.row/>
+        <text class="places-callout" x=(lastRow.column + 70) y=(lastRow.row + 50)>offset (${offset(lastRow, digit.place).row}, ${offset(lastRow, digit.place).column})</text>
+      </if>
+      <if=frame === "pass-one">
+        <rect class="places-inset" x="10" y="150" width="96" height="96"/>
+        <for|i| of=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]>
+          <line class="places-inset-line" x1=(10 + i * 96 / 9) y1="150" x2=(10 + i * 96 / 9) y2="246"/>
+          <line class="places-inset-line" x1="10" y1=(150 + i * 96 / 9) x2="106" y2=(150 + i * 96 / 9)/>
+        </for>
+        <text class="places-callout" x="10" y="142">one tile alone: 0 to 8</text>
+        <rect class="places-shown-tile" x=(start + 56) y=(start + 32) width="9" height="9"/>
+        <line class="places-link" x1="106" y1="150" x2=(start + 56) y2=(start + 41)/>
+      </if>
+      <for|token| of=tokens>
+        <circle class="places-token" cx=token.place.column cy=token.place.row r="3"
+          data-label=token.label/>
+      </for>
+      <text class="places-token-label" x=(tokens[0].place.column + 7) y=(tokens[0].place.row + 4)>${order === "draw" ? "TEXT, digit, END_TEXT, IMAGE: rows 0–3" : "IMAGE: row 0"}</text>
+      <text class="places-token-label" x=(tokens.at(-1)!.place.column - 6) y=(tokens.at(-1)!.place.row - 10) text-anchor="end">${order === "draw" ? "END_IMAGE: row 260" : "END_IMAGE, TEXT, digit, END_TEXT: rows 257–260"}</text>
+    </svg>
+  </div>
+  <p class="explainer-note" aria-live="polite">
+    <if=frame === "tokens">Recognition order: IMAGE, 256 tile rows, then END_IMAGE, TEXT, the digit and END_TEXT. A token in row t sits at (t, t), on the diagonal. The tile rows sit somewhere else.</if>
+    <else-if=frame === "pixels">The pixels sit in the plane the way they sit in the picture, shifted past IMAGE: pixel (y, x) at (1 + y, 1 + x). The 129 × 129 square holds them all, padding included.</else-if>
+    <else-if=frame === "neighbours">So the offset between two pixels is their offset in the picture. Pixel (40, 60) sits at (${shown.row}, ${shown.column}); its right neighbour one column further, the pixel below it one row further.</else-if>
+    <else-if=frame === "tile-rows">A tile's row sits at its last pixel, the bottom-right corner of the tile: 256 dots, 8 apart. Row order in the stream and place in the plane are different things: rows 1 to 256 follow the snake, their places form a grid.</else-if>
+    <else-if=frame === "text-after">The text continues the diagonal at rows 257 to 260, far from the picture. The snake ends at the bottom-left tile, whose row sits at (${lastRow.row}, ${lastRow.column}). From there to the digit the offset is (${offset(lastRow, digit.place).row}, ${offset(lastRow, digit.place).column}), the same for every picture.</else-if>
+    <else-if=frame === "draw">Drawing order puts TEXT, the digit and END_TEXT first. IMAGE moves to row 3, so the whole picture shifts by 3 to start at (4, 4). Offsets inside the picture do not change.</else-if>
+    <else>Pass 1 reads a tile alone, at its own coordinates 0 to 8. That moves all 81 pixels by the same amount, so every offset between them is the one they have in the picture. Rotary attention sees only offsets.</else>
+  </p>
+  <explainer-controls id="places" label="Positions"/>
+</figure>

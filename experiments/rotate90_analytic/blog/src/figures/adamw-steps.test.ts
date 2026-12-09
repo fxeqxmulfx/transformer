@@ -11,12 +11,13 @@ describe("AdamW as Capri-Centi runs it", () => {
     expect(rate(1, 9, 9)).toBe(1);
   });
 
-  it("warms up over 10 updates, holds to 969 and cools over 107 in prefix-w64-e1", () => {
-    expect(schedule[9]).toBe(peak);
-    expect(schedule[968]).toBe(peak);
-    expect(schedule[969]).toBeLessThan(peak);
+  it("warms up over 16 updates, holds to 1,485 and cools over 165 in two-pass-w64-both", () => {
+    expect(schedule[14]).toBeLessThan(peak);
+    expect(schedule[15]).toBe(peak);
+    expect(schedule[1484]).toBe(peak);
+    expect(schedule[1485]).toBeLessThan(peak);
     expect(schedule[budget - 1]).toBe(0);
-    expect(decayOnly[budget - 1]).toBeCloseTo(0.737, 3);
+    expect(decayOnly[budget - 1]).toBeCloseTo(0.626, 3);
   });
 
   it("makes the first step exactly the learning rate, whatever the gradient's size", () => {

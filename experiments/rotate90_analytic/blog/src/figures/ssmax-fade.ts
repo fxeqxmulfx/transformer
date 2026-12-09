@@ -1,4 +1,5 @@
-// SSMax as Capri-Centi applies it (capri_centi_image_recognize/model.cpp, attention_reference):
+// SSMax as Capri-Centi applies it (capri_centi_image_recognize/two_pass_model.cpp, Layout, and
+// two_pass_attention.cu):
 // after score RMSNorm, every score of query row n (zero-based, so n + 1 keys are visible) is
 // multiplied by s · ln(n + e) before softmax. Nakanishi, arXiv:2501.19399, multiplies by s · log n
 // for n keys.
@@ -24,8 +25,9 @@ export function ssmaxWeight(keys: number, gap: number, gain = 1): number {
   return standoutWeight(keys, gap, multiplier(keys - 1, gain));
 }
 
-/** Rows 0 through 363 of a recognition stream: IMAGE, 361 summaries, END_IMAGE and TEXT. */
-export const maxKeys = 364;
+/** The most keys a row sees: the last pixel of the last tile's fork in drawing order, after the 259
+ * stream rows before that tile. */
+export const maxKeys = 340;
 export const ssmaxGaps = [0.5, 1, 1.5, 2] as const;
 export type SsmaxGap = (typeof ssmaxGaps)[number];
 export const defaultGap: SsmaxGap = 1.5;

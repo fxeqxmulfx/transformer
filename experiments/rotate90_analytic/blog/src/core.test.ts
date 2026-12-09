@@ -54,7 +54,7 @@ describe("digit stream order", () => {
     const start = initialState("#/notes/capri-centi-explained");
     expect(start.digitOrder).toEqual({ order: "recognize", step: 0 });
     const walked = transition(start, { type: "set-digit-step", step: 9 });
-    expect(walked.digitOrder.step).toBe(5);
+    expect(walked.digitOrder.step).toBe(6);
     const drawn = transition(walked, { type: "set-digit-order", order: "draw" });
     expect(drawn.digitOrder).toEqual({ order: "draw", step: 0 });
     expect(transition(drawn, { type: "set-digit-step", step: 9 }).digitOrder.step).toBe(6);

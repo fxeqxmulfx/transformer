@@ -48,7 +48,7 @@ static const fixed = (value: number) => value.toFixed(2).replace("-", "−")
     <else-if=site.id === "ffn-input">Bits 4 and 8 of 675 are off: the feed-forward branch reads the sum, and the skip carries it on, unnormalized.</else-if>
     <else-if=site.id === "activation">Bit 16 is off and bit 32 is on: nothing before SiLU, RMSNorm after it.</else-if>
     <else-if=site.id === "down">Down's output is divided to RMS 1 and multiplied by γ before it is added. Each write is therefore the same size whatever the weights do.</else-if>
-    <else-if=site.id === "summary">When a window closes, its last local row is divided to RMS 1 before it enters the stream as the window's summary. This one belongs to neither mask.</else-if>
+    <else-if=site.id === "summary">When pass 1 has read a tile alone, the output of its last pixel is divided to RMS 1, and that is the tile's row in the stream. This one belongs to neither mask.</else-if>
     <else>Bit 64 is off: the final row scores the digits raw, so its length sets how sharp the ten-way softmax is. Bit 128 is on: the digit rows it is compared with are normalized.</else>
   </p>
   <explainer-controls id="norms" label="Normalization sites" interval=2400/>

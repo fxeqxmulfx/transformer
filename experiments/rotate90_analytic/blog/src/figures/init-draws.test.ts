@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { groupDraws, histogram, initFrames, normals, outputRms, parameterGroups, parameterTotal, runningTotal } from "./init-draws.ts";
 
 describe("initialization of the width-64 profile", () => {
-  it("counts 148,952 parameters across the six groups", () => {
-    expect(parameterGroups.map((group) => group.count)).toEqual([17_856, 65_536, 32_768, 32_768, 16, 8]);
-    expect(parameterTotal).toBe(148_952);
+  it("counts 148,376 parameters across the six groups", () => {
+    expect(parameterGroups.map((group) => group.count)).toEqual([17_280, 65_536, 32_768, 32_768, 16, 8]);
+    expect(parameterTotal).toBe(148_376);
     expect(runningTotal(initFrames[initFrames.length - 1])).toBe(parameterTotal);
   });
 

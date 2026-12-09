@@ -1,4 +1,4 @@
-// Two-axis LeRoPE of one Capri-Centi head (capri_centi_image_recognize/model.cpp, rotary_angles):
+// Two-axis LeRoPE of one Capri-Centi head (capri_centi_image_recognize/two_pass_model.cpp, angles):
 // head width 16 gives 8 split-half bands. Band j turns with the row when j is even and with the
 // column when j is odd; both bands of a pair share the base speed 10000^(−(j − j mod 2)/8), and
 // each band's speed is multiplied by its own learned e^δ.

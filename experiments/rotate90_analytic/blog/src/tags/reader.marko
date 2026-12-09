@@ -13,7 +13,10 @@ import MaskGrid from "../figures/mask-grid.marko" with { load: "render" }
 import ResidualScale from "../figures/residual-scale.marko" with { load: "render" }
 import DigitOrderFigure from "../figures/digit-order.marko" with { load: "render" }
 import WriterSplitFigure from "../figures/writer-split.marko" with { load: "render" }
-import BatchPackFigure from "../figures/batch-pack.marko" with { load: "render" }
+import TileCutFigure from "../figures/tile-cut.marko" with { load: "render" }
+import TwoPassesFigure from "../figures/two-passes.marko" with { load: "render" }
+import RowPlacesFigure from "../figures/row-places.marko" with { load: "render" }
+import DrawStepsFigure from "../figures/draw-steps.marko" with { load: "render" }
 import LeropeFigure from "../figures/lerope-dials.marko" with { load: "render" }
 import SsmaxFigure from "../figures/ssmax-fade.marko" with { load: "render" }
 import NormSitesFigure from "../figures/norm-sites.marko" with { load: "render" }
@@ -45,7 +48,10 @@ static const utc = (timestamp: string) => timestamp.replace("T", " ").replace("Z
       <if=section.centiFigure === "learning-curve"><CentiLearningCurve/></if>
       <if=section.centiFigure === "digit-order"><DigitOrderFigure/></if>
       <if=section.centiFigure === "writer-split"><WriterSplitFigure/></if>
-      <if=section.centiFigure === "batch-pack"><BatchPackFigure/></if>
+      <if=section.centiFigure === "tile-cut"><TileCutFigure/></if>
+      <if=section.centiFigure === "two-passes"><TwoPassesFigure/></if>
+      <if=section.centiFigure === "row-places"><RowPlacesFigure/></if>
+      <if=section.centiFigure === "draw-steps"><DrawStepsFigure/></if>
       <if=section.centiFigure === "lerope-dials"><LeropeFigure/></if>
       <if=section.centiFigure === "ssmax-fade"><SsmaxFigure/></if>
       <if=section.centiFigure === "norm-sites"><NormSitesFigure/></if>

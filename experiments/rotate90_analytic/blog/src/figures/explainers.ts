@@ -1,22 +1,28 @@
 // Frame counts of the step-through figures that share one playback slice in the store.
 import { splitFrames } from "./writer-split.ts";
-import { batchFrames } from "./batch-pack.ts";
 import { leropeFrames } from "./lerope-dials.ts";
 import { ssmaxFrames } from "./ssmax-fade.ts";
 import { normSites } from "./norm-sites.ts";
 import { initFrames } from "./init-draws.ts";
 import { adamFrames } from "./adamw-steps.ts";
 import { precisionFrames } from "./precision-bits.ts";
+import { tileCutFrames } from "./tile-cut.ts";
+import { passFrames } from "./two-passes.ts";
+import { placeFrames } from "./row-places.ts";
+import { drawFrames } from "./draw-steps.ts";
 
 export const explainerFrames = {
   split: splitFrames.length,
-  batch: batchFrames.length,
   lerope: leropeFrames.length,
   ssmax: ssmaxFrames.length,
   norms: normSites.length,
   init: initFrames.length,
   adamw: adamFrames.length,
   precision: precisionFrames.length,
+  tiles: tileCutFrames.length,
+  passes: passFrames.length,
+  places: placeFrames.length,
+  drawing: drawFrames.length,
 } as const;
 
 export type ExplainerId = keyof typeof explainerFrames;

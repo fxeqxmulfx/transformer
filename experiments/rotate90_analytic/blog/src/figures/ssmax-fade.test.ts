@@ -6,13 +6,13 @@ describe("SSMax with ln(n + e)", () => {
     expect(multiplier(0)).toBe(1);
     expect(multiplier(1)).toBeCloseTo(1.3133, 4);
     expect(multiplier(0, 0.5)).toBe(0.5);
-    expect(multiplier(maxKeys - 1) - Math.log(maxKeys)).toBeLessThan(0.005);
+    expect(multiplier(maxKeys - 1) - Math.log(maxKeys)).toBeLessThan(0.006);
   });
 
   it("lets softmax fade the standout key and SSMax keep it when s times the gap exceeds 1", () => {
     expect(softmaxWeight(1, 1.5)).toBe(1);
-    expect(softmaxWeight(maxKeys, 1.5)).toBeCloseTo(0.0122, 4);
-    expect(ssmaxWeight(maxKeys, 1.5)).toBeCloseTo(0.951, 3);
+    expect(softmaxWeight(maxKeys, 1.5)).toBeCloseTo(0.0130, 4);
+    expect(ssmaxWeight(maxKeys, 1.5)).toBeCloseTo(0.949, 3);
     expect(ssmaxWeight(maxKeys, 1)).toBeCloseTo(0.5, 2);
     expect(ssmaxWeight(maxKeys, 0.5)).toBeLessThan(0.06);
     expect(ssmaxWeight(maxKeys, 0.5)).toBeGreaterThan(softmaxWeight(maxKeys, 0.5));

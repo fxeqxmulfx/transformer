@@ -69,9 +69,9 @@ static const shown = (frame: string) => (frame === "fp32" ? 1 : frame === "tf32"
   </else-if>
   <else>
     <dl class="precision-where">
-      <div data-format="fp32"><dt>FP32</dt><dd>Weights and both AdamW moments. Every sum, softmax and RMSNorm. Attention scores and value sums.</dd></div>
-      <div data-format="bf16"><dt>BF16</dt><dd>The operands of the projection and readout products, forward pass.</dd></div>
-      <div data-format="tf32"><dt>TF32</dt><dd>The same products' operands on the backward pass.</dd></div>
+      <div data-format="fp32"><dt>FP32</dt><dd>Weights and both AdamW moments. Attention, whose own kernels compute scores, softmax and value sums. Every RMSNorm and rotation.</dd></div>
+      <div data-format="tf32"><dt>TF32</dt><dd>The operands of the other matrix products: Q, K, V, O, the feed-forward branch and the readout, forward and backward.</dd></div>
+      <div data-format="bf16"><dt>BF16</dt><dd>Nowhere in this model. Many mixed-precision runs use it; the comparison shows what it would cost.</dd></div>
     </dl>
   </else>
   </div>

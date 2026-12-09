@@ -1,0 +1,66 @@
+import { grey, toyPadded } from "./two-pass-tiles.ts"
+import { canvasState, digitDrawCounts, drawFrames, encodedTiles, toyDrawCounts } from "./draw-steps.ts"
+import "./explainers.css"
+
+static const side = toyPadded.length
+static const prompt = ["TEXT", "7", "END_TEXT", "IMAGE"]
+static const format = (n: number) => n.toLocaleString("en-US")
+
+<store-slice/playback select=(state => state.explainers.drawing)/>
+<const/frame=drawFrames[playback.step]/>
+<const/canvas=canvasState(frame)/>
+<const/rows=encodedTiles(frame)/>
+<const/ended=(frame.kind === "end" || frame.kind === "crop" || frame.kind === "scale")/>
+<const/cropped=(frame.kind === "crop")/>
+<const/current=(frame.kind === "seed" || frame.kind === "fork" || frame.kind === "encode" ? frame.tile : undefined)/>
+
+<figure class="analysis-figure explainer draw-steps" aria-labelledby="draw-steps-title">
+  <figcaption id="draw-steps-title">Drawing a 7, one tile at a time</figcaption>
+  <ol class="draw-stream">
+    <for|label| of=prompt><li data-kind="token">${label}</li></for>
+    <for|j| of=Array.from({ length: rows }, (_, j) => j)>
+      <li data-kind="row" data-new=(frame.kind === "encode" && j === frame.tile ? "yes" : "no")>T${j}</li>
+    </for>
+    <if=ended><li data-kind="token" data-new=(frame.kind === "end" ? "yes" : "no")>END_IMAGE</li></if>
+  </ol>
+  <div class="draw-stage">
+    <svg class="draw-canvas" viewBox=(cropped ? "-0.5 -0.5 25 25" : `-0.5 -0.5 ${side + 1} ${side + 1}`) role="img"
+      aria-label=("Canvas: " + canvas.sampled + " places sampled, " + canvas.copied + " copied")>
+      <for|row, y| of=canvas.states>
+        <for|state, x| of=row>
+          <if=!(cropped && (x === side - 1 || y === side - 1))>
+            <rect x=x y=y width="1" height="1" data-state=state
+              fill=(state === "empty" ? undefined : grey(toyPadded[y][x]))/>
+          </if>
+        </for>
+      </for>
+    </svg>
+    <dl class="draw-counts" aria-live="polite">
+      <if=frame.kind === "scale">
+        <div><dt>Sampled</dt><dd>${format(digitDrawCounts.fresh)}</dd></div>
+        <div><dt>Copied</dt><dd>${format(digitDrawCounts.repeated)}</dd></div>
+        <div><dt>Kept</dt><dd>128 × 128</dd></div>
+      </if>
+      <else>
+        <div><dt>Sampled</dt><dd>${canvas.sampled}</dd></div>
+        <div><dt>Copied</dt><dd>${canvas.copied}</dd></div>
+        <div><dt>Tile rows</dt><dd>${rows} of 9</dd></div>
+      </else>
+    </dl>
+  </div>
+  <p class="explainer-note" aria-live="polite">
+    <if=frame.kind === "prompt">Drawing starts from four tokens: TEXT, the asked digit, END_TEXT and IMAGE. The canvas is empty. (The pixels drawn below are the toy 7 itself, standing in for what the model samples.)</if>
+    <else-if=(frame.kind === "seed" && current === 0)>The IMAGE row predicts the first pixel of tile 0, and the sampler draws it from that prediction.</else-if>
+    <else-if=(frame.kind === "fork" && current === 0)>Tile 0's fork does the rest: each pixel predicts the next, and the sampler draws 80 more, one at a time, in snake order.</else-if>
+    <else-if=(frame.kind === "encode" && current === 0)>Tile 0 is finished. Pass 1 reads it alone, exactly as in training, and its row T0 joins the stream.</else-if>
+    <else-if=(frame.kind === "seed" && current === 1)>T0 now predicts the first pixel of tile 1. But that pixel is tile 0's top-right corner, already on the canvas, so it is copied, not sampled. Every tile after the first starts on a drawn pixel.</else-if>
+    <else-if=(frame.kind === "fork" && current === 1)>Tile 1's fork reads the canvas wherever tile 0 drew: 9 copied pixels down its left column, 72 sampled ones. A copied pixel still enters the fork as context for the pixels after it.</else-if>
+    <else-if=frame.kind === "encode">T1 joins the stream. Its pixels agree with tile 0's along the shared column, because they are the same pixels.</else-if>
+    <else-if=(frame.kind === "through" && frame.tile < 8)>Tiles 2 and 3. The snake turns: tile 3 sits below tile 2 and starts on tile 2's bottom-left corner.</else-if>
+    <else-if=frame.kind === "through">All nine tiles: ${toyDrawCounts.fresh} pixels sampled, each place once, and ${toyDrawCounts.repeated} copied.</else-if>
+    <else-if=frame.kind === "end">The picture ends after its last tile: END_IMAGE follows by layout, not by sampling. The sampler only records what the last tile's row pays for it.</else-if>
+    <else-if=cropped>The canvas loses its last row and column, the padding, sampled like any other place: what remains is 24 × 24.</else-if>
+    <else>For a real digit the sampler draws ${format(digitDrawCounts.fresh)} pixels and copies ${format(digitDrawCounts.repeated)}, then crops 129 × 129 to 128 × 128.</else>
+  </p>
+  <explainer-controls id="drawing" label="Drawing"/>
+</figure>

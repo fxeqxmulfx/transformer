@@ -32,7 +32,7 @@ describe("FP32, TF32 and BF16", () => {
 
   it("loses a late-cooldown step unless the weight is stored in FP32", () => {
     expect(peakUpdate.rate).toBe(0.003);
-    expect(lateUpdate.rate).toBeCloseTo(2.32e-5, 7);
+    expect(lateUpdate.rate).toBeCloseTo(2.71e-5, 7);
     expect(Math.abs(storedStep("fp32", lateUpdate.rate).kept - lateUpdate.rate)).toBeLessThan(gapAbove("fp32", 0.1));
     expect(storedStep("tf32", lateUpdate.rate).kept).toBe(0);
     expect(storedStep("bf16", lateUpdate.rate).kept).toBe(0);

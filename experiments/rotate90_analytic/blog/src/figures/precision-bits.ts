@@ -1,7 +1,7 @@
-// FP32, TF32 and BF16 as Capri-Centi uses them (capri_centi_image_recognize/projection.cpp and
-// gemm.cu): weights, AdamW moments, sums, softmax and normalization in FP32; under the default
-// precision, projection operands rounded to BF16 on the forward pass and to TF32 on the backward
-// pass, products accumulated in FP32. Rounding is emulated here, to nearest with ties to even.
+// FP32, TF32 and BF16 around Capri-Centi (capri_centi_image_recognize/two_pass_main.cpp sets
+// LibTorch's float32 matmul precision to "high"): weights, AdamW moments, attention, softmax and
+// normalization in FP32; the operands of every LibTorch matrix product rounded to TF32 in both
+// passes, products accumulated in FP32. BF16 is shown for comparison; the model does not use it. Rounding is emulated here, to nearest with ties to even.
 
 import { rate } from "./adamw-steps.ts";
 import { normals } from "./init-draws.ts";
@@ -71,9 +71,9 @@ export function productError(format: Format, size = 64): number {
   return Math.sqrt(error / signal);
 }
 
-/** The rate of prefix-w64-e1 at a peak-rate update and late in its cooldown. */
-export const peakUpdate = { step: 500, rate: rate(0.003, 1076, 500) };
-export const lateUpdate = { step: 1070, rate: rate(0.003, 1076, 1070) };
+/** The rate of two-pass-w64-both at a peak-rate update and late in its cooldown. */
+export const peakUpdate = { step: 800, rate: rate(0.003, 1650, 800) };
+export const lateUpdate = { step: 1640, rate: rate(0.003, 1650, 1640) };
 
 /** A weight of 0.1 stored in a format, after one step of a full learning rate downward. */
 export function storedStep(format: Format, step: number) {

@@ -1,5 +1,5 @@
-// Where Capri-Centi divides a row by its RMS (capri_centi_image_recognize/model.cpp: embedding,
-// rotated_qkv, attention_reference, block_tail; prefix_tiles.cpp: window summaries). Mask 675
+// Where Capri-Centi divides a row by its RMS (capri_centi_image_recognize/two_pass_model.cpp:
+// project, tail and encode; two_pass_attention.cu: score RMS). Mask 675
 // (Capri-Norm) sets the table and feed-forward sites, mask 12290 the attention sites. The toy rows
 // are made-up numbers, eight wide instead of 64.
 
@@ -102,8 +102,8 @@ export const normSites: readonly NormSite[] = [
   },
   {
     id: "summary",
-    title: "A window's summary",
-    formula: "summary = RMS(last row of the window)",
+    title: "A tile's row",
+    formula: "row = RMS(output of the tile's pixel 80, pass 1)",
     switch: { mask: "Centi", bits: "", on: true },
     rows: [[2.4, -1.1, 0.7, 3.0, -0.6, 1.5, -2.0, 0.9]],
     mode: "row",

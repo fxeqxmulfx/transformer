@@ -25,7 +25,7 @@ static const wideRms = outputRms(width, 1)
 <const/group=(frame.kind === "group" ? parameterGroups[frame.group] : undefined)/>
 
 <figure class="analysis-figure explainer init-draws" aria-labelledby="init-title">
-  <figcaption id="init-title">The 148,952 parameters of the width-64 model before the first update</figcaption>
+  <figcaption id="init-title">The ${format(parameterTotal)} parameters of the width-64 model before the first update</figcaption>
   <div class="init-layout">
     <ol class="init-groups">
       <for|item, index| of=parameterGroups>

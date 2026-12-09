@@ -1,13 +1,13 @@
-// Initialization of the width-64 Capri-Centi profile (capri_centi_image_recognize/model.cpp,
-// EditModel::EditModel; Lean: CapriInitialization.V1): four 16-wide heads, four blocks, FFN 128,
-// a tied table of 279 rows. The browser draws fresh samples from the same laws with a fixed seed;
+// Initialization of the width-64 Capri-Centi profile (capri_centi_image_recognize/two_pass_model.cpp,
+// Model::Model; Lean: CapriInitialization.V1): four 16-wide heads, four blocks, FFN 128,
+// a tied table of 270 rows: 256 bytes, 10 digits and 4 control tokens. The browser draws fresh samples from the same laws with a fixed seed;
 // they are not the model's own draws.
 
 export const width = 64;
 export const inner = 128;
 export const blocks = 4;
 export const heads = 4;
-export const tableRows = 256 + 13 + 10;
+export const tableRows = 256 + 10 + 4;
 export const bands = width / heads / 2;
 
 export interface ParameterGroup {

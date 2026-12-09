@@ -1,7 +1,7 @@
-// The two stream orders of the SD19 digit task under --both-orders
-// (capri_centi_image_recognize/README.md, "Can the model also draw the digit it is asked for?").
-// Recognition: IMAGE, the windows, END_IMAGE, then TEXT and the digit.
-// Drawing: TEXT, the digit and END_TEXT, then IMAGE, the windows and END_IMAGE.
+// The two stream orders of the two-pass SD19 digit task under --both-orders
+// (capri_centi_image_recognize/two_pass_model.cpp, Layout; Lean: CapriCenti.TwoPass.slots).
+// Recognition: IMAGE, the 256 tile rows, END_IMAGE, then TEXT, the digit and END_TEXT.
+// Drawing: TEXT, the digit and END_TEXT, then IMAGE, the 256 tile rows and END_IMAGE.
 
 export type DigitOrder = "recognize" | "draw";
 
@@ -15,17 +15,18 @@ export interface StreamToken {
 const streams: Readonly<Record<DigitOrder, readonly StreamToken[]>> = {
   recognize: [
     { label: "IMAGE", part: "marker" },
-    { label: "361 windows", part: "picture" },
+    { label: "256 tile rows", part: "picture" },
     { label: "END_IMAGE", part: "marker" },
     { label: "TEXT", part: "marker" },
     { label: "digit", part: "text" },
+    { label: "END_TEXT", part: "marker" },
   ],
   draw: [
     { label: "TEXT", part: "marker" },
     { label: "digit", part: "text" },
     { label: "END_TEXT", part: "marker" },
     { label: "IMAGE", part: "marker" },
-    { label: "361 windows", part: "picture" },
+    { label: "256 tile rows", part: "picture" },
     { label: "END_IMAGE", part: "marker" },
   ],
 };

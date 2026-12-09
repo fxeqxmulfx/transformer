@@ -8,14 +8,12 @@ on:
       - 'experiments/rotate90_analytic/blog/**'
       - 'experiments/rotate90_analytic/README.md'
       - 'experiments/capri_centi_image_recognize/README.md'
-      - 'experiments/capri_centi_image_recognize/main.cpp'
-      - 'experiments/capri_centi_image_recognize/model.cpp'
-      - 'experiments/capri_centi_image_recognize/projection.cpp'
-      - 'experiments/capri_centi_image_recognize/gemm.cu'
       - 'experiments/capri_centi_image_recognize/sd19.hpp'
-      - 'experiments/capri_centi_image_recognize/prefix_tiles.cpp'
       - 'experiments/capri_centi_image_recognize/two_pass_model.cpp'
       - 'experiments/capri_centi_image_recognize/two_pass_attention.cu'
+      - 'experiments/capri_centi_image_recognize/two_pass_main.cpp'
+      - 'experiments/capri_centi_image_recognize/two_pass_rows.cu'
+      - 'experiments/capri_centi_image_recognize/two_pass_draw.cpp'
       - 'src/Transformer/CapriCenti/**'
       - 'src/Transformer/Capri/Forward.lean'
       - 'src/Transformer/Capri/Training.lean'
@@ -51,14 +49,12 @@ jobs:
             /experiments/rotate90_analytic/blog/
             /experiments/rotate90_analytic/README.md
             /experiments/capri_centi_image_recognize/README.md
-            /experiments/capri_centi_image_recognize/main.cpp
-            /experiments/capri_centi_image_recognize/model.cpp
-            /experiments/capri_centi_image_recognize/projection.cpp
-            /experiments/capri_centi_image_recognize/gemm.cu
             /experiments/capri_centi_image_recognize/sd19.hpp
-            /experiments/capri_centi_image_recognize/prefix_tiles.cpp
             /experiments/capri_centi_image_recognize/two_pass_model.cpp
             /experiments/capri_centi_image_recognize/two_pass_attention.cu
+            /experiments/capri_centi_image_recognize/two_pass_main.cpp
+            /experiments/capri_centi_image_recognize/two_pass_rows.cu
+            /experiments/capri_centi_image_recognize/two_pass_draw.cpp
             /src/Transformer/CapriCenti/
             /src/Transformer/Capri/Forward.lean
             /src/Transformer/Capri/Training.lean

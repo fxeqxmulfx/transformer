@@ -31,7 +31,7 @@ static const order = Array.from({ length: bands }, (_, band) => band)
     <else-if=playback.step === 1>The key moves one pixel to the right. Only the column bands turn: by 1, 0.1, 0.01 and 0.001 radians.</else-if>
     <else-if=playback.step === 2>Two pixels, twice the angles. A band's angle is the column offset times its speed.</else-if>
     <else-if=playback.step === 3>Three pixels. The cosine on each dial is how much of an aligned pair's score survives the turn.</else-if>
-    <else-if=playback.step === 4>Seven pixels, about one window. The fastest band has passed a full turn, 2π ≈ 6.28, so on its own it cannot tell 7 pixels from 0.72.</else-if>
+    <else-if=playback.step === 4>Seven pixels, nearly the width of a tile. The fastest band has passed a full turn, 2π ≈ 6.28, so on its own it cannot tell 7 pixels from 0.72.</else-if>
     <else-if=playback.step === 5>64 pixels, half the digit. The fastest band has turned about ten times; the slowest has moved 0.064 radians. Fast bands resolve the neighbourhood, slow bands the distance.</else-if>
     <else-if=playback.step === 6>One pixel down instead. The row bands turn and the column bands rest: even bands follow the row, odd bands the column.</else-if>
     <else-if=playback.step === 7>Five rows down and three columns right. Each axis turns its own bands.</else-if>

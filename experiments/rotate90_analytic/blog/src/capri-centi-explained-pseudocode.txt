@@ -1,234 +1,90 @@
-# Capri-Centi on SD19, as trained by centi-recognize digit-train with
-#   --width 64 --heads 4 --depth 4 --ffn 128 --batch 256 --lr 0.003
-#   and optionally --both-orders and --modality-norm.
-# d = 64, H = 4 heads of width a = 16, F = 128: 148,952 parameters.
-# Rows are vectors of d numbers. Row numbers start at 0.
-# A range a..b includes both ends.
-# Tokens: bytes 0..255, TEXT 264, END_TEXT 265, IMAGE 266,
-#   END_IMAGE 267, END_ANSWER 268, digits 0..9 as 269..278.
-# The tied table E has 279 rows.
+# Capri-Centi with two passes, in the order the code runs it.
+# Code: experiments/capri_centi_image_recognize/two_pass_model.cpp (Geometry, Layout, encode,
+# stream, accumulate_update), two_pass_attention.cu, two_pass_rows.cu, two_pass_main.cpp (Adam,
+# rate), two_pass_draw.cpp (draw). Lean: Transformer.CapriCenti.TwoPass.{Tiles, Layout, Model, Training}.
 
-# ---- Primitives ----
-# (model.cpp: rms, embedding; projection.cpp: linear)
-RMS(x) = x / sqrt(mean(x²) + 1e-5)   # over the last axis, no gain
-embed(id) = RMS(E[id])               # every lookup and readout row
-Linear(X, W) = X @ W
-  # operands rounded to BF16 forward and TF32 backward, sums in FP32
+## 0. Sizes ---------------------------------------------------------------------------------------
+d = 64 numbers per row;  H = 4 heads of dh = 16, each 8 bands;  4 blocks, each visited once (E = 4)
+I = 128 inside the feed-forward branch;  ε = 1e-5;  γ = 1/√(2E) = 1/√8
+tokens: bytes 0–255, digits 256–265, TEXT 266, END_TEXT 267, IMAGE 268, END_IMAGE 269
+weights: Emb [270 × 64];  per block W_q, W_k, W_v, W_O [64 × 64], W_up [64 × 128], W_down [128 × 64],
+         an SSMax gain s per head;  LeRoPE offsets δ [8], shared            148,376 numbers
 
-# ---- Parameters ----
-# (model.cpp: EditModel::EditModel; Lean: CapriInitialization.V1)
-E [279, d]                   ~ N(0, 1/64)
-for each block l in 0..3:
-    W_Q[l], W_K[l], W_V[l], W_O[l] [d, d]   ~ N(0, 1/64)
-    W_up[l] [d, F]           ~ N(0, 1/64)
-    W_down[l] [F, d]         ~ N(0, 1/128)
-    s[l] [H]                 = 1   # SSMax gains
-δ [a/2]                      = 0   # LeRoPE offsets, shared by
-                                   # every head and block
+## 1. Pieces --------------------------------------------------------------------------------------
+rms(x)  = x / √(mean(x²) + ε)
+row(a)  = rms(Emb[a])                       every input row and every readout row
+ω_j     = e^{δ_j} · 10000^(−4⌊j/2⌋/16)       speed of band j = 0..7
+θ_j(p)  = (j even ? p.first : p.second) · ω_j
+rotate(x, p): band j turns the pair (x_j, x_{j+8}) by the angle θ_j(p)
 
-# ---- Two-axis LeRoPE ----
-# (model.cpp: rotary_angles, rotated_qkv)
-ANGLES(p):                     # p = (row axis, column axis)
-    for band j in 0..a/2-1:    # 8 bands
-        base = 10000^(-2 * (j - j mod 2) / a)
-            # 1, 1, 0.1, 0.1, 0.01, 0.01, 0.001, 0.001
-        θ[j] = p[j mod 2] * base * exp(δ[j])
-            # even bands turn with the row axis, odd with the column
-    return θ
+## 2. One block over rows X at positions P ---------------------------------------------------------
+def block(X, P, earlier = none):           # earlier: keys and values lent by the main stream (§6)
+  for each head h:
+    q, k, v = head h of X·W_q, X·W_k, X·W_v
+    (q, k) = (q, k) / √(mean of q² and k² together + ε)    one divisor shared by q and k
+    q̂, k̂ = rotate(q, P), rotate(k, P)
+    for each row t, n = how many keys it sees, minus one:
+      r_u = q̂_t · k̂_u  for the earlier keys and every u ≤ t
+      z   = r / √(mean(r²) + ε)                              score RMS
+      a   = softmax(s_h · ln(n + e) · z)                     SSMax
+      out_h[t] = Σ_u a_u · v_u
+  Y = X + γ · rms(concat_h(out_h) · W_O)
+  return Y + γ · rms(rms(silu(Y · W_up)) · W_down)
 
-ROTATE(z, θ):                  # split-half pairs (j, j + a/2)
-    for j in 0..a/2-1:
-        z[j], z[j+a/2] = cos θ[j] * z[j] - sin θ[j] * z[j+a/2],
-                         sin θ[j] * z[j] + cos θ[j] * z[j+a/2]
-    return z
+def stack(X, P, earlier = none):  for i = 0, 1, 2, 3: X = block_i(X, P, earlier at visit i);  return X
 
-# ---- One block ----
-# (model.cpp: rotated_qkv, attention_reference, block_tail)
-BLOCK(X, P, l):                # rows X[0..T-1], positions P[0..T-1]
-    γ = 1 / sqrt(2 * 4)        # 1/sqrt(2E) for E = 4 block visits
-    for each row t and head h:
-        q = head h of Linear(X[t], W_Q[l])
-        k = head h of Linear(X[t], W_K[l])
-        v = head h of Linear(X[t], W_V[l])
-        D = sqrt((sum(q²) + sum(k²)) / (2a) + 1e-5)
-            # one divisor for q and k: mask 12290, bit 4096
-        Q[t,h] = ROTATE(q / D, ANGLES(P[t]))
-        K[t,h] = ROTATE(k / D, ANGLES(P[t]))
-        V[t,h] = v
-    for each row n and head h:   # n: the row's absolute number
-        r = [Q[n,h] · K[u,h] for u in 0..n]   # causal raw scores
-        z = r / sqrt(mean(r²) + 1e-5)
-            # score RMS over n + 1 keys: mask 12290, bit 8192
-        w = softmax(s[l][h] * ln(n + e) * z)  # SSMax
-        A[n,h] = sum over u in 0..n of w[u] * V[u,h]
-    Y = X + γ * RMS(Linear(concat over h of A[·,h], W_O[l]))
-        # mask 12290, bit 2
-    U = RMS(SiLU(Linear(Y, W_up[l])))
-        # mask 675, bit 32; Up reads the raw sum Y
-    return Y + γ * RMS(Linear(U, W_down[l]))   # mask 675, bit 512
+## 3. Tiles ---------------------------------------------------------------------------------------
+pad the 128 × 128 picture to 129 × 129: copy the last row and the last column
+snake(r, m, i) = i if r is even, else m − 1 − i
+tile j = 0..255:   grid row gy = j div 16,  grid column gx = snake(gy, 16, j mod 16)
+pixel k = 0..80:   dy = k div 9,  dx = snake(dy, 9, k mod 9)
+pixel k of tile j sits at place (8·gy + dy, 8·gx + dx) of the padded picture
 
-STACK(X, P):                   # visit_layers, one middle loop
-    for l in 0, 1, 2, 3: X = BLOCK(X, P, l)
-    return X                   # the final state of every row
+## 4. Pass 1: every tile alone, all at once -------------------------------------------------------
+def tile_row(tile):
+  X = [row(byte k) for k = 0..80];  P = [(dy, dx) of pixel k]       in-tile places, 0 to 8
+  return rms(stack(X, P)[80])                                        the last pixel's output
+# tiles with the same 81 bytes get the same row: a batch encodes each distinct tile once
 
-# ---- The window plan, the same for every image ----
-# (model.cpp: AxisWindows, grid_order, window_path)
-start(i) = floor(i * 127 / 19)   # 19 windows per axis,
-stop(i)  = start(i + 1) + 1      # overlapping by one pixel;
-         # or 128 for i = 18     # each is 7 or 8 pixels wide
-WINDOW_ORDER = [(wy, wx) for color in 0, 1
-                         for wy in 0..18 for wx in 0..18
-                         if (wy + wx) mod 2 == color]
-    # even squares first, then odd, row-major within each
+## 5. Pass 2: the main stream ---------------------------------------------------------------------
+recognition, N = 0:  IMAGE, T_0 … T_255, END_IMAGE, TEXT, digit, END_TEXT          261 rows
+drawing,     N = 3:  TEXT, digit, END_TEXT, IMAGE, T_0 … T_255, END_IMAGE          261 rows
+input:     row(token) for a token;  tile_row(tile j) for T_j
+position:  token in row t at (t, t);  T_j at the place of its pixel 80, shifted: (N + 1 + y, N + 1 + x)
+S = stack(inputs, positions)                                         causal over the 261 rows
 
-SNAKE(window, variant):        # rows top-down, bottom-up if variant & 2
-    for each window-local row y in that order:
-        x runs left to right if (y mod 2 == 0) != (variant & 1),
-            else right to left
-        yield (y, x)
+## 6. Pass 2: a fork per tile, all at once --------------------------------------------------------
+for tile j, whose row is m = N + 1 + j:
+  F_j = stack([row(byte k) for k = 0..80], [(N + 1 + y, N + 1 + x) of pixel k],
+              earlier = keys and values of main rows 0 … m − 1, at every visit)
+# the fork sees the digit (in drawing order) and every earlier tile through its row, never its own row
 
-BORDER(window, shared):        # pixels earlier windows already wrote
-    rect = the window's rectangle; border = []
-    fresh_rows, fresh_cols = the rows and columns of the window
-                             that hold any unshared pixel
-    while rect is nonempty:
-        lap = clockwise perimeter of rect from its top-left corner,
-              each corner once
-        sides = the sides of rect whose pixels are all shared
-        mixed = sides is nonempty and some shared (y, x) on lap
-                lies off those sides, with y in fresh_rows
-                and x in fresh_cols
-        take(p) = shared(p) if mixed or sides is empty,
-                  else p lies on one of sides
-        if lap is a closed ring, its first and last pixels pass take,
-                and some pixel fails take:
-            rotate lap to start just after the last pixel failing take
-        arc = [p in lap if take(p)]
-        shrink rect by one pixel on every side in sides,
-            or on all four sides if mixed or sides is empty
-        if arc is a whole closed ring:
-            if border: rotate arc to start at its first pixel
-                       nearest to border[-1]
-        else if arc:
-            entry(p) = Manhattan distance from border[-1] to p,
-                       or 0 if border is empty
-            next(p) = p is side-adjacent to a shared pixel
-                      of the shrunken rect
-            if entry(arc[-1]) < entry(arc[0]) or (mixed
-                    and entry(arc[-1]) == entry(arc[0])
-                    and next(arc[0]) and not next(arc[-1])):
-                reverse arc
-        border += arc
-    return border
+## 7. What every row predicts ---------------------------------------------------------------------
+score(o, kind) = [o · row(a) for every token a of that kind]         raw output against normalized rows
+main row t predicts slot t + 1:   a tile's first pixel among 256 bytes, a control among 4, the digit among 10
+fork pixel k = 0..79 predicts pixel k + 1 of the same tile among 256 bytes
+loss of a prediction = −log softmax(score)[the true token]
+ℓ_dig = the digit's loss;  ℓ_img = all the others: 256 + 256 · 80 = 20,736 bytes and 3 controls
 
-seen = empty set of image pixels
-PLAN = []
-for (wy, wx) in WINDOW_ORDER:
-    window = rows start(wy)..stop(wy)-1, columns start(wx)..stop(wx)-1
-    shared(p) = window pixel p is in seen
-    border = BORDER(window, shared) if any pixel is shared, else []
-    fresh = [p in SNAKE(window, 0) if not shared(p)]
-    if border:
-        fresh = the first v in 0..3 of [p in SNAKE(window, v)
-                                       if not shared(p)]
-                whose first pixel is nearest (Manhattan) to border[-1]
-    PLAN.append((wy, wx, border, fresh))
-    seen = seen ∪ window
+## 8. One update ----------------------------------------------------------------------------------
+batch of B = 256 pictures: the even ones in recognition order, the odd ones in drawing order
+L_dig = Σ ℓ_dig / B;   L_img = Σ ℓ_img / B
+g = ∇L_dig / max(‖∇L_dig‖, 1e-30) + ∇L_img / max(‖∇L_img‖, 1e-30)      norms over all weights
+g_δ = g_δ / max(1, ‖g_δ‖)
+AdamW: β₁ = 0.9, β₂ = 0.98, ε = 1e-8, decay 0.1 on every weight but δ
+rate(k), K = 1,650 updates: up to 0.003 over 16, hold until 1,485, half a cosine to 0 at 1,650
+start: Emb, W_q, W_k, W_v, W_O, W_up ~ N(0, 1/64);  W_down ~ N(0, 1/128);  s = 1;  δ = 0
 
-# ---- One example in one order ----
-# (prefix_tiles.cpp: DigitSweep)
-# Recognition: row 0 IMAGE, rows 1..361 the window summaries,
-#              row 362 END_IMAGE, row 363 TEXT.
-# Drawing:     row 0 TEXT, row 1 the digit, row 2 END_TEXT,
-#              row 3 IMAGE, rows 4..364 the window summaries.
-STREAM_LOSSES(image, digit, order):
-    if order is recognition: head = [IMAGE]
-    else: head = [TEXT, 269 + digit, END_TEXT, IMAGE]
-    G = [embed(id) for id in head]
-    P = [(n, n) for n in 0..len(head)-1]
-    N0 = len(head); bytes = 0
-    for (wy, wx, border, fresh) in PLAN:
-        N = len(G)               # stream rows before this window
-        pixels = border ++ fresh                # window-local (y, x)
-        local = [embed(image[pixel]) for pixel in pixels]
-        H = STACK(G ++ local, P ++ [(N + y, N + x) for (y, x) in pixels])
-        for j in 0..len(fresh)-1:
-            h = H[N - 1 + len(border) + j]
-                # the state before a fresh pixel predicts it; for j = 0
-                # without a border, that is the last stream row
-            bytes += CE(h @ RMS(E[0..255])ᵀ, image[fresh[j]])
-        G.append(RMS(H[-1]))              # the window's summary row
-        P.append((N0 + wy, N0 + wx))
-    H = STACK(G, P)
-    closure = CE(H[-1] @ RMS(E[264..268])ᵀ, END_IMAGE)
-        # read after the last summary
-    if order is drawing: return bytes, closure, none
-    n = len(G)
-    G += [embed(END_IMAGE), embed(TEXT)]
-    P += [(n, n), (n + 1, n + 1)]
-    logits = STACK(G, P)[-1] @ RMS(E[269..278])ᵀ   # read at TEXT
-    return bytes, closure, CE(logits, digit)
+## 9. Drawing -------------------------------------------------------------------------------------
+stream = TEXT, digit, END_TEXT, IMAGE;   canvas = 129 × 129, nothing drawn
+for tile j = 0..255:
+  for pixel k = 0..80 at place q:
+    if q is drawn:  byte = canvas[q]                                  copied, every tile but the first starts so
+    else:           byte ~ softmax(score(previous output, bytes))     IMAGE's output for tile 0, pixel 0
+    canvas[q] = byte;  the fork reads it as pixel k
+  stream += tile_row(tile j)                                         pass 1, as in training
+crop the canvas to 128 × 128
 
-# ---- One update ----
-# (prefix_tiles.cpp: backward_prefix_digits; main.cpp: Adam::step)
-TRAIN_STEP(batch):             # B examples in batch order
-    if both_orders:
-        R = examples 0, 2, 4, ...; D = examples 1, 3, 5, ...
-    else:
-        R = all examples; D = none
-    digit_loss = mean over R of the digit CE in recognition order
-    image_loss = (sum over R of bytes + closure in recognition order
-                  + sum over D of bytes + closure in drawing order) / B
-    if modality_norm:          # L2 norms over all parameters
-        g = ∇digit_loss / ‖∇digit_loss‖ + ∇image_loss / ‖∇image_loss‖
-    else:
-        g = ∇(digit_loss + image_loss)
-    ADAMW(g)
-
-ADAMW(g):                      # K = the planned number of updates
-    g[δ] = g[δ] / max(1, ‖g[δ]‖)
-    k = k + 1; lr = RATE(k)
-    for each parameter tensor w:
-        m[w] = 0.9 * m[w] + 0.1 * g[w]
-        v[w] = 0.98 * v[w] + 0.02 * g[w]²
-        if w is not δ:
-            w = w * (1 - 0.1 * lr)         # decoupled weight decay
-        w = w - lr * (m[w] / (1 - 0.9^k))
-                   / (sqrt(v[w] / (1 - 0.98^k)) + 1e-8)
-
-RATE(k):                       # peak = --lr
-    warm = max(1, floor(K / 100)); cool = floor(K / 10)
-    if k > K - cool:
-        return peak / 2 * (1 + cos(π * (k - K + cool) / cool))
-    return peak * min(1, k / warm)
-
-# ---- Training ----
-# (main.cpp: the digit-train loop; sd19.hpp: digit_holdout)
-TRAIN(epochs, seed = 17):
-    train, validation = the whole-writer split of hsf_0,1,2,3,6,7
-                        # 275,446 and 68,861 images
-    shuffle train with seed; m = v = 0; k = 0
-    K = epochs * ceil(len(train) / 256)
-    for epoch in 0..epochs-1:
-        if epoch > 0: shuffle train with seed + epoch
-        for each run of 256 consecutive examples, the last shorter:
-            TRAIN_STEP(run)
-        every --eval-every epochs (default 1) and after update K:
-            evaluate on validation, and on HSF 4 with --test-each-epoch
-
-# ---- Using the model ----
-# (main.cpp: evaluate_digits, digit-sample;
-#  prefix_tiles.cpp: draw_images)
-RECOGNIZE(image) = argmax of the ten digit logits, recognition order
-DRAW(digit = none):            # sampling at temperature 1
-    if digit is given: G = [TEXT, 269 + digit, END_TEXT, IMAGE]
-    else: G = [IMAGE]
-    for (wy, wx, border, fresh) in PLAN:
-        feed the border pixels' values already drawn, unscored
-        for p in fresh:
-            b ~ softmax(last state @ RMS(E[0..255])ᵀ)
-            image[p] = b; feed embed(b)
-        append the window's summary, as in STREAM_LOSSES
-    if digit is not given:
-        append END_IMAGE and TEXT; read the ten digit logits
-    return image
+## 10. Number formats -----------------------------------------------------------------------------
+LibTorch matrix products (Q, K, V, O, feed-forward, readout): operands rounded to TF32, sums in FP32
+attention, RMS and rotation in the experiment's own CUDA kernels: FP32;  weights and AdamW moments: FP32
