@@ -11,13 +11,13 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 struct Options {
-    std::string data, run;
+    std::string data, run, output;
     Config cfg;
     int64_t batch = 256, micro = 4, updates = 0, steps = -1, logEvery = 10, saveEvery = 50, evalBatch = 16,
             evalImages = -1, evalLimit = 0, encodeChunk = 1024;
     double lr = 0.003;
     int seed = 17;
-    bool modalityNorm = false, bothOrders = false, resume = false;
+    bool modalityNorm = false, bothOrders = false, resume = false, givenDigits = false;
 };
 Options parse(int argc, char **argv) {
     Options o;
@@ -50,6 +50,8 @@ Options parse(int argc, char **argv) {
         else if (key == "--modality-norm") o.modalityNorm = true;
         else if (key == "--both-orders") o.bothOrders = true;
         else if (key == "--resume") o.resume = true;
+        else if (key == "--given-digits") o.givenDigits = true;
+        else if (key == "--output") o.output = value();
         else throw std::runtime_error("Unknown option " + key);
     }
     return o;
@@ -197,15 +199,83 @@ void evaluate(Model &model, const Geometry &g, const Layout &rec, const Layout &
     std::cout << " seconds=" << seconds_since(start) << std::endl;
 }
 
+void write_png(const std::string &file, const Tensor &gray) {
+    auto rgb = gray.cpu().unsqueeze(-1).expand({-1, -1, 3}).contiguous();
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = rgb.size(1);
+    image.height = rgb.size(0);
+    image.format = PNG_FORMAT_RGB;
+    require(png_image_write_to_file(&image, file.c_str(), 0, rgb.data_ptr(), 0, nullptr), image.message);
+}
+// Draw --limit images (16 by default), --eval-batch at a time, into --output: in rows of eight from
+// an empty stream, or with --given-digits image k after the digit k mod 10, in rows of ten. Each
+// drawing is reread in its own order (read_byte_loss: the predictions the sampler made) and, cut
+// to 128 × 128, recognized by the same model.
+int draw_sheet(Model &model, const Geometry &g, const Layout &rec, const Layout &drawing, const std::string &checkpoint,
+               const Options &o) {
+    require(!o.output.empty(), "Supply --output PNG");
+    load(checkpoint, model, nullptr, &o);
+    torch::NoGradGuard guard;
+    auto [mainFresh, forkFresh] = fresh_predictions(g);
+    const int64_t count = o.evalLimit ? o.evalLimit : 16, columns = std::min<int64_t>(o.givenDigits ? 10 : 8, count);
+    const int64_t side = centi::digitSide, gap = 4, rows = (count + columns - 1) / columns;
+    auto sheet = torch::full({rows * (side + gap) - gap, columns * (side + gap) - gap}, 128, torch::kUInt8);
+    const auto &lay = o.givenDigits ? drawing : rec;
+    int64_t agree = 0;
+    for (int64_t first = 0; first < count; first += o.evalBatch) {
+        const int64_t b = std::min(o.evalBatch, count - first);
+        const auto start = Clock::now();
+        auto given = torch::arange(first, first + b, torch::TensorOptions().dtype(torch::kInt64).device(torch::kCUDA))
+                         .remainder(10);
+        auto drawn = draw(model, g, lay, given, b);
+        const double seconds = seconds_since(start);
+        auto tiles = drawn.canvas.index_select(1, g.pix.reshape({-1})).view({b, g.tiles, g.pixels});
+        auto tileRows = encode(model, g, tiles.reshape({-1, g.pixels})).view({b, g.tiles, model.cfg.d});
+        auto read = stream(model, g, lay, tiles, given, tileRows, true);
+        auto readCost = (read.mainPixelCE * mainFresh).sum(1) + (read.forkPixelCE * forkFresh).sum({1, 2});
+        auto images = drawn.canvas.view({b, g.padded, g.padded}).narrow(1, 0, side).narrow(2, 0, side).to(torch::kUInt8);
+        auto shown = g.tiles_of(images);
+        auto named = stream(model, g, rec, shown, given, encode_batch(model, g, shown, o.encodeChunk), false)
+                         .digitLogits.softmax(-1)
+                         .cpu();
+        auto host = images.cpu();
+        for (int64_t i = 0; i < b; ++i) {
+            const int64_t k = first + i, y = k / columns * (side + gap), x = k % columns * (side + gap);
+            sheet.narrow(0, y, side).narrow(1, x, side).copy_(host[i]);
+            std::cout << "image=" << k;
+            if (o.givenDigits)
+                std::cout << " asked=" << k % 10;
+            std::cout << " byte_loss=" << drawn.cost[i].item<double>() << " read_byte_loss=" << readCost[i].item<double>()
+                      << " end_image_ce=" << drawn.closure[i].item<double>();
+            if (!o.givenDigits) {
+                auto p = drawn.digits[i].softmax(0);
+                std::cout << " digit=" << p.argmax().item<int64_t>() << " p=" << p.max().item<double>();
+            }
+            const int64_t reading = named[i].argmax().item<int64_t>();
+            agree += o.givenDigits && reading == k % 10;
+            std::cout << " read_digit=" << reading << " read_p=" << named[i].max().item<double>()
+                      << " ink=" << host[i].lt(128).sum().item<int64_t>() << '\n';
+        }
+        std::cout << "drew=" << b << " seconds=" << seconds << std::endl;
+    }
+    if (o.givenDigits)
+        std::cout << "recognized_as_asked=" << agree << "/" << count << std::endl;
+    write_png(o.output, sheet);
+    return 0;
+}
+
 int run(const std::string &mode, const Options &o) {
     auto floats = torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA);
     Geometry g(centi::digitSide, floats);
-    Layout rec(g, false, floats), draw(g, true, floats);
+    Layout rec(g, false, floats), drawing(g, true, floats);
     torch::manual_seed(o.seed);
     Model model(o.cfg, floats);
     require(!o.run.empty(), "Supply --run DIR");
     std::filesystem::create_directories(o.run);
     const auto checkpoint = o.run + "/model.pt";
+    if (mode == "draw")
+        return draw_sheet(model, g, rec, drawing, checkpoint, o);
     require(!o.data.empty(), "Supply --data pointing to the extracted SD19 directory");
     const auto loading = Clock::now();
     auto holdout = centi::digit_holdout(o.data, o.seed);
@@ -220,8 +290,8 @@ int run(const std::string &mode, const Options &o) {
               << " decode_seconds=" << seconds_since(loading) << std::endl;
     if (mode == "eval") {
         load(checkpoint, model, nullptr, &o);
-        evaluate(model, g, rec, draw, holdout.validation, pixels, o, "validation");
-        evaluate(model, g, rec, draw, test, pixels, o, "hsf_4");
+        evaluate(model, g, rec, drawing, holdout.validation, pixels, o, "validation");
+        evaluate(model, g, rec, drawing, test, pixels, o, "hsf_4");
         return 0;
     }
     require(o.bothOrders, "§9 trains both orders: pass --both-orders");
@@ -244,7 +314,7 @@ int run(const std::string &mode, const Options &o) {
         auto [images, labels] = upload(examples, pixels, first, count);
         for (auto &p : model.parameters())
             p.mutable_grad() = Tensor();
-        auto stats = accumulate_update(model, g, rec, draw, images, labels, o.micro, o.modalityNorm, o.encodeChunk);
+        auto stats = accumulate_update(model, g, rec, drawing, images, labels, o.micro, o.modalityNorm, o.encodeChunk);
         const double lr = rate(o.lr, K, adam.k + 1);
         adam.step(model, lr);
         seen += count;
@@ -268,27 +338,28 @@ int run(const std::string &mode, const Options &o) {
     }
     std::cout << "training_complete=" << (adam.k == K) << std::endl;
     if (adam.k == K) {
-        evaluate(model, g, rec, draw, holdout.validation, pixels, o, "validation");
-        evaluate(model, g, rec, draw, test, pixels, o, "hsf_4");
+        evaluate(model, g, rec, drawing, holdout.validation, pixels, o, "validation");
+        evaluate(model, g, rec, drawing, test, pixels, o, "hsf_4");
     }
     return 0;
 }
 } // namespace
 
 int main(int argc, char **argv) try {
-    require(argc >= 2, "Usage: centi-two-pass check | train | eval [options]");
+    require(argc >= 2, "Usage: centi-two-pass check | train | eval | draw [options]");
     std::string mode = argv[1];
     require(torch::cuda::is_available(), "CUDA device unavailable");
     if (mode == "check") {
         check_attention();
         check_update();
-        std::cout << "Passed the attention backward and the batch gradient against autograd\n";
+        check_draw();
+        std::cout << "Passed the attention backward and the batch gradient against autograd, and the sampler against teacher forcing\n";
         return 0;
     }
     // §12.4: matrix products in TF32 with FP32 accumulation; everything else FP32.
     at::globalContext().setFloat32MatmulPrecision("high");
     auto o = parse(argc, argv);
-    require(mode == "train" || mode == "eval", "Unknown mode " + mode);
+    require(mode == "train" || mode == "eval" || mode == "draw", "Unknown mode " + mode);
     return run(mode, o);
 } catch (const std::exception &e) {
     std::cerr << "error: " << e.what() << '\n';

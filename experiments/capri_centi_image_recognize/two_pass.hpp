@@ -80,6 +80,7 @@ struct Model : torch::nn::Module {
 struct StreamLoss {
     Tensor digit, digitLogits;       // CE of the digit target and its logits [b, 10]
     Tensor mainPixels, forkPixels;   // first pixels from the main stream; the rest from the forks
+    Tensor mainPixelCE, forkPixelCE; // the same per prediction: [b, T] and [b, T, P - 1] (forks only)
     Tensor endImage, controls;       // END_IMAGE; the other controls
     Tensor image() const { return mainPixels + forkPixels + endImage + controls; }
 };
@@ -89,6 +90,34 @@ Tensor encode(Model &m, const Geometry &g, const Tensor &tiles);
 // Pass 2 given the tile rows [b, T, d]: the main stream, and the forks when `forks`.
 StreamLoss stream(Model &m, const Geometry &g, const Layout &lay, const Tensor &tiles, const Tensor &labels,
                   const Tensor &tileRows, bool forks);
+
+// §6: the rotated keys and the values of rows 0..n-1 at every visit, [b, H, capacity, dh] each.
+struct Cache {
+    std::vector<Tensor> keys, values;
+    int64_t n = 0;
+    Cache(const Model &m, int64_t b, int64_t capacity, torch::TensorOptions floats);
+    // A copy of the rows so far with room for `extra` more: the start of a fork.
+    Cache fork(int64_t extra) const;
+
+  private:
+    Cache() = default;
+};
+// Rows x [b, m, d] at positions pos [m, 2] after the cached rows, causal among themselves: their
+// outputs [b, m, d]. Their keys and values join the cache.
+Tensor advance(Model &m, Cache &c, Tensor x, const Tensor &pos);
+
+// §8: b images drawn at temperature 1 in the order of `lay`. Without given digits (recognition
+// order) the stream continues with END_IMAGE and TEXT and names a digit.
+struct Drawn {
+    Tensor canvas;  // [b, padded²] bytes of the padded image
+    Tensor cost;    // [b] -log p of every sampled pixel
+    Tensor closure; // [b] -log p(END_IMAGE) after the last tile
+    Tensor digits;  // [b, 10] logits at TEXT, recognition order only
+};
+Drawn draw(Model &m, const Geometry &g, const Layout &lay, const Tensor &given, int64_t b);
+// Which predictions of the teacher-forced stream the sampler made: the main row before tile j
+// [T] and fork row k of tile j [T, P - 1], true where pixel k + 1 had not been drawn before.
+std::pair<Tensor, Tensor> fresh_predictions(const Geometry &g);
 
 struct UpdateStats {
     Tensor sums; // see accumulate_update
@@ -105,4 +134,5 @@ UpdateStats accumulate_update(Model &m, const Geometry &g, const Layout &recogni
 
 void check_attention();
 void check_update();
+void check_draw();
 } // namespace twopass

@@ -179,10 +179,13 @@ Tensor heads_last(const Tensor &x, int64_t d) {
     shape.push_back(d);
     return y.reshape(shape);
 }
+Tensor prediction_ce(const Tensor &logits, const Tensor &targets) {
+    return F::cross_entropy(logits.reshape({-1, logits.size(-1)}), targets.reshape({-1}),
+                            F::CrossEntropyFuncOptions().reduction(torch::kNone))
+        .view(targets.sizes());
+}
 Tensor per_example_ce(const Tensor &logits, const Tensor &targets, int64_t b) {
-    auto ce = F::cross_entropy(logits.reshape({-1, logits.size(-1)}), targets.reshape({-1}),
-                               F::CrossEntropyFuncOptions().reduction(torch::kNone));
-    return ce.view({b, -1}).sum(1);
+    return prediction_ce(logits, targets).reshape({b, -1}).sum(1);
 }
 } // namespace
 
@@ -242,7 +245,8 @@ StreamLoss stream(Model &m, const Geometry &g, const Layout &lay, const Tensor &
     }
     StreamLoss out;
     auto pixelRows = embn.narrow(0, 0, Bytes).t();
-    out.mainPixels = per_example_ce(torch::matmul(s.index_select(1, lay.pixelRows), pixelRows), bytes.select(2, 0), b);
+    out.mainPixelCE = prediction_ce(torch::matmul(s.index_select(1, lay.pixelRows), pixelRows), bytes.select(2, 0));
+    out.mainPixels = out.mainPixelCE.sum(1);
     out.digitLogits = torch::matmul(s.select(1, lay.digitRow), embn.narrow(0, Digit0, 10).t());
     out.digit = F::cross_entropy(out.digitLogits, labels, F::CrossEntropyFuncOptions().reduction(torch::kNone));
     auto controlRows = embn.narrow(0, TextId, Controls).t();
@@ -251,11 +255,52 @@ StreamLoss stream(Model &m, const Geometry &g, const Layout &lay, const Tensor &
                                     F::CrossEntropyFuncOptions().reduction(torch::kNone));
     out.controls = per_example_ce(torch::matmul(s.index_select(1, lay.controlRows), controlRows),
                                   lay.controlClass.view({1, -1}).expand({b, -1}), b);
-    if (forks)
-        out.forkPixels = per_example_ce(torch::matmul(xp.narrow(2, 0, P - 1), pixelRows), bytes.narrow(2, 1, P - 1), b);
-    else
+    if (forks) {
+        out.forkPixelCE = prediction_ce(torch::matmul(xp.narrow(2, 0, P - 1), pixelRows), bytes.narrow(2, 1, P - 1));
+        out.forkPixels = out.forkPixelCE.sum({1, 2});
+    } else
         out.forkPixels = torch::zeros_like(out.mainPixels);
     return out;
+}
+
+Cache::Cache(const Model &m, int64_t b, int64_t capacity, torch::TensorOptions floats) {
+    const int64_t H = m.cfg.heads, dh = m.cfg.d / H;
+    for (size_t v = 0; v < m.visits().size(); ++v) {
+        keys.push_back(torch::empty({b, H, capacity, dh}, floats));
+        values.push_back(torch::empty({b, H, capacity, dh}, floats));
+    }
+}
+Cache Cache::fork(int64_t extra) const {
+    Cache c;
+    c.n = n;
+    for (size_t v = 0; v < keys.size(); ++v) {
+        auto shape = keys[v].sizes().vec();
+        shape[2] = n + extra;
+        c.keys.push_back(torch::empty(shape, keys[v].options()));
+        c.values.push_back(torch::empty(shape, keys[v].options()));
+        c.keys[v].narrow(2, 0, n).copy_(keys[v].narrow(2, 0, n));
+        c.values[v].narrow(2, 0, n).copy_(values[v].narrow(2, 0, n));
+    }
+    return c;
+}
+Tensor advance(Model &m, Cache &c, Tensor x, const Tensor &pos) {
+    const int64_t b = x.size(0), rows = x.size(1), d = m.cfg.d, n = c.n;
+    Rotation rot(m.angles(pos));
+    auto t = torch::arange(n, n + rows, x.options()).view({1, rows});
+    auto lambda = (t + std::exp(1.)).log(), count = t + 1;
+    const auto order = m.visits();
+    for (size_t v = 0; v < order.size(); ++v) {
+        const int l = order[v];
+        auto [q, k, val] = project(m, l, x, rot);
+        auto kh = k.permute({0, 2, 1, 3}), vh = val.permute({0, 2, 1, 3}); // [b, H, rows, dh]
+        auto att = attend(m, l, q.permute({0, 2, 1, 3}).unsqueeze(2), kh.unsqueeze(2), vh.unsqueeze(2),
+                          c.keys[v].narrow(2, 0, n), c.values[v].narrow(2, 0, n), lambda, count, {n});
+        c.keys[v].narrow(2, n, rows).copy_(kh);
+        c.values[v].narrow(2, n, rows).copy_(vh);
+        x = tail(m, l, x, att.squeeze(2).permute({0, 2, 1, 3}).reshape({b, rows, d}));
+    }
+    c.n += rows;
+    return x;
 }
 
 namespace {
