@@ -124,7 +124,7 @@ export const ru: Record<Key, string> = {
   "decode.quizA": "Ни одного. Ключ {0} был повёрнут на {1} в момент записи, и ничто в нём не зависит от более поздних токенов. Заново поворачиваются только новый ключ и новый запрос. Оценка {2} тогда зависит от {3} по тождеству из главы 1.",
   "decode.checkH": "Зачем нужна проверка",
   "decode.checkP": "Каждая строка, посчитанная по кэшу, сравнивается с той же строкой, посчитанной заново и полностью. Разница выведена на панели. Если бы кэш был неверен, это проявилось бы здесь, а набор тестов падает на том же сравнении.",
-  "decode.source": "Источники: src/math/attention.ts, decodeStep; README.md, абзац о типизированном декодере и его глобальном курсоре, который хранит нормированные повёрнутые ключи и спроецированные значения.",
+  "decode.source": "Источники: src/math/attention.ts, decodeStep; 598a48881:experiments/capri_centi_image_recognize/README.md, абзац о типизированном декодере и его глобальном курсоре, который хранит нормированные повёрнутые ключи и спроецированные значения.",
 
   // Chapter 5
   "predict.h2": "Предсказание: скалярное произведение с таблицей",
@@ -142,7 +142,7 @@ export const ru: Record<Key, string> = {
   "predict.softmaxH": "Что делает softmax",
   "predict.softmax": "Вероятности — это softmax от логитов, делённых на температуру {0}. Малое {1} отдаёт почти всю массу самому большому логиту. Большое {2} сглаживает распределение. Выбрать токен — значит взять одного кандидата с этими вероятностями.",
   "predict.aria": "Скрытая строка против строк таблицы",
-  "predict.source": "Источники: README.md, «Historical isolated encoder» (маска 675: сырая финальная строка оценивает строки, нормированные по RMS); src/math/candidates.ts.",
+  "predict.source": "Источники: 598a48881:experiments/capri_centi_image_recognize/README.md, «Historical isolated encoder» (маска 675: сырая финальная строка оценивает строки, нормированные по RMS); src/math/candidates.ts.",
 
   // Chapter 6
   "axes.h2": "Две оси: сетка патчей",
@@ -172,7 +172,7 @@ export const ru: Record<Key, string> = {
   "axes.colWavelength": "длина волны",
   "axes.notH": "Чем 2D LeRoPE не является",
   "axes.notP": "Это не поворот в плоскости двух координат сразу. Каждая полоса по-прежнему остаётся парой чисел, повёрнутой одним углом, который выбирает ось этой полосы. Поэтому в оценке нет перекрёстного члена, и полоса никогда не смешивает строку со столбцом.",
-  "axes.source": "Источник: experiments/capri_centi_image_recognize/model.cpp, rotary_angles: двухосная нумерация пар и параметр delta.",
+  "axes.source": "Источник: 598a48881:experiments/capri_centi_image_recognize/model.cpp, rotary_angles: двухосная нумерация пар и параметр delta.",
 
   // Chapter 7
   "stream.h2": "От прямой к плоскости и обратно",
@@ -210,7 +210,7 @@ export const ru: Record<Key, string> = {
   "stream.quizA": "В (107, 107), снова на диагонали. Его расстояние до окна (0, 0) в (100, 100) равно 7 по каждой оси, а до окна (1, 2) в (101, 102) — (6, 5). Один и тот же текстовый токен видит каждое окно при своём двухосном смещении, так что 2D-раскладка видна даже с диагонали.",
   "stream.freqH": "Замечание о частотах текста",
   "stream.freq": "Первые две главы использовали одномерную сетку статьи: 1, 0,1, 0,01, 0,001 для {0}. Типизированный поток использует двухосную сетку, и текст тоже: текстовая строка стоит в {1}, так что две полосы каждой пары поворачиваются на один угол. Частоты, которые видит текст: 1, 1, 0,01, 0,01. Сетка статьи в коде сохраняется только для позиций с четырьмя столбцами, которые использовал архивный изолированный энкодер. Набор тестов закрепляет двухосную сетку.",
-  "stream.source": "Источники: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage) и README.md, «One typed stream».",
+  "stream.source": "Источники: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage) и 598a48881:experiments/capri_centi_image_recognize/README.md, «One typed stream».",
 
   // Chapter 8
   "orders.h2": "Порядок меняет то, кто кого видит",
@@ -256,5 +256,5 @@ export const ru: Record<Key, string> = {
   "orders.quiz2A": "Нет. Пиксель (y, x) окна всегда стоит в (L + y, L + x). Порядок змейки меняет только то, какие пиксели видны каким: пиксель видит более ранние пиксели своего тайла. Позиции задаёт сетка, видимость — порядок.",
   "orders.trainingH": "Что это значит для обучения",
   "orders.trainingP": "Каждый порядок — корректная каузальная последовательность. Одни и те же веса дают другой выход при другом порядке, потому что меняются и позиции, и видимость.",
-  "orders.source": "Источники: src/Transformer/CapriCenti/Stream.lean, commitTile и advance; experiments/capri_centi_image_recognize/prefix_tiles.cpp, tile_points (локальные координаты плюс длина префикса).",
+  "orders.source": "Источники: src/Transformer/CapriCenti/Stream.lean, commitTile и advance; 598a48881:experiments/capri_centi_image_recognize/prefix_tiles.cpp, tile_points (локальные координаты плюс длина префикса).",
 };

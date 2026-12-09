@@ -1,7 +1,7 @@
 // Capri-Centi's typed stream: which row gets which rotary position, and who can see whom.
 //
 // Reference: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage, advance)
-// and experiments/capri_centi_image_recognize/README.md, "One typed stream" and "Checkerboard
+// and 598a48881:experiments/capri_centi_image_recognize/README.md, "One typed stream" and "Checkerboard
 // scheduling". Text and controls sit on the diagonal (i, i). An IMAGE opener at row r sets the
 // origin N = r + 1, and window (gy, gx) gets (N + gy, N + gx). A pixel (y, x) of a window that
 // is entered when the prefix holds L rows gets (L + y, L + x).

@@ -124,7 +124,7 @@ export const ja: Record<Key, string> = {
   "decode.quizA": "一つもありません。キー {0} は書き込まれたとき {1} で回転され、その後のトークンに依存するものはありません。回転し直されるのは、新しいキーと新しいクエリだけです。スコア {2} は、第 1 章の恒等式により {3} だけに依存します。",
   "decode.checkH": "チェックが大事な理由",
   "decode.checkP": "キャッシュから計算された各行は、最初から全体として計算された同じ行と比較されます。その差はパネルに表示されます。キャッシュが誤っていれば、ここに現れます。テストセットも同じ比較で失敗します。",
-  "decode.source": "出典: src/math/attention.ts の decodeStep。README.md の、型付きデコーダとそのグローバルカーソルについての段落。そこでは、正規化・回転済みのキーと射影された値を保存しています。",
+  "decode.source": "出典: src/math/attention.ts の decodeStep。598a48881:experiments/capri_centi_image_recognize/README.md の、型付きデコーダとそのグローバルカーソルについての段落。そこでは、正規化・回転済みのキーと射影された値を保存しています。",
 
   // Chapter 5
   "predict.h2": "予測: 表との内積",
@@ -142,7 +142,7 @@ export const ja: Record<Key, string> = {
   "predict.softmaxH": "softmax の働き",
   "predict.softmax": "確率は、温度 {0} で割ったロジットの softmax です。小さな {1} は、最大のロジットにほぼすべての質量を与えます。大きな {2} は分布を平らにします。トークンを引くとは、その確率に従って候補を一つ選ぶことです。",
   "predict.aria": "隠れ行と表の行の比較",
-  "predict.source": "出典: README.md の「Historical isolated encoder」(マスク 675: 生の最終行が RMS 正規化された行をスコア付けする)。src/math/candidates.ts。",
+  "predict.source": "出典: 598a48881:experiments/capri_centi_image_recognize/README.md の「Historical isolated encoder」(マスク 675: 生の最終行が RMS 正規化された行をスコア付けする)。src/math/candidates.ts。",
 
   // Chapter 6
   "axes.h2": "二つの軸: パッチの格子",
@@ -172,7 +172,7 @@ export const ja: Record<Key, string> = {
   "axes.colWavelength": "波長",
   "axes.notH": "2D LeRoPE ではないもの",
   "axes.notP": "これは、二つの座標が張る平面での一度の回転ではありません。各帯域は、やはりその帯域の軸によって選ばれた一つの角度で回る数のペアです。したがってスコアには交差項がなく、帯域が行と列を混ぜることもありません。",
-  "axes.source": "出典: experiments/capri_centi_image_recognize/model.cpp の rotary_angles。二軸のペアリングと delta パラメータ。",
+  "axes.source": "出典: 598a48881:experiments/capri_centi_image_recognize/model.cpp の rotary_angles。二軸のペアリングと delta パラメータ。",
 
   // Chapter 7
   "stream.h2": "直線から平面へ、そして戻る",
@@ -210,7 +210,7 @@ export const ja: Record<Key, string> = {
   "stream.quizA": "(107, 107) で、再び対角線上です。(100, 100) にある窓 (0, 0) までの距離は、各軸で 7 です。(101, 102) にある窓 (1, 2) までの距離は (6, 5) です。同じテキストトークンは各窓を異なる二軸のオフセットで見るので、二次元の配置は対角線の上からも見えます。",
   "stream.freqH": "テキストの周波数についての注記",
   "stream.freq": "最初の二つの章では、{0} について論文の一次元の格子 1、0.1、0.01、0.001 を使いました。型付きストリームは二軸の格子を使い、テキストもそれを使います。テキストの行は {1} にあるので、各ペアの二つの帯域は同じ角度だけ回ります。テキストが見る周波数は 1、1、0.01、0.01 です。論文の格子は、コードでは四つの列を持つ位置についてのみ残っています。これは、アーカイブされた孤立エンコーダが使っていたものです。テストセットは二軸の格子を固定しています。",
-  "stream.source": "出典: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage)、README.md の「One typed stream」。",
+  "stream.source": "出典: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage)、598a48881:experiments/capri_centi_image_recognize/README.md の「One typed stream」。",
 
   // Chapter 8
   "orders.h2": "順序が誰が誰を見るかを変える",
@@ -256,5 +256,5 @@ export const ja: Record<Key, string> = {
   "orders.quiz2A": "いいえ。窓のピクセル (y, x) は常に (L + y, L + x) にあります。蛇行の順序が変えるのは、どのピクセルがどのピクセルから見えるかだけです。ピクセルは、自分のタイル内でより前のピクセルを見ます。位置は格子が決め、可視性は順序が決めます。",
   "orders.trainingH": "これは学習にとって何を意味するか",
   "orders.trainingP": "どの順序も正しい因果的な系列です。同じ重みでも、順序が違えば出力は違います。位置も可視性も変わるからです。",
-  "orders.source": "出典: src/Transformer/CapriCenti/Stream.lean の commitTile と advance。experiments/capri_centi_image_recognize/prefix_tiles.cpp の tile_points (局所座標と接頭辞の長さ)。",
+  "orders.source": "出典: src/Transformer/CapriCenti/Stream.lean の commitTile と advance。598a48881:experiments/capri_centi_image_recognize/prefix_tiles.cpp の tile_points (局所座標と接頭辞の長さ)。",
 };

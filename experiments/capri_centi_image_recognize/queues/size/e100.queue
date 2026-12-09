@@ -1,4 +1,0 @@
-# Historical isolated encoder. Executable queue at revision 643a7c301.
-# size/e100-w32h2d4f64-lr3e-3 --width 32 --heads 2 --depth 4 --ffn 64 --epochs 100 --lr 0.003 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
-# size/e100-w16h2d3f32-lr1e-2 --width 16 --heads 2 --depth 3 --ffn 32 --epochs 100 --lr 0.01 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5
-# size/e100-w8h1d3f16-lr1e-2 --width 8 --heads 1 --depth 3 --ffn 16 --epochs 100 --lr 0.01 --batch 256 --log-every 2000 --tile-encoder isolated-raw --test-each-epoch --eval-every 5

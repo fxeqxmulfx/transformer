@@ -64,12 +64,14 @@ Each claim below is pinned by a test in `src/test/`, except the last one, whose 
 
 ## Sources
 
-- `../capri_centi_image_recognize/README.md`: "One typed stream", "Historical isolated
+A path written `598a48881:path` is in Git history (`git show 598a48881:path`): the prefix-stream program it names was removed from the repository.
+
+- `598a48881:experiments/capri_centi_image_recognize/README.md`: "One typed stream", "Historical isolated
   encoder" (mask 675 and the normalized digit rows), "Historical typed reply".
-- `../capri_centi_image_recognize/model.cpp`, `rotary_angles`: for the two-axis stream,
+- `598a48881:experiments/capri_centi_image_recognize/model.cpp`, `rotary_angles`: for the two-axis stream,
   band `j` uses base index `j − j mod 2`, so bands `2k` and `2k+1` share
   `10000^{−4k/d_h}`; each band multiplies it by a learned `e^{δ_j}`.
-- `../capri_centi_image_recognize/prefix_tiles.cpp`, `tile_points`: local tile
+- `598a48881:experiments/capri_centi_image_recognize/prefix_tiles.cpp`, `tile_points`: local tile
   coordinates plus the number of global rows.
 - `src/Transformer/CapriCenti/Stream.lean`: `globalPoint`, `tilePoint`, `openImage`,
   `commitTile`, `advance`.

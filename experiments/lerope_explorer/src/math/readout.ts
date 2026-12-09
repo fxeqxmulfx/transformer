@@ -1,6 +1,6 @@
 // The prediction step: a hidden row scores each row of the shared table, then a softmax.
 //
-// Reference: experiments/capri_centi_image_recognize/README.md, "What does the model learn first?"
+// Reference: 598a48881:experiments/capri_centi_image_recognize/README.md, "What does the model learn first?"
 // and "Historical typed reply": the logit of a candidate is h · RMSNorm(E_v), where the raw
 // hidden row h is dotted with the normalized table row of that candidate.
 

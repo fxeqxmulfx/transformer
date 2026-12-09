@@ -122,7 +122,7 @@ export const en = {
   "decode.quizA": "None. Key {0} was rotated by {1} when it was written, and nothing about it depends on later tokens. Only the new key and the new query are rotated. The score {2} then depends on {3} by the identity of chapter 1.",
   "decode.checkH": "Why the check matters",
   "decode.checkP": "Every row computed from the cache is compared with the same row computed in full, from scratch. The difference is printed in the panel. If the cache were wrong, it would show here, and the test suite fails on the same comparison.",
-  "decode.source": "Sources: src/math/attention.ts decodeStep; README.md, the paragraph on the typed decoder and its global cursor, which stores the normalized, rotated keys and the projected values.",
+  "decode.source": "Sources: src/math/attention.ts decodeStep; 598a48881:experiments/capri_centi_image_recognize/README.md, the paragraph on the typed decoder and its global cursor, which stores the normalized, rotated keys and the projected values.",
 
   // Chapter 5
   "predict.h2": "Prediction: a dot product with the table",
@@ -140,7 +140,7 @@ export const en = {
   "predict.quizA": "With normalized rows, no. RMSNorm gives every row the same length, so only its direction counts. With raw rows, yes. The dot product with h is linear in the length, so at the default settings its logit goes from about −0.83 to −1.67, and the probability of \"mat\" falls from about 0.02 to under 0.01. Switch the panel between the two to see it.",
   "predict.softmaxH": "What the softmax does",
   "predict.softmax": "The probabilities are a softmax of the logits, divided by a temperature {0}. Small {1} makes the largest logit take almost all of the mass. Large {2} flattens the distribution. Drawing a token means picking one candidate with those probabilities.",
-  "predict.source": "Sources: README.md, \"Historical isolated encoder\" (mask 675: the raw final row scores RMS-normalized rows); src/math/candidates.ts.",
+  "predict.source": "Sources: 598a48881:experiments/capri_centi_image_recognize/README.md, \"Historical isolated encoder\" (mask 675: the raw final row scores RMS-normalized rows); src/math/candidates.ts.",
 
   // Chapter 6
   "axes.h2": "Two axes: a patch grid",
@@ -170,7 +170,7 @@ export const en = {
   "axes.colWavelength": "wavelength",
   "axes.notH": "What 2D LeRoPE is not",
   "axes.notP": "It is not a rotation in the plane of the two coordinates at once. Each band is still a pair of numbers turned by one angle, chosen by the axis of that band. The score therefore has no cross term, and a band never mixes the row with the column.",
-  "axes.source": "Source: experiments/capri_centi_image_recognize/model.cpp, rotary_angles with the two-axis pairing and the delta parameter.",
+  "axes.source": "Source: 598a48881:experiments/capri_centi_image_recognize/model.cpp, rotary_angles with the two-axis pairing and the delta parameter.",
 
   // Chapter 7
   "stream.h2": "From a line to a plane, and back",
@@ -208,7 +208,7 @@ export const en = {
   "stream.quizA": "At (107, 107), on the diagonal again. Its distance to window (0, 0) at (100, 100) is 7 on each axis, and its distance to window (1, 2) at (101, 102) is (6, 5). The same text token sees each window at a different two-axis offset, so the 2D layout shows through the diagonal.",
   "stream.freqH": "A note on the text frequencies",
   "stream.freq": "The first two chapters used the paper's one-dimensional grid, 1, 0.1, 0.01, 0.001 for {0}. The typed stream uses the two-axis grid, and text uses it too: a text row sits at {1}, so the two bands of each pair turn by the same amount. The frequencies that text sees are 1, 1, 0.01, 0.01. The paper's grid survives in the code only for four-column positions, which the archived isolated encoder used. The test suite pins the two-axis grid.",
-  "stream.source": "Sources: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage) and README.md, \"One typed stream\".",
+  "stream.source": "Sources: src/Transformer/CapriCenti/Stream.lean (globalPoint, tilePoint, openImage) and 598a48881:experiments/capri_centi_image_recognize/README.md, \"One typed stream\".",
 
   // Chapter 8
   "orders.h2": "Order changes who sees whom",
@@ -254,7 +254,7 @@ export const en = {
   "orders.quiz2A": "No. Pixel (y, x) of a window is always at (L + y, L + x). The snake order changes only which pixels are visible to which: a pixel sees the earlier pixels of its own tile. Positions come from the grid, visibility from the order.",
   "orders.trainingH": "What this means for training",
   "orders.trainingP": "Each order is a valid causal sequence. The same weights give different outputs under a different order, because both the positions and the visibility change.",
-  "orders.source": "Sources: src/Transformer/CapriCenti/Stream.lean, commitTile and advance; experiments/capri_centi_image_recognize/prefix_tiles.cpp, tile_points (local coordinates plus the prefix length).",
+  "orders.source": "Sources: src/Transformer/CapriCenti/Stream.lean, commitTile and advance; 598a48881:experiments/capri_centi_image_recognize/prefix_tiles.cpp, tile_points (local coordinates plus the prefix length).",
 } as const;
 
 export type Key = keyof typeof en;

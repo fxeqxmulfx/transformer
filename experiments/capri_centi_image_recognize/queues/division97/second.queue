@@ -1,6 +1,0 @@
-# Historical isolated encoder. Executable queue at revision 643a7c301.
-# Second search. In the first queue, weight decay 1 left the training answer token at chance
-# for 80-100 epochs, at both learning rates, so those runs were stopped. Only weight decay 0.1
-# began to fit it. This queue lowers the decay to 0.01 and, separately, raises the rate to 1e-2.
-# EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr3e-3-wd0.01 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.003 --wd 0.01 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null
-# EVAL_LIMIT=4656 RUN_DIR=runs/division97-typed-search/w32-lr1e-2-wd0.1 BATCH=128 EPOCHS=300 ./train-arithmetic.sh full --tile-encoder isolated-rms --lr 0.01 --wd 0.1 --precision tf32 --micro 128 --limit 512 --eval-every 20 --eval-batch 512 > /dev/null

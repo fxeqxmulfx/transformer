@@ -1,7 +1,7 @@
 // Rotary frequencies and rotations.
 //
 // Paper: Karypis et al., "LeRoPE: Learnable RoPE Frequencies", arXiv:2607.10134, Eq. (1)–(5).
-// Code: experiments/capri_centi_image_recognize/model.cpp, rotary_angles and rotated_qkv.
+// Code: 598a48881:experiments/capri_centi_image_recognize/model.cpp, rotary_angles and rotated_qkv.
 
 export const BASE = 10000;
 

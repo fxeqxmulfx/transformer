@@ -316,7 +316,7 @@ int run(const std::string &mode, const Options &o) {
               << " updates_per_epoch=" << perEpoch << std::endl;
     const auto start = Clock::now();
     int64_t seen = 0;
-    // As digit-train: epoch 0 in the split's order, then a reshuffle with seed + e at the start of epoch e,
+    // Epoch 0 in the split's order, then a reshuffle with seed + e at the start of epoch e,
     // each acting on the order before it; a resumed run replays them.
     int64_t shuffled = 0;
     for (; adam.k < last;) {
