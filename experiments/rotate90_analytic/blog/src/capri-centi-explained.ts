@@ -12,6 +12,8 @@ import projection from "../../../capri_centi_image_recognize/projection.cpp?url&
 import gemm from "../../../capri_centi_image_recognize/gemm.cu?url&no-inline";
 import prefixTiles from "../../../capri_centi_image_recognize/prefix_tiles.cpp?url&no-inline";
 import modelPseudocode from "./capri-centi-explained-pseudocode.txt?raw";
+import twoPassModel from "../../../capri_centi_image_recognize/two_pass_model.cpp?url&no-inline";
+import twoPassAttention from "../../../capri_centi_image_recognize/two_pass_attention.cu?url&no-inline";
 
 const readme = { label: "Capri-Centi README: drawing the digit it is asked for", href: dataset };
 
@@ -21,13 +23,13 @@ export const capriCentiExplained: Article = {
   lead: "One set of weights is trained to answer two questions about handwritten digits. What digit is this? And, the other way round, draw me a 7. Both fit in one stream of tokens, but they need the picture and the name in opposite orders.",
   topic: "methods",
   createdAt: "2026-12-07T17:08:44Z",
-  updatedAt: "2026-12-08T07:19:59Z",
-  minutes: 31,
+  updatedAt: "2026-12-09T07:01:44Z",
+  minutes: 35,
   sections: [
     {
       title: "TL;DR",
       paragraphs: [
-        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. A twelve-hour run of 148,952 weights on a laptop GPU named 97.6% of the held-out validation digits and 93.1% of NIST's HSF 4, against 80.1% and 70.5% for a one-epoch run that only read; most of that gain seems to come from normalizing the digit and picture gradients separately, not from drawing. Naming the digit first saved 2.62 nats per picture. Yet of 100 drawings of an asked digit, the model itself named only 29 as asked: it uses the name, but most of its drawings are still broken strokes. Along the way, step-through figures take the machinery apart: the validation split holds out whole writers, SSMax lets a key that stands out by more than 1/s keep its attention as the stream grows, RMSNorm fixes the size of every write, AdamW's steps ignore the overall scale of the gradient, and the weights stay FP32 because the cooldown's small updates would round away in BF16 or TF32.",
+        "Capri-Centi reads a 128 × 128 handwritten digit, and the same weights are trained to draw a digit that someone asks for by name. The two jobs need opposite stream orders: reading needs the picture before the name, drawing needs the name before the picture. With --both-orders, the examples of each batch alternate between the two orders, so one model is trained for both. Under the true distribution, naming the digit first saves at most ln 10 ≈ 2.30 nats on the picture. A twelve-hour run of 148,952 weights on a laptop GPU named 97.6% of the held-out validation digits and 93.1% of NIST's HSF 4, against 80.1% and 70.5% for a one-epoch run that only read; most of that gain seems to come from normalizing the digit and picture gradients separately, not from drawing. Naming the digit first saved 2.62 nats per picture. Yet of 100 drawings of an asked digit, the model itself named only 29 as asked: it uses the name, but most of its drawings are still broken strokes. A second design, which reads each of 256 overlapping 9 × 9 tiles twice, once alone and once after the tiles before it, named 98.8% and 95.5% after 3.9 hours of training, yet drew the asked digit just as rarely: 28 of 100. Along the way, step-through figures take the machinery apart: the validation split holds out whole writers, SSMax lets a key that stands out by more than 1/s keep its attention as the stream grows, RMSNorm fixes the size of every write, AdamW's steps ignore the overall scale of the gradient, and the weights stay FP32 because the cooldown's small updates would round away in BF16 or TF32.",
       ],
       sources: [readme],
     },
@@ -312,11 +314,48 @@ export const capriCentiExplained: Article = {
       sources: [readme],
     },
     {
+      title: "What if every tile is read twice?",
+      paragraphs: [
+        "Every number so far belongs to one way of turning the picture into tokens: one sweep over 361 windows, in which the fork that reads a window also writes its summary, already knowing everything before it. So which results belong to the two orders, and which to that particular reading? A second design, written as pseudocode in separate notes, keeps the block, LeRoPE, SSMax, the schedule and AdamW, and reads the picture differently.",
+        "It starts by padding the 128 × 128 digit to 129 × 129, repeating the last row and column. Why 129? Because 129 = 16 × 8 + 1: sixteen tiles of 9 × 9 pixels fit across when neighbours share their edge pixels. That makes 256 tiles of 81 pixels, each read in a snake.",
+        "The first pass reads each tile alone, with no context at all, and keeps the normalized output of its last pixel as the tile's row. The second pass runs the stream over IMAGE, the 256 tile rows and the text. Beside it, each tile gets a fork that reads its 81 pixels again, this time after the stream rows before the tile. Every pixel of every fork is a target: 20,736 predictions per image, where the prefix stream scores its 16,384 fresh pixels and never the border pixels it has already written.",
+        "So each tile is read twice. Its row in the stream depends only on its own pixels, and its pixels are predicted in context. In the prefix stream, one reading does both jobs.",
+        "The design runs as centi-two-pass in the same experiment: C++ with CUDA kernels for its attention, its projection and its norms, each checked against the same arithmetic in FP64. With the settings of prefix-w64-both and 148,376 weights, it trained at 30.2 images per second on the same laptop GPU, against 15.4 for the prefix stream. The two programs differ in too many ways for that ratio to say anything about the designs; for one, centi-two-pass rounds matrix-product operands to TF32 where the prefix stream's forward pass uses BF16. Four hours fit 1,650 updates: 1.53 passes over the training digits, two thirds of the images prefix-w64-both saw.",
+        "Before looking at the table, place two more bets. With a third of the time and two thirds of the images, will the two-pass model name digits better or worse? And will it draw the asked digit more often?",
+      ],
+      table: {
+        caption: "Two readings of the picture, both trained in two orders with the division; losses in nats per image",
+        headings: ["Measure", "prefix-w64-both", "two-pass-w64-both"],
+        rows: [
+          ["Training time", "11.2 h", "3.9 h"],
+          ["Training images", "621,804", "422,390"],
+          ["Digits named correctly, validation", "97.57%", "98.76%"],
+          ["Digits named correctly, HSF 4", "93.13%", "95.55%"],
+          ["Digit loss, validation", "0.080", "0.042"],
+          ["Digit loss, HSF 4", "0.232", "0.145"],
+          ["label_gain, validation", "2.62", "1.25"],
+          ["label_gain, HSF 4", "1.76", "0.84"],
+          ["Drawings named as asked", "29 of 100", "28 of 100"],
+        ],
+      },
+      closingParagraphs: [
+        "It names digits better. Errors fall by half on validation, from 2.43% to 1.24%, and by a third on HSF 4, from 6.87% to 4.45%. With 68,861 and 58,646 digits, the standard error of each accuracy is at most 0.11 points, so the gap is no accident of which digits were held out. It could still be partly the luck of the training seed: each design has one run. And the designs differ in the tiles, the targets, the tile order and the precision all at once, so the table compares them whole. It gives no single difference the credit.",
+        "Now the consistency check from before. Try it: with a digit entropy of 2.301 nats, what label_gain would a consistent two-pass model show?",
+        "It predicts 2.301 − 0.042 = 2.26 nats on validation and 2.301 − 0.145 = 2.16 on HSF 4. The measured gains are 1.25 and 0.84, a nat or more below both. The prefix stream missed by about a third of a nat, once in each direction. The two orders of the two-pass model disagree by 1.01 and 1.32 nats, two and a half to four times as much, and on both sets in the same direction. The gap says only that the orders disagree. It cannot say which of them is off.",
+        "And the drawings: 28 of 100 named as asked, against 29. With a standard error of about 4.5 drawings on each count, that is a tie. Different digits come out, though: 1, 2 and 7 succeed in 7, 6 and 7 of their ten tries, while 0, 4 and 5 never do, and the reader calls 16 of the hundred a 1 and 16 a 2. The strokes are more often connected, with fewer stray specks than in the prefix stream's drawings, and two are almost empty, with 5 and 53 dark pixels, where the prefix stream drew none with fewer than 60. Most are still no numeral at all. Read back in their own order, they cost within 0.053 nats of what the sampler paid, against 0.34 in the prefix stream, whose BF16 forward pass rounds more. A hundred drawings took 32 seconds.",
+      ],
+      sources: [
+        readme,
+        { label: "The two-pass model in two_pass_model.cpp", href: twoPassModel },
+        { label: "Its attention kernels in two_pass_attention.cu", href: twoPassAttention },
+      ],
+    },
+    {
       title: "What is still open",
       paragraphs: [
         "Of the two questions, the run answers one. Does a model that has seen both orders draw a 7 that it then recognizes as a 7? Mostly not yet. It uses the name when it draws, by 2.6 nats a picture, but it draws the asked digit in only 29 of 100 tries. Does training on drawing examples cost recognition accuracy? That still needs a pair this run does not supply: a recognition-only run with the division and the same twelve-hour budget.",
         "The catch about the count still holds, and now it cuts the other way. The drawings are graded by the weights that drew them, so a high count would only show that the two orders agree with each other, not that a person would read the drawing as a 7. A low count is harder to explain away. The same reader names 97.6% of real validation digits, and it does not see the asked digit in most of the model's own drawings.",
-        "Where would better drawings come from? The hope is size. At 148,952 weights and 2.26 passes, the model has learned the texture of handwriting and uses the name, but not the shape of each digit. A wider model would test that hope, at a price on this GPU: fewer updates fit into the same twelve hours.",
+        "Where would better drawings come from? The hope is size. At 148,952 weights and 2.26 passes, the model has learned the texture of handwriting and uses the name, but not the shape of each digit. The two-pass run points the same way: a different reading of the picture named digits better and drew them no better, so the reading does not look like what holds drawing back. A wider model would test that hope, at a price on this GPU: fewer updates fit into the same twelve hours.",
       ],
       sources: [readme],
     },
