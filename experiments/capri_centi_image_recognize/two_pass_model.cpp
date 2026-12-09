@@ -137,40 +137,28 @@ Tensor Model::angles(const Tensor &pos) const {
 
 namespace {
 struct Rotation {
-    Tensor cos, sin; // [..., 1, bands]
-    explicit Rotation(const Tensor &theta) : cos(theta.cos().unsqueeze(-2)), sin(theta.sin().unsqueeze(-2)) {}
+    Tensor theta; // [R, bands]: the angles of R rows
+    explicit Rotation(const Tensor &angles) : theta(angles.reshape({-1, angles.size(-1)})) {}
 };
-// q, k, v of rows x [..., d] in block l: [..., H, dh], q and k RMS-normalized together and rotated.
+// q, k, v of rows x [B, R, d] in block l, heads first [B, H, R, dh]: q and k RMS-normalized together
+// and rotated.
 std::array<Tensor, 3> project(Model &m, int l, const Tensor &x, const Rotation &rot) {
-    const int64_t H = m.cfg.heads, dh = m.cfg.d / H, bands = dh / 2;
-    auto shape = x.sizes().vec();
-    shape.back() = 3;
-    shape.insert(shape.end(), {H, dh});
-    auto p = torch::matmul(x, m.wqkv[l]).view(shape);
-    auto q = p.select(-3, 0), k = p.select(-3, 1), v = p.select(-3, 2);
-    auto inv = torch::rsqrt((q.square().sum(-1, true) + k.square().sum(-1, true)) / (2 * dh) + rmsEps);
-    auto turn = [&](const Tensor &y) {
-        auto lo = y.narrow(-1, 0, bands), hi = y.narrow(-1, bands, bands);
-        return torch::cat({rot.cos * lo - rot.sin * hi, rot.sin * lo + rot.cos * hi}, -1);
-    };
-    return {turn(q * inv), turn(k * inv), v};
+    const int64_t H = m.cfg.heads;
+    auto p = torch::matmul(x, m.wqkv[l]).view({x.size(0), x.size(1), 3, H, m.cfg.d / H});
+    return rotate_heads(p, rot.theta);
 }
 // Y = X + γ rms(att W_O), U = rms(silu(Y W_up)), OUT = Y + γ rms(U W_down).
 Tensor tail(Model &m, int l, const Tensor &x, const Tensor &att) {
     const double gamma = m.gamma();
-    auto y = x + gamma * rms(torch::matmul(att, m.wo[l]));
+    auto y = torch::add(x, rms(torch::matmul(att, m.wo[l])), gamma);
     auto u = rms(torch::silu(torch::matmul(y, m.wup[l])));
-    return y + gamma * rms(torch::matmul(u, m.wdown[l]));
+    return torch::add(y, rms(torch::matmul(u, m.wdown[l])), gamma);
 }
 Tensor attend(Model &m, int l, const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &kp, const Tensor &vp,
               const Tensor &lambda, const Tensor &count, const std::vector<int64_t> &visible) {
     if (m.referenceAttention)
         return rms_attention_reference(q, k, v, kp, vp, m.gain[l], lambda, count, visible);
     return rms_attention(q, k, v, kp, vp, m.gain[l], lambda, count, visible);
-}
-// [b, L, H, dh] → [b, H, 1, L, dh]; [b, T, P, H, dh] → [b, H, T, P, dh].
-Tensor heads_first(const Tensor &x) {
-    return x.dim() == 4 ? x.permute({0, 2, 1, 3}).unsqueeze(2) : x.permute({0, 3, 1, 2, 4});
 }
 Tensor heads_last(const Tensor &x, int64_t d) {
     auto y = x.permute({0, 2, 3, 1, 4}); // [b, T, P, H, dh]
@@ -198,8 +186,7 @@ Tensor encode(Model &m, const Geometry &g, const Tensor &tiles) {
     auto empty = x.new_empty({n, m.cfg.heads, 0, d / m.cfg.heads});
     for (int l : m.visits()) {
         auto [q, k, v] = project(m, l, x, rot);
-        auto att = attend(m, l, q.permute({0, 2, 1, 3}).unsqueeze(2), k.permute({0, 2, 1, 3}).unsqueeze(2),
-                          v.permute({0, 2, 1, 3}).unsqueeze(2), empty, empty, g.lamEnc, g.countEnc, {0});
+        auto att = attend(m, l, q.unsqueeze(2), k.unsqueeze(2), v.unsqueeze(2), empty, empty, g.lamEnc, g.countEnc, {0});
         x = tail(m, l, x, att.squeeze(2).permute({0, 2, 1, 3}).reshape({n, P, d}));
     }
     return rms(x.select(1, P - 1));
@@ -231,14 +218,14 @@ StreamLoss stream(Model &m, const Geometry &g, const Layout &lay, const Tensor &
     }
     auto empty = s.new_empty({b, m.cfg.heads, 0, d / m.cfg.heads});
     for (int l : m.visits()) {
-        auto [qm, km, vm] = project(m, l, s, rotMain);
-        auto kmh = km.permute({0, 2, 1, 3}), vmh = vm.permute({0, 2, 1, 3}); // [b, H, L, dh]
-        auto att = attend(m, l, heads_first(qm), kmh.unsqueeze(2), vmh.unsqueeze(2), empty, empty, lay.lamMain,
+        auto [qm, kmh, vmh] = project(m, l, s, rotMain); // [b, H, L, dh]
+        auto att = attend(m, l, qm.unsqueeze(2), kmh.unsqueeze(2), vmh.unsqueeze(2), empty, empty, lay.lamMain,
                           lay.countMain, {0});
         if (forks) {
-            auto [qf, kf, vf] = project(m, l, xp, *rotPix);
-            auto attF = attend(m, l, heads_first(qf), heads_first(kf), heads_first(vf), kmh, vmh, lay.lamFork,
-                               lay.countFork, lay.visible);
+            auto [qf, kf, vf] = project(m, l, xp.view({b, T * P, d}), *rotPix);
+            auto groups = [&](const Tensor &y) { return y.view({b, m.cfg.heads, T, P, d / m.cfg.heads}); };
+            auto attF = attend(m, l, groups(qf), groups(kf), groups(vf), kmh, vmh, lay.lamFork, lay.countFork,
+                               lay.visible);
             xp = tail(m, l, xp, heads_last(attF, d));
         }
         s = tail(m, l, s, att.squeeze(2).permute({0, 2, 1, 3}).reshape({b, L, d}));
@@ -291,10 +278,9 @@ Tensor advance(Model &m, Cache &c, Tensor x, const Tensor &pos) {
     const auto order = m.visits();
     for (size_t v = 0; v < order.size(); ++v) {
         const int l = order[v];
-        auto [q, k, val] = project(m, l, x, rot);
-        auto kh = k.permute({0, 2, 1, 3}), vh = val.permute({0, 2, 1, 3}); // [b, H, rows, dh]
-        auto att = attend(m, l, q.permute({0, 2, 1, 3}).unsqueeze(2), kh.unsqueeze(2), vh.unsqueeze(2),
-                          c.keys[v].narrow(2, 0, n), c.values[v].narrow(2, 0, n), lambda, count, {n});
+        auto [q, kh, vh] = project(m, l, x, rot); // [b, H, rows, dh]
+        auto att = attend(m, l, q.unsqueeze(2), kh.unsqueeze(2), vh.unsqueeze(2), c.keys[v].narrow(2, 0, n),
+                          c.values[v].narrow(2, 0, n), lambda, count, {n});
         c.keys[v].narrow(2, n, rows).copy_(kh);
         c.values[v].narrow(2, n, rows).copy_(vh);
         x = tail(m, l, x, att.squeeze(2).permute({0, 2, 1, 3}).reshape({b, rows, d}));

@@ -17,7 +17,16 @@ inline constexpr int64_t TileSide = 9, Overlap = 1;
 inline constexpr int64_t Bytes = 256, Digit0 = 256, TextId = 266, EndTextId = 267, ImageId = 268,
                          EndImageId = 269, Vocab = 270, Controls = 4;
 
+// CUDA kernels serve FP32 tensors on the GPU with heads of 8 or 16 channels (two_pass_*.cu); every
+// other case, and every case while this is false, takes the LibTorch path.
+extern bool fusedKernels;
+
+// x r with r = (mean x² + ε)^(-1/2) over the last dimension.
 Tensor rms(const Tensor &x);
+// §2 projection's tail: p [B, R, 3, H, dh] holds q, k, v of R rows; q and k are RMS-normalized
+// together per head, and band j of row r turns by theta [R, dh/2] (pairs j and j + dh/2). Returns
+// q, k, v heads first, [B, H, R, dh].
+std::array<Tensor, 3> rotate_heads(const Tensor &p, const Tensor &theta);
 
 // §2 attention with RMS-normalized scores and the SSMax factor g_h ln(t + e).
 // q, k, v [B, H, T, P, dh] hold T groups of P rows. Row p of group j reads rows 0..p of its own group
@@ -133,6 +142,8 @@ UpdateStats accumulate_update(Model &m, const Geometry &g, const Layout &recogni
                               int64_t encodeChunk);
 
 void check_attention();
+void check_rows();
+void check_fused_update();
 void check_update();
 void check_draw();
 } // namespace twopass

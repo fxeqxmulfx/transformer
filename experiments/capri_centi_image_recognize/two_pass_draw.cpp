@@ -70,35 +70,50 @@ Drawn draw(Model &m, const Geometry &g, const Layout &lay, const Tensor &given, 
     return out;
 }
 
-// A drawing reread by teacher forcing in its own order must cost what the sampler paid, close
-// with the same END_IMAGE loss and name the same digit. FP64 on the CPU, a 20 × 20 image.
+// The sampler against teacher forcing: in FP64 on the CPU through LibTorch, and in FP32 on the GPU
+// through the kernels, where the KV cache feeds a single group with a prefix. A drawing reread in
+// its own order costs what the sampler paid, closes with the same END_IMAGE loss and names the same
+// digit, on a 20 × 20 image.
 void check_draw() {
-    auto opt = torch::TensorOptions().dtype(torch::kFloat64);
-    torch::manual_seed(11);
-    Model m(Config{16, 2, 4, 24, 2}, opt);
-    m.delta.data().normal_(0, 0.3);
-    Geometry g(20, opt);
-    auto [mainFresh, forkFresh] = fresh_predictions(g);
-    const int64_t b = 3;
-    for (bool first : {false, true}) {
-        Layout lay(g, first, opt);
-        auto given = torch::tensor({3, 7, 0}, torch::kInt64);
-        auto drawn = draw(m, g, lay, given, b);
-        torch::NoGradGuard guard;
-        auto tiles = drawn.canvas.index_select(1, g.pix.reshape({-1})).view({b, g.tiles, g.pixels});
-        auto rows = encode(m, g, tiles.reshape({-1, g.pixels})).view({b, g.tiles, m.cfg.d});
-        auto read = stream(m, g, lay, tiles, given, rows, true);
-        auto cost = (read.mainPixelCE * mainFresh).sum(1) + (read.forkPixelCE * forkFresh).sum({1, 2});
-        double worst = std::max((cost - drawn.cost).abs().max().item<double>(),
-                                (read.endImage - drawn.closure).abs().max().item<double>());
-        if (!first)
-            worst = std::max(worst, (read.digitLogits - drawn.digits).abs().max().item<double>());
-        std::cout << "draw label_first=" << first << " cost=" << drawn.cost[0].item<double>()
-                  << " fresh_pixels=" << mainFresh.sum().item<int64_t>() + forkFresh.sum().item<int64_t>()
-                  << " max_difference=" << worst << '\n';
-        centi::require(worst < 1e-9, "A drawing reread in its own order costs a different amount");
-        centi::require(mainFresh.sum().item<int64_t>() + forkFresh.sum().item<int64_t>() == g.padded * g.padded,
-                       "Every padded pixel is sampled once");
+    struct Case {
+        torch::TensorOptions opt;
+        Config cfg;
+        double tolerance;
+    };
+    const std::vector<Case> cases{{torch::TensorOptions().dtype(torch::kFloat64), Config{16, 2, 4, 24, 2}, 1e-12},
+                                  {torch::TensorOptions().dtype(torch::kFloat32).device(torch::kCUDA),
+                                   Config{64, 4, 4, 128, 1}, 2e-5}};
+    for (const auto &c : cases) {
+        auto opt = c.opt;
+        torch::manual_seed(11);
+        Model m(c.cfg, opt);
+        m.delta.data().normal_(0, 0.3);
+        Geometry g(20, opt);
+        auto [mainFresh, forkFresh] = fresh_predictions(g);
+        const int64_t b = 3;
+        for (bool first : {false, true}) {
+            Layout lay(g, first, opt);
+            auto given = torch::tensor({3, 7, 0}, torch::kInt64).to(opt.device());
+            auto drawn = draw(m, g, lay, given, b);
+            torch::NoGradGuard guard;
+            auto tiles = drawn.canvas.index_select(1, g.pix.reshape({-1})).view({b, g.tiles, g.pixels});
+            auto rows = encode(m, g, tiles.reshape({-1, g.pixels})).view({b, g.tiles, m.cfg.d});
+            auto read = stream(m, g, lay, tiles, given, rows, true);
+            auto cost = (read.mainPixelCE * mainFresh).sum(1) + (read.forkPixelCE * forkFresh).sum({1, 2});
+            auto relative = [](const Tensor &a, const Tensor &b) {
+                return ((a - b).abs().max() / b.abs().max().clamp_min(1)).item<double>();
+            };
+            double worst = std::max(relative(cost, drawn.cost), relative(read.endImage, drawn.closure));
+            if (!first)
+                worst = std::max(worst, relative(read.digitLogits, drawn.digits));
+            std::cout << "draw " << (opt.device().is_cuda() ? "cuda" : "cpu") << ' ' << opt.dtype()
+                      << " label_first=" << first << " cost=" << drawn.cost[0].item<double>()
+                      << " fresh_pixels=" << mainFresh.sum().item<int64_t>() + forkFresh.sum().item<int64_t>()
+                      << " max_relative_difference=" << worst << '\n';
+            centi::require(worst < c.tolerance, "A drawing reread in its own order costs a different amount");
+            centi::require(mainFresh.sum().item<int64_t>() + forkFresh.sum().item<int64_t>() == g.padded * g.padded,
+                           "Every padded pixel is sampled once");
+        }
     }
 }
 } // namespace twopass

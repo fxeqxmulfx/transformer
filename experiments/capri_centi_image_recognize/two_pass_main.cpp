@@ -297,7 +297,7 @@ int run(const std::string &mode, const Options &o) {
     require(o.bothOrders, "§9 trains both orders: pass --both-orders");
     auto &examples = holdout.train;
     const int64_t rows = examples.size(), perEpoch = (rows - 1) / o.batch + 1;
-    require(o.updates > 0 && o.updates <= perEpoch, "--updates must lie in the first epoch");
+    require(o.updates > 0, "--updates must be positive");
     Adam adam(model);
     if (o.resume)
         load(checkpoint, model, &adam, &o);
@@ -306,11 +306,18 @@ int run(const std::string &mode, const Options &o) {
     const int64_t K = o.updates;
     const int64_t last = o.steps < 0 ? K : std::min(K, adam.k + o.steps);
     std::cout << "updates=" << K << " start=" << adam.k << " stop=" << last << " batch=" << o.batch
-              << " micro=" << o.micro << " peak_lr=" << o.lr << " modality_norm=" << o.modalityNorm << std::endl;
+              << " micro=" << o.micro << " peak_lr=" << o.lr << " modality_norm=" << o.modalityNorm
+              << " updates_per_epoch=" << perEpoch << std::endl;
     const auto start = Clock::now();
     int64_t seen = 0;
+    // As digit-train: epoch 0 in the split's order, then a reshuffle with seed + e at the start of epoch e,
+    // each acting on the order before it; a resumed run replays them.
+    int64_t shuffled = 0;
     for (; adam.k < last;) {
-        const int64_t first = adam.k * o.batch, count = std::min(o.batch, rows - first);
+        const int64_t epoch = adam.k / perEpoch, within = adam.k % perEpoch;
+        while (shuffled < epoch)
+            centi::shuffle_digits(examples, uint32_t(o.seed) + uint32_t(++shuffled));
+        const int64_t first = within * o.batch, count = std::min(o.batch, rows - first);
         auto [images, labels] = upload(examples, pixels, first, count);
         for (auto &p : model.parameters())
             p.mutable_grad() = Tensor();
@@ -323,7 +330,7 @@ int run(const std::string &mode, const Options &o) {
             auto at = [&](int i) { return s[i].item<double>(); };
             const double half = count / 2.0, predicted = g.tiles * g.pixels;
             const double elapsed = seconds_since(start);
-            std::cout << "step=" << adam.k << " examples=" << first + count << "/" << rows
+            std::cout << "step=" << adam.k << " epoch=" << epoch << " examples=" << first + count << "/" << rows
                       << " class_ce=" << at(0) / half << " byte_ce=" << (at(1) + at(2)) / half / predicted
                       << " end_image_ce=" << at(3) / half << " controls_ce=" << at(4) / half
                       << " prior_digit_ce=" << at(5) / half << " given_byte_ce=" << (at(6) + at(7)) / half / predicted
@@ -351,9 +358,12 @@ int main(int argc, char **argv) try {
     require(torch::cuda::is_available(), "CUDA device unavailable");
     if (mode == "check") {
         check_attention();
+        check_rows();
         check_update();
         check_draw();
-        std::cout << "Passed the attention backward and the batch gradient against autograd, and the sampler against teacher forcing\n";
+        check_fused_update();
+        std::cout << "Passed the attention backward, the row kernels and the batch gradient against autograd, the sampler against\n"
+                     "teacher forcing, and the FP32 kernels in a whole update against LibTorch in FP64\n";
         return 0;
     }
     // §12.4: matrix products in TF32 with FP32 accumulation; everything else FP32.

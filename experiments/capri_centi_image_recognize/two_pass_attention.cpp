@@ -1,13 +1,40 @@
 #include "two_pass.hpp"
 #include "records.hpp"
+#include <c10/cuda/CUDAStream.h>
 #include <cmath>
 #include <iostream>
 
+// two_pass_attention.cu
+bool two_pass_attention_supported(int dh);
+int two_pass_attention_row_blocks(int P);
+void two_pass_attention_forward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                                const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
+                                float *out, float *lse, float *f, float *s2, int BH, int H, int T, int P, int Lp,
+                                int dh, cudaStream_t stream);
+void two_pass_attention_backward(const float *q, const float *k, const float *v, const float *kp, const float *vp,
+                                 const float *lam, const float *cnt, const int *visible, int vis0, const float *out,
+                                 const float *dout, const float *lse, const float *f, const float *s2, float *dq,
+                                 float *dk, float *dv, float *ds, float *D, float *dgainPart, float *dkpPart,
+                                 float *dvpPart, int chunks, int BH, int H, int T, int P, int Lp, int dh,
+                                 cudaStream_t stream);
+
 namespace twopass {
+namespace {
+// The CUDA kernels take FP32 rows of 8 or 16 channels; other cases use the LibTorch path below.
+bool fused(const Tensor &q) {
+    return fusedKernels && q.is_cuda() && q.scalar_type() == torch::kFloat32 && two_pass_attention_supported(int(q.size(4)));
+}
+cudaStream_t stream() { return c10::cuda::getCurrentCUDAStream().stream(); }
+// visible[j] on the device when there are several groups; one group passes its count by value.
+Tensor device_visible(const std::vector<int64_t> &visible, torch::Device dev) {
+    if (visible.size() == 1)
+        return {};
+    std::vector<int32_t> v(visible.begin(), visible.end());
+    return torch::tensor(v, torch::kInt32).to(dev);
+}
+} // namespace
 using Ctx = torch::autograd::AutogradContext;
 using Vars = torch::autograd::variable_list;
-
-Tensor rms(const Tensor &x) { return x * torch::rsqrt(x.square().mean(-1, true) + rmsEps); }
 
 namespace {
 // Groups [j0, j1) whose scores against their own rows and the visible prefix stay below `limit` numbers.
@@ -40,6 +67,19 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
         const int64_t B = q.size(0), H = q.size(1), P = q.size(3), dh = q.size(4);
         auto out = torch::empty_like(q);
         auto stats = q.new_empty({3, B, H, q.size(2), P}); // lse, factor, σ²
+        ctx->saved_data["visible"] = visible;
+        if (fused(q)) {
+            lambda = lambda.contiguous(), count = count.contiguous(), gain = gain.contiguous();
+            auto vis = device_visible(visible, q.device());
+            two_pass_attention_forward(q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(), kp.data_ptr<float>(),
+                                       vp.data_ptr<float>(), gain.data_ptr<float>(), lambda.data_ptr<float>(),
+                                       count.data_ptr<float>(), vis.defined() ? vis.data_ptr<int>() : nullptr,
+                                       int(visible[0]), out.data_ptr<float>(), stats[0].data_ptr<float>(),
+                                       stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), int(B * H), int(H),
+                                       int(q.size(2)), int(P), int(kp.size(2)), int(dh), stream());
+            ctx->save_for_backward({q, k, v, kp, vp, gain, lambda, count, out, stats});
+            return out;
+        }
         auto causal = torch::ones({P, P}, q.options().dtype(torch::kBool)).triu(1);
         auto g = gain.view({1, H, 1, 1});
         for (auto [j0, j1] : groups(B, H, P, visible, scoreLimit)) {
@@ -78,7 +118,6 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
             stats[2].narrow(2, j0, c).copy_(s2);
         }
         ctx->save_for_backward({q, k, v, kp, vp, gain, lambda, count, out, stats});
-        ctx->saved_data["visible"] = visible;
         return out;
     }
     static Vars backward(Ctx *ctx, Vars grads) {
@@ -89,6 +128,23 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
         const int64_t B = q.size(0), H = q.size(1), P = q.size(3), dh = q.size(4);
         auto dout = grads[0].contiguous();
         auto dq = torch::empty_like(q), dk = torch::empty_like(k), dv = torch::empty_like(v);
+        if (fused(q)) {
+            const int64_t T = q.size(2), Lp = kp.size(2), chunks = std::min<int64_t>(T, 16);
+            auto vis = device_visible(visible, q.device());
+            auto rowStats = q.new_empty({2, B, H, T, P}); // ds, D
+            auto dgainPart = q.new_empty({B, H, T * two_pass_attention_row_blocks(int(P))});
+            auto parts = q.new_empty({2, chunks, B, H, Lp, dh});
+            two_pass_attention_backward(
+                q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(), kp.data_ptr<float>(), vp.data_ptr<float>(),
+                lambda.data_ptr<float>(), count.data_ptr<float>(), vis.defined() ? vis.data_ptr<int>() : nullptr,
+                int(visible[0]), out.data_ptr<float>(), dout.data_ptr<float>(), stats[0].data_ptr<float>(),
+                stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), dq.data_ptr<float>(), dk.data_ptr<float>(),
+                dv.data_ptr<float>(), rowStats[0].data_ptr<float>(), rowStats[1].data_ptr<float>(),
+                dgainPart.data_ptr<float>(), parts[0].data_ptr<float>(), parts[1].data_ptr<float>(), int(chunks),
+                int(B * H), int(H), int(T), int(P), int(Lp), int(dh), stream());
+            auto dkp = Lp ? parts[0].sum(0) : torch::zeros_like(kp), dvp = Lp ? parts[1].sum(0) : torch::zeros_like(vp);
+            return {dq, dk, dv, dkp, dvp, dgainPart.sum({0, 2}), Tensor(), Tensor(), Tensor()};
+        }
         auto dkp = torch::zeros_like(kp), dvp = torch::zeros_like(vp);
         auto dgain = torch::zeros({H}, q.options());
         auto D = (dout * out).sum(-1);
@@ -161,31 +217,50 @@ Tensor rms_attention_reference(Tensor q, Tensor k, Tensor v, Tensor kp, Tensor v
     return torch::stack(outs, 2);
 }
 
+// The LibTorch path in FP64 (dh 6) and the CUDA kernels in FP32 (dh 8 and 16) against the definition
+// differentiated by autograd in FP64: several groups with and without a prefix, rows spanning more
+// than one block, more groups than prefix chunks, and one group after a prefix as the sampler has.
 void check_attention() {
+    struct Case {
+        int64_t T, P, Lp;
+        std::vector<int64_t> visible;
+    };
+    std::vector<int64_t> rising(37);
+    for (int64_t j = 0; j < 37; ++j)
+        rising[j] = std::min<int64_t>(1 + 2 * j, 50);
+    const std::vector<Case> cases{{5, 4, 9, {1, 3, 3, 7, 9}}, {5, 4, 0, {0, 0, 0, 0, 0}}, {1, 130, 0, {0}},
+                                  {37, 9, 50, rising}, {1, 3, 20, {20}}};
     auto opt = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(3);
-    const int64_t B = 2, H = 3, T = 5, P = 4, dh = 6, Lp = 9;
-    for (bool prefix : {false, true}) {
-        std::vector<int64_t> visible = prefix ? std::vector<int64_t>{1, 3, 3, 7, 9} : std::vector<int64_t>(T, 0);
-        const int64_t L = prefix ? Lp : 0;
-        auto make = [&](std::vector<int64_t> shape) { return torch::randn(shape, opt).requires_grad_(true); };
-        auto q = make({B, H, T, P, dh}), k = make({B, H, T, P, dh}), v = make({B, H, T, P, dh});
-        auto kp = make({B, H, L, dh}), vp = make({B, H, L, dh});
-        auto gain = (torch::rand({H}, opt) + 0.5).requires_grad_(true);
-        auto t = torch::tensor(visible, opt).view({T, 1}) + torch::arange(P, opt).view({1, P});
-        auto lambda = (t + std::exp(1.)).log(), count = t + 1;
-        auto dout = torch::randn({B, H, T, P, dh}, opt);
-        Vars inputs{q, k, v, kp, vp, gain};
-        auto mine = rms_attention(q, k, v, kp, vp, gain, lambda, count, visible);
-        auto ref = rms_attention_reference(q, k, v, kp, vp, gain, lambda, count, visible);
-        auto gm = torch::autograd::grad({mine}, inputs, {dout}, true, false, true);
-        auto gr = torch::autograd::grad({ref}, inputs, {dout}, true, false, true);
-        double worst = (mine - ref).abs().max().item<double>();
-        for (size_t i = 0; i < inputs.size(); ++i)
-            if (gr[i].defined() && gr[i].numel())
-                worst = std::max(worst, (gm[i] - gr[i]).abs().max().item<double>());
-        std::cout << "attention prefix=" << prefix << " max_difference=" << worst << '\n';
-        centi::require(worst < 1e-10, "Attention backward differs from autograd");
-    }
+    const int64_t B = 2, H = 3;
+    for (auto [type, dh] : std::vector<std::pair<torch::ScalarType, int64_t>>{
+             {torch::kFloat64, 6}, {torch::kFloat32, 8}, {torch::kFloat32, 16}})
+        for (const auto &c : cases) {
+            auto make = [&](std::vector<int64_t> shape) { return torch::randn(shape, opt).to(type).requires_grad_(true); };
+            auto q = make({B, H, c.T, c.P, dh}), k = make({B, H, c.T, c.P, dh}), v = make({B, H, c.T, c.P, dh});
+            auto kp = make({B, H, c.Lp, dh}), vp = make({B, H, c.Lp, dh});
+            auto gain = (torch::rand({H}, opt) + 0.5).to(type).requires_grad_(true);
+            auto t = torch::tensor(c.visible, opt).view({c.T, 1}) + torch::arange(c.P, opt).view({1, c.P});
+            auto lambda = (t + std::exp(1.)).log(), count = t + 1;
+            auto dout = torch::randn({B, H, c.T, c.P, dh}, opt);
+            Vars inputs{q, k, v, kp, vp, gain}, wide;
+            for (auto &x : inputs)
+                wide.push_back(x.detach().to(torch::kFloat64).requires_grad_(true));
+            auto mine = rms_attention(q, k, v, kp, vp, gain, lambda.to(type), count.to(type), c.visible);
+            auto ref = rms_attention_reference(wide[0], wide[1], wide[2], wide[3], wide[4], wide[5], lambda, count, c.visible);
+            auto gm = torch::autograd::grad({mine}, inputs, {dout.to(type)}, true, false, true);
+            auto gr = torch::autograd::grad({ref}, wide, {dout}, true, false, true);
+            auto relative = [](const Tensor &a, const Tensor &b) {
+                return (a.to(torch::kFloat64) - b).abs().max().item<double>() / std::max(1e-30, b.abs().max().item<double>());
+            };
+            double worst = relative(mine, ref);
+            for (size_t i = 0; i < inputs.size(); ++i)
+                if (gr[i].defined() && gr[i].numel())
+                    worst = std::max(worst, relative(gm[i], gr[i]));
+            const bool fp64 = type == torch::kFloat64;
+            std::cout << "attention " << (fp64 ? "libtorch fp64" : "cuda fp32") << " dh=" << dh << " T=" << c.T
+                      << " P=" << c.P << " Lp=" << c.Lp << " max_relative_difference=" << worst << '\n';
+            centi::require(worst < (fp64 ? 1e-12 : 2e-5), "Attention differs from its definition");
+        }
 }
 } // namespace twopass
