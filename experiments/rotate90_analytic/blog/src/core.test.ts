@@ -183,62 +183,6 @@ describe("Zustand store", () => {
   });
 });
 
-describe("digit recognition playback", () => {
-  it("pauses on selection, ignores stale ticks, stops on the score and replays from the bitmap", () => {
-    const store = createStore(initialState("#/notes/capri-centi-explained"));
-    const toggle = () => store.send({ type: "toggle-digit-playback" });
-    const tick = () => store.send({ type: "advance-digit-playback" });
-    const trace = () => store.getState().digitTrace;
-    toggle();
-    tick();
-    expect(trace()).toEqual({ step: 1, playing: true });
-    store.send({ type: "select-digit-step", step: 3 });
-    tick();
-    expect(trace()).toEqual({ step: 3, playing: false });
-    toggle();
-    tick();
-    tick();
-    expect(trace()).toEqual({ step: 4, playing: false });
-    toggle();
-    expect(trace()).toEqual({ step: 0, playing: true });
-    toggle();
-    tick();
-    expect(trace()).toEqual({ step: 0, playing: false });
-  });
-});
-
-describe("illustrated reply playback", () => {
-  it("keeps the two timelines independent and can pause, complete and replay a reply", () => {
-    const store = createStore(initialState("#/notes/capri-centi-explained"));
-    const image = () => store.getState().replyTraces.image;
-    const mixed = () => store.getState().replyTraces.mixed;
-    const initialImage = image();
-    const control = (action: "toggle" | "tick" | "previous" | "next" | "tick-stage") =>
-      store.send({ type: "control-reply", kind: "mixed", action });
-    control("toggle");
-    control("tick");
-    expect(mixed().frame).toBe(1);
-    control("toggle");
-    control("tick");
-    expect(mixed()).toEqual({ frame: 1, playing: false });
-    control("next");
-    expect(mixed().frame).toBe(47);
-    control("previous");
-    expect(mixed().frame).toBe(23);
-    control("toggle");
-    for (let i = 0; i < 10; i++) control("tick-stage");
-    expect(mixed()).toEqual({ frame: 239, playing: false });
-    store.send({ type: "set-reply-modulus", modulus: 7 });
-    expect(store.getState().replyModulus).toBe(7);
-    expect(mixed().frame).toBe(239);
-    store.send({ type: "set-reply-modulus", modulus: 0 });
-    expect(store.getState().replyModulus).toBe(7);
-    control("toggle");
-    expect(mixed()).toEqual({ frame: 0, playing: true });
-    expect(image()).toBe(initialImage);
-  });
-});
-
 describe("step-through figures", () => {
   it("plays to the last frame, stops there, and restarts on the next play", () => {
     let state = initialState("#/notes/capri-centi-explained");

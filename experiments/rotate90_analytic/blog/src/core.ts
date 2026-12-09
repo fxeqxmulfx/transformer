@@ -1,9 +1,6 @@
 import { articles, findArticle, topics } from "./articles.ts";
 import type { Topic } from "./articles.ts";
 import { checkDivision97 } from "./division-proof.ts";
-import { digitSteps } from "./figures/centi-digit.ts";
-import { framesPerStage, moduli, replyStages } from "./figures/centi-reply.ts";
-import type { ReplyKind } from "./figures/centi-reply.ts";
 import { clampDigitStep } from "./figures/digit-order.ts";
 import type { DigitOrder } from "./figures/digit-order.ts";
 import { clampFrame, explainerIds, playbackStep } from "./figures/explainers.ts";
@@ -44,9 +41,6 @@ export type DivisionResults = Readonly<Record<number, Readonly<Record<number, Re
 type DepthComparison = "scale" | "beforeScale";
 export interface State {
   readonly route: Route;
-  readonly digitTrace: { readonly step: number; readonly playing: boolean };
-  readonly replyTraces: Readonly<Record<ReplyKind, { readonly frame: number; readonly playing: boolean }>>;
-  readonly replyModulus: number;
   readonly maskGrid: { readonly bits: number; readonly depth: SweepDepth };
   readonly division: { readonly numerator: number; readonly denominator: number };
   readonly divisionTraceColumn: number;
@@ -62,11 +56,6 @@ export interface State {
 }
 
 export type Message =
-  | { type: "control-reply"; kind: ReplyKind; action: "toggle" | "previous" | "next" | "tick" | "tick-stage" }
-  | { type: "set-reply-modulus"; modulus: number }
-  | { type: "select-digit-step"; step: number }
-  | { type: "toggle-digit-playback" }
-  | { type: "advance-digit-playback" }
   | { type: "show-journal"; filter?: Filter }
   | { type: "location-changed"; hash: string }
   | { type: "toggle-mask-bit"; bits: number }
@@ -93,9 +82,6 @@ export type Send = (message: Message) => void;
 
 const journal: Route = { page: "journal", filter: "all" };
 const initialInteractions: Omit<State, "route" | "divisionResults"> = {
-  digitTrace: { step: 0, playing: false },
-  replyTraces: { image: { frame: 0, playing: false }, mixed: { frame: 0, playing: false } },
-  replyModulus: 10,
   maskGrid: { bits: capriNormMask, depth: 64 },
   division: { numerator: 1, denominator: 2 },
   divisionTraceColumn: 2,
@@ -151,39 +137,6 @@ function navigate(state: State, route: Route): State {
 
 export function transition(state: State, message: Message): State {
   switch (message.type) {
-    case "set-reply-modulus":
-      return moduli.includes(message.modulus) ? { ...state, replyModulus: message.modulus } : state;
-    case "control-reply": {
-      const { action, kind } = message;
-      let { frame, playing } = state.replyTraces[kind];
-      const last = replyStages[kind].length * framesPerStage - 1;
-      const step = Math.floor(frame / framesPerStage);
-      if (action === "toggle") {
-        if (frame === last) frame = 0;
-        playing = !playing;
-      } else if (action === "next" || action === "previous") {
-        const target = Math.max(0, step + (action === "next" ? 1 : -1));
-        frame = Math.min(last, (target + 1) * framesPerStage - 1);
-        playing = false;
-      } else {
-        if (!playing) return state;
-        frame = Math.min(last, action === "tick" ? frame + 1 : (step + 2) * framesPerStage - 1);
-        playing = frame < last;
-      }
-      return { ...state, replyTraces: { ...state.replyTraces, [kind]: { frame, playing } } };
-    }
-    case "select-digit-step":
-      if (!Number.isInteger(message.step) || !digitSteps[message.step]) return state;
-      return { ...state, digitTrace: { step: message.step, playing: false } };
-    case "toggle-digit-playback": {
-      const { step, playing } = state.digitTrace;
-      return { ...state, digitTrace: { step: step === digitSteps.length - 1 ? 0 : step, playing: !playing } };
-    }
-    case "advance-digit-playback": {
-      if (!state.digitTrace.playing) return state;
-      const step = state.digitTrace.step + 1;
-      return { ...state, digitTrace: { step, playing: step < digitSteps.length - 1 } };
-    }
     case "show-journal":
       return navigate(state, { page: "journal", filter: message.filter ?? "all" });
     case "location-changed":

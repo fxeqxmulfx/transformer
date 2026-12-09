@@ -27,7 +27,7 @@ export interface Article {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly string[];
-    readonly centiFigure?: "architecture" | "digit-trace" | "image-reply" | "mixed-reply" | "learning-curve" | "digit-order" | "writer-split" | "tile-cut" | "two-passes" | "row-places" | "draw-steps" | "lerope-dials" | "ssmax-fade" | "norm-sites" | "init-draws" | "adamw-steps" | "precision-bits";
+    readonly centiFigure?: "digit-order" | "writer-split" | "tile-cut" | "two-passes" | "row-places" | "draw-steps" | "lerope-dials" | "ssmax-fade" | "norm-sites" | "init-draws" | "adamw-steps" | "precision-bits";
     readonly pseudocode?: string;
     readonly closingParagraphs?: readonly string[];
     readonly residualComparison?: ResidualComparisonKind;
