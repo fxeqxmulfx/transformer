@@ -7,7 +7,7 @@ public import Transformer.Grokking.Geometry.ProbabilityLoss
 /-!
 # Typed replies for field division modulo 97
 
-The native division profile in `capri_centi_image_recognize/model.cpp` learns
+The native division profile in `598a48881:experiments/capri_centi_image_recognize/model.cpp` learns
 IMAGE_BEGIN, one CONTENT per byte, IMAGE_END, TEXT_BEGIN, one CONTENT residue and
 TEXT_END. Every position reads the five control logits before selecting its payload.
 -/

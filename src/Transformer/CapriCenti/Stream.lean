@@ -6,7 +6,7 @@ public import Transformer.Landscape.Neural.Loss
 /-!
 # Capri-Centi's typed stream and contextual tiles
 
-Source: `experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
+Source: `598a48881:experiments/capri_centi_image_recognize/README.md`, “One typed stream”.
 A tile forks the prefix and contributes one normalized row. Grayscale and RGB visit each channel
 byte once using the same 256-way alphabet.
 Summary positions add the grid offsets to the prefix length captured after IMAGE.

@@ -6,7 +6,7 @@ public import Transformer.CapriCenti.Raster
 /-!
 # The fixed RGB task in the typed Capri-Centi stream
 
-Source: the native experiment, “One typed stream”. Source and output use the
+Source: `598a48881:experiments/capri_centi_image_recognize/README.md`, “One typed stream”. Source and output use the
 same fixed height and width throughout a model run. The same tile schedule,
 256-way byte readout and image delimiters apply every time an image opens. The supplied instruction conditions the output.
 -/

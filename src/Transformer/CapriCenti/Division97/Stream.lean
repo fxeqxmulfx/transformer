@@ -6,7 +6,7 @@ public import Transformer.CapriCenti.Division97.Protocol
 /-!
 # Typed tile stream for division modulo 97
 
-Source: `capri_centi_image_recognize`, “One typed stream”. Opening an image
+Source: `598a48881:experiments/capri_centi_image_recognize/README.md`, “One typed stream”. Opening an image
 selects the shared 256-way RGB alphabet for the run's fixed height and width. Each global
 numeric payload scores CONTENT and one residue from the same predecessor.
 -/
