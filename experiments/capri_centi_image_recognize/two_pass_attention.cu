@@ -53,10 +53,10 @@ __global__ void __launch_bounds__(Rows) forward_kernel(const float *__restrict__
                                                        float *__restrict__ lse, float *__restrict__ fo,
                                                        float *__restrict__ s2o, Shapes s) {
     __shared__ float Ks[KT][DH], Vs[KT][DH];
-    const int j = blockIdx.y, bh = blockIdx.z, p = blockIdx.x * Rows + threadIdx.x;
+    const int j = blockIdx.y, bh = blockIdx.x, p = blockIdx.z * Rows + threadIdx.x;
     const int vis = visible ? visible[j] : vis0;
     const bool valid = p < s.P;
-    const int nBlock = vis + min(s.P, int(blockIdx.x + 1) * Rows), nRow = valid ? vis + p + 1 : 0;
+    const int nBlock = vis + min(s.P, int(blockIdx.z + 1) * Rows), nRow = valid ? vis + p + 1 : 0;
     const size_t group = size_t(bh) * s.T + j, row = group * s.P + (valid ? p : 0);
     const Keys<DH> keys{k + group * s.P * DH, kp + size_t(bh) * s.Lp * DH, vis};
     const Keys<DH> vals{v + group * s.P * DH, vp + size_t(bh) * s.Lp * DH, vis};
@@ -123,10 +123,10 @@ __global__ void __launch_bounds__(Rows) rows_kernel(const float *__restrict__ q,
                                                     float *__restrict__ DOut, float *__restrict__ dgainPart, Shapes s) {
     __shared__ float Ks[KT][DH], Vs[KT][DH];
     __shared__ float partial[Rows / 32];
-    const int j = blockIdx.y, bh = blockIdx.z, p = blockIdx.x * Rows + threadIdx.x;
+    const int j = blockIdx.y, bh = blockIdx.x, p = blockIdx.z * Rows + threadIdx.x;
     const int vis = visible ? visible[j] : vis0;
     const bool valid = p < s.P;
-    const int nBlock = vis + min(s.P, int(blockIdx.x + 1) * Rows), nRow = valid ? vis + p + 1 : 0;
+    const int nBlock = vis + min(s.P, int(blockIdx.z + 1) * Rows), nRow = valid ? vis + p + 1 : 0;
     const size_t group = size_t(bh) * s.T + j, row = group * s.P + (valid ? p : 0);
     const Keys<DH> keys{k + group * s.P * DH, kp + size_t(bh) * s.Lp * DH, vis};
     const Keys<DH> vals{v + group * s.P * DH, vp + size_t(bh) * s.Lp * DH, vis};
@@ -181,7 +181,7 @@ __global__ void __launch_bounds__(Rows) rows_kernel(const float *__restrict__ q,
         float total = 0;
         for (int w = 0; w < Rows / 32; ++w)
             total += partial[w];
-        dgainPart[(size_t(bh) * s.T + j) * gridDim.x + blockIdx.x] = total;
+        dgainPart[(size_t(bh) * s.T + j) * gridDim.z + blockIdx.z] = total;
     }
 }
 
@@ -228,7 +228,7 @@ __global__ void __launch_bounds__(Rows) own_kernel(const float *__restrict__ q, 
                                                    const float *__restrict__ Dbuf, const float *__restrict__ dsbuf,
                                                    float *__restrict__ dk, float *__restrict__ dv, Shapes s) {
     __shared__ RowTile<DH> tile;
-    const int j = blockIdx.y, bh = blockIdx.z, kk = blockIdx.x * Rows + threadIdx.x;
+    const int j = blockIdx.y, bh = blockIdx.x, kk = blockIdx.z * Rows + threadIdx.x;
     const bool valid = kk < s.P;
     const size_t group = size_t(bh) * s.T + j, base = group * s.P;
     float kr[DH], vr[DH], dkr[DH] = {}, dvr[DH] = {};
@@ -237,7 +237,7 @@ __global__ void __launch_bounds__(Rows) own_kernel(const float *__restrict__ q, 
         kr[d] = valid ? k[(base + kk) * DH + d] : 0.f;
         vr[d] = valid ? v[(base + kk) * DH + d] : 0.f;
     }
-    for (int p0 = blockIdx.x * Rows; p0 < s.P; p0 += RT) {
+    for (int p0 = blockIdx.z * Rows; p0 < s.P; p0 += RT) {
         const int n = min(RT, s.P - p0);
         tile.load(q + (base + p0) * DH, dout + (base + p0) * DH, fo + base + p0, lse + base + p0, Dbuf + base + p0,
                   dsbuf + base + p0, n);
@@ -265,7 +265,7 @@ __global__ void __launch_bounds__(Rows) prefix_kernel(const float *__restrict__ 
                                                       float *__restrict__ dkPart, float *__restrict__ dvPart,
                                                       int groupsPerChunk, Shapes s) {
     __shared__ RowTile<DH> tile;
-    const int c = blockIdx.y, bh = blockIdx.z, u0 = blockIdx.x * Rows, u = u0 + threadIdx.x;
+    const int c = blockIdx.y, bh = blockIdx.x, u0 = blockIdx.z * Rows, u = u0 + threadIdx.x;
     const bool valid = u < s.Lp;
     float kr[DH], vr[DH], dkr[DH] = {}, dvr[DH] = {};
 #pragma unroll
@@ -291,7 +291,7 @@ __global__ void __launch_bounds__(Rows) prefix_kernel(const float *__restrict__ 
         }
     }
     if (valid) {
-        const size_t at = ((size_t(c) * gridDim.z + bh) * s.Lp + u) * DH;
+        const size_t at = ((size_t(c) * gridDim.x + bh) * s.Lp + u) * DH;
 #pragma unroll
         for (int d = 0; d < DH; ++d) {
             dkPart[at + d] = dkr[d];
@@ -303,7 +303,7 @@ __global__ void __launch_bounds__(Rows) prefix_kernel(const float *__restrict__ 
 template <int DH> void forward_dh(const float *q, const float *k, const float *v, const float *kp, const float *vp,
                                   const float *gain, const float *lam, const float *cnt, const int *visible, int vis0,
                                   float *out, float *lse, float *f, float *s2, int BH, Shapes s, cudaStream_t stream) {
-    dim3 grid((s.P + Rows - 1) / Rows, s.T, BH);
+    dim3 grid(BH, s.T, (s.P + Rows - 1) / Rows); // BH may pass 65,535, the limit of y and z
     forward_kernel<DH><<<grid, Rows, 0, stream>>>(q, k, v, kp, vp, gain, lam, cnt, visible, vis0, out, lse, f, s2, s);
 }
 template <int DH>
@@ -311,13 +311,13 @@ void backward_dh(const float *q, const float *k, const float *v, const float *kp
                  const float *cnt, const int *visible, int vis0, const float *out, const float *dout, const float *lse,
                  const float *f, const float *s2, float *dq, float *dk, float *dv, float *ds, float *D,
                  float *dgainPart, float *dkpPart, float *dvpPart, int chunks, int BH, Shapes s, cudaStream_t stream) {
-    dim3 grid((s.P + Rows - 1) / Rows, s.T, BH);
+    dim3 grid(BH, s.T, (s.P + Rows - 1) / Rows); // BH may pass 65,535, the limit of y and z
     rows_kernel<DH><<<grid, Rows, 0, stream>>>(q, k, v, kp, vp, lam, cnt, visible, vis0, out, dout, lse, f, s2, dq, ds,
                                                D, dgainPart, s);
     own_kernel<DH><<<grid, Rows, 0, stream>>>(q, k, v, dout, lse, f, D, ds, dk, dv, s);
     if (s.Lp > 0) {
         const int per = (s.T + chunks - 1) / chunks;
-        dim3 pg((s.Lp + Rows - 1) / Rows, chunks, BH);
+        dim3 pg(BH, chunks, (s.Lp + Rows - 1) / Rows);
         prefix_kernel<DH><<<pg, Rows, 0, stream>>>(q, kp, vp, dout, lse, f, D, ds, visible, vis0, dkpPart, dvpPart,
                                                    per, s);
     }

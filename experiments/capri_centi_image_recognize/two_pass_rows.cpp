@@ -1,5 +1,6 @@
 #include "two_pass.hpp"
 #include "records.hpp"
+#include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAStream.h>
 #include <iostream>
 
@@ -32,6 +33,7 @@ class RowRms : public torch::autograd::Function<RowRms> {
         auto y = torch::empty_like(x);
         auto inv = x.new_empty({rows});
         two_pass_rms_forward(x.data_ptr<float>(), y.data_ptr<float>(), inv.data_ptr<float>(), rows, int(d), stream());
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
         ctx->save_for_backward({x, inv});
         return y;
     }
@@ -42,6 +44,7 @@ class RowRms : public torch::autograd::Function<RowRms> {
         auto dx = torch::empty_like(x);
         two_pass_rms_backward(x.data_ptr<float>(), inv.data_ptr<float>(), dy.data_ptr<float>(), dx.data_ptr<float>(),
                               inv.numel(), int(x.size(-1)), stream());
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
         return {dx};
     }
 };
@@ -54,6 +57,7 @@ class RotateHeads : public torch::autograd::Function<RotateHeads> {
         auto q = p.new_empty({B, H, R, dh}), k = p.new_empty({B, H, R, dh}), v = p.new_empty({B, H, R, dh});
         two_pass_project_forward(p.data_ptr<float>(), theta.data_ptr<float>(), q.data_ptr<float>(), k.data_ptr<float>(),
                                  v.data_ptr<float>(), int(B), int(H), int(R), int(dh), stream());
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
         ctx->save_for_backward({p, theta});
         return {q, k, v};
     }
@@ -69,6 +73,7 @@ class RotateHeads : public torch::autograd::Function<RotateHeads> {
         two_pass_project_backward(p.data_ptr<float>(), theta.data_ptr<float>(), dq.data_ptr<float>(),
                                   dk.data_ptr<float>(), dv.data_ptr<float>(), dp.data_ptr<float>(),
                                   parts.data_ptr<float>(), int(B), int(H), int(R), int(dh), stream());
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
         return {dp, parts.sum({0, 1})};
     }
 };

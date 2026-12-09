@@ -231,14 +231,20 @@ int draw_sheet(Model &model, const Geometry &g, const Layout &rec, const Layout 
         auto drawn = draw(model, g, lay, given, b);
         const double seconds = seconds_since(start);
         auto tiles = drawn.canvas.index_select(1, g.pix.reshape({-1})).view({b, g.tiles, g.pixels});
-        auto tileRows = encode(model, g, tiles.reshape({-1, g.pixels})).view({b, g.tiles, model.cfg.d});
-        auto read = stream(model, g, lay, tiles, given, tileRows, true);
-        auto readCost = (read.mainPixelCE * mainFresh).sum(1) + (read.forkPixelCE * forkFresh).sum({1, 2});
         auto images = drawn.canvas.view({b, g.padded, g.padded}).narrow(1, 0, side).narrow(2, 0, side).to(torch::kUInt8);
-        auto shown = g.tiles_of(images);
-        auto named = stream(model, g, rec, shown, given, encode_batch(model, g, shown, o.encodeChunk), false)
-                         .digitLogits.softmax(-1)
-                         .cpu();
+        // Reread and recognize 16 drawings at a time: the forks of 100 drawings do not fit in 4 GB.
+        std::vector<Tensor> costs, names;
+        for (int64_t c0 = 0; c0 < b; c0 += 16) {
+            const int64_t n = std::min<int64_t>(16, b - c0);
+            auto part = tiles.narrow(0, c0, n), asked = given.narrow(0, c0, n);
+            auto tileRows = encode(model, g, part.reshape({-1, g.pixels})).view({n, g.tiles, model.cfg.d});
+            auto read = stream(model, g, lay, part, asked, tileRows, true);
+            costs.push_back((read.mainPixelCE * mainFresh).sum(1) + (read.forkPixelCE * forkFresh).sum({1, 2}));
+            auto shown = g.tiles_of(images.narrow(0, c0, n));
+            names.push_back(stream(model, g, rec, shown, asked, encode_batch(model, g, shown, o.encodeChunk), false)
+                                .digitLogits.softmax(-1));
+        }
+        auto readCost = torch::cat(costs), named = torch::cat(names).cpu();
         auto host = images.cpu();
         for (int64_t i = 0; i < b; ++i) {
             const int64_t k = first + i, y = k / columns * (side + gap), x = k % columns * (side + gap);

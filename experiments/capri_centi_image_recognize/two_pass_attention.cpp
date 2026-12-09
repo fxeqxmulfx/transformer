@@ -1,5 +1,6 @@
 #include "two_pass.hpp"
 #include "records.hpp"
+#include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAStream.h>
 #include <cmath>
 #include <iostream>
@@ -77,6 +78,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                                        int(visible[0]), out.data_ptr<float>(), stats[0].data_ptr<float>(),
                                        stats[1].data_ptr<float>(), stats[2].data_ptr<float>(), int(B * H), int(H),
                                        int(q.size(2)), int(P), int(kp.size(2)), int(dh), stream());
+            C10_CUDA_KERNEL_LAUNCH_CHECK();
             ctx->save_for_backward({q, k, v, kp, vp, gain, lambda, count, out, stats});
             return out;
         }
@@ -142,6 +144,7 @@ class RmsAttention : public torch::autograd::Function<RmsAttention> {
                 dv.data_ptr<float>(), rowStats[0].data_ptr<float>(), rowStats[1].data_ptr<float>(),
                 dgainPart.data_ptr<float>(), parts[0].data_ptr<float>(), parts[1].data_ptr<float>(), int(chunks),
                 int(B * H), int(H), int(T), int(P), int(Lp), int(dh), stream());
+            C10_CUDA_KERNEL_LAUNCH_CHECK();
             auto dkp = Lp ? parts[0].sum(0) : torch::zeros_like(kp), dvp = Lp ? parts[1].sum(0) : torch::zeros_like(vp);
             return {dq, dk, dv, dkp, dvp, dgainPart.sum({0, 2}), Tensor(), Tensor(), Tensor()};
         }
@@ -219,23 +222,26 @@ Tensor rms_attention_reference(Tensor q, Tensor k, Tensor v, Tensor kp, Tensor v
 
 // The LibTorch path in FP64 (dh 6) and the CUDA kernels in FP32 (dh 8 and 16) against the definition
 // differentiated by autograd in FP64: several groups with and without a prefix, rows spanning more
-// than one block, more groups than prefix chunks, and one group after a prefix as the sampler has.
+// than one block, more groups than prefix chunks, one group after a prefix as the sampler has, and
+// more than 65,535 sequences of heads.
 void check_attention() {
     struct Case {
         int64_t T, P, Lp;
         std::vector<int64_t> visible;
+        int64_t B = 2;
     };
     std::vector<int64_t> rising(37);
     for (int64_t j = 0; j < 37; ++j)
         rising[j] = std::min<int64_t>(1 + 2 * j, 50);
     const std::vector<Case> cases{{5, 4, 9, {1, 3, 3, 7, 9}}, {5, 4, 0, {0, 0, 0, 0, 0}}, {1, 130, 0, {0}},
-                                  {37, 9, 50, rising}, {1, 3, 20, {20}}};
+                                  {37, 9, 50, rising}, {1, 3, 20, {20}}, {1, 2, 3, {3}, 22000}};
     auto opt = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(3);
-    const int64_t B = 2, H = 3;
+    const int64_t H = 3;
     for (auto [type, dh] : std::vector<std::pair<torch::ScalarType, int64_t>>{
              {torch::kFloat64, 6}, {torch::kFloat32, 8}, {torch::kFloat32, 16}})
         for (const auto &c : cases) {
+            const int64_t B = c.B;
             auto make = [&](std::vector<int64_t> shape) { return torch::randn(shape, opt).to(type).requires_grad_(true); };
             auto q = make({B, H, c.T, c.P, dh}), k = make({B, H, c.T, c.P, dh}), v = make({B, H, c.T, c.P, dh});
             auto kp = make({B, H, c.Lp, dh}), vp = make({B, H, c.Lp, dh});
@@ -259,7 +265,7 @@ void check_attention() {
                     worst = std::max(worst, relative(gm[i], gr[i]));
             const bool fp64 = type == torch::kFloat64;
             std::cout << "attention " << (fp64 ? "libtorch fp64" : "cuda fp32") << " dh=" << dh << " T=" << c.T
-                      << " P=" << c.P << " Lp=" << c.Lp << " max_relative_difference=" << worst << '\n';
+                      << " P=" << c.P << " Lp=" << c.Lp << " B=" << B << " max_relative_difference=" << worst << '\n';
             centi::require(worst < (fp64 ? 1e-12 : 2e-5), "Attention differs from its definition");
         }
 }
