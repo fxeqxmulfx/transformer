@@ -11,6 +11,7 @@ public import Transformer.CapriCenti.Ring
 public import Transformer.CapriCenti.Inference
 public import Transformer.CapriCenti.Stream
 public import Transformer.CapriCenti.Training
+public import Transformer.CapriCenti.TwoPass
 
 /-!
 # Capri-Centi
@@ -27,4 +28,6 @@ DigitRecognition, ImageEdit.Stream and Division97.Stream specialize its normaliz
 predecessor losses and image boundaries. The earlier isolated SUMMARY encoder,
 regional planner, mixed-reply grammar and their proofs remain available for
 the single-traversal ND, ImageEdit and Division97 profiles.
+TwoPass formalizes the later two-pass model: overlapping 9 × 9 tiles, each read alone and then
+again in a fork after the main-stream rows before it.
 -/
