@@ -1408,6 +1408,64 @@ for depth in 32 64 128; do
 done
 ```
 
+**Scores divided by √32 in capri-norm.** Step 6 tested RMSNorm of the
+scores (bit 256), and step 7 tested RMSNorm of the final state (bit 64).
+Neither tested a fixed divisor. Without either norm, mask 675 starts with
+held-out cross-entropy 31.05–32.09, well above ln 97 ≈ 4.57. Its class rows
+are normalized to length √32, and the final state is not normalized. Does
+multiplying every score by 1/√32 change attainment? The `--logit-scale`
+option of `capri-projected-norms` multiplies the scores by 1/√32 in FP32. It
+does so in the score kernel, the training forward pass and the score
+gradient. The option is written to `protocol.txt` as
+`logit_scale=1/sqrt(32)`. We ran mask 675 with and without the option on
+the same binary. Both arms use seeds 11, 17 and 23 at depths 32, 64 and 128,
+FFN width 32 and the original optimizer. Each run is evaluated every ten
+updates and stops at the first measured 100% or at 10,000 updates. Every
+held-out score and loss of the nine runs without the option matched the
+saved curves exactly. Eight saved curves come from the grid; for depth 128
+and seed 23 the match was checked against the 2,000-update extension.
+
+The divisor brings the initial loss down to 6.35–6.48. It reaches 100% in 5
+of 9 runs, against 9 of 9 without it.
+
+| Depth | Seed | 675: updates to 100% | 675 with scores ÷ √32 |
+| ---: | ---: | ---: | --- |
+| 32 | 11 | 440 | not reached; peak 1,571 correct at 9,270 |
+| 32 | 17 | 820 | 260 |
+| 32 | 23 | 360 | 580 |
+| 64 | 11 | 630 | not reached; 3,343 correct at 10,000, still rising |
+| 64 | 17 | 770 | not reached; peak 1,065 correct at 430 |
+| 64 | 23 | 880 | 920 |
+| 128 | 11 | 870 | 830 |
+| 128 | 17 | 600 | 1,180 |
+| 128 | 23 | 1,700 | not reached; peak 926 correct at 500 |
+
+Four pairs reach 100% only without the divisor, and none only with it
+(two-sided sign test p = 0.125). The failures span all three seeds. On the
+five pairs that both solve, the divisor is first in two. The mean is 754
+updates with it and 706 without. Three of the four failures stall: held-out
+loss reaches its minimum of 1.50–1.68 by update 1,320 and climbs to
+3.2–6.2 by update 10,000, while accuracy stays below 34%. In the fourth
+(depth 64, seed 11) loss is still falling at the cap. A fixed divisor of √32
+does not help capri-norm on these seeds. The kernel and its FP64 reference
+are checked by `gpu_scaled_scores_match_the_fp64_stack` and
+`projected_gradient_matches_central_differences`. Run the following in Bash
+from `experiments/rotate90_analytic`:
+
+```sh
+set -euo pipefail
+cargo build --release --locked
+out=runs/capri-projected-logit-scale-cap10000
+bin=target/release/rotate90-analytic
+for depth in 32 64 128; do
+    for seed in 11 17 23; do
+        "$bin" capri-projected-norms "$depth" "$seed" 10000 "$out/baseline/s${seed}-d${depth}" 32 675
+        "$bin" capri-projected-norms "$depth" "$seed" 10000 "$out/scaled/s${seed}-d${depth}" 32 \
+            --logit-scale 675
+    done
+done
+```
+
 **How it runs.** A slot's update is two launches of `train_projected`, its phases 1 and 2.
 The first runs the halves of the batch forward, with a block of 256 threads per slot, and
 leaves the rows of every layer, the gradient at the output of the last one and the keys'
