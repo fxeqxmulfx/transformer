@@ -7852,7 +7852,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 **[Transformer.CapriCenti.TwoPass](src/Transformer/CapriCenti/TwoPass.lean)** — 15 lines, aggregator
 
-**[Transformer.CapriCenti.V2](src/Transformer/CapriCenti/V2.lean)** — 29 lines, aggregator
+**[Transformer.CapriCenti.V2](src/Transformer/CapriCenti/V2.lean)** — 30 lines, aggregator
 
 ### `Transformer.CapriCenti.TwoPass`
 
@@ -7958,7 +7958,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 
 ### `Transformer.CapriCenti.V2`
 
-**[Transformer.CapriCenti.V2.Canvas](src/Transformer/CapriCenti/V2/Canvas.lean)** — 157 lines
+**[Transformer.CapriCenti.V2.Canvas](src/Transformer/CapriCenti/V2/Canvas.lean)** — 158 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -7975,10 +7975,10 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`cell_add`](src/Transformer/CapriCenti/V2/Canvas.lean#L75) | theorem | proved |
 | [`offset_first`](src/Transformer/CapriCenti/V2/Canvas.lean#L83) | theorem | proved |
 | [`offset_last`](src/Transformer/CapriCenti/V2/Canvas.lean#L89) | theorem | proved |
-| [`place_last`](src/Transformer/CapriCenti/V2/Canvas.lean#L96) | theorem | proved |
-| [`place_corners`](src/Transformer/CapriCenti/V2/Canvas.lean#L113) | theorem | proved |
-| [`offset_inj`](src/Transformer/CapriCenti/V2/Canvas.lean#L128) | theorem | proved |
-| [`place_lt`](src/Transformer/CapriCenti/V2/Canvas.lean#L144) | theorem | proved |
+| [`place_last`](src/Transformer/CapriCenti/V2/Canvas.lean#L97) | theorem | proved |
+| [`place_corners`](src/Transformer/CapriCenti/V2/Canvas.lean#L114) | theorem | proved |
+| [`offset_inj`](src/Transformer/CapriCenti/V2/Canvas.lean#L129) | theorem | proved |
+| [`place_lt`](src/Transformer/CapriCenti/V2/Canvas.lean#L145) | theorem | proved |
 
 **[Transformer.CapriCenti.V2.Derivative](src/Transformer/CapriCenti/V2/Derivative.lean)** — 165 lines
 
@@ -8013,7 +8013,7 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`card_fresh_fork`](src/Transformer/CapriCenti/V2/Fresh.lean#L126) | theorem | proved |
 | [`fork_targets_digit`](src/Transformer/CapriCenti/V2/Fresh.lean#L158) | theorem | proved |
 
-**[Transformer.CapriCenti.V2.Layout](src/Transformer/CapriCenti/V2/Layout.lean)** — 170 lines
+**[Transformer.CapriCenti.V2.Layout](src/Transformer/CapriCenti/V2/Layout.lean)** — 167 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
@@ -8038,31 +8038,31 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`readFrom`](src/Transformer/CapriCenti/V2/Layout.lean#L105) | def |  |
 | [`read`](src/Transformer/CapriCenti/V2/Layout.lean#L116) | def |  |
 | [`target`](src/Transformer/CapriCenti/V2/Layout.lean#L119) | def |  |
-| [`pair`](src/Transformer/CapriCenti/V2/Layout.lean#L130) | def |  |
-| [`read_size`](src/Transformer/CapriCenti/V2/Layout.lean#L134) | theorem | proved |
-| [`read_tile`](src/Transformer/CapriCenti/V2/Layout.lean#L144) | theorem | proved |
-| [`readFrom_endImage`](src/Transformer/CapriCenti/V2/Layout.lean#L155) | theorem | proved |
+| [`pair`](src/Transformer/CapriCenti/V2/Layout.lean#L127) | def |  |
+| [`read_size`](src/Transformer/CapriCenti/V2/Layout.lean#L131) | theorem | proved |
+| [`read_tile`](src/Transformer/CapriCenti/V2/Layout.lean#L141) | theorem | proved |
+| [`readFrom_endImage`](src/Transformer/CapriCenti/V2/Layout.lean#L152) | theorem | proved |
 
-**[Transformer.CapriCenti.V2.Loss](src/Transformer/CapriCenti/V2/Loss.lean)** — 130 lines
+**[Transformer.CapriCenti.V2.Loss](src/Transformer/CapriCenti/V2/Loss.lean)** — 131 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`mainTerm`](src/Transformer/CapriCenti/V2/Loss.lean#L28) | def |  |
-| [`forkTerm`](src/Transformer/CapriCenti/V2/Loss.lean#L34) | def |  |
-| [`mainLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L39) | def |  |
-| [`forkLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L42) | def |  |
-| [`loss`](src/Transformer/CapriCenti/V2/Loss.lean#L46) | def |  |
-| [`textLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L49) | def |  |
-| [`imageLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L52) | def |  |
-| [`loss_eq`](src/Transformer/CapriCenti/V2/Loss.lean#L55) | theorem | proved |
-| [`tiedLogit_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L68) | theorem | proved |
-| [`ce_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L72) | theorem | proved |
-| [`mainTerm_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L78) | theorem | proved |
-| [`forkTerm_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L87) | theorem | proved |
-| [`sum_ite_countP`](src/Transformer/CapriCenti/V2/Loss.lean#L99) | theorem | proved |
-| [`textLoss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L111) | theorem | proved |
-| [`imageLoss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L118) | theorem | proved |
-| [`loss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L125) | theorem | proved |
+| [`mainTerm`](src/Transformer/CapriCenti/V2/Loss.lean#L29) | def |  |
+| [`forkTerm`](src/Transformer/CapriCenti/V2/Loss.lean#L35) | def |  |
+| [`mainLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L40) | def |  |
+| [`forkLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L43) | def |  |
+| [`loss`](src/Transformer/CapriCenti/V2/Loss.lean#L47) | def |  |
+| [`textLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L50) | def |  |
+| [`imageLoss`](src/Transformer/CapriCenti/V2/Loss.lean#L53) | def |  |
+| [`loss_eq`](src/Transformer/CapriCenti/V2/Loss.lean#L56) | theorem | proved |
+| [`tiedLogit_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L69) | theorem | proved |
+| [`ce_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L73) | theorem | proved |
+| [`mainTerm_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L79) | theorem | proved |
+| [`forkTerm_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L88) | theorem | proved |
+| [`sum_ite_countP`](src/Transformer/CapriCenti/V2/Loss.lean#L100) | theorem | proved |
+| [`textLoss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L112) | theorem | proved |
+| [`imageLoss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L119) | theorem | proved |
+| [`loss_zero`](src/Transformer/CapriCenti/V2/Loss.lean#L126) | theorem | proved |
 
 **[Transformer.CapriCenti.V2.Model](src/Transformer/CapriCenti/V2/Model.lean)** — 163 lines
 
@@ -8090,23 +8090,23 @@ count or in `#print axioms`; see [Gaps](#gaps).
 | [`readFrom_text`](src/Transformer/CapriCenti/V2/Model.lean#L135) | theorem | proved |
 | [`recognize_eq`](src/Transformer/CapriCenti/V2/Model.lean#L142) | theorem | proved |
 
-**[Transformer.CapriCenti.V2.Targets](src/Transformer/CapriCenti/V2/Targets.lean)** — 103 lines
+**[Transformer.CapriCenti.V2.Targets](src/Transformer/CapriCenti/V2/Targets.lean)** — 95 lines
 
 | declaration | kind | status |
 | --- | --- | --- |
-| [`Slot.kind`](src/Transformer/CapriCenti/V2/Targets.lean#L27) | def |  |
-| [`targetKind`](src/Transformer/CapriCenti/V2/Targets.lean#L32) | def |  |
-| [`target_map_isText`](src/Transformer/CapriCenti/V2/Targets.lean#L39) | theorem | proved |
-| [`recognitionKinds`](src/Transformer/CapriCenti/V2/Targets.lean#L58) | def |  |
-| [`drawingKinds`](src/Transformer/CapriCenti/V2/Targets.lean#L62) | def |  |
-| [`kind_text`](src/Transformer/CapriCenti/V2/Targets.lean#L65) | theorem | proved |
-| [`kind_endText`](src/Transformer/CapriCenti/V2/Targets.lean#L66) | theorem | proved |
-| [`kind_image`](src/Transformer/CapriCenti/V2/Targets.lean#L67) | theorem | proved |
-| [`kind_endImage`](src/Transformer/CapriCenti/V2/Targets.lean#L68) | theorem | proved |
-| [`kind_mediumImage`](src/Transformer/CapriCenti/V2/Targets.lean#L69) | theorem | proved |
-| [`kind_digit`](src/Transformer/CapriCenti/V2/Targets.lean#L70) | theorem | proved |
-| [`kinds_pair`](src/Transformer/CapriCenti/V2/Targets.lean#L73) | theorem | proved |
-| [`targets_pair`](src/Transformer/CapriCenti/V2/Targets.lean#L90) | theorem | proved |
+| [`Slot.kind`](src/Transformer/CapriCenti/V2/Targets.lean#L25) | def |  |
+| [`targetKind`](src/Transformer/CapriCenti/V2/Targets.lean#L30) | def |  |
+| [`target_map_isText`](src/Transformer/CapriCenti/V2/Targets.lean#L36) | theorem | proved |
+| [`recognitionKinds`](src/Transformer/CapriCenti/V2/Targets.lean#L50) | def |  |
+| [`drawingKinds`](src/Transformer/CapriCenti/V2/Targets.lean#L54) | def |  |
+| [`kind_text`](src/Transformer/CapriCenti/V2/Targets.lean#L57) | theorem | proved |
+| [`kind_endText`](src/Transformer/CapriCenti/V2/Targets.lean#L58) | theorem | proved |
+| [`kind_image`](src/Transformer/CapriCenti/V2/Targets.lean#L59) | theorem | proved |
+| [`kind_endImage`](src/Transformer/CapriCenti/V2/Targets.lean#L60) | theorem | proved |
+| [`kind_mediumImage`](src/Transformer/CapriCenti/V2/Targets.lean#L61) | theorem | proved |
+| [`kind_digit`](src/Transformer/CapriCenti/V2/Targets.lean#L62) | theorem | proved |
+| [`kinds_pair`](src/Transformer/CapriCenti/V2/Targets.lean#L65) | theorem | proved |
+| [`targets_pair`](src/Transformer/CapriCenti/V2/Targets.lean#L82) | theorem | proved |
 
 **[Transformer.CapriCenti.V2.Training](src/Transformer/CapriCenti/V2/Training.lean)** — 119 lines
 

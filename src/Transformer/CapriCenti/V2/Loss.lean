@@ -9,8 +9,9 @@ Source: the capri_centi notes, `model_v2.md` §6 and §7. Every row with somethi
 a cross-entropy over the whole vocabulary: main-stream row `t` its `target`, and row `k < 80` of
 the fork of a tile its pixel `k + 1`, padding and pixels shared with earlier tiles included.
 `losses` splits the terms by their target: a text token goes to `L_text`, all others to `L_img`.
-At the zero checkpoint every prediction costs `ln 271`: an SD19 example in either order costs
-`ln 271` of text and `(5 + 289·80) ln 271` of image.
+Every pixel of every tile is a target once: pixel 0 of the row before the tile, pixel `k ≥ 1` of
+fork row `k − 1`. At the zero checkpoint every prediction costs `ln 271`: an SD19 example in
+either order costs `ln 271` of text and `(4 + 289·81) ln 271` of image.
 -/
 
 @[expose] public section
@@ -113,17 +114,17 @@ theorem textLoss_zero (img : Image) (c : Fin 10) (i : ℕ) :
   obtain ⟨hl, h1, -, -⟩ := targets_pair img c i
   simp only [textLoss, mainLoss, hl, mainTerm_zero, sum_ite_countP, h1, Nat.cast_one, one_mul]
 
-/-- §7 at the zero checkpoint: five control or first-pixel predictions of the main stream and
-23,120 fork predictions. -/
+/-- §7 at the zero checkpoint: 293 predictions of the main stream, four control tokens and the
+first pixels of the 289 tiles, and 23,120 fork predictions. -/
 theorem imageLoss_zero (img : Image) (c : Fin 10) (i : ℕ) :
-    imageLoss stack 0 (read (pair img c i)) = 23125 * Real.log 271 := by
-  obtain ⟨hl, -, h5, h289⟩ := targets_pair img c i
-  simp only [imageLoss, mainLoss, forkLoss, hl, mainTerm_zero, forkTerm_zero, sum_ite_countP, h5, h289]
+    imageLoss stack 0 (read (pair img c i)) = 23413 * Real.log 271 := by
+  obtain ⟨hl, -, h293, h289⟩ := targets_pair img c i
+  simp only [imageLoss, mainLoss, forkLoss, hl, mainTerm_zero, forkTerm_zero, sum_ite_countP, h293, h289]
   push_cast
   ring
 
 theorem loss_zero (img : Image) (c : Fin 10) (i : ℕ) :
-    loss stack 0 (read (pair img c i)) = 23126 * Real.log 271 := by
+    loss stack 0 (read (pair img c i)) = 23414 * Real.log 271 := by
   rw [loss_eq, textLoss_zero, imageLoss_zero]
   ring
 

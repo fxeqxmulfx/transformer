@@ -92,7 +92,8 @@ theorem offset_last (g : ℕ × ℕ) :
   split_ifs <;> simp only [Prod.mk.injEq, true_and] <;> omega
 
 /-- §1: with `n_x` odd, tile `j + 1` starts at the last pixel of tile `j`: each step of the snake
-goes to a neighbouring pixel, and a tile row has no target of its own (`target`). -/
+goes to a neighbouring pixel, and the row of tile `j` predicts its own last pixel as the first
+pixel of tile `j + 1` (`target`). -/
 theorem place_last {nx : ℕ} (hodd : nx % 2 = 1) (j : ℕ) : place nx j 80 = place nx (j + 1) 0 := by
   have hx : 0 < nx := by omega
   obtain ⟨r, gy, hr, rfl⟩ : ∃ r gy, r < nx ∧ j = r + gy * nx :=

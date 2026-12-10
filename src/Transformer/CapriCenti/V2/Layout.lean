@@ -14,8 +14,8 @@ IMAGE, the size token, its 289 tiles and END_IMAGE. Positions follow a cursor `c
 at `c` and moves it by `(1, 1)`; the canvas starts at `c`, its pixel `(y, x)` sits at
 `c + (y, x)`, and it moves `c` by its size `(137, 137)`; a tile's row sits at its last pixel.
 The snake ends at the bottom right corner of the canvas, so END_IMAGE sits one diagonal step
-after the last pixel (`readFrom_endImage`). Row `t` predicts the next token, the first canvas
-pixel after the size token, and nothing before a tile, whose first pixel is the row's own last
+after the last pixel (`readFrom_endImage`). Row `t` predicts the next token, and before a tile
+its first pixel: after the size token the first canvas pixel, after a tile the tile's own last
 pixel (`tileOf_last`).
 -/
 
@@ -119,10 +119,7 @@ def read (seq : List Segment) : List (Slot × Pos) := readFrom (0, 0) seq
 def target (X : List Slot) (t : ℕ) : Option (Token shape) :=
   match X[t + 1]? with
   | some (.token tok) => some tok
-  | some (.tile T) =>
-    match X[t]? with
-    | some (.token tok) => if tok = mediumImage then some (pixelToken (T 0).1) else none
-    | _ => none
+  | some (.tile T) => some (pixelToken (T 0).1)
   | none => none
 
 /-- §7: example `i` of a batch: the image, then its digit for even `i` (recognition); the
