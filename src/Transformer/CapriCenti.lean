@@ -5,6 +5,7 @@ public import Transformer.CapriCenti.Ring
 public import Transformer.CapriCenti.Stream
 public import Transformer.CapriCenti.Training
 public import Transformer.CapriCenti.TwoPass
+public import Transformer.CapriCenti.V2
 
 /-!
 # Capri-Centi
@@ -21,6 +22,10 @@ Training, which also differentiates the prefix-stream loop.
 NormFloor proves that an RMSNorm in front of a normalized linear map only moves the outer
 epsilon, from `ε` to `ε·(ε + mean(a²))`, and does nothing at `ε = 0`: the argument for dropping
 the RMSNorm between SiLU and `W_down`.
+
+V2 formalizes `model_v2.md` of the capri_centi notes at revision `aec7f09`: one continuous snake
+of tiles over a padded canvas, the 271-token vocabulary with a size token, cross-entropy over the
+whole vocabulary split into text and image parts, and AdamW without decay on δ and κ.
 
 Stream formalizes the typed causal sequence of the earlier prefix-stream program, whose code is
 in Git history at `598a48881`. Tile summaries add 2D window-grid offsets to the prefix length
