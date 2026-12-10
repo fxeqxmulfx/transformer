@@ -16,6 +16,7 @@ const silu = "#/notes/" + siluId;
 const division = "#/notes/modular-division-mod-97";
 const fourBitId = "capri-four-bit-training";
 const explainedId = "capri-centi-explained";
+const normAfterSiluId = "capri-centi-norm-after-silu";
 
 describe("navigation", () => {
   it("resolves the previous Capri NVFP4 URL to the renamed article", () => {
@@ -34,9 +35,9 @@ describe("navigation", () => {
 
   it("filters the catalog by topic", () => {
     const journal = articlesFor("all").map((article) => article.id);
-    expect(journal).toEqual([explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
+    expect(journal).toEqual([normAfterSiluId, explainedId, fourBitId, milliId, siluId, attentionNormId, embeddingId, normalizationId, "modular-division-mod-97"]);
     expect(articlesFor("experiments").map((article) => article.id)).toEqual([milliId, siluId, attentionNormId, normalizationId]);
-    expect(articlesFor("methods").map((article) => article.id)).toEqual([explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
+    expect(articlesFor("methods").map((article) => article.id)).toEqual([normAfterSiluId, explainedId, fourBitId, embeddingId, "modular-division-mod-97"]);
   });
 
   it("keeps interactions on a repeated route and resets them on a new route", () => {
