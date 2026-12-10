@@ -5,7 +5,7 @@ import leanEmbeddingScale from "../../../../src/Transformer/Rotate90/CapriMicro/
 
 export const normAfterSilu: Article = {
   id: "capri-centi-norm-after-silu",
-  title: "Does Capri-Centi need an RMSNorm after SiLU?",
+  title: "Does Capri-Centi need an RMSNorm after SiLU? (WIP)",
   lead: "Capri-Centi’s feed-forward branch normalizes after SiLU and again after Down, with only a matrix between the two. What does the first norm do that the second can’t?",
   topic: "methods",
   createdAt: "2026-12-10T14:28:00Z",

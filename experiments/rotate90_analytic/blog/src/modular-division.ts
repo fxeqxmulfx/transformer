@@ -2,7 +2,7 @@ import type { Article } from "./articles.ts";
 
 export const modularDivision: Article = {
   id: "modular-division-mod-97",
-  title: "a / b mod 97 = q",
+  title: "a / b mod 97 = q (WIP)",
   lead: "Can you double a whole number and get a remainder of 1? The answer gives us a way to divide modulo 97.",
   topic: "methods",
   createdAt: "2026-12-01T21:17:25Z",

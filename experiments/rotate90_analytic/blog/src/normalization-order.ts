@@ -22,7 +22,7 @@ const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/b703b8f
 
 export const normalizationOrder: Article = {
   id: "normalization-order-and-residual-scaling-matter",
-  title: "Normalization order and residual scaling matter",
+  title: "Normalization order and residual scaling matter (WIP)",
   lead: "Capri-Norm is mask 675 of Capri-Micro. Where should we normalize a residual update, and how large should we let it be?",
   topic: "experiments",
   createdAt: "2026-12-01T21:17:25Z",

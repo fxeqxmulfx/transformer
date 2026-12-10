@@ -12,7 +12,7 @@ const experimentSource = "https://github.com/fxeqxmulfx/transformer/blob/fb5986a
 
 export const embeddingScale: Article = {
   id: "capri-norm-embedding-scale",
-  title: "Can we drop the √2 from Capri-Norm’s embeddings?",
+  title: "Can we drop the √2 from Capri-Norm’s embeddings? (WIP)",
   lead: "Capri-Micro draws its embedding table with standard deviation √2/√width. Capri-Norm normalizes every row before reading it. Where does the √2 go?",
   topic: "methods",
   createdAt: "2026-12-02T11:37:00Z",
