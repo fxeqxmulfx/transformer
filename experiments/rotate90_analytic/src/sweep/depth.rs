@@ -149,6 +149,7 @@ pub(crate) fn run_capri_mini(
         true,
         None,
         None,
+        false,
     )
 }
 
@@ -159,6 +160,7 @@ pub(crate) fn run_projected_norms(
     directory: &Path,
     ffn_width: usize,
     mut masks: Vec<u16>,
+    logit_scale: bool,
 ) -> Result<()> {
     let layout = stacks::Layout::projected(ffn_width);
     if masks.is_empty() {
@@ -183,6 +185,7 @@ pub(crate) fn run_projected_norms(
         true,
         None,
         None,
+        logit_scale,
     )
 }
 
@@ -302,6 +305,7 @@ pub(crate) fn run_projected_norms_grid(
             false,
             source(&cell).as_deref(),
             Some(&mut progress),
+            false,
         )?;
     }
     println!("{}", embeddings::report(directory)?);
@@ -328,6 +332,7 @@ pub(super) fn run_projected(
     save_checkpoints: bool,
     reuse: Option<&Path>,
     progress: Option<&mut Progress>,
+    logit_scale: bool,
 ) -> Result<()> {
     if !matches!(ffn_width, 32 | 64 | 96 | 128 | 256) {
         return Err("expected a projected FFN width of 32, 64, 128 or 256, or 96 for SwiGLU".into());
@@ -343,6 +348,9 @@ pub(super) fn run_projected(
         );
     }
     let layout = layout.filter(|_| fused);
+    if logit_scale && layout.is_none() {
+        return Err("the scores are scaled by the fused kernels only".into());
+    }
     let (version, score_every, forward) = if let Some(layout) = layout {
         (
             match columns.len() {
@@ -358,12 +366,15 @@ pub(super) fn run_projected(
     } else {
         ("rotate90-capri-projected-v2", 10, "bf16-operands-fp32-gemm")
     };
-    let protocol = format!(
+    let mut protocol = format!(
         "{version}\ndepth={depth}\nseed={seed}\ncap={cap}\nscore_every={score_every}\n{optimizer}forward={forward}\nbackward=fp32\nffn_width={ffn_width}\nscale_depth={depth}\ninitialization={}\n{checkpoints}masks={masks:?}\n",
         Initialization::EMBEDDING_HE.0,
         optimizer = optimizer_record(OPTIMIZER),
         checkpoints = if save_checkpoints { "" } else { "save_checkpoints=false\n" },
     );
+    if logit_scale {
+        protocol.push_str("logit_scale=1/sqrt(32)\n");
+    }
     if let Some(source) = reuse {
         take_cases(source, directory, &protocol, masks)?;
     }
@@ -391,6 +402,7 @@ pub(super) fn run_projected(
                 let shape = stacks::Shape {
                     layout,
                     initialization: Initialization::EMBEDDING_HE,
+                    logit_scale,
                     ..stacks::Shape::at_depth(usize::from(depth.get()))
                 };
                 return stacks::run(shape, seed, cap, OPTIMIZER, pending.into(), TOGETHER, cases);

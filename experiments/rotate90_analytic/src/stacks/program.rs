@@ -22,6 +22,10 @@ pub mod kernels {
     const AFTER_GAIN: u32 = 1 << 13;
     const NO_GAIN: u32 = 1 << 14;
     const USE_SWIGLU: u32 = 1 << 15;
+    /// The scores times `SCORE_SCALE`: an option of a run, not a site of the grid.
+    pub const LOGIT_SCALE: u32 = 1 << 16;
+    /// 1/√W, in FP32.
+    const SCORE_SCALE: f32 = 0.17677669;
     /// Set in a mask once its slot has finished.
     pub const DONE: u32 = 1 << 31;
 
@@ -1402,6 +1406,9 @@ pub mod kernels {
         flag::<{ BRANCH }>(branch_on, mask);
         flag::<{ HIDDEN }>(hidden_on, mask);
         flag::<{ LOGITS }>(logits_on, mask);
+        let (scaled, scored): (pred, pred);
+        flag::<{ LOGIT_SCALE }>(scaled, mask);
+        flag::<{ LOGITS | LOGIT_SCALE }>(scored, mask);
 
         note("the equations of the lane: rows of the block in sets of 16");
         let (row0, lane_row): (u32, u32);
@@ -1580,20 +1587,29 @@ pub mod kernels {
                     }
                 }
             }
-            let li: [f32; 2];
+            note("the multiplier of the scores: their reciprocal RMS, times 1/√W in a scaled run");
+            let (li, unit): ([f32; 2], f32);
+            selp.f32(unit, SCORE_SCALE, 1.0, scaled);
             for h in 0..2 {
-                mov.f32(li[h], 1.0);
+                mov.f32(li[h], unit);
             }
             if !logits_on {
                 bra.uni(no_logits);
             }
             logits_norm(li, z);
             for h in 0..2 {
+                mul.rn.f32(li[h], li[h], unit);
+            }
+            label(no_logits);
+            if !scored {
+                bra.uni(unscaled);
+            }
+            for h in 0..2 {
                 for q in 0..26 {
                     mul.rn.f32(z[26 * h + q], z[26 * h + q], li[h]);
                 }
             }
-            label(no_logits);
+            label(unscaled);
             let (losses2, hit): ([f32; 2], [u32; 2]);
             let maxes: [f32; 2];
             for h in 0..2 {
@@ -3005,6 +3021,7 @@ pub mod kernels {
         t: u32,
         hidden_on: pred,
         logits_on: pred,
+        scaled: pred,
         zero: f32,
         exch: u32,
         put_at: u32,
@@ -3016,6 +3033,16 @@ pub mod kernels {
         channel_mean: f32,
     ) {
         note("the final norm, the scores, and the gradient of the mean cross-entropy in them");
+        let (scored, unit, coefficient): (pred, f32, f32);
+        or.pred(scored, logits_on, scaled);
+        selp.f32(unit, SCORE_SCALE, 1.0, scaled);
+        note("-y·(g·y)/P in the adjoint of the norm of the scores, which are y/√W in a scaled run");
+        selp.f32(
+            coefficient,
+            -(W as f32) / (P as f32),
+            -1.0 / (P as f32),
+            scaled,
+        );
         let hscale: [f32; 4];
         for r in 0..4 {
             mov.f32(hscale[r], 1.0);
@@ -3061,18 +3088,25 @@ pub mod kernels {
             }
             let li: [f32; 2];
             for h in 0..2 {
-                mov.f32(li[h], 1.0);
+                mov.f32(li[h], unit);
             }
             if !logits_on {
                 bra.uni(no_logits);
             }
             logits_norm(li, z);
             for h in 0..2 {
+                mul.rn.f32(li[h], li[h], unit);
+            }
+            label(no_logits);
+            if !scored {
+                bra.uni(unscaled);
+            }
+            for h in 0..2 {
                 for q in 0..26 {
                     mul.rn.f32(z[26 * h + q], z[26 * h + q], li[h]);
                 }
             }
-            label(no_logits);
+            label(unscaled);
             for h in 0..2 {
                 let r = 2 * s + h;
                 let (target, tc, m, total, peer, fv): (u32, u32, f32, f32, f32, f32);
@@ -3141,18 +3175,24 @@ pub mod kernels {
                     fma.rn.f32(dot, z[26 * h + qi], e, dot);
                 }
                 mov.f32(dz[26 * r + 25], 0.0);
-                note("the adjoint of the norm of the scores");
-                if !logits_on {
+                note("the adjoint of the norm of the scores and of their multiplier");
+                if !scored {
                     bra.uni(no_adjoint);
+                }
+                if !logits_on {
+                    bra.uni(no_norm_adjoint);
                 }
                 for bb in 0..2 {
                     shfl.sync.bfly.b32(peer, dot, 1 << bb, 31, ALL);
                     add.rn.f32(dot, dot, peer);
                 }
-                mul.rn.f32(dot, dot, -1.0 / (P as f32));
+                mul.rn.f32(dot, dot, coefficient);
                 for qi in 0..25 {
                     fma.rn
                         .f32(dz[26 * r + qi], z[26 * h + qi], dot, dz[26 * r + qi]);
+                }
+                label(no_norm_adjoint);
+                for qi in 0..25 {
                     mul.rn.f32(dz[26 * r + qi], dz[26 * r + qi], li[h]);
                 }
                 if true {
@@ -3337,6 +3377,8 @@ pub mod kernels {
         flag::<{ BRANCH }>(branch_on, mask);
         flag::<{ HIDDEN }>(hidden_on, mask);
         flag::<{ LOGITS }>(logits_on, mask);
+        let scaled: pred;
+        flag::<{ LOGIT_SCALE }>(scaled, mask);
 
         note("the rows of the lane, and what the kernel reads and writes");
         let lane_row: u32;
@@ -3502,6 +3544,7 @@ pub mod kernels {
             t,
             hidden_on,
             logits_on,
+            scaled,
             zero,
             exch,
             put_at,
@@ -3767,6 +3810,8 @@ pub mod kernels {
         flag::<{ DOWN_OUTPUT }>(down_on, mask);
         flag::<{ HIDDEN }>(hidden_on, mask);
         flag::<{ LOGITS }>(logits_on, mask);
+        let scaled: pred;
+        flag::<{ LOGIT_SCALE }>(scaled, mask);
         let (gain_on, post_on, sum_on): (pred, pred, pred);
         flag::<{ AFTER_GAIN }>(gain_on, mask);
         flag::<{ POST_ADD }>(post_on, mask);
@@ -3893,6 +3938,7 @@ pub mod kernels {
                 t,
                 hidden_on,
                 logits_on,
+                scaled,
                 zero,
                 exch,
                 put_at,

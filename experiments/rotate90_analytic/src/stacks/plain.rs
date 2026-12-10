@@ -75,10 +75,13 @@ struct Layer {
 pub(super) struct Head {
     pub h: Vec<f64>,
     inv_h: f64,
-    /// The normalized class rows, the scores and the reciprocal RMS of the scores.
+    /// The normalized class rows, the scores before their multiplier and the reciprocal RMS of the
+    /// scores.
     keys: Vec<Vec<f64>>,
     z: Vec<f64>,
     inv_z: f64,
+    /// The multiplier of the scores.
+    scale: f64,
 }
 
 impl Head {
@@ -88,14 +91,19 @@ impl Head {
             .iter()
             .map(|key| {
                 let sum: f64 = self.h.iter().zip(key).map(|(h, k)| (h * k).abs()).sum();
-                sum * self.inv_z
+                sum * self.inv_z * self.scale
             })
             .fold(0.0, f64::max)
     }
 
+    /// The scores after their multiplier.
+    fn scores(&self) -> Vec<f64> {
+        self.z.iter().map(|v| v * self.scale).collect()
+    }
+
     /// Loss, whether the equation is right, and the gap between its two highest scores.
     pub fn score(&self, row: Row) -> (f64, bool, f64) {
-        let z = &self.z;
+        let z = &self.scores();
         let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
         let first = z.iter().position(|v| *v == max).unwrap();
@@ -121,6 +129,8 @@ pub(super) struct Plain<'a> {
     weights: &'a [f32],
     depth: usize,
     width: usize,
+    /// The multiplier of the scores.
+    pub logit_scale: f64,
 }
 
 impl<'a> Plain<'a> {
@@ -135,6 +145,7 @@ impl<'a> Plain<'a> {
             weights,
             depth,
             width,
+            logit_scale: 1.0,
         }
     }
 
@@ -212,6 +223,7 @@ impl<'a> Plain<'a> {
             keys,
             z,
             inv_z,
+            scale: self.logit_scale,
         }
     }
 
@@ -224,14 +236,16 @@ impl<'a> Plain<'a> {
         batch: usize,
         keys: &mut [f64],
     ) -> (f64, Vec<f64>) {
-        let max = head.z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let total: f64 = head.z.iter().map(|v| (v - max).exp()).sum();
-        let loss = (max - head.z[target] + total.ln()) / batch as f64;
-        let mut dz: Vec<f64> = head.z.iter().map(|v| (v - max).exp() / total).collect();
+        let z = head.scores();
+        let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = z.iter().map(|v| (v - max).exp()).sum();
+        let loss = (max - z[target] + total.ln()) / batch as f64;
+        let mut dz: Vec<f64> = z.iter().map(|v| (v - max).exp() / total).collect();
         // The share of the target less one, which FP64 has no digits of for a share near one.
         let rest = (0..P).filter(|&q| q != target).map(|q| dz[q]).sum::<f64>();
         dz[target] = -rest;
-        dz.iter_mut().for_each(|v| *v /= batch as f64);
+        dz.iter_mut()
+            .for_each(|v| *v = *v / batch as f64 * head.scale);
         let dz = adjoint(&dz, &head.z, head.inv_z, self.on(Placement::LOGITS));
         let mut dh = vec![0.0; self.width];
         for q in 0..P {

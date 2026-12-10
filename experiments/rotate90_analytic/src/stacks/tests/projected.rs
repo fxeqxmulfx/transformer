@@ -219,6 +219,67 @@ fn gpu_huge_rows_match_the_fp64_stack() -> Result<()> {
     Ok(())
 }
 
+/// Scores times 1/√W, alone and after their norm, and the same masks without: the held-out loss and
+/// hits and the gradient of E and the matrices agree with the FP64 stack.
+#[test]
+#[ignore = "requires NVIDIA CUDA"]
+fn gpu_scaled_scores_match_the_fp64_stack() -> Result<()> {
+    use crate::stacks::{gpu, plain_projected::Projected};
+    const DEPTH: usize = 3;
+    let scale = (2.0 * DEPTH as f32).sqrt().recip();
+    let capri = 675;
+    let cases: Vec<(u16, bool)> = [capri, capri | Placement::LOGITS, 0, Placement::LOGITS]
+        .into_iter()
+        .flat_map(|mask| [(mask, false), (mask, true)])
+        .collect();
+    let initial = projected_initial(11, 32, DEPTH, 64, 1);
+    let packed = Layout::Projected64.pack(&initial);
+    let slots = cases.len();
+    let mut stacks = Stacks::new(Cuda::new()?, slots, DEPTH, scale, Layout::Projected64)?;
+    stacks.params.write(&packed.repeat(slots))?;
+    let active: Vec<u32> = cases
+        .iter()
+        .map(|&(mask, scaled)| u32::from(mask) | if scaled { gpu::LOGIT_SCALE } else { 0 })
+        .collect();
+    stacks.begin(&active, &vec![0; slots], &vec![1; slots])?;
+    stacks.refresh()?;
+    let (schedule, batch) = schedule_of(&stacks.cuda, 512)?;
+    stacks.score(&schedule, 0, true)?;
+    let losses = stacks.losses.read()?;
+    let hits = stacks.hits.read()?;
+    stacks.step::<true>(&schedule, 0)?;
+    let gradients = stacks.gradients.read()?;
+    let (length, partials) = (packed.len(), PARTIALS as usize);
+    let heldout = rows(HALF, 8);
+    for (slot, &(mask, scaled)) in cases.iter().enumerate() {
+        let plain = Projected::new(Placement(mask), &initial, DEPTH);
+        let plain = if scaled { plain.logit_scaled() } else { plain };
+        let (mut loss, mut right) = (0.0, 0);
+        for &row in &heldout {
+            let (row_loss, hit, _) = plain.score(row, f64::from(scale));
+            loss += row_loss / HALF as f64;
+            right += usize::from(hit);
+        }
+        let got_hits = hits[slot * partials..][..partials].iter().sum::<u32>() as usize;
+        let got_loss = losses[slot * partials..][..partials].iter().sum::<f64>() / HALF as f64;
+        let (want, e) = plain.gradient_on_threads(&batch, f64::from(scale), 16);
+        let got = Layout::Projected64.unpack(gradients[slot * length..][..length].to_vec());
+        let error = relative(&got, &[e, want.matrices].concat());
+        println!(
+            "mask {mask}, scaled {scaled}: loss {got_loss:.6} vs {loss:.6}, hits {got_hits} vs {right}, gradient {error:.2e}"
+        );
+        assert!(
+            got_hits.abs_diff(right) <= 5 && (got_loss - loss).abs() < 1e-4 * loss.max(1.0),
+            "mask {mask}, scaled {scaled}: loss {got_loss} vs {loss}, hits {got_hits} vs {right}",
+        );
+        assert!(
+            error < 2e-3,
+            "mask {mask}, scaled {scaled}: gradient error {error}"
+        );
+    }
+    Ok(())
+}
+
 /// The time of each kernel of a column of the grid, over a set of slots that fills the GPU. The
 /// masks are spread evenly over the ones of the grid. `DEPTH`, `WIDTH` (96 is SwiGLU's), `SILU` and
 /// `COUNT` choose the case.

@@ -99,6 +99,8 @@ pub(crate) struct Shape {
     pub initialization: Initialization,
     pub update: Update,
     pub training: TrainingOptions,
+    /// Whether the scores are times 1/√32.
+    pub logit_scale: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -122,6 +124,7 @@ impl Shape {
             initialization: Initialization::BASELINE,
             update: Update::AdamW(AdamWPlan::FAST),
             training: TrainingOptions::default(),
+            logit_scale: false,
         }
     }
 }
@@ -249,6 +252,7 @@ pub(super) fn run_from(
         let masks: Vec<_> = taken
             .iter()
             .map(|busy| match busy {
+                Some(slot) if shape.logit_scale => u32::from(slot.mask.0) | gpu::LOGIT_SCALE,
                 Some(slot) => u32::from(slot.mask.0),
                 None => gpu::DONE,
             })

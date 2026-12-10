@@ -79,6 +79,12 @@ impl<'a> Projected<'a> {
         self
     }
 
+    /// The scores times 1/√W.
+    pub fn logit_scaled(mut self) -> Self {
+        self.words.logit_scale = (W as f64).sqrt().recip();
+        self
+    }
+
     /// Round the factors at the turns to the BF16 number on the other side of them.
     pub fn turned(mut self, turns: &[Turn]) -> Self {
         self.turns = turns.to_vec();
@@ -475,7 +481,8 @@ impl Projected<'_> {
 }
 
 /// The FP64 gradients against central differences of the FP64 loss, with factors that nothing rounds,
-/// for every activation, each site alone, all of them, and all but one.
+/// for every activation, each site alone, all of them, and all but one, with the scores as they are
+/// and times 1/√W.
 #[test]
 fn projected_gradient_matches_central_differences() {
     const DEPTH: usize = 2;
@@ -499,14 +506,19 @@ fn projected_gradient_matches_central_differences() {
             .iter()
             .flat_map(|site| [*site, all - site])
             .chain([0, all]);
-        for mask in masks.map(|mask| Placement(mask | activation)) {
-            let plain = Projected::new(mask, &weights, DEPTH).exact();
+        let cases = masks.flat_map(|mask| [false, true].map(|scaled| (mask, scaled)));
+        for (mask, scaled) in cases.map(|(mask, scaled)| (Placement(mask | activation), scaled)) {
+            fn of(mask: Placement, weights: &[f32], scaled: bool) -> Projected<'_> {
+                let plain = Projected::new(mask, weights, DEPTH).exact();
+                if scaled { plain.logit_scaled() } else { plain }
+            }
+            let plain = of(mask, &weights, scaled);
             let gradient = plain.gradient(&rows, scale);
             let mut got = plain.words.e_gradient(&rows, &gradient);
             got.extend(&gradient.matrices);
             let size = got.iter().fold(0.0f64, |m, g| m.max(g.abs()));
             let loss = |weights: &[f32]| {
-                let plain = Projected::new(mask, weights, DEPTH).exact();
+                let plain = of(mask, weights, scaled);
                 rows.iter().map(|&row| plain.score(row, scale).0).sum::<f64>() / rows.len() as f64
             };
             // Words of the batch, and weights of every matrix of every layer.
@@ -522,7 +534,12 @@ fn projected_gradient_matches_central_differences() {
                 let want = (above - below) / (up - down);
                 let error = (got[place] - want).abs() / size.max(1e-9);
                 worst = worst.max(error);
-                assert!(error < 1e-3, "mask {}, weight {place}: {} {want}", mask.0, got[place]);
+                assert!(
+                    error < 1e-3,
+                    "mask {}, scaled {scaled}, weight {place}: {} {want}",
+                    mask.0,
+                    got[place]
+                );
             }
         }
     }
