@@ -23,7 +23,7 @@ int64_t ceil_div(int64_t a, int64_t b) { return (a + b - 1) / b; }
 
 Canvas::Canvas(int64_t h, int64_t w, torch::Device dev) : H(h), W(w) {
     centi::require(H >= 1 && W >= 1, "An image is at least 1 x 1");
-    ny = std::max<int64_t>(1, ceil_div(H - 1, s - 1));
+    ny = 2 * (ceil_div(H - 1, s - 1) / 2) + 1; // odd, else the snake ends at the bottom left corner
     nx = 2 * (ceil_div(W - 1, s - 1) / 2) + 1; // odd, else the snake breaks at the turns
     Hc = ny * (s - 1) + 1, Wc = nx * (s - 1) + 1;
     ay = (Hc - H) / 2, ax = (Wc - W) / 2; // padding above and left, the rest below and right
@@ -83,14 +83,17 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
     text = std::find(tokens.begin(), tokens.end(), TEXT) - tokens.begin();
     for (int64_t j = 0; j < T; ++j)
         visible.push_back(N + 1 + j);
-    // A token at row t sits at (t, t), canvas pixel (y, x) at (N + 1 + y, N + 1 + x), a tile row at its last pixel.
+    // The cursor: a token sits at it and moves it by (1, 1); the canvas starts at it and moves it by
+    // (Hc, Wc). So a token at row t ≤ N sits at (t, t), canvas pixel (y, x) at (N + 1 + y, N + 1 + x),
+    // a tile row at its last pixel, and the token at row N + 1 + T + i at (N + 1 + Hc + i, N + 1 + Wc + i).
     posPix = c.yx + (N + 1);
     posMain = torch::arange(L, torch::TensorOptions().dtype(torch::kInt64).device(dev)).view({L, 1}).repeat({1, 2});
     posMain.narrow(0, N + 1, T).copy_(posPix.select(1, P - 1));
+    posMain.narrow(0, N + 1 + T, L - N - 1 - T) += longs({c.Hc - T, c.Wc - T}, {1, 2}, dev);
     auto t = torch::arange(L, floats).view({1, L});
     lamMain = (t + std::exp(1.)).log();
     countMain = t + 1;
-    auto tf = torch::tensor(visible, floats).view({T, 1}) + torch::arange(P, floats).view({1, P});
+    auto tf = torch::tensor(visible, floats).view({T, 1}) + torch::arange(P - 1, floats).view({1, P - 1});
     lamFork = (tf + std::exp(1.)).log();
     countFork = tf + 1;
     // §6: row t predicts the token of row t + 1; the size token predicts the first pixel of the canvas; a
@@ -150,12 +153,11 @@ std::array<Tensor, 3> project(Model &m, int l, const Tensor &x, const Tensor &th
     auto p = torch::matmul(x, m.wqkv[l]).view({x.size(0), x.size(1), 3, H, m.cfg.d / H});
     return twopass::rotate_heads(p, theta);
 }
-// Y = X + γ rms(att W_O), U = rms(silu(Y W_up)), OUT = Y + γ rms(U W_down).
+// Y = X + γ rms(att W_O), OUT = Y + γ rms(silu(Y W_up) W_down).
 Tensor tail(Model &m, int l, const Tensor &x, const Tensor &att) {
     const double gamma = m.gamma();
     auto y = torch::add(x, rms(torch::matmul(att, m.wo[l])), gamma);
-    auto u = rms(torch::silu(torch::matmul(y, m.wup[l])));
-    return torch::add(y, rms(torch::matmul(u, m.wdown[l])), gamma);
+    return torch::add(y, rms(torch::matmul(torch::silu(torch::matmul(y, m.wup[l])), m.wdown[l])), gamma);
 }
 Tensor attend(Model &m, int l, const Tensor &q, const Tensor &k, const Tensor &v, const Tensor &kp, const Tensor &vp,
               const Tensor &lambda, const Tensor &count, const std::vector<int64_t> &visible) {
@@ -230,10 +232,13 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
     }
     auto S = torch::cat(parts, 1); // [b, L, d]
     auto thetaMain = m.angles(lay.posMain);
+    // A fork reads the first F = P − 1 pixels of its tile: the last one predicts nothing.
+    constexpr int64_t F = P - 1;
     Tensor xp, thetaPix;
     if (forks) {
-        xp = table.index_select(0, (tiles.to(torch::kInt64) + pixel(0)).reshape({-1})).view({b, T * P, d});
-        thetaPix = m.angles(lay.posPix.reshape({T * P, 2}));
+        auto first = tiles.narrow(2, 0, F).to(torch::kInt64) + pixel(0);
+        xp = table.index_select(0, first.reshape({-1})).view({b, T * F, d});
+        thetaPix = m.angles(lay.posPix.narrow(1, 0, F).reshape({T * F, 2}));
     }
     auto empty = S.new_empty({b, H, 0, d / H});
     for (int l : m.visits()) {
@@ -241,15 +246,15 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
         auto att = attend(m, l, qm.unsqueeze(2), km.unsqueeze(2), vm.unsqueeze(2), empty, empty, lay.lamMain,
                           lay.countMain, {0});
         if (forks) {
-            // The fork of tile j: its P rows after the rows S[0 : N + 1 + j] of the main stream at this visit.
+            // The fork of tile j: its F rows after the rows S[0 : N + 1 + j] of the main stream at this visit.
             auto [qf, kf, vf] = project(m, l, xp, thetaPix);
-            auto groups = [&](const Tensor &y) { return y.view({b, H, T, P, d / H}); };
+            auto groups = [&](const Tensor &y) { return y.view({b, H, T, F, d / H}); };
             auto attF = attend(m, l, groups(qf), groups(kf), groups(vf), km, vm, lay.lamFork, lay.countFork, lay.visible);
-            xp = tail(m, l, xp, heads_last(attF, d).reshape({b, T * P, d}));
+            xp = tail(m, l, xp, heads_last(attF, d).reshape({b, T * F, d}));
         }
         S = tail(m, l, S, heads_last(att, d).reshape({b, L, d}));
     }
-    return {S, forks ? xp.view({b, T, P, d}) : Tensor()};
+    return {S, forks ? xp.view({b, T, F, d}) : Tensor()};
 }
 
 Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &tiles, const Tensor &labels) {
@@ -262,9 +267,8 @@ Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &til
     auto main = ce(torch::matmul(out.main.index_select(1, lay.rows), table), tok); // [b, M]
     auto text = (tok > TEXT).logical_and(tok < END_TEXT);
     Losses result{torch::where(text, main, 0).sum(1), torch::where(text, 0, main).sum(1)};
-    if (out.forks.defined()) // pixel k < P − 1 of a fork predicts pixel k + 1
-        result.image = result.image + ce(torch::matmul(out.forks.narrow(2, 0, P - 1), table),
-                                         bytes.narrow(2, 1, P - 1) + pixel(0)).sum({1, 2});
+    if (out.forks.defined()) // row k of a fork predicts pixel k + 1
+        result.image = result.image + ce(torch::matmul(out.forks, table), bytes.narrow(2, 1, P - 1) + pixel(0)).sum({1, 2});
     return result;
 }
 

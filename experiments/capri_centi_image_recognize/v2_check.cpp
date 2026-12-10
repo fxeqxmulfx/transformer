@@ -24,9 +24,10 @@ double norm(const std::vector<Tensor> &grads) {
 } // namespace
 
 // §1 on the canvas of SD19 and on small ones: the snake visits every pixel of the canvas, steps to a
-// neighbour, starts each tile at the last pixel of the one before and walks each tile over an s × s
-// square in the order its pattern gives; draw samples each pixel of the image once. §6: the targets
-// of the main stream in both orders.
+// neighbour, starts each tile at the last pixel of the one before, walks each tile over an s × s
+// square in the order its pattern gives and ends at the bottom right corner; draw samples each pixel
+// of the image once; the positions of both orders are continuous. §6: the targets of the main stream
+// in both orders.
 void check_canvas() {
     const std::vector<std::pair<int64_t, int64_t>> sizes{{128, 128}, {20, 27}, {17, 24}, {1, 1}, {9, 40}, {40, 9}};
     for (auto [H, W] : sizes) {
@@ -52,20 +53,39 @@ void check_canvas() {
         }
         require(std::ranges::all_of(visits, [](int64_t v) { return v > 0; }), "The snake visits every pixel of the canvas");
         require(c.fresh.sum().item<int64_t>() == H * W, "draw samples each pixel of the image once");
+        require(c.ny % 2 == 1 && c.nx % 2 == 1 && yx[c.tiles - 1][P - 1][0] == c.Hc - 1 && yx[c.tiles - 1][P - 1][1] == c.Wc - 1,
+                "The snake ends at the bottom right corner of the canvas");
+        // The cursor: the first row sits at (0, 0), every next row enters at (1, 1) past where the one
+        // before left, a tile at the last pixel of the tile before it.
+        for (bool order : {false, true}) {
+            Layout lay(c, order, torch::kFloat64);
+            auto main = lay.posMain.accessor<int64_t, 2>();
+            auto pix = lay.posPix.accessor<int64_t, 3>();
+            auto at = [&](int64_t r, bool enter, int64_t i) {
+                const int64_t j = r - lay.N - 1;
+                return lay.tokens[r] == Tile ? pix[j][enter ? 0 : P - 1][i] : main[r][i];
+            };
+            require(main[0][0] == 0 && main[0][1] == 0, "The first row sits at (0, 0)");
+            for (int64_t r = 1; r < lay.L; ++r) {
+                const int64_t gap = lay.tokens[r] == Tile && lay.tokens[r - 1] == Tile ? 0 : 1;
+                require(at(r, true, 0) - at(r - 1, false, 0) == gap && at(r, true, 1) - at(r - 1, false, 1) == gap,
+                        "Every row enters at (1, 1) past where the one before left");
+            }
+        }
         const int64_t forkTargets = c.tiles * (P - 1);
         std::cout << "canvas image=" << H << "x" << W << " canvas=" << c.Hc << "x" << c.Wc << " tiles=" << c.ny << "x"
                   << c.nx << " offset=" << c.ay << "," << c.ax << " fork_targets=" << forkTargets
                   << " repeated=" << forkTargets - (c.Hc * c.Wc - 1) << '\n';
     }
     Canvas sd19(128, 128, torch::kCPU);
-    require(sd19.Hc == 129 && sd19.Wc == 137 && sd19.tiles == 272 && sd19.ay == 0 && sd19.ax == 4,
-            "The canvas of SD19 is 129 x 137 with 272 tiles");
+    require(sd19.Hc == 137 && sd19.Wc == 137 && sd19.tiles == 289 && sd19.ay == 4 && sd19.ax == 4,
+            "The canvas of SD19 is 137 x 137 with 289 tiles");
     auto list = [](const Tensor &t) { return std::vector<int64_t>(t.data_ptr<int64_t>(), t.data_ptr<int64_t>() + t.numel()); };
     Layout rec(sd19, false, torch::kFloat64), drawing(sd19, true, torch::kFloat64);
-    require(rec.L == 278 && rec.N == 1 && rec.text == 275 && list(rec.rows) == std::vector<int64_t>{0, 1, 273, 274, 275, 276} &&
+    require(rec.L == 295 && rec.N == 1 && rec.text == 292 && list(rec.rows) == std::vector<int64_t>{0, 1, 290, 291, 292, 293} &&
                 list(rec.targets) == std::vector<int64_t>{MEDIUM_IMAGE, FirstPixel, END_IMAGE, TEXT, Digit, END_TEXT},
             "The targets of the recognition order");
-    require(drawing.L == 278 && drawing.N == 4 && drawing.text == 0 && list(drawing.rows) == std::vector<int64_t>{0, 1, 2, 3, 4, 276} &&
+    require(drawing.L == 295 && drawing.N == 4 && drawing.text == 0 && list(drawing.rows) == std::vector<int64_t>{0, 1, 2, 3, 4, 293} &&
                 list(drawing.targets) == std::vector<int64_t>{Digit, END_TEXT, IMAGE, MEDIUM_IMAGE, FirstPixel, END_IMAGE},
             "The targets of the drawing order");
 }
@@ -176,7 +196,7 @@ void check_draw() {
             };
             auto fresh = c.fresh.to(k.opt.dtype());
             auto paid = logp(read.main.select(1, lay.N), tiles.select(1, 0).select(1, 0)) * fresh[0][0] +
-                        (logp(read.forks.narrow(2, 0, P - 1), tiles.narrow(2, 1, P - 1)) * fresh.narrow(1, 1, P - 1)).sum({1, 2});
+                        (logp(read.forks, tiles.narrow(2, 1, P - 1)) * fresh.narrow(1, 1, P - 1)).sum({1, 2});
             const double worst = ((paid - drawn.logp).abs().max() / drawn.logp.abs().max().clamp_min(1)).item<double>();
             auto padding = drawn.canvas.view({b, c.Hc, c.Wc}).clone();
             padding.narrow(1, c.ay, H).narrow(2, c.ax, W).fill_(255);

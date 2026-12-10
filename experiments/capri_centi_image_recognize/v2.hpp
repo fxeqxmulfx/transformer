@@ -19,8 +19,8 @@ inline constexpr int64_t D(int64_t c) { return TEXT + 1 + c; }      // text toke
 inline constexpr int64_t pixel(int64_t v) { return IMAGE + 1 + v; } // pixel token: byte v
 
 // §1: the canvas of background 255 around an H × W image, ny × nx tiles of s × s whose neighbours
-// share a row or column, read in one snake: strip after strip, tile after tile, each tile starting at
-// the last pixel of the one before.
+// share a row or column, both counts odd, read in one snake from the top left corner to the bottom
+// right one: strip after strip, tile after tile, each tile starting at the last pixel of the one before.
 struct Canvas {
     int64_t H, W, ny, nx, Hc, Wc, ay, ax, tiles; // the image sits at rows ay.., columns ax..
     Tensor at;      // [T, P] y·Wc + x of pixel k of tile j, (y, x) on the canvas
@@ -43,7 +43,7 @@ struct Layout {
     std::vector<int64_t> visible;  // [T]: the fork of tile j reads S[0 : N + 1 + j]
     Tensor posMain, posPix;        // [L, 2] and [T, P, 2]: (p_y, p_x)
     Tensor lamMain, countMain;     // [1, L]: ln(t + e) and t + 1
-    Tensor lamFork, countFork;     // [T, P]
+    Tensor lamFork, countFork;     // [T, P − 1]
     Tensor rows, targets;          // [M]: the rows of the main stream with a target, and the target: a
                                    // token, Digit, or FirstPixel for the first pixel of the canvas
     int64_t imageTargets;          // targets per example outside the text: main stream and forks
@@ -75,7 +75,7 @@ Classes classes(const Canvas &c, const Tensor &tiles);
 Tensor encode_tiles(Model &m, const Canvas &c, const Tensor &tiles, int64_t chunk);
 
 // Pass 2 (§5) given the tile rows [b, T, d]: OUT of the main stream [b, L, d] and, when `forks`, of
-// the forks [b, T, P, d].
+// the forks [b, T, P − 1, d]: the fork of a tile reads its first P − 1 pixels.
 struct Outputs {
     Tensor main, forks;
 };
