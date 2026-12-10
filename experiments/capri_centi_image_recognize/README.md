@@ -62,6 +62,44 @@ build/centi-two-pass draw --run $run --given-digits --limit 100 --eval-batch 100
 build/centi-two-pass draw --run $run --limit 16 --eval-batch 16 --output $run/samples-seed17.png
 ```
 
+## centi-v2 — the model of `model_v2.md`
+
+`centi-v2` implements `model_v2.md` of the capri_centi notes (revision `aec7f09`), which revises `model_en.md` in how the image is read and what each row predicts. The block, LeRoPE, SSMax, the two passes and the KV cache stay, and so do the CUDA kernels, which both programs share. The differences from `centi-two-pass`:
+
+- **Vocabulary.** 271 tokens: TEXT 0, the digits 1–10, END_TEXT 11, IMAGE 12, the bytes 13–268, END_IMAGE 269 and MEDIUM_IMAGE 270, a size token after IMAGE that announces a 128 × 128 image.
+- **Canvas.** The digit lies on a 129 × 137 canvas of background 255, with one row of padding below it, four columns on the left and five on the right, in place of repeating its last row and column. The canvas has 16 × 17 = 272 tiles of 9 × 9 that overlap by one pixel.
+- **Snake.** One snake runs through the whole canvas. Each tile starts at the last pixel of the one before, so the walk inside a tile is one of four patterns, set by the parities of the tile's column and strip.
+- **Targets.** Every target is a cross-entropy over all 271 tokens, in place of a softmax over the bytes, the digits or the controls. The size token predicts the first pixel of the canvas. A tile row followed by another tile predicts nothing, because the next tile starts at the tile's own last pixel. Each fork pixel predicts the next. Per image, 21,761 predictions are pixels: 16,384 image pixels and 1,289 padding pixels, each seen for the first time, and 4,088 pixels already read.
+- **Gradient.** The loss splits into L_text, whose targets lie between TEXT and END_TEXT (the digit), and L_img, all other targets. Modality normalization adds their unit-norm gradients.
+- **Deduplication.** Pass 1 runs once per class of equal tiles, that is, equal bytes in the same pattern.
+- **AdamW.** δ's gradient is no longer clipped. Neither δ nor the SSMax gains κ decay. The cosine would reach 0 at update K + 1, not K.
+- **Epochs.** Epoch e is shuffled with seed + e, epoch 0 included. A batch may span two epochs, so every batch holds B examples.
+- **Recognition and drawing.** Recognition is the softmax over the whole vocabulary at the TEXT row. Accuracy takes the most probable of the ten digit tokens, and the digit cross-entropy is −ln p(D_c). `draw` reads in the drawing order only. It samples each image pixel once, from the softmax over the pixel tokens, and the padding is given.
+
+The sources are the [header](v2.hpp), [model](v2_model.cpp), [sampler](v2_draw.cpp), [checks](v2_check.cpp) and [command line](v2_main.cpp). [`Transformer.CapriCenti.V2`](../../src/Transformer/CapriCenti/V2) states the model in Lean.
+
+`check` covers the following, and each of five mutants makes it fail: a deduplication key without the pattern, no gradient through pass 1, resampling a shared pixel, a tile row at a wrong position, and a fork that misses the last tile row.
+
+- The kernels, as for `centi-two-pass`.
+- The canvas, on 128 × 128 and five small images. The snake visits every pixel of the canvas and steps to a neighbour, each tile starts at the last pixel of the one before and covers a 9 × 9 square, and the pattern fixes the walk inside each tile. The pixels that `draw` samples are the image's, each once. The targets of the main stream match in both orders.
+- The batch gradient in FP64 against plain autograd, with every tile encoded at its own position and without classes, on 20 × 27 images whose blank rows give equal tiles in different patterns. Without modality normalization it agrees within 5.5e-12 of gradients up to 3,121; with it, within 2.4e-15.
+- The sampler against teacher forcing. The pixel rows of Emb are first brought close together, so that the sampler draws from spread distributions (−5.3 nats per pixel). It agrees within 1e-15 in FP64 and within 6e-7 in FP32.
+- A whole FP32 update through the kernels against FP64, within 7.2e-7 of gradients up to 0.22.
+
+A one-off comparison outside `check` gave the same FP64 weights and images to this program and to the Python port of the notes (`capri_centi`, commit `e58e181`). Both losses of each order and the recognition distribution agreed within a relative 1.2e-15 on 20 × 27, 17 × 24 and 128 × 128 images.
+
+No full run exists yet. Three updates of a smoke test ran at 26 images per second, against 30.3 for `centi-two-pass` with 256 tiles. The initial digit cross-entropy is about 65 nats. At initialization a row's output stays close to its input embedding, so with tied output rows its own token's logit leads the others by about d = 64: over the whole vocabulary, the TEXT row first predicts TEXT.
+
+```bash
+build/centi-v2 check
+run=runs/v2-w64
+mkdir -p $run && cp build/centi-v2 $run/
+$run/centi-v2 train --data data/nist-sd19 --run $run --width 64 --heads 4 --depth 4 --ffn 128 \
+  --batch 256 --lr 0.003 --updates 1650 --modality-norm --micro 4 --log-every 10 --save-every 50 \
+  --eval-batch 16 --eval-images 4096 >> $run/train.log
+build/centi-v2 draw --run $run --limit 100 --eval-batch 100 --output $run/given-seed17.png
+```
+
 ## History
 
 This directory first held `centi-recognize`, a prefix-stream model that read each digit through 361 overlapping windows in one pass. The same program also drew sums of two digits modulo a supplied number, trained on image batches for Capri-Micro's division table modulo 97 and ran a MaskEdit image-edit pilot. It was removed after commit `598a48881` together with its README sections, scripts, queues and the `digit_sum` crate. `git show 598a48881:experiments/capri_centi_image_recognize/README.md` prints its record, and its runs stay untracked under `runs/`.
