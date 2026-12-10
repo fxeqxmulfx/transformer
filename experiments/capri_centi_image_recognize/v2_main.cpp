@@ -53,7 +53,8 @@ Options parse(int argc, char **argv) {
         else if (key == "--resume") o.resume = true;
         else throw std::runtime_error("Unknown option " + key);
     }
-    // The attention kernel puts the tiles of one pass-1 call on the y dimension of its grid.
+    // Recognition and evaluation run pass 1 on about --encode-chunk tiles a call (training on a micro-batch);
+    // the attention kernel puts the tiles of an example in one call on the y dimension of its grid.
     require(0 < o.encodeChunk && o.encodeChunk <= 65535, "--encode-chunk must be in 1..65535");
     return o;
 }
@@ -179,9 +180,12 @@ void evaluate(Model &model, const Canvas &c, const Layout &rec, const Layout &dr
         digit -= digits.gather(1, labels.unsqueeze(1)).sum().item<double>();
         if (first < withImages) {
             auto tiles = c.tiles_of(images);
-            auto rowsOfTiles = encode_tiles(model, c, tiles, o.encodeChunk);
-            auto r = losses(model, rec, stream(model, rec, tiles, labels, rowsOfTiles, true), tiles, labels);
-            auto d = losses(model, drawing, stream(model, drawing, tiles, labels, rowsOfTiles, true), tiles, labels);
+            // The tile rows of each order: pass 1 reads the rows before the first tile.
+            auto read = [&](const Layout &lay) {
+                auto rowsOfTiles = encode_tiles(model, lay, tiles, labels, o.encodeChunk);
+                return losses(model, lay, stream(model, lay, tiles, labels, rowsOfTiles, true), tiles, labels);
+            };
+            auto r = read(rec), d = read(drawing);
             recImage += r.image.sum().item<double>();
             drawText += d.text.sum().item<double>();
             drawImage += d.image.sum().item<double>();
@@ -293,12 +297,12 @@ int run(const std::string &mode, const Options &o) {
         auto [images, labels] = upload(batch, pixels);
         for (auto &p : model.parameters())
             p.mutable_grad() = Tensor();
-        auto stats = accumulate_update(model, c, rec, drawing, images, labels, o.micro, o.modalityNorm, o.encodeChunk);
+        auto sums = accumulate_update(model, c, rec, drawing, images, labels, o.micro, o.modalityNorm);
         const double lr = rate(o.lr, K, adam.k + 1);
         adam.step(model, lr);
         seen += B;
         if (adam.k == 1 || adam.k % o.logEvery == 0 || adam.k == last) {
-            auto s = stats.sums.cpu();
+            auto s = sums.cpu();
             auto at = [&](int i) { return s[i].item<double>(); };
             const double recognizing = (B + 1) / 2, drawingExamples = B / 2, elapsed = seconds_since(start);
             std::cout << "step=" << adam.k << " epoch=" << double(adam.k * B) / n << " L_text=" << (at(0) + at(2)) / B
@@ -307,8 +311,7 @@ int run(const std::string &mode, const Options &o) {
                       << " prior_digit_ce=" << at(2) / drawingExamples
                       << " given_image_ce=" << at(3) / drawingExamples / drawing.imageTargets
                       << " text_grad_norm=" << at(4) << " image_grad_norm=" << at(5) << " lr=" << lr
-                      << " seconds=" << elapsed << " images_per_second=" << seen / elapsed
-                      << " distinct_tiles=" << stats.distinct << "/" << B * c.tiles << std::endl;
+                      << " seconds=" << elapsed << " images_per_second=" << seen / elapsed << std::endl;
             require(std::isfinite(at(0)) && std::isfinite(at(1)), "Nonfinite loss");
         }
         if (adam.k % o.saveEvery == 0 || adam.k == last)
@@ -334,7 +337,8 @@ int main(int argc, char **argv) try {
         check_update();
         check_draw();
         check_fused_update();
-        std::cout << "Passed the attention and row kernels, the canvas and the targets, the batch gradient against autograd,\n"
+        std::cout << "Passed the attention and row kernels, the canvas and the targets, pass 1 against step over the rows\n"
+                     "before the first tile and the pixels, the batch gradient against autograd,\n"
                      "the sampler against teacher forcing, and the FP32 kernels in a whole update against LibTorch in FP64\n";
         return 0;
     }

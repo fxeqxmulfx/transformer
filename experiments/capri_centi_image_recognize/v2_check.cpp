@@ -24,18 +24,15 @@ double norm(const std::vector<Tensor> &grads) {
 } // namespace
 
 // §1 on the canvas of SD19 and on small ones: the snake visits every pixel of the canvas, steps to a
-// neighbour, starts each tile at the last pixel of the one before, walks each tile over an s × s
-// square in the order its pattern gives, with pixel (P − 1)/2 at its center, and ends at the bottom
-// right corner; draw samples each pixel of the image once; the positions of both orders are
-// continuous, and the tile rows sit at the centers of their tiles, no two at one position. §6: the
-// targets of the main stream in both orders.
+// neighbour, starts each tile at the last pixel of the one before, covers an s × s square with each
+// tile, pixel (P − 1)/2 at its center, and ends at the bottom right corner; draw samples each pixel of
+// the image once; the positions of both orders are continuous, and the tile rows sit at the centers of
+// their tiles, no two at one position. §6: the targets of the main stream in both orders.
 void check_canvas() {
     const std::vector<std::pair<int64_t, int64_t>> sizes{{128, 128}, {20, 27}, {17, 24}, {1, 1}, {9, 40}, {40, 9}};
     for (auto [H, W] : sizes) {
         Canvas c(H, W, torch::kCPU);
         auto yx = c.yx.accessor<int64_t, 3>();
-        auto local = c.local.accessor<int64_t, 3>();
-        auto pattern = c.pattern.accessor<int64_t, 1>();
         std::vector<int64_t> visits(c.Hc * c.Wc);
         for (int64_t j = 0; j < c.tiles; ++j) {
             std::set<int64_t> own, ys, xs;
@@ -46,8 +43,6 @@ void check_canvas() {
                 const bool step = k > 0 ? std::abs(y - yx[j][k - 1][0]) + std::abs(x - yx[j][k - 1][1]) == 1
                                         : j == 0 || (y == yx[j - 1][P - 1][0] && x == yx[j - 1][P - 1][1]);
                 require(step, "The snake steps to a neighbour and starts a tile at the last pixel of the one before");
-                require(y - yx[j][0][0] == local[pattern[j]][k][0] && x - yx[j][0][1] == local[pattern[j]][k][1],
-                        "The pattern of a tile fixes the walk inside it");
             }
             require(int64_t(own.size()) == P && *ys.rbegin() - *ys.begin() == s - 1 && *xs.rbegin() - *xs.begin() == s - 1,
                     "A tile is an s x s square");
@@ -108,9 +103,9 @@ void check_canvas() {
     auto images = torch::randint(0, 256, {1, 128, 128}, torch::kUInt8);
     auto labels = torch::tensor({4}, torch::kInt64);
     auto tiles = sd19.tiles_of(images);
-    auto rows = encode_tiles(m, sd19, tiles, 64);
     const double lnV = std::log(double(V));
     for (const Layout *lay : {&rec, &drawing}) {
+        auto rows = encode_tiles(m, *lay, tiles, labels, 64);
         auto loss = losses(m, *lay, stream(m, *lay, tiles, labels, rows, true), tiles, labels);
         std::cout << "zero_emb order=" << (lay->drawing ? "drawing" : "recognition") << " L_text/lnV="
                   << loss.text.item<double>() / lnV << " L_img/lnV=" << loss.image.item<double>() / lnV << '\n';
@@ -120,9 +115,31 @@ void check_canvas() {
     }
 }
 
-// The batch gradient against plain autograd, in FP64: every tile encoded at its own position without
-// classes, the attention from its definition, both parts of the loss differentiated directly. The
-// blank rows of the 20 × 27 images give equal tiles in different patterns.
+namespace {
+// §4: enc(T, KV_pre) of every tile of tiles [b, T, P] read in the order `lay`, labels [b], as its
+// definition has it: step over concat(S[0 : n], pixels(T)), the n rows before the first tile and then
+// the tile's pixels, one sequence per tile run one row after another, read at its last row. [b, T, d].
+Tensor enc_by_sequence(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &labels) {
+    const int64_t b = tiles.size(0), T = tiles.size(1), n = lay.N + 1, d = m.cfg.d;
+    auto table = rms(m.emb);
+    auto ids = torch::tensor(std::vector<int64_t>(lay.tokens.begin(), lay.tokens.begin() + n), labels.options());
+    ids = torch::where(ids.view({1, n}) == Digit, (labels + D(0)).view({b, 1}), ids.view({1, n}));
+    auto before = table.index_select(0, ids.reshape({-1})).view({b, n, d});
+    std::vector<Tensor> rows;
+    for (int64_t j = 0; j < T; ++j) {
+        Cache sequence(m, b, n + P, table.options());
+        auto pixels = table.index_select(0, (tiles.select(1, j).to(torch::kInt64) + pixel(0)).reshape({-1})).view({b, P, d});
+        auto out = advance(m, sequence, torch::cat({before, pixels}, 1), torch::cat({lay.posMain.narrow(0, 0, n), lay.posPix[j]}));
+        rows.push_back(rms(out.select(1, n + P - 1)));
+    }
+    return torch::stack(rows, 1);
+}
+} // namespace
+
+// Pass 1 and the batch gradient against their definitions, in FP64. First the tile rows of both orders,
+// two tiles of every example at a time, against enc_by_sequence with the attention from its definition;
+// then the batch gradient against plain autograd through enc_by_sequence, both parts of the loss
+// differentiated directly.
 void check_update() {
     auto opt = torch::TensorOptions().dtype(torch::kFloat64).device(torch::kCUDA);
     torch::manual_seed(5);
@@ -135,22 +152,31 @@ void check_update() {
     auto images = torch::randint(0, 4, {B, 20, 27}, opt.dtype(torch::kUInt8)) * 85;
     images.narrow(1, 0, 15).fill_(255);
     auto labels = torch::randint(0, 10, {B}, opt.dtype(torch::kInt64));
+    auto tiles = c.tiles_of(images);
+    for (const Layout *lay : {&rec, &drawing}) {
+        torch::NoGradGuard guard;
+        auto mine = encode_tiles(m, *lay, tiles, labels, 2 * B);
+        m.referenceAttention = true;
+        auto ref = enc_by_sequence(m, *lay, tiles, labels);
+        m.referenceAttention = false;
+        const double worst = (mine - ref).abs().max().item<double>();
+        std::cout << "enc order=" << (lay->drawing ? "drawing" : "recognition") << " rows_before_tiles=" << lay->N + 1
+                  << " tiles=" << B * T << " max_difference=" << worst << '\n';
+        require(worst < 1e-12, "enc differs from step over the rows before the first tile and the pixels");
+    }
     auto params = m.parameters();
     for (bool modalityNorm : {true, false}) {
         m.zero_grad();
-        auto stats = accumulate_update(m, c, rec, drawing, images, labels, 2, modalityNorm, 5);
+        auto sums = accumulate_update(m, c, rec, drawing, images, labels, 2, modalityNorm).cpu();
         std::vector<Tensor> mine;
         for (auto &p : params)
             mine.push_back(p.grad().clone());
         m.referenceAttention = true;
-        auto tiles = c.tiles_of(images);
         Tensor text = torch::zeros({}, opt), image = torch::zeros({}, opt);
         for (const Layout *lay : {&rec, &drawing}) {
             auto ex = torch::arange(lay->drawing ? 1 : 0, B, 2, labels.options());
-            const int64_t b = ex.size(0);
             auto t = tiles.index_select(0, ex), y = labels.index_select(0, ex);
-            auto rows = encode(m, t.reshape({b * T, P}).to(torch::kInt64), lay->posPix.repeat({b, 1, 1})).view({b, T, cfg.d});
-            auto loss = losses(m, *lay, stream(m, *lay, t, y, rows, true), t, y);
+            auto loss = losses(m, *lay, stream(m, *lay, t, y, enc_by_sequence(m, *lay, t, y), true), t, y);
             text = text + loss.text.sum() / B;
             image = image + loss.image.sum() / B;
         }
@@ -176,12 +202,10 @@ void check_update() {
             worst = std::max(worst, (mine[i] - ref[i]).abs().max().item<double>());
             scale = std::max(scale, ref[i].abs().max().item<double>());
         }
-        auto sums = stats.sums.cpu();
         const double lossGap = std::abs((sums[0] + sums[2]).item<double>() / B - text.item<double>()) +
                               std::abs((sums[1] + sums[3]).item<double>() / B - image.item<double>());
-        std::cout << "update modality_norm=" << modalityNorm << " distinct=" << stats.distinct << "/" << B * T
-                  << " L_text=" << text.item<double>() << " L_img=" << image.item<double>()
-                  << " max_difference=" << worst << " max_gradient=" << scale << '\n';
+        std::cout << "update modality_norm=" << modalityNorm << " L_text=" << text.item<double>()
+                  << " L_img=" << image.item<double>() << " max_difference=" << worst << " max_gradient=" << scale << '\n';
         require(worst < 1e-10 * std::max(1.0, scale) && lossGap < 1e-10 * image.item<double>(),
                 "Batch gradient differs from autograd");
     }
@@ -218,7 +242,7 @@ void check_draw() {
             auto drawn = draw(m, c, lay, digits);
             torch::NoGradGuard guard;
             auto tiles = drawn.canvas.index_select(1, c.at.reshape({-1})).view({b, T, P});
-            auto rows = encode(m, tiles.reshape({b * T, P}), lay.posPix.repeat({b, 1, 1})).view({b, T, k.cfg.d});
+            auto rows = encode(m, prefix(m, lay, digits).kv, tiles, lay.posPix);
             auto read = stream(m, lay, tiles, digits, rows, true);
             auto pixels = rms(m.emb).narrow(0, pixel(0), 256).t();
             auto logp = [&](const Tensor &o, const Tensor &v) {
@@ -261,14 +285,14 @@ void check_fused_update() {
         auto images = torch::randint(0, 4, {B, 20, 27}, o64.dtype(torch::kUInt8)) * 85;
         images.narrow(1, 0, 15).fill_(255);
         auto labels = torch::randint(0, 10, {B}, o64.dtype(torch::kInt64));
-        auto s64 = accumulate_update(m64, c, rec64, draw64, images, labels, 2, true, 5);
-        auto s32 = accumulate_update(m32, c, rec32, draw32, images, labels, 2, true, 5);
+        auto s64 = accumulate_update(m64, c, rec64, draw64, images, labels, 2, true);
+        auto s32 = accumulate_update(m32, c, rec32, draw32, images, labels, 2, true);
         double worst = 0, scale = 0;
         for (size_t i = 0; i < p64.size(); ++i) {
             worst = std::max(worst, (p32[i].grad().to(torch::kFloat64) - p64[i].grad()).abs().max().item<double>());
             scale = std::max(scale, p64[i].grad().abs().max().item<double>());
         }
-        const double lossGap = ((s32.sums - s64.sums).abs() / s64.sums.abs().clamp_min(1e-30)).max().item<double>();
+        const double lossGap = ((s32 - s64).abs() / s64.abs().clamp_min(1e-30)).max().item<double>();
         std::cout << "update cuda fp32 against libtorch fp64 d=" << cfg.d << " heads=" << cfg.heads
                   << " max_gradient_difference=" << worst << " max_gradient=" << scale
                   << " max_relative_loss_difference=" << lossGap << '\n';

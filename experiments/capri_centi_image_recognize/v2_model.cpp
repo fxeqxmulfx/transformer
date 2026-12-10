@@ -28,11 +28,10 @@ Canvas::Canvas(int64_t h, int64_t w, torch::Device dev) : H(h), W(w) {
     Hc = ny * (s - 1) + 1, Wc = nx * (s - 1) + 1;
     ay = (Hc - H) / 2, ax = (Wc - W) / 2; // padding above and left, the rest below and right
     tiles = ny * nx;
-    std::vector<int64_t> at, yx, pattern, local, fresh;
+    std::vector<int64_t> at, yx, fresh;
     std::vector<bool> seen(Hc * Wc);
     for (int64_t gy = 0; gy < ny; ++gy)
         for (int64_t gx : snake(gy, nx)) {
-            pattern.push_back(gx % 2 + 2 * (gy % 2));
             for (int64_t dy : snake(gx, s))
                 for (int64_t dx : snake(gy + dy, s)) {
                     const int64_t y = gy * (s - 1) + dy, x = gx * (s - 1) + dx;
@@ -42,18 +41,8 @@ Canvas::Canvas(int64_t h, int64_t w, torch::Device dev) : H(h), W(w) {
                     seen[y * Wc + x] = true;
                 }
         }
-    // The rows of a tile run by the parity of g_x, its first row by that of g_y.
-    for (int64_t py = 0; py < 2; ++py)
-        for (int64_t px = 0; px < 2; ++px) {
-            const int64_t y0 = snake(px, s)[0], x0 = snake(py + y0, s)[0];
-            for (int64_t dy : snake(px, s))
-                for (int64_t dx : snake(py + dy, s))
-                    local.insert(local.end(), {dy - y0, dx - x0});
-        }
     this->at = longs(at, {tiles, P}, dev);
     this->yx = longs(yx, {tiles, P, 2}, dev);
-    this->pattern = longs(pattern, {tiles}, dev);
-    this->local = longs(local, {4, P, 2}, dev);
     this->fresh = longs(fresh, {tiles, P}, dev).to(torch::kBool);
 }
 
@@ -177,44 +166,66 @@ Tensor ce(const Tensor &logits, const Tensor &tok) {
     return F::cross_entropy(logits.reshape({-1, V}), tok.reshape({-1}), F::CrossEntropyFuncOptions().reduction(torch::kNone))
         .view(tok.sizes());
 }
+// The row [b, 1, d] of Ê of a token row x of b examples: for Digit, the digit D_c of each, labels [b].
+Tensor token_row(const Tensor &table, int64_t x, const Tensor &labels) {
+    if (x == Digit)
+        return table.index_select(0, labels + D(0)).unsqueeze(1);
+    return table[x].view({1, 1, table.size(1)}).expand({labels.size(0), 1, table.size(1)});
+}
 } // namespace
 
-Tensor encode(Model &m, const Tensor &bytes, const Tensor &pos) {
-    const int64_t n = bytes.size(0), d = m.cfg.d, H = m.cfg.heads;
-    auto x = rms(m.emb).index_select(0, (bytes + pixel(0)).reshape({-1})).view({1, n * P, d});
-    auto theta = m.angles(pos.reshape({n * P, 2}));
-    // The n tiles are n groups of P rows, each reading only its own rows.
-    auto k = torch::arange(P, x.options()).view({1, P}).expand({n, P});
-    auto lambda = (k + std::exp(1.)).log(), count = k + 1;
-    auto empty = x.new_empty({1, H, 0, d / H});
-    const std::vector<int64_t> visible(n, 0);
-    auto groups = [&](const Tensor &y) { return y.view({1, H, n, P, d / H}); };
+Prefix prefix(Model &m, const Layout &lay, const Tensor &labels) {
+    auto table = rms(m.emb);
+    std::vector<Tensor> rows;
+    for (int64_t r = 0; r <= lay.N; ++r)
+        rows.push_back(token_row(table, lay.tokens[r], labels));
+    auto x = torch::cat(rows, 1);
+    const int64_t b = x.size(0), n = x.size(1), d = m.cfg.d, H = m.cfg.heads;
+    auto theta = m.angles(lay.posMain.narrow(0, 0, n));
+    auto t = torch::arange(n, x.options()).view({1, n});
+    auto lambda = (t + std::exp(1.)).log(), count = t + 1;
+    auto empty = x.new_empty({b, H, 0, d / H});
+    Cache kv;
+    kv.n = n;
     for (int l : m.visits()) {
+        auto [q, kh, vh] = project(m, l, x, theta); // [b, H, n, dh]
+        kv.keys.push_back(kh), kv.values.push_back(vh);
+        auto att = attend(m, l, q.unsqueeze(2), kh.unsqueeze(2), vh.unsqueeze(2), empty, empty, lambda, count, {0});
+        x = tail(m, l, x, heads_last(att, d).reshape({b, n, d}));
+    }
+    return {x, std::move(kv)};
+}
+
+Tensor encode(Model &m, const Cache &pre, const Tensor &bytes, const Tensor &pos) {
+    const int64_t b = bytes.size(0), T = bytes.size(1), n = pre.n, d = m.cfg.d, H = m.cfg.heads;
+    auto x = rms(m.emb).index_select(0, (bytes.to(torch::kInt64) + pixel(0)).reshape({-1})).view({b, T * P, d});
+    auto theta = m.angles(pos.reshape({T * P, 2}));
+    // The T tiles are T groups of P rows, each reading its own rows after the n cached ones: pixel k is
+    // row n + k of its sequence.
+    auto k = (torch::arange(P, x.options()) + double(n)).view({1, P}).expand({T, P});
+    auto lambda = (k + std::exp(1.)).log(), count = k + 1;
+    const std::vector<int64_t> visible(T, n);
+    auto groups = [&](const Tensor &y) { return y.view({b, H, T, P, d / H}); };
+    const auto order = m.visits();
+    for (size_t v = 0; v < order.size(); ++v) {
+        const int l = order[v];
         auto [q, kh, vh] = project(m, l, x, theta);
-        auto att = attend(m, l, groups(q), groups(kh), groups(vh), empty, empty, lambda, count, visible);
-        x = tail(m, l, x, heads_last(att, d).reshape({1, n * P, d}));
+        auto att = attend(m, l, groups(q), groups(kh), groups(vh), pre.keys[v].narrow(2, 0, n),
+                          pre.values[v].narrow(2, 0, n), lambda, count, visible);
+        x = tail(m, l, x, heads_last(att, d).reshape({b, T * P, d}));
     }
-    return rms(x.view({n, P, d}).select(1, P - 1));
+    return rms(x.view({b, T, P, d}).select(2, P - 1));
 }
 
-Classes classes(const Canvas &c, const Tensor &tiles) {
-    const int64_t b = tiles.size(0), T = c.tiles;
-    auto patterns = c.pattern.to(torch::kUInt8).view({1, T, 1}).expand({b, T, 1});
-    auto keys = torch::cat({patterns, tiles}, 2).view({b * T, P + 1});
-    auto unique = at::unique_dim(keys, 0, false, true, false);
-    auto distinct = std::get<0>(unique).to(torch::kInt64);
-    return {distinct.narrow(1, 1, P), c.local.index_select(0, distinct.select(1, 0)), std::get<1>(unique)};
-}
-
-Tensor encode_tiles(Model &m, const Canvas &c, const Tensor &tiles, int64_t chunk) {
-    auto k = classes(c, tiles);
-    const int64_t n = k.bytes.size(0);
-    auto rows = torch::empty({n, m.cfg.d}, m.emb.options());
-    for (int64_t c0 = 0; c0 < n; c0 += chunk) {
-        const int64_t cn = std::min(chunk, n - c0);
-        rows.narrow(0, c0, cn).copy_(encode(m, k.bytes.narrow(0, c0, cn), k.pos.narrow(0, c0, cn)));
+Tensor encode_tiles(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &labels, int64_t chunk) {
+    const int64_t T = tiles.size(1), step = std::max<int64_t>(1, chunk / tiles.size(0));
+    auto pre = prefix(m, lay, labels).kv;
+    std::vector<Tensor> rows;
+    for (int64_t t0 = 0; t0 < T; t0 += step) {
+        const int64_t k = std::min(step, T - t0);
+        rows.push_back(encode(m, pre, tiles.narrow(1, t0, k), lay.posPix.narrow(0, t0, k)));
     }
-    return rows.index_select(0, k.inverse).view({tiles.size(0), c.tiles, m.cfg.d});
+    return torch::cat(rows, 1);
 }
 
 Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &labels, const Tensor &tileRows,
@@ -223,14 +234,11 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
     auto table = rms(m.emb);
     std::vector<Tensor> parts;
     for (int64_t r = 0; r < L; ++r) {
-        const int64_t x = lay.tokens[r];
-        if (x == Tile) {
+        if (lay.tokens[r] == Tile) {
             parts.push_back(tileRows);
             r += T - 1;
-        } else if (x == Digit)
-            parts.push_back(table.index_select(0, labels + D(0)).unsqueeze(1));
-        else
-            parts.push_back(table[x].view({1, 1, d}).expand({b, 1, d}));
+        } else
+            parts.push_back(token_row(table, lay.tokens[r], labels));
     }
     auto S = torch::cat(parts, 1); // [b, L, d]
     auto thetaMain = m.angles(lay.posMain);
@@ -279,7 +287,7 @@ Tensor recognize(Model &m, const Canvas &c, const Layout &rec, const Tensor &ima
     auto tiles = c.tiles_of(images);
     // The rows after TEXT, the digit among them, do not reach the TEXT row: any digit does.
     auto unseen = torch::zeros({images.size(0)}, torch::TensorOptions().dtype(torch::kInt64).device(images.device()));
-    auto out = stream(m, rec, tiles, unseen, encode_tiles(m, c, tiles, chunk), false);
+    auto out = stream(m, rec, tiles, unseen, encode_tiles(m, rec, tiles, unseen, chunk), false);
     return torch::matmul(out.main.select(1, rec.text), rms(m.emb).t()).log_softmax(-1);
 }
 
@@ -330,66 +338,35 @@ void add_into(std::vector<Tensor> &sum, const Vars &grads, size_t count) {
 }
 } // namespace
 
-UpdateStats accumulate_update(Model &m, const Canvas &c, const Layout &recognition, const Layout &drawing,
-                              const Tensor &images, const Tensor &labels, int64_t micro, bool modalityNorm,
-                              int64_t encodeChunk) {
-    const int64_t B = images.size(0), T = c.tiles, d = m.cfg.d;
+Tensor accumulate_update(Model &m, const Canvas &c, const Layout &recognition, const Layout &drawing,
+                         const Tensor &images, const Tensor &labels, int64_t micro, bool modalityNorm) {
+    const int64_t B = images.size(0);
     auto params = m.parameters();
     const size_t parts = modalityNorm ? 2 : 1; // ∇L_text and ∇L_img, or ∇(L_text + L_img)
     std::vector<std::vector<Tensor>> grads(parts);
     for (auto &g : grads)
         for (auto &p : params)
             g.push_back(torch::zeros_like(p));
-    // Pass 1 once per class of equal tiles, without autograd.
     auto tiles = c.tiles_of(images);
-    auto k = classes(c, tiles);
-    const int64_t n = k.bytes.size(0);
-    auto rows = torch::empty({n, d}, m.emb.options());
-    {
-        torch::NoGradGuard guard;
-        for (int64_t c0 = 0; c0 < n; c0 += encodeChunk) {
-            const int64_t cn = std::min(encodeChunk, n - c0);
-            rows.narrow(0, c0, cn).copy_(encode(m, k.bytes.narrow(0, c0, cn), k.pos.narrow(0, c0, cn)));
-        }
-    }
-    std::vector<Tensor> dRows;
-    for (size_t i = 0; i < parts; ++i)
-        dRows.push_back(torch::zeros_like(rows));
     auto sums = torch::zeros({6}, m.emb.options().dtype(torch::kFloat64));
-    auto inverse = k.inverse.view({B, T});
     for (const Layout *lay : {&recognition, &drawing}) {
         auto order = torch::arange(lay->drawing ? 1 : 0, B, 2, labels.options());
         for (int64_t i = 0; i < order.size(0); i += micro) {
             auto ex = order.narrow(0, i, std::min(micro, order.size(0) - i));
-            const int64_t b = ex.size(0);
-            auto inv = inverse.index_select(0, ex).reshape({-1});
-            auto leaf = rows.index_select(0, inv).view({b, T, d}).requires_grad_(true);
             auto t = tiles.index_select(0, ex), y = labels.index_select(0, ex);
-            auto loss = losses(m, *lay, stream(m, *lay, t, y, leaf, true), t, y);
+            // Pass 1 over the cache of the rows before the first tile, then pass 2.
+            auto rows = encode(m, prefix(m, *lay, y).kv, t, lay->posPix);
+            auto loss = losses(m, *lay, stream(m, *lay, t, y, rows, true), t, y);
             auto text = loss.text.sum() / B, image = loss.image.sum() / B;
             const std::vector<Tensor> part = modalityNorm ? std::vector<Tensor>{text, image} : std::vector<Tensor>{text + image};
             Vars inputs(params.begin(), params.end());
-            inputs.push_back(leaf);
-            for (size_t p = 0; p < parts; ++p) {
-                auto g = torch::autograd::grad({part[p]}, inputs, {}, p + 1 < parts, false, true);
-                add_into(grads[p], g, params.size());
-                if (g.back().defined())
-                    dRows[p].index_add_(0, inv, g.back().reshape({b * T, d}));
-            }
+            for (size_t p = 0; p < parts; ++p)
+                add_into(grads[p], torch::autograd::grad({part[p]}, inputs, {}, p + 1 < parts, false, true), params.size());
             torch::NoGradGuard guard;
             const int64_t at = lay->drawing ? 2 : 0;
             sums[at] += loss.text.detach().sum().to(torch::kFloat64);
             sums[at + 1] += loss.image.detach().sum().to(torch::kFloat64);
         }
-    }
-    // Pass 1 again with autograd, carrying the gradients of the tile rows into the parameters.
-    for (int64_t c0 = 0; c0 < n; c0 += encodeChunk) {
-        const int64_t cn = std::min(encodeChunk, n - c0);
-        auto enc = encode(m, k.bytes.narrow(0, c0, cn), k.pos.narrow(0, c0, cn));
-        Vars inputs(params.begin(), params.end());
-        for (size_t p = 0; p < parts; ++p)
-            add_into(grads[p], torch::autograd::grad({enc}, inputs, {dRows[p].narrow(0, c0, cn)}, p + 1 < parts, false, true),
-                     params.size());
     }
     torch::NoGradGuard guard;
     if (modalityNorm) {
@@ -406,6 +383,6 @@ UpdateStats accumulate_update(Model &m, const Canvas &c, const Layout &recogniti
     } else
         for (size_t i = 0; i < params.size(); ++i)
             params[i].mutable_grad() = grads[0][i];
-    return {sums, n};
+    return sums;
 }
 } // namespace centi_v2

@@ -25,8 +25,6 @@ struct Canvas {
     int64_t H, W, ny, nx, Hc, Wc, ay, ax, tiles; // the image sits at rows ay.., columns ax..
     Tensor at;      // [T, P] y·Wc + x of pixel k of tile j, (y, x) on the canvas
     Tensor yx;      // [T, P, 2] its (y, x)
-    Tensor pattern; // [T] (g_x mod 2) + 2 (g_y mod 2): the order of the pixels in tile j
-    Tensor local;   // [4, P, 2] (y, x) of pixel k minus that of pixel 0, in a tile of each pattern
     Tensor fresh;   // [T, P] true at a pixel of the image that no earlier pixel visits: what draw samples
     Canvas(int64_t H, int64_t W, torch::Device dev);
     Tensor tiles_of(const Tensor &images) const;   // bytes [b, T, P] of images [b, H, W] (uint8)
@@ -62,17 +60,39 @@ struct Model : torch::nn::Module {
     Tensor angles(const Tensor &pos) const; // LeRoPE angles [..., dh/2] of positions [..., 2]
 };
 
-// Pass 1 (§4): enc(T) = rms(step(pixels(T))[P − 1]) of n tiles, bytes [n, P] (int64) at positions [n, P, 2].
-Tensor encode(Model &m, const Tensor &bytes, const Tensor &pos);
-// §4: the classes of equal tiles of tiles [b, T, P] (uint8), equal bytes read in the same pattern;
-// enc of a tile depends on nothing else. One tile of each class, bytes [n, P] and positions [n, P, 2]
-// relative to its pixel 0, and the class [b·T] of every tile.
-struct Classes {
-    Tensor bytes, pos, inverse;
+// §3: the rotated keys and the values of rows 0..n-1 at every visit, [b, H, capacity, dh] each.
+struct Prefix;
+struct Cache {
+    std::vector<Tensor> keys, values;
+    int64_t n = 0;
+    Cache(const Model &m, int64_t b, int64_t capacity, torch::TensorOptions floats);
+    // A copy of the rows so far with room for `extra` more: the start of a fork.
+    Cache fork(int64_t extra) const;
+
+  private:
+    Cache() = default;
+    friend Prefix prefix(Model &m, const Layout &lay, const Tensor &labels);
 };
-Classes classes(const Canvas &c, const Tensor &tiles);
-// The rows [b, T, d] of tiles [b, T, P]: pass 1 once per class, `chunk` classes at a time.
-Tensor encode_tiles(Model &m, const Canvas &c, const Tensor &tiles, int64_t chunk);
+// Rows x [b, m, d] at positions pos [m, 2] after the cached rows, causal among themselves: their
+// outputs [b, m, d]. Their keys and values join the cache.
+Tensor advance(Model &m, Cache &c, Tensor x, const Tensor &pos);
+
+// §2, §4: step(S[0 : n], θ[0 : n], ()) over the n = N + 1 rows before the first tile, tokens with the
+// digit D_c of each example [b] where it stands: their outputs [b, n, d] and their cache KV_pre, which
+// every tile reads in pass 1. The cache holds the rows' own k̂ and v, not copies in a buffer as advance
+// makes, so gradients reach the rows through it.
+struct Prefix {
+    Tensor out;
+    Cache kv;
+};
+Prefix prefix(Model &m, const Layout &lay, const Tensor &labels);
+// Pass 1 (§4): enc(T, KV_pre) = rms(step(pixels(T), θ_T, KV_pre)[P − 1]) of the tiles of b examples,
+// bytes [b, T, P] at positions [T, P, 2], over the cache `pre` [b, …] of the rows before the first
+// tile: pixel k of a tile is row n + k of its sequence. Their rows [b, T, d].
+Tensor encode(Model &m, const Cache &pre, const Tensor &bytes, const Tensor &pos);
+// The rows [b, T, d] of all tiles [b, T, P] read in the order `lay`, labels [b]: about `chunk` tiles,
+// at least one per example, a call.
+Tensor encode_tiles(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &labels, int64_t chunk);
 
 // Pass 2 (§5) given the tile rows [b, T, d]: OUT of the main stream [b, L, d] and, when `forks`, of
 // the forks [b, T, P − 1, d]: the fork of a tile reads its first P − 1 pixels.
@@ -90,21 +110,6 @@ Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &til
 // §9: ln p [b, V] of the token after the TEXT row that follows each image [b, H, W] (uint8).
 Tensor recognize(Model &m, const Canvas &c, const Layout &rec, const Tensor &images, int64_t chunk);
 
-// §3: the rotated keys and the values of rows 0..n-1 at every visit, [b, H, capacity, dh] each.
-struct Cache {
-    std::vector<Tensor> keys, values;
-    int64_t n = 0;
-    Cache(const Model &m, int64_t b, int64_t capacity, torch::TensorOptions floats);
-    // A copy of the rows so far with room for `extra` more: the start of a fork.
-    Cache fork(int64_t extra) const;
-
-  private:
-    Cache() = default;
-};
-// Rows x [b, m, d] at positions pos [m, 2] after the cached rows, causal among themselves: their
-// outputs [b, m, d]. Their keys and values join the cache.
-Tensor advance(Model &m, Cache &c, Tensor x, const Tensor &pos);
-
 // §12: images of digits [b] drawn in the drawing order, on canvases [b, Hc·Wc] (int64), and Σ ln p
 // of their sampled pixels [b].
 struct Drawn {
@@ -112,17 +117,13 @@ struct Drawn {
 };
 Drawn draw(Model &m, const Canvas &c, const Layout &drawing, const Tensor &digits);
 
-struct UpdateStats {
-    Tensor sums; // recognition L_text, L_img; drawing L_text, L_img (sums over the batch); ‖∇L_text‖, ‖∇L_img‖
-    int64_t distinct = 0;
-};
 // §7: the gradient g of one batch, left in .grad(): with modalityNorm the unit-norm gradients of
 // L_text and L_img added, otherwise the gradient of L_text + L_img. Even examples recognize, odd ones
-// draw. Pass 1 runs once per class of equal tiles of the batch; micro-batches of `micro` examples run
-// pass 2.
-UpdateStats accumulate_update(Model &m, const Canvas &c, const Layout &recognition, const Layout &drawing,
-                              const Tensor &images, const Tensor &labels, int64_t micro, bool modalityNorm,
-                              int64_t encodeChunk);
+// draw. Each micro-batch of `micro` examples runs both passes with autograd, so the gradient of a tile
+// row reaches pass 1 and, through KV_pre, the rows before the first tile. Returns the sums [6] (FP64):
+// recognition L_text, L_img; drawing L_text, L_img (over the batch); ‖∇L_text‖, ‖∇L_img‖.
+Tensor accumulate_update(Model &m, const Canvas &c, const Layout &recognition, const Layout &drawing,
+                         const Tensor &images, const Tensor &labels, int64_t micro, bool modalityNorm);
 
 void check_canvas();
 void check_update();

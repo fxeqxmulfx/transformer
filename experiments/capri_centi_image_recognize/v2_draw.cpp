@@ -5,22 +5,20 @@ namespace centi_v2 {
 // The rows of the drawing order made one after another over the KV cache of the rows before each. A
 // pixel of the image not yet chosen is drawn from the softmax over the pixel tokens; a pixel of the
 // padding is given, 255; a pixel shared with an earlier tile is taken from the canvas. A finished tile
-// is read alone (enc) and its row joins the main stream at the tile's center, except the last, which no
-// fork reads.
+// is read over KV_pre, the cache of the rows before the first tile (enc), and its row joins the main
+// stream at the tile's center, except the last, which no fork reads.
 Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
     centi::require(lay.drawing, "draw reads in the drawing order");
     torch::NoGradGuard guard;
     const auto floats = m.emb.options();
-    const int64_t b = digits.size(0), T = c.tiles, N = lay.N, d = m.cfg.d;
+    const int64_t b = digits.size(0), T = c.tiles, N = lay.N;
     auto table = rms(m.emb);
     auto pixels = table.narrow(0, pixel(0), 256).t(); // Ê of the pixel tokens, in the order of bytes
-    Cache main(m, b, N + T, floats);
-    std::vector<Tensor> opening;
-    for (int64_t r = 0; r <= N; ++r)
-        opening.push_back(lay.tokens[r] == Digit ? table.index_select(0, digits + D(0)).unsqueeze(1)
-                                                 : table[lay.tokens[r]].view({1, 1, d}).expand({b, 1, d}));
-    // The size token predicts the first pixel of the canvas.
-    auto o = advance(m, main, torch::cat(opening, 1), lay.posMain.narrow(0, 0, N + 1)).select(1, N);
+    // OUT, KV = step(S[0 : N + 1], θ[0 : N + 1], ()); KV_pre = KV. The size token predicts the first
+    // pixel of the canvas.
+    const auto pre = prefix(m, lay, digits);
+    auto o = pre.out.select(1, N);
+    auto main = pre.kv.fork(T - 1); // room for the rows of the tiles but the last
     Drawn out{torch::full({b, c.Hc * c.Wc}, 255, floats.dtype(torch::kInt64)), torch::zeros({b}, floats)};
     auto fresh = c.fresh.cpu(), at = c.at.cpu();
     auto freshAt = fresh.accessor<bool, 2>();
@@ -42,10 +40,9 @@ Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
                             lay.posPix[j].narrow(0, k, 1))
                         .select(1, 0);
         }
-        if (j + 1 < T) {
-            auto row = encode(m, torch::stack(tile, 1), lay.posPix[j].unsqueeze(0).expand({b, P, 2}));
-            advance(m, main, row.unsqueeze(1), lay.posMain.narrow(0, N + 1 + j, 1));
-        }
+        if (j + 1 < T)
+            advance(m, main, encode(m, pre.kv, torch::stack(tile, 1).unsqueeze(1), lay.posPix.narrow(0, j, 1)),
+                    lay.posMain.narrow(0, N + 1 + j, 1));
     }
     return out;
 }
