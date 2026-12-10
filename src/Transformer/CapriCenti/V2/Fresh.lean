@@ -12,7 +12,7 @@ reading order, that contains it; drawing samples it there and copies it afterwar
 `existsUnique_fresh` shows that every canvas pixel is fresh at exactly one tile and place. The
 loss of §6 scores every pixel of every tile but the first, by its fork: with `n_x` odd the first
 pixel of a tile is the last of the previous one (`place_last`), so it is never fresh after the
-first tile. For SD19 this gives 21,760 fork targets: 17,672 fresh and 4,088 repeats.
+first tile. For SD19 this gives 23,120 fork targets: 18,768 fresh and 4,352 repeats.
 -/
 
 @[expose] public section
@@ -59,7 +59,7 @@ theorem exists_pixelAt {ny nx : ℕ} (hy : 0 < ny) (hx : 0 < nx) (q : Fin (8 * n
     snake_snake hdx, Prod.mk.injEq, Fin.mk.injEq]
   omega
 
-example : ∃ j k, pixelAt 16 17 j k = (128, 136) := exists_pixelAt (by norm_num) (by norm_num) _
+example : ∃ j k, pixelAt 17 17 j k = (136, 136) := exists_pixelAt (by norm_num) (by norm_num) _
 
 /-- Pixel `k` of tile `j` is fresh when no earlier tile contains its place. -/
 def Fresh (ny nx : ℕ) (j : Fin (ny * nx)) (k : Fin 81) : Prop :=
@@ -88,7 +88,7 @@ theorem existsUnique_fresh {ny nx : ℕ} (hy : 0 < ny) (hx : 0 < nx) (q : Fin (8
     subst hj
     exact Prod.ext rfl (pixelAt_injective ny nx j₀ (h.trans hk₀.symm))
 
-example : ∃! jk : Fin (16 * 17) × Fin 81, pixelAt 16 17 jk.1 jk.2 = (0, 0) ∧ Fresh 16 17 jk.1 jk.2 :=
+example : ∃! jk : Fin (17 * 17) × Fin 81, pixelAt 17 17 jk.1 jk.2 = (0, 0) ∧ Fresh 17 17 jk.1 jk.2 :=
   existsUnique_fresh (by norm_num) (by norm_num) (0, 0)
 
 /-- The fresh pixels are as many as the canvas pixels. -/
@@ -104,8 +104,8 @@ theorem card_fresh {ny nx : ℕ} (hy : 0 < ny) (hx : 0 < nx) :
   rw [Nat.card_congr (Equiv.ofBijective f hf), Nat.card_prod]
   simp only [Nat.card_eq_fintype_card, Fintype.card_fin]
 
-/-- SD19: 272 tiles of 81 pixels cover the 129 × 137 canvas, 17,673 of them fresh. -/
-example : Nat.card {jk : Fin (16 * 17) × Fin 81 // Fresh 16 17 jk.1 jk.2} = 17673 :=
+/-- SD19: 289 tiles of 81 pixels cover the 137 × 137 canvas, 18,769 of them fresh. -/
+example : Nat.card {jk : Fin (17 * 17) × Fin 81 // Fresh 17 17 jk.1 jk.2} = 18769 :=
   card_fresh (by norm_num) (by norm_num)
 
 /-- With `n_x` odd, the first pixel of a tile is fresh only in the first tile. -/
@@ -119,7 +119,7 @@ theorem fresh_zero_iff {ny nx : ℕ} (hodd : nx % 2 = 1) (j : Fin (ny * nx)) :
   simp only [pixelAt, Prod.mk.injEq, Fin.mk.injEq]
   exact ⟨congrArg Prod.fst hp, congrArg Prod.snd hp⟩
 
-example (j : Fin (16 * 17)) (h : Fresh 16 17 j 0) : (j : ℕ) = 0 := (fresh_zero_iff (by norm_num) j).1 h
+example (j : Fin (17 * 17)) (h : Fresh 17 17 j 0) : (j : ℕ) = 0 := (fresh_zero_iff (by norm_num) j).1 h
 
 /-- §6: fork row `k` of tile `j` predicts pixel `k + 1`. All canvas pixels but the first one,
 which the size token's row predicts, are fresh at exactly one fork target. -/
@@ -154,14 +154,14 @@ theorem card_fresh_fork {ny nx : ℕ} (hy : 0 < ny) (hodd : nx % 2 = 1) :
 example : Nat.card {jk : Fin (1 * 3) × Fin 80 // Fresh 1 3 jk.1 jk.2.succ} + 1 = 9 * 25 :=
   card_fresh_fork (by norm_num) (by norm_num)
 
-/-- SD19 (§1, §6): 272 tiles and 21,760 fork targets, 17,672 of them fresh and 4,088 repeats. -/
+/-- SD19 (§1, §6): 289 tiles and 23,120 fork targets, 18,768 of them fresh and 4,352 repeats. -/
 theorem fork_targets_digit :
-    stripsOf 128 * columnsOf 128 = 272 ∧ 272 * 80 = 21760 ∧
-      Nat.card {jk : Fin (16 * 17) × Fin 80 // Fresh 16 17 jk.1 jk.2.succ} = 17672 ∧
-      Nat.card {jk : Fin (16 * 17) × Fin 80 // ¬Fresh 16 17 jk.1 jk.2.succ} = 4088 := by
+    tileCount 128 * tileCount 128 = 289 ∧ 289 * 80 = 23120 ∧
+      Nat.card {jk : Fin (17 * 17) × Fin 80 // Fresh 17 17 jk.1 jk.2.succ} = 18768 ∧
+      Nat.card {jk : Fin (17 * 17) × Fin 80 // ¬Fresh 17 17 jk.1 jk.2.succ} = 4352 := by
   classical
-  have h := card_fresh_fork (ny := 16) (nx := 17) (by norm_num) (by norm_num)
-  have fresh : Nat.card {jk : Fin (16 * 17) × Fin 80 // Fresh 16 17 jk.1 jk.2.succ} = 17672 := by
+  have h := card_fresh_fork (ny := 17) (nx := 17) (by norm_num) (by norm_num)
+  have fresh : Nat.card {jk : Fin (17 * 17) × Fin 80 // Fresh 17 17 jk.1 jk.2.succ} = 18768 := by
     omega
   refine ⟨by decide, by norm_num, fresh, ?_⟩
   rw [Nat.card_eq_fintype_card] at fresh

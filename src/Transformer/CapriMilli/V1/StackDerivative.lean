@@ -96,7 +96,9 @@ private theorem queryKey_diff (base : Capri.Band s → ℝ) {qkε : ℝ} (hqk : 
     div_diff (dp r j) (de.sqrt fun w => (hp w).ne') (fun w => (Real.sqrt_pos.mpr (hp w)).ne')
   exact ⟨rotate_diff base position (dn 0) i, rotate_diff base position (dn 1) i⟩
 
-private theorem attention_diff (base : Capri.Band s → ℝ) {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε) (l : Layer s) (t : ℕ) (position : Fin (t + 1) → Capri.Band s → ℝ)
+/-- Milli v1 attention write, differentiable along a differentiable query row and visible rows;
+Centi v2 reuses it under its own feed-forward. -/
+theorem attentionWriteAtWith_differentiable (base : Capri.Band s → ℝ) {qkε scoreε : ℝ} (hqk : 0 < qkε) (hscore : 0 < scoreε) (l : Layer s) (t : ℕ) (position : Fin (t + 1) → Capri.Band s → ℝ)
     {x : Weights s → Row s ℝ} {v : Weights s → Fin (t + 1) → Row s ℝ}
     (hx : ∀ i, Differentiable ℝ (fun w => x w i))
     (hv : ∀ u i, Differentiable ℝ (fun w => v w u i)) (j : Channel s) :
@@ -151,7 +153,7 @@ theorem blockAtWith_differentiable (base : Capri.Band s → ℝ) {qkε scoreε :
     {x : Weights s → Fin (document : ℕ) → Row s ℝ}
     (hx : ∀ t j, Differentiable ℝ (fun w => x w t j)) (t : Fin (document : ℕ)) (j : Channel s) (γ : ℝ := gain s) :
     Differentiable ℝ (fun w => blockAtWithGain γ base qkε scoreε position w l (x w) t j) := by
-  have ha (i) := attention_diff base hqk hscore l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
+  have ha (i) := attentionWriteAtWith_differentiable base hqk hscore l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
   let y := fun w i => x w t i + γ * attentionWriteAtWith base qkε scoreε w l t.val (fun u => position (u.castLE t.isLt)) (x w t)
     (fun u => x w (u.castLE t.isLt)) i
   have hy (i) : Differentiable ℝ (fun w => y w i) := (hx t i).add ((ha i).const_mul _)

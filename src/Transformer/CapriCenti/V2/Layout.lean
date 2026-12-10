@@ -10,10 +10,13 @@ Source: the capri_centi notes, `model_v2.md` §0, §1 and §7, `read` and `targe
 `read.py`. The vocabulary holds TEXT = 0, the digits `D_c = 1 + c`, END_TEXT = 11, IMAGE = 12,
 the pixels `pixel(v) = 13 + v`, END_IMAGE = 269 and the size token MEDIUM_IMAGE = 270 of a
 128 × 128 image. `read` lays out a text as TEXT, its tokens and END_TEXT, and an image as
-IMAGE, the size token at row `N`, its 272 tiles and END_IMAGE. A token at row `t` sits at
-`(t, t)`, canvas pixel `(y, x)` at `(N + 1 + y, N + 1 + x)` and a tile's row at its last pixel.
-Row `t` predicts the next token, the first canvas pixel after the size token, and nothing
-before a tile, whose first pixel is the row's own last pixel (`tileOf_last`).
+IMAGE, the size token, its 289 tiles and END_IMAGE. Positions follow a cursor `c`: a token sits
+at `c` and moves it by `(1, 1)`; the canvas starts at `c`, its pixel `(y, x)` sits at
+`c + (y, x)`, and it moves `c` by its size `(137, 137)`; a tile's row sits at its last pixel.
+The snake ends at the bottom right corner of the canvas, so END_IMAGE sits one diagonal step
+after the last pixel (`readFrom_endImage`). Row `t` predicts the next token, the first canvas
+pixel after the size token, and nothing before a tile, whose first pixel is the row's own last
+pixel (`tileOf_last`).
 -/
 
 @[expose] public section
@@ -24,7 +27,7 @@ open Capri
 
 /-- §0, and the run `two-pass-w64-both` of §11: 271 tokens, `d = 64` as four heads of eight
 bands (`d_h = 16`), four blocks, `I = 128`. The context bound 512 holds the longest causal list,
-a fork of 276 main rows and 81 pixels. -/
+a fork of 293 main rows and 80 pixels. -/
 def shape : Shape := ⟨271, 4, 8, 4, 512, some 128⟩
 
 /-- §0: the control tokens, the digits `D_c` and the pixels `pixel(v)`. -/
@@ -62,20 +65,31 @@ abbrev Pos := ℕ × ℕ
 /-- §1: a tile, its 81 pixels in reading order, each a byte and a position. -/
 abbrev Tile := Fin 81 → Fin 256 × Pos
 
-/-- §1, `tiles`: tile `j` of an image whose size token is at row `N`; `canvas_digit` gives the
-16 strips of 17 tiles. -/
-def tileOf (img : Image) (N : ℕ) (j : Fin 272) (k : Fin 81) : Fin 256 × Pos :=
-  (canvas img (place 17 j k).1 (place 17 j k).2, (N + 1 + (place 17 j k).1, N + 1 + (place 17 j k).2))
+/-- §1, `tiles`: tile `j` of an image whose canvas starts at the cursor `c`; `canvas_digit`
+gives the 17 strips of 17 tiles. -/
+def tileOf (img : Image) (c : Pos) (j : Fin 289) (k : Fin 81) : Fin 256 × Pos :=
+  (canvas img (place 17 j k).1 (place 17 j k).2, c + place 17 j k)
 
 /-- The last pixel of tile `j`, byte and position, is the first pixel of tile `j + 1`. -/
-theorem tileOf_last (img : Image) (N : ℕ) (j : Fin 272) (h : (j : ℕ) + 1 < 272) :
-    tileOf img N j 80 = tileOf img N ⟨j + 1, h⟩ 0 := by
+theorem tileOf_last (img : Image) (c : Pos) (j : Fin 289) (h : (j : ℕ) + 1 < 289) :
+    tileOf img c j 80 = tileOf img c ⟨j + 1, h⟩ 0 := by
   simp only [tileOf]
   rw [show ((80 : Fin 81) : ℕ) = 80 from rfl, show ((0 : Fin 81) : ℕ) = 0 from rfl,
     place_last (by norm_num) j]
 
 /-- SD19: tile 16 ends at the turn of the snake, where tile 17 starts. -/
-example (img : Image) : tileOf img 1 16 80 = tileOf img 1 17 0 := tileOf_last img 1 16 (by norm_num)
+example (img : Image) : tileOf img (2, 2) 16 80 = tileOf img (2, 2) 17 0 :=
+  tileOf_last img (2, 2) 16 (by norm_num)
+
+/-- The first pixel of the first tile sits at the cursor, the last pixel of the last tile
+`(136, 136)` past it. -/
+theorem tileOf_corners (img : Image) (c : Pos) :
+    (tileOf img c 0 0).2 = c ∧ (tileOf img c 288 80).2 = c + (136, 136) := by
+  obtain ⟨h0, h1⟩ := place_corners (ny := 17) (nx := 17) (by norm_num) (by norm_num)
+  exact ⟨by simp only [tileOf]; rw [show ((0 : Fin 289) : ℕ) = 0 from rfl,
+      show ((0 : Fin 81) : ℕ) = 0 from rfl, h0, Prod.mk_zero_zero, add_zero],
+    by simp only [tileOf]; rw [show ((288 : Fin 289) : ℕ) = 17 * 17 - 1 from rfl,
+      show ((80 : Fin 81) : ℕ) = 80 from rfl, h1]⟩
 
 /-- §1: a row of the context, a token or a tile. -/
 inductive Slot where
@@ -87,19 +101,19 @@ inductive Segment where
   | text (digits : List (Fin 10))
   | image (img : Image)
 
-/-- §1, `read` from row `t` on: rows and their positions. -/
-def readFrom : ℕ → List Segment → List (Slot × Pos)
+/-- §1, `read` from the cursor `c` on: rows and their positions. -/
+def readFrom : Pos → List Segment → List (Slot × Pos)
   | _, [] => []
-  | t, .text cs :: rest =>
-    ((text :: cs.map digit ++ [endText]).mapIdx fun i tok => (.token tok, (t + i, t + i))) ++
-      readFrom (t + cs.length + 2) rest
-  | t, .image img :: rest =>
-    [(.token image, (t, t)), (.token mediumImage, (t + 1, t + 1))] ++
-      List.ofFn (fun j => (.tile (tileOf img (t + 1) j), (tileOf img (t + 1) j 80).2)) ++
-      [(.token endImage, (t + 274, t + 274))] ++ readFrom (t + 275) rest
+  | c, .text cs :: rest =>
+    ((text :: cs.map digit ++ [endText]).mapIdx fun i tok => (.token tok, c + (i, i))) ++
+      readFrom (c + (cs.length + 2, cs.length + 2)) rest
+  | c, .image img :: rest =>
+    [(.token image, c), (.token mediumImage, c + (1, 1))] ++
+      List.ofFn (fun j => (.tile (tileOf img (c + (2, 2)) j), (tileOf img (c + (2, 2)) j 80).2)) ++
+      [(.token endImage, c + (2, 2) + (137, 137))] ++ readFrom (c + (2, 2) + (137, 137) + (1, 1)) rest
 
 /-- §1, `read`: the rows `X` and positions `P` of an input, as pairs. -/
-def read (seq : List Segment) : List (Slot × Pos) := readFrom 0 seq
+def read (seq : List Segment) : List (Slot × Pos) := readFrom (0, 0) seq
 
 /-- §1, `target`: what row `t` of the main stream predicts. -/
 def target (X : List Slot) (t : ℕ) : Option (Token shape) :=
@@ -125,14 +139,32 @@ theorem read_size (img : Image) (c : Fin 10) :
     List.getElem?_cons_succ, List.getElem?_cons_zero, List.length_cons, List.length_nil]
   simp
 
-/-- §1: the drawing order's tile `j` at row `N + 1 + j = 5 + j`, at the position of its last pixel. -/
-theorem read_tile (img : Image) (c : Fin 10) (j : Fin 272) :
-    (read (pair img c 1))[5 + (j : ℕ)]? = some (.tile (tileOf img 4 j), (tileOf img 4 j 80).2) := by
+/-- §1: the drawing order's tile `j` at row `5 + j`, the canvas at the cursor `(5, 5)`, at the
+position of its last pixel. -/
+theorem read_tile (img : Image) (c : Fin 10) (j : Fin 289) :
+    (read (pair img c 1))[5 + (j : ℕ)]? = some (.tile (tileOf img (5, 5) j), (tileOf img (5, 5) j 80).2) := by
   rw [show 5 + (j : ℕ) = j + 1 + 1 + 1 + 1 + 1 by omega]
   simp only [read, pair, readFrom, Nat.one_mod, one_ne_zero, ite_false,
     List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.mapIdx_cons, List.mapIdx_nil,
     List.getElem?_cons_succ, List.append_assoc]
   rw [List.getElem?_append_left (by simp only [List.length_ofFn]; exact j.isLt), List.getElem?_ofFn]
-  simp only [j.isLt, dite_true, List.length_cons, List.length_nil]
+  simp only [j.isLt, dite_true, List.length_cons, List.length_nil, Prod.mk_add_mk]
+
+/-- §1: the snake ends at the bottom right corner of the canvas, so END_IMAGE, row 291 of an
+image read from the cursor `c`, sits one diagonal step after the last tile's last pixel. -/
+theorem readFrom_endImage (c : Pos) (img : Image) (rest : List Segment) :
+    ((readFrom c (.image img :: rest))[290]?.map Prod.snd) = some (c + (138, 138)) ∧
+      (readFrom c (.image img :: rest))[291]? = some (.token endImage, c + (139, 139)) := by
+  have hl : (List.ofFn (fun j => ((Slot.tile (tileOf img (c + (2, 2)) j)), (tileOf img (c + (2, 2)) j 80).2))).length = 289 :=
+    List.length_ofFn
+  simp only [readFrom, List.cons_append, List.nil_append, List.getElem?_cons_succ, List.append_assoc]
+  refine ⟨?_, ?_⟩
+  · rw [List.getElem?_append_left (by rw [hl]; norm_num), List.getElem?_ofFn]
+    simp only [show 288 < 289 by norm_num, dite_true, Option.map_some]
+    rw [show (⟨288, by norm_num⟩ : Fin 289) = 288 from rfl, (tileOf_corners img _).2, add_assoc]
+    rfl
+  · rw [List.getElem?_append_right (by rw [hl]), hl]
+    simp only [Nat.sub_self, List.getElem?_cons_zero, add_assoc]
+    rfl
 
 end Transformer.CapriCenti.V2

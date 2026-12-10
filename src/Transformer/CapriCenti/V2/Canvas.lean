@@ -7,12 +7,14 @@ public import Transformer.CapriCenti.TwoPass.Tiles
 
 Source: the capri_centi notes, `model_v2.md` §1, `canvas`, `tiles` and `snake` of its
 `read.py`. An image of `H × W` bytes is padded with the background 255 to a canvas of
-`n_y × n_x` tiles, `(8 n_y + 1) × (8 n_x + 1)` pixels: `n_y = max(1, ⌈(H − 1)/8⌉)` and `n_x` is
-the least odd number at least `⌈(W − 1)/8⌉`. Half of the spare rows and columns, rounded down,
-go above and left. The tiles are `9 × 9` with stride 8, read in one snake: strips of tiles run
+`n_y × n_x` tiles, `(8 n_y + 1) × (8 n_x + 1)` pixels: `n_y` and `n_x` are the least odd numbers
+at least `⌈(H − 1)/8⌉` and `⌈(W − 1)/8⌉`. Half of the spare rows and columns, rounded down, go
+above and left. The tiles are `9 × 9` with stride 8, read in one snake: strips of tiles run
 left to right and right to left in turn; a tile of even column `g_x` reads its rows top down,
 of odd `g_x` bottom up, and its row `dy` runs as row `g_y + dy` of a snake. `place_last` shows
-that a tile starts at the last pixel of the previous one, which needs `n_x` odd.
+that a tile starts at the last pixel of the previous one, which needs `n_x` odd; `place_corners`
+that the snake runs from the top left corner of the canvas to the bottom right one, which also
+needs `n_y` odd.
 -/
 
 @[expose] public section
@@ -21,44 +23,41 @@ namespace Transformer.CapriCenti.V2
 
 open TwoPass (snake snake_lt snake_snake)
 
-/-- §1: `n_y = max(1, ⌈(H − 1)/8⌉)` strips of tiles. -/
-def stripsOf (H : ℕ) : ℕ := max 1 ((H - 1 + 7) / 8)
+/-- §1: `n_y` strips of tiles for `n = H` image rows, `n_x` tiles in a strip for `n = W`
+columns: `2·(⌈(n − 1)/8⌉ // 2) + 1` in `read.py`. -/
+def tileCount (n : ℕ) : ℕ := 2 * ((n - 1 + 7) / 8 / 2) + 1
 
-/-- §1: `n_x` tiles in a strip, `2·(⌈(W − 1)/8⌉ // 2) + 1` in `read.py`. -/
-def columnsOf (W : ℕ) : ℕ := 2 * ((W - 1 + 7) / 8 / 2) + 1
-
-/-- `n_x` is the least odd number at least `⌈(W − 1)/8⌉`, else the snake breaks at the turns. -/
-theorem columnsOf_least (W : ℕ) : columnsOf W % 2 = 1 ∧ (W - 1 + 7) / 8 ≤ columnsOf W ∧
-    ∀ m, m % 2 = 1 → (W - 1 + 7) / 8 ≤ m → columnsOf W ≤ m := by
-  unfold columnsOf
+/-- `n_y` and `n_x` are the least odd numbers at least `⌈(H − 1)/8⌉` and `⌈(W − 1)/8⌉`: with `n_x`
+even the snake breaks at the turns, with `n_y` even it ends at the bottom left corner. -/
+theorem tileCount_least (n : ℕ) : tileCount n % 2 = 1 ∧ (n - 1 + 7) / 8 ≤ tileCount n ∧
+    ∀ m, m % 2 = 1 → (n - 1 + 7) / 8 ≤ m → tileCount n ≤ m := by
+  unfold tileCount
   exact ⟨by omega, by omega, fun m _ _ => by omega⟩
 
-/-- The padding above: half of the spare rows, rounded down; the rest goes below. -/
-def padTop (H : ℕ) : ℕ := (8 * stripsOf H + 1 - H) / 2
-
-/-- The padding on the left: half of the spare columns, rounded down; the rest goes right. -/
-def padLeft (W : ℕ) : ℕ := (8 * columnsOf W + 1 - W) / 2
+/-- The padding above for `n = H`, on the left for `n = W`: half of the spare rows or columns,
+rounded down; the rest goes below or right. -/
+def pad (n : ℕ) : ℕ := (8 * tileCount n + 1 - n) / 2
 
 /-- The image fits on its canvas after its padding above and on the left. -/
-theorem image_fits (H W : ℕ) : padTop H + H ≤ 8 * stripsOf H + 1 ∧ padLeft W + W ≤ 8 * columnsOf W + 1 := by
-  unfold padTop padLeft stripsOf columnsOf
+theorem image_fits (n : ℕ) : pad n + n ≤ 8 * tileCount n + 1 := by
+  unfold pad tileCount
   omega
 
 /-- §1, `canvas`: canvas pixel `(y, x)` is the image's byte, shifted by `(a_y, a_x)`, or 255. -/
 def canvas {H W : ℕ} (img : Fin H → Fin W → Fin 256) (y x : ℕ) : Fin 256 :=
-  if h : padTop H ≤ y ∧ y < padTop H + H ∧ padLeft W ≤ x ∧ x < padLeft W + W then
-    img ⟨y - padTop H, by omega⟩ ⟨x - padLeft W, by omega⟩
+  if h : pad H ≤ y ∧ y < pad H + H ∧ pad W ≤ x ∧ x < pad W + W then
+    img ⟨y - pad H, by omega⟩ ⟨x - pad W, by omega⟩
   else 255
 
 /-- `unread` cuts the image back out of the canvas. -/
 theorem canvas_image {H W : ℕ} (img : Fin H → Fin W → Fin 256) (y : Fin H) (x : Fin W) :
-    canvas img (padTop H + y) (padLeft W + x) = img y x := by
+    canvas img (pad H + y) (pad W + x) = img y x := by
   simp [canvas]
 
-/-- SD19, 128 × 128: 16 strips of 17 tiles, a canvas of 129 × 137 pixels with the image
-4 columns from the left, 1,289 of them padding. -/
-theorem canvas_digit : stripsOf 128 = 16 ∧ columnsOf 128 = 17 ∧ padTop 128 = 0 ∧ padLeft 128 = 4 ∧
-    (8 * 16 + 1) * (8 * 17 + 1) = 17673 ∧ 17673 - 128 * 128 = 1289 := by
+/-- SD19, 128 × 128: 17 strips of 17 tiles, a canvas of 137 × 137 pixels with the image 4 rows
+from the top and 4 columns from the left, 2,385 of them padding. -/
+theorem canvas_digit : tileCount 128 = 17 ∧ pad 128 = 4 ∧
+    (8 * 17 + 1) * (8 * 17 + 1) = 18769 ∧ 18769 - 128 * 128 = 2385 := by
   decide
 
 /-- §1, `tiles`: tile `j` of the snake as its strip `g_y` and its column `g_x`. -/
@@ -109,6 +108,22 @@ theorem place_last {nx : ℕ} (hodd : nx % 2 = 1) (j : ℕ) : place nx j 80 = pl
 /-- In SD19's 17-column strips, tile 16 ends where tile 17 starts, at the turn of the snake. -/
 example : place 17 16 80 = place 17 17 0 := place_last (by norm_num) 16
 
+/-- §1: with `n_y` and `n_x` odd the snake starts at the top left corner of the canvas and ends
+at the bottom right one, `(8 n_y, 8 n_x)`: the cursor enters and leaves the canvas diagonally. -/
+theorem place_corners {ny nx : ℕ} (hy : ny % 2 = 1) (hx : nx % 2 = 1) :
+    place nx 0 0 = (0, 0) ∧ place nx (ny * nx - 1) 80 = (8 * ny, 8 * nx) := by
+  have hx0 : 0 < nx := by omega
+  obtain ⟨m, rfl⟩ : ∃ m, ny = m + 1 := ⟨ny - 1, by omega⟩
+  have hj : (m + 1) * nx - 1 = (nx - 1) + m * nx := by rw [Nat.add_one_mul]; omega
+  refine ⟨?_, ?_⟩
+  · simp [place, cell, offset, snake]
+  · rw [hj]
+    simp only [place, cell_add (show nx - 1 < nx by omega), offset_last, snake]
+    split_ifs <;> simp only [Prod.mk.injEq] <;> omega
+
+/-- SD19: the last tile, 288, ends at the bottom right corner of the 137 × 137 canvas. -/
+example : place 17 288 80 = (136, 136) := (place_corners (ny := 17) (by norm_num) (by norm_num)).2
+
 /-- Within one tile, different pixels lie at different places. -/
 theorem offset_inj (g : ℕ × ℕ) {k k' : ℕ} (hk : k < 81) (hk' : k' < 81) (h : offset g k = offset g k') :
     k = k' := by
@@ -137,6 +152,6 @@ theorem place_lt {ny nx j k : ℕ} (hj : j < ny * nx) (hk : k < 81) :
   simp only [cell] at h1 h2 h3 ⊢
   omega
 
-example : (place 17 271 80).1 < 129 ∧ (place 17 271 80).2 < 137 := place_lt (ny := 16) (by norm_num) (by norm_num)
+example : (place 17 288 80).1 < 137 ∧ (place 17 288 80).2 < 137 := place_lt (ny := 17) (by norm_num) (by norm_num)
 
 end Transformer.CapriCenti.V2

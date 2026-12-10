@@ -10,7 +10,7 @@ a cross-entropy over the whole vocabulary: main-stream row `t` its `target`, and
 the fork of a tile its pixel `k + 1`, padding and pixels shared with earlier tiles included.
 `losses` splits the terms by their target: a text token goes to `L_text`, all others to `L_img`.
 At the zero checkpoint every prediction costs `ln 271`: an SD19 example in either order costs
-`ln 271` of text and `(5 + 272·80) ln 271` of image.
+`ln 271` of text and `(5 + 289·80) ln 271` of image.
 -/
 
 @[expose] public section
@@ -114,16 +114,16 @@ theorem textLoss_zero (img : Image) (c : Fin 10) (i : ℕ) :
   simp only [textLoss, mainLoss, hl, mainTerm_zero, sum_ite_countP, h1, Nat.cast_one, one_mul]
 
 /-- §7 at the zero checkpoint: five control or first-pixel predictions of the main stream and
-21,760 fork predictions. -/
+23,120 fork predictions. -/
 theorem imageLoss_zero (img : Image) (c : Fin 10) (i : ℕ) :
-    imageLoss stack 0 (read (pair img c i)) = 21765 * Real.log 271 := by
-  obtain ⟨hl, -, h5, h272⟩ := targets_pair img c i
-  simp only [imageLoss, mainLoss, forkLoss, hl, mainTerm_zero, forkTerm_zero, sum_ite_countP, h5, h272]
+    imageLoss stack 0 (read (pair img c i)) = 23125 * Real.log 271 := by
+  obtain ⟨hl, -, h5, h289⟩ := targets_pair img c i
+  simp only [imageLoss, mainLoss, forkLoss, hl, mainTerm_zero, forkTerm_zero, sum_ite_countP, h5, h289]
   push_cast
   ring
 
 theorem loss_zero (img : Image) (c : Fin 10) (i : ℕ) :
-    loss stack 0 (read (pair img c i)) = 21766 * Real.log 271 := by
+    loss stack 0 (read (pair img c i)) = 23126 * Real.log 271 := by
   rw [loss_eq, textLoss_zero, imageLoss_zero]
   ring
 

@@ -1,15 +1,16 @@
 module
 
 public import Transformer.CapriCenti.V2.Training
-public import Transformer.CapriCenti.Training
+public import Transformer.CapriMilli.V1.StackDerivative
 
 /-!
 # Capri-Centi v2: both objectives are differentiable
 
 Source: the capri_centi notes, `model_v2.md` §4–§7. Every loss is differentiable in all weights,
 through pass 1, the main stream and the forks, so the coordinate partials of `gradient` are the
-gradient. Training uses the gain of the ring schedule (`loops : ℕ+`), as
-`lastHiddenWith_differentiable` states it.
+gradient. Training uses the gain of the ring schedule (`loops : ℕ+`). The attention write is
+differentiable by Milli v1's `attentionWriteAtWith_differentiable`; the feed-forward without the
+RMSNorm after SiLU is proved here.
 -/
 
 @[expose] public section
@@ -17,16 +18,50 @@ gradient. Training uses the gain of the ring schedule (`loops : ℕ+`), as
 namespace Transformer.CapriCenti.V2
 
 open Capri
-open CapriMilli.V1 (embeddingRow embeddingRow_differentiable rmsNorm_differentiable)
-open Landscape.Neural (crossEntropy sum_exp_pos)
+open CapriMilli.V1 (embeddingRow embeddingRow_differentiable rmsNorm_differentiable
+  attentionWriteAtWith attentionWriteAtWith_differentiable)
+open Landscape.Neural (crossEntropy sum_exp_pos silu)
+
+theorem feedForward_differentiable (l : Layer shape) {y : Weights shape → Row shape ℝ}
+    (hy : ∀ i, Differentiable ℝ (fun w => y w i)) (j : Channel shape) :
+    Differentiable ℝ (fun w => feedForward w l (y w) j) := by
+  have hs : Differentiable ℝ silu := fun u => (Landscape.Neural.analyticAt_silu u).differentiableAt
+  have hup (a b) : Differentiable ℝ (fun w : Weights shape => w (.ffnUp l a b)) := differentiable_apply _
+  have hdown (a b) : Differentiable ℝ (fun w : Weights shape => w (.ffnDown l a b)) := differentiable_apply _
+  have hu (k) : Differentiable ℝ (fun w => silu (project realOps (y w) (fun a b => w (.ffnUp l a b)) k)) := by
+    refine hs.comp ?_
+    unfold project realOps
+    fun_prop
+  unfold feedForward
+  refine rmsNorm_differentiable (by norm_num [rowEps]) (fun i => ?_) j
+  unfold project realOps
+  fun_prop
+
+theorem residualBlock_differentiable (γ : ℝ) {n : ℕ} (position : Fin (n + 1) → Band shape → ℝ) (l : Layer shape)
+    {x : Weights shape → Fin (n + 1) → Row shape ℝ} (hx : ∀ t j, Differentiable ℝ (fun w => x w t j))
+    (t : Fin (n + 1)) (j : Channel shape) :
+    Differentiable ℝ (fun w => residualBlock γ position w l (x w) t j) := by
+  have ha (i) := attentionWriteAtWith_differentiable (pairedBaseFrequency shape) (qkε := rowEps) (scoreε := rowEps)
+    (by norm_num [rowEps]) (by norm_num [rowEps]) l t.val (fun u => position (u.castLE t.isLt)) (hx t) (fun u => hx (u.castLE t.isLt)) i
+  let y := fun w i => x w t i + γ * attentionWriteAtWith (pairedBaseFrequency shape) rowEps rowEps w l t.val
+    (fun u => position (u.castLE t.isLt)) (x w t) (fun u => x w (u.castLE t.isLt)) i
+  have hy (i) : Differentiable ℝ (fun w => y w i) := (hx t i).add ((ha i).const_mul _)
+  exact (hy j).add ((feedForward_differentiable l hy j).const_mul _)
 
 variable (loops : ℕ+)
 
 theorem hiddenAt_differentiable (t : ℕ) (point : ℕ → AxialPoint 2) (input : Weights shape → ℕ → Row shape ℝ)
     (hx : ∀ i j, Differentiable ℝ (fun w => input w i j)) (j : Channel shape) :
-    Differentiable ℝ (fun w => hiddenAt loops w t point (input w) j) :=
-  lastHiddenWith_differentiable (pairedBaseFrequency shape) (by norm_num [rowEps]) (by norm_num [rowEps])
-    loops t point input hx j
+    Differentiable ℝ (fun w => hiddenAt loops w t point (input w) j) := by
+  let pos (i : Fin (t + 1)) (k : Band shape) : ℝ := (point i).get (axialBandAxis 2 k)
+  have diff (ls : List (Layer shape)) (state : Weights shape → Fin (t + 1) → Row shape ℝ)
+      (hs : ∀ u c, Differentiable ℝ (fun w => state w u c)) :
+      ∀ u c, Differentiable ℝ (fun w => ls.foldl
+        (fun x l => residualBlock (StackConfig.gamma loops shape) pos w l x) (state w) u c) := by
+    induction ls generalizing state with
+    | nil => exact hs
+    | cons l ls ih => exact ih _ (residualBlock_differentiable _ pos l hs)
+  exact diff (ringSchedule shape loops) (fun w i => input w i) (fun i => hx i) (Fin.last t) j
 
 example (t : ℕ) (j : Channel shape) :
     Differentiable ℝ (fun w => hiddenAt loops w t Stream.globalPoint (fun _ => embeddingRow w text) j) :=
