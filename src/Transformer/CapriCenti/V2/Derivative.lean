@@ -86,9 +86,13 @@ theorem pixelInput_differentiable (T : Tile) (i : ℕ) (j : Channel shape) :
   · exact embeddingRow_differentiable _ j
   · exact differentiable_const _
 
-theorem enc_differentiable (T : Tile) (j : Channel shape) : Differentiable ℝ (fun w => enc loops w T j) :=
-  rmsNorm_differentiable (by norm_num [rowEps])
-    (fun k => hiddenAt_differentiable loops _ _ _ (fun i a => pixelInput_differentiable T i a) k) j
+theorem enc_differentiable (pre : List (Token shape × Pos)) (T : Tile) (j : Channel shape) :
+    Differentiable ℝ (fun w => enc loops w pre T j) := by
+  refine rmsNorm_differentiable (by norm_num [rowEps])
+    (fun k => hiddenAt_differentiable loops _ _ _ (fun i a => ?_) k) j
+  rcases pre[i]? with _ | ⟨tok, p⟩
+  · exact pixelInput_differentiable T _ a
+  · exact embeddingRow_differentiable tok a
 
 theorem mainInput_differentiable (X : List (Slot × Pos)) (i : ℕ) (j : Channel shape) :
     Differentiable ℝ (fun w => mainInput loops w X i j) := by
@@ -96,7 +100,7 @@ theorem mainInput_differentiable (X : List (Slot × Pos)) (i : ℕ) (j : Channel
   rcases X[i]? with _ | ⟨tok | T, p⟩
   · exact differentiable_const _
   · exact embeddingRow_differentiable tok j
-  · exact enc_differentiable loops T j
+  · exact enc_differentiable loops _ T j
 
 theorem mainHidden_differentiable (X : List (Slot × Pos)) (t : ℕ) (j : Channel shape) :
     Differentiable ℝ (fun w => mainHidden loops w X t j) :=

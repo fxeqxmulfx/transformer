@@ -3,12 +3,14 @@ module
 public import Transformer.CapriCenti.V2.Layout
 
 /-!
-# Capri-Centi v2: the main-stream targets of an SD19 example
+# Capri-Centi v2: the main-stream targets and the rows before the first tile
 
-Source: the capri_centi notes, `model_v2.md` §1, §6 and §7. Whether row `t` has a target, and
+Source: the capri_centi notes, `model_v2.md` §1, §2, §6 and §7. Whether row `t` has a target, and
 whether that target is a text token, depends only on the kind of row `t + 1`: text token, other
 token or tile. An SD19 example has 295 rows in either order, and every row but the last has a
 target: one predicts the digit, four a control token and 289 the first pixel of the next tile.
+The rows before the first tile, which every tile reads in pass 1, are tokens (`prefixRows`): rows
+`0 … N`, IMAGE and the size token, and in the drawing order the text before them.
 -/
 
 @[expose] public section
@@ -91,5 +93,46 @@ theorem targets_pair (img : Image) (c : Fin 10) (i : ℕ) :
   simp only [target_map_isText, List.map_map, hk]
   refine ⟨hl, ?_⟩
   split_ifs <;> decide +kernel
+
+/-- §2, `stream`: the rows of `X` before its first tile, tokens at their positions. Their number
+`n` is the row of the first tile, or the length of `X` if it has none; every tile of pass 1
+reads their cache `KV_pre` (§4). -/
+def prefixRows : List (Slot × Pos) → List (Capri.Token shape × Pos)
+  | [] => []
+  | (.token tok, p) :: X => (tok, p) :: prefixRows X
+  | (.tile _, _) :: _ => []
+
+/-- `prefixRows` are the first `n` rows of `X`, and row `n` is no token: it is the first tile, or
+`X` has ended. -/
+theorem prefixRows_spec (X : List (Slot × Pos)) :
+    (prefixRows X).map (fun r => (.token r.1, r.2)) = X.take (prefixRows X).length ∧
+      ∀ tok p, X[(prefixRows X).length]? ≠ some (.token tok, p) := by
+  induction X with
+  | nil => simp [prefixRows]
+  | cons r X ih =>
+    rcases r with ⟨tok | T, p⟩
+    · simp only [prefixRows, List.map_cons, List.length_cons, List.take_succ_cons,
+        List.getElem?_cons_succ, ih.1, ih.2, ne_eq, not_false_eq_true, implies_true, and_self]
+    · simp [prefixRows]
+
+/-- §2: an image read from the cursor `c` has two rows before its first tile, IMAGE and the size
+token. -/
+theorem prefixRows_image (c : Pos) (img : Image) (rest : List Segment) :
+    prefixRows (readFrom c (.image img :: rest)) = [(image, c), (mediumImage, c + (1, 1))] := by
+  rw [readFrom, List.ofFn_succ]
+  simp only [List.cons_append, List.nil_append, prefixRows]
+
+/-- §2: in an example with an image, the rows before the first tile are rows `0 … N`: IMAGE and
+the size token in recognition, `N = 1`, and the text before them in drawing, `N = 4`. -/
+theorem prefixRows_pair (img : Image) (c : Fin 10) :
+    prefixRows (read (pair img c 0)) = [(image, (0, 0)), (mediumImage, (1, 1))] ∧
+      prefixRows (read (pair img c 1)) =
+        [(text, (0, 0)), (digit c, (1, 1)), (endText, (2, 2)), (image, (3, 3)), (mediumImage, (4, 4))] := by
+  simp only [read, pair, Nat.zero_mod, Nat.one_mod, one_ne_zero, ite_true, ite_false]
+  refine ⟨by rw [prefixRows_image]; rfl, ?_⟩
+  rw [readFrom]
+  simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.mapIdx_cons,
+    List.mapIdx_nil, prefixRows, prefixRows_image]
+  rfl
 
 end Transformer.CapriCenti.V2

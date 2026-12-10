@@ -14,12 +14,14 @@ then LeRoPE with `ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/d_h}` (`pairedBaseFreque
 `Y = S + γ·rms(att·W_O)`. The feed-forward has no RMSNorm after SiLU,
 `OUT = Y + γ·rms(silu(Y·W_up)·W_down)`: `NormFloor` shows that one only moves the outer ε. Both
 writes use `γ = 1/√(2E)`, and the middle blocks are visited `loops` times (`ringSchedule`).
-Pass 1 reads a tile's 81 pixels at their positions and keeps `rms` of the last output. Pass 2
-reads the main stream, a tile entering as its pass-1 row at the position of its center; the fork
-of the tile at row `t` reads rows `0..t − 1` and then the tile's first 80 pixels, pixel `k` at
-sequence row `t + k`. As in §4 and §5, each fork runs the causal stack over those rows again; the
-code's cache of the main rows is §4's lemma that this gives the same rows. Logits are the raw
-output row against all 271 rows of `Ê`.
+Pass 1 reads the `n` rows of the main stream before its first tile (`prefixRows`), tokens, and
+then a tile's 81 pixels at their positions, pixel `k` at sequence row `n + k`, and keeps `rms` of
+the last output. Pass 2 reads the main stream, a tile entering as its pass-1 row at the position
+of its center; the fork of the tile at row `t` reads rows `0..t − 1` and then the tile's first 80
+pixels, pixel `k` at sequence row `t + k`. As in §4 and §5, `enc` and each fork run the causal
+stack over those rows again; the code's cache `KV_pre` of the rows before the first tile, and its
+cache of the main rows, are §4's lemma that this gives the same rows. Logits are the raw output
+row against all 271 rows of `Ê`.
 -/
 
 @[expose] public section
@@ -66,21 +68,26 @@ noncomputable def pixelInput (w : Weights shape) (T : Tile) (i : ℕ) : Row shap
 
 variable (stack : StackConfig) (w : Weights shape)
 
-/-- §4, `enc`: the tile's pixels alone; its row is `rms` of the output of its last pixel. -/
-noncomputable def enc (T : Tile) : Row shape ℝ :=
-  rmsNorm rowEps (hiddenAt stack w 80 (pixelPoint T) (pixelInput w T))
+/-- §4, `enc(T, KV_pre)`: the tile's pixels after the rows `pre` before the first tile, row `i < n`
+of `pre` and then pixel `k` at sequence row `n + k`, `n = |pre|`; the tile's row is `rms` of the
+output of its last pixel. That is §4's `step(pixels(T), θ_T, KV_pre)` by the cache lemma. -/
+noncomputable def enc (pre : List (Token shape × Pos)) (T : Tile) : Row shape ℝ :=
+  rmsNorm rowEps (hiddenAt stack w (pre.length + 80)
+    (fun i => (pre[i]?.map (point ∘ Prod.snd)).getD (pixelPoint T (i - pre.length)))
+    (fun i => (pre[i]?.map (embeddingRow w ∘ Prod.fst)).getD (pixelInput w T (i - pre.length))))
 
-/-- §2, `stream`: a token enters as its row of `Ê`, a tile as its `enc` row. -/
-noncomputable def rowInput : Slot → Row shape ℝ
+/-- §2, `stream`: a token enters as its row of `Ê`, a tile as `enc(T, KV_pre)` over the rows
+`pre` before the first tile. -/
+noncomputable def rowInput (pre : List (Token shape × Pos)) : Slot → Row shape ℝ
   | .token tok => embeddingRow w tok
-  | .tile T => enc stack w T
+  | .tile T => enc stack w pre T
 
 /-- §2, `stream`: the positions and rows of the main stream `X`. -/
 def mainPoint (X : List (Slot × Pos)) (i : ℕ) : AxialPoint 2 :=
   point ((X[i]?.map Prod.snd).getD (0, 0))
 
 noncomputable def mainInput (X : List (Slot × Pos)) (i : ℕ) : Row shape ℝ :=
-  (X[i]?.map (rowInput stack w ∘ Prod.fst)).getD 0
+  (X[i]?.map (rowInput stack w (prefixRows X) ∘ Prod.fst)).getD 0
 
 /-- §5: the output row `OUT[t]` of the main stream. -/
 noncomputable def mainHidden (X : List (Slot × Pos)) (t : ℕ) : Row shape ℝ :=
@@ -155,9 +162,11 @@ theorem recognize_eq (img : Image) (c : Fin 10) (tok : Token shape) :
   have hlen : (read [.image img, .text []]).length - 2 = 292 := by
     simp only [read, readFrom, List.length_append, List.length_ofFn, List.length_mapIdx,
       List.length_cons, List.length_nil, List.map_nil]
+  have hpre : prefixRows (read [.image img, .text []]) = prefixRows (read (pair img c 0)) := by
+    simp only [read, pair, Nat.zero_mod, ite_true, prefixRows_image]
   have hh : mainHidden stack w (read [.image img, .text []]) 292 = mainHidden stack w (read (pair img c 0)) 292 :=
     hiddenAt_congr stack w (fun i hi => by simp only [mainPoint, agree i hi])
-      (fun i hi => by simp only [mainInput, agree i hi])
+      (fun i hi => by simp only [mainInput, agree i hi, hpre])
   simp only [recognize, hlen, hh]
 
 end Transformer.CapriCenti.V2
