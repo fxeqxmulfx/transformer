@@ -41,7 +41,7 @@ struct Layout {
     int64_t N, L, text;            // the rows of the size token and of TEXT, and the number of rows
     std::vector<int64_t> tokens;   // per row: a token, Tile or Digit
     std::vector<int64_t> visible;  // [T]: the fork of tile j reads S[0 : N + 1 + j]
-    Tensor posMain, posPix;        // [L, 2] and [T, P, 2]: (p_y, p_x)
+    Tensor posMain, posPix;        // [L, 2] and [T, P, 2]: (p_y, p_x), a tile row at the center of its tile
     Tensor lamMain, countMain;     // [1, L]: ln(t + e) and t + 1
     Tensor lamFork, countFork;     // [T, P − 1]
     Tensor rows, targets;          // [M]: the rows of the main stream that predict a token, and the

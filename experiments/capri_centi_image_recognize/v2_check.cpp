@@ -25,9 +25,10 @@ double norm(const std::vector<Tensor> &grads) {
 
 // §1 on the canvas of SD19 and on small ones: the snake visits every pixel of the canvas, steps to a
 // neighbour, starts each tile at the last pixel of the one before, walks each tile over an s × s
-// square in the order its pattern gives and ends at the bottom right corner; draw samples each pixel
-// of the image once; the positions of both orders are continuous. §6: the targets of the main stream
-// in both orders.
+// square in the order its pattern gives, with pixel (P − 1)/2 at its center, and ends at the bottom
+// right corner; draw samples each pixel of the image once; the positions of both orders are
+// continuous, and the tile rows sit at the centers of their tiles, no two at one position. §6: the
+// targets of the main stream in both orders.
 void check_canvas() {
     const std::vector<std::pair<int64_t, int64_t>> sizes{{128, 128}, {20, 27}, {17, 24}, {1, 1}, {9, 40}, {40, 9}};
     for (auto [H, W] : sizes) {
@@ -50,6 +51,8 @@ void check_canvas() {
             }
             require(int64_t(own.size()) == P && *ys.rbegin() - *ys.begin() == s - 1 && *xs.rbegin() - *xs.begin() == s - 1,
                     "A tile is an s x s square");
+            require(yx[j][(P - 1) / 2][0] == *ys.begin() + (s - 1) / 2 && yx[j][(P - 1) / 2][1] == *xs.begin() + (s - 1) / 2,
+                    "Pixel (P - 1)/2 of a tile is its center");
         }
         require(std::ranges::all_of(visits, [](int64_t v) { return v > 0; }), "The snake visits every pixel of the canvas");
         require(c.fresh.sum().item<int64_t>() == H * W, "draw samples each pixel of the image once");
@@ -71,6 +74,14 @@ void check_canvas() {
                 require(at(r, true, 0) - at(r - 1, false, 0) == gap && at(r, true, 1) - at(r - 1, false, 1) == gap,
                         "Every row enters at (1, 1) past where the one before left");
             }
+            std::set<std::pair<int64_t, int64_t>> tileRows;
+            for (int64_t j = 0; j < c.tiles; ++j) {
+                const int64_t r = lay.N + 1 + j;
+                require(main[r][0] == pix[j][(P - 1) / 2][0] && main[r][1] == pix[j][(P - 1) / 2][1],
+                        "A tile row sits at pixel (P - 1)/2 of its tile");
+                tileRows.insert({main[r][0], main[r][1]});
+            }
+            require(int64_t(tileRows.size()) == c.tiles, "No two tile rows sit at one position");
         }
         const int64_t forkTargets = c.tiles * (P - 1);
         std::cout << "canvas image=" << H << "x" << W << " canvas=" << c.Hc << "x" << c.Wc << " tiles=" << c.ny << "x"

@@ -85,10 +85,13 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
         visible.push_back(N + 1 + j);
     // The cursor: a token sits at it and moves it by (1, 1); the canvas starts at it and moves it by
     // (Hc, Wc). So a token at row t ≤ N sits at (t, t), canvas pixel (y, x) at (N + 1 + y, N + 1 + x),
-    // a tile row at its last pixel, and the token at row N + 1 + T + i at (N + 1 + Hc + i, N + 1 + Wc + i).
+    // and the token at row N + 1 + T + i at (N + 1 + Hc + i, N + 1 + Wc + i). A tile row sits at the
+    // tile's center, pixel (P − 1)/2 of its snake in every pattern, which lies in no other tile; its last
+    // pixel is a corner of the tile grid where two diagonal neighbours often both end, and RoPE cannot
+    // tell apart two keys at one position.
     posPix = c.yx + (N + 1);
     posMain = torch::arange(L, torch::TensorOptions().dtype(torch::kInt64).device(dev)).view({L, 1}).repeat({1, 2});
-    posMain.narrow(0, N + 1, T).copy_(posPix.select(1, P - 1));
+    posMain.narrow(0, N + 1, T).copy_(posPix.select(1, (P - 1) / 2));
     posMain.narrow(0, N + 1 + T, L - N - 1 - T) += longs({c.Hc - T, c.Wc - T}, {1, 2}, dev);
     auto t = torch::arange(L, floats).view({1, L});
     lamMain = (t + std::exp(1.)).log();
@@ -97,7 +100,8 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
     lamFork = (tf + std::exp(1.)).log();
     countFork = tf + 1;
     // §6: row t predicts the token of row t + 1, and before a tile its first pixel, which after a tile is
-    // the tile's own last pixel; the last row predicts nothing. The rows before the tiles are N … N + T − 1.
+    // the tile's own last pixel, not the center where the row sits; the last row predicts nothing. The
+    // rows before the tiles are N … N + T − 1.
     std::vector<int64_t> r, tok;
     for (int64_t u = 0; u + 1 < L; ++u)
         if (tokens[u + 1] != Tile)

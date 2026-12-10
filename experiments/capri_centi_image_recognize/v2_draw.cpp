@@ -5,7 +5,8 @@ namespace centi_v2 {
 // The rows of the drawing order made one after another over the KV cache of the rows before each. A
 // pixel of the image not yet chosen is drawn from the softmax over the pixel tokens; a pixel of the
 // padding is given, 255; a pixel shared with an earlier tile is taken from the canvas. A finished tile
-// is read alone (enc) and its row joins the main stream, except the last, which no fork reads.
+// is read alone (enc) and its row joins the main stream at the tile's center, except the last, which no
+// fork reads.
 Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
     centi::require(lay.drawing, "draw reads in the drawing order");
     torch::NoGradGuard guard;
