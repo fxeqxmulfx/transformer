@@ -12,9 +12,10 @@ the pixels `pixel(v) = 13 + v`, END_IMAGE = 269 and the size token MEDIUM_IMAGE 
 128 × 128 image. `read` lays out a text as TEXT, its tokens and END_TEXT, and an image as
 IMAGE, the size token, its 289 tiles and END_IMAGE. Positions follow a cursor `c`: a token sits
 at `c` and moves it by `(1, 1)`; the canvas starts at `c`, its pixel `(y, x)` sits at
-`c + (y, x)`, and it moves `c` by its size `(137, 137)`; a tile's row sits at its last pixel.
-The snake ends at the bottom right corner of the canvas, so END_IMAGE sits one diagonal step
-after the last pixel (`readFrom_endImage`). Row `t` predicts the next token, and before a tile
+`c + (y, x)`, and it moves `c` by its size `(137, 137)`; a tile's row sits at its center, pixel
+40, which differs from tile to tile (`tileOf_center_injective`), so RoPE tells the tile rows
+apart. The snake ends at the bottom right corner of the canvas, so END_IMAGE sits one diagonal
+step after the last pixel (`readFrom_endImage`). Row `t` predicts the next token, and before a tile
 its first pixel: after the size token the first canvas pixel, after a tile the tile's own last
 pixel (`tileOf_last`).
 -/
@@ -91,6 +92,20 @@ theorem tileOf_corners (img : Image) (c : Pos) :
     by simp only [tileOf]; rw [show ((288 : Fin 289) : ℕ) = 17 * 17 - 1 from rfl,
       show ((80 : Fin 81) : ℕ) = 80 from rfl, h1]⟩
 
+/-- §1: the centers of different tiles sit at different positions, so the 289 tile rows of an
+image have 289 positions. -/
+theorem tileOf_center_injective (img : Image) (c : Pos) :
+    Function.Injective (fun j => (tileOf img c j 40).2) := by
+  intro j j' h
+  simp only [tileOf, add_right_inj] at h
+  exact Fin.ext (place_center_unique (by norm_num) (by norm_num) h).1
+
+/-- SD19: last pixels would not tell tile rows apart. Tiles 0 and 32 end at one corner of the
+tile grid, and the last pixels of the 289 tiles lie at only 161 places. -/
+example (img : Image) (c : Pos) : (tileOf img c 0 80).2 = (tileOf img c 32 80).2 ∧
+    ((List.range 289).map fun j => place 17 j 80).dedup.length = 161 :=
+  ⟨rfl, by decide +kernel⟩
+
 /-- §1: a row of the context, a token or a tile. -/
 inductive Slot where
   | token (tok : Token shape)
@@ -109,7 +124,7 @@ def readFrom : Pos → List Segment → List (Slot × Pos)
       readFrom (c + (cs.length + 2, cs.length + 2)) rest
   | c, .image img :: rest =>
     [(.token image, c), (.token mediumImage, c + (1, 1))] ++
-      List.ofFn (fun j => (.tile (tileOf img (c + (2, 2)) j), (tileOf img (c + (2, 2)) j 80).2)) ++
+      List.ofFn (fun j => (.tile (tileOf img (c + (2, 2)) j), (tileOf img (c + (2, 2)) j 40).2)) ++
       [(.token endImage, c + (2, 2) + (137, 137))] ++ readFrom (c + (2, 2) + (137, 137) + (1, 1)) rest
 
 /-- §1, `read`: the rows `X` and positions `P` of an input, as pairs. -/
@@ -137,9 +152,9 @@ theorem read_size (img : Image) (c : Fin 10) :
   simp
 
 /-- §1: the drawing order's tile `j` at row `5 + j`, the canvas at the cursor `(5, 5)`, at the
-position of its last pixel. -/
+position of its center. -/
 theorem read_tile (img : Image) (c : Fin 10) (j : Fin 289) :
-    (read (pair img c 1))[5 + (j : ℕ)]? = some (.tile (tileOf img (5, 5) j), (tileOf img (5, 5) j 80).2) := by
+    (read (pair img c 1))[5 + (j : ℕ)]? = some (.tile (tileOf img (5, 5) j), (tileOf img (5, 5) j 40).2) := by
   rw [show 5 + (j : ℕ) = j + 1 + 1 + 1 + 1 + 1 by omega]
   simp only [read, pair, readFrom, Nat.one_mod, one_ne_zero, ite_false,
     List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.mapIdx_cons, List.mapIdx_nil,
@@ -147,18 +162,21 @@ theorem read_tile (img : Image) (c : Fin 10) (j : Fin 289) :
   rw [List.getElem?_append_left (by simp only [List.length_ofFn]; exact j.isLt), List.getElem?_ofFn]
   simp only [j.isLt, dite_true, List.length_cons, List.length_nil, Prod.mk_add_mk]
 
-/-- §1: the snake ends at the bottom right corner of the canvas, so END_IMAGE, row 291 of an
-image read from the cursor `c`, sits one diagonal step after the last tile's last pixel. -/
+/-- §1: of an image read from the cursor `c`, the last tile's row 290 sits at the tile's center
+`c + (134, 134)`. The snake ends at the bottom right corner of the canvas, `c + (138, 138)`, so
+END_IMAGE, row 291, sits one diagonal step after the last tile's last pixel. -/
 theorem readFrom_endImage (c : Pos) (img : Image) (rest : List Segment) :
-    ((readFrom c (.image img :: rest))[290]?.map Prod.snd) = some (c + (138, 138)) ∧
+    ((readFrom c (.image img :: rest))[290]?.map Prod.snd) = some (c + (134, 134)) ∧
+      (tileOf img (c + (2, 2)) 288 80).2 = c + (138, 138) ∧
       (readFrom c (.image img :: rest))[291]? = some (.token endImage, c + (139, 139)) := by
-  have hl : (List.ofFn (fun j => ((Slot.tile (tileOf img (c + (2, 2)) j)), (tileOf img (c + (2, 2)) j 80).2))).length = 289 :=
+  have hl : (List.ofFn (fun j => ((Slot.tile (tileOf img (c + (2, 2)) j)), (tileOf img (c + (2, 2)) j 40).2))).length = 289 :=
     List.length_ofFn
   simp only [readFrom, List.cons_append, List.nil_append, List.getElem?_cons_succ, List.append_assoc]
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · rw [List.getElem?_append_left (by rw [hl]; norm_num), List.getElem?_ofFn]
-    simp only [show 288 < 289 by norm_num, dite_true, Option.map_some]
-    rw [show (⟨288, by norm_num⟩ : Fin 289) = 288 from rfl, (tileOf_corners img _).2, add_assoc]
+    simp only [show 288 < 289 by norm_num, dite_true, Option.map_some, tileOf, add_assoc]
+    rfl
+  · rw [(tileOf_corners img _).2, add_assoc]
     rfl
   · rw [List.getElem?_append_right (by rw [hl]), hl]
     simp only [Nat.sub_self, List.getElem?_cons_zero, add_assoc]

@@ -15,11 +15,11 @@ then LeRoPE with `ω_j = e^{δ_j}·10000^{−4⌊j/2⌋/d_h}` (`pairedBaseFreque
 `OUT = Y + γ·rms(silu(Y·W_up)·W_down)`: `NormFloor` shows that one only moves the outer ε. Both
 writes use `γ = 1/√(2E)`, and the middle blocks are visited `loops` times (`ringSchedule`).
 Pass 1 reads a tile's 81 pixels at their positions and keeps `rms` of the last output. Pass 2
-reads the main stream, a tile entering as its pass-1 row; the fork of the tile at row `t` reads
-rows `0..t − 1` and then the tile's first 80 pixels, pixel `k` at sequence row `t + k`. As in §4
-and §5, each fork runs the causal stack over those rows again; the code's cache of the main
-rows is §4's lemma that this gives the same rows. Logits are the raw output row against all
-271 rows of `Ê`.
+reads the main stream, a tile entering as its pass-1 row at the position of its center; the fork
+of the tile at row `t` reads rows `0..t − 1` and then the tile's first 80 pixels, pixel `k` at
+sequence row `t + k`. As in §4 and §5, each fork runs the causal stack over those rows again; the
+code's cache of the main rows is §4's lemma that this gives the same rows. Logits are the raw
+output row against all 271 rows of `Ê`.
 -/
 
 @[expose] public section
@@ -121,7 +121,7 @@ example (t : ℕ) (input : ℕ → Row shape ℝ) :
 END_IMAGE. -/
 def imageRows (img : Image) : List (Slot × Pos) :=
   [(.token image, (0, 0)), (.token mediumImage, (0, 0) + (1, 1))] ++
-    List.ofFn (fun j => (.tile (tileOf img ((0, 0) + (2, 2)) j), (tileOf img ((0, 0) + (2, 2)) j 80).2)) ++
+    List.ofFn (fun j => (.tile (tileOf img ((0, 0) + (2, 2)) j), (tileOf img ((0, 0) + (2, 2)) j 40).2)) ++
     [(.token endImage, (0, 0) + (2, 2) + (137, 137))]
 
 theorem readFrom_image (img : Image) (rest : List Segment) :

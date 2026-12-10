@@ -14,7 +14,9 @@ left to right and right to left in turn; a tile of even column `g_x` reads its r
 of odd `g_x` bottom up, and its row `dy` runs as row `g_y + dy` of a snake. `place_last` shows
 that a tile starts at the last pixel of the previous one, which needs `n_x` odd; `place_corners`
 that the snake runs from the top left corner of the canvas to the bottom right one, which also
-needs `n_y` odd.
+needs `n_y` odd. In each of the four traversals pixel 40 of a tile is its center
+(`offset_center`), which lies in no other tile (`place_center_unique`), whereas the last pixel of
+a tile is a corner of the tile grid where a diagonal neighbour can also end.
 -/
 
 @[expose] public section
@@ -79,6 +81,18 @@ theorem cell_add {nx r : ℕ} (hr : r < nx) (gy : ℕ) : cell nx (r + gy * nx) =
 
 example : cell 17 (3 + 1 * 17) = (1, 13) := cell_add (by norm_num) 1
 
+/-- With `n_x > 0` different tiles lie in different strips or columns. -/
+theorem cell_injective {nx : ℕ} (hx : 0 < nx) : Function.Injective (cell nx) := by
+  intro j j' h
+  simp only [cell, Prod.mk.injEq] at h
+  obtain ⟨h1, h2⟩ := h
+  rw [h1] at h2
+  have h3 := congrArg (snake (j' / nx) nx) h2
+  rw [snake_snake (Nat.mod_lt _ hx), snake_snake (Nat.mod_lt _ hx)] at h3
+  rw [← Nat.div_add_mod j nx, ← Nat.div_add_mod j' nx, h1, h3]
+
+example {j : ℕ} (h : cell 17 j = cell 17 20) : j = 20 := cell_injective (by norm_num) h
+
 /-- The first pixel of a tile: its first row and first column in reading order. -/
 theorem offset_first (g : ℕ × ℕ) :
     offset g 0 = (if g.2 % 2 = 0 then 0 else 8, if g.1 % 2 = 0 then 0 else 8) := by
@@ -90,6 +104,12 @@ theorem offset_last (g : ℕ × ℕ) :
     offset g 80 = (if g.2 % 2 = 0 then 8 else 0, if g.1 % 2 = 0 then 8 else 0) := by
   unfold offset snake
   split_ifs <;> simp only [Prod.mk.injEq, true_and] <;> omega
+
+/-- §1: the center of a tile, pixel `(81 − 1)/2 = 40`: in each of the four traversals the middle
+row and in it the middle column. -/
+theorem offset_center (g : ℕ × ℕ) : offset g 40 = (4, 4) := by
+  unfold offset snake
+  split_ifs <;> rfl
 
 /-- §1: with `n_x` odd, tile `j + 1` starts at the last pixel of tile `j`: each step of the snake
 goes to a neighbouring pixel, and the row of tile `j` predicts its own last pixel as the first
@@ -140,6 +160,24 @@ theorem offset_inj (g : ℕ × ℕ) {k k' : ℕ} (hk : k < 81) (hk' : k' < 81) (
 
 example (k : ℕ) (hk : k < 81) (h : offset (1, 2) k = offset (1, 2) 40) : k = 40 :=
   offset_inj _ hk (by norm_num) h
+
+/-- §1: the center of tile `j` is the canvas pixel `(8 g_y + 4, 8 g_x + 4)`. -/
+theorem place_center (nx j : ℕ) : place nx j 40 = (8 * (cell nx j).1 + 4, 8 * (cell nx j).2 + 4) := by
+  simp only [place, offset_center]
+
+/-- §1: the center of tile `j` lies in no other tile, since tiles share only pixels on their
+edges, and it is pixel 40 of tile `j` only; so the centers of different tiles differ. -/
+theorem place_center_unique {nx : ℕ} (hx : 0 < nx) {j j' k : ℕ} (hk : k < 81)
+    (h : place nx j' k = place nx j 40) : j' = j ∧ k = 40 := by
+  have h1 : (offset (cell nx j') k).1 < 9 := snake_lt (by omega)
+  have h2 : (offset (cell nx j') k).2 < 9 := snake_lt (by omega)
+  simp only [place, offset_center, Prod.mk.injEq] at h
+  obtain rfl : j' = j := cell_injective hx (Prod.ext (by omega) (by omega))
+  exact ⟨rfl, offset_inj (cell nx j') hk (by norm_num)
+    (by rw [offset_center]; exact Prod.ext (by omega) (by omega))⟩
+
+example {j k : ℕ} (hk : k < 81) (h : place 17 j k = place 17 20 40) : j = 20 ∧ k = 40 :=
+  place_center_unique (by norm_num) hk h
 
 /-- A pixel of tile `j < n_y n_x` lies on the `(8 n_y + 1) × (8 n_x + 1)` canvas. -/
 theorem place_lt {ny nx j k : ℕ} (hj : j < ny * nx) (hk : k < 81) :

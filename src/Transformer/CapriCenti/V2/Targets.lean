@@ -66,7 +66,7 @@ theorem kinds_pair (img : Image) (c : Fin 10) (i : ℕ) :
     (read (pair img c i)).map (Slot.kind ∘ Prod.fst) =
       if i % 2 = 0 then recognitionKinds else drawingKinds := by
   have tiles (c : Pos) : List.map (Slot.kind ∘ Prod.fst)
-      (List.ofFn (fun j => ((Slot.tile (tileOf img c j)), (tileOf img c j 80).2))) =
+      (List.ofFn (fun j => ((Slot.tile (tileOf img c j)), (tileOf img c j 40).2))) =
         List.replicate 289 .tile := by
     rw [List.map_ofFn]
     exact List.ofFn_const 289 Kind.tile
