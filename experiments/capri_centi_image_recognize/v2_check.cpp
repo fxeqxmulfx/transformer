@@ -82,12 +82,31 @@ void check_canvas() {
             "The canvas of SD19 is 137 x 137 with 289 tiles");
     auto list = [](const Tensor &t) { return std::vector<int64_t>(t.data_ptr<int64_t>(), t.data_ptr<int64_t>() + t.numel()); };
     Layout rec(sd19, false, torch::kFloat64), drawing(sd19, true, torch::kFloat64);
-    require(rec.L == 295 && rec.N == 1 && rec.text == 292 && list(rec.rows) == std::vector<int64_t>{0, 1, 290, 291, 292, 293} &&
-                list(rec.targets) == std::vector<int64_t>{MEDIUM_IMAGE, FirstPixel, END_IMAGE, TEXT, Digit, END_TEXT},
+    require(rec.L == 295 && rec.N == 1 && rec.text == 292 && list(rec.rows) == std::vector<int64_t>{0, 290, 291, 292, 293} &&
+                list(rec.targets) == std::vector<int64_t>{MEDIUM_IMAGE, END_IMAGE, TEXT, Digit, END_TEXT},
             "The targets of the recognition order");
-    require(drawing.L == 295 && drawing.N == 4 && drawing.text == 0 && list(drawing.rows) == std::vector<int64_t>{0, 1, 2, 3, 4, 293} &&
-                list(drawing.targets) == std::vector<int64_t>{Digit, END_TEXT, IMAGE, MEDIUM_IMAGE, FirstPixel, END_IMAGE},
+    require(drawing.L == 295 && drawing.N == 4 && drawing.text == 0 && list(drawing.rows) == std::vector<int64_t>{0, 1, 2, 3, 293} &&
+                list(drawing.targets) == std::vector<int64_t>{Digit, END_TEXT, IMAGE, MEDIUM_IMAGE, END_IMAGE},
             "The targets of the drawing order");
+    // With Emb = 0 every target costs ln V: one in L_text, and in L_img four tokens and every pixel of
+    // every tile once, pixel 0 from the row before the tile and pixel k ≥ 1 from row k − 1 of its fork.
+    torch::manual_seed(3);
+    Model m(Config{8, 2, 1, 8, 1}, torch::kFloat64);
+    torch::NoGradGuard guard;
+    m.emb.zero_();
+    auto images = torch::randint(0, 256, {1, 128, 128}, torch::kUInt8);
+    auto labels = torch::tensor({4}, torch::kInt64);
+    auto tiles = sd19.tiles_of(images);
+    auto rows = encode_tiles(m, sd19, tiles, 64);
+    const double lnV = std::log(double(V));
+    for (const Layout *lay : {&rec, &drawing}) {
+        auto loss = losses(m, *lay, stream(m, *lay, tiles, labels, rows, true), tiles, labels);
+        std::cout << "zero_emb order=" << (lay->drawing ? "drawing" : "recognition") << " L_text/lnV="
+                  << loss.text.item<double>() / lnV << " L_img/lnV=" << loss.image.item<double>() / lnV << '\n';
+        require(lay->imageTargets == 4 + sd19.tiles * P && std::abs(loss.text.item<double>() / lnV - 1) < 1e-12 &&
+                    std::abs(loss.image.item<double>() / lnV - lay->imageTargets) < 1e-9,
+                "Every pixel of every tile is the target of one term");
+    }
 }
 
 // The batch gradient against plain autograd, in FP64: every tile encoded at its own position without

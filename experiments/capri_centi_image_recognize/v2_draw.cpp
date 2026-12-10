@@ -36,7 +36,7 @@ Drawn draw(Model &m, const Canvas &c, const Layout &lay, const Tensor &digits) {
                 pixelOnCanvas.copy_(v.squeeze(1));
             }
             tile.push_back(pixelOnCanvas.clone());
-            if (k + 1 < P) // the last pixel predicts nothing: the next tile starts at it
+            if (k + 1 < P) // the fork reads the first P − 1 pixels: the last has no next one in its tile
                 o = advance(m, fork, table.index_select(0, tile.back() + pixel(0)).unsqueeze(1),
                             lay.posPix[j].narrow(0, k, 1))
                         .select(1, 0);

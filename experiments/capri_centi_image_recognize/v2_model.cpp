@@ -96,17 +96,15 @@ Layout::Layout(const Canvas &c, bool draws, torch::TensorOptions floats) : drawi
     auto tf = torch::tensor(visible, floats).view({T, 1}) + torch::arange(P - 1, floats).view({1, P - 1});
     lamFork = (tf + std::exp(1.)).log();
     countFork = tf + 1;
-    // §6: row t predicts the token of row t + 1; the size token predicts the first pixel of the canvas; a
-    // tile row before a tile, and the last row, predict nothing.
+    // §6: row t predicts the token of row t + 1, and before a tile its first pixel, which after a tile is
+    // the tile's own last pixel; the last row predicts nothing. The rows before the tiles are N … N + T − 1.
     std::vector<int64_t> r, tok;
     for (int64_t u = 0; u + 1 < L; ++u)
         if (tokens[u + 1] != Tile)
             r.push_back(u), tok.push_back(tokens[u + 1]);
-        else if (tokens[u] == MEDIUM_IMAGE)
-            r.push_back(u), tok.push_back(FirstPixel);
     rows = longs(r, {int64_t(r.size())}, dev);
     targets = longs(tok, {int64_t(tok.size())}, dev);
-    imageTargets = std::count_if(tok.begin(), tok.end(), [](int64_t x) { return x != Digit; }) + T * (P - 1);
+    imageTargets = std::count_if(tok.begin(), tok.end(), [](int64_t x) { return x != Digit; }) + T * P;
 }
 
 Model::Model(Config c, torch::TensorOptions floats) : cfg(c) {
@@ -258,15 +256,16 @@ Outputs stream(Model &m, const Layout &lay, const Tensor &tiles, const Tensor &l
 }
 
 Losses losses(Model &m, const Layout &lay, const Outputs &out, const Tensor &tiles, const Tensor &labels) {
-    const int64_t b = tiles.size(0);
+    const int64_t b = tiles.size(0), T = tiles.size(1);
     auto table = rms(m.emb).t();
     auto bytes = tiles.to(torch::kInt64);
     auto tok = lay.targets.view({1, -1}).expand({b, -1});
     tok = torch::where(tok == Digit, (labels + D(0)).view({b, 1}), tok);
-    tok = torch::where(tok == FirstPixel, (bytes.select(1, 0).select(1, 0) + pixel(0)).view({b, 1}), tok);
     auto main = ce(torch::matmul(out.main.index_select(1, lay.rows), table), tok); // [b, M]
     auto text = (tok > TEXT).logical_and(tok < END_TEXT);
     Losses result{torch::where(text, main, 0).sum(1), torch::where(text, 0, main).sum(1)};
+    // Row N + j, before tile j, predicts its first pixel.
+    result.image = result.image + ce(torch::matmul(out.main.narrow(1, lay.N, T), table), bytes.select(2, 0) + pixel(0)).sum(1);
     if (out.forks.defined()) // row k of a fork predicts pixel k + 1
         result.image = result.image + ce(torch::matmul(out.forks, table), bytes.narrow(2, 1, P - 1) + pixel(0)).sum({1, 2});
     return result;

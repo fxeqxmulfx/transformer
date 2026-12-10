@@ -35,7 +35,7 @@ struct Canvas {
 
 // §1, §6: the rows of one reading. Recognition: IMAGE, MEDIUM_IMAGE, tiles, END_IMAGE, TEXT, D_c,
 // END_TEXT; drawing: TEXT, D_c, END_TEXT, IMAGE, MEDIUM_IMAGE, tiles, END_IMAGE.
-inline constexpr int64_t Tile = -1, Digit = -2, FirstPixel = -3;
+inline constexpr int64_t Tile = -1, Digit = -2;
 struct Layout {
     bool drawing;
     int64_t N, L, text;            // the rows of the size token and of TEXT, and the number of rows
@@ -44,8 +44,8 @@ struct Layout {
     Tensor posMain, posPix;        // [L, 2] and [T, P, 2]: (p_y, p_x)
     Tensor lamMain, countMain;     // [1, L]: ln(t + e) and t + 1
     Tensor lamFork, countFork;     // [T, P − 1]
-    Tensor rows, targets;          // [M]: the rows of the main stream with a target, and the target: a
-                                   // token, Digit, or FirstPixel for the first pixel of the canvas
+    Tensor rows, targets;          // [M]: the rows of the main stream that predict a token, and the
+                                   // token or Digit; row N + j predicts the first pixel of tile j
     int64_t imageTargets;          // targets per example outside the text: main stream and forks
     Layout(const Canvas &c, bool drawing, torch::TensorOptions floats);
 };
