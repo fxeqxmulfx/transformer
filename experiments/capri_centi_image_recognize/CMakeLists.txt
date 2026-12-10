@@ -12,7 +12,7 @@ find_path(ATEN_HEADERS ATen/ATen.h PATHS "${TORCH_ROOT}/include" REQUIRED)
 
 # The two-pass model of the capri_centi notes (model_en.md): pass 1 reads every 9 x 9 tile alone,
 # pass 2 runs the main stream and one fork per tile.
-add_executable(centi-two-pass two_pass_main.cpp two_pass_model.cpp two_pass_attention.cpp two_pass_attention.cu two_pass_rows.cpp two_pass_rows.cu two_pass_draw.cpp)
+add_executable(centi-two-pass two_pass_main.cpp two_pass_model.cpp two_pass_attention.cpp two_pass_attention.cu two_pass_rows.cpp two_pass_rows.cu two_pass_draw.cpp two_pass_check.cpp)
 target_include_directories(centi-two-pass SYSTEM PRIVATE "${TORCH_HEADERS}" "${ATEN_HEADERS}")
 target_link_libraries(centi-two-pass PRIVATE CUDA::cudart PNG::PNG)
 foreach(component torch torch_cuda torch_cpu c10_cuda c10)
